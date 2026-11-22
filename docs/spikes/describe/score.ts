@@ -204,7 +204,7 @@ if (aCalls.length > 0) {
   }
 
   // gantry init --estimate style projection. TESTBED_FUNCTIONS is the number of non-trivial functions in the
-  // sampling strata of the test-bed test bed (pool sizes printed by evals/labelled/sample.ts), a lower bound on
+  // sampling strata of the private test bed (pool sizes printed by evals/labelled/sample.ts), a lower bound on
   // what `gantry init --estimate` will report as needing a model.
   const fns = Number(process.env.TESTBED_FUNCTIONS ?? 2217);
   const a0 = reports[0];
