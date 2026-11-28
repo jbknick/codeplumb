@@ -34,7 +34,7 @@ Step 6 (real Claude-made commit) was run by hand in a scratch repo, see below. M
 | `claude --version`   | 2.1.325 (Claude Code). The earlier offline prep used 2.1.321; the results below were re-run on 2.1.325. |
 | `claude auth status` | `loggedIn: true`, `authMethod: claude.ai`, `apiProvider: firstParty`                                    |
 | Node / pnpm          | Node 22+, pnpm 10.31 (repo toolchain)                                                                   |
-| Binary location      | `~/.local/bin/claude`, not on `PATH` in the agent shell; passed via `GANTRY_CLAUDE_BIN`.    |
+| Binary location      | `~/.local/bin/claude`, not on `PATH` in the agent shell; passed via `GANTRY_CLAUDE_BIN`.                |
 
 ## Working command line
 
