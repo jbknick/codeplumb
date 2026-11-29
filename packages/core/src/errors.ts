@@ -1,11 +1,12 @@
-/** The codes `GantryError` carries. The `team_*` codes come from talking to a team server (spec section 20). */
+/** The codes `GantryError` carries. The `team_*` codes come from talking to a team server (spec section 20); `no_default_branch` from `defaultBranch`. */
 export type GantryErrorCode =
   | "team_config"
   | "team_unauthorized"
   | "team_forbidden"
   | "team_unreachable"
   | "team_protocol"
-  | "team_rejected";
+  | "team_rejected"
+  | "no_default_branch";
 
 /** An error with a stable `code`, so a command can print one line that names it and choose its advice. */
 export class GantryError extends Error {

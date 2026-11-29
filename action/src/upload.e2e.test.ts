@@ -38,7 +38,12 @@ let fake: FakeServer;
 let proxy: Server;
 let proxyUrl: string;
 let requests = 0;
+/** Every request the proxy forwarded, with its body as text (a gzipped part is left out). */
+let seen: { method: string; url: string; body: string }[] = [];
 let data: string;
+/** A checkout with a `feat/x` branch and an `origin` that is a bare copy on disk. */
+let branchDir: string;
+let branchTip: string;
 
 const git = (cwd: string, ...args: string[]): string =>
   spawnSync("git", args, {
@@ -60,6 +65,16 @@ function startProxy(target: string): Promise<Server> {
   const t = new URL(target);
   const server = createServer((req, res) => {
     requests++;
+    const chunks: Buffer[] = [];
+    req.on("data", (b: Buffer) => chunks.push(b));
+    req.on("end", () => {
+      const gzipped = req.headers["content-encoding"] === "gzip";
+      seen.push({
+        method: req.method ?? "",
+        url: req.url ?? "",
+        body: gzipped ? "" : Buffer.concat(chunks).toString("utf8"),
+      });
+    });
     const up = request(
       { host: t.hostname, port: t.port, path: req.url, method: req.method, headers: req.headers },
       (r) => {
@@ -186,6 +201,35 @@ beforeAll(async () => {
   const feature = git(dir, "rev-parse", "HEAD");
   git(dir, "checkout", "-q", "main");
   fx = { dir, main, feature };
+
+  // A checkout shaped like a CI one: `origin` is a bare copy, and `feat/x` changes one function.
+  const bare = join(work, "remotes/fixture/pnpm-turbo.git");
+  mkdirSync(bare, { recursive: true });
+  git(bare, "init", "-q", "--bare", "-b", "main");
+  branchDir = join(work, "branch-checkout");
+  if (spawnSync("cp", ["-R", join(root, "fixtures/pnpm-turbo"), branchDir]).status !== 0) {
+    throw new Error("cannot copy the fixture");
+  }
+  git(branchDir, "init", "-q", "-b", "main");
+  git(branchDir, "config", "commit.gpgsign", "false");
+  git(branchDir, "remote", "add", "origin", bare);
+  git(branchDir, "add", "-A", "-f");
+  git(branchDir, "commit", "-q", "-m", "base");
+  git(branchDir, "checkout", "-q", "-b", "feat/x");
+  const edited = join(branchDir, "packages/utils/src/slug.ts");
+  writeFileSync(
+    edited,
+    readFileSync(edited, "utf8").replace(
+      'dashed.replace(/[^a-z0-9-]/g, "")',
+      'dashed.replace(/[^a-z0-9_-]/g, "")',
+    ),
+  );
+  git(branchDir, "add", "-A", "-f");
+  git(branchDir, "commit", "-q", "-m", "edit");
+  branchTip = git(branchDir, "rev-parse", "HEAD");
+  git(branchDir, "push", "-q", "origin", "main", "feat/x");
+  git(branchDir, "remote", "set-head", "origin", "main");
+  git(branchDir, "checkout", "-q", "main");
 }, 60_000);
 
 afterAll(() => {
@@ -199,6 +243,7 @@ beforeEach(async () => {
   proxy = await startProxy(fake.url);
   proxyUrl = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
   requests = 0;
+  seen = [];
 });
 afterEach(async () => {
   await new Promise((r) => proxy.close(r));
@@ -301,4 +346,156 @@ describe("upload step, end to end", () => {
     // the afterEach closes the proxy again; give it something to close
     proxy = createServer().listen(0, "127.0.0.1");
   }, 180_000);
+});
+
+/** The step's environment for a push or delete event of a branch, as action.yml builds it from the event. */
+const branchEnv = (over: Record<string, string>): Record<string, string> => ({
+  GANTRY_BRANCHES: "push",
+  GANTRY_DEFAULT_BRANCH: "main",
+  GITHUB_ACTOR: "maya",
+  ...over,
+});
+const pushOf = (name: string): Record<string, string> => ({
+  GANTRY_EVENT: "push",
+  GANTRY_REF_NAME: name,
+  GITHUB_REF: `refs/heads/${name}`,
+});
+const deleteOf = (name: string): Record<string, string> => ({
+  GANTRY_EVENT: "delete",
+  GANTRY_REF_TYPE: "branch",
+  GANTRY_EVENT_REF: name,
+  GANTRY_REF_NAME: "main",
+  GITHUB_REF: "refs/heads/main",
+});
+
+describe("branch change sets, end to end", () => {
+  const BRANCH_ID = `cs:branch:${REPO}:feat/x`;
+  let cli: string;
+
+  /** Runs `gantry upload ...` as the plugin ships it, with the clock frozen so two runs write the same bytes. */
+  function runCli(
+    args: string[],
+    env: Record<string, string> = {},
+  ): Promise<{ code: number; out: string; err: string }> {
+    const freeze = join(work, "freeze-time.mjs");
+    writeFileSync(
+      freeze,
+      [
+        "const Real = Date;",
+        'const fixed = Real.parse("2026-02-03T04:05:06.000Z");',
+        "globalThis.Date = class extends Real {",
+        "  constructor(...a) { if (a.length === 0) super(fixed); else super(...a); }",
+        "  static now() { return fixed; }",
+        "};",
+        "",
+      ].join("\n"),
+    );
+    return new Promise((resolve) => {
+      const child = spawn("node", [cli, "upload", ...args], {
+        cwd: branchDir,
+        env: {
+          PATH: process.env.PATH ?? "",
+          HOME: join(work, "home"),
+          NODE_OPTIONS: `--import ${freeze}`,
+          CLAUDE_PLUGIN_DATA: data,
+          GANTRY_CREDENTIALS_FILE: join(work, "no-credentials.json"),
+          GANTRY_SERVER: fake.url,
+          GANTRY_ORG: "acme",
+          GANTRY_TOKEN: TOKEN,
+          GITHUB_ACTOR: "maya",
+          ...env,
+        },
+      });
+      let out = "";
+      let err = "";
+      child.stdout.on("data", (b: Buffer) => {
+        out += b.toString("utf8");
+      });
+      child.stderr.on("data", (b: Buffer) => {
+        err += b.toString("utf8");
+      });
+      child.on("close", (code) => resolve({ code: code ?? 1, out, err }));
+    });
+  }
+
+  beforeAll(() => {
+    cli = join(home, "dist/cli.js");
+  });
+
+  it("uploads feat/x as an in-progress change set, and two runs send the same bytes", async () => {
+    const first = await runCli(["--branch", "feat/x", "--base-branch", "main"]);
+    expect(first).toMatchObject({ code: 0, err: "" });
+    const stored = fake.state.changeSets.get(BRANCH_ID);
+    expect(stored).toMatchObject({
+      id: BRANCH_ID,
+      state: "in_progress",
+      source: "branch",
+      ref: "feat/x",
+      head_ref: "feat/x",
+      base_branch: "main",
+      owner: "maya",
+      head_sha: branchTip,
+      updated_at: "2026-02-03T04:05:06.000Z",
+    });
+    expect(stored && "pr" in stored).toBe(false);
+    expect(stored?.nodes.length).toBeGreaterThan(0);
+    const second = await runCli(["--branch", "feat/x", "--base-branch", "main"]);
+    expect(second.code).toBe(0);
+    const [a, b] = [...fake.state.uploads.values()];
+    expect(a && b).toBeTruthy();
+    const bytes = (u: NonNullable<typeof a>): string =>
+      JSON.stringify({ start: u.start, parts: [...u.parts.entries()] });
+    expect(bytes(b as NonNullable<typeof b>)).toBe(bytes(a as NonNullable<typeof a>));
+    expect(first.out).not.toContain(TOKEN);
+  }, 120_000);
+
+  it("refuses the default branch with exit 2 and sends nothing", async () => {
+    const r = await runCli(["--branch", "main", "--base-branch", "main"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("the default branch uploads as the snapshot");
+    expect(requests).toBe(0);
+    // with no --base-branch the default branch comes from origin/HEAD
+    const viaHead = await runCli(["--branch", "main"]);
+    expect(viaHead.code).toBe(2);
+    expect(viaHead.err).toContain("the default branch uploads as the snapshot");
+  }, 120_000);
+
+  it("closes the change set with --close: merged is false", async () => {
+    expect((await runCli(["--branch", "feat/x", "--base-branch", "main"])).code).toBe(0);
+    const r = await runCli(["--branch", "feat/x", "--close"]);
+    expect(r).toMatchObject({ code: 0, err: "" });
+    expect(fake.state.closed).toEqual([{ id: BRANCH_ID, repo: REPO, merged: false }]);
+  }, 120_000);
+
+  it('a push event uploads the branch, and the delete event closes it with {"merged":false}', async () => {
+    const pushed = await run(branchEnv(pushOf("feat/x")), branchDir);
+    expect(pushed.code).toBe(0);
+    expect(warnings(pushed.out)).toEqual([]);
+    expect(fake.state.changeSets.get(BRANCH_ID)).toMatchObject({ state: "in_progress", owner: "maya" });
+    const deleted = await run(branchEnv(deleteOf("feat/x")), branchDir);
+    expect(deleted.code).toBe(0);
+    expect(warnings(deleted.out)).toEqual([]);
+    expect(fake.state.closed).toEqual([{ id: BRANCH_ID, repo: REPO, merged: false }]);
+    const close = seen.find((r) => r.url.endsWith("/close"));
+    expect(close?.body).toBe('{"merged":false}');
+    expect(close?.url).toContain(encodeURIComponent(BRANCH_ID));
+    expect(`${pushed.out}${deleted.out}`).not.toContain(TOKEN);
+  }, 120_000);
+
+  it("with team-branches off, a push to a branch and a delete event send nothing", async () => {
+    for (const env of [pushOf("feat/x"), deleteOf("feat/x")]) {
+      const r = await run(branchEnv({ ...env, GANTRY_BRANCHES: "off" }), branchDir);
+      expect(r.code).toBe(0);
+      expect(warnings(r.out)).toEqual([]);
+    }
+    expect(requests).toBe(0);
+  });
+
+  it("a push on a branch the checkout lacks history for is a warning and exit 0, not a failed job", async () => {
+    const r = await run(branchEnv(pushOf("feat/missing")), branchDir);
+    expect(r.code).toBe(0);
+    expect(warnings(r.out)).toHaveLength(1);
+    expect(warnings(r.out)[0]).toMatch(/^::warning title=Gantry::upload failed: \S/);
+    expect(requests).toBe(0);
+  }, 120_000);
 });

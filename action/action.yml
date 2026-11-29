@@ -42,6 +42,10 @@ inputs:
     description: "The team's CI token. Store it as a secret. Pull requests from forks never get it: they upload nothing."
     required: false
     default: ""
+  team-branches:
+    description: "Set to push to also upload each pushed branch that has no pull request as an in-progress change set, and close it when the branch is deleted. Needs team-server, team-org and team-token, a checkout with fetch-depth: 0, and the delete event in the workflow's triggers. Default off: only the default branch and pull requests upload."
+    required: false
+    default: "off"
 
 outputs:
   comment:
@@ -110,7 +114,7 @@ runs:
 
     - name: Index the checkout
       id: index
-      if: steps.install.outputs.failed == '' && github.event.action != 'closed'
+      if: steps.install.outputs.failed == '' && github.event.action != 'closed' && github.event_name != 'delete'
       shell: bash
       env:
         GANTRY_HOME: ${{ steps.install.outputs.home }}
@@ -126,7 +130,7 @@ runs:
 
     - name: Embed code vectors
       id: embed
-      if: inputs.embed == 'true' && steps.install.outputs.failed == '' && steps.index.outputs.failed == '' && github.event.action != 'closed' && (github.event.pull_request || (inputs.base != '' && inputs.head != ''))
+      if: inputs.embed == 'true' && steps.install.outputs.failed == '' && steps.index.outputs.failed == '' && github.event.action != 'closed' && github.event_name != 'delete' && (github.event.pull_request || (inputs.base != '' && inputs.head != ''))
       shell: bash
       env:
         GANTRY_HOME: ${{ steps.install.outputs.home }}
@@ -142,7 +146,7 @@ runs:
 
     - name: Comment on the pull request
       id: comment
-      if: ${{ !cancelled() && github.event.action != 'closed' && (github.event.pull_request || (inputs.base != '' && inputs.head != '')) }}
+      if: ${{ !cancelled() && github.event.action != 'closed' && github.event_name != 'delete' && (github.event.pull_request || (inputs.base != '' && inputs.head != '')) }}
       shell: bash
       env:
         GANTRY_HOME: ${{ steps.install.outputs.home }}
@@ -188,9 +192,14 @@ runs:
         GANTRY_SERVER: ${{ inputs.team-server }}
         GANTRY_ORG: ${{ inputs.team-org }}
         GANTRY_TOKEN: ${{ inputs.team-token }}
+        # Only for the pull request lookup of a pushed branch (team-branches: push); it is sent to api.github.com only.
+        GITHUB_TOKEN: ${{ github.token }}
+        GANTRY_BRANCHES: ${{ inputs.team-branches }}
         GANTRY_EVENT: ${{ github.event_name }}
         GANTRY_EVENT_ACTION: ${{ github.event.action }}
         GANTRY_REF_NAME: ${{ github.ref_name }}
+        GANTRY_REF_TYPE: ${{ github.event.ref_type }}
+        GANTRY_EVENT_REF: ${{ github.event.ref }}
         GANTRY_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         GANTRY_PR: ${{ github.event.pull_request.number }}
         GANTRY_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}

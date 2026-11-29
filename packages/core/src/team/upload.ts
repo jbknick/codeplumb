@@ -6,6 +6,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import {
   type ChangeSet,
   ChangeSetSchema,
+  changeSetIdForBranch,
   changeSetIdForPr,
   type MainSnapshot,
   MainSnapshotSchema,
@@ -30,6 +31,7 @@ import { computeImpact } from "../review/impact.js";
 import { openStore, type Store } from "../store/index.js";
 import { hasHiddenText } from "../text/untrusted.js";
 import type { SymbolKind } from "../types.js";
+import { branchStartedAt, branchTip, mergeBase } from "./branches.js";
 
 /**
  * The two payloads a team upload sends: the graph of `main` and one pull request's changed nodes with their blast
@@ -408,6 +410,8 @@ export function cutNodes(
 }
 
 export interface ChangeSetInput {
+  /** A pull request; leave it out or give `pr`. A pushed branch is a `BranchChangeSetInput`. */
+  source?: "pr";
   /** The pull request's base and head, as git refs (`reviewDiff` takes the merge base). */
   base: string;
   head: string;
@@ -423,6 +427,19 @@ export interface ChangeSetInput {
   /** The pull request's creation time (ISO); defaults to `now`. */
   created_at?: string;
   /** An ISO time; defaults to the current time in UTC. */
+  now?: string;
+}
+
+/** A pushed branch with no pull request: its name, the branch it left, and who pushed it. */
+export interface BranchChangeSetInput {
+  source: "branch";
+  /** The branch name; the local branch, else `origin/<name>`, is its tip. */
+  ref: string;
+  /** The default branch name; the diff starts at the merge base with it. */
+  base_branch: string;
+  /** The pusher's GitHub login. */
+  owner: string;
+  /** An ISO time for `updated_at`; defaults to the current time in UTC. */
   now?: string;
 }
 
@@ -496,25 +513,64 @@ export function mergeRadius(consumers: readonly ChangeConsumers[]): Radius {
 }
 
 /**
- * One pull request's change set: the changed symbol and file ids (`nodes`) and their blast radius (`radius`), from
- * `reviewDiff` and the review engine's consumers. `source` is `pr`, `state` `in_review`, `links` empty. Cuts the
- * radius to 500 entries for hops 1 to 3 and 2,500 for hop 4 and over, and `nodes` to 5,000 ids; each cut sets its
- * `*_total` field and adds a warning line. Throws when `head_ref` or `base_branch` is missing.
+ * One change set: the changed symbol and file ids (`nodes`) and their blast radius (`radius`), from `reviewDiff` and
+ * the review engine's consumers. For a pull request `source` is `pr` and `state` `in_review`; for a pushed branch
+ * (`source: "branch"`) `source` is `branch`, `state` `in_progress`, and there is no `pr` and no `title`. `links` is
+ * empty. Cuts the radius to 500 entries for hops 1 to 3 and 2,500 for hop 4 and over, and `nodes` to 5,000 ids; each cut
+ * sets its `*_total` field and adds a warning line. Throws when `head_ref` or `base_branch` is missing, or when a
+ * branch is unknown or has no merge base with its base branch.
  */
 export async function buildChangeSet(
   store: Store,
   paths: GantryPaths,
-  input: ChangeSetInput,
+  input: ChangeSetInput | BranchChangeSetInput,
   /** Cut sizes; a test lowers them. The wire values are the defaults. */
   caps: { nodes?: number; near?: number; reachable?: number } = {},
 ): Promise<BuiltChangeSet> {
-  if (typeof input.head_ref !== "string") {
-    throw new Error("buildChangeSet: head_ref (the pull request's head branch) is required");
-  }
   if (typeof input.base_branch !== "string" || input.base_branch === "") {
     throw new Error("buildChangeSet: base_branch is required");
   }
-  const diff = await reviewDiff(paths, input.base, input.head);
+  let range: { base: string; head: string };
+  let identity: {
+    id: string;
+    source: "pr" | "branch";
+    state: "in_review" | "in_progress";
+    ref: string;
+    head_ref: string;
+    created_at?: string;
+    extra: { title?: string; pr?: number };
+  };
+  if (input.source === "branch") {
+    const tip = branchTip(paths.root, input.ref);
+    if (tip === undefined) throw new Error(`unknown branch: ${input.ref}`);
+    const base = mergeBase(paths.root, input.base_branch, tip);
+    if (base === null) throw new Error(`no merge base with ${input.base_branch}`);
+    range = { base, head: tip };
+    identity = {
+      id: changeSetIdForBranch(paths.repo, input.ref),
+      source: "branch",
+      state: "in_progress",
+      ref: input.ref,
+      head_ref: input.ref,
+      created_at: branchStartedAt(paths.root, base, tip),
+      extra: {},
+    };
+  } else {
+    if (typeof input.head_ref !== "string") {
+      throw new Error("buildChangeSet: head_ref (the pull request's head branch) is required");
+    }
+    range = { base: input.base, head: input.head };
+    identity = {
+      id: changeSetIdForPr(paths.repo, input.pr),
+      source: "pr",
+      state: "in_review",
+      ref: `#${input.pr}`,
+      head_ref: input.head_ref,
+      ...(input.created_at !== undefined ? { created_at: input.created_at } : {}),
+      extra: { ...(input.title !== undefined ? { title: input.title } : {}), pr: input.pr },
+    };
+  }
+  const diff = await reviewDiff(paths, range.base, range.head);
   const impact = computeImpact(store, diff.changes, { files: diff.files.map((f) => f.path) });
   const warnings: string[] = [];
 
@@ -530,12 +586,12 @@ export async function buildChangeSet(
 
   const now = input.now ?? new Date().toISOString();
   const changeSet = parseOrThrow("change set", ChangeSetSchema, {
-    id: changeSetIdForPr(paths.repo, input.pr),
+    id: identity.id,
     repo: paths.repo,
-    source: "pr",
-    state: "in_review",
-    ref: `#${input.pr}`,
-    head_ref: input.head_ref,
+    source: identity.source,
+    state: identity.state,
+    ref: identity.ref,
+    head_ref: identity.head_ref,
     base_branch: input.base_branch,
     nodes: nodeCut.nodes,
     ...(nodeCut.nodes_total !== undefined ? { nodes_total: nodeCut.nodes_total } : {}),
@@ -543,10 +599,9 @@ export async function buildChangeSet(
     ...(cut.reachable_total !== undefined ? { reachable_total: cut.reachable_total } : {}),
     estimated: false,
     owner: input.owner,
-    ...(input.title !== undefined ? { title: input.title } : {}),
-    pr: input.pr,
-    head_sha: revParse(paths, input.head),
-    created_at: input.created_at ?? now,
+    ...identity.extra,
+    head_sha: revParse(paths, range.head),
+    created_at: identity.created_at ?? now,
     updated_at: now,
     links: [],
   });

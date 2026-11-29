@@ -1,9 +1,10 @@
 // runUpload decides what the upload step sends, from the event values in the environment. A fake `exec` records what
 // would run (arguments and environment), so every branch of the decision list is checked with no process and no network.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { runUpload, type UploadExec } from "./upload.js";
 
 const TOKEN = "gct_secret-9f3a1c";
+const GH_TOKEN = "ghs_actions-token-4e7b2d";
 const BASE = "a".repeat(40);
 const HEAD = "b".repeat(40);
 
@@ -11,6 +12,30 @@ interface Call {
   file: string;
   args: string[];
   env: NodeJS.ProcessEnv;
+}
+
+interface ApiCall {
+  url: string;
+  headers: Record<string, string>;
+}
+
+/** A fake of the GitHub API for the pull request lookup: it records each call and answers with `reply`. */
+function fakeGitHub(reply: { status?: number; body?: unknown } | "throw" | "slow" = { body: [] }) {
+  const calls: ApiCall[] = [];
+  const fetchFn = (async (input: string | URL, init?: RequestInit) => {
+    calls.push({ url: String(input), headers: { ...(init?.headers as Record<string, string>) } });
+    if (reply === "throw") throw new TypeError(`fetch failed for ${GH_TOKEN}`);
+    if (reply === "slow") {
+      // never answers; ends only when the caller's signal aborts
+      return new Promise<Response>((_resolve, reject) => {
+        const timedOut = (): void => reject(new DOMException("timed out", "TimeoutError"));
+        if (init?.signal?.aborted === true) timedOut();
+        else init?.signal?.addEventListener("abort", timedOut);
+      });
+    }
+    return new Response(JSON.stringify(reply.body ?? []), { status: reply.status ?? 200 });
+  }) as typeof fetch;
+  return { calls, fetch: fetchFn };
 }
 
 function harness(result: { code?: number; stdout?: string; stderr?: string } | "throw" = {}) {
@@ -21,7 +46,13 @@ function harness(result: { code?: number; stdout?: string; stderr?: string } | "
     if (result === "throw") throw new Error(`cannot start ${file} with ${env.GANTRY_TOKEN}`);
     return { code: result.code ?? 0, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
   };
-  return { calls, lines, deps: { exec, log: (l: string) => lines.push(l), cwd: "/work" } };
+  const github = fakeGitHub();
+  return {
+    calls,
+    lines,
+    github,
+    deps: { exec, log: (l: string) => lines.push(l), cwd: "/work", fetch: github.fetch },
+  };
 }
 
 const base: NodeJS.ProcessEnv = {
@@ -223,5 +254,220 @@ describe("runUpload", () => {
       await runUpload(env, h.deps);
       expect(h.lines.join("\n")).not.toContain(TOKEN);
     }
+  });
+});
+
+describe("runUpload: pushed branches (team-branches: push)", () => {
+  const branchPush = (over: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv =>
+    push({
+      GANTRY_BRANCHES: "push",
+      GANTRY_REF_NAME: "feat/x",
+      GITHUB_REF: "refs/heads/feat/x",
+      GITHUB_TOKEN: GH_TOKEN,
+      ...over,
+    });
+  const deleted = (over: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
+    ...base,
+    GANTRY_BRANCHES: "push",
+    GANTRY_EVENT: "delete",
+    GANTRY_REF_TYPE: "branch",
+    GANTRY_EVENT_REF: "feat/x",
+    GANTRY_REF_NAME: "main",
+    GANTRY_DEFAULT_BRANCH: "main",
+    GITHUB_REF: "refs/heads/main",
+    GITHUB_TOKEN: GH_TOKEN,
+    ...over,
+  });
+
+  it("uploads a push to another branch with --branch and --base-branch", async () => {
+    const h = harness();
+    const r = await runUpload(branchPush(), h.deps);
+    expect(r.outcome).toBe("uploaded");
+    expect(h.calls).toHaveLength(1);
+    expect(h.calls[0]?.file).toBe("/gantry/bin/gantry");
+    expect(h.calls[0]?.args).toEqual(["upload", "--branch", "feat/x", "--base-branch", "main"]);
+  });
+
+  it("still uploads the default branch as the snapshot when team-branches is push", async () => {
+    const h = harness();
+    await runUpload(push({ GANTRY_BRANCHES: "push", GITHUB_TOKEN: GH_TOKEN }), h.deps);
+    expect(h.calls.map((c) => c.args)).toEqual([["upload", "--force-main"]]);
+    expect(h.github.calls).toEqual([]);
+  });
+
+  it("looks for an open pull request with one call to api.github.com, with the token in the header only", async () => {
+    const h = harness();
+    await runUpload(branchPush(), h.deps);
+    expect(h.github.calls).toHaveLength(1);
+    expect(h.github.calls[0]?.url).toBe(
+      "https://api.github.com/repos/acme/repo/pulls?head=acme:feat%2Fx&state=open",
+    );
+    expect(h.github.calls[0]?.headers.Authorization).toBe(`Bearer ${GH_TOKEN}`);
+    expect(h.github.calls[0]?.url).not.toContain(GH_TOKEN);
+  });
+
+  it("skips a branch that has an open pull request: the pull request's change set covers it", async () => {
+    const h = harness();
+    h.deps.fetch = fakeGitHub({ body: [{ number: 12 }] }).fetch;
+    const r = await runUpload(branchPush(), h.deps);
+    expect(r.outcome).toBe("skipped");
+    expect(h.calls).toEqual([]);
+    expect(h.lines).toEqual(["upload skipped: branch feat/x has an open pull request"]);
+  });
+
+  it.each([
+    ["the call throws", "throw" as const],
+    ["the API answers 500", { status: 500, body: { message: "boom" } }],
+    ["the API answers 403", { status: 403, body: { message: "forbidden" } }],
+    ["the answer is not a list", { body: { message: "odd" } }],
+  ])("uploads the branch anyway when %s", async (_name, reply) => {
+    const h = harness();
+    h.deps.fetch = fakeGitHub(reply).fetch;
+    const r = await runUpload(branchPush(), h.deps);
+    expect(r.outcome).toBe("uploaded");
+    expect(h.calls.map((c) => c.args)).toEqual([["upload", "--branch", "feat/x", "--base-branch", "main"]]);
+    expect(h.lines.join("\n")).not.toContain(GH_TOKEN);
+  });
+
+  it("uploads the branch anyway when the call is cut off after its time limit", async () => {
+    const h = harness();
+    h.deps.fetch = fakeGitHub("slow").fetch;
+    const limit = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => AbortSignal.abort());
+    try {
+      expect((await runUpload(branchPush(), h.deps)).outcome).toBe("uploaded");
+    } finally {
+      limit.mockRestore();
+    }
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it("makes no call and uploads when there is no GitHub token", async () => {
+    const h = harness();
+    await runUpload(branchPush({ GITHUB_TOKEN: "" }), h.deps);
+    expect(h.github.calls).toEqual([]);
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it("with team-branches off or unset, logs the existing line and runs and calls nothing", async () => {
+    for (const GANTRY_BRANCHES of ["off", "", "pull", "PUSH"]) {
+      const h = harness();
+      const r = await runUpload(branchPush({ GANTRY_BRANCHES }), h.deps);
+      expect(r.outcome).toBe("skipped");
+      expect(h.calls).toEqual([]);
+      expect(h.github.calls).toEqual([]);
+      expect(h.lines).toEqual(["upload skipped: push to feat/x is not the default branch (main)"]);
+    }
+  });
+
+  it("with team-branches off, a delete event logs the existing line and runs nothing", async () => {
+    const h = harness();
+    const r = await runUpload(deleted({ GANTRY_BRANCHES: "off" }), h.deps);
+    expect(r.outcome).toBe("skipped");
+    expect(h.calls).toEqual([]);
+    expect(h.lines).toEqual(["upload skipped: event delete does not upload"]);
+  });
+
+  it("closes the change set of a deleted branch with --branch <name> --close", async () => {
+    const h = harness();
+    const r = await runUpload(deleted(), h.deps);
+    expect(r.outcome).toBe("uploaded");
+    expect(h.calls).toHaveLength(1);
+    expect(h.calls[0]?.args).toEqual(["upload", "--branch", "feat/x", "--close"]);
+    expect(h.github.calls).toEqual([]);
+  });
+
+  it("does not close for a deleted tag", async () => {
+    const h = harness();
+    const r = await runUpload(deleted({ GANTRY_REF_TYPE: "tag", GANTRY_EVENT_REF: "v1.0.0" }), h.deps);
+    expect(r.outcome).toBe("skipped");
+    expect(h.calls).toEqual([]);
+  });
+
+  it("warns, runs nothing, when a delete event names no branch", async () => {
+    const h = harness();
+    await runUpload(deleted({ GANTRY_EVENT_REF: "" }), h.deps);
+    expect(h.calls).toEqual([]);
+    expect(h.lines).toHaveLength(1);
+    expect(h.lines[0]).toMatch(/^::warning title=Gantry::upload failed: /);
+  });
+
+  it("does not upload a pushed tag or a push when the default branch is unknown", async () => {
+    for (const env of [
+      branchPush({ GITHUB_REF: "refs/tags/v1", GANTRY_REF_NAME: "v1" }),
+      branchPush({ GANTRY_DEFAULT_BRANCH: "" }),
+    ]) {
+      const h = harness();
+      const r = await runUpload(env, h.deps);
+      expect(r.outcome).toBe("skipped");
+      expect(h.calls).toEqual([]);
+    }
+  });
+
+  it("skips a branch push when the index failed, before any call", async () => {
+    const h = harness();
+    await runUpload(branchPush({ GANTRY_INDEX_FAILED: "gantry init failed (exit 1)" }), h.deps);
+    expect(h.calls).toEqual([]);
+    expect(h.github.calls).toEqual([]);
+    expect(h.lines).toEqual(["upload skipped: the index failed"]);
+  });
+
+  it("uploads nothing for a run with no team token (a fork has none), whatever the event", async () => {
+    for (const env of [branchPush({ GANTRY_TOKEN: "" }), deleted({ GANTRY_TOKEN: "" })]) {
+      const h = harness();
+      const r = await runUpload(env, h.deps);
+      expect(r.outcome).toBe("skipped");
+      expect(h.calls).toEqual([]);
+      expect(h.github.calls).toEqual([]);
+      expect(h.lines).toEqual(["upload skipped: no team token"]);
+    }
+  });
+
+  it("still uploads nothing for a pull request from a fork when team-branches is push", async () => {
+    const h = harness();
+    await runUpload(pr("opened", { GANTRY_BRANCHES: "push", GANTRY_HEAD_REPO: "other/repo" }), h.deps);
+    expect(h.calls).toEqual([]);
+    expect(h.lines).toEqual(["fork: upload skipped"]);
+  });
+
+  it("gives the CLI the team settings, not the GitHub token, and never logs either token", async () => {
+    const h = harness({
+      code: 1,
+      stdout: `sent with ${GH_TOKEN} and ${TOKEN}\n`,
+      stderr: `bad ${GH_TOKEN} ${TOKEN}\n`,
+    });
+    for (const env of [branchPush(), deleted()]) {
+      await runUpload(env, h.deps);
+    }
+    expect(h.calls).toHaveLength(2);
+    for (const call of h.calls) {
+      expect(call.env).toMatchObject({ GANTRY_SERVER: "https://team.example.test", GANTRY_TOKEN: TOKEN });
+      expect(call.env.GITHUB_TOKEN).toBeUndefined();
+      expect(call.args.join(" ")).not.toContain(GH_TOKEN);
+      expect(call.args.join(" ")).not.toContain(TOKEN);
+    }
+    const logged = h.lines.join("\n");
+    expect(logged).not.toContain(GH_TOKEN);
+    expect(logged).not.toContain(TOKEN);
+  });
+
+  it("sends the GitHub token to api.github.com only", async () => {
+    const h = harness();
+    const hosts = new Set<string>();
+    h.deps.fetch = (async (input: string | URL) => {
+      hosts.add(new URL(String(input)).host);
+      return new Response("[]", { status: 200 });
+    }) as typeof fetch;
+    await runUpload(branchPush({ GITHUB_REPOSITORY: "acme/repo" }), h.deps);
+    expect([...hosts]).toEqual(["api.github.com"]);
+    // A repository value that could change the host is not used for the call.
+    for (const GITHUB_REPOSITORY of ["evil.test/x/../..", "a/b/c", "a b/c", "../x"]) {
+      const g = harness();
+      g.deps.fetch = (async (input: string | URL) => {
+        hosts.add(new URL(String(input)).host);
+        return new Response("[]", { status: 200 });
+      }) as typeof fetch;
+      await runUpload(branchPush({ GITHUB_REPOSITORY }), g.deps);
+    }
+    expect([...hosts]).toEqual(["api.github.com"]);
   });
 });

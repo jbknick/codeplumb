@@ -48,6 +48,7 @@ Pin `actions/checkout` and this Action by commit SHA if your organization requir
 | `team-server` | no | URL of your team server. With `team-org` and `team-token` set, the Action also uploads (see "Uploading to a team server"). Default empty: nothing is uploaded. |
 | `team-org` | no | Your organization's slug on the team server. Default empty. |
 | `team-token` | no | The team's CI token. Store it as a secret. Default empty. A pull request from a fork never gets it. |
+| `team-branches` | no | `push` also uploads each pushed branch that has no pull request as an in-progress change set, and closes it when the branch is deleted (see "Pushed branches"). Default `off`. |
 
 Outputs: `comment` (`created`, `updated`, or `summary` when the review went to the job summary) and `comment-url`.
 
@@ -73,7 +74,8 @@ Uploading is opt-in. With `team-server`, `team-org` and `team-token` all set, a 
 | Event                                              | What happens                                                                                                                                                                                               |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `push` to the default branch                       | uploads the graph of that branch (`gantry upload --force-main`)                                                                                                                                            |
-| `push` to another branch                           | `upload skipped: push to <branch> is not the default branch (<default>)`                                                                                                                                   |
+| `push` to another branch                           | `upload skipped: push to <branch> is not the default branch (<default>)`, unless `team-branches` is `push` (see "Pushed branches")                                                                         |
+| `delete` of a branch                               | with `team-branches: push`, closes that branch's change set (`gantry upload --branch <name> --close`); the index, embed and comment steps are skipped                                                      |
 | `pull_request` `opened`, `synchronize`, `reopened` | uploads that pull request's change set (`gantry upload --pr <n> --base <sha> --head <sha>`)                                                                                                                |
 | `pull_request` `closed`                            | tells the server the pull request closed, and whether it was merged (`--close`, with `--merged` when it was); the index, embed and comment steps are skipped, so a close costs the install and one request |
 | `pull_request` from a fork                         | `fork: upload skipped`: nothing is sent, and the token is not used                                                                                                                                         |
@@ -113,6 +115,23 @@ jobs:
 The upload step first ships in v0.3.0; an earlier version installs fine but skips the upload with a warning.
 
 Use the `pull_request` event, not `pull_request_target`: a fork's run must not get the secrets, and GitHub does not pass them to a `pull_request` run from a fork, so the three inputs are empty there as well.
+
+## Pushed branches
+
+A teammate can push a branch for days before a pull request exists. With `team-branches: push` (default `off`), a push to any branch other than the default uploads that branch as an in-progress change set: the symbols and files it changes since it left the default branch, and the blast radius of those changes, the same as for a pull request. No function body, signature or source text is sent. When the branch has an open pull request the push uploads nothing (`upload skipped: branch <branch> has an open pull request`), because the pull request's change set covers it; the Action asks GitHub once for that, with `github.token`, and uploads the branch anyway if the question cannot be answered. Deleting the branch closes its change set. The data is as of the push.
+
+The workflow needs three changes from the one above: trigger on every branch and on `delete`, check out with `fetch-depth: 0` (the diff starts at the merge base with the default branch, so the whole history must be there; the Action stops with `no merge base` otherwise), and set the input. Nothing is uploaded from a fork, or when `team-token` is empty.
+
+```yaml
+on:
+  push:
+  delete:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+# ... as above, with the checkout at `fetch-depth: 0` and, in the Action's `with:`
+#   team-branches: push
+```
 
 ## Team boundaries in the comment
 

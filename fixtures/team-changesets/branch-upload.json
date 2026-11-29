@@ -1,0 +1,43 @@
+{
+  "begin": {
+    "counts": {
+      "nodes": 2,
+      "radius": 1
+    },
+    "kind": "change_set"
+  },
+  "parts": [
+    [
+      {
+        "t": "c",
+        "id": "cs:branch:fixture/pnpm-turbo:feat/slug-edit",
+        "source": "branch",
+        "state": "in_progress",
+        "ref": "feat/slug-edit",
+        "head_ref": "feat/slug-edit",
+        "base_branch": "main",
+        "estimated": false,
+        "owner": "maya",
+        "head_sha": "8da8fbd8f25515602bfb04e5716d26dcf0b2e255",
+        "created_at": "2026-01-01T00:00:00.000Z",
+        "updated_at": "2026-01-02T03:04:05.000Z",
+        "links": []
+      },
+      {
+        "t": "n",
+        "id": "file:fixture/pnpm-turbo:packages/utils/src/slug.ts"
+      },
+      {
+        "t": "n",
+        "id": "sym:fixture/pnpm-turbo:packages/utils/src/slug.ts#slugify"
+      },
+      {
+        "t": "r",
+        "id": "sym:fixture/pnpm-turbo:packages/utils/src/slug.ts#SLUG_VERSION",
+        "hop": 1,
+        "tier": "direct",
+        "via_hub": false
+      }
+    ]
+  ]
+}

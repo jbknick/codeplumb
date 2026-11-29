@@ -1,9 +1,11 @@
 // The upload step of the Action. It runs after the index and the comment steps of action.yml and sends what a team
 // server needs: the graph of the default branch after a push, a pull request's change set on its events, a close call
 // when the pull request closes. It decides from the event values in the environment, runs the installed CLI
-// (`gantry upload`) and nothing else. A pull request from a fork uploads nothing. It fails open: an upload that does not
-// work is one warning line, never a failed job. The team token is only ever passed to the CLI through the child's
-// environment; it is never part of an argument or of a log line.
+// (`gantry upload`) and nothing else. A pull request from a fork uploads nothing. With `team-branches: push` a push to
+// another branch uploads that branch as an in-progress change set (unless it has an open pull request, which one call
+// to the GitHub API settles), and deleting the branch closes it. It fails open: an upload that does not work is one
+// warning line, never a failed job. The team token is only ever passed to the CLI through the child's environment;
+// it is never part of an argument or of a log line. The GitHub token goes to api.github.com and nowhere else.
 import { spawn } from "node:child_process";
 import type { ExecResult } from "./run.js";
 
@@ -17,6 +19,8 @@ export type UploadExec = (
 
 export interface UploadDeps {
   exec?: UploadExec;
+  /** For the one pull request lookup; defaults to the global `fetch`. */
+  fetch?: typeof fetch;
   log?: (line: string) => void;
   cwd?: string;
 }
@@ -40,6 +44,9 @@ export const defaultUploadExec: UploadExec = (file, args, cwd, env) =>
   });
 
 const PR_RE = /^[1-9]\d{0,8}$/;
+const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+/** The lookup is a courtesy: a slow answer is the same as no answer, and the branch is uploaded. */
+const LOOKUP_TIMEOUT_MS = 10_000;
 const SHA_RE = /^[0-9a-f]{40}$/;
 
 export interface UploadResult {
@@ -61,12 +68,48 @@ const CHILD_NAMES = [
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
+/**
+ * Whether the branch has an open pull request: one call to `GET /repos/<repo>/pulls?head=<owner>:<branch>&state=open`
+ * with the GitHub token. Any failure (no token, no answer, a status other than 200, a body that is not a list) is
+ * `false`, so the branch is uploaded anyway. The token goes to api.github.com only: the URL is built here from a
+ * checked `owner/name`, never from the environment.
+ */
+async function hasOpenPullRequest(
+  env: NodeJS.ProcessEnv,
+  branch: string,
+  doFetch: typeof fetch,
+  githubToken: string,
+): Promise<boolean> {
+  const repo = (env.GITHUB_REPOSITORY ?? "").trim();
+  if (githubToken === "" || !REPO_RE.test(repo)) return false;
+  const owner = repo.slice(0, repo.indexOf("/"));
+  const url = `https://api.github.com/repos/${repo}/pulls?head=${encodeURIComponent(owner)}:${encodeURIComponent(branch)}&state=open`;
+  try {
+    const res = await doFetch(url, {
+      headers: {
+        Authorization: `Bearer ${githubToken}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "gantry-action",
+      },
+      signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
+    });
+    if (res.status !== 200) return false;
+    const body: unknown = await res.json();
+    return Array.isArray(body) && body.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 export async function runUpload(env: NodeJS.ProcessEnv, deps: UploadDeps = {}): Promise<UploadResult> {
   const exec = deps.exec ?? defaultUploadExec;
   const log = deps.log ?? ((line: string) => console.log(line));
   const cwd = deps.cwd ?? process.cwd();
   const token = env.GANTRY_TOKEN ?? "";
-  const scrub = (text: string): string => (token === "" ? text : text.split(token).join("***"));
+  const githubToken = (env.GITHUB_TOKEN ?? "").trim();
+  const scrub = (text: string): string =>
+    [token, githubToken].reduce((t, secret) => (secret === "" ? t : t.split(secret).join("***")), text);
   const say = (line: string): void => log(scrub(line));
   const val = (name: string): string => (env[name] ?? "").trim();
   const warn = (reason: string): UploadResult => {
@@ -110,14 +153,38 @@ export async function runUpload(env: NodeJS.ProcessEnv, deps: UploadDeps = {}): 
         return skip(`upload skipped: pull request action ${action} does not upload`);
       }
     } else if (event === "push") {
-      // 2. Only the default branch; origin/HEAD is usually unset in CI, so the Action checks from the event.
+      // 2. The default branch uploads as the snapshot; origin/HEAD is usually unset in CI, so the Action checks from
+      //    the event. Another branch uploads as an in-progress change set only with `team-branches: push`.
       const branch = val("GANTRY_REF_NAME");
       const def = val("GANTRY_DEFAULT_BRANCH");
-      if (branch === "" || branch !== def || !val("GITHUB_REF").startsWith("refs/heads/")) {
+      const isBranch = val("GITHUB_REF").startsWith("refs/heads/");
+      const branchUpload =
+        val("GANTRY_BRANCHES") === "push" && branch !== "" && def !== "" && branch !== def && isBranch;
+      if (!branchUpload && (branch === "" || branch !== def || !isBranch)) {
         return skip(`upload skipped: push to ${branch} is not the default branch (${def})`);
       }
       if (val("GANTRY_INDEX_FAILED") !== "") return skip("upload skipped: the index failed");
-      args = ["upload", "--force-main"];
+      if (branchUpload) {
+        // A run with no team token (a fork's run has none) sends nothing.
+        if (token === "") return skip("upload skipped: no team token");
+        // 2a. A pull request for the branch has its own change set, which covers it.
+        if (await hasOpenPullRequest(env, branch, deps.fetch ?? fetch, githubToken)) {
+          return skip(`upload skipped: branch ${branch} has an open pull request`);
+        }
+        args = ["upload", "--branch", branch, "--base-branch", def];
+      } else {
+        args = ["upload", "--force-main"];
+      }
+    } else if (
+      event === "delete" &&
+      val("GANTRY_BRANCHES") === "push" &&
+      val("GANTRY_REF_TYPE") === "branch"
+    ) {
+      // 2b. A deleted branch closes its change set. Nothing was indexed, and no checkout of the branch exists.
+      const ref = val("GANTRY_EVENT_REF");
+      if (token === "") return skip("upload skipped: no team token");
+      if (ref === "") return warn("the delete event names no branch");
+      args = ["upload", "--branch", ref, "--close"];
     } else {
       // 5.
       return skip(`upload skipped: event ${event} does not upload`);
@@ -127,6 +194,8 @@ export async function runUpload(env: NodeJS.ProcessEnv, deps: UploadDeps = {}): 
     if (home === "") return warn("GANTRY_HOME is not set");
     const childEnv: NodeJS.ProcessEnv = { ...env };
     for (const name of CHILD_NAMES) if (env[name] !== undefined) childEnv[name] = env[name];
+    // The CLI talks to the team server only; the GitHub token has no use there.
+    delete childEnv.GITHUB_TOKEN;
     const r = await exec(`${home}/bin/gantry`, args, cwd, childEnv);
     for (const line of r.stdout.split("\n")) if (line.trim() !== "") say(`gantry-upload: ${line.trim()}`);
     if (r.code === 0) return { outcome: "uploaded" };

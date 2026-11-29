@@ -87,9 +87,11 @@ describe("action.yml", () => {
     expect([...s.env.keys()].sort()).toEqual(
       [
         "CLAUDE_PLUGIN_DATA",
+        "GANTRY_BRANCHES",
         "GANTRY_DEFAULT_BRANCH",
         "GANTRY_EVENT",
         "GANTRY_EVENT_ACTION",
+        "GANTRY_EVENT_REF",
         "GANTRY_HEAD_REPO",
         "GANTRY_HOME",
         "GANTRY_INDEX_FAILED",
@@ -104,8 +106,10 @@ describe("action.yml", () => {
         "GANTRY_PR_OWNER",
         "GANTRY_PR_TITLE",
         "GANTRY_REF_NAME",
+        "GANTRY_REF_TYPE",
         "GANTRY_SERVER",
         "GANTRY_TOKEN",
+        "GITHUB_TOKEN",
       ].sort(),
     );
     expect(s.env.get("GANTRY_SERVER")).toBe(expr("inputs.team-server"));
@@ -113,8 +117,29 @@ describe("action.yml", () => {
     expect(s.env.get("GANTRY_TOKEN")).toBe(expr("inputs.team-token"));
     expect(s.env.get("GANTRY_INDEX_FAILED")).toBe(expr("steps.index.outputs.failed"));
     expect(s.env.get("GANTRY_PR_MERGED")).toBe(expr("github.event.pull_request.merged"));
+    expect(s.env.get("GANTRY_BRANCHES")).toBe(expr("inputs.team-branches"));
+    expect(s.env.get("GITHUB_TOKEN")).toBe(expr("github.token"));
+    expect(s.env.get("GANTRY_REF_TYPE")).toBe(expr("github.event.ref_type"));
+    expect(s.env.get("GANTRY_EVENT_REF")).toBe(expr("github.event.ref"));
     expect(uploadScript()).toContain('node "$GANTRY_HOME/dist/upload.js"');
     expect(uploadScript()).not.toContain(expr("").slice(0, 3));
+  });
+
+  it("has one team-branches input, off by default", () => {
+    expect(yml.match(/^ {2}team-branches:/gm)).toHaveLength(1);
+    const at = yml.indexOf("\n  team-branches:\n");
+    const block = yml.slice(at, yml.indexOf("\n\n", at));
+    expect(block).toContain("required: false");
+    expect(block).toContain('default: "off"');
+  });
+
+  it("skips the index, embed and comment steps on a delete event, and the install and upload steps stay", () => {
+    for (const id of ["index", "embed", "comment"]) {
+      expect(step(id).if, id).toContain("github.event_name != 'delete'");
+    }
+    expect(yml.match(/github\.event_name != 'delete'/g)).toHaveLength(3);
+    expect(step("install").if).toBe("");
+    expect(step("upload").if).not.toContain("delete");
   });
 
   it("keeps the GitHub token in the comment step's GANTRY_TOKEN", () => {
@@ -164,6 +189,11 @@ describe("action.yml", () => {
       // every step that runs on a push is one that cannot fail the job: the comment script, which throws without a
       // pull request to review, is not among them
       expect(got.filter((id) => !["install", "index", "upload"].includes(id))).toEqual(["Set up Node 26"]);
+    });
+
+    it("a delete event runs install and upload only: there is nothing to index or comment on", () => {
+      const got = ran({ "github.event_name": "delete", "inputs.embed": "true" });
+      expect(got).toEqual(["Set up Node 26", "install", "upload"]);
     });
 
     it("a push with embed set still skips the embed step, which only serves the comment", () => {

@@ -1,14 +1,18 @@
 import { spawnSync } from "node:child_process";
 import { gunzipSync } from "node:zlib";
 import {
+  branchTip,
   buildChangeSet,
   buildMainSnapshotOfHead,
   type DryRunPayload,
+  defaultBranch,
   ensureDataDir,
   GantryError,
   type GantryPaths,
   loadConfig,
+  mergeBase,
   openStore,
+  readCredential,
   rebuildIndex,
   resetStaleStore,
   resolveTeamSettings,
@@ -22,11 +26,13 @@ import {
 import {
   assertNoSource,
   CloseRequestSchema,
+  changeSetIdForBranch,
   changeSetIdForPr,
   DEFAULT_PART_LIMITS,
   DescriptionsRequestSchema,
   type PartLimits,
   type PartRecord,
+  RepoSchema,
   splitIntoParts,
   UploadRefused,
   type UploadStart,
@@ -147,6 +153,8 @@ export interface UploadContext {
 }
 
 export interface UploadOptions {
+  /** `--branch [name]`: a branch with no pull request; `true` when the flag has no name (the current branch). */
+  branch?: string | true;
   pr?: string;
   base?: string;
   head?: string;
@@ -187,6 +195,55 @@ function branchState(root: string): "default" | "other" | "unknown" {
   if (remoteHead === undefined || current === undefined) return "unknown";
   const defaultBranch = remoteHead.startsWith("origin/") ? remoteHead.slice("origin/".length) : remoteHead;
   return current === defaultBranch ? "default" : "other";
+}
+
+/** What a branch upload is built from: the branch, the default branch it left, and who pushed it. */
+interface BranchArgs {
+  name: string;
+  base: string;
+  owner: string;
+}
+
+/** The branch the checkout is on, or undefined on a detached head. */
+const currentBranch = (root: string): string | undefined => git(root, ["symbolic-ref", "--short", "HEAD"]);
+
+/**
+ * The checks that come before a branch upload, in order. Returns the arguments, or the usage line (exit 2) of the first
+ * check that fails. `credentialServer` is the server whose signed-in user may name the owner; a dry run gives none.
+ */
+function branchArgs(
+  ctx: UploadContext,
+  opts: UploadOptions,
+  credentialServer: string | undefined,
+): BranchArgs | string {
+  const root = ctx.paths.root;
+  const name = opts.branch === true ? currentBranch(root) : opts.branch;
+  if (name === undefined || name === "") return "no branch name: pass --branch <name>";
+  let base: string;
+  try {
+    base = defaultBranch(root, opts.baseBranch === "" ? undefined : opts.baseBranch);
+  } catch (err) {
+    if (err instanceof GantryError && err.code === "no_default_branch") return err.message;
+    throw err;
+  }
+  if (name === base) return "the default branch uploads as the snapshot";
+  const actor = pick(undefined, ctx.env, "GITHUB_ACTOR");
+  const owner =
+    actor ?? (credentialServer === undefined ? undefined : readCredential(credentialServer, ctx.env)?.user);
+  if (owner === undefined || owner === "") return "no owner: run gantry team login or set GITHUB_ACTOR";
+  const tip = branchTip(root, name);
+  if (tip === undefined) return `unknown branch ${name}: it is neither a local branch nor origin/${name}`;
+  if (mergeBase(root, base, tip) === null) {
+    return `no merge base with ${base}: fetch more history (for example actions/checkout with fetch-depth: 0)`;
+  }
+  return { name, base, owner };
+}
+
+/** The repo a branch close names: `GITHUB_REPOSITORY` when set (a delete event has no checkout of the branch), else `origin`. */
+function closeRepo(ctx: UploadContext): string | undefined {
+  const fromEnv = pick(undefined, ctx.env, "GITHUB_REPOSITORY");
+  if (fromEnv === undefined) return ctx.paths.repo;
+  return RepoSchema.safeParse(fromEnv).success ? fromEnv : undefined;
 }
 
 const seconds = (ms: number): number => Math.round(ms / 100) / 10;
@@ -231,7 +288,12 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
   if (!(timeoutS > 0) || !Number.isFinite(timeoutS))
     return usage("--timeout must be a number of seconds above 0");
   if (opts.merged === true && opts.close !== true) return usage("--merged only applies to --close");
-  if (opts.close === true && (pr === undefined || (opts.head ?? "") === "")) {
+  const branchMode = opts.branch !== undefined;
+  if (branchMode && (pr !== undefined || opts.descriptions === true || opts.forceMain === true)) {
+    return usage("--branch cannot be combined with --pr, --descriptions or --force-main");
+  }
+  if (branchMode && opts.merged === true) return usage("--merged does not apply to --branch");
+  if (!branchMode && opts.close === true && (pr === undefined || (opts.head ?? "") === "")) {
     return usage("--close needs --pr and --head");
   }
   const owner = pick(opts.owner, ctx.env, "GANTRY_PR_OWNER");
@@ -266,7 +328,7 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
   // The clock for "done in" and --timeout: it restarts just before the begin request, so local work is not counted.
   let started = now();
   const kind: "main" | "change_set" | "close" =
-    opts.close === true ? "close" : pr === undefined ? "main" : "change_set";
+    opts.close === true ? "close" : pr === undefined && !branchMode ? "main" : "change_set";
   let emitted = false;
   const result = (status: string, uploadId?: string, error?: string): void => {
     if (opts.json !== true || emitted) return;
@@ -313,6 +375,27 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
       ...(ctx.fetch === undefined ? {} : { fetch: ctx.fetch }),
     });
 
+    // 3a. A branch close sends no graph and needs no checkout of the branch (it may be deleted).
+    if (opts.close === true && branchMode) {
+      const name = opts.branch === true ? currentBranch(ctx.paths.root) : opts.branch;
+      if (name === undefined || name === "") return usage("no branch name: pass --branch <name>");
+      const closeTo = closeRepo(ctx);
+      if (closeTo === undefined) return usage("GITHUB_REPOSITORY is not of the form owner/name");
+      const answer = await client.closeChangeSet(
+        closeTo,
+        changeSetIdForBranch(closeTo, name),
+        serialiseBody("close", { merged: false }),
+      );
+      if (answer.closed) {
+        result("closed");
+        progress(`Closed ${closeTo} branch ${name}.`);
+      } else {
+        result("done");
+        progress(`Nothing to close for ${closeTo} branch ${name}.`);
+      }
+      return EXIT_OK;
+    }
+
     // 3. A close sends no graph.
     if (opts.close === true) {
       const n = pr as number;
@@ -334,8 +417,16 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
       return EXIT_OK;
     }
 
+    // 4a. A branch upload: the checks that need nothing from the network come first.
+    let branch: BranchArgs | undefined;
+    if (branchMode) {
+      const checked = branchArgs(ctx, opts, target.server);
+      if (typeof checked === "string") return usage(checked);
+      branch = checked;
+    }
+
     // 4. A main snapshot only from the default branch.
-    if (pr === undefined && opts.forceMain !== true) {
+    if (pr === undefined && !branchMode && opts.forceMain !== true) {
       const state = branchState(ctx.paths.root);
       if (state === "unknown") {
         return refuse(
@@ -355,6 +446,7 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
       owner,
       headRef,
       baseBranch,
+      branch,
     });
     for (const w of new Set(warnings)) ctx.err(`${w}\n`);
 
@@ -421,6 +513,8 @@ interface PrArgs {
   owner: string | undefined;
   headRef: string | undefined;
   baseBranch: string | undefined;
+  /** Set for `--branch`: what the change set of a pushed branch is built from. */
+  branch?: BranchArgs | undefined;
 }
 
 interface LoadedRecords {
@@ -434,7 +528,7 @@ interface LoadedRecords {
 /** The records of a main snapshot or a change set, from the index by the payload builders. The one place they are built. */
 async function loadRecords(ctx: UploadContext, opts: UploadOptions, a: PrArgs): Promise<LoadedRecords> {
   const repo = ctx.paths.repo;
-  if (a.pr === undefined) {
+  if (a.pr === undefined && a.branch === undefined) {
     // The main snapshot never comes from the user's own index: it is built from a fresh index of HEAD.
     const built = await buildMainSnapshotOfHead(ctx.paths);
     const sha = built.snapshot.sha;
@@ -451,12 +545,30 @@ async function loadRecords(ctx: UploadContext, opts: UploadOptions, a: PrArgs): 
   await rebuildIndex(ctx.paths);
   const store = openStore(ctx.paths.dbPath, { overlayPath: ctx.paths.overlayPath, repo });
   try {
+    if (a.branch !== undefined) {
+      // `updated_at` is the client's clock; a test moves it with `ctx.now`.
+      const now = new Date((ctx.now ?? Date.now)()).toISOString();
+      const built = await buildChangeSet(store, ctx.paths, {
+        source: "branch",
+        ref: a.branch.name,
+        base_branch: a.branch.base,
+        owner: a.branch.owner,
+        now,
+      });
+      return {
+        records: teamChangeSetRecords(built.changeSet),
+        warnings: built.warnings,
+        sha: undefined,
+        targetId: built.changeSet.id,
+        announce: `Uploading change set for ${repo} branch ${a.branch.name}...`,
+      };
+    }
     const title = pick(opts.title, ctx.env, "GANTRY_PR_TITLE");
     const createdAt = pick(opts.createdAt, ctx.env, "GANTRY_PR_CREATED_AT");
     const built = await buildChangeSet(store, ctx.paths, {
       base: a.base as string,
       head: a.head as string,
-      pr: a.pr,
+      pr: a.pr as number,
       owner: a.owner as string,
       head_ref: a.headRef as string,
       base_branch: a.baseBranch as string,
@@ -531,6 +643,12 @@ async function runDryRun(ctx: UploadContext, opts: UploadOptions, a: PrArgs): Pr
       return finish();
     }
 
+    if (opts.close === true && opts.branch !== undefined) {
+      const body = serialiseBody("close", { merged: false });
+      ctx.out(opts.summary === true ? summary({ kind: "close", body }) : `${body}\n`);
+      return finish();
+    }
+
     if (opts.close === true) {
       const sha = resolveSha(ctx.paths.root, a.head as string);
       if (sha === undefined) {
@@ -542,9 +660,19 @@ async function runDryRun(ctx: UploadContext, opts: UploadOptions, a: PrArgs): Pr
       return finish();
     }
 
-    const { records, warnings, sha } = await loadRecords(ctx, opts, a);
+    let args = a;
+    if (opts.branch !== undefined) {
+      // A dry run reads no credentials file, so the owner can only come from GITHUB_ACTOR.
+      const checked = branchArgs(ctx, opts, undefined);
+      if (typeof checked === "string") {
+        ctx.err(`${checked}\n`);
+        return EXIT_USAGE;
+      }
+      args = { ...a, branch: checked };
+    }
+    const { records, warnings, sha } = await loadRecords(ctx, opts, args);
     for (const w of new Set(warnings)) ctx.err(`${w}\n`);
-    const kind = a.pr === undefined ? "main" : "change_set";
+    const kind = a.pr === undefined && opts.branch === undefined ? "main" : "change_set";
     const { start, parts } = buildUploadParts(records, DEFAULT_PART_LIMITS, sha);
     if (parts.length === 0) {
       ctx.err("Nothing to upload.\n");
@@ -703,17 +831,27 @@ export function registerUpload(program: Command): void {
   program
     .command("upload")
     .description(
-      "Send the graph of main, or a pull request's change set, to the team server; --close tells it the pull request is closed",
+      "Send the graph of main, or the change set of a pull request or a pushed branch, to the team server; --close tells it the pull request is closed or the branch deleted",
+    )
+    .option(
+      "--branch [name]",
+      "upload the change set of a pushed branch that has no pull request (default: the current branch); with --close, close it",
     )
     .option("--pr <n>", "upload the change set of this pull request")
     .option("--base <sha>", "the pull request's base commit")
     .option("--head <sha>", "the pull request's head commit")
     .option("--owner <login>", "the pull request's author (env GANTRY_PR_OWNER)")
     .option("--head-ref <name>", "the pull request's head branch (env GANTRY_PR_HEAD_REF)")
-    .option("--base-branch <name>", "the branch it targets (env GANTRY_PR_BASE_BRANCH)")
+    .option(
+      "--base-branch <name>",
+      "the branch it targets (env GANTRY_PR_BASE_BRANCH); with --branch, the default branch",
+    )
     .option("--title <text>", "the pull request's title (env GANTRY_PR_TITLE)")
     .option("--created-at <iso>", "when the pull request was opened (env GANTRY_PR_CREATED_AT)")
-    .option("--close", "tell the server the pull request is closed (needs --pr and --head)")
+    .option(
+      "--close",
+      "tell the server the pull request is closed (needs --pr and --head), or with --branch that the branch is deleted",
+    )
     .option("--merged", "with --close: the pull request was merged")
     .option(
       "--descriptions",

@@ -25,8 +25,9 @@ import {
   snapshotRecords,
   storeDescriptions,
   summarisePayload,
+  writeCredential,
 } from "@gantry/core";
-import { decodePart, splitIntoParts } from "@gantry/protocol";
+import { assertNoSource, decodePart, splitIntoParts } from "@gantry/protocol";
 import { type FakeServer, startFakeServer } from "@gantry/protocol/testing";
 import { build } from "tsup";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -137,9 +138,11 @@ async function upload(
     statusMs?: number;
     buildMs?: number;
     paths?: GantryPaths;
+    /** Where the clock starts, in ms since the epoch; it sets `updated_at` of a branch change set. */
+    clockStart?: number;
   } = {},
 ): Promise<Run> {
-  const clock = { t: 0 };
+  const clock = { t: o.clockStart ?? 0 };
   const calls: Call[] = [];
   let out = "";
   let err = "";
@@ -633,6 +636,294 @@ describe("gantry upload --close", () => {
     expect(body).toMatchObject({ kind: "main", status: "done", seconds: 4.1 });
     expect(body.upload_id).toMatch(/^[0-9a-f]{24}$/);
     expect(main.out.trim().split("\n")).toHaveLength(1);
+  });
+});
+
+describe("gantry upload --branch", () => {
+  const BRANCH = "feat/slug-edit";
+  const BRANCH_ID = `cs:branch:${REPO}:${BRANCH}`;
+  const FIXTURE = join(repoRoot, "fixtures/team-changesets/branch-upload.json");
+  const AT = Date.parse("2026-01-02T03:04:05.000Z");
+  const asBranch: UploadOptions = { branch: BRANCH, baseBranch: "main" };
+  const actor = (login = "maya"): Record<string, string> => ({ GITHUB_ACTOR: login });
+
+  /** The begin request and the decoded records of every part, as the fake server received them. */
+  const captured = (run: Run): { begin: unknown; parts: unknown[][] } => {
+    const begin = run.calls.find((c) => c.method === "POST" && c.url.endsWith("/uploads"));
+    const parts = run.calls
+      .filter((c) => c.method === "PUT")
+      .map((c) => decodePart(c.raw as Uint8Array, undefined, "change_set"));
+    return { begin: JSON.parse(begin?.body ?? "null") as unknown, parts };
+  };
+  const rawBodies = (run: Run): string[] => [
+    run.calls.find((c) => c.method === "POST" && c.url.endsWith("/uploads"))?.body ?? "",
+    ...run.calls
+      .filter((c) => c.method === "PUT")
+      .map((c) => Buffer.from(c.raw as Uint8Array).toString("hex")),
+  ];
+
+  it("sends the branch as an in-progress change set, with the branch name for ref and head_ref", async () => {
+    const run = await upload(asBranch, { env: actor(), clockStart: AT, statusMs: 1800 });
+    expect(run).toMatchObject({ code: 0, err: "" });
+    expect(run.out).toBe(`Uploading change set for ${REPO} branch ${BRANCH}...\ndone in 1.8 s\n`);
+    const stored = fake.state.changeSets.get(BRANCH_ID);
+    expect(stored).toMatchObject({
+      id: BRANCH_ID,
+      repo: REPO,
+      source: "branch",
+      state: "in_progress",
+      ref: BRANCH,
+      head_ref: BRANCH,
+      base_branch: "main",
+      owner: "maya",
+      head_sha: prHeadSha,
+      created_at: "2026-01-01T00:00:00.000Z",
+      updated_at: "2026-01-02T03:04:05.000Z",
+      estimated: false,
+      links: [],
+    });
+    expect(stored?.nodes.length).toBeGreaterThan(0);
+    const begin = run.calls.find((c) => c.method === "POST");
+    expect(begin?.headers["X-Gantry-Target"]).toBe(encodeURIComponent(BRANCH_ID));
+  });
+
+  it("never carries a pr or a title", async () => {
+    const run = await upload(asBranch, { env: actor() });
+    expect(run.code).toBe(0);
+    const stored = fake.state.changeSets.get(BRANCH_ID) as Record<string, unknown>;
+    expect("pr" in stored).toBe(false);
+    expect("title" in stored).toBe(false);
+    const { parts } = captured(run);
+    for (const record of parts.flat() as { t: string }[]) {
+      expect("pr" in record).toBe(false);
+      expect("title" in record).toBe(false);
+    }
+  });
+
+  it("uses the default branch of origin/HEAD when no --base-branch is given", async () => {
+    const run = await upload({ branch: BRANCH }, { env: actor() });
+    expect(run.code).toBe(0);
+    expect(fake.state.changeSets.get(BRANCH_ID)?.base_branch).toBe("main");
+  });
+
+  it("builds from the current branch when --branch has no name", async () => {
+    fx.git(["checkout", "-q", BRANCH]);
+    try {
+      const run = await upload({ branch: true, baseBranch: "main" }, { env: actor() });
+      expect(run).toMatchObject({ code: 0, err: "" });
+      expect(fake.state.changeSets.has(BRANCH_ID)).toBe(true);
+    } finally {
+      fx.git(["checkout", "-q", "main"]);
+    }
+  });
+
+  it("sends the begin request and the part records of the committed fixture, byte for byte, on two runs", async () => {
+    const first = await upload(asBranch, { env: actor(), clockStart: AT });
+    const second = await upload(asBranch, { env: actor(), clockStart: AT });
+    expect([first.code, second.code]).toEqual([0, 0]);
+    expect(rawBodies(second)).toEqual(rawBodies(first));
+    const text = `${JSON.stringify(captured(first), null, 2)}\n`;
+    expect(text).toBe(readFileSync(FIXTURE, "utf8"));
+    expect(`${JSON.stringify(captured(second), null, 2)}\n`).toBe(readFileSync(FIXTURE, "utf8"));
+  });
+
+  it("passes the no-source guard on the begin request and every record, and has no signature, body or text key", async () => {
+    const run = await upload(asBranch, { env: actor(), clockStart: AT });
+    expect(run.code).toBe(0);
+    const { begin, parts } = captured(run);
+    assertNoSource(begin);
+    const keys = new Set<string>();
+    const walk = (value: unknown): void => {
+      if (Array.isArray(value)) value.forEach(walk);
+      else if (value !== null && typeof value === "object") {
+        for (const [k, v] of Object.entries(value)) {
+          keys.add(k);
+          walk(v);
+        }
+      }
+    };
+    for (const record of parts.flat() as { t: string; source?: unknown }[]) {
+      assertNoSource(record);
+      walk(record);
+      if (record.t !== "c") expect("source" in record).toBe(false);
+    }
+    for (const key of ["signature", "body", "text"]) expect(keys.has(key)).toBe(false);
+    expect((parts.flat()[0] as { t: string; source: string }).source).toBe("branch");
+  });
+
+  it("takes the owner from the credentials file when GITHUB_ACTOR is not set", async () => {
+    const file = join(data, "credentials.json");
+    writeCredential(
+      fake.url,
+      { token: USER_TOKEN, user: "dev-user", expires_at: "2099-01-01T00:00:00Z" },
+      { GANTRY_CREDENTIALS_FILE: file },
+    );
+    const run = await upload(asBranch, { env: { GANTRY_CREDENTIALS_FILE: file } });
+    expect(run).toMatchObject({ code: 0, err: "" });
+    expect(fake.state.changeSets.get(BRANCH_ID)?.owner).toBe("dev-user");
+  });
+
+  it("exits 2 with `no owner` when there is neither GITHUB_ACTOR nor a signed-in user, and sends nothing", async () => {
+    const run = await upload(asBranch);
+    expect(run).toMatchObject({
+      code: 2,
+      out: "",
+      err: "no owner: run gantry team login or set GITHUB_ACTOR\n",
+      calls: [],
+    });
+  });
+
+  it("exits 2 on the default branch, which uploads as the snapshot, and sends nothing", async () => {
+    for (const opts of [{ branch: "main", baseBranch: "main" }, { branch: "main" }]) {
+      const run = await upload(opts, { env: actor() });
+      expect(run).toMatchObject({
+        code: 2,
+        out: "",
+        err: "the default branch uploads as the snapshot\n",
+        calls: [],
+      });
+    }
+  });
+
+  it("exits 2 with the fetch-depth advice when there is no merge base, and sends nothing", async () => {
+    fx.git(["checkout", "-q", "--orphan", "unrelated"]);
+    try {
+      fx.git(["commit", "-q", "-m", "unrelated history"]);
+      fx.git(["checkout", "-q", "-f", "main"]);
+      const run = await upload({ branch: "unrelated", baseBranch: "main" }, { env: actor() });
+      expect(run).toMatchObject({
+        code: 2,
+        out: "",
+        err: "no merge base with main: fetch more history (for example actions/checkout with fetch-depth: 0)\n",
+        calls: [],
+      });
+    } finally {
+      fx.git(["checkout", "-q", "-f", "main"]);
+      fx.git(["branch", "-q", "-D", "unrelated"]);
+    }
+  });
+
+  it("exits 2 for a branch that does not exist", async () => {
+    const run = await upload({ branch: "feat/nope", baseBranch: "main" }, { env: actor() });
+    expect(run).toMatchObject({ code: 2, out: "", calls: [] });
+    expect(run.err).toMatch(/^unknown branch feat\/nope/);
+  });
+
+  it("exits 2 naming --base-branch when the default branch cannot be found", async () => {
+    fx.git(["symbolic-ref", "--delete", "refs/remotes/origin/HEAD"]);
+    try {
+      const run = await upload({ branch: BRANCH }, { env: actor() });
+      expect(run).toMatchObject({
+        code: 2,
+        err: "cannot find the default branch: pass --base-branch\n",
+        calls: [],
+      });
+    } finally {
+      fx.git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+    }
+  });
+
+  it("is a usage error with --pr, --descriptions, --force-main or --merged", async () => {
+    for (const opts of [
+      { ...asBranch, pr: "1" },
+      { ...asBranch, descriptions: true },
+      { ...asBranch, forceMain: true },
+    ]) {
+      const run = await upload(opts, { env: actor() });
+      expect(run).toMatchObject({
+        code: 2,
+        err: "--branch cannot be combined with --pr, --descriptions or --force-main\n",
+        calls: [],
+      });
+    }
+    const merged = await upload({ ...asBranch, close: true, merged: true }, { env: actor() });
+    expect(merged).toMatchObject({ code: 2, err: "--merged does not apply to --branch\n", calls: [] });
+  });
+
+  describe("--close", () => {
+    it("sends { merged: false } with no head_sha and closes the change set", async () => {
+      await upload(asBranch, { env: actor() });
+      expect(fake.state.changeSets.has(BRANCH_ID)).toBe(true);
+      const run = await upload({ branch: BRANCH, close: true });
+      expect(run).toMatchObject({ code: 0, err: "", out: `Closed ${REPO} branch ${BRANCH}.\n` });
+      const close = run.calls.find((c) => c.method === "POST" && c.url.endsWith("/close"));
+      expect(close?.url).toBe(
+        `${fake.url}/v1/repos/fixture%2Fpnpm-turbo/change-sets/${encodeURIComponent(BRANCH_ID)}/close`,
+      );
+      expect(close?.body).toBe('{"merged":false}');
+      expect(fake.state.closed.at(-1)).toEqual({ id: BRANCH_ID, repo: REPO, merged: false });
+      expect(fake.state.changeSets.has(BRANCH_ID)).toBe(false);
+    });
+
+    it("needs no owner, no merge base and no local branch: the branch is deleted", async () => {
+      await upload(asBranch, { env: actor() });
+      fx.git(["branch", "-q", "-m", BRANCH, "feat/renamed"]);
+      try {
+        const run = await upload({ branch: BRANCH, close: true });
+        expect(run).toMatchObject({ code: 0, err: "" });
+        expect(fake.state.closed).toHaveLength(1);
+      } finally {
+        fx.git(["branch", "-q", "-m", "feat/renamed", BRANCH]);
+      }
+    });
+
+    it("reads the repo from GITHUB_REPOSITORY when it is set, and refuses one that is not owner/name", async () => {
+      await upload(asBranch, { env: actor() });
+      const run = await upload({ branch: BRANCH, close: true }, { env: { GITHUB_REPOSITORY: REPO } });
+      expect(run).toMatchObject({ code: 0, out: `Closed ${REPO} branch ${BRANCH}.\n` });
+      const other = await upload(
+        { branch: BRANCH, close: true },
+        { env: { GITHUB_REPOSITORY: "acme/other" } },
+      );
+      expect(other.calls.find((c) => c.url.endsWith("/close"))?.url).toContain("/v1/repos/acme%2Fother/");
+      const bad = await upload({ branch: BRANCH, close: true }, { env: { GITHUB_REPOSITORY: "not a repo" } });
+      expect(bad).toMatchObject({
+        code: 2,
+        err: "GITHUB_REPOSITORY is not of the form owner/name\n",
+        calls: [],
+      });
+    });
+
+    it("says so when the server has nothing to close, and prints one object with --json", async () => {
+      const run = await upload({ branch: "feat/gone", close: true });
+      expect(run).toMatchObject({ code: 0, out: `Nothing to close for ${REPO} branch feat/gone.\n` });
+      const json = await upload({ branch: "feat/gone", close: true, json: true });
+      expect(JSON.parse(json.out)).toEqual({ kind: "close", status: "done", seconds: 0 });
+    });
+  });
+
+  describe("--dry-run", () => {
+    it("prints the begin request and the parts the real upload sends, and makes no request", async () => {
+      const real = await upload(asBranch, { env: actor(), clockStart: AT });
+      const dry = await upload(
+        { ...asBranch, dryRun: true },
+        { env: { GITHUB_ACTOR: "maya" }, clockStart: AT },
+      );
+      expect(dry).toMatchObject({ code: 0, err: "dry run: nothing was sent\n", calls: [] });
+      const lines = dry.out.trimEnd().split("\n");
+      expect(lines[0]).toBe(real.calls.find((c) => c.method === "POST")?.body);
+      expect(lines.slice(2)).toEqual(
+        real.calls
+          .filter((c) => c.method === "PUT")
+          .flatMap((c) =>
+            gunzipSync(c.raw as Uint8Array)
+              .toString("utf8")
+              .trimEnd()
+              .split("\n"),
+          ),
+      );
+    });
+
+    it("prints the close body for --close, and exits 2 with no owner", async () => {
+      const close = await upload({ branch: BRANCH, close: true, dryRun: true });
+      expect(close).toMatchObject({ code: 0, out: '{"merged":false}\n' });
+      const noOwner = await upload({ ...asBranch, dryRun: true });
+      expect(noOwner).toMatchObject({
+        code: 2,
+        err: "no owner: run gantry team login or set GITHUB_ACTOR\n",
+        calls: [],
+      });
+    });
   });
 });
 
