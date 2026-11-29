@@ -49,8 +49,9 @@ Pin `actions/checkout` and this Action by commit SHA if your organization requir
 | `team-org` | no | Your organization's slug on the team server. Default empty. |
 | `team-token` | no | The team's CI token. Store it as a secret. Default empty. A pull request from a fork never gets it. |
 | `team-branches` | no | `push` also uploads each pushed branch that has no pull request as an in-progress change set, and closes it when the branch is deleted (see "Pushed branches"). Default `off`. |
+| `team-boundary-check` | no | `auto` (default) lets the team's boundary mode for the repository decide whether crossing a team boundary fails the job (see "Making boundaries a required check"). `off` keeps boundaries a warning in this workflow, whatever the server says. |
 
-Outputs: `comment` (`created`, `updated`, or `summary` when the review went to the job summary) and `comment-url`.
+Outputs: `comment` (`created`, `updated`, or `summary` when the review went to the job summary), `comment-url`, and `boundary-check` (`failed` or `passed` when the repository's boundary mode is `check`, empty otherwise).
 
 ## What the Action does
 
@@ -135,13 +136,31 @@ on:
 
 ## Team boundaries in the comment
 
-With the same three inputs (`team-server`, `team-org`, `team-token`), the comment gains a section `### Team boundaries (<n>)` between `Crossings` and `Consumers`. It lists, for each pair of groups, the places where a changed function (or an added import) uses a group that its own team group does not list in `mayUse`: up to 3 items per pair, the number of edges in total, up to 10 pairs, then `and <n> more`. It is a warning only and never fails the check. The groups are the team's, read from the server with one request; nothing from the repository is sent, and the team token is used only for that request, never for the comment (the comment still uses `github-token`).
+With the same three inputs (`team-server`, `team-org`, `team-token`), the comment gains a section `### Team boundaries (<n>)` between `Crossings` and `Consumers`. It lists, for each pair of groups, the places where a changed function (or an added import) uses a group that its own team group does not list in `mayUse`: up to 3 items per pair, the number of edges in total, up to 10 pairs, then `and <n> more`. By default it is a warning and never fails the job (see "Making boundaries a required check" for the one switch that changes that). The groups are the team's, read from the server with one request; nothing from the repository is sent, and the team token is used only for that request, never for the comment (the comment still uses `github-token`).
 
 - It is separate from `Crossings`, which lists consumers in another workspace, app or client and server, and is unchanged.
 - Without the three inputs, and for a pull request from a fork, there is no request and no section: the comment is exactly what it was.
 - If the server cannot be reached or refuses the token, the comment is posted without the section and the log has one `::warning title=Gantry::team boundaries unavailable: <reason>` line. The job stays green and the comment is not the failure comment.
 - A group name is shown as plain code, so a name cannot add a link, a mention or HTML to the comment. When the comment would be too long, this section goes before `Crossings` does.
 - The release you install must include the `gantry team boundaries` command; with an older release the step logs the warning above and the section is left out.
+
+## Making boundaries a required check
+
+Boundaries warn by default. A team can set a repository's boundary mode to `check` on its server. Then, when the three team inputs are set and the pull request is not from a fork, the job fails when the pull request crosses a team boundary, so the repository's branch protection can require it. The mode is stored on the server and read from the same request that fetches the team's groups; the Action decides nothing itself. Nothing changes for a repository left on `warn`.
+
+With mode `check`, the `Team boundaries (<n>)` section of the comment starts with a status line, `Boundary check: passed` or `Boundary check: failed (<n> crossings)`. When it fails:
+
+1. The comment is posted first, as always.
+2. The job summary gets a `## Boundary check failed` section with one line per crossing (`<from group> → <to group>: <symbol> (<path>)`, up to 20, then `and <n> more`; an import reads `<path> (import)`). Group and symbol names are escaped text.
+3. The output `boundary-check` is `failed` (`passed` when there is no crossing) and the comment step exits 1. The log has one plain line saying so and no `::error` line, and no failure comment is posted: this is a result, not a Gantry error.
+
+Only a crossing of a team boundary can fail the job. Scope notes, `Crossings`, collisions and duplicates never do. The job also stays green, whatever the mode, when the Action cannot know the mode: the team inputs are empty, the pull request is from a fork, the server cannot be reached or answers an error, the install failed, or the review could not be produced. An unreachable server never fails a pull request.
+
+To require it, run the Action in its own job (the check is the job's status), then in the repository's settings, under Branches (or Rulesets), add a rule for the default branch with "Require status checks to pass" and pick that job by its name, for example `gantry`. For a workflow that must not fail on boundaries even when the server says `check`, set `team-boundary-check: off`.
+
+The local hooks never block in any mode. On a repository set to `check`, the end-of-turn note's line for a team crossing ends `Required check in CI.` where it ends `Warn only.` on a repository set to `warn`: it tells the developer that the pull request will fail, and still lets the edit and the commit through. The hook reads the mode from the team cache, as of the last pull, with no network call; with no cache the line ends `Warn only.`.
+
+The release you install must include the `boundary_mode` field in `gantry team boundaries --json`; with an older release the mode reads as `warn` and nothing fails.
 
 ## Pull requests from forks
 

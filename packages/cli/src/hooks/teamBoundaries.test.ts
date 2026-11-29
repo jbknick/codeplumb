@@ -39,6 +39,7 @@ const LOCAL_LINE =
   "Gantry: totalDue (src/orders/invoice.ts:3) in group `Orders` uses formatPrice (src/catalog/price.ts:1) in group `Catalog`, which `Orders` does not list. Warn only.";
 const TEAM_LINE =
   "Gantry: totalDue (src/orders/invoice.ts:3) in team group `Orders` uses formatPrice (src/catalog/price.ts:1) in team group `Catalog`, which `Orders` does not list. Warn only.";
+const TEAM_LINE_CHECK = TEAM_LINE.replace(/Warn only\.$/, "Required check in CI.");
 const TEAM_IMPORT_LINE =
   "Gantry: src/orders/invoice.ts in team group `Orders` imports src/catalog/price.ts in team group `Catalog`, which `Orders` does not list. Warn only.";
 const STOP = (text: string) =>
@@ -57,14 +58,16 @@ afterEach(async () => {
 });
 
 /** Indexes the repo (main layer), saves the local groups and seeds the team cache (when `team` is given). */
-async function setup(opts: { local?: Group[]; team?: Group[]; files?: Record<string, string> } = {}) {
+async function setup(
+  opts: { local?: Group[]; team?: Group[]; files?: Record<string, string>; mode?: "warn" | "check" } = {},
+) {
   fx = opts.files ? await materializeFiles(opts.files) : await materializeFixture("overlay-groups");
   const paths = resolvePaths(fx.dir, env);
   await indexRepo(paths, { layer: "main" });
   const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
   for (const g of opts.local ?? []) saveGroup(store, g);
   store.close();
-  if (opts.team) seedTeamCache(paths, opts.team);
+  if (opts.team) seedTeamCache(paths, opts.team, paths.repo, opts.mode);
   return paths;
 }
 
@@ -98,6 +101,60 @@ describe("team boundaries in the end-of-turn note", () => {
     expect(await edit("src/orders/invoice.ts", EDIT)).toBeUndefined();
     expect(await stop()).toBe(STOP(TEAM_LINE));
     expect(await stop()).toBeUndefined();
+  });
+
+  describe("the ending of the line follows the repo's boundary mode in the cache", () => {
+    it("ends Warn only. when the cached mode is warn", async () => {
+      await setup({ team: TEAM, mode: "warn" });
+      await edit("src/orders/invoice.ts", EDIT);
+      expect(await stop()).toBe(STOP(TEAM_LINE));
+    });
+
+    it("ends Required check in CI. when the cached mode is check, and still only warns", async () => {
+      await setup({ team: TEAM, mode: "check" });
+      expect(await edit("src/orders/invoice.ts", EDIT)).toBeUndefined();
+      expect(TEAM_LINE_CHECK.endsWith("Required check in CI.")).toBe(true);
+      expect(await stop()).toBe(STOP(TEAM_LINE_CHECK));
+    });
+
+    it("ends Required check in CI. on the import form too", async () => {
+      await setup({ team: TEAM, mode: "check" });
+      await edit("src/orders/invoice.ts", IMPORT_EDIT());
+      expect(await stop()).toBe(STOP(TEAM_IMPORT_LINE.replace(/Warn only\.$/, "Required check in CI.")));
+    });
+
+    it("ends Warn only. when the cache holds no mode at all", async () => {
+      await setup({ team: TEAM });
+      await edit("src/orders/invoice.ts", EDIT);
+      expect(await stop()).toBe(STOP(TEAM_LINE));
+    });
+
+    it("ends Warn only. with no cache, where the local groups give the line", async () => {
+      await setup({ local: TEAM });
+      await edit("src/orders/invoice.ts", EDIT);
+      expect(await stop()).toBe(STOP(LOCAL_LINE));
+    });
+
+    it("keeps a local group's line at Warn only. next to a team line that is a required check", async () => {
+      await setup({
+        local: TEAM,
+        team: TEAM.map((g) => ({ ...g, id: `team-${g.id}`, mayUse: g.mayUse === null ? null : [] })),
+        mode: "check",
+      });
+      await edit("src/orders/invoice.ts", EDIT);
+      const out = await stop();
+      const text = (JSON.parse(out ?? "{}") as { hookSpecificOutput: { additionalContext: string } })
+        .hookSpecificOutput.additionalContext;
+      expect(text.split("\n")).toEqual([LOCAL_LINE, TEAM_LINE_CHECK]);
+    });
+
+    it("is read from the cache file only, which the hook leaves as it was", async () => {
+      const paths = await setup({ team: TEAM, mode: "check" });
+      const before = readFileSync(join(paths.dataDir, "team-cache.db"));
+      await edit("src/orders/invoice.ts", EDIT);
+      expect(await stop()).toBe(STOP(TEAM_LINE_CHECK));
+      expect(readFileSync(join(paths.dataDir, "team-cache.db")).equals(before)).toBe(true);
+    });
   });
 
   it("a group name with a line break and an instruction adds no line and is quoted as data", async () => {

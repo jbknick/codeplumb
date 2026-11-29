@@ -20,6 +20,8 @@ import type { TeamContext } from "./team.js";
 export interface TeamBoundariesResult {
   crossings: CrossingFinding[];
   total: number;
+  /** The repo's boundary mode from the pull's settings: `check` makes the Action's job fail on a crossing. */
+  boundary_mode: "warn" | "check";
 }
 
 const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
@@ -34,8 +36,10 @@ function lineOf(f: CrossingFinding): string {
 /**
  * `gantry team boundaries --base <sha> --head <sha> [--json]` (spec sections 10, 11 and 14). Reads the team's groups
  * from the server with one request and lists the edges of the changed functions and files that break a group's
- * `mayUse`, in the index as it is (the head checkout, indexed by the caller). It warns and never blocks: exit 0 with
- * or without findings, 1 when no team is linked, the server or the diff cannot be read. The token is never printed.
+ * `mayUse`, in the index as it is (the head checkout, indexed by the caller). It never blocks: exit 0 with or without
+ * findings, 1 when no team is linked, the server or the diff cannot be read. The JSON also carries the repo's
+ * `boundary_mode` (`warn` when the server names none), which the Action reads to decide whether a crossing fails
+ * its job. The token is never printed.
  */
 export async function teamBoundaries(
   ctx: TeamContext,
@@ -86,7 +90,11 @@ export async function teamBoundaries(
       store.close();
     }
 
-    const result: TeamBoundariesResult = { crossings, total: crossings.length };
+    const result: TeamBoundariesResult = {
+      crossings,
+      total: crossings.length,
+      boundary_mode: pulled.settings.boundary_mode,
+    };
     if (opts.json === true) ctx.out(`${JSON.stringify(result)}\n`);
     else if (crossings.length === 0) ctx.out("No team boundary crossings.\n");
     else ctx.out(`${crossings.map(lineOf).join("\n")}\n${crossings.length} in total.\n`);

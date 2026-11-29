@@ -563,6 +563,15 @@ export function readTeamSetting(cache: TeamCache | undefined, key: string): stri
   });
 }
 
+/**
+ * How the repo treats team boundary crossings, from the last pull (`settings.boundary_mode`): `check` only when the
+ * cache says so, `warn` for anything else, including a missing cache or a cache from before the field existed. Reads
+ * the file only; it never asks the server.
+ */
+export function readTeamBoundaryMode(cache: TeamCache | undefined): "warn" | "check" {
+  return readTeamSetting(cache, "boundary_mode") === "check" ? "check" : "warn";
+}
+
 /** The repo (`owner/name`) the cache was pulled for (`meta.repo`), or `undefined` when it has none. */
 export function readTeamRepo(cache: TeamCache | undefined): string | undefined {
   return read<string | undefined>(cache, undefined, (db) => getMeta(db, "repo"));

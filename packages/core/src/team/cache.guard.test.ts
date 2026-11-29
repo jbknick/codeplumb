@@ -98,6 +98,7 @@ const READERS = new Set([
   "readTeamGroups",
   "readTeamViews",
   "readTeamSetting",
+  "readTeamBoundaryMode",
   "readTeamRepo",
   "cacheAgeSeconds",
   "readCacheSummary",

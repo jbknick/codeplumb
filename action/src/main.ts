@@ -1,9 +1,11 @@
 // Entry point of the Action's script; bundled by tsup into plugin/dist/action.js (and so into the release tarball).
-import { run } from "./run.js";
+import { finishRun, run } from "./run.js";
 
 try {
   const r = await run(process.env);
   console.log(`gantry-action: ${r.comment}`);
+  // A failed boundary check (mode `check`) fails the job after the comment is up. It is a returned result: no `::error`.
+  process.exitCode = finishRun(r, process.env, (line) => console.log(line));
 } catch (err) {
   const msg = err instanceof Error ? err.message : String(err);
   // A review that cannot be produced fails the job; a comment that cannot be posted never does (see run.ts).

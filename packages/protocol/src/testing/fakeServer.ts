@@ -16,6 +16,7 @@ import {
   type RouteDef,
 } from "../routes.js";
 import {
+  type BoundaryMode,
   type ChangeSet,
   ChangeSetSchema,
   type Description,
@@ -58,6 +59,8 @@ export interface FakeServerOptions {
   pageSize?: number;
   /** Wait this long before answering `GET /v1/pull` (default 0), to stand in for a server that hangs. */
   pullDelayMs?: number;
+  /** Answer every `GET /v1/pull` with this HTTP status (for example 500) and an error body. */
+  pullStatus?: number;
   /** Wait this long before answering `POST /v1/descriptions/lookup` (default 0), to stand in for a server that hangs. */
   lookupDelayMs?: number;
   /** Leave `verification_uri_complete` out of the device code answer (RFC 8628 makes it optional). */
@@ -88,6 +91,10 @@ export interface FakeState {
   /** By repo, then id. */
   views: Map<string, Map<string, SavedView>>;
   groups: Map<string, Map<string, Group>>;
+  /** The boundary mode each repo's pull reports (`warn` when a repo has none). */
+  boundaryModes: Map<string, BoundaryMode>;
+  /** Sets the boundary mode the pull of `repo` reports. */
+  setBoundaryMode(repo: string, mode: BoundaryMode): void;
   closed: { id: string; repo: string; merged: boolean; head_sha?: string }[];
   /** Approves a pending device sign-in by its user code; false when there is none. */
   approveDevice(userCode: string): boolean;
@@ -134,6 +141,10 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
     descriptions: new Map(),
     views: new Map(),
     groups: new Map(),
+    boundaryModes: new Map(),
+    setBoundaryMode(repo, mode) {
+      state.boundaryModes.set(repo, mode);
+    },
     closed: [],
     approveDevice(userCode) {
       for (const d of devices.values()) {
@@ -536,6 +547,8 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
         if (opts.pullDelayMs !== undefined && opts.pullDelayMs > 0) {
           await new Promise<void>((resolve) => setTimeout(resolve, opts.pullDelayMs));
         }
+        if (opts.pullStatus !== undefined)
+          return send(res, opts.pullStatus, { error: "invalid", message: "the pull failed" });
         const open = sortBy(
           [...state.changeSets.values()].filter((c) => c.repo === q.repo && c.state !== "merged"),
           (c) => c.id,
@@ -544,10 +557,11 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
         const all = open.slice(0, LIMITS.pull_change_sets);
         const views = [...(state.views.get(q.repo)?.values() ?? [])];
         const groups = [...(state.groups.get(q.repo)?.values() ?? [])];
+        const settings = { boundary_mode: state.boundaryModes.get(q.repo) ?? "warn" };
         // The ETag hashes the ordered (id, updated_at) of every change set the whole pull returns, plus the views,
         // groups and settings, so every page carries the same one and `pulled_at` is not part of it.
         const etag = `"${createHash("sha256")
-          .update(JSON.stringify([all.map((c) => [c.id, c.updated_at]), views, groups, {}]))
+          .update(JSON.stringify([all.map((c) => [c.id, c.updated_at]), views, groups, settings]))
           .digest("hex")}"`;
         if (q.cursor === undefined && req.headers["if-none-match"] === etag) {
           res.writeHead(304, { etag });
@@ -575,7 +589,7 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
             change_sets: page,
             team_views: offset === 0 ? views : [],
             groups: offset === 0 ? groups : [],
-            settings: {},
+            settings,
             ...(next === undefined ? {} : { next_cursor: next }),
             pulled_at: new Date().toISOString(),
           },

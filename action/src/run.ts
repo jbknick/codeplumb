@@ -3,10 +3,13 @@
 // the comment and posts it. No model calls. It fails open: a Gantry error (a failed install, index, embed or review,
 // or a review that is not JSON) is logged as a warning and the comment says that the analysis failed and why; a comment
 // that cannot be posted never fails the job either, the body goes to the job summary instead. Only a misconfigured
-// workflow (no base and head to review) fails the job.
+// workflow (no base and head to review) fails the job, and a repo whose team set the boundary mode to `check`: a pull
+// request that crosses a team boundary fails the job after the comment is posted (`finishRun`). That failure is a
+// returned result, never a thrown error, so it prints no `::error` line and posts no failure comment.
 import { spawn } from "node:child_process";
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, statSync } from "node:fs";
 import {
+  buildBoundarySummary,
   buildComment,
   buildFailureComment,
   type CommentInput,
@@ -65,7 +68,17 @@ export interface RunResult {
   body: string;
   /** Why no comment was posted, when `comment` is `summary`. */
   reason?: string;
+  /**
+   * The boundary check of the repo: `failed` when its mode is `check` and the pull request crosses a team boundary,
+   * `passed` when the mode is `check` and it does not, `off` otherwise (mode `warn`, the input `off`, a fork, no team
+   * values, or a pull that failed). `finishRun` turns it into the summary, the output and the exit code.
+   */
+  boundaryCheck: BoundaryCheck;
+  /** The crossings behind a `failed` check, in the order the CLI printed them. Empty otherwise. */
+  boundaryCrossings: CrossingFinding[];
 }
+
+export type BoundaryCheck = "passed" | "failed" | "off";
 
 interface PullRequestPayload {
   number?: number;
@@ -96,11 +109,19 @@ export function isForkPullRequest(pr: PullRequestPayload | undefined): boolean {
   return head === undefined || base === undefined || head.toLowerCase() !== base.toLowerCase();
 }
 
+/** What `gantry team boundaries --json` printed, as far as the Action uses it. */
+interface TeamBoundariesAnswer {
+  crossings: CrossingFinding[];
+  total: number;
+  /** `check` only when the repo's mode says so; a missing or unknown value is `warn`. */
+  mode: "warn" | "check";
+}
+
 /**
  * The crossings that `gantry team boundaries --json` printed, or why they cannot be used. The text comes from the
  * team's groups and the repository, so each field is checked to be a string or a number before the comment sees it.
  */
-function parseTeamBoundaries(text: string): NonNullable<CommentInput["teamBoundaries"]> {
+function parseTeamBoundaries(text: string): TeamBoundariesAnswer {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -118,7 +139,8 @@ function parseTeamBoundaries(text: string): NonNullable<CommentInput["teamBounda
       typeof (f as Record<string, unknown>).srcLine === "number" &&
       typeof (f as Record<string, unknown>).dstLine === "number",
   );
-  return { crossings, total: crossings.length };
+  const mode = (raw as { boundary_mode?: unknown }).boundary_mode === "check" ? "check" : "warn";
+  return { crossings, total: crossings.length, mode };
 }
 
 function failure(what: string, r: ExecResult): Error {
@@ -156,7 +178,13 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
   // Every child but the team one starts with the step's environment minus the team values, so the team token only
   // ever reaches the one child that talks to the team server.
   const plainEnv: NodeJS.ProcessEnv = { ...env };
-  for (const k of ["GANTRY_TEAM_SERVER", "GANTRY_TEAM_ORG", "GANTRY_TEAM_TOKEN"]) delete plainEnv[k];
+  for (const k of [
+    "GANTRY_TEAM_SERVER",
+    "GANTRY_TEAM_ORG",
+    "GANTRY_TEAM_TOKEN",
+    "GANTRY_TEAM_BOUNDARY_CHECK",
+  ])
+    delete plainEnv[k];
 
   const timed = async <T>(label: string, f: () => Promise<T>): Promise<T> => {
     const t0 = now();
@@ -167,6 +195,12 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
     }
   };
 
+  // The boundary check applies only when the team asked for it on the server (mode `check`) and the workflow did not
+  // turn it off (`team-boundary-check: off`). Anything that goes wrong before the answer is known leaves it `off`.
+  const checkAllowed = (env.GANTRY_TEAM_BOUNDARY_CHECK ?? "").trim().toLowerCase() !== "off";
+  let boundaryCheck: BoundaryCheck = "off";
+  let boundaryCrossings: CrossingFinding[] = [];
+
   let body: string;
   try {
     const earlier = (env.GANTRY_FAILURE ?? "").trim();
@@ -174,6 +208,8 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
     if (earlier !== "") throw new Error(earlier);
     body = await analyse();
   } catch (err) {
+    boundaryCheck = "off";
+    boundaryCrossings = [];
     const reason = err instanceof Error ? err.message : String(err);
     log(
       `::warning title=Gantry::The analysis failed, the comment says so: ${reason.replace(/[\r\n]+/g, " ")}`,
@@ -215,6 +251,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
     // the team's). The team token goes to the child as GANTRY_TOKEN, the name `gantry` reads; the GitHub token is
     // never in that environment and the team token is never given to the comment client below.
     let teamBoundaries: CommentInput["teamBoundaries"];
+    let statusLine: CommentInput["boundaryCheck"];
     const teamServer = env.GANTRY_TEAM_SERVER ?? "";
     const teamOrg = env.GANTRY_TEAM_ORG ?? "";
     const teamToken = env.GANTRY_TEAM_TOKEN ?? "";
@@ -228,7 +265,13 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
           exec(gantry, ["team", "boundaries", "--base", base, "--head", head, "--json"], cwd, childEnv),
         );
         if (teamRun.code !== 0) throw failure("gantry team boundaries", teamRun);
-        teamBoundaries = parseTeamBoundaries(teamRun.stdout);
+        const answer = parseTeamBoundaries(teamRun.stdout);
+        teamBoundaries = { crossings: answer.crossings, total: answer.total };
+        if (checkAllowed && answer.mode === "check") {
+          statusLine = answer.total > 0 ? "failed" : "passed";
+          boundaryCheck = statusLine;
+          boundaryCrossings = statusLine === "failed" ? answer.crossings : [];
+        }
       } catch (err) {
         const reason = (err instanceof Error ? err.message : String(err))
           .split(teamToken)
@@ -249,6 +292,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       embed: /^(1|true|yes)$/i.test(env.GANTRY_EMBED ?? ""),
       version: env.GANTRY_VERSION,
       teamBoundaries,
+      ...(statusLine === undefined ? {} : { boundaryCheck: statusLine }),
     });
   }
 
@@ -276,11 +320,33 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
   if (result.action === "skipped") {
     log(`::notice title=Gantry::No comment posted (${result.reason}). The review is in the job summary.`);
     append(env.GITHUB_STEP_SUMMARY, `${body}\n`);
-    out = { comment: "summary", url: "", body, reason: result.reason };
+    out = { comment: "summary", url: "", body, reason: result.reason, boundaryCheck, boundaryCrossings };
   } else {
     log(`gantry-action: comment ${result.action} (${result.url})`);
-    out = { comment: result.action, url: result.url, body };
+    out = { comment: result.action, url: result.url, body, boundaryCheck, boundaryCrossings };
   }
   append(env.GITHUB_OUTPUT, `comment=${out.comment}\ncomment-url=${out.url}\n`);
   return out;
+}
+
+/**
+ * What the job does after the comment is posted: for a repo on boundary mode `check` it sets the output
+ * `boundary-check` (`passed` or `failed`; unset when the check does not apply), and for a failed check writes the
+ * `## Boundary check failed` section to the job summary and returns the exit code 1. Every other run returns 0. It is
+ * a returned result and not a thrown error, so the entry point prints no `::error` line for it and no failure comment
+ * is posted: the comment is already up when this runs.
+ */
+export function finishRun(result: RunResult, env: NodeJS.ProcessEnv, log: (line: string) => void): 0 | 1 {
+  if (result.boundaryCheck === "off") return 0;
+  append(env.GITHUB_OUTPUT, `boundary-check=${result.boundaryCheck}\n`);
+  if (result.boundaryCheck === "passed") return 0;
+  const summary = env.GITHUB_STEP_SUMMARY;
+  const started =
+    summary !== undefined && summary !== "" && existsSync(summary) && statSync(summary).size > 0;
+  append(summary, `${started ? "\n" : ""}${buildBoundarySummary(result.boundaryCrossings)}`);
+  const n = result.boundaryCrossings.length;
+  log(
+    `gantry-action: boundary check failed: ${n} ${n === 1 ? "crossing" : "crossings"} of a team boundary (listed in the job summary)`,
+  );
+  return 1;
 }

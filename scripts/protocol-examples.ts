@@ -186,7 +186,7 @@ async function main(): Promise<void> {
     change_sets: [changeSet],
     team_views: [view],
     groups: [group],
-    settings: { default_view: "api-only" },
+    settings: { default_view: "api-only", boundary_mode: "warn" },
     pulled_at: "2026-11-20T09:41:00.000Z",
   });
   const descriptions: DescriptionsRequest = {

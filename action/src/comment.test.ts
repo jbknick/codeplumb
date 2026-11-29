@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  buildBoundarySummary,
   buildComment,
   type CommentInput,
   type CrossingFinding,
@@ -291,5 +292,96 @@ describe("team boundaries section", () => {
     expect(at("### Notes")).toBeGreaterThan(at("### Team boundaries"));
     expect(at("### Team boundaries")).toBeGreaterThan(at("### Crossings"));
     expect(at("### Crossings")).toBeGreaterThan(0);
+  });
+});
+
+describe("the boundary check in the team section", () => {
+  const crossings = [
+    found("Web", "Billing", "chargeCustomer", "createCharge"),
+    found("Web", "Billing", "refundOrder", "createRefund"),
+  ];
+  const sectionStart = (body: string): string =>
+    body.slice(body.indexOf("### Team boundaries"), body.indexOf("### Consumers"));
+
+  it("opens with the failed status line and the crossing count, then the pairs", () => {
+    const body = buildComment(input({ teamBoundaries: team(crossings), boundaryCheck: "failed" }));
+    expect(sectionStart(body)).toBe(
+      [
+        "### Team boundaries (1)",
+        "",
+        "Boundary check: failed (2 crossings)",
+        "",
+        "- `Web` → `Billing`: `chargeCustomer` uses `createCharge`, `refundOrder` uses `createRefund` (2 edges in total)",
+        "",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("counts one crossing in the singular", () => {
+    const body = buildComment(
+      input({ teamBoundaries: team(crossings.slice(0, 1)), boundaryCheck: "failed" }),
+    );
+    expect(sectionStart(body)).toContain("Boundary check: failed (1 crossing)\n");
+  });
+
+  it("with no crossing and a passed check, still shows the section, as Team boundaries (0) with the passed line", () => {
+    const body = buildComment(input({ teamBoundaries: team([]), boundaryCheck: "passed" }));
+    expect(sectionStart(body)).toBe("### Team boundaries (0)\n\nBoundary check: passed\n\n");
+  });
+
+  it("is the section it was without a check: no status line", () => {
+    const warn = buildComment(input({ teamBoundaries: team(crossings) }));
+    expect(warn).not.toContain("Boundary check");
+    expect(sectionStart(warn).startsWith("### Team boundaries (1)\n\n- `Web`")).toBe(true);
+  });
+
+  it("(g) the free Crossings section and the team section have different titles, and both show", () => {
+    const body = buildComment(input({ teamBoundaries: team(crossings), boundaryCheck: "failed" }));
+    const titles = body.split("\n").filter((l) => /^### (Crossings|Team boundaries) \(\d+\)$/.test(l));
+    expect(titles).toEqual(["### Crossings (2)", "### Team boundaries (1)"]);
+    expect(new Set(titles).size).toBe(2);
+    // The free section is byte for byte what it is without any team input.
+    const free = (b: string): string => {
+      const from = b.indexOf("### Crossings");
+      return b.slice(from, b.indexOf("\n### ", from + 1));
+    };
+    expect(free(body)).toContain("### Crossings (2)");
+    expect(free(body)).toBe(free(buildComment(input())));
+  });
+});
+
+describe("buildBoundarySummary", () => {
+  it("is a heading and one line per crossing, `<from> → <to>: <symbol> (<path>)`", () => {
+    expect(buildBoundarySummary([found("Orders", "Catalog", "totalDue", "formatPrice")])).toBe(
+      "## Boundary check failed\n\n- Orders → Catalog: totalDue (src/orders/a.ts)\n",
+    );
+  });
+
+  it("writes an import as its path and (import), not the path twice", () => {
+    const f = found("Orders", "Catalog", "src/orders/a.ts", "src/catalog/b.ts", {
+      srcPath: "src/orders/a.ts",
+      srcLine: 0,
+      dstLine: 0,
+    });
+    expect(buildBoundarySummary([f])).toContain("- Orders → Catalog: src/orders/a.ts (import)\n");
+  });
+
+  it("lists at most 20, then says how many more", () => {
+    const many = Array.from({ length: 23 }, (_, i) => found("Web", "Billing", `fn${i}`, "g"));
+    const lines = buildBoundarySummary(many).trimEnd().split("\n");
+    expect(lines.filter((l) => l.startsWith("- Web"))).toHaveLength(20);
+    expect(lines.at(-1)).toBe("- and 3 more");
+    const exactly = buildBoundarySummary(many.slice(0, 20));
+    expect(exactly).not.toContain("more");
+  });
+
+  it("writes names as escaped plain text: no link, mention, HTML, heading or extra line gets out", () => {
+    const f = found("A`b\n# [x](http://evil)", "<img src=x>", "f_n\n- hi", "g", { srcPath: "src/a|b.ts" });
+    const text = buildBoundarySummary([f]);
+    const lines = text.trimEnd().split("\n");
+    expect(lines).toHaveLength(3);
+    expect(lines[2]).toBe("- A'b \\# \\[x\\](http://evil) → \\<img src=x\\>: f\\_n - hi (src/a\\|b.ts)");
+    expect(text).not.toContain("`");
   });
 });

@@ -330,11 +330,20 @@ export const UploadStatusSchema = z.object({
   }),
 });
 export const CloseResponseSchema = z.object({ closed: z.boolean() });
+/**
+ * How a repo treats team boundary crossings: `warn` (the default) only reports them, `check` makes the Action's job
+ * fail on a pull request that crosses one. A response-only field, so an older server that omits it reads as `warn`.
+ */
+export const BoundaryModeSchema = z.enum(["warn", "check"]);
+export type BoundaryMode = z.infer<typeof BoundaryModeSchema>;
 export const PullResponseSchema = z.object({
   change_sets: z.array(ChangeSetReadSchema),
   team_views: z.array(SavedViewReadSchema),
   groups: z.array(GroupReadSchema),
-  settings: z.object({ default_view: z.string().optional() }),
+  settings: z.object({
+    default_view: z.string().optional(),
+    boundary_mode: BoundaryModeSchema.default("warn"),
+  }),
   next_cursor: z.string().optional(),
   pulled_at: z.string(),
 });

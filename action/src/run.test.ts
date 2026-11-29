@@ -2,8 +2,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MARKER, MAX_BODY } from "./comment.js";
-import { type Exec, isForkPullRequest, run } from "./run.js";
+import { buildComment, type CrossingFinding, MARKER, MAX_BODY } from "./comment.js";
+import { type Exec, finishRun, isForkPullRequest, run } from "./run.js";
 import { sampleDuplicates, sampleReview } from "./sample.js";
 import { type FakeGithub, startFakeGithub } from "./testkit.js";
 
@@ -29,12 +29,18 @@ const pr = (headRepo: string | null = "octo/repo") => ({
 
 /** A stand-in for the installed CLI: canned JSON for review and duplicates, and `git cat-file` for the recipe. */
 function stubExec(
-  over: { dupFails?: boolean; reviewFails?: boolean; recipe?: boolean } = {},
+  over: {
+    dupFails?: boolean;
+    reviewFails?: boolean;
+    recipe?: boolean;
+    team?: { code: number; stdout: string; stderr: string };
+  } = {},
 ): Exec & { calls: string[][] } {
   const calls: string[][] = [];
   const run: Exec = async (file, args) => {
     calls.push([file, ...args]);
     if (file === "git") return { code: over.recipe === false ? 128 : 0, stdout: "", stderr: "" };
+    if (args[0] === "team") return over.team ?? { code: 1, stdout: "", stderr: "not linked to a team\n" };
     if (args[0] === "review") {
       return over.reviewFails
         ? { code: 1, stdout: "", stderr: "gantry: unknown git ref\n" }
@@ -196,5 +202,211 @@ describe("run", () => {
     const exec = stubExec();
     await run(env(fake, pr(), { GANTRY_BASE: "origin/main", GANTRY_HEAD: "HEAD" }), deps(exec));
     expect(exec.calls[0]).toEqual(["gantry", "review", "origin/main...HEAD", "--json"]);
+  });
+});
+
+describe("the boundary check", () => {
+  const TEAM = {
+    GANTRY_TEAM_SERVER: "https://team.example.test",
+    GANTRY_TEAM_ORG: "acme",
+    GANTRY_TEAM_TOKEN: "gct_team-token-5a1c",
+  };
+  const finding: CrossingFinding = {
+    kind: "crossing",
+    srcName: "totalDue",
+    srcPath: "src/orders/invoice.ts",
+    srcLine: 3,
+    srcGroup: "Orders",
+    dstName: "formatPrice",
+    dstPath: "src/catalog/price.ts",
+    dstLine: 1,
+    dstGroup: "Catalog",
+    team: true,
+  };
+  /** What `gantry team boundaries --json` prints; `mode` undefined leaves the key out, as an older release does. */
+  const answer = (mode: "warn" | "check" | undefined, crossings: CrossingFinding[] = [finding]) => ({
+    code: 0,
+    stdout: JSON.stringify({
+      crossings,
+      total: crossings.length,
+      ...(mode === undefined ? {} : { boundary_mode: mode }),
+    }),
+    stderr: "",
+  });
+  const summaryOf = (): string => {
+    try {
+      return readFileSync(join(dir, "summary.md"), "utf8");
+    } catch {
+      return "";
+    }
+  };
+  const outputOf = (): string => {
+    try {
+      return readFileSync(join(dir, "output.txt"), "utf8");
+    } catch {
+      return "";
+    }
+  };
+  /** The comment of a run with the team values, the mode as given, and what the job does after it. */
+  async function go(
+    mode: "warn" | "check" | undefined,
+    extra: Record<string, string> = {},
+    over: Parameters<typeof stubExec>[0] = {},
+  ) {
+    fake = await startFakeGithub();
+    const logs: string[] = [];
+    const e = env(fake, pr(), { ...TEAM, ...extra });
+    const r = await run(e, {
+      exec: stubExec({ team: answer(mode), ...over }),
+      log: (l) => logs.push(l),
+      sleep: async () => undefined,
+    });
+    const exit = finishRun(r, e, (l) => logs.push(l));
+    return { r, exit, logs, body: fake.comments[0]?.body ?? "" };
+  }
+  const withoutStatus = (): string =>
+    buildComment({
+      review: sampleReview(),
+      duplicates: sampleDuplicates(),
+      hasRecipe: true,
+      embed: false,
+      teamBoundaries: { crossings: [finding], total: 1 },
+    });
+
+  it("(a) warn with a crossing: exit 0, no summary, no output, the comment as it was", async () => {
+    const { r, exit, body } = await go("warn");
+    expect(exit).toBe(0);
+    expect(r.boundaryCheck).toBe("off");
+    expect(body).toBe(withoutStatus());
+    expect(body).toContain("### Team boundaries (1)");
+    expect(body).not.toContain("Boundary check");
+    expect(summaryOf()).toBe("");
+    expect(outputOf()).not.toContain("boundary-check");
+    // A release from before the field reads as warn: the same comment, the same exit.
+    await fake?.close();
+    const older = await go(undefined);
+    expect(older.exit).toBe(0);
+    expect(older.body).toBe(withoutStatus());
+  });
+
+  it("(b) check with a crossing: the comment is posted, the summary is the snapshot, the output is set, exit 1", async () => {
+    const { r, exit, body, logs } = await go("check");
+    expect(r.comment).toBe("created");
+    expect(fake?.calls.some((c) => c.method === "POST" && c.status === 201)).toBe(true);
+    expect(body).toContain("### Team boundaries (1)\n\nBoundary check: failed (1 crossing)\n");
+    expect(r.boundaryCheck).toBe("failed");
+    expect(exit).toBe(1);
+    expect(summaryOf()).toBe(
+      readFileSync(join(import.meta.dirname, "../fixtures/summary-check-failed.md"), "utf8"),
+    );
+    expect(outputOf()).toContain("boundary-check=failed\n");
+    expect(logs.filter((l) => l.startsWith("::error"))).toEqual([]);
+  });
+
+  it("(c) check without a crossing: exit 0 and the section says passed", async () => {
+    fake = await startFakeGithub();
+    const e = env(fake, pr(), TEAM);
+    const r = await run(e, { ...deps(stubExec({ team: answer("check", []) })) });
+    expect(r.boundaryCheck).toBe("passed");
+    expect(finishRun(r, e, () => undefined)).toBe(0);
+    expect(fake.comments[0]?.body).toContain("### Team boundaries (0)\n\nBoundary check: passed\n");
+    expect(outputOf()).toContain("boundary-check=passed\n");
+    expect(summaryOf()).toBe("");
+  });
+
+  it("(d) check on the server but the pull fails: exit 0, a warning, no status", async () => {
+    const failed = {
+      code: 1,
+      stdout: "",
+      stderr: "team_rejected: the server answered 500\n",
+    };
+    const { r, exit, body, logs } = await go("check", {}, { team: failed });
+    expect(exit).toBe(0);
+    expect(r.boundaryCheck).toBe("off");
+    expect(body).not.toContain("Team boundaries");
+    expect(body).not.toContain("Boundary check");
+    expect(logs.filter((l) => l.startsWith("::warning"))).toHaveLength(1);
+    expect(outputOf()).not.toContain("boundary-check");
+    expect(summaryOf()).toBe("");
+  });
+
+  it("(d) an answer that is not JSON, or has no crossings, never fails the job either", async () => {
+    for (const stdout of ["oops", JSON.stringify({ boundary_mode: "check" })]) {
+      await fake?.close();
+      const { exit, r } = await go("check", {}, { team: { code: 0, stdout, stderr: "" } });
+      expect(exit).toBe(0);
+      expect(r.boundaryCheck).toBe("off");
+    }
+  });
+
+  it("(e) the input off with check on the server: exit 0, the comment as for warn", async () => {
+    for (const value of ["off", "OFF", " off "]) {
+      await fake?.close();
+      const { r, exit, body } = await go("check", { GANTRY_TEAM_BOUNDARY_CHECK: value });
+      expect(exit).toBe(0);
+      expect(r.boundaryCheck).toBe("off");
+      expect(body).toBe(withoutStatus());
+      expect(summaryOf()).toBe("");
+    }
+  });
+
+  it("the input auto, empty or unknown lets the server's mode decide", async () => {
+    for (const value of ["auto", "", "true"]) {
+      await fake?.close();
+      const { r, exit } = await go("check", { GANTRY_TEAM_BOUNDARY_CHECK: value });
+      expect(r.boundaryCheck).toBe("failed");
+      expect(exit).toBe(1);
+    }
+  });
+
+  it("(f) the failure is a returned result: run does not throw, no ::error line, no failure comment", async () => {
+    const { r, exit, logs } = await go("check");
+    expect(r.boundaryCheck).toBe("failed");
+    expect(exit).toBe(1);
+    expect(logs.filter((l) => l.startsWith("::error"))).toEqual([]);
+    expect(logs.some((l) => l.includes("boundary check failed"))).toBe(true);
+    expect(fake?.comments).toHaveLength(1);
+    expect(fake?.comments[0]?.body).not.toContain("the analysis failed");
+    expect(fake?.comments[0]?.body).toContain("what this pull request changes");
+  });
+
+  it("a fork, or a missing team value, never fails the job even when the server says check", async () => {
+    fake = await startFakeGithub();
+    const fork = await run(env(fake, pr("mallory/repo"), TEAM), deps(stubExec({ team: answer("check") })));
+    expect(fork.boundaryCheck).toBe("off");
+    for (const missing of Object.keys(TEAM)) {
+      const r = await run(
+        env(fake, pr(), { ...TEAM, [missing]: "" }),
+        deps(stubExec({ team: answer("check") })),
+      );
+      expect(r.boundaryCheck, missing).toBe("off");
+      expect(finishRun(r, {}, () => undefined)).toBe(0);
+    }
+  });
+
+  it("a failed analysis (the review cannot be produced) never fails the job", async () => {
+    const { r, exit } = await go("check", {}, { reviewFails: true });
+    expect(r.boundaryCheck).toBe("off");
+    expect(exit).toBe(0);
+    expect(fake?.comments[0]?.body).toContain("the analysis failed");
+  });
+
+  it("still fails the job when the comment cannot be posted: the review goes to the summary, then the crossings", async () => {
+    fake = await startFakeGithub({ refuseWrites: 403 });
+    const e = env(fake, pr(), TEAM);
+    const r = await run(e, deps(stubExec({ team: answer("check") })));
+    expect(r.comment).toBe("summary");
+    expect(finishRun(r, e, () => undefined)).toBe(1);
+    const summary = summaryOf();
+    expect(summary).toContain(MARKER);
+    expect(summary.indexOf("## Boundary check failed")).toBeGreaterThan(summary.indexOf(MARKER));
+    expect(summary).toContain("\n\n## Boundary check failed\n");
+  });
+
+  it("keeps the team token out of every output of the check", async () => {
+    const { logs } = await go("check");
+    expect(JSON.stringify([logs, summaryOf(), outputOf(), fake?.comments])).not.toContain(
+      TEAM.GANTRY_TEAM_TOKEN,
+    );
   });
 });

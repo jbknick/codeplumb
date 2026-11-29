@@ -100,6 +100,23 @@ describe("gantry team boundaries", () => {
     expect(stderr).toEqual([]);
   });
 
+  it("reports the repo's boundary mode from the pull, warn when the server names none", async () => {
+    await startServer();
+    const { base, head } = await commitEdit("src/orders/invoice.ts", EDIT);
+    const modeNow = async (): Promise<unknown> => {
+      stdout = [];
+      expect(await teamBoundaries(ctx(), { base, head, json: true })).toBe(0);
+      return (JSON.parse(stdout.join("")) as { boundary_mode: unknown }).boundary_mode;
+    };
+    expect(await modeNow()).toBe("warn");
+    fake.state.setBoundaryMode(path.basename(fx.dir), "check");
+    expect(await modeNow()).toBe("check");
+    // The readable form does not change with the mode, and the exit code stays 0: the command never blocks.
+    stdout = [];
+    expect(await teamBoundaries(ctx(), { base, head })).toBe(0);
+    expect(stdout.join("")).toContain("1 in total.");
+  });
+
   it("prints readable lines without --json", async () => {
     await startServer();
     const { base, head } = await commitEdit("src/orders/invoice.ts", EDIT);
@@ -134,7 +151,7 @@ describe("gantry team boundaries", () => {
     const cart = fs.readFileSync(path.join(fx.dir, "src/catalog/cart.ts"), "utf8");
     const { base, head } = await commitEdit("src/catalog/cart.ts", `${cart}\n// touched\n`);
     expect(await teamBoundaries(ctx(), { base, head, json: true })).toBe(0);
-    expect(JSON.parse(stdout.join(""))).toEqual({ crossings: [], total: 0 });
+    expect(JSON.parse(stdout.join(""))).toEqual({ crossings: [], total: 0, boundary_mode: "warn" });
   });
 
   it("says there are none in the readable form", async () => {

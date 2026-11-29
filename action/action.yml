@@ -1,7 +1,9 @@
 # Gantry pull request comment (issue #282; spec sections 1, 3, 10 and 14). A composite Action for the workflows of
 # users' own repositories: it installs the release tarball by version and checksum, indexes the checkout, and posts one
 # comment on the pull request with its blast radius and the duplicates it adds, updated in place on each push. No model
-# calls. It fails open: a Gantry error never fails the job, the comment says the analysis failed and why. The script
+# calls. It fails open: a Gantry error never fails the job, the comment says the analysis failed and why. The one
+# exception is a repo whose team set the boundary mode to check: a pull request that crosses a team boundary then fails
+# the comment step, after the comment is posted, so branch protection can require the job. The script
 # that builds the comment is bundled into the tarball (dist/action.js); no JavaScript is committed here. This is not CI
 # for the Gantry repository, which has no workflow of its own.
 name: Gantry pull request comment
@@ -47,6 +49,11 @@ inputs:
     required: false
     default: "off"
 
+  team-boundary-check:
+    description: "With team-server, team-org and team-token set, auto lets the team's boundary mode decide: a repo set to check fails this job when the pull request crosses a team boundary (the comment is posted first). off keeps boundaries a warning for this workflow, whatever the server says. Nothing else ever fails the job."
+    required: false
+    default: "auto"
+
 outputs:
   comment:
     description: "created or updated when a comment was posted, summary when the text went to the job summary instead."
@@ -54,6 +61,9 @@ outputs:
   comment-url:
     description: "Link to the comment, empty when none was posted."
     value: ${{ steps.comment.outputs.comment-url }}
+  boundary-check:
+    description: "failed or passed when the team's boundary mode for the repository is check, empty otherwise (warn, team-boundary-check off, no team values, a fork, or a server that could not be reached)."
+    value: ${{ steps.comment.outputs.boundary-check }}
 
 runs:
   using: composite
@@ -166,6 +176,8 @@ runs:
         GANTRY_TEAM_SERVER: ${{ inputs.team-server }}
         GANTRY_TEAM_ORG: ${{ inputs.team-org }}
         GANTRY_TEAM_TOKEN: ${{ inputs.team-token }}
+        # auto or off. off makes the team's boundary check a warning for this workflow, whatever the server's mode is.
+        GANTRY_TEAM_BOUNDARY_CHECK: ${{ inputs.team-boundary-check }}
       run: |
         set -uo pipefail
         if [ -n "$GANTRY_INSTALL_FAILED" ]; then

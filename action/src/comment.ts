@@ -52,6 +52,12 @@ export interface CommentInput {
   version?: string;
   /** What `gantry team boundaries --json` printed, when the Action has the team values; absent or null otherwise. */
   teamBoundaries?: { crossings: CrossingFinding[]; total: number } | null;
+  /**
+   * Set only when the repo's boundary mode is `check` and the check applies to this run: the `Team boundaries (n)`
+   * section then opens with the status line, and is shown even when there is no crossing. Absent: the section is
+   * what it always was (warn).
+   */
+  boundaryCheck?: "passed" | "failed";
 }
 
 /** Caps per list; the rest is counted ("and N more"), never listed. */
@@ -64,6 +70,7 @@ export const CAPS = {
   crossings: 10,
   teamPairs: 10,
   teamItemsPerPair: 3,
+  summaryCrossings: 20,
   clusters: 15,
   membersPerCluster: 6,
   notes: 10,
@@ -240,7 +247,8 @@ function teamItem(f: CrossingFinding): string {
  */
 function teamBoundariesSection(input: CommentInput): string {
   const found = input.teamBoundaries?.crossings ?? [];
-  if (found.length === 0) return "";
+  const status = input.boundaryCheck;
+  if (found.length === 0 && status === undefined) return "";
   const pairs = new Map<string, { src: string; dst: string; items: CrossingFinding[] }>();
   for (const f of found) {
     const key = `${f.srcGroup}\0${f.dstGroup}`;
@@ -250,6 +258,8 @@ function teamBoundariesSection(input: CommentInput): string {
   }
   const sorted = [...pairs.values()].sort((a, b) => cmp(a.src, b.src) || cmp(a.dst, b.dst));
   const lines = [`### Team boundaries (${sorted.length})`, ""];
+  if (status === "passed") lines.push("Boundary check: passed", "");
+  if (status === "failed") lines.push(`Boundary check: failed (${plural(found.length, "crossing")})`, "");
   for (const p of sorted.slice(0, CAPS.teamPairs)) {
     const shown = p.items.slice(0, CAPS.teamItemsPerPair).map(teamItem).join(", ");
     lines.push(
@@ -257,6 +267,31 @@ function teamBoundariesSection(input: CommentInput): string {
     );
   }
   if (sorted.length > CAPS.teamPairs) lines.push(`- and ${sorted.length - CAPS.teamPairs} more`);
+  return `${lines.join("\n").trimEnd()}\n`;
+}
+
+/** Untrusted text as plain text for the job summary: cleaned, cut, and every Markdown character escaped. */
+function plainText(text: string, max: number): string {
+  const t = sanitize(text, max).replace(/[\\`*_[\]<>&#|~!]/g, "\\$&");
+  return t === "" ? "-" : t;
+}
+
+/**
+ * The job summary of a failed boundary check: one line per crossing (`<from group> → <to group>: <symbol> (<path>)`,
+ * an import has no symbol and reads `<path> (import)`), at most `CAPS.summaryCrossings`, then `and <n> more`. Group
+ * and symbol names come from the team and the repository, so they are escaped text. Ends with a newline.
+ */
+export function buildBoundarySummary(crossings: CrossingFinding[]): string {
+  const lines = ["## Boundary check failed", ""];
+  for (const f of crossings.slice(0, CAPS.summaryCrossings)) {
+    const where =
+      f.srcLine === 0 && f.srcName === f.srcPath
+        ? `${plainText(f.srcPath, LINE_MAX)} (import)`
+        : `${plainText(f.srcName, LINE_MAX)} (${plainText(f.srcPath, LINE_MAX)})`;
+    lines.push(`- ${plainText(f.srcGroup, CELL_MAX)} → ${plainText(f.dstGroup, CELL_MAX)}: ${where}`);
+  }
+  if (crossings.length > CAPS.summaryCrossings)
+    lines.push(`- and ${crossings.length - CAPS.summaryCrossings} more`);
   return `${lines.join("\n")}\n`;
 }
 

@@ -194,6 +194,30 @@ describe("response schemas are tolerant", () => {
     });
   }
 
+  describe("the boundary mode in the pull's settings", () => {
+    const pull = (settings: unknown) => ({
+      change_sets: [],
+      team_views: [],
+      groups: [],
+      settings,
+      pulled_at: "2026-11-20T09:41:00.000Z",
+    });
+
+    it("is warn when the server leaves it out, so an older server reads as warn", () => {
+      expect(PullResponseSchema.parse(pull({})).settings.boundary_mode).toBe("warn");
+    });
+
+    it("accepts warn and check", () => {
+      for (const mode of ["warn", "check"] as const)
+        expect(PullResponseSchema.parse(pull({ boundary_mode: mode })).settings.boundary_mode).toBe(mode);
+    });
+
+    it("rejects any other value", () => {
+      for (const mode of ["block", "CHECK", "", null, 1])
+        expect(PullResponseSchema.safeParse(pull({ boundary_mode: mode })).success).toBe(false);
+    });
+  });
+
   it("a pull drops unknown keys of its nested change sets, views and groups", () => {
     const parsed = PullResponseSchema.parse({
       change_sets: [{ ...changeSet(), extra: 1, radius: [{ ...changeSet().radius[0], extra: 1 }] }],

@@ -68,6 +68,11 @@ export interface CrossingFinding {
   dstGroup: string;
   /** The rule is a team group's, read from the team cache: printed as `in team group` (spec section 14). */
   team?: true;
+  /**
+   * The team set this repo's boundary mode to `check` (read from the team cache): the pull request's CI job fails on
+   * this crossing, which the line says. Only ever set together with `team`. Local hooks never block either way.
+   */
+  required?: true;
 }
 export type Finding = DupFinding | ImportLine | CrossingFinding;
 
@@ -280,7 +285,8 @@ export function formatFinding(f: Finding): string {
   if (f.kind === "crossing") {
     const word = f.team === true ? "team group" : "group";
     const src = quoteName(f.srcGroup);
-    const tail = `in ${word} ${quoteName(f.dstGroup)}, which ${src} does not list. Warn only.`;
+    const ending = f.team === true && f.required === true ? "Required check in CI." : "Warn only.";
+    const tail = `in ${word} ${quoteName(f.dstGroup)}, which ${src} does not list. ${ending}`;
     return f.srcLine === 0 && f.dstLine === 0 && f.srcName === f.srcPath
       ? `Gantry: ${f.srcPath} in ${word} ${src} imports ${f.dstPath} ${tail}`
       : `Gantry: ${f.srcName} (${f.srcPath}:${f.srcLine}) in ${word} ${src} uses ${f.dstName} (${f.dstPath}:${f.dstLine}) ${tail}`;

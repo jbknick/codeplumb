@@ -701,6 +701,37 @@ describe("pull", () => {
   });
 });
 
+describe("pull settings", () => {
+  const q = `?repo=${encodeURIComponent(REPO)}`;
+  const modeOf = async (): Promise<unknown> =>
+    ((await call(ROUTES.pull, {}, {}, q)).json as { settings: { boundary_mode?: string } }).settings
+      .boundary_mode;
+
+  it("reports warn until a mode is set for the repo, then the mode, per repo", async () => {
+    expect(await modeOf()).toBe("warn");
+    server.state.setBoundaryMode(REPO, "check");
+    expect(await modeOf()).toBe("check");
+    server.state.setBoundaryMode("other/repo", "warn");
+    expect(await modeOf()).toBe("check");
+    server.state.setBoundaryMode(REPO, "warn");
+    expect(await modeOf()).toBe("warn");
+  });
+
+  it("changes the ETag when the mode changes", async () => {
+    const etagNow = async (): Promise<string | null> =>
+      (await call(ROUTES.pull, {}, {}, q)).res.headers.get("etag");
+    const before = await etagNow();
+    server.state.setBoundaryMode(REPO, "check");
+    expect(await etagNow()).not.toBe(before);
+  });
+
+  it("answers every pull with the status of the pullStatus option", async () => {
+    await server.close();
+    await start({ pullStatus: 500 });
+    expect((await call(ROUTES.pull, {}, {}, q)).status).toBe(500);
+  });
+});
+
 describe("pull ETag and 304", () => {
   const q = `?repo=${encodeURIComponent(REPO)}`;
   const conditional = (etag: string | null, extra = ""): Promise<Response> =>

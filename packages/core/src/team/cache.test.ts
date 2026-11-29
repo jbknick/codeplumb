@@ -12,6 +12,7 @@ import {
   readCacheSummary,
   readChangeSets,
   readChangeSetsTouching,
+  readTeamBoundaryMode,
   readTeamGroups,
   readTeamViews,
   TEAM_CACHE_VERSION,
@@ -501,6 +502,34 @@ describe("readers", () => {
     const cache = openTeamCache(paths, { readonly: true });
     expect(readTeamGroups(cache)).toEqual([]);
     expect(readTeamViews(cache)).toEqual([]);
+    cache?.close();
+  });
+
+  it("report the repo's boundary mode from the last pull: warn by default, check when the server says so", async () => {
+    expect(readTeamBoundaryMode(undefined)).toBe("warn");
+    await pull();
+    let cache = openTeamCache(paths, { readonly: true });
+    expect(readTeamBoundaryMode(cache)).toBe("warn");
+    cache?.close();
+    fake.state.setBoundaryMode(REPO, "check");
+    await pull();
+    cache = openTeamCache(paths, { readonly: true });
+    expect(readTeamBoundaryMode(cache)).toBe("check");
+    cache?.close();
+    fake.state.setBoundaryMode(REPO, "warn");
+    await pull();
+    cache = openTeamCache(paths, { readonly: true });
+    expect(readTeamBoundaryMode(cache)).toBe("warn");
+    cache?.close();
+  });
+
+  it("read a boundary mode that is not check as warn", async () => {
+    await pull();
+    const db = new Database(teamCachePath(paths));
+    db.prepare("INSERT OR REPLACE INTO settings(key, value) VALUES ('boundary_mode', 'block')").run();
+    db.close();
+    const cache = openTeamCache(paths, { readonly: true });
+    expect(readTeamBoundaryMode(cache)).toBe("warn");
     cache?.close();
   });
 

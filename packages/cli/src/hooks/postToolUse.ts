@@ -16,6 +16,7 @@ import {
   openTeamCache,
   parseFile,
   pathsForRepo,
+  readTeamBoundaryMode,
   readTeamRepo,
   repoOfPath,
   type Store,
@@ -411,7 +412,13 @@ export async function settle(
       if (groups.team.length > 0)
         foundTeam.push(
           ...crossingFindings(store, changed, [r.path], { groups: groups.team })
-            .map((f): CrossingFinding => ({ ...f, team: true }))
+            .map(
+              (f): CrossingFinding => ({
+                ...f,
+                team: true,
+                ...(groups.required ? { required: true as const } : {}),
+              }),
+            )
             .filter(check),
         );
       del.run(session, store.repo(), r.path, r.created_at);
@@ -429,9 +436,13 @@ export async function settle(
  * The groups of the team cache that can be boundaries, and, when the team has any group, the local groups that no
  * team group shadows (the local rule then follows the team's id clash rule, spec section 7). Reads the cache file
  * once, read-only and with no network, and closes it. The cache is ignored when it is missing, holds another repo's
- * data or has no groups; then `local` is undefined and the local call reads the overlay as before.
+ * data or has no groups; then `local` is undefined and the local call reads the overlay as before. `required` is
+ * true when the cache says the repo's boundary mode is `check` (the team lines then end `Required check in CI.`).
  */
-function boundaryGroups(paths: GantryPaths, store: Store): { local?: Group[]; team: Group[] } {
+function boundaryGroups(
+  paths: GantryPaths,
+  store: Store,
+): { local?: Group[]; team: Group[]; required?: boolean } {
   const none = { team: [] };
   let cache: TeamCache | undefined;
   try {
@@ -449,6 +460,8 @@ function boundaryGroups(paths: GantryPaths, store: Store): { local?: Group[]; te
       local: merged.filter((g) => g.origin === "local" && g.shadowed !== true),
       // The whole list: a group with `mayUse: null` is no boundary, but a call into it is still a crossing.
       team,
+      // The repo's boundary mode from the same read: `check` only changes the ending of the team lines.
+      required: readTeamBoundaryMode(cache) === "check",
     };
   } catch {
     return none;
