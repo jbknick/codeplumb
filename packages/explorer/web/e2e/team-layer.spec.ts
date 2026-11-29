@@ -79,7 +79,17 @@ test.afterAll(() => {
   if (tmp) rmSync(tmp, { recursive: true, force: true });
 });
 
-const shot = (page: Page, name: string) => page.screenshot({ path: join(results, `${name}.png`) });
+// A light and a dark picture of the same state (motion is already forced off for the whole file).
+async function shot(page: Page, name: string) {
+  mkdirSync(results, { recursive: true });
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+    // Colors of the kit's controls ease over 150 ms: let them settle before the picture is taken.
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(results, `${name}-${scheme}.png`) });
+  }
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+}
 const toggle = (page: Page) => page.getByTestId("team-toggle");
 const map = (page: Page) => page.locator(".gc-sigma[data-ready=true]");
 const probe = (page: Page) =>
@@ -124,7 +134,7 @@ test("switching the layer on shows every open pull request, area markers with co
   const markers = Object.fromEntries((await probe(page)).team.map((m) => [m.id.split(":").at(-1), m]));
   expect(markers["@acme/utils"]).toMatchObject({ count: 2, owners: ["ana", "sam"] });
   expect(markers["@acme/db"]).toMatchObject({ count: 1, owners: ["ana"] });
-  await shot(page, "on");
+  await shot(page, "default");
 
   // Closing the panel gives focus back to the switch.
   await page.getByRole("button", { name: "Close the Team layer" }).click();
