@@ -17,6 +17,11 @@ describe("CollisionSchema", () => {
     expect(CollisionSchema.safeParse(collision({ tier: "reachable", via_hub: true })).success).toBe(true);
   });
 
+  it("accepts own as a boolean and rejects any other type", () => {
+    expect(CollisionSchema.safeParse(collision({ own: true })).success).toBe(true);
+    expect(CollisionSchema.safeParse(collision({ own: "yes" })).success).toBe(false);
+  });
+
   it("holds at most five nodes: a sixth is rejected", () => {
     const five = Array.from({ length: 5 }, (_, i) => `sym:${REPO}:src/a.ts#f${i}`);
     expect(CollisionSchema.safeParse(collision({ nodes: five, nodes_total: 5 })).success).toBe(true);

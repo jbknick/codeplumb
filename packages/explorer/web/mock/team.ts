@@ -148,6 +148,8 @@ const COLLISIONS: TeamCollision[] = [
     nodes: [button],
     names: ["Button"],
     nodes_total: 1,
+    // Both pull requests are ines's.
+    own: true,
   },
 ];
 

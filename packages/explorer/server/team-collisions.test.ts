@@ -49,13 +49,22 @@ describe("GET /api/team/layer collisions", () => {
     expect(r.available).toBe(true);
     // `names` is the answer's own addition: each node's display name, here a file and its symbol.
     expect(r.collisions.map(({ names: _names, ...c }) => c)).toEqual(expected);
-    expect(r.collisions.map((c) => c.tier)).toEqual(["direct", "potential"]);
-    expect(r.collisions.map((c) => c.names)).toEqual([["slug.ts", "slugify"], ["listPosts"]]);
+    expect(r.collisions.map((c) => c.tier)).toEqual(["direct", "direct", "direct", "potential"]);
+    expect(r.collisions.map((c) => c.names)).toEqual([
+      ["slug.ts", "slugify"],
+      ["slug.ts", "slugify"],
+      ["slug.ts", "slugify"],
+      ["listPosts"],
+    ]);
+    // The own mark travels with the collision: the two pairs of one owner carry it, the others have no key.
+    expect(r.collisions.map((c) => c.own)).toEqual([true, undefined, undefined, true]);
+    expect(r.collisions.map((c) => "own" in c)).toEqual([true, false, false, true]);
   });
 
   it("gives each change set its head_ref, so the panel can name the other change of a collision", () => {
     const r = teamLayer(ctx());
     expect(r.change_sets.map((c) => c.head_ref)).toEqual([
+      "feat/slug-docs",
       "feat/slug-cache",
       "feat/slug-rename",
       "feat/queries",
@@ -108,7 +117,8 @@ describe("GET /api/team/layer collisions", () => {
       cache.close();
     }
     const after = teamLayer(ctx()).collisions;
-    expect(after.map((c) => c.tier)).toEqual(["potential"]);
+    // Pull request 142 is merged: the pairs with it are gone; the pair of slug-docs and slug-cache and the potential one stay.
+    expect(after.map((c) => c.tier)).toEqual(["direct", "potential"]);
     rmSync(teamCachePath(paths));
     expect(teamLayer(ctx())).toEqual({
       available: false,

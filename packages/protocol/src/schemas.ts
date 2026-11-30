@@ -195,6 +195,8 @@ export const CollisionSchema = z.strictObject({
   nodes_total: nonNegInt,
   /** True only when all the evidence at `tier` came through a collapsed hub; absent otherwise. */
   via_hub: z.boolean().optional(),
+  /** True only when both change sets have the same non-empty owner (compared without case); absent otherwise. */
+  own: z.boolean().optional(),
 });
 
 // ---- descriptions

@@ -759,6 +759,8 @@ export interface TeamCollision {
   nodes_total: number;
   /** `true` when present: all the evidence at `tier` came through a collapsed hub. */
   via_hub?: boolean;
+  /** `true` when present: both change sets have the same owner. The key is absent otherwise, never `false`. */
+  own?: boolean;
 }
 
 /** `GET /api/team/layer`: read from the local team cache; the server makes no request to a team server for it. */

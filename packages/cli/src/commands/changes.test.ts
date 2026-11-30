@@ -74,7 +74,7 @@ async function run(target: string | undefined, opts: { json?: boolean } = {}): P
 }
 
 describe("gantry changes --json", () => {
-  it("prints the tool's object for a file, with the two slug pull requests by node and one direct collision", async () => {
+  it("prints the tool's object for a file, with the three slug changes by node and their three direct collisions", async () => {
     seed();
     const r = await run(SLUG, { json: true });
     expect(r.code).toBe(0);
@@ -91,10 +91,13 @@ describe("gantry changes --json", () => {
     expect(answer.target).toBe(SLUG);
     expect(answer.cache_age_s).toBe(30);
     expect(answer.changes.map((c: { ref: string; touches: string }) => [c.ref, c.touches])).toEqual([
+      ["feat/slug-docs", "node"],
       ["feat/slug-cache", "node"],
       ["feat/slug-rename", "node"],
     ]);
-    expect(answer.collisions.map((c: { tier: string }) => c.tier)).toEqual(["direct"]);
+    expect(answer.collisions.map((c: { tier: string }) => c.tier)).toEqual(["direct", "direct", "direct"]);
+    // `own` is printed as it is: true for ana's two changes, no key for the pairs with sam's.
+    expect(answer.collisions.map((c: { own?: boolean }) => c.own)).toEqual([true, undefined, undefined]);
   });
 
   it("is not cut at 4,000 characters", async () => {
@@ -138,10 +141,12 @@ describe("gantry changes --json", () => {
     expect(
       answer.changes.map((c: { ref: string; touches: string; tier: string }) => [c.ref, c.touches, c.tier]),
     ).toEqual([
+      ["feat/slug-docs", "node", "direct"],
       ["feat/slug-rename", "node", "direct"],
       ["feat/queries", "radius", "potential"],
     ]);
-    expect(answer.changes.filter((c: { touches: string }) => c.touches === "node")).toHaveLength(1);
+    // The `touches: "node"` entries are the other open changes that overlap pull request 138 directly.
+    expect(answer.changes.filter((c: { touches: string }) => c.touches === "node")).toHaveLength(2);
   });
 });
 
@@ -179,16 +184,19 @@ describe("gantry changes without a cache or with an unknown target", () => {
 });
 
 describe("gantry changes, printed", () => {
-  it("prints a table and a line per collision for a file", async () => {
+  it("prints a table and a line per collision for a file, with no mark for an own pair", async () => {
     seed();
     const r = await run(SLUG);
     expect(r.code).toBe(0);
     expect(r.out).toBe(
       [
         "TOUCHES  HEAD_REF          OWNER  STATE",
+        "node     feat/slug-docs    ana    in_progress",
         "node     feat/slug-cache   ana    in_review",
         "node     feat/slug-rename  sam    in_review",
         "",
+        `direct cs:branch:${R}:feat/slug-docs cs:pr:${R}#138: file:${R}:${SLUG}, sym:${R}:${SLUG}#slugify`,
+        `direct cs:branch:${R}:feat/slug-docs cs:pr:${R}#142: file:${R}:${SLUG}, sym:${R}:${SLUG}#slugify`,
         `direct cs:pr:${R}#138 cs:pr:${R}#142: file:${R}:${SLUG}, sym:${R}:${SLUG}#slugify`,
         "",
         "Team data pulled 30 s ago.",

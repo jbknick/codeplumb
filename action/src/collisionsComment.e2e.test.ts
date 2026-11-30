@@ -1,7 +1,7 @@
 // End to end for the collision count line of the comment: the script (action/src/main.ts, bundled here the way tsup
 // builds plugin/dist/action.js) runs the real CLI (plugin/bin/gantry) on a copy of fixtures/pnpm-turbo indexed at a
 // head commit that edits `slugify` (pull request 138, head branch feat/slug-cache), against the fake protocol server
-// holding fixtures/team-changesets (where pull request 142, feat/slug-rename, changes the same function) and the fake
+// holding fixtures/team-changesets (where pull request 142, feat/slug-rename, and the branch feat/slug-docs change the same function) and the fake
 // GitHub API. The comment is compared byte for byte with action/fixtures/comment-collisions.md (UPDATE_ACTION_SNAPSHOT=1
 // rewrites it; review the diff). The commits have fixed dates, so their short hashes in the comment are the same
 // every time. No network beyond 127.0.0.1.
@@ -181,7 +181,7 @@ function expectFixture(name: string, actual: string): void {
 }
 
 describe("the collision count line, end to end", () => {
-  it("the posted comment is the committed one with the singular line, and the job exits 0", async () => {
+  it("the posted comment is the committed one with the plural line (2 other open changes, one of them the same person's), and the job exits 0", async () => {
     await serve();
     const r = await runAction(teamEnv());
     expect(r.code).toBe(0);
@@ -189,7 +189,7 @@ describe("the collision count line, end to end", () => {
     const body = github.comments[0]?.body ?? "";
     expectFixture("comment-collisions.md", body);
     expect(body).toContain(
-      "1 other open change touches the same code as this pull request. Run `gantry changes pr:138` or call the `gantry_changes` tool with `pr:138` to see it.\n",
+      "2 other open changes touch the same code as this pull request. Run `gantry changes pr:138` or call the `gantry_changes` tool with `pr:138` to see them.\n",
     );
     // The comment names no change, owner, function or tier from the server.
     for (const cs of CHANGE_SETS.filter((c) => !c.id.endsWith("#138"))) {

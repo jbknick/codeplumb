@@ -13,9 +13,12 @@ const entry = (name: string, tier: RadiusEntry["tier"], via_hub = false, hop?: n
   via_hub,
 });
 
-/** A change set by number: it changes `nodes` (names), has the given radius, and its own head branch. */
+/**
+ * A change set by number: it changes `nodes` (names), has the given radius, its own head branch and its own owner
+ * (`dev-<n>`), so two of them are not one person's unless `patch.owner` says so.
+ */
 const cs = (n: number, nodes: string[], radius: RadiusEntry[] = [], patch: Partial<ChangeSet> = {}) =>
-  changeSet(n, { nodes: nodes.map(node), radius, ...patch });
+  changeSet(n, { nodes: nodes.map(node), radius, owner: `dev-${n}`, ...patch });
 
 describe("which pairs are compared", () => {
   it("skips two change sets on different base branches", () => {
@@ -100,15 +103,76 @@ describe("which pairs are compared", () => {
       expect(collisions([sess(1, "ana", "feat/mine"), pr])).toEqual([]);
     });
 
-    it("keeps two sessions of one owner on one head skipped, and compares them on different heads", () => {
+    it("skips two sessions of one owner on one head (one work tree, one change) and compares them elsewhere", () => {
       expect(collide(sess(1, "ana", "main"), sess(2, "ana", "main"))).toBeNull();
-      expect(collide(sess(1, "ana", "main"), sess(2, "ana", "feat/y"))).not.toBeNull();
+      expect(collide(sess(1, "ana", "main"), sess(2, " ANA ", "main"))).toBeNull();
+      expect(collide(sess(1, "ana", "main"), sess(2, "ana", "feat/y"))).toMatchObject({ own: true });
+      expect(collide(sess(1, "ana", ""), sess(2, "ana", ""))).toMatchObject({ own: true });
     });
   });
 
   it("does not compare a change set with itself", () => {
     const a = cs(1, ["x"]);
     expect(collide(a, a)).toBeNull();
+  });
+});
+
+describe("own: both change sets have one owner", () => {
+  const owned = (n: number, owner: string, patch: Partial<ChangeSet> = {}) =>
+    cs(n, ["x"], [], { owner, ...patch });
+
+  it("(a) marks a pair of one owner own: true, at every tier", () => {
+    expect(collide(owned(1, "ana"), owned(2, "ana"))).toMatchObject({ tier: "direct", own: true });
+    const potential = collide(
+      cs(1, ["y"], [entry("x", "potential")], { owner: "ana" }),
+      cs(2, ["x"], [], { owner: "ana" }),
+    );
+    expect(potential).toMatchObject({ tier: "potential", own: true });
+    const hub = collide(
+      cs(1, ["y"], [entry("x", "potential", true)], { owner: "ana" }),
+      cs(2, ["x"], [], { owner: "ana" }),
+    );
+    expect(hub).toMatchObject({ tier: "reachable", via_hub: true, own: true });
+  });
+
+  it("(b) leaves the key out for two owners: absent, not false", () => {
+    const c = collide(owned(1, "ana"), owned(2, "sam"));
+    expect(c).not.toBeNull();
+    expect(c).not.toHaveProperty("own");
+    expect(Object.keys(c as object)).toEqual(["a", "b", "tier", "nodes", "nodes_total"]);
+  });
+
+  it("(c) leaves the key out when both owners are empty, or one is", () => {
+    expect(collide(owned(1, ""), owned(2, ""))).not.toHaveProperty("own");
+    expect(collide(owned(1, "  "), owned(2, ""))).not.toHaveProperty("own");
+    expect(collide(owned(1, "ana"), owned(2, ""))).not.toHaveProperty("own");
+  });
+
+  it("(d) compares the logins without case or edge spaces", () => {
+    expect(collide(owned(1, "Alice"), owned(2, "alice "))).toMatchObject({ own: true });
+    expect(collide(owned(1, " ALICE"), owned(2, "alice"))).toMatchObject({ own: true });
+    expect(collide(owned(1, "alice"), owned(2, "alice-b"))).not.toHaveProperty("own");
+  });
+
+  it("(e) still reports a pair of one owner: nothing filters it, and the order is unchanged", () => {
+    const sets = [owned(3, "ana"), owned(1, "sam"), owned(2, "ana")];
+    const found = collisions(sets);
+    expect(found.map((c) => [c.a.slice(-1), c.b.slice(-1), c.own])).toEqual([
+      ["1", "2", undefined],
+      ["1", "3", undefined],
+      ["2", "3", true],
+    ]);
+    expect(collisions(sets, { only: `cs:pr:${REPO}#2` })).toHaveLength(2);
+  });
+
+  it("marks a pair of one owner on different heads, branch and pull request alike", () => {
+    const branch = owned(2, "ana", {
+      id: `cs:branch:${REPO}:feat/two`,
+      source: "branch",
+      ref: "feat/two",
+      head_ref: "feat/two",
+    });
+    expect(collide(owned(1, "ana"), branch)).toMatchObject({ tier: "direct", own: true });
   });
 });
 

@@ -2,6 +2,14 @@
   "target": "packages/utils/src/slug.ts",
   "changes": [
     {
+      "id": "cs:branch:fixture/pnpm-turbo:feat/slug-docs",
+      "source": "branch",
+      "state": "in_progress",
+      "owner": "ana",
+      "ref": "feat/slug-docs",
+      "touches": "node"
+    },
+    {
       "id": "cs:pr:fixture/pnpm-turbo#138",
       "source": "pr",
       "state": "in_review",
@@ -20,6 +28,27 @@
   ],
   "collisions": [
     {
+      "a": "cs:branch:fixture/pnpm-turbo:feat/slug-docs",
+      "b": "cs:pr:fixture/pnpm-turbo#138",
+      "tier": "direct",
+      "nodes": [
+        "file:fixture/pnpm-turbo:packages/utils/src/slug.ts",
+        "sym:fixture/pnpm-turbo:packages/utils/src/slug.ts#slugify"
+      ],
+      "nodes_total": 2,
+      "own": true
+    },
+    {
+      "a": "cs:branch:fixture/pnpm-turbo:feat/slug-docs",
+      "b": "cs:pr:fixture/pnpm-turbo#142",
+      "tier": "direct",
+      "nodes": [
+        "file:fixture/pnpm-turbo:packages/utils/src/slug.ts",
+        "sym:fixture/pnpm-turbo:packages/utils/src/slug.ts#slugify"
+      ],
+      "nodes_total": 2
+    },
+    {
       "a": "cs:pr:fixture/pnpm-turbo#138",
       "b": "cs:pr:fixture/pnpm-turbo#142",
       "tier": "direct",
@@ -30,7 +59,7 @@
       "nodes_total": 2
     }
   ],
-  "changes_total": 2,
-  "collisions_total": 1,
+  "changes_total": 3,
+  "collisions_total": 3,
   "cache_age_s": 0
 }

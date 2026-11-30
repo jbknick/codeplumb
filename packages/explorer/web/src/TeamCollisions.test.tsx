@@ -69,21 +69,36 @@ describe("collision model", () => {
       ["potential", "feat/slug-cache", "ana"],
     ]);
     const cache = collisionsOf(data, idOf(data, "feat/slug-cache").id);
-    expect(cache.map((r) => [r.collision.tier, r.other.head_ref])).toEqual([
-      ["direct", "feat/slug-rename"],
-      ["potential", "feat/queries"],
+    expect(cache.map((r) => [r.collision.tier, r.other.head_ref, r.collision.own])).toEqual([
+      ["direct", "feat/slug-docs", true],
+      ["direct", "feat/slug-rename", undefined],
+      ["potential", "feat/queries", true],
     ]);
     expect(collisionsOf(data, idOf(data, "feat/date-utc").id)).toEqual([]);
     expect(collisionsOf(null, "x")).toEqual([]);
   });
 
   it("names the tier in the badge text and in the accessible name, with via hub when only a hub links the pair", () => {
-    const direct = fixtureData().collisions[0] as TeamCollision;
+    // The pair of slug-docs and slug-rename is two people's: no ownership in the name.
+    const direct = fixtureData().collisions[1] as TeamCollision;
+    expect(direct.own).toBeUndefined();
     expect(badgeText(direct)).toBe("direct");
     expect(badgeName(direct, "feat/slug-rename")).toBe("direct collision with feat/slug-rename");
     const hub: TeamCollision = { ...direct, tier: "reachable", via_hub: true };
     expect(badgeText(hub)).toBe("reachable via hub");
     expect(badgeName(hub, "feat/x")).toBe("reachable collision with feat/x, only through a hub");
+  });
+
+  it("ends the name of a collision between two of one person's change sets with `, both changes are yours`", () => {
+    const own = fixtureData().collisions[0] as TeamCollision;
+    expect(own.own).toBe(true);
+    expect(badgeName(own, "feat/slug-docs")).toBe(
+      "direct collision with feat/slug-docs, both changes are yours",
+    );
+    expect(badgeName({ ...own, via_hub: true }, "feat/x")).toBe(
+      "direct collision with feat/x, only through a hub, both changes are yours",
+    );
+    expect(badgeName({ ...own, own: undefined }, "feat/x")).toBe("direct collision with feat/x");
   });
 
   it("shows up to 3 shared names, then the rest as a count", () => {
@@ -115,27 +130,27 @@ describe("collision model", () => {
     ).toBe(0);
   });
 
-  it("puts a pin on the first changed tile of each side: slug.ts 2 and queries.ts 1 for the fixture", () => {
+  it("puts a pin on the first changed tile of each side: slug.ts 4 and queries.ts 1 for the fixture", () => {
     const data = fixtureData();
     const all = new Set(data.change_sets.map((c) => c.id));
     const known = (id: string) => id.startsWith("file:");
     const pins = collisionPins(data, all, known);
     expect(pins.map((p) => [p.id.split("/").at(-1), p.count, p.tier])).toEqual([
       ["queries.ts", 1, "potential"],
-      ["slug.ts", 2, "direct"],
+      ["slug.ts", 4, "direct"],
     ]);
     // Picking a change set takes no pin away: the pins say which change sets they stand for, and the picked one's own
     // pins are the ones that pulse. feat/queries is on both pins; feat/date-utc is on none.
     const ofSet = (ref: string) =>
       pins.filter((p) => p.sets.includes(idOf(data, ref).id)).map((p) => p.count);
-    expect(ofSet("feat/queries")).toEqual([1, 2]);
+    expect(ofSet("feat/queries")).toEqual([1, 4]);
     expect(ofSet("feat/date-utc")).toEqual([]);
     // Nobody ticked is shown: with only lee visible, no collision involves a visible side.
     expect(collisionPins(data, new Set([idOf(data, "feat/date-utc").id]), known)).toEqual([]);
     // A map with no tile for a file falls back to the file's tile for a symbol, and no pin without any tile.
     expect(collisionPins(data, all, () => false)).toEqual([]);
     const symbolsOnly = collisionPins(data, all, (id) => id === fx("packages/utils/src/slug.ts"));
-    expect(symbolsOnly.map((p) => [p.id.split("/").at(-1), p.count])).toEqual([["slug.ts", 2]]);
+    expect(symbolsOnly.map((p) => [p.id.split("/").at(-1), p.count])).toEqual([["slug.ts", 4]]);
   });
 });
 
@@ -146,7 +161,13 @@ describe("TierBadge", () => {
     const direct = screen.getByRole("img", { name: "direct collision with feat/slug-rename" });
     expect(direct.textContent).toBe("direct");
     expect(direct.getAttribute("data-tier")).toBe("direct");
-    const potential = screen.getByRole("img", { name: "potential collision with feat/queries" });
+    // A different owner's change: no icon, no ownership, and nothing to focus.
+    expect(direct.querySelector("svg")).toBeNull();
+    expect(direct.hasAttribute("tabindex")).toBe(false);
+    expect(direct.getAttribute("data-own")).toBeNull();
+    const potential = screen.getByRole("button", {
+      name: "potential collision with feat/queries, both changes are yours",
+    });
     expect(potential.textContent).toBe("potential");
     // The other change's ref sits beside each badge, as text.
     expect(screen.getByText("feat/slug-rename").tagName).toBe("CODE");
@@ -154,13 +175,79 @@ describe("TierBadge", () => {
   });
 
   it("says via hub after the tier for a collision that exists only through a collapsed hub", () => {
-    const data = withCollision(fixtureData(), { tier: "reachable", via_hub: true });
-    render(<RowBadges data={data} set={idOf(data, "feat/slug-cache")} />);
+    const data = withCollision(fixtureData(), { tier: "reachable", via_hub: true }, 1);
+    render(<RowBadges data={data} set={idOf(data, "feat/slug-rename")} />);
     const badge = screen.getByRole("img", {
-      name: "reachable collision with feat/slug-rename, only through a hub",
+      name: "reachable collision with feat/slug-docs, only through a hub",
     });
     expect(badge.textContent).toBe("reachable via hub");
     expect(badge.getAttribute("data-tier")).toBe("reachable");
+  });
+
+  describe("a collision between two change sets of one owner", () => {
+    const own = () => {
+      const data = fixtureData();
+      render(<RowBadges data={data} set={idOf(data, "feat/slug-cache")} />);
+      return screen.getByRole("button", {
+        name: "direct collision with feat/slug-docs, both changes are yours",
+      });
+    };
+
+    it("is a native button (never inside another), with a decorative user icon before the tier", () => {
+      const badge = own();
+      expect(badge.textContent).toBe("direct");
+      expect(badge.getAttribute("data-own")).toBe("true");
+      const icon = badge.querySelector("svg");
+      expect(icon?.getAttribute("aria-hidden")).toBe("true");
+      expect(icon === badge.firstElementChild).toBe(true);
+      expect(badge.tagName).toBe("BUTTON");
+      expect(badge.getAttribute("type")).toBe("button");
+      expect(badge.closest("button:not([data-testid=collision-badge])")).toBeNull();
+      // The ownership is in the name as well as the icon, and no other badge of the row has an icon or a tab stop.
+      for (const other of screen.getAllByRole("img")) {
+        if (other.getAttribute("data-own") === "true") continue;
+        expect(other.querySelector("svg")).toBeNull();
+        expect(other.hasAttribute("tabindex")).toBe(false);
+      }
+    });
+
+    it("opens the tooltip `Both changes are yours` on keyboard focus at once, and Escape closes it", async () => {
+      const badge = own();
+      expect(screen.queryByText("Both changes are yours")).toBeNull();
+      act(() => badge.focus());
+      const tip = await screen.findByText("Both changes are yours");
+      expect(tip.closest("[data-slot=tooltip-content]")).not.toBeNull();
+      fireEvent.keyDown(badge, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByText("Both changes are yours")).toBeNull());
+    });
+
+    it("opens the tooltip after a pause of the pointer, not at once", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const badge = own();
+        fireEvent.mouseEnter(badge);
+        fireEvent.mouseMove(badge);
+        expect(screen.queryByText("Both changes are yours")).toBeNull();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(299);
+        });
+        expect(screen.queryByText("Both changes are yours")).toBeNull();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(400);
+        });
+        expect(await screen.findByText("Both changes are yours")).toBeTruthy();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("has no tooltip text in the name of the badge of another owner's change", () => {
+      const data = fixtureData();
+      render(<RowBadges data={data} set={idOf(data, "feat/slug-rename")} />);
+      expect(screen.queryByText("Both changes are yours")).toBeNull();
+      for (const badge of screen.getAllByTestId("collision-badge"))
+        expect(badge.getAttribute("aria-label")).not.toMatch(/yours/);
+    });
   });
 
   it("renders nothing for a change set with no collision", () => {
@@ -172,7 +259,7 @@ describe("TierBadge", () => {
   it("renders its text with no name of its own when it sits in a row of text", () => {
     render(<TierBadge collision={expectedCollisions[1] as TeamCollision} />);
     expect(screen.queryByRole("img")).toBeNull();
-    expect(screen.getByText("potential")).toBeTruthy();
+    expect(screen.getByText("direct")).toBeTruthy();
   });
 });
 
@@ -188,10 +275,32 @@ describe("CollisionSection", () => {
     expect(onPick).toHaveBeenCalledWith(idOf(data, "feat/slug-cache").id);
   });
 
+  it("marks an own collision's row: the icon on the badge, the words in the name of the row", () => {
+    const data = fixtureData();
+    render(<CollisionSection data={data} set={idOf(data, "feat/queries")} onPick={() => {}} />);
+    const row = screen.getByRole("button", { name: /potential with feat\/slug-cache by ana/ });
+    expect(row.getAttribute("aria-label")).toBe(
+      "potential with feat/slug-cache by ana. Shared: listPosts, both changes are yours",
+    );
+    expect(row.querySelector("[data-testid=collision-badge] svg")?.getAttribute("aria-hidden")).toBe("true");
+    // The text of the row is what it was; the words are the tooltip's and the name's.
+    expect(row.textContent).toBe("potential with feat/slug-cache by anaShared: listPosts");
+  });
+
+  it("leaves a row of two owners as it was, with no icon and no tooltip", () => {
+    const data = fixtureData();
+    render(<CollisionSection data={data} set={idOf(data, "feat/slug-rename")} onPick={() => {}} />);
+    const row = screen.getByRole("button", { name: /direct with feat\/slug-cache by ana/ });
+    expect(row.getAttribute("aria-label")).toBe(
+      "direct with feat/slug-cache by ana. Shared: slug.ts, slugify",
+    );
+    expect(row.querySelector("svg")).toBeNull();
+  });
+
   it("shows the shared nodes of a collision on either side of it, and and <n> more past 3", () => {
     const data = fixtureData();
     const nodes = ["a", "b", "c", "d", "e"].map((n) => fx(`packages/utils/src/${n}.ts`, n));
-    const cut = withCollision(data, { nodes, names: nodes.map(shortName), nodes_total: 8 });
+    const cut = withCollision(data, { nodes, names: nodes.map(shortName), nodes_total: 8 }, 2);
     render(<CollisionSection data={cut} set={idOf(cut, "feat/slug-rename")} onPick={() => {}} />);
     const row = screen.getByRole("button", { name: /direct with feat\/slug-cache by ana/ });
     expect(row.textContent).toBe("direct with feat/slug-cache by anaShared: a, b, c and 5 more");
@@ -260,15 +369,36 @@ describe("Team panel with collisions", () => {
     await screen.findAllByTestId("team-entry");
     const names = (ref: string) =>
       within(row(ref))
-        .queryAllByRole("img")
+        .queryAllByTestId("collision-badge")
         .map((b) => b.getAttribute("aria-label"));
     expect(names("feat/slug-cache")).toEqual([
+      "direct collision with feat/slug-docs, both changes are yours",
       "direct collision with feat/slug-rename",
-      "potential collision with feat/queries",
+      "potential collision with feat/queries, both changes are yours",
     ]);
-    expect(names("feat/slug-rename")).toEqual(["direct collision with feat/slug-cache"]);
-    expect(names("feat/queries")).toEqual(["potential collision with feat/slug-cache"]);
+    expect(names("feat/slug-rename")).toEqual([
+      "direct collision with feat/slug-docs",
+      "direct collision with feat/slug-cache",
+    ]);
+    expect(names("feat/queries")).toEqual([
+      "potential collision with feat/slug-cache, both changes are yours",
+    ]);
+    expect(names("feat/slug-docs")).toEqual([
+      "direct collision with feat/slug-cache, both changes are yours",
+      "direct collision with feat/slug-rename",
+    ]);
     expect(names("feat/date-utc")).toEqual([]);
+  });
+
+  it("never nests a badge in a button: an own badge is a button, and the row's button holds none", async () => {
+    await open();
+    await screen.findAllByTestId("team-entry");
+    for (const badge of screen.getAllByTestId("collision-badge")) {
+      expect(badge.closest("button:not([data-testid=collision-badge])")).toBeNull();
+      expect(badge.tagName === "BUTTON").toBe(badge.getAttribute("data-own") === "true");
+    }
+    for (const btn of document.querySelectorAll(".team-entry-btn"))
+      expect(btn.querySelector("[data-testid=collision-badge]")).toBeNull();
   });
 
   it("opens Collisions first under the picked row, above the rings; a row picks the other change set", async () => {
@@ -285,7 +415,7 @@ describe("Team panel with collisions", () => {
     fireEvent.click(within(section).getByRole("button", { name: /potential with feat\/slug-cache by ana/ }));
     await waitFor(() => expect(teamStore.get().pickedId).toBe(idOf(fixtureData(), "feat/slug-cache").id));
     const next = await screen.findByTestId("team-collisions");
-    expect(within(next).getAllByRole("button", { name: / with / })).toHaveLength(2);
+    expect(within(next).getAllByRole("button", { name: / with / })).toHaveLength(3);
   });
 
   it("says there are no collisions for a change set that has none", async () => {

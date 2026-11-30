@@ -478,7 +478,7 @@ describe("over the Team layer fixture", () => {
         }
       : null;
 
-  it("slug.ts: the two slug pull requests by node, one direct collision", () => {
+  it("slug.ts: the three slug changes by node, three direct collisions, two of one person", () => {
     const a = answer({
       sets,
       ownRef: "main",
@@ -487,17 +487,29 @@ describe("over the Team layer fixture", () => {
       target: "packages/utils/src/slug.ts",
     });
     expect(touches(a)).toEqual([
+      ["feat/slug-docs", "node", undefined],
       ["feat/slug-cache", "node", undefined],
       ["feat/slug-rename", "node", undefined],
     ]);
-    expect(a.collisions.map((c) => c.tier)).toEqual(["direct"]);
+    expect(a.collisions.map((c) => c.tier)).toEqual(["direct", "direct", "direct"]);
+    // ana's slug-docs and slug-cache are one person's; the pairs with sam's slug-rename are not.
+    expect(a.collisions.map((c) => c.own)).toEqual([true, undefined, undefined]);
   });
 
-  it("pr:138: the rename by node (direct) and the queries change by radius (potential)", () => {
+  it("pr:138: slug-docs and the rename by node (direct) and the queries change by radius (potential)", () => {
     const a = answer({ sets, ownRef: "main", baseBranch: "main", resolve, target: "pr:138" });
     expect(touches(a)).toEqual([
+      ["feat/slug-docs", "node", "direct"],
       ["feat/slug-rename", "node", "direct"],
       ["feat/queries", "radius", "potential"],
+    ]);
+    // The collisions among pr:138 and the changes listed: ana's slug-docs and queries are hers, sam's rename is not.
+    const short = (id: string) => id.split(/[:#]/).pop();
+    expect(a.collisions.map((c) => [short(c.a), short(c.b), c.tier, c.own])).toEqual([
+      ["feat/slug-docs", "138", "direct", true],
+      ["feat/slug-docs", "142", "direct", undefined],
+      ["138", "142", "direct", undefined],
+      ["138", "145", "potential", true],
     ]);
   });
 });

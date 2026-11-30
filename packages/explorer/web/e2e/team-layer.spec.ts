@@ -124,15 +124,15 @@ test("switching the layer on shows every open pull request, area markers with co
   const panel = page.getByTestId("team-panel");
   await expect(panel).toBeVisible();
   await expect(panel).toBeFocused();
-  await expect(page.getByTestId("team-entry")).toHaveCount(4);
+  await expect(page.getByTestId("team-entry")).toHaveCount(5);
   await expect(page.getByTestId("team-freshness")).toContainText(/Team data pulled .+ ago/);
   await expect(page.getByTestId("team-freshness").getByRole("button", { name: "Refresh" })).toBeVisible();
   await expect(panel).toContainText("gantry team status --pull");
 
-  // Three change sets by ana, sam and lee touch @acme/utils; one by ana touches @acme/db.
+  // Four change sets by ana (two), sam and lee touch @acme/utils; one by ana touches @acme/db.
   await expect.poll(async () => (await probe(page)).team.length).toBe(2);
   const markers = Object.fromEntries((await probe(page)).team.map((m) => [m.id.split(":").at(-1), m]));
-  expect(markers["@acme/utils"]).toMatchObject({ count: 3, owners: ["ana", "lee", "sam"] });
+  expect(markers["@acme/utils"]).toMatchObject({ count: 4, owners: ["ana", "lee", "sam"] });
   expect(markers["@acme/db"]).toMatchObject({ count: 1, owners: ["ana"] });
   await shot(page, "default");
 
@@ -154,7 +154,7 @@ test("filtering to one person leaves only their entries and markers", async ({ p
     .toEqual(["@acme/utils:1"]);
   await shot(page, "filtered");
   await page.getByRole("button", { name: "Show everyone" }).click();
-  await expect(page.getByTestId("team-entry")).toHaveCount(4);
+  await expect(page.getByTestId("team-entry")).toHaveCount(5);
 });
 
 test("selecting a change set shows its rings, legend and changed nodes, and a node opens the inspector", async ({

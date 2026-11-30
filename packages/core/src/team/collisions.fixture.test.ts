@@ -33,9 +33,17 @@ describe("collisions over the Team layer fixture", () => {
     }
   });
 
-  it("is one direct pair and one potential pair, and the date change collides with nothing", () => {
+  it("is three direct pairs and one potential pair, and the date change collides with nothing", () => {
     const expected = JSON.parse(readFileSync(EXPECTED, "utf8")) as { tier: string; a: string; b: string }[];
-    expect(expected.map((c) => c.tier)).toEqual(["direct", "potential"]);
+    expect(expected.map((c) => c.tier)).toEqual(["direct", "direct", "direct", "potential"]);
     expect(expected.some((c) => c.a.endsWith("#150") || c.b.endsWith("#150"))).toBe(false);
+  });
+
+  it("marks exactly the two pairs of one owner own, and leaves the key out of the others", () => {
+    const expected = JSON.parse(readFileSync(EXPECTED, "utf8")) as { own?: boolean; a: string; b: string }[];
+    const pair = (c: { a: string; b: string }) => `${c.a.split(/[:#]/).pop()} + ${c.b.split(/[:#]/).pop()}`;
+    expect(expected.filter((c) => c.own === true).map(pair)).toEqual(["feat/slug-docs + 138", "138 + 145"]);
+    expect(expected.filter((c) => "own" in c && c.own !== true)).toEqual([]);
+    expect(expected.filter((c) => !("own" in c)).map(pair)).toEqual(["feat/slug-docs + 142", "138 + 142"]);
   });
 });

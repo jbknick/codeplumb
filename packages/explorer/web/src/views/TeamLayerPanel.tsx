@@ -284,12 +284,9 @@ export function TeamLayerPanel() {
                     data-owner={c.owner}
                     data-entry-id={c.id}
                   >
-                    <button
-                      type="button"
-                      className="team-entry-btn"
-                      aria-pressed={isPicked}
-                      onClick={() => teamStore.pick(isPicked ? null : c.id)}
-                    >
+                    {/* The head holds the row's button and, beside it, the badges: a badge can be a button of its
+                        own (the own mark's tooltip), and a button may not hold one. */}
+                    <div className="team-entry-head">
                       {isPicked && (
                         <motion.span
                           layoutId="team-entry-mark"
@@ -297,18 +294,25 @@ export function TeamLayerPanel() {
                           transition={{ duration: calm ? 0 : 0.2, ease: EASE_OUT }}
                         />
                       )}
-                      <span className="team-entry-title">{titleOf(c)}</span>
-                      <code className="team-entry-ref" data-testid="team-entry-ref">
-                        {c.head_ref}
-                      </code>
-                      <span className="team-entry-by">
-                        <PersonChip name={c.owner} people={data.people} />
-                        {c.owner}
-                        {c.pr !== undefined ? ` · #${c.pr}` : ""} · {STATE_WORDS[c.state]}
-                      </span>
-                      {!picked && <TierLine set={c} />}
+                      <button
+                        type="button"
+                        className="team-entry-btn"
+                        aria-pressed={isPicked}
+                        onClick={() => teamStore.pick(isPicked ? null : c.id)}
+                      >
+                        <span className="team-entry-title">{titleOf(c)}</span>
+                        <code className="team-entry-ref" data-testid="team-entry-ref">
+                          {c.head_ref}
+                        </code>
+                        <span className="team-entry-by">
+                          <PersonChip name={c.owner} people={data.people} />
+                          {c.owner}
+                          {c.pr !== undefined ? ` · #${c.pr}` : ""} · {STATE_WORDS[c.state]}
+                        </span>
+                        {!picked && <TierLine set={c} />}
+                      </button>
                       {(!picked || isPicked) && <RowBadges data={data} set={c} />}
-                    </button>
+                    </div>
                     <AnimatePresence initial={FIRST_PAINT}>
                       {isPicked && (
                         <motion.div

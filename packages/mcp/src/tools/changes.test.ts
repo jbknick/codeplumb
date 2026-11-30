@@ -83,7 +83,7 @@ describe("gantry_changes", () => {
     expect(changesTool.description).toContain("never calls the network");
   });
 
-  it("answers for a file with the change sets that touch it by node and their one direct collision", async () => {
+  it("answers for a file with the change sets that touch it by node and their three direct collisions", async () => {
     const { client } = await setup(FIXTURE);
     const r = await call(client, "gantry_changes", { target: SLUG });
     expect(r.isError).toBe(false);
@@ -97,12 +97,17 @@ describe("gantry_changes", () => {
     ]);
     const changes = r.json.changes as { ref: string; touches: string; owner: string; id: string }[];
     expect(changes.map((c) => [c.ref, c.touches, c.owner])).toEqual([
+      ["feat/slug-docs", "node", "ana"],
       ["feat/slug-cache", "node", "ana"],
       ["feat/slug-rename", "node", "sam"],
     ]);
-    expect((r.json.collisions as { tier: string }[]).map((c) => c.tier)).toEqual(["direct"]);
-    expect(r.json.changes_total).toBe(2);
-    expect(r.json.collisions_total).toBe(1);
+    const found = r.json.collisions as { tier: string; own?: boolean }[];
+    expect(found.map((c) => c.tier)).toEqual(["direct", "direct", "direct"]);
+    // The field travels as it is: true for the pair of one owner, absent (not false) for the others.
+    expect(found.map((c) => c.own)).toEqual([true, undefined, undefined]);
+    expect(found.map((c) => "own" in c)).toEqual([true, false, false]);
+    expect(r.json.changes_total).toBe(3);
+    expect(r.json.collisions_total).toBe(3);
     expect(r.json.target).toBe(SLUG);
     expect(typeof r.json.cache_age_s).toBe("number");
   });
@@ -114,13 +119,14 @@ describe("gantry_changes", () => {
     for (const r of [byId, byLine]) {
       const changes = r.json.changes as { ref: string; touches: string }[];
       expect(changes.map((c) => [c.ref, c.touches])).toEqual([
+        ["feat/slug-docs", "node"],
         ["feat/slug-cache", "node"],
         ["feat/slug-rename", "node"],
       ]);
     }
   });
 
-  it("answers for a pull request wherever the caller is: the rename by node, the queries change by radius", async () => {
+  it("answers for a pull request wherever the caller is: slug-docs and the rename by node, the queries change by radius", async () => {
     const { client } = await setup(FIXTURE);
     const r = await call(client, "gantry_changes", { target: "pr:138" });
     expect(r.json.target).toBe("pr:138");
@@ -131,8 +137,17 @@ describe("gantry_changes", () => {
         c.tier,
       ]),
     ).toEqual([
+      ["feat/slug-docs", "node", "direct"],
       ["feat/slug-rename", "node", "direct"],
       ["feat/queries", "radius", "potential"],
+    ]);
+    // ana's two other changes collide with pr:138 as her own.
+    const own = (r.json.collisions as { a: string; b: string; own?: boolean }[])
+      .filter((c) => c.own === true)
+      .map((c) => [c.a, c.b]);
+    expect(own).toEqual([
+      [`cs:branch:${R}:feat/slug-docs`, `cs:pr:${R}#138`],
+      [`cs:pr:${R}#138`, `cs:pr:${R}#145`],
     ]);
   });
 

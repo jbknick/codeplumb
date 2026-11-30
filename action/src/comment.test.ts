@@ -431,6 +431,12 @@ describe("the collision count line", () => {
     );
   });
 
+  it("carries no mark for an own collision: the count is the same whoever the changes belong to", () => {
+    const own = { ...collision("direct", "cs:pr:acme/app#2", "cs:pr:acme/app#1"), own: true };
+    expect(collisionCountLine([own, ...direct(1)], 1)).toBe(collisionCountLine([...direct(2)], 1));
+    expect(collisionCountLine([own], 1)).not.toMatch(/\bown\b|\byour/i);
+  });
+
   it("is one paragraph with no heading, at most 200 characters even for the largest number and pull request", () => {
     const line = collisionCountLine(direct(999_999), 999_999_999);
     expect(line.length).toBeLessThanOrEqual(200);

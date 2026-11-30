@@ -18,7 +18,7 @@
 | --- | --- | --- | ---: | ---: |
 | modified | `slugify` | `packages/utils/src/slug.ts:2` | 1 | 0 |
 
-1 other open change touches the same code as this pull request. Run `gantry changes pr:138` or call the `gantry_changes` tool with `pr:138` to see it.
+2 other open changes touch the same code as this pull request. Run `gantry changes pr:138` or call the `gantry_changes` tool with `pr:138` to see them.
 
 ### Consumers
 

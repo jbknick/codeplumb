@@ -71,6 +71,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** The change set of pull request `n`: the list is sorted by id, so a position is not stable. */
+const pull = (r: TeamLayerResponse, n: number) => r.change_sets.find((c) => c.pr === n);
+
 describe("GET /api/team/layer", () => {
   it("has the shape of the contract, change sets sorted by id, people sorted and unique", () => {
     seed();
@@ -78,13 +81,14 @@ describe("GET /api/team/layer", () => {
     expect(r.available).toBe(true);
     expect(typeof r.age_s).toBe("number");
     expect(r.change_sets.map((c) => c.id)).toEqual([
+      `cs:branch:${REPO}:feat/slug-docs`,
       `cs:pr:${REPO}#138`,
       `cs:pr:${REPO}#142`,
       `cs:pr:${REPO}#145`,
       `cs:pr:${REPO}#150`,
     ]);
     expect(r.people).toEqual(["ana", "lee", "sam"]);
-    const first = r.change_sets[0];
+    const first = pull(r, 138);
     expect(first).toMatchObject({
       source: "pr",
       state: "in_review",
@@ -102,7 +106,7 @@ describe("GET /api/team/layer", () => {
       tier: "direct",
       via_hub: false,
     });
-    expect(r.change_sets[2]?.map_nodes).toEqual([WS_DB]);
+    expect(pull(r, 145)?.map_nodes).toEqual([WS_DB]);
     expect(Object.keys(first ?? {}).sort()).toEqual(
       [
         "direct_uses",
@@ -124,7 +128,7 @@ describe("GET /api/team/layer", () => {
 
   it("orders the radius by hop, lowest first", () => {
     seed();
-    const radius = teamLayer(ctx()).change_sets[2]?.radius ?? [];
+    const radius = pull(teamLayer(ctx()), 145)?.radius ?? [];
     expect(radius.length).toBeGreaterThan(3);
     const hops = radius.map((x) => x.hop);
     expect(hops).toEqual([...hops].sort((a, b) => a - b));
@@ -143,7 +147,7 @@ describe("GET /api/team/layer", () => {
         for (let i = 0; i < 600; i++) reach.run(id, `sym:${REPO}:apps/web/src/gen${i}.ts#g${i}`, 5 + (i % 3));
       })();
     });
-    const cs = teamLayer(ctx()).change_sets[2];
+    const cs = pull(teamLayer(ctx()), 145);
     expect(cs?.nodes.length).toBe(TEAM_NODES_CAP);
     expect(cs?.radius.length).toBe(TEAM_RADIUS_CAP);
     expect(cs?.nodes_total).toBe(252);
@@ -162,7 +166,7 @@ describe("GET /api/team/layer", () => {
       id,
       `sym:${REPO}:gone/nowhere.ts#ghost`,
     );
-    const cs = teamLayer(ctx()).change_sets[0];
+    const cs = pull(teamLayer(ctx()), 138);
     expect(cs?.nodes_total).toBe(3);
     expect(cs?.nodes).toContain(`sym:${REPO}:gone/nowhere.ts#ghost`);
     expect(cs?.map_nodes).toEqual([WS_UTILS]);
@@ -170,12 +174,12 @@ describe("GET /api/team/layer", () => {
 
   it("names the changed nodes each direct entry uses, by the local graph, and nothing else", () => {
     seed();
-    const sets = teamLayer(ctx()).change_sets;
-    expect(sets[0]?.direct_uses).toEqual([
+    const layer = teamLayer(ctx());
+    expect(pull(layer, 138)?.direct_uses).toEqual([
       { id: `sym:${REPO}:packages/utils/src/slug.ts#SLUG_VERSION`, changed: [SLUG] },
     ]);
     // listPosts is used by the router symbol; the db barrel file imports its file.
-    expect(sets[2]?.direct_uses).toEqual([
+    expect(pull(layer, 145)?.direct_uses).toEqual([
       {
         id: `file:${REPO}:packages/db/src/index.ts`,
         changed: [
@@ -204,7 +208,7 @@ describe("GET /api/team/layer", () => {
     // One entry the index knows but that does not use slugify, and one the index does not know at all.
     reach(`sym:${REPO}:packages/utils/src/date.ts#formatRelativeDate`, 1, "direct");
     reach(`sym:${REPO}:gone/nowhere.ts#ghost`, 1, "direct");
-    const uses = teamLayer(ctx()).change_sets[0]?.direct_uses;
+    const uses = pull(teamLayer(ctx()), 138)?.direct_uses;
     expect(uses?.map((u) => u.id)).toEqual([`sym:${REPO}:packages/utils/src/slug.ts#SLUG_VERSION`]);
   });
 
@@ -217,7 +221,7 @@ describe("GET /api/team/layer", () => {
       id,
       `sym:${REPO}:gone/nowhere.ts#ghost`,
     );
-    expect(teamLayer(ctx()).change_sets[1]?.direct_uses).toEqual([]);
+    expect(pull(teamLayer(ctx()), 142)?.direct_uses).toEqual([]);
   });
 
   it("is unavailable, with empty lists, when the cache file is absent", () => {

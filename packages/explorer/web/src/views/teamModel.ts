@@ -294,7 +294,12 @@ export const badgeText = (c: TeamCollision): string => (c.via_hub ? `${c.tier} v
 
 /** The accessible name of a tier badge: the tier is in words, never only in a color. */
 export const badgeName = (c: TeamCollision, otherRef: string): string =>
-  `${c.tier} collision with ${otherRef}${c.via_hub ? ", only through a hub" : ""}`;
+  `${c.tier} collision with ${otherRef}${c.via_hub ? ", only through a hub" : ""}${c.own ? OWN_NAME : ""}`;
+
+/** The tooltip of a collision between two of one person's own change sets. */
+export const OWN_TEXT = "Both changes are yours";
+/** What the accessible name of such a badge gains, so ownership is never the icon alone: `, both changes are yours`. */
+const OWN_NAME = `, ${OWN_TEXT.charAt(0).toLowerCase()}${OWN_TEXT.slice(1)}`;
 
 /** Up to 3 shared node names (the server's `names`, cleaned of hidden characters), then `and <n> more`. */
 export function sharedText(c: TeamCollision): { names: string[]; more: number } {
@@ -310,7 +315,7 @@ export function sharedLine(c: TeamCollision): string {
 
 /** What a collision row says, in one line: `potential with feat/x by ana. Shared: slugify`. */
 export const collisionLine = (c: TeamCollision, other: TeamChangeSet): string =>
-  `${badgeText(c)} with ${other.head_ref} by ${other.owner}. ${sharedLine(c)}`;
+  `${badgeText(c)} with ${other.head_ref} by ${other.owner}. ${sharedLine(c)}${c.own ? OWN_NAME : ""}`;
 
 /** One pin on the map: a tile that is the first changed tile of one side of one or more collisions. */
 export interface CollisionPin {

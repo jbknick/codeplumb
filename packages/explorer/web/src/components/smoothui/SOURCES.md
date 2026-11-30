@@ -27,8 +27,8 @@ comboboxes are the kit's `native-select` (role `combobox`). `breadcrumb/index.ts
 ## shadcn primitives (`../ui/`, base-nova style on Base UI)
 
 Used where SmoothUI has no component for the control (fallback order: SmoothUI, then a shadcn primitive on the same
-style, then hand-written). Copied on 2026-11-20 (`collapsible`: 2026-11-22; SmoothUI has no disclosure) from
-https://ui.shadcn.com/r/styles/base-nova/<name>.json.
+style, then hand-written). Copied on 2026-11-20 (`collapsible`: 2026-11-22; SmoothUI has no disclosure; `tooltip`: 2026-11-30) from
+https://ui.shadcn.com/r/styles/base-nova/<name>.json (`tooltip` is adapted, see below).
 
 | Primitive       | Used for                                                        |
 | --------------- | --------------------------------------------------------------- |
@@ -38,9 +38,13 @@ https://ui.shadcn.com/r/styles/base-nova/<name>.json.
 | `input`         | the search box and the text fields                              |
 | `native-select` | the two `<select>` menus (kept native so `selectOption` works)  |
 | `collapsible`   | a hub's row in the review panel (Base UI's Collapsible)         |
+| `tooltip`       | the own-collision tooltip (Base UI's Tooltip)                   |
 
 `button` and `badge` call `class-variance-authority` in the registry; here they use plain lookup tables because that
-package is not an approved dependency (docs/SPEC.md section 2). The icon imports that came with the primitives are
+package is not an approved dependency (docs/SPEC.md section 2). `tooltip` is adapted from the registry, not copied: `sideOffset` is 6 and the
+popup is `px-2.5 py-1 font-medium`; the arrow keeps only the top and bottom side classes and the `kbd` handling is dropped;
+and CSS transitions on Base UI's `data-starting-style` and `data-ending-style` replace the registry's `tw-animate-css`
+classes (not an approved dependency either). The icon imports that came with the primitives are
 Hugeicons (`@hugeicons/core-free-icons`).
 
 ## Hand-written, and why

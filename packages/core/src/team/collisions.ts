@@ -33,11 +33,20 @@ function skipped(a: ChangeSet, b: ChangeSet): boolean {
   if (a.state === "merged" || a.state === "proposed" || b.state === "merged" || b.state === "proposed")
     return true;
   if (a.head_ref === "" || a.head_ref !== b.head_ref) return false;
-  // A pull request and the branch of the same head are one change. `ref` differs between them, so it is not compared.
-  // A session on that head is the unpushed part of its owner's own change, so it is skipped against its owner's
-  // change sets only; another person's session or pull request on the same head is a different change.
+  // One head is one change, however many change sets describe it. A pull request and the branch of the same head
+  // are one change (`ref` differs between them, so it is not compared). A session on that head is the unpushed part
+  // of its owner's own change, so it is skipped against its owner's pull request, branch or session and compared
+  // with another person's. Two sessions of one owner on one head are skipped too: a session change set is the diff
+  // of its working tree, and two sessions of one owner on one branch almost always share one tree (two agents in one
+  // checkout), so they are one change and every node would collide with itself. Known limit: one owner with two
+  // clones on one branch is skipped as well. That is the one place an owner's own pair is left out.
   if (a.source !== "session" && b.source !== "session") return true;
-  return a.owner.toLowerCase() === b.owner.toLowerCase();
+  return ownerKey(a) === ownerKey(b);
+}
+
+/** A GitHub login compared as the engine compares it: trimmed and lower-cased. */
+function ownerKey(cs: ChangeSet): string {
+  return cs.owner.trim().toLowerCase();
 }
 
 /** What one radius entry is worth as evidence: `potential` or `reachable`, one tier lower through a hub. */
@@ -56,6 +65,13 @@ function bestEvidence(entries: RadiusEntry[]): { tier: "potential" | "reachable"
   return best;
 }
 
+/** Adds `own: true` when both change sets have the same non-empty owner; the key is left out otherwise. */
+function withOwn(collision: Collision, a: ChangeSet, b: ChangeSet): Collision {
+  const owner = ownerKey(a);
+  if (owner !== "" && owner === ownerKey(b)) collision.own = true;
+  return collision;
+}
+
 function compare(
   first: ChangeSet,
   firstIndex: Index,
@@ -71,13 +87,17 @@ function compare(
   const shared = [...ai.nodes].filter((id) => bi.nodes.has(id));
   if (shared.length > 0) {
     shared.sort(byCode);
-    return {
-      a: a.id,
-      b: b.id,
-      tier: "direct",
-      nodes: shared.slice(0, MAX_NODES),
-      nodes_total: shared.length,
-    };
+    return withOwn(
+      {
+        a: a.id,
+        b: b.id,
+        tier: "direct",
+        nodes: shared.slice(0, MAX_NODES),
+        nodes_total: shared.length,
+      },
+      a,
+      b,
+    );
   }
 
   // Each changed node of one change set that sits in the other's radius, in both directions. No node is in both
@@ -105,15 +125,17 @@ function compare(
     nodes_total: nodes.length,
   };
   if (atTier.every(([, e]) => e.hub)) collision.via_hub = true;
-  return collision;
+  return withOwn(collision, a, b);
 }
 
 /**
  * The collision between two change sets, or `null` when there is none or the pair is skipped. A pair is skipped when
  * the change sets are in different repos or on different base branches, either one is `merged` or `proposed`, or they
- * share a non-empty `head_ref` (unless one is a session and the owners differ). `direct` means a changed node in common; otherwise a changed node of one that is in the
- * other's radius is `potential` (a `direct` or `potential` entry) or `reachable`, and an entry through a hub counts one
- * tier lower. `a` is the lower id of the two.
+ * share a non-empty `head_ref` (unless one is a session and the owners differ). `direct` means a changed node in
+ * common; otherwise a changed node of one that is in the other's radius is `potential` (a `direct` or `potential`
+ * entry) or `reachable`, and an entry through a hub counts one tier lower. `a` is the lower id of the two. `own` is
+ * `true` when both change sets have the same non-empty owner (a GitHub login, compared without case or edge spaces):
+ * two of one person's open changes are reported like two people's.
  */
 export function collide(a: ChangeSet, b: ChangeSet): Collision | null {
   return compare(a, indexOf(a), b, indexOf(b));

@@ -171,6 +171,13 @@
 .team-entries > li {
   overflow: hidden;
 }
+.team-entry-head {
+  position: relative;
+  border-radius: 8px;
+}
+.team-entry-head:hover {
+  background: var(--surface-2);
+}
 .team-entry-btn {
   position: relative;
   display: flex;
@@ -186,10 +193,7 @@
   text-align: left;
   cursor: pointer;
 }
-.team-entry-btn:hover {
-  background: var(--surface-2);
-}
-.team-entry-btn > :not(.team-entry-mark) {
+.team-entry-head > :not(.team-entry-mark) {
   position: relative;
 }
 .team-entry-mark {
@@ -380,6 +384,20 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px 12px;
+}
+/* Under the row's button, where they sat inside it: the button's 9 px of bottom padding less the 4 px gap it had. */
+.team-entry-head > .team-badges {
+  margin: -5px 10px 0;
+  padding-bottom: 9px;
+}
+/* The own badge is a native button: it keeps the badge's look and the page's font. */
+button.team-tier {
+  font-family: inherit;
+  cursor: default;
+}
+button.team-tier:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 .team-badge-pair {
   display: inline-flex;

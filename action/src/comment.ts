@@ -50,6 +50,8 @@ export interface CollisionFinding {
   tier: "direct" | "potential" | "reachable";
   nodes: string[];
   nodes_total: number;
+  /** `true` when both change sets have one owner. Kept for the upload; the comment is a count and carries no mark. */
+  own?: boolean;
 }
 
 export interface CommentInput {

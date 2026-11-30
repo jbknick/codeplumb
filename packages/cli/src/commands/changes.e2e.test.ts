@@ -120,19 +120,21 @@ describe("gantry changes, built, over the Team layer fixture", () => {
       collisions: { tier: string }[];
     };
     expect(answer.changes.filter((c) => c.touches === "node").map((c) => c.ref)).toEqual([
+      "feat/slug-docs",
       "feat/slug-cache",
       "feat/slug-rename",
     ]);
-    expect(answer.collisions.map((c) => c.tier)).toEqual(["direct"]);
+    expect(answer.collisions.map((c) => c.tier)).toEqual(["direct", "direct", "direct"]);
 
     const pr = gantry(["changes", "pr:138", "--json"]);
     expect(pr.code).toBe(0);
     const prAnswer = JSON.parse(pr.out) as { changes: { ref: string; touches: string; tier: string }[] };
     expect(prAnswer.changes.map((c) => [c.ref, c.touches, c.tier])).toEqual([
+      ["feat/slug-docs", "node", "direct"],
       ["feat/slug-rename", "node", "direct"],
       ["feat/queries", "radius", "potential"],
     ]);
-    expect(prAnswer.changes.filter((c) => c.touches === "node")).toHaveLength(1);
+    expect(prAnswer.changes.filter((c) => c.touches === "node")).toHaveLength(2);
 
     const unknown = gantry(["changes", "pr:999"]);
     expect(unknown.code).toBe(1);

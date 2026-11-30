@@ -413,12 +413,15 @@ describe("the boundary check", () => {
 
 // The count line of the comment (collisions with the other open change sets). The CLI is a stand-in here, answering
 // with what `gantry team collisions --json` prints for the Team layer fixture (the pull request whose head branch is
-// `feat/slug-cache`: one direct collision with `feat/slug-rename`, one potential with `feat/queries`); the real CLI is
-// in collisionsComment.e2e.test.ts.
+// `feat/slug-cache`: two direct collisions, with `feat/slug-rename` and with `feat/slug-docs` (both by the same
+// person, so it is marked own), and one potential with `feat/queries`); the real CLI is in collisionsComment.e2e.test.ts.
 describe("collision count line in the pull request comment run", () => {
   const FIXTURES = join(import.meta.dirname, "../../fixtures/team-changesets");
   const readJson = <T>(file: string): T => JSON.parse(readFileSync(join(FIXTURES, file), "utf8")) as T;
-  const COLLISIONS = readJson<{ a: string; b: string; tier: string }[]>("expected-collisions.json");
+  // The CLI answers only for the pull request it was asked about (`only`): the fixture's collisions of pull request 138.
+  const COLLISIONS = readJson<{ a: string; b: string; tier: string; own?: boolean }[]>(
+    "expected-collisions.json",
+  ).filter((c) => c.a.endsWith("#138") || c.b.endsWith("#138"));
   const CHANGE_SETS =
     readJson<{ id: string; head_ref: string; owner: string; title?: string; nodes: string[] }[]>(
       "change-sets.json",
@@ -470,9 +473,9 @@ describe("collision count line in the pull request comment run", () => {
     return fake;
   };
   const LINE =
-    "1 other open change touches the same code as this pull request. Run `gantry changes pr:138` or call the `gantry_changes` tool with `pr:138` to see it.";
+    "2 other open changes touch the same code as this pull request. Run `gantry changes pr:138` or call the `gantry_changes` tool with `pr:138` to see them.";
 
-  it("(a) the comment of the pull request for feat/slug-cache holds the singular line, between Team boundaries and Consumers, and nothing else is changed", async () => {
+  it("(a) the comment of the pull request for feat/slug-cache holds the plural line (2, one of them its own person's), between Team boundaries and Consumers, and nothing else is changed", async () => {
     const api = await start();
     const plain = await run(env(api, event(), gh()), deps(stub(answer())));
     const withTeam = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer())));
@@ -652,8 +655,10 @@ describe("collision count line in the pull request comment run", () => {
     const direct = COLLISIONS.filter(
       (c) => c.tier === "direct" && (c.a.endsWith("#138") || c.b.endsWith("#138")),
     );
-    expect(direct).toHaveLength(1);
-    expect(line?.startsWith(`${direct.length} other open change touches`)).toBe(true);
+    expect(direct).toHaveLength(2);
+    expect(line?.startsWith(`${direct.length} other open changes touch`)).toBe(true);
+    // The line carries no own mark: it is a count of other open changes, one's own among them.
+    expect(line).not.toMatch(/\bown\b|\byour\b|\byours\b/i);
   });
 
   it("counts every direct collision, the own ones among them, and keeps the whole list (all tiers) for the upload step", async () => {
@@ -676,7 +681,7 @@ describe("collision count line in the pull request comment run", () => {
       },
     ].map((c) => ({ nodes: [], nodes_total: 0, ...c }));
     const r = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer(more))));
-    expect(r.body).toContain("2 other open changes touch the same code as this pull request.");
-    expect(r.collisions).toHaveLength(4);
+    expect(r.body).toContain("3 other open changes touch the same code as this pull request.");
+    expect(r.collisions).toHaveLength(5);
   });
 });

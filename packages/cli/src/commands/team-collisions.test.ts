@@ -116,7 +116,7 @@ const opts = () => ({
   headRef: "feat/slug-cache",
   baseBranch: "main",
 });
-const answer = (): { collisions: { a: string; b: string; tier: string; nodes: string[] }[] } =>
+const answer = (): { collisions: { a: string; b: string; tier: string; nodes: string[]; own?: boolean }[] } =>
   JSON.parse(stdout.join(""));
 
 describe("gantry team collisions", () => {
@@ -125,11 +125,18 @@ describe("gantry team collisions", () => {
     expect(await teamCollisions(ctx(), { ...opts(), json: true })).toBe(0);
     expect(stderr).toEqual([]);
     const direct = answer().collisions.filter((c) => c.tier === "direct");
-    // The one direct collision of the fixture for pull request 138: feat/slug-rename (142), on the file and the function.
-    expect(direct).toHaveLength(1);
-    expect(direct[0]).toMatchObject({ a: `cs:pr:${REPO}#138`, b: `cs:pr:${REPO}#142` });
-    expect(direct[0]?.nodes).toContain(`sym:${REPO}:packages/utils/src/slug.ts#slugify`);
-    expect(EXPECTED.filter((c) => c.tier === "direct")).toHaveLength(1);
+    // The direct collisions of the fixture for pull request 138, on the file and the function: ana's own
+    // feat/slug-docs (marked own, because the pull request is ana's) and sam's feat/slug-rename (142, not marked).
+    expect(direct).toHaveLength(2);
+    expect(direct[0]).toMatchObject({
+      a: `cs:branch:${REPO}:feat/slug-docs`,
+      b: `cs:pr:${REPO}#138`,
+      own: true,
+    });
+    expect(direct[1]).toMatchObject({ a: `cs:pr:${REPO}#138`, b: `cs:pr:${REPO}#142` });
+    expect(direct[1]).not.toHaveProperty("own");
+    expect(direct[1]?.nodes).toContain(`sym:${REPO}:packages/utils/src/slug.ts#slugify`);
+    expect(EXPECTED.filter((c) => c.tier === "direct")).toHaveLength(3);
     // Never against itself: the pull's own copy of pull request 138 is dropped by id.
     for (const c of answer().collisions) expect(c.a === c.b).toBe(false);
     expect(answer().collisions.every((c) => c.a === `cs:pr:${REPO}#138` || c.b === `cs:pr:${REPO}#138`)).toBe(
@@ -146,14 +153,14 @@ describe("gantry team collisions", () => {
     fake.state.changeSets.set(own.id, { ...own, head_ref: "a/earlier-name", nodes: [], radius: [] });
     expect(await teamCollisions(ctx(), { ...opts(), json: true })).toBe(0);
     const direct = answer().collisions.filter((c) => c.tier === "direct");
-    expect(direct).toHaveLength(1);
-    expect(direct[0]).toMatchObject({ a: `cs:pr:${REPO}#138`, b: `cs:pr:${REPO}#142` });
+    expect(direct).toHaveLength(2);
+    expect(direct[1]).toMatchObject({ a: `cs:pr:${REPO}#138`, b: `cs:pr:${REPO}#142` });
   });
 
   it("prints a count in the readable form", async () => {
     await serve();
     expect(await teamCollisions(ctx(), opts())).toBe(0);
-    expect(stdout.join("")).toMatch(/^\d+ in total, 1 direct\.\n$/);
+    expect(stdout.join("")).toMatch(/^\d+ in total, 2 direct\.\n$/);
   });
 
   it("says so when nothing collides", async () => {
