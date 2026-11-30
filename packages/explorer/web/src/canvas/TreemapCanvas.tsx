@@ -201,8 +201,8 @@ export function TreemapCanvas({
   const team = useTeam();
   const teamOn = view === "project-map" && !data?.review && team.data?.available === true && team.on;
   const teamSets = useMemo(
-    () => (teamOn ? visibleSets(team.data, team.people) : []),
-    [teamOn, team.data, team.people],
+    () => (teamOn ? visibleSets(team.data, team.people, team.show) : []),
+    [teamOn, team.data, team.people, team.show],
   );
   const teamPicked = teamSets.find((c) => c.id === team.pickedId) ?? null;
   // Files level: the largest files get numbered markers on their tiles (the same ranking as the left panel's list).
@@ -337,6 +337,10 @@ export function TreemapCanvas({
   const storedChange = useReviewFocus();
   const focusChange = focusedChange(data?.review, focus, storedChange);
   const reviewFocusOn = useMemo(() => layerFocus(data?.review, focusChange), [data?.review, focusChange]);
+  // The dashed outline's fade starts when a session is picked (its id), not when the paint is worked out again.
+  const pickedSessionId = teamPicked?.kind === "session" ? teamPicked.id : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new pick restarts the fade; the id is the key
+  const dashed = useMemo(() => (pickedSessionId === null ? null : dashFade()), [pickedSessionId]);
   const reviewPaint = useMemo<ReviewPaintEnv | null>(() => {
     if (!layer) return null;
     const tree = { ids: scene.tree.nodes.map((n) => n.id), parents: scene.tree.nodes.map((n) => n.parent) };
@@ -347,8 +351,10 @@ export function TreemapCanvas({
       ...paint,
       colours: MARK_COLOURS[theme.scheme ?? currentScheme()],
       ...(reach ? { reach: reach.reach, hubLabel: reach.hubLabel } : {}),
+      // A picked agent session: its changed tiles are outlined with dashes, fading in over 150 ms from now.
+      ...(dashed && !data?.review ? { dashed } : {}),
     };
-  }, [scene, layer, show, theme.scheme, reviewFocusOn, teamPicked, data?.review]);
+  }, [scene, layer, show, theme.scheme, reviewFocusOn, teamPicked, data?.review, dashed]);
 
   // Selection and highlight state shared with the draw loop. A changed symbol picked in the review panel selects the
   // cell that shows it at this level (its file, folder or workspace).
@@ -1025,6 +1031,19 @@ export function TreemapCanvas({
     };
   }, [layout, scene, sceneKey, generation]);
 
+  // Redraws while the dashed outline of a picked session fades in.
+  useEffect(() => {
+    const dashed = reviewPaint?.dashed;
+    if (!dashed) return;
+    let raf = 0;
+    const step = () => {
+      engine.current?.redraw();
+      if (dashed.alpha() < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [reviewPaint]);
+
   // Redraws while the Team markers fade in.
   useEffect(() => {
     if (!teamEnv) return;
@@ -1209,6 +1228,17 @@ export function TreemapCanvas({
   );
 }
 
+/** How long the dashed outline of a picked session takes to fade in. */
+const DASH_FADE_MS = 150;
+
+/** A fade from now: 0 at the start, 1 after 150 ms, and 1 at once under reduced motion. */
+function dashFade(): { alpha(): number } {
+  const reduce =
+    typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const start = performance.now();
+  return { alpha: () => (reduce ? 1 : Math.min(1, Math.max(0, (performance.now() - start) / DASH_FADE_MS))) };
+}
+
 /** Test hook: what the review layer marked and what the last frame drew of it, by node id. */
 function reviewProbe(rv: ReviewPaintEnv | null, last: DrawResult, id: (i: number) => string | undefined) {
   if (!rv) return null;
@@ -1225,6 +1255,9 @@ function reviewProbe(rv: ReviewPaintEnv | null, last: DrawResult, id: (i: number
           ...(last.review.reach === undefined
             ? {}
             : { reach: last.review.reach, hubs: (last.review.hubs ?? []).map(id) }),
+          ...(last.review.dashed === undefined
+            ? {}
+            : { dashed: last.review.dashed.map(id), dashedAlpha: last.review.dashedAlpha }),
           links: last.review.links.map((l) => ({
             src: id(l.src),
             dst: id(l.dst),

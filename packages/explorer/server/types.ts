@@ -150,6 +150,10 @@ export interface ViewModule {
 export interface TeamChangeSet {
   id: string;
   source: "pr" | "branch" | "session";
+  /** What the change set is, from `source`: `pr`, `branch` or `session` (an agent session's uncommitted work). */
+  kind: "pr" | "branch" | "session";
+  /** When the change set was last updated (ISO, the cache's `change_sets.updated_at`). For a session the team server's clock set it. */
+  updated_at: string;
   state: "proposed" | "in_progress" | "in_review" | "merged";
   /** A GitHub login. */
   owner: string;
@@ -200,6 +204,8 @@ export interface TeamLayerResponse {
   available: boolean;
   /** Seconds since the last pull, or null with no cache. */
   age_s: number | null;
+  /** When the cache was last pulled (ISO, `meta.pulled_at`), or null with no cache or no pull yet. A session's age is worked out against it. */
+  generated_at: string | null;
   change_sets: TeamChangeSet[];
   /** The collisions among the open change sets, as `collisions(readChangeSetsFull(cache))` computes them: sorted by tier, then `a`, then `b`. */
   collisions: TeamCollision[];

@@ -30,10 +30,37 @@ export function ageWords(seconds: number): string {
   return `${Math.round(seconds / 86400)} days`;
 }
 
-/** The change sets of the ticked people (all of them when nobody is ticked), in the server's order (by id). */
-export function visibleSets(data: TeamLayerData | null, people: readonly string[]): TeamChangeSet[] {
+/** What the `Show` filter can say: everything, or one kind of change set. */
+export type ShowKind = "all" | TeamChangeSet["kind"];
+
+/** The `Show` options, in order, with their labels. */
+export const SHOW_OPTIONS: readonly { value: ShowKind; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "pr", label: "Pull requests" },
+  { value: "branch", label: "Branches" },
+  { value: "session", label: "Sessions" },
+];
+
+/** How a kind is said in a row's tag and name. */
+export const KIND_WORDS: Record<TeamChangeSet["kind"], string> = {
+  pr: "pull request",
+  branch: "branch",
+  session: "session",
+};
+
+/**
+ * The change sets of the ticked people (all of them when nobody is ticked) that the `Show` filter lets through (all of
+ * them with `all`), in the server's order (by id). Both filters apply.
+ */
+export function visibleSets(
+  data: TeamLayerData | null,
+  people: readonly string[],
+  show: ShowKind = "all",
+): TeamChangeSet[] {
   if (!data) return [];
-  return people.length === 0 ? data.change_sets : data.change_sets.filter((c) => people.includes(c.owner));
+  return data.change_sets.filter(
+    (c) => (people.length === 0 || people.includes(c.owner)) && (show === "all" || c.kind === show),
+  );
 }
 
 /** How many open change sets a person owns. */

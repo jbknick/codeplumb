@@ -577,6 +577,11 @@ export function readTeamRepo(cache: TeamCache | undefined): string | undefined {
   return read<string | undefined>(cache, undefined, (db) => getMeta(db, "repo"));
 }
 
+/** When the cache was last pulled (`meta.pulled_at`, as stored), or `undefined` with no cache or no pull yet. Reads that one row only. */
+export function readCachePulledAt(cache: TeamCache | undefined): string | undefined {
+  return read<string | undefined>(cache, undefined, (db) => getMeta(db, "pulled_at"));
+}
+
 /** Seconds since the last successful pull (a 304 counts), or `undefined` when there has been none. */
 export function cacheAgeSeconds(cache: TeamCache | undefined, now: number = Date.now()): number | undefined {
   return read<number | undefined>(cache, undefined, (db) => {

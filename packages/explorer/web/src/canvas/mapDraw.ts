@@ -144,6 +144,11 @@ export interface ReviewPaintEnv extends LayerPaint {
   reach?: Uint8Array;
   /** Team layer: what to print on a reachable node that is reached through a hub ("through hub Card"). */
   hubLabel?: ReadonlyMap<number, string>;
+  /**
+   * Team layer, a picked agent session: its changed leaves get a dashed outline (pushed work keeps the solid one).
+   * `alpha()` is how far its 150 ms fade-in has run, 0 to 1.
+   */
+  dashed?: { alpha(): number };
 }
 
 /** What the last frame drew of the review layer (test hook). */
@@ -158,6 +163,10 @@ export interface ReviewDrawn {
   reach?: number;
   /** Team layer: the "through hub" lines printed on reachable leaves, by node index. */
   hubs?: number[];
+  /** Team layer: the changed leaves of a picked session drawn with the dashed outline, by node index. */
+  dashed?: number[];
+  /** Team layer: the opacity the dashed outlines were drawn at (0 to 1). */
+  dashedAlpha?: number;
 }
 
 /** A rank marker as drawn: a numbered circle on (or beside) the tile of one of the largest files. */
@@ -514,6 +523,7 @@ export function drawMap(env: DrawEnv): DrawResult {
         links: [],
         named: [],
         ...(rv.reach ? { reach: 0, hubs: [] } : {}),
+        ...(rv.dashed ? { dashed: [], dashedAlpha: rv.dashed.alpha() } : {}),
       }
     : undefined;
   /** A changed or affected cell of the review layer: it gets a name whenever any label fits (#173). */
@@ -555,9 +565,25 @@ export function drawMap(env: DrawEnv): DrawResult {
     return contrastRatio(c, "#ffffff") >= contrastRatio(c, "#111418") ? "#ffffff" : "#111418";
   };
 
-  /** Team layer: the dashed outline of a reachable leaf (4 or more calls away, or through a hub). */
+  /**
+   * Team layer: the dashed outline of a changed leaf of a picked session (it fades in), or of a reachable leaf (4 or
+   * more calls away, or through a hub).
+   */
   const reachOutline = (i: number, x: number, y: number, pw: number, ph: number): void => {
-    if (!rv?.reach?.[i] || !rv.lit[i] || pw < 4 || ph < 4) return;
+    if (!rv?.lit[i] || pw < 4 || ph < 4) return;
+    if (rv.dashed && rv.change[i]) {
+      ctx.save();
+      ctx.globalAlpha = rv.dashed.alpha();
+      // The ink that reads on the change's fill, so the dashes show on any color.
+      ctx.strokeStyle = inkOnChange(i, "#ffffff");
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 3]);
+      ctx.strokeRect(x + 1.5, y + 1.5, pw - 3, ph - 3);
+      ctx.restore();
+      drawn?.dashed?.push(i);
+      return;
+    }
+    if (!rv.reach?.[i]) return;
     ctx.save();
     ctx.globalAlpha = 1;
     ctx.strokeStyle = rv.colours.affected ?? theme.accent;

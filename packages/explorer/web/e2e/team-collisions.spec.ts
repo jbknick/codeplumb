@@ -105,18 +105,19 @@ const pinsByTile = async (page: Page) =>
 /** The pins of the fixture's five collisions, by tile. */
 const PINS = { "slug.ts": 4, "queries.ts": 2, "useDebounce.ts": 1 };
 
-/** The panel's row of a change set, by its head branch. */
+/** The panel's row of a pull request or branch, by its head branch (the fixture's sessions share feat/slug-cache and never collide). */
 const row = (page: Page, ref: string): Locator =>
-  page.getByTestId("team-entry").filter({
-    has: page.getByTestId("team-entry-ref").filter({ hasText: new RegExp(`^${ref}$`) }),
-  });
+  page
+    .locator('[data-testid="team-entry"]:not([data-kind="session"])')
+    .filter({ has: page.getByTestId("team-entry-ref").filter({ hasText: new RegExp(`^${ref}$`) }) });
 
 async function openLayer(page: Page) {
   await page.goto(`${url}#/project-map?level=files`);
   await expect(map(page)).toBeVisible({ timeout: 30_000 });
   await toggle(page).click();
   await expect(page.getByTestId("team-panel")).toBeVisible();
-  await expect(page.getByTestId("team-entry")).toHaveCount(6);
+  // Four pull requests and two branches, and the two sessions of ana (they never collide).
+  await expect(page.getByTestId("team-entry")).toHaveCount(8);
 }
 
 test("the colliding rows carry a tier badge and the shared tiles a pin with a count", async ({ page }) => {

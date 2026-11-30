@@ -124,16 +124,17 @@ test("switching the layer on shows every open pull request, area markers with co
   const panel = page.getByTestId("team-panel");
   await expect(panel).toBeVisible();
   await expect(panel).toBeFocused();
-  await expect(page.getByTestId("team-entry")).toHaveCount(6);
+  await expect(page.getByTestId("team-entry")).toHaveCount(8);
   await expect(page.getByTestId("team-freshness")).toContainText(/Team data pulled .+ ago/);
   await expect(page.getByTestId("team-freshness").getByRole("button", { name: "Refresh" })).toBeVisible();
   await expect(panel).toContainText("gantry team status --pull");
 
-  // Four change sets by ana (two), sam and lee touch @acme/utils; one by ana touches @acme/db; one by sam @acme/web.
+  // Four change sets by ana (two), sam and lee, and ana's two sessions (parseTimestamp), touch @acme/utils; ana's
+  // feat/queries and the same two sessions (getPost, createPost) touch @acme/db; one by sam @acme/web.
   await expect.poll(async () => (await probe(page)).team.length).toBe(3);
   const markers = Object.fromEntries((await probe(page)).team.map((m) => [m.id.split(":").at(-1), m]));
-  expect(markers["@acme/utils"]).toMatchObject({ count: 4, owners: ["ana", "lee", "sam"] });
-  expect(markers["@acme/db"]).toMatchObject({ count: 1, owners: ["ana"] });
+  expect(markers["@acme/utils"]).toMatchObject({ count: 6, owners: ["ana", "lee", "sam"] });
+  expect(markers["@acme/db"]).toMatchObject({ count: 3, owners: ["ana"] });
   expect(markers["@acme/web"]).toMatchObject({ count: 1, owners: ["sam"] });
   await shot(page, "default");
 
@@ -157,7 +158,7 @@ test("filtering to one person leaves only their entries and markers", async ({ p
     .toEqual(["@acme/utils:1", "@acme/web:1"]);
   await shot(page, "filtered");
   await page.getByRole("button", { name: "Show everyone" }).click();
-  await expect(page.getByTestId("team-entry")).toHaveCount(6);
+  await expect(page.getByTestId("team-entry")).toHaveCount(8);
 });
 
 test("selecting a change set shows its rings, legend and changed nodes, and a node opens the inspector", async ({
@@ -256,6 +257,7 @@ test("without a cache there is no toggle and the map is as before", async ({ pag
   expect(await res.json()).toEqual({
     available: false,
     age_s: null,
+    generated_at: null,
     change_sets: [],
     collisions: [],
     people: [],

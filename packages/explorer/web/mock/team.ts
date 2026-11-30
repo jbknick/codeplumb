@@ -1,6 +1,7 @@
 // Mock Team layer: `#/project-map?scenario=team` serves three open pull requests by two invented people (ines and
-// tomas) on the mock's synthetic pnpm-turbo-like map. Titles, numbers and names are made up for the mock. Without the
-// scenario the mock answers like a repo with no team cache (`available: false`), so every other mock view is unchanged.
+// tomas) on the mock's synthetic pnpm-turbo-like map; `scenario=team-sessions` adds two agent sessions of ines, 5 and 45
+// minutes before the pull. Titles, numbers and names are made up for the mock. Without the scenario the mock answers
+// like a repo with no team cache (`available: false`), so every other mock view is unchanged.
 import type { TeamChangeSet, TeamCollision, TeamLayerData } from "../src/api.ts";
 
 type Tier = TeamChangeSet["radius"][number]["tier"];
@@ -36,11 +37,19 @@ function routeUsers(tag: string, count: number, hop: number, tier: Tier, through
 const byHopThenId = (a: { hop: number; id: string }, b: { hop: number; id: string }) =>
   a.hop - b.hop || (a.id < b.id ? -1 : 1);
 
+/** When the mock's cache was pulled: ages of the mock's sessions are worked out against it. */
+const GENERATED_AT = "2026-11-25T14:00:00.000Z";
+
 function build(
-  set: Omit<TeamChangeSet, "radius_total" | "nodes_total" | "radius"> & { radius: TeamChangeSet["radius"] },
-) {
+  set: Omit<TeamChangeSet, "radius_total" | "nodes_total" | "radius" | "kind" | "updated_at"> & {
+    radius: TeamChangeSet["radius"];
+    updated_at?: string;
+  },
+): TeamChangeSet {
   const radius = [...set.radius].sort(byHopThenId);
   return {
+    kind: set.source,
+    updated_at: "2026-11-24T10:00:00.000Z",
     ...set,
     nodes: [...set.nodes].sort(),
     radius,
@@ -122,6 +131,34 @@ const SETS: TeamChangeSet[] = [
   }),
 ];
 
+/** Two agent sessions of ines on one branch: one updated 5 minutes before the cache was pulled, one 45 minutes before. */
+const SESSIONS: TeamChangeSet[] = [
+  build({
+    id: "cs:session:acme/pnpm-turbo:0123456789ab",
+    source: "session",
+    state: "in_progress",
+    owner: "ines",
+    head_ref: "feat/post-cache",
+    nodes: [listPosts, DATE_FILE, formatDate],
+    radius: [at(postList, 1, "direct"), at(createRouter, 1, "direct"), at(debounce, 2, "potential")],
+    map_nodes: ["ws:@acme/db", "ws:@acme/utils"],
+    direct_uses: [{ id: postList, changed: [formatDate] }],
+    updated_at: "2026-11-25T13:55:00.000Z",
+  }),
+  build({
+    id: "cs:session:acme/pnpm-turbo:ba9876543210",
+    source: "session",
+    state: "in_progress",
+    owner: "ines",
+    head_ref: "feat/post-cache",
+    nodes: [formatDate],
+    radius: [at(postList, 1, "direct")],
+    map_nodes: ["ws:@acme/utils"],
+    direct_uses: [{ id: postList, changed: [formatDate] }],
+    updated_at: "2026-11-25T13:15:00.000Z",
+  }),
+];
+
 // The mock's collisions, as the explorer's server computes them from these change sets (no changed node is shared, so
 // none is `direct`): each pair has a changed node of one in the other's radius at hop 1 to 3 (`potential`).
 const COLLISIONS: TeamCollision[] = [
@@ -163,15 +200,17 @@ const COLLISIONS: TeamCollision[] = [
   },
 ];
 
-/** `/api/team/layer` for the mock: the three pull requests with `scenario=team`, else no cache. */
+/** `/api/team/layer` for the mock: the three pull requests with `scenario=team` (and the two sessions with `team-sessions`), else no cache. */
 export function mockTeamLayer(scenario: string | null): TeamLayerData {
-  if (scenario !== "team")
-    return { available: false, age_s: null, change_sets: [], collisions: [], people: [] };
+  if (scenario !== "team" && scenario !== "team-sessions")
+    return { available: false, age_s: null, generated_at: null, change_sets: [], collisions: [], people: [] };
+  const all = scenario === "team-sessions" ? [...SETS, ...SESSIONS] : SETS;
   return {
     available: true,
     age_s: 12 * 60,
-    change_sets: SETS,
+    generated_at: GENERATED_AT,
+    change_sets: all,
     collisions: COLLISIONS,
-    people: [...new Set(SETS.map((c) => c.owner))].sort(),
+    people: [...new Set(all.map((c) => c.owner))].sort(),
   };
 }

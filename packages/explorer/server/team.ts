@@ -18,6 +18,7 @@ import {
   publishGroup,
   publishView,
   pullTeamCache,
+  readCachePulledAt,
   readCacheRepo,
   readChangeSetDetails,
   readOverlay,
@@ -43,6 +44,7 @@ function nodeName(id: string): string {
 const EMPTY: TeamLayerResponse = {
   available: false,
   age_s: null,
+  generated_at: null,
   change_sets: [],
   collisions: [],
   people: [],
@@ -118,6 +120,8 @@ export function teamLayer(ctx: ApiContext): TeamLayerResponse {
       return {
         id: cs.id,
         source: cs.source,
+        kind: cs.source,
+        updated_at: cs.updated_at,
         state: cs.state,
         owner: untrustedText(cs.owner, 100),
         head_ref: untrustedText(cs.head_ref, 100),
@@ -134,6 +138,7 @@ export function teamLayer(ctx: ApiContext): TeamLayerResponse {
     return {
       available: true,
       age_s: cacheAgeSeconds(cache) ?? null,
+      generated_at: readCachePulledAt(cache) ?? null,
       change_sets,
       // Computed here from the cache, never by a server: a pure function of the change sets the cache holds.
       collisions: collisions(fullChangeSets(details)).map((c) => ({ ...c, names: c.nodes.map(nodeName) })),

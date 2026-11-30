@@ -81,6 +81,9 @@ describe("GET /api/team/layer collisions", () => {
       "feat/slug-rename",
       "feat/queries",
       "feat/date-utc",
+      // The two sessions of ana's feat/slug-cache.
+      "feat/slug-cache",
+      "feat/slug-cache",
     ]);
     // Every collision names two change sets of the same answer.
     const ids = new Set(r.change_sets.map((c) => c.id));
@@ -135,6 +138,7 @@ describe("GET /api/team/layer collisions", () => {
     expect(teamLayer(ctx())).toEqual({
       available: false,
       age_s: null,
+      generated_at: null,
       change_sets: [],
       collisions: [],
       people: [],

@@ -96,6 +96,30 @@
   font-size: 11px;
 }
 
+/* the Show filter and the people filter, one group above the list */
+.team-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.team-show {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.team-filter-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.team-show-tab {
+  min-width: 0;
+}
+
 /* people */
 .team-people {
   display: flex;
@@ -208,6 +232,38 @@
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
+/* the first line of a row: the kind's icon, the title (a session's branch), and the kind's tag at the end */
+.team-entry-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.team-entry-top > .team-entry-title,
+.team-entry-top > .is-title {
+  flex: 1;
+  min-width: 0;
+}
+.team-kind-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
+}
+.team-entry-ref.is-title {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.team-kind {
+  flex: none;
+  height: 19px;
+  margin-left: auto;
+  padding-inline: 7px;
+  color: var(--muted);
+  font-size: 11px;
+}
 .team-entry-by {
   display: flex;
   align-items: center;
@@ -232,10 +288,62 @@
   width: 9px;
   height: 9px;
 }
+/* A session is drawn with a dashed outline on the map (it is not pushed yet); its legend swatch says so. */
+.team-swatch-session {
+  box-sizing: border-box;
+  border: 1.5px dashed var(--rv-signature, var(--rv-affected));
+  background: transparent;
+}
 .team-swatch-reach {
   box-sizing: border-box;
   border: 1.5px dashed var(--rv-affected);
   background: color-mix(in srgb, var(--rv-faded) 50%, var(--surface));
+}
+
+/* A session quiet for over 30 minutes is idle: its row is muted (the words `idle` say it too, never the style alone). It
+   fades to 0.72 over 150 ms when the row comes in. */
+.team-entry-head.is-idle {
+  opacity: 0.72;
+  animation: team-idle-in 150ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+@keyframes team-idle-in {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.72;
+  }
+}
+
+/* the empty state of the Sessions filter: an icon and one line */
+.team-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 22px 16px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: center;
+}
+.team-empty p {
+  margin: 0;
+  text-wrap: balance;
+}
+.team-empty code {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text);
+}
+.team-empty-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--surface-2);
 }
 
 /* the picked change set, opened under its row */
@@ -543,8 +651,19 @@ button.team-tier:focus-visible {
 /* Reduced motion: the badges, the chevron and the list come and go without a transition. */
 @media (prefers-reduced-motion: reduce) {
   .team-tier,
+  .team-kind,
   .team-coll-trigger svg,
   .team-coll-panel {
+    transition: none;
+  }
+  /* An idle row is muted at once, with no fade, and the Show control's tabs and indicator do not slide. */
+  .team-entry-head,
+  .team-entry-head.is-idle {
+    transition: none;
+    animation: none;
+  }
+  .team-show-tab,
+  .team-show [data-slot="tabs-indicator"] {
     transition: none;
   }
 }

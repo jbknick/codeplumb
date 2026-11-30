@@ -87,6 +87,8 @@ describe("GET /api/team/layer", () => {
       `cs:pr:${REPO}#142`,
       `cs:pr:${REPO}#145`,
       `cs:pr:${REPO}#150`,
+      `cs:session:${REPO}:0123456789ab`,
+      `cs:session:${REPO}:ba9876543210`,
     ]);
     expect(r.people).toEqual(["ana", "lee", "sam"]);
     const first = pull(r, 138);
@@ -113,6 +115,7 @@ describe("GET /api/team/layer", () => {
         "direct_uses",
         "head_ref",
         "id",
+        "kind",
         "map_nodes",
         "nodes",
         "nodes_total",
@@ -123,6 +126,7 @@ describe("GET /api/team/layer", () => {
         "source",
         "state",
         "title",
+        "updated_at",
       ].sort(),
     );
   });
@@ -232,6 +236,7 @@ describe("GET /api/team/layer", () => {
     expect(teamLayer(ctx())).toEqual({
       available: false,
       age_s: null,
+      generated_at: null,
       change_sets: [],
       collisions: [],
       people: [],
@@ -244,6 +249,7 @@ describe("GET /api/team/layer", () => {
     expect(teamLayer(ctx())).toEqual({
       available: false,
       age_s: null,
+      generated_at: null,
       change_sets: [],
       collisions: [],
       people: [],

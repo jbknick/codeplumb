@@ -25,6 +25,8 @@ function fixtureData(): TeamLayerData {
   const sets: TeamChangeSet[] = changeSets.map((cs) => ({
     id: cs.id,
     source: cs.source as TeamChangeSet["source"],
+    kind: cs.source as TeamChangeSet["kind"],
+    updated_at: cs.updated_at,
     state: cs.state as TeamChangeSet["state"],
     owner: cs.owner,
     head_ref: cs.head_ref,
@@ -40,6 +42,7 @@ function fixtureData(): TeamLayerData {
   return {
     available: true,
     age_s: 720,
+    generated_at: "2026-11-25T14:00:00Z",
     change_sets: sets,
     collisions: (expectedCollisions as Omit<TeamCollision, "names">[]).map((c) => ({
       ...c,

@@ -227,5 +227,78 @@
     "created_at": "2026-11-27T10:20:00.000Z",
     "updated_at": "2026-11-27T14:05:00.000Z",
     "links": []
+  },
+  {
+    "id": "cs:session:fixture/pnpm-turbo:0123456789ab",
+    "repo": "fixture/pnpm-turbo",
+    "source": "session",
+    "state": "in_progress",
+    "ref": "0123456789ab",
+    "head_ref": "feat/slug-cache",
+    "base_branch": "main",
+    "nodes": [
+      "sym:fixture/pnpm-turbo:packages/db/src/queries.ts#createPost",
+      "sym:fixture/pnpm-turbo:packages/db/src/queries.ts#getPost",
+      "sym:fixture/pnpm-turbo:packages/utils/src/time.ts#parseTimestamp"
+    ],
+    "radius": [
+      {
+        "id": "file:fixture/pnpm-turbo:apps/api/src/app.ts",
+        "hop": 1,
+        "tier": "direct",
+        "via_hub": false
+      },
+      {
+        "id": "ep:fixture/pnpm-turbo:@acme/api:POST /posts",
+        "hop": 2,
+        "tier": "potential",
+        "via_hub": false
+      },
+      {
+        "id": "ep:fixture/pnpm-turbo:@acme/api:GET /posts/:id",
+        "hop": 2,
+        "tier": "potential",
+        "via_hub": false
+      }
+    ],
+    "estimated": false,
+    "owner": "ana",
+    "head_sha": "7e5d3b1a9c8f2046d1e3b5a7c9f0214365a8b7d6",
+    "created_at": "2026-11-25T13:20:00.000Z",
+    "updated_at": "2026-11-25T13:55:00.000Z",
+    "links": []
+  },
+  {
+    "id": "cs:session:fixture/pnpm-turbo:ba9876543210",
+    "repo": "fixture/pnpm-turbo",
+    "source": "session",
+    "state": "in_progress",
+    "ref": "ba9876543210",
+    "head_ref": "feat/slug-cache",
+    "base_branch": "main",
+    "nodes": [
+      "sym:fixture/pnpm-turbo:packages/db/src/queries.ts#getPost",
+      "sym:fixture/pnpm-turbo:packages/utils/src/time.ts#parseTimestamp"
+    ],
+    "radius": [
+      {
+        "id": "file:fixture/pnpm-turbo:apps/api/src/app.ts",
+        "hop": 1,
+        "tier": "direct",
+        "via_hub": false
+      },
+      {
+        "id": "ep:fixture/pnpm-turbo:@acme/api:GET /posts/:id",
+        "hop": 2,
+        "tier": "potential",
+        "via_hub": false
+      }
+    ],
+    "estimated": false,
+    "owner": "ana",
+    "head_sha": "2c4e6a8b0d1f3957a2c4e6b8d0f1a3c5e7092b4d",
+    "created_at": "2026-11-25T12:40:00.000Z",
+    "updated_at": "2026-11-25T13:15:00.000Z",
+    "links": []
   }
 ]

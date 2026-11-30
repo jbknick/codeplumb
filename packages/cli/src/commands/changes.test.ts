@@ -213,11 +213,21 @@ describe("gantry changes, printed", () => {
     expect(r.out).toContain(`potential cs:pr:${R}#138 cs:pr:${R}#145`);
   });
 
-  it("says so when nothing touches the file", async () => {
+  it("lists the fixture's two sessions for the file they change", async () => {
     seed();
     const r = await run("packages/utils/src/time.ts");
     expect(r.code).toBe(0);
-    expect(r.out).toContain("No open change touches packages/utils/src/time.ts.");
+    expect(
+      r.out.split("\n").filter((l) => l.includes("feat/slug-cache") && l.includes("in_progress")),
+    ).toHaveLength(2);
+    expect(r.out).not.toContain("No open change touches");
+  });
+
+  it("says so when nothing touches the file", async () => {
+    seed();
+    const r = await run("packages/ui/src/card.tsx");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("No open change touches packages/ui/src/card.tsx.");
   });
 
   it("says there is no open change for a branch with none, and exits 0", async () => {

@@ -10,6 +10,7 @@ export function ReviewLegend({
   reachable = false,
   kinds = MARK_KINDS,
   lines = true as boolean | "solid",
+  session = false,
   className,
 }: {
   mode: LegendMode;
@@ -19,6 +20,8 @@ export function ReviewLegend({
   kinds?: readonly ReviewMarkKind[];
   /** The rows for the solid and dashed lines; `solid` lists only the solid one (the Team layer has no dashed lines). */
   lines?: boolean | "solid";
+  /** Add the row for the dashed outline of a session's changed nodes, which the Team layer shows for a picked session. */
+  session?: boolean;
   className?: string;
 }) {
   return (
@@ -69,6 +72,12 @@ export function ReviewLegend({
               <li title="From a directly affected node to the changed code it uses">
                 <span className="rv-line" aria-hidden="true" />
                 {mode === "3d" ? "Solid: uses the change (file to file)" : "Solid: uses the change"}
+              </li>
+            )}
+            {session && (
+              <li title="An agent session's uncommitted changes: drawn with a dashed outline until they are pushed">
+                <span className="rv-swatch team-swatch-session" aria-hidden="true" />
+                Dashed: a session, not pushed
               </li>
             )}
             {lines === true && (

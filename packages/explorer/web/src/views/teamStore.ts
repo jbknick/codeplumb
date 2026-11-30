@@ -3,6 +3,7 @@
 // panel and the map canvas sit in different parts of the React tree. Nothing is stored on disk.
 import { useSyncExternalStore } from "react";
 import { api, type TeamLayerData } from "../api.ts";
+import type { ShowKind } from "./teamModel.ts";
 
 export interface TeamLayerState {
   /** The last answer of `GET /api/team/layer`; null before it has loaded or when the request failed. */
@@ -16,6 +17,8 @@ export interface TeamLayerState {
   pickedId: string | null;
   /** Ticked owners; everyone when none is ticked. */
   people: string[];
+  /** The `Show` filter; it combines with `people` (both apply). */
+  show: ShowKind;
   /** A Refresh is re-reading the cache. */
   refreshing: boolean;
 }
@@ -27,6 +30,7 @@ const INITIAL: TeamLayerState = {
   on: false,
   pickedId: null,
   people: [],
+  show: "all",
   refreshing: false,
 };
 let state: TeamLayerState = INITIAL;
@@ -87,6 +91,14 @@ export const teamStore = {
   setOn: (on: boolean) => set(on ? { on } : { on, pickedId: null }),
   pick: (pickedId: string | null) => set({ pickedId }),
   setPeople: (people: string[]) => set({ people, pickedId: null }),
+  /** Picks what the list shows; the picked change set is dropped when the filter hides it. */
+  setShow(show: ShowKind): void {
+    const picked = state.data?.change_sets.find((c) => c.id === state.pickedId);
+    set({
+      show,
+      ...(picked !== undefined && show !== "all" && picked.kind !== show ? { pickedId: null } : {}),
+    });
+  },
   /** Tests only. */
   reset(): void {
     state = INITIAL;

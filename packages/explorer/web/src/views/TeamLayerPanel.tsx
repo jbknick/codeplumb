@@ -1,13 +1,23 @@
 // The Team layer's side panel. Top to bottom: the heading, how old the data is, the people filter, then one row per
 // open change set; the picked row opens to show its blast radius, the map legend and the code it changes.
 // Titles and owner names come from outside the machine and are rendered as React text only.
-import { Cancel01Icon, RefreshIcon, UserGroupIcon } from "@hugeicons/core-free-icons";
+import {
+  Cancel01Icon,
+  ComputerTerminal01Icon,
+  GitBranchIcon,
+  GitPullRequestIcon,
+  RefreshIcon,
+  UserGroupIcon,
+} from "@hugeicons/core-free-icons";
+import type { IconSvgElement } from "@hugeicons/react";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import type { TeamChangeSet, TeamLayerData } from "../api.ts";
+import { TabsIndicator, TabsList, TabsRoot, TabsTab } from "../components/smoothui/tabs/index.tsx";
 import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Checkbox } from "../components/ui/checkbox.tsx";
+import { type SessionAge, sessionAge, sessionAgeText } from "../sessionAge.ts";
 import { useStore } from "../store.tsx";
 import { initialStyle } from "./personColours.ts";
 import { ReviewLegend } from "./ReviewLegend.tsx";
@@ -21,6 +31,9 @@ import {
   countFor,
   countText,
   currentAge,
+  KIND_WORDS,
+  SHOW_OPTIONS,
+  type ShowKind,
   STALE_AFTER_S,
   STATE_WORDS,
   tierCounts,
@@ -139,7 +152,14 @@ function Detail({
     <>
       <CollisionSection data={data} set={set} onPick={onPickOther} />
       <TeamLayerRings set={set} />
-      <ReviewLegend mode="2d" reachable lines="solid" kinds={["modified"]} className="team-legend" />
+      <ReviewLegend
+        mode="2d"
+        reachable
+        session={set.kind === "session"}
+        lines="solid"
+        kinds={["modified"]}
+        className="team-legend"
+      />
       <h4 className="team-detail-title">
         Changed nodes <span className="count">{countText(c.changed, c.changedFloor)}</span>
       </h4>
@@ -199,6 +219,71 @@ function People({ data, picked }: { data: TeamLayerData; picked: readonly string
   );
 }
 
+/** The icon of each kind of change set, beside its row. */
+const KIND_ICONS: Record<TeamChangeSet["kind"], IconSvgElement> = {
+  pr: GitPullRequestIcon,
+  branch: GitBranchIcon,
+  session: ComputerTerminal01Icon,
+};
+const SHOW_LABEL_ID = "team-show-label";
+
+/**
+ * The `Show` filter: a segmented control (SmoothUI tabs) with no panels, one list below it. The arrow keys move between
+ * the options and pick one, as in a radio group; the control and the people filter combine.
+ */
+function ShowFilter({ show }: { show: ShowKind }) {
+  return (
+    <div className="team-show">
+      <span id={SHOW_LABEL_ID} className="team-filter-label">
+        Show
+      </span>
+      <TabsRoot value={show} onValueChange={(next) => teamStore.setShow(next as ShowKind)}>
+        <TabsList variant="segment" activateOnFocus aria-labelledby={SHOW_LABEL_ID} data-testid="team-show">
+          {SHOW_OPTIONS.map((o) => (
+            <TabsTab
+              key={o.value}
+              value={o.value}
+              className="team-show-tab flex-auto px-1.5 py-1 text-[12.5px] whitespace-nowrap"
+            >
+              {o.label}
+            </TabsTab>
+          ))}
+          <TabsIndicator />
+        </TabsList>
+      </TabsRoot>
+    </div>
+  );
+}
+
+/** What the list says when the filters leave it no row. */
+function Empty({ data, show }: { data: TeamLayerData; show: ShowKind }) {
+  if (show === "session" && !data.change_sets.some((c) => c.kind === "session"))
+    return (
+      <div className="team-empty" data-testid="team-empty-sessions">
+        <span className="team-empty-icon">
+          <Icon icon={ComputerTerminal01Icon} size={16} />
+        </span>
+        <p>
+          No active sessions. A developer turns them on with <code>team.upload.working</code> on their
+          machine.
+        </p>
+      </div>
+    );
+  if (data.change_sets.length === 0) return <p className="muted">No open pull requests in the team data</p>;
+  return <p className="muted">No open changes match the filters</p>;
+}
+
+/** What the filters are set to, in words: the list's description, so a screen reader hears both filters. */
+function filterWords(show: ShowKind, people: readonly string[]): string {
+  const kind = SHOW_OPTIONS.find((o) => o.value === show)?.label ?? "All";
+  return `Filters: show ${kind}; people ${people.length === 0 ? "everyone" : people.join(", ")}.`;
+}
+
+/** The row's age line for a session: `5 min ago`, and ` · idle` after 30 quiet minutes. Null before the first pull. */
+function ageOf(set: TeamChangeSet, generatedAt: string | null): SessionAge | null {
+  return set.kind === "session" && generatedAt !== null ? sessionAge(set.updated_at, generatedAt) : null;
+}
+
 export function TeamLayerPanel() {
   const team = useTeam();
   const calm = useReducedMotion() ?? false;
@@ -209,15 +294,17 @@ export function TeamLayerPanel() {
   }, []);
   const data = team.data;
   if (!data) return null;
-  const sets = visibleSets(data, team.people);
+  const sets = visibleSets(data, team.people, team.show);
   const picked = sets.find((c) => c.id === team.pickedId) ?? null;
-  const spring = { duration: calm ? 0 : 0.18, ease: EASE_OUT };
+  const spring = { duration: calm ? 0 : 0.2, ease: EASE_OUT };
   // A collision row picks the change set on the other side: when the filter hid its owner, the owner is added to the
   // filter so the row is there, and focus follows to the row, because the row that held focus closes with its section.
   const pickOther = (id: string) => {
     const other = data.change_sets.find((c) => c.id === id);
     if (other !== undefined && team.people.length > 0 && !team.people.includes(other.owner))
       teamStore.setPeople([...team.people, other.owner]);
+    // The same for the `Show` filter: when it hides the other change's kind, it goes back to `All`.
+    if (other !== undefined && team.show !== "all" && other.kind !== team.show) teamStore.setShow("all");
     teamStore.pick(id);
     requestAnimationFrame(() => {
       for (const el of document.querySelectorAll<HTMLElement>("[data-entry-id]"))
@@ -261,17 +348,26 @@ export function TeamLayerPanel() {
 
         <Pulled ageWhenRead={data.age_s} />
 
-        {data.people.length > 0 && <People data={data} picked={team.people} />}
+        <fieldset className="team-filters">
+          <legend className="sr-only">Filters</legend>
+          <ShowFilter show={team.show} />
+          {data.people.length > 0 && <People data={data} picked={team.people} />}
+        </fieldset>
 
-        <section className="team-open" aria-label="Open changes">
+        <section className="team-open" aria-label="Open changes" aria-describedby="team-filter-words">
+          <p id="team-filter-words" className="sr-only">
+            {filterWords(team.show, team.people)}
+          </p>
           <h3>
             Open changes <span className="count">{String(sets.length)}</span>
           </h3>
-          {sets.length === 0 && <p className="muted">No open pull requests in the team data</p>}
+          {sets.length === 0 && <Empty data={data} show={team.show} />}
           <ul className="team-entries">
             <AnimatePresence initial={FIRST_PAINT}>
               {sets.map((c) => {
                 const isPicked = team.pickedId === c.id;
+                const age = ageOf(c, data.generated_at);
+                const nodes = tierCounts(c);
                 return (
                   <motion.li
                     key={c.id}
@@ -282,11 +378,15 @@ export function TeamLayerPanel() {
                     transition={spring}
                     data-testid="team-entry"
                     data-owner={c.owner}
+                    data-kind={c.kind}
                     data-entry-id={c.id}
                   >
                     {/* The head holds the row's button and, beside it, the badges: a badge can be a button of its
                         own (the own mark's tooltip), and a button may not hold one. */}
-                    <div className="team-entry-head">
+                    <div
+                      className={age?.idle ? "team-entry-head is-idle" : "team-entry-head"}
+                      data-idle={age?.idle ? "true" : undefined}
+                    >
                       {isPicked && (
                         <motion.span
                           layoutId="team-entry-mark"
@@ -300,14 +400,45 @@ export function TeamLayerPanel() {
                         aria-pressed={isPicked}
                         onClick={() => teamStore.pick(isPicked ? null : c.id)}
                       >
-                        <span className="team-entry-title">{titleOf(c)}</span>
-                        <code className="team-entry-ref" data-testid="team-entry-ref">
-                          {c.head_ref}
-                        </code>
+                        <span className="team-entry-top">
+                          <span className="team-kind-icon">
+                            <Icon icon={KIND_ICONS[c.kind]} size={14} />
+                          </span>
+                          {c.kind === "session" ? (
+                            <code className="team-entry-ref is-title" data-testid="team-entry-ref">
+                              {c.head_ref}
+                            </code>
+                          ) : (
+                            <span className="team-entry-title">{titleOf(c)}</span>
+                          )}
+                          <Badge variant="outline" className="team-kind" data-testid="team-kind">
+                            {KIND_WORDS[c.kind]}
+                          </Badge>
+                        </span>
+                        {c.kind !== "session" && (
+                          <code className="team-entry-ref" data-testid="team-entry-ref">
+                            {c.head_ref}
+                          </code>
+                        )}
                         <span className="team-entry-by">
                           <PersonChip name={c.owner} people={data.people} />
-                          {c.owner}
-                          {c.pr !== undefined ? ` · #${c.pr}` : ""} · {STATE_WORDS[c.state]}
+                          {c.kind === "session" ? (
+                            <>
+                              {c.owner} · {countText(nodes.changed, nodes.changedFloor)}{" "}
+                              {nodes.changed === 1 && !nodes.changedFloor ? "node" : "nodes"}
+                              {age !== null && (
+                                <>
+                                  {" · "}
+                                  <span data-testid="team-entry-age">{sessionAgeText(age)}</span>
+                                </>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              {c.owner}
+                              {c.pr !== undefined ? ` · #${c.pr}` : ""} · {STATE_WORDS[c.state]}
+                            </>
+                          )}
                         </span>
                         {!picked && <TierLine set={c} />}
                       </button>

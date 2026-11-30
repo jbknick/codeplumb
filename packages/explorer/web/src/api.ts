@@ -731,6 +731,10 @@ export function encodeFilters(filters: Filters): string | undefined {
 export interface TeamChangeSet {
   id: string;
   source: "pr" | "branch" | "session";
+  /** What the change set is: a pull request, a branch, or an agent session's uncommitted work. */
+  kind: "pr" | "branch" | "session";
+  /** When it was last updated (ISO). A session's age is this against `TeamLayerData.generated_at`. */
+  updated_at: string;
   state: "proposed" | "in_progress" | "in_review" | "merged";
   owner: string;
   /** The head branch name. Text from a teammate: render as text only. */
@@ -771,6 +775,8 @@ export interface TeamCollision {
 export interface TeamLayerData {
   available: boolean;
   age_s: number | null;
+  /** When the cache was last pulled (ISO), or null when it never was. Ages of sessions are relative to it, never to the browser's clock. */
+  generated_at: string | null;
   change_sets: TeamChangeSet[];
   /** The collisions among the open change sets: by tier, then `a`, then `b`. */
   collisions: TeamCollision[];

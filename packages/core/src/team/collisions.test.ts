@@ -492,6 +492,31 @@ describe("landFirst", () => {
   });
 });
 
+describe("the Team layer fixture's sessions", () => {
+  const FIXTURES = join(import.meta.dirname, "../../../../fixtures/team-changesets");
+  const sets = JSON.parse(readFileSync(join(FIXTURES, "change-sets.json"), "utf8")) as ChangeSet[];
+  const sessions = sets.filter((c) => c.source === "session");
+
+  it("has two sessions of one owner on one head, which collisions() treats as one change", () => {
+    expect(sessions.map((c) => [c.owner, c.head_ref, c.nodes.length])).toEqual([
+      ["ana", "feat/slug-cache", 3],
+      ["ana", "feat/slug-cache", 2],
+    ]);
+  });
+
+  it("finds no collision that involves a session, so expected-collisions.json holds none", () => {
+    const ids = new Set(sessions.map((c) => c.id));
+    const found = collisions(sets);
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.filter((c) => ids.has(c.a) || ids.has(c.b))).toEqual([]);
+    const expected = JSON.parse(readFileSync(join(FIXTURES, "expected-collisions.json"), "utf8")) as {
+      a: string;
+      b: string;
+    }[];
+    expect(expected.filter((c) => ids.has(c.a) || ids.has(c.b))).toEqual([]);
+  });
+});
+
 describe("purity", () => {
   it("has no import of node:fs, node:child_process or the index in collisions.ts", () => {
     const source = readFileSync(join(import.meta.dirname, "collisions.ts"), "utf8");
