@@ -112,6 +112,35 @@ describe("request schemas are strict", () => {
     expect(ChangeSetSchema.safeParse(noPr).success).toBe(true);
     expect(ChangeSetSchema.safeParse({ ...noPr, source: "pr" }).success).toBe(false);
   });
+
+  it("ChangeSet takes a session: the id names the repo, ref is its 12 hex characters, source is session", () => {
+    const { pr: _pr, title: _title, ...base } = changeSet();
+    const session = {
+      ...base,
+      id: `cs:session:${REPO}:3fa91c20b7de`,
+      source: "session" as const,
+      state: "in_progress" as const,
+      ref: "3fa91c20b7de",
+      head_ref: "",
+    };
+    expect(ChangeSetSchema.safeParse(session).success).toBe(true);
+    expect(ChangeSetSchema.safeParse({ ...session, head_ref: "feat/slug-cache" }).success).toBe(true);
+    expect(ChangeSetSchema.safeParse({ ...session, ref: "0123456789ab" }).success).toBe(false);
+    expect(ChangeSetSchema.safeParse({ ...session, repo: "other/repo" }).success).toBe(false);
+    expect(ChangeSetSchema.safeParse({ ...session, source: "branch" }).success).toBe(false);
+    expect(ChangeSetSchema.safeParse({ ...session, id: `cs:session:${REPO}:xyz` }).success).toBe(false);
+  });
+
+  it("UploadStart change_set takes source session and owner, and nothing else new", () => {
+    const counts = { nodes: 2, radius: 2 };
+    expect(
+      UploadStartSchema.safeParse({ kind: "change_set", counts, source: "session", owner: "ana" }).success,
+    ).toBe(true);
+    expect(UploadStartSchema.safeParse({ kind: "change_set", counts }).success).toBe(true);
+    expect(UploadStartSchema.safeParse({ kind: "change_set", counts, source: "branch" }).success).toBe(false);
+    expect(UploadStartSchema.safeParse({ kind: "change_set", counts, owner: "" }).success).toBe(false);
+    expect(UploadStartSchema.safeParse({ kind: "change_set", counts, head_ref: "x" }).success).toBe(false);
+  });
 });
 
 describe("part records", () => {

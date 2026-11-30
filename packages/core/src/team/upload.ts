@@ -8,6 +8,7 @@ import {
   ChangeSetSchema,
   changeSetIdForBranch,
   changeSetIdForPr,
+  changeSetIdForSession,
   type MainSnapshot,
   MainSnapshotSchema,
   mainSnapshotRecords,
@@ -26,7 +27,7 @@ import {
   REACHABLE_FIRST_HOP,
   REACHABLE_NODE_CAP,
 } from "../review/consumers.js";
-import { reviewDiff } from "../review/diff.js";
+import { reviewDiff, reviewWorkingTree } from "../review/diff.js";
 import { computeImpact } from "../review/impact.js";
 import { openStore, type Store } from "../store/index.js";
 import { hasHiddenText } from "../text/untrusted.js";
@@ -443,6 +444,27 @@ export interface BranchChangeSetInput {
   now?: string;
 }
 
+/**
+ * What an agent session has changed so far: the working tree against the merge base with the default branch. The id,
+ * `ref` and `created_at` are the session's (`sessionId` is 12 lowercase hex characters); `head_ref` is the current
+ * branch name, or an empty string on a detached `HEAD`.
+ */
+export interface SessionChangeSetInput {
+  source: "session";
+  /** 12 lowercase hex characters, drawn from random bytes when the MCP server started. */
+  sessionId: string;
+  /** The default branch name; the diff starts at the merge base with it. */
+  base_branch: string;
+  /** The signed-in user's GitHub login. */
+  owner: string;
+  /** The current branch, or "" when `HEAD` is detached. */
+  head_ref: string;
+  /** When the session began (ISO). */
+  created_at: string;
+  /** An ISO time for `updated_at`; defaults to the current time in UTC. */
+  now?: string;
+}
+
 export interface BuiltChangeSet {
   changeSet: ChangeSet;
   /** Lines for stderr, one per cut that hid something (`radius: sent <sent> of <known>`, `nodes: sent 5000 of <n>`). */
@@ -515,15 +537,16 @@ export function mergeRadius(consumers: readonly ChangeConsumers[]): Radius {
 /**
  * One change set: the changed symbol and file ids (`nodes`) and their blast radius (`radius`), from `reviewDiff` and
  * the review engine's consumers. For a pull request `source` is `pr` and `state` `in_review`; for a pushed branch
- * (`source: "branch"`) `source` is `branch`, `state` `in_progress`, and there is no `pr` and no `title`. `links` is
- * empty. Cuts the radius to 500 entries for hops 1 to 3 and 2,500 for hop 4 and over, and `nodes` to 5,000 ids; each cut
+ * (`source: "branch"`) `source` is `branch`, `state` `in_progress`, and there is no `pr` and no `title`; for an agent
+ * session (`source: "session"`) it is the same, built from the working tree (staged, unstaged and untracked files)
+ * against the merge base with the default branch, with the session's id. `links` is empty. Cuts the radius to 500 entries for hops 1 to 3 and 2,500 for hop 4 and over, and `nodes` to 5,000 ids; each cut
  * sets its `*_total` field and adds a warning line. Throws when `head_ref` or `base_branch` is missing, or when a
  * branch is unknown or has no merge base with its base branch.
  */
 export async function buildChangeSet(
   store: Store,
   paths: GantryPaths,
-  input: ChangeSetInput | BranchChangeSetInput,
+  input: ChangeSetInput | BranchChangeSetInput | SessionChangeSetInput,
   /** Cut sizes; a test lowers them. The wire values are the defaults. */
   caps: { nodes?: number; near?: number; reachable?: number } = {},
 ): Promise<BuiltChangeSet> {
@@ -533,14 +556,27 @@ export async function buildChangeSet(
   let range: { base: string; head: string };
   let identity: {
     id: string;
-    source: "pr" | "branch";
+    source: "pr" | "branch" | "session";
     state: "in_review" | "in_progress";
     ref: string;
     head_ref: string;
     created_at?: string;
     extra: { title?: string; pr?: number };
   };
-  if (input.source === "branch") {
+  if (input.source === "session") {
+    const base = mergeBase(paths.root, input.base_branch, "HEAD");
+    if (base === null) throw new Error(`no merge base with ${input.base_branch}`);
+    range = { base, head: "HEAD" };
+    identity = {
+      id: changeSetIdForSession(paths.repo, input.sessionId),
+      source: "session",
+      state: "in_progress",
+      ref: input.sessionId,
+      head_ref: input.head_ref,
+      created_at: input.created_at,
+      extra: {},
+    };
+  } else if (input.source === "branch") {
     const tip = branchTip(paths.root, input.ref);
     if (tip === undefined) throw new Error(`unknown branch: ${input.ref}`);
     const base = mergeBase(paths.root, input.base_branch, tip);
@@ -570,7 +606,13 @@ export async function buildChangeSet(
       extra: { ...(input.title !== undefined ? { title: input.title } : {}), pr: input.pr },
     };
   }
-  const diff = await reviewDiff(paths, range.base, range.head);
+  const diff =
+    input.source === "session"
+      ? await reviewWorkingTree(paths, range.base)
+      : await reviewDiff(paths, range.base, range.head);
+  // The diff reads the working tree with blocking git calls and the impact walks the graph: when this runs on a timer
+  // in the MCP server, let a waiting tool reply go out between the two.
+  if (input.source === "session") await new Promise<void>((resolve) => setImmediate(resolve));
   const impact = computeImpact(store, diff.changes, { files: diff.files.map((f) => f.path) });
   const warnings: string[] = [];
 

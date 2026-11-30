@@ -1,6 +1,6 @@
 import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { changeSetIdForBranch, changeSetIdForPr, encodeTarget } from "../ids.js";
+import { changeSetIdForBranch, changeSetIdForPr, changeSetIdForSession, encodeTarget } from "../ids.js";
 import { changeSetRecords, decodePart, mainSnapshotRecords, splitIntoParts } from "../parts.js";
 import {
   buildPath,
@@ -924,5 +924,77 @@ describe("splitIntoParts", () => {
     });
     expect(out.map((r) => r.t).join("")).toBe("wffsea");
     expect((out[1] as { id: string }).id).toBe(second.id);
+  });
+});
+
+describe("session change sets", () => {
+  const SESSION = changeSetIdForSession(REPO, "3fa91c20b7de");
+  const sessionSet = () => {
+    const { pr: _pr, title: _title, ...rest } = changeSet();
+    return {
+      ...rest,
+      id: SESSION,
+      source: "session" as const,
+      state: "in_progress" as const,
+      ref: "3fa91c20b7de",
+      head_ref: "feat/slug-cache",
+    };
+  };
+  const start = (owner = "octo-dev"): UploadStart => ({
+    kind: "change_set",
+    counts: { nodes: sessionSet().nodes.length, radius: sessionSet().radius.length },
+    source: "session",
+    owner,
+  });
+
+  it("takes a session change set from a user token: begin, parts, status, then close", async () => {
+    const cs = sessionSet();
+    const started = await begin(start(), SESSION, asUser());
+    expect(started.status).toBe(202);
+    const id = (started.json as { upload_id: string }).upload_id;
+    const parts = splitIntoParts(changeSetRecords(cs), LIMITS);
+    for (const [i, part] of parts.entries()) {
+      expect((await putPart(id, i + 1, parts.length, part, asUser())).status).toBe(202);
+    }
+    const done = await call(ROUTES.uploadStatus, { id }, asUser());
+    expect(done.json).toMatchObject({ status: "done" });
+    expect(server.state.changeSets.get(SESSION)).toEqual(cs);
+    const closed = await call(
+      ROUTES.closeChangeSet,
+      { repo: REPO, id: SESSION },
+      asUser({ body: { merged: false } }),
+    );
+    expect(closed.json).toEqual({ closed: true });
+    expect(server.state.changeSets.has(SESSION)).toBe(false);
+  });
+
+  it("returns a session change set in a pull only to a client that sends version 3 or higher", async () => {
+    server.state.changeSets.set(SESSION, sessionSet());
+    server.state.changeSets.set(changeSet(1).id, changeSet(1));
+    const pull = async (protocol: string) =>
+      (await call(ROUTES.pull, {}, { protocol }, `?repo=${encodeURIComponent(REPO)}`)).json as {
+        change_sets: { id: string }[];
+      };
+    expect((await pull("2")).change_sets.map((c) => c.id)).toEqual([changeSet(1).id]);
+    expect((await pull("1")).change_sets.map((c) => c.id)).toEqual([changeSet(1).id]);
+    expect((await pull("3")).change_sets.map((c) => c.id).sort()).toEqual([changeSet(1).id, SESSION].sort());
+  });
+
+  it("answers 403 to a user token for anything but a session change set, and to a CI token for one", async () => {
+    expect((await begin(start(), SESSION)).status).toBe(403); // CI token
+    expect((await begin(start("someone-else"), SESSION, asUser())).status).toBe(403); // not the signed-in user
+    expect(
+      (await begin({ kind: "change_set", counts: { nodes: 0, radius: 0 } }, SESSION, asUser())).status,
+    ).toBe(403); // no source or owner
+    expect((await begin(start(), changeSetIdForBranch(REPO, "feat/x"), asUser())).status).toBe(403);
+    expect(
+      (await begin({ kind: "main", sha: SHA, counts: countsOf(snapshot()) }, "main", asUser())).status,
+    ).toBe(403);
+    const closed = await call(
+      ROUTES.closeChangeSet,
+      { repo: REPO, id: changeSetIdForPr(REPO, 1) },
+      asUser({ body: { merged: false } }),
+    );
+    expect(closed.status).toBe(403);
   });
 });

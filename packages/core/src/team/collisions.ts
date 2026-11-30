@@ -32,8 +32,12 @@ function skipped(a: ChangeSet, b: ChangeSet): boolean {
   if (a.id === b.id || a.repo !== b.repo || a.base_branch !== b.base_branch) return true;
   if (a.state === "merged" || a.state === "proposed" || b.state === "merged" || b.state === "proposed")
     return true;
+  if (a.head_ref === "" || a.head_ref !== b.head_ref) return false;
   // A pull request and the branch of the same head are one change. `ref` differs between them, so it is not compared.
-  return a.head_ref !== "" && a.head_ref === b.head_ref;
+  // A session on that head is the unpushed part of its owner's own change, so it is skipped against its owner's
+  // change sets only; another person's session or pull request on the same head is a different change.
+  if (a.source !== "session" && b.source !== "session") return true;
+  return a.owner.toLowerCase() === b.owner.toLowerCase();
 }
 
 /** What one radius entry is worth as evidence: `potential` or `reachable`, one tier lower through a hub. */
@@ -107,7 +111,7 @@ function compare(
 /**
  * The collision between two change sets, or `null` when there is none or the pair is skipped. A pair is skipped when
  * the change sets are in different repos or on different base branches, either one is `merged` or `proposed`, or they
- * share a non-empty `head_ref`. `direct` means a changed node in common; otherwise a changed node of one that is in the
+ * share a non-empty `head_ref` (unless one is a session and the owners differ). `direct` means a changed node in common; otherwise a changed node of one that is in the
  * other's radius is `potential` (a `direct` or `potential` entry) or `reachable`, and an entry through a hub counts one
  * tier lower. `a` is the lower id of the two.
  */

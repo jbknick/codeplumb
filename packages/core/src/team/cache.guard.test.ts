@@ -293,6 +293,7 @@ describe("the hooks' import graph", () => {
       join("core", "src", "team", "client.ts"),
       join("core", "src", "team", "descriptionSync.ts"),
       join("explorer", "server", "team.ts"),
+      join("mcp", "src", "sessionUpload.ts"),
     ]);
   });
 

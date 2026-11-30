@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChangeSetSchema } from "@gantry/protocol";
+import { type ChangeSet, ChangeSetSchema } from "@gantry/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { GantryPaths } from "../paths/index.js";
 import { openTeamCache, readChangeSetsFull, type TeamCache } from "./cache.js";
@@ -60,6 +60,21 @@ describe("readChangeSetsFull", () => {
   it("round-trips a change set with no radius and no title", () => {
     const { title: _title, ...bare } = changeSet(3, { radius: [] });
     expect(readChangeSetsFull(open([bare]))).toEqual([{ ...bare, radius: [] }]);
+  });
+
+  it("round-trips a session change set, which passes the schema like any other", () => {
+    const { pr: _pr, title: _title, ...base } = changeSet(4);
+    const session: ChangeSet = {
+      ...base,
+      id: `cs:session:${REPO}:3fa91c20b7de`,
+      source: "session",
+      state: "in_progress",
+      ref: "3fa91c20b7de",
+      head_ref: "",
+    };
+    const full = readChangeSetsFull(open([changeSet(1), session]));
+    expect(full.map((c) => c.id)).toEqual([changeSet(1).id, session.id]);
+    expect(full[1]).toEqual(session);
   });
 
   it("leaves out a row that does not pass the schema", () => {

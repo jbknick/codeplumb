@@ -1,11 +1,21 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { indexRepo } from "../indexer.js";
 import { type GantryPaths, resolvePaths } from "../paths/index.js";
-import { parseRange, type ReviewDiff, reviewDiff, type SymbolChange } from "./diff.js";
+import { parseRange, type ReviewDiff, reviewDiff, reviewWorkingTree, type SymbolChange } from "./diff.js";
 
 interface MaterializedFixture {
   dir: string;
@@ -275,4 +285,122 @@ describe("reviewDiff on fixtures/pnpm-turbo branches", () => {
     expect(d.importChanges).toHaveLength(20);
     expect(wall).toBeLessThan(3000);
   }, 30_000);
+});
+
+describe("reviewWorkingTree on fixtures/pnpm-turbo", () => {
+  const SLUG = "packages/utils/src/slug.ts";
+  const SLUGIFY = "sym:pnpm-turbo:packages/utils/src/slug.ts#slugify";
+
+  it("is empty on a clean checkout", async () => {
+    const { paths } = await setup();
+    const d = await reviewWorkingTree(paths, "main");
+    expect(d).toMatchObject({ head: "working-tree", files: [], changes: [], importChanges: [] });
+  });
+
+  it("reports an unstaged edit, a staged new file and an untracked file; skips ignored and sensitive files", async () => {
+    const { fx, paths } = await setup();
+    write(
+      fx,
+      SLUG,
+      `${read(fx, SLUG)}export function extra(): number {\n  const a = 1;\n  return a + 1;\n}\n`,
+    );
+    write(
+      fx,
+      "packages/utils/src/fresh.ts",
+      "export function fresh(a: number): number {\n  return a * 2;\n}\n",
+    );
+    write(
+      fx,
+      "packages/utils/src/staged.ts",
+      "export function staged(a: number): number {\n  return a * 3;\n}\n",
+    );
+    fx.git(["add", "packages/utils/src/staged.ts"]);
+    write(fx, ".gitignore", "ignored.ts\n");
+    write(fx, "packages/utils/src/ignored.ts", "export function ignored(): number {\n  return 1;\n}\n");
+    write(fx, ".env", "SECRET=1\n");
+    const d = await reviewWorkingTree(paths, "main");
+    expect(d.files.map((f) => `${f.status} ${f.path}`)).toEqual([
+      "A packages/utils/src/fresh.ts",
+      `M ${SLUG}`,
+      "A packages/utils/src/staged.ts",
+    ]);
+    expect(d.changes.map((c) => `${c.kind} ${c.id.split("#")[1]}`).sort()).toEqual([
+      "added extra",
+      "added fresh",
+      "added staged",
+    ]);
+    expect(d.mergeBase).toBe(fx.git(["rev-parse", "HEAD"]).trim());
+  });
+
+  it("sees a modified function and diffs from the merge base after a commit on the branch", async () => {
+    const { fx, paths } = await setup();
+    fx.git(["checkout", "-b", "feat/slug"]);
+    write(fx, SLUG, read(fx, SLUG).replace('"v1"', '"v2"'));
+    commit(fx, "feat: version bump");
+    write(fx, SLUG, read(fx, SLUG).replace("toLowerCase()", "toUpperCase()"));
+    const d = await reviewWorkingTree(paths, "main");
+    expect(byId(d, SLUGIFY).kind).toBe("modified");
+    expect(d.files.map((f) => f.path)).toEqual([SLUG]);
+  });
+
+  it("writes nothing: not the working tree, not .git/index (bytes and mtime), not a ref", async () => {
+    const { fx, paths } = await setup();
+    write(
+      fx,
+      "packages/utils/src/fresh.ts",
+      "export function fresh(a: number): number {\n  return a * 2;\n}\n",
+    );
+    // A touched tracked file has a stale stat entry: a plain `git diff` would refresh the index and rewrite it.
+    const touched = join(fx.dir, SLUG);
+    const later = new Date(Date.now() + 5000);
+    utimesSync(touched, later, later);
+    const indexFile = join(fx.dir, ".git", "index");
+    const indexBefore = { bytes: readFileSync(indexFile), mtimeMs: statSync(indexFile).mtimeMs };
+    const before = [fx.git(["for-each-ref"]), fx.git(["count-objects", "-v"])];
+    const d = await reviewWorkingTree(paths, "main");
+    expect(d.files.map((f) => f.path)).toEqual(["packages/utils/src/fresh.ts"]); // the touched file did not change
+    expect(readFileSync(indexFile).equals(indexBefore.bytes)).toBe(true);
+    expect(statSync(indexFile).mtimeMs).toBe(indexBefore.mtimeMs);
+    expect(existsSync(join(fx.dir, ".git", "index.lock"))).toBe(false);
+    expect([fx.git(["for-each-ref"]), fx.git(["count-objects", "-v"])]).toEqual(before);
+  });
+
+  it("rejects, and sends back no whole-repo diff, when the index cannot be copied", async () => {
+    const { fx, paths } = await setup();
+    const index = join(fx.dir, ".git", "index");
+    rmSync(index);
+    mkdirSync(index);
+    await expect(reviewWorkingTree(paths, "main")).rejects.toThrow(/index/);
+  });
+
+  it("from a linked worktree reads and leaves alone that worktree's own index", async () => {
+    const { fx } = await setup();
+    const parent = mkdtempSync(join(tmpdir(), "gantry-wt-"));
+    dataDirs.push(parent);
+    const wt = join(parent, "pnpm-turbo");
+    fx.git(["worktree", "add", "-q", "-b", "wt-branch", wt]);
+    try {
+      const wtGit = (...args: string[]) => {
+        const r = spawnSync("git", args, { cwd: wt, encoding: "utf8" });
+        return r.stdout.trim();
+      };
+      const indexFile = resolve(wt, wtGit("rev-parse", "--git-path", "index"));
+      expect(indexFile).not.toBe(join(fx.dir, ".git", "index"));
+      writeFileSync(join(wt, SLUG), `${readFileSync(join(wt, SLUG), "utf8")}export const wtMarker = 1;\n`);
+      const later = new Date(Date.now() + 5000);
+      utimesSync(join(wt, "packages/utils/src/date.ts"), later, later); // a stale stat entry
+      const before = { bytes: readFileSync(indexFile), mtimeMs: statSync(indexFile).mtimeMs };
+      const d = await reviewWorkingTree(pathsFor(wt), "main");
+      expect(d.files.map((f) => f.path)).toEqual([SLUG]);
+      expect(readFileSync(indexFile).equals(before.bytes)).toBe(true);
+      expect(statSync(indexFile).mtimeMs).toBe(before.mtimeMs);
+    } finally {
+      fx.git(["worktree", "remove", "--force", wt]);
+    }
+  });
+
+  it("rejects an unknown base", async () => {
+    const { paths } = await setup();
+    await expect(reviewWorkingTree(paths, "nope")).rejects.toThrow(/unknown git ref/);
+  });
 });

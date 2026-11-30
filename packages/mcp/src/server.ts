@@ -11,6 +11,7 @@ import { cachedEmbedder } from "./embedder.js";
 import { envelope, errorEnvelope, MAX_RESPONSE_CHARS, type ToolResponse } from "./envelope.js";
 import { createLogger, type Logger } from "./log.js";
 import { lazyRefresh } from "./refresh.js";
+import { createSessionUploader, type SessionUploader, type SessionUploaderOptions } from "./sessionUpload.js";
 import { createTeamPuller, type TeamPuller } from "./team-pull.js";
 import type { Tool, ToolContext } from "./tool.js";
 import { TOOLS } from "./tools/index.js";
@@ -30,6 +31,20 @@ export interface ServerOptions {
   getEmbedder?: ToolContext["getEmbedder"];
   /** For tests: the fetch and the clock of the team pull. */
   teamPull?: { fetch?: typeof fetch; now?: () => number };
+  /** For tests: the fetch, the clock and the timers of the session change set upload. */
+  sessionUpload?: Pick<SessionUploaderOptions, "fetch" | "now" | "setTimer" | "randomBytes">;
+}
+
+/** What closes a server's session change set; see `closeServer`. */
+const closers = new WeakMap<McpServer, () => Promise<void>>();
+
+/**
+ * Closes the session change set the server uploaded (a no-op when it uploaded none), within 2 s whatever the team
+ * server does, then closes the server. Call it when stdin closes or the process is told to stop.
+ */
+export async function closeServer(server: McpServer): Promise<void> {
+  await closers.get(server)?.();
+  await server.close();
 }
 
 /**
@@ -45,6 +60,7 @@ async function runTool(
     log: Logger;
     getEmbedder: ToolContext["getEmbedder"];
     teamPuller: TeamPuller;
+    uploader: SessionUploader | undefined;
   },
 ): Promise<ToolResponse> {
   try {
@@ -59,6 +75,10 @@ async function runTool(
     ensureDataDir(paths);
     await o.teamPuller.beforeCall(paths);
     await lazyRefresh(paths, o.log);
+    // The PostToolUse hook indexes an edit into the working layer before the next call, so this refresh can find
+    // nothing new even though the session changed code: every call tells the uploader, which does nothing unless
+    // `team.upload.working` is on, spaces its uploads 60 s apart and sends nothing when the payload is the same.
+    o.uploader?.notifyChanged();
     const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
     try {
       const result = await tool.run(args, {
@@ -83,8 +103,10 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   const cwd = opts.cwd ?? process.cwd();
   const env = opts.env ?? process.env;
   let logsDir: string | undefined;
+  let startPaths: GantryPaths | undefined;
   try {
-    logsDir = resolvePaths(cwd, env).logsDir;
+    startPaths = resolvePaths(cwd, env);
+    logsDir = startPaths.logsDir;
   } catch {
     // not a git repo: stderr only
   }
@@ -93,6 +115,22 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   const server = new McpServer({ name: SERVER_NAME, version: opts.version ?? "0.0.0" });
   const teamPuller = createTeamPuller({ cwd, env, log, ...opts.teamPull });
   teamPuller.atStart(); // not awaited: the server starts either way
+  const sessionPaths = startPaths;
+  const uploader =
+    sessionPaths === undefined
+      ? undefined
+      : createSessionUploader({
+          paths: sessionPaths,
+          log,
+          env,
+          openStore: () =>
+            openStore(sessionPaths.dbPath, {
+              overlayPath: sessionPaths.overlayPath,
+              repo: sessionPaths.repo,
+            }),
+          ...opts.sessionUpload,
+        });
+  if (uploader !== undefined) closers.set(server, () => uploader.close());
 
   // Calls run one at a time: the refresh and the claim bookkeeping write the same database.
   let queue: Promise<unknown> = Promise.resolve();
@@ -101,7 +139,9 @@ export function createServer(opts: ServerOptions = {}): McpServer {
       tool.name,
       { description: tool.description, inputSchema: tool.inputSchema },
       (args: unknown) => {
-        const run = queue.then(() => runTool(tool, args, { cwd, env, log, getEmbedder, teamPuller }));
+        const run = queue.then(() =>
+          runTool(tool, args, { cwd, env, log, getEmbedder, teamPuller, uploader }),
+        );
         queue = run.catch(() => undefined);
         return run;
       },

@@ -1,4 +1,7 @@
 import { spawnSync } from "node:child_process";
+import { copyFileSync, lstatSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { loadConfig } from "../config/index.js";
 import { isIndexable, MAX_FILE_BYTES } from "../discover/index.js";
 import { hashSymbol } from "../hash/index.js";
@@ -47,9 +50,14 @@ export interface ReviewDiff {
 
 const GIT_MAX_BUFFER = 512 * 1024 * 1024;
 
-function git(root: string, args: string[]): { ok: boolean; out: Buffer; err: string } {
+function git(
+  root: string,
+  args: string[],
+  env?: NodeJS.ProcessEnv,
+): { ok: boolean; out: Buffer; err: string } {
   const r = spawnSync("git", ["-c", "core.quotepath=off", ...args], {
     cwd: root,
+    ...(env === undefined ? {} : { env }),
     maxBuffer: GIT_MAX_BUFFER,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -122,7 +130,22 @@ const EMPTY: Side = { symbols: [], imports: new Set() };
 function readSide(root: string, repo: string, sha: string, path: string): Side | undefined {
   const r = git(root, ["show", `${sha}:${path}`]);
   if (!r.ok || r.out.length > MAX_FILE_BYTES) return undefined;
-  const source = r.out.toString("utf8");
+  return sideOfSource(repo, path, r.out.toString("utf8"));
+}
+
+/** Parses the file `path` of the working tree in memory. Undefined when it is not a plain file or is too large to index. */
+function readWorkingSide(root: string, repo: string, rel: string): Side | undefined {
+  const file = join(root, rel);
+  try {
+    const stat = lstatSync(file);
+    if (!stat.isFile() || stat.size > MAX_FILE_BYTES) return undefined;
+    return sideOfSource(repo, rel, readFileSync(file, "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+function sideOfSource(repo: string, path: string, source: string): Side {
   const parsed = parseFile(repo, path, source);
   const symbols: Sym[] = parsed.symbols.map((s) => {
     const body = parsed.bodies.get(s.id);
@@ -180,13 +203,105 @@ export async function reviewDiff(paths: GantryPaths, base: string, head: string)
   const mb = git(root, ["merge-base", baseSha, headSha]);
   const mergeBase = mb.out.toString("utf8").trim();
   if (!mb.ok || mergeBase === "") throw new Error(`no merge base between ${base} and ${head}`);
+  return compareSides(paths, {
+    base,
+    head,
+    mergeBase,
+    diffTarget: [mergeBase, headSha],
+    untracked: [],
+    readHead: (p) => readSide(root, paths.repo, headSha, p),
+  });
+}
 
+/**
+ * The same diff for the working tree: what the checkout holds now (staged, unstaged and untracked files, not ignored
+ * ones) against the merge base of `base` and `HEAD`. A new side is read from the file on disk in memory, and an
+ * untracked file counts as added. Nothing is written: not the store, not the working tree, not the repository (a
+ * `git diff` against the working tree refreshes the index's stat cache and takes `index.lock`, which could break the
+ * `git add` or `git commit` of a live session, so the git calls here run against a throwaway copy of the index); the
+ * result carries `head: "working-tree"`. A file the index would not index (a sensitive one, a binary, one too large)
+ * is left out, as it is for a commit.
+ */
+export async function reviewWorkingTree(paths: GantryPaths, base: string): Promise<ReviewDiff> {
+  const root = paths.root;
+  const baseSha = resolveCommit(root, base);
+  const headSha = resolveCommit(root, "HEAD");
+  const mb = git(root, ["merge-base", baseSha, headSha]);
+  const mergeBase = mb.out.toString("utf8").trim();
+  if (!mb.ok || mergeBase === "") throw new Error(`no merge base between ${base} and HEAD`);
+  const scratch = mkdtempSync(join(tmpdir(), "gantry-index-"));
+  try {
+    const env = { ...process.env, GIT_INDEX_FILE: copyIndex(root, scratch) };
+    const others = git(root, ["ls-files", "--others", "--exclude-standard", "-z"], env);
+    if (!others.ok) throw new Error(`git ls-files failed: ${others.err.trim()}`);
+    return await compareSides(paths, {
+      base,
+      head: "working-tree",
+      mergeBase,
+      diffTarget: [mergeBase],
+      untracked: others.out
+        .toString("utf8")
+        .split("\0")
+        .filter((p) => p !== ""),
+      readHead: (p) => readWorkingSide(root, paths.repo, p),
+      env,
+    });
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Copies the repository's index into `dir` (keeping its modification time, which git's racy-entry check reads) and
+ * returns the copy's path, to hand to git as `GIT_INDEX_FILE`. A repository with no index file (`ENOENT`) gets a path
+ * where there is none, which git reads as an empty index; any other failure throws.
+ */
+function copyIndex(root: string, dir: string): string {
+  const copy = join(dir, "index");
+  const where = git(root, ["rev-parse", "--git-path", "index"]);
+  const located = where.out.toString("utf8").trim();
+  // An index that cannot be found or copied must never read as an empty one: every tracked file would look deleted
+  // and every file new, and the result would be a change set of the whole repository.
+  if (!where.ok || located === "") throw new Error(`cannot find the git index: ${where.err.trim()}`);
+  const original = resolve(root, located);
+  let stat: ReturnType<typeof statSync>;
+  try {
+    stat = statSync(original);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return copy; // no index yet: git reads an empty one
+    throw err;
+  }
+  copyFileSync(original, copy);
+  utimesSync(copy, stat.atime, stat.mtime);
+  return copy;
+}
+
+interface SideSource {
+  base: string;
+  head: string;
+  mergeBase: string;
+  /** The arguments after `git diff --name-status -z -M`: the merge base, and the head commit when there is one. */
+  diffTarget: string[];
+  /** Paths git does not track yet; each counts as an added file. */
+  untracked: string[];
+  /** The head side of a path, or undefined when it cannot be read. */
+  readHead(path: string): Side | undefined;
+  /** The environment of the git calls that read the working tree (`GIT_INDEX_FILE` points at a copy of the index). */
+  env?: NodeJS.ProcessEnv;
+}
+
+async function compareSides(paths: GantryPaths, src: SideSource): Promise<ReviewDiff> {
+  const root = paths.root;
+  const { base, head, mergeBase, readHead } = src;
   const config = loadConfig(paths);
-  const ns = git(root, ["diff", "--name-status", "-z", "-M", mergeBase, headSha]);
+  const ns = git(root, ["diff", "--name-status", "-z", "-M", ...src.diffTarget], src.env);
   if (!ns.ok) throw new Error(`git diff failed: ${ns.err.trim()}`);
-  const changed = parseNameStatus(ns.out.toString("utf8")).filter((f) =>
-    [f.oldPath, f.newPath].some((p) => p !== undefined && isIndexable(p, config)),
-  );
+  const tracked = parseNameStatus(ns.out.toString("utf8"));
+  const known = new Set(tracked.map((f) => f.newPath));
+  const changed = [
+    ...tracked,
+    ...src.untracked.filter((p) => !known.has(p)).map((p): ChangedFile => ({ status: "A", newPath: p })),
+  ].filter((f) => [f.oldPath, f.newPath].some((p) => p !== undefined && isIndexable(p, config)));
 
   const files: ReviewFile[] = [];
   const before = new Map<string, Sym>();
@@ -198,7 +313,7 @@ export async function reviewDiff(paths: GantryPaths, base: string, head: string)
   for (const f of changed) {
     const path = (f.newPath ?? f.oldPath) as string;
     const b = f.oldPath !== undefined ? readSide(root, paths.repo, mergeBase, f.oldPath) : EMPTY;
-    const a = f.newPath !== undefined ? readSide(root, paths.repo, headSha, f.newPath) : EMPTY;
+    const a = f.newPath !== undefined ? readHead(f.newPath) : EMPTY;
     if (!a || !b) continue; // unreadable or too large to index: not a symbol-level change
     files.push({ path, status: f.status });
     if (f.status === "R") renamed.set(f.oldPath as string, f.newPath as string);

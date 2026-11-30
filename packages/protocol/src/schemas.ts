@@ -61,12 +61,18 @@ const nonNegInt = z.number().int().min(0);
 
 const PR_ID = /^cs:pr:([^/#\s]+\/[^/#\s]+)#([1-9][0-9]*)$/;
 const BRANCH_ID = /^cs:branch:([^/:\s]+\/[^/:\s]+):(.+)$/;
+const SESSION_ID = /^cs:session:([^/:\s]+\/[^/:\s]+):([0-9a-f]{12})$/;
 
-/** A change set id: `cs:pr:<repo>#<n>` or `cs:branch:<repo>:<name>`, at most 1,024 characters. */
+/**
+ * A change set id: `cs:pr:<repo>#<n>`, `cs:branch:<repo>:<name>` or `cs:session:<repo>:<12 hex>`, at most 1,024
+ * characters.
+ */
 export const ChangeSetIdSchema = z
   .string()
   .max(MAX_STRING_LENGTH)
-  .refine((id) => PR_ID.test(id) || BRANCH_ID.test(id), { message: "not a change set id" });
+  .refine((id) => PR_ID.test(id) || BRANCH_ID.test(id) || SESSION_ID.test(id), {
+    message: "not a change set id",
+  });
 
 // ---- main snapshot
 
@@ -131,9 +137,9 @@ export const RadiusEntryReadSchema = z.object(radiusShape);
 const changeSetShape = {
   id: ChangeSetIdSchema,
   repo: RepoSchema,
-  source: z.enum(["pr", "branch"]),
+  source: z.enum(["pr", "branch", "session"]),
   state: z.enum(["proposed", "in_progress", "in_review", "merged"]),
-  /** `#<n>` for a pull request, the branch name for a branch. */
+  /** `#<n>` for a pull request, the branch name for a branch, the 12 hex characters of the session id for a session. */
   ref: z.string().min(1).max(250),
   /** The head branch name (for a branch change set it equals `ref`). May be empty. */
   head_ref: z.string().max(250),
@@ -160,8 +166,10 @@ export const ChangeSetSchema = z.strictObject(changeSetShape).refine(
   (cs) => {
     const pr = PR_ID.exec(cs.id);
     const branch = BRANCH_ID.exec(cs.id);
+    const session = SESSION_ID.exec(cs.id);
     if (cs.source === "pr")
       return pr !== null && pr[1] === cs.repo && (cs.pr === undefined || Number(pr[2]) === cs.pr);
+    if (cs.source === "session") return session !== null && session[1] === cs.repo && session[2] === cs.ref;
     return branch !== null && branch[1] === cs.repo;
   },
   { message: "the id must match source, repo and pr" },
@@ -279,10 +287,19 @@ export const ChangeSetCountsSchema = z.strictObject({
   radius: z.number().int().min(0).max(LIMITS.radius),
 });
 
-/** Begins an upload: counts only. The number of parts is not sent; the client sends it with every part. */
+/**
+ * Begins an upload: counts only, except that the begin request of a session change set also names its `source` and
+ * its `owner` (the signed-in GitHub login), so a server can check the principal before it reads a part. The number
+ * of parts is not sent; the client sends it with every part.
+ */
 export const UploadStartSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("main"), sha: ShaSchema, counts: MainCountsSchema }),
-  z.strictObject({ kind: z.literal("change_set"), counts: ChangeSetCountsSchema }),
+  z.strictObject({
+    kind: z.literal("change_set"),
+    counts: ChangeSetCountsSchema,
+    source: z.literal("session").optional(),
+    owner: z.string().min(1).max(100).optional(),
+  }),
 ]);
 
 // The records of a part: one NDJSON line each, tagged by `t`.

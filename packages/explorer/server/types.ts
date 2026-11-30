@@ -149,7 +149,7 @@ export interface ViewModule {
 /** One open change set of the Team layer (`GET /api/team/layer`, spec section 11). Owner and title come from outside the machine: text only. */
 export interface TeamChangeSet {
   id: string;
-  source: "pr" | "branch";
+  source: "pr" | "branch" | "session";
   state: "proposed" | "in_progress" | "in_review" | "merged";
   /** A GitHub login. */
   owner: string;

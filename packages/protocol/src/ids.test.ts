@@ -3,6 +3,7 @@ import {
   buildPath,
   changeSetIdForBranch,
   changeSetIdForPr,
+  changeSetIdForSession,
   decodeTarget,
   encodeTarget,
   parseChangeSetId,
@@ -10,7 +11,8 @@ import {
 } from "./index.js";
 
 describe("change set ids", () => {
-  it("builds the two forms", () => {
+  it("builds the three forms", () => {
+    expect(changeSetIdForSession("acme/shop", "3fa91c20b7de")).toBe("cs:session:acme/shop:3fa91c20b7de");
     expect(changeSetIdForPr("acme/shop", 12)).toBe("cs:pr:acme/shop#12");
     expect(changeSetIdForBranch("acme/shop", "feat/x")).toBe("cs:branch:acme/shop:feat/x");
   });
@@ -26,6 +28,26 @@ describe("change set ids", () => {
       repo: "acme/shop",
       name: "feat/x#1",
     });
+  });
+
+  it("round-trips a session id and rejects one that is not repo/owner shaped or not 12 lowercase hex", () => {
+    expect(parseChangeSetId(changeSetIdForSession("acme/shop", "3fa91c20b7de"))).toEqual({
+      source: "session",
+      repo: "acme/shop",
+      session: "3fa91c20b7de",
+    });
+    for (const id of [
+      "cs:session:r:xyz",
+      "cs:session:acme/shop:xyz",
+      "cs:session:acme/shop:3fa91c20b7d",
+      "cs:session:acme/shop:3fa91c20b7def",
+      "cs:session:acme/shop:3FA91C20B7DE",
+      "cs:session:acme/shop:3fa91c20b7dg",
+      "cs:session:acme/shop:",
+      "cs:session:shop:3fa91c20b7de",
+    ]) {
+      expect(parseChangeSetId(id), id).toBeUndefined();
+    }
   });
 
   it("returns undefined for anything else", () => {

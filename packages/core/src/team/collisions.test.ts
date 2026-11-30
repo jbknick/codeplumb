@@ -54,6 +54,58 @@ describe("which pairs are compared", () => {
     expect(collide(cs(1, ["x"], [], { head_ref: "" }), cs(2, ["x"], [], { head_ref: "" }))).not.toBeNull();
   });
 
+  it("compares a session change set like any open one, whatever its source", () => {
+    const session = (n: number, nodes: string[], patch: Partial<ChangeSet> = {}) =>
+      cs(n, nodes, [], {
+        id: `cs:session:${REPO}:00000000000${n}`,
+        source: "session",
+        state: "in_progress",
+        ref: `00000000000${n}`,
+        head_ref: "",
+        ...patch,
+      });
+    const first = session(1, ["x"]);
+    expect(collide(first, cs(2, ["x"]))).toMatchObject({ tier: "direct" });
+    expect(collide(first, session(2, ["x"]))).toMatchObject({ tier: "direct" }); // two sessions, both detached
+    expect(collide(first, cs(2, ["y"], [entry("x", "potential")]))).toMatchObject({ tier: "potential" });
+    expect(collisions([first, cs(2, ["x"])])).toHaveLength(1);
+  });
+
+  describe("a session on the same head", () => {
+    const sess = (n: number, owner: string, head: string, patch: Partial<ChangeSet> = {}) =>
+      cs(n, ["x"], [], {
+        id: `cs:session:${REPO}:00000000000${n}`,
+        source: "session",
+        state: "in_progress",
+        ref: `00000000000${n}`,
+        head_ref: head,
+        owner,
+        ...patch,
+      });
+
+    it("compares two owners' sessions on main", () => {
+      expect(collide(sess(1, "ana", "main"), sess(2, "ben", "main"))).toMatchObject({ tier: "direct" });
+    });
+
+    it("compares a session with another person's pull request on the same head", () => {
+      const pr = cs(3, ["x"], [], { head_ref: "feat/theirs", owner: "ben" });
+      expect(collide(sess(1, "ana", "feat/theirs"), pr)).toMatchObject({ tier: "direct" });
+      expect(collisions([sess(1, "ana", "feat/theirs"), pr])).toHaveLength(1);
+    });
+
+    it("skips a session and its own owner's pull request or branch on the same head, without case", () => {
+      const pr = cs(3, ["x"], [], { head_ref: "feat/mine", owner: "Ana" });
+      expect(collide(sess(1, "ana", "feat/mine"), pr)).toBeNull();
+      expect(collide(pr, sess(1, "ANA", "feat/mine"))).toBeNull();
+      expect(collisions([sess(1, "ana", "feat/mine"), pr])).toEqual([]);
+    });
+
+    it("keeps two sessions of one owner on one head skipped, and compares them on different heads", () => {
+      expect(collide(sess(1, "ana", "main"), sess(2, "ana", "main"))).toBeNull();
+      expect(collide(sess(1, "ana", "main"), sess(2, "ana", "feat/y"))).not.toBeNull();
+    });
+  });
+
   it("does not compare a change set with itself", () => {
     const a = cs(1, ["x"]);
     expect(collide(a, a)).toBeNull();

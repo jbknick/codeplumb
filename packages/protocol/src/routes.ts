@@ -20,7 +20,7 @@ import {
 } from "./schemas.js";
 
 /** The wire protocol version this package speaks. Sent as `X-Gantry-Protocol`. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 export const HEADER_PROTOCOL = "X-Gantry-Protocol";
 /** On every response: the highest protocol version the server supports. */
@@ -41,6 +41,7 @@ export const HEADER_TRUNCATED = "X-Gantry-Truncated";
  */
 export const FIELD_SINCE: Record<string, number> = {
   "POST /v1/descriptions/lookup": 2,
+  session_change_sets: 3,
 };
 
 /**
@@ -84,7 +85,7 @@ export const ROUTES = {
   beginUpload: {
     method: "POST",
     path: "/v1/repos/:repo/uploads",
-    auth: ["ci"],
+    auth: ["ci", "user"],
     query: null,
     request: UploadStartSchema,
     response: UploadBegunSchema,
@@ -93,7 +94,7 @@ export const ROUTES = {
   putPart: {
     method: "PUT",
     path: "/v1/uploads/:id/parts/:n",
-    auth: ["ci"],
+    auth: ["ci", "user"],
     query: null,
     request: null,
     response: UploadPartResponseSchema,
@@ -102,7 +103,7 @@ export const ROUTES = {
   uploadStatus: {
     method: "GET",
     path: "/v1/uploads/:id",
-    auth: ["ci"],
+    auth: ["ci", "user"],
     query: null,
     request: null,
     response: UploadStatusSchema,
@@ -111,7 +112,7 @@ export const ROUTES = {
   closeChangeSet: {
     method: "POST",
     path: "/v1/repos/:repo/change-sets/:id/close",
-    auth: ["ci"],
+    auth: ["ci", "user"],
     query: null,
     request: CloseRequestSchema,
     response: CloseResponseSchema,

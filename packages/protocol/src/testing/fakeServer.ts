@@ -14,6 +14,7 @@ import {
   PROTOCOL_VERSION,
   ROUTES,
   type RouteDef,
+  supports,
 } from "../routes.js";
 import {
   type BoundaryMode,
@@ -107,6 +108,14 @@ export interface FakeServer {
 }
 
 const FINAL = new Set(["done", "failed", "superseded"]);
+const UPLOAD_ROUTES: ReadonlySet<string> = new Set([
+  "beginUpload",
+  "putPart",
+  "uploadStatus",
+  "closeChangeSet",
+]);
+/** The login a user token stands for (`whoami` answers it). */
+const USER_LOGIN = "octo-dev";
 const MAIN_TAGS = { w: "workspaces", f: "files", s: "symbols", e: "edges", a: "adapter_nodes" } as const;
 
 class HttpError extends Error {
@@ -398,6 +407,11 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
     if (kind === "ci" && params.repo !== undefined && params.repo !== ciRepo) {
       throw new HttpError(403, "forbidden", "a CI token is for one repo");
     }
+    // A user token takes the four upload routes for a session change set only, in the repo of the fixture.
+    const userUpload = kind === "user" && UPLOAD_ROUTES.has(key);
+    if (userUpload && params.repo !== undefined && params.repo !== ciRepo) {
+      throw new HttpError(403, "forbidden", "the repo is not linked");
+    }
 
     let q: { repo?: string; cursor?: string } = {};
     if (def.query !== null) {
@@ -410,6 +424,8 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
       const found = state.uploads.get(params.id ?? "");
       if (found === undefined || found.repo !== ciRepo)
         throw new HttpError(404, "not_found", "no such upload");
+      if (kind === "user" && parseChangeSetId(found.target)?.source !== "session")
+        throw new HttpError(403, "forbidden", "a user token may upload a session change set only");
       return found;
     };
     const repo = params.repo ?? "";
@@ -452,6 +468,16 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
           target = decodeTarget(header);
         } catch {
           throw new HttpError(400, "invalid", `${HEADER_TARGET} is not valid percent-encoding`);
+        }
+        // A session change set comes from a signed-in user (the begin request names the owner, which must be that
+        // user); a CI token never begins one, and a user token never begins anything else.
+        const isSession = parseChangeSetId(target)?.source === "session";
+        if (start.kind === "change_set" && (isSession || start.source !== undefined)) {
+          if (kind !== "user" || !isSession || start.source !== "session" || start.owner !== USER_LOGIN) {
+            throw new HttpError(403, "forbidden", "a session change set needs a user token and its owner");
+          }
+        } else if (kind === "user") {
+          throw new HttpError(403, "forbidden", "a user token may upload a session change set only");
         }
         if (start.kind === "main" && target !== "main")
           throw new HttpError(400, "invalid", "a main upload targets main");
@@ -529,6 +555,20 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
       case "closeChangeSet": {
         const close = body as { merged: boolean; head_sha?: string };
         const existing = state.changeSets.get(params.id ?? "");
+        if (kind === "user") {
+          const parsed = parseChangeSetId(params.id ?? "");
+          if (
+            parsed?.source !== "session" ||
+            parsed.repo !== repo ||
+            (existing && existing.owner !== USER_LOGIN)
+          )
+            throw new HttpError(
+              403,
+              "forbidden",
+              "a user token may close a session change set of its own only",
+            );
+          if (close.merged) throw new HttpError(400, "invalid", "a session change set is never merged");
+        }
         if (existing === undefined || existing.repo !== repo) return send(res, 200, { closed: false });
         state.closed.push({
           id: existing.id,
@@ -550,7 +590,13 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
         if (opts.pullStatus !== undefined)
           return send(res, opts.pullStatus, { error: "invalid", message: "the pull failed" });
         const open = sortBy(
-          [...state.changeSets.values()].filter((c) => c.repo === q.repo && c.state !== "merged"),
+          // A client below version 3 cannot parse `source: "session"`, so it is not sent one.
+          [...state.changeSets.values()].filter(
+            (c) =>
+              c.repo === q.repo &&
+              c.state !== "merged" &&
+              (c.source !== "session" || supports(version, "session_change_sets")),
+          ),
           (c) => c.id,
         ).sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0));
         const cut = open.length > LIMITS.pull_change_sets;

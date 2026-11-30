@@ -72,9 +72,10 @@ describe("assertNoSource: forbidden keys", () => {
 });
 
 describe("assertNoSource: the source key", () => {
-  it('allows "pr" and "branch" and nothing else', () => {
+  it('allows "pr", "branch" and "session" and nothing else', () => {
     expect(() => assertNoSource({ source: "pr" })).not.toThrow();
     expect(() => assertNoSource({ source: "branch" })).not.toThrow();
+    expect(() => assertNoSource({ source: "session" })).not.toThrow();
     expect(refusedAt({ source: "typescript" })).toBe("source");
     expect(refusedAt({ nodes: [{ source: "export const a = 1;" }] })).toBe("nodes[0].source");
     for (const value of ["", "PR", "pr ", 1, null, undefined, {}, ["pr"], true]) {

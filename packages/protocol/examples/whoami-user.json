@@ -5,5 +5,5 @@
   "role": "member",
   "repo": "fixture/pnpm-turbo",
   "repo_connected": true,
-  "protocol": 2
+  "protocol": 3
 }

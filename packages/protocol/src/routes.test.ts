@@ -8,10 +8,14 @@ describe("supports", () => {
     Object.assign(FIELD_SINCE, shipped);
   });
 
-  it("is at version 2 and lists the lookup route as introduced by it", () => {
-    expect(PROTOCOL_VERSION).toBe(2);
+  it("is at version 3, lists the lookup route as introduced by 2 and session change sets by 3", () => {
+    expect(PROTOCOL_VERSION).toBe(3);
     expect(HEADER_PROTOCOL).toBe("X-Gantry-Protocol");
-    expect(FIELD_SINCE).toEqual({ "POST /v1/descriptions/lookup": 2 });
+    expect(FIELD_SINCE).toEqual({ "POST /v1/descriptions/lookup": 2, session_change_sets: 3 });
+    expect(FIELD_SINCE.session_change_sets).toBe(PROTOCOL_VERSION);
+    expect(supports(2, "session_change_sets")).toBe(false);
+    expect(supports(undefined, "session_change_sets")).toBe(false);
+    expect(supports(3, "session_change_sets")).toBe(true);
     expect(supports(1, "POST /v1/descriptions/lookup")).toBe(false);
     expect(supports(undefined, "POST /v1/descriptions/lookup")).toBe(false);
     expect(supports(2, "POST /v1/descriptions/lookup")).toBe(true);
@@ -38,10 +42,10 @@ describe("ROUTES", () => {
     const table = Object.values(ROUTES).map((r) => `${r.method} ${r.path} ${r.auth.join("|")}`);
     expect(table).toEqual([
       "GET /v1/whoami ci|user",
-      "POST /v1/repos/:repo/uploads ci",
-      "PUT /v1/uploads/:id/parts/:n ci",
-      "GET /v1/uploads/:id ci",
-      "POST /v1/repos/:repo/change-sets/:id/close ci",
+      "POST /v1/repos/:repo/uploads ci|user",
+      "PUT /v1/uploads/:id/parts/:n ci|user",
+      "GET /v1/uploads/:id ci|user",
+      "POST /v1/repos/:repo/change-sets/:id/close ci|user",
       "GET /v1/pull ci|user",
       "POST /v1/descriptions user",
       "POST /v1/descriptions/lookup user",

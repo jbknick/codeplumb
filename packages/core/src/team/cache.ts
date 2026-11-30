@@ -395,7 +395,7 @@ function errorText(err: unknown): string {
 export interface TeamChangeSet {
   id: string;
   repo: string;
-  source: "pr" | "branch";
+  source: "pr" | "branch" | "session";
   state: "proposed" | "in_progress" | "in_review" | "merged";
   estimated: boolean;
   confidence?: number;

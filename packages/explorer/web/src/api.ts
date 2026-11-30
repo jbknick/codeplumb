@@ -730,7 +730,7 @@ export function encodeFilters(filters: Filters): string | undefined {
 /** One open change set of the Team layer. `owner` and `title` come from outside the machine: render as text only. */
 export interface TeamChangeSet {
   id: string;
-  source: "pr" | "branch";
+  source: "pr" | "branch" | "session";
   state: "proposed" | "in_progress" | "in_review" | "merged";
   owner: string;
   title?: string;
