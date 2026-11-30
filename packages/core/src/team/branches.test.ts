@@ -4,7 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { GantryError } from "../errors.js";
-import { branchStartedAt, branchTip, defaultBranch, mergeBase } from "./branches.js";
+import {
+  branchStartedAt,
+  branchTip,
+  currentBaseBranch,
+  currentBranch,
+  defaultBranch,
+  mergeBase,
+} from "./branches.js";
 
 // Temporary git repos with fixed authors and dates, so every sha and time is the same on every run.
 const DATES = [
@@ -161,5 +168,77 @@ describe("branchTip and branchStartedAt", () => {
     const dir = repo("started-empty");
     const root = commit(dir, "a.txt", "a", 1);
     expect(branchStartedAt(dir, root, root)).toBe("2026-01-02T00:00:00.000Z");
+  });
+});
+
+describe("currentBranch", () => {
+  it("is the short name of the checked-out branch", () => {
+    const dir = repo("current");
+    commit(dir, "a.txt", "a", 0);
+    git(dir, "checkout", "-q", "-b", "feat/x");
+    expect(currentBranch(dir)).toBe("feat/x");
+  });
+
+  it("is null when HEAD is detached", () => {
+    const dir = repo("detached");
+    const sha = commit(dir, "a.txt", "a", 0);
+    git(dir, "checkout", "-q", "--detach", sha);
+    expect(currentBranch(dir)).toBeNull();
+  });
+
+  it("is null when the directory is not a git repo or has no commit", () => {
+    const empty = repo("no-commit");
+    expect(currentBranch(empty)).toBeNull();
+    expect(currentBranch(work)).toBeNull();
+  });
+});
+
+describe("currentBaseBranch", () => {
+  const sets = [
+    { head_ref: "feat/other", base_branch: "main", source: "pr" as const },
+    { head_ref: "feat/x", base_branch: "release/1", source: "pr" as const },
+  ];
+
+  it("takes the base branch of the cached change set for the current branch, ahead of origin HEAD", () => {
+    const dir = repo("base-cached");
+    commit(dir, "a.txt", "a", 0);
+    git(dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+    git(dir, "checkout", "-q", "-b", "feat/x");
+    expect(currentBaseBranch(dir, sets)).toBe("release/1");
+  });
+
+  it("prefers the pull request over a branch change set of the same head, in either order", () => {
+    const dir = repo("base-pr-first");
+    commit(dir, "a.txt", "a", 0);
+    git(dir, "checkout", "-q", "-b", "feat/x");
+    const pr = { head_ref: "feat/x", base_branch: "release/1", source: "pr" as const };
+    const branch = { head_ref: "feat/x", base_branch: "main", source: "branch" as const };
+    expect(currentBaseBranch(dir, [branch, pr])).toBe("release/1");
+    expect(currentBaseBranch(dir, [pr, branch])).toBe("release/1");
+    expect(currentBaseBranch(dir, [branch])).toBe("main");
+  });
+
+  it("falls back to the default branch (origin HEAD) when no change set is for the current branch", () => {
+    const dir = repo("base-origin");
+    commit(dir, "a.txt", "a", 0);
+    git(dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+    git(dir, "checkout", "-q", "-b", "feat/unknown");
+    expect(currentBaseBranch(dir, sets)).toBe("trunk");
+    expect(currentBaseBranch(dir, [])).toBe("trunk");
+  });
+
+  it("uses origin HEAD when HEAD is detached, even if a change set has an empty head_ref", () => {
+    const dir = repo("base-detached");
+    const sha = commit(dir, "a.txt", "a", 0);
+    git(dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+    git(dir, "checkout", "-q", "--detach", sha);
+    expect(currentBaseBranch(dir, [{ head_ref: "", base_branch: "main", source: "pr" }])).toBe("trunk");
+  });
+
+  it("is null when there is neither a change set nor a default branch", () => {
+    const dir = repo("base-none");
+    commit(dir, "a.txt", "a", 0);
+    git(dir, "checkout", "-q", "-b", "feat/unknown");
+    expect(currentBaseBranch(dir, sets)).toBeNull();
   });
 });

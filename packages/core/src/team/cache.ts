@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { ChangeSetRead } from "@gantry/protocol";
+import { type ChangeSet, type ChangeSetRead, ChangeSetSchema } from "@gantry/protocol";
 import Database from "better-sqlite3";
 import type { GantryConfig } from "../config/index.js";
 import { resolveTeamSettings } from "../config/team.js";
@@ -644,4 +644,23 @@ export function readChangeSetDetails(cache: TeamCache | undefined): TeamChangeSe
 /** The repo (`owner/name`) the cache was pulled for, or `undefined` when there is no cache or no pull yet. */
 export function readCacheRepo(cache: TeamCache | undefined): string | undefined {
   return read<string | undefined>(cache, undefined, (db) => getMeta(db, "repo"));
+}
+
+const byCode = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Every cached change set as a schema-valid `ChangeSet`, sorted by id, with `nodes` sorted and `radius` sorted by hop
+ * and then id. A row that does not pass `ChangeSetSchema` is left out. Empty when there is no cache.
+ */
+export function readChangeSetsFull(cache: TeamCache | undefined): ChangeSet[] {
+  const out: ChangeSet[] = [];
+  for (const cs of readChangeSetDetails(cache)) {
+    const parsed = ChangeSetSchema.safeParse({
+      ...cs,
+      nodes: [...cs.nodes].sort(byCode),
+      radius: [...cs.radius].sort((a, b) => a.hop - b.hop || byCode(a.id, b.id)),
+    });
+    if (parsed.success) out.push(parsed.data);
+  }
+  return out;
 }

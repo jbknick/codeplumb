@@ -81,8 +81,9 @@ describe("GET /api/team/layer", () => {
       `cs:pr:${REPO}#138`,
       `cs:pr:${REPO}#142`,
       `cs:pr:${REPO}#145`,
+      `cs:pr:${REPO}#150`,
     ]);
-    expect(r.people).toEqual(["ana", "sam"]);
+    expect(r.people).toEqual(["ana", "lee", "sam"]);
     const first = r.change_sets[0];
     expect(first).toMatchObject({
       source: "pr",
@@ -92,7 +93,7 @@ describe("GET /api/team/layer", () => {
       title: "Cache slugs between calls",
       nodes: [`file:${REPO}:packages/utils/src/slug.ts`, SLUG],
       nodes_total: 2,
-      radius_total: 1,
+      radius_total: 2,
       map_nodes: [WS_UTILS],
     });
     expect(first?.radius[0]).toEqual({
@@ -257,7 +258,7 @@ describe("the route", () => {
     const ok = await get("/api/team/layer");
     expect(ok.status).toBe(200);
     const body = (await ok.json()) as TeamLayerResponse;
-    expect(body.people).toEqual(["ana", "sam"]);
+    expect(body.people).toEqual(["ana", "lee", "sam"]);
     expect((await get("/api/team/other")).status).toBe(404);
     expect((await get("/api/team")).status).toBe(404);
   });

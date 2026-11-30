@@ -17,6 +17,12 @@
         "hop": 1,
         "tier": "direct",
         "via_hub": false
+      },
+      {
+        "id": "sym:fixture/pnpm-turbo:packages/db/src/queries.ts#listPosts",
+        "hop": 2,
+        "tier": "potential",
+        "via_hub": false
       }
     ],
     "estimated": false,
@@ -138,6 +144,28 @@
     "head_sha": "60fd4f4f80548e1d68c032e7392014577614fc5c",
     "created_at": "2026-11-24T08:05:00.000Z",
     "updated_at": "2026-11-25T11:30:00.000Z",
+    "links": []
+  },
+  {
+    "id": "cs:pr:fixture/pnpm-turbo#150",
+    "repo": "fixture/pnpm-turbo",
+    "source": "pr",
+    "state": "in_progress",
+    "ref": "#150",
+    "head_ref": "feat/date-utc",
+    "base_branch": "main",
+    "nodes": [
+      "file:fixture/pnpm-turbo:packages/utils/src/date.ts",
+      "sym:fixture/pnpm-turbo:packages/utils/src/date.ts#formatRelativeDate"
+    ],
+    "radius": [],
+    "estimated": false,
+    "owner": "lee",
+    "title": "Count days in UTC",
+    "pr": 150,
+    "head_sha": "3f6b9c1d2a47e85b0c9d1e2f3a4b5c6d7e8f9a0b",
+    "created_at": "2026-11-25T07:50:00.000Z",
+    "updated_at": "2026-11-25T12:10:00.000Z",
     "links": []
   }
 ]

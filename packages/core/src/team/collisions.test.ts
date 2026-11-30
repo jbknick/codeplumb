@@ -1,0 +1,263 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ChangeSet, RadiusEntry } from "@gantry/protocol";
+import { describe, expect, it } from "vitest";
+import { changeSet, REPO } from "./cacheTestkit.js";
+import { collide, collisions } from "./collisions.js";
+
+const node = (name: string) => `sym:${REPO}:src/${name}.ts#${name}`;
+const entry = (name: string, tier: RadiusEntry["tier"], via_hub = false, hop?: number): RadiusEntry => ({
+  id: node(name),
+  hop: hop ?? (tier === "direct" ? 1 : tier === "potential" ? 2 : 4),
+  tier,
+  via_hub,
+});
+
+/** A change set by number: it changes `nodes` (names), has the given radius, and its own head branch. */
+const cs = (n: number, nodes: string[], radius: RadiusEntry[] = [], patch: Partial<ChangeSet> = {}) =>
+  changeSet(n, { nodes: nodes.map(node), radius, ...patch });
+
+describe("which pairs are compared", () => {
+  it("skips two change sets on different base branches", () => {
+    const a = cs(1, ["x"]);
+    const b = cs(2, ["x"], [], { base_branch: "release" });
+    expect(collide(a, b)).toBeNull();
+    expect(collide(a, cs(2, ["x"]))).not.toBeNull();
+  });
+
+  it("skips two change sets of different repos", () => {
+    expect(collide(cs(1, ["x"]), cs(2, ["x"], [], { repo: "other/repo" }))).toBeNull();
+  });
+
+  it("skips a pair when either is merged or proposed", () => {
+    for (const state of ["merged", "proposed"] as const) {
+      expect(collide(cs(1, ["x"], [], { state }), cs(2, ["x"]))).toBeNull();
+      expect(collide(cs(1, ["x"]), cs(2, ["x"], [], { state }))).toBeNull();
+    }
+    for (const state of ["in_progress", "in_review"] as const)
+      expect(collide(cs(1, ["x"], [], { state }), cs(2, ["x"]))).not.toBeNull();
+  });
+
+  it("skips a pull request and the branch of the same head, whose refs differ", () => {
+    const pr = cs(1, ["x"], [], { head_ref: "feat/same" });
+    const branch = cs(2, ["x"], [], {
+      id: `cs:branch:${REPO}:feat/same`,
+      source: "branch",
+      ref: "feat/same",
+      head_ref: "feat/same",
+    });
+    expect(collide(pr, branch)).toBeNull();
+    expect(collisions([pr, branch])).toEqual([]);
+  });
+
+  it("compares two change sets that both have an empty head_ref", () => {
+    expect(collide(cs(1, ["x"], [], { head_ref: "" }), cs(2, ["x"], [], { head_ref: "" }))).not.toBeNull();
+  });
+
+  it("does not compare a change set with itself", () => {
+    const a = cs(1, ["x"]);
+    expect(collide(a, a)).toBeNull();
+  });
+});
+
+describe("tiers", () => {
+  it("is direct when both change the same node, and lists the shared nodes sorted", () => {
+    const c = collide(cs(2, ["z", "x", "y"]), cs(1, ["y", "x", "w"]));
+    expect(c).toEqual({
+      a: `cs:pr:${REPO}#1`,
+      b: `cs:pr:${REPO}#2`,
+      tier: "direct",
+      nodes: [node("x"), node("y")],
+      nodes_total: 2,
+    });
+  });
+
+  it("is direct even when the radius also holds evidence for a lower tier", () => {
+    const c = collide(cs(1, ["x", "p"], [entry("q", "direct")]), cs(2, ["x", "q"], [entry("p", "direct")]));
+    expect(c).toMatchObject({ tier: "direct", nodes: [node("x")], nodes_total: 1 });
+  });
+
+  it("is potential when a node one changed is a direct or potential entry in the other's radius, in each direction", () => {
+    for (const tier of ["direct", "potential"] as const) {
+      const radius = [entry("q", tier)];
+      const forward = collide(cs(1, ["p"], radius), cs(2, ["q"]));
+      const backward = collide(cs(1, ["q"]), cs(2, ["p"], radius));
+      const expected = { tier: "potential", nodes: [node("q")], nodes_total: 1 };
+      expect(forward).toMatchObject({ a: `cs:pr:${REPO}#1`, b: `cs:pr:${REPO}#2`, ...expected });
+      expect(backward).toMatchObject({ a: `cs:pr:${REPO}#1`, b: `cs:pr:${REPO}#2`, ...expected });
+      expect(forward).not.toHaveProperty("via_hub");
+    }
+  });
+
+  it("is reachable when the entry is a distant one", () => {
+    const c = collide(cs(1, ["p"], [entry("q", "reachable")]), cs(2, ["q"]));
+    expect(c).toMatchObject({ tier: "reachable", nodes: [node("q")], nodes_total: 1 });
+    expect(c).not.toHaveProperty("via_hub");
+  });
+
+  it("turns a potential entry through a hub into reachable, with via_hub", () => {
+    const c = collide(cs(1, ["p"], [entry("q", "potential", true)]), cs(2, ["q"]));
+    expect(c).toMatchObject({ tier: "reachable", nodes: [node("q")], nodes_total: 1, via_hub: true });
+    const direct = collide(cs(1, ["p"], [entry("q", "direct", true)]), cs(2, ["q"]));
+    expect(direct).toMatchObject({ tier: "reachable", via_hub: true });
+  });
+
+  it("keeps a reachable entry through a hub reachable", () => {
+    const c = collide(cs(1, ["p"], [entry("q", "reachable", true)]), cs(2, ["q"]));
+    expect(c).toMatchObject({ tier: "reachable", via_hub: true });
+  });
+
+  it("is never potential or direct when the only link goes through a hub", () => {
+    const tiers = ["direct", "potential", "reachable"] as const;
+    for (const tier of tiers) {
+      const c = collide(cs(1, ["p"], [entry("q", tier, true)]), cs(2, ["q"]));
+      expect(c?.tier).toBe("reachable");
+      expect(c?.via_hub).toBe(true);
+    }
+  });
+
+  it("takes the highest tier with evidence: a plain potential link beats a hub one, and via_hub is then absent", () => {
+    const c = collide(
+      cs(1, ["p", "r"], [entry("q", "potential", true), entry("s", "reachable")]),
+      cs(2, ["q", "s"], [entry("r", "potential")]),
+    );
+    expect(c).toMatchObject({ tier: "potential", nodes: [node("r")], nodes_total: 1 });
+    expect(c).not.toHaveProperty("via_hub");
+  });
+
+  it("sets via_hub only when every piece of evidence at the reported tier came through a hub", () => {
+    const mixed = collide(
+      cs(1, ["p"], [entry("q", "potential", true), entry("s", "reachable", false)]),
+      cs(2, ["q", "s"]),
+    );
+    expect(mixed).toMatchObject({ tier: "reachable", nodes: [node("q"), node("s")], nodes_total: 2 });
+    expect(mixed).not.toHaveProperty("via_hub");
+    const hubOnly = collide(
+      cs(1, ["p"], [entry("q", "potential", true), entry("s", "reachable", true)]),
+      cs(2, ["q", "s"]),
+    );
+    expect(hubOnly).toMatchObject({ tier: "reachable", via_hub: true, nodes_total: 2 });
+  });
+
+  it("reads a node listed twice in a radius as its best entry", () => {
+    const c = collide(
+      cs(1, ["p"], [entry("q", "potential", true), entry("q", "potential", false, 3)]),
+      cs(2, ["q"]),
+    );
+    expect(c).toMatchObject({ tier: "potential" });
+    expect(c).not.toHaveProperty("via_hub");
+  });
+
+  it("is null when the change sets share nothing", () => {
+    expect(collide(cs(1, ["p"], [entry("r", "direct")]), cs(2, ["q"]))).toBeNull();
+  });
+});
+
+describe("nodes and pairs", () => {
+  const many = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}${i}`);
+
+  it("lists at most 5 nodes, sorted, and counts all in nodes_total", () => {
+    const names = many("n", 8);
+    const direct = collide(cs(1, [...names].reverse()), cs(2, names));
+    expect(direct?.nodes).toEqual(names.slice(0, 5).map(node));
+    expect(direct?.nodes_total).toBe(8);
+    const potential = collide(
+      cs(
+        1,
+        ["p"],
+        names.map((n) => entry(n, "potential")),
+      ),
+      cs(2, [...names].reverse()),
+    );
+    expect(potential?.tier).toBe("potential");
+    expect(potential?.nodes).toEqual(names.slice(0, 5).map(node));
+    expect(potential?.nodes_total).toBe(8);
+  });
+
+  it("gives one pair with a < b whichever way the arguments and the evidence run", () => {
+    const one = cs(1, ["p"], [entry("q", "potential")]);
+    const two = cs(2, ["q"], [entry("p", "potential")]);
+    const expected = collide(one, two);
+    expect(expected).toMatchObject({ a: one.id, b: two.id, tier: "potential", nodes_total: 2 });
+    expect(collide(two, one)).toEqual(expected);
+    expect(collisions([two, one])).toEqual([expected]);
+    expect(collisions([one, two])).toEqual([expected]);
+  });
+
+  it("reduces change sets with the same id to the copy with the smallest JSON, whatever the input order", () => {
+    const one = cs(1, ["x"]);
+    const copyA = cs(2, ["x"]);
+    const copyB = cs(2, ["y"]);
+    const kept = JSON.stringify(copyA) < JSON.stringify(copyB) ? copyA : copyB;
+    const expected = collisions([one, kept]);
+    expect(collisions([one, copyA, copyB])).toEqual(expected);
+    expect(collisions([copyB, copyA, one])).toEqual(expected);
+    expect(collisions([copyA, one, copyB])).toEqual(expected);
+    expect(collisions([one, copyB, { ...copyB }]).length).toBe(collisions([one, copyB]).length);
+  });
+
+  it("never writes via_hub: false", () => {
+    const all = collisions([
+      cs(1, ["p"], [entry("q", "potential", true), entry("r", "potential"), entry("s", "reachable")]),
+      cs(2, ["q"]),
+      cs(3, ["r"]),
+      cs(4, ["s"]),
+      cs(5, ["p"]),
+    ]);
+    expect(all.length).toBeGreaterThan(3);
+    for (const c of all) expect(c.via_hub).not.toBe(false);
+  });
+});
+
+describe("collisions()", () => {
+  const sets = [
+    cs(1, ["a"], [entry("b", "potential")]), // potential with 2
+    cs(2, ["b", "c"]), // potential with 1, direct with 3
+    cs(3, ["c"], [entry("e", "reachable")]), // direct with 2, reachable with 4
+    cs(4, ["e"]),
+    cs(5, ["z"]), // collides with none
+  ];
+
+  it("is sorted by tier, then a, then b", () => {
+    const found = collisions([...sets].reverse());
+    expect(found.map((c) => [c.tier, c.a.split("#")[1], c.b.split("#")[1]])).toEqual([
+      ["direct", "2", "3"],
+      ["potential", "1", "2"],
+      ["reachable", "3", "4"],
+    ]);
+  });
+
+  it("is the same whatever the input order", () => {
+    const expected = collisions(sets);
+    expect(collisions([...sets].reverse())).toEqual(expected);
+    expect(collisions([sets[2], sets[4], sets[0], sets[3], sets[1]] as ChangeSet[])).toEqual(expected);
+  });
+
+  it("with only, compares that change set with all the others and nothing else", () => {
+    const only = collisions(sets, { only: sets[1]?.id });
+    expect(only.map((c) => c.tier)).toEqual(["direct", "potential"]);
+    expect(only.every((c) => c.a === sets[1]?.id || c.b === sets[1]?.id)).toBe(true);
+    expect(collisions(sets, { only: sets[4]?.id })).toEqual([]);
+    expect(collisions(sets, { only: "cs:pr:fixture/pnpm-turbo#999" })).toEqual([]);
+  });
+
+  it("is empty for no change sets and for one", () => {
+    expect(collisions([])).toEqual([]);
+    expect(collisions([sets[0] as ChangeSet])).toEqual([]);
+  });
+
+  it("does not change its input", () => {
+    const copy = structuredClone(sets);
+    collisions(sets);
+    expect(sets).toEqual(copy);
+  });
+});
+
+describe("purity", () => {
+  it("has no import of node:fs, node:child_process or the index in collisions.ts", () => {
+    const source = readFileSync(join(import.meta.dirname, "collisions.ts"), "utf8");
+    expect(source).not.toMatch(/from ['"](node:fs|node:child_process)/);
+    expect(source).not.toMatch(/store/i);
+    expect(source).not.toMatch(/\bfetch\b/);
+  });
+});

@@ -173,6 +173,22 @@ export const ChangeSetReadSchema = z.object({
   radius: z.array(RadiusEntryReadSchema),
 });
 
+// ---- collision (computed on the client from two change sets; no route carries it in this version)
+
+/** How strongly two open change sets overlap: the same node, a node in the other's near radius, or a distant link. */
+export const CollisionTierSchema = z.enum(["direct", "potential", "reachable"]);
+
+/** Two open change sets that overlap. `a` sorts before `b`; `nodes` holds at most 5 ids and `nodes_total` the full count. */
+export const CollisionSchema = z.strictObject({
+  a: ChangeSetIdSchema,
+  b: ChangeSetIdSchema,
+  tier: CollisionTierSchema,
+  nodes: z.array(IdSchema).max(5),
+  nodes_total: nonNegInt,
+  /** True only when all the evidence at `tier` came through a collapsed hub; absent otherwise. */
+  via_hub: z.boolean().optional(),
+});
+
 // ---- descriptions
 
 export const DescriptionSchema = z.strictObject({
@@ -414,6 +430,8 @@ export type Edge = z.infer<typeof EdgeSchema>;
 export type RadiusEntry = z.infer<typeof RadiusEntrySchema>;
 export type ChangeSet = z.infer<typeof ChangeSetSchema>;
 export type ChangeSetRead = z.infer<typeof ChangeSetReadSchema>;
+export type CollisionTier = z.infer<typeof CollisionTierSchema>;
+export type Collision = z.infer<typeof CollisionSchema>;
 export type Description = z.infer<typeof DescriptionSchema>;
 export type Selector = z.infer<typeof SelectorSchema>;
 export type FilterSpec = z.infer<typeof FilterSpecSchema>;

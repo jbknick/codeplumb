@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import type { ChangeSet } from "@gantry/protocol";
 import { GantryError } from "../errors.js";
 
 // What a branch change set needs from git: the repo's default branch, the commit a branch left it at, the branch's
@@ -57,4 +58,32 @@ export function branchStartedAt(root: string, mergeBaseSha: string, tip: string)
   if (seconds === undefined || !/^\d+$/.test(seconds))
     throw new Error(`cannot read the commit time of ${tip}`);
   return new Date(Number(seconds) * 1000).toISOString();
+}
+
+/** The checked-out branch's short name (`git rev-parse --abbrev-ref HEAD`), or `null` when HEAD is detached or git fails. */
+export function currentBranch(root: string): string | null {
+  const name = git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  return name === undefined || name === "HEAD" ? null : name;
+}
+
+/**
+ * The base branch of the current branch: the `base_branch` of the change set in `sets` whose `head_ref` is the current
+ * branch; else the repo's default branch; else `null`, which means "do not filter by base branch".
+ */
+export function currentBaseBranch(
+  root: string,
+  sets: Pick<ChangeSet, "head_ref" | "base_branch" | "source">[],
+): string | null {
+  const branch = currentBranch(root);
+  if (branch !== null) {
+    const own = sets.filter((cs) => cs.head_ref === branch);
+    // A pull request and a branch of the same head are one change; the pull request's base is the one that counts.
+    const chosen = own.find((cs) => cs.source === "pr") ?? own[0];
+    if (chosen !== undefined) return chosen.base_branch;
+  }
+  try {
+    return defaultBranch(root);
+  } catch {
+    return null;
+  }
 }

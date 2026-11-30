@@ -1,0 +1,161 @@
+import type { ChangeSet, Collision, CollisionTier, RadiusEntry } from "@gantry/protocol";
+
+// Whether two open change sets collide, and how strongly. Pure: plain data in, plain data out, nothing is read
+// from disk, git or a network. Warn only; nothing here blocks anything.
+//
+// Known limit: the radius a client uploads is the engine's own, cut at 200 consumers per tier, so for a very wide
+// change the `potential` and `reachable` tiers are lower bounds (a missed link is possible, a false one is not).
+
+const MAX_NODES = 5;
+const TIER_ORDER: Record<CollisionTier, number> = { direct: 0, potential: 1, reachable: 2 };
+
+const byCode = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** The change set's changed nodes as a set and its radius entries by node id. */
+interface Index {
+  nodes: Set<string>;
+  radius: Map<string, RadiusEntry[]>;
+}
+
+function indexOf(cs: ChangeSet): Index {
+  const radius = new Map<string, RadiusEntry[]>();
+  for (const entry of cs.radius) {
+    const list = radius.get(entry.id);
+    if (list === undefined) radius.set(entry.id, [entry]);
+    else list.push(entry);
+  }
+  return { nodes: new Set(cs.nodes), radius };
+}
+
+/** True when the pair is never compared: another repo or base branch, a change that is not open, or one change. */
+function skipped(a: ChangeSet, b: ChangeSet): boolean {
+  if (a.id === b.id || a.repo !== b.repo || a.base_branch !== b.base_branch) return true;
+  if (a.state === "merged" || a.state === "proposed" || b.state === "merged" || b.state === "proposed")
+    return true;
+  // A pull request and the branch of the same head are one change. `ref` differs between them, so it is not compared.
+  return a.head_ref !== "" && a.head_ref === b.head_ref;
+}
+
+/** What one radius entry is worth as evidence: `potential` or `reachable`, one tier lower through a hub. */
+function evidenceOf(entry: RadiusEntry): { tier: "potential" | "reachable"; hub: boolean } {
+  const near = entry.tier === "direct" || entry.tier === "potential";
+  return { tier: near && !entry.via_hub ? "potential" : "reachable", hub: entry.via_hub };
+}
+
+/** The best evidence one changed node has in `radius`: the nearer tier, and an entry not through a hub on a tie. */
+function bestEvidence(entries: RadiusEntry[]): { tier: "potential" | "reachable"; hub: boolean } {
+  let best = evidenceOf(entries[0] as RadiusEntry);
+  for (const entry of entries.slice(1)) {
+    const e = evidenceOf(entry);
+    if (e.tier === best.tier ? best.hub && !e.hub : e.tier === "potential") best = e;
+  }
+  return best;
+}
+
+function compare(
+  first: ChangeSet,
+  firstIndex: Index,
+  second: ChangeSet,
+  secondIndex: Index,
+): Collision | null {
+  if (skipped(first, second)) return null;
+  const [a, b, ai, bi] =
+    first.id < second.id
+      ? [first, second, firstIndex, secondIndex]
+      : [second, first, secondIndex, firstIndex];
+
+  const shared = [...ai.nodes].filter((id) => bi.nodes.has(id));
+  if (shared.length > 0) {
+    shared.sort(byCode);
+    return {
+      a: a.id,
+      b: b.id,
+      tier: "direct",
+      nodes: shared.slice(0, MAX_NODES),
+      nodes_total: shared.length,
+    };
+  }
+
+  // Each changed node of one change set that sits in the other's radius, in both directions. No node is in both
+  // lists: a node changed by both would have been a direct collision.
+  const evidence = new Map<string, { tier: "potential" | "reachable"; hub: boolean }>();
+  for (const [changed, other] of [
+    [ai, bi],
+    [bi, ai],
+  ] as const) {
+    for (const id of changed.nodes) {
+      const entries = other.radius.get(id);
+      if (entries !== undefined) evidence.set(id, bestEvidence(entries));
+    }
+  }
+  if (evidence.size === 0) return null;
+
+  const tier = [...evidence.values()].some((e) => e.tier === "potential") ? "potential" : "reachable";
+  const atTier = [...evidence].filter(([, e]) => e.tier === tier);
+  const nodes = atTier.map(([id]) => id).sort(byCode);
+  const collision: Collision = {
+    a: a.id,
+    b: b.id,
+    tier,
+    nodes: nodes.slice(0, MAX_NODES),
+    nodes_total: nodes.length,
+  };
+  if (atTier.every(([, e]) => e.hub)) collision.via_hub = true;
+  return collision;
+}
+
+/**
+ * The collision between two change sets, or `null` when there is none or the pair is skipped. A pair is skipped when
+ * the change sets are in different repos or on different base branches, either one is `merged` or `proposed`, or they
+ * share a non-empty `head_ref`. `direct` means a changed node in common; otherwise a changed node of one that is in the
+ * other's radius is `potential` (a `direct` or `potential` entry) or `reachable`, and an entry through a hub counts one
+ * tier lower. `a` is the lower id of the two.
+ */
+export function collide(a: ChangeSet, b: ChangeSet): Collision | null {
+  return compare(a, indexOf(a), b, indexOf(b));
+}
+
+/**
+ * Duplicate ids reduced to one copy, so the result never depends on input order: of the copies of an id, the one
+ * whose `JSON.stringify` is lexically smallest is kept.
+ */
+function distinct(sets: ChangeSet[]): ChangeSet[] {
+  const best = new Map<string, { cs: ChangeSet; json: string }>();
+  for (const cs of sets) {
+    const json = JSON.stringify(cs);
+    const seen = best.get(cs.id);
+    if (seen === undefined || json < seen.json) best.set(cs.id, { cs, json });
+  }
+  return [...best.values()].map((v) => v.cs);
+}
+
+/**
+ * Every collision among `sets`, each pair once with its highest tier, sorted by tier (`direct`, `potential`,
+ * `reachable`), then `a`, then `b`. A change set is never compared with itself, and change sets with the same id are
+ * reduced to one copy first. With `opts.only` (a change set id), only the pairs that include that change set.
+ */
+export function collisions(input: ChangeSet[], opts: { only?: string } = {}): Collision[] {
+  const sets = distinct(input);
+  const indexes = new Map<ChangeSet, Index>();
+  const get = (cs: ChangeSet): Index => {
+    let i = indexes.get(cs);
+    if (i === undefined) {
+      i = indexOf(cs);
+      indexes.set(cs, i);
+    }
+    return i;
+  };
+  const found: Collision[] = [];
+  for (let i = 0; i < sets.length; i++) {
+    const first = sets[i] as ChangeSet;
+    for (let j = i + 1; j < sets.length; j++) {
+      const second = sets[j] as ChangeSet;
+      if (opts.only !== undefined && first.id !== opts.only && second.id !== opts.only) continue;
+      const c = compare(first, get(first), second, get(second));
+      if (c !== null) found.push(c);
+    }
+  }
+  return found.sort(
+    (x, y) => TIER_ORDER[x.tier] - TIER_ORDER[y.tier] || byCode(x.a, y.a) || byCode(x.b, y.b),
+  );
+}
