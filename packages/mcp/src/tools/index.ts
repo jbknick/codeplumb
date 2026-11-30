@@ -1,5 +1,6 @@
 import type { Tool } from "../tool.js";
 import { browseTool } from "./browse.js";
+import { changesTool } from "./changes.js";
 import { claimTool } from "./claim.js";
 import { findSimilarTool } from "./findSimilar.js";
 import { impactTool } from "./impact.js";
@@ -24,6 +25,7 @@ export const TOOLS: Tool[] = [
   openViewTool,
   impactTool,
   traceTool,
+  changesTool,
   getOverviewTool,
   saveOverviewTool,
 ];

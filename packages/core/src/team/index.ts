@@ -1,5 +1,6 @@
 export * from "./branches.js";
 export * from "./cache.js";
+export * from "./changes.js";
 export * from "./client.js";
 export * from "./collisions.js";
 export * from "./credentials.js";

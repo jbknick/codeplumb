@@ -85,6 +85,8 @@ describe("overview containment (#35)", () => {
       ],
       ["gantry_save_overview", { node_id: "ws:nope", text: MARKER }],
       ["gantry_get_overview", { node_id: "ws:nope" }],
+      ["gantry_changes", {}],
+      ...files.map((f): [string, Record<string, unknown>] => ["gantry_changes", { target: f }]),
       ...nodeIds.map((id): [string, Record<string, unknown>] => ["gantry_get_overview", { node_id: id }]),
     ];
     // every registered tool is exercised above (gantry_open_view only with an unknown view, so no explorer starts)

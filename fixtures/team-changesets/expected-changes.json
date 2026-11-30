@@ -1,0 +1,36 @@
+{
+  "target": "packages/utils/src/slug.ts",
+  "changes": [
+    {
+      "id": "cs:pr:fixture/pnpm-turbo#138",
+      "source": "pr",
+      "state": "in_review",
+      "owner": "ana",
+      "ref": "feat/slug-cache",
+      "touches": "node"
+    },
+    {
+      "id": "cs:pr:fixture/pnpm-turbo#142",
+      "source": "pr",
+      "state": "in_review",
+      "owner": "sam",
+      "ref": "feat/slug-rename",
+      "touches": "node"
+    }
+  ],
+  "collisions": [
+    {
+      "a": "cs:pr:fixture/pnpm-turbo#138",
+      "b": "cs:pr:fixture/pnpm-turbo#142",
+      "tier": "direct",
+      "nodes": [
+        "file:fixture/pnpm-turbo:packages/utils/src/slug.ts",
+        "sym:fixture/pnpm-turbo:packages/utils/src/slug.ts#slugify"
+      ],
+      "nodes_total": 2
+    }
+  ],
+  "changes_total": 2,
+  "collisions_total": 1,
+  "cache_age_s": 0
+}

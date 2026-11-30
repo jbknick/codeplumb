@@ -72,6 +72,7 @@ describe("server skeleton", () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       "gantry_browse",
+      "gantry_changes",
       "gantry_claim_batch",
       "gantry_find_similar",
       "gantry_get_overview",
@@ -99,6 +100,7 @@ describe("server skeleton", () => {
   it("registers tools from a list, so a later issue adds one entry", () => {
     expect(TOOLS.map((t) => t.name).sort()).toEqual([
       "gantry_browse",
+      "gantry_changes",
       "gantry_claim_batch",
       "gantry_find_similar",
       "gantry_get_overview",
@@ -125,7 +127,7 @@ describe("server skeleton", () => {
     expect(r.isError).toBe(true);
     expect(r.json).toMatchObject({ error: "not_a_git_repo" });
     expect(r.blocks).toBe(1);
-    expect((await conn.client.listTools()).tools).toHaveLength(11);
+    expect((await conn.client.listTools()).tools).toHaveLength(12);
   });
 
   it("turns a throwing handler into an error payload and survives", async () => {

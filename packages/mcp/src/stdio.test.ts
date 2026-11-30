@@ -93,6 +93,7 @@ describe("node mcp.js over stdio", () => {
         .sort();
       expect(tools).toEqual([
         "gantry_browse",
+        "gantry_changes",
         "gantry_claim_batch",
         "gantry_find_similar",
         "gantry_get_overview",
