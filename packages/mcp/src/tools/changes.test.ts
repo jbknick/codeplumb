@@ -112,6 +112,26 @@ describe("gantry_changes", () => {
     expect(typeof r.json.cache_age_s).toBe("number");
   });
 
+  it("carries land_first and land_first_reason as they are, and none on a reachable collision", async () => {
+    const { client } = await setup(FIXTURE);
+    const r = await call(client, "gantry_changes", { target: "pr:145" });
+    const found = r.json.collisions as {
+      a: string;
+      b: string;
+      tier: string;
+      land_first?: string;
+      land_first_reason?: string;
+    }[];
+    expect(found.map((c) => c.tier)).toEqual(["potential", "reachable"]);
+    // 145 changes listPosts, which the radius of 138 holds, so 138 is upstream and lands first.
+    expect(found[0]).toMatchObject({ land_first: `cs:pr:${R}#138`, land_first_reason: "upstream" });
+    // The link through useDebounce is too weak to advise on: neither key is there.
+    expect(found[1]).not.toHaveProperty("land_first");
+    expect(found[1]).not.toHaveProperty("land_first_reason");
+    expect(changesTool.description).toContain("land_first_reason");
+    expect(JSON.stringify(r.json).length).toBeLessThanOrEqual(4000);
+  });
+
   it("answers for a function by its id and by path:line", async () => {
     const { client } = await setup(FIXTURE);
     const byId = await call(client, "gantry_changes", { target: `sym:${R}:${SLUG}#slugify` });

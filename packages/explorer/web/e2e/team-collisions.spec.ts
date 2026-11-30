@@ -102,6 +102,9 @@ const probe = (page: Page) =>
 const pinsByTile = async (page: Page) =>
   Object.fromEntries((await probe(page)).pins.map((p) => [p.id.split("/").at(-1), p.count]));
 
+/** The pins of the fixture's five collisions, by tile. */
+const PINS = { "slug.ts": 4, "queries.ts": 2, "useDebounce.ts": 1 };
+
 /** The panel's row of a change set, by its head branch. */
 const row = (page: Page, ref: string): Locator =>
   page.getByTestId("team-entry").filter({
@@ -113,7 +116,7 @@ async function openLayer(page: Page) {
   await expect(map(page)).toBeVisible({ timeout: 30_000 });
   await toggle(page).click();
   await expect(page.getByTestId("team-panel")).toBeVisible();
-  await expect(page.getByTestId("team-entry")).toHaveCount(5);
+  await expect(page.getByTestId("team-entry")).toHaveCount(6);
 }
 
 test("the colliding rows carry a tier badge and the shared tiles a pin with a count", async ({ page }) => {
@@ -121,7 +124,8 @@ test("the colliding rows carry a tier badge and the shared tiles a pin with a co
   await openLayer(page);
   const badge = (ref: string, name: string) => row(page, ref).locator(`[aria-label="${name}"]`);
 
-  // The fixture's collisions: direct among slug-docs, slug-cache and slug-rename, potential on slug-cache and queries.
+  // The fixture's collisions: direct among slug-docs, slug-cache and slug-rename, potential on slug-cache and queries,
+  // reachable on queries and sam's debounce delay.
   // The pairs of one owner (ana: slug-docs, slug-cache, queries) say so in the name; the pairs with sam's rename do not.
   await expect(
     badge("feat/slug-cache", "direct collision with feat/slug-docs, both changes are yours"),
@@ -135,6 +139,8 @@ test("the colliding rows carry a tier badge and the shared tiles a pin with a co
   await expect(
     badge("feat/queries", "potential collision with feat/slug-cache, both changes are yours"),
   ).toHaveText("potential");
+  await expect(badge("feat/queries", "reachable collision with feat/debounce-delay")).toHaveText("reachable");
+  await expect(badge("feat/debounce-delay", "reachable collision with feat/queries")).toHaveText("reachable");
   await expect(row(page, "feat/date-utc").getByTestId("collision-badge")).toHaveCount(0);
   // The other change's ref sits beside the badge, as text.
   await expect(row(page, "feat/slug-cache").locator(".team-with")).toHaveText([
@@ -144,8 +150,9 @@ test("the colliding rows carry a tier badge and the shared tiles a pin with a co
   ]);
 
   // slug.ts is the first changed tile of both sides of the three direct collisions and of slug-cache's side of the
-  // potential one: four collisions; queries.ts one.
-  await expect.poll(() => pinsByTile(page)).toEqual({ "slug.ts": 4, "queries.ts": 1 });
+  // potential one: four collisions; queries.ts is queries' side of the potential and of the reachable one; useDebounce.ts
+  // is the debounce delay's side of the reachable one.
+  await expect.poll(() => pinsByTile(page)).toEqual(PINS);
   await shot(page, "default");
 });
 
@@ -159,6 +166,7 @@ test("selecting feat/queries lists its collision in the inspector, first, with i
   await expect(section.getByRole("heading", { name: /Collisions/ })).toBeVisible();
   await expect(section).toContainText("potential with feat/slug-cache by ana");
   await expect(section).toContainText("Shared: listPosts");
+  await expect(section).toContainText("reachable with feat/debounce-delay by sam");
   // It is the first thing under the row, above the rings key.
   await expect(row(page, "feat/queries").locator(".team-detail > *").first()).toHaveAttribute(
     "data-testid",
@@ -166,7 +174,7 @@ test("selecting feat/queries lists its collision in the inspector, first, with i
   );
   await expect(page.getByTestId("team-rings")).toBeVisible();
   // Picking takes no pin away: the same two pins stay (the pair's pulse once, which reduced motion removes).
-  await expect.poll(() => pinsByTile(page)).toEqual({ "slug.ts": 4, "queries.ts": 1 });
+  await expect.poll(() => pinsByTile(page)).toEqual(PINS);
   await shot(page, "selected");
 
   // A collision row picks the other change set.
@@ -184,7 +192,7 @@ test("a change set with no collision says so", async ({ page }) => {
   await openLayer(page);
   await row(page, "feat/date-utc").locator(".team-entry-btn").click();
   await expect(page.getByTestId("team-collisions")).toContainText("No collisions with other open changes");
-  await expect.poll(() => pinsByTile(page)).toEqual({ "slug.ts": 4, "queries.ts": 1 });
+  await expect.poll(() => pinsByTile(page)).toEqual(PINS);
   await shot(page, "empty");
 });
 
@@ -321,4 +329,108 @@ test("reduced motion: the badges and the list have no transition", async ({ page
   expect(await panel.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe("0s");
   // Opacity only: no scale is left on a badge once it has appeared, and nothing pulses.
   await expect(page.getByTestId("collision-badge").first()).toHaveCSS("opacity", "1");
+});
+
+/** The collision button of the picked change set's list, by the other change's head branch. */
+const collisionRow = (page: Page, ref: string): Locator =>
+  page
+    .getByTestId("team-collisions")
+    .getByRole("button", { name: new RegExp(`^(direct|potential|reachable)( via hub)? with ${ref} by`) });
+
+test("land first: under a potential collision the inspector says which change lands first and why; a reachable one has no line", async ({
+  page,
+}) => {
+  await openLayer(page);
+  await row(page, "feat/queries").locator(".team-entry-btn").click();
+  const section = page.getByTestId("team-collisions");
+  await expect(section).toBeVisible();
+
+  // queries changes listPosts, which slug-cache's radius holds, so slug-cache is upstream and lands first.
+  const potential = collisionRow(page, "feat/slug-cache");
+  const line = potential.getByTestId("land-first");
+  await expect(line).toBeVisible();
+  await expect(line).toContainText("Land first: ana's feat/slug-cache");
+  await expect(line.locator("code")).toHaveText("feat/slug-cache");
+  // The reason is text, under the line: visible, the line's title and a hidden suffix, and in the row's name.
+  await expect(potential.getByTestId("land-first-reason")).toBeVisible();
+  await expect(potential.getByTestId("land-first-reason")).toHaveText("it is upstream");
+  await expect(line.locator(".sr-only")).toHaveText(", it is upstream");
+  await expect(potential.locator(".team-coll-land")).toHaveAttribute("title", "it is upstream");
+  await expect(potential).toHaveAttribute(
+    "aria-label",
+    /Land first: ana's feat\/slug-cache, it is upstream$/,
+  );
+  // The arrow is decoration.
+  await expect(potential.locator(".team-coll-land svg")).toHaveAttribute("aria-hidden", "true");
+
+  // The reachable collision with sam's debounce delay is too weak to advise on.
+  const reachable = collisionRow(page, "feat/debounce-delay");
+  await expect(reachable).toContainText("Shared: useDebounce");
+  await expect(reachable.getByTestId("land-first")).toHaveCount(0);
+  await expect(reachable).not.toContainText("Land first");
+  await expect(section.getByTestId("land-first")).toHaveCount(1);
+  await shot(page, "land-first");
+
+  // From the other side of the pair the same change is named: slug-cache's own list says queries is not first.
+  await potential.click();
+  await expect(row(page, "feat/slug-cache").locator(".team-entry-btn")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const lines = page.getByTestId("team-collisions").getByTestId("land-first");
+  await expect(lines).toHaveCount(3);
+  await expect(lines.nth(0)).toContainText("Land first: ana's feat/slug-docs");
+  await expect(lines.nth(1)).toContainText("Land first: sam's feat/slug-rename");
+  await expect(lines.nth(2)).toContainText("Land first: ana's feat/slug-cache");
+  await expect(page.getByTestId("team-collisions").getByTestId("land-first-reason")).toHaveText([
+    "smaller blast radius",
+    "smaller blast radius",
+    "it is upstream",
+  ]);
+  // No mention of the change that does not land first.
+  await expect(page.getByTestId("team-collisions")).not.toContainText("Land first: ana's feat/queries");
+});
+
+test("land first, keyboard only: fold the list with Space and open it again, then read the line with its collision", async ({
+  page,
+}) => {
+  await openLayer(page);
+  const queries = row(page, "feat/queries").locator(".team-entry-btn");
+  await tabUntil(page, queries);
+  await page.keyboard.press("Enter");
+  const section = page.getByTestId("team-collisions");
+  await expect(section).toBeVisible();
+  const trigger = section.getByRole("button", { name: /Collisions/ });
+  await tabUntil(page, trigger);
+  await page.keyboard.press("Space");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(section.getByTestId("land-first")).toHaveCount(0);
+  // Space expands the list again and the line is there with its row.
+  await page.keyboard.press("Space");
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  const collision = collisionRow(page, "feat/slug-cache");
+  await expect(collision.getByTestId("land-first")).toContainText("Land first: ana's feat/slug-cache");
+  await expect(collision.getByTestId("land-first-reason")).toHaveText("it is upstream");
+  // The collision row is the next stop and its name carries the advice and the reason.
+  await tabUntil(page, collision);
+  await expect(collision).toHaveAttribute("aria-label", /Land first: ana's feat\/slug-cache, it is upstream/);
+  // The row after it, the reachable one, has no line.
+  await page.keyboard.press("Tab");
+  await expect(collisionRow(page, "feat/debounce-delay")).toBeFocused();
+  await expect(collisionRow(page, "feat/debounce-delay")).not.toContainText("Land first");
+});
+
+test("land first, reduced motion: the line has no transition and is fully shown at once", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openLayer(page);
+  await row(page, "feat/queries").locator(".team-entry-btn").click();
+  const land = page.locator(".team-coll-land");
+  await expect(land).toHaveCount(1);
+  // Opacity is already 1 on the first look (no fade is left to wait for), and nothing is set to transition.
+  await expect(land).toHaveCSS("opacity", "1");
+  expect(await land.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe("0s");
+  expect(await land.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
+  await expect(land.getByTestId("land-first-reason")).toBeVisible();
 });

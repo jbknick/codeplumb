@@ -761,6 +761,10 @@ export interface TeamCollision {
   via_hub?: boolean;
   /** `true` when present: both change sets have the same owner. The key is absent otherwise, never `false`. */
   own?: boolean;
+  /** Advice only: the id of `a` or `b` that should merge first. Absent for a `reachable` collision. */
+  land_first?: string;
+  /** Why: `upstream`, `smaller_radius` or `older`. Present with `land_first`. */
+  land_first_reason?: "upstream" | "smaller_radius" | "older";
 }
 
 /** `GET /api/team/layer`: read from the local team cache; the server makes no request to a team server for it. */

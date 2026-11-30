@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { ChangeSet, RadiusEntry } from "@gantry/protocol";
 import { describe, expect, it } from "vitest";
 import { changeSet, REPO } from "./cacheTestkit.js";
-import { collide, collisions } from "./collisions.js";
+import { collide, collisions, landFirst } from "./collisions.js";
 
 const node = (name: string) => `sym:${REPO}:src/${name}.ts#${name}`;
 const entry = (name: string, tier: RadiusEntry["tier"], via_hub = false, hop?: number): RadiusEntry => ({
@@ -139,7 +139,15 @@ describe("own: both change sets have one owner", () => {
     const c = collide(owned(1, "ana"), owned(2, "sam"));
     expect(c).not.toBeNull();
     expect(c).not.toHaveProperty("own");
-    expect(Object.keys(c as object)).toEqual(["a", "b", "tier", "nodes", "nodes_total"]);
+    expect(Object.keys(c as object)).toEqual([
+      "a",
+      "b",
+      "tier",
+      "nodes",
+      "nodes_total",
+      "land_first",
+      "land_first_reason",
+    ]);
   });
 
   it("(c) leaves the key out when both owners are empty, or one is", () => {
@@ -185,6 +193,9 @@ describe("tiers", () => {
       tier: "direct",
       nodes: [node("x"), node("y")],
       nodes_total: 2,
+      // Equal (empty) radii and equal times: the smaller id lands first.
+      land_first: `cs:pr:${REPO}#1`,
+      land_first_reason: "older",
     });
   });
 
@@ -366,6 +377,118 @@ describe("collisions()", () => {
     const copy = structuredClone(sets);
     collisions(sets);
     expect(sets).toEqual(copy);
+  });
+});
+
+describe("landFirst", () => {
+  const pad = (prefix: string, n: number): RadiusEntry[] =>
+    Array.from({ length: n }, (_, i) => entry(`${prefix}${i}`, "direct"));
+
+  it("(a) lands b first when only a's changed node is in b's radius", () => {
+    const a = cs(1, ["x"]);
+    const b = cs(2, ["y"], [entry("x", "potential")]);
+    // a's changed node x is in b's radius: a uses b's change, so b is upstream and lands first.
+    expect(landFirst(a, b, "potential")).toEqual({ land_first: b.id, land_first_reason: "upstream" });
+  });
+
+  it("(b) lands a first when only b's changed node is in a's radius", () => {
+    const a = cs(1, ["x"], [entry("y", "direct")]);
+    const b = cs(2, ["y"]);
+    // b's changed node y is in a's radius: b uses a's change, so a is upstream and lands first.
+    expect(landFirst(a, b, "potential")).toEqual({ land_first: a.id, land_first_reason: "upstream" });
+  });
+
+  it("(c) on a direct collision the change with fewer radius entries lands first", () => {
+    const a = cs(1, ["x"], pad("p", 3));
+    const b = cs(2, ["x"], pad("q", 10));
+    expect(landFirst(a, b, "direct")).toEqual({ land_first: a.id, land_first_reason: "smaller_radius" });
+    expect(landFirst(b, a, "direct")).toEqual({ land_first: a.id, land_first_reason: "smaller_radius" });
+  });
+
+  it("(c) a direct collision never gets upstream: a shared node counts as both, even with a cross-radius node", () => {
+    // a changes x and y, b changes x; b's radius holds y, so only one direction holds, but x is shared.
+    const a = cs(1, ["x", "y"], pad("p", 1));
+    const b = cs(2, ["x"], [entry("y", "potential"), ...pad("q", 3)]);
+    expect(landFirst(a, b, "direct")).toEqual({ land_first: a.id, land_first_reason: "smaller_radius" });
+    const found = collide(a, b);
+    expect(found).toMatchObject({ tier: "direct", land_first: a.id, land_first_reason: "smaller_radius" });
+    // With equal sizes it falls to the date, then the id.
+    const same = cs(3, ["x"], [entry("y", "potential")]);
+    const twin = cs(1, ["x", "y"], pad("p", 1));
+    expect(landFirst(twin, same, "direct").land_first_reason).toBe("older");
+  });
+
+  it("(c) also decides it when both changed nodes are in the other's radius", () => {
+    const a = cs(1, ["x"], [entry("y", "direct"), ...pad("p", 4)]);
+    const b = cs(2, ["y"], [entry("x", "direct")]);
+    expect(landFirst(a, b, "potential")).toEqual({ land_first: b.id, land_first_reason: "smaller_radius" });
+  });
+
+  it("(d) on equal radius sizes the change created earlier lands first", () => {
+    const a = cs(1, ["x"], pad("p", 2), { created_at: "2026-11-22T09:00:00.000Z" });
+    const b = cs(2, ["x"], pad("q", 2), { created_at: "2026-11-21T09:00:00.000Z" });
+    expect(landFirst(a, b, "direct")).toEqual({ land_first: b.id, land_first_reason: "older" });
+    expect(landFirst(b, a, "direct")).toEqual({ land_first: b.id, land_first_reason: "older" });
+  });
+
+  it("(e) on equal times the smaller id lands first", () => {
+    const a = cs(2, ["x"], pad("p", 2));
+    const b = cs(1, ["x"], pad("q", 2));
+    expect(landFirst(a, b, "direct")).toEqual({ land_first: b.id, land_first_reason: "older" });
+    expect(landFirst(b, a, "direct")).toEqual({ land_first: b.id, land_first_reason: "older" });
+  });
+
+  it("(e) a missing or invalid created_at falls to the smaller id, in either order", () => {
+    const valid = cs(2, ["x"], pad("p", 2), { created_at: "2026-11-21T09:00:00.000Z" });
+    const invalid = cs(1, ["x"], pad("q", 2), { created_at: "not a date" });
+    const empty = cs(3, ["x"], pad("r", 2), { created_at: "" });
+    for (const [a, b, first] of [
+      [valid, invalid, invalid],
+      [valid, empty, valid],
+    ] as const) {
+      const want = { land_first: first.id, land_first_reason: "older" };
+      expect(landFirst(a, b, "direct")).toEqual(want);
+      expect(landFirst(b, a, "direct")).toEqual(want);
+    }
+  });
+
+  it("(f) a containing entry that is only through a hub does not fire the upstream rule or count in the size", () => {
+    const a = cs(1, ["x"], pad("p", 3));
+    const b = cs(2, ["y"], [entry("x", "potential", true), ...pad("q", 1)]);
+    // Through the hub, b's radius would hold x and a would land first as upstream; without it the sizes decide
+    // (a has 3, b has 1 once the hub entry is left out).
+    expect(landFirst(a, b, "potential")).toEqual({ land_first: b.id, land_first_reason: "smaller_radius" });
+    const same = cs(3, ["y"], [entry("x", "potential", true), ...pad("r", 3)]);
+    expect(landFirst(a, same, "potential").land_first_reason).toBe("older");
+  });
+
+  it("(g) a reachable collision gets neither field, from landFirst and from collide", () => {
+    const a = cs(1, ["x"]);
+    const b = cs(2, ["y"], [entry("x", "reachable")]);
+    expect(landFirst(a, b, "reachable")).toEqual({});
+    const found = collide(a, b);
+    expect(found?.tier).toBe("reachable");
+    expect(found).not.toHaveProperty("land_first");
+    expect(found).not.toHaveProperty("land_first_reason");
+  });
+
+  it("collide carries the fields on a direct and a potential collision", () => {
+    const direct = collide(cs(1, ["x"], pad("p", 1)), cs(2, ["x"], pad("q", 5)));
+    expect(direct).toMatchObject({ land_first: cs(1, []).id, land_first_reason: "smaller_radius" });
+    const potential = collide(cs(1, ["x"]), cs(2, ["y"], [entry("x", "potential")]));
+    // b's radius holds x, which a changes: a's changed node x is in b's radius, so b is upstream.
+    expect(potential).toMatchObject({
+      tier: "potential",
+      land_first: cs(2, []).id,
+      land_first_reason: "upstream",
+    });
+  });
+
+  it("gives the same answer whichever order the pair is passed in", () => {
+    const a = cs(1, ["x"], pad("p", 2));
+    const b = cs(2, ["y"], [entry("x", "potential"), ...pad("q", 3)]);
+    expect(collisions([a, b])).toEqual(collisions([b, a]));
+    expect(collide(a, b)).toEqual(collide(b, a));
   });
 });
 

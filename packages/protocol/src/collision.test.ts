@@ -22,6 +22,17 @@ describe("CollisionSchema", () => {
     expect(CollisionSchema.safeParse(collision({ own: "yes" })).success).toBe(false);
   });
 
+  it("accepts land_first and land_first_reason, both optional, and rejects an unknown reason or a bad id", () => {
+    const reasons = ["upstream", "smaller_radius", "older"];
+    for (const land_first_reason of reasons)
+      expect(
+        CollisionSchema.safeParse(collision({ land_first: `cs:pr:${REPO}#1`, land_first_reason })).success,
+      ).toBe(true);
+    expect(CollisionSchema.safeParse(collision({ land_first: `cs:pr:${REPO}#1` })).success).toBe(true);
+    expect(CollisionSchema.safeParse(collision({ land_first_reason: "newer" })).success).toBe(false);
+    expect(CollisionSchema.safeParse(collision({ land_first: "not-an-id" })).success).toBe(false);
+  });
+
   it("holds at most five nodes: a sixth is rejected", () => {
     const five = Array.from({ length: 5 }, (_, i) => `sym:${REPO}:src/a.ts#f${i}`);
     expect(CollisionSchema.safeParse(collision({ nodes: five, nodes_total: 5 })).success).toBe(true);

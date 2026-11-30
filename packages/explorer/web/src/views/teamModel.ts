@@ -296,6 +296,36 @@ export const badgeText = (c: TeamCollision): string => (c.via_hub ? `${c.tier} v
 export const badgeName = (c: TeamCollision, otherRef: string): string =>
   `${c.tier} collision with ${otherRef}${c.via_hub ? ", only through a hub" : ""}${c.own ? OWN_NAME : ""}`;
 
+/** What each reason of `land_first_reason` says, as text: the Team layer's inspector shows it under the line. */
+export const LAND_REASONS: Record<NonNullable<TeamCollision["land_first_reason"]>, string> = {
+  upstream: "it is upstream",
+  smaller_radius: "smaller blast radius",
+  older: "opened first",
+};
+
+/** The change a collision says should land first, and why. Advice only: it is shown and nothing reads it. */
+export interface LandFirst {
+  owner: string;
+  head_ref: string;
+  reason: string;
+}
+
+/**
+ * The land-first advice of a collision, or `undefined` when there is none: a `reachable` collision never has any, and
+ * advice that names a change outside the pair or has no known reason is not shown. `pair` is the two change sets.
+ */
+export function landFirstOf(c: TeamCollision, pair: TeamChangeSet[]): LandFirst | undefined {
+  if (c.tier === "reachable" || c.land_first === undefined || c.land_first_reason === undefined)
+    return undefined;
+  const first = pair.find((cs) => cs.id === c.land_first);
+  const reason = LAND_REASONS[c.land_first_reason];
+  if (first === undefined || reason === undefined) return undefined;
+  return { owner: first.owner, head_ref: first.head_ref, reason };
+}
+
+/** The line as text: `Land first: ana's feat/slug-cache`. */
+export const landFirstLine = (l: LandFirst): string => `Land first: ${l.owner}'s ${l.head_ref}`;
+
 /** The tooltip of a collision between two of one person's own change sets. */
 export const OWN_TEXT = "Both changes are yours";
 /** What the accessible name of such a badge gains, so ownership is never the icon alone: `, both changes are yours`. */
@@ -314,8 +344,10 @@ export function sharedLine(c: TeamCollision): string {
 }
 
 /** What a collision row says, in one line: `potential with feat/x by ana. Shared: slugify`. */
-export const collisionLine = (c: TeamCollision, other: TeamChangeSet): string =>
-  `${badgeText(c)} with ${other.head_ref} by ${other.owner}. ${sharedLine(c)}${c.own ? OWN_NAME : ""}`;
+export const collisionLine = (c: TeamCollision, other: TeamChangeSet, landFirst?: LandFirst): string =>
+  `${badgeText(c)} with ${other.head_ref} by ${other.owner}. ${sharedLine(c)}${c.own ? OWN_NAME : ""}${
+    landFirst === undefined ? "" : `. ${landFirstLine(landFirst)}, ${landFirst.reason}`
+  }`;
 
 /** One pin on the map: a tile that is the first changed tile of one side of one or more collisions. */
 export interface CollisionPin {

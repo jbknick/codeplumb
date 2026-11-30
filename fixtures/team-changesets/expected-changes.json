@@ -36,7 +36,9 @@
         "sym:fixture/pnpm-turbo:packages/utils/src/slug.ts#slugify"
       ],
       "nodes_total": 2,
-      "own": true
+      "own": true,
+      "land_first": "cs:branch:fixture/pnpm-turbo:feat/slug-docs",
+      "land_first_reason": "smaller_radius"
     },
     {
       "a": "cs:branch:fixture/pnpm-turbo:feat/slug-docs",
@@ -46,7 +48,9 @@
         "file:fixture/pnpm-turbo:packages/utils/src/slug.ts",
         "sym:fixture/pnpm-turbo:packages/utils/src/slug.ts#slugify"
       ],
-      "nodes_total": 2
+      "nodes_total": 2,
+      "land_first": "cs:pr:fixture/pnpm-turbo#142",
+      "land_first_reason": "older"
     },
     {
       "a": "cs:pr:fixture/pnpm-turbo#138",
@@ -56,7 +60,9 @@
         "file:fixture/pnpm-turbo:packages/utils/src/slug.ts",
         "sym:fixture/pnpm-turbo:packages/utils/src/slug.ts#slugify"
       ],
-      "nodes_total": 2
+      "nodes_total": 2,
+      "land_first": "cs:pr:fixture/pnpm-turbo#142",
+      "land_first_reason": "smaller_radius"
     }
   ],
   "changes_total": 3,

@@ -2,14 +2,23 @@
 // `Collisions` section of the picked change set. Everything here is computed from `collisions` of
 // `GET /api/team/layer`; nothing is a request, and nothing blocks. The tier is always text on the badge, and the
 // refs and owner names come from teammates, so they are rendered as React text only.
-import { ArrowDown01Icon, UserIcon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, ArrowUp01Icon, UserIcon } from "@hugeicons/core-free-icons";
 import { motion, useReducedMotion } from "motion/react";
 import type { TeamChangeSet, TeamCollision, TeamLayerData } from "../api.ts";
 import { Badge } from "../components/ui/badge.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/ui/collapsible.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip.tsx";
 import { Icon } from "./TeamBits.tsx";
-import { badgeName, badgeText, collisionLine, collisionsOf, OWN_TEXT, sharedText } from "./teamModel.ts";
+import {
+  badgeName,
+  badgeText,
+  collisionLine,
+  collisionsOf,
+  type LandFirst,
+  landFirstOf,
+  OWN_TEXT,
+  sharedText,
+} from "./teamModel.ts";
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 /** The badges come in after the map's pins (180 ms in, 20 ms apart). */
@@ -118,6 +127,35 @@ function Shared({ collision }: { collision: TeamCollision }) {
 }
 
 /**
+ * `Land first: <owner>'s <head_ref>`, with the reason (`it is upstream`, `smaller blast radius` or `opened first`) as
+ * text under it, as the line's title and as a visually hidden suffix `, <reason>`. Plain text: the owner and the ref
+ * come from teammates, so they are React text and a code span. The arrow is decorative; the words carry the advice.
+ * It fades in with its row over 150 ms (the row's own delay); with reduced motion it is there at once.
+ */
+function LandFirstLine({ landFirst, delay, calm }: { landFirst: LandFirst; delay: number; calm: boolean }) {
+  return (
+    <motion.span
+      className="team-coll-land"
+      title={landFirst.reason}
+      initial={calm ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: calm ? 0 : 0.15, ease: EASE_OUT, delay: calm ? 0 : delay }}
+    >
+      <span className="team-coll-land-icon">
+        <Icon icon={ArrowUp01Icon} size={14} />
+      </span>
+      <span className="team-coll-land-text" data-testid="land-first">
+        Land first: {landFirst.owner}&apos;s <code>{landFirst.head_ref}</code>
+        <span className="sr-only">, {landFirst.reason}</span>
+      </span>
+      <span className="team-coll-reason" aria-hidden="true" data-testid="land-first-reason">
+        {landFirst.reason}
+      </span>
+    </motion.span>
+  );
+}
+
+/**
  * The picked change set's `Collisions` section, the first thing under its row: a collapsible list (open at first) of the
  * change sets it collides with. A row is a button and Enter picks the other change set. With none, one quiet line.
  */
@@ -131,6 +169,7 @@ export function CollisionSection({
   onPick: (id: string) => void;
 }) {
   const rows = collisionsOf(data, set.id);
+  const calm = useReducedMotion() ?? false;
   return (
     <Collapsible defaultOpen className="team-collapsible" data-testid="team-collisions">
       <h4 className="team-detail-title team-coll-head">
@@ -147,11 +186,12 @@ export function CollisionSection({
         ) : (
           <ul className="team-coll-list">
             {rows.map(({ collision, other }, i) => {
+              const landFirst = landFirstOf(collision, [set, other]);
               const row = (
                 <button
                   type="button"
                   className="team-coll"
-                  aria-label={collisionLine(collision, other)}
+                  aria-label={collisionLine(collision, other, landFirst)}
                   onClick={() => onPick(other.id)}
                 >
                   <span className="team-coll-line">
@@ -164,6 +204,9 @@ export function CollisionSection({
                     </span>
                   </span>
                   <Shared collision={collision} />
+                  {landFirst !== undefined && (
+                    <LandFirstLine landFirst={landFirst} delay={i * STAGGER_S} calm={calm} />
+                  )}
                 </button>
               );
               return (

@@ -81,6 +81,7 @@ describe("GET /api/team/layer", () => {
     expect(r.available).toBe(true);
     expect(typeof r.age_s).toBe("number");
     expect(r.change_sets.map((c) => c.id)).toEqual([
+      `cs:branch:${REPO}:feat/debounce-delay`,
       `cs:branch:${REPO}:feat/slug-docs`,
       `cs:pr:${REPO}#138`,
       `cs:pr:${REPO}#142`,
@@ -151,7 +152,7 @@ describe("GET /api/team/layer", () => {
     expect(cs?.nodes.length).toBe(TEAM_NODES_CAP);
     expect(cs?.radius.length).toBe(TEAM_RADIUS_CAP);
     expect(cs?.nodes_total).toBe(252);
-    expect(cs?.radius_total).toBe(610);
+    expect(cs?.radius_total).toBe(611);
     // lowest hop first: the cut drops the farthest entries, so the kept ones are sorted by hop
     const hops = cs?.radius.map((x) => x.hop) ?? [];
     expect(hops).toEqual([...hops].sort((a, b) => a - b));

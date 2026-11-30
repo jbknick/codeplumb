@@ -197,6 +197,13 @@ export const CollisionSchema = z.strictObject({
   via_hub: z.boolean().optional(),
   /** True only when both change sets have the same non-empty owner (compared without case); absent otherwise. */
   own: z.boolean().optional(),
+  /**
+   * Advice only: the id of the change set (always `a` or `b`) that should merge first. Absent for a `reachable` collision.
+   * Nothing reads it to block or reorder anything.
+   */
+  land_first: ChangeSetIdSchema.optional(),
+  /** Why: `upstream` (the other change depends on it), `smaller_radius` (fewer consumers) or `older` (opened first). */
+  land_first_reason: z.enum(["upstream", "smaller_radius", "older"]).optional(),
 });
 
 // ---- descriptions

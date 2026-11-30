@@ -8,7 +8,9 @@
       "sym:fixture/pnpm-turbo:packages/utils/src/slug.ts#slugify"
     ],
     "nodes_total": 2,
-    "own": true
+    "own": true,
+    "land_first": "cs:branch:fixture/pnpm-turbo:feat/slug-docs",
+    "land_first_reason": "smaller_radius"
   },
   {
     "a": "cs:branch:fixture/pnpm-turbo:feat/slug-docs",
@@ -18,7 +20,9 @@
       "file:fixture/pnpm-turbo:packages/utils/src/slug.ts",
       "sym:fixture/pnpm-turbo:packages/utils/src/slug.ts#slugify"
     ],
-    "nodes_total": 2
+    "nodes_total": 2,
+    "land_first": "cs:pr:fixture/pnpm-turbo#142",
+    "land_first_reason": "older"
   },
   {
     "a": "cs:pr:fixture/pnpm-turbo#138",
@@ -28,7 +32,9 @@
       "file:fixture/pnpm-turbo:packages/utils/src/slug.ts",
       "sym:fixture/pnpm-turbo:packages/utils/src/slug.ts#slugify"
     ],
-    "nodes_total": 2
+    "nodes_total": 2,
+    "land_first": "cs:pr:fixture/pnpm-turbo#142",
+    "land_first_reason": "smaller_radius"
   },
   {
     "a": "cs:pr:fixture/pnpm-turbo#138",
@@ -38,6 +44,17 @@
       "sym:fixture/pnpm-turbo:packages/db/src/queries.ts#listPosts"
     ],
     "nodes_total": 1,
-    "own": true
+    "own": true,
+    "land_first": "cs:pr:fixture/pnpm-turbo#138",
+    "land_first_reason": "upstream"
+  },
+  {
+    "a": "cs:branch:fixture/pnpm-turbo:feat/debounce-delay",
+    "b": "cs:pr:fixture/pnpm-turbo#145",
+    "tier": "reachable",
+    "nodes": [
+      "sym:fixture/pnpm-turbo:apps/web/src/hooks/useDebounce.ts#useDebounce"
+    ],
+    "nodes_total": 1
   }
 ]

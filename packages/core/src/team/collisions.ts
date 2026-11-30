@@ -72,6 +72,59 @@ function withOwn(collision: Collision, a: ChangeSet, b: ChangeSet): Collision {
   return collision;
 }
 
+/** The radius entries that count as evidence for the land-first rule: the ones not reached only through a hub. */
+function direct(cs: ChangeSet): RadiusEntry[] {
+  return cs.radius.filter((entry) => !entry.via_hub);
+}
+
+/** Whether a changed node of `changed` is in `other`'s radius through an entry that is not via a hub. */
+function reaches(changed: ChangeSet, other: ChangeSet): boolean {
+  const ids = new Set(direct(other).map((entry) => entry.id));
+  return changed.nodes.some((id) => ids.has(id));
+}
+
+type LandFirst = Pick<Collision, "land_first" | "land_first_reason">;
+
+/**
+ * Which of two colliding change sets should merge first, as advice a person can check: the answer is the same in
+ * either argument order, and nothing reads it to reorder or block anything.
+ *
+ * 1. Upstream: a radius lists consumers, so a changed node of `x` that sits in `y`'s radius means `x` depends on `y`'s
+ *    change and `y` is upstream. When that holds one way only, the upstream change lands first (`upstream`).
+ * 2. Smaller radius: when it holds both ways or neither (a collision of tier `direct`, on a shared node, is "both" and
+ *    never takes step 1), the change with fewer radius entries lands first (`smaller_radius`). The entries compared
+ *    are the ones sent, capped at 200 per tier, not `reachable_total`.
+ * 3. Older: on a tie, the earlier `created_at`; on a tie again, the smaller id (`older`).
+ *
+ * Radius entries reached only through a collapsed hub count in none of these steps. A collision of tier `reachable`
+ * gets no advice (the link is too weak): both fields are absent. The result is `{}` then, never `undefined`.
+ */
+export function landFirst(a: ChangeSet, b: ChangeSet, tier: CollisionTier): LandFirst {
+  if (tier === "reachable") return {};
+  // A direct collision is a shared changed node, which counts as "both": step 1 is skipped for it, even when one
+  // change also has another changed node in the other's radius.
+  if (tier !== "direct") {
+    const aInB = reaches(a, b);
+    const bInA = reaches(b, a);
+    if (aInB !== bInA) return { land_first: aInB ? b.id : a.id, land_first_reason: "upstream" };
+  }
+
+  const sizeA = direct(a).length;
+  const sizeB = direct(b).length;
+  if (sizeA !== sizeB)
+    return { land_first: sizeA < sizeB ? a.id : b.id, land_first_reason: "smaller_radius" };
+
+  const timeA = Date.parse(a.created_at);
+  const timeB = Date.parse(b.created_at);
+  const older = timeA !== timeB && !Number.isNaN(timeA) && !Number.isNaN(timeB) ? timeA < timeB : a.id < b.id;
+  return { land_first: older ? a.id : b.id, land_first_reason: "older" };
+}
+
+/** Adds the land-first advice of the pair to a collision; the keys are left out when there is none. */
+function withLandFirst(collision: Collision, a: ChangeSet, b: ChangeSet): Collision {
+  return Object.assign(collision, landFirst(a, b, collision.tier));
+}
+
 function compare(
   first: ChangeSet,
   firstIndex: Index,
@@ -87,14 +140,18 @@ function compare(
   const shared = [...ai.nodes].filter((id) => bi.nodes.has(id));
   if (shared.length > 0) {
     shared.sort(byCode);
-    return withOwn(
-      {
-        a: a.id,
-        b: b.id,
-        tier: "direct",
-        nodes: shared.slice(0, MAX_NODES),
-        nodes_total: shared.length,
-      },
+    return withLandFirst(
+      withOwn(
+        {
+          a: a.id,
+          b: b.id,
+          tier: "direct",
+          nodes: shared.slice(0, MAX_NODES),
+          nodes_total: shared.length,
+        },
+        a,
+        b,
+      ),
       a,
       b,
     );
@@ -125,7 +182,7 @@ function compare(
     nodes_total: nodes.length,
   };
   if (atTier.every(([, e]) => e.hub)) collision.via_hub = true;
-  return withOwn(collision, a, b);
+  return withLandFirst(withOwn(collision, a, b), a, b);
 }
 
 /**
@@ -133,7 +190,8 @@ function compare(
  * the change sets are in different repos or on different base branches, either one is `merged` or `proposed`, or they
  * share a non-empty `head_ref` (unless one is a session and the owners differ). `direct` means a changed node in
  * common; otherwise a changed node of one that is in the other's radius is `potential` (a `direct` or `potential`
- * entry) or `reachable`, and an entry through a hub counts one tier lower. `a` is the lower id of the two. `own` is
+ * entry) or `reachable`, and an entry through a hub counts one tier lower. `a` is the lower id of the two. A `direct` or `potential` collision also
+ * carries `land_first` and `land_first_reason` (see `landFirst`); `reachable` does not. `own` is
  * `true` when both change sets have the same non-empty owner (a GitHub login, compared without case or edge spaces):
  * two of one person's open changes are reported like two people's.
  */

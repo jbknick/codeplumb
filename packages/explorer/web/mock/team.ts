@@ -132,6 +132,10 @@ const COLLISIONS: TeamCollision[] = [
     nodes: [createRouter],
     names: ["createRouter"],
     nodes_total: 1,
+    // Each one's changed node is in the other's radius (createRouter, formatDate), so neither is upstream: the smaller
+    // radius (18 entries not through a hub, against 24) lands first.
+    land_first: "cs:pr:acme/pnpm-turbo#214",
+    land_first_reason: "smaller_radius",
   },
   {
     a: "cs:pr:acme/pnpm-turbo#214",
@@ -140,6 +144,9 @@ const COLLISIONS: TeamCollision[] = [
     nodes: [card],
     names: ["Card"],
     nodes_total: 1,
+    // #226 changes Card, which #214's radius holds: #226 uses #214's code, so #214 is upstream.
+    land_first: "cs:pr:acme/pnpm-turbo#214",
+    land_first_reason: "upstream",
   },
   {
     a: "cs:pr:acme/pnpm-turbo#221",
@@ -150,6 +157,9 @@ const COLLISIONS: TeamCollision[] = [
     nodes_total: 1,
     // Both pull requests are ines's.
     own: true,
+    // #226 changes Button, which #221's radius holds: #221 is upstream.
+    land_first: "cs:pr:acme/pnpm-turbo#221",
+    land_first_reason: "upstream",
   },
 ];
 
