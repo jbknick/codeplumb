@@ -250,7 +250,13 @@ test("without a cache there is no toggle and the map is as before", async ({ pag
   const res = await page.request.get(`${new URL(url).origin}/api/team/layer`, {
     headers: { "x-gantry-token": new URL(url).searchParams.get("t") ?? "" },
   });
-  expect(await res.json()).toEqual({ available: false, age_s: null, change_sets: [], people: [] });
+  expect(await res.json()).toEqual({
+    available: false,
+    age_s: null,
+    change_sets: [],
+    collisions: [],
+    people: [],
+  });
 });
 
 test("a cache pulled after the page loaded shows the toggle once the top bar's Refresh has run", async ({

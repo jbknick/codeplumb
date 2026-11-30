@@ -733,6 +733,8 @@ export interface TeamChangeSet {
   source: "pr" | "branch" | "session";
   state: "proposed" | "in_progress" | "in_review" | "merged";
   owner: string;
+  /** The head branch name. Text from a teammate: render as text only. */
+  head_ref: string;
   title?: string;
   pr?: number;
   nodes: string[];
@@ -744,11 +746,28 @@ export interface TeamChangeSet {
   direct_uses: { id: string; changed: string[] }[];
 }
 
+/** Two open change sets that collide, computed from the local team cache. Warns only. */
+export interface TeamCollision {
+  /** Change set ids, `a` below `b`. */
+  a: string;
+  b: string;
+  tier: "direct" | "potential" | "reachable";
+  /** At most 5 node ids, sorted. */
+  nodes: string[];
+  /** The name of each id of `nodes`, same order, as it is shown: text from outside, render as text only. */
+  names: string[];
+  nodes_total: number;
+  /** `true` when present: all the evidence at `tier` came through a collapsed hub. */
+  via_hub?: boolean;
+}
+
 /** `GET /api/team/layer`: read from the local team cache; the server makes no request to a team server for it. */
 export interface TeamLayerData {
   available: boolean;
   age_s: number | null;
   change_sets: TeamChangeSet[];
+  /** The collisions among the open change sets: by tier, then `a`, then `b`. */
+  collisions: TeamCollision[];
   people: string[];
 }
 

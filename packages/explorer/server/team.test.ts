@@ -106,6 +106,7 @@ describe("GET /api/team/layer", () => {
     expect(Object.keys(first ?? {}).sort()).toEqual(
       [
         "direct_uses",
+        "head_ref",
         "id",
         "map_nodes",
         "nodes",
@@ -223,13 +224,25 @@ describe("GET /api/team/layer", () => {
     rmSync(dbFile(), { force: true });
     rmSync(`${dbFile()}-wal`, { force: true });
     rmSync(`${dbFile()}-shm`, { force: true });
-    expect(teamLayer(ctx())).toEqual({ available: false, age_s: null, change_sets: [], people: [] });
+    expect(teamLayer(ctx())).toEqual({
+      available: false,
+      age_s: null,
+      change_sets: [],
+      collisions: [],
+      people: [],
+    });
   });
 
   it("is unavailable when the cache was pulled for another repo", () => {
     seed();
     edit("UPDATE meta SET value = 'someone/else' WHERE key = 'repo'");
-    expect(teamLayer(ctx())).toEqual({ available: false, age_s: null, change_sets: [], people: [] });
+    expect(teamLayer(ctx())).toEqual({
+      available: false,
+      age_s: null,
+      change_sets: [],
+      collisions: [],
+      people: [],
+    });
   });
 
   it("makes no outbound request", () => {

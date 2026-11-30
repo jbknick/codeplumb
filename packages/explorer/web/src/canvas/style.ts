@@ -76,6 +76,10 @@ export interface CanvasTheme {
   accent: string;
   /** Outline of functions and files added or changed by the last refresh. */
   fresh?: string;
+  /** The review's tier color (`--rv-affected`), for the Team layer's collision pins. */
+  affected?: string;
+  /** The review's signature color (`--rv-signature`), for the pins' warning icon. */
+  signature?: string;
 }
 
 const FALLBACK: Record<Scheme, CanvasTheme> = {
@@ -88,6 +92,8 @@ const FALLBACK: Record<Scheme, CanvasTheme> = {
     border: "#d5d9e1",
     accent: "#2159d6",
     fresh: "#d97706",
+    affected: "#8b5cf6",
+    signature: "#c2255c",
   },
   dark: {
     scheme: "dark",
@@ -98,6 +104,8 @@ const FALLBACK: Record<Scheme, CanvasTheme> = {
     border: "#2b323d",
     accent: "#7ba6ff",
     fresh: "#fbbf24",
+    affected: "#a78bfa",
+    signature: "#f06595",
   },
 };
 
@@ -124,6 +132,8 @@ export function readTheme(el: Element | null): CanvasTheme {
     border: get("--border", base.border),
     accent: get("--accent", base.accent),
     fresh: get("--fresh", base.fresh as string),
+    affected: get("--rv-affected", base.affected as string),
+    signature: get("--rv-signature", base.signature as string),
   };
 }
 

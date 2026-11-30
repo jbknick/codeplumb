@@ -12,6 +12,7 @@ import { useStore } from "../store.tsx";
 import { initialStyle } from "./personColours.ts";
 import { ReviewLegend } from "./ReviewLegend.tsx";
 import { Icon, initialOf, Swatch } from "./TeamBits.tsx";
+import { CollisionSection, RowBadges } from "./TeamCollisions.tsx";
 import { TeamLayerRings } from "./TeamLayerRings.tsx";
 import { TEAM_TOGGLE_ID } from "./TeamLayerToggle.tsx";
 import {
@@ -121,13 +122,22 @@ function TierLine({ set }: { set: TeamChangeSet }) {
   );
 }
 
-/** What the picked change set shows below its row: radius bands, the map legend and the changed code. */
-function Detail({ set }: { set: TeamChangeSet }) {
+/** What the picked change set shows below its row: its collisions, radius bands, the map legend and the changed code. */
+function Detail({
+  set,
+  data,
+  onPickOther,
+}: {
+  set: TeamChangeSet;
+  data: TeamLayerData;
+  onPickOther: (id: string) => void;
+}) {
   const { selectNode } = useStore();
   const rows = changedRows(set);
   const c = tierCounts(set);
   return (
     <>
+      <CollisionSection data={data} set={set} onPick={onPickOther} />
       <TeamLayerRings set={set} />
       <ReviewLegend mode="2d" reachable lines="solid" kinds={["modified"]} className="team-legend" />
       <h4 className="team-detail-title">
@@ -202,6 +212,18 @@ export function TeamLayerPanel() {
   const sets = visibleSets(data, team.people);
   const picked = sets.find((c) => c.id === team.pickedId) ?? null;
   const spring = { duration: calm ? 0 : 0.18, ease: EASE_OUT };
+  // A collision row picks the change set on the other side: when the filter hid its owner, the owner is added to the
+  // filter so the row is there, and focus follows to the row, because the row that held focus closes with its section.
+  const pickOther = (id: string) => {
+    const other = data.change_sets.find((c) => c.id === id);
+    if (other !== undefined && team.people.length > 0 && !team.people.includes(other.owner))
+      teamStore.setPeople([...team.people, other.owner]);
+    teamStore.pick(id);
+    requestAnimationFrame(() => {
+      for (const el of document.querySelectorAll<HTMLElement>("[data-entry-id]"))
+        if (el.dataset.entryId === id) el.querySelector<HTMLElement>(".team-entry-btn")?.focus();
+    });
+  };
 
   return (
     <MotionConfig reducedMotion={USER_MOTION}>
@@ -260,6 +282,7 @@ export function TeamLayerPanel() {
                     transition={spring}
                     data-testid="team-entry"
                     data-owner={c.owner}
+                    data-entry-id={c.id}
                   >
                     <button
                       type="button"
@@ -275,12 +298,16 @@ export function TeamLayerPanel() {
                         />
                       )}
                       <span className="team-entry-title">{titleOf(c)}</span>
+                      <code className="team-entry-ref" data-testid="team-entry-ref">
+                        {c.head_ref}
+                      </code>
                       <span className="team-entry-by">
                         <PersonChip name={c.owner} people={data.people} />
                         {c.owner}
                         {c.pr !== undefined ? ` · #${c.pr}` : ""} · {STATE_WORDS[c.state]}
                       </span>
                       {!picked && <TierLine set={c} />}
+                      {(!picked || isPicked) && <RowBadges data={data} set={c} />}
                     </button>
                     <AnimatePresence initial={FIRST_PAINT}>
                       {isPicked && (
@@ -291,7 +318,7 @@ export function TeamLayerPanel() {
                           exit={SHUT}
                           transition={{ duration: calm ? 0 : 0.22, ease: EASE_OUT }}
                         >
-                          <Detail set={c} />
+                          <Detail set={c} data={data} onPickOther={pickOther} />
                         </motion.div>
                       )}
                     </AnimatePresence>

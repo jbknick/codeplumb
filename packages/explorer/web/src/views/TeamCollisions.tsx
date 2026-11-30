@@ -1,0 +1,152 @@
+// The Team layer's collision marks in the panel: a tier badge per collision on each change set's row, and the
+// `Collisions` section of the picked change set. Everything here is computed from `collisions` of
+// `GET /api/team/layer`; nothing is a request, and nothing blocks. The tier is always text on the badge, and the
+// refs and owner names come from teammates, so they are rendered as React text only.
+import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
+import { motion, useReducedMotion } from "motion/react";
+import type { TeamChangeSet, TeamCollision, TeamLayerData } from "../api.ts";
+import { Badge } from "../components/ui/badge.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/ui/collapsible.tsx";
+import { Icon } from "./TeamBits.tsx";
+import { badgeName, badgeText, collisionLine, collisionsOf, sharedText } from "./teamModel.ts";
+
+const EASE_OUT = [0.23, 1, 0.32, 1] as const;
+/** The badges come in after the map's pins (180 ms in, 20 ms apart). */
+const AFTER_PINS_S = 0.25;
+const STAGGER_S = 0.02;
+
+/**
+ * One collision's tier as a badge. The tier is the text of the badge (`direct`, `potential`, `reachable`, then `via hub`
+ * when only a collapsed hub links the two), so no color carries it alone. `name` is the accessible name when the badge
+ * stands by itself on a row. It fades and scales in from 0.85 over 150 ms; with reduced motion it only fades.
+ */
+export function TierBadge({
+  collision,
+  name,
+  index = 0,
+  delay = AFTER_PINS_S,
+}: {
+  collision: TeamCollision;
+  name?: string;
+  index?: number;
+  delay?: number;
+}) {
+  const calm = useReducedMotion() ?? false;
+  return (
+    <motion.span
+      className="inline-flex"
+      initial={calm ? { opacity: 0 } : { opacity: 0, scale: 0.85 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ duration: 0.15, ease: EASE_OUT, delay: calm ? 0 : delay + index * STAGGER_S }}
+    >
+      <Badge
+        variant="outline"
+        className="team-tier"
+        data-tier={collision.tier}
+        data-testid="collision-badge"
+        {...(name === undefined ? {} : { role: "img", "aria-label": name })}
+      >
+        {badgeText(collision)}
+      </Badge>
+    </motion.span>
+  );
+}
+
+/** The badges under a change set's row: one per collision, the other change's `head_ref` beside it. Nothing when it has none. */
+export function RowBadges({ data, set }: { data: TeamLayerData; set: TeamChangeSet }) {
+  const rows = collisionsOf(data, set.id);
+  if (rows.length === 0) return null;
+  return (
+    <span className="team-badges" data-testid="team-badges">
+      {rows.map(({ collision, other }, i) => (
+        <span key={`${collision.a}|${collision.b}`} className="team-badge-pair">
+          <TierBadge collision={collision} index={i} name={badgeName(collision, other.head_ref)} />
+          <code className="team-with" aria-hidden="true">
+            {other.head_ref}
+          </code>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** The shared node names of a collision: up to 3, then `and <n> more`. */
+function Shared({ collision }: { collision: TeamCollision }) {
+  const { names, more } = sharedText(collision);
+  return (
+    <span className="team-coll-shared">
+      Shared:{" "}
+      {names.map((n, i) => (
+        // A node name can repeat (two files of one name), so the place in the list is part of the key.
+        // biome-ignore lint/suspicious/noArrayIndexKey: names are not unique and the list never reorders
+        <span key={`${n}-${i}`}>
+          {i > 0 && ", "}
+          <code>{n}</code>
+        </span>
+      ))}
+      {more > 0 ? ` and ${more} more` : ""}
+    </span>
+  );
+}
+
+/**
+ * The picked change set's `Collisions` section, the first thing under its row: a collapsible list (open at first) of the
+ * change sets it collides with. A row is a button and Enter picks the other change set. With none, one quiet line.
+ */
+export function CollisionSection({
+  data,
+  set,
+  onPick,
+}: {
+  data: TeamLayerData;
+  set: TeamChangeSet;
+  onPick: (id: string) => void;
+}) {
+  const rows = collisionsOf(data, set.id);
+  return (
+    <Collapsible defaultOpen className="team-collapsible" data-testid="team-collisions">
+      <h4 className="team-detail-title team-coll-head">
+        <CollapsibleTrigger className="team-coll-trigger">
+          <span>
+            Collisions <span className="count">{rows.length}</span>
+          </span>
+          <Icon icon={ArrowDown01Icon} size={14} />
+        </CollapsibleTrigger>
+      </h4>
+      <CollapsibleContent className="team-coll-panel">
+        {rows.length === 0 ? (
+          <p className="team-quiet">No collisions with other open changes</p>
+        ) : (
+          <ul className="team-coll-list">
+            {rows.map(({ collision, other }, i) => (
+              <motion.li
+                key={`${collision.a}|${collision.b}`}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.15, ease: EASE_OUT, delay: i * STAGGER_S }}
+              >
+                <button
+                  type="button"
+                  className="team-coll"
+                  aria-label={collisionLine(collision, other)}
+                  onClick={() => onPick(other.id)}
+                >
+                  <span className="team-coll-line">
+                    <TierBadge collision={collision} index={0} delay={0} />
+                    <span>
+                      {" with "}
+                      <code>{other.head_ref}</code>
+                      {" by "}
+                      {other.owner}
+                    </span>
+                  </span>
+                  <Shared collision={collision} />
+                </button>
+              </motion.li>
+            ))}
+          </ul>
+        )}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}

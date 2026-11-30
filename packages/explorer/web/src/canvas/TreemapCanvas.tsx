@@ -24,8 +24,9 @@ import {
 } from "../views/reviewModel.ts";
 import { TeamLayerPanel } from "../views/TeamLayerPanel.tsx";
 import { TeamLayerToggle } from "../views/TeamLayerToggle.tsx";
-import { areaMarkers, teamReach, teamReviewLayer, visibleSets } from "../views/teamModel.ts";
+import { areaMarkers, collisionPins, teamReach, teamReviewLayer, visibleSets } from "../views/teamModel.ts";
 import { useTeam } from "../views/teamStore.ts";
+import { type CollisionPinsEnv, useCollisionPins } from "./collisionPins.ts";
 import { GROUP_KIND, kindTier, type TreeNode } from "./hierarchy.ts";
 import { Legend } from "./Legend.tsx";
 import { runLayout } from "./layoutClient.ts";
@@ -33,6 +34,7 @@ import { MapKey } from "./MapKey.tsx";
 import {
   type Camera,
   type CellLink,
+  type CollisionPinMark,
   type DrawResult,
   distanceToPolyline,
   drawMap,
@@ -236,6 +238,7 @@ export function TreemapCanvas({
     fresh: [] as number[],
     review: null as ReviewPaintEnv | null,
     team: null as { markers: TeamAreaMarker[]; progress(index: number): number } | null,
+    pins: null as CollisionPinsEnv | null,
   });
 
   const sceneKey = useMemo(
@@ -442,6 +445,20 @@ export function TreemapCanvas({
     return { markers, progress, animating };
   }, [teamOn, teamWanted]);
 
+  // Collision pins, on the tile that is the first changed tile of each side of a collision. They stay when a change
+  // set is picked; they come in after the markers, and the picked change set's own pins pulse once.
+  const pinMarks = useMemo<CollisionPinMark[]>(() => {
+    if (!teamOn) return [];
+    const pins = collisionPins(team.data, new Set(teamSets.map((c) => c.id)), (id) =>
+      scene.tree.index.has(id),
+    );
+    return pins.flatMap((p) => {
+      const index = scene.tree.index.get(p.id);
+      return index === undefined ? [] : [{ index, count: p.count, tier: p.tier, sets: p.sets }];
+    });
+  }, [teamOn, team.data, teamSets, scene]);
+  const pinsEnv = useCollisionPins(teamOn, pinMarks, teamPicked?.id ?? null);
+
   useEffect(() => {
     const selectedTier =
       selectedIndex === null ? -1 : kindTier((scene.tree.nodes[selectedIndex] as TreeNode).kind);
@@ -462,6 +479,7 @@ export function TreemapCanvas({
       fresh: freshIndex,
       review: reviewPaint,
       team: teamEnv,
+      pins: pinsEnv,
       highlightWs:
         selectedIndex !== null && selectedTier === 0
           ? selectedIndex
@@ -481,6 +499,7 @@ export function TreemapCanvas({
     freshIndex,
     reviewPaint,
     teamEnv,
+    pinsEnv,
   ]);
 
   // The camera, pointer handling and the draw loop, rebuilt whenever the layout changes.
@@ -509,6 +528,7 @@ export function TreemapCanvas({
       markers: [],
       badged: [],
       teamMarkers: [],
+      pins: [],
     };
     let raf = 0;
     let anim = 0;
@@ -573,6 +593,7 @@ export function TreemapCanvas({
         fresh: l.fresh,
         review: l.review,
         team: l.team,
+        pins: l.pins,
       });
       const remembered = lastLayout.current;
       if (remembered && remembered.map === geo) {
@@ -916,6 +937,15 @@ export function TreemapCanvas({
         }),
         badged: last.badged,
         review: reviewProbe(live.current.review, last, (i) => scene.nodes[i]?.id),
+        pins: last.pins.map((p) => ({
+          id: scene.nodes[p.index]?.id,
+          count: p.count,
+          tier: p.tier,
+          x: Math.round(p.x),
+          y: Math.round(p.y),
+          w: Math.round(p.w),
+          h: Math.round(p.h),
+        })),
         team: last.teamMarkers.map((m) => ({
           id: scene.nodes[m.index]?.id,
           count: m.count,
@@ -1006,6 +1036,18 @@ export function TreemapCanvas({
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
   }, [teamEnv]);
+
+  // Redraws while the collision pins come in and pulse.
+  useEffect(() => {
+    if (!pinsEnv) return;
+    let raf = 0;
+    const step = () => {
+      engine.current?.redraw();
+      if (pinsEnv.animating()) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [pinsEnv]);
 
   // Selecting from outside the canvas (search, inspector, deep link) brings the node into view.
   useEffect(() => {

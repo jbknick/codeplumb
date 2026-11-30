@@ -1,6 +1,13 @@
 // Pure helpers of the Team layer: the person filter, the counts by tier, the area markers and the review layer a
 // picked change set paints on the map.
-import type { ReviewLayer, ReviewLink, ReviewMark, TeamChangeSet, TeamLayerData } from "../api.ts";
+import type {
+  ReviewLayer,
+  ReviewLink,
+  ReviewMark,
+  TeamChangeSet,
+  TeamCollision,
+  TeamLayerData,
+} from "../api.ts";
 import { fileIdOfSymId, kindOfId, nameOfSymId, pathOfFileId, pathOfSymId } from "../ids.ts";
 import type { LayerPaint, LayerTree } from "./reviewModel.ts";
 
@@ -256,4 +263,104 @@ export function teamReach(cs: TeamChangeSet, tree: LayerTree, paint: LayerPaint)
   // A nearer-tier node that only a plain entry marked keeps no outline.
   for (let i = 0; i < reach.length; i++) if (reach[i] === 2 && !hubLabel.has(i)) reach[i] = 0;
   return { reach, hubLabel };
+}
+
+// ---- collisions (spec section 11): computed on the server from the local cache; the web app only reads them
+
+/** A collision of the picked change set, with the change set on its other side. */
+export interface CollisionWith {
+  collision: TeamCollision;
+  other: TeamChangeSet;
+}
+
+/**
+ * The collisions a change set takes part in (it is `a` or `b`), each with the other change set, in the answer's order
+ * (by tier, then `a`, then `b`). A collision whose other side is not in the answer is left out.
+ */
+export function collisionsOf(data: TeamLayerData | null, id: string): CollisionWith[] {
+  if (!data) return [];
+  const byId = new Map(data.change_sets.map((c) => [c.id, c]));
+  return (data.collisions ?? []).flatMap((collision) => {
+    if (collision.a !== id && collision.b !== id) return [];
+    const other = byId.get(collision.a === id ? collision.b : collision.a);
+    return other === undefined ? [] : [{ collision, other }];
+  });
+}
+
+const COLLISION_RANK: Record<Tier, number> = { direct: 0, potential: 1, reachable: 2 };
+
+/** The text of a badge: the tier, then `via hub` when the collision exists only through a collapsed hub. */
+export const badgeText = (c: TeamCollision): string => (c.via_hub ? `${c.tier} via hub` : c.tier);
+
+/** The accessible name of a tier badge: the tier is in words, never only in a color. */
+export const badgeName = (c: TeamCollision, otherRef: string): string =>
+  `${c.tier} collision with ${otherRef}${c.via_hub ? ", only through a hub" : ""}`;
+
+/** Up to 3 shared node names (the server's `names`, cleaned of hidden characters), then `and <n> more`. */
+export function sharedText(c: TeamCollision): { names: string[]; more: number } {
+  const names = c.names.slice(0, 3);
+  return { names, more: Math.max(0, c.nodes_total - names.length) };
+}
+
+/** The same as one line: `Shared: a, b, c and 2 more`. */
+export function sharedLine(c: TeamCollision): string {
+  const { names, more } = sharedText(c);
+  return `Shared: ${names.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+}
+
+/** What a collision row says, in one line: `potential with feat/x by ana. Shared: slugify`. */
+export const collisionLine = (c: TeamCollision, other: TeamChangeSet): string =>
+  `${badgeText(c)} with ${other.head_ref} by ${other.owner}. ${sharedLine(c)}`;
+
+/** One pin on the map: a tile that is the first changed tile of one side of one or more collisions. */
+export interface CollisionPin {
+  /** The id of the map tile the pin sits on (a file or symbol id, else the workspace id). */
+  id: string;
+  /** How many collisions have a side whose first changed tile this is. */
+  count: number;
+  /** The strongest tier among them. */
+  tier: Tier;
+  /** The change sets on either side of those collisions. */
+  sets: string[];
+}
+
+/**
+ * The pins of the collisions. A pin sits on the first changed tile of each side of a collision (the first of the change
+ * set's sorted changed nodes that the map has a tile for, its file's tile when only the file is there, else its first
+ * workspace); both sides on one tile make one pin for that collision, and several collisions on a tile add up to one pin.
+ * A collision shows when either side is in `visible` (the ticked people); picking a change set does not take any away.
+ */
+export function collisionPins(
+  data: TeamLayerData | null,
+  visible: ReadonlySet<string>,
+  known: (id: string) => boolean,
+): CollisionPin[] {
+  if (!data) return [];
+  const byId = new Map(data.change_sets.map((c) => [c.id, c]));
+  const firstTile = (cs: TeamChangeSet): string | undefined => {
+    for (const id of cs.nodes) {
+      if (known(id)) return id;
+      const file = fileIdOfSymId(id);
+      if (file !== undefined && known(file)) return file;
+    }
+    return cs.map_nodes.find((ws) => known(ws));
+  };
+  const out = new Map<string, CollisionPin>();
+  for (const c of data.collisions ?? []) {
+    if (!visible.has(c.a) && !visible.has(c.b)) continue;
+    const a = byId.get(c.a);
+    const b = byId.get(c.b);
+    if (!a || !b) continue;
+    for (const id of new Set([firstTile(a), firstTile(b)])) {
+      if (id === undefined) continue;
+      const prev = out.get(id);
+      out.set(id, {
+        id,
+        count: (prev?.count ?? 0) + 1,
+        tier: prev && COLLISION_RANK[prev.tier] < COLLISION_RANK[c.tier] ? prev.tier : c.tier,
+        sets: [...new Set([...(prev?.sets ?? []), c.a, c.b])],
+      });
+    }
+  }
+  return [...out.values()].sort((x, y) => (x.id < y.id ? -1 : 1));
 }

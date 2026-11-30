@@ -153,6 +153,8 @@ export interface TeamChangeSet {
   state: "proposed" | "in_progress" | "in_review" | "merged";
   /** A GitHub login. */
   owner: string;
+  /** The head branch name (for a pull request, the pull request's head branch). Untrusted text. */
+  head_ref: string;
   title?: string;
   pr?: number;
   /** The changed symbol and file ids, at most 200, sorted. */
@@ -172,12 +174,29 @@ export interface TeamChangeSet {
   direct_uses: { id: string; changed: string[] }[];
 }
 
+/** Two open change sets that collide (`Collision` of `@gantry/protocol`, spec section 7). Warns only. */
+export interface TeamCollision {
+  /** Change set ids, `a` below `b`. */
+  a: string;
+  b: string;
+  tier: "direct" | "potential" | "reachable";
+  /** At most 5 node ids, sorted. */
+  nodes: string[];
+  /** The name of each id of `nodes`, same order, as it is shown (a symbol's name, a file's last path segment): text from outside, cut to 60 characters. */
+  names: string[];
+  nodes_total: number;
+  /** `true` when present: all the evidence at `tier` came through a collapsed hub. */
+  via_hub?: boolean;
+}
+
 /** `GET /api/team/layer`: the open change sets in the local team cache. Nothing here comes from a request to a team server. */
 export interface TeamLayerResponse {
   available: boolean;
   /** Seconds since the last pull, or null with no cache. */
   age_s: number | null;
   change_sets: TeamChangeSet[];
+  /** The collisions among the open change sets, as `collisions(readChangeSetsFull(cache))` computes them: sorted by tier, then `a`, then `b`. */
+  collisions: TeamCollision[];
   /** The owners, sorted and unique. */
   people: string[];
 }

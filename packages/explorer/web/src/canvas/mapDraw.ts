@@ -2,6 +2,7 @@
 // and the links of the selected cell. Everything is drawn on one 2D canvas; cells smaller than two pixels and
 // cells outside the viewport are skipped, which keeps 30k-function maps smooth.
 
+import { Alert02Icon } from "@hugeicons/core-free-icons";
 import { drawBadgeMarks, m2Spec } from "../badges.ts";
 import { isRootWorkspaceId } from "../ids.ts";
 import { decollideMarkers } from "../rankedFiles/markers.ts";
@@ -84,6 +85,33 @@ export interface DrawEnv {
    * (the owners' initials and the count). `progress(index)` is how far the appearance of the marker on that tree index has run (0 to 1).
    */
   team?: { markers: TeamAreaMarker[]; progress(index: number): number } | null;
+  /**
+   * Team layer: a collision pin (a warning icon and the count) on the tile that is the first changed tile of one side
+   * of a collision. `progress(index)` is how far its appearance has run (0 to 1) and `pulse(index)` the scale of its
+   * one pulse when its change set was picked (1 when none is running).
+   */
+  pins?: {
+    pins: CollisionPinMark[];
+    progress(index: number): number;
+    pulse(index: number): number;
+  } | null;
+}
+
+/** One collision pin: `index` is the tile's tree index. */
+export interface CollisionPinMark {
+  index: number;
+  count: number;
+  tier: "direct" | "potential" | "reachable";
+  /** The change sets on either side of the collisions the pin stands for. */
+  sets: string[];
+}
+
+/** A collision pin as drawn, in screen px (test hook). */
+export interface CollisionPinDrawn extends CollisionPinMark {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 /** One workspace's Team marker: `index` is the workspace's tree index. */
@@ -191,6 +219,8 @@ export interface DrawResult {
   review?: ReviewDrawn;
   /** The Team markers that were drawn. */
   teamMarkers: TeamMarkerDrawn[];
+  /** The collision pins that were drawn. */
+  pins: CollisionPinDrawn[];
 }
 
 export { FONT };
@@ -400,6 +430,7 @@ export function drawMap(env: DrawEnv): DrawResult {
     markers: [],
     badged: [],
     teamMarkers: [],
+    pins: [],
   };
   ctx.clearRect(0, 0, w, h);
   ctx.textBaseline = "top";
@@ -895,6 +926,7 @@ export function drawMap(env: DrawEnv): DrawResult {
   }
   // Team markers sit on top of the titles, in the top-right corner of their boxes.
   drawTeamMarkers(env, result);
+  drawCollisionPins(env, result);
   ctx.globalAlpha = 1;
   return result;
 }
@@ -1040,6 +1072,91 @@ function drawTeamMarkers(env: DrawEnv, result: DrawResult): void {
     ctx.restore();
     result.teamMarkers.push({ index: m.index, count: m.count, owners: m.owners, x, y, w, h });
   });
+  ctx.globalAlpha = 1;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+}
+
+const PIN_H = 22;
+
+/**
+ * Collision pins: a warning icon and the number of collisions on the tile that is the first changed tile of one side of
+ * them, at the tile's top-right corner (else another corner, else the middle, when the corner is taken by a Team marker
+ * or another pin). The tier shows in the pin's fill and border (a solid, a lighter and a dashed border) and in the panel's
+ * badges, which name it in words. A pin appears with a fade and scale and pulses once when its change set is picked.
+ */
+function drawCollisionPins(env: DrawEnv, result: DrawResult): void {
+  const pins = env.pins;
+  if (!pins || pins.pins.length === 0) return;
+  const { ctx, scene, geo, cam, theme, w, h } = env;
+  // The review's own colors, read from the theme's CSS variables (`--rv-affected`, `--rv-signature`).
+  const ink = { tier: theme.affected ?? "#8b5cf6", icon: theme.signature ?? "#c2255c" };
+  const taken: Rect[] = result.teamMarkers.map((m) => ({ x: m.x, y: m.y, w: m.w, h: m.h }));
+  const icon =
+    typeof Path2D === "undefined"
+      ? []
+      : Alert02Icon.map(([, attrs]) => new Path2D(String((attrs as { d?: string }).d ?? "")));
+  ctx.font = `700 12px ${FONT}`;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  for (const pin of pins.pins) {
+    if (pin.index >= scene.tree.nodes.length) continue;
+    const p = Math.max(0, Math.min(1, pins.progress(pin.index)));
+    if (p <= 0) continue;
+    const rect = screenRectOf(scene, geo, cam, pin.index);
+    if (rect.x > w || rect.y > h || rect.x + rect.w < 0 || rect.y + rect.h < 0) continue;
+    const label = String(pin.count);
+    const textW = ctx.measureText(label).width;
+    const pw = 6 + 12 + 4 + textW + 8;
+    const corners: [number, number][] = [
+      [rect.x + rect.w - 8 - pw, rect.y + 8],
+      [rect.x + 8, rect.y + 8],
+      [rect.x + rect.w - 8 - pw, rect.y + rect.h - 8 - PIN_H],
+      [rect.x + 8, rect.y + rect.h - 8 - PIN_H],
+    ];
+    const roomy = rect.w >= pw + 16 && rect.h >= PIN_H + 16;
+    const free = (x: number, y: number) => !taken.some((t) => overlaps({ x, y, w: pw, h: PIN_H }, t, 2));
+    // The corners of a roomy tile, then its middle (a tile too small for a corner only has its middle). With no free
+    // spot the pin is left out: the panel's badges still say it.
+    const middle: [number, number] = [rect.x + rect.w / 2 - pw / 2, rect.y + rect.h / 2 - PIN_H / 2];
+    const spot = (roomy ? [...corners, middle] : [middle]).find(([x, y]) => free(x, y));
+    if (spot === undefined) continue;
+    const [x, y] = spot;
+    taken.push({ x, y, w: pw, h: PIN_H });
+    const scale = (0.8 + 0.2 * p) * pins.pulse(pin.index);
+    ctx.save();
+    ctx.globalAlpha = p;
+    ctx.translate(x + pw / 2, y + PIN_H / 2);
+    ctx.scale(scale, scale);
+    ctx.translate(-(x + pw / 2), -(y + PIN_H / 2));
+    roundRect(ctx, x, y, pw, PIN_H, PIN_H / 2);
+    ctx.fillStyle =
+      pin.tier === "direct"
+        ? mix(ink.tier, theme.surface, 0.22)
+        : pin.tier === "potential"
+          ? mix(ink.tier, theme.surface, 0.1)
+          : theme.surface;
+    ctx.fill();
+    ctx.lineWidth = pin.tier === "direct" ? 1.5 : 1;
+    ctx.strokeStyle = pin.tier === "potential" ? mix(ink.tier, theme.surface, 0.55) : ink.tier;
+    ctx.setLineDash(pin.tier === "reachable" ? [3, 2] : []);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // The warning icon of the Hugeicons free set, drawn from its own path data (24 x 24, stroked).
+    ctx.save();
+    ctx.translate(x + 6, y + (PIN_H - 12) / 2);
+    ctx.scale(12 / 24, 12 / 24);
+    ctx.strokeStyle = ink.icon;
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    for (const path of icon) ctx.stroke(path);
+    ctx.restore();
+    ctx.fillStyle = theme.text;
+    ctx.fillText(label, x + 6 + 12 + 4, y + PIN_H / 2 + 0.5);
+    ctx.restore();
+    result.pins.push({ ...pin, x, y, w: pw, h: PIN_H });
+  }
   ctx.globalAlpha = 1;
   ctx.textAlign = "left";
   ctx.textBaseline = "top";

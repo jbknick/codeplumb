@@ -2,15 +2,19 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   cacheAgeSeconds,
+  collisions,
   defaultViewId,
   fileIdOfSymId,
+  fullChangeSets,
   GantryError,
   isFileId,
   isSymId,
   mergedGroups,
   mergedViews,
+  nameOfSymId,
   type OverlayState,
   openTeamCache,
+  pathOfFileId,
   publishGroup,
   publishView,
   pullTeamCache,
@@ -21,6 +25,7 @@ import {
   teamClient,
   unpublishGroup,
   unpublishView,
+  untrustedText,
 } from "@gantry/core";
 import { HttpError } from "./errors.js";
 import type { ApiContext, TeamChangeSet, TeamLayerResponse, TeamViewsResponse } from "./types.js";
@@ -29,7 +34,19 @@ import type { ApiContext, TeamChangeSet, TeamLayerResponse, TeamViewsResponse } 
 export const TEAM_NODES_CAP = 200;
 export const TEAM_RADIUS_CAP = 500;
 
-const EMPTY: TeamLayerResponse = { available: false, age_s: null, change_sets: [], people: [] };
+/** The name a collision's node id is shown by: a symbol's name, a file's last path segment, else the id; text from outside. */
+function nodeName(id: string): string {
+  const name = isFileId(id) ? pathOfFileId(id).split("/").at(-1) : isSymId(id) ? nameOfSymId(id) : undefined;
+  return untrustedText(name ?? id, 60);
+}
+
+const EMPTY: TeamLayerResponse = {
+  available: false,
+  age_s: null,
+  change_sets: [],
+  collisions: [],
+  people: [],
+};
 
 /** The workspace of a changed node (a file's, or its symbol's file's), or undefined when the index does not know it. */
 function workspaceOfNode(store: Store, id: string): string | undefined {
@@ -91,7 +108,8 @@ export function teamLayer(ctx: ApiContext): TeamLayerResponse {
       if (!workspaceCache.has(id)) workspaceCache.set(id, workspaceOfNode(ctx.store, id));
       return workspaceCache.get(id);
     };
-    const change_sets: TeamChangeSet[] = readChangeSetDetails(cache).map((cs) => {
+    const details = readChangeSetDetails(cache);
+    const change_sets: TeamChangeSet[] = details.map((cs) => {
       const mapNodes = new Set<string>();
       for (const id of cs.nodes) {
         const ws = workspaceOf(id);
@@ -101,7 +119,8 @@ export function teamLayer(ctx: ApiContext): TeamLayerResponse {
         id: cs.id,
         source: cs.source,
         state: cs.state,
-        owner: cs.owner,
+        owner: untrustedText(cs.owner, 100),
+        head_ref: untrustedText(cs.head_ref, 100),
         ...(cs.title === undefined ? {} : { title: cs.title }),
         ...(cs.pr === undefined ? {} : { pr: cs.pr }),
         nodes: cs.nodes.slice(0, TEAM_NODES_CAP),
@@ -116,6 +135,8 @@ export function teamLayer(ctx: ApiContext): TeamLayerResponse {
       available: true,
       age_s: cacheAgeSeconds(cache) ?? null,
       change_sets,
+      // Computed here from the cache, never by a server: a pure function of the change sets the cache holds.
+      collisions: collisions(fullChangeSets(details)).map((c) => ({ ...c, names: c.nodes.map(nodeName) })),
       people: [...new Set(change_sets.map((c) => c.owner))].sort(),
     };
   } finally {

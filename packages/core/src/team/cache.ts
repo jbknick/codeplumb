@@ -649,12 +649,12 @@ export function readCacheRepo(cache: TeamCache | undefined): string | undefined 
 const byCode = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
- * Every cached change set as a schema-valid `ChangeSet`, sorted by id, with `nodes` sorted and `radius` sorted by hop
- * and then id. A row that does not pass `ChangeSetSchema` is left out. Empty when there is no cache.
+ * `details` as schema-valid `ChangeSet`s, in the order given, with `nodes` sorted and `radius` sorted by hop and then
+ * id. A row that does not pass `ChangeSetSchema` is left out.
  */
-export function readChangeSetsFull(cache: TeamCache | undefined): ChangeSet[] {
+export function fullChangeSets(details: readonly TeamChangeSetDetail[]): ChangeSet[] {
   const out: ChangeSet[] = [];
-  for (const cs of readChangeSetDetails(cache)) {
+  for (const cs of details) {
     const parsed = ChangeSetSchema.safeParse({
       ...cs,
       nodes: [...cs.nodes].sort(byCode),
@@ -663,4 +663,12 @@ export function readChangeSetsFull(cache: TeamCache | undefined): ChangeSet[] {
     if (parsed.success) out.push(parsed.data);
   }
   return out;
+}
+
+/**
+ * Every cached change set as a schema-valid `ChangeSet`, sorted by id, with `nodes` sorted and `radius` sorted by hop
+ * and then id. A row that does not pass `ChangeSetSchema` is left out. Empty when there is no cache.
+ */
+export function readChangeSetsFull(cache: TeamCache | undefined): ChangeSet[] {
+  return fullChangeSets(readChangeSetDetails(cache));
 }

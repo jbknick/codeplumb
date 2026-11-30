@@ -244,7 +244,7 @@ describe("Team toggle after the data changes under it", () => {
     });
     return { calls, set: (next: TeamLayerData) => (answer = next) };
   }
-  const none: TeamLayerData = { available: false, age_s: null, change_sets: [], people: [] };
+  const none: TeamLayerData = { available: false, age_s: null, change_sets: [], collisions: [], people: [] };
 
   afterEach(() => refreshStore.reset());
 

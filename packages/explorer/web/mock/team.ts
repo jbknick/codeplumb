@@ -1,7 +1,7 @@
 // Mock Team layer: `#/project-map?scenario=team` serves three open pull requests by two invented people (ines and
 // tomas) on the mock's synthetic pnpm-turbo-like map. Titles, numbers and names are made up for the mock. Without the
 // scenario the mock answers like a repo with no team cache (`available: false`), so every other mock view is unchanged.
-import type { TeamChangeSet, TeamLayerData } from "../src/api.ts";
+import type { TeamChangeSet, TeamCollision, TeamLayerData } from "../src/api.ts";
 
 type Tier = TeamChangeSet["radius"][number]["tier"];
 
@@ -55,6 +55,7 @@ const SETS: TeamChangeSet[] = [
     source: "pr",
     state: "in_review",
     owner: "tomas",
+    head_ref: "feat/post-pages",
     title: "Cap listPosts to one page of rows",
     pr: 214,
     nodes: [ROUTER_FILE, createRouter, QUERIES_FILE, listPosts],
@@ -82,6 +83,7 @@ const SETS: TeamChangeSet[] = [
     source: "pr",
     state: "in_review",
     owner: "ines",
+    head_ref: "feat/slug-utils",
     title: "Fold the web slug copy into utils",
     pr: 221,
     nodes: [SLUG_FILE, slugify, DATE_FILE, formatDate],
@@ -104,6 +106,7 @@ const SETS: TeamChangeSet[] = [
     source: "pr",
     state: "proposed",
     owner: "ines",
+    head_ref: "feat/button-busy",
     title: "Show a busy state on Button while saving",
     pr: 226,
     nodes: [BUTTON_FILE, button, CARD_FILE, card],
@@ -119,13 +122,44 @@ const SETS: TeamChangeSet[] = [
   }),
 ];
 
+// The mock's collisions, as the explorer's server computes them from these change sets (no changed node is shared, so
+// none is `direct`): each pair has a changed node of one in the other's radius at hop 1 to 3 (`potential`).
+const COLLISIONS: TeamCollision[] = [
+  {
+    a: "cs:pr:acme/pnpm-turbo#214",
+    b: "cs:pr:acme/pnpm-turbo#221",
+    tier: "potential",
+    nodes: [createRouter],
+    names: ["createRouter"],
+    nodes_total: 1,
+  },
+  {
+    a: "cs:pr:acme/pnpm-turbo#214",
+    b: "cs:pr:acme/pnpm-turbo#226",
+    tier: "potential",
+    nodes: [card],
+    names: ["Card"],
+    nodes_total: 1,
+  },
+  {
+    a: "cs:pr:acme/pnpm-turbo#221",
+    b: "cs:pr:acme/pnpm-turbo#226",
+    tier: "potential",
+    nodes: [button],
+    names: ["Button"],
+    nodes_total: 1,
+  },
+];
+
 /** `/api/team/layer` for the mock: the three pull requests with `scenario=team`, else no cache. */
 export function mockTeamLayer(scenario: string | null): TeamLayerData {
-  if (scenario !== "team") return { available: false, age_s: null, change_sets: [], people: [] };
+  if (scenario !== "team")
+    return { available: false, age_s: null, change_sets: [], collisions: [], people: [] };
   return {
     available: true,
     age_s: 12 * 60,
     change_sets: SETS,
+    collisions: COLLISIONS,
     people: [...new Set(SETS.map((c) => c.owner))].sort(),
   };
 }

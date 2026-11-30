@@ -2,7 +2,7 @@
    explorer's theme tokens (styles.css) and the review's palette (review.css). */
 
 :root {
-  --team-panel-w: 340px;
+  --team-panel-w: 364px;
   --team-panel-gap: 12px;
 }
 
@@ -367,4 +367,146 @@
 }
 .team-legend .rv-line::after {
   border-left-color: var(--rv-modified);
+}
+
+/* ---- collisions: tier badges on the rows, and the picked change set's list ---- */
+.team-entry-ref {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+.team-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.team-badge-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.team-with {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+/* The review view's tier colors; the tier is always the badge's text, never the color alone. */
+.team-tier {
+  color: var(--text);
+  height: 19px;
+  padding-inline: 7px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.team-tier[data-tier="direct"] {
+  background: color-mix(in srgb, var(--rv-affected) 40%, var(--surface));
+  border-color: color-mix(in srgb, var(--rv-affected) 70%, var(--surface));
+}
+.team-tier[data-tier="potential"] {
+  background: color-mix(in srgb, var(--rv-affected) 17%, var(--surface));
+  border-color: color-mix(in srgb, var(--rv-affected) 40%, var(--surface));
+}
+.team-tier[data-tier="reachable"] {
+  background: color-mix(in srgb, var(--rv-faded) 50%, var(--surface));
+  border: 1px dashed var(--rv-affected);
+}
+.team-collapsible {
+  display: flex;
+  flex-direction: column;
+}
+.team-coll-head {
+  margin: 0;
+}
+.team-coll-trigger {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.team-coll-trigger:focus-visible,
+.team-coll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.team-coll-trigger svg {
+  transition: rotate 0.2s cubic-bezier(0.23, 1, 0.32, 1);
+}
+.team-coll-trigger[data-panel-open] svg {
+  rotate: 180deg;
+}
+.team-coll-panel {
+  overflow: hidden;
+  height: var(--collapsible-panel-height);
+  transition: height 0.2s cubic-bezier(0.23, 1, 0.32, 1);
+}
+.team-coll-panel[data-starting-style],
+.team-coll-panel[data-ending-style] {
+  height: 0;
+}
+.team-coll-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 2px 0 4px;
+  list-style: none;
+}
+.team-coll {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.team-coll:hover {
+  background: var(--surface-2);
+}
+.team-coll-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 2px;
+}
+.team-coll code {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+.team-coll-shared {
+  color: var(--muted);
+  font-size: 12px;
+}
+.team-coll-shared code {
+  font-weight: 500;
+}
+.team-quiet {
+  margin: 0;
+  padding: 4px 6px 8px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+/* Reduced motion: the badges, the chevron and the list come and go without a transition. */
+@media (prefers-reduced-motion: reduce) {
+  .team-tier,
+  .team-coll-trigger svg,
+  .team-coll-panel {
+    transition: none;
+  }
 }

@@ -409,6 +409,55 @@ describe("the large mock, drawn at the fit zoom of a 1180 x 812 canvas", () => {
   });
 });
 
+describe("collision pins", () => {
+  async function drawn(progress: number, pulse: number) {
+    const { scene, geo } = await laidOut();
+    const b = geo.bounds;
+    const scale = Math.min(1100 / (b.w + 6), 780 / (b.h + 6));
+    const cam = { scale, tx: 20 - b.x * scale, ty: 20 - b.y * scale };
+    const leaf = scene.tree.nodes.findIndex((n) => n.kind === "file");
+    expect(leaf).toBeGreaterThan(-1);
+    const result = drawMap({
+      ctx: stubContext(),
+      w: 1180,
+      h: 812,
+      scene,
+      geo,
+      theme: readTheme(null),
+      cam,
+      selected: null,
+      hovered: null,
+      highlightWs: null,
+      showDeclared: false,
+      bright: null,
+      links: [],
+      hoverEdge: null,
+      pins: {
+        pins: [{ index: leaf, count: 2, tier: "direct", sets: ["a", "b"] }],
+        progress: () => progress,
+        pulse: () => pulse,
+      },
+    });
+    return { result, rect: screenRectOf(scene, geo, cam, leaf) };
+  }
+
+  it("draws one pin on the tile, inside it, with its count and tier", async () => {
+    const { result, rect } = await drawn(1, 1);
+    expect(result.pins).toHaveLength(1);
+    const pin = result.pins[0];
+    expect(pin).toMatchObject({ count: 2, tier: "direct" });
+    // Roomy tile: at its top-right corner; a tile too small for a pin has it on its middle.
+    const cx = (pin?.x ?? 0) + (pin?.w ?? 0) / 2;
+    const cy = (pin?.y ?? 0) + (pin?.h ?? 0) / 2;
+    expect(Math.abs(cx - (rect.x + rect.w / 2)) <= rect.w / 2 + (pin?.w ?? 0)).toBe(true);
+    expect(Math.abs(cy - (rect.y + rect.h / 2)) <= rect.h / 2 + (pin?.h ?? 0)).toBe(true);
+  });
+
+  it("draws nothing before it has begun to appear", async () => {
+    expect((await drawn(0, 1)).result.pins).toHaveLength(0);
+  });
+});
+
 describe("the review layer (#173)", () => {
   it("paints potential lines dashed and faint, under the solid direct ones, and names affected cells", async () => {
     const q = new URLSearchParams({ filters: JSON.stringify({ range: "main...feature" }), level: "files" });
