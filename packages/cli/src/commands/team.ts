@@ -20,6 +20,7 @@ import {
 import type { Command } from "commander";
 import { EXIT_ERROR, EXIT_OK, fail, resolveCliPaths, writeStdout } from "./shared.js";
 import { teamBoundaries } from "./team-boundaries.js";
+import { teamCollisions } from "./team-collisions.js";
 import { type PublishKind, teamPublish } from "./team-publish.js";
 
 /** Everything a team command needs from outside, so a test can run it against the fake server with no process. */
@@ -422,6 +423,45 @@ export function registerTeam(program: Command): void {
           ...(opts.json === true ? { json: true } : {}),
         }),
       )(),
+    );
+
+  team
+    .command("collisions")
+    .description(
+      "List the open change sets that collide with a pull request (its own change set, built here, against the team's pull)",
+    )
+    .requiredOption("--base <sha>", "the base of the pull request")
+    .requiredOption("--head <sha>", "the head of the pull request")
+    .requiredOption("--pr <n>", "the pull request number")
+    .requiredOption("--owner <login>", "the pull request's author")
+    .requiredOption("--head-ref <name>", "the pull request's head branch")
+    .requiredOption("--base-branch <name>", "the branch it targets")
+    .option("--json", "print { collisions } as JSON")
+    .action(
+      (opts: {
+        base: string;
+        head: string;
+        pr: string;
+        owner: string;
+        headRef: string;
+        baseBranch: string;
+        json?: boolean;
+      }) =>
+        run((ctx) => {
+          if (!/^[1-9]\d{0,8}$/.test(opts.pr)) {
+            ctx.err("--pr must be a pull request number\n");
+            return Promise.resolve(2);
+          }
+          return teamCollisions(ctx, {
+            base: opts.base,
+            head: opts.head,
+            pr: Number(opts.pr),
+            owner: opts.owner,
+            headRef: opts.headRef,
+            baseBranch: opts.baseBranch,
+            ...(opts.json === true ? { json: true } : {}),
+          });
+        })(),
     );
 
   team

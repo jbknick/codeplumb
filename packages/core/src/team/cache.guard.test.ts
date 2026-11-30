@@ -63,12 +63,13 @@ describe("no hook reaches the network through the team cache", () => {
     });
   }
 
-  it("only the cache itself, the MCP server, gantry team and the explorer's publish routes call pullTeamCache", () => {
+  it("only the cache itself, the MCP server, gantry team, gantry team collisions and the explorer's publish routes call pullTeamCache", () => {
     const callers = all
       .filter((f) => /\bpullTeamCache\b/.test(readFileSync(f, "utf8")))
       .map(rel)
       .sort();
     expect(callers).toEqual([
+      join("cli", "src", "commands", "team-collisions.ts"),
       join("cli", "src", "commands", "team-publish.ts"),
       join("cli", "src", "commands", "team.ts"),
       join("core", "src", "team", "cache.ts"),
@@ -297,7 +298,7 @@ describe("the hooks' import graph", () => {
     ]);
   });
 
-  it("only resolve.ts, gantry upload and gantry team boundaries mention resolveTeamTarget, and only main.ts registers the command", () => {
+  it("only resolve.ts, gantry upload, gantry team boundaries and gantry team collisions mention resolveTeamTarget, and only main.ts registers the command", () => {
     const mentions = (name: RegExp): string[] =>
       all
         .filter((f) => name.test(readFileSync(f, "utf8")))
@@ -305,6 +306,7 @@ describe("the hooks' import graph", () => {
         .sort();
     expect(mentions(/\bresolveTeamTarget\b/)).toEqual([
       join("cli", "src", "commands", "team-boundaries.ts"),
+      join("cli", "src", "commands", "team-collisions.ts"),
       join("cli", "src", "commands", "upload.ts"),
       join("core", "src", "team", "descriptionSync.ts"),
       join("core", "src", "team", "resolve.ts"),

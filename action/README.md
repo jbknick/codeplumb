@@ -144,6 +144,18 @@ With the same three inputs (`team-server`, `team-org`, `team-token`), the commen
 - A group name is shown as plain code, so a name cannot add a link, a mention or HTML to the comment. When the comment would be too long, this section goes before `Crossings` does.
 - The release you install must include the `gantry team boundaries` command; with an older release the step logs the warning above and the section is left out.
 
+## Open changes that touch the same code
+
+With the same three inputs, the comment gains one line, between `Team boundaries` and `Consumers`, when other open changes of your team touch the same code as the pull request:
+
+> 2 other open changes touch the same code as this pull request. Run `gantry changes pr:142` or call the `gantry_changes` tool with `pr:142` to see them.
+
+- It says a number and where to look, and nothing else: no change, author, function or branch is named in the comment. `gantry changes pr:<number>` in a terminal, or the `gantry_changes` tool with the same target in an agent, lists them from any checkout.
+- The number counts the open changes (pull requests, pushed branches and agent sessions) that change a function or file this pull request also changes, yours included. Changes that only use the same code from the outside are not counted.
+- No such change, no line: the comment is exactly what it was. The same holds without the three inputs, for a pull request from a fork, and when the server cannot be reached (the log has one `gantry-action: team collisions unavailable: <reason>` line). It never fails the job.
+- The release you install must include the `gantry team collisions` command; with an older release the line is left out.
+- When the comment would be too long, this line goes before `Team boundaries` and `Crossings` do.
+
 ## Making boundaries a required check
 
 Boundaries warn by default. A team can set a repository's boundary mode to `check` on its server. Then, when the three team inputs are set and the pull request is not from a fork, the job fails when the pull request crosses a team boundary, so the repository's branch protection can require it. The mode is stored on the server and read from the same request that fetches the team's groups; the Action decides nothing itself. Nothing changes for a repository left on `warn`.

@@ -85,6 +85,9 @@ describe("help", () => {
         boundaries [options]         List the edges of the changed functions and files
                                      that break a team group's mayUse (read from the
                                      team server)
+        collisions [options]         List the open change sets that collide with a
+                                     pull request (its own change set, built here,
+                                     against the team's pull)
         sync-descriptions [options]  Fill in the descriptions the team already has for
                                      functions this machine has none for
         publish                      Send a local view or group to the team

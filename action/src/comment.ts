@@ -40,6 +40,18 @@ export interface CrossingFinding {
   team?: true;
 }
 
+/**
+ * One collision of `gantry team collisions --json` (the fields of the protocol's `Collision` that the Action reads).
+ * Everything but `tier` is data from the server and is never printed: the comment says a number only.
+ */
+export interface CollisionFinding {
+  a: string;
+  b: string;
+  tier: "direct" | "potential" | "reachable";
+  nodes: string[];
+  nodes_total: number;
+}
+
 export interface CommentInput {
   review: ReviewJson;
   /** Null when the duplicate check could not run; `duplicatesError` then says why. */
@@ -58,6 +70,11 @@ export interface CommentInput {
    * what it always was (warn).
    */
   boundaryCheck?: "passed" | "failed";
+  /**
+   * The collisions of this pull request with the other open change sets, all tiers, and the pull request's own number
+   * (from the event). Only the `direct` ones are counted, in one neutral line; absent or none direct: no line.
+   */
+  collisions?: { list: CollisionFinding[]; pr: number } | null;
 }
 
 /** Caps per list; the rest is counted ("and N more"), never listed. */
@@ -270,6 +287,21 @@ function teamBoundariesSection(input: CommentInput): string {
   return `${lines.join("\n").trimEnd()}\n`;
 }
 
+/**
+ * The one line that says how many other open changes touch the same code as this pull request and where to look.
+ * It counts the collisions of tier `direct` (one pair is one other change; one's own count) and names nothing from the
+ * server: the only values in it are the count and the pull request's own number. Empty when there are none.
+ */
+export function collisionCountLine(list: CollisionFinding[] | null | undefined, pr: number): string {
+  const n = (list ?? []).filter((c) => c.tier === "direct").length;
+  if (n === 0) return "";
+  const opening =
+    n === 1
+      ? "1 other open change touches the same code as this pull request."
+      : `${n} other open changes touch the same code as this pull request.`;
+  return `${opening} Run \`gantry changes pr:${pr}\` or call the \`gantry_changes\` tool with \`pr:${pr}\` to see ${n === 1 ? "it" : "them"}.\n`;
+}
+
 /** Untrusted text as plain text for the job summary: cleaned, cut, and every Markdown character escaped. */
 function plainText(text: string, max: number): string {
   const t = sanitize(text, max).replace(/[\\`*_[\]<>&#|~!]/g, "\\$&");
@@ -381,9 +413,9 @@ export const FAILURE_MAX = 200;
 const OMITTED = "\n_Part of this comment was left out to stay under GitHub's comment size limit._\n";
 
 /**
- * The comment body: a hidden marker, then risk, duplicates, changed symbols, crossings, team boundaries, consumers, notes and a footer.
+ * The comment body: a hidden marker, then risk, duplicates, changed symbols, crossings, team boundaries, the collision count line, consumers, notes and a footer.
  * Never longer than `MAX_BODY` characters: when the sections together are too long, the least important are dropped
- * first (consumers, notes, team boundaries, crossings, then the changed-symbol table) and a last resort cuts the text.
+ * first (consumers, notes, the collision count line, team boundaries, crossings, then the changed-symbol table) and a last resort cuts the text.
  */
 export function buildComment(input: CommentInput, limit = MAX_BODY): string {
   const sections = {
@@ -392,6 +424,7 @@ export function buildComment(input: CommentInput, limit = MAX_BODY): string {
     changed: changedSection(input.review),
     crossings: crossingsSection(input.review),
     teamBoundaries: teamBoundariesSection(input),
+    collisions: input.collisions ? collisionCountLine(input.collisions.list, input.collisions.pr) : "",
     consumers: consumersSection(input.review),
     notes: notesSection(input),
     footer: footerSection(input),
@@ -402,11 +435,12 @@ export function buildComment(input: CommentInput, limit = MAX_BODY): string {
     "changed",
     "crossings",
     "teamBoundaries",
+    "collisions",
     "consumers",
     "notes",
     "footer",
   ] as const;
-  const dropOrder = ["consumers", "notes", "teamBoundaries", "crossings", "changed"] as const;
+  const dropOrder = ["consumers", "notes", "collisions", "teamBoundaries", "crossings", "changed"] as const;
   const join = (): string =>
     order
       .map((k) => sections[k])

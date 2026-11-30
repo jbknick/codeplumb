@@ -1,0 +1,109 @@
+import fs from "node:fs";
+import {
+  buildChangeSet,
+  collisions,
+  GantryError,
+  loadConfig,
+  openStore,
+  openTeamCache,
+  pullTeamCache,
+  readChangeSetsFull,
+  resetStaleStore,
+  resolveTeamTarget,
+} from "@gantry/core";
+import type { Collision } from "@gantry/protocol";
+import { EXIT_ERROR, EXIT_OK } from "./shared.js";
+import type { TeamContext } from "./team.js";
+
+/** What `gantry team collisions --json` prints: every collision of this pull request, all tiers, `a` below `b`. */
+export interface TeamCollisionsResult {
+  collisions: Collision[];
+}
+
+/** The limit for the pull, every page included (spec section 11). */
+const PULL_TIMEOUT_MS = 5000;
+
+const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
+
+/**
+ * `gantry team collisions --base <sha> --head <sha> --pr <n> --owner <login> --head-ref <name> --base-branch <name>
+ * [--json]` (spec sections 10, 11 and 14). Builds the pull request's own change set from the index as it is (the head
+ * checkout, indexed by the caller), pulls the repo's other change sets from the team server (one pull, 5 seconds, into
+ * the team cache), and computes `collisions` for the pull request against all of them. The pull's copy of this pull
+ * request, if any, is dropped by id first. It is the one place the Action gets collisions from, and it only warns: exit
+ * 0 with or without collisions, 1 when no team is linked, the pull fails or times out, or the index or the diff cannot
+ * be read. The token is never printed.
+ */
+export async function teamCollisions(
+  ctx: TeamContext,
+  opts: {
+    base: string;
+    head: string;
+    pr: number;
+    owner: string;
+    headRef: string;
+    baseBranch: string;
+    json?: boolean;
+  },
+): Promise<number> {
+  const config = loadConfig(ctx.paths);
+  const target = resolveTeamTarget(ctx.paths, config, ctx.env);
+  if (target === null || target.token === null) {
+    ctx.err("not linked to a team\n");
+    return EXIT_ERROR;
+  }
+  try {
+    if (!fs.existsSync(ctx.paths.dbPath)) {
+      ctx.err("no index here: run gantry init first\n");
+      return EXIT_ERROR;
+    }
+    const pulled = await pullTeamCache(ctx.paths, target.config, {
+      env: ctx.env,
+      timeoutMs: PULL_TIMEOUT_MS,
+      ...(ctx.fetch === undefined ? {} : { fetch: ctx.fetch }),
+      ...(ctx.now === undefined ? {} : { now: ctx.now }),
+    });
+    if (pulled.status === "failed" || pulled.status === "skipped") {
+      throw new GantryError(
+        "team_unreachable",
+        pulled.error ?? "The team server could not be asked for the open change sets.",
+      );
+    }
+    const cache = openTeamCache(ctx.paths, { readonly: true });
+    const cached = readChangeSetsFull(cache);
+    cache?.close();
+
+    resetStaleStore(ctx.paths);
+    const store = openStore(ctx.paths.dbPath, { overlayPath: ctx.paths.overlayPath, repo: ctx.paths.repo });
+    let own: Awaited<ReturnType<typeof buildChangeSet>>["changeSet"];
+    try {
+      own = (
+        await buildChangeSet(store, ctx.paths, {
+          base: opts.base,
+          head: opts.head,
+          pr: opts.pr,
+          owner: opts.owner,
+          head_ref: opts.headRef,
+          base_branch: opts.baseBranch,
+        })
+      ).changeSet;
+    } finally {
+      store.close();
+    }
+
+    const others = cached.filter((c) => c.id !== own.id);
+    const found = collisions([...others, own], { only: own.id });
+    const result: TeamCollisionsResult = { collisions: found };
+    if (opts.json === true) ctx.out(`${JSON.stringify(result)}\n`);
+    else if (found.length === 0) ctx.out("No other open change collides with this pull request.\n");
+    else {
+      const direct = found.filter((c) => c.tier === "direct").length;
+      ctx.out(`${found.length} in total, ${direct} direct.\n`);
+    }
+    return EXIT_OK;
+  } catch (err) {
+    const text = err instanceof GantryError ? `${err.code}: ${err.message}` : (err as Error).message;
+    ctx.err(`${oneLine(text).split(target.token).join("***")}\n`);
+    return EXIT_ERROR;
+  }
+}

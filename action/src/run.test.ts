@@ -410,3 +410,273 @@ describe("the boundary check", () => {
     );
   });
 });
+
+// The count line of the comment (collisions with the other open change sets). The CLI is a stand-in here, answering
+// with what `gantry team collisions --json` prints for the Team layer fixture (the pull request whose head branch is
+// `feat/slug-cache`: one direct collision with `feat/slug-rename`, one potential with `feat/queries`); the real CLI is
+// in collisionsComment.e2e.test.ts.
+describe("collision count line in the pull request comment run", () => {
+  const FIXTURES = join(import.meta.dirname, "../../fixtures/team-changesets");
+  const readJson = <T>(file: string): T => JSON.parse(readFileSync(join(FIXTURES, file), "utf8")) as T;
+  const COLLISIONS = readJson<{ a: string; b: string; tier: string }[]>("expected-collisions.json");
+  const CHANGE_SETS =
+    readJson<{ id: string; head_ref: string; owner: string; title?: string; nodes: string[] }[]>(
+      "change-sets.json",
+    );
+  const GITHUB_TOKEN = "ghs_github-token-41b7";
+  const TEAM_TOKEN = "gct_team-token-9d2e";
+  const TEAM = {
+    GANTRY_TEAM_SERVER: "https://team.example.test",
+    GANTRY_TEAM_ORG: "acme",
+    GANTRY_TEAM_TOKEN: TEAM_TOKEN,
+  };
+  const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
+  const answer = (list: unknown[] = COLLISIONS) => ok(JSON.stringify({ collisions: list }));
+
+  const event = (headRepo = "octo/repo", number = 138) => ({
+    number,
+    pull_request: {
+      number,
+      base: { sha: "a".repeat(40), ref: "main", repo: { full_name: "octo/repo" } },
+      head: { sha: "b".repeat(40), ref: "feat/slug-cache", repo: { full_name: headRepo } },
+      user: { login: "ana" },
+    },
+  });
+
+  interface Call {
+    args: string[];
+    env: NodeJS.ProcessEnv | undefined;
+  }
+  /** A stand-in CLI: review and duplicates as canned JSON, `team boundaries` finds none, `team collisions` as given. */
+  function stub(collisionsAnswer: { code: number; stdout: string; stderr: string }): Exec & {
+    calls: Call[];
+  } {
+    const calls: Call[] = [];
+    const exec: Exec = async (file, args, _cwd, e) => {
+      calls.push({ args: [file, ...args], env: e });
+      if (file === "git") return ok("");
+      if (args[0] === "team" && args[1] === "collisions") return collisionsAnswer;
+      if (args[0] === "team") return ok(JSON.stringify({ crossings: [], total: 0 }));
+      if (args[0] === "review") return ok(JSON.stringify(sampleReview()));
+      return ok(JSON.stringify(sampleDuplicates()));
+    };
+    return Object.assign(exec, { calls });
+  }
+  const collisionCalls = (e: { calls: Call[] }): Call[] =>
+    e.calls.filter((c) => c.args[1] === "team" && c.args[2] === "collisions");
+  const gh = (): Record<string, string> => ({ GANTRY_TOKEN: GITHUB_TOKEN });
+  const start = async (): Promise<FakeGithub> => {
+    fake = await startFakeGithub({ token: GITHUB_TOKEN });
+    return fake;
+  };
+  const LINE =
+    "1 other open change touches the same code as this pull request. Run `gantry changes pr:138` or call the `gantry_changes` tool with `pr:138` to see it.";
+
+  it("(a) the comment of the pull request for feat/slug-cache holds the singular line, between Team boundaries and Consumers, and nothing else is changed", async () => {
+    const api = await start();
+    const plain = await run(env(api, event(), gh()), deps(stub(answer())));
+    const withTeam = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer())));
+    expect(plain.body).not.toContain("other open change");
+    expect(withTeam.body.split("\n").filter((l) => l.includes("other open change"))).toEqual([LINE]);
+    // The potential collision (feat/queries) is not counted. The line is the only difference from the comment without
+    // team values: it sits straight before the consumers, as a paragraph of its own.
+    expect(withTeam.body).toBe(plain.body.replace("### Consumers", `${LINE}\n\n### Consumers`));
+    expect(withTeam.collisions).toEqual(COLLISIONS);
+    expect(withTeam.comment).toBe("updated");
+  });
+
+  it("asks the CLI for this pull request's collisions with the numbers and branches of the event, the team token only in that child", async () => {
+    const api = await start();
+    const exec = stub(answer());
+    await run(env(api, event(), { ...gh(), ...TEAM }), deps(exec));
+    const calls = collisionCalls(exec);
+    expect(calls.map((c) => c.args)).toEqual([
+      [
+        "gantry",
+        "team",
+        "collisions",
+        "--base",
+        "a".repeat(40),
+        "--head",
+        "b".repeat(40),
+        "--pr=138",
+        "--owner=ana",
+        "--head-ref=feat/slug-cache",
+        "--base-branch=main",
+        "--json",
+      ],
+    ]);
+    const child = calls[0]?.env;
+    expect(child?.GANTRY_SERVER).toBe(TEAM.GANTRY_TEAM_SERVER);
+    expect(child?.GANTRY_ORG).toBe("acme");
+    expect(child?.GANTRY_TOKEN).toBe(TEAM_TOKEN);
+    expect(Object.keys(child ?? {}).filter((k) => k.startsWith("GANTRY_TEAM_"))).toEqual([]);
+    expect(JSON.stringify(child)).not.toContain(GITHUB_TOKEN);
+  });
+
+  it("gives the CLI the event's own commits, not a custom base or head input, and falls back to the inputs when the event has none", async () => {
+    const api = await start();
+    const range = (e: { calls: Call[] }): string[] => {
+      const args = collisionCalls(e)[0]?.args ?? [];
+      return [args[args.indexOf("--base") + 1] ?? "", args[args.indexOf("--head") + 1] ?? ""];
+    };
+    const custom = { GANTRY_BASE: "c".repeat(40), GANTRY_HEAD: "d".repeat(40) };
+    const exec = stub(answer());
+    await run(env(api, event(), { ...gh(), ...TEAM, ...custom }), deps(exec));
+    // The review uses the inputs; the pull request's own change set uses the range the upload step sends.
+    expect(exec.calls.find((c) => c.args[1] === "review")?.args[2]).toBe(
+      `${"c".repeat(40)}...${"d".repeat(40)}`,
+    );
+    expect(range(exec)).toEqual(["a".repeat(40), "b".repeat(40)]);
+
+    const bare = event();
+    const noShas = {
+      ...bare,
+      pull_request: {
+        ...bare.pull_request,
+        base: { ref: "main", repo: { full_name: "octo/repo" } },
+        head: { ref: "feat/slug-cache", repo: { full_name: "octo/repo" } },
+      },
+    };
+    const fallback = stub(answer());
+    await run(env(api, noShas, { ...gh(), ...TEAM, ...custom }), deps(fallback));
+    expect(range(fallback)).toEqual(["c".repeat(40), "d".repeat(40)]);
+  });
+
+  it("(b) a pull request with no direct collision has no line, and the comment is the one it was", async () => {
+    const api = await start();
+    const plain = await run(env(api, event(), gh()), deps(stub(answer())));
+    const potentialOnly = COLLISIONS.filter((c) => c.tier !== "direct");
+    const none = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer(potentialOnly))));
+    expect(none.body).toBe(plain.body);
+    expect(none.collisions).toEqual(potentialOnly);
+    const empty = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer([]))));
+    expect(empty.body).toBe(plain.body);
+  });
+
+  it("(c) a failing pull (the CLI exits 1, or prints no JSON) leaves no line, no warning and no failure", async () => {
+    const api = await start();
+    const plain = await run(env(api, event(), gh()), deps(stub(answer())));
+    for (const bad of [
+      { code: 1, stdout: "", stderr: `team_unreachable: The server answered 500 (${TEAM_TOKEN}).\n` },
+      ok("oops"),
+      ok("{}"),
+    ]) {
+      const logs: string[] = [];
+      const r = await run(env(api, event(), { ...gh(), ...TEAM }), {
+        ...deps(stub(bad)),
+        log: (l) => logs.push(l),
+      });
+      expect(r.body).toBe(plain.body);
+      expect(r.comment).not.toBe("summary");
+      expect(r.collisions).toEqual([]);
+      expect(r.boundaryCheck).toBe("off");
+      expect(logs.filter((l) => l.startsWith("::warning"))).toEqual([]);
+      expect(logs.some((l) => l.includes("team collisions unavailable"))).toBe(true);
+      expect(logs.join("\n")).not.toContain(TEAM_TOKEN);
+    }
+  });
+
+  it("(d) without the three team values there is no request and the comment is byte-identical", async () => {
+    const api = await start();
+    const exec = stub(answer());
+    const plain = await run(env(api, event(), gh()), deps(exec));
+    expect(collisionCalls(exec)).toEqual([]);
+    for (const missing of Object.keys(TEAM)) {
+      const some = await run(env(api, event(), { ...gh(), ...TEAM, [missing]: "" }), deps(exec));
+      expect(some.body, missing).toBe(plain.body);
+    }
+    expect(collisionCalls(exec)).toEqual([]);
+  });
+
+  it("(e) a pull request from a fork makes no request and has no line", async () => {
+    const api = await start();
+    const exec = stub(answer());
+    const r = await run(env(api, event("mallory/repo"), { ...gh(), ...TEAM }), deps(exec));
+    expect(collisionCalls(exec)).toEqual([]);
+    expect(r.body).not.toContain("other open change");
+    expect(r.collisions).toEqual([]);
+  });
+
+  it("asks nothing when the event does not name the head branch, base branch and author, or the number is not a pull request's", async () => {
+    const api = await start();
+    const exec = stub(answer());
+    const e = event();
+    const cases = [
+      { ...e, pull_request: { ...e.pull_request, head: { ...e.pull_request.head, ref: undefined } } },
+      { ...e, pull_request: { ...e.pull_request, base: { ...e.pull_request.base, ref: "" } } },
+      { ...e, pull_request: { ...e.pull_request, user: null } },
+      { pull_request: { ...e.pull_request, number: undefined } },
+    ];
+    for (const ev of cases) {
+      const r = await run(env(api, ev, { ...gh(), ...TEAM }), deps(exec));
+      expect(r.body).not.toContain("other open change");
+    }
+    expect(collisionCalls(exec)).toEqual([]);
+  });
+
+  it("(f) the team token never reaches the GitHub client: the fake API takes only the GitHub token, and sees nothing else", async () => {
+    const api = await start();
+    const r = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer())));
+    expect(r.comment).not.toBe("summary");
+    expect(api.calls.length).toBeGreaterThan(0);
+    expect(api.calls.every((c) => c.status < 400)).toBe(true);
+    expect(JSON.stringify([api.calls, api.comments])).not.toContain(TEAM_TOKEN);
+    // A run whose only token is the team's is refused by the fake API (401), so it cannot have been passed on.
+    const refused = await run(env(api, event(), { ...TEAM, GANTRY_TOKEN: TEAM_TOKEN }), deps(stub(answer())));
+    expect(refused.comment).toBe("summary");
+  });
+
+  it("(g) the comment holds no head branch, owner, title or node name from the fixture", async () => {
+    const api = await start();
+    const r = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer())));
+    const others = CHANGE_SETS.filter((c) => !c.id.endsWith("#138"));
+    for (const c of CHANGE_SETS) {
+      expect(r.body).not.toContain(c.head_ref);
+      expect(r.body).not.toContain(c.id);
+      if (c.title !== undefined) expect(r.body).not.toContain(c.title);
+      expect(r.body).not.toMatch(new RegExp(`\\b${c.owner}\\b`));
+    }
+    for (const n of others.flatMap((c) => c.nodes))
+      expect(r.body).not.toContain(n.slice(n.indexOf(":", 4) + 1));
+    expect(r.body).not.toMatch(/\bdirect collision|\bpotential collision|\bcollides\b/);
+  });
+
+  it("(h) the line names pr:138, and its count is the number of direct collisions the fixture has for that pull request", async () => {
+    const api = await start();
+    const r = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer())));
+    const line = r.body.split("\n").find((l) => l.includes("other open change"));
+    expect(line?.match(/pr:138/g)).toHaveLength(2);
+    // The Verify of the command and the tool (`gantry changes pr:138`) records the same number: the entries with
+    // `touches: "node"`, which are the direct pairs of the fixture's expected collisions for that pull request.
+    const direct = COLLISIONS.filter(
+      (c) => c.tier === "direct" && (c.a.endsWith("#138") || c.b.endsWith("#138")),
+    );
+    expect(direct).toHaveLength(1);
+    expect(line?.startsWith(`${direct.length} other open change touches`)).toBe(true);
+  });
+
+  it("counts every direct collision, the own ones among them, and keeps the whole list (all tiers) for the upload step", async () => {
+    const api = await start();
+    const more = [
+      ...COLLISIONS,
+      {
+        a: "cs:pr:fixture/pnpm-turbo#138",
+        b: "cs:pr:fixture/pnpm-turbo#150",
+        tier: "direct",
+        nodes: [],
+        nodes_total: 0,
+      },
+      {
+        a: "cs:pr:fixture/pnpm-turbo#138",
+        b: "cs:branch:fixture/pnpm-turbo:x",
+        tier: "reachable",
+        nodes: [],
+        nodes_total: 0,
+      },
+    ].map((c) => ({ nodes: [], nodes_total: 0, ...c }));
+    const r = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer(more))));
+    expect(r.body).toContain("2 other open changes touch the same code as this pull request.");
+    expect(r.collisions).toHaveLength(4);
+  });
+});

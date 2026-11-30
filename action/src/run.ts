@@ -12,6 +12,7 @@ import {
   buildBoundarySummary,
   buildComment,
   buildFailureComment,
+  type CollisionFinding,
   type CommentInput,
   type CrossingFinding,
   type DuplicatesJson,
@@ -76,14 +77,21 @@ export interface RunResult {
   boundaryCheck: BoundaryCheck;
   /** The crossings behind a `failed` check, in the order the CLI printed them. Empty otherwise. */
   boundaryCrossings: CrossingFinding[];
+  /**
+   * The collisions of this pull request with the other open change sets, as `gantry team collisions --json` printed
+   * them (all tiers, in its order), for the upload step to hand over. Empty when they were not asked for, the pull
+   * failed or the run is a fork's. The comment counts only the `direct` ones.
+   */
+  collisions: CollisionFinding[];
 }
 
 export type BoundaryCheck = "passed" | "failed" | "off";
 
 interface PullRequestPayload {
   number?: number;
-  base?: { sha?: string; repo?: { full_name?: string } | null };
-  head?: { sha?: string; repo?: { full_name?: string } | null };
+  base?: { sha?: string; ref?: string; repo?: { full_name?: string } | null };
+  head?: { sha?: string; ref?: string; repo?: { full_name?: string } | null };
+  user?: { login?: string } | null;
 }
 interface EventPayload {
   pull_request?: PullRequestPayload;
@@ -143,6 +151,35 @@ function parseTeamBoundaries(text: string): TeamBoundariesAnswer {
   return { crossings, total: crossings.length, mode };
 }
 
+const TIERS = new Set(["direct", "potential", "reachable"]);
+
+/**
+ * The collisions that `gantry team collisions --json` printed, or why they cannot be used. An entry that lacks string
+ * ids, a known tier or a node list is dropped, so the count never reads a missing field. Nothing in an entry is printed.
+ */
+function parseTeamCollisions(text: string): CollisionFinding[] {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error("the answer was not JSON");
+  }
+  const list = (raw as { collisions?: unknown } | null)?.collisions;
+  if (!Array.isArray(list)) throw new Error("the answer has no collisions");
+  return list.filter((c): c is CollisionFinding => {
+    if (typeof c !== "object" || c === null) return false;
+    const o = c as Record<string, unknown>;
+    return (
+      typeof o.a === "string" &&
+      typeof o.b === "string" &&
+      typeof o.tier === "string" &&
+      TIERS.has(o.tier) &&
+      Array.isArray(o.nodes) &&
+      typeof o.nodes_total === "number"
+    );
+  });
+}
+
 function failure(what: string, r: ExecResult): Error {
   const detail = r.stderr.trim().split("\n").slice(-3).join(" ").slice(0, 400);
   return new Error(`${what} failed (exit ${r.code})${detail ? `: ${detail}` : ""}`);
@@ -200,6 +237,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
   const checkAllowed = (env.GANTRY_TEAM_BOUNDARY_CHECK ?? "").trim().toLowerCase() !== "off";
   let boundaryCheck: BoundaryCheck = "off";
   let boundaryCrossings: CrossingFinding[] = [];
+  let collisions: CollisionFinding[] = [];
 
   let body: string;
   try {
@@ -210,6 +248,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
   } catch (err) {
     boundaryCheck = "off";
     boundaryCrossings = [];
+    collisions = [];
     const reason = err instanceof Error ? err.message : String(err);
     log(
       `::warning title=Gantry::The analysis failed, the comment says so: ${reason.replace(/[\r\n]+/g, " ")}`,
@@ -282,6 +321,66 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       }
     }
 
+    // Collisions: the same gate as the team section, and only for a pull request whose number, head branch, base
+    // branch and author the event names (the CLI builds this pull request's change set from them). The answer is a
+    // count in one neutral line and a list kept for the upload step; nothing the server sent is ever printed. It fails
+    // open: no answer is no line, and one plain log line (not a warning, the team section already warns).
+    let collisionInput: CommentInput["collisions"];
+    const prNumberOk = prNumber !== undefined && PR_RE.test(String(prNumber));
+    const headBranch = pr?.head?.ref ?? "";
+    const baseBranch = pr?.base?.ref ?? "";
+    const author = pr?.user?.login ?? "";
+    // The own change set uses the range the upload step sends (the event's commits), not a custom `base` or `head` input.
+    const eventBase = pr?.base?.sha || base;
+    const eventHead = pr?.head?.sha || head;
+    if (
+      teamServer !== "" &&
+      teamOrg !== "" &&
+      teamToken !== "" &&
+      !isForkPullRequest(pr) &&
+      prNumberOk &&
+      headBranch !== "" &&
+      baseBranch !== "" &&
+      author !== ""
+    ) {
+      const childEnv: NodeJS.ProcessEnv = { ...plainEnv };
+      childEnv.GANTRY_SERVER = teamServer;
+      childEnv.GANTRY_ORG = teamOrg;
+      childEnv.GANTRY_TOKEN = teamToken;
+      try {
+        const collisionRun = await timed("team collisions", () =>
+          exec(
+            gantry,
+            [
+              "team",
+              "collisions",
+              "--base",
+              eventBase,
+              "--head",
+              eventHead,
+              `--pr=${prNumber}`,
+              `--owner=${author}`,
+              `--head-ref=${headBranch}`,
+              `--base-branch=${baseBranch}`,
+              "--json",
+            ],
+            cwd,
+            childEnv,
+          ),
+        );
+        if (collisionRun.code !== 0) throw failure("gantry team collisions", collisionRun);
+        collisions = parseTeamCollisions(collisionRun.stdout);
+        collisionInput = { list: collisions, pr: prNumber as number };
+      } catch (err) {
+        const reason = (err instanceof Error ? err.message : String(err))
+          .split(teamToken)
+          .join("***")
+          .replace(/[\r\n]+/g, " ")
+          .slice(0, 300);
+        log(`gantry-action: team collisions unavailable: ${reason}`);
+      }
+    }
+
     // The recipe of the head commit decides whether the radius is structural only (read from git, never from disk).
     const recipe = await exec("git", ["cat-file", "-e", `${head}:.gantry/recipe.json`], cwd, plainEnv);
     return buildComment({
@@ -293,6 +392,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       version: env.GANTRY_VERSION,
       teamBoundaries,
       ...(statusLine === undefined ? {} : { boundaryCheck: statusLine }),
+      ...(collisionInput === undefined ? {} : { collisions: collisionInput }),
     });
   }
 
@@ -320,10 +420,18 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
   if (result.action === "skipped") {
     log(`::notice title=Gantry::No comment posted (${result.reason}). The review is in the job summary.`);
     append(env.GITHUB_STEP_SUMMARY, `${body}\n`);
-    out = { comment: "summary", url: "", body, reason: result.reason, boundaryCheck, boundaryCrossings };
+    out = {
+      comment: "summary",
+      url: "",
+      body,
+      reason: result.reason,
+      boundaryCheck,
+      boundaryCrossings,
+      collisions,
+    };
   } else {
     log(`gantry-action: comment ${result.action} (${result.url})`);
-    out = { comment: result.action, url: result.url, body, boundaryCheck, boundaryCrossings };
+    out = { comment: result.action, url: result.url, body, boundaryCheck, boundaryCrossings, collisions };
   }
   append(env.GITHUB_OUTPUT, `comment=${out.comment}\ncomment-url=${out.url}\n`);
   return out;
