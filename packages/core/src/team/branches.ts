@@ -66,19 +66,27 @@ export function currentBranch(root: string): string | null {
   return name === undefined || name === "HEAD" ? null : name;
 }
 
+const byCode = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
 /**
  * The base branch of the current branch: the `base_branch` of the change set in `sets` whose `head_ref` is the current
- * branch; else the repo's default branch; else `null`, which means "do not filter by base branch".
+ * branch; else the repo's default branch; else `null`, which means "do not filter by base branch". The choice does
+ * not depend on the order of `sets`: a pull request wins over the other sources, then the lowest id (then the lowest
+ * base branch name, for sets without an id). `branch` is the checked-out branch when the caller has it already.
  */
 export function currentBaseBranch(
   root: string,
-  sets: Pick<ChangeSet, "head_ref" | "base_branch" | "source">[],
+  sets: (Pick<ChangeSet, "head_ref" | "base_branch" | "source"> & { id?: string })[],
+  branch: string | null = currentBranch(root),
 ): string | null {
-  const branch = currentBranch(root);
   if (branch !== null) {
-    const own = sets.filter((cs) => cs.head_ref === branch);
+    const rank = (cs: { source: string }): number => (cs.source === "pr" ? 0 : 1);
     // A pull request and a branch of the same head are one change; the pull request's base is the one that counts.
-    const chosen = own.find((cs) => cs.source === "pr") ?? own[0];
+    const chosen = sets
+      .filter((cs) => cs.head_ref === branch)
+      .sort(
+        (x, y) => rank(x) - rank(y) || byCode(x.id ?? "", y.id ?? "") || byCode(x.base_branch, y.base_branch),
+      )[0];
     if (chosen !== undefined) return chosen.base_branch;
   }
   try {

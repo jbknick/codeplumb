@@ -29,6 +29,12 @@ export function resolveTeamTarget(
   const { server, org } = settings;
   if (server === undefined || org === undefined) return null;
   const token = settings.token ?? readCredential(server, env)?.token ?? null;
-  const team = { ...config.team, server, org, upload: settings.upload };
+  const team = {
+    ...config.team,
+    server,
+    org,
+    upload: settings.upload,
+    hook: config.team?.hook ?? { lines: true },
+  };
   return { server, org, token, config: { ...config, team } };
 }

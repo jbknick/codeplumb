@@ -1,0 +1,9 @@
+{
+  "session_id": "stop-team",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Edit",
+  "tool_input": {
+    "file_path": "__CWD__/packages/utils/src/slug.ts"
+  },
+  "cwd": "__CWD__"
+}

@@ -1,0 +1,6 @@
+{
+  "session_id": "stop-team",
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "cwd": "__CWD__"
+}

@@ -218,6 +218,33 @@ describe("currentBaseBranch", () => {
     expect(currentBaseBranch(dir, [branch])).toBe("main");
   });
 
+  it("does not depend on the order of the sets: a pull request first, then the lowest id", () => {
+    const dir = repo("base-order");
+    commit(dir, "a.txt", "a", 0);
+    git(dir, "checkout", "-q", "-b", "feat/x");
+    const a = {
+      id: "cs:branch:o/r:a",
+      head_ref: "feat/x",
+      base_branch: "release/1",
+      source: "branch" as const,
+    };
+    const b = { id: "cs:branch:o/r:b", head_ref: "feat/x", base_branch: "main", source: "branch" as const };
+    expect(currentBaseBranch(dir, [a, b])).toBe("release/1");
+    expect(currentBaseBranch(dir, [b, a])).toBe("release/1");
+    const pr2 = { id: "cs:pr:o/r#2", head_ref: "feat/x", base_branch: "next", source: "pr" as const };
+    const pr10 = { id: "cs:pr:o/r#10", head_ref: "feat/x", base_branch: "main", source: "pr" as const };
+    expect(currentBaseBranch(dir, [b, pr2, a, pr10])).toBe("main");
+    expect(currentBaseBranch(dir, [pr2, pr10, b])).toBe("main");
+  });
+
+  it("takes the branch from the caller when it gives one, and a null branch means detached", () => {
+    const dir = repo("base-given-branch");
+    commit(dir, "a.txt", "a", 0);
+    git(dir, "checkout", "-q", "-b", "feat/x");
+    expect(currentBaseBranch(dir, sets, "feat/other")).toBe("main");
+    expect(currentBaseBranch(dir, sets, null)).toBeNull();
+  });
+
   it("falls back to the default branch (origin HEAD) when no change set is for the current branch", () => {
     const dir = repo("base-origin");
     commit(dir, "a.txt", "a", 0);

@@ -37,6 +37,8 @@ const TeamSchema = z.object({
   upload: z
     .object({ descriptions: z.boolean().default(true), working: z.boolean().default(false) })
     .default({ descriptions: true, working: false }),
+  /** What the hooks say about the team. `lines: false` turns off the Stop note's team line (spec section 14). */
+  hook: z.object({ lines: z.boolean().default(true) }).default({ lines: true }),
 });
 
 export const GantryConfigSchema = z.object({

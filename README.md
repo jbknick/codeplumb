@@ -309,6 +309,14 @@ Gantry: applyDiscount (src/pay/discount.ts:12) in team group payments uses getCa
 
 On a repository whose boundary mode is `check`, the team's lines end `Required check in CI.` instead of `Warn only.`: the pull request will fail on it, and the edit is still let through. Team lines come after the other lines, so the note's 600-character cap drops them first. They are read from the team cache only, so they work offline, are as of the last pull, and nothing in a hook, a commit or an edit is ever blocked. Without a team cache the note is the one your own groups give.
 
+When other open changes of your team touch a file the agent edited, the same note ends with one more line, which counts them and says where to look. It names no change, person or function, only the file with the most of them:
+
+```
+Gantry: 2 other open changes touch packages/utils/src/slug.ts. Run gantry changes packages/utils/src/slug.ts to see them.
+```
+
+`gantry changes <path>` lists exactly those changes (the `node` entries). The count is of open changes on the same base branch, other than your own, that change the file or a function in it; one that only reaches the file through its blast radius is not counted. The line comes last, so the note's 600-character cap drops it first, and it ends ` (team data 30h old)` when the cache was pulled more than 24 hours ago (it is not printed after 7 days). It is read from the team cache only, so it works offline and adds a few tens of milliseconds to the Stop hook with 200 open changes. Turn it off with `gantry config set team.hook.lines false` (on a checkout that has a `team` block: a team set only through the `GANTRY_SERVER` and `GANTRY_ORG` environment variables has none, so there the line cannot be turned off). Without a team cache the note is unchanged.
+
 The same groups also act as boundaries in the pull request comment. When the Action has `team-server`, `team-org` and `team-token` (and the pull request is not from a fork), the comment gains a `Team boundaries` section between `Crossings` and `Consumers`: one line per pair of groups, with up to three places where a changed function or an added import uses a group its own team group does not list, and the number of edges:
 
 ```

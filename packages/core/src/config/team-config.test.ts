@@ -43,13 +43,34 @@ describe("the team block", () => {
     expect(resolveTeamSettings(config, {})).toEqual({ upload: { descriptions: true, working: false } });
   });
 
-  it("accepts a valid block and fills the upload defaults", () => {
+  it("accepts a valid block and fills the upload and hook defaults", () => {
     writeProject({ team: { server: "https://gantry.example.com", org: "acme" } });
     expect(loadConfig(p).team).toEqual({
       server: "https://gantry.example.com",
       org: "acme",
       upload: { descriptions: true, working: false },
+      hook: { lines: true },
     });
+  });
+
+  it("team.hook.lines is true by default and accepts false", () => {
+    writeProject({ team: { server: "https://gantry.example.com", org: "acme" } });
+    expect(loadConfig(p).team?.hook.lines).toBe(true);
+    writeProject({ team: { server: "https://gantry.example.com", org: "acme", hook: { lines: false } } });
+    expect(loadConfig(p).team?.hook).toEqual({ lines: false });
+    writeProject({ team: { server: "https://gantry.example.com", org: "acme", hook: {} } });
+    expect(loadConfig(p).team?.hook).toEqual({ lines: true });
+  });
+
+  it("refuses a hook line switch that is not a boolean", () => {
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    writeProject({ team: { server: "https://gantry.example.com", org: "acme", hook: { lines: "no" } } });
+    expect(loadConfig(p).team).toBeUndefined();
+    expect(() =>
+      saveProjectConfig(p, {
+        team: { server: "https://gantry.example.com", org: "a", hook: { lines: 0 as unknown as boolean } },
+      }),
+    ).toThrow(/Invalid config/);
   });
 
   it("keeps the upload choices it is given", () => {

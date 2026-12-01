@@ -297,20 +297,38 @@ export function formatFinding(f: Finding): string {
   );
 }
 
-/** Lines joined with newlines, whole lines only, at most `max` chars; a first line that is too long is cut. */
-export function formatCapped(findings: Finding[], max = 600): string {
+/** The text of `formatCapped` and how many findings it holds whole (a cut first line is not one of them). */
+function capLines(findings: Finding[], max: number): { text: string; whole: number } {
   let out = "";
+  let whole = 0;
   for (const f of findings) {
     const line = formatFinding(f);
     const next = out === "" ? line : `${out}\n${line}`;
     if (next.length <= max) {
       out = next;
+      whole++;
       continue;
     }
     if (out === "") out = `${line.slice(0, max - 1)}…`;
     break;
   }
-  return out;
+  return { text: out, whole };
+}
+
+/** Lines joined with newlines, whole lines only, at most `max` chars; a first line that is too long is cut. */
+export function formatCapped(findings: Finding[], max = 600): string {
+  return capLines(findings, max).text;
+}
+
+/**
+ * `formatCapped` plus one closing `note` line (the Stop note's team line). The note is printed only when every
+ * finding fit whole and the note fits too, so it is the first thing dropped and no finding is ever cut for it.
+ */
+export function formatCappedWithNote(findings: Finding[], note: string | undefined, max = 600): string {
+  const { text, whole } = capLines(findings, max);
+  if (note === undefined || note === "" || whole < findings.length) return text;
+  const next = text === "" ? note : `${text}\n${note}`;
+  return next.length <= max ? next : text;
 }
 
 /** Pre-commit: no character cap, at most `maxLines` lines. */

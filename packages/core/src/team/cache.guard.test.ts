@@ -96,6 +96,7 @@ const READERS = new Set([
   "openTeamCache",
   "readChangeSets",
   "readChangeSetsTouching",
+  "readChangeSetsChanging",
   "readTeamGroups",
   "readTeamViews",
   "readTeamSetting",
@@ -108,6 +109,7 @@ const READERS = new Set([
   "TeamCache",
   "TeamChangeSet",
   "TouchingChangeSet",
+  "ChangingChangeSet",
   "TeamCacheSummary",
 ]);
 

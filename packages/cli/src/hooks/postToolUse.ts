@@ -30,9 +30,11 @@ import {
   duplicateFindings,
   type Finding,
   formatCapped,
+  formatCappedWithNote,
   importFindings,
 } from "./findings.js";
 import { git } from "./staged.js";
+import { TEAM_LINE_BUDGET_MS, teamLineForRepo } from "./teamLines.js";
 
 /** Spec section 14: the per-edit hook and the end-of-batch check each finish inside this budget or print nothing. */
 export const POST_TOOL_BUDGET_MS = 1500;
@@ -187,24 +189,52 @@ export async function settleBatch(
   }
   const findings: Finding[] = [];
   const teamFindings: Finding[] = [];
+  let teamLine: { line: string; n: number; path: string } | undefined;
   let settled = 0;
+  let teamSpentMs = 0;
   for (const repo of repos) {
     const p = pathsForRepo(paths, repo);
     const store = open(p);
     try {
-      const r = await settle(p, store, input.sessionId, loadConfig(p), {
+      const config = loadConfig(p);
+      const r = await settle(p, store, input.sessionId, config, {
         ...opts,
         maxFiles: (opts.maxFiles ?? Number.POSITIVE_INFINITY) - settled,
       });
       findings.push(...r.findings);
       teamFindings.push(...r.teamFindings);
       settled += r.settled;
+      // The team line (spec section 14): from the files this Stop settled. One 300 ms budget serves every repo of the
+      // workspace, and no lookup starts when the hook's deadline has passed or the budget is spent.
+      if (r.files.length > 0) {
+        const clock = opts.now ?? Date.now;
+        const left = Math.min(
+          TEAM_LINE_BUDGET_MS - teamSpentMs,
+          opts.deadline === undefined ? Number.POSITIVE_INFINITY : opts.deadline - clock(),
+        );
+        if (left <= 0) continue;
+        const t0 = clock();
+        const t = teamLineForRepo(p, config, store, r.files, {
+          budgetMs: left,
+          ...(opts.now === undefined ? {} : { now: opts.now }),
+        });
+        teamSpentMs += clock() - t0;
+        // One line for the whole workspace: the file with the most change sets, the first by path on a tie (then the
+        // first repo); its path is relative to that repo.
+        if (
+          t.line !== undefined &&
+          t.n !== undefined &&
+          t.path !== undefined &&
+          (teamLine === undefined || t.n > teamLine.n || (t.n === teamLine.n && t.path < teamLine.path))
+        )
+          teamLine = { line: t.line, n: t.n, path: t.path };
+      }
     } finally {
       store.close();
     }
   }
-  // Team lines come after every other finding, so the cap drops them first.
-  const text = formatCapped([...findings, ...teamFindings], 600);
+  // Team findings come after every other finding, so the cap drops them first; the team line comes last of all.
+  const text = formatCappedWithNote([...findings, ...teamFindings], teamLine?.line, 600);
   if (text === "") return undefined;
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "Stop", additionalContext: text } });
 }
@@ -268,6 +298,8 @@ export interface SettleResult {
   teamFindings: Finding[];
   /** Files checked and removed from the batch. */
   settled: number;
+  /** The source files among them, in path order: what the turn edited, for the team line. */
+  files: string[];
   /** Files left in the batch: out of time, or the write lock was busy. */
   remaining: number;
 }
@@ -305,7 +337,7 @@ export async function settle(
     return ok;
   };
   const lockWait = opts.lockWaitMs ?? 200;
-  const out: SettleResult = { findings: [], teamFindings: [], settled: 0, remaining: 0 };
+  const out: SettleResult = { findings: [], teamFindings: [], settled: 0, files: [], remaining: 0 };
   const cutoff = new Date(Date.now() - PENDING_TTL_MS).toISOString();
   await locked(store, lockWait, async () => {
     store.db.prepare("DELETE FROM pending_files WHERE created_at < ?").run(cutoff);
@@ -426,6 +458,7 @@ export async function settle(
     if (!ok) break;
     out.findings.push(...found);
     out.teamFindings.push(...foundTeam);
+    out.files.push(r.path);
     out.settled++;
     out.remaining--;
   }

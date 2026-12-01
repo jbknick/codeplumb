@@ -153,3 +153,9 @@ A repo with several `package.json` files and no pnpm, npm, yarn, bun or Nx works
 
 ## scip
 `pnpm-turbo.scip`, a SCIP index of `fixtures/pnpm-turbo` made once with scip-typescript, and a README with the command and the tool version. It is read by the precise-mode tests (`gantry index --scip`) and is not a repo of its own.
+
+## hooks
+Recorded hook input and expected notes for the Stop hook's team line (`packages/cli/src/hooks/teamLines.e2e.test.ts`); the test runs them against a copy of `pnpm-turbo`. `__CWD__` in a payload is replaced by the copy's path.
+- `stop-team.json`: the Stop payload. `stop-team.edit.json`: the PostToolUse payload that records an edit of `packages/utils/src/slug.ts` in the same session (the Stop payload names no files; the batch of edits does).
+- `stop-team-changesets.json`: four change sets (two open ones that change `slugify` in `slug.ts`, one open one in another file that only reaches `slugify`, and a merged one that changes it).
+- `stop-team.expected.txt`: the team line the note ends with. `stop-team.expected-no-team.txt`: the note with no team cache.

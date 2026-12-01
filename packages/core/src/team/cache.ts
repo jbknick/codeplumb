@@ -489,6 +489,44 @@ export function readChangeSets(cache: TeamCache | undefined): TeamChangeSet[] {
   );
 }
 
+/** What a hook needs of a change set that changes one of some nodes: the fields its open-change filters read. */
+export interface ChangingChangeSet {
+  id: string;
+  state: TeamChangeSet["state"];
+  head_ref: string;
+  base_branch: string;
+}
+
+/** Ids per query: far below SQLite's limit on bound values. */
+const NODE_ID_CHUNK = 400;
+
+/**
+ * The change sets whose `nodes` (the node ids they change, never what they reach) include any of `nodeIds`, each once,
+ * sorted by id. One indexed lookup on `node_id` per chunk of ids. `shouldStop` is asked before each chunk; when it
+ * answers true the read is abandoned and the result is `undefined`. Empty when there is no cache or the read fails.
+ */
+export function readChangeSetsChanging(
+  cache: TeamCache | undefined,
+  nodeIds: readonly string[],
+  shouldStop?: () => boolean,
+): ChangingChangeSet[] | undefined {
+  return read<ChangingChangeSet[] | undefined>(cache, [], (db) => {
+    const found = new Map<string, ChangingChangeSet>();
+    for (let i = 0; i < nodeIds.length; i += NODE_ID_CHUNK) {
+      if (shouldStop?.() === true) return undefined;
+      const chunk = nodeIds.slice(i, i + NODE_ID_CHUNK);
+      const rows = db
+        .prepare(
+          `SELECT DISTINCT cs.id, cs.state, cs.head_ref, cs.base_branch FROM change_set_nodes n
+             JOIN change_sets cs ON cs.id = n.change_set_id WHERE n.node_id IN (${chunk.map(() => "?").join(",")})`,
+        )
+        .all(...chunk) as ChangingChangeSet[];
+      for (const r of rows) found.set(r.id, r);
+    }
+    return [...found.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  });
+}
+
 /** The change sets that change `nodeId` or reach it, most recently updated first; a change set that does both is `changed`. */
 export function readChangeSetsTouching(cache: TeamCache | undefined, nodeId: string): TouchingChangeSet[] {
   return read(cache, [], (db) => {
