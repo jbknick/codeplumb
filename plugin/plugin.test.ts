@@ -54,15 +54,19 @@ describe("plugin manifest and MCP config", () => {
     expect(readFileSync(p, "utf8")).toContain('exec node "$self/dist/bootstrap.js" "$@"');
   });
 
-  it("is listed by the dev marketplace at the repo root, which points at ./plugin", () => {
+  it("is listed by the public marketplace at the repo root, as the release zip pinned by sha256", () => {
     const mk = JSON.parse(readFileSync(join(repoRoot, ".claude-plugin/marketplace.json"), "utf8"));
-    expect(mk.name).toBe("codeplumb-dev");
+    expect(mk.name).toBe("codeplumb");
     expect(mk.owner.name).toBeTruthy();
     expect(mk.plugins).toHaveLength(1);
     expect(mk.plugins[0].name).toBe("codeplumb");
-    // Sources are relative to the marketplace root (the repo root) and must start with ./
-    expect(mk.plugins[0].source).toBe("./plugin");
-    expect(join(repoRoot, mk.plugins[0].source)).toBe(pluginDir);
+    expect(mk.plugins[0].version).toBeUndefined(); // plugin.json holds the version
+    const { source } = mk.plugins[0];
+    expect(source.source).toBe("archive");
+    expect(source.url).toMatch(
+      /^https:\/\/github\.com\/jbknick\/codeplumb\/releases\/download\/v(\d+\.\d+\.\d+)\/codeplumb-plugin-\1\.zip$/,
+    );
+    expect(source.sha256).toMatch(/^[0-9a-f]{64}$/);
   });
 });
 

@@ -20,6 +20,7 @@
     "reattach:e2e": "tsx scripts/reattach-e2e.ts",
     "readme:media": "tsx scripts/readme-media.ts",
     "release": "tsx scripts/release.ts",
+    "release:marketplace": "tsx scripts/marketplace.ts",
     "release:pack": "tsx scripts/pack.ts",
     "test": "vitest run",
     "version:check": "tsx scripts/check-version.ts"

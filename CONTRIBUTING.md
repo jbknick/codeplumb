@@ -50,9 +50,13 @@ pnpm release <patch|minor|major|x.y.z>   # clean tree required
 It bumps every version file, adds a dated section to `CHANGELOG.md` from the commit subjects since the last `v*` tag, commits `Release v<version>` and tags `v<version>`. It then runs `pnpm build` and packs `dist/codeplumb-<version>.tgz`, `dist/codeplumb-protocol-<version>.tgz` and `dist/codeplumb-plugin-<version>.zip`, each with its `.sha256` file (`pnpm release:pack` runs only that step for the current version). It never pushes or uploads, so review the commit, then push the branch and the tag and create the GitHub release yourself:
 
 ```sh
-git push && git push origin v<version>
+git push -u origin HEAD && gh pr create --fill     # from a release branch; squash-merge the PR
+git fetch origin && git checkout --detach origin/main && git tag -f v<version> && git push origin v<version>
+pnpm build && pnpm release:pack                    # the merge commit is what ships
 gh release create v<version> dist/codeplumb-<version>.tgz dist/codeplumb-<version>.tgz.sha256 dist/codeplumb-protocol-<version>.tgz dist/codeplumb-protocol-<version>.tgz.sha256 dist/codeplumb-plugin-<version>.zip dist/codeplumb-plugin-<version>.zip.sha256 --notes-from-tag
 ```
+
+Once the assets are uploaded, point the public marketplace at the new plugin zip in its own PR: `pnpm release:marketplace <version>` rewrites `.claude-plugin/marketplace.json` with the zip's URL and SHA-256. Never point it at an asset that is not uploaded yet.
 
 Do not bump versions in ordinary PRs.
 

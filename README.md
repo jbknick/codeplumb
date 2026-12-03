@@ -106,7 +106,17 @@ In the top bar, **Saved view** switches between the views you saved. **Save view
 
 ## Quick start
 
-You need Node 26 and pnpm 10.31.0; any other Node major stops `bin/codeplumb` with one line saying so. The installed plugin installs its native dependencies on first use (the first session prints `CodePlumb: installing dependencies (first run)`; details in [`docs/INSTALL.md`](docs/INSTALL.md#first-run)). To use CodePlumb inside Claude Code, install it as a local plugin from a clone (the `/codeplumb:init`, `/codeplumb:sync`, `/codeplumb:explain`, `/codeplumb:overview`, `/codeplumb:map` and `/codeplumb:review` skills, the model-invoked `reuse-first` skill, the background `describer` agent and the read-only `explainer` agent): see [`docs/INSTALL.md`](docs/INSTALL.md). To use only the command line, run it from a clone:
+You need Node 26 (any other Node major stops `bin/codeplumb` with one line saying so) and Claude Code. In a Claude Code session:
+
+```
+/plugin marketplace add jbknick/codeplumb
+/plugin install codeplumb@codeplumb
+/reload-plugins
+```
+
+That adds the `/codeplumb:init`, `/codeplumb:sync`, `/codeplumb:explain`, `/codeplumb:overview`, `/codeplumb:map` and `/codeplumb:review` skills, the model-invoked `reuse-first` skill, the background `describer` agent, the read-only `explainer` agent, the `codeplumb` MCP server and the hooks. The plugin comes from the plugin zip of the latest release, pinned by its SHA-256. On first use it installs its native dependencies (SQLite, the parsers) with your Node's `npm`; the first session prints `CodePlumb: installing dependencies (first run)` ([details](docs/INSTALL.md#first-run)). Then run `/codeplumb:init` in a git repository.
+
+To work on CodePlumb itself, or to use only the command line, run it from a clone (Node 26 and pnpm 10.31.0; [`docs/INSTALL.md`](docs/INSTALL.md) covers `claude --plugin-dir`):
 
 ```sh
 git clone https://github.com/jbknick/codeplumb.git
@@ -129,7 +139,7 @@ The explorer's panels, bars and controls are built from SmoothUI components with
 
 To get a comment on every pull request instead of running commands, add the GitHub Action described in "Pull request comment" below to your repository's workflow.
 
-The index lives outside your repo, in `repos/<hash>/` (or `workspaces/<hash>/` for repos listed in a workspace file) under the plugin's data directory (`~/.claude/plugins/data/codeplumb-codeplumb-dev/` when installed from the local marketplace; the skills, the hooks and the MCP server all use it). A terminal run from a clone, which has no plugin directory, uses `~/.codeplumb/data/repos/<hash>/`; with a plugin directory nothing under `~/.codeplumb/data` is read or written. Commands that only read (`backlog`, `usage`, `heal`) and the session-start hook create no data directory for a repo that has no index. Lookups (`search`, `node`, `trace`) do: on a repo that has no index yet they run a full index first and create its data directory. Nothing is written into the repo's working tree. The one exception is `codeplumb hooks install`, which you run yourself and which writes git hooks under `.git/hooks/` (or sets a local `core.hooksPath` if you already use one); It also writes a small launcher outside the repo, `~/.codeplumb/bin/codeplumb`, which the git hooks call and which points at the build it was run from. `hooks uninstall` and `uninstall` put the repo back as it was; the launcher stays, because every repo with CodePlumb hooks shares it. The index also reads one file from your repo: `.codeplumb/recipe.json`, the recipe that says where routes, pages and endpoints are declared (see `recipe check` below). A repo without one is indexed as before and nothing is printed about it; a recipe that is present but invalid is reported on stderr, rule by rule. You write the recipe by hand, check it with `codeplumb recipe check --nodes` and commit it: CodePlumb never writes or commits it.
+The index lives outside your repo, in `repos/<hash>/` (or `workspaces/<hash>/` for repos listed in a workspace file) under the plugin's data directory (`~/.claude/plugins/data/codeplumb-codeplumb/` when installed from the marketplace; the skills, the hooks and the MCP server all use it). A terminal run from a clone, which has no plugin directory, uses `~/.codeplumb/data/repos/<hash>/`; with a plugin directory nothing under `~/.codeplumb/data` is read or written. Commands that only read (`backlog`, `usage`, `heal`) and the session-start hook create no data directory for a repo that has no index. Lookups (`search`, `node`, `trace`) do: on a repo that has no index yet they run a full index first and create its data directory. Nothing is written into the repo's working tree. The one exception is `codeplumb hooks install`, which you run yourself and which writes git hooks under `.git/hooks/` (or sets a local `core.hooksPath` if you already use one); It also writes a small launcher outside the repo, `~/.codeplumb/bin/codeplumb`, which the git hooks call and which points at the build it was run from. `hooks uninstall` and `uninstall` put the repo back as it was; the launcher stays, because every repo with CodePlumb hooks shares it. The index also reads one file from your repo: `.codeplumb/recipe.json`, the recipe that says where routes, pages and endpoints are declared (see `recipe check` below). A repo without one is indexed as before and nothing is printed about it; a recipe that is present but invalid is reported on stderr, rule by rule. You write the recipe by hand, check it with `codeplumb recipe check --nodes` and commit it: CodePlumb never writes or commits it.
 
 ### Several repos
 
@@ -168,12 +178,13 @@ Precise mode is opt-in and off by default. When you give it a SCIP index of your
 `claude plugin update` compares the version in `plugin/.claude-plugin/plugin.json` with the installed one. A new build with the same version reads as "already up to date", so every release bumps it (`pnpm release`, see [`CONTRIBUTING.md`](CONTRIBUTING.md)). To pick up a new version:
 
 ```sh
-git pull                                   # in your clone, when you installed from one
-claude plugin marketplace update codeplumb-dev
-claude plugin update codeplumb@codeplumb-dev
+claude plugin marketplace update codeplumb
+claude plugin update codeplumb@codeplumb
 ```
 
-Restart Claude Code afterwards. Uninstalling the plugin deletes its data directory, and every index in it, so update in place (`/plugin` update, or reinstall over the same marketplace). If no index is found for a repo, a fresh one is built and `codeplumb init` says so in one line. Run `codeplumb --version` (or `node <path>/plugin/dist/cli.js --version`) to see the version of a build. A reinstall (`/plugin install codeplumb@codeplumb-dev` again over the same marketplace; an uninstall first would delete the indexes) is only needed when an update still says "already up to date" because the clone is at a commit with no version bump (a build from a branch between releases), or after you moved the clone. Run `pnpm build` in the clone first: the plugin ships `plugin/dist/`, which is not committed.
+Auto-update is off by default for marketplaces outside Anthropic's own: turn it on for `codeplumb` under `/plugin` → Marketplaces to get each release after it is published.
+
+Restart Claude Code afterwards. Uninstalling the plugin deletes its data directory, and every index in it, so update in place (`/plugin` update, or reinstall over the same marketplace). If no index is found for a repo, a fresh one is built and `codeplumb init` says so in one line. Run `codeplumb --version` (or `node <path>/plugin/dist/cli.js --version`) to see the version of a build. An update installs the new version's native dependencies once, on its first use, when they changed.
 
 ## Install in CI
 

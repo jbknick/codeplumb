@@ -1,12 +1,18 @@
 {
-  "name": "codeplumb-dev",
-  "owner": { "name": "jbknick" },
-  "description": "Local development marketplace for the CodePlumb plugin",
+  "name": "codeplumb",
+  "owner": {
+    "name": "jbknick"
+  },
+  "description": "CodePlumb: a codebase map, function index and reuse guard for Claude Code",
   "plugins": [
     {
       "name": "codeplumb",
-      "source": "./plugin",
-      "description": "CodePlumb (local development copy)"
+      "description": "A codebase map, function index and reuse guard for Claude Code",
+      "source": {
+        "source": "archive",
+        "url": "https://github.com/jbknick/codeplumb/releases/download/v0.8.0/codeplumb-plugin-0.8.0.zip",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
     }
   ]
 }

@@ -1,6 +1,6 @@
-# Installing the plugin from a local clone
+# Installing and developing the plugin
 
-The plugin lives in `plugin/`. A development marketplace file at `.claude-plugin/marketplace.json` (marketplace name `codeplumb-dev`) points at it, so you install it from your clone. You need Node 26, pnpm 10.31.0 and Claude Code.
+Users install the plugin from the public marketplace (`/plugin marketplace add jbknick/codeplumb`, then `/plugin install codeplumb@codeplumb`; see the README's Quick start). The marketplace file at `.claude-plugin/marketplace.json` points at the plugin zip of a release, pinned by its SHA-256 (`pnpm release:marketplace`, see `CONTRIBUTING.md`). This page covers running the plugin from a clone while you work on it, and where its data lives. The plugin lives in `plugin/`. You need Node 26, pnpm 10.31.0 and Claude Code.
 
 ## Install
 
@@ -12,11 +12,11 @@ pnpm install && pnpm build
 
 `pnpm build` writes `plugin/dist/` (the CLI, the MCP server and the explorer) and `plugin/deps/` (the lockfiles of the native dependencies). The plugin does not work without them. Then, in a Claude Code session:
 
+```sh
+claude --plugin-dir /absolute/path/to/codeplumb/plugin
 ```
-/plugin marketplace add /absolute/path/to/codeplumb
-/plugin install codeplumb@codeplumb-dev
-/reload-plugins
-```
+
+`--plugin-dir` loads `plugin/` in place for that session, so a rebuild (`pnpm build`) shows after `/reload-plugins`. A run from the clone uses the workspace `node_modules`; it installs nothing.
 
 The plugin adds the `codeplumb` MCP server, the `describer` agent and the read-only `explainer` agent and six skills that only you can start: `/codeplumb:init`, `/codeplumb:sync`, `/codeplumb:explain`, `/codeplumb:overview`, `/codeplumb:map` and `/codeplumb:review`. You can check the files without a session: `claude plugin validate plugin` and `claude plugin validate .claude-plugin/marketplace.json`.
 
@@ -30,7 +30,7 @@ Every release also carries `codeplumb-protocol-<version>.tgz`, the `@codeplumb/p
 
 ## Where the data lives
 
-The MCP server, the hooks and the skills all use one data directory per repo: the plugin data dir Claude Code gives the plugin (`~/.claude/plugins/data/codeplumb-codeplumb-dev/` for this marketplace), under `repos/<hash>/` (repos that a `codeplumb-workspace.json` lists share one, under `workspaces/<hash>/`). Commands that Claude runs through the Bash tool do not receive `CLAUDE_PLUGIN_DATA`, so the skills pass it in explicitly and `bin/codeplumb` derives it from its own install path when it is missing. Running `bin/codeplumb` from a terminal at the installed path (`~/.claude/plugins/cache/codeplumb-dev/codeplumb/<version>/bin/codeplumb`) gives the same directory. Running it from your clone (`<clone>/plugin/bin/codeplumb`) does not, so for terminal checks set `CLAUDE_PLUGIN_DATA=~/.claude/plugins/data/codeplumb-codeplumb-dev` first.
+The MCP server, the hooks and the skills all use one data directory per repo: the plugin data dir Claude Code gives the plugin (`~/.claude/plugins/data/codeplumb-codeplumb/` for the `codeplumb` marketplace), under `repos/<hash>/` (repos that a `codeplumb-workspace.json` lists share one, under `workspaces/<hash>/`). Commands that Claude runs through the Bash tool do not receive `CLAUDE_PLUGIN_DATA`, so the skills pass it in explicitly and `bin/codeplumb` derives it from its own install path when it is missing. Running `bin/codeplumb` from a terminal at the installed path (`~/.claude/plugins/cache/codeplumb/codeplumb/<version>/bin/codeplumb`) gives the same directory. Running it from your clone (`<clone>/plugin/bin/codeplumb`) does not, so for terminal checks set `CLAUDE_PLUGIN_DATA` to the `data:` directory that `/codeplumb:init` printed first.
 
 `codeplumb init` prints the data dir it used (`data:`), and `codeplumb backlog` prints it too (`Data:`, or `data_dir` with `--json`), so you can check that the CLI and the MCP server read the same store. A describer that finds no index in its data dir reports `NOT INDEXED` with that dir instead of an empty backlog.
 
@@ -65,8 +65,8 @@ This is the acceptance check for the plugin. It makes real model calls (Haiku) o
    FX=$(mktemp -d)/pnpm-turbo && cp -R fixtures/pnpm-turbo "$FX" && cd "$FX" \
      && git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -qm init
    ```
-2. Start Claude Code in `$FX` (`cd "$FX" && claude`). Run `/plugin marketplace add <clone path>`, `/plugin install codeplumb@codeplumb-dev`, `/reload-plugins`. Check `/plugin` shows `codeplumb` enabled with no errors and `/mcp` shows `plugin:codeplumb:codeplumb` connected.
-3. In a second terminal, set `export CLAUDE_PLUGIN_DATA=~/.claude/plugins/data/codeplumb-codeplumb-dev` (the directory the plugin uses, see above) and `G=<clone path>/plugin/bin/codeplumb`, and run `cd "$FX" && "$G" init --estimate` once, so you know the total. Run `"$G" backlog --json` and note `total` (call it N) then note the time right before you start step 4 (`date +%s`, call it T0).
+2. Start Claude Code in `$FX` (`cd "$FX" && claude`). Start it as `claude --plugin-dir <clone path>/plugin`. Check `/plugin` shows `codeplumb` enabled with no errors and `/mcp` shows `plugin:codeplumb:codeplumb` connected.
+3. In a second terminal, set `export CLAUDE_PLUGIN_DATA=<dir>`, the plugin data dir Claude Code made for this session (the newest `codeplumb-*` folder in `ls -t ~/.claude/plugins/data`; `/codeplumb:init` prints the same path as `data:`) and `G=<clone path>/plugin/bin/codeplumb`, and run `cd "$FX" && "$G" init --estimate` once, so you know the total. Run `"$G" backlog --json` and note `total` (call it N) then note the time right before you start step 4 (`date +%s`, call it T0).
 4. In the session run `/codeplumb:init`. Expect the estimate, then the question. Answer "everything". Expect 4 background `describer` agents.
 5. Watch progress: `watch -n 10 "cd $FX && $G backlog --json"`. `byStatus.pending` falls in steps of 10 per agent and reaches 0; `claimed` returns to 0 once every agent finishes. `failed` should stay 0 or small; `"$G" backlog --failed` names the rule each one failed. `data_dir` must match the `data:` line of `/codeplumb:init`. On a backlog above about 600 functions, expect describers to report `MORE WORK` and the session to start fresh ones with the same ids until the backlog is done.
 6. When `pending` and `claimed` are both 0, note the time (T1). Functions per minute = `N_done / ((T1 - T0) / 60)`, where `N_done = N - failed`. Also run `"$G" usage` and `"$G" search <word>`, and confirm `git -C "$FX" status --porcelain` is empty (nothing is written into the repo).
@@ -96,4 +96,4 @@ Interactive session required: it makes real model calls (Sonnet). Use the scratc
 4. Run `/codeplumb:map project-map ws:@acme/utils`. Expect a `http://127.0.0.1:<port>/...` link; open it. Select the `@acme/utils` workspace: the inspector shows "Overview — generated, may be wrong" with the text from step 3. Select `@acme/web`: it shows "Run /codeplumb:overview ws:@acme/web in Claude Code".
 5. `git -C "$FX" status --porcelain` is empty (nothing was written into the repo) and `/agents` shows `explainer` with no `Write`, `Edit` or `Bash` tool.
 
-Clean up with `/plugin uninstall codeplumb@codeplumb-dev`, `/plugin marketplace remove codeplumb-dev` and `"$G" uninstall` in `$FX`.
+Clean up with `"$G" uninstall` in `$FX`.

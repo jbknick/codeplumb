@@ -21,9 +21,17 @@ try {
     `codeplumb-protocol-${version}.tgz`,
     `codeplumb-plugin-${version}.zip`,
   ].flatMap((name) => [`dist/${name}`, `dist/${name}.sha256`]);
-  console.log("Next, when ready:");
-  console.log(`  git push && git push origin v${version}`);
+  // main takes squash merges only, so the tag moves to the merge commit and the assets are packed again from there.
+  console.log("Next, when ready (on a release branch, not main):");
+  console.log(`  git push -u origin HEAD && gh pr create --fill   # then squash-merge the PR`);
+  console.log(
+    `  git fetch origin && git checkout --detach origin/main && git tag -f v${version} && git push origin v${version}`,
+  );
+  console.log("  pnpm build && pnpm release:pack");
   console.log(`  gh release create v${version} ${assets.join(" ")} --notes-from-tag`);
+  console.log(
+    `  pnpm release:marketplace ${version}   # commit it in its own PR once the assets are uploaded`,
+  );
 } catch (e) {
   console.error((e as Error).message);
   process.exit(1);

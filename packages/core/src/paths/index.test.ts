@@ -61,17 +61,17 @@ describe("resolvePaths", () => {
   });
 
   test("derives the plugin data dir from CLAUDE_PLUGIN_ROOT when CLAUDE_PLUGIN_DATA is missing", () => {
-    const root = "/home/x/.claude/plugins/cache/codeplumb-dev/codeplumb/0.1.0";
-    expect(pluginDataFromRoot(root)).toBe("/home/x/.claude/plugins/data/codeplumb-codeplumb-dev");
+    const root = "/home/x/.claude/plugins/cache/codeplumb/codeplumb/0.1.0";
+    expect(pluginDataFromRoot(root)).toBe("/home/x/.claude/plugins/data/codeplumb-codeplumb");
     expect(pluginDataFromRoot("/work/plugin")).toBeUndefined();
     const viaRoot = resolvePaths(repo, { ...env, CLAUDE_PLUGIN_ROOT: root });
     const viaData = resolvePaths(repo, {
       ...env,
-      CLAUDE_PLUGIN_DATA: "/home/x/.claude/plugins/data/codeplumb-codeplumb-dev",
+      CLAUDE_PLUGIN_DATA: "/home/x/.claude/plugins/data/codeplumb-codeplumb",
     });
     expect(viaRoot.dataDir).toBe(viaData.dataDir);
     expect(viaRoot.dataDir).toBe(
-      `/home/x/.claude/plugins/data/codeplumb-codeplumb-dev/repos/${viaRoot.worktreeHash}`,
+      `/home/x/.claude/plugins/data/codeplumb-codeplumb/repos/${viaRoot.worktreeHash}`,
     );
     // an explicit CLAUDE_PLUGIN_DATA wins over the root
     expect(
@@ -81,10 +81,10 @@ describe("resolvePaths", () => {
 
   test("with a plugin base nothing under ~/.codeplumb/data is used, even when an index exists there", () => {
     const home = path.join(tmp, "legacyhome");
-    const root = path.join(tmp, ".claude/plugins/cache/codeplumb-dev/codeplumb/0.1.0");
+    const root = path.join(tmp, ".claude/plugins/cache/codeplumb/codeplumb/0.1.0");
     const mcpEnv = {
       HOME: home,
-      CLAUDE_PLUGIN_DATA: path.join(tmp, ".claude/plugins/data/codeplumb-codeplumb-dev"),
+      CLAUDE_PLUGIN_DATA: path.join(tmp, ".claude/plugins/data/codeplumb-codeplumb"),
     };
     const skillEnv = { HOME: home, CLAUDE_PLUGIN_ROOT: root };
     const hash = resolvePaths(repo, mcpEnv).worktreeHash;
@@ -101,7 +101,7 @@ describe("resolvePaths", () => {
   test("bin/codeplumb exports CLAUDE_PLUGIN_ROOT so a Bash-tool run resolves the plugin data dir", () => {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-bin-"));
     try {
-      const root = path.join(bin, ".claude/plugins/cache/codeplumb-dev/codeplumb/0.1.0");
+      const root = path.join(bin, ".claude/plugins/cache/codeplumb/codeplumb/0.1.0");
       fs.mkdirSync(path.join(root, "bin"), { recursive: true });
       fs.mkdirSync(path.join(root, "dist"), { recursive: true });
       fs.copyFileSync(
