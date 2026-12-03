@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { packProtocol, packRelease } from "./pack.js";
+import { packPlugin, packProtocol, packRelease } from "./pack.js";
 import { checkSync } from "./version.js";
 
 const dirs: string[] = [];
@@ -159,6 +159,119 @@ describe("packRelease", () => {
     const root = fake();
     rmSync(join(root, "plugin/dist"), { recursive: true });
     expect(() => packRelease(root, "1.2.3")).toThrow("plugin/dist is missing: run pnpm build");
+  });
+});
+
+interface CentralEntry {
+  name: string;
+  madeBy: number;
+  mode: number;
+  flags: number;
+  extra: number;
+  time: number;
+  date: number;
+}
+
+/** The central directory of a zip, read from the end-of-central-directory record (no zip64, no comment). */
+function centralDirectory(bytes: Buffer): CentralEntry[] {
+  const end = bytes.length - 22;
+  expect(bytes.readUInt32LE(end)).toBe(0x06054b50);
+  expect(bytes.readUInt16LE(end + 20)).toBe(0); // no comment
+  const count = bytes.readUInt16LE(end + 10);
+  let at = bytes.readUInt32LE(end + 16);
+  const out: CentralEntry[] = [];
+  for (let i = 0; i < count; i++) {
+    expect(bytes.readUInt32LE(at)).toBe(0x02014b50);
+    const nameLen = bytes.readUInt16LE(at + 28);
+    const extra = bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32);
+    out.push({
+      name: bytes.toString("utf8", at + 46, at + 46 + nameLen),
+      madeBy: bytes.readUInt16LE(at + 4) >> 8,
+      mode: bytes.readUInt32LE(at + 38) >>> 16,
+      flags: bytes.readUInt16LE(at + 8),
+      extra,
+      time: bytes.readUInt16LE(at + 12),
+      date: bytes.readUInt16LE(at + 14),
+    });
+    at += 46 + nameLen + extra;
+  }
+  return out;
+}
+
+describe("packPlugin", () => {
+  it("gives the same bytes on every run, and the .sha256 line matches shasum", () => {
+    const root = fake();
+    const a = packPlugin(root, "1.2.3");
+    expect(a.tarball).toBe(join(root, "dist/codeplumb-plugin-1.2.3.zip"));
+    const bytes = readFileSync(a.tarball);
+    const b = packPlugin(root, "1.2.3");
+    expect(b.sha256).toBe(a.sha256);
+    expect(readFileSync(b.tarball).equals(bytes)).toBe(true);
+    expect(readFileSync(a.sha256File, "utf8")).toBe(`${a.sha256}  codeplumb-plugin-1.2.3.zip\n`);
+    const shasum = execFileSync("shasum", ["-a", "256", a.tarball], { encoding: "utf8" });
+    expect(shasum.split(/\s+/)[0]).toBe(a.sha256);
+  });
+
+  it("lists the plugin under codeplumb/, sorted, without package.json or a lockfile, with Unix modes", () => {
+    const root = fake();
+    const entries = centralDirectory(readFileSync(packPlugin(root, "1.2.3").tarball));
+    expect(entries.map((e) => e.name)).toEqual([
+      "codeplumb/",
+      "codeplumb/.claude-plugin/",
+      "codeplumb/.claude-plugin/plugin.json",
+      "codeplumb/.mcp.json",
+      "codeplumb/LICENSE",
+      "codeplumb/agents/",
+      "codeplumb/agents/describer.md",
+      "codeplumb/bin/",
+      "codeplumb/bin/codeplumb",
+      "codeplumb/dist/",
+      "codeplumb/dist/cli.js",
+      "codeplumb/dist/mcp.js",
+      "codeplumb/dist/prompts/",
+      "codeplumb/dist/prompts/describe.md",
+      "codeplumb/hooks/",
+      "codeplumb/hooks/hooks.json",
+      "codeplumb/skills/",
+      "codeplumb/skills/map/",
+      "codeplumb/skills/map/SKILL.md",
+    ]);
+    const mode = (name: string) => entries.find((e) => e.name === name)?.mode;
+    expect(mode("codeplumb/bin/codeplumb")).toBe(0o100755);
+    expect(mode("codeplumb/dist/cli.js")).toBe(0o100644);
+    expect(mode("codeplumb/dist/")).toBe(0o040755);
+    for (const e of entries) {
+      expect(e.madeBy).toBe(3);
+      expect(e.extra).toBe(0);
+      expect(e.flags & 0x08).toBe(0); // no data descriptor
+      // 2026-01-02 03:04:04 (the commit's 03:04:05 at DOS's 2-second resolution)
+      expect(e.date).toBe(((2026 - 1980) << 9) | (1 << 5) | 2);
+      expect(e.time).toBe((3 << 11) | (4 << 5) | 2);
+    }
+  });
+
+  it("ships plugin/deps when it exists", () => {
+    const root = fake();
+    put(root, "plugin/deps/node_modules/x/index.js", "skipped: node_modules is never packed\n");
+    put(root, "plugin/deps/README.md", "deps\n");
+    const names = centralDirectory(readFileSync(packPlugin(root, "1.2.3").tarball)).map((e) => e.name);
+    expect(names.filter((n) => n.startsWith("codeplumb/deps"))).toEqual([
+      "codeplumb/deps/",
+      "codeplumb/deps/README.md",
+    ]);
+  });
+
+  it("extracts with the system unzip: contents and the executable bit", () => {
+    const root = fake();
+    const { tarball } = packPlugin(root, "1.2.3");
+    const out = tmp();
+    execFileSync("unzip", ["-q", tarball, "-d", out]);
+    expect(statSync(join(out, "codeplumb/bin/codeplumb")).mode & 0o777).toBe(0o755);
+    expect(statSync(join(out, "codeplumb/dist/cli.js")).mode & 0o777).toBe(0o644);
+    expect(readFileSync(join(out, "codeplumb/dist/cli.js"), "utf8")).toBe("console.log('cli');\n");
+    expect(readFileSync(join(out, "codeplumb/bin/codeplumb"), "utf8")).toBe("#!/bin/sh\necho codeplumb\n");
+    expect(readFileSync(join(out, "codeplumb/hooks/hooks.json"), "utf8")).toBe("{}\n");
+    expect(execFileSync("unzip", ["-tq", tarball], { encoding: "utf8" })).toMatch(/No errors detected/);
   });
 });
 

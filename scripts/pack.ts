@@ -3,7 +3,10 @@
 // time, gzip header without mtime or file name. ustar and gzip are written with node:zlib only; no network, no npm.
 // `packProtocol` writes dist/codeplumb-protocol-<version>.tgz and its .sha256 file beside it: the `@codeplumb/protocol` package
 // as `npm pack` lays it out (top directory `package/`), by the same writer, for any consumer that pins the protocol by
-// URL and checksum. `pnpm release:pack` runs both for the current version; scripts/version.ts calls them from `release()`.
+// URL and checksum. `packPlugin` writes dist/codeplumb-plugin-<version>.zip and its .sha256 file: the plugin alone (top
+// directory `codeplumb/`, no package.json or lockfile) for a marketplace `archive` source pinned by sha256, written with
+// node:zlib only and byte-identical on every run as well. `pnpm release:pack` runs all three for the current version;
+// scripts/version.ts calls them from `release()`.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -20,15 +23,19 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { gzipSync } from "node:zlib";
+import { crc32, deflateRawSync, gzipSync } from "node:zlib";
 
-/** Entries of plugin/ that ship, placed directly under the top directory (codeplumb/bin/codeplumb, codeplumb/dist/cli.js). */
-const PLUGIN_ENTRIES = ["bin", "dist", "agents", "skills", "hooks", ".claude-plugin", ".mcp.json"];
+/**
+ * Entries of plugin/ that ship, placed directly under the top directory (codeplumb/bin/codeplumb, codeplumb/dist/cli.js).
+ * One that does not exist is skipped, so `deps` ships only once plugin/deps is there.
+ */
+const PLUGIN_ENTRIES = ["bin", "dist", "deps", "agents", "skills", "hooks", ".claude-plugin", ".mcp.json"];
 const TOP = "codeplumb";
 const EXECUTABLE = `${TOP}/bin/codeplumb`;
 const SKIPPED = new Set(["node_modules", ".DS_Store"]);
 
 export interface PackResult {
+  /** Path of the archive written under dist/: a .tgz, or the .zip of packPlugin. */
   tarball: string;
   sha256File: string;
   sha256: string;
@@ -57,15 +64,12 @@ function walk(dir: string, rel: string, out: Entry[]): void {
   }
 }
 
-/** Every entry of the archive, sorted by path (byte order). */
-function collect(root: string, version: string): Entry[] {
+const byPath = (a: Entry, b: Entry): number => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path));
+
+/** The plugin's entries: PLUGIN_ENTRIES and LICENSE under the top directory, unsorted. Needs plugin/dist built. */
+function pluginEntries(root: string): Entry[] {
   const plugin = join(root, "plugin");
   if (!existsSync(join(plugin, "dist"))) throw new Error("plugin/dist is missing: run pnpm build");
-  const deps = join(root, "scripts", "release-deps");
-  const manifest = JSON.parse(readFileSync(join(deps, "package.json"), "utf8")) as Record<string, unknown>;
-  const { name, ...rest } = manifest;
-  const packageJson = `${JSON.stringify({ name, version, ...rest }, null, 2)}\n`;
-
   const entries: Entry[] = [{ path: `${TOP}/`, data: null, mode: 0o755 }];
   for (const name of PLUGIN_ENTRIES) {
     const abs = join(plugin, name);
@@ -79,13 +83,23 @@ function collect(root: string, version: string): Entry[] {
     }
   }
   entries.push({ path: `${TOP}/LICENSE`, data: readFileSync(join(root, "LICENSE")), mode: 0o644 });
+  return entries;
+}
+
+/** Every entry of the CLI tarball, sorted by path (byte order): the plugin plus release-deps' manifest and lockfile. */
+function collect(root: string, version: string): Entry[] {
+  const entries = pluginEntries(root);
+  const deps = join(root, "scripts", "release-deps");
+  const manifest = JSON.parse(readFileSync(join(deps, "package.json"), "utf8")) as Record<string, unknown>;
+  const { name, ...rest } = manifest;
+  const packageJson = `${JSON.stringify({ name, version, ...rest }, null, 2)}\n`;
   entries.push({ path: `${TOP}/package.json`, data: Buffer.from(packageJson), mode: 0o644 });
   entries.push({
     path: `${TOP}/package-lock.json`,
     data: readFileSync(join(deps, "package-lock.json")),
     mode: 0o644,
   });
-  return entries.sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
+  return entries.sort(byPath);
 }
 
 function octal(value: number, width: number): string {
@@ -157,7 +171,11 @@ function commitTime(root: string, version: string): number {
 }
 
 function finish(root: string, entries: Entry[], mtime: number, name: string): PackResult {
-  const archive = gzipSync(ustar(entries, mtime), { level: 9 }); // node:zlib writes mtime 0 and no file name
+  return write(root, gzipSync(ustar(entries, mtime), { level: 9 }), name); // node:zlib writes mtime 0 and no file name
+}
+
+/** Write dist/<name> and dist/<name>.sha256 (`<sha256>  <name>`). */
+function write(root: string, archive: Buffer, name: string): PackResult {
   const sha256 = createHash("sha256").update(archive).digest("hex");
   const outDir = join(root, "dist");
   mkdirSync(outDir, { recursive: true });
@@ -243,7 +261,7 @@ function protocolEntries(root: string, version: string, dist: string): Entry[] {
         data: readFileSync(join(examples, file)),
         mode: 0o644,
       });
-  return entries.sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
+  return entries.sort(byPath);
 }
 
 /**
@@ -265,12 +283,101 @@ export function packProtocol(
   }
 }
 
+/** MS-DOS date and time (UTC fields, 2-second resolution) of `seconds` since the epoch, clamped to 1980..2107. */
+function dosTime(seconds: number): { time: number; date: number } {
+  const d = new Date(seconds * 1000);
+  const year = d.getUTCFullYear();
+  if (year < 1980) return { time: 0, date: (1 << 5) | 1 };
+  if (year > 2107) return { time: (23 << 11) | (59 << 5) | 29, date: (127 << 9) | (12 << 5) | 31 };
+  return {
+    time: (d.getUTCHours() << 11) | (d.getUTCMinutes() << 5) | (d.getUTCSeconds() >> 1),
+    date: ((year - 1980) << 9) | ((d.getUTCMonth() + 1) << 5) | d.getUTCDate(),
+  };
+}
+
+/**
+ * A zip of `entries` in the given order: deflate (stored for directories and empty files), no data descriptors, no
+ * extra fields, no comment, version made by Unix with the Unix mode in the external attributes. No zip64: every size
+ * and offset must fit in 32 bits.
+ */
+function zip(entries: Entry[], mtime: number): Buffer {
+  if (entries.length > 0xffff) throw new Error("too many entries for a zip without zip64");
+  const { time, date } = dosTime(mtime);
+  const locals: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const name = Buffer.from(entry.path, "utf8");
+    const isDir = entry.data === null;
+    const data = entry.data ?? Buffer.alloc(0);
+    const stored = data.length === 0;
+    const body = stored ? data : deflateRawSync(data, { level: 9 });
+    const crc = crc32(data);
+    const flags = name.length === entry.path.length ? 0 : 0x0800; // bit 11: the name is UTF-8 (not plain ASCII)
+    const method = stored ? 0 : 8;
+    const unixMode = (isDir ? 0o040000 : 0o100000) | entry.mode;
+    if (offset + 30 + name.length + body.length > 0xffffffff)
+      throw new Error("the zip is too large without zip64");
+
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4); // version needed: 2.0
+    local.writeUInt16LE(flags, 6);
+    local.writeUInt16LE(method, 8);
+    local.writeUInt16LE(time, 10);
+    local.writeUInt16LE(date, 12);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(body.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    // extra field length (28) stays 0
+    locals.push(local, name, body);
+
+    const cd = Buffer.alloc(46);
+    cd.writeUInt32LE(0x02014b50, 0);
+    cd.writeUInt16LE((3 << 8) | 20, 4); // version made by: Unix, 2.0
+    cd.writeUInt16LE(20, 6);
+    cd.writeUInt16LE(flags, 8);
+    cd.writeUInt16LE(method, 10);
+    cd.writeUInt16LE(time, 12);
+    cd.writeUInt16LE(date, 14);
+    cd.writeUInt32LE(crc, 16);
+    cd.writeUInt32LE(body.length, 20);
+    cd.writeUInt32LE(data.length, 24);
+    cd.writeUInt16LE(name.length, 28);
+    // extra length (30), comment length (32), disk number (34) and internal attributes (36) stay 0
+    cd.writeUInt32LE(((unixMode << 16) | (isDir ? 0x10 : 0)) >>> 0, 38); // 0x10: the MS-DOS directory bit
+    cd.writeUInt32LE(offset, 42);
+    central.push(cd, name);
+    offset += 30 + name.length + body.length;
+  }
+  const cdSize = central.reduce((n, b) => n + b.length, 0);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(cdSize, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, ...central, end]);
+}
+
+/**
+ * Build dist/codeplumb-plugin-<version>.zip and its .sha256 file from `root`: top directory `codeplumb/` with the
+ * plugin entries and LICENSE, sorted by path, all at the version's commit time. Unlike the CLI tarball it has no
+ * package.json or package-lock.json, which would make Claude Code install dependencies. Needs plugin/dist built.
+ */
+export function packPlugin(root: string, version: string): PackResult {
+  const entries = pluginEntries(root).sort(byPath);
+  return write(root, zip(entries, commitTime(root, version)), `codeplumb-plugin-${version}.zip`);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const root = process.cwd();
     const version = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string })
       .version;
-    for (const { tarball, sha256File, sha256 } of [packRelease(root, version), packProtocol(root, version)])
+    const results = [packRelease(root, version), packProtocol(root, version), packPlugin(root, version)];
+    for (const { tarball, sha256File, sha256 } of results)
       console.log(`${tarball}\n${sha256File}\nsha256 ${sha256}`);
   } catch (e) {
     console.error((e as Error).message);
