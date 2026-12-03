@@ -75,7 +75,7 @@ export function StaleMarker() {
   );
 }
 
-/** From this many view tabs on, the brand may shrink so the bar fits (see styles.css). */
+/** From this many view tabs on, the repo name may shrink so the bar fits (see styles.css). */
 const MANY_TABS = 7;
 
 /**

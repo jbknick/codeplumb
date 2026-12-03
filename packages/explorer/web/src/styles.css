@@ -221,13 +221,13 @@ kbd {
     flex-shrink: 1;
   }
 }
-/* Seven or more view tabs (the real server lists every view) do not fit next to the full brand at 1440px: the
-   brand shrinks too, so the search box never runs off the edge. */
+/* Seven or more view tabs (the real server lists every view) do not fit at 1440px: the repo name shrinks (the short
+   brand keeps its width), so the search box never runs off the edge. */
 .topbar.many-tabs .topbar-id {
   flex-shrink: 1;
 }
 .brand {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

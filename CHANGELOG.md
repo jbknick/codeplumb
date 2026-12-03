@@ -4,6 +4,9 @@ One section per release, newest first. Written by `pnpm release`.
 
 ## 0.7.0 - 2026-12-03
 
+- README Status: M9 done, rows for M8, M14, M15 and M18 to M20 (#476)
+- gantry index keeps the similar_to edges, so gantry duplicates matches init (#474)
+- Clojure module: reader, defining forms, ns requires, four manifests, calls at level 1 (#428)
 - The Action uploads the collisions it computed with the pull request's change set (protocol 4) (#475)
 
 ## 0.6.0 - 2026-12-03
