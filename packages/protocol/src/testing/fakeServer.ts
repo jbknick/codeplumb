@@ -20,6 +20,7 @@ import {
   type BoundaryMode,
   type ChangeSet,
   ChangeSetSchema,
+  type Collision,
   type Description,
   type ErrorCode,
   type Group,
@@ -87,6 +88,12 @@ export interface FakeState {
   /** The latest finished main snapshot per repo. */
   snapshots: Map<string, MainSnapshot>;
   changeSets: Map<string, ChangeSet>;
+  /**
+   * The collisions of the last finished upload of each change set that carried `counts.collisions`, by change set id:
+   * its `k` records (without the tag) and the `collisions_total` of its `c` record. An upload without
+   * `counts.collisions` leaves the entry as it was ("unknown" is not "none").
+   */
+  collisions: Map<string, { records: Collision[]; total: number | undefined }>;
   /** By content key. */
   descriptions: Map<string, Description>;
   /** By repo, then id. */
@@ -147,6 +154,7 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
     uploads: new Map(),
     snapshots: new Map(),
     changeSets: new Map(),
+    collisions: new Map(),
     descriptions: new Map(),
     views: new Map(),
     groups: new Map(),
@@ -217,10 +225,23 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
       }
       const header = headers[0];
       if (header?.t !== "c") return "change set header missing";
-      const { t: _t, ...rest } = header;
+      const { t: _t, collisions_total: total, ...rest } = header;
+      const found = records.flatMap((r) => {
+        if (r.t !== "k") return [];
+        const { t: _k, ...collision } = r;
+        return [collision];
+      });
+      const expected = upload.start.counts.collisions;
+      if (found.length !== (expected ?? 0)) return "counts differ";
+      if (expected !== undefined && total === undefined) return "invalid: collisions_total is missing";
+      if (total !== undefined && (expected === undefined || total < found.length)) return "counts differ";
+      if (found.some((k) => k.a !== upload.target && k.b !== upload.target)) {
+        return "invalid: a collision does not involve the change set";
+      }
       const parsed = ChangeSetSchema.safeParse({ ...rest, repo: upload.repo, nodes, radius });
       if (!parsed.success) return `invalid: ${parsed.error.issues[0]?.message ?? "change set"}`;
       state.changeSets.set(parsed.data.id, parsed.data);
+      if (expected !== undefined) state.collisions.set(parsed.data.id, { records: found, total });
     }
     return undefined;
   }
@@ -247,6 +268,12 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
     }
     if (records.length > limits.part_max_records) refuse("too many records");
     records.forEach((record, i) => {
+      // A server below the version that introduced `collisions` validates strictly: it knows no such record or key.
+      if (!supports(protocolMax, "collisions")) {
+        if (record.t === "k") refuse("unrecognized record tag k");
+        if (record.t === "c" && record.collisions_total !== undefined)
+          refuse("unrecognized key collisions_total");
+      }
       if (record.t === "c") {
         if (upload.start.kind === "main") refuse("a change set header in a main upload");
         if (n !== 1 || i !== 0) refuse("the change set header must be the first line of part 1");
@@ -461,6 +488,13 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
       }
       case "beginUpload": {
         const start = body as UploadStart;
+        if (
+          start.kind === "change_set" &&
+          start.counts.collisions !== undefined &&
+          !supports(protocolMax, "collisions")
+        ) {
+          throw new HttpError(400, "invalid", "counts: unrecognized key collisions");
+        }
         const header = req.headers[HEADER_TARGET.toLowerCase()];
         if (typeof header !== "string") throw new HttpError(400, "invalid", `${HEADER_TARGET} is required`);
         let target: string;

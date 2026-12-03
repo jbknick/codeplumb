@@ -1,6 +1,9 @@
 // runUpload decides what the upload step sends, from the event values in the environment. A fake `exec` records what
 // would run (arguments and environment), so every branch of the decision list is checked with no process and no network.
-import { describe, expect, it, vi } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { runUpload, type UploadExec } from "./upload.js";
 
 const TOKEN = "gct_secret-9f3a1c";
@@ -87,6 +90,69 @@ const pr = (action: string, over: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => 
   GANTRY_PR_CREATED_AT: "2026-01-01T00:00:00Z",
   GANTRY_HEAD_REPO: "acme/repo",
   ...over,
+});
+
+describe("runUpload: the collisions the comment step computed", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+  /** A RUNNER_TEMP, with the hand-over file when `file` is true. */
+  const runnerTemp = (file: boolean): string => {
+    const dir = mkdtempSync(join(tmpdir(), "gantry-upload-collisions-"));
+    dirs.push(dir);
+    if (file) {
+      mkdirSync(join(dir, "gantry"));
+      writeFileSync(join(dir, "gantry", "collisions.json"), '{"collisions":[],"collisions_total":0}\n');
+    }
+    return dir;
+  };
+  const OPENED = ["upload", "--pr", "7", "--base", BASE, "--head", HEAD];
+
+  it("(h) passes --collisions with the path under RUNNER_TEMP when the file exists", async () => {
+    const dir = runnerTemp(true);
+    for (const action of ["opened", "synchronize", "reopened"]) {
+      const h = harness();
+      expect((await runUpload(pr(action, { RUNNER_TEMP: dir }), h.deps)).outcome).toBe("uploaded");
+      expect(h.calls[0]?.args).toEqual([...OPENED, "--collisions", join(dir, "gantry", "collisions.json")]);
+    }
+  });
+
+  it("(h) passes nothing when the file does not exist, RUNNER_TEMP is empty or it is not set", async () => {
+    for (const env of [{ RUNNER_TEMP: runnerTemp(false) }, { RUNNER_TEMP: "" }, {}]) {
+      const h = harness();
+      await runUpload(pr("synchronize", env), h.deps);
+      expect(h.calls[0]?.args).toEqual(OPENED);
+    }
+  });
+
+  it("(h) adds it to no other upload: not a close, not the main graph, not a branch", async () => {
+    const dir = runnerTemp(true);
+    const closed = harness();
+    await runUpload(pr("closed", { RUNNER_TEMP: dir, GANTRY_PR_MERGED: "true" }), closed.deps);
+    expect(closed.calls[0]?.args).toEqual(["upload", "--pr", "7", "--head", HEAD, "--close", "--merged"]);
+    const main = harness();
+    await runUpload(push({ RUNNER_TEMP: dir }), main.deps);
+    expect(main.calls[0]?.args).toEqual(["upload", "--force-main"]);
+    const branch = harness();
+    await runUpload(
+      push({
+        RUNNER_TEMP: dir,
+        GANTRY_BRANCHES: "push",
+        GANTRY_REF_NAME: "feat/x",
+        GITHUB_REF: "refs/heads/feat/x",
+      }),
+      branch.deps,
+    );
+    expect(branch.calls[0]?.args).toEqual(["upload", "--branch", "feat/x", "--base-branch", "main"]);
+  });
+
+  it("never puts the token or the file's text in an argument or a log line", async () => {
+    const h = harness();
+    await runUpload(pr("opened", { RUNNER_TEMP: runnerTemp(true) }), h.deps);
+    expect(h.calls[0]?.args.join(" ")).not.toContain(TOKEN);
+    expect(h.lines.join("\n")).not.toContain("collisions_total");
+  });
 });
 
 describe("runUpload", () => {

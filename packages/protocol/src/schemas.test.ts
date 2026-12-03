@@ -143,6 +143,68 @@ describe("request schemas are strict", () => {
   });
 });
 
+describe("collisions in a change set upload", () => {
+  const counts = { nodes: 2, radius: 2 };
+  const k = {
+    t: "k",
+    a: `cs:pr:${REPO}#1`,
+    b: `cs:pr:${REPO}#2`,
+    tier: "direct",
+    nodes: [ids.SYM],
+    nodes_total: 1,
+  };
+
+  it("counts.collisions is optional, may be 0 and is at most 50", () => {
+    expect(UploadStartSchema.safeParse({ kind: "change_set", counts }).success).toBe(true);
+    for (const collisions of [0, 1, 50]) {
+      expect(
+        UploadStartSchema.safeParse({ kind: "change_set", counts: { ...counts, collisions } }).success,
+      ).toBe(true);
+    }
+    for (const collisions of [51, -1, 1.5, "3"]) {
+      expect(
+        UploadStartSchema.safeParse({ kind: "change_set", counts: { ...counts, collisions } }).success,
+      ).toBe(false);
+    }
+    expect(
+      UploadStartSchema.safeParse({
+        kind: "main",
+        sha: SHA,
+        counts: { workspaces: 0, files: 0, symbols: 0, edges: 0, adapter_nodes: 0, collisions: 0 },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("the c record takes collisions_total, optional and not negative", () => {
+    const { nodes: _n, radius: _r, repo: _p, ...header } = changeSet();
+    expect(ChangeSetRecordSchema.safeParse({ t: "c", ...header }).success).toBe(true);
+    expect(ChangeSetRecordSchema.safeParse({ t: "c", ...header, collisions_total: 0 }).success).toBe(true);
+    expect(ChangeSetRecordSchema.safeParse({ t: "c", ...header, collisions_total: 60 }).success).toBe(true);
+    expect(ChangeSetRecordSchema.safeParse({ t: "c", ...header, collisions_total: -1 }).success).toBe(false);
+    expect(
+      ChangeSetSchema.safeParse({ ...header, repo: REPO, nodes: [], radius: [], collisions_total: 1 })
+        .success,
+    ).toBe(false);
+  });
+
+  it("the k record is a collision with a tag: every optional key is accepted, an unknown key or tier is not", () => {
+    expect(ChangeSetRecordSchema.safeParse(k).success).toBe(true);
+    expect(PartRecordSchema.safeParse(k).success).toBe(true);
+    expect(MainRecordSchema.safeParse(k).success).toBe(false);
+    const full = {
+      ...k,
+      via_hub: true,
+      own: true,
+      land_first: k.a,
+      land_first_reason: "older",
+    };
+    expect(ChangeSetRecordSchema.safeParse(full).success).toBe(true);
+    expect(ChangeSetRecordSchema.safeParse({ ...k, extra: 1 }).success).toBe(false);
+    expect(ChangeSetRecordSchema.safeParse({ ...k, tier: "own" }).success).toBe(false);
+    expect(ChangeSetRecordSchema.safeParse({ ...k, nodes: Array(6).fill(ids.SYM) }).success).toBe(false);
+  });
+});
+
 describe("part records", () => {
   it("accepts each tag with its keys and rejects an extra key or an unknown tag", () => {
     const records = [

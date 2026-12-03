@@ -15,6 +15,7 @@ import {
   type PartRecord,
   changeSetRecords as protocolChangeSetRecords,
   type RadiusEntry,
+  type UploadCollisions,
 } from "@gantry/protocol";
 import { loadConfig } from "../config/index.js";
 import { contentKey, FUNCTION_LIKE_KINDS } from "../describe/factsheet.js";
@@ -666,9 +667,13 @@ export function snapshotRecords(snapshot: MainSnapshot): PartRecord[] {
   return mainSnapshotRecords(snapshot);
 }
 
-/** The NDJSON records of a change set: the `c` record, the sorted nodes, the radius sorted by hop then id. */
-export function changeSetRecords(changeSet: ChangeSet): PartRecord[] {
-  return protocolChangeSetRecords(changeSet);
+/**
+ * The NDJSON records of a change set: the `c` record, the sorted nodes, the radius sorted by hop then id, and, when
+ * the caller passes the collisions of a server that supports them, `collisions_total` on the `c` record and a `k`
+ * record per collision after the radius. Without `collisions` nothing changes.
+ */
+export function changeSetRecords(changeSet: ChangeSet, collisions?: UploadCollisions): PartRecord[] {
+  return protocolChangeSetRecords(changeSet, collisions);
 }
 
 /**
@@ -699,6 +704,7 @@ const SECTION_OF_TAG: Record<string, string> = {
   c: "change_set",
   n: "nodes",
   r: "radius",
+  k: "collisions",
 };
 
 const utf8 = (text: string): number => Buffer.byteLength(text, "utf8");

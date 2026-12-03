@@ -8,11 +8,19 @@ describe("supports", () => {
     Object.assign(FIELD_SINCE, shipped);
   });
 
-  it("is at version 3, lists the lookup route as introduced by 2 and session change sets by 3", () => {
-    expect(PROTOCOL_VERSION).toBe(3);
+  it("is at version 4, lists the lookup route as introduced by 2, session change sets by 3 and collisions by 4", () => {
+    expect(PROTOCOL_VERSION).toBe(4);
     expect(HEADER_PROTOCOL).toBe("X-Gantry-Protocol");
-    expect(FIELD_SINCE).toEqual({ "POST /v1/descriptions/lookup": 2, session_change_sets: 3 });
-    expect(FIELD_SINCE.session_change_sets).toBe(PROTOCOL_VERSION);
+    expect(FIELD_SINCE).toEqual({
+      "POST /v1/descriptions/lookup": 2,
+      session_change_sets: 3,
+      collisions: 4,
+    });
+    expect(FIELD_SINCE.collisions).toBe(PROTOCOL_VERSION);
+    expect(supports(3, "collisions")).toBe(false);
+    expect(supports(undefined, "collisions")).toBe(false);
+    expect(supports(4, "collisions")).toBe(true);
+    expect(supports(3, "session_change_sets")).toBe(true);
     expect(supports(2, "session_change_sets")).toBe(false);
     expect(supports(undefined, "session_change_sets")).toBe(false);
     expect(supports(3, "session_change_sets")).toBe(true);

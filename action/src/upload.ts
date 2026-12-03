@@ -7,6 +7,8 @@
 // warning line, never a failed job. The team token is only ever passed to the CLI through the child's environment;
 // it is never part of an argument or of a log line. The GitHub token goes to api.github.com and nowhere else.
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { ExecResult } from "./run.js";
 
 /** Like `Exec` in run.ts, with the environment of the child: the CLI reads the team settings from it. */
@@ -149,6 +151,11 @@ export async function runUpload(env: NodeJS.ProcessEnv, deps: UploadDeps = {}): 
           return warn("the event has no pull request number, base commit and head commit");
         }
         args = ["upload", "--pr", number, "--base", base, "--head", head];
+        // The comment step leaves the collisions it computed here (`action/src/run.ts` writes the same path); no file
+        // means they are unknown, so the upload carries none.
+        const dir = val("RUNNER_TEMP");
+        const collisionsFile = dir === "" ? "" : join(dir, "gantry", "collisions.json");
+        if (collisionsFile !== "" && existsSync(collisionsFile)) args.push("--collisions", collisionsFile);
       } else {
         return skip(`upload skipped: pull request action ${action} does not upload`);
       }

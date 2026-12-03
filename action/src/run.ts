@@ -7,7 +7,16 @@
 // request that crosses a team boundary fails the job after the comment is posted (`finishRun`). That failure is a
 // returned result, never a thrown error, so it prints no `::error` line and posts no failure comment.
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync, statSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import {
   buildBoundarySummary,
   buildComment,
@@ -180,6 +189,18 @@ function parseTeamCollisions(text: string): CollisionFinding[] {
   });
 }
 
+/** The most collisions the hand-over file (and so the upload) carries; the rest is counted in `collisions_total`. */
+export const COLLISIONS_FILE_MAX = 50;
+
+/**
+ * Where the comment step leaves the collisions it computed for the upload step: `$RUNNER_TEMP/gantry/collisions.json`
+ * (`action/src/upload.ts` names the same path), or undefined when the runner sets no `RUNNER_TEMP`.
+ */
+function collisionsFilePath(env: NodeJS.ProcessEnv): string | undefined {
+  const dir = (env.RUNNER_TEMP ?? "").trim();
+  return dir === "" ? undefined : join(dir, "gantry", "collisions.json");
+}
+
 function failure(what: string, r: ExecResult): Error {
   const detail = r.stderr.trim().split("\n").slice(-3).join(" ").slice(0, 400);
   return new Error(`${what} failed (exit ${r.code})${detail ? `: ${detail}` : ""}`);
@@ -238,6 +259,17 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
   let boundaryCheck: BoundaryCheck = "off";
   let boundaryCrossings: CrossingFinding[] = [];
   let collisions: CollisionFinding[] = [];
+  // Whether `collisions` is an answer (possibly an empty one) and not "unknown": only an answer is handed to the upload.
+  let collisionsKnown = false;
+  // A file left by an earlier run of a job on the same runner is never read as this run's answer.
+  const handOver = collisionsFilePath(env);
+  if (handOver !== undefined) {
+    try {
+      rmSync(handOver, { force: true });
+    } catch {
+      // nothing to remove or no right to: the write below says so if the directory is unusable
+    }
+  }
 
   let body: string;
   try {
@@ -249,6 +281,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
     boundaryCheck = "off";
     boundaryCrossings = [];
     collisions = [];
+    collisionsKnown = false;
     const reason = err instanceof Error ? err.message : String(err);
     log(
       `::warning title=Gantry::The analysis failed, the comment says so: ${reason.replace(/[\r\n]+/g, " ")}`,
@@ -370,6 +403,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
         );
         if (collisionRun.code !== 0) throw failure("gantry team collisions", collisionRun);
         collisions = parseTeamCollisions(collisionRun.stdout);
+        collisionsKnown = true;
         collisionInput = { list: collisions, pr: prNumber as number };
       } catch (err) {
         const reason = (err instanceof Error ? err.message : String(err))
@@ -394,6 +428,24 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       ...(statusLine === undefined ? {} : { boundaryCheck: statusLine }),
       ...(collisionInput === undefined ? {} : { collisions: collisionInput }),
     });
+  }
+
+  // The upload step reads this file (`gantry upload --collisions`): the list the comment's count line was taken from,
+  // all tiers, the first 50 in the CLI's order, with the full count. No file means "unknown", not "none". A file that
+  // cannot be written is one plain log line and never changes the comment or the exit code.
+  if (collisionsKnown && handOver !== undefined) {
+    try {
+      mkdirSync(dirname(handOver), { recursive: true });
+      writeFileSync(
+        handOver,
+        `${JSON.stringify({ collisions: collisions.slice(0, COLLISIONS_FILE_MAX), collisions_total: collisions.length })}\n`,
+      );
+    } catch (err) {
+      const reason = (err instanceof Error ? err.message : String(err))
+        .replace(/[\r\n]+/g, " ")
+        .slice(0, 300);
+      log(`gantry-action: collisions not handed to the upload step: ${reason}`);
+    }
   }
 
   let result: CommentResult;

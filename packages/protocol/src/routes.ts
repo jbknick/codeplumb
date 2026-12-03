@@ -20,7 +20,7 @@ import {
 } from "./schemas.js";
 
 /** The wire protocol version this package speaks. Sent as `X-Gantry-Protocol`. */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 export const HEADER_PROTOCOL = "X-Gantry-Protocol";
 /** On every response: the highest protocol version the server supports. */
@@ -42,6 +42,7 @@ export const HEADER_TRUNCATED = "X-Gantry-Truncated";
 export const FIELD_SINCE: Record<string, number> = {
   "POST /v1/descriptions/lookup": 2,
   session_change_sets: 3,
+  collisions: 4,
 };
 
 /**

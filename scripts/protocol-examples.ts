@@ -22,6 +22,7 @@ import {
   type FileNode,
   type MainSnapshot,
   mainSnapshotRecords,
+  PROTOCOL_VERSION,
   type SymbolNode,
   splitIntoParts,
   type Workspace,
@@ -207,7 +208,13 @@ async function main(): Promise<void> {
   json("descriptions-request.json", descriptions);
   json("description-lookup-request.json", { repo: REPO, content_keys: [slugSymbol.content_key ?? ""] });
   json("description-lookup-response.json", { descriptions: descriptions.descriptions });
-  json("whoami-ci.json", { kind: "ci", org: "acme", repo: REPO, repo_connected: true, protocol: 3 });
+  json("whoami-ci.json", {
+    kind: "ci",
+    org: "acme",
+    repo: REPO,
+    repo_connected: true,
+    protocol: PROTOCOL_VERSION,
+  });
   json("whoami-user.json", {
     kind: "user",
     user: "octo-dev",
@@ -215,7 +222,7 @@ async function main(): Promise<void> {
     role: "member",
     repo: REPO,
     repo_connected: true,
-    protocol: 3,
+    protocol: PROTOCOL_VERSION,
   });
   json("error.json", { error: "budget", message: "the daily upload capacity is used; try later" });
   // The files are formatted as Biome formats them, so `biome check` passes and a second run changes nothing.

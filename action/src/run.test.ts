@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -683,5 +683,150 @@ describe("collision count line in the pull request comment run", () => {
     const r = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer(more))));
     expect(r.body).toContain("3 other open changes touch the same code as this pull request.");
     expect(r.collisions).toHaveLength(5);
+  });
+
+  // The hand-over to the upload step: `$RUNNER_TEMP/gantry/collisions.json`.
+  describe("the file for the upload step", () => {
+    const FILE = (temp: string): string => join(temp, "gantry", "collisions.json");
+    const temp = (): string => {
+      const t = join(dir, "runner-temp");
+      mkdirSync(t, { recursive: true });
+      return t;
+    };
+    const readFile = (t: string): { collisions: unknown[]; collisions_total: number } =>
+      JSON.parse(readFileSync(FILE(t), "utf8"));
+    const withTemp = (t: string, extra: Record<string, string> = {}) => ({
+      ...gh(),
+      ...TEAM,
+      RUNNER_TEMP: t,
+      ...extra,
+    });
+    const synthetic = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        a: "cs:pr:fixture/pnpm-turbo#138",
+        b: `cs:pr:fixture/pnpm-turbo#${1000 + i}`,
+        tier: "direct",
+        nodes: [],
+        nodes_total: 0,
+      }));
+
+    it("(a) holds the list the count line was taken from, all tiers, own and land_first included, and its total", async () => {
+      const api = await start();
+      const t = temp();
+      const r = await run(env(api, event(), withTemp(t)), deps(stub(answer())));
+      expect(readFile(t)).toEqual({ collisions: COLLISIONS, collisions_total: 3 });
+      expect(readFile(t).collisions).toEqual(r.collisions);
+      // the same list gives the comment's count: its number of direct entries
+      const direct = COLLISIONS.filter((c) => c.tier === "direct").length;
+      expect(r.body).toContain(`${direct} other open changes touch the same code`);
+      expect(COLLISIONS.map((c) => c.own)).toContain(true);
+      expect(COLLISIONS.map((c) => (c as { land_first_reason?: string }).land_first_reason)).toContain(
+        "upstream",
+      );
+    });
+
+    it("(b) is written for an empty answer as an empty list with a total of 0", async () => {
+      const api = await start();
+      const t = temp();
+      await run(env(api, event(), withTemp(t)), deps(stub(answer([]))));
+      expect(readFile(t)).toEqual({ collisions: [], collisions_total: 0 });
+    });
+
+    it("(c) is not written when the pull of the open change sets failed, and a file left by an earlier run is removed", async () => {
+      const api = await start();
+      const t = temp();
+      mkdirSync(join(t, "gantry"), { recursive: true });
+      writeFileSync(FILE(t), '{"collisions":[],"collisions_total":0}\n');
+      const logs: string[] = [];
+      for (const bad of [
+        { code: 1, stdout: "", stderr: "team_unreachable: The server answered 500.\n" },
+        ok("oops"),
+        ok("{}"),
+      ]) {
+        const r = await run(env(api, event(), withTemp(t)), { ...deps(stub(bad)), log: (l) => logs.push(l) });
+        expect(existsSync(FILE(t))).toBe(false);
+        expect(r.comment).not.toBe("summary");
+        expect(r.body).not.toContain("other open change");
+      }
+      expect(logs.filter((l) => l.startsWith("::warning"))).toEqual([]);
+    });
+
+    it("(d) holds the first 50 of 60 and the full count", async () => {
+      const api = await start();
+      const t = temp();
+      const sixty = synthetic(60);
+      const r = await run(env(api, event(), withTemp(t)), deps(stub(answer(sixty))));
+      const file = readFile(t);
+      expect(file.collisions).toEqual(sixty.slice(0, 50));
+      expect(file.collisions_total).toBe(60);
+      // the comment counts the whole list, not the file's cut
+      expect(r.body).toContain("60 other open changes touch the same code");
+      expect(r.collisions).toHaveLength(60);
+    });
+
+    it("(e) leaves the comment byte-identical to the run without RUNNER_TEMP", async () => {
+      const api = await start();
+      const without = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer())));
+      const t = temp();
+      const withFile = await run(env(api, event(), withTemp(t)), deps(stub(answer())));
+      expect(withFile.body).toBe(without.body);
+      expect(existsSync(FILE(t))).toBe(true);
+    });
+
+    it("writes nothing without the team values, for a fork, when the event is incomplete, or when the analysis failed", async () => {
+      const api = await start();
+      const t = temp();
+      await run(env(api, event(), { ...gh(), RUNNER_TEMP: t }), deps(stub(answer())));
+      expect(existsSync(FILE(t))).toBe(false);
+      await run(env(api, event("mallory/repo"), withTemp(t)), deps(stub(answer())));
+      expect(existsSync(FILE(t))).toBe(false);
+      const e = event();
+      await run(
+        env(api, { ...e, pull_request: { ...e.pull_request, user: null } }, withTemp(t)),
+        deps(stub(answer())),
+      );
+      expect(existsSync(FILE(t))).toBe(false);
+      // a later failure turns the comment into the failure comment: the list is unknown to it, so none is handed over
+      const failing: Exec = async (file, args, cwd, e2) => {
+        if (args[0] === "review") return { code: 1, stdout: "", stderr: "gantry: unknown git ref\n" };
+        return stub(answer())(file, args, cwd, e2);
+      };
+      await run(env(api, event(), withTemp(t)), deps(failing));
+      expect(existsSync(FILE(t))).toBe(false);
+    });
+
+    it("writes nothing when RUNNER_TEMP is not set", async () => {
+      const api = await start();
+      const r = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer())));
+      expect(r.collisions).toEqual(COLLISIONS);
+      expect(r.body).toContain("2 other open changes");
+    });
+
+    it("an unwritable RUNNER_TEMP is one plain log line: the comment and its result are unchanged", async () => {
+      const api = await start();
+      const blocked = join(dir, "not-a-directory");
+      writeFileSync(blocked, "x");
+      const logs: string[] = [];
+      const plain = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer())));
+      const r = await run(env(api, event(), withTemp(blocked)), {
+        ...deps(stub(answer())),
+        log: (l) => logs.push(l),
+      });
+      expect(r.body).toBe(plain.body);
+      expect(r.comment).not.toBe("summary");
+      expect(logs.filter((l) => l.startsWith("::warning"))).toEqual([]);
+      expect(logs.some((l) => l.startsWith("gantry-action: collisions not handed to the upload step"))).toBe(
+        true,
+      );
+    });
+
+    it("holds no token", async () => {
+      const api = await start();
+      const t = temp();
+      await run(env(api, event(), withTemp(t)), deps(stub(answer())));
+      const text = readFileSync(FILE(t), "utf8");
+      expect(text).not.toContain(TEAM_TOKEN);
+      expect(text).not.toContain(GITHUB_TOKEN);
+    });
   });
 });

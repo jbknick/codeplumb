@@ -998,3 +998,156 @@ describe("session change sets", () => {
     expect(closed.status).toBe(403);
   });
 });
+
+describe("collisions in a change set upload", () => {
+  const cs = changeSet(12);
+  const other = (n: number) => changeSetIdForPr(REPO, n);
+  const collision = (n: number, over: Record<string, unknown> = {}) => ({
+    a: cs.id,
+    b: other(n),
+    tier: "direct" as const,
+    nodes: [`sym:${REPO}:src/a.ts#f${n}`],
+    nodes_total: 1,
+    ...over,
+  });
+  const list = [collision(20), collision(21, { own: true, land_first: cs.id, land_first_reason: "older" })];
+
+  async function send(
+    collisions: { list: ReturnType<typeof collision>[]; total: number } | undefined,
+    counts: { collisions?: number } = {},
+    c: Call = {},
+  ) {
+    const records = changeSetRecords(cs, collisions);
+    const started = await begin(
+      {
+        kind: "change_set",
+        counts: {
+          nodes: cs.nodes.length,
+          radius: cs.radius.length,
+          ...(collisions === undefined ? {} : { collisions: Math.min(collisions.list.length, 50) }),
+          ...counts,
+        },
+      },
+      cs.id,
+      c,
+    );
+    if (started.status !== 202) return { started, id: "", parts: [] as Uint8Array[], putStatus: 0 };
+    const id = (started.json as { upload_id: string }).upload_id;
+    const parts = splitIntoParts(records, LIMITS);
+    let putStatus = 202;
+    for (const [i, part] of parts.entries())
+      putStatus = (await putPart(id, i + 1, parts.length, part, c)).status;
+    return { started, id, parts, putStatus };
+  }
+
+  it("stores the k records and collisions_total of the last upload, and the change set without them", async () => {
+    const sent = await send({ list, total: 2 });
+    expect(sent.putStatus).toBe(202);
+    expect((await status(sent.id)).status).toBe("done");
+    expect(server.state.changeSets.get(cs.id)).toEqual(cs);
+    expect(server.state.collisions.get(cs.id)).toEqual({ records: list, total: 2 });
+    // the last upload wins, including an empty list
+    const empty = await send({ list: [], total: 0 });
+    expect((await status(empty.id)).status).toBe("done");
+    expect(server.state.collisions.get(cs.id)).toEqual({ records: [], total: 0 });
+  });
+
+  it("keeps the earlier collisions when an upload says nothing about them (unknown is not none)", async () => {
+    await status((await send({ list, total: 2 })).id);
+    const plain = await send(undefined);
+    expect((await status(plain.id)).status).toBe("done");
+    expect(server.state.collisions.get(cs.id)).toEqual({ records: list, total: 2 });
+  });
+
+  it("carries the full count beside the highest 50", async () => {
+    const many = Array.from({ length: 60 }, (_, i) => collision(100 + i));
+    const sent = await send({ list: many, total: 60 });
+    expect((await status(sent.id)).status).toBe("done");
+    const stored = server.state.collisions.get(cs.id);
+    expect(stored?.records).toHaveLength(50);
+    expect(stored?.total).toBe(60);
+  });
+
+  it("fails an upload whose counts.collisions differs from its k records, or whose collision names other change sets", async () => {
+    const wrong = await send({ list, total: 2 }, { collisions: 1 });
+    expect((await status(wrong.id)).error).toBe("counts differ");
+    const stranger = await send({ list: [collision(20, { a: other(1), b: other(2) })], total: 1 });
+    expect((await status(stranger.id)).status).toBe("failed");
+  });
+
+  it("fails an upload that has counts.collisions but no collisions_total on the c record", async () => {
+    const started = await begin(
+      { kind: "change_set", counts: { nodes: cs.nodes.length, radius: cs.radius.length, collisions: 0 } },
+      cs.id,
+    );
+    const id = (started.json as { upload_id: string }).upload_id;
+    // the records of an upload with no collision list: no collisions_total, and no k record
+    const parts = splitIntoParts(changeSetRecords(cs), LIMITS);
+    for (const [i, part] of parts.entries()) await putPart(id, i + 1, parts.length, part);
+    const done = await status(id);
+    expect(done.status).toBe("failed");
+    expect(done.error).toMatch(/collisions_total/);
+    expect(server.state.collisions.size).toBe(0);
+  });
+
+  it("refuses counts.collisions, k records and collisions_total when it advertises the earlier version", async () => {
+    await server.close();
+    await start({ protocolMax: 3 });
+    const v3: Call = { protocol: "3" };
+    const early = await send({ list, total: 2 }, {}, v3);
+    expect(early.started.status).toBe(400);
+    // the parts alone are refused too: begin without the count, then send them
+    const started = await begin(
+      { kind: "change_set", counts: { nodes: cs.nodes.length, radius: cs.radius.length } },
+      cs.id,
+      v3,
+    );
+    const id = (started.json as { upload_id: string }).upload_id;
+    const parts = splitIntoParts(changeSetRecords(cs, { list, total: 2 }), LIMITS);
+    expect((await putPart(id, 1, parts.length, parts[0] as Uint8Array, v3)).status).toBe(400);
+    const total = splitIntoParts(changeSetRecords(cs, { list: [], total: 0 }), LIMITS);
+    expect((await putPart(id, 1, total.length, total[0] as Uint8Array, v3)).status).toBe(400);
+    // what an older client sends still works
+    const plain = await send(undefined, {}, v3);
+    expect(((await call(ROUTES.uploadStatus, { id: plain.id }, v3)).json as { status: string }).status).toBe(
+      "done",
+    );
+    expect(server.state.collisions.size).toBe(0);
+  });
+});
+
+describe("changeSetRecords with collisions", () => {
+  const cs = changeSet(12);
+  const k = (n: number) => ({
+    a: cs.id,
+    b: changeSetIdForPr(REPO, n),
+    tier: "direct" as const,
+    nodes: [],
+    nodes_total: 0,
+  });
+
+  it("is what it was without collisions", () => {
+    const records = changeSetRecords(cs);
+    expect(records.some((r) => r.t === "k")).toBe(false);
+    expect(records[0]).not.toHaveProperty("collisions_total");
+  });
+
+  it("puts collisions_total on the c record and the k records after the radius, in the order given", () => {
+    const records = changeSetRecords(cs, { list: [k(30), k(20)], total: 2 });
+    expect(records[0]).toMatchObject({ t: "c", collisions_total: 2 });
+    expect(records.slice(-2).map((r) => (r.t === "k" ? r.b : ""))).toEqual([
+      changeSetIdForPr(REPO, 30),
+      changeSetIdForPr(REPO, 20),
+    ]);
+    expect(records.filter((r) => r.t === "r").length).toBe(cs.radius.length);
+    expect(records.findIndex((r) => r.t === "k")).toBeGreaterThan(records.findLastIndex((r) => r.t === "r"));
+  });
+
+  it("cuts to 50 records and never gives a total below the number sent", () => {
+    const sixty = Array.from({ length: 60 }, (_, i) => k(100 + i));
+    const cut = changeSetRecords(cs, { list: sixty, total: 60 });
+    expect(cut.filter((r) => r.t === "k")).toHaveLength(50);
+    expect(cut[0]).toMatchObject({ collisions_total: 60 });
+    expect(changeSetRecords(cs, { list: sixty, total: 3 })[0]).toMatchObject({ collisions_total: 50 });
+  });
+});

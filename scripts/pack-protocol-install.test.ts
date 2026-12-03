@@ -71,8 +71,8 @@ beforeAll(() => {
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 describe("the protocol tarball, extracted beside zod", () => {
-  it("exposes the package entry point: PROTOCOL_VERSION is 3", () => {
-    expect(node("import('@gantry/protocol').then(m => console.log(m.PROTOCOL_VERSION))")).toBe("3");
+  it("exposes the package entry point: PROTOCOL_VERSION is 4", () => {
+    expect(node("import('@gantry/protocol').then(m => console.log(m.PROTOCOL_VERSION))")).toBe("4");
   });
 
   it("resolves the ./testing entry point", () => {

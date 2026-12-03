@@ -1,0 +1,39 @@
+[
+  {
+    "a": "cs:branch:fixture/pnpm-turbo:feat/slug-docs",
+    "b": "cs:pr:fixture/pnpm-turbo#138",
+    "tier": "direct",
+    "nodes": [
+      "file:fixture/pnpm-turbo:packages/utils/src/slug.ts",
+      "sym:fixture/pnpm-turbo:packages/utils/src/slug.ts#slugify"
+    ],
+    "nodes_total": 2,
+    "own": true,
+    "land_first": "cs:branch:fixture/pnpm-turbo:feat/slug-docs",
+    "land_first_reason": "smaller_radius"
+  },
+  {
+    "a": "cs:pr:fixture/pnpm-turbo#138",
+    "b": "cs:pr:fixture/pnpm-turbo#142",
+    "tier": "direct",
+    "nodes": [
+      "file:fixture/pnpm-turbo:packages/utils/src/slug.ts",
+      "sym:fixture/pnpm-turbo:packages/utils/src/slug.ts#slugify"
+    ],
+    "nodes_total": 2,
+    "land_first": "cs:pr:fixture/pnpm-turbo#142",
+    "land_first_reason": "smaller_radius"
+  },
+  {
+    "a": "cs:pr:fixture/pnpm-turbo#138",
+    "b": "cs:pr:fixture/pnpm-turbo#145",
+    "tier": "potential",
+    "nodes": [
+      "sym:fixture/pnpm-turbo:packages/db/src/queries.ts#listPosts"
+    ],
+    "nodes_total": 1,
+    "own": true,
+    "land_first": "cs:pr:fixture/pnpm-turbo#138",
+    "land_first_reason": "upstream"
+  }
+]

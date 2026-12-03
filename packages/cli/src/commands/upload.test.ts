@@ -595,6 +595,325 @@ describe("gantry upload --pr", () => {
   });
 });
 
+describe("gantry upload --pr --collisions", () => {
+  const PR_ID = `cs:pr:${REPO}#1`;
+  const other = (n: number) => `cs:pr:${REPO}#${n}`;
+  const collision = (n: number, over: Record<string, unknown> = {}) => ({
+    a: PR_ID,
+    b: other(n),
+    tier: "direct",
+    nodes: [`sym:${REPO}:packages/utils/src/slug.ts#slugify`],
+    nodes_total: 1,
+    ...over,
+  });
+  const two = [
+    collision(2),
+    collision(3, { tier: "potential", own: true, land_first: PR_ID, land_first_reason: "older" }),
+  ];
+  let counter = 0;
+  const file = (body: unknown): string => {
+    const path = join(data, `collisions-${counter++}.json`);
+    writeFileSync(path, typeof body === "string" ? body : JSON.stringify(body));
+    return path;
+  };
+  const withList = (list: unknown[], total = list.length) =>
+    file({ collisions: list, collisions_total: total });
+  const sentRecords = (run: Run) =>
+    run.calls
+      .filter((c) => c.method === "PUT" && c.raw !== undefined)
+      .flatMap((c) => decodePart(c.raw as Uint8Array, undefined, "change_set"));
+  const beginBody = (run: Run) =>
+    JSON.parse(run.calls.find((c) => c.method === "POST" && c.url.endsWith("/uploads"))?.body ?? "{}") as {
+      counts: Record<string, number>;
+    };
+
+  it("sends counts.collisions, collisions_total on the c record and one k record each, in the order of the file", async () => {
+    const run = await upload({ ...PR, collisions: withList(two) });
+    expect(run).toMatchObject({ code: 0, err: "" });
+    expect(beginBody(run).counts).toMatchObject({ collisions: 2 });
+    const records = sentRecords(run);
+    expect(records[0]).toMatchObject({ t: "c", collisions_total: 2 });
+    expect(records.filter((r) => r.t === "k").map(({ t: _t, ...k }) => k)).toEqual(two);
+    expect(records.findIndex((r) => r.t === "k")).toBeGreaterThan(records.findLastIndex((r) => r.t === "r"));
+    expect(fake.state.collisions.get(PR_ID)).toEqual({ records: two, total: 2 });
+    expect(fake.state.changeSets.get(PR_ID)).toBeDefined();
+    for (const r of records) assertNoSource(r);
+  });
+
+  it("(a) sends the three collisions of the fixture's pull request 138 (feat/slug-cache) as the committed list, with counts.collisions 3", async () => {
+    const committed = JSON.parse(
+      readFileSync(join(repoRoot, "action/fixtures/uploaded-collisions.json"), "utf8"),
+    ) as { a: string; b: string; tier: string; own?: boolean }[];
+    const expected = (
+      JSON.parse(
+        readFileSync(join(repoRoot, "fixtures/team-changesets/expected-collisions.json"), "utf8"),
+      ) as typeof committed
+    ).filter((c) => c.a.endsWith("#138") || c.b.endsWith("#138"));
+    expect(committed).toEqual(expected);
+    expect(committed.map((c) => [c.tier, c.own === true])).toEqual([
+      ["direct", true],
+      ["direct", false],
+      ["potential", true],
+    ]);
+    const run = await upload({
+      ...PR,
+      pr: "138",
+      owner: "ana",
+      headRef: "feat/slug-cache",
+      collisions: file({ collisions: committed, collisions_total: 3 }),
+    });
+    expect(run).toMatchObject({ code: 0, err: "" });
+    expect(beginBody(run).counts).toMatchObject({ collisions: 3 });
+    const ks = sentRecords(run).flatMap((r) => (r.t === "k" ? [(({ t: _t, ...k }) => k)(r)] : []));
+    expect(ks).toEqual(committed);
+    expect(fake.state.collisions.get(`cs:pr:${REPO}#138`)).toEqual({ records: committed, total: 3 });
+  });
+
+  it("sends counts.collisions 0 and no k record for an empty list", async () => {
+    const run = await upload({ ...PR, collisions: withList([]) });
+    expect(run.code).toBe(0);
+    expect(beginBody(run).counts.collisions).toBe(0);
+    expect(sentRecords(run).some((r) => r.t === "k")).toBe(false);
+    expect(sentRecords(run)[0]).toMatchObject({ collisions_total: 0 });
+    expect(fake.state.collisions.get(PR_ID)).toEqual({ records: [], total: 0 });
+  });
+
+  it("cuts a list of 60 to 50 records and keeps the total of 60", async () => {
+    const sixty = Array.from({ length: 60 }, (_, i) => collision(100 + i));
+    const run = await upload({ ...PR, collisions: withList(sixty) });
+    expect(run.code).toBe(0);
+    expect(beginBody(run).counts.collisions).toBe(50);
+    expect(sentRecords(run).filter((r) => r.t === "k")).toHaveLength(50);
+    expect(sentRecords(run)[0]).toMatchObject({ collisions_total: 60 });
+    // the file's own total wins when it is higher than the list
+    const run2 = await upload({ ...PR, collisions: withList(two, 70) });
+    expect(sentRecords(run2)[0]).toMatchObject({ collisions_total: 70 });
+    expect(beginBody(run2).counts.collisions).toBe(2);
+  });
+
+  it("without --collisions the begin request and the parts are what they were before collisions existed", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-02T03:04:05.000Z") });
+    try {
+      const plain = await upload(PR);
+      expect(plain.code).toBe(0);
+      const begin = beginBody(plain);
+      expect(Object.keys(begin.counts).sort()).toEqual(["nodes", "radius"]);
+      expect(plain.calls.find((c) => c.method === "POST")?.body).not.toContain("collisions");
+      for (const r of sentRecords(plain)) expect(r.t).not.toBe("k");
+      expect(printedBySentCalls(plain.calls)).not.toContain("collisions");
+      // an unusable file changes nothing either: the same bytes as no flag
+      const missing = await upload({ ...PR, collisions: join(data, "no-such-file.json") });
+      expect(missing.code).toBe(0);
+      expect(printedBySentCalls(missing.calls)).toBe(printedBySentCalls(plain.calls));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sends none to a server on the earlier protocol version, and the upload succeeds as before", async () => {
+    await fake.close();
+    fake = await startFakeServer({ tokens: [CI_TOKEN], repo: REPO, protocolMax: 3 });
+    const run = await upload({ ...PR, collisions: withList(two) });
+    expect(run).toMatchObject({ code: 0, err: "" });
+    expect(beginBody(run).counts).toEqual({ nodes: expect.any(Number), radius: expect.any(Number) });
+    for (const r of sentRecords(run)) expect(r.t).not.toBe("k");
+    expect(sentRecords(run)[0]).not.toHaveProperty("collisions_total");
+    expect(fake.state.collisions.size).toBe(0);
+    expect(fake.state.changeSets.get(PR_ID)).toBeDefined();
+  });
+
+  it("sends none when the server's version is not known (a server that never says)", async () => {
+    const run = await upload(
+      { ...PR, collisions: withList(two) },
+      {
+        intercept: (c) =>
+          c.method === "GET" && c.url.endsWith("/v1/whoami")
+            ? json(200, { kind: "ci", org: "acme", repo: REPO, repo_connected: true })
+            : undefined,
+      },
+    );
+    expect(run.code).toBe(0);
+    expect(beginBody(run).counts.collisions).toBeUndefined();
+    expect(sentRecords(run).some((r) => r.t === "k")).toBe(false);
+  });
+
+  it("begins again without collisions when the begin answer shows the server no longer takes them", async () => {
+    // The server answered `whoami` as version 4 and then, at the begin request, as version 3 (a rolling deploy).
+    let begins = 0;
+    const run = await upload(
+      { ...PR, collisions: withList(two) },
+      {
+        intercept: (c) => {
+          if (c.method !== "POST" || !c.url.endsWith("/uploads") || ++begins > 1) return undefined;
+          return new Response(
+            JSON.stringify({
+              upload_id: "0123456789abcdef01234567",
+              part_max_records: 2000,
+              part_max_bytes: 1048576,
+              max_parts: 1000,
+            }),
+            { status: 202, headers: { "content-type": "application/json", "x-gantry-protocol-max": "3" } },
+          );
+        },
+      },
+    );
+    expect(run).toMatchObject({ code: 0, err: "" });
+    const posts = run.calls.filter((c) => c.method === "POST" && c.url.endsWith("/uploads"));
+    expect(posts).toHaveLength(2);
+    expect(JSON.parse(posts[0]?.body ?? "{}").counts.collisions).toBe(2);
+    expect(JSON.parse(posts[1]?.body ?? "{}").counts).toEqual({
+      nodes: expect.any(Number),
+      radius: expect.any(Number),
+    });
+    for (const r of sentRecords(run)) expect(r.t).not.toBe("k");
+    expect(sentRecords(run)[0]).not.toHaveProperty("collisions_total");
+    expect(fake.state.collisions.size).toBe(0);
+    expect(fake.state.changeSets.get(PR_ID)).toBeDefined();
+  });
+
+  it("begins again without collisions when a server that dropped to version 3 refuses the begin request", async () => {
+    let begins = 0;
+    const run = await upload(
+      { ...PR, collisions: withList(two) },
+      {
+        intercept: (c) => {
+          if (c.method !== "POST" || !c.url.endsWith("/uploads") || ++begins > 1) return undefined;
+          return new Response(
+            JSON.stringify({ error: "invalid", message: "counts: unrecognized key collisions" }),
+            { status: 400, headers: { "content-type": "application/json", "x-gantry-protocol-max": "3" } },
+          );
+        },
+      },
+    );
+    expect(run).toMatchObject({ code: 0, err: "" });
+    expect(run.calls.filter((c) => c.method === "POST" && c.url.endsWith("/uploads"))).toHaveLength(2);
+    for (const r of sentRecords(run)) expect(r.t).not.toBe("k");
+    expect(fake.state.collisions.size).toBe(0);
+  });
+
+  it("does not begin again for a refusal that is not about the version", async () => {
+    const run = await upload(
+      { ...PR, collisions: withList(two) },
+      {
+        intercept: (c) =>
+          c.method === "POST" && c.url.endsWith("/uploads")
+            ? new Response(JSON.stringify({ error: "forbidden", message: "no" }), {
+                status: 403,
+                headers: { "content-type": "application/json", "x-gantry-protocol-max": "4" },
+              })
+            : undefined,
+      },
+    );
+    expect(run.code).toBe(1);
+    expect(run.calls.filter((c) => c.method === "POST" && c.url.endsWith("/uploads"))).toHaveLength(1);
+  });
+
+  const bad: [string, () => string, string][] = [
+    ["a file that does not exist", () => join(data, "missing.json"), "the file does not exist"],
+    ["a file that is not JSON", () => file("{"), "the file is not JSON"],
+    ["a file with no list", () => file({ collisions_total: 1 }), "the file has no collisions list"],
+    ["a file with no total", () => file({ collisions: [] }), "the file has no valid total"],
+    [
+      "a file with a negative total",
+      () => file({ collisions: [], collisions_total: -1 }),
+      "the file has no valid total",
+    ],
+    [
+      "an entry that is not a collision",
+      () => withList([collision(2, { tier: "own" })]),
+      "an entry is not a collision",
+    ],
+    [
+      "an entry with a key the schema does not know",
+      () => withList([collision(2, { source: "x" })]),
+      "an entry is not a collision",
+    ],
+    [
+      "an entry with a at or after b",
+      () => withList([collision(2, { a: other(2), b: PR_ID })]),
+      "an entry does not have a before b",
+    ],
+    [
+      "an entry with a equal to b",
+      () => withList([collision(2, { b: PR_ID })]),
+      "an entry does not have a before b",
+    ],
+    [
+      "the same pair twice",
+      () => withList([collision(2), collision(2, { tier: "potential" })]),
+      "the same pair is listed twice",
+    ],
+    [
+      "a land_first that is neither change set",
+      () => withList([collision(2, { land_first: other(9), land_first_reason: "older" })]),
+      "an entry's land_first is neither of its change sets",
+    ],
+    [
+      "a change set of another repo",
+      () => withList([collision(2, { b: "cs:pr:other/repo#2" })]),
+      "an entry names a change set of another repo",
+    ],
+    [
+      "a total of 1e20",
+      () => file('{"collisions":[],"collisions_total":1e20}'),
+      "the file has no valid total",
+    ],
+    [
+      "a total above the safe integers",
+      () => file('{"collisions":[],"collisions_total":9007199254740992}'),
+      "the file has no valid total",
+    ],
+    [
+      "a key the file does not know",
+      () => file({ collisions: [], collisions_total: 0, extra: 1 }),
+      "the file has a key that is not known",
+    ],
+    [
+      "a collision of two other change sets",
+      () => withList([collision(2, { a: other(5), b: other(6) })]),
+      "an entry is not a collision of this pull request",
+    ],
+  ];
+  for (const [name, make, reason] of bad) {
+    it(`uploads without collisions and says so on one stderr line for ${name}`, async () => {
+      const run = await upload({ ...PR, collisions: make() });
+      expect(run.code).toBe(0);
+      expect(run.err).toBe(`collisions not uploaded: ${reason}\n`);
+      expect(beginBody(run).counts.collisions).toBeUndefined();
+      expect(sentRecords(run).some((r) => r.t === "k")).toBe(false);
+      expect(fake.state.collisions.size).toBe(0);
+      expect(fake.state.changeSets.get(PR_ID)).toBeDefined();
+    });
+  }
+
+  it("is a usage error without --pr and with --close, and sends nothing", async () => {
+    const f = withList(two);
+    const msg = "--collisions only applies to a --pr upload (not --close)\n";
+    expect(await upload({ collisions: f })).toEqual({ code: 2, out: "", err: msg, calls: [] });
+    expect(await upload({ pr: "1", head: "feat/slug-edit", close: true, collisions: f })).toEqual({
+      code: 2,
+      out: "",
+      err: msg,
+      calls: [],
+    });
+    expect((await upload({ branch: "feat/x", collisions: f })).code).toBe(2);
+  });
+
+  it("a dry run shows the collisions a current server would get, and makes no request", async () => {
+    const dry = await upload({ ...PR, collisions: withList(two), dryRun: true }, { env: NO_TEAM });
+    expect(dry.code).toBe(0);
+    expect(dry.calls).toEqual([]);
+    expect(dry.out).toContain('"collisions":2');
+    expect(dry.out).toContain('"collisions_total":2');
+    expect(dry.out.match(/\{"t":"k"/g)).toHaveLength(2);
+    const summary = await upload(
+      { ...PR, collisions: withList(two), dryRun: true, summary: true },
+      { env: NO_TEAM },
+    );
+    expect(JSON.parse(summary.out).fields.collisions.count).toBe(2);
+  });
+});
+
 describe("gantry upload --close", () => {
   const CLOSED_ID = `cs%3Apr%3Afixture%2Fpnpm-turbo%231`;
 

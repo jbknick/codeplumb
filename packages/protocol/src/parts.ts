@@ -4,8 +4,10 @@ import {
   type AdapterNode,
   type ChangeSet,
   ChangeSetRecordSchema,
+  type Collision,
   type Edge,
   type FileNode,
+  LIMITS,
   type MainRecord,
   MainRecordSchema,
   type MainSnapshot,
@@ -32,6 +34,7 @@ const encoder = new TextEncoder();
 const byId = <T extends { id: string }>(a: T, b: T): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 function describe(record: PartRecord): string {
+  if (record.t === "k") return `k ${record.a} ${record.b}`;
   return "id" in record ? `${record.t} ${record.id}` : `${record.t} ${record.from} -> ${record.to}`;
 }
 
@@ -55,19 +58,34 @@ export function mainSnapshotRecords(snapshot: MainSnapshot): MainRecord[] {
   ];
 }
 
+/** The collisions a change set upload carries: the list in the engine's order, and the full count before the cut. */
+export interface UploadCollisions {
+  list: readonly Collision[];
+  total: number;
+}
+
 /**
  * The records of a change set: the `c` record (everything but `repo`, `nodes` and `radius`), then the node ids
- * (sorted), then the radius entries (sorted by `hop`, then `id`).
+ * (sorted), then the radius entries (sorted by `hop`, then `id`). With `collisions` (only for a server that
+ * `supports` the key `collisions`), the `c` record also carries `collisions_total` (at least the number of entries
+ * sent) and a `k` record follows the radius for each of the first 50 entries, in the order given (the engine's order:
+ * tier, then ids). Without it the records are exactly what they were before collisions existed.
  */
-export function changeSetRecords(changeSet: ChangeSet): PartRecord[] {
+export function changeSetRecords(changeSet: ChangeSet, collisions?: UploadCollisions): PartRecord[] {
   const { nodes, radius, repo: _repo, ...header } = changeSet;
   const sortedRadius = [...radius].sort(
     (a: RadiusEntry, b: RadiusEntry) => a.hop - b.hop || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
+  const sent = collisions === undefined ? [] : collisions.list.slice(0, LIMITS.collisions);
   return [
-    { t: "c", ...header },
+    {
+      t: "c",
+      ...header,
+      ...(collisions === undefined ? {} : { collisions_total: Math.max(collisions.total, sent.length) }),
+    },
     ...[...nodes].sort().map((id) => ({ t: "n" as const, id })),
     ...sortedRadius.map((r) => ({ t: "r" as const, ...r })),
+    ...sent.map((k) => ({ t: "k" as const, ...k })),
   ];
 }
 

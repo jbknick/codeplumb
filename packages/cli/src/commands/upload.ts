@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import {
   branchTip,
@@ -26,14 +27,19 @@ import {
 import {
   assertNoSource,
   CloseRequestSchema,
+  CollisionsFileSchema,
   changeSetIdForBranch,
   changeSetIdForPr,
   DEFAULT_PART_LIMITS,
   DescriptionsRequestSchema,
+  LIMITS,
   type PartLimits,
   type PartRecord,
+  parseChangeSetId,
   RepoSchema,
   splitIntoParts,
+  supports,
+  type UploadCollisions,
   UploadRefused,
   type UploadStart,
   UploadStartSchema,
@@ -92,12 +98,17 @@ const refusalLine = (err: UploadRefused): string => `upload refused: field ${err
 
 /** The begin request for a list of records: the counts per kind, and the commit for a main snapshot. */
 export function uploadStart(records: readonly PartRecord[], sha?: string): UploadStart {
-  if (records[0]?.t === "c") {
+  const header = records[0];
+  if (header?.t === "c") {
     return {
       kind: "change_set",
       counts: {
         nodes: records.filter((r) => r.t === "n").length,
         radius: records.filter((r) => r.t === "r").length,
+        // present, also as 0, exactly when the collision list was given to `changeSetRecords`
+        ...(header.collisions_total === undefined
+          ? {}
+          : { collisions: records.filter((r) => r.t === "k").length }),
       },
     };
   }
@@ -167,6 +178,8 @@ export interface UploadOptions {
   descriptions?: boolean;
   merged?: boolean;
   forceMain?: boolean;
+  /** `--collisions <file>`: the file the Action's comment step wrote (see `readCollisionsFile`); `--pr` uploads only. */
+  collisions?: string;
   dryRun?: boolean;
   summary?: boolean;
   timeout?: string;
@@ -246,6 +259,58 @@ function closeRepo(ctx: UploadContext): string | undefined {
   return RepoSchema.safeParse(fromEnv).success ? fromEnv : undefined;
 }
 
+/**
+ * What `--collisions <file>` holds: `{ "collisions": Collision[], "collisions_total": number }`, written by the
+ * Action's comment step (the list its count line was taken from, all tiers, at most 50 entries in the engine's order).
+ * Returns the list to send, or the reason the file cannot be used. The check is as strict as a server's, so a bad file
+ * costs the collisions and never the upload: the file must parse with `CollisionsFileSchema` (strict, a safe integer
+ * total), and every entry must have `a` below `b`, name the change set being uploaded, have its other side in the same
+ * repo, have a `land_first` that is `a` or `b` when set, and appear once (a pair twice would be one row twice). One
+ * bad entry refuses the whole file. A longer list is cut to its first 50 and the total is kept. Nothing in the file is
+ * printed.
+ */
+export function readCollisionsFile(file: string, changeSetId: string): UploadCollisions | string {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(file, "utf8"));
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "ENOENT"
+      ? "the file does not exist"
+      : "the file is not JSON";
+  }
+  const shape = CollisionsFileSchema.safeParse(raw);
+  if (!shape.success) {
+    const o = raw as { collisions?: unknown; collisions_total?: unknown } | null;
+    if (typeof o !== "object" || o === null || !Array.isArray(o.collisions))
+      return "the file has no collisions list";
+    if (o.collisions_total === undefined || typeof o.collisions_total !== "number")
+      return "the file has no valid total";
+    if (!Number.isSafeInteger(o.collisions_total) || o.collisions_total < 0)
+      return "the file has no valid total";
+    if (Object.keys(o).some((k) => k !== "collisions" && k !== "collisions_total"))
+      return "the file has a key that is not known";
+    return "an entry is not a collision";
+  }
+  const { collisions: list, collisions_total: total } = shape.data;
+  if (!Number.isSafeInteger(total)) return "the file has no valid total";
+  const repo = parseChangeSetId(changeSetId)?.repo;
+  const seen = new Set<string>();
+  for (const c of list) {
+    if (c.a !== changeSetId && c.b !== changeSetId) return "an entry is not a collision of this pull request";
+    if (!(c.a < c.b)) return "an entry does not have a before b";
+    if (parseChangeSetId(c.a)?.repo !== repo || parseChangeSetId(c.b)?.repo !== repo) {
+      return "an entry names a change set of another repo";
+    }
+    if (c.land_first !== undefined && c.land_first !== c.a && c.land_first !== c.b) {
+      return "an entry's land_first is neither of its change sets";
+    }
+    const pair = `${c.a}\n${c.b}`;
+    if (seen.has(pair)) return "the same pair is listed twice";
+    seen.add(pair);
+  }
+  return { list: list.slice(0, LIMITS.collisions), total: Math.max(total, list.length) };
+}
+
 const seconds = (ms: number): number => Math.round(ms / 100) / 10;
 
 /** The line a failed request prints; it names the `GantryError` code and never holds the token. */
@@ -288,6 +353,9 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
   if (!(timeoutS > 0) || !Number.isFinite(timeoutS))
     return usage("--timeout must be a number of seconds above 0");
   if (opts.merged === true && opts.close !== true) return usage("--merged only applies to --close");
+  if (opts.collisions !== undefined && (pr === undefined || opts.close === true)) {
+    return usage("--collisions only applies to a --pr upload (not --close)");
+  }
   const branchMode = opts.branch !== undefined;
   if (branchMode && (pr !== undefined || opts.descriptions === true || opts.forceMain === true)) {
     return usage("--branch cannot be combined with --pr, --descriptions or --force-main");
@@ -439,7 +507,7 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
     }
 
     // 5. The payload: from the index, by the builders, nothing else.
-    const { records, warnings, sha, targetId, announce } = await loadRecords(ctx, opts, {
+    const loaded = await loadRecords(ctx, opts, {
       pr,
       base,
       head,
@@ -447,14 +515,42 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
       headRef,
       baseBranch,
       branch,
+      // The collisions go only to a server that knows them (protocol 4); an older one gets exactly what it always got.
+      collisions: async (id) => {
+        const found = collisionsOf(ctx, opts, id);
+        if (found === undefined) return undefined;
+        try {
+          await client.ready();
+        } catch {
+          return undefined; // the begin request asks again and reports the failure
+        }
+        return supports(client.serverProtocol(), "collisions") ? found : undefined;
+      },
     });
+    const { warnings, sha, targetId, announce } = loaded;
+    let records = loaded.records;
     for (const w of new Set(warnings)) ctx.err(`${w}\n`);
 
     // 6. Begin, send the parts, poll.
     guardUpload(records, sha); // refuses before the begin request, so a refused upload sends nothing
     progress(announce);
     started = now();
-    const begun = await client.beginUpload(repo, serialiseBody(kind, uploadStart(records, sha)), targetId);
+    const begin = (recs: readonly PartRecord[]) =>
+      client.beginUpload(repo, serialiseBody(kind, uploadStart(recs, sha)), targetId);
+    // The version was learned before the records were built, and the server may have changed since (a rolling
+    // deploy). Every response says its server's version, so the answer to the begin request, or the refusal of it, shows
+    // it. The begin request fixes the counts, so records built for a server with collisions cannot be sent to one
+    // without: they are rebuilt without them and begun again (a new begin supersedes the first), once.
+    let begun: Awaited<ReturnType<typeof begin>> | undefined;
+    try {
+      begun = await begin(records);
+    } catch (err) {
+      if (!(err instanceof GantryError) || !carriesCollisions(records) || collisionsKnown(client)) throw err;
+    }
+    if (begun === undefined || (carriesCollisions(records) && !collisionsKnown(client))) {
+      records = withoutCollisions(records);
+      begun = await begin(records);
+    }
     const { parts } = buildUploadParts(records, begun, sha);
     if (parts.length === 0) {
       return refuse("Nothing to upload.");
@@ -515,6 +611,39 @@ interface PrArgs {
   baseBranch: string | undefined;
   /** Set for `--branch`: what the change set of a pushed branch is built from. */
   branch?: BranchArgs | undefined;
+  /** For a pull request upload: the collisions to send for the change set with this id, or undefined to send none. */
+  collisions?: ((changeSetId: string) => Promise<UploadCollisions | undefined>) | undefined;
+}
+
+/** Whether the records carry collisions: a `c` record with `collisions_total`. */
+const carriesCollisions = (records: readonly PartRecord[]): boolean =>
+  records[0]?.t === "c" && records[0].collisions_total !== undefined;
+
+/** The records of an upload that was built with collisions, as they would have been built without. */
+function withoutCollisions(records: readonly PartRecord[]): PartRecord[] {
+  return records.flatMap((r): PartRecord[] => {
+    if (r.t === "k") return [];
+    if (r.t === "c") {
+      const { collisions_total: _total, ...rest } = r;
+      return [rest];
+    }
+    return [r];
+  });
+}
+
+/** Whether the server's latest answer says it takes collisions. */
+const collisionsKnown = (client: { serverProtocol(): number }): boolean =>
+  supports(client.serverProtocol(), "collisions");
+
+/** The list `--collisions` names for this change set; an unusable file is one stderr line and no collisions. */
+function collisionsOf(ctx: UploadContext, opts: UploadOptions, id: string): UploadCollisions | undefined {
+  if (opts.collisions === undefined) return undefined;
+  const found = readCollisionsFile(opts.collisions, id);
+  if (typeof found === "string") {
+    ctx.err(`collisions not uploaded: ${found}\n`);
+    return undefined;
+  }
+  return found;
 }
 
 interface LoadedRecords {
@@ -575,8 +704,9 @@ async function loadRecords(ctx: UploadContext, opts: UploadOptions, a: PrArgs): 
       ...(title === undefined ? {} : { title }),
       ...(createdAt === undefined ? {} : { created_at: createdAt }),
     });
+    const collisions = a.collisions === undefined ? undefined : await a.collisions(built.changeSet.id);
     return {
-      records: teamChangeSetRecords(built.changeSet),
+      records: teamChangeSetRecords(built.changeSet, collisions),
       warnings: built.warnings,
       sha: undefined,
       targetId: built.changeSet.id,
@@ -670,7 +800,11 @@ async function runDryRun(ctx: UploadContext, opts: UploadOptions, a: PrArgs): Pr
       }
       args = { ...a, branch: checked };
     }
-    const { records, warnings, sha } = await loadRecords(ctx, opts, args);
+    // A dry run asks no server which version it speaks, so it shows the collisions a current server would get.
+    const { records, warnings, sha } = await loadRecords(ctx, opts, {
+      ...args,
+      collisions: async (id) => collisionsOf(ctx, opts, id),
+    });
     for (const w of new Set(warnings)) ctx.err(`${w}\n`);
     const kind = a.pr === undefined && opts.branch === undefined ? "main" : "change_set";
     const { start, parts } = buildUploadParts(records, DEFAULT_PART_LIMITS, sha);
@@ -856,6 +990,10 @@ export function registerUpload(program: Command): void {
     .option(
       "--descriptions",
       "send the descriptions written on this machine to the organization (not with --pr or --close)",
+    )
+    .option(
+      "--collisions <file>",
+      "with --pr: also send the collisions in this file (the Action's comment step writes it); only to a server that takes them",
     )
     .option("--force-main", "upload this checkout as main even when it is not on the default branch")
     .option("--dry-run", "print exactly what would be sent and send nothing (needs no server or token)")

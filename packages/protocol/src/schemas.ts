@@ -24,6 +24,8 @@ export const LIMITS = {
   adapter_nodes: 5_000,
   nodes: 5_000,
   radius: 3_000,
+  /** Collisions of one change set that an upload carries (the highest by the engine's order). */
+  collisions: 50,
   links: 50,
   link_length: 300,
   descriptions: 500,
@@ -181,7 +183,7 @@ export const ChangeSetReadSchema = z.object({
   radius: z.array(RadiusEntryReadSchema),
 });
 
-// ---- collision (computed on the client from two change sets; no route carries it in this version)
+// ---- collision (computed on the client from two change sets; an upload carries it as `k` records, since version 4)
 
 /** How strongly two open change sets overlap: the same node, a node in the other's near radius, or a distant link. */
 export const CollisionTierSchema = z.enum(["direct", "potential", "reachable"]);
@@ -204,6 +206,15 @@ export const CollisionSchema = z.strictObject({
   land_first: ChangeSetIdSchema.optional(),
   /** Why: `upstream` (the other change depends on it), `smaller_radius` (fewer consumers) or `older` (opened first). */
   land_first_reason: z.enum(["upstream", "smaller_radius", "older"]).optional(),
+});
+
+/**
+ * The file the Action's comment step hands to `gantry upload --collisions`: the collisions of one pull request and
+ * the number there were before the list was cut. Strict, so a file of another shape is refused whole.
+ */
+export const CollisionsFileSchema = z.strictObject({
+  collisions: z.array(CollisionSchema),
+  collisions_total: nonNegInt,
 });
 
 // ---- descriptions
@@ -294,6 +305,11 @@ export const MainCountsSchema = z.strictObject({
 export const ChangeSetCountsSchema = z.strictObject({
   nodes: z.number().int().min(0).max(LIMITS.nodes),
   radius: z.number().int().min(0).max(LIMITS.radius),
+  /**
+   * The number of `k` records, at most 50. Present, also as 0, exactly when the client sends the collision list; absent
+   * means "collisions unknown", never "none". Sent only when `supports(serverMax, "collisions")`.
+   */
+  collisions: z.number().int().min(0).max(LIMITS.collisions).optional(),
 });
 
 /**
@@ -322,9 +338,12 @@ export const MainRecordSchema = z.discriminatedUnion("t", [
 ]);
 export const ChangeSetRecordSchema = z.discriminatedUnion("t", [
   // exactly one, the first line of part 1; its id is the upload's target
-  z.strictObject({ t: z.literal("c"), ...changeSetHeaderShape }),
+  // `collisions_total` is the full number of collisions when the `k` records are the highest 50 of more
+  z.strictObject({ t: z.literal("c"), ...changeSetHeaderShape, collisions_total: nonNegInt.optional() }),
   z.strictObject({ t: z.literal("n"), id: IdSchema }),
   z.strictObject({ t: z.literal("r"), ...radiusShape }),
+  // one collision of this change set with another open one, at most 50 per upload, after the radius entries
+  z.strictObject({ t: z.literal("k"), ...CollisionSchema.shape }),
 ]);
 export const PartRecordSchema = z.discriminatedUnion("t", [
   ...MainRecordSchema.options,
@@ -458,6 +477,7 @@ export type ChangeSet = z.infer<typeof ChangeSetSchema>;
 export type ChangeSetRead = z.infer<typeof ChangeSetReadSchema>;
 export type CollisionTier = z.infer<typeof CollisionTierSchema>;
 export type Collision = z.infer<typeof CollisionSchema>;
+export type CollisionsFile = z.infer<typeof CollisionsFileSchema>;
 export type Description = z.infer<typeof DescriptionSchema>;
 export type Selector = z.infer<typeof SelectorSchema>;
 export type FilterSpec = z.infer<typeof FilterSpecSchema>;
