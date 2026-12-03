@@ -1031,7 +1031,7 @@ export function dumpGraph(store: Store): {
   const symbols = store
     .effectiveSymbols()
     .map(({ minhash: _m, nearMinhash: _t, renamedHash: _r, ...s }) => s);
-  // similar_to edges are derived (rebuilt by init/heal/embed from hashes and vectors), not part of the index.
+  // similar_to edges are derived (rebuilt by init/index/heal/embed from hashes and vectors), not part of the index.
   const edges = store.effectiveEdges().filter((e) => e.kind !== "similar_to");
   // Adapter nodes (routes) appear only when an adapter found some, so repositories without them dump as before.
   const adapterNodes = store.effectiveAdapterNodes();

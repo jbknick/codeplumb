@@ -177,3 +177,48 @@ describe("gantry duplicates", () => {
     expect(all.clusters.length).toBe(2);
   });
 });
+
+/** A one-package repo with one exact duplicate pair: `clamp` in a.ts and b.ts. */
+function exactPairRepo(): string {
+  const dir = mkdtempSync(join(tmpdir(), "gantry-dup-pair-"));
+  tmpDirs.push(dir);
+  const body = [
+    "export function clamp(value: number, low: number, high: number): number {",
+    "  const lower = Math.max(value, low);",
+    "  const upper = Math.min(lower, high);",
+    "  const rounded = Math.round(upper);",
+    "  return rounded;",
+    "}",
+    "",
+  ].join("\n");
+  writeFileSync(join(dir, "package.json"), `${JSON.stringify({ name: "pair", version: "1.0.0" })}\n`);
+  mkdirSync(join(dir, "src"));
+  writeFileSync(join(dir, "src/a.ts"), body);
+  writeFileSync(join(dir, "src/b.ts"), body);
+  const git = (args: string[]) =>
+    spawnSync("git", args, { cwd: dir, encoding: "utf8" }).status === 0 ||
+    expect.fail(`git ${args.join(" ")} failed`);
+  git(["init", "-q", "-b", "main"]);
+  git(["add", "-A"]);
+  git(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "pair"]);
+  return dir;
+}
+
+describe("gantry duplicates after gantry index (#429)", () => {
+  it("still reports the exact pair after a full and a targeted index", () => {
+    const dir = exactPairRepo();
+    const data = freshData();
+    expect(run(dir, data, ["init"]).code).toBe(0);
+    const afterInit = run(dir, data, ["duplicates", "--json"]);
+    expect(afterInit.code).toBe(0);
+    const j = JSON.parse(afterInit.out) as Json;
+    expect(j.summary.clusters).toBe(1);
+    expect(j.clusters[0]?.members.map((m) => m.path).sort()).toEqual(["src/a.ts", "src/b.ts"]);
+
+    expect(run(dir, data, ["index"]).code).toBe(0);
+    expect(run(dir, data, ["duplicates", "--json"]).out).toBe(afterInit.out);
+
+    expect(run(dir, data, ["index", "--files", "src/a.ts"]).code).toBe(0);
+    expect(run(dir, data, ["duplicates", "--json"]).out).toBe(afterInit.out);
+  });
+});

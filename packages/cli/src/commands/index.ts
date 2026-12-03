@@ -6,6 +6,7 @@ import {
   type Layer,
   openStore,
   reattachOverlay,
+  rebuildSimilarEdges,
   resetStaleStore,
 } from "@gantry/core";
 import type { Command } from "commander";
@@ -57,6 +58,11 @@ export function registerIndex(program: Command): void {
               ...(opts.scip ? { scip: path.resolve(opts.scip) } : {}),
             });
             reattachOverlay(store);
+            // Re-indexing a file deletes its main-layer edges, similar_to included; rebuild them as init does
+            // (a targeted run only touched this repo, so only pairs with a symbol of it are rewritten, as in heal).
+            if (opts.layer === "main") {
+              await rebuildSimilarEdges(store, opts.files ? { repo: paths.repo } : {});
+            }
             if (!opts.files) for (const line of recipeLines(r)) process.stderr.write(`${line}\n`);
             if (opts.dump) {
               for (const line of summaryLines(r, paths.dataDir)) process.stderr.write(`${line}\n`);
