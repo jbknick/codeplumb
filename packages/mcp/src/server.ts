@@ -1,5 +1,5 @@
 import {
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   ensureDataDir,
   NotAGitRepoError,
   openStore,
@@ -64,7 +64,7 @@ async function runTool(
   },
 ): Promise<ToolResponse> {
   try {
-    let paths: CodeplumbPaths;
+    let paths: CodePlumbPaths;
     try {
       paths = resolvePaths(o.cwd, o.env);
     } catch (err) {
@@ -103,7 +103,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
   const cwd = opts.cwd ?? process.cwd();
   const env = opts.env ?? process.env;
   let logsDir: string | undefined;
-  let startPaths: CodeplumbPaths | undefined;
+  let startPaths: CodePlumbPaths | undefined;
   try {
     startPaths = resolvePaths(cwd, env);
     logsDir = startPaths.logsDir;

@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import {
-  CodeplumbError,
+  CodePlumbError,
   type Group,
   loadConfig,
   openStore,
@@ -104,7 +104,7 @@ export async function teamPublish(
     }
     return EXIT_OK;
   } catch (err) {
-    if (err instanceof CodeplumbError) {
+    if (err instanceof CodePlumbError) {
       ctx.err(`${failed}: ${err.message}\n`);
       return EXIT_ERROR;
     }

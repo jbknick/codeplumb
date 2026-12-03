@@ -1,6 +1,6 @@
 // The Action's script (issue #282), bundled into the release tarball as dist/action.js. It runs after the install and
 // index steps of action.yml: it asks the installed CLI for the review and the duplicates of the pull request, builds
-// the comment and posts it. No model calls. It fails open: a Codeplumb error (a failed install, index, embed or review,
+// the comment and posts it. No model calls. It fails open: a CodePlumb error (a failed install, index, embed or review,
 // or a review that is not JSON) is logged as a warning and the comment says that the analysis failed and why; a comment
 // that cannot be posted never fails the job either, the body goes to the job summary instead. Only a misconfigured
 // workflow (no base and head to review) fails the job, and a repo whose team set the boundary mode to `check`: a pull
@@ -284,7 +284,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
     collisionsKnown = false;
     const reason = err instanceof Error ? err.message : String(err);
     log(
-      `::warning title=Codeplumb::The analysis failed, the comment says so: ${reason.replace(/[\r\n]+/g, " ")}`,
+      `::warning title=CodePlumb::The analysis failed, the comment says so: ${reason.replace(/[\r\n]+/g, " ")}`,
     );
     body = buildFailureComment(reason);
   }
@@ -316,7 +316,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       }
     }
     if (duplicatesError !== undefined) {
-      log(`::warning title=Codeplumb::${duplicatesError.replace(/[\r\n]+/g, " ")}`);
+      log(`::warning title=CodePlumb::${duplicatesError.replace(/[\r\n]+/g, " ")}`);
     }
 
     // Team boundaries: only with the three team values and never for a fork (it has no secrets, and its code is not
@@ -350,7 +350,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
           .join("***")
           .replace(/[\r\n]+/g, " ")
           .slice(0, 300);
-        log(`::warning title=Codeplumb::team boundaries unavailable: ${reason}`);
+        log(`::warning title=CodePlumb::team boundaries unavailable: ${reason}`);
       }
     }
 
@@ -470,7 +470,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
 
   let out: RunResult;
   if (result.action === "skipped") {
-    log(`::notice title=Codeplumb::No comment posted (${result.reason}). The review is in the job summary.`);
+    log(`::notice title=CodePlumb::No comment posted (${result.reason}). The review is in the job summary.`);
     append(env.GITHUB_STEP_SUMMARY, `${body}\n`);
     out = {
       comment: "summary",

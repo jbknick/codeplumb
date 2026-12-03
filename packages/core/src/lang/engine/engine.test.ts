@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { dumpGraph, indexRepo } from "../../indexer.js";
-import { type CodeplumbPaths, resolvePaths } from "../../paths/index.js";
+import { type CodePlumbPaths, resolvePaths } from "../../paths/index.js";
 import { openStore } from "../../store/index.js";
 import { LANG_IDS, languageModule, languageOfPath, languages } from "../index.js";
 import { PACKS } from "../packs/index.js";
@@ -483,7 +483,7 @@ describe.each([
     for (let i = 0; i < 2; i++) {
       const data = mkdtempSync(join(tmpdir(), "codeplumb-data-"));
       dataDirs.push(data);
-      const paths: CodeplumbPaths = resolvePaths(fx.dir, {
+      const paths: CodePlumbPaths = resolvePaths(fx.dir, {
         HOME: join(data, "home"),
         CLAUDE_PLUGIN_DATA: data,
       });

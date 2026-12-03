@@ -86,7 +86,7 @@ export function App() {
   if (metaError) {
     return (
       <div className="fatal" role="alert">
-        <h1>Cannot reach the Codeplumb server</h1>
+        <h1>Cannot reach the CodePlumb server</h1>
         <p>{metaError}. Start it again with `codeplumb map`, or open the link from `codeplumb_open_view`.</p>
       </div>
     );

@@ -12,7 +12,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   contentKey,
   type EdgeRecord,
   type FileRecord,
@@ -120,7 +120,7 @@ const edgeRec = (path: string, src: string, dst: string, kind: EdgeRecord["kind"
 
 let tmp: string;
 let repo: string;
-let paths: CodeplumbPaths;
+let paths: CodePlumbPaths;
 let store: Store;
 let srv: ExplorerServer;
 let staticDir: string;
@@ -492,7 +492,7 @@ describe("static", () => {
       const res = await get(s.port, "/");
       expect(res.status).toBe(200);
       expect(res.body).toContain("not built");
-      expect(res.body).toContain("<title>Codeplumb</title>");
+      expect(res.body).toContain("<title>CodePlumb</title>");
     } finally {
       await s.close();
     }

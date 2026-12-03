@@ -2,7 +2,7 @@ import { checkImports } from "../advice/imports.js";
 import { findDuplicates } from "../dup/engine.js";
 import { isSymId, fileId as makeFileId, pathOfFileId } from "../ids.js";
 import { parseFile } from "../lang/index.js";
-import type { CodeplumbPaths } from "../paths/index.js";
+import type { CodePlumbPaths } from "../paths/index.js";
 import type { Store } from "../store/index.js";
 import {
   type ChangeConsumers,
@@ -242,7 +242,7 @@ export function computeImpact(store: Store, changes: SymbolChange[], opts: Impac
  * duplicate indexed code (`findDuplicates`, exact and near tiers). Reads blobs with `git show`; writes nothing.
  */
 export async function reviewImpact(
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
   store: Store,
   diff: ReviewDiff,
   opts: ImpactOptions = {},

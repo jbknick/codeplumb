@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { fileId } from "../ids.js";
 import { dumpGraph, indexRepo } from "../indexer.js";
 import { PARSE_CACHE_FILE } from "../parse/cache.js";
-import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
+import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
 import { refreshWorking } from "./index.js";
 
@@ -28,7 +28,7 @@ afterEach(async () => {
   for (const f of fixtures.splice(0)) await f.cleanup();
 });
 
-function pathsFor(dir: string): CodeplumbPaths {
+function pathsFor(dir: string): CodePlumbPaths {
   const data = mkdtempSync(join(tmpdir(), "codeplumb-cache-data-"));
   dataDirs.push(data);
   return resolvePaths(dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
@@ -42,7 +42,7 @@ async function setup() {
   return { fx, paths };
 }
 
-function dump(paths: CodeplumbPaths): string {
+function dump(paths: CodePlumbPaths): string {
   const s = openStore(paths.dbPath);
   try {
     return JSON.stringify(dumpGraph(s));
@@ -65,7 +65,7 @@ const edit = (fx: MaterializedFixture, rel: string, fn: (text: string) => string
 const pause = (): Promise<void> => new Promise((res) => setTimeout(res, 20));
 
 /** Refreshes against the cache the main index left behind, then compares with a cold fresh index. */
-async function expectSameAsFresh(fx: MaterializedFixture, paths: CodeplumbPaths): Promise<void> {
+async function expectSameAsFresh(fx: MaterializedFixture, paths: CodePlumbPaths): Promise<void> {
   await refreshWorking(paths);
   expect(dump(paths)).toBe(await freshDump(fx));
 }

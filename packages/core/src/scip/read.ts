@@ -11,7 +11,7 @@ import {
 } from "./proto.js";
 
 /**
- * The SCIP messages Codeplumb reads (https://github.com/sourcegraph/scip, `scip.proto`), by field number:
+ * The SCIP messages CodePlumb reads (https://github.com/sourcegraph/scip, `scip.proto`), by field number:
  *
  *   Index { metadata = 1, documents = 2, external_symbols = 3 }
  *   Metadata { tool_info = 2 { name = 1, version = 2 }, project_root = 3 }

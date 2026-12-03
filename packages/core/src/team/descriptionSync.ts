@@ -7,14 +7,14 @@ import {
   RepoSchema,
   supports,
 } from "@codeplumb/protocol";
-import type { CodeplumbConfig } from "../config/index.js";
+import type { CodePlumbConfig } from "../config/index.js";
 import { readFileSource } from "../describe/backlog.js";
 import { buildFactSheet, contentKey, FUNCTION_LIKE_KINDS, PROMPT_MAJOR } from "../describe/factsheet.js";
 import { type AcceptedDescription, storeDescriptions } from "../describe/store.js";
 import { validateDescription } from "../describe/validate.js";
 import { isSensitive } from "../discover/index.js";
 import { pathOfFileId } from "../ids.js";
-import type { CodeplumbPaths } from "../paths/index.js";
+import type { CodePlumbPaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
 import { resetStaleStore } from "../store/stale.js";
 import type { SymbolRecord } from "../types.js";
@@ -218,8 +218,8 @@ export type TeamSyncOutcome =
  * place that joins the team settings, the client and the store for it. Errors from the server reject.
  */
 export async function syncTeamDescriptions(
-  paths: CodeplumbPaths,
-  config: CodeplumbConfig,
+  paths: CodePlumbPaths,
+  config: CodePlumbConfig,
   o: TeamSyncOptions,
 ): Promise<TeamSyncOutcome> {
   const target = resolveTeamTarget(paths, config, o.env);

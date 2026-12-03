@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   indexRepo,
   loadConfig,
   openStore,
@@ -47,7 +47,7 @@ async function indexed(name: string, describeAll = false): Promise<Indexed> {
     () => fx.cleanup(),
     () => rmSync(data, { recursive: true, force: true }),
   );
-  const paths: CodeplumbPaths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
+  const paths: CodePlumbPaths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });
   const store = openStore(paths.dbPath);
   cleanups.push(() => store.close());

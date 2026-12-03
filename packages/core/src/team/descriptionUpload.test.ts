@@ -5,19 +5,19 @@ import { gzipSync } from "node:zlib";
 import { type Description, DescriptionSchema, UploadRefused } from "@codeplumb/protocol";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CodeplumbConfig } from "../config/index.js";
-import type { CodeplumbPaths } from "../paths/index.js";
+import type { CodePlumbConfig } from "../config/index.js";
+import type { CodePlumbPaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
 import { resetTeamProtocolCache, teamClient } from "./client.js";
 import { descriptionRecords, uploadDescriptions } from "./descriptionUpload.js";
 
 const USER_TOKEN = "tok-user-52ab";
 const REPO = "acme/storefront";
-const paths = { repo: REPO } as CodeplumbPaths;
-const configFor = (server: string): CodeplumbConfig =>
+const paths = { repo: REPO } as CodePlumbPaths;
+const configFor = (server: string): CodePlumbConfig =>
   ({
     team: { server, org: "acme", upload: { descriptions: true, working: false } },
-  }) as unknown as CodeplumbConfig;
+  }) as unknown as CodePlumbConfig;
 
 let fake: FakeServer;
 let tmp: string;

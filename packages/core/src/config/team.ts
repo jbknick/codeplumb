@@ -1,5 +1,5 @@
-import { CodeplumbError } from "../errors.js";
-import { type CodeplumbConfig, isTeamServerUrl } from "./index.js";
+import { CodePlumbError } from "../errors.js";
+import { type CodePlumbConfig, isTeamServerUrl } from "./index.js";
 
 /** What a command knows about the team server it talks to. Each field is absent when nothing sets it. */
 export interface TeamSettings {
@@ -27,12 +27,12 @@ function envValue(env: NodeJS.ProcessEnv, name: string): string | undefined {
  * Throws a `team_config` error for a `CODEPLUMB_SERVER` that is not an https URL (or http for localhost).
  */
 export function resolveTeamSettings(
-  config: CodeplumbConfig,
+  config: CodePlumbConfig,
   env: NodeJS.ProcessEnv = process.env,
 ): TeamSettings {
   const fromEnv = envValue(env, "CODEPLUMB_SERVER");
   if (fromEnv !== undefined && !isTeamServerUrl(fromEnv)) {
-    throw new CodeplumbError(
+    throw new CodePlumbError(
       "team_config",
       "CODEPLUMB_SERVER must be an https URL (http only for localhost and 127.0.0.1).",
     );

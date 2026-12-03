@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { indexRepo } from "../indexer.js";
-import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
+import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { computeImpact } from "../review/impact.js";
 import { openStore, type Store } from "../store/index.js";
 
@@ -29,7 +29,7 @@ const FORMAT_DATE = "sym:acme/api:packages/contracts/src/index.ts#formatDate";
 
 async function setup(): Promise<{
   mr: MaterializedMultirepo;
-  web: () => CodeplumbPaths;
+  web: () => CodePlumbPaths;
   env: NodeJS.ProcessEnv;
 }> {
   const mr = await materializeMultirepo();
@@ -37,13 +37,13 @@ async function setup(): Promise<{
   const data = mkdtempSync(join(tmpdir(), "codeplumb-sibling-"));
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
   // Resolved when asked, so a test can change the workspace file first.
-  const web = (): CodeplumbPaths =>
+  const web = (): CodePlumbPaths =>
     resolvePaths(mr.repos.web, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   return { mr, web, env: { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data } };
 }
 
 async function indexed(
-  paths: () => CodeplumbPaths,
+  paths: () => CodePlumbPaths,
 ): Promise<{ store: Store; result: Awaited<ReturnType<typeof indexRepo>> }> {
   const web = paths();
   const result = await indexRepo(web, { layer: "main" });

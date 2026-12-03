@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
-import type { CodeplumbConfig, CodeplumbPaths, Store } from "@codeplumb/core";
+import type { CodePlumbConfig, CodePlumbPaths, Store } from "@codeplumb/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type ExplorerServer, startExplorerServer } from "./index.js";
 import { fixtureStore } from "./testkit.js";
@@ -18,8 +18,8 @@ let dir: string;
 let store: Store;
 let srv: ExplorerServer;
 
-const paths = (): CodeplumbPaths =>
-  ({ root: dir, dataDir: dir, dbPath: join(dir, "codeplumb.db") }) as CodeplumbPaths;
+const paths = (): CodePlumbPaths =>
+  ({ root: dir, dataDir: dir, dbPath: join(dir, "codeplumb.db") }) as CodePlumbPaths;
 const url = (p: string) => `http://127.0.0.1:${srv.port}${p}`;
 const headers = (extra: Record<string, string> = {}) => ({ "x-codeplumb-token": srv.token, ...extra });
 const json = { "content-type": "application/json" };
@@ -38,7 +38,7 @@ beforeAll(async () => {
   srv = await startExplorerServer({
     paths: paths(),
     store,
-    config: {} as CodeplumbConfig,
+    config: {} as CodePlumbConfig,
     writeStateFile: false,
   });
 });
@@ -318,7 +318,7 @@ describe("saved views", () => {
     srv = await startExplorerServer({
       paths: paths(),
       store,
-      config: {} as CodeplumbConfig,
+      config: {} as CodePlumbConfig,
       writeStateFile: false,
     });
     expect(await (await fetch(url("/api/overlay"), { headers: headers() })).text()).toBe(before);

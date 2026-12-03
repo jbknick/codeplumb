@@ -11,7 +11,7 @@ export type RecipeSource = { layer: "main" } | { layer: "working" } | { ref: str
 export interface LoadedRecipe {
   /** Null when the file is absent, is not JSON, or fails the top-level schema. */
   recipe: Recipe | null;
-  /** One entry per problem, without the `Codeplumb: ` prefix. Empty with `recipe: null` means there is no recipe file. */
+  /** One entry per problem, without the `CodePlumb: ` prefix. Empty with `recipe: null` means there is no recipe file. */
   errors: string[];
   /** Ids of the rules dropped for failing their own schema (a rule with no readable id is `#<position>`). */
   skipped?: string[];
@@ -96,5 +96,5 @@ export function parseRecipe(text: string): LoadedRecipe {
  * still map what they know.
  */
 export function recipeNotes(loaded: LoadedRecipe): string[] {
-  return loaded.errors.map((e) => `Codeplumb: ${e}`);
+  return loaded.errors.map((e) => `CodePlumb: ${e}`);
 }

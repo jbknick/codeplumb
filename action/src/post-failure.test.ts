@@ -81,7 +81,7 @@ describe("post-failure.sh", () => {
       GITHUB_API_URL: fake.url,
     });
     const body = fake.comments[0]?.body ?? "";
-    expect(body.split("\n").filter((l) => l.startsWith("Codeplumb could not analyze"))).toHaveLength(1);
+    expect(body.split("\n").filter((l) => l.startsWith("CodePlumb could not analyze"))).toHaveLength(1);
     expect(body).not.toContain("```");
     expect(body.length).toBeLessThan(500);
   });

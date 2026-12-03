@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { heal } from "../../../packages/core/src/heal/index.js";
 import { indexRepo } from "../../../packages/core/src/indexer.js";
 import { listUnresolved, readOverlay, setLabel } from "../../../packages/core/src/overlay/index.js";
-import { type CodeplumbPaths, ensureDataDir, resolvePaths } from "../../../packages/core/src/paths/index.js";
+import { type CodePlumbPaths, ensureDataDir, resolvePaths } from "../../../packages/core/src/paths/index.js";
 import { reviewDiff } from "../../../packages/core/src/review/diff.js";
 import { openStore } from "../../../packages/core/src/store/index.js";
 
@@ -105,7 +105,7 @@ const labelText = (id: string): string => createHash("sha1").update(id).digest("
 const pathOf = (id: string): string => id.slice(4, id.indexOf("#"));
 
 /** Reads where each label points and which ids the shipped code reports as ambiguous, from the overlay the heal wrote. */
-function readLabels(paths: CodeplumbPaths): {
+function readLabels(paths: CodePlumbPaths): {
   at: Map<string, string>;
   exists: Set<string>;
   ambiguous: Set<string>;

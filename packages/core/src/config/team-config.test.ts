@@ -2,13 +2,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CodeplumbError } from "../errors.js";
-import type { CodeplumbPaths } from "../paths/index.js";
+import { CodePlumbError } from "../errors.js";
+import type { CodePlumbPaths } from "../paths/index.js";
 import { isTeamServerUrl, loadConfig, saveProjectConfig } from "./index.js";
 import { resolveTeamSettings } from "./team.js";
 
 let tmp: string;
-let p: CodeplumbPaths;
+let p: CodePlumbPaths;
 
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-team-config-"));
@@ -177,7 +177,7 @@ describe("environment overrides", () => {
     } catch (err) {
       thrown = err;
     }
-    expect(thrown).toBeInstanceOf(CodeplumbError);
-    expect((thrown as CodeplumbError).code).toBe("team_config");
+    expect(thrown).toBeInstanceOf(CodePlumbError);
+    expect((thrown as CodePlumbError).code).toBe("team_config");
   });
 });

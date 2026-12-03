@@ -6,7 +6,7 @@ import { contentKey, FUNCTION_LIKE_KINDS } from "../describe/factsheet.js";
 import { scanInjection } from "../describe/filters.js";
 import { scanSecrets } from "../describe/secrets.js";
 import { logUsage } from "../describe/usage.js";
-import type { CodeplumbPaths } from "../paths/index.js";
+import type { CodePlumbPaths } from "../paths/index.js";
 import type { Store } from "../store/index.js";
 
 /** Longest overview text stored, in characters (spec section 15). */
@@ -156,7 +156,7 @@ export type SaveOverviewResult =
  */
 export function saveOverview(
   store: Store,
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
   nodeId: string,
   text: unknown,
 ): SaveOverviewResult {

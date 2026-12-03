@@ -1,13 +1,13 @@
 import fs from "node:fs";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { CodeplumbPaths } from "../paths/index.js";
+import type { CodePlumbPaths } from "../paths/index.js";
 import { openTeamCache, readChangeSetsTouching, teamCachePath } from "./cache.js";
 import { TEAM_CACHE_SCHEMA } from "./cacheSchema.js";
 import { REPO, tempPaths } from "./cacheTestkit.js";
 
 let tmp: ReturnType<typeof tempPaths>;
-let paths: CodeplumbPaths;
+let paths: CodePlumbPaths;
 beforeEach(() => {
   tmp = tempPaths();
   paths = tmp.paths;

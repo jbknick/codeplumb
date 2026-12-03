@@ -210,7 +210,7 @@ export function TopBar() {
   return (
     <header className="topbar">
       <div className="topbar-id">
-        <span className="brand">Codeplumb</span>
+        <span className="brand">CodePlumb</span>
         {meta && (
           <span className="repo" title={meta.headSha ? `${meta.repo} at ${meta.headSha}` : meta.repo}>
             <span className="repo-name">{meta.repo}</span>

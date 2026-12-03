@@ -1,6 +1,6 @@
-import type { CodeplumbConfig } from "../config/index.js";
+import type { CodePlumbConfig } from "../config/index.js";
 import { resolveTeamSettings } from "../config/team.js";
-import type { CodeplumbPaths } from "../paths/index.js";
+import type { CodePlumbPaths } from "../paths/index.js";
 import { readCredential } from "./credentials.js";
 
 /** Where an upload goes and who sends it. */
@@ -10,7 +10,7 @@ export interface TeamTarget {
   /** `CODEPLUMB_TOKEN`, else the signed-in token the credentials file holds for `server`, else null. */
   token: string | null;
   /** The config to hand to the team client: the given one with the `team` block's `server` and `org` replaced. */
-  config: CodeplumbConfig;
+  config: CodePlumbConfig;
 }
 
 /**
@@ -21,8 +21,8 @@ export interface TeamTarget {
  * config the caller loaded.
  */
 export function resolveTeamTarget(
-  _paths: CodeplumbPaths,
-  config: CodeplumbConfig,
+  _paths: CodePlumbPaths,
+  config: CodePlumbConfig,
   env: NodeJS.ProcessEnv = process.env,
 ): TeamTarget | null {
   const settings = resolveTeamSettings(config, env);

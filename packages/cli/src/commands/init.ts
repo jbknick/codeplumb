@@ -2,7 +2,7 @@ import fs from "node:fs";
 import {
   BATCH_SIZE,
   BATCHES_PER_ROUND,
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   type Estimate,
   estimate,
   heal,
@@ -45,7 +45,7 @@ export function estimateLines(e: Estimate, exportsFirst: boolean): string[] {
   ];
 }
 
-export function noteFreshIndex(paths: CodeplumbPaths): void {
+export function noteFreshIndex(paths: CodePlumbPaths): void {
   if (fs.existsSync(paths.dbPath)) return;
   process.stderr.write(`codeplumb: no index for this repository in ${paths.dataDir}; building a fresh one\n`);
 }
@@ -56,7 +56,7 @@ export function noteFreshIndex(paths: CodeplumbPaths): void {
  * team, no sign-in or an unreachable server it does nothing, and a failure is one line on stderr, never an error.
  */
 export async function syncTeamDescriptionsBeforeBacklog(
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
   env: NodeJS.ProcessEnv,
 ): Promise<void> {
   try {
@@ -78,7 +78,7 @@ export async function syncTeamDescriptionsBeforeBacklog(
 
 /** `codeplumb init` after the paths are known: index, heal, team descriptions, backlog, catalog. */
 export async function initRepo(
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
   opts: { estimate?: boolean; exportsFirst?: boolean; embed?: boolean },
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {

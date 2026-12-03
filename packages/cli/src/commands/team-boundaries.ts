@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import {
-  CodeplumbError,
+  CodePlumbError,
   type Group,
   GroupSchema,
   loadConfig,
@@ -100,7 +100,7 @@ export async function teamBoundaries(
     else ctx.out(`${crossings.map(lineOf).join("\n")}\n${crossings.length} in total.\n`);
     return EXIT_OK;
   } catch (err) {
-    const text = err instanceof CodeplumbError ? `${err.code}: ${err.message}` : (err as Error).message;
+    const text = err instanceof CodePlumbError ? `${err.code}: ${err.message}` : (err as Error).message;
     ctx.err(`${oneLine(text).split(target.token).join("***")}\n`);
     return EXIT_ERROR;
   }

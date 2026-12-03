@@ -5,7 +5,7 @@ import path from "node:path";
 import { z } from "zod";
 import { repoName } from "../paths/repo-name.js";
 
-/** The name of the file that lists the repos of one Codeplumb project (spec section 4). */
+/** The name of the file that lists the repos of one CodePlumb project (spec section 4). */
 export const WORKSPACE_FILE = "codeplumb-workspace.json";
 
 const URL_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;

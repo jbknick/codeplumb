@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   contentKey,
   FUNCTION_LIKE_KINDS,
   indexRepo,
@@ -29,7 +29,7 @@ const CI_TOKEN = "gct_ci-sync-cli";
 
 let fx: Fixture;
 let data: string;
-let paths: CodeplumbPaths;
+let paths: CodePlumbPaths;
 let keys: string[];
 let fake: FakeServer;
 

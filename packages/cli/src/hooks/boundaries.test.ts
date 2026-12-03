@@ -34,7 +34,7 @@ const EDIT = readFileSync(
   "utf8",
 );
 const LINE =
-  "Codeplumb: totalDue (src/orders/invoice.ts:3) in group `Orders` uses formatPrice (src/catalog/price.ts:1) in group `Catalog`, which `Orders` does not list. Warn only.";
+  "CodePlumb: totalDue (src/orders/invoice.ts:3) in group `Orders` uses formatPrice (src/catalog/price.ts:1) in group `Catalog`, which `Orders` does not list. Warn only.";
 const STOP = (text: string) =>
   JSON.stringify({ hookSpecificOutput: { hookEventName: "Stop", additionalContext: text } });
 
@@ -160,7 +160,7 @@ ${readFileSync(join(fx.dir, "src/orders/invoice.ts"), "utf8")}`,
     const out = await stop();
     expect(out).toBe(
       STOP(
-        "Codeplumb: src/orders/invoice.ts in group `Orders` imports src/catalog/price.ts in group `Catalog`, which `Orders` does not list. Warn only.",
+        "CodePlumb: src/orders/invoice.ts in group `Orders` imports src/catalog/price.ts in group `Catalog`, which `Orders` does not list. Warn only.",
       ),
     );
   });
@@ -206,9 +206,9 @@ ${readFileSync(join(fx.dir, "src/orders/invoice.ts"), "utf8")}`,
     const lines = (text ?? "").split("\n");
     expect(lines.length).toBeGreaterThan(1);
     expect(lines[0]).toBe(
-      "Codeplumb: v0 (src/g0/f.ts:3) in group `G0` uses v1 (src/g1/f.ts:3) in group `G1`, which `G0` does not list. Warn only.",
+      "CodePlumb: v0 (src/g0/f.ts:3) in group `G0` uses v1 (src/g1/f.ts:3) in group `G1`, which `G0` does not list. Warn only.",
     );
-    for (const l of lines) expect(l).toMatch(/^Codeplumb: .* Warn only\.$/);
+    for (const l of lines) expect(l).toMatch(/^CodePlumb: .* Warn only\.$/);
   });
 });
 

@@ -3,7 +3,7 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   changesFor,
   changesFromCache,
   fileId,
@@ -74,7 +74,7 @@ function cs(patch: Partial<ChangeSet> & { nodes: string[] }, key = ++n): ChangeS
 let fx: MaterializedFixture;
 let data: string;
 let env: NodeJS.ProcessEnv;
-let paths: CodeplumbPaths;
+let paths: CodePlumbPaths;
 let store: Store;
 let cache: TeamCache | undefined;
 
@@ -125,19 +125,19 @@ describe("the count and the copy", () => {
   it("(a) two change sets with a symbol of the edited file: the plural copy", () => {
     seed([cs({ nodes: [slugify()] }), cs({ nodes: [sym(SLUG, "SLUG_VERSION")] })]);
     expect(lineOf([SLUG])).toBe(
-      `Codeplumb: 2 other open changes touch ${SLUG}. Run codeplumb changes ${SLUG} to see them.`,
+      `CodePlumb: 2 other open changes touch ${SLUG}. Run codeplumb changes ${SLUG} to see them.`,
     );
   });
 
   it("(a) the file's own node counts too", () => {
     seed([cs({ nodes: [file(SLUG)] }), cs({ nodes: [file(SLUG)] })]);
-    expect(lineOf([SLUG])).toContain("Codeplumb: 2 other open changes touch ");
+    expect(lineOf([SLUG])).toContain("CodePlumb: 2 other open changes touch ");
   });
 
   it("(b) one change set: the singular copy", () => {
     seed([cs({ nodes: [slugify()] })]);
     expect(lineOf([SLUG])).toBe(
-      `Codeplumb: 1 other open change touches ${SLUG}. Run codeplumb changes ${SLUG} to see it.`,
+      `CodePlumb: 1 other open change touches ${SLUG}. Run codeplumb changes ${SLUG} to see it.`,
     );
   });
 
@@ -178,7 +178,7 @@ describe("the count and the copy", () => {
     const r = teamLines(input([SLUG, DATE]), cache, store);
     expect(r).toMatchObject({ path: SLUG, n: 3 });
     expect(r.line).toBe(
-      `Codeplumb: 3 other open changes touch ${SLUG}. Run codeplumb changes ${SLUG} to see them.`,
+      `CodePlumb: 3 other open changes touch ${SLUG}. Run codeplumb changes ${SLUG} to see them.`,
     );
   });
 
@@ -244,7 +244,7 @@ describe("the count and the copy", () => {
     seed([cs({ nodes: [file(padded)] })]);
     const line = lineOf([padded]) as string;
     expect(line).toBe(
-      `Codeplumb: 1 other open change touches ...${padded.slice(-60)}. Run codeplumb changes ${padded} to see it.`,
+      `CodePlumb: 1 other open change touches ...${padded.slice(-60)}. Run codeplumb changes ${padded} to see it.`,
     );
     expect(formatTeamLine("x".repeat(60), 1, 0)).toContain(`touches ${"x".repeat(60)}.`);
     expect(formatTeamLine("x".repeat(61), 1, 0)).toContain(`touches ...${"x".repeat(60)}.`);
@@ -264,7 +264,7 @@ describe("(i) staleness", () => {
   it("a cache pulled 30 hours ago: the line ends ` (team data 30h old)`", () => {
     seed([cs({ nodes: [slugify()] })], 30);
     expect(lineOf([SLUG])).toBe(
-      `Codeplumb: 1 other open change touches ${SLUG}. Run codeplumb changes ${SLUG} to see it. (team data 30h old)`,
+      `CodePlumb: 1 other open change touches ${SLUG}. Run codeplumb changes ${SLUG} to see it. (team data 30h old)`,
     );
   });
 
@@ -412,7 +412,7 @@ describe("(l) no network", () => {
     const config = { team: { hook: { lines: true } } } as never;
     const r = teamLineForRepo(paths, config, store, [SLUG]);
     expect(r.line).toBe(
-      `Codeplumb: 1 other open change touches ${SLUG}. Run codeplumb changes ${SLUG} to see it.`,
+      `CodePlumb: 1 other open change touches ${SLUG}. Run codeplumb changes ${SLUG} to see it.`,
     );
     expect(refuse).not.toHaveBeenCalled();
   });
@@ -524,7 +524,7 @@ describe("the Stop note", () => {
       .additionalContext;
     expect(text.split("\n")).toHaveLength(2);
     expect(text.split("\n")[1]).toBe(
-      `Codeplumb: 2 other open changes touch ${NEW}. Run codeplumb changes ${NEW} to see them.`,
+      `CodePlumb: 2 other open changes touch ${NEW}. Run codeplumb changes ${NEW} to see them.`,
     );
     await expect(out).toMatchFileSnapshot("__snapshots__/stop-note-team-line.txt");
   });
@@ -535,7 +535,7 @@ describe("the Stop note", () => {
     await edit("src/only.ts", "export const only = 1;\n");
     expect(await stop()).toBe(
       STOP(
-        "Codeplumb: 1 other open change touches src/only.ts. Run codeplumb changes src/only.ts to see it.",
+        "CodePlumb: 1 other open change touches src/only.ts. Run codeplumb changes src/only.ts to see it.",
       ),
     );
     expect(await stop()).toBeUndefined();

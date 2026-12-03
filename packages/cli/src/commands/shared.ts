@@ -1,4 +1,4 @@
-import { type CodeplumbPaths, type IndexResult, NotAGitRepoError, resolvePaths } from "@codeplumb/core";
+import { type CodePlumbPaths, type IndexResult, NotAGitRepoError, resolvePaths } from "@codeplumb/core";
 
 export const EXIT_OK = 0;
 export const EXIT_ERROR = 1;
@@ -11,7 +11,7 @@ export const WORKSPACE_FLAG: [string, string] = [
 ];
 
 /** `resolvePaths` for the current directory, with the workspace file given by `--workspace` (else discovered). */
-export function resolveCliPaths(opts: { workspace?: string }): CodeplumbPaths {
+export function resolveCliPaths(opts: { workspace?: string }): CodePlumbPaths {
   return resolvePaths(process.cwd(), process.env, { workspaceFile: opts.workspace });
 }
 

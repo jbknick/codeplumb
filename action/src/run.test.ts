@@ -181,7 +181,7 @@ describe("run", () => {
     const evil = `boom\n\`\`\` @everyone [x](http://evil) ${"y".repeat(1000)}`;
     await run(env(fake, pr(), { CODEPLUMB_FAILURE: evil }), deps(stubExec()));
     const body = fake.comments[0]?.body ?? "";
-    const line = body.split("\n").find((l) => l.startsWith("Codeplumb could not analyze")) ?? "";
+    const line = body.split("\n").find((l) => l.startsWith("CodePlumb could not analyze")) ?? "";
     expect(line.length).toBeLessThan(300);
     expect(line).not.toContain("```");
     expect(body.split("\n").filter((l) => l.includes("everyone"))).toHaveLength(1);

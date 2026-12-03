@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../config/index.js";
-import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
+import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { detectWorkspaces } from "../workspace/index.js";
 import { discoverFiles, isIndexable, isSensitive, SENSITIVE_PATTERNS } from "./index.js";
 
@@ -28,7 +28,7 @@ async function setup(name: "single-pkg" | "pnpm-turbo" | "nx") {
   const fx = await materializeFixture(name);
   fixtures.push(fx);
   const env = { HOME: join(fx.dir, ".home-none"), CLAUDE_PLUGIN_DATA: join(fx.dir, ".data-none") };
-  const paths: CodeplumbPaths = resolvePaths(fx.dir, env);
+  const paths: CodePlumbPaths = resolvePaths(fx.dir, env);
   const config = loadConfig(paths);
   const ws = detectWorkspaces(paths.root, config, paths.repo);
   const write = (rel: string, content = "export const x = 1;\n") => {

@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   contentKey,
   openStore,
   readSchemaVersion,
@@ -140,7 +140,7 @@ async function fixture(name: "single-pkg" | "pnpm-turbo" | "go-basic" = "single-
   return fx;
 }
 
-const pathsOf = (dir: string): CodeplumbPaths => resolvePaths(dir, env);
+const pathsOf = (dir: string): CodePlumbPaths => resolvePaths(dir, env);
 const install = (dir: string) => installHooks(pathsOf(dir), { cliPath: cli, env });
 const uninstall = (dir: string) => uninstallHooks(pathsOf(dir), env);
 
@@ -248,7 +248,7 @@ describe("install and uninstall round trips", () => {
     expect(snapshot(hooksDir)).toEqual(orig);
   });
 
-  it("chains an existing plain hook: runs after Codeplumb, same args, exit code propagates, byte-exact restore", async () => {
+  it("chains an existing plain hook: runs after CodePlumb, same args, exit code propagates, byte-exact restore", async () => {
     const fx = await fixture();
     const hooksDir = join(fx.dir, ".git/hooks");
     const log = join(tmpRoot, "chain.log");
@@ -261,7 +261,7 @@ describe("install and uninstall round trips", () => {
     expect([...r.chained].sort()).toEqual(["post-checkout", "pre-commit"]);
     expect(readFileSync(join(hooksDir, "pre-commit.codeplumb-prev"), "utf8")).toBe(original);
 
-    // A fake shim records when Codeplumb ran, so the order is observable.
+    // A fake shim records when CodePlumb ran, so the order is observable.
     writeFileSync(pathsOf(fx.dir).shimPath, `#!/bin/sh\necho "codeplumb $*" >> '${log}'\n`, { mode: 0o755 });
     const co = git(fx.dir, ["checkout", "-q", "-b", "other"]);
     expect(co.code).toBe(0);
@@ -269,7 +269,7 @@ describe("install and uninstall round trips", () => {
     expect(lines[0]).toMatch(/^codeplumb hook post-checkout [0-9a-f]{40} [0-9a-f]{40} 1$/);
     expect(lines[1]).toMatch(/^prev .*post-checkout\.codeplumb-prev [0-9a-f]{40} [0-9a-f]{40} 1$/);
 
-    // The original's non-zero exit blocks the commit; Codeplumb's own failure never would.
+    // The original's non-zero exit blocks the commit; CodePlumb's own failure never would.
     writeFileSync(join(fx.dir, "a.txt"), "a\n");
     git(fx.dir, ["add", "a.txt"]);
     expect(git(fx.dir, ["commit", "-q", "-m", "x"], { PREV_EXIT: "7" }).code).toBe(1);
@@ -418,7 +418,7 @@ describe("fail open and worker guard", () => {
     }
   });
 
-  it("a Codeplumb error is logged to hooks.log, stdout stays empty and the exit code is 0", async () => {
+  it("a CodePlumb error is logged to hooks.log, stdout stays empty and the exit code is 0", async () => {
     const fx = await fixture();
     install(fx.dir);
     const p = pathsOf(fx.dir);
@@ -433,11 +433,11 @@ describe("fail open and worker guard", () => {
     expect(git(fx.dir, ["commit", "-q", "-m", "x"]).code).toBe(0);
   });
 
-  it("CODEPLUMB_WORKER=1 runs no Codeplumb code: no output, log untouched, commit and checkout succeed", async () => {
+  it("CODEPLUMB_WORKER=1 runs no CodePlumb code: no output, log untouched, commit and checkout succeed", async () => {
     const fx = await fixture();
     install(fx.dir);
     const p = pathsOf(fx.dir);
-    // Corrupt db so any Codeplumb code that ran would log an error (the control run proves that).
+    // Corrupt db so any CodePlumb code that ran would log an error (the control run proves that).
     writeFileSync(p.dbPath, "this is not a sqlite database");
     const log = join(p.logsDir, "hooks.log");
     writeFileSync(join(fx.dir, "w.ts"), "export function w() { return 1; }\n");
@@ -462,7 +462,7 @@ describe("fail open and worker guard", () => {
     expect(await runHook("pre-commit", [], fx.dir, { ...env, CODEPLUMB_WORKER: "1" })).toBeUndefined();
     expect(existsSync(log)).toBe(false);
 
-    // Control: without the guard the same commit runs Codeplumb (and fails open).
+    // Control: without the guard the same commit runs CodePlumb (and fails open).
     writeFileSync(join(fx.dir, "w2.ts"), "export function w2() { return 2; }\n");
     git(fx.dir, ["add", "w2.ts"]);
     expect(git(fx.dir, ["commit", "-q", "-m", "w2"]).code).toBe(0);
@@ -477,7 +477,7 @@ describe("entry points", () => {
     install(fx.dir);
     return fx;
   }
-  const backlog = (p: CodeplumbPaths) => {
+  const backlog = (p: CodePlumbPaths) => {
     const s = openStore(p.dbPath);
     try {
       return s.db
@@ -492,7 +492,7 @@ describe("entry points", () => {
       s.close();
     }
   };
-  const workingRows = (p: CodeplumbPaths) => {
+  const workingRows = (p: CodePlumbPaths) => {
     const s = openStore(p.dbPath);
     try {
       return (s.db.prepare("SELECT COUNT(*) AS n FROM files WHERE layer = 'working'").get() as { n: number })
@@ -665,7 +665,7 @@ describe("entry points", () => {
     const fx = await fixture();
     const missing = codeplumb(fx.dir, ["hook", "session-start"]);
     expect(missing.code).toBe(0);
-    expect(missing.out).toBe("Codeplumb: run /codeplumb:init to index this repo\n");
+    expect(missing.out).toBe("CodePlumb: run /codeplumb:init to index this repo\n");
     expect(codeplumb(fx.dir, ["init"]).code).toBe(0);
     expect(codeplumb(fx.dir, ["hook", "session-start"])).toEqual({ code: 0, out: "", err: "" });
   });
@@ -719,7 +719,7 @@ describe("entry points", () => {
     // SessionStart prints its usual reminder and does not rebuild.
     expect(run("session-start")).toMatchObject({
       code: 0,
-      out: "Codeplumb: run /codeplumb:init to index this repo\n",
+      out: "CodePlumb: run /codeplumb:init to index this repo\n",
       err: "",
     });
     expect(versionOf()).toBe("6");
@@ -729,7 +729,7 @@ describe("entry points", () => {
     const init = codeplumb(fx.dir, ["init"]);
     expect(init.code).toBe(0);
     expect(
-      init.err.split("built by an older version of Codeplumb (schema 6, now 27); rebuilding it").length - 1,
+      init.err.split("built by an older version of CodePlumb (schema 6, now 27); rebuilding it").length - 1,
     ).toBe(1);
     expect(versionOf()).toBe("27");
   });
@@ -745,7 +745,7 @@ describe("entry points", () => {
     expect(codeplumb(fx.dir, ["search", "anything"]).code).toBe(0);
     expect(existsSync(p.dbPath)).toBe(true);
     expect(codeplumb(fx.dir, ["hook", "session-start"]).out).toBe(
-      "Codeplumb: run /codeplumb:init to index this repo\n",
+      "CodePlumb: run /codeplumb:init to index this repo\n",
     );
     expect(codeplumb(fx.dir, ["init"]).code).toBe(0);
     expect(codeplumb(fx.dir, ["hook", "session-start"]).out).toBe("");
@@ -762,7 +762,7 @@ describe("entry points", () => {
     writeFileSync(p.configPath, JSON.stringify({ backlogReminderThreshold: n }));
     expect(codeplumb(fx.dir, ["hook", "session-start"])).toEqual({
       code: 0,
-      out: `Codeplumb: ${n} functions await descriptions \u2014 run /codeplumb:sync when convenient\n`,
+      out: `CodePlumb: ${n} functions await descriptions \u2014 run /codeplumb:sync when convenient\n`,
       err: "",
     });
   });
@@ -779,10 +779,10 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
   const SLUG =
     'export function slugify(input: string): string {\n  const lower = input.toLowerCase();\n  const trimmed = lower.trim();\n  const dashed = trimmed.replace(/\\s+/g, "-");\n  const clean = dashed.replace(/[^a-z0-9-]/g, "");\n  const collapsed = clean.replace(/-+/g, "-");\n  return collapsed.replace(/^-|-$/g, "");\n}\n';
   const SLUG_LINE =
-    "Codeplumb: slugify (apps/web/src/lib/new.ts:1) looks like slugify in apps/web/src/lib/slug.ts:1 [exact 1.00]. Import it: import { slugify } from './slug'";
+    "CodePlumb: slugify (apps/web/src/lib/new.ts:1) looks like slugify in apps/web/src/lib/slug.ts:1 [exact 1.00]. Import it: import { slugify } from './slug'";
 
   const UTILS_LINE =
-    "Codeplumb: slugify (apps/web/src/lib/moved.ts:1) looks like slugify in packages/utils/src/slug.ts:2 [exact 1.00]. Export it from @acme/utils (add to exports map) or move it to a shared package";
+    "CodePlumb: slugify (apps/web/src/lib/moved.ts:1) looks like slugify in packages/utils/src/slug.ts:2 [exact 1.00]. Export it from @acme/utils (add to exports map) or move it to a shared package";
 
   async function indexedFx() {
     const fx = await fixture("pnpm-turbo");
@@ -871,7 +871,7 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     const r = edit(fx, "cmd/server/slugcopy.go", copy);
     expect(r.code).toBe(0);
     expect(contextOf(r.out)).toBe(
-      'Codeplumb: MakeSlug (cmd/server/slugcopy.go:5) looks like Slugify in internal/text/slug.go:6 [exact 1.00]. Import it: import "example.com/gobasic/internal/text"',
+      'CodePlumb: MakeSlug (cmd/server/slugcopy.go:5) looks like Slugify in internal/text/slug.go:6 [exact 1.00]. Import it: import "example.com/gobasic/internal/text"',
     );
   });
 
@@ -1143,7 +1143,7 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
       'import { db } from "@acme/db";\nexport const handle = db;\n',
     );
     expect(r.code).toBe(0);
-    expect(contextOf(r.out)).toBe('Codeplumb: Declare "@acme/db" in apps/web/package.json (line 1)');
+    expect(contextOf(r.out)).toBe('CodePlumb: Declare "@acme/db" in apps/web/package.json (line 1)');
   });
 
   it("drops a duplicate whose match changed on disk so that it no longer matches (double-check)", async () => {
@@ -1330,7 +1330,7 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     git(fx.dir, ["add", "apps/web/src/lib/new.ts"]);
     const r = git(fx.dir, ["commit", "-m", "dup"]);
     expect(r.code).toBe(0);
-    const lines = r.err.split("\n").filter((l) => l.startsWith("Codeplumb: "));
+    const lines = r.err.split("\n").filter((l) => l.startsWith("CodePlumb: "));
     expect(lines.length).toBeLessThanOrEqual(10);
     expect(lines).toContain(SLUG_LINE);
     expect(lines.some((l) => l.includes('Declare "@acme/db" in apps/web/package.json (line 9)'))).toBe(true);
@@ -1347,10 +1347,10 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     expect(r.code).toBe(0);
     expect(r.out).toBe("");
     expect(r.err).toContain(
-      "Codeplumb: slugify (slug-copy.ts:1) looks like slugify in apps/web/src/lib/slug.ts:1 [exact 1.00]",
+      "CodePlumb: slugify (slug-copy.ts:1) looks like slugify in apps/web/src/lib/slug.ts:1 [exact 1.00]",
     );
     expect(r.err).toContain(
-      "Codeplumb: slugify (apps/web/src/slug-copy.ts:1) looks like slugify in apps/web/src/lib/slug.ts:1 [exact 1.00]. Import it: import { slugify } from './lib/slug'",
+      "CodePlumb: slugify (apps/web/src/slug-copy.ts:1) looks like slugify in apps/web/src/lib/slug.ts:1 [exact 1.00]. Import it: import { slugify } from './lib/slug'",
     );
   });
 
@@ -1377,7 +1377,7 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     const r = git(fx.dir, ["commit", "-m", "dup"], { CLAUDE_PLUGIN_DATA: "", CLAUDE_PLUGIN_ROOT: "" });
     expect(r.code).toBe(0);
     expect(r.err).toContain(
-      "Codeplumb: slugify (slug-copy.ts:1) looks like slugify in apps/web/src/lib/slug.ts:1",
+      "CodePlumb: slugify (slug-copy.ts:1) looks like slugify in apps/web/src/lib/slug.ts:1",
     );
   });
 

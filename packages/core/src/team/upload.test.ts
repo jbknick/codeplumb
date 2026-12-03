@@ -13,7 +13,7 @@ import { decodePart, splitIntoParts } from "@codeplumb/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { rebuildIndex, refreshWorking } from "../heal/index.js";
 import { dumpGraph, indexRepo } from "../indexer.js";
-import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
+import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import type { ChangeConsumers, Consumer, HubEntry } from "../review/consumers.js";
 import { openStore, type Store } from "../store/index.js";
 import {
@@ -63,7 +63,7 @@ const json = (v: unknown): string => `${JSON.stringify(v, null, 2)}\n`;
 
 let fx: UploadFixture;
 let data: string;
-let paths: CodeplumbPaths;
+let paths: CodePlumbPaths;
 let store: Store;
 
 beforeAll(async () => {
@@ -464,7 +464,7 @@ describe("the radius", () => {
 describe("a main snapshot in a dirty working tree", () => {
   interface Env {
     fx: UploadFixture;
-    paths: CodeplumbPaths;
+    paths: CodePlumbPaths;
     data: string;
   }
   const open: Env[] = [];

@@ -1,6 +1,6 @@
 import {
-  type CodeplumbConfig,
-  type CodeplumbPaths,
+  type CodePlumbConfig,
+  type CodePlumbPaths,
   cacheAgeSeconds,
   currentBaseBranch,
   currentBranch,
@@ -81,8 +81,8 @@ function shownPath(p: string): string {
 export function formatTeamLine(path: string, n: number, ageS: number): string {
   const head =
     n === 1
-      ? `Codeplumb: 1 other open change touches ${shownPath(path)}. Run codeplumb changes ${path} to see it.`
-      : `Codeplumb: ${n} other open changes touch ${shownPath(path)}. Run codeplumb changes ${path} to see them.`;
+      ? `CodePlumb: 1 other open change touches ${shownPath(path)}. Run codeplumb changes ${path} to see it.`
+      : `CodePlumb: ${n} other open changes touch ${shownPath(path)}. Run codeplumb changes ${path} to see them.`;
   return ageS > STALE_AFTER_S ? `${head} (team data ${Math.floor(ageS / 3600)}h old)` : head;
 }
 
@@ -137,8 +137,8 @@ export interface TeamLineOptions {
  * `team.hook.lines` is false. The whole lookup, git included, shares one budget.
  */
 export function teamLineForRepo(
-  paths: CodeplumbPaths,
-  config: CodeplumbConfig,
+  paths: CodePlumbPaths,
+  config: CodePlumbConfig,
   store: Store,
   editedFiles: readonly string[],
   opts: TeamLineOptions = {},

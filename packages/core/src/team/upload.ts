@@ -21,7 +21,7 @@ import { loadConfig } from "../config/index.js";
 import { contentKey, FUNCTION_LIKE_KINDS } from "../describe/factsheet.js";
 import { fileId as makeFileId, parseId, parseWorkspaceId, workspaceId } from "../ids.js";
 import { indexRepo } from "../indexer.js";
-import { type CodeplumbPaths, ensureDataDir } from "../paths/index.js";
+import { type CodePlumbPaths, ensureDataDir } from "../paths/index.js";
 import {
   type ChangeConsumers,
   type Consumer,
@@ -72,7 +72,7 @@ function parseOrThrow<T>(
   );
 }
 
-function headSha(paths: CodeplumbPaths): string {
+function headSha(paths: CodePlumbPaths): string {
   const r = spawnSync("git", ["rev-parse", "HEAD"], {
     cwd: paths.root,
     encoding: "utf8",
@@ -95,7 +95,7 @@ function inRepo(id: string, repo: string): boolean {
  * of `paths.repo`, each array sorted by id (edges by `from`, `to`, `kind`). A symbol has no `shape_hash` and no
  * signature; `content_key` is set for function-like kinds only. Byte-stable for one index.
  */
-export function buildMainSnapshot(store: Store, paths: CodeplumbPaths): MainSnapshot {
+export function buildMainSnapshot(store: Store, paths: CodePlumbPaths): MainSnapshot {
   return buildMainSnapshotChecked(store, paths).snapshot;
 }
 
@@ -191,7 +191,7 @@ function filterNames(root: string): string[] {
  * checkout and its edges kept only between nodes of this index.
  */
 export async function buildMainSnapshotOfHead(
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
 ): Promise<{ snapshot: MainSnapshot; warnings: string[] }> {
   headSha(paths); // a clear error when there is no commit
   sweepUploadLeftovers(paths.root);
@@ -247,7 +247,7 @@ export async function buildMainSnapshotOfHead(
     }
     if (own === undefined) throw new Error("cannot check out HEAD to build the main snapshot");
     const dataDir = path.join(tmp, "data");
-    const tmpPaths: CodeplumbPaths = {
+    const tmpPaths: CodePlumbPaths = {
       ...paths,
       root: own,
       workspace: { file: paths.workspace.file, repos: mapped },
@@ -305,7 +305,7 @@ function hasControl(s: string): boolean {
  */
 export function buildMainSnapshotChecked(
   store: Store,
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
 ): { snapshot: MainSnapshot; warnings: string[] } {
   const warnings: string[] = [];
   const repo = paths.repo;
@@ -546,7 +546,7 @@ export function mergeRadius(consumers: readonly ChangeConsumers[]): Radius {
  */
 export async function buildChangeSet(
   store: Store,
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
   input: ChangeSetInput | BranchChangeSetInput | SessionChangeSetInput,
   /** Cut sizes; a test lowers them. The wire values are the defaults. */
   caps: { nodes?: number; near?: number; reachable?: number } = {},
@@ -651,7 +651,7 @@ export async function buildChangeSet(
   return { changeSet, warnings };
 }
 
-function revParse(paths: CodeplumbPaths, ref: string): string {
+function revParse(paths: CodePlumbPaths, ref: string): string {
   const r = spawnSync("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`], {
     cwd: paths.root,
     encoding: "utf8",

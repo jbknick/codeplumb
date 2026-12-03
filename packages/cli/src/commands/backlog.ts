@@ -46,7 +46,7 @@ export function registerBacklog(program: Command): void {
             writeStdout(`${JSON.stringify({ ...body, ...where, indexed: false }, null, 2)}\n`);
           } else {
             writeStdout(
-              `${[`No Codeplumb index for this repository in ${paths.dataDir}. Run /codeplumb:init (or codeplumb init).`].join("\n")}\n`,
+              `${[`No CodePlumb index for this repository in ${paths.dataDir}. Run /codeplumb:init (or codeplumb init).`].join("\n")}\n`,
             );
           }
           process.exitCode = EXIT_OK;

@@ -1,12 +1,12 @@
 {
   "name": "codeplumb-dev",
   "owner": { "name": "jbknick" },
-  "description": "Local development marketplace for the Codeplumb plugin",
+  "description": "Local development marketplace for the CodePlumb plugin",
   "plugins": [
     {
       "name": "codeplumb",
       "source": "./plugin",
-      "description": "Codeplumb (local development copy)"
+      "description": "CodePlumb (local development copy)"
     }
   ]
 }

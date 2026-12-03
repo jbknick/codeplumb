@@ -35,7 +35,7 @@ function build(version: number): void {
 
 const sha = (f: string): string => createHash("sha256").update(readFileSync(f)).digest("hex");
 
-describe("a store from another version of Codeplumb", () => {
+describe("a store from another version of CodePlumb", () => {
   it("is the current version when new", () => {
     expect(SCHEMA_VERSION).toBe(27);
     const s = openStore(dbPath);
@@ -70,7 +70,7 @@ describe("a store from another version of Codeplumb", () => {
       expect(existsSync(join(dir, f))).toBe(false);
     expect(existsSync(join(dir, "config.json"))).toBe(true);
     expect(stderr.join("")).toBe(
-      `codeplumb: the index was built by an older version of Codeplumb (schema 6, now ${SCHEMA_VERSION}); rebuilding it\n`,
+      `codeplumb: the index was built by an older version of CodePlumb (schema 6, now ${SCHEMA_VERSION}); rebuilding it\n`,
     );
     openStore(dbPath).close(); // a new store opens
     expect(resetStaleStore({ dbPath })).toEqual({ reset: false });

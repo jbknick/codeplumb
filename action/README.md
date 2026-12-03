@@ -1,12 +1,12 @@
-# Codeplumb pull request comment
+# CodePlumb pull request comment
 
 A GitHub Action for your own repository. On each pull request it posts one comment with the symbols the pull request changes, what consumes them (directly and through other code), the boundaries the change crosses, the risk, and the duplicates the pull request adds. The comment is updated in place on every push, so a pull request never holds more than one. No model calls, no account, free.
 
-This is something Codeplumb ships for your repository. It is not CI for the Codeplumb repository itself, which has no workflow of its own, and Codeplumb never writes a workflow file into your repo: you add the one below.
+This is something CodePlumb ships for your repository. It is not CI for the CodePlumb repository itself, which has no workflow of its own, and CodePlumb never writes a workflow file into your repo: you add the one below.
 
 ## Add it
 
-Create `.github/workflows/codeplumb.yml` in your repository. Take `version` and `sha256` from a release of Codeplumb that carries the tarball (its `codeplumb-<version>.tgz.sha256` file holds the checksum):
+Create `.github/workflows/codeplumb.yml` in your repository. Take `version` and `sha256` from a release of CodePlumb that carries the tarball (its `codeplumb-<version>.tgz.sha256` file holds the checksum):
 
 ```yaml
 name: codeplumb
@@ -38,7 +38,7 @@ Pin `actions/checkout` and this Action by commit SHA if your organization requir
 
 | Input          | Required | What it does                                                                                                                                                |
 | -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`      | yes      | The Codeplumb release to install, for example `0.1.0`. The tarball of the release tagged `v<version>` is downloaded.                                        |
+| `version`      | yes      | The CodePlumb release to install, for example `0.1.0`. The tarball of the release tagged `v<version>` is downloaded.                                        |
 | `sha256`       | yes      | SHA-256 of `codeplumb-<version>.tgz`. The install stops if the download, the pinned value and the release's `.sha256` file do not all agree.                |
 | `github-token` | no       | The token that posts the comment. Default `github.token`. The workflow needs `pull-requests: write`.                                                        |
 | `embed`        | no       | `true` also runs `codeplumb embed` and adds the code-vector tier to the duplicate check. Slow on a large repository. Default `false`: exact and near tiers. |
@@ -62,9 +62,9 @@ Outputs: `comment` (`created`, `updated`, or `summary` when the review went to t
 
 The comment says when the blast radius is **structural only**: a repository without a committed `.codeplumb/recipe.json` gets a radius that follows imports, calls and renders, without routes, endpoints or tables. Once the repository commits a recipe (see `codeplumb recipe check` in the main README), the comment shows the same radius as the one developers see locally.
 
-## When Codeplumb fails
+## When CodePlumb fails
 
-The Action fails open: a Codeplumb error never fails your job. If the install (input check, download, checksum, extraction, `npm ci`), `codeplumb init`, `codeplumb embed` or `codeplumb review` fails, or the review is not JSON, the step logs a `::warning` line and exits 0, and the pull request still gets its one comment (the same one, updated in place) saying that the analysis failed and why, in one short line. A duplicate check that fails is reported inside the normal comment. If the checksum of the download does not match, the log has an `::error` line, the tarball is deleted and never run, and the comment says so.
+The Action fails open: a CodePlumb error never fails your job. If the install (input check, download, checksum, extraction, `npm ci`), `codeplumb init`, `codeplumb embed` or `codeplumb review` fails, or the review is not JSON, the step logs a `::warning` line and exits 0, and the pull request still gets its one comment (the same one, updated in place) saying that the analysis failed and why, in one short line. A duplicate check that fails is reported inside the normal comment. If the checksum of the download does not match, the log has an `::error` line, the tarball is deleted and never run, and the comment says so.
 
 When the install fails, the release tarball (and so its comment script) is not there. The last step then runs `post-failure.sh` from this Action's own folder, which needs only `bash`, `curl` and `node`: it writes the same failure comment, or the job summary when no comment can be posted. A workflow with no pull request and no `base` and `head` inputs (a push, a schedule) simply skips the comment: the comment and embed steps run only when the event carries a pull request, or both inputs are set.
 
@@ -82,7 +82,7 @@ Uploading is opt-in. With `team-server`, `team-org` and `team-token` all set, a 
 | `pull_request` from a fork                         | `fork: upload skipped`: nothing is sent, and the token is not used                                                                                                                                         |
 | any other action or event                          | `upload skipped: ... does not upload`                                                                                                                                                                      |
 
-On a push there is nothing to review, so the comment and embed steps do not run; the index does, because the upload needs it. If the index failed, a push or a pull request update uploads nothing (`upload skipped: the index failed`); a close still goes through. The step never fails the job: an upload that does not work logs one `::warning title=Codeplumb::upload failed: <reason>` line, with the token never in it. Store the three values as secrets (the server URL and organization are not secret, but then they are one place to change):
+On a push there is nothing to review, so the comment and embed steps do not run; the index does, because the upload needs it. If the index failed, a push or a pull request update uploads nothing (`upload skipped: the index failed`); a close still goes through. The step never fails the job: an upload that does not work logs one `::warning title=CodePlumb::upload failed: <reason>` line, with the token never in it. Store the three values as secrets (the server URL and organization are not secret, but then they are one place to change):
 
 ```yaml
 name: codeplumb
@@ -140,7 +140,7 @@ With the same three inputs (`team-server`, `team-org`, `team-token`), the commen
 
 - It is separate from `Crossings`, which lists consumers in another workspace, app or client and server, and is unchanged.
 - Without the three inputs, and for a pull request from a fork, there is no request and no section: the comment is exactly what it was.
-- If the server cannot be reached or refuses the token, the comment is posted without the section and the log has one `::warning title=Codeplumb::team boundaries unavailable: <reason>` line. The job stays green and the comment is not the failure comment.
+- If the server cannot be reached or refuses the token, the comment is posted without the section and the log has one `::warning title=CodePlumb::team boundaries unavailable: <reason>` line. The job stays green and the comment is not the failure comment.
 - A group name is shown as plain code, so a name cannot add a link, a mention or HTML to the comment. When the comment would be too long, this section goes before `Crossings` does.
 - The release you install must include the `codeplumb team boundaries` command; with an older release the step logs the warning above and the section is left out.
 
@@ -164,7 +164,7 @@ With mode `check`, the `Team boundaries (<n>)` section of the comment starts wit
 
 1. The comment is posted first, as always.
 2. The job summary gets a `## Boundary check failed` section with one line per crossing (`<from group> → <to group>: <symbol> (<path>)`, up to 20, then `and <n> more`; an import reads `<path> (import)`). Group and symbol names are escaped text.
-3. The output `boundary-check` is `failed` (`passed` when there is no crossing) and the comment step exits 1. The log has one plain line saying so and no `::error` line, and no failure comment is posted: this is a result, not a Codeplumb error.
+3. The output `boundary-check` is `failed` (`passed` when there is no crossing) and the comment step exits 1. The log has one plain line saying so and no `::error` line, and no failure comment is posted: this is a result, not a CodePlumb error.
 
 Only a crossing of a team boundary can fail the job. Scope notes, `Crossings`, collisions and duplicates never do. The job also stays green, whatever the mode, when the Action cannot know the mode: the team inputs are empty, the pull request is from a fork, the server cannot be reached or answers an error, the install failed, or the review could not be produced. An unreachable server never fails a pull request.
 

@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { indexRepo } from "../indexer.js";
-import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
+import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { parseRange, type ReviewDiff, reviewDiff, reviewWorkingTree, type SymbolChange } from "./diff.js";
 
 interface MaterializedFixture {
@@ -34,7 +34,7 @@ afterEach(async () => {
   for (const f of fixtures.splice(0)) await f.cleanup();
 });
 
-function pathsFor(dir: string): CodeplumbPaths {
+function pathsFor(dir: string): CodePlumbPaths {
   const data = mkdtempSync(join(tmpdir(), "codeplumb-review-data-"));
   dataDirs.push(data);
   return resolvePaths(dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });

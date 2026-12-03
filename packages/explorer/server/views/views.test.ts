@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import {
-  type CodeplumbConfig,
-  type CodeplumbPaths,
+  type CodePlumbConfig,
+  type CodePlumbPaths,
   type EdgeRecord,
   type FileRecord,
   openStore,
@@ -21,7 +21,7 @@ let dir: string;
 beforeAll(() => {
   ({ store, dir } = fixtureStore("pnpm-turbo"));
   // The views only read the store; paths and config are placeholders.
-  ctx = { store, paths: { root: dir } as CodeplumbPaths, config: {} as CodeplumbConfig };
+  ctx = { store, paths: { root: dir } as CodePlumbPaths, config: {} as CodePlumbConfig };
 });
 afterAll(() => {
   store.close();

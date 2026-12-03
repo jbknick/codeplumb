@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   contentKey,
   HUB_THRESHOLD,
   indexRepo,
@@ -60,7 +60,7 @@ afterEach(async () => {
 /** fixtures/pnpm-turbo indexed at main, with a `feature` branch that adds `size` to Button's props; main checked out. */
 async function setup(
   opts: { describe?: boolean } = {},
-): Promise<{ ctx: ApiContext; fx: MaterializedFixture; paths: CodeplumbPaths }> {
+): Promise<{ ctx: ApiContext; fx: MaterializedFixture; paths: CodePlumbPaths }> {
   const fx = await materializeFixture("pnpm-turbo");
   fixtures.push(fx);
   const data = mkdtempSync(join(tmpdir(), "codeplumb-review-view-"));

@@ -1,6 +1,6 @@
 import {
-  CodeplumbError,
-  type CodeplumbPaths,
+  CodePlumbError,
+  type CodePlumbPaths,
   isTeamServerUrl,
   loadConfig,
   normalizeServer,
@@ -25,7 +25,7 @@ import { type PublishKind, teamPublish } from "./team-publish.js";
 
 /** Everything a team command needs from outside, so a test can run it against the fake server with no process. */
 export interface TeamContext {
-  paths: CodeplumbPaths;
+  paths: CodePlumbPaths;
   env: NodeJS.ProcessEnv;
   out(text: string): void;
   err(text: string): void;
@@ -43,7 +43,7 @@ function showCode(code: string): string {
 }
 
 /** The one line a failed command prints (the token is never part of it). */
-function errorLine(err: CodeplumbError, org: string | undefined, server: string | undefined): string {
+function errorLine(err: CodePlumbError, org: string | undefined, server: string | undefined): string {
   if (err.code === "team_unauthorized") {
     return "team_unauthorized: The server did not accept the token. Run codeplumb team login.";
   }
@@ -56,7 +56,7 @@ function errorLine(err: CodeplumbError, org: string | undefined, server: string 
 function checkedServer(raw: string): string {
   const server = normalizeServer(raw);
   if (!isTeamServerUrl(server)) {
-    throw new CodeplumbError(
+    throw new CodePlumbError(
       "team_config",
       "The server must be an https URL (http only for localhost and 127.0.0.1).",
     );
@@ -64,7 +64,7 @@ function checkedServer(raw: string): string {
   return server;
 }
 
-/** Runs a command body, turning a `CodeplumbError` into one stderr line and exit code 1. */
+/** Runs a command body, turning a `CodePlumbError` into one stderr line and exit code 1. */
 async function guarded(
   ctx: TeamContext,
   where: () => { org?: string; server?: string },
@@ -73,7 +73,7 @@ async function guarded(
   try {
     return await body();
   } catch (err) {
-    if (err instanceof CodeplumbError) {
+    if (err instanceof CodePlumbError) {
       const { org, server } = where();
       ctx.err(`${errorLine(err, org, server)}\n`);
       return EXIT_ERROR;
@@ -131,15 +131,15 @@ export async function teamLogin(ctx: TeamContext, opts: { server?: string }): Pr
       const deadline = now() + code.expires_in * 1000;
       for (;;) {
         await sleep(interval);
-        if (now() > deadline) throw new CodeplumbError("team_rejected", "The code expired.");
+        if (now() > deadline) throw new CodePlumbError("team_rejected", "The code expired.");
         const answer = await anonymous.deviceToken(code.device_code);
         if (answer.status === "pending") continue;
         if (answer.status === "slow_down") {
           interval += 5000;
           continue;
         }
-        if (answer.status === "denied") throw new CodeplumbError("team_rejected", "The sign-in was denied.");
-        if (answer.status === "expired") throw new CodeplumbError("team_rejected", "The code expired.");
+        if (answer.status === "denied") throw new CodePlumbError("team_rejected", "The sign-in was denied.");
+        if (answer.status === "expired") throw new CodePlumbError("team_rejected", "The code expired.");
 
         // Read the GitHub login with the new token and no organization: no link exists yet.
         const signedIn = teamClient(ctx.paths, config, {
@@ -174,7 +174,7 @@ export async function teamLink(ctx: TeamContext, opts: { server: string; org: st
     async () => {
       server = checkedServer(opts.server);
       if (opts.org.trim() === "")
-        throw new CodeplumbError("team_config", "The organization must not be empty.");
+        throw new CodePlumbError("team_config", "The organization must not be empty.");
       saveProjectConfig(ctx.paths, { team: { server, org: opts.org } });
 
       const linked = `Linked ${repo} to ${opts.org} on ${server}.`;
@@ -194,7 +194,7 @@ export async function teamLink(ctx: TeamContext, opts: { server: string; org: st
           who.repo_connected ? `${linked}\n` : `Linked, but ${repo} is not connected on the server yet.\n`,
         );
       } catch (err) {
-        if (!(err instanceof CodeplumbError)) throw err;
+        if (!(err instanceof CodePlumbError)) throw err;
         ctx.out(`${linked}\n`);
         const warning =
           err.code === "team_unreachable"
@@ -251,7 +251,7 @@ export async function teamStatus(
         org = settings.org ?? who.org ?? org;
         user = who.user ?? (who.kind === "ci" ? "ci token" : user);
       } catch (err) {
-        if (!(err instanceof CodeplumbError)) throw err;
+        if (!(err instanceof CodePlumbError)) throw err;
         if (err.code === "team_unreachable") reachable = false;
         else if (err.code === "team_unauthorized" && !client.hasToken) {
           signedIn = false; // the server answered, so it is reachable; there is just no sign-in
@@ -350,7 +350,7 @@ export async function teamSyncDescriptions(ctx: TeamContext, opts: { json?: bool
         );
         return EXIT_OK;
       } catch (err) {
-        if (err instanceof CodeplumbError && err.code === "team_forbidden") {
+        if (err instanceof CodePlumbError && err.code === "team_forbidden") {
           ctx.err(`${SYNC_CI_LINE}\n`);
           return EXIT_ERROR;
         }

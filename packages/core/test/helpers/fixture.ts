@@ -47,9 +47,9 @@ export interface MaterializedFixture {
 const fixturesRoot = join(dirname(fileURLToPath(import.meta.url)), "../../../../fixtures");
 
 const FIXED_COMMIT_ENV = {
-  GIT_AUTHOR_NAME: "Codeplumb Fixture",
+  GIT_AUTHOR_NAME: "CodePlumb Fixture",
   GIT_AUTHOR_EMAIL: "fixture@example.invalid",
-  GIT_COMMITTER_NAME: "Codeplumb Fixture",
+  GIT_COMMITTER_NAME: "CodePlumb Fixture",
   GIT_COMMITTER_EMAIL: "fixture@example.invalid",
   GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z",
   GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z",
@@ -109,7 +109,7 @@ function commitAll(dir: string, cleanup: () => Promise<void>, fixedDates: boolea
       env: fixedDates ? { ...process.env, ...FIXED_COMMIT_ENV } : process.env,
     });
   git(["init", "-q", "-b", "main"]);
-  git(["config", "user.name", "Codeplumb Fixture"]);
+  git(["config", "user.name", "CodePlumb Fixture"]);
   git(["config", "user.email", "fixture@example.invalid"]);
   git(["config", "commit.gpgsign", "false"]);
   git(["add", "-A", "-f"]);
@@ -174,7 +174,7 @@ export async function materializeMultirepo(): Promise<MaterializedMultirepo> {
     });
   for (const repo of ["web", "api"] as const) {
     git(repo, ["init", "-q", "-b", "main"]);
-    git(repo, ["config", "user.name", "Codeplumb Fixture"]);
+    git(repo, ["config", "user.name", "CodePlumb Fixture"]);
     git(repo, ["config", "user.email", "fixture@example.invalid"]);
     git(repo, ["config", "commit.gpgsign", "false"]);
     git(repo, ["add", "-A", "-f"]);

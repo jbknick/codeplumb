@@ -150,7 +150,7 @@ function headerSection(input: CommentInput): string {
   const { review } = input;
   const range = `${shortRef(review.base)}...${shortRef(review.head)}`;
   const files = plural(review.files.length, "file");
-  const lines = [MARKER, "## Codeplumb: what this pull request changes", ""];
+  const lines = [MARKER, "## CodePlumb: what this pull request changes", ""];
   if (review.impact === null) {
     lines.push(
       `**No impact data**: this repository has no index, so only the ${files} in ${code(range)} are counted.`,
@@ -389,7 +389,7 @@ function notesSection(input: CommentInput): string {
 
 function footerSection(input: CommentInput): string {
   const tiers = input.embed ? "exact, near and code-vector" : "exact and near";
-  const v = input.version ? `Codeplumb ${sanitize(input.version, 20)} · ` : "Codeplumb · ";
+  const v = input.version ? `CodePlumb ${sanitize(input.version, 20)} · ` : "CodePlumb · ";
   return `<sub>${v}duplicate tiers: ${tiers} · no model calls · updated for ${shortRef(sanitize(input.review.head, 60))}</sub>\n`;
 }
 
@@ -401,11 +401,11 @@ function footerSection(input: CommentInput): string {
 export function buildFailureComment(reason: string): string {
   return [
     MARKER,
-    "## Codeplumb: the analysis failed",
+    "## CodePlumb: the analysis failed",
     "",
-    `Codeplumb could not analyze this pull request: ${code(reason, FAILURE_MAX)}`,
+    `CodePlumb could not analyze this pull request: ${code(reason, FAILURE_MAX)}`,
     "",
-    "<sub>The pull request itself is not affected. The job log of the Codeplumb step has the details.</sub>",
+    "<sub>The pull request itself is not affected. The job log of the CodePlumb step has the details.</sub>",
     "",
   ].join("\n");
 }

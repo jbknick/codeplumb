@@ -4,7 +4,7 @@ import path from "node:path";
 import {
   backlogPriority,
   buildFactSheet,
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   contentKey,
   describeWithRetry,
   type FactSheet,
@@ -58,7 +58,7 @@ interface StagedContext {
  * rows) and hands both stores to `fn`. Returns undefined when there is nothing to do.
  */
 async function withStaged<T>(
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
   fn: (c: StagedContext) => Promise<T>,
   onFindings?: (lines: string[]) => void,
 ): Promise<T | undefined> {
@@ -102,7 +102,7 @@ async function withStaged<T>(
  * Duplicate, import and group-boundary findings for the staged function-like symbols that are new or changed against the
  * index (spec sections 11 and 14), as printable lines (same formatter as the PostToolUse hook, at most 10).
  */
-async function stagedFindings(paths: CodeplumbPaths, c: StagedContext): Promise<string[]> {
+async function stagedFindings(paths: CodePlumbPaths, c: StagedContext): Promise<string[]> {
   const config = loadConfig(paths);
   // Against the main layer (what the last commit indexed), not the effective view: PostToolUse already put an
   // edited-but-uncommitted file into the working layer, and a copy it flagged there must be flagged again here.
@@ -132,7 +132,7 @@ async function stagedFindings(paths: CodeplumbPaths, c: StagedContext): Promise<
 
 /** Pre-commit with `precommit.mode` off: index the staged blobs on a scratch copy of the store and enqueue undescribed functions. */
 export async function preCommit(
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
   onFindings?: (lines: string[]) => void,
 ): Promise<number> {
   const r = await withStaged(
@@ -171,7 +171,7 @@ export interface StagedDescribeOptions {
  * deadline. Whatever is not described stays in the backlog. Returns undefined when nothing is staged.
  */
 export async function describeStaged(
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
   opts: StagedDescribeOptions = {},
 ): Promise<StagedDescribeResult | undefined> {
   const env = opts.env ?? process.env;

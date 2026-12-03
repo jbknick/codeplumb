@@ -29,7 +29,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   indexRepo,
   loadConfig,
   openStore,
@@ -118,7 +118,7 @@ const round = (x: number) => Math.round(x * 10) / 10;
 
 // ---- fresh index ------------------------------------------------------------------------------------------------
 const before = gitStatus();
-const paths: CodeplumbPaths = resolvePaths(repo, {
+const paths: CodePlumbPaths = resolvePaths(repo, {
   HOME: join(scratch, "home"),
   CLAUDE_PLUGIN_DATA: dataDir,
 });

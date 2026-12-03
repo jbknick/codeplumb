@@ -1,7 +1,7 @@
 {
   "base": "main",
   "head": "feature",
-  "mergeBase": "b83bfae8d031d089f1f7253d5bb2fa33aad5b48a",
+  "mergeBase": "052bd9e64f701d494672ef55e4ad961ee5ee1d16",
   "files": [
     {
       "path": "packages/core/src/base.ts",

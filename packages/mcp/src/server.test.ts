@@ -544,7 +544,7 @@ describe("codeplumb_claim_batch and codeplumb_submit_descriptions", () => {
     expect(held.json.reissued).toBe(true);
   });
 
-  it("says not_indexed, not backlog empty, when the data dir has no Codeplumb index for the repo", async () => {
+  it("says not_indexed, not backlog empty, when the data dir has no CodePlumb index for the repo", async () => {
     const repo = makeRepo();
     repos.push(repo);
     const conn = await connect(repo);

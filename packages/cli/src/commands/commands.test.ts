@@ -917,7 +917,7 @@ describe("codeplumb backlog", () => {
     );
     const text = run(fx.dir, ["backlog"]);
     expect(text.code).toBe(0);
-    expect(text.out).toContain(`No Codeplumb index for this repository in ${c.data_dir}`);
+    expect(text.out).toContain(`No CodePlumb index for this repository in ${c.data_dir}`);
     // Neither backlog, usage nor heal creates the data dir of a repository that has no index (#147).
     expect(run(fx.dir, ["usage", "--json"]).out.trim()).toBe("[]");
     const h = run(fx.dir, ["heal"]);
@@ -1038,7 +1038,7 @@ describe("codeplumb recipe check and the recipe on index", () => {
     commit(fx, "broken rule");
     const idx = run(fx.dir, ["index", "--dump"]);
     expect(idx.code).toBe(0);
-    expect(idx.err).toContain("Codeplumb: recipe rule hono-mount skipped:");
+    expect(idx.err).toContain("CodePlumb: recipe rule hono-mount skipped:");
     expect(endpoints(idx.out)).toBeGreaterThan(0);
   });
 

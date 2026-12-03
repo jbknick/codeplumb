@@ -5,6 +5,6 @@ import { runUpload } from "./upload.js";
 try {
   await runUpload(process.env);
 } catch {
-  console.log("::warning title=Codeplumb::upload failed: unexpected error");
+  console.log("::warning title=CodePlumb::upload failed: unexpected error");
 }
 process.exitCode = 0;

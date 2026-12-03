@@ -191,7 +191,7 @@ describe("team boundaries in the pull request comment run", () => {
     expect(fake.comments[0]?.body).not.toContain("the analysis failed");
     const warnings = logs.filter((l) => l.startsWith("::warning"));
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatch(/^::warning title=Codeplumb::team boundaries unavailable: \S/);
+    expect(warnings[0]).toMatch(/^::warning title=CodePlumb::team boundaries unavailable: \S/);
     expect(warnings[0]).not.toContain(TEAM_TOKEN);
   });
 

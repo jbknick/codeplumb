@@ -5,8 +5,8 @@ import {
   branchTip,
   buildChangeSet,
   buildMainSnapshotOfHead,
-  CodeplumbError,
-  type CodeplumbPaths,
+  CodePlumbError,
+  type CodePlumbPaths,
   type DryRunPayload,
   defaultBranch,
   ensureDataDir,
@@ -154,7 +154,7 @@ function guardUpload(records: readonly PartRecord[], sha?: string): UploadStart 
 
 /** Everything the command needs from outside, so a test runs it against the fake server with no process. */
 export interface UploadContext {
-  paths: CodeplumbPaths;
+  paths: CodePlumbPaths;
   env: NodeJS.ProcessEnv;
   out(text: string): void;
   err(text: string): void;
@@ -236,7 +236,7 @@ function branchArgs(
   try {
     base = defaultBranch(root, opts.baseBranch === "" ? undefined : opts.baseBranch);
   } catch (err) {
-    if (err instanceof CodeplumbError && err.code === "no_default_branch") return err.message;
+    if (err instanceof CodePlumbError && err.code === "no_default_branch") return err.message;
     throw err;
   }
   if (name === base) return "the default branch uploads as the snapshot";
@@ -313,8 +313,8 @@ export function readCollisionsFile(file: string, changeSetId: string): UploadCol
 
 const seconds = (ms: number): number => Math.round(ms / 100) / 10;
 
-/** The line a failed request prints; it names the `CodeplumbError` code and never holds the token. */
-function describeFailure(err: CodeplumbError): string {
+/** The line a failed request prints; it names the `CodePlumbError` code and never holds the token. */
+function describeFailure(err: CodePlumbError): string {
   if (err.answer?.error === "budget") return "Daily upload budget used; try again later.";
   if (err.code === "team_unauthorized") {
     return "team_unauthorized: The server did not accept the token. Run codeplumb team login.";
@@ -324,7 +324,7 @@ function describeFailure(err: CodeplumbError): string {
 
 /** A part answered 5xx, or not at all, is sent again; everything else the server said is final. */
 function retriable(err: unknown): boolean {
-  if (!(err instanceof CodeplumbError)) return false;
+  if (!(err instanceof CodePlumbError)) return false;
   return (
     err.code === "team_unreachable" || (err.code === "team_rejected" && (err.answer?.status ?? 0) >= 500)
   );
@@ -545,7 +545,7 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
     try {
       begun = await begin(records);
     } catch (err) {
-      if (!(err instanceof CodeplumbError) || !carriesCollisions(records) || collisionsKnown(client))
+      if (!(err instanceof CodePlumbError) || !carriesCollisions(records) || collisionsKnown(client))
         throw err;
     }
     if (begun === undefined || (carriesCollisions(records) && !collisionsKnown(client))) {
@@ -593,7 +593,7 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
   } catch (err) {
     if (err instanceof UploadRefused) return refuse(refusalLine(err));
     const line =
-      err instanceof CodeplumbError
+      err instanceof CodePlumbError
         ? scrub(describeFailure(err))
         : `codeplumb: ${scrub(err instanceof Error ? err.message : String(err))}`;
     result("failed", undefined, line.replace(/^codeplumb: /, ""));
@@ -910,7 +910,7 @@ async function runDescriptionUpload(
     }
   } catch (err) {
     if (err instanceof UploadRefused) return failed(refusalLine(err));
-    if (err instanceof CodeplumbError) {
+    if (err instanceof CodePlumbError) {
       if (err.code === "team_forbidden") return failed(CI_LINE);
       if (err.answer?.status === 404) return failed("The server does not accept descriptions.");
       return failed(describeFailure(err));

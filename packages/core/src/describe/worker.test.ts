@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type CodeplumbConfig, loadConfig } from "../config/index.js";
+import { type CodePlumbConfig, loadConfig } from "../config/index.js";
 import { pathOfFileId } from "../ids.js";
 import type { Store } from "../store/index.js";
 import type { FactSheet } from "../types.js";
@@ -60,7 +60,7 @@ const EXTRA = {
 let ix: Indexed;
 let fake: FakeClaude;
 let fakeDir: string;
-let config: CodeplumbConfig;
+let config: CodePlumbConfig;
 let sheets: FactSheet[];
 const SAVED = process.env.CLAUDE_CODE_EFFORT_LEVEL;
 

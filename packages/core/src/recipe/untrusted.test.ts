@@ -58,7 +58,7 @@ describe("a recipe regex that backtracks catastrophically", () => {
     const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] });
     expect(performance.now() - t0).toBeLessThan(5000);
     expect(lines.filter((l) => l.includes("recipe rule bad skipped"))).toEqual([
-      "Codeplumb: recipe rule bad skipped: regex exceeded 100 ms\n",
+      "CodePlumb: recipe rule bad skipped: regex exceeded 100 ms\n",
     ]);
     // The rest of the recipe ran.
     expect(g.nodes.filter((n) => n.kind === "table").map((n) => n.label)).toEqual(["real"]);
@@ -96,7 +96,7 @@ describe("a recipe regex that backtracks catastrophically", () => {
     const t0 = performance.now();
     const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] });
     expect(performance.now() - t0).toBeLessThan(5000);
-    expect(lines).toContain("Codeplumb: recipe rule r skipped: regex exceeded 100 ms\n");
+    expect(lines).toContain("CodePlumb: recipe rule r skipped: regex exceeded 100 ms\n");
     expect(g.nodes.filter((n) => n.kind === "table").map((n) => n.label)).toEqual(["A"]);
   });
 

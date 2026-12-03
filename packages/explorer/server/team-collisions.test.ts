@@ -2,8 +2,8 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type CodeplumbConfig,
-  type CodeplumbPaths,
+  type CodePlumbConfig,
+  type CodePlumbPaths,
   openTeamCache,
   type Store,
   seedTeamCache,
@@ -20,8 +20,8 @@ const FIXTURES = join(import.meta.dirname, "../../../fixtures/team-changesets");
 let dir: string;
 let fixtureDir: string;
 let store: Store;
-let paths: CodeplumbPaths;
-const ctx = (): ApiContext => ({ store, paths, config: {} as CodeplumbConfig });
+let paths: CodePlumbPaths;
+const ctx = (): ApiContext => ({ store, paths, config: {} as CodePlumbConfig });
 
 beforeAll(() => {
   const f = fixtureStore("pnpm-turbo", REPO);
@@ -33,7 +33,7 @@ beforeAll(() => {
     dataDir: join(dir, "data"),
     dbPath: join(fixtureDir, "codeplumb.db"),
     repo: REPO,
-  } as CodeplumbPaths;
+  } as CodePlumbPaths;
 });
 afterAll(() => {
   store.close();

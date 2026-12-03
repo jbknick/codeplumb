@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { type CodeplumbPaths, resetTeamProtocolCache } from "@codeplumb/core";
+import { type CodePlumbPaths, resetTeamProtocolCache } from "@codeplumb/core";
 import { type ChangeSet, PROTOCOL_VERSION } from "@codeplumb/protocol";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { Command } from "commander";
@@ -21,7 +21,7 @@ const REPO = "acme/storefront";
 const SHOWN = "https://codeplumb.example.com";
 
 let tmp: string;
-let paths: CodeplumbPaths;
+let paths: CodePlumbPaths;
 let env: NodeJS.ProcessEnv;
 let fake: FakeServer;
 let stdout: string[];
@@ -46,7 +46,7 @@ beforeEach(async () => {
     dataDir: path.join(tmp, "data"),
     configPath: path.join(tmp, "data", "config.json"),
     globalConfigPath: path.join(tmp, "global.json"),
-  } as CodeplumbPaths;
+  } as CodePlumbPaths;
   env = { CODEPLUMB_CREDENTIALS_FILE: path.join(tmp, "credentials.json") };
   stdout = [];
   stderr = [];

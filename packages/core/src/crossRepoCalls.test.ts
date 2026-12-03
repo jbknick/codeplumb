@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { dumpGraph, indexRepo } from "./indexer.js";
-import { type CodeplumbPaths, resolvePaths } from "./paths/index.js";
+import { type CodePlumbPaths, resolvePaths } from "./paths/index.js";
 import { openStore } from "./store/index.js";
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../../fixtures");
@@ -47,7 +47,7 @@ function workspaceOf(fixture: string, names: Record<string, string>, prepare?: (
   }
   writeFileSync(join(root, "codeplumb-workspace.json"), JSON.stringify({ repos }));
   const env = { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data };
-  const paths = (dir: string): CodeplumbPaths => resolvePaths(join(root, dir), env);
+  const paths = (dir: string): CodePlumbPaths => resolvePaths(join(root, dir), env);
   return { root, paths };
 }
 
@@ -55,7 +55,7 @@ type Dump = ReturnType<typeof dumpGraph>;
 type Edge = { src: string; dst: string; kind: string; fileId: string; confidence: string };
 type Node = { id: string; kind: string; label: string; data: Record<string, unknown> };
 
-function dump(paths: CodeplumbPaths): Dump {
+function dump(paths: CodePlumbPaths): Dump {
   const s = openStore(paths.dbPath, { repo: paths.repo });
   try {
     return dumpGraph(s);

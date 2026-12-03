@@ -4,11 +4,11 @@ import path from "node:path";
 import { type Description, PROTOCOL_VERSION } from "@codeplumb/protocol";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { CodeplumbConfig } from "../config/index.js";
+import type { CodePlumbConfig } from "../config/index.js";
 import { contentKey, FUNCTION_LIKE_KINDS } from "../describe/factsheet.js";
 import { storeDescriptions } from "../describe/store.js";
 import { cleanupData, fakeSymbol, type Indexed, indexedFixture, putFile } from "../describe/testkit.js";
-import type { CodeplumbPaths } from "../paths/index.js";
+import type { CodePlumbPaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
 import { resetTeamProtocolCache, teamClient } from "./client.js";
 import { LOOKUP_UNSUPPORTED, syncDescriptions } from "./descriptionSync.js";
@@ -16,11 +16,11 @@ import { uploadDescriptions } from "./descriptionUpload.js";
 
 const USER_TOKEN = "tok-user-sync-32";
 const REPO = "acme/storefront";
-const paths = { repo: REPO } as CodeplumbPaths;
-const configFor = (server: string): CodeplumbConfig =>
+const paths = { repo: REPO } as CodePlumbPaths;
+const configFor = (server: string): CodePlumbConfig =>
   ({
     team: { server, org: "acme", upload: { descriptions: true, working: false } },
-  }) as unknown as CodeplumbConfig;
+  }) as unknown as CodePlumbConfig;
 
 const SLUG_TEXT = {
   behavior: "Converts text into a lowercase URL slug by trimming and replacing whitespace with dashes.",

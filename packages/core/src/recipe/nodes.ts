@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { recipeAdapter } from "../adapters/recipe.js";
 import { indexRepo } from "../indexer.js";
-import type { CodeplumbPaths } from "../paths/index.js";
+import type { CodePlumbPaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
 import { parseRecipe } from "./load.js";
 
@@ -57,7 +57,7 @@ const byPlace = (a: RecipeNodeEntry, b: RecipeNodeEntry): number =>
  * the index; the parse cache goes to a temporary directory that is removed after.
  */
 export async function listRecipeNodes(
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
   text: string,
   opts: { limit?: number } = {},
 ): Promise<RecipeNodes> {

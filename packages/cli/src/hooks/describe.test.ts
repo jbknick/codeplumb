@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writ
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type CodeplumbPaths, openStore, resolvePaths } from "@codeplumb/core";
+import { type CodePlumbPaths, openStore, resolvePaths } from "@codeplumb/core";
 import { build } from "tsup";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runHook } from "./entry.js";
@@ -110,7 +110,7 @@ afterAll(async () => {
   for (const f of fixtures.splice(0)) await f.cleanup();
 });
 
-const pathsOf = (dir: string): CodeplumbPaths => resolvePaths(dir, env);
+const pathsOf = (dir: string): CodePlumbPaths => resolvePaths(dir, env);
 
 function sh(cwd: string, cmd: string, args: string[], extraEnv: NodeJS.ProcessEnv = {}) {
   assertTempHome(env.HOME);
@@ -135,7 +135,7 @@ const SOURCE = [0, 1, 2]
 
 interface Setup {
   dir: string;
-  p: CodeplumbPaths;
+  p: CodePlumbPaths;
   fake: FakeClaude;
 }
 
@@ -157,7 +157,7 @@ async function setup(
   return { dir: fx.dir, p, fake };
 }
 
-const rows = (p: CodeplumbPaths, sql: string) => {
+const rows = (p: CodePlumbPaths, sql: string) => {
   const s = openStore(p.dbPath);
   try {
     return s.db.prepare(sql).all() as Record<string, unknown>[];
@@ -165,7 +165,7 @@ const rows = (p: CodeplumbPaths, sql: string) => {
     s.close();
   }
 };
-const workerDescriptions = (p: CodeplumbPaths) =>
+const workerDescriptions = (p: CodePlumbPaths) =>
   rows(p, "SELECT * FROM descriptions WHERE provenance = 'model'");
 const porcelain = (dir: string) => git(dir, ["status", "--porcelain", "--ignored"]).out;
 

@@ -1,4 +1,4 @@
-import { type CodeplumbConfig, loadConfigForDb } from "../config/index.js";
+import { type CodePlumbConfig, loadConfigForDb } from "../config/index.js";
 import { contentKey, FUNCTION_LIKE_KINDS } from "../describe/factsheet.js";
 import { allVectors, getVector, knn, type VecTable, vecAvailable } from "../embed/vec.js";
 import { hashSymbol, MINHASH_PERMUTATIONS, minhashJaccard } from "../hash/index.js";
@@ -72,7 +72,7 @@ export interface DupOptions {
   tiers?: Tier[];
   excludeIds?: string[];
   /** Config to use instead of reading `<dataDir>/config.json` (thresholds and `duplicates.ignore`). */
-  config?: CodeplumbConfig;
+  config?: CodePlumbConfig;
 }
 export type SkipReason =
   | "no_function"
@@ -107,9 +107,9 @@ const MIN_INDEXED_STMTS = Math.min(...languages().map((m) => m.thresholds.exactM
  * are the TypeScript ones; a language gets its own only when seeded duplicates in it fail.
  */
 export function thresholdsFor(
-  config: CodeplumbConfig,
+  config: CodePlumbConfig,
   _lang: Lang,
-): CodeplumbConfig["duplicates"]["thresholds"] {
+): CodePlumbConfig["duplicates"]["thresholds"] {
   return config.duplicates.thresholds;
 }
 export const KNN_K = 10;
@@ -620,7 +620,7 @@ export async function findDuplicates(store: Store, q: DupQuery, opts?: DupOption
 export interface RebuildOptions {
   /** Tiers to rebuild. Default exact, near and code_vector (the semantic tier does not make edges). */
   tiers?: Tier[];
-  config?: CodeplumbConfig;
+  config?: CodePlumbConfig;
   /** Candidates kept per symbol. Default 10. */
   perSymbolLimit?: number;
   /**

@@ -1,5 +1,5 @@
 import { rmSync } from "node:fs";
-import { type CodeplumbConfig, type CodeplumbPaths, rebuildSimilarEdges, type Store } from "@codeplumb/core";
+import { type CodePlumbConfig, type CodePlumbPaths, rebuildSimilarEdges, type Store } from "@codeplumb/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { handleApi } from "../api.js";
 import { fixtureStore } from "../testkit.js";
@@ -14,7 +14,7 @@ const TIME = "sym:pnpm-turbo:packages/utils/src/time.ts#parseTimestamp";
 let store: Store;
 let dir: string;
 let ctx: ApiContext;
-let config: CodeplumbConfig;
+let config: CodePlumbConfig;
 
 beforeAll(async () => {
   ({ store, dir } = fixtureStore("pnpm-turbo"));
@@ -30,9 +30,9 @@ beforeAll(async () => {
         semantic: 0.6,
       },
     },
-  } as unknown as CodeplumbConfig;
+  } as unknown as CodePlumbConfig;
   await rebuildSimilarEdges(store, { config, tiers: ["exact", "near"] });
-  ctx = { store, paths: { root: dir } as CodeplumbPaths, config };
+  ctx = { store, paths: { root: dir } as CodePlumbPaths, config };
 });
 afterAll(() => {
   store.close();

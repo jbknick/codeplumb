@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CodeplumbError } from "../errors.js";
+import { CodePlumbError } from "../errors.js";
 import {
   branchStartedAt,
   branchTip,
@@ -92,7 +92,7 @@ describe("defaultBranch", () => {
     } catch (err) {
       caught = err;
     }
-    expect(caught).toBeInstanceOf(CodeplumbError);
+    expect(caught).toBeInstanceOf(CodePlumbError);
     expect(caught).toMatchObject({
       code: "no_default_branch",
       message: "cannot find the default branch: pass --base-branch",

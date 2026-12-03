@@ -34,7 +34,7 @@ function install(env: Record<string, string>) {
   mkdirSync(temp, { recursive: true });
   const out = join(dir, "output.txt");
   writeFileSync(out, "");
-  const r = spawnSync("bash", ["-c", stepScript("Install Codeplumb")], {
+  const r = spawnSync("bash", ["-c", stepScript("Install CodePlumb")], {
     env: { PATH: process.env.PATH ?? "", RUNNER_TEMP: temp, GITHUB_OUTPUT: out, ...env },
     encoding: "utf8",
   });
@@ -60,7 +60,7 @@ describe("install step of action.yml", () => {
       CODEPLUMB_RELEASE_BASE: `file://${rel}`,
     });
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain("::error title=Codeplumb::checksum mismatch");
+    expect(r.stdout).toContain("::error title=CodePlumb::checksum mismatch");
     expect(r.output).toMatch(/^failed=checksum mismatch for codeplumb-0\.1\.0\.tgz/m);
     expect(r.output).not.toContain("home=");
     expect(existsSync(join(r.temp, "codeplumb-install/codeplumb"))).toBe(false);
@@ -75,7 +75,7 @@ describe("install step of action.yml", () => {
     });
     expect(r.status).toBe(0);
     expect(r.output).toMatch(/^failed=download of codeplumb-0\.1\.0\.tgz failed$/m);
-    expect(r.stdout).toContain("::warning title=Codeplumb::");
+    expect(r.stdout).toContain("::warning title=CodePlumb::");
   });
 
   it("exits 0 for a version or checksum that is not valid", () => {

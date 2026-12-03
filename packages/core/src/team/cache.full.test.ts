@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ChangeSet, ChangeSetSchema } from "@codeplumb/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { CodeplumbPaths } from "../paths/index.js";
+import type { CodePlumbPaths } from "../paths/index.js";
 import { openTeamCache, readChangeSetsFull, type TeamCache } from "./cache.js";
 import { changeSet, REPO } from "./cacheTestkit.js";
 import { seedTeamCache } from "./testing.js";
@@ -24,7 +24,7 @@ const open = (sets: unknown[]): TeamCache | undefined => {
   const file = join(dir, "sets.json");
   writeFileSync(file, JSON.stringify(sets));
   seedTeamCache(join(dir, "data", "team-cache.db"), file);
-  cache = openTeamCache({ dataDir: join(dir, "data") } as CodeplumbPaths, { readonly: true });
+  cache = openTeamCache({ dataDir: join(dir, "data") } as CodePlumbPaths, { readonly: true });
   return cache;
 };
 

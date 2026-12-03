@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { indexRepo } from "../indexer.js";
-import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
+import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
 import { buildChangeSet, buildMainSnapshot, changeSetRecords, snapshotRecords } from "./upload.js";
 
@@ -129,7 +129,7 @@ const cases: Case[] = [
 describe.each(cases)("the upload payloads of $name carry no source", (c) => {
   let fx: UploadFixture;
   let data: string;
-  let paths: CodeplumbPaths;
+  let paths: CodePlumbPaths;
   let store: Store;
   let evidence: Evidence;
   let payloads: Record<string, unknown>;

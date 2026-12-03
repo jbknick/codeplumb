@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import {
-  type CodeplumbConfig,
-  type CodeplumbPaths,
+  type CodePlumbConfig,
+  type CodePlumbPaths,
   deleteGroup,
   readOverlay,
   type Store,
@@ -20,7 +20,7 @@ let dir: string;
 
 beforeAll(() => {
   ({ store, dir } = fixtureStore("pnpm-turbo"));
-  ctx = { store, paths: { root: dir } as CodeplumbPaths, config: {} as CodeplumbConfig };
+  ctx = { store, paths: { root: dir } as CodePlumbPaths, config: {} as CodePlumbConfig };
 });
 afterAll(() => {
   store.close();

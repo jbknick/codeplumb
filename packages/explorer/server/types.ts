@@ -1,4 +1,4 @@
-import type { CodeplumbConfig, CodeplumbPaths, Embedder, Group, SavedView, Store } from "@codeplumb/core";
+import type { CodePlumbConfig, CodePlumbPaths, Embedder, Group, SavedView, Store } from "@codeplumb/core";
 
 export interface GraphNode {
   id: string;
@@ -125,8 +125,8 @@ export interface ViewParams {
 
 export interface ApiContext {
   store: Store;
-  paths: CodeplumbPaths;
-  config: CodeplumbConfig;
+  paths: CodePlumbPaths;
+  config: CodePlumbConfig;
   /** The embedding model if it is already cached (never downloads); used by `/api/search`. Absent: keywords only. */
   getEmbedder?: () => Promise<Embedder | undefined>;
 }

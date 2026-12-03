@@ -1,4 +1,4 @@
-// Spike for issue #2: can Codeplumb call Haiku through the user's Claude Code login with a locked-down `claude -p`?
+// Spike for issue #2: can CodePlumb call Haiku through the user's Claude Code login with a locked-down `claude -p`?
 // Usage: pnpm tsx docs/spikes/worker/run.ts [--n 10] [--claude <path>] [--model haiku] [--effort low]
 //        pnpm tsx docs/spikes/worker/run.ts --matrix | --timing | --effort-env | --recursion | --version
 // Default mode runs the spec section 16 recipe once on N synthetic fact sheets and prints the parsed
@@ -375,7 +375,7 @@ async function modeEffortEnv(cli: Cli): Promise<number> {
 }
 
 /**
- * Recursion check. A scratch repo has a stub "Codeplumb hook" registered as a Claude Code SessionStart hook
+ * Recursion check. A scratch repo has a stub "CodePlumb hook" registered as a Claude Code SessionStart hook
  * and as a git pre-commit hook. The stub honors CODEPLUMB_WORKER=1 (spec section 1) and otherwise appends to a log.
  * The worker is started from inside the git pre-commit hook, with and without --safe-mode and the guard.
  */
@@ -387,7 +387,7 @@ async function modeRecursion(cli: Cli): Promise<number> {
   writeFileSync(
     stub,
     `#!/bin/sh
-# Stand-in for a Codeplumb hook entry point: guard first (spec section 1), then "do work" (log a line).
+# Stand-in for a CodePlumb hook entry point: guard first (spec section 1), then "do work" (log a line).
 [ "$CODEPLUMB_WORKER" = "1" ] && { echo "guard-exit $1" >> "${log}.guard"; exit 0; }
 echo "fired $1" >> "${log}"
 exit 0

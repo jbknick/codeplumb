@@ -1,4 +1,4 @@
-import type { CodeplumbConfig, Store, SymbolRecord } from "@codeplumb/core";
+import type { CodePlumbConfig, Store, SymbolRecord } from "@codeplumb/core";
 import * as core from "@codeplumb/core";
 
 /** Reuse advice for one cluster member: what to do instead of keeping its own copy (spec section 18). */
@@ -15,7 +15,7 @@ type AdviseReuse = (
   callerPath: string,
   match: SymbolRecord,
   description?: unknown,
-  config?: CodeplumbConfig,
+  config?: CodePlumbConfig,
   callerRepo?: string,
 ) => MemberAdvice[];
 
@@ -29,7 +29,7 @@ const ADVISE_KEY = "adviseReuse";
  */
 export function adviceFor(
   store: Store,
-  config: CodeplumbConfig,
+  config: CodePlumbConfig,
   memberPath: string,
   memberRepo: string,
   keep: SymbolRecord,

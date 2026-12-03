@@ -7,7 +7,7 @@ import { describedByField, untrustedField } from "../untrusted.js";
 export const browseTool = defineTool({
   name: "codeplumb_browse",
   description:
-    "Lists what is one level below a workspace id (ws:...), a directory path or a file path: {items: [{id, name, kind, exported, path, line, count, untrusted_description, described_by?}], catalog_path}; described_by is model, template or fallback (written by Codeplumb without a model). " +
+    "Lists what is one level below a workspace id (ws:...), a directory path or a file path: {items: [{id, name, kind, exported, path, line, count, untrusted_description, described_by?}], catalog_path}; described_by is model, template or fallback (written by CodePlumb without a model). " +
     "Directories and files come back as items of kind dir and file with the number of functions in them; a file lists its symbols. " +
     "When the workspace has more than one repo, the target . lists the repos (kind repo, id repo:<name>) and repo:<name> lists that repo's workspaces (kind workspace); a directory or file path means the one in the repo you are in. " +
     "catalog_path is a markdown file on disk with every function of the directory and a one-line description each; Read it when you need more than the 4,000 characters a response can hold.",

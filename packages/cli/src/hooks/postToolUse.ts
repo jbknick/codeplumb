@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
-  type CodeplumbConfig,
-  type CodeplumbPaths,
+  type CodePlumbConfig,
+  type CodePlumbPaths,
   fileId,
   type Group,
   indexRepo,
@@ -119,7 +119,7 @@ function repoRelative(root: string, abs: string): string | undefined {
  * Never calls a model.
  */
 export async function postToolUse(
-  workspacePaths: CodeplumbPaths,
+  workspacePaths: CodePlumbPaths,
   input: PostToolInput,
   opts: SettleOptions = {},
 ): Promise<string | undefined> {
@@ -167,12 +167,12 @@ export async function postToolUse(
  * or undefined when there is nothing to say. Files it had no time for stay in the batch for the next Stop.
  */
 export async function settleBatch(
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
   input: StopInput,
   opts: SettleOptions = {},
 ): Promise<string | undefined> {
   if (!fs.existsSync(paths.dbPath)) return undefined;
-  const open = (p: CodeplumbPaths) => openStore(p.dbPath, { overlayPath: p.overlayPath, repo: p.repo });
+  const open = (p: CodePlumbPaths) => openStore(p.dbPath, { overlayPath: p.overlayPath, repo: p.repo });
   // A batch can hold edits of several repos of the workspace; each repo's files are settled against that repo.
   const first = open(paths);
   let repos: string[];
@@ -319,10 +319,10 @@ export interface SettleResult {
  * The crossings of team groups (`teamFindings`) are kept apart, so the caller can print them after everything else.
  */
 export async function settle(
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
   store: Store,
   session: string,
-  config: CodeplumbConfig,
+  config: CodePlumbConfig,
   opts: SettleOptions = {},
 ): Promise<SettleResult> {
   const deadline = opts.deadline ?? Number.POSITIVE_INFINITY;
@@ -473,7 +473,7 @@ export async function settle(
  * true when the cache says the repo's boundary mode is `check` (the team lines then end `Required check in CI.`).
  */
 function boundaryGroups(
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
   store: Store,
 ): { local?: Group[]; team: Group[]; required?: boolean } {
   const none = { team: [] };

@@ -36,7 +36,7 @@ export function registerHook(program: Command): void {
     .allowUnknownOption()
     .action(async (name: string, args: string[]) => {
       process.exitCode = 0;
-      // Worker guard first: no Codeplumb code runs for a describer's own commits.
+      // Worker guard first: no CodePlumb code runs for a describer's own commits.
       if (process.env.CODEPLUMB_WORKER === "1") return;
       try {
         const stdin = name === "post-tool-use" || name === "stop" ? await readStdin(500) : undefined;

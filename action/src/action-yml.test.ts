@@ -288,14 +288,14 @@ describe("action.yml", () => {
       expect(r.status).toBe(0);
       expect(r.out.trim().split("\n")).toHaveLength(1);
       expect(r.out).toContain(
-        "::warning title=Codeplumb::the installed Codeplumb version has no upload step",
+        "::warning title=CodePlumb::the installed CodePlumb version has no upload step",
       );
     });
 
     it("turns a failing script into one warning and exit 0", () => {
       const r = run("process.exit(3);");
       expect(r.status).toBe(0);
-      expect(r.out).toContain("::warning title=Codeplumb::upload failed");
+      expect(r.out).toContain("::warning title=CodePlumb::upload failed");
     });
 
     it("runs the script and passes its output through when it works", () => {

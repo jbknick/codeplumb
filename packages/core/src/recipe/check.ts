@@ -6,7 +6,7 @@ import { discoverFiles } from "../discover/index.js";
 import { grammarAvailable } from "../lang/engine/grammar.js";
 import { detectAllWorkspaces } from "../lang/index.js";
 import { goPack } from "../lang/packs/index.js";
-import type { CodeplumbPaths } from "../paths/index.js";
+import type { CodePlumbPaths } from "../paths/index.js";
 import { listTextFiles } from "./data-access.js";
 import { astLang, findRule, rulesFor, runExamples } from "./engine.js";
 import { goRulesFor, isGoPath, runGoExamples } from "./go.js";
@@ -36,7 +36,7 @@ export const recipeCheckOk = (c: RecipeCheck): boolean =>
   c.errors.length === 0 && c.rules.every((r) => r.valid && r.examples.failed.length === 0);
 
 /** Validates a recipe text: schema, every rule's examples, and how many matches each rule has in the repo. */
-export function checkRecipeText(paths: CodeplumbPaths, text: string): RecipeCheck {
+export function checkRecipeText(paths: CodePlumbPaths, text: string): RecipeCheck {
   const loaded = parseRecipe(text);
   const out: RecipeCheck = { rules: [], errors: [...loaded.errors] };
   for (const id of loaded.skipped ?? []) {
@@ -139,7 +139,7 @@ export function checkRecipeText(paths: CodeplumbPaths, text: string): RecipeChec
 }
 
 /** The text of `file` (default `.codeplumb/recipe.json` under the repo root), or null when it cannot be read. */
-export function readRecipeFile(paths: CodeplumbPaths, file?: string): string | null {
+export function readRecipeFile(paths: CodePlumbPaths, file?: string): string | null {
   try {
     return readFileSync(join(file ? process.cwd() : paths.root, file ?? RECIPE_PATH), "utf8");
   } catch {
@@ -148,7 +148,7 @@ export function readRecipeFile(paths: CodeplumbPaths, file?: string): string | n
 }
 
 /** Reads `file` (default `.codeplumb/recipe.json` under the repo root) and checks it. */
-export function checkRecipeFile(paths: CodeplumbPaths, file?: string): RecipeCheck {
+export function checkRecipeFile(paths: CodePlumbPaths, file?: string): RecipeCheck {
   const text = readRecipeFile(paths, file);
   if (text === null) return { rules: [], errors: [`cannot read ${file ?? RECIPE_PATH}`] };
   return checkRecipeText(paths, text);

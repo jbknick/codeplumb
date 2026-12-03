@@ -1,6 +1,6 @@
 ---
 name: map
-description: Open the Codeplumb architecture explorer in the browser. Usage /codeplumb:map [view] [focus].
+description: Open the CodePlumb architecture explorer in the browser. Usage /codeplumb:map [view] [focus].
 disable-model-invocation: true
 argument-hint: [view] [focus]
 ---

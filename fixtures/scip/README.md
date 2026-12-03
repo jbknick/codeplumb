@@ -11,6 +11,6 @@ pnpm install --ignore-scripts
 pnpm dlx @sourcegraph/scip-typescript@0.6.2 index --pnpm-workspaces --output <repo>/fixtures/scip/pnpm-turbo.scip
 ```
 
-The install is only there so the packages of the workspace and their dependencies resolve; nothing it creates is kept. The index holds 23 documents (the paths are relative to the fixture), with no document text and UTF-16 positions; one document, `apps/web/src/routeTree.gen.ts`, is a file Codeplumb excludes.
+The install is only there so the packages of the workspace and their dependencies resolve; nothing it creates is kept. The index holds 23 documents (the paths are relative to the fixture), with no document text and UTF-16 positions; one document, `apps/web/src/routeTree.gen.ts`, is a file CodePlumb excludes.
 
 If the files of `fixtures/pnpm-turbo` change, the index is stale for them and must be produced again with the command above.

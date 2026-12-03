@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { contentKey } from "../describe/factsheet.js";
 import { storeDescriptions } from "../describe/store.js";
 import { indexRepo } from "../indexer.js";
-import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
+import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { ftsSearch } from "../search/fts.js";
 import { openStore } from "../store/index.js";
 import { heal, refreshWorking, staleFiles } from "./index.js";
@@ -28,7 +28,7 @@ afterEach(() => {
 /** A git repo of `n` files with two functions each, indexed (main layer at HEAD). */
 async function repoOf(
   n: number,
-): Promise<{ root: string; paths: CodeplumbPaths; file: (k: number) => string }> {
+): Promise<{ root: string; paths: CodePlumbPaths; file: (k: number) => string }> {
   const tmp = mkdtempSync(join(tmpdir(), "codeplumb-fts-"));
   dirs.push(tmp);
   const root = join(tmp, "repo");
@@ -43,7 +43,7 @@ async function repoOf(
   }
   const git = (...a: string[]) => execFileSync("git", a, { cwd: root, stdio: "ignore" });
   git("init", "-q", "-b", "main");
-  git("config", "user.name", "Codeplumb Test");
+  git("config", "user.name", "CodePlumb Test");
   git("config", "user.email", "test@example.invalid");
   git("config", "commit.gpgsign", "false");
   git("add", "-A");
@@ -60,7 +60,7 @@ interface FtsRow {
   path: string;
 }
 
-function ftsState(paths: CodeplumbPaths) {
+function ftsState(paths: CodePlumbPaths) {
   const s = openStore(paths.dbPath);
   try {
     const rows = s.db
@@ -142,7 +142,7 @@ describe("targeted re-index keeps fts_symbols exact (rowid deletes, more than on
 });
 
 describe("a revert restores the search rows of main-layer symbols (#165)", () => {
-  const found = (paths: CodeplumbPaths, q: string): string[] => {
+  const found = (paths: CodePlumbPaths, q: string): string[] => {
     const s = openStore(paths.dbPath);
     try {
       return ftsSearch(s, q, { descriptions: true }).map((h) => h.id);
@@ -150,7 +150,7 @@ describe("a revert restores the search rows of main-layer symbols (#165)", () =>
       s.close();
     }
   };
-  const describeEffective = (paths: CodeplumbPaths, id: string, behavior: string, term: string): void => {
+  const describeEffective = (paths: CodePlumbPaths, id: string, behavior: string, term: string): void => {
     const s = openStore(paths.dbPath);
     try {
       const sym = s.effectiveSymbols().find((x) => x.id === id);
@@ -166,7 +166,7 @@ describe("a revert restores the search rows of main-layer symbols (#165)", () =>
       s.close();
     }
   };
-  const revert = async (root: string, paths: CodeplumbPaths): Promise<void> => {
+  const revert = async (root: string, paths: CodePlumbPaths): Promise<void> => {
     execFileSync("git", ["checkout", "--", "."], { cwd: root, stdio: "ignore" });
     await refreshWorking(paths);
   };

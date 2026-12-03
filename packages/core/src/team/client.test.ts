@@ -4,16 +4,16 @@ import path from "node:path";
 import { FIELD_SINCE, PROTOCOL_VERSION, supports } from "@codeplumb/protocol";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { CodeplumbConfig } from "../config/index.js";
-import { CodeplumbError } from "../errors.js";
-import type { CodeplumbPaths } from "../paths/index.js";
+import type { CodePlumbConfig } from "../config/index.js";
+import { CodePlumbError } from "../errors.js";
+import type { CodePlumbPaths } from "../paths/index.js";
 import { resetTeamProtocolCache, teamClient } from "./client.js";
 import { writeCredential } from "./credentials.js";
 
 const USER_TOKEN = "tok-user-9f3a";
-const paths = { repo: "acme/storefront" } as CodeplumbPaths;
-const configFor = (server: string, org = "acme"): CodeplumbConfig =>
-  ({ team: { server, org, upload: { descriptions: true, working: false } } }) as unknown as CodeplumbConfig;
+const paths = { repo: "acme/storefront" } as CodePlumbPaths;
+const configFor = (server: string, org = "acme"): CodePlumbConfig =>
+  ({ team: { server, org, upload: { descriptions: true, working: false } } }) as unknown as CodePlumbConfig;
 
 interface Call {
   url: string;
@@ -54,30 +54,30 @@ afterEach(async () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-async function failureOf(p: Promise<unknown>): Promise<CodeplumbError> {
+async function failureOf(p: Promise<unknown>): Promise<CodePlumbError> {
   try {
     await p;
   } catch (err) {
-    expect(err).toBeInstanceOf(CodeplumbError);
-    return err as CodeplumbError;
+    expect(err).toBeInstanceOf(CodePlumbError);
+    return err as CodePlumbError;
   }
-  throw new Error("expected a CodeplumbError");
+  throw new Error("expected a CodePlumbError");
 }
 
 describe("request headers", () => {
-  it("sends the bearer token, the protocol version and X-Codeplumb-Org for a user token", async () => {
+  it("sends the bearer token, the protocol version and X-CodePlumb-Org for a user token", async () => {
     const rec = recorder();
     const client = teamClient(paths, configFor(fake.url), { env, fetch: rec.fetch, token: USER_TOKEN });
     const who = await client.whoami({ repo: "acme/storefront" });
     expect(who).toMatchObject({ kind: "user", user: "octo-dev", org: "acme" });
     expect(rec.calls[0]?.headers).toMatchObject({
       Authorization: `Bearer ${USER_TOKEN}`,
-      "X-Codeplumb-Protocol": "1",
-      "X-Codeplumb-Org": "acme",
+      "X-CodePlumb-Protocol": "1",
+      "X-CodePlumb-Org": "acme",
     });
   });
 
-  it("sends no X-Codeplumb-Org for a gct_ token, or when org is null", async () => {
+  it("sends no X-CodePlumb-Org for a gct_ token, or when org is null", async () => {
     const rec = recorder();
     const ci = teamClient(paths, configFor(fake.url), { env, fetch: rec.fetch, token: "gct_fake" });
     expect((await ci.whoami()).kind).toBe("ci");
@@ -88,7 +88,7 @@ describe("request headers", () => {
       org: null,
     });
     expect(await bare.whoami()).toMatchObject({ kind: "user", user: "octo-dev", repo_connected: false });
-    for (const c of rec.calls) expect(c.headers["X-Codeplumb-Org"]).toBeUndefined();
+    for (const c of rec.calls) expect(c.headers["X-CodePlumb-Org"]).toBeUndefined();
   });
 
   it("takes the token from CODEPLUMB_TOKEN and then does not read the credentials file", async () => {
@@ -120,7 +120,7 @@ describe("request headers", () => {
   });
 
   it("needs a server", () => {
-    expect(() => teamClient(paths, {} as CodeplumbConfig, { env })).toThrow(/No server/);
+    expect(() => teamClient(paths, {} as CodePlumbConfig, { env })).toThrow(/No server/);
   });
 });
 
@@ -270,7 +270,7 @@ describe("protocol version", () => {
         JSON.stringify({ kind: "user", user: "m", repo_connected: false, protocol: Number(max) }),
         {
           status: 200,
-          headers: { "X-Codeplumb-Protocol-Max": max },
+          headers: { "X-CodePlumb-Protocol-Max": max },
         },
       );
     const client = teamClient(paths, configFor(fake.url), { env, token: USER_TOKEN, fetch: answer });
@@ -287,7 +287,7 @@ describe("protocol version", () => {
     await client.ready();
     await client.whoami();
     // Nothing is known before the first call, so it sends 1; a server at PROTOCOL_VERSION then lets it send its own.
-    expect(rec.calls.map((c) => c.headers["X-Codeplumb-Protocol"])).toEqual(["1", String(PROTOCOL_VERSION)]);
+    expect(rec.calls.map((c) => c.headers["X-CodePlumb-Protocol"])).toEqual(["1", String(PROTOCOL_VERSION)]);
   });
 
   it("keeps sending 1 to a server whose maximum is 1", async () => {
@@ -297,7 +297,7 @@ describe("protocol version", () => {
       const client = teamClient(paths, configFor(old.url), { env, fetch: rec.fetch, token: USER_TOKEN });
       await client.ready();
       await client.whoami();
-      expect(rec.calls.map((c) => c.headers["X-Codeplumb-Protocol"])).toEqual(["1", "1"]);
+      expect(rec.calls.map((c) => c.headers["X-CodePlumb-Protocol"])).toEqual(["1", "1"]);
     } finally {
       await old.close();
     }

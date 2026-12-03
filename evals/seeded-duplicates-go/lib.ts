@@ -76,7 +76,7 @@ export class Harness {
       execFileSync("git", args, { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
     };
     git("init", "-b", "main");
-    git("config", "user.name", "Codeplumb Seeded");
+    git("config", "user.name", "CodePlumb Seeded");
     git("config", "user.email", "seeded@example.invalid");
     git("config", "commit.gpgsign", "false");
     git("add", "-A", "-f");

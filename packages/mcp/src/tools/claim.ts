@@ -97,7 +97,7 @@ export const claimTool = defineTool({
     "Pass the worker_id from your prompt and reuse it on every call; if you have none, omit it and reuse the worker_id the response returns. " +
     "A batch you claimed and did not submit is returned again under the same batch_id before any new function is handed out, and claims expire after 10 minutes. Submit with the batch_id. " +
     "A response holds at most 20,000 characters; if the sheets do not all fit, fewer than size items come back (truncated: true) and the rest stay queued for your next call. " +
-    "When items is empty the response says why in stop: backlog_empty (nothing left to claim), not_indexed (this data dir has no Codeplumb index for the repository, so run /codeplumb:init; never report it as an empty backlog) or run_limit (this run is over: stop and report; remaining says how much work is left). " +
+    "When items is empty the response says why in stop: backlog_empty (nothing left to claim), not_indexed (this data dir has no CodePlumb index for the repository, so run /codeplumb:init; never report it as an empty backlog) or run_limit (this run is over: stop and report; remaining says how much work is left). " +
     "Submit the descriptions with codeplumb_submit_descriptions.",
   inputSchema: {
     worker_id: z
@@ -152,7 +152,7 @@ export const claimTool = defineTool({
           indexed: false,
           data_dir: paths.dataDir,
           message:
-            "This data dir has no Codeplumb index for the repository. Run /codeplumb:init; the backlog is not empty, it was never built.",
+            "This data dir has no CodePlumb index for the repository. Run /codeplumb:init; the backlog is not empty, it was never built.",
         };
       }
       return { ...base, items: [], stop: "backlog_empty", indexed: true, remaining: left() };

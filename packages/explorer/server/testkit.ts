@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   type AdapterNodeRecord,
-  type CodeplumbConfig,
+  type CodePlumbConfig,
   createResolver,
   detectTanstackRoutes,
   detectWorkspaces,
@@ -24,7 +24,7 @@ import {
 
 /** Test helpers: load a fixture repo into a store with the core modules (stand-in until `indexRepo` lands). */
 const fixturesRoot = join(dirname(fileURLToPath(import.meta.url)), "../../../fixtures");
-const config = { exclude: [] } as unknown as CodeplumbConfig; // isIndexable only reads `exclude`
+const config = { exclude: [] } as unknown as CodePlumbConfig; // isIndexable only reads `exclude`
 
 function walk(root: string, dir = ""): string[] {
   const out: string[] = [];

@@ -1,6 +1,6 @@
 import { closeSync, linkSync, lstatSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { CodeplumbPaths } from "@codeplumb/core";
+import type { CodePlumbPaths } from "@codeplumb/core";
 
 // `<dataDir>/explorer.json` says which explorer serves this worktree. Starting one is serialized by
 // `<dataDir>/explorer.lock` (created exclusively, holding the pid of the starter), so two starters can never both
@@ -14,8 +14,8 @@ export interface ExplorerState {
   startedAt: string;
 }
 
-export const stateFilePath = (p: CodeplumbPaths): string => path.join(p.dataDir, "explorer.json");
-export const lockFilePath = (p: CodeplumbPaths): string => path.join(p.dataDir, "explorer.lock");
+export const stateFilePath = (p: CodePlumbPaths): string => path.join(p.dataDir, "explorer.json");
+export const lockFilePath = (p: CodePlumbPaths): string => path.join(p.dataDir, "explorer.lock");
 
 /** Another explorer for this worktree won the race to create `explorer.json` and is answering. Holds no token. */
 export class ExplorerAlreadyRunning extends Error {
@@ -98,14 +98,14 @@ function readState(file: string): Read {
  * unreadable or names a dead process. Throws `ExplorerUnresponsive` (and removes nothing) when the process is alive
  * but does not answer.
  */
-export async function findRunningExplorer(paths: CodeplumbPaths): Promise<ExplorerState | undefined> {
+export async function findRunningExplorer(paths: CodePlumbPaths): Promise<ExplorerState | undefined> {
   const found = await inspectExplorer(paths);
   return found.kind === "state" ? found.state : undefined;
 }
 
 /** Like `findRunningExplorer`, but reports a young unreadable file instead of ignoring it. */
 export async function inspectExplorer(
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
 ): Promise<{ kind: "none" } | { kind: "young" } | { kind: "state"; state: ExplorerState }> {
   const file = stateFilePath(paths);
   const r = readState(file);
@@ -148,7 +148,7 @@ export async function inspectExplorer(
 
 /** Takes `explorer.lock`; resolves to a function that releases it. A lock whose owner is dead is taken over. */
 export async function acquireLock(
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
   timeoutMs = LOCK_STALE_MS + 1000,
 ): Promise<() => void> {
   const file = lockFilePath(paths);
@@ -203,7 +203,7 @@ export async function acquireLock(
  * place, so a reader never sees a partial file; where hard links are unsupported (exFAT) it is created in place.
  * Returns false when the file exists.
  */
-export function createStateFile(paths: CodeplumbPaths, state: ExplorerState): boolean {
+export function createStateFile(paths: CodePlumbPaths, state: ExplorerState): boolean {
   const file = stateFilePath(paths);
   const tmp = `${file}.${process.pid}.tmp`;
   try {
@@ -241,7 +241,7 @@ export function createStateFile(paths: CodeplumbPaths, state: ExplorerState): bo
   }
 }
 
-export function removeStateFile(paths: CodeplumbPaths, token: string): void {
+export function removeStateFile(paths: CodePlumbPaths, token: string): void {
   const file = stateFilePath(paths);
   const r = readState(file);
   if (r.kind === "state" && r.state.token === token) unlinkIfSame(file, r.ino);

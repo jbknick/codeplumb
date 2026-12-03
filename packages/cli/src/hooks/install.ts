@@ -2,9 +2,9 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { type CodeplumbPaths, ensureDataDir, openStore, pathsForRepo } from "@codeplumb/core";
+import { type CodePlumbPaths, ensureDataDir, openStore, pathsForRepo } from "@codeplumb/core";
 
-/** The five hooks Codeplumb installs (spec section 12). */
+/** The five hooks CodePlumb installs (spec section 12). */
 export const CODEPLUMB_HOOKS = [
   "pre-commit",
   "pre-push",
@@ -13,7 +13,7 @@ export const CODEPLUMB_HOOKS = [
   "post-rewrite",
 ] as const;
 
-/** Every client-side hook git knows; the wrapper dir passes the ones Codeplumb does not use straight through. */
+/** Every client-side hook git knows; the wrapper dir passes the ones CodePlumb does not use straight through. */
 const STANDARD_HOOKS = [
   "applypatch-msg",
   "pre-applypatch",
@@ -40,10 +40,10 @@ const PREV_SUFFIX = ".codeplumb-prev";
 const META_PREV = "prev_hooks_path";
 const META_PREV_SCOPE = "prev_hooks_path_scope";
 /** In a workspace of several repos the meta keys carry the repo (`<key>:<repo>`): each repo has its own `core.hooksPath` to restore. */
-const metaKey = (paths: CodeplumbPaths, key: string): string =>
+const metaKey = (paths: CodePlumbPaths, key: string): string =>
   paths.workspace.repos.length > 1 ? `${key}:${paths.repo}` : key;
-const metaPrev = (paths: CodeplumbPaths): string => metaKey(paths, META_PREV);
-const metaPrevScope = (paths: CodeplumbPaths): string => metaKey(paths, META_PREV_SCOPE);
+const metaPrev = (paths: CodePlumbPaths): string => metaKey(paths, META_PREV);
+const metaPrevScope = (paths: CodePlumbPaths): string => metaKey(paths, META_PREV_SCOPE);
 /** Marks a script as ours; it is part of the call line in every script we write. */
 const MARKER = '.codeplumb/bin/codeplumb" hook ';
 
@@ -95,7 +95,7 @@ function isSymlink(p: string): boolean {
   }
 }
 
-/** Codeplumb call line: stdin is cut off so a following hook still sees git's stdin (pre-push, post-rewrite). */
+/** CodePlumb call line: stdin is cut off so a following hook still sees git's stdin (pre-push, post-rewrite). */
 function callLine(name: string, dataBase?: string): string {
   const env = dataBase === undefined ? "" : `CLAUDE_PLUGIN_DATA=${q(dataBase)} `;
   return `[ "$CODEPLUMB_WORKER" = 1 ] || ${env}"$HOME/.codeplumb/bin/codeplumb" hook ${name} "$@" </dev/null || true`;
@@ -106,7 +106,7 @@ function callLine(name: string, dataBase?: string): string {
  * the install records the base `paths.dataDir` lives under (`<base>/repos/<hash>`) whenever it is not the default
  * `~/.codeplumb/data`; the hook then reads the same store the plugin wrote.
  */
-export function hookDataBase(paths: CodeplumbPaths): string | undefined {
+export function hookDataBase(paths: CodePlumbPaths): string | undefined {
   const base = path.dirname(path.dirname(paths.dataDir));
   return base === path.join(path.dirname(paths.globalConfigPath), "data") ? undefined : base;
 }
@@ -117,7 +117,7 @@ export function hookScript(name: string, chained: boolean, dataBase?: string): s
   return `#!/bin/sh\n${callLine(name, dataBase)}\n${last}\n`;
 }
 
-/** Wrapper for the `core.hooksPath` case: Codeplumb (for its own hooks), then the original with the same args. */
+/** Wrapper for the `core.hooksPath` case: CodePlumb (for its own hooks), then the original with the same args. */
 export function wrapperScript(name: string, origDir: string, dataBase?: string): string {
   const orig = q(`${origDir}/${name}`);
   const first = (CODEPLUMB_HOOKS as readonly string[]).includes(name) ? `${callLine(name, dataBase)}\n` : "";
@@ -129,7 +129,7 @@ export function shimScript(nodePath: string, cliPath: string): string {
   return `#!/bin/sh\n[ -x ${q(nodePath)} ] && [ -f ${q(cliPath)} ] || exit 0\nexec ${q(nodePath)} ${q(cliPath)} "$@"\n`;
 }
 
-export function writeShim(paths: CodeplumbPaths, cliPath: string, nodePath: string = process.execPath): void {
+export function writeShim(paths: CodePlumbPaths, cliPath: string, nodePath: string = process.execPath): void {
   fs.mkdirSync(path.dirname(paths.shimPath), { recursive: true });
   fs.writeFileSync(paths.shimPath, shimScript(nodePath, cliPath), { mode: 0o755 });
   fs.chmodSync(paths.shimPath, 0o755);
@@ -151,7 +151,7 @@ function effectiveHooksPath(root: string): string | undefined {
 }
 
 /** `<dataDir>/hooks`; in a workspace of several repos each repo has its own subdirectory, since each has its own original. */
-function wrapperDirOf(paths: CodeplumbPaths): string {
+function wrapperDirOf(paths: CodePlumbPaths): string {
   const dir = path.join(paths.dataDir, "hooks");
   return paths.workspace.repos.length > 1 ? path.join(dir, paths.worktreeHash) : dir;
 }
@@ -161,7 +161,7 @@ function wrapperDirOf(paths: CodeplumbPaths): string {
  * since: it is this tool's own earlier install of the repo, not a user's `core.hooksPath`. Moves its saved previous
  * value to the per-repo meta keys and removes its scripts, so the install goes on as a re-install.
  */
-function adoptSingleRepoInstall(paths: CodeplumbPaths): void {
+function adoptSingleRepoInstall(paths: CodePlumbPaths): void {
   if (paths.workspace.repos.length < 2) return;
   const legacy = path.join(paths.dataDir, "hooks");
   withStore(paths, (s) => {
@@ -182,11 +182,11 @@ function adoptSingleRepoInstall(paths: CodeplumbPaths): void {
   }
 }
 
-function isSingleRepoWrapper(paths: CodeplumbPaths, abs: string | undefined): boolean {
+function isSingleRepoWrapper(paths: CodePlumbPaths, abs: string | undefined): boolean {
   return paths.workspace.repos.length > 1 && abs === path.join(paths.dataDir, "hooks");
 }
 
-function withStore<T>(paths: CodeplumbPaths, fn: (db: ReturnType<typeof openStore>) => T): T {
+function withStore<T>(paths: CodePlumbPaths, fn: (db: ReturnType<typeof openStore>) => T): T {
   const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
   try {
     return fn(store);
@@ -200,7 +200,7 @@ function withStore<T>(paths: CodeplumbPaths, fn: (db: ReturnType<typeof openStor
  * scripts and never renames one of them to `.codeplumb-prev`.
  */
 export function installHooks(
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
   opts: { cliPath: string; nodePath?: string; env?: NodeJS.ProcessEnv },
 ): InstallResult {
   const env = opts.env ?? process.env;
@@ -248,7 +248,7 @@ export function installHooks(
   }
   const prevRaw = withStore(paths, (s) => s.getMeta(metaPrev(paths)));
   if (prevRaw === undefined)
-    throw new Error("core.hooksPath points at the Codeplumb wrapper dir but no previous value is recorded");
+    throw new Error("core.hooksPath points at the CodePlumb wrapper dir but no previous value is recorded");
   const origDir = path.resolve(root, expandHome(prevRaw, home));
   fs.mkdirSync(wrapperDir, { recursive: true });
   const names = new Set<string>([...STANDARD_HOOKS, ...CODEPLUMB_HOOKS]);
@@ -274,7 +274,7 @@ export function installHooks(
 
 /** `installHooks` in every repo of the workspace (spec section 12); each repo's hooks carry the same data dir. */
 export function installHooksInWorkspace(
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
   opts: { cliPath: string; nodePath?: string; env?: NodeJS.ProcessEnv },
 ): InstallResult[] {
   return paths.workspace.repos.map((r) => installHooks(pathsForRepo(paths, r.name), opts));
@@ -282,7 +282,7 @@ export function installHooksInWorkspace(
 
 /** `uninstallHooks` in every repo of the workspace. */
 export function uninstallHooksInWorkspace(
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
   env: NodeJS.ProcessEnv = process.env,
 ): UninstallResult[] {
   return paths.workspace.repos.map((r) => uninstallHooks(pathsForRepo(paths, r.name), env));
@@ -290,7 +290,7 @@ export function uninstallHooksInWorkspace(
 
 /** Reverses `installHooks` exactly: removes our scripts, renames `.codeplumb-prev` back, restores `core.hooksPath`. */
 export function uninstallHooks(
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
   _env: NodeJS.ProcessEnv = process.env,
 ): UninstallResult {
   const root = paths.root;
@@ -342,7 +342,7 @@ export function uninstallHooks(
 }
 
 /** Removes a data dir, refusing anything that is not a per-worktree dir. */
-export function removeDataDir(paths: CodeplumbPaths): boolean {
+export function removeDataDir(paths: CodePlumbPaths): boolean {
   if (path.basename(paths.dataDir) !== paths.worktreeHash) return false;
   fs.rmSync(paths.dataDir, { recursive: true, force: true });
   return true;

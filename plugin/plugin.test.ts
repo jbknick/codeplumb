@@ -99,7 +99,7 @@ describe("hooks/hooks.json", () => {
 describe("describer agent", () => {
   const { data, body } = frontmatter(read("agents/describer.md"));
 
-  it("may call exactly the two Codeplumb describer tools", () => {
+  it("may call exactly the two CodePlumb describer tools", () => {
     const tools = (data.tools ?? "").split(",").map((t) => t.trim());
     expect(tools.sort()).toEqual([
       "mcp__plugin_codeplumb_codeplumb__codeplumb_claim_batch",
@@ -191,7 +191,7 @@ describe("explainer agent (#35)", () => {
   const { data, body } = frontmatter(read("agents/explainer.md"));
   const P = "mcp__plugin_codeplumb_codeplumb__";
 
-  it("has read-only tools: the six Codeplumb tools plus Read, Grep and Glob, never Write, Edit or Bash", () => {
+  it("has read-only tools: the six CodePlumb tools plus Read, Grep and Glob, never Write, Edit or Bash", () => {
     const tools = (data.tools ?? "").split(",").map((t) => t.trim());
     expect([...tools].sort()).toEqual(
       [

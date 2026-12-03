@@ -2,13 +2,13 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { CodeplumbConfigSchema, loadConfigForDb } from "../config/index.js";
+import { CodePlumbConfigSchema, loadConfigForDb } from "../config/index.js";
 import { contentKey } from "../describe/factsheet.js";
 import { ensureVecTables, putVectors, vecAvailable } from "../embed/index.js";
 import { hashSymbol, MINHASH_PERMUTATIONS } from "../hash/index.js";
 import { indexRepo } from "../indexer.js";
 import { parseSource } from "../parse/index.js";
-import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
+import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
 import type { FileRecord, Lang, SymbolRecord } from "../types.js";
 import {
@@ -133,7 +133,7 @@ const ids = (c: DupCandidate[]) => c.map((x) => x.symbolId);
 
 // --- fixture pairs -------------------------------------------------------------------------------
 
-async function fixtureStore(): Promise<{ store: Store; paths: CodeplumbPaths; fx: MaterializedFixture }> {
+async function fixtureStore(): Promise<{ store: Store; paths: CodePlumbPaths; fx: MaterializedFixture }> {
   const fx = await materializeFixture("pnpm-turbo");
   const data = mkdtempSync(join(tmpdir(), "codeplumb-dup-data-"));
   const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
@@ -433,7 +433,7 @@ describe("tiers and filters (synthetic hashes)", () => {
       "sym:repo:legacy/old.ts#twin",
       "sym:repo:src/real.ts#twin",
     ]);
-    const config = CodeplumbConfigSchema.parse({
+    const config = CodePlumbConfigSchema.parse({
       ...loadConfigForDb(store.db.name, { HOME: "/nonexistent" }),
     });
     config.duplicates.ignore = ["legacy/**"];

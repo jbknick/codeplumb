@@ -1,7 +1,7 @@
 // pnpm tsx evals/go/score-symbols.ts <dump.json> <truth.json> (spec section 13).
 // Scores the Go symbols of an `index --dump` against the ground truth of docs/spikes/v2-go/truth (go/ast).
 // Prints { repo, perKind, all } as JSON. Exit 0 when every kind reaches 99% precision and 99% recall, 1 when one
-// does not, 2 on unreadable input. The Go toolchain is needed only to produce the truth file, never by Codeplumb.
+// does not, 2 on unreadable input. The Go toolchain is needed only to produce the truth file, never by CodePlumb.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 

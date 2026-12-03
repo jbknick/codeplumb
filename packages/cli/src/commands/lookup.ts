@@ -1,5 +1,5 @@
 import {
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   ensureDataDir,
   heal,
   openStore,
@@ -10,7 +10,7 @@ import {
 } from "@codeplumb/core";
 
 /** Resolves paths, brings the main graph to HEAD and the working layer to the tree, then opens the store. */
-export async function openFresh(cwd: string): Promise<{ paths: CodeplumbPaths; store: Store }> {
+export async function openFresh(cwd: string): Promise<{ paths: CodePlumbPaths; store: Store }> {
   const paths = resolvePaths(cwd);
   resetStaleStore(paths);
   ensureDataDir(paths);

@@ -35,7 +35,7 @@ const raw = (behavior: string, searchTerms: string[] = ["slug"], suggestedName?:
 /**
  * The marker rule as the validator had it between #175 and #180, kept here as a committed copy of its rule list (not
  * read from git at test time). It matched a production verb, up to three words, a preposition, up to two words and a
- * model, host or Codeplumb word, so it also rejected ordinary sentences about a model layer or a host.
+ * model, host or CodePlumb word, so it also rejected ordinary sentences about a model layer or a host.
  */
 const OLD_VERBS = "(?:generated|written|created|produced|made|built|composed|authored|derived)";
 const OLD_PRODUCERS = "(?:models?|llms?|ai|language models?|codeplumb|host|names only)";

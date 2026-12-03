@@ -1,5 +1,5 @@
 <!-- codeplumb:pr-comment -->
-## Codeplumb: what this pull request changes
+## CodePlumb: what this pull request changes
 
 **Risk: low (0/100)** · 1 file · 2 symbol changes (2 added) · `a521528...32416af`
 
@@ -31,4 +31,4 @@ Directly affected (1):
 
 </details>
 
-<sub>Codeplumb 0.1.0 · duplicate tiers: exact and near · no model calls · updated for 32416af</sub>
+<sub>CodePlumb 0.1.0 · duplicate tiers: exact and near · no model calls · updated for 32416af</sub>

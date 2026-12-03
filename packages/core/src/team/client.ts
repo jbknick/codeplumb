@@ -17,10 +17,10 @@ import {
   UploadRefused,
 } from "@codeplumb/protocol";
 import type { z } from "zod";
-import type { CodeplumbConfig } from "../config/index.js";
+import type { CodePlumbConfig } from "../config/index.js";
 import { normalizeServer, resolveTeamSettings } from "../config/team.js";
-import { CodeplumbError } from "../errors.js";
-import type { CodeplumbPaths } from "../paths/index.js";
+import { CodePlumbError } from "../errors.js";
+import type { CodePlumbPaths } from "../paths/index.js";
 import { readCredential } from "./credentials.js";
 
 // This module is the only place that calls `fetch` for a team server. Nothing under `packages/cli/src/hooks/`
@@ -46,7 +46,7 @@ export interface TeamClientOptions {
   env?: NodeJS.ProcessEnv;
   /** Use this server instead of `CODEPLUMB_SERVER` or `team.server` (the `--server` option). */
   server?: string;
-  /** Use this organization; `null` sends no `X-Codeplumb-Org` header at all (a user token before any link exists). */
+  /** Use this organization; `null` sends no `X-CodePlumb-Org` header at all (a user token before any link exists). */
   org?: string | null;
   /** Use this bearer token; `null` sends none (the server then answers 401, which proves it is reachable). */
   token?: string | null;
@@ -148,7 +148,7 @@ async function exchange(
     const res = await doFetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
     return { status: res.status, headers: res.headers, text: await res.text() };
   } catch {
-    throw new CodeplumbError("team_unreachable", `Cannot reach ${new URL(url).origin}.`);
+    throw new CodePlumbError("team_unreachable", `Cannot reach ${new URL(url).origin}.`);
   }
 }
 
@@ -165,17 +165,17 @@ function parseJson(text: string): unknown {
   }
 }
 
-/** Maps a non-2xx answer to a `CodeplumbError` (spec section 20, "Errors"). */
-function failure(status: number, text: string): CodeplumbError {
+/** Maps a non-2xx answer to a `CodePlumbError` (spec section 20, "Errors"). */
+function failure(status: number, text: string): CodePlumbError {
   const body = ErrorSchema.safeParse(parseJson(text));
   const message = body.success ? body.data.message : `The server answered ${status}.`;
   const answer = { status, ...(body.success ? { error: body.data.error } : {}) };
-  if (status === 401) return new CodeplumbError("team_unauthorized", message, answer);
-  if (status === 403) return new CodeplumbError("team_forbidden", message, answer);
+  if (status === 401) return new CodePlumbError("team_unauthorized", message, answer);
+  if (status === 403) return new CodePlumbError("team_forbidden", message, answer);
   if (status === 400 && body.success && body.data.error === "protocol_version") {
-    return new CodeplumbError("team_protocol", message, answer);
+    return new CodePlumbError("team_protocol", message, answer);
   }
-  return new CodeplumbError("team_rejected", message, answer);
+  return new CodePlumbError("team_rejected", message, answer);
 }
 
 /**
@@ -183,14 +183,14 @@ function failure(status: number, text: string): CodeplumbError {
  * `team` block, overridden by `CODEPLUMB_SERVER`, `CODEPLUMB_ORG` and `CODEPLUMB_TOKEN` (and by `opts`). A user's token comes
  * from the credentials file, unless `CODEPLUMB_TOKEN` is set, in which case the file is not read.
  */
-export function teamClient(paths: CodeplumbPaths, config: CodeplumbConfig, opts: TeamClientOptions = {}) {
+export function teamClient(paths: CodePlumbPaths, config: CodePlumbConfig, opts: TeamClientOptions = {}) {
   const env = opts.env ?? process.env;
   const doFetch = opts.fetch ?? fetch;
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const settings = resolveTeamSettings(config, env);
   const server = opts.server === undefined ? settings.server : normalizeServer(opts.server);
   if (server === undefined) {
-    throw new CodeplumbError("team_config", "No server. Pass --server or run codeplumb team link first.");
+    throw new CodePlumbError("team_config", "No server. Pass --server or run codeplumb team link first.");
   }
   const org = opts.org === null ? undefined : (opts.org ?? settings.org);
   const token =
@@ -240,7 +240,7 @@ export function teamClient(paths: CodeplumbPaths, config: CodeplumbConfig, opts:
     if (res.status < 200 || res.status >= 300) throw failure(res.status, res.text);
     const parsed = route.response.safeParse(parseJson(res.text));
     if (!parsed.success) {
-      throw new CodeplumbError("team_rejected", "The server's answer does not match the protocol.");
+      throw new CodePlumbError("team_rejected", "The server's answer does not match the protocol.");
     }
     return parsed.data as Answer<K>;
   }
@@ -299,7 +299,7 @@ export function teamClient(paths: CodeplumbPaths, config: CodeplumbConfig, opts:
       call("closeChangeSet", { params: { repo, id }, body }),
     pull: (query: { repo: string; cursor?: string }) => call("pull", { query }),
     /**
-     * One page of a pull with its `ETag` and `X-Codeplumb-Truncated` headers. With `etag` the request is conditional
+     * One page of a pull with its `ETag` and `X-CodePlumb-Truncated` headers. With `etag` the request is conditional
      * (`If-None-Match`, first page only): a 304 answers `{ notModified: true }`.
      */
     async pullPage(query: { repo: string; cursor?: string }, etag?: string): Promise<PullPage> {
@@ -332,7 +332,7 @@ export function teamClient(paths: CodeplumbPaths, config: CodeplumbConfig, opts:
       const res = await device("/api/auth/device/code", { client_id: CLIENT_ID });
       const parsed = DeviceCodeResponseSchema.safeParse(res.status === 200 ? parseJson(res.text) : undefined);
       if (!parsed.success)
-        throw new CodeplumbError("team_rejected", `The server did not start a sign-in (${res.status}).`);
+        throw new CodePlumbError("team_rejected", `The server did not start a sign-in (${res.status}).`);
       return parsed.data;
     },
     /** One poll of `POST /api/auth/device/token`. */
@@ -345,7 +345,7 @@ export function teamClient(paths: CodeplumbPaths, config: CodeplumbConfig, opts:
       if (res.status === 200) {
         const parsed = DeviceTokenResponseSchema.safeParse(parseJson(res.text));
         if (!parsed.success)
-          throw new CodeplumbError("team_rejected", "The server's token answer is not valid.");
+          throw new CodePlumbError("team_rejected", "The server's token answer is not valid.");
         return {
           status: "approved",
           accessToken: parsed.data.access_token,
@@ -357,7 +357,7 @@ export function teamClient(paths: CodeplumbPaths, config: CodeplumbConfig, opts:
       if (error === "slow_down") return { status: "slow_down" };
       if (error === "access_denied") return { status: "denied" };
       if (error === "expired_token") return { status: "expired" };
-      throw new CodeplumbError("team_rejected", `The server refused the sign-in (${res.status}).`);
+      throw new CodePlumbError("team_rejected", `The server refused the sign-in (${res.status}).`);
     },
   };
 }

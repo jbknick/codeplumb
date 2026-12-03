@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll } from "vitest";
 import { dumpGraph, indexRepo } from "../indexer.js";
-import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
+import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
 import type { AdapterNodeRecord, EdgeRecord } from "../types.js";
 
@@ -29,7 +29,7 @@ export async function makeRepo(files: Record<string, string>, repo = "repo"): Pr
   return r;
 }
 
-export function pathsFor(dir: string): CodeplumbPaths {
+export function pathsFor(dir: string): CodePlumbPaths {
   const data = mkdtempSync(join(tmpdir(), "codeplumb-recipe-data-"));
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
   return resolvePaths(dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });

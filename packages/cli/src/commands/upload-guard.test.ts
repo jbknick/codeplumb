@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { gunzipSync } from "node:zlib";
 import {
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   indexRepo,
   openStore,
   resetTeamProtocolCache,
@@ -65,7 +65,7 @@ const BEHAVIORS = ["Turns a title into a lower-case slug.", "Joins path parts wi
 
 let fx: UploadFixture;
 let data: string;
-let paths: CodeplumbPaths;
+let paths: CodePlumbPaths;
 let fake: FakeServer;
 
 function seedDescriptions(): void {

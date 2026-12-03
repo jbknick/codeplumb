@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { type CodeplumbPaths, heal, openStore, resolvePaths, type Store, syncBacklog } from "@codeplumb/core";
+import { type CodePlumbPaths, heal, openStore, resolvePaths, type Store, syncBacklog } from "@codeplumb/core";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { Logger } from "./log.js";
@@ -20,7 +20,7 @@ export const silentLog: Logger & { errors: string[] } = {
 export interface Repo {
   dir: string;
   env: NodeJS.ProcessEnv;
-  paths: CodeplumbPaths;
+  paths: CodePlumbPaths;
   git(...args: string[]): string;
   write(rel: string, text: string): void;
   commit(message: string): void;
@@ -68,7 +68,7 @@ export function makeRepo(files: Record<string, string> = {}, opts: { origin?: st
     writeFileSync(join(dir, rel), text);
   };
   git("init", "-b", "main");
-  git("config", "user.name", "Codeplumb Test");
+  git("config", "user.name", "CodePlumb Test");
   git("config", "user.email", "test@example.invalid");
   git("config", "commit.gpgsign", "false");
   if (opts.origin !== undefined) git("remote", "add", "origin", opts.origin);

@@ -3,7 +3,7 @@ import path from "node:path";
 import {
   type Advice,
   adviseReuse,
-  type CodeplumbConfig,
+  type CodePlumbConfig,
   checkImports,
   cleanUntrustedText,
   declaredOnDisk,
@@ -104,7 +104,7 @@ export function changedSymbols(current: SymbolRecord[], previous: Map<string, st
 export async function duplicateFindings(
   store: Store,
   symbols: SymbolRecord[],
-  config: CodeplumbConfig,
+  config: CodePlumbConfig,
   keep?: (f: DupFinding) => boolean,
 ): Promise<DupFinding[]> {
   const out: DupFinding[] = [];
@@ -184,13 +184,13 @@ export function verifyFindings(
   root: string,
   store: Store,
   findings: Finding[],
-  config: CodeplumbConfig,
+  config: CodePlumbConfig,
 ): Finding[] {
   return findings.filter(diskCheck(root, store, config));
 }
 
 /** The double-check of `verifyFindings` as a predicate, with the files it reads cached for its lifetime. */
-export function diskCheck(root: string, store: Store, config: CodeplumbConfig): (f: Finding) => boolean {
+export function diskCheck(root: string, store: Store, config: CodePlumbConfig): (f: Finding) => boolean {
   const files = new Map<string, { parsed: ParsedFile; source: string } | null>();
   /** A file of this repo, or of the sibling repo `repo` (read from the root it was indexed from). */
   const read = (rel: string, repo?: string): { parsed: ParsedFile; source: string } | null => {
@@ -281,18 +281,18 @@ export function quoteName(name: string): string {
 
 /** One finding as one line. */
 export function formatFinding(f: Finding): string {
-  if (f.kind === "import") return `Codeplumb: ${f.action} (line ${f.line})`;
+  if (f.kind === "import") return `CodePlumb: ${f.action} (line ${f.line})`;
   if (f.kind === "crossing") {
     const word = f.team === true ? "team group" : "group";
     const src = quoteName(f.srcGroup);
     const ending = f.team === true && f.required === true ? "Required check in CI." : "Warn only.";
     const tail = `in ${word} ${quoteName(f.dstGroup)}, which ${src} does not list. ${ending}`;
     return f.srcLine === 0 && f.dstLine === 0 && f.srcName === f.srcPath
-      ? `Codeplumb: ${f.srcPath} in ${word} ${src} imports ${f.dstPath} ${tail}`
-      : `Codeplumb: ${f.srcName} (${f.srcPath}:${f.srcLine}) in ${word} ${src} uses ${f.dstName} (${f.dstPath}:${f.dstLine}) ${tail}`;
+      ? `CodePlumb: ${f.srcPath} in ${word} ${src} imports ${f.dstPath} ${tail}`
+      : `CodePlumb: ${f.srcName} (${f.srcPath}:${f.srcLine}) in ${word} ${src} uses ${f.dstName} (${f.dstPath}:${f.dstLine}) ${tail}`;
   }
   return (
-    `Codeplumb: ${f.name} (${f.path}:${f.line}) looks like ${f.existing} in ${f.existingRepo === undefined ? "" : `${f.existingRepo}:`}${f.existingPath}:${f.existingLine} ` +
+    `CodePlumb: ${f.name} (${f.path}:${f.line}) looks like ${f.existing} in ${f.existingRepo === undefined ? "" : `${f.existingRepo}:`}${f.existingPath}:${f.existingLine} ` +
     `[${f.tier} ${score(f.score)}]. ${f.action}`
   );
 }

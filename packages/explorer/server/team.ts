@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  CodeplumbError,
+  CodePlumbError,
   cacheAgeSeconds,
   collisions,
   defaultViewId,
@@ -283,7 +283,7 @@ export function isTeamPublish(method: string, pathname: string): boolean {
 }
 
 /** The status a team server's refusal is shown with: 403 and 404 as the server said, anything else 502. */
-function refusal(err: CodeplumbError): HttpError {
+function refusal(err: CodePlumbError): HttpError {
   const status = err.code === "team_forbidden" ? 403 : err.answer?.status === 404 ? 404 : 502;
   return new HttpError(status, err.message);
 }
@@ -334,7 +334,7 @@ export async function teamPublish(
     if (!deleted) throw new HttpError(404, `The team has no ${kind} ${id}.`);
     return { published: false };
   } catch (err) {
-    if (err instanceof CodeplumbError) throw refusal(err);
+    if (err instanceof CodePlumbError) throw refusal(err);
     throw err;
   }
 }

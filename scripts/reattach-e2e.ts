@@ -86,7 +86,7 @@ try {
   mkdirSync(dataDir);
   cpSync(join(root, "fixtures/pnpm-turbo"), repo, { recursive: true });
   git("init", "-q", "-b", "main");
-  git("config", "user.name", "Codeplumb E2E");
+  git("config", "user.name", "CodePlumb E2E");
   git("config", "user.email", "e2e@example.invalid");
   git("config", "commit.gpgsign", "false");
   git("add", "-A", "-f");

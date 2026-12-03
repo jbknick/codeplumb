@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { BUILTIN_EXCLUDES, type CodeplumbConfig, matchesAny } from "../config/index.js";
+import { BUILTIN_EXCLUDES, type CodePlumbConfig, matchesAny } from "../config/index.js";
 import { languageOfPath } from "../lang/index.js";
-import type { CodeplumbPaths } from "../paths/index.js";
+import type { CodePlumbPaths } from "../paths/index.js";
 import type { WorkspaceRecord } from "../types.js";
 import { workspaceForPath } from "../workspace/index.js";
 
@@ -58,7 +58,7 @@ export function isSensitive(repoRelPath: string): boolean {
  * Path-only indexability: extension, built-in excludes, sensitive files and user excludes.
  * `discoverFiles` additionally applies filesystem rules (nested git dirs, size).
  */
-export function isIndexable(repoRelPath: string, config: CodeplumbConfig): boolean {
+export function isIndexable(repoRelPath: string, config: CodePlumbConfig): boolean {
   const p = safeNormalize(repoRelPath);
   if (p === null) return false;
   const mod = languageOfPath(p); // file rules of the language modules
@@ -82,10 +82,10 @@ function gitCandidates(root: string): string[] {
   return [...new Set(res.stdout.split("\0").filter((s) => s.length > 0))];
 }
 
-/** Files Codeplumb may parse, sorted by path. Never opens file contents. */
+/** Files CodePlumb may parse, sorted by path. Never opens file contents. */
 export function discoverFiles(
-  paths: CodeplumbPaths,
-  config: CodeplumbConfig,
+  paths: CodePlumbPaths,
+  config: CodePlumbConfig,
   ws: WorkspaceRecord[],
 ): DiscoveredFile[] {
   const root = paths.root;

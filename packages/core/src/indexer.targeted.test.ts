@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { indexRepo } from "./indexer.js";
-import { type CodeplumbPaths, resolvePaths } from "./paths/index.js";
+import { type CodePlumbPaths, resolvePaths } from "./paths/index.js";
 import { openStore } from "./store/index.js";
 
 // Issue #360: a targeted re-index (the PostToolUse hook) took 2.4 s on a 6,033-file repo because it re-resolved the
@@ -19,7 +19,7 @@ const FILES = 300;
 const mod = (i: number): string => `src/f${i}.ts`;
 
 /** A chain of FILES modules (each imports the one before it), a barrel over f5 and a user of the barrel. */
-function makeRepo(): { dir: string; paths: CodeplumbPaths } {
+function makeRepo(): { dir: string; paths: CodePlumbPaths } {
   // The repo name is the folder name, so each repo gets the same name under a folder of its own.
   const parent = mkdtempSync(join(tmpdir(), "codeplumb-targeted-"));
   const data = mkdtempSync(join(tmpdir(), "codeplumb-data-"));
@@ -49,7 +49,7 @@ function makeRepo(): { dir: string; paths: CodeplumbPaths } {
   return { dir, paths: resolvePaths(dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data }) };
 }
 
-function effective(paths: CodeplumbPaths): string {
+function effective(paths: CodePlumbPaths): string {
   const s = openStore(paths.dbPath);
   try {
     return JSON.stringify(s.effectiveEdges());

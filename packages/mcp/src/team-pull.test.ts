@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   heal,
   openTeamCache,
   readCacheSummary,
@@ -53,7 +53,7 @@ function changeSet(n: number): ChangeSet {
 
 let fx: MaterializedFixture;
 let data: string;
-let paths: CodeplumbPaths;
+let paths: CodePlumbPaths;
 let env: NodeJS.ProcessEnv;
 let fake: FakeServer | undefined;
 let conn: Connected | undefined;

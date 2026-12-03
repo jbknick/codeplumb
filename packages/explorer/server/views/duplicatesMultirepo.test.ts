@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type CodeplumbConfig,
+  type CodePlumbConfig,
   indexRepo,
   loadConfigForDb,
   openStore,
@@ -38,7 +38,7 @@ async function view(): Promise<DuplicatesResult> {
   await indexRepo(paths, { layer: "main" });
   const store: Store = openStore(paths.dbPath, { repo: paths.repo });
   cleanups.push(() => store.close());
-  const config: CodeplumbConfig = loadConfigForDb(paths.dbPath, { HOME: data });
+  const config: CodePlumbConfig = loadConfigForDb(paths.dbPath, { HOME: data });
   await rebuildSimilarEdges(store, { config, tiers: ["exact", "near"] });
   const ctx = { store, paths, config };
   return handleApi(ctx, "/api/view/duplicates", new URLSearchParams()) as DuplicatesResult;

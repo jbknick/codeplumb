@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   indexRepo,
   openStore,
   resolvePaths,
@@ -25,7 +25,7 @@ export function envFor(home: string): NodeJS.ProcessEnv {
   return e;
 }
 
-export const pathsFor = (root: string, home: string): CodeplumbPaths => resolvePaths(root, envFor(home));
+export const pathsFor = (root: string, home: string): CodePlumbPaths => resolvePaths(root, envFor(home));
 
 export function loadAvg(): string {
   return execFileSync("uptime", { encoding: "utf8" })
@@ -49,7 +49,7 @@ export function copyClone(src: string, dest: string): void {
 
 /** Index one repo into its own store (the "separate store" case). */
 export async function indexSeparate(
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
 ): Promise<{ ms: number; files: number; symbols: number }> {
   const r = await indexRepo(paths, { layer: "main" });
   return { ms: r.ms, files: r.files, symbols: r.symbols };

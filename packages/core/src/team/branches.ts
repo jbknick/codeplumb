@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import type { ChangeSet } from "@codeplumb/protocol";
-import { CodeplumbError } from "../errors.js";
+import { CodePlumbError } from "../errors.js";
 
 // What a branch change set needs from git: the repo's default branch, the commit a branch left it at, the branch's
 // tip and when its work began. Everything here reads refs and commit times; no file text is read.
@@ -17,14 +17,14 @@ const commitOf = (root: string, ref: string): string | undefined =>
 
 /**
  * The repo's default branch: `hint` when given, else the short name of `refs/remotes/origin/HEAD`. Throws a
- * `CodeplumbError` with code `no_default_branch` when neither is known.
+ * `CodePlumbError` with code `no_default_branch` when neither is known.
  */
 export function defaultBranch(root: string, hint?: string): string {
   if (hint !== undefined && hint !== "") return hint;
   const remoteHead = git(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
   if (remoteHead !== undefined)
     return remoteHead.startsWith("origin/") ? remoteHead.slice("origin/".length) : remoteHead;
-  throw new CodeplumbError("no_default_branch", "cannot find the default branch: pass --base-branch");
+  throw new CodePlumbError("no_default_branch", "cannot find the default branch: pass --base-branch");
 }
 
 /**

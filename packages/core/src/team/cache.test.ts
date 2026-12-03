@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { CodeplumbPaths } from "../paths/index.js";
+import type { CodePlumbPaths } from "../paths/index.js";
 import {
   cacheAgeSeconds,
   openTeamCache,
@@ -24,7 +24,7 @@ import { resetTeamProtocolCache } from "./client.js";
 
 let fake: FakeServer;
 let tmp: ReturnType<typeof tempPaths>;
-let paths: CodeplumbPaths;
+let paths: CodePlumbPaths;
 let env: NodeJS.ProcessEnv;
 
 beforeEach(async () => {

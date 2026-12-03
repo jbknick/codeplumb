@@ -1,6 +1,6 @@
 {
   "name": "codeplumb",
   "version": "0.7.0",
-  "description": "Codeplumb: a codebase map, function index and reuse guard for TypeScript, Go, Java, Python, C# and Rust repos",
+  "description": "CodePlumb: a codebase map, function index and reuse guard for TypeScript, Go, Java, Python, C# and Rust repos",
   "author": { "name": "jbknick" }
 }

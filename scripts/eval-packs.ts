@@ -12,7 +12,7 @@
 // `--truth` makes a missing `<name>.scip` first, never overwriting one: Java with `scip-java index` (the JDK of
 // JAVA_HOME and Maven or Gradle on PATH; the tool is CODEPLUMB_SCIP_JAVA or `scip-java` on PATH), Python with
 // `scip-python index` (CODEPLUMB_SCIP_PYTHON or `scip-python`) inside a virtual environment `venv-<name>` of
-// CODEPLUMB_PACKS_PYTHON (default `python3`) with the repo's `pip` packages. Codeplumb itself never runs any of them.
+// CODEPLUMB_PACKS_PYTHON (default `python3`) with the repo's `pip` packages. CodePlumb itself never runs any of them.
 // Peak memory is read from `/usr/bin/time`. Files written: the report (`--report`) and the results (`--json`).
 // Exit 0: the proof ran (a missed bar is a result, not an error). 1: a step failed. 2: invalid input.
 import { execFileSync, spawnSync } from "node:child_process";

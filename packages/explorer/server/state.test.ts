@@ -13,7 +13,7 @@ import { createServer as createHttpServer } from "node:http";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type CodeplumbPaths, openStore, resolvePaths, type Store } from "@codeplumb/core";
+import { type CodePlumbPaths, openStore, resolvePaths, type Store } from "@codeplumb/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   ExplorerAlreadyRunning,
@@ -27,7 +27,7 @@ import {
 import { acquireLock, LOCK_STALE_MS, lockFilePath } from "./state.js";
 
 let tmp: string;
-let paths: CodeplumbPaths;
+let paths: CodePlumbPaths;
 let store: Store;
 const open: { close(): Promise<void> }[] = [];
 const sinks: Server[] = [];

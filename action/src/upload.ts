@@ -115,7 +115,7 @@ export async function runUpload(env: NodeJS.ProcessEnv, deps: UploadDeps = {}): 
   const say = (line: string): void => log(scrub(line));
   const val = (name: string): string => (env[name] ?? "").trim();
   const warn = (reason: string): UploadResult => {
-    say(`::warning title=Codeplumb::upload failed: ${oneLine(reason)}`);
+    say(`::warning title=CodePlumb::upload failed: ${oneLine(reason)}`);
     return { outcome: "failed" };
   };
 

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import picomatch from "picomatch";
 import { z } from "zod";
-import type { CodeplumbPaths } from "../paths/index.js";
+import type { CodePlumbPaths } from "../paths/index.js";
 
 const TASK_NAMES = [
   "describe.init",
@@ -41,7 +41,7 @@ const TeamSchema = z.object({
   hook: z.object({ lines: z.boolean().default(true) }).default({ lines: true }),
 });
 
-export const CodeplumbConfigSchema = z.object({
+export const CodePlumbConfigSchema = z.object({
   precommit: z.object({
     mode: z.enum(["off", "timeboxed", "strict"]),
     budgetMs: z.number().int().nonnegative(),
@@ -79,7 +79,7 @@ export const CodeplumbConfigSchema = z.object({
 });
 
 export type TaskName = (typeof TASK_NAMES)[number];
-export type CodeplumbConfig = z.infer<typeof CodeplumbConfigSchema>;
+export type CodePlumbConfig = z.infer<typeof CodePlumbConfigSchema>;
 
 type DeepPartial<T> = T extends readonly unknown[]
   ? T
@@ -142,7 +142,7 @@ export function matchesAny(patterns: readonly string[], p: string, nocase = fals
   return false;
 }
 
-function defaults(): CodeplumbConfig {
+function defaults(): CodePlumbConfig {
   return {
     precommit: { mode: "off", budgetMs: 20000, maxFunctions: 50 },
     routing: {
@@ -199,11 +199,11 @@ function readJsonObject(file: string): Record<string, unknown> | undefined {
   return parsed;
 }
 
-function applyLayer(file: string, prev: CodeplumbConfig): CodeplumbConfig {
+function applyLayer(file: string, prev: CodePlumbConfig): CodePlumbConfig {
   try {
     const layer = readJsonObject(file);
     if (!layer) return prev;
-    const result = CodeplumbConfigSchema.safeParse(deepMerge(prev, layer));
+    const result = CodePlumbConfigSchema.safeParse(deepMerge(prev, layer));
     if (!result.success) throw new Error(result.error.message);
     return result.data;
   } catch (err) {
@@ -214,13 +214,13 @@ function applyLayer(file: string, prev: CodeplumbConfig): CodeplumbConfig {
 }
 
 /** defaults <- global <- project. Invalid layers are skipped with a stderr warning. */
-export function loadConfig(p: CodeplumbPaths): CodeplumbConfig {
-  const base = CodeplumbConfigSchema.parse(defaults());
+export function loadConfig(p: CodePlumbPaths): CodePlumbConfig {
+  const base = CodePlumbConfigSchema.parse(defaults());
   return applyLayer(p.configPath, applyLayer(p.globalConfigPath, base));
 }
 
 /** Merge `patch` into the project config file (validated, written atomically). Returns the effective config. */
-export function saveProjectConfig(p: CodeplumbPaths, patch: DeepPartial<CodeplumbConfig>): CodeplumbConfig {
+export function saveProjectConfig(p: CodePlumbPaths, patch: DeepPartial<CodePlumbConfig>): CodePlumbConfig {
   let existing: Record<string, unknown> = {};
   try {
     existing = readJsonObject(p.configPath) ?? {};
@@ -229,8 +229,8 @@ export function saveProjectConfig(p: CodeplumbPaths, patch: DeepPartial<Codeplum
   }
   const nextProject = deepMerge(existing, patch);
 
-  const base = applyLayer(p.globalConfigPath, CodeplumbConfigSchema.parse(defaults()));
-  const result = CodeplumbConfigSchema.safeParse(deepMerge(base, nextProject));
+  const base = applyLayer(p.globalConfigPath, CodePlumbConfigSchema.parse(defaults()));
+  const result = CodePlumbConfigSchema.safeParse(deepMerge(base, nextProject));
   if (!result.success) {
     throw new Error(`Invalid config patch: ${result.error.message}`);
   }
@@ -246,10 +246,10 @@ export function saveProjectConfig(p: CodeplumbPaths, patch: DeepPartial<Codeplum
  * Config for the data directory that holds `dbPath` (`<dataDir>/codeplumb.db`), without resolving git paths.
  * For library code that only has a store (the duplicate engine reads thresholds on every call).
  */
-export function loadConfigForDb(dbPath: string, env: NodeJS.ProcessEnv = process.env): CodeplumbConfig {
+export function loadConfigForDb(dbPath: string, env: NodeJS.ProcessEnv = process.env): CodePlumbConfig {
   const home = env.HOME || os.homedir();
   return loadConfig({
     configPath: path.join(path.dirname(dbPath), "config.json"),
     globalConfigPath: path.join(home, ".codeplumb", "config.json"),
-  } as CodeplumbPaths);
+  } as CodePlumbPaths);
 }

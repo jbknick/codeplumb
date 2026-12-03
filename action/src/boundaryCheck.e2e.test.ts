@@ -228,12 +228,12 @@ describe("the boundary check, end to end", () => {
     const r = await runAction(teamEnv());
     expect(r.code).toBe(0);
     const body = github.comments[0]?.body ?? "";
-    expect(body).toContain("## Codeplumb: what this pull request changes");
+    expect(body).toContain("## CodePlumb: what this pull request changes");
     expect(body).not.toContain("Team boundaries");
     expect(body).not.toContain("Boundary check");
     expect(body).not.toContain("the analysis failed");
     expect(warnings(r.out)).toHaveLength(1);
-    expect(warnings(r.out)[0]).toMatch(/^::warning title=Codeplumb::team boundaries unavailable: /);
+    expect(warnings(r.out)[0]).toMatch(/^::warning title=CodePlumb::team boundaries unavailable: /);
     expect(summaryOf()).toBe("");
     expect(outputOf()).not.toContain("boundary-check");
     expect(r.out).not.toContain("::error");

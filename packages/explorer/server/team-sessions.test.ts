@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Store } from "@codeplumb/core";
 import {
-  type CodeplumbConfig,
-  type CodeplumbPaths,
+  type CodePlumbConfig,
+  type CodePlumbPaths,
   openTeamCache,
   seedTeamCache,
   teamCachePath,
@@ -21,8 +21,8 @@ const PULLED_AT = "2026-11-25T14:00:00Z";
 let dir: string;
 let fixtureDir: string;
 let store: Store;
-let paths: CodeplumbPaths;
-const ctx = (): ApiContext => ({ store, paths, config: {} as CodeplumbConfig });
+let paths: CodePlumbPaths;
+const ctx = (): ApiContext => ({ store, paths, config: {} as CodePlumbConfig });
 
 beforeAll(() => {
   const f = fixtureStore("pnpm-turbo", REPO);
@@ -34,7 +34,7 @@ beforeAll(() => {
     dataDir: join(dir, "data"),
     dbPath: join(fixtureDir, "codeplumb.db"),
     repo: REPO,
-  } as CodeplumbPaths;
+  } as CodePlumbPaths;
   seedTeamCache(teamCachePath(paths), SET_FILE);
 });
 afterAll(() => {

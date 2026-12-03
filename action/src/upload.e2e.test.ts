@@ -340,7 +340,7 @@ describe("upload step, end to end", () => {
       const r = await run(eventEnv(name, file, ref));
       expect(r.code).toBe(0);
       expect(warnings(r.out)).toHaveLength(1);
-      expect(warnings(r.out)[0]).toMatch(/^::warning title=Codeplumb::upload failed: \S/);
+      expect(warnings(r.out)[0]).toMatch(/^::warning title=CodePlumb::upload failed: \S/);
       expect(r.out).not.toContain(TOKEN);
     }
     // the afterEach closes the proxy again; give it something to close
@@ -495,7 +495,7 @@ describe("branch change sets, end to end", () => {
     const r = await run(branchEnv(pushOf("feat/missing")), branchDir);
     expect(r.code).toBe(0);
     expect(warnings(r.out)).toHaveLength(1);
-    expect(warnings(r.out)[0]).toMatch(/^::warning title=Codeplumb::upload failed: \S/);
+    expect(warnings(r.out)[0]).toMatch(/^::warning title=CodePlumb::upload failed: \S/);
     expect(requests).toBe(0);
   }, 120_000);
 });

@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
-import type { CodeplumbConfig } from "../config/index.js";
+import type { CodePlumbConfig } from "../config/index.js";
 import { isIndexable } from "../discover/index.js";
 import { type ParsedFile, parseSource } from "../parse/index.js";
 import type { WorkspaceRecord } from "../types.js";
@@ -23,7 +23,7 @@ import { createResolver, dependsOnEdges } from "./index.js";
 import { readTsconfigChain } from "./tsconfigChain.js";
 
 const fixturesRoot = join(dirname(fileURLToPath(import.meta.url)), "../../../../fixtures");
-const config = { exclude: [] } as unknown as CodeplumbConfig; // isIndexable only reads `exclude`
+const config = { exclude: [] } as unknown as CodePlumbConfig; // isIndexable only reads `exclude`
 const tmp: string[] = [];
 afterEach(() => {
   for (const d of tmp.splice(0)) rmSync(d, { recursive: true, force: true });

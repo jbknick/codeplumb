@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChangeSet } from "@codeplumb/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { CodeplumbPaths } from "../paths/index.js";
+import type { CodePlumbPaths } from "../paths/index.js";
 import { openTeamCache, readChangeSetsFull } from "./cache.js";
 import { collisions } from "./collisions.js";
 import { seedTeamCache } from "./testing.js";
@@ -24,7 +24,7 @@ afterAll(() => {
 describe("collisions over the Team layer fixture", () => {
   it("equals the committed expected-collisions.json, byte for byte", () => {
     seedTeamCache(join(tmp, "data", "team-cache.db"), CHANGE_SETS);
-    const cache = openTeamCache({ dataDir: join(tmp, "data") } as CodeplumbPaths, { readonly: true });
+    const cache = openTeamCache({ dataDir: join(tmp, "data") } as CodePlumbPaths, { readonly: true });
     expect(cache).toBeDefined();
     try {
       const found = collisions(readChangeSetsFull(cache));

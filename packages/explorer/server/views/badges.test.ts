@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import {
-  type CodeplumbConfig,
-  type CodeplumbPaths,
+  type CodePlumbConfig,
+  type CodePlumbPaths,
   contentKey,
   rebuildSimilarEdges,
   type Store,
@@ -36,7 +36,7 @@ beforeAll(async () => {
         semantic: 0.6,
       },
     },
-  } as unknown as CodeplumbConfig;
+  } as unknown as CodePlumbConfig;
   await rebuildSimilarEdges(store, { config, tiers: ["exact", "near"] });
   // One honest description (Button) and one that says the name is wrong (parseTimestamp).
   const sym = (id: string) => store.effectiveSymbols().find((s) => s.id === id);
@@ -46,7 +46,7 @@ beforeAll(async () => {
     model: "test",
   });
   storeDescriptions(store, [describe_(BUTTON, true), describe_(TIME, false)]);
-  ctx = { store, paths: { root: dir } as CodeplumbPaths, config };
+  ctx = { store, paths: { root: dir } as CodePlumbPaths, config };
 });
 afterAll(() => {
   store.close();

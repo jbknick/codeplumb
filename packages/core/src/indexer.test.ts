@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { dumpGraph, indexRepo } from "./indexer.js";
-import { type CodeplumbPaths, resolvePaths } from "./paths/index.js";
+import { type CodePlumbPaths, resolvePaths } from "./paths/index.js";
 import { openStore } from "./store/index.js";
 
 // The helper lives outside tsconfig rootDir (src), so load it dynamically by path.
@@ -47,11 +47,11 @@ async function setup(name: Name) {
   const data = mkdtempSync(join(tmpdir(), "codeplumb-data-"));
   dataDirs.push(data);
   const env = { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data };
-  const paths: CodeplumbPaths = resolvePaths(fx.dir, env);
+  const paths: CodePlumbPaths = resolvePaths(fx.dir, env);
   return { fx, paths };
 }
 
-function dump(paths: CodeplumbPaths) {
+function dump(paths: CodePlumbPaths) {
   const s = openStore(paths.dbPath);
   try {
     return dumpGraph(s);

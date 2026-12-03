@@ -1,13 +1,13 @@
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { CodeplumbPaths } from "../paths/index.js";
+import type { CodePlumbPaths } from "../paths/index.js";
 import { openTeamCache, pullTeamCache, readChangeSets } from "./cache.js";
 import { changeSet, configFor, envFor, REPO, tempPaths, USER_TOKEN } from "./cacheTestkit.js";
 import { resetTeamProtocolCache } from "./client.js";
 
 let fake: FakeServer;
 let tmp: ReturnType<typeof tempPaths>;
-let paths: CodeplumbPaths;
+let paths: CodePlumbPaths;
 
 beforeEach(async () => {
   resetTeamProtocolCache();

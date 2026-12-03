@@ -82,9 +82,9 @@ process.on("exit", () => {
 const gitEnv = {
   ...process.env,
   GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_AUTHOR_NAME: "Codeplumb Test",
+  GIT_AUTHOR_NAME: "CodePlumb Test",
   GIT_AUTHOR_EMAIL: "test@example.com",
-  GIT_COMMITTER_NAME: "Codeplumb Test",
+  GIT_COMMITTER_NAME: "CodePlumb Test",
   GIT_COMMITTER_EMAIL: "test@example.com",
 };
 

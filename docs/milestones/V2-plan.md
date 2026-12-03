@@ -68,12 +68,12 @@ Spec sections touched: 3 (workspace discovery), 5, 13.
 
 ### The rule
 
-No framework- or ORM-specific code. Framework and data-access knowledge lives only in a repo's recipe, which a person writes by hand. Codeplumb ships the engine and generic helpers. A stack the engine cannot express is fixed in a generic helper, never with code for that stack. Spec section 1 gains this rule.
+No framework- or ORM-specific code. Framework and data-access knowledge lives only in a repo's recipe, which a person writes by hand. CodePlumb ships the engine and generic helpers. A stack the engine cannot express is fixed in a generic helper, never with code for that stack. Spec section 1 gains this rule.
 
 ### Recipes
 
 - **Recipe, not live inference.** Spec section 1 requires deterministic output. The recipe is written once, and the indexer applies the same recipe with `@ast-grep/napi` on every index, like a workflow. Same repo and same recipe give the same graph.
-- **Committed to the repo.** The recipe is `.codeplumb/recipe.json` at the repo root, one per repo, covering every workspace in it. The user writes it and commits it; Codeplumb never writes or commits it. A commit's graph depends only on that commit's tree, recipe included, so CI, teammates and every machine build the same graph, and `codeplumb review <base>...<head>` reads each side's recipe from its own ref. Git history is the recipe's version log.
+- **Committed to the repo.** The recipe is `.codeplumb/recipe.json` at the repo root, one per repo, covering every workspace in it. The user writes it and commits it; CodePlumb never writes or commits it. A commit's graph depends only on that commit's tree, recipe included, so CI, teammates and every machine build the same graph, and `codeplumb review <base>...<head>` reads each side's recipe from its own ref. Git history is the recipe's version log.
 - **A recipe is data, never code.** Rules, examples and helper names, checked by zod; it cannot run anything, so a recipe from an untrusted pull request is safe to apply. A repo with no recipe gets the structural graph only.
 - **Recipes run inside the existing adapter framework.** One generic recipe adapter implements the current `Adapter` interface (`extract`/`link`) and is registered where the hand-written adapters are today. The built-in TanStack Router, TanStack Start, Hono, oRPC and Drizzle adapters are kept, and recipes add to them; the reference recipes of `fixtures/adapters` and `fixtures/pnpm-turbo` give the same nodes (#203, #247). `clients.ts` stays as the shared client-call matcher (it is not framework-specific) and is extended in M10 and M13.
 - **What a recipe holds.** The helpers it uses and rules that emit route, page, router, mount, endpoint, client-call and table nodes and the existing `serves`, `handles`, `requests`, `reads`, `writes` and `contains` edges (sections 7, 9). Each rule names its language. No framework versions. A collection counts as a table.
@@ -116,7 +116,7 @@ Spec sections touched: 5, 7, 9, 15.
 
 ## M11 Multirepo workspaces (Path B)
 
-- **One store per workspace.** A workspace file, `codeplumb-workspace.json`, found by walking up from a repo, lists the repos of one Codeplumb project by local path (no remote URLs). Its repos share one database with a repo column, so cross-repo edges, `trace` and search need no federated query layer. A repo used alone is a workspace of one.
+- **One store per workspace.** A workspace file, `codeplumb-workspace.json`, found by walking up from a repo, lists the repos of one CodePlumb project by local path (no remote URLs). Its repos share one database with a repo column, so cross-repo edges, `trace` and search need no federated query layer. A repo used alone is a workspace of one.
 - **Stable IDs already carry a repo part** (M7, #263), so file and symbol IDs stay unique across repos.
 - **Heal per repo.** Each repo's HEAD, hooks and working layer update only that repo's rows.
 - **Sibling packages.** A dependency on a package that a sibling repo publishes resolves to that repo's source, not `node_modules`.

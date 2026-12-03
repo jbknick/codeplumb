@@ -57,7 +57,7 @@ export function registerMap(program: Command): void {
           }
         }
         const paths = resolveCliPaths(opts);
-        // A store built by another version of Codeplumb is deleted and rebuilt in full first, so the views show a whole
+        // A store built by another version of CodePlumb is deleted and rebuilt in full first, so the views show a whole
         // index. Fails open: the explorer then serves whatever index there is.
         const reset = resetStaleStore(paths);
         ensureDataDir(paths);

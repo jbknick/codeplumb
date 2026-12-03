@@ -1,6 +1,6 @@
 /**
  * Pre-commit timing (issue #32, step 4): the wall time of a real `git commit` of 20 changed .ts/.tsx files with the
- * Codeplumb pre-commit hook, in `off` mode and in `timeboxed` mode at two budgets (8000 and 20000 ms).
+ * CodePlumb pre-commit hook, in `off` mode and in `timeboxed` mode at two budgets (8000 and 20000 ms).
  * Timeboxed runs make model calls (the headless worker) when logged in; each run starts from a fresh copy of the
  * data dir so the staged functions are undescribed every time.
  *
@@ -97,7 +97,7 @@ try {
           "-c",
           "user.email=eval@example.invalid",
           "-c",
-          "user.name=Codeplumb Eval",
+          "user.name=CodePlumb Eval",
           "-c",
           "commit.gpgsign=false",
           "commit",

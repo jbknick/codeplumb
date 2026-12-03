@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { CodeplumbConfig, TaskName } from "../config/index.js";
+import type { CodePlumbConfig, TaskName } from "../config/index.js";
 import { isSensitive } from "../discover/index.js";
 import { nameOfSymId } from "../ids.js";
 import type { Store } from "../store/index.js";
@@ -34,7 +34,7 @@ export interface WorkerOptions {
   task: TaskName;
   /** Milliseconds from the start of the call after which the child is killed and the rest is queued. `Infinity` = none. */
   deadlineMs: number;
-  config: CodeplumbConfig;
+  config: CodePlumbConfig;
   /** Environment of the child (default `process.env`); `CODEPLUMB_WORKER=1` is always set and the effort override removed. */
   env?: NodeJS.ProcessEnv;
   /** Fixed batch size (at most 40). Default: sized from the time left (`batchSizeFor`). */
@@ -59,7 +59,7 @@ export function batchSizeFor(remainingMs: number): number {
 }
 
 /** Binary order (spec section 16): config override, then `$CLAUDE_CODE_EXECPATH`, then `claude` on `PATH`. */
-export function resolveClaudeBinary(config: CodeplumbConfig, env: NodeJS.ProcessEnv = process.env): string {
+export function resolveClaudeBinary(config: CodePlumbConfig, env: NodeJS.ProcessEnv = process.env): string {
   const override = config.worker?.binary;
   if (override !== undefined && override !== "") return override;
   const exec = env.CLAUDE_CODE_EXECPATH;

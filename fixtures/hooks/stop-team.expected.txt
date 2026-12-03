@@ -1,1 +1,1 @@
-Codeplumb: 2 other open changes touch packages/utils/src/slug.ts. Run codeplumb changes packages/utils/src/slug.ts to see them.
+CodePlumb: 2 other open changes touch packages/utils/src/slug.ts. Run codeplumb changes packages/utils/src/slug.ts to see them.

@@ -1,4 +1,4 @@
-import { type CodeplumbPaths, loadConfig, syncTeamDescriptions } from "@codeplumb/core";
+import { type CodePlumbPaths, loadConfig, syncTeamDescriptions } from "@codeplumb/core";
 import type { Logger } from "./log.js";
 
 /** At most this many functions are asked about when the server starts. */
@@ -7,7 +7,7 @@ export const START_SYNC_LIMIT = 2000;
 export const START_SYNC_TIMEOUT_MS = 5000;
 
 export interface StartupSyncOptions {
-  paths: CodeplumbPaths;
+  paths: CodePlumbPaths;
   env: NodeJS.ProcessEnv;
   log: Logger;
   /** For tests: the fetch the sync uses. */

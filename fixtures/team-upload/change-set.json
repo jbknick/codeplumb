@@ -22,7 +22,7 @@
   "owner": "fixture-dev",
   "title": "Allow underscores in slugs",
   "pr": 1,
-  "head_sha": "21329b5ee04bfa84e9605b4126958682c3c8a390",
+  "head_sha": "cdba401df4e2a1018e1552fd24a9029a82800a33",
   "created_at": "2026-01-01T00:00:00.000Z",
   "updated_at": "2026-01-02T03:04:05.000Z",
   "links": []

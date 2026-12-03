@@ -2,7 +2,7 @@
 # Posts the "analysis failed" comment of the Action (issue #282) when the install failed, so the release tarball and
 # its dist/action.js are not there. It needs only bash, curl and node (which action.yml sets up before anything else).
 # It builds the same text as buildFailureComment in src/comment.ts (a test keeps the two equal), updates the earlier
-# Codeplumb comment in place when there is one, and otherwise creates it. When no comment can be posted (a pull request
+# CodePlumb comment in place when there is one, and otherwise creates it. When no comment can be posted (a pull request
 # from a fork, a refused token, no network) the text goes to the job summary. It always exits 0: it is the fail-open path.
 #
 # Environment: CODEPLUMB_FAILURE (why), CODEPLUMB_TOKEN, GITHUB_REPOSITORY, CODEPLUMB_PR (pull request number, empty when the
@@ -16,7 +16,7 @@ reason=$(printf '%s' "${CODEPLUMB_FAILURE:-the install failed}" | tr -c 'A-Za-z0
 reason=${reason# }
 reason=${reason% }
 [ -n "$reason" ] || reason='-'
-body=$(printf '%s\n## Codeplumb: the analysis failed\n\nCodeplumb could not analyze this pull request: `%s`\n\n<sub>The pull request itself is not affected. The job log of the Codeplumb step has the details.</sub>\n' "$marker" "$reason")
+body=$(printf '%s\n## CodePlumb: the analysis failed\n\nCodePlumb could not analyze this pull request: `%s`\n\n<sub>The pull request itself is not affected. The job log of the CodePlumb step has the details.</sub>\n' "$marker" "$reason")
 body="$body"$'\n'
 
 finish() {
@@ -26,12 +26,12 @@ finish() {
   exit 0
 }
 summary() {
-  echo "::notice title=Codeplumb::No comment posted ($1). The failure notice is in the job summary."
+  echo "::notice title=CodePlumb::No comment posted ($1). The failure notice is in the job summary."
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then printf '%s\n' "$body" >> "$GITHUB_STEP_SUMMARY"; fi
   finish summary ""
 }
 
-echo "::warning title=Codeplumb::The analysis failed: $reason"
+echo "::warning title=CodePlumb::The analysis failed: $reason"
 
 if [ -z "${CODEPLUMB_PR:-}" ]; then summary "this run is not for a pull request"; fi
 if [ "${CODEPLUMB_FORK:-}" = "true" ]; then summary "pull request from a fork: its token cannot comment"; fi

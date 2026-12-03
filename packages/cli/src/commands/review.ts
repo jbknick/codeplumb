@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   formatImpact,
   type Impact,
   openStore,
@@ -32,7 +32,7 @@ function cliBundle(): string | undefined {
 }
 
 /** Opens the review view the way `codeplumb_open_view` does (start or reuse the explorer); returns the URL. */
-async function openReviewView(paths: CodeplumbPaths, range: string): Promise<string> {
+async function openReviewView(paths: CodePlumbPaths, range: string): Promise<string> {
   // A command line can wait longer than `codeplumb_open_view`'s 3 s contract: a cold start on a large repo may need it.
   const r = await ensureExplorer({
     paths,

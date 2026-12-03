@@ -53,7 +53,7 @@ export type AdapterResolver = Pick<
 
 /** What `extract` gets for one file. */
 export interface AdapterFileContext {
-  /** The repo name in every id (`CodeplumbPaths.repo`). */
+  /** The repo name in every id (`CodePlumbPaths.repo`). */
   repo: string;
   fileId: string;
   path: string;

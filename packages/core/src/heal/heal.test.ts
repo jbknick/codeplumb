@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { dumpGraph, indexRepo } from "../indexer.js";
-import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
+import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
 import { heal, refreshWorking, staleFiles } from "./index.js";
 
@@ -27,7 +27,7 @@ afterEach(async () => {
   for (const f of fixtures.splice(0)) await f.cleanup();
 });
 
-function pathsFor(dir: string): CodeplumbPaths {
+function pathsFor(dir: string): CodePlumbPaths {
   const data = mkdtempSync(join(tmpdir(), "codeplumb-heal-data-"));
   dataDirs.push(data);
   return resolvePaths(dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
@@ -41,7 +41,7 @@ async function setup(name: "pnpm-turbo" | "single-pkg" = "pnpm-turbo") {
   return { fx, paths };
 }
 
-function dump(paths: CodeplumbPaths) {
+function dump(paths: CodePlumbPaths) {
   const s = openStore(paths.dbPath);
   try {
     return JSON.stringify(dumpGraph(s));
@@ -82,7 +82,7 @@ function featureCommit(fx: MaterializedFixture, tag: string): void {
 function head(fx: MaterializedFixture): string {
   return fx.git(["rev-parse", "HEAD"]).trim();
 }
-function metaHead(paths: CodeplumbPaths): string | undefined {
+function metaHead(paths: CodePlumbPaths): string | undefined {
   const s = openStore(paths.dbPath);
   try {
     return s.headSha();
@@ -295,7 +295,7 @@ describe("heal: fallbacks and no-ops", () => {
 });
 
 describe("heal and the working layer", () => {
-  const workingIds = (paths: CodeplumbPaths): string[] => {
+  const workingIds = (paths: CodePlumbPaths): string[] => {
     const s = openStore(paths.dbPath);
     try {
       return (
@@ -340,7 +340,7 @@ describe("heal and the working layer", () => {
 
 describe("refreshWorking", () => {
   const rel = "packages/utils/src/slug.ts";
-  const workingRows = (paths: CodeplumbPaths) => {
+  const workingRows = (paths: CodePlumbPaths) => {
     const s = openStore(paths.dbPath);
     try {
       return s.db.prepare("SELECT id, deleted FROM files WHERE layer = 'working' ORDER BY id").all() as {
@@ -417,7 +417,7 @@ describe("refreshWorking", () => {
 
 describe("staleFiles", () => {
   const rel = "packages/utils/src/slug.ts";
-  const stale = (paths: CodeplumbPaths) => {
+  const stale = (paths: CodePlumbPaths) => {
     const s = openStore(paths.dbPath);
     try {
       return staleFiles(paths, s);

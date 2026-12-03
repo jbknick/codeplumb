@@ -4,7 +4,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type CodeplumbPaths, heal, resolvePaths } from "@codeplumb/core";
+import { type CodePlumbPaths, heal, resolvePaths } from "@codeplumb/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type ExplorerServer, startExplorerServer } from "./index.js";
 import { singleFlight } from "./refresh.js";
@@ -40,7 +40,7 @@ function call(
 describe("explorer refresh (spec section 11 (c))", () => {
   let tmp = "";
   let repo = "";
-  let paths: CodeplumbPaths;
+  let paths: CodePlumbPaths;
   let srv: ExplorerServer;
   let auth: Record<string, string>;
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "ignore" });
@@ -52,7 +52,7 @@ describe("explorer refresh (spec section 11 (c))", () => {
     repo = join(tmp, "repo");
     cpSync(join(fixtures, "pnpm-turbo"), repo, { recursive: true });
     git("init", "-q", "-b", "main");
-    git("config", "user.name", "Codeplumb Test");
+    git("config", "user.name", "CodePlumb Test");
     git("config", "user.email", "test@example.invalid");
     git("config", "commit.gpgsign", "false");
     git("add", "-A");

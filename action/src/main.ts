@@ -9,6 +9,6 @@ try {
 } catch (err) {
   const msg = err instanceof Error ? err.message : String(err);
   // A review that cannot be produced fails the job; a comment that cannot be posted never does (see run.ts).
-  console.log(`::error title=Codeplumb::${msg.replace(/[\r\n]+/g, " ")}`);
+  console.log(`::error title=CodePlumb::${msg.replace(/[\r\n]+/g, " ")}`);
   process.exitCode = 1;
 }

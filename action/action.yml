@@ -1,17 +1,17 @@
-# Codeplumb pull request comment (issue #282; spec sections 1, 3, 10 and 14). A composite Action for the workflows of
+# CodePlumb pull request comment (issue #282; spec sections 1, 3, 10 and 14). A composite Action for the workflows of
 # users' own repositories: it installs the release tarball by version and checksum, indexes the checkout, and posts one
 # comment on the pull request with its blast radius and the duplicates it adds, updated in place on each push. No model
-# calls. It fails open: a Codeplumb error never fails the job, the comment says the analysis failed and why. The one
+# calls. It fails open: a CodePlumb error never fails the job, the comment says the analysis failed and why. The one
 # exception is a repo whose team set the boundary mode to check: a pull request that crosses a team boundary then fails
 # the comment step, after the comment is posted, so branch protection can require the job. The script
 # that builds the comment is bundled into the tarball (dist/action.js); no JavaScript is committed here. This is not CI
-# for the Codeplumb repository, which has no workflow of its own.
-name: Codeplumb pull request comment
+# for the CodePlumb repository, which has no workflow of its own.
+name: CodePlumb pull request comment
 description: Comment on each pull request with the symbols it changes, what consumes them and the duplicates it adds.
 
 inputs:
   version:
-    description: "Codeplumb release to install, for example 0.1.0. The tarball of the release tagged v<version> is downloaded."
+    description: "CodePlumb release to install, for example 0.1.0. The tarball of the release tagged v<version> is downloaded."
     required: true
   sha256:
     description: "SHA-256 of codeplumb-<version>.tgz, from the release's .sha256 file. The tarball is not used if the download differs."
@@ -73,10 +73,10 @@ runs:
       with:
         node-version: "26"
 
-    # Every Codeplumb step below fails open: on an error it logs a warning, writes `failed=<one sanitized line>` to its
-    # outputs and exits 0, and the later Codeplumb steps are skipped. The last step still runs and posts a comment that
+    # Every CodePlumb step below fails open: on an error it logs a warning, writes `failed=<one sanitized line>` to its
+    # outputs and exits 0, and the later CodePlumb steps are skipped. The last step still runs and posts a comment that
     # says the analysis failed and why.
-    - name: Install Codeplumb
+    - name: Install CodePlumb
       id: install
       shell: bash
       env:
@@ -88,7 +88,7 @@ runs:
         set -uo pipefail
         fail() {
           reason=$(printf '%s' "$1" | tr -c 'A-Za-z0-9 ._:,;()/=@+-' ' ' | tr -s ' ' | cut -c1-200)
-          echo "::warning title=Codeplumb::Install failed, the pull request comment will say so: $reason"
+          echo "::warning title=CodePlumb::Install failed, the pull request comment will say so: $reason"
           echo "failed=$reason" >> "$GITHUB_OUTPUT"
           exit 0
         }
@@ -114,7 +114,7 @@ runs:
         if [ "$actual" != "$want" ] || [ "$actual" != "$expected_file" ]; then
           # Never extract or run a tarball that does not match: remove it, and say so loudly.
           rm -f "$tarball"
-          echo "::error title=Codeplumb::checksum mismatch for $tarball (downloaded $actual, input $want, release file $expected_file). The tarball was not used."
+          echo "::error title=CodePlumb::checksum mismatch for $tarball (downloaded $actual, input $want, release file $expected_file). The tarball was not used."
           fail "checksum mismatch for $tarball: the download was not used"
         fi
         tar -xzf "$tarball" || fail "cannot extract $tarball"
@@ -134,7 +134,7 @@ runs:
         "$CODEPLUMB_HOME/bin/codeplumb" init
         code=$?
         if [ "$code" -ne 0 ]; then
-          echo "::warning title=Codeplumb::codeplumb init failed (exit $code), the pull request comment will say so"
+          echo "::warning title=CodePlumb::codeplumb init failed (exit $code), the pull request comment will say so"
           echo "failed=codeplumb init failed (exit $code)" >> "$GITHUB_OUTPUT"
         fi
 
@@ -150,7 +150,7 @@ runs:
         "$CODEPLUMB_HOME/bin/codeplumb" embed
         code=$?
         if [ "$code" -ne 0 ]; then
-          echo "::warning title=Codeplumb::codeplumb embed failed (exit $code), the pull request comment will say so"
+          echo "::warning title=CodePlumb::codeplumb embed failed (exit $code), the pull request comment will say so"
           echo "failed=codeplumb embed failed (exit $code)" >> "$GITHUB_OUTPUT"
         fi
 
@@ -167,7 +167,7 @@ runs:
         CODEPLUMB_EMBED: ${{ inputs.embed }}
         CODEPLUMB_VERSION: ${{ inputs.version }}
         CODEPLUMB_INSTALL_FAILED: ${{ steps.install.outputs.failed }}
-        # Why an earlier Codeplumb step failed, empty when none did. action.js turns it into the failure comment.
+        # Why an earlier CodePlumb step failed, empty when none did. action.js turns it into the failure comment.
         CODEPLUMB_FAILURE: ${{ steps.install.outputs.failed || steps.index.outputs.failed || steps.embed.outputs.failed }}
         CODEPLUMB_PR: ${{ github.event.pull_request.number }}
         CODEPLUMB_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
@@ -228,8 +228,8 @@ runs:
         set -uo pipefail
         # A tarball from before the upload step has no dist/upload.js: say so and go on, never fail the job.
         if [ ! -f "$CODEPLUMB_HOME/dist/upload.js" ]; then
-          echo "::warning title=Codeplumb::the installed Codeplumb version has no upload step, so nothing was uploaded; use a newer version"
+          echo "::warning title=CodePlumb::the installed CodePlumb version has no upload step, so nothing was uploaded; use a newer version"
           exit 0
         fi
-        node "$CODEPLUMB_HOME/dist/upload.js" || echo "::warning title=Codeplumb::upload failed: the upload script exited with an error"
+        node "$CODEPLUMB_HOME/dist/upload.js" || echo "::warning title=CodePlumb::upload failed: the upload script exited with an error"
         exit 0

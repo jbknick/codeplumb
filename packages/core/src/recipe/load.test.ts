@@ -59,10 +59,10 @@ describe("recipeNotes", () => {
   it("says nothing when there is no recipe file, and prints each load error of a recipe that is present", () => {
     expect(recipeNotes({ recipe: null, errors: [] })).toEqual([]);
     expect(recipeNotes(parseRecipe("{ not json"))).toEqual([
-      expect.stringMatching(/^Codeplumb: recipe .*not JSON/),
+      expect.stringMatching(/^CodePlumb: recipe .*not JSON/),
     ]);
     expect(recipeNotes(parseRecipe(text([rule("bad", { rule: {} })])))).toEqual([
-      expect.stringMatching(/^Codeplumb: recipe rule bad skipped: /),
+      expect.stringMatching(/^CodePlumb: recipe rule bad skipped: /),
     ]);
     expect(recipeNotes(parseRecipe(text([rule("ok")])))).toEqual([]);
   });

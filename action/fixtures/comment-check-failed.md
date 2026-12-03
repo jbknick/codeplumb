@@ -1,5 +1,5 @@
 <!-- codeplumb:pr-comment -->
-## Codeplumb: what this pull request changes
+## CodePlumb: what this pull request changes
 
 **Risk: medium (42/100)** · 1 file · 1 symbol change (1 modified) · `724fac1...adf8875`
 - `+30 signature changed on an exported symbol`
@@ -44,4 +44,4 @@ Directly affected (1):
 
 </details>
 
-<sub>Codeplumb · duplicate tiers: exact and near · no model calls · updated for adf8875</sub>
+<sub>CodePlumb · duplicate tiers: exact and near · no model calls · updated for adf8875</sub>

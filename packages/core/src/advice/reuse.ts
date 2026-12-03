@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import type { CodeplumbConfig } from "../config/index.js";
+import type { CodePlumbConfig } from "../config/index.js";
 import { fileId as makeFileId, parseWorkspaceId, pathOfFileId, repoOfId, symIdOfFileId } from "../ids.js";
 import type { Store } from "../store/index.js";
 import type { Description, SymbolRecord, WorkspaceRecord } from "../types.js";
@@ -12,7 +12,7 @@ import { cmp, entryPoints, normPath, packageJsonPath, SCRIPT_EXTS, targetCandida
  * no network, no disk) and returns the same answer for the same store contents.
  *
  *   adviseReuse(store: Store, callerPath: string, match: SymbolRecord,
- *               description?: Description | null, config?: CodeplumbConfig, callerRepo?: string): Advice[]
+ *               description?: Description | null, config?: CodePlumbConfig, callerRepo?: string): Advice[]
  *   importPathFor(ws: WorkspaceRecord, match: SymbolRecord, store?: Store): string | null
  *
  *   interface Advice { situation: 1 | 2 | 3 | 4 | 5 | 6 | 7; action: string; inline: boolean; importPath?: string;
@@ -163,7 +163,7 @@ export function adviseReuse(
   callerPath: string,
   match: SymbolRecord,
   description?: Description | null,
-  config?: CodeplumbConfig,
+  config?: CodePlumbConfig,
   callerRepo: string = store.repo(),
 ): Advice[] {
   const out: Advice[] = [];

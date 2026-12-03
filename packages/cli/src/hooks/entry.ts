@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   heal,
   loadConfig,
   openStore,
@@ -43,7 +43,7 @@ function errorLine(err: unknown): string {
   return `error: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`;
 }
 
-export function logHook(paths: CodeplumbPaths, name: string, message: string): void {
+export function logHook(paths: CodePlumbPaths, name: string, message: string): void {
   try {
     fs.mkdirSync(paths.logsDir, { recursive: true, mode: 0o700 });
     fs.appendFileSync(
@@ -56,7 +56,7 @@ export function logHook(paths: CodeplumbPaths, name: string, message: string): v
 }
 
 /** Number of pending/claimed backlog items, restricted to files changed on the way to the upstream when known. */
-function pushBacklog(paths: CodeplumbPaths): number {
+function pushBacklog(paths: CodePlumbPaths): number {
   if (!fs.existsSync(paths.dbPath)) return 0;
   const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
   try {
@@ -92,7 +92,7 @@ export async function runHook(
 ): Promise<string | undefined> {
   if (env.CODEPLUMB_WORKER === "1") return undefined;
   const startedAt = Date.now();
-  let paths: CodeplumbPaths;
+  let paths: CodePlumbPaths;
   const toolInput = name === "post-tool-use" ? parsePostToolInput(stdin) : undefined;
   if (name === "post-tool-use" && !toolInput) return undefined;
   const stopInput = name === "stop" ? parseStopInput(stdin) : undefined;

@@ -297,7 +297,7 @@ describe("runUpload", () => {
     expect(r.outcome).toBe("failed");
     const warnings = h.lines.filter((l) => l.startsWith("::warning"));
     expect(warnings).toEqual([
-      "::warning title=Codeplumb::upload failed: team_unreachable: could not reach *** at the server",
+      "::warning title=CodePlumb::upload failed: team_unreachable: could not reach *** at the server",
     ]);
   });
 
@@ -306,7 +306,7 @@ describe("runUpload", () => {
     const r = await runUpload(push(), h.deps);
     expect(r.outcome).toBe("failed");
     expect(h.lines).toHaveLength(1);
-    expect(h.lines[0]).toMatch(/^::warning title=Codeplumb::upload failed: cannot start/);
+    expect(h.lines[0]).toMatch(/^::warning title=CodePlumb::upload failed: cannot start/);
     expect(h.lines.join("\n")).not.toContain(TOKEN);
   });
 
@@ -314,14 +314,14 @@ describe("runUpload", () => {
     const h = harness({ code: 127 });
     await runUpload(push(), h.deps);
     expect(h.lines).toEqual([
-      "::warning title=Codeplumb::upload failed: codeplumb upload exited with code 127",
+      "::warning title=CodePlumb::upload failed: codeplumb upload exited with code 127",
     ]);
   });
 
   it("keeps the warning to one line when the reason has line breaks", async () => {
     const h = harness({ code: 1, stderr: "a\r\nb\tc\n" });
     await runUpload(push(), h.deps);
-    expect(h.lines).toEqual(["::warning title=Codeplumb::upload failed: b c"]);
+    expect(h.lines).toEqual(["::warning title=CodePlumb::upload failed: b c"]);
   });
 
   it("warns, runs nothing, when a pull request event lacks its numbers", async () => {
@@ -329,7 +329,7 @@ describe("runUpload", () => {
     await runUpload(pr("opened", { CODEPLUMB_PR: "", CODEPLUMB_PR_BASE_SHA: "" }), h.deps);
     expect(h.calls).toEqual([]);
     expect(h.lines).toHaveLength(1);
-    expect(h.lines[0]).toMatch(/^::warning title=Codeplumb::upload failed: /);
+    expect(h.lines[0]).toMatch(/^::warning title=CodePlumb::upload failed: /);
   });
 
   it("never logs the token, on any path", async () => {
@@ -472,7 +472,7 @@ describe("runUpload: pushed branches (team-branches: push)", () => {
     await runUpload(deleted({ CODEPLUMB_EVENT_REF: "" }), h.deps);
     expect(h.calls).toEqual([]);
     expect(h.lines).toHaveLength(1);
-    expect(h.lines[0]).toMatch(/^::warning title=Codeplumb::upload failed: /);
+    expect(h.lines[0]).toMatch(/^::warning title=CodePlumb::upload failed: /);
   });
 
   it("does not upload a pushed tag or a push when the default branch is unknown", async () => {

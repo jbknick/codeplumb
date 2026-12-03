@@ -1,7 +1,7 @@
 package store
 
 // Orm is a stand-in for a mapper library: tables are declared with Define and rows are saved with Create and loaded
-// with Find. The recipe tells Codeplumb which method does what; the engine knows none of these names.
+// with Find. The recipe tells CodePlumb which method does what; the engine knows none of these names.
 type Orm struct{}
 
 func (o *Orm) Define(model any) {}

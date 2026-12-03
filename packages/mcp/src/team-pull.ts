@@ -1,5 +1,5 @@
 import {
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   cacheAgeSeconds,
   loadConfig,
   openTeamCache,
@@ -34,7 +34,7 @@ export interface TeamPuller {
    * Before a tool call: pulls when the cache is older than 60 s, and waits for the pull for at most 1,500 ms. On a
    * timeout the call goes on with the old cache. Never throws; a failed pull goes to the log, never to a tool result.
    */
-  beforeCall(paths: CodeplumbPaths): Promise<void>;
+  beforeCall(paths: CodePlumbPaths): Promise<void>;
 }
 
 const sleep = (ms: number): { done: Promise<void>; cancel(): void } => {
@@ -51,7 +51,7 @@ export function createTeamPuller(o: TeamPullOptions): TeamPuller {
   let inflight: Promise<void> | undefined;
   let lastAttempt: number | undefined;
 
-  function start(paths: CodeplumbPaths, timeoutMs: number): void {
+  function start(paths: CodePlumbPaths, timeoutMs: number): void {
     lastAttempt = now();
     inflight = (async () => {
       try {
@@ -72,7 +72,7 @@ export function createTeamPuller(o: TeamPullOptions): TeamPuller {
   }
 
   /** A server is configured, so a pull has something to do. */
-  function configured(paths: CodeplumbPaths): boolean {
+  function configured(paths: CodePlumbPaths): boolean {
     try {
       return resolveTeamSettings(loadConfig(paths), o.env).server !== undefined;
     } catch {

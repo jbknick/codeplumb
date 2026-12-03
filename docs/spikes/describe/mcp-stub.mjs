@@ -1,4 +1,4 @@
-// Temporary stdio MCP stub for the issue #6 Path B spike. Not product code: it stands in for the Codeplumb MCP server
+// Temporary stdio MCP stub for the issue #6 Path B spike. Not product code: it stands in for the CodePlumb MCP server
 // so a describer-style subagent can claim fact sheets from the labeled JSONL and submit descriptions.
 // Env: STUB_DATA (labeled jsonl, required), STUB_OUT (output dir, required), STUB_BATCH (default 40).
 // Tools: claim_batch {} -> up to STUB_BATCH fact sheets; submit { results: [{ content_key, description }] }.

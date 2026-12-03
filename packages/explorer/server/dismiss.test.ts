@@ -1,8 +1,8 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import {
-  type CodeplumbConfig,
-  type CodeplumbPaths,
+  type CodePlumbConfig,
+  type CodePlumbPaths,
   findDuplicates,
   openStore,
   rebuildSimilarEdges,
@@ -30,14 +30,14 @@ const config = {
       semantic: 0.6,
     },
   },
-} as unknown as CodeplumbConfig;
+} as unknown as CodePlumbConfig;
 
 let dir: string;
 let store: Store;
 let srv: ExplorerServer;
 
-const paths = (): CodeplumbPaths =>
-  ({ root: dir, dataDir: dir, dbPath: join(dir, "codeplumb.db") }) as CodeplumbPaths;
+const paths = (): CodePlumbPaths =>
+  ({ root: dir, dataDir: dir, dbPath: join(dir, "codeplumb.db") }) as CodePlumbPaths;
 
 async function start(s: Store): Promise<ExplorerServer> {
   return startExplorerServer({ paths: paths(), store: s, config, writeStateFile: false });

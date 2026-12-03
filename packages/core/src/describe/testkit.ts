@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileId, symId } from "../ids.js";
 import { indexRepo } from "../indexer.js";
-import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
+import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
 import type { EdgeRecord, FileRecord, SymbolRecord } from "../types.js";
 
@@ -19,7 +19,7 @@ const { materializeFixture } = (await import(/* @vite-ignore */ helperPath)) as 
 
 export interface Indexed {
   fx: MaterializedFixture;
-  paths: CodeplumbPaths;
+  paths: CodePlumbPaths;
   store: Store;
   close(): Promise<void>;
 }

@@ -7,7 +7,7 @@ export function registerUninstall(program: Command): void {
   program
     .command("uninstall")
     .description(
-      "Remove Codeplumb's git hooks from every repo of the workspace and delete its data directory",
+      "Remove CodePlumb's git hooks from every repo of the workspace and delete its data directory",
     )
     .option("--keep-data", "keep the index and logs")
     .action((opts: { keepData?: boolean }) => {
@@ -16,7 +16,7 @@ export function registerUninstall(program: Command): void {
         resetStaleStore(paths);
         uninstallHooksInWorkspace(paths);
         if (!opts.keepData) removeDataDir(paths);
-        process.stdout.write(`Uninstalled Codeplumb${opts.keepData ? " (data kept)" : ""}\n`);
+        process.stdout.write(`Uninstalled CodePlumb${opts.keepData ? " (data kept)" : ""}\n`);
         process.exitCode = EXIT_OK;
       } catch (err) {
         process.exitCode = fail(err);

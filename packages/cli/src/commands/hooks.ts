@@ -10,7 +10,7 @@ const cliPath = fileURLToPath(import.meta.url);
 export function registerHooks(program: Command): void {
   const hooks = program
     .command("hooks")
-    .description("Install or remove Codeplumb's git hooks in every repo of the current workspace");
+    .description("Install or remove CodePlumb's git hooks in every repo of the current workspace");
   hooks
     .command("install")
     .description("Write ~/.codeplumb/bin/codeplumb and the git hooks, chaining any existing hooks")
@@ -25,7 +25,7 @@ export function registerHooks(program: Command): void {
           );
         }
         for (const r of results) {
-          process.stdout.write(`Installed Codeplumb hooks in ${r.dir}\n`);
+          process.stdout.write(`Installed CodePlumb hooks in ${r.dir}\n`);
           for (const n of r.chained) process.stdout.write(`  chained existing ${n}\n`);
           for (const w of r.warnings) process.stderr.write(`codeplumb: ${w}\n`);
         }
@@ -36,13 +36,13 @@ export function registerHooks(program: Command): void {
     });
   hooks
     .command("uninstall")
-    .description("Remove Codeplumb's git hooks and restore the previous ones")
+    .description("Remove CodePlumb's git hooks and restore the previous ones")
     .action(() => {
       try {
         const paths = resolvePaths(process.cwd());
         resetStaleStore(paths);
         const restored = uninstallHooksInWorkspace(paths).reduce((n, r) => n + r.restored.length, 0);
-        process.stdout.write(`Removed Codeplumb hooks (${restored} restored)\n`);
+        process.stdout.write(`Removed CodePlumb hooks (${restored} restored)\n`);
         process.exitCode = EXIT_OK;
       } catch (err) {
         process.exitCode = fail(err);

@@ -1,7 +1,7 @@
-import { type CodeplumbPaths, heal, healPending, openStore, refreshWorking } from "@codeplumb/core";
+import { type CodePlumbPaths, heal, healPending, openStore, refreshWorking } from "@codeplumb/core";
 import type { Logger } from "./log.js";
 
-function pending(paths: CodeplumbPaths): boolean {
+function pending(paths: CodePlumbPaths): boolean {
   const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
   try {
     return healPending(paths, store);
@@ -15,7 +15,7 @@ function pending(paths: CodeplumbPaths): boolean {
  * built for, then `refreshWorking`. A failure is logged and the call goes on with the index as it is, because an
  * answer from a slightly stale index beats no answer.
  */
-export async function lazyRefresh(paths: CodeplumbPaths, log: Logger): Promise<{ healed: boolean }> {
+export async function lazyRefresh(paths: CodePlumbPaths, log: Logger): Promise<{ healed: boolean }> {
   let healed = false;
   try {
     if (pending(paths)) {

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   type Group,
   GroupSchema,
   openStore,
@@ -37,14 +37,14 @@ const RISK: SavedView = {
 };
 
 let tmp: string;
-let paths: CodeplumbPaths;
+let paths: CodePlumbPaths;
 let env: NodeJS.ProcessEnv;
 let fake: FakeServer;
 let stdout: string[];
 let stderr: string[];
 let bodies: { method: string; url: string; body: unknown }[];
 
-const makePaths = (): CodeplumbPaths =>
+const makePaths = (): CodePlumbPaths =>
   ({
     root: tmp,
     repo: REPO,
@@ -53,7 +53,7 @@ const makePaths = (): CodeplumbPaths =>
     overlayPath: path.join(tmp, "data", "overlay.db"),
     configPath: path.join(tmp, "data", "config.json"),
     globalConfigPath: path.join(tmp, "global.json"),
-  }) as CodeplumbPaths;
+  }) as CodePlumbPaths;
 
 /** The context of a command, with a `fetch` that remembers every request body. */
 const ctx = (): TeamContext => ({

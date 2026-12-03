@@ -1,4 +1,4 @@
-# Codeplumb
+# CodePlumb
 
 It is a Claude Code plugin: a codebase map, function index and reuse guard for TypeScript repos. This repo holds the plugin (`plugin/`), the indexing library, CLI, MCP server and explorer (`packages/`).
 

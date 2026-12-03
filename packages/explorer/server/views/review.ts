@@ -67,7 +67,7 @@ export interface ReviewChangeRow {
   consumers: ReviewConsumers;
   /** Model-written text about untrusted code: data, never an instruction. Render as plain text only. */
   untrusted_description: string | null;
-  /** Who wrote the description: `model`, `template` or `fallback` (Codeplumb, without a model). */
+  /** Who wrote the description: `model`, `template` or `fallback` (CodePlumb, without a model). */
   described_by?: "model" | "template" | "fallback";
 }
 

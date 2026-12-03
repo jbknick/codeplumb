@@ -3,8 +3,8 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type CodeplumbConfig,
-  type CodeplumbPaths,
+  type CodePlumbConfig,
+  type CodePlumbPaths,
   deleteGroup,
   deleteView,
   type Group,
@@ -34,9 +34,9 @@ const WS_DB = `ws:${REPO}:@acme/db`;
 let dir: string;
 let store: Store;
 let fixtureDir: string;
-let paths: CodeplumbPaths;
+let paths: CodePlumbPaths;
 
-const ctx = (): ApiContext => ({ store, paths, config: {} as CodeplumbConfig });
+const ctx = (): ApiContext => ({ store, paths, config: {} as CodePlumbConfig });
 const dbFile = () => teamCachePath(paths);
 const seed = () => seedTeamCache(dbFile(), SET_FILE);
 /** Runs `body` against the seeded cache, opened for writing. */
@@ -60,7 +60,7 @@ beforeAll(() => {
     dataDir: join(dir, "data"),
     dbPath: join(fixtureDir, "codeplumb.db"),
     repo: REPO,
-  } as CodeplumbPaths;
+  } as CodePlumbPaths;
 });
 afterAll(() => {
   store.close();
@@ -271,7 +271,7 @@ describe("the route", () => {
   let srv: ExplorerServer;
   beforeAll(async () => {
     seed();
-    srv = await startExplorerServer({ paths, store, config: {} as CodeplumbConfig, writeStateFile: false });
+    srv = await startExplorerServer({ paths, store, config: {} as CodePlumbConfig, writeStateFile: false });
   });
   afterAll(async () => {
     await srv.close();
@@ -306,8 +306,8 @@ describe("views and groups", () => {
   let vStore: Store;
   let vDir: string;
   let vFixture: string;
-  let vPaths: CodeplumbPaths;
-  const vctx = (config: CodeplumbConfig = {} as CodeplumbConfig): ApiContext => ({
+  let vPaths: CodePlumbPaths;
+  const vctx = (config: CodePlumbConfig = {} as CodePlumbConfig): ApiContext => ({
     store: vStore,
     paths: vPaths,
     config,
@@ -351,7 +351,7 @@ describe("views and groups", () => {
       dataDir: join(vDir, "data"),
       dbPath: join(vFixture, "codeplumb.db"),
       repo: REPO,
-    } as CodeplumbPaths;
+    } as CodePlumbPaths;
   });
   afterAll(() => {
     vStore.close();
@@ -438,7 +438,7 @@ describe("views and groups", () => {
         const srv = await startExplorerServer({
           paths: vPaths,
           store: vStore,
-          config: {} as CodeplumbConfig,
+          config: {} as CodePlumbConfig,
           writeStateFile: false,
         });
         const get = async () =>
@@ -481,7 +481,7 @@ describe("views and groups", () => {
       const srv = await startExplorerServer({
         paths: vPaths,
         store: vStore,
-        config: {} as CodeplumbConfig,
+        config: {} as CodePlumbConfig,
         writeStateFile: false,
       });
       const file = join(vPaths.dataDir, "last-view.json");
@@ -589,10 +589,10 @@ describe("views and groups", () => {
   describe("the publish routes", () => {
     let fake: FakeServer | undefined;
     let url = "";
-    const config = (url: string): CodeplumbConfig =>
+    const config = (url: string): CodePlumbConfig =>
       ({
         team: { server: url, org: "acme", upload: { descriptions: true, working: false } },
-      }) as unknown as CodeplumbConfig;
+      }) as unknown as CodePlumbConfig;
     const run = (method: "POST" | "DELETE", kind: "views" | "groups", id: string) =>
       teamPublish(vctx(config(url)), method, `/api/team/${kind}/${encodeURIComponent(id)}/publish`);
     const refused = async (p: Promise<unknown>) => {

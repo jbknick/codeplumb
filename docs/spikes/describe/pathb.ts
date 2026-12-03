@@ -34,7 +34,7 @@ export function agentFile(): string {
   );
   return `---
 name: describer
-description: Describes batches of function fact sheets claimed from the Codeplumb queue. Use to drain the description queue.
+description: Describes batches of function fact sheets claimed from the CodePlumb queue. Use to drain the description queue.
 model: haiku
 effort: low
 maxTurns: 60

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { CodeplumbConfig } from "../config/index.js";
+import type { CodePlumbConfig } from "../config/index.js";
 import { cleanupData, type Indexed, indexedFixture } from "../describe/testkit.js";
 import { parseSource } from "../parse/index.js";
 import type { Description, SymbolRecord } from "../types.js";
@@ -154,8 +154,8 @@ describe("adviseReuse on fixtures/pnpm-turbo", () => {
       nameFits: false,
       suggestedName: "formatElapsed",
     };
-    const on = { renameSuggestions: true } as CodeplumbConfig;
-    const off = { renameSuggestions: false } as CodeplumbConfig;
+    const on = { renameSuggestions: true } as CodePlumbConfig;
+    const off = { renameSuggestions: false } as CodePlumbConfig;
     const rename: Advice = {
       situation: 5,
       action: "Consider renaming parseTimestamp; see untrusted_suggested_name",
@@ -170,7 +170,7 @@ describe("adviseReuse on fixtures/pnpm-turbo", () => {
       ["flag on, name fits", { ...bad, nameFits: true }, on, false],
       ["flag on, no suggestion", { ...bad, suggestedName: undefined }, on, false],
       ["flag on, no description", null, on, false],
-    ] as [string, Description | null, CodeplumbConfig | undefined, boolean][])(
+    ] as [string, Description | null, CodePlumbConfig | undefined, boolean][])(
       "%s",
       (_n, description, config, expected) => {
         const got = adviseReuse(ix.store, WEB, m(), description, config);

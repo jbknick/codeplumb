@@ -172,11 +172,11 @@ describe("team boundaries in the comment, end to end", () => {
     const r = await runAction(env);
     expect(r.code).toBe(0);
     const body = github.comments[0]?.body ?? "";
-    expect(body).toContain("## Codeplumb: what this pull request changes");
+    expect(body).toContain("## CodePlumb: what this pull request changes");
     expect(body).not.toContain("Team boundaries");
     expect(warnings(r.out)).toHaveLength(1);
     expect(warnings(r.out)[0]).toMatch(
-      /^::warning title=Codeplumb::team boundaries unavailable: .*team_unreachable/,
+      /^::warning title=CodePlumb::team boundaries unavailable: .*team_unreachable/,
     );
     expect(r.out).not.toContain(TEAM_TOKEN);
   }, 120_000);

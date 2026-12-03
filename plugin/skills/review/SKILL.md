@@ -5,7 +5,7 @@ disable-model-invocation: true
 argument-hint: <base>...<head> | --pr <n>
 ---
 
-Review `$ARGUMENTS` with the Codeplumb blast radius. Read only: never edit, commit, push or post anything (no GitHub comments).
+Review `$ARGUMENTS` with the CodePlumb blast radius. Read only: never edit, commit, push or post anything (no GitHub comments).
 
 1. If `$ARGUMENTS` is empty, ask for a range (`main...HEAD`) or a pull request (`--pr 42`) and stop.
 2. Run `CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/bin/codeplumb" review $ARGUMENTS --json` in the repository root. It prints the symbol diff (`changes`, `files`, `importChanges`, `mergeBase`) and `impact` (`risk`, `callersByHop`, `crossings`, `notes`, and `consumers`: per changed symbol or file, `direct` (directly affected, with `uses`) and `potential` (potentially affected, with `via`)).

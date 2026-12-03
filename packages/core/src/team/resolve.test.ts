@@ -2,17 +2,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { CodeplumbConfig } from "../config/index.js";
-import type { CodeplumbPaths } from "../paths/index.js";
+import type { CodePlumbConfig } from "../config/index.js";
+import type { CodePlumbPaths } from "../paths/index.js";
 import { writeCredential } from "./credentials.js";
 import { resolveTeamTarget } from "./resolve.js";
 
-const paths = { repo: "acme/storefront" } as CodeplumbPaths;
+const paths = { repo: "acme/storefront" } as CodePlumbPaths;
 const block = { server: "https://block.example.com", org: "block-org" };
-const configWith = (team?: Partial<typeof block>): CodeplumbConfig =>
+const configWith = (team?: Partial<typeof block>): CodePlumbConfig =>
   (team === undefined
     ? {}
-    : { team: { ...team, upload: { descriptions: true, working: false } } }) as unknown as CodeplumbConfig;
+    : { team: { ...team, upload: { descriptions: true, working: false } } }) as unknown as CodePlumbConfig;
 
 let tmp: string;
 let credentials: string;

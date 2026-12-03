@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import type { CodeplumbPaths } from "@codeplumb/core";
+import type { CodePlumbPaths } from "@codeplumb/core";
 import { type ExplorerState, findRunningExplorer } from "./state.js";
 
 /** How long to wait for a freshly spawned explorer; `codeplumb_open_view`'s contract is a URL within 3 s. */
@@ -16,7 +16,7 @@ export const IDLE_TIMEOUT_MINUTES = 30;
  * repository). `exited` resolves when the child ends, so the caller can stop waiting.
  */
 function spawnExplorer(
-  paths: CodeplumbPaths,
+  paths: CodePlumbPaths,
   cli: string,
   env: NodeJS.ProcessEnv,
 ): { exited: Promise<number | null> } {
@@ -62,7 +62,7 @@ export type EnsureResult =
  * explorer that accepts connections but never answers cannot hold the caller longer).
  */
 export async function ensureExplorer(opts: {
-  paths: CodeplumbPaths;
+  paths: CodePlumbPaths;
   cli: string | undefined;
   env: NodeJS.ProcessEnv;
   timeoutMs?: number;
@@ -87,7 +87,7 @@ export async function ensureExplorer(opts: {
 }
 
 async function ensureExplorerUnbounded(
-  opts: { paths: CodeplumbPaths; cli: string | undefined; env: NodeJS.ProcessEnv },
+  opts: { paths: CodePlumbPaths; cli: string | undefined; env: NodeJS.ProcessEnv },
   timeoutMs: number,
 ): Promise<EnsureResult> {
   const { paths, env } = opts;

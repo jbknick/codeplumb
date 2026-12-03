@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import {
   buildChangeSet,
-  CodeplumbError,
+  CodePlumbError,
   collisions,
   loadConfig,
   openStore,
@@ -64,7 +64,7 @@ export async function teamCollisions(
       ...(ctx.now === undefined ? {} : { now: ctx.now }),
     });
     if (pulled.status === "failed" || pulled.status === "skipped") {
-      throw new CodeplumbError(
+      throw new CodePlumbError(
         "team_unreachable",
         pulled.error ?? "The team server could not be asked for the open change sets.",
       );
@@ -102,7 +102,7 @@ export async function teamCollisions(
     }
     return EXIT_OK;
   } catch (err) {
-    const text = err instanceof CodeplumbError ? `${err.code}: ${err.message}` : (err as Error).message;
+    const text = err instanceof CodePlumbError ? `${err.code}: ${err.message}` : (err as Error).message;
     ctx.err(`${oneLine(text).split(target.token).join("***")}\n`);
     return EXIT_ERROR;
   }

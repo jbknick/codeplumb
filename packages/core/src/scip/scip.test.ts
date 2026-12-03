@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadConfig, saveProjectConfig } from "../config/index.js";
 import { dumpGraph, indexRepo } from "../indexer.js";
-import { type CodeplumbPaths, ensureDataDir, resolvePaths } from "../paths/index.js";
+import { type CodePlumbPaths, ensureDataDir, resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
 import type { EdgeRecord } from "../types.js";
 import { SCIP_EDGE_KINDS } from "./index.js";
@@ -53,9 +53,9 @@ const touch = (file: string, ms: number): void => {
  */
 async function setup(): Promise<{
   fx: MaterializedFixture;
-  paths: CodeplumbPaths;
+  paths: CodePlumbPaths;
   scip: string;
-  fresh: () => CodeplumbPaths;
+  fresh: () => CodePlumbPaths;
 }> {
   const fx = await materializeFixture("pnpm-turbo");
   fixtures.push(fx);
@@ -64,7 +64,7 @@ async function setup(): Promise<{
   const scip = join(data, "pnpm-turbo.scip");
   copyFileSync(scipFixture, scip);
   touch(scip, HOUR);
-  const fresh = (): CodeplumbPaths => {
+  const fresh = (): CodePlumbPaths => {
     const d = mkdtempSync(join(tmpdir(), "codeplumb-data-"));
     dataDirs.push(d);
     return resolvePaths(fx.dir, { HOME: join(d, "home"), CLAUDE_PLUGIN_DATA: d });
@@ -72,7 +72,7 @@ async function setup(): Promise<{
   return { fx, paths: fresh(), scip, fresh };
 }
 
-function dump(paths: CodeplumbPaths): ReturnType<typeof dumpGraph> {
+function dump(paths: CodePlumbPaths): ReturnType<typeof dumpGraph> {
   const s = openStore(paths.dbPath);
   try {
     return dumpGraph(s);
@@ -85,7 +85,7 @@ const edgesOf = (d: ReturnType<typeof dumpGraph>): EdgeRecord[] => d.edges as Ed
 const inferredKinds = (e: EdgeRecord): boolean => SCIP_EDGE_KINDS.includes(e.kind);
 const short = (id: string): string => id.replace("sym:pnpm-turbo:", "").replace("file:pnpm-turbo:", "file ");
 const triple = (e: EdgeRecord): string => `${e.kind} ${short(e.src)} -> ${short(e.dst)}`;
-const scipTriples = (paths: CodeplumbPaths): string[] =>
+const scipTriples = (paths: CodePlumbPaths): string[] =>
   edgesOf(dump(paths))
     .filter((e) => e.source === "scip")
     .map(triple)
@@ -95,7 +95,7 @@ describe("precise mode on the pnpm-turbo fixture", () => {
   it("reports what it read and writes exactly these edges, with source scip", async () => {
     const { paths, scip } = await setup();
     const r = await indexRepo(paths, { layer: "main", scip });
-    // 23 documents in the index, one of them (routeTree.gen.ts) a file Codeplumb does not index.
+    // 23 documents in the index, one of them (routeTree.gen.ts) a file CodePlumb does not index.
     expect(r.scip).toEqual({ documents: 22, edges: 12, unmapped: 262, otherRefs: 29, stale: 0 });
     // Every edge of the index: a call needs a `(` after the name, a render a `<` before it; a read of a value
     // (the table `posts`, the `Route` const) and an import make none, and a call at the top of a file comes from the file.

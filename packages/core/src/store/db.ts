@@ -14,7 +14,7 @@ import { SCHEMA } from "./schema.js";
  */
 export const SCHEMA_VERSION = 27;
 
-/** The store was built by a different version of Codeplumb (older, or newer) than this one. */
+/** The store was built by a different version of CodePlumb (older, or newer) than this one. */
 export class StaleStoreError extends Error {
   constructor(
     readonly found: number,
@@ -22,7 +22,7 @@ export class StaleStoreError extends Error {
     readonly dbPath: string,
   ) {
     super(
-      `The index at ${dbPath} was built by a different version of Codeplumb (schema ${found}, now ${expected}); a non-hook command rebuilds it`,
+      `The index at ${dbPath} was built by a different version of CodePlumb (schema ${found}, now ${expected}); a non-hook command rebuilds it`,
     );
     this.name = "StaleStoreError";
   }
@@ -81,7 +81,7 @@ function initOrCheck(db: Database.Database, dbPath: string, vec: boolean): void 
 
 /**
  * Opens (creating) the store at `dbPath` and attaches the overlay (`overlay.db`, see `overlay.ts`) as `overlay`.
- * The overlay defaults to `overlay.db` beside `dbPath`; callers that have `CodeplumbPaths` pass `paths.overlayPath`.
+ * The overlay defaults to `overlay.db` beside `dbPath`; callers that have `CodePlumbPaths` pass `paths.overlayPath`.
  * `repo` is the repo the caller works in (`paths.repo`): `store.repo()` answers it, which a store of several repos
  * cannot know on its own.
  */

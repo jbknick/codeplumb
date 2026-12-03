@@ -48,7 +48,7 @@ export function defaultViewId(cache: TeamCache | undefined): string | undefined 
   return readTeamViews(cache).some((v) => v.id === id) ? id : undefined;
 }
 
-// ---- writers: the server decides who may publish; a refusal comes back as the client's `CodeplumbError`
+// ---- writers: the server decides who may publish; a refusal comes back as the client's `CodePlumbError`
 
 /** The four write calls of the team client (the team client has them); a structural type keeps this file free of the client. */
 export interface TeamViewsWriter {

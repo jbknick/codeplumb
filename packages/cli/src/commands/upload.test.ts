@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import {
   buildMainSnapshot,
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   dumpGraph,
   indexRepo,
   openStore,
@@ -59,7 +59,7 @@ const repoRoot = join(here, "../../../..");
 
 let fx: UploadFixture;
 let data: string;
-let paths: CodeplumbPaths;
+let paths: CodePlumbPaths;
 let store: Store;
 let headSha: string;
 let prHeadSha: string;
@@ -137,7 +137,7 @@ async function upload(
     intercept?: Intercept;
     statusMs?: number;
     buildMs?: number;
-    paths?: CodeplumbPaths;
+    paths?: CodePlumbPaths;
     /** Where the clock starts, in ms since the epoch; it sets `updated_at` of a branch change set. */
     clockStart?: number;
   } = {},
@@ -223,7 +223,7 @@ describe("codeplumb upload: the main snapshot", () => {
     const run = await upload({});
     const begin = run.calls.find((c) => c.method === "POST");
     expect(begin?.url).toBe(`${fake.url}/v1/repos/fixture%2Fpnpm-turbo/uploads`);
-    expect(begin?.headers["X-Codeplumb-Target"]).toBe("main");
+    expect(begin?.headers["X-CodePlumb-Target"]).toBe("main");
     expect(begin?.body).toBe(
       serialiseBody("main", {
         kind: "main",
@@ -237,7 +237,7 @@ describe("codeplumb upload: the main snapshot", () => {
         },
       }),
     );
-    expect(run.calls.every((c) => c.headers["X-Codeplumb-Org"] === undefined)).toBe(true);
+    expect(run.calls.every((c) => c.headers["X-CodePlumb-Org"] === undefined)).toBe(true);
     expect(run.calls.every((c) => c.headers.Authorization === `Bearer ${CI_TOKEN}`)).toBe(true);
     expect(run.calls.filter((c) => c.method === "PUT").length).toBeGreaterThan(0);
   });
@@ -248,7 +248,7 @@ describe("codeplumb upload: the main snapshot", () => {
     expect(run.code).toBe(1);
     expect(run.err).toMatch(/^team_forbidden: /);
     expect(run.calls.length).toBeGreaterThan(0);
-    expect(run.calls.every((c) => c.headers["X-Codeplumb-Org"] === "acme")).toBe(true);
+    expect(run.calls.every((c) => c.headers["X-CodePlumb-Org"] === "acme")).toBe(true);
   });
 
   it("splits the records into several parts when the server's limits are small", async () => {
@@ -262,7 +262,7 @@ describe("codeplumb upload: the main snapshot", () => {
     expect(run.code).toBe(0);
     const puts = run.calls.filter((c) => c.method === "PUT");
     expect(puts.length).toBeGreaterThan(3);
-    expect(new Set(puts.map((c) => c.headers["X-Codeplumb-Part-Count"])).size).toBe(1);
+    expect(new Set(puts.map((c) => c.headers["X-CodePlumb-Part-Count"])).size).toBe(1);
     expect(puts.every((c) => c.headers["Content-Encoding"] === "gzip")).toBe(true);
     expect(puts.every((c) => c.headers["Content-Type"] === "application/x-ndjson")).toBe(true);
   });
@@ -558,7 +558,7 @@ describe("codeplumb upload --pr", () => {
     });
     expect(stored?.nodes.length).toBeGreaterThan(0);
     const begin = run.calls.find((c) => c.method === "POST");
-    expect(begin?.headers["X-Codeplumb-Target"]).toBe("cs%3Apr%3Afixture%2Fpnpm-turbo%231");
+    expect(begin?.headers["X-CodePlumb-Target"]).toBe("cs%3Apr%3Afixture%2Fpnpm-turbo%231");
   });
 
   it("reads the owner, branches, title and creation time from the environment", async () => {
@@ -1006,7 +1006,7 @@ describe("codeplumb upload --branch", () => {
     });
     expect(stored?.nodes.length).toBeGreaterThan(0);
     const begin = run.calls.find((c) => c.method === "POST");
-    expect(begin?.headers["X-Codeplumb-Target"]).toBe(encodeURIComponent(BRANCH_ID));
+    expect(begin?.headers["X-CodePlumb-Target"]).toBe(encodeURIComponent(BRANCH_ID));
   });
 
   it("never carries a pr or a title", async () => {
@@ -1377,7 +1377,7 @@ function printedBySentCalls(calls: Call[]): string {
     .filter((c) => c.method === "PUT" && c.raw !== undefined)
     .map((c) => ({
       n: Number(c.url.split("/").pop()),
-      count: Number(c.headers["X-Codeplumb-Part-Count"]),
+      count: Number(c.headers["X-CodePlumb-Part-Count"]),
       raw: c.raw,
     }))
     .sort((a, b) => a.n - b.n);
@@ -1577,7 +1577,7 @@ describe("codeplumb upload --dry-run", () => {
 
   describe("--descriptions", () => {
     let dataDir: string;
-    let descPaths: CodeplumbPaths;
+    let descPaths: CodePlumbPaths;
     const keyOf = (i: number): string => `${i.toString(16).padStart(32, "0")}:p1`;
     const writeConfig = (descriptions: boolean): void => {
       mkdirSync(dirname(descPaths.configPath), { recursive: true });

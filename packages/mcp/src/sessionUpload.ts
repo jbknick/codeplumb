@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
   buildChangeSet,
-  type CodeplumbConfig,
-  type CodeplumbPaths,
+  type CodePlumbConfig,
+  type CodePlumbPaths,
   changeSetRecords,
   currentBranch,
   defaultBranch,
@@ -51,7 +51,7 @@ const realTimer: SetTimer = (fn, ms) => {
 };
 
 export interface SessionUploaderOptions {
-  paths: CodeplumbPaths;
+  paths: CodePlumbPaths;
   log: Logger;
   /** Default `process.env`. Settings, the credentials file and the data dir come from it. */
   env?: NodeJS.ProcessEnv;
@@ -82,7 +82,7 @@ export interface SessionUploader {
 }
 
 interface Target {
-  config: CodeplumbConfig;
+  config: CodePlumbConfig;
   server: string;
   org: string;
   token: string;

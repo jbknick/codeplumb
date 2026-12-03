@@ -102,7 +102,7 @@ Four small Go modules (#368), each a repo of its own with a committed `.codeplum
 ## overlay-groups
 One package, `@demo/shop`, for the group boundary warnings (#289).
 - `src/orders/invoice.ts` (`totalDue`), `src/catalog/price.ts` (`formatPrice`) and `src/catalog/cart.ts` (`cartTotal`, which imports and calls `totalDue`).
-- `groups.json` is test data, not read by Codeplumb: group `orders` (`src/orders/**`, `mayUse: []`) and group `catalog` (`src/catalog/**`, `mayUse: ["orders"]`). `cart.ts` uses orders, which catalog lists, so it is not a crossing.
+- `groups.json` is test data, not read by CodePlumb: group `orders` (`src/orders/**`, `mayUse: []`) and group `catalog` (`src/catalog/**`, `mayUse: ["orders"]`). `cart.ts` uses orders, which catalog lists, so it is not a crossing.
 - `invoice.edited.txt` is the edit the tests apply to `src/orders/invoice.ts`: it imports and calls `formatPrice`, which Orders does not list.
 
 ## deep-radius

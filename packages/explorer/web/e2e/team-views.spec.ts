@@ -69,9 +69,9 @@ function makeRepo(name: string): { repo: string; env: NodeJS.ProcessEnv } {
     CLAUDE_PLUGIN_DATA: join(tmp, `${name}-data`),
     CODEPLUMB_CREDENTIALS_FILE: join(tmp, `${name}-credentials.json`),
     GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_AUTHOR_NAME: "Codeplumb Test",
+    GIT_AUTHOR_NAME: "CodePlumb Test",
     GIT_AUTHOR_EMAIL: "test@example.com",
-    GIT_COMMITTER_NAME: "Codeplumb Test",
+    GIT_COMMITTER_NAME: "CodePlumb Test",
     GIT_COMMITTER_EMAIL: "test@example.com",
   };
   // No team variable of the machine running the test reaches the explorer.

@@ -93,9 +93,9 @@ const median = (xs: number[]) => {
 const gitEnv = {
   ...process.env,
   GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_AUTHOR_NAME: "Codeplumb Bench",
+  GIT_AUTHOR_NAME: "CodePlumb Bench",
   GIT_AUTHOR_EMAIL: "bench@example.invalid",
-  GIT_COMMITTER_NAME: "Codeplumb Bench",
+  GIT_COMMITTER_NAME: "CodePlumb Bench",
   GIT_COMMITTER_EMAIL: "bench@example.invalid",
 };
 const statusHash = (repo: string) =>

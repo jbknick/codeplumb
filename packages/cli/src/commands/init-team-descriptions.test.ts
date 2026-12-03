@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   contentKey,
   FUNCTION_LIKE_KINDS,
   indexRepo,
@@ -32,7 +32,7 @@ let keys: string[];
 let fake: FakeServer;
 let runs = 0;
 
-const pathsFor = (name: string): CodeplumbPaths => {
+const pathsFor = (name: string): CodePlumbPaths => {
   const data = join(base, name);
   mkdirSync(join(data, "home"), { recursive: true });
   return resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
@@ -92,7 +92,7 @@ const env = (server: string): NodeJS.ProcessEnv => ({
   CODEPLUMB_CREDENTIALS_FILE: join(base, "none.json"),
 });
 
-function rows(paths: CodeplumbPaths, sql: string): string[] {
+function rows(paths: CodePlumbPaths, sql: string): string[] {
   const store = openStore(paths.dbPath);
   try {
     return (store.db.prepare(sql).all() as { content_key: string }[]).map((r) => r.content_key);

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { indexRepo } from "../indexer.js";
-import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
+import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
 import { syncBacklog } from "./backlog.js";
 
@@ -58,7 +58,7 @@ function goRepo(packages: number, perPackage: number, funcs: number): Record<str
   return files;
 }
 
-async function indexed(files: Record<string, string>): Promise<CodeplumbPaths> {
+async function indexed(files: Record<string, string>): Promise<CodePlumbPaths> {
   const fx = await materializeFiles(files, "synthetic");
   cleanups.push(fx.cleanup);
   const data = mkdtempSync(join(tmpdir(), "codeplumb-data-"));

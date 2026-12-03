@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { contentKey } from "./describe/factsheet.js";
 import { dumpGraph, indexRepo } from "./indexer.js";
 import { setLabel } from "./overlay/repo.js";
-import { type CodeplumbPaths, resolvePaths } from "./paths/index.js";
+import { type CodePlumbPaths, resolvePaths } from "./paths/index.js";
 import { openStore } from "./store/index.js";
 
 // The helper lives outside tsconfig rootDir (src), so load it dynamically by path.
@@ -44,7 +44,7 @@ async function setup() {
 }
 
 type Dump = ReturnType<typeof dumpGraph>;
-function dump(paths: CodeplumbPaths): Dump {
+function dump(paths: CodePlumbPaths): Dump {
   const s = openStore(paths.dbPath, { repo: paths.repo });
   try {
     return dumpGraph(s);

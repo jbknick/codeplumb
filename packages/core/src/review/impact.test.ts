@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { indexRepo } from "../indexer.js";
-import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
+import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
 import { reviewDiff, type SymbolChange } from "./diff.js";
 import { computeImpact, formatImpact, MAX_IMPACT_NODES, modifiedChanges, reviewImpact } from "./impact.js";
@@ -51,7 +51,7 @@ async function setup(prepare?: (fx: MaterializedFixture) => void) {
   }
   const data = mkdtempSync(join(tmpdir(), "codeplumb-impact-data-"));
   dataDirs.push(data);
-  const paths: CodeplumbPaths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
+  const paths: CodePlumbPaths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });
   const store = openStore(paths.dbPath);
   stores.push(store);
@@ -274,7 +274,7 @@ describe("text summary of the reachable tier and hubs", () => {
     fixtures.push(fx);
     const data = mkdtempSync(join(tmpdir(), "codeplumb-impact-data-"));
     dataDirs.push(data);
-    const paths: CodeplumbPaths = resolvePaths(fx.dir, {
+    const paths: CodePlumbPaths = resolvePaths(fx.dir, {
       HOME: join(data, "home"),
       CLAUDE_PLUGIN_DATA: data,
     });

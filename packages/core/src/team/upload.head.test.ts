@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { rebuildIndex } from "../heal/index.js";
-import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
+import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { restrictScipEdges, type ScipResult } from "../scip/index.js";
 import { openStore } from "../store/index.js";
 import type { EdgeRecord } from "../types.js";
@@ -43,7 +43,7 @@ const dataDir = (): { dir: string; env: NodeJS.ProcessEnv } => {
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   return { dir, env: { HOME: join(dir, "home"), CLAUDE_PLUGIN_DATA: dir } };
 };
-const upload = async (): Promise<{ fx: Fixture; paths: CodeplumbPaths }> => {
+const upload = async (): Promise<{ fx: Fixture; paths: CodePlumbPaths }> => {
   const fx = await materializeUploadFixture("pnpm-turbo", {
     dirName: "pnpm-turbo",
     origin: "https://github.com/fixture/pnpm-turbo.git",
@@ -51,7 +51,7 @@ const upload = async (): Promise<{ fx: Fixture; paths: CodeplumbPaths }> => {
   cleanups.push(() => fx.cleanup());
   return { fx, paths: resolvePaths(fx.dir, dataDir().env) };
 };
-const body = async (paths: CodeplumbPaths): Promise<string> =>
+const body = async (paths: CodePlumbPaths): Promise<string> =>
   JSON.stringify((await buildMainSnapshotOfHead(paths)).snapshot);
 
 describe("a main snapshot of a multi-repo workspace", () => {

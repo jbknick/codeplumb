@@ -248,7 +248,7 @@ describe("auth, headers and validation", () => {
     { repo: REPO, id: "5f3a9c1e7b2d4a60918c3e7d", n: "1" },
   ]);
 
-  it("answers 400 to a user token without X-Codeplumb-Org on every route but whoami", async () => {
+  it("answers 400 to a user token without X-CodePlumb-Org on every route but whoami", async () => {
     for (const [name, def, params] of concrete) {
       const r = await call(def, params, { token: USER });
       if (name === "whoami") {
@@ -281,7 +281,7 @@ describe("auth, headers and validation", () => {
     expect((await call(ROUTES.pull, {}, {}, "?repo=other%2Frepo")).status).toBe(403);
   });
 
-  it("ignores X-Codeplumb-Org for a CI token", async () => {
+  it("ignores X-CodePlumb-Org for a CI token", async () => {
     expect((await call(ROUTES.whoami, {}, { org: "anything" })).status).toBe(200);
   });
 
@@ -536,7 +536,7 @@ describe("uploads in parts", () => {
     expect(r.status).toBe(400);
   });
 
-  it("checks X-Codeplumb-Part-Count and the part number", async () => {
+  it("checks X-CodePlumb-Part-Count and the part number", async () => {
     const snap = snapshot();
     const started = await begin({ kind: "main", sha: SHA, counts: countsOf(snap) });
     const id = (started.json as { upload_id: string }).upload_id;

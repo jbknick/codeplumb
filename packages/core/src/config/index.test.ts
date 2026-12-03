@@ -2,11 +2,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CodeplumbPaths } from "../paths/index.js";
-import { BUILTIN_EXCLUDES, CodeplumbConfigSchema, loadConfig, saveProjectConfig } from "./index.js";
+import type { CodePlumbPaths } from "../paths/index.js";
+import { BUILTIN_EXCLUDES, CodePlumbConfigSchema, loadConfig, saveProjectConfig } from "./index.js";
 
 let tmp: string;
-let p: CodeplumbPaths;
+let p: CodePlumbPaths;
 
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-config-"));
@@ -84,7 +84,7 @@ test("defaults match spec section 5", () => {
       },
     }
   `);
-  expect(CodeplumbConfigSchema.safeParse(loadConfig(p)).success).toBe(true);
+  expect(CodePlumbConfigSchema.safeParse(loadConfig(p)).success).toBe(true);
 });
 
 test("layers merge: objects merge, arrays replace", () => {

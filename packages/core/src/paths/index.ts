@@ -21,7 +21,7 @@ export interface WorkspaceInfo {
   repos: { name: string; root: string }[];
 }
 
-export interface CodeplumbPaths {
+export interface CodePlumbPaths {
   /** The work tree root of the repo the command runs in (the other repos of a workspace are in `workspace.repos`). */
   root: string;
   /** The repo name carried in every stable id (`repoName`, spec section 6); the same on every machine. */
@@ -92,7 +92,7 @@ export function resolvePaths(
   cwd: string,
   env: NodeJS.ProcessEnv = process.env,
   opts: ResolveOptions = {},
-): CodeplumbPaths {
+): CodePlumbPaths {
   const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
     cwd,
     encoding: "utf8",
@@ -149,7 +149,7 @@ export function resolvePaths(
  * The paths of another repo of the same workspace: the same data dir, with that repo's root, name and worktree hash.
  * Throws when the workspace does not list `repo`.
  */
-export function pathsForRepo(paths: CodeplumbPaths, repo: string): CodeplumbPaths {
+export function pathsForRepo(paths: CodePlumbPaths, repo: string): CodePlumbPaths {
   if (repo === paths.repo) return paths;
   const member = paths.workspace.repos.find((r) => r.name === repo);
   if (!member) throw new Error(`the workspace has no repo named ${repo}`);
@@ -162,7 +162,7 @@ export function pathsForRepo(paths: CodeplumbPaths, repo: string): CodeplumbPath
 }
 
 /** The repo of the workspace whose work tree holds `file` (an absolute path, or one relative to `paths.root`). */
-export function repoOfPath(paths: CodeplumbPaths, file: string): CodeplumbPaths | undefined {
+export function repoOfPath(paths: CodePlumbPaths, file: string): CodePlumbPaths | undefined {
   let real: string;
   try {
     real = fs.realpathSync(path.isAbsolute(file) ? file : path.join(paths.root, file));
@@ -179,7 +179,7 @@ export function repoOfPath(paths: CodeplumbPaths, file: string): CodeplumbPaths 
 }
 
 /** mkdir -p the data dir and its subdirs with mode 0700. */
-export function ensureDataDir(p: CodeplumbPaths): void {
+export function ensureDataDir(p: CodePlumbPaths): void {
   for (const dir of [p.dataDir, p.catalogDir, p.logsDir]) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     fs.chmodSync(dir, 0o700);

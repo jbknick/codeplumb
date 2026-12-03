@@ -65,7 +65,7 @@ describe("PostToolUse with a recipe regex that backtracks catastrophically", () 
     expect(out).toBeUndefined();
     expect(ms).toBeLessThan(1500);
     expect(lines.filter((l) => l.includes("recipe rule bad skipped"))).toEqual([
-      "Codeplumb: recipe rule bad skipped: regex exceeded 100 ms\n",
+      "CodePlumb: recipe rule bad skipped: regex exceeded 100 ms\n",
     ]);
   });
 });

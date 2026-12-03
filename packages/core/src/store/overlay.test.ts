@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { dismiss, findDuplicates } from "../dup/engine.js";
 import { indexRepo } from "../indexer.js";
-import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
+import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { openStore, resetStaleStore, type Store } from "./index.js";
 
 interface MaterializedFixture {
@@ -24,7 +24,7 @@ afterEach(async () => {
   for (const f of fixtures.splice(0)) await f.cleanup();
 });
 
-async function setup(): Promise<CodeplumbPaths> {
+async function setup(): Promise<CodePlumbPaths> {
   const fx = await materializeFixture("pnpm-turbo");
   fixtures.push(fx);
   const data = mkdtempSync(join(tmpdir(), "codeplumb-overlay-"));
@@ -35,11 +35,11 @@ async function setup(): Promise<CodeplumbPaths> {
 }
 
 const sha = (f: string): string => createHash("sha256").update(readFileSync(f)).digest("hex");
-const open = (paths: CodeplumbPaths): Store =>
+const open = (paths: CodePlumbPaths): Store =>
   openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
 
 /** The rebuild of a store from another version (spec section 9): drop the version, then `resetStaleStore`. */
-function rebuild(paths: CodeplumbPaths): void {
+function rebuild(paths: CodePlumbPaths): void {
   const s = open(paths);
   s.setMeta("schema_version", "1");
   s.close();

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   openStore,
   resetTeamProtocolCache,
   resolvePaths,
@@ -39,10 +39,10 @@ const repoRoot = join(here, "../../../..");
 let fx: UploadFixture;
 let data: string;
 let home: string;
-let paths: CodeplumbPaths;
+let paths: CodePlumbPaths;
 let fake: FakeServer;
 
-function seedDescriptions(p: CodeplumbPaths): void {
+function seedDescriptions(p: CodePlumbPaths): void {
   const store = openStore(p.dbPath);
   try {
     storeDescriptions(store, [

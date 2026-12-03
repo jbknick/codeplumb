@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import {
-  type CodeplumbPaths,
+  type CodePlumbPaths,
   heal,
   openStore,
   refreshWorking,
@@ -83,7 +83,7 @@ interface Seen {
 
 let fx: MaterializedFixture;
 let data: string;
-let paths: CodeplumbPaths;
+let paths: CodePlumbPaths;
 let env: NodeJS.ProcessEnv;
 let fake: FakeServer | undefined;
 let seen: Seen[];
@@ -134,7 +134,7 @@ const makeUploader = (o: Partial<Parameters<typeof createSessionUploader>[0]> = 
   return uploader;
 };
 
-function openStoreFor(p: CodeplumbPaths) {
+function openStoreFor(p: CodePlumbPaths) {
   return openStore(p.dbPath, { overlayPath: p.overlayPath, repo: p.repo });
 }
 

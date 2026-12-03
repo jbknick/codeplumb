@@ -15,8 +15,8 @@ import {
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import path from "node:path";
 import {
-  type CodeplumbConfig,
-  type CodeplumbPaths,
+  type CodePlumbConfig,
+  type CodePlumbPaths,
   cachedEmbedder,
   type Embedder,
   loadConfig,
@@ -52,14 +52,14 @@ export {
 } from "./state.js";
 
 export interface ExplorerServerOptions {
-  paths: CodeplumbPaths;
+  paths: CodePlumbPaths;
   /** Port to bind on 127.0.0.1; 0 (default) lets the OS pick. */
   port?: number;
   /** Directory holding the Vite build. Default: none (a placeholder page is served). */
   staticDir?: string;
   /** Inject a store (tests); otherwise `paths.dbPath` is opened and closed with the server. */
   store?: Store;
-  config?: CodeplumbConfig;
+  config?: CodePlumbConfig;
   /** Default: the embedding model if it is already cached. Tests pass a fake or `async () => undefined`. */
   getEmbedder?: () => Promise<Embedder | undefined>;
   /** Write `<dataDir>/explorer.json` (default true). */
@@ -169,7 +169,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(data);
 }
 
-const PLACEHOLDER = `<!doctype html><meta charset="utf-8"><title>Codeplumb</title><body style="font-family:system-ui;padding:2rem"><h1>Codeplumb</h1><p>The explorer UI is not built yet. The JSON API is available under <code>/api/</code>.</p>`;
+const PLACEHOLDER = `<!doctype html><meta charset="utf-8"><title>CodePlumb</title><body style="font-family:system-ui;padding:2rem"><h1>CodePlumb</h1><p>The explorer UI is not built yet. The JSON API is available under <code>/api/</code>.</p>`;
 
 function serveStatic(res: ServerResponse, staticDir: string | undefined, pathname: string): void {
   const respondPlaceholder = () => {
