@@ -2,6 +2,10 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.7.0 - 2026-12-03
+
+- The Action uploads the collisions it computed with the pull request's change set (protocol 4) (#475)
+
 ## 0.6.0 - 2026-12-03
 
 - Stop hook: one line counts the other open changes that touch what the agent edited (#469)
