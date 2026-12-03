@@ -2,6 +2,14 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.8.0 - 2026-12-03
+
+- Public marketplace codeplumb: install from GitHub, pinned to the release zip (#484)
+- Installed plugin installs its native dependencies into the plugin data dir (#483)
+- Every release carries a deterministic plugin zip with its .sha256 (#482)
+- CodePlumb casing everywhere; docs show api.codeplumb.dev as the team server (#481)
+- Rename gantry to Codeplumb everywhere (#480)
+
 ## 0.7.0 - 2026-12-03
 
 - README Status: M9 done, rows for M8, M14, M15 and M18 to M20 (#476)
