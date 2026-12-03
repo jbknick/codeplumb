@@ -2,6 +2,23 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.6.0 - 2026-12-03
+
+- Stop hook: one line counts the other open changes that touch what the agent edited (#469)
+- Team layer: active agent sessions as their own filter, each with how long ago it last updated (#472)
+- Land first: a collision says which of the two changes should land first (#471)
+- Own collisions: two of one person's changes collide and are marked as their own (#470)
+- gantry_changes and gantry changes: which open changes touch a file, a function or a pull request (#468)
+- Team layer: colliding open changes get a tier badge, a Collisions list and map pins (#467)
+- Pull request comment: one line counts the other open changes that touch the same code (#466)
+- Session change sets: an agent session's uncommitted work uploads when team.upload.working is on (#465)
+- Collisions: two open change sets that overlap are reported with a tier, computed locally (#464)
+- Boundary check: a team can make crossing a team boundary a required check (#463)
+- Upload pushed branches as in-progress change sets (#462)
+- Team layer e2e: write light and dark captures for every state (#461)
+- Spec: group names point to the one text rule instead of restating it (#460)
+- Use American English throughout (#459)
+
 ## 0.5.1 - 2026-11-28
 
 - A main upload holds only committed state: it builds from a fresh index of HEAD (#457)
