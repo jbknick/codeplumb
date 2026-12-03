@@ -26,7 +26,7 @@ interface TestBundle {
 }
 const bundlePath = "../../../scripts/testBundle.js";
 const { bundlePlugin } = (await import(/* @vite-ignore */ bundlePath)) as {
-  bundlePlugin: (names: "mcp"[]) => Promise<TestBundle>;
+  bundlePlugin: (names: "mcp-server"[]) => Promise<TestBundle>;
 };
 
 const REPO = "fixture/pnpm-turbo";
@@ -35,7 +35,7 @@ const SLUG = "packages/utils/src/slug.ts";
 
 let bundle: TestBundle;
 beforeAll(async () => {
-  bundle = await bundlePlugin(["mcp"]);
+  bundle = await bundlePlugin(["mcp-server"]);
 }, 120_000);
 afterAll(() => bundle?.cleanup());
 
@@ -131,7 +131,7 @@ function configure(working: boolean): void {
 }
 
 function start(): ChildProcess {
-  child = spawn(process.execPath, [join(bundle.home, "dist/mcp.js")], {
+  child = spawn(process.execPath, [join(bundle.home, "dist/mcp-server.js")], {
     cwd: fx.dir,
     env,
     stdio: ["pipe", "pipe", "pipe"],

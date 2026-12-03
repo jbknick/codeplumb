@@ -62,11 +62,17 @@ export function checkSync(root: string): string[] {
   return problems;
 }
 
-const RELEASE_DEPS = "scripts/release-deps/package.json";
+/** The release tarball's manifest and the two dependency sets an installed plugin installs (spec section 1). */
+const RELEASE_DEPS_FILES = [
+  "scripts/release-deps/package.json",
+  "scripts/release-deps/core/package.json",
+  "scripts/release-deps/embed/package.json",
+];
 
 /**
- * Messages naming each package whose version in scripts/release-deps/package.json differs from the root package.json
- * (the exact version, or the range with its ^ or ~ dropped). Packages the root does not declare are left alone.
+ * Messages naming each package whose version in a scripts/release-deps manifest differs from the root package.json
+ * (the exact version, or the range with its ^ or ~ dropped). Packages the root does not declare are left alone, and so
+ * is a manifest that does not exist.
  */
 export function checkReleaseDeps(root: string): string[] {
   const read = (file: string) =>
@@ -77,12 +83,15 @@ export function checkReleaseDeps(root: string): string[] {
   const rootPkg = read("package.json");
   const want = { ...rootPkg.devDependencies, ...rootPkg.dependencies };
   const problems: string[] = [];
-  for (const [name, got] of Object.entries(read(RELEASE_DEPS).dependencies ?? {})) {
-    const expected = want[name]?.replace(/^[\^~]/, "");
-    if (expected !== undefined && expected !== got)
-      problems.push(
-        `${RELEASE_DEPS}: ${name} is ${got} but package.json has ${expected}; regenerate package-lock.json`,
-      );
+  for (const file of RELEASE_DEPS_FILES) {
+    if (!existsSync(join(root, file))) continue;
+    for (const [name, got] of Object.entries(read(file).dependencies ?? {})) {
+      const expected = want[name]?.replace(/^[\^~]/, "");
+      if (expected !== undefined && expected !== got)
+        problems.push(
+          `${file}: ${name} is ${got} but package.json has ${expected}; regenerate package-lock.json`,
+        );
+    }
   }
   return problems;
 }

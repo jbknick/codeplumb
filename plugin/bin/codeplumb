@@ -1,9 +1,11 @@
 #!/bin/sh
 # Commands Claude runs through the Bash tool do not get CLAUDE_PLUGIN_ROOT or CLAUDE_PLUGIN_DATA, but the MCP server
 # and hooks do. Export the root so the CLI derives the same plugin data dir (spec section 4).
+# dist/bootstrap.js checks the Node major and installs the native dependencies of an installed plugin on first use,
+# then runs dist/cli.js.
 self=$(cd "$(dirname "$0")/.." && pwd -P)
 if [ -z "${CLAUDE_PLUGIN_ROOT:-}" ]; then
   CLAUDE_PLUGIN_ROOT=$self
   export CLAUDE_PLUGIN_ROOT
 fi
-exec node "$self/dist/cli.js" "$@"
+exec node "$self/dist/bootstrap.js" "$@"

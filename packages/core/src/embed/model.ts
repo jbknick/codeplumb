@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { prepareEmbedDeps } from "../deps/index.js";
 import { EMBED_DIM, EMBED_MODEL_ID } from "./vec.js";
 
 export type EmbedKind = "query" | "document" | "code";
@@ -72,6 +73,10 @@ export function offlineEmbedder(): Embedder {
  */
 export async function loadEmbedder(opts: LoadOptions = {}): Promise<Embedder> {
   try {
+    // An installed plugin installs the embedding runtime on first use (spec section 4, "deps/"); a cached-only load
+    // never installs it.
+    if (!(await prepareEmbedDeps(opts.allowRemote ?? true)))
+      throw new Error("the embedding runtime is not installed");
     // Lazy: onnxruntime is heavy and only needed when something is actually embedded.
     const { env, pipeline } = await import("@huggingface/transformers");
     env.cacheDir = opts.cacheDir ?? modelCacheDir();

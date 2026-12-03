@@ -110,7 +110,7 @@ describe("resolvePaths", () => {
       );
       fs.chmodSync(path.join(root, "bin/codeplumb"), 0o755);
       fs.writeFileSync(
-        path.join(root, "dist/cli.js"),
+        path.join(root, "dist/bootstrap.js"),
         "console.log(process.env.CLAUDE_PLUGIN_ROOT, process.env.CLAUDE_PLUGIN_DATA ?? '')",
       );
       const clean = { PATH: process.env.PATH ?? "" };

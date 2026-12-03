@@ -106,7 +106,7 @@ In the top bar, **Saved view** switches between the views you saved. **Save view
 
 ## Quick start
 
-You need Node 26 and pnpm 10.31.0. To use CodePlumb inside Claude Code, install it as a local plugin from a clone (the `/codeplumb:init`, `/codeplumb:sync`, `/codeplumb:explain`, `/codeplumb:overview`, `/codeplumb:map` and `/codeplumb:review` skills, the model-invoked `reuse-first` skill, the background `describer` agent and the read-only `explainer` agent): see [`docs/INSTALL.md`](docs/INSTALL.md). To use only the command line, run it from a clone:
+You need Node 26 and pnpm 10.31.0; any other Node major stops `bin/codeplumb` with one line saying so. The installed plugin installs its native dependencies on first use (the first session prints `CodePlumb: installing dependencies (first run)`; details in [`docs/INSTALL.md`](docs/INSTALL.md#first-run)). To use CodePlumb inside Claude Code, install it as a local plugin from a clone (the `/codeplumb:init`, `/codeplumb:sync`, `/codeplumb:explain`, `/codeplumb:overview`, `/codeplumb:map` and `/codeplumb:review` skills, the model-invoked `reuse-first` skill, the background `describer` agent and the read-only `explainer` agent): see [`docs/INSTALL.md`](docs/INSTALL.md). To use only the command line, run it from a clone:
 
 ```sh
 git clone https://github.com/jbknick/codeplumb.git

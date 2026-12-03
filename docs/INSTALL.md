@@ -10,7 +10,7 @@ cd codeplumb
 pnpm install && pnpm build
 ```
 
-`pnpm build` writes `plugin/dist/` (the CLI, the MCP server and the explorer). The plugin does not work without it. Then, in a Claude Code session:
+`pnpm build` writes `plugin/dist/` (the CLI, the MCP server and the explorer) and `plugin/deps/` (the lockfiles of the native dependencies). The plugin does not work without them. Then, in a Claude Code session:
 
 ```
 /plugin marketplace add /absolute/path/to/codeplumb
@@ -19,6 +19,10 @@ pnpm install && pnpm build
 ```
 
 The plugin adds the `codeplumb` MCP server, the `describer` agent and the read-only `explainer` agent and six skills that only you can start: `/codeplumb:init`, `/codeplumb:sync`, `/codeplumb:explain`, `/codeplumb:overview`, `/codeplumb:map` and `/codeplumb:review`. You can check the files without a session: `claude plugin validate plugin` and `claude plugin validate .claude-plugin/marketplace.json`.
+
+### First run
+
+Claude Code copies `plugin/` into its plugin cache without `node_modules`, so the installed plugin installs its native dependencies (SQLite, the parsers) itself, once, with the `npm` that comes with your Node. It needs Node 26: any other version stops `bin/codeplumb` with one line saying so (the hooks then do nothing). The first session prints `CodePlumb: installing dependencies (first run)` and installs in the background; the hooks stay quiet until it is done, and the MCP server waits for it (up to 120 s). A first `bin/codeplumb` command from a terminal installs them before it runs and says so on stderr. They go under `deps/` in the plugin data directory and survive plugin updates; a new release with other versions installs a fresh copy and removes the old one. The embedding runtime is installed the same way, the first time something is embedded (`codeplumb embed`, or `embed: true`). If an install fails, the error names its log, `logs/deps.log` in the plugin data directory, and the next command tries again. A run from your clone (`--plugin-dir`, or `<clone>/plugin/bin/codeplumb`) uses the clone's `node_modules` and installs nothing.
 
 ## Using the protocol package
 

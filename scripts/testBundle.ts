@@ -25,7 +25,10 @@ export async function bundlePlugin(names: (keyof typeof entry)[]): Promise<TestB
     copyFileSync(join(root, "plugin/bin/codeplumb"), join(home, "bin/codeplumb"));
     symlinkSync(join(root, "node_modules"), join(home, "node_modules"), "dir");
     await build({
-      entry: Object.fromEntries(names.map((n) => [n, join(root, entry[n])])),
+      // bin/codeplumb runs dist/bootstrap.js, so every bundle has it.
+      entry: Object.fromEntries(
+        [...new Set<keyof typeof entry>(["bootstrap", ...names])].map((n) => [n, join(root, entry[n])]),
+      ),
       outDir: join(home, "dist"),
       format: ["esm"],
       platform: "node",

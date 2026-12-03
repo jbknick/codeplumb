@@ -250,15 +250,25 @@ describe("packPlugin", () => {
     }
   });
 
-  it("ships plugin/deps when it exists", () => {
+  it("ships both dependency sets of plugin/deps, and no package.json or lockfile at the top", () => {
     const root = fake();
-    put(root, "plugin/deps/node_modules/x/index.js", "skipped: node_modules is never packed\n");
-    put(root, "plugin/deps/README.md", "deps\n");
+    for (const set of ["core", "embed"]) {
+      put(root, `plugin/deps/${set}/package.json`, `{"name":"codeplumb-deps-${set}"}\n`);
+      put(root, `plugin/deps/${set}/package-lock.json`, '{"lockfileVersion":3}\n');
+    }
+    put(root, "plugin/deps/core/node_modules/x/index.js", "skipped: node_modules is never packed\n");
     const names = centralDirectory(readFileSync(packPlugin(root, "1.2.3").tarball)).map((e) => e.name);
     expect(names.filter((n) => n.startsWith("codeplumb/deps"))).toEqual([
       "codeplumb/deps/",
-      "codeplumb/deps/README.md",
+      "codeplumb/deps/core/",
+      "codeplumb/deps/core/package-lock.json",
+      "codeplumb/deps/core/package.json",
+      "codeplumb/deps/embed/",
+      "codeplumb/deps/embed/package-lock.json",
+      "codeplumb/deps/embed/package.json",
     ]);
+    expect(names).not.toContain("codeplumb/package.json");
+    expect(names).not.toContain("codeplumb/package-lock.json");
   });
 
   it("extracts with the system unzip: contents and the executable bit", () => {
