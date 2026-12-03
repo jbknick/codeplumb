@@ -1,5 +1,5 @@
 /**
- * Agent part of #224 (never run by `pnpm check`): copies `fixtures/go-basic` to a temp repo, runs `gantry init`
+ * Agent part of #224 (never run by `pnpm check`): copies `fixtures/go-basic` to a temp repo, runs `codeplumb init`
  * with the built CLI, describes every function with the real headless worker (`describe.sync` route, local Claude
  * Code login), then scores the 10 behaviour queries of `queries.json` with keywords only (no vectors).
  * Prints `{ model, modelId, described, failed, top5 }` (`modelId` is the id the alias resolved to) as one JSON line on stdout (details on stderr).
@@ -38,10 +38,10 @@ if (asked !== undefined && !(MODELS as readonly string[]).includes(asked)) {
   process.exit(2);
 }
 
-const data = mkdtempSync(join(tmpdir(), "gantry-go-search-data-"));
+const data = mkdtempSync(join(tmpdir(), "codeplumb-go-search-data-"));
 // No model files: no vectors, so the score is the keyword half of hybrid search only.
-const emptyModels = mkdtempSync(join(tmpdir(), "gantry-go-search-models-"));
-process.env.GANTRY_MODELS_DIR = emptyModels;
+const emptyModels = mkdtempSync(join(tmpdir(), "codeplumb-go-search-models-"));
+process.env.CODEPLUMB_MODELS_DIR = emptyModels;
 const env = { ...process.env, CLAUDE_PLUGIN_DATA: data };
 const fx = await materializeFixture("go-basic");
 try {
@@ -50,7 +50,7 @@ try {
     env,
     encoding: "utf8",
   });
-  if (init.status !== 0) throw new Error(`gantry init failed (run pnpm build first): ${init.stderr}`);
+  if (init.status !== 0) throw new Error(`codeplumb init failed (run pnpm build first): ${init.stderr}`);
 
   const paths = resolvePaths(fx.dir, env);
   const store = openStore(paths.dbPath);

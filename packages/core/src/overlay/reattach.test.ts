@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { heal } from "../heal/index.js";
 import { indexRepo } from "../indexer.js";
-import { type GantryPaths, resolvePaths } from "../paths/index.js";
+import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
 import { listUnresolved } from "./reattach.js";
 import { readOverlay, saveGroup, saveView, setHidden, setLabel } from "./repo.js";
@@ -30,10 +30,10 @@ afterEach(async () => {
 const DATE = "packages/utils/src/date.ts";
 const sym = (path: string, name: string) => `sym:pnpm-turbo:${path}#${name}`;
 
-async function setup(): Promise<{ fx: MaterializedFixture; paths: GantryPaths }> {
+async function setup(): Promise<{ fx: MaterializedFixture; paths: CodeplumbPaths }> {
   const fx = await materializeFixture("pnpm-turbo");
   fixtures.push(fx);
-  const data = mkdtempSync(join(tmpdir(), "gantry-reattach-data-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-reattach-data-"));
   dataDirs.push(data);
   const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });
@@ -48,7 +48,7 @@ function commit(fx: MaterializedFixture, msg: string): void {
 }
 
 /** Runs `fn` on a fresh connection and closes it. */
-function withStore<T>(paths: GantryPaths, fn: (store: ReturnType<typeof openStore>) => T): T {
+function withStore<T>(paths: CodeplumbPaths, fn: (store: ReturnType<typeof openStore>) => T): T {
   const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
   try {
     return fn(store);

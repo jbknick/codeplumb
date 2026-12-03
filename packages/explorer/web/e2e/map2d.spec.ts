@@ -38,7 +38,7 @@ async function probe(page: Page): Promise<Probe> {
   await page.waitForTimeout(150);
   return JSON.parse(
     await surface(page).evaluate((el) => {
-      el.dispatchEvent(new CustomEvent("gantry:probe"));
+      el.dispatchEvent(new CustomEvent("codeplumb:probe"));
       return (el as HTMLElement).dataset.probe ?? "{}";
     }),
   ) as Probe;
@@ -146,10 +146,10 @@ test("large scenario, files level: 'Top files in' restricts the ranking to one w
   await expect.poll(async () => (await probe(page)).markers.map((m) => m.id)).toEqual(listed);
 });
 
-/** Zooms the camera to a node by id (the canvas listens for `gantry:zoom-to`) and waits for the animation. */
+/** Zooms the camera to a node by id (the canvas listens for `codeplumb:zoom-to`) and waits for the animation. */
 async function zoomTo(page: Page, id: string) {
   await canvas(page).evaluate((el, nodeId) => {
-    el.dispatchEvent(new CustomEvent("gantry:zoom-to", { detail: { id: nodeId } }));
+    el.dispatchEvent(new CustomEvent("codeplumb:zoom-to", { detail: { id: nodeId } }));
   }, id);
   await page.waitForTimeout(900);
   await page.mouse.move(2, 2);
@@ -268,7 +268,7 @@ test("large scenario: hovering a workspace row outlines its box, clicking the ro
   await page.waitForTimeout(250);
   const hovered = JSON.parse(
     await surface(page).evaluate((el) => {
-      el.dispatchEvent(new CustomEvent("gantry:probe"));
+      el.dispatchEvent(new CustomEvent("codeplumb:probe"));
       return (el as HTMLElement).dataset.probe ?? "{}";
     }),
   ) as { panelHover?: string };

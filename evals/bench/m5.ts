@@ -9,11 +9,11 @@
  * `CLAUDE_PLUGIN_DATA` under --out (else a temp dir), and `git status` is compared before and after.
  *
  * Steps:
- *   1. `gantry init` once at the repo's HEAD (the timed runs below never index again).
+ *   1. `codeplumb init` once at the repo's HEAD (the timed runs below never index again).
  *   2. Ranges: with --ranges, those; otherwise, for each target file count, the range `HEAD~k...HEAD` (first-parent
  *      history) whose count of changed indexable files is closest to the target.
- *   3. Per range: wall time of `gantry review <range> --json` (diff plus impact), the review view through the
- *      `gantry_open_view` tool's own code (start or reuse the explorer, tokenised URL), API time cold and cached, and
+ *   3. Per range: wall time of `codeplumb review <range> --json` (diff plus impact), the review view through the
+ *      `codeplumb_open_view` tool's own code (start or reuse the explorer, tokenised URL), API time cold and cached, and
  *      a page load to the first drawn ring (headless Chromium). The store's content hash and `git status` are taken
  *      before and after: both must be unchanged.
  *   4. Hand-check material for the range closest to 20 files: the changed ids and callers by hop, written to --out
@@ -49,7 +49,7 @@ const target = positional ?? "fixture";
 const outDir = arg("--out") ? resolve(arg("--out") as string) : undefined;
 const targets = (arg("--targets") ?? "5,20,40").split(",").map(Number);
 const maxBack = Number(arg("--max-back") ?? 300);
-const scratch = mkdtempSync(join(tmpdir(), "gantry-m5-"));
+const scratch = mkdtempSync(join(tmpdir(), "codeplumb-m5-"));
 const log = (s: string) => process.stderr.write(`${s}\n`);
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
@@ -82,9 +82,9 @@ process.on("exit", () => {
 const gitEnv = {
   ...process.env,
   GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_AUTHOR_NAME: "Gantry Test",
+  GIT_AUTHOR_NAME: "Codeplumb Test",
   GIT_AUTHOR_EMAIL: "test@example.com",
-  GIT_COMMITTER_NAME: "Gantry Test",
+  GIT_COMMITTER_NAME: "Codeplumb Test",
   GIT_COMMITTER_EMAIL: "test@example.com",
 };
 
@@ -191,7 +191,7 @@ function cliReview(range: string): { ms: number; json: ReviewJson } {
     maxBuffer: 256 << 20,
   });
   const ms = Math.round(performance.now() - t0);
-  if (r.status !== 0) throw new Error(`gantry review failed: ${r.stderr.slice(0, 300)}`);
+  if (r.status !== 0) throw new Error(`codeplumb review failed: ${r.stderr.slice(0, 300)}`);
   return { ms, json: JSON.parse(r.stdout) as ReviewJson };
 }
 
@@ -202,7 +202,9 @@ async function openUrl(range: string): Promise<string> {
     error?: string;
   };
   if (!r.url)
-    throw new Error(`gantry_open_view: ${r.error ?? "no url"} ${(r as { message?: string }).message ?? ""}`);
+    throw new Error(
+      `codeplumb_open_view: ${r.error ?? "no url"} ${(r as { message?: string }).message ?? ""}`,
+    );
   try {
     explorerPid = (JSON.parse(readFileSync(join(paths.dataDir, "explorer.json"), "utf8")) as { pid: number })
       .pid;
@@ -215,7 +217,7 @@ async function openUrl(range: string): Promise<string> {
 async function main() {
   const t0 = Date.now();
   const init = spawnSync("node", [cli, "init"], { cwd: repo, env, encoding: "utf8", maxBuffer: 64 << 20 });
-  if (init.status !== 0) throw new Error("gantry init failed");
+  if (init.status !== 0) throw new Error("codeplumb init failed");
   const initMs = Date.now() - t0;
   const store = openStore(paths.dbPath);
   const repoStats = {
@@ -249,7 +251,7 @@ async function main() {
       const q = encodeURIComponent(JSON.stringify({ range }));
       const t = performance.now();
       const res = await fetch(`${u.origin}/api/view/review?filters=${q}`, {
-        headers: { "x-gantry-token": token },
+        headers: { "x-codeplumb-token": token },
       });
       // biome-ignore lint/suspicious/noExplicitAny: ad hoc JSON
       const body = (await res.json()) as any;

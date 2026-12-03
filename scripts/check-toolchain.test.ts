@@ -14,7 +14,7 @@ function scratch(
   engines: Record<string, string>,
   packageManager = "pnpm@10.31.0",
 ): string {
-  const root = mkdtempSync(join(tmpdir(), "gantry-toolchain-"));
+  const root = mkdtempSync(join(tmpdir(), "codeplumb-toolchain-"));
   dirs.push(root);
   if (nvmrc !== null) writeFileSync(join(root, ".nvmrc"), `${nvmrc}\n`);
   writeFileSync(join(root, "package.json"), JSON.stringify({ engines, packageManager }));

@@ -2,16 +2,16 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  type CodeplumbPaths,
   contentKey,
   FUNCTION_LIKE_KINDS,
-  type GantryPaths,
   indexRepo,
   openStore,
   resetTeamProtocolCache,
   resolvePaths,
-} from "@gantry/core";
-import type { Description } from "@gantry/protocol";
-import { type FakeServer, startFakeServer } from "@gantry/protocol/testing";
+} from "@codeplumb/core";
+import type { Description } from "@codeplumb/protocol";
+import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { initRepo } from "./init.js";
 
@@ -32,7 +32,7 @@ let keys: string[];
 let fake: FakeServer;
 let runs = 0;
 
-const pathsFor = (name: string): GantryPaths => {
+const pathsFor = (name: string): CodeplumbPaths => {
   const data = join(base, name);
   mkdirSync(join(data, "home"), { recursive: true });
   return resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
@@ -43,7 +43,7 @@ beforeAll(async () => {
     dirName: "pnpm-turbo",
     origin: "https://github.com/fixture/pnpm-turbo.git",
   });
-  base = mkdtempSync(join(tmpdir(), "gantry-init-sync-"));
+  base = mkdtempSync(join(tmpdir(), "codeplumb-init-sync-"));
   const probe = pathsFor("probe");
   await indexRepo(probe, { layer: "main" });
   const store = openStore(probe.dbPath);
@@ -86,13 +86,13 @@ const wire = (key: string): Description => ({
 });
 
 const env = (server: string): NodeJS.ProcessEnv => ({
-  GANTRY_SERVER: server,
-  GANTRY_ORG: "acme",
-  GANTRY_TOKEN: USER_TOKEN,
-  GANTRY_CREDENTIALS_FILE: join(base, "none.json"),
+  CODEPLUMB_SERVER: server,
+  CODEPLUMB_ORG: "acme",
+  CODEPLUMB_TOKEN: USER_TOKEN,
+  CODEPLUMB_CREDENTIALS_FILE: join(base, "none.json"),
 });
 
-function rows(paths: GantryPaths, sql: string): string[] {
+function rows(paths: CodeplumbPaths, sql: string): string[] {
   const store = openStore(paths.dbPath);
   try {
     return (store.db.prepare(sql).all() as { content_key: string }[]).map((r) => r.content_key);
@@ -101,7 +101,7 @@ function rows(paths: GantryPaths, sql: string): string[] {
   }
 }
 
-describe("gantry init and the team's descriptions", () => {
+describe("codeplumb init and the team's descriptions", () => {
   it("stores what the team has before the backlog is built, so those keys are not in it", async () => {
     const synced = keys.slice(0, 2);
     for (const k of synced) fake.state.descriptions.set(k, wire(k));

@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { resetStaleStore, resolvePaths } from "@gantry/core";
+import { resetStaleStore, resolvePaths } from "@codeplumb/core";
 import type { Command } from "commander";
 import { hookDataBase, installHooksInWorkspace, uninstallHooksInWorkspace } from "../hooks/install.js";
 import { EXIT_OK, fail } from "./shared.js";
@@ -10,10 +10,10 @@ const cliPath = fileURLToPath(import.meta.url);
 export function registerHooks(program: Command): void {
   const hooks = program
     .command("hooks")
-    .description("Install or remove Gantry's git hooks in every repo of the current workspace");
+    .description("Install or remove Codeplumb's git hooks in every repo of the current workspace");
   hooks
     .command("install")
-    .description("Write ~/.gantry/bin/gantry and the git hooks, chaining any existing hooks")
+    .description("Write ~/.codeplumb/bin/codeplumb and the git hooks, chaining any existing hooks")
     .action(() => {
       try {
         const paths = resolvePaths(process.cwd());
@@ -21,13 +21,13 @@ export function registerHooks(program: Command): void {
         const results = installHooksInWorkspace(paths, { cliPath });
         if (hookDataBase(paths) === undefined) {
           process.stderr.write(
-            `gantry: warning: no plugin data directory found; the git hooks will read ${paths.dataDir}. Run this from /gantry:init or set CLAUDE_PLUGIN_DATA.\n`,
+            `codeplumb: warning: no plugin data directory found; the git hooks will read ${paths.dataDir}. Run this from /codeplumb:init or set CLAUDE_PLUGIN_DATA.\n`,
           );
         }
         for (const r of results) {
-          process.stdout.write(`Installed Gantry hooks in ${r.dir}\n`);
+          process.stdout.write(`Installed Codeplumb hooks in ${r.dir}\n`);
           for (const n of r.chained) process.stdout.write(`  chained existing ${n}\n`);
-          for (const w of r.warnings) process.stderr.write(`gantry: ${w}\n`);
+          for (const w of r.warnings) process.stderr.write(`codeplumb: ${w}\n`);
         }
         process.exitCode = EXIT_OK;
       } catch (err) {
@@ -36,13 +36,13 @@ export function registerHooks(program: Command): void {
     });
   hooks
     .command("uninstall")
-    .description("Remove Gantry's git hooks and restore the previous ones")
+    .description("Remove Codeplumb's git hooks and restore the previous ones")
     .action(() => {
       try {
         const paths = resolvePaths(process.cwd());
         resetStaleStore(paths);
         const restored = uninstallHooksInWorkspace(paths).reduce((n, r) => n + r.restored.length, 0);
-        process.stdout.write(`Removed Gantry hooks (${restored} restored)\n`);
+        process.stdout.write(`Removed Codeplumb hooks (${restored} restored)\n`);
         process.exitCode = EXIT_OK;
       } catch (err) {
         process.exitCode = fail(err);

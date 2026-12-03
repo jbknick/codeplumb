@@ -54,8 +54,8 @@ const edge = (path: string, src: string, dst: string): EdgeRecord => ({
 let dir: string;
 let store: Store;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "gantry-store-"));
-  store = openStore(join(dir, "nested", "gantry.db"));
+  dir = mkdtempSync(join(tmpdir(), "codeplumb-store-"));
+  store = openStore(join(dir, "nested", "codeplumb.db"));
 });
 afterEach(() => {
   store.close();
@@ -144,7 +144,7 @@ describe("openStore", () => {
       { name: "a/api", root: "/w/api", headSha: null },
       { name: "web", root: "/w/web", headSha: "def" },
     ]);
-    const second = openStore(join(dir, "nested", "gantry.db"), { repo: "web" });
+    const second = openStore(join(dir, "nested", "codeplumb.db"), { repo: "web" });
     expect(second.repo()).toBe("web");
     expect(second.headSha()).toBe("def");
     second.close();

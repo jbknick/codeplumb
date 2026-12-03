@@ -68,7 +68,7 @@ test("22 groups: ranked list on the left, the selected group and its side-by-sid
   await expect(list(page).getByRole("button")).toHaveCount(22);
   // Ranked: the first row is the biggest (most copies of the longest code).
   await expect(list(page).getByRole("button").first()).toContainText("formatDuration");
-  await expect(page.getByRole("note")).toContainText("Run gantry embed");
+  await expect(page.getByRole("note")).toContainText("Run codeplumb embed");
   await expectNoOverlap(page);
   await page.screenshot({ path: resolve(shots, "duplicates-large.png") });
 

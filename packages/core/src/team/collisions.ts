@@ -1,4 +1,4 @@
-import type { ChangeSet, Collision, CollisionTier, RadiusEntry } from "@gantry/protocol";
+import type { ChangeSet, Collision, CollisionTier, RadiusEntry } from "@codeplumb/protocol";
 
 // Whether two open change sets collide, and how strongly. Pure: plain data in, plain data out, nothing is read
 // from disk, git or a network. Warn only; nothing here blocks anything.

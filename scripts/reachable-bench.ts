@@ -5,7 +5,7 @@
  *   CLAUDE_PLUGIN_DATA=<dir> node --max-old-space-size=6144 --import tsx scripts/reachable-bench.ts <repo dir> time
  *   CLAUDE_PLUGIN_DATA=<dir> node --max-old-space-size=6144 --import tsx scripts/reachable-bench.ts <repo dir> check
  *
- * The repo must be indexed (`gantry init`) with the same `CLAUDE_PLUGIN_DATA` and `HOME`. Seeds are the ten exported
+ * The repo must be indexed (`codeplumb init`) with the same `CLAUDE_PLUGIN_DATA` and `HOME`. Seeds are the ten exported
  * functions with the most hop-1 consumers (the spike's rule). `time` runs `computeImpact` on each seed three times
  * (the one query that loads every consumer edge is inside every run) and prints the median of three per seed, the
  * median over seeds and the slowest seed. `check` walks each seed with one store query per node, the way the walk

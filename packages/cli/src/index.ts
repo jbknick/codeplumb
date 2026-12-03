@@ -1,1 +1,1 @@
-export const name = "@gantry/cli";
+export const name = "@codeplumb/cli";

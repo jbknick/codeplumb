@@ -30,7 +30,7 @@ async function tablesOf(
   adapters: Parameters<typeof indexRepo>[1]["adapters"],
 ): Promise<{ text: string; tables: number; reads: number; writes: number; low: number }> {
   const fx = await materializeFixture(name);
-  const data = mkdtempSync(join(tmpdir(), "gantry-data-access-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-data-access-"));
   cleanups.push(() => fx.cleanup());
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
   const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
@@ -83,7 +83,7 @@ const baseRecipe = {
 async function sqlGraph(files: Record<string, string>, recipe: Record<string, unknown>) {
   const repo = await makeRepo({
     "package.json": JSON.stringify({ name: "app", private: true, dependencies: { pg: "^8" } }),
-    ".gantry/recipe.json": JSON.stringify({ ...baseRecipe, ...recipe }),
+    ".codeplumb/recipe.json": JSON.stringify({ ...baseRecipe, ...recipe }),
     ...files,
   });
   return indexGraph(repo.dir, { adapters: [recipeAdapter] });
@@ -151,7 +151,7 @@ describe("a table emit that cannot read its name", () => {
   it("makes a runtime table with a reason", async () => {
     const repo = await makeRepo({
       "package.json": JSON.stringify({ name: "app", private: true, dependencies: { mongoose: "^8" } }),
-      ".gantry/recipe.json": JSON.stringify({
+      ".codeplumb/recipe.json": JSON.stringify({
         version: 1,
         helpers: ["resolve-names", "const-strings"],
         rules: [
@@ -183,7 +183,7 @@ describe("text rules and model naming", () => {
   it("reads tables from a schema file and resolves a model through its @@map-style name", async () => {
     const repo = await makeRepo({
       "package.json": JSON.stringify({ name: "app", private: true, dependencies: { "orm-client": "^1" } }),
-      ".gantry/recipe.json": JSON.stringify({
+      ".codeplumb/recipe.json": JSON.stringify({
         version: 1,
         helpers: ["resolve-names", "const-strings", "text-rules", "model-naming", "method-classes"],
         methods: { read: ["findMany"], write: ["create"] },

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import {
-  type GantryPaths,
+  type CodeplumbPaths,
   heal,
   openStore,
   refreshWorking,
@@ -12,9 +12,9 @@ import {
   resolvePaths,
   saveProjectConfig,
   writeCredential,
-} from "@gantry/core";
-import { assertNoSource, type ChangeSet, changeSetIdForSession, parseChangeSetId } from "@gantry/protocol";
-import { type FakeServer, startFakeServer } from "@gantry/protocol/testing";
+} from "@codeplumb/core";
+import { assertNoSource, type ChangeSet, changeSetIdForSession, parseChangeSetId } from "@codeplumb/protocol";
+import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -83,7 +83,7 @@ interface Seen {
 
 let fx: MaterializedFixture;
 let data: string;
-let paths: GantryPaths;
+let paths: CodeplumbPaths;
 let env: NodeJS.ProcessEnv;
 let fake: FakeServer | undefined;
 let seen: Seen[];
@@ -134,7 +134,7 @@ const makeUploader = (o: Partial<Parameters<typeof createSessionUploader>[0]> = 
   return uploader;
 };
 
-function openStoreFor(p: GantryPaths) {
+function openStoreFor(p: CodeplumbPaths) {
   return openStore(p.dbPath, { overlayPath: p.overlayPath, repo: p.repo });
 }
 
@@ -158,16 +158,16 @@ beforeEach(async () => {
   fx.git(["remote", "add", "origin", `https://github.com/${REPO}.git`]);
   fx.git(["update-ref", "refs/remotes/origin/main", "HEAD"]);
   fx.git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
-  data = mkdtempSync(join(tmpdir(), "gantry-mcp-session-"));
+  data = mkdtempSync(join(tmpdir(), "codeplumb-mcp-session-"));
   env = {
     ...process.env,
     HOME: join(data, "home"),
     CLAUDE_PLUGIN_DATA: data,
-    GANTRY_CREDENTIALS_FILE: join(data, "credentials.json"),
+    CODEPLUMB_CREDENTIALS_FILE: join(data, "credentials.json"),
   };
-  delete env.GANTRY_TOKEN;
-  delete env.GANTRY_SERVER;
-  delete env.GANTRY_ORG;
+  delete env.CODEPLUMB_TOKEN;
+  delete env.CODEPLUMB_SERVER;
+  delete env.CODEPLUMB_ORG;
   paths = resolvePaths(fx.dir, env);
   await heal(paths);
   fake = await startFakeServer({ tokens: [USER_TOKEN], repo: REPO });
@@ -206,7 +206,7 @@ describe("session change set upload", () => {
     const up = makeUploader();
     edit(SLUG, "a");
     // not signed in
-    writeFileSync(env.GANTRY_CREDENTIALS_FILE as string, JSON.stringify({ servers: {} }));
+    writeFileSync(env.CODEPLUMB_CREDENTIALS_FILE as string, JSON.stringify({ servers: {} }));
     up.notifyChanged();
     // signed in, but the sign-in has run out
     writeCredential(
@@ -511,10 +511,10 @@ describe("session change set upload", () => {
       sessionUpload: { fetch: failing, now: clock.now, setTimer: (fn, ms) => clock.setTimer(fn, ms) },
     });
     edit(SLUG, "f");
-    expect((await call(conn.client, "gantry_browse", { target: "." })).isError).toBe(false); // sets the timer
+    expect((await call(conn.client, "codeplumb_browse", { target: "." })).isError).toBe(false); // sets the timer
     // The upload runs and fails while another tool call is in flight.
     const [during] = await Promise.all([
-      call(conn.client, "gantry_browse", { target: "." }),
+      call(conn.client, "codeplumb_browse", { target: "." }),
       clock.advance(0),
     ]);
     expect(during.isError).toBe(false);
@@ -522,14 +522,14 @@ describe("session change set upload", () => {
     expect(errors.filter((e) => e === "session upload failed")).toHaveLength(1);
     for (let i = 0; i < 3; i++) {
       edit(SLUG, `f${i}`);
-      expect((await call(conn.client, "gantry_browse", { target: "." })).isError).toBe(false);
+      expect((await call(conn.client, "codeplumb_browse", { target: "." })).isError).toBe(false);
       await clock.advance(UPLOAD_INTERVAL_MS);
     }
     expect(requestsTo(/\/uploads$/).length).toBeGreaterThan(1);
     expect(errors.filter((e) => e === "session upload failed")).toHaveLength(1);
     await clock.advance(10 * 60_000);
     edit(SLUG, "f-late");
-    await call(conn.client, "gantry_browse", { target: "." });
+    await call(conn.client, "codeplumb_browse", { target: "." });
     await clock.advance(UPLOAD_INTERVAL_MS);
     expect(errors.filter((e) => e === "session upload failed")).toHaveLength(2);
   });
@@ -640,7 +640,7 @@ describe("the server, with the key on", () => {
     const client = new Client({ name: "test", version: "1" });
     await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
     edit(SLUG, "s");
-    expect((await call(client, "gantry_browse", { target: "." })).isError).toBe(false);
+    expect((await call(client, "codeplumb_browse", { target: "." })).isError).toBe(false);
     await clock.advance(0);
     expect(sessionUploads()).toHaveLength(1);
     const id = heldId();
@@ -657,7 +657,7 @@ describe("the server, with the key on", () => {
       sessionUpload: { fetch: recording, now: clock.now, setTimer: (fn, ms) => clock.setTimer(fn, ms) },
     });
     edit(SLUG, "k");
-    expect((await call(conn.client, "gantry_browse", { target: "." })).isError).toBe(false);
+    expect((await call(conn.client, "codeplumb_browse", { target: "." })).isError).toBe(false);
     expect(clock.pending()).toBe(0);
     expect(seen).toEqual([]);
   });

@@ -75,9 +75,6 @@ export function StaleMarker() {
   );
 }
 
-/** From this many view tabs on, the repo name may shrink so the bar fits (see styles.css). */
-const MANY_TABS = 7;
-
 /**
  * The view tabs. With a dozen views (#48) they do not all fit next to the brand and the search box: the strip scrolls
  * sideways, a "‹" / "›" button shows on each side that has hidden tabs (overlay scrollbars on macOS show nothing),
@@ -211,9 +208,9 @@ export function TopBar() {
   // The "Debug: workspaces" view is a developer aid: its tab shows only with ?debug=1 (or while it is the open view).
   const tabs = (meta?.views ?? []).filter((v) => v.id !== "debug" || v.id === view || debugEnabled());
   return (
-    <header className={`topbar${tabs.length >= MANY_TABS ? " many-tabs" : ""}`}>
+    <header className="topbar">
       <div className="topbar-id">
-        <span className="brand">Claude Code Architecture Visualization Plugin</span>
+        <span className="brand">Codeplumb</span>
         {meta && (
           <span className="repo" title={meta.headSha ? `${meta.repo} at ${meta.headSha}` : meta.repo}>
             <span className="repo-name">{meta.repo}</span>

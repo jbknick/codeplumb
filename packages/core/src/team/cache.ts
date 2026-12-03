@@ -1,17 +1,17 @@
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { type ChangeSet, type ChangeSetRead, ChangeSetSchema } from "@gantry/protocol";
+import { type ChangeSet, type ChangeSetRead, ChangeSetSchema } from "@codeplumb/protocol";
 import Database from "better-sqlite3";
-import type { GantryConfig } from "../config/index.js";
+import type { CodeplumbConfig } from "../config/index.js";
 import { resolveTeamSettings } from "../config/team.js";
-import { GantryError } from "../errors.js";
+import { CodeplumbError } from "../errors.js";
 import { type Group, GroupSchema, type SavedView, SavedViewSchema } from "../overlay/types.js";
-import type { GantryPaths } from "../paths/index.js";
+import type { CodeplumbPaths } from "../paths/index.js";
 import { TEAM_CACHE_SCHEMA } from "./cacheSchema.js";
 import { type TeamClient, teamClient } from "./client.js";
 
 // `team-cache.db` is the one local copy of team state (spec section 11). Only `pullTeamCache` talks to the server,
-// and only the MCP server and `gantry team status --pull` call it. Everything a hook may use is the readers at the
+// and only the MCP server and `codeplumb team status --pull` call it. Everything a hook may use is the readers at the
 // bottom: synchronous, read-only, and no network. `cache.guard.test.ts` checks that no hook imports the rest.
 
 /** The `user_version` of `team-cache.db`. A file with another version is deleted and recreated (no upgrade path). */
@@ -31,7 +31,7 @@ export interface TeamCache {
 }
 
 /** `<dataDir>/team-cache.db`, beside the index and never inside the repo. */
-export const teamCachePath = (paths: GantryPaths): string => join(paths.dataDir, "team-cache.db");
+export const teamCachePath = (paths: CodeplumbPaths): string => join(paths.dataDir, "team-cache.db");
 
 function removeFiles(file: string): void {
   for (const suffix of ["", "-wal", "-shm"]) rmSync(`${file}${suffix}`, { force: true });
@@ -82,10 +82,10 @@ function openWritable(file: string, busyMs: number): Database.Database | undefin
  * `undefined` when the file is missing, unreadable or of another version (a hook treats that as "no team data").
  * Without it the file is created, and a file of another version is deleted and recreated.
  */
-export function openTeamCache(paths: GantryPaths, opts: { readonly: true }): TeamCache | undefined;
-export function openTeamCache(paths: GantryPaths, opts?: { readonly?: false; busyMs?: number }): TeamCache;
+export function openTeamCache(paths: CodeplumbPaths, opts: { readonly: true }): TeamCache | undefined;
+export function openTeamCache(paths: CodeplumbPaths, opts?: { readonly?: false; busyMs?: number }): TeamCache;
 export function openTeamCache(
-  paths: GantryPaths,
+  paths: CodeplumbPaths,
   opts: { readonly?: boolean; busyMs?: number } = {},
 ): TeamCache | undefined {
   const file = teamCachePath(paths);
@@ -233,7 +233,7 @@ function replaceAll(
 const MAX_PULL_RESTARTS = 3;
 
 const isConflict = (err: unknown): boolean =>
-  err instanceof GantryError && err.answer?.status === 409 && err.answer.error === "conflict";
+  err instanceof CodeplumbError && err.answer?.status === 409 && err.answer.error === "conflict";
 
 /**
  * Every page of a pull, as `{ changeSets, ... }`; or `undefined` when the server answers 304 to `etag`. A 409
@@ -288,7 +288,7 @@ async function fetchPages(client: TeamClient, repo: string, etag: string | undef
     if (cursor === undefined)
       return { changeSets: [...changeSets.values()], views, groups, settings, etag: newEtag };
   }
-  throw new GantryError("team_rejected", "The server's pull has too many pages.");
+  throw new CodeplumbError("team_rejected", "The server's pull has too many pages.");
 }
 
 /** The cache is for one server, organization and repo; a different one means the file is another team's. */
@@ -305,8 +305,8 @@ function identityDiffers(db: Database.Database, identity: Record<string, string>
  * failure keeps the old rows and sets `meta.last_error`. This function reaches the network; hooks must never call it.
  */
 export async function pullTeamCache(
-  paths: GantryPaths,
-  config: GantryConfig,
+  paths: CodeplumbPaths,
+  config: CodeplumbConfig,
   opts: PullTeamCacheOptions = {},
 ): Promise<PullResult> {
   const env = opts.env ?? process.env;
@@ -381,7 +381,7 @@ export async function pullTeamCache(
 
 function errorText(err: unknown): string {
   const text =
-    err instanceof GantryError
+    err instanceof CodeplumbError
       ? `${err.code}: ${err.message}`
       : err instanceof Error
         ? err.message
@@ -629,7 +629,7 @@ export function cacheAgeSeconds(cache: TeamCache | undefined, now: number = Date
   });
 }
 
-/** What `gantry team status` shows: how many change sets, when they were pulled, and the last pull's error. */
+/** What `codeplumb team status` shows: how many change sets, when they were pulled, and the last pull's error. */
 export interface TeamCacheSummary {
   change_sets: number;
   pulled_at: string | null;

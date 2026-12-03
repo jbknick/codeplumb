@@ -4,8 +4,8 @@ import {
   DescriptionSchema,
   DescriptionsRequestSchema,
   LIMITS,
-} from "@gantry/protocol";
-import { GantryError } from "../errors.js";
+} from "@codeplumb/protocol";
+import { CodeplumbError } from "../errors.js";
 import type { Store } from "../store/index.js";
 
 /**
@@ -108,7 +108,7 @@ export async function uploadDescriptions(
   opts: DescriptionUploadOptions,
 ): Promise<DescriptionUploadResult> {
   if (opts.enabled !== true) {
-    throw new GantryError("team_config", "Description upload is switched off (team.upload.descriptions).");
+    throw new CodeplumbError("team_config", "Description upload is switched off (team.upload.descriptions).");
   }
   const serialise = opts.serialise ?? compact;
   const { records, skipped } = descriptionRecords(store);

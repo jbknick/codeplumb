@@ -23,12 +23,12 @@ export function assertThrowawayCopy(
   }
 }
 
-/** The data dir must be named explicitly so a run never reads or writes the real ~/.gantry/data. */
+/** The data dir must be named explicitly so a run never reads or writes the real ~/.codeplumb/data. */
 export function requireDataDir(): string {
   const d = process.env.CLAUDE_PLUGIN_DATA;
   if (!d)
     throw new Error(
-      "set CLAUDE_PLUGIN_DATA to the data dir of the copy (the real ~/.gantry/data is never used)",
+      "set CLAUDE_PLUGIN_DATA to the data dir of the copy (the real ~/.codeplumb/data is never used)",
     );
   return d;
 }

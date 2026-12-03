@@ -1,8 +1,8 @@
 // Local end-to-end run of re-attaching a label to a function renamed in place (issue #349), against the built CLI
 // (plugin/dist/cli.js), never a dev or mock server. A copy of fixtures/pnpm-turbo becomes a git repo; the explorer
-// (`gantry map`) labels `formatRelativeDate` through PUT /api/overlay/labels; the function is renamed in place to
+// (`codeplumb map`) labels `formatRelativeDate` through PUT /api/overlay/labels; the function is renamed in place to
 // `formatRelative` (and its uses) and committed; `hook session-start` runs (it must not touch overlay.db), then
-// `gantry heal` re-attaches; GET /api/overlay must show the label on the new id and `unresolved` empty.
+// `codeplumb heal` re-attaches; GET /api/overlay must show the label on the new id and `unresolved` empty.
 // Expected output ends with `ok`. Run `pnpm build` first; `pnpm reattach:e2e` runs this.
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -31,15 +31,15 @@ const OLD = `sym:pnpm-turbo:${DATE}#formatRelativeDate`;
 const NEW = `sym:pnpm-turbo:${DATE}#formatRelative`;
 const TEXT = "Relative date";
 
-const work = mkdtempSync(join(tmpdir(), "gantry-reattach-e2e-"));
+const work = mkdtempSync(join(tmpdir(), "codeplumb-reattach-e2e-"));
 const repo = join(work, "pnpm-turbo");
 const dataDir = join(work, "data");
 const env: NodeJS.ProcessEnv = { ...process.env, HOME: join(work, "home"), CLAUDE_PLUGIN_DATA: dataDir };
 const git = (...args: string[]): string =>
   execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
-const gantry = (...args: string[]): string => {
+const codeplumb = (...args: string[]): string => {
   const r = spawnSync("node", [cli, ...args], { cwd: repo, env, encoding: "utf8" });
-  if (r.status !== 0) throw new Error(`gantry ${args.join(" ")} failed: ${r.stderr}`);
+  if (r.status !== 0) throw new Error(`codeplumb ${args.join(" ")} failed: ${r.stderr}`);
   return r.stdout.trim();
 };
 const sha256 = (file: string): string => createHash("sha256").update(readFileSync(file)).digest("hex");
@@ -48,7 +48,7 @@ const edit = (rel: string, from: string, to: string): void => {
   writeFileSync(file, readFileSync(file, "utf8").replaceAll(from, to));
 };
 
-/** Starts `gantry map` and returns its address (`?t=` carries the token) and a way to stop it. */
+/** Starts `codeplumb map` and returns its address (`?t=` carries the token) and a way to stop it. */
 async function startMap(): Promise<{ base: string; token: string; stop: () => Promise<void> }> {
   const child: ChildProcess = spawn("node", [cli, "map", "--no-open", "--idle-timeout", "5"], {
     cwd: repo,
@@ -62,7 +62,7 @@ async function startMap(): Promise<{ base: string; token: string; stop: () => Pr
       const m = /(http:\/\/127\.0\.0\.1:\d+\/)\?t=(\S+)/.exec(out);
       if (m) resolve(`${m[1]}?t=${m[2]}`);
     });
-    child.on("close", () => reject(new Error(`gantry map exited early: ${out}`)));
+    child.on("close", () => reject(new Error(`codeplumb map exited early: ${out}`)));
   });
   const u = new URL(url);
   return {
@@ -86,17 +86,17 @@ try {
   mkdirSync(dataDir);
   cpSync(join(root, "fixtures/pnpm-turbo"), repo, { recursive: true });
   git("init", "-q", "-b", "main");
-  git("config", "user.name", "Gantry E2E");
+  git("config", "user.name", "Codeplumb E2E");
   git("config", "user.email", "e2e@example.invalid");
   git("config", "commit.gpgsign", "false");
   git("add", "-A", "-f");
   git("commit", "-q", "-m", "base");
-  gantry("init");
+  codeplumb("init");
 
   let map = await startMap();
   const put = await fetch(`${map.base}/api/overlay/labels`, {
     method: "PUT",
-    headers: { "x-gantry-token": map.token, "content-type": "application/json" },
+    headers: { "x-codeplumb-token": map.token, "content-type": "application/json" },
     body: JSON.stringify({ nodeId: OLD, text: TEXT }),
   });
   console.log(`label PUT ${OLD}: ${put.status}`);
@@ -120,10 +120,10 @@ try {
   const hook = spawnSync("node", [cli, "hook", "session-start"], { cwd: repo, env, encoding: "utf8" });
   const hookSame = sha256(overlay) === before;
   console.log(`hook session-start exit ${hook.status}, overlay.db unchanged: ${hookSame}`);
-  console.log(gantry("heal"));
+  console.log(codeplumb("heal"));
 
   map = await startMap();
-  const res = await fetch(`${map.base}/api/overlay`, { headers: { "x-gantry-token": map.token } });
+  const res = await fetch(`${map.base}/api/overlay`, { headers: { "x-codeplumb-token": map.token } });
   const body = (await res.json()) as OverlayJson;
   await map.stop();
   console.log(`GET /api/overlay ${res.status}`);

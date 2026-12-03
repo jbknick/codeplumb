@@ -1,5 +1,5 @@
 import { isAbsolute, relative } from "node:path";
-import { type ChangeSet, type Collision, type CollisionTier, MAX_STRING_LENGTH } from "@gantry/protocol";
+import { type ChangeSet, type Collision, type CollisionTier, MAX_STRING_LENGTH } from "@codeplumb/protocol";
 import { fileId, fileIdOfSymId, kindOfId, pathOfFileId } from "../ids.js";
 import { nodeInfo } from "../search/node.js";
 import { type Store, safeRepo } from "../store/index.js";
@@ -278,7 +278,7 @@ export interface ChangesFromCacheOptions {
   now?: number;
 }
 
-/** The answer of `gantry changes` and `gantry_changes` from the local team cache, cleaned for printing, with the cache's age. */
+/** The answer of `codeplumb changes` and `codeplumb_changes` from the local team cache, cleaned for printing, with the cache's age. */
 export function changesFromCache(
   o: ChangesFromCacheOptions,
 ): ChangesError | (ChangesAnswer & { cache_age_s: number | null }) {

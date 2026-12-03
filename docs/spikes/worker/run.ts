@@ -1,4 +1,4 @@
-// Spike for issue #2: can Gantry call Haiku through the user's Claude Code login with a locked-down `claude -p`?
+// Spike for issue #2: can Codeplumb call Haiku through the user's Claude Code login with a locked-down `claude -p`?
 // Usage: pnpm tsx docs/spikes/worker/run.ts [--n 10] [--claude <path>] [--model haiku] [--effort low]
 //        pnpm tsx docs/spikes/worker/run.ts --matrix | --timing | --effort-env | --recursion | --version
 // Default mode runs the spec section 16 recipe once on N synthetic fact sheets and prints the parsed
@@ -46,7 +46,8 @@ function parseCli(argv: string[]): Cli {
   );
   return {
     n: Number(get("--n") ?? 3),
-    claude: get("--claude") ?? process.env.GANTRY_CLAUDE_BIN ?? process.env.CLAUDE_CODE_EXECPATH ?? "claude",
+    claude:
+      get("--claude") ?? process.env.CODEPLUMB_CLAUDE_BIN ?? process.env.CLAUDE_CODE_EXECPATH ?? "claude",
     model: get("--model") ?? "haiku",
     effort: get("--effort") ?? "low",
     reps: Number(get("--reps") ?? 3),
@@ -103,14 +104,14 @@ function run(
 
 /** The env the worker gets: guard on, effort override removed (spec section 16). */
 function workerEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, GANTRY_WORKER: "1", ...extra };
+  const env: NodeJS.ProcessEnv = { ...process.env, CODEPLUMB_WORKER: "1", ...extra };
   if (!("CLAUDE_CODE_EFFORT_LEVEL" in extra)) delete env.CLAUDE_CODE_EFFORT_LEVEL;
   return env;
 }
 
 /** A scratch dir with a project MCP server, a CLAUDE.md and a project skill, so leaks are visible. */
 function makeScratch(): { dir: string; promptFile: string } {
-  const dir = mkdtempSync(join(tmpdir(), "gantry-worker-spike-"));
+  const dir = mkdtempSync(join(tmpdir(), "codeplumb-worker-spike-"));
   const server = join(dir, "stub-mcp.mjs");
   writeFileSync(
     server,
@@ -374,20 +375,20 @@ async function modeEffortEnv(cli: Cli): Promise<number> {
 }
 
 /**
- * Recursion check. A scratch repo has a stub "Gantry hook" registered as a Claude Code SessionStart hook
- * and as a git pre-commit hook. The stub honors GANTRY_WORKER=1 (spec section 1) and otherwise appends to a log.
+ * Recursion check. A scratch repo has a stub "Codeplumb hook" registered as a Claude Code SessionStart hook
+ * and as a git pre-commit hook. The stub honors CODEPLUMB_WORKER=1 (spec section 1) and otherwise appends to a log.
  * The worker is started from inside the git pre-commit hook, with and without --safe-mode and the guard.
  */
 async function modeRecursion(cli: Cli): Promise<number> {
   const scratch = makeScratch();
   const repo = scratch.dir;
   const log = join(repo, "hook.log");
-  const stub = join(repo, "gantry-stub-hook.sh");
+  const stub = join(repo, "codeplumb-stub-hook.sh");
   writeFileSync(
     stub,
     `#!/bin/sh
-# Stand-in for a Gantry hook entry point: guard first (spec section 1), then "do work" (log a line).
-[ "$GANTRY_WORKER" = "1" ] && { echo "guard-exit $1" >> "${log}.guard"; exit 0; }
+# Stand-in for a Codeplumb hook entry point: guard first (spec section 1), then "do work" (log a line).
+[ "$CODEPLUMB_WORKER" = "1" ] && { echo "guard-exit $1" >> "${log}.guard"; exit 0; }
 echo "fired $1" >> "${log}"
 exit 0
 `,
@@ -406,7 +407,7 @@ exit 0
     }),
   );
   const workerCmd = (flags: string, guard: boolean): string =>
-    `echo x | ${guard ? "GANTRY_WORKER=1 " : ""}${shellQuote([cli.claude])} -p --model ${cli.model} ${flags} --system-prompt-file ${shellQuote([scratch.promptFile])} --output-format json > /dev/null 2>&1`;
+    `echo x | ${guard ? "CODEPLUMB_WORKER=1 " : ""}${shellQuote([cli.claude])} -p --model ${cli.model} ${flags} --system-prompt-file ${shellQuote([scratch.promptFile])} --output-format json > /dev/null 2>&1`;
   const read = (f: string) => {
     try {
       return readFileSync(f, "utf8").trim().split("\n").filter(Boolean).length;
@@ -416,20 +417,20 @@ exit 0
   };
   const cases: Array<{ label: string; guard: boolean; flags: string }> = [
     { label: "no guard, no --safe-mode (positive control)", guard: false, flags: "--no-session-persistence" },
-    { label: "GANTRY_WORKER=1, no --safe-mode", guard: true, flags: "--no-session-persistence" },
-    { label: "GANTRY_WORKER=1, --safe-mode", guard: true, flags: "--safe-mode --no-session-persistence" },
+    { label: "CODEPLUMB_WORKER=1, no --safe-mode", guard: true, flags: "--no-session-persistence" },
+    { label: "CODEPLUMB_WORKER=1, --safe-mode", guard: true, flags: "--safe-mode --no-session-persistence" },
   ];
   const rows: string[][] = [];
   for (const c of cases) {
     // The commit itself runs without the guard, as it would when a Claude Code session makes the commit.
     const env: NodeJS.ProcessEnv = { ...process.env };
-    delete env.GANTRY_WORKER;
+    delete env.CODEPLUMB_WORKER;
     // The pre-commit hook runs the stub (the "real" hook, unguarded), then the worker.
     // Only the worker's own SessionStart hook line is the thing under test.
     const before = { fired: read(log), guarded: read(`${log}.guard`) };
     writeFileSync(
       join(repo, ".git", "hooks", "pre-commit"),
-      `#!/bin/sh\nGANTRY_WORKER= ${stub} outer-pre-commit >/dev/null 2>&1\n${workerCmd(c.flags, c.guard)}\nexit 0\n`,
+      `#!/bin/sh\nCODEPLUMB_WORKER= ${stub} outer-pre-commit >/dev/null 2>&1\n${workerCmd(c.flags, c.guard)}\nexit 0\n`,
     );
     chmodSync(join(repo, ".git", "hooks", "pre-commit"), 0o755);
     writeFileSync(join(repo, "f.txt"), `${c.label}\n`);

@@ -8,7 +8,7 @@ import {
   matchAny,
   type SymbolKind,
   type SymbolRecord,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import type { GraphEdge, GraphNode, ViewLevel, ViewModule, ViewResult } from "../types.js";
 import { ImportAggregator } from "./aggregate.js";
 import { buildBadgeIndex, symbolBadges } from "./badges.js";

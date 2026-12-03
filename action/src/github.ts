@@ -1,4 +1,4 @@
-// The GitHub REST calls of the Action (issue #282): find the earlier Gantry comment on a pull request by its hidden
+// The GitHub REST calls of the Action (issue #282): find the earlier Codeplumb comment on a pull request by its hidden
 // marker and update it, otherwise create one. Only `fetch`, no client library. A token that cannot comment (a pull
 // request from a fork gets a read-only token) is a result, `skipped`, never a thrown error.
 import { MARKER } from "./comment.js";
@@ -80,7 +80,7 @@ export class GithubComments {
           authorization: `Bearer ${this.target.token}`,
           accept: "application/vnd.github+json",
           "x-github-api-version": "2022-11-28",
-          "user-agent": "gantry-action",
+          "user-agent": "codeplumb-action",
           ...(body !== undefined ? { "content-type": "application/json" } : {}),
         },
         body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -109,7 +109,7 @@ export class GithubComments {
   }
 
   /**
-   * Updates the earlier Gantry comment in place, or creates the first one. Never throws for a refused token or a
+   * Updates the earlier Codeplumb comment in place, or creates the first one. Never throws for a refused token or a
    * failing API: it returns `skipped` with the reason, and the caller writes the body to the job summary.
    */
   async upsert(body: string): Promise<CommentResult> {

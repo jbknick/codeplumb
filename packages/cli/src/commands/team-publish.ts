@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import {
-  GantryError,
+  CodeplumbError,
   type Group,
   loadConfig,
   openStore,
@@ -14,7 +14,7 @@ import {
   teamClient,
   unpublishGroup,
   unpublishView,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { EXIT_ERROR, EXIT_OK } from "./shared.js";
 import type { TeamContext } from "./team.js";
 
@@ -38,7 +38,7 @@ function findLocal(ctx: TeamContext, kind: PublishKind, id: string): Group | Sav
 }
 
 /**
- * `gantry team publish|unpublish view|group <id>` (spec sections 10 and 11). Exit 0 on success, 1 with the server's
+ * `codeplumb team publish|unpublish view|group <id>` (spec sections 10 and 11). Exit 0 on success, 1 with the server's
  * message when it refuses (or when no team is linked), 2 when `id` is not a local view or group.
  */
 export async function teamPublish(
@@ -64,7 +64,7 @@ export async function teamPublish(
     }
     const local = findLocal(ctx, kind, id);
     if (local === undefined) {
-      ctx.err(`gantry: no local ${kind} with the id ${id}\n`);
+      ctx.err(`codeplumb: no local ${kind} with the id ${id}\n`);
       return EXIT_USAGE;
     }
     const repo = ctx.paths.repo;
@@ -104,7 +104,7 @@ export async function teamPublish(
     }
     return EXIT_OK;
   } catch (err) {
-    if (err instanceof GantryError) {
+    if (err instanceof CodeplumbError) {
       ctx.err(`${failed}: ${err.message}\n`);
       return EXIT_ERROR;
     }

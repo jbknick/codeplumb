@@ -1,15 +1,15 @@
-# Gantry pull request comment
+# Codeplumb pull request comment
 
 A GitHub Action for your own repository. On each pull request it posts one comment with the symbols the pull request changes, what consumes them (directly and through other code), the boundaries the change crosses, the risk, and the duplicates the pull request adds. The comment is updated in place on every push, so a pull request never holds more than one. No model calls, no account, free.
 
-This is something Gantry ships for your repository. It is not CI for the Gantry repository itself, which has no workflow of its own, and Gantry never writes a workflow file into your repo: you add the one below.
+This is something Codeplumb ships for your repository. It is not CI for the Codeplumb repository itself, which has no workflow of its own, and Codeplumb never writes a workflow file into your repo: you add the one below.
 
 ## Add it
 
-Create `.github/workflows/gantry.yml` in your repository. Take `version` and `sha256` from a release of Gantry that carries the tarball (its `gantry-<version>.tgz.sha256` file holds the checksum):
+Create `.github/workflows/codeplumb.yml` in your repository. Take `version` and `sha256` from a release of Codeplumb that carries the tarball (its `codeplumb-<version>.tgz.sha256` file holds the checksum):
 
 ```yaml
-name: gantry
+name: codeplumb
 on: pull_request
 
 permissions:
@@ -24,10 +24,10 @@ jobs:
         with:
           fetch-depth: 0 # the review reads the base and the head from git history
           ref: ${{ github.event.pull_request.head.sha }}
-      - uses: jbknick/architecture-visualization-cc-plugin/action@v0.1.0
+      - uses: jbknick/codeplumb/action@v0.1.0
         with:
           version: "0.1.0"
-          sha256: "<the checksum from gantry-0.1.0.tgz.sha256>"
+          sha256: "<the checksum from codeplumb-0.1.0.tgz.sha256>"
 ```
 
 The workflow needs `pull-requests: write` to comment and `contents: read` for the checkout, and `fetch-depth: 0` so the base and the head are both in the clone. Do not add `actions/setup-node`: the Action sets up Node 26 itself (step 1 below), so the job runs the same Node whatever the runner has.
@@ -36,14 +36,14 @@ Pin `actions/checkout` and this Action by commit SHA if your organization requir
 
 ## Inputs
 
-| Input          | Required | What it does                                                                                                                                             |
-| -------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`      | yes      | The Gantry release to install, for example `0.1.0`. The tarball of the release tagged `v<version>` is downloaded.                                        |
-| `sha256`       | yes      | SHA-256 of `gantry-<version>.tgz`. The install stops if the download, the pinned value and the release's `.sha256` file do not all agree.                |
-| `github-token` | no       | The token that posts the comment. Default `github.token`. The workflow needs `pull-requests: write`.                                                     |
-| `embed`        | no       | `true` also runs `gantry embed` and adds the code-vector tier to the duplicate check. Slow on a large repository. Default `false`: exact and near tiers. |
-| `base`         | no       | Base of the range to review. Default: the pull request's base commit.                                                                                    |
-| `head`         | no       | Head of the range to review. Default: the pull request's head commit. Check out the same commit (as above), because the duplicate check reads `HEAD`.    |
+| Input          | Required | What it does                                                                                                                                                |
+| -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`      | yes      | The Codeplumb release to install, for example `0.1.0`. The tarball of the release tagged `v<version>` is downloaded.                                        |
+| `sha256`       | yes      | SHA-256 of `codeplumb-<version>.tgz`. The install stops if the download, the pinned value and the release's `.sha256` file do not all agree.                |
+| `github-token` | no       | The token that posts the comment. Default `github.token`. The workflow needs `pull-requests: write`.                                                        |
+| `embed`        | no       | `true` also runs `codeplumb embed` and adds the code-vector tier to the duplicate check. Slow on a large repository. Default `false`: exact and near tiers. |
+| `base`         | no       | Base of the range to review. Default: the pull request's base commit.                                                                                       |
+| `head`         | no       | Head of the range to review. Default: the pull request's head commit. Check out the same commit (as above), because the duplicate check reads `HEAD`.       |
 
 | `team-server` | no | URL of your team server. With `team-org` and `team-token` set, the Action also uploads (see "Uploading to a team server"). Default empty: nothing is uploaded. |
 | `team-org` | no | Your organization's slug on the team server. Default empty. |
@@ -56,15 +56,15 @@ Outputs: `comment` (`created`, `updated`, or `summary` when the review went to t
 ## What the Action does
 
 1. Sets up Node 26 (`actions/setup-node`, pinned by commit SHA) and installs the release tarball by tag and checksum with `npm ci`. Nothing else is downloaded.
-2. Runs `gantry init` on the checkout (a cold index; plan for about a minute per 1,000 files on a standard runner, longer on very large repositories). With `embed: true` it then runs `gantry embed`.
-3. Runs `gantry review <base>...<head> --json` and `gantry duplicates --since <base> --json` and builds the comment from them. The raw JSON is never posted: the comment is a summary with a cap on every list, and the whole body is kept under 60,000 characters, below GitHub's limit of 65,536. When it still would not fit, the least important sections (consumers, notes, team boundaries, crossings, then the changed-symbol table) are dropped first.
-4. Finds its earlier comment on the pull request by the hidden marker `<!-- gantry:pr-comment -->` at the start of its body and updates it; otherwise creates one.
+2. Runs `codeplumb init` on the checkout (a cold index; plan for about a minute per 1,000 files on a standard runner, longer on very large repositories). With `embed: true` it then runs `codeplumb embed`.
+3. Runs `codeplumb review <base>...<head> --json` and `codeplumb duplicates --since <base> --json` and builds the comment from them. The raw JSON is never posted: the comment is a summary with a cap on every list, and the whole body is kept under 60,000 characters, below GitHub's limit of 65,536. When it still would not fit, the least important sections (consumers, notes, team boundaries, crossings, then the changed-symbol table) are dropped first.
+4. Finds its earlier comment on the pull request by the hidden marker `<!-- codeplumb:pr-comment -->` at the start of its body and updates it; otherwise creates one.
 
-The comment says when the blast radius is **structural only**: a repository without a committed `.gantry/recipe.json` gets a radius that follows imports, calls and renders, without routes, endpoints or tables. Once the repository commits a recipe (see `gantry recipe check` in the main README), the comment shows the same radius as the one developers see locally.
+The comment says when the blast radius is **structural only**: a repository without a committed `.codeplumb/recipe.json` gets a radius that follows imports, calls and renders, without routes, endpoints or tables. Once the repository commits a recipe (see `codeplumb recipe check` in the main README), the comment shows the same radius as the one developers see locally.
 
-## When Gantry fails
+## When Codeplumb fails
 
-The Action fails open: a Gantry error never fails your job. If the install (input check, download, checksum, extraction, `npm ci`), `gantry init`, `gantry embed` or `gantry review` fails, or the review is not JSON, the step logs a `::warning` line and exits 0, and the pull request still gets its one comment (the same one, updated in place) saying that the analysis failed and why, in one short line. A duplicate check that fails is reported inside the normal comment. If the checksum of the download does not match, the log has an `::error` line, the tarball is deleted and never run, and the comment says so.
+The Action fails open: a Codeplumb error never fails your job. If the install (input check, download, checksum, extraction, `npm ci`), `codeplumb init`, `codeplumb embed` or `codeplumb review` fails, or the review is not JSON, the step logs a `::warning` line and exits 0, and the pull request still gets its one comment (the same one, updated in place) saying that the analysis failed and why, in one short line. A duplicate check that fails is reported inside the normal comment. If the checksum of the download does not match, the log has an `::error` line, the tarball is deleted and never run, and the comment says so.
 
 When the install fails, the release tarball (and so its comment script) is not there. The last step then runs `post-failure.sh` from this Action's own folder, which needs only `bash`, `curl` and `node`: it writes the same failure comment, or the job summary when no comment can be posted. A workflow with no pull request and no `base` and `head` inputs (a push, a schedule) simply skips the comment: the comment and embed steps run only when the event carries a pull request, or both inputs are set.
 
@@ -74,18 +74,18 @@ Uploading is opt-in. With `team-server`, `team-org` and `team-token` all set, a 
 
 | Event                                              | What happens                                                                                                                                                                                               |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `push` to the default branch                       | uploads the graph of that branch (`gantry upload --force-main`)                                                                                                                                            |
+| `push` to the default branch                       | uploads the graph of that branch (`codeplumb upload --force-main`)                                                                                                                                         |
 | `push` to another branch                           | `upload skipped: push to <branch> is not the default branch (<default>)`, unless `team-branches` is `push` (see "Pushed branches")                                                                         |
-| `delete` of a branch                               | with `team-branches: push`, closes that branch's change set (`gantry upload --branch <name> --close`); the index, embed and comment steps are skipped                                                      |
-| `pull_request` `opened`, `synchronize`, `reopened` | uploads that pull request's change set (`gantry upload --pr <n> --base <sha> --head <sha>`)                                                                                                                |
+| `delete` of a branch                               | with `team-branches: push`, closes that branch's change set (`codeplumb upload --branch <name> --close`); the index, embed and comment steps are skipped                                                   |
+| `pull_request` `opened`, `synchronize`, `reopened` | uploads that pull request's change set (`codeplumb upload --pr <n> --base <sha> --head <sha>`)                                                                                                             |
 | `pull_request` `closed`                            | tells the server the pull request closed, and whether it was merged (`--close`, with `--merged` when it was); the index, embed and comment steps are skipped, so a close costs the install and one request |
 | `pull_request` from a fork                         | `fork: upload skipped`: nothing is sent, and the token is not used                                                                                                                                         |
 | any other action or event                          | `upload skipped: ... does not upload`                                                                                                                                                                      |
 
-On a push there is nothing to review, so the comment and embed steps do not run; the index does, because the upload needs it. If the index failed, a push or a pull request update uploads nothing (`upload skipped: the index failed`); a close still goes through. The step never fails the job: an upload that does not work logs one `::warning title=Gantry::upload failed: <reason>` line, with the token never in it. Store the three values as secrets (the server URL and organization are not secret, but then they are one place to change):
+On a push there is nothing to review, so the comment and embed steps do not run; the index does, because the upload needs it. If the index failed, a push or a pull request update uploads nothing (`upload skipped: the index failed`); a close still goes through. The step never fails the job: an upload that does not work logs one `::warning title=Codeplumb::upload failed: <reason>` line, with the token never in it. Store the three values as secrets (the server URL and organization are not secret, but then they are one place to change):
 
 ```yaml
-name: gantry
+name: codeplumb
 on:
   push:
     branches: [main]
@@ -97,20 +97,20 @@ permissions:
   pull-requests: write
 
 jobs:
-  gantry:
+  codeplumb:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: jbknick/architecture-visualization-cc-plugin/action@v0.3.0
+      - uses: jbknick/codeplumb/action@v0.3.0
         with:
           version: "0.3.0"
-          sha256: "<the checksum from gantry-0.3.0.tgz.sha256>"
-          team-server: ${{ secrets.GANTRY_SERVER }}
-          team-org: ${{ secrets.GANTRY_ORG }}
-          team-token: ${{ secrets.GANTRY_TOKEN }}
+          sha256: "<the checksum from codeplumb-0.3.0.tgz.sha256>"
+          team-server: ${{ secrets.CODEPLUMB_SERVER }}
+          team-org: ${{ secrets.CODEPLUMB_ORG }}
+          team-token: ${{ secrets.CODEPLUMB_TOKEN }}
 ```
 
 The upload step first ships in v0.3.0; an earlier version installs fine but skips the upload with a warning.
@@ -140,20 +140,20 @@ With the same three inputs (`team-server`, `team-org`, `team-token`), the commen
 
 - It is separate from `Crossings`, which lists consumers in another workspace, app or client and server, and is unchanged.
 - Without the three inputs, and for a pull request from a fork, there is no request and no section: the comment is exactly what it was.
-- If the server cannot be reached or refuses the token, the comment is posted without the section and the log has one `::warning title=Gantry::team boundaries unavailable: <reason>` line. The job stays green and the comment is not the failure comment.
+- If the server cannot be reached or refuses the token, the comment is posted without the section and the log has one `::warning title=Codeplumb::team boundaries unavailable: <reason>` line. The job stays green and the comment is not the failure comment.
 - A group name is shown as plain code, so a name cannot add a link, a mention or HTML to the comment. When the comment would be too long, this section goes before `Crossings` does.
-- The release you install must include the `gantry team boundaries` command; with an older release the step logs the warning above and the section is left out.
+- The release you install must include the `codeplumb team boundaries` command; with an older release the step logs the warning above and the section is left out.
 
 ## Open changes that touch the same code
 
 With the same three inputs, the comment gains one line, between `Team boundaries` and `Consumers`, when other open changes of your team touch the same code as the pull request:
 
-> 2 other open changes touch the same code as this pull request. Run `gantry changes pr:142` or call the `gantry_changes` tool with `pr:142` to see them.
+> 2 other open changes touch the same code as this pull request. Run `codeplumb changes pr:142` or call the `codeplumb_changes` tool with `pr:142` to see them.
 
-- It says a number and where to look, and nothing else: no change, author, function or branch is named in the comment. `gantry changes pr:<number>` in a terminal, or the `gantry_changes` tool with the same target in an agent, lists them from any checkout.
+- It says a number and where to look, and nothing else: no change, author, function or branch is named in the comment. `codeplumb changes pr:<number>` in a terminal, or the `codeplumb_changes` tool with the same target in an agent, lists them from any checkout.
 - The number counts the open changes (pull requests, pushed branches and agent sessions) that change a function or file this pull request also changes, yours included. Changes that only use the same code from the outside are not counted.
-- No such change, no line: the comment is exactly what it was. The same holds without the three inputs, for a pull request from a fork, and when the server cannot be reached (the log has one `gantry-action: team collisions unavailable: <reason>` line). It never fails the job.
-- The release you install must include the `gantry team collisions` command; with an older release the line is left out.
+- No such change, no line: the comment is exactly what it was. The same holds without the three inputs, for a pull request from a fork, and when the server cannot be reached (the log has one `codeplumb-action: team collisions unavailable: <reason>` line). It never fails the job.
+- The release you install must include the `codeplumb team collisions` command; with an older release the line is left out.
 - When the comment would be too long, this line goes before `Team boundaries` and `Crossings` do.
 
 ## Making boundaries a required check
@@ -164,15 +164,15 @@ With mode `check`, the `Team boundaries (<n>)` section of the comment starts wit
 
 1. The comment is posted first, as always.
 2. The job summary gets a `## Boundary check failed` section with one line per crossing (`<from group> → <to group>: <symbol> (<path>)`, up to 20, then `and <n> more`; an import reads `<path> (import)`). Group and symbol names are escaped text.
-3. The output `boundary-check` is `failed` (`passed` when there is no crossing) and the comment step exits 1. The log has one plain line saying so and no `::error` line, and no failure comment is posted: this is a result, not a Gantry error.
+3. The output `boundary-check` is `failed` (`passed` when there is no crossing) and the comment step exits 1. The log has one plain line saying so and no `::error` line, and no failure comment is posted: this is a result, not a Codeplumb error.
 
 Only a crossing of a team boundary can fail the job. Scope notes, `Crossings`, collisions and duplicates never do. The job also stays green, whatever the mode, when the Action cannot know the mode: the team inputs are empty, the pull request is from a fork, the server cannot be reached or answers an error, the install failed, or the review could not be produced. An unreachable server never fails a pull request.
 
-To require it, run the Action in its own job (the check is the job's status), then in the repository's settings, under Branches (or Rulesets), add a rule for the default branch with "Require status checks to pass" and pick that job by its name, for example `gantry`. For a workflow that must not fail on boundaries even when the server says `check`, set `team-boundary-check: off`.
+To require it, run the Action in its own job (the check is the job's status), then in the repository's settings, under Branches (or Rulesets), add a rule for the default branch with "Require status checks to pass" and pick that job by its name, for example `codeplumb`. For a workflow that must not fail on boundaries even when the server says `check`, set `team-boundary-check: off`.
 
 The local hooks never block in any mode. On a repository set to `check`, the end-of-turn note's line for a team crossing ends `Required check in CI.` where it ends `Warn only.` on a repository set to `warn`: it tells the developer that the pull request will fail, and still lets the edit and the commit through. The hook reads the mode from the team cache, as of the last pull, with no network call; with no cache the line ends `Warn only.`.
 
-The release you install must include the `boundary_mode` field in `gantry team boundaries --json`; with an older release the mode reads as `warn` and nothing fails.
+The release you install must include the `boundary_mode` field in `codeplumb team boundaries --json`; with an older release the mode reads as `warn` and nothing fails.
 
 ## Pull requests from forks
 
@@ -182,4 +182,4 @@ The Action is meant for the `pull_request` event. It checks out and indexes the 
 
 ## Trying a build from another place
 
-By default the tarball comes from this repository's releases. To try a tarball published elsewhere (a prerelease in a test repository, say), set `GANTRY_RELEASE_BASE` in the workflow's `env` to the directory URL that holds `gantry-<version>.tgz` and its `.sha256` file. `version` and `sha256` are still checked.
+By default the tarball comes from this repository's releases. To try a tarball published elsewhere (a prerelease in a test repository, say), set `CODEPLUMB_RELEASE_BASE` in the workflow's `env` to the directory URL that holds `codeplumb-<version>.tgz` and its `.sha256` file. `version` and `sha256` are still checked.

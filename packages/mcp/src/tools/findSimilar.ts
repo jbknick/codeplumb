@@ -19,7 +19,7 @@ import {
   type SymbolRecord,
   TIER_RANK,
   type Tier,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { z } from "zod";
 import { defineTool } from "../tool.js";
 import { describedByField, untrustedField } from "../untrusted.js";
@@ -82,7 +82,7 @@ function scopeFilter(
 }
 
 export const findSimilarTool = defineTool({
-  name: "gantry_find_similar",
+  name: "codeplumb_find_similar",
   description:
     "Call this before writing a new helper, hook or component: it looks for code that already does the same thing. " +
     "Give query (one sentence on what you are about to write), code (a draft), or both. " +

@@ -2,25 +2,25 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { ChangeSet } from "@gantry/protocol";
-import type { GantryConfig } from "../config/index.js";
-import type { GantryPaths } from "../paths/index.js";
+import type { ChangeSet } from "@codeplumb/protocol";
+import type { CodeplumbConfig } from "../config/index.js";
+import type { CodeplumbPaths } from "../paths/index.js";
 
 export const REPO = "acme/storefront";
 export const USER_TOKEN = "tok-user-9f3a";
 
-export function tempPaths(): { paths: GantryPaths; dir: string; cleanup(): void } {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gantry-team-cache-"));
-  const paths = { root: dir, repo: REPO, dataDir: path.join(dir, "data") } as GantryPaths;
+export function tempPaths(): { paths: CodeplumbPaths; dir: string; cleanup(): void } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-team-cache-"));
+  const paths = { root: dir, repo: REPO, dataDir: path.join(dir, "data") } as CodeplumbPaths;
   return { paths, dir, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
-export const configFor = (server: string, org = "acme"): GantryConfig =>
-  ({ team: { server, org, upload: { descriptions: true, working: false } } }) as unknown as GantryConfig;
+export const configFor = (server: string, org = "acme"): CodeplumbConfig =>
+  ({ team: { server, org, upload: { descriptions: true, working: false } } }) as unknown as CodeplumbConfig;
 
 export const envFor = (dir: string): NodeJS.ProcessEnv => ({
-  GANTRY_CREDENTIALS_FILE: path.join(dir, "credentials.json"),
-  GANTRY_TOKEN: USER_TOKEN,
+  CODEPLUMB_CREDENTIALS_FILE: path.join(dir, "credentials.json"),
+  CODEPLUMB_TOKEN: USER_TOKEN,
 });
 
 /** A valid change set for pull request `n` of `REPO`. */

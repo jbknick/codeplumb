@@ -1,18 +1,18 @@
 /**
  * M2 eval driver (issue #32). Reprints every M2 table from the stored results, or re-runs the steps.
  *
- *   GANTRY_PRIVATE_DIR=<dir> pnpm tsx evals/run-m2.ts <copy>              reprint the tables
- *   GANTRY_PRIVATE_DIR=<dir> CLAUDE_PLUGIN_DATA=<data dir> pnpm tsx evals/run-m2.ts <copy> --rerun seeded|replay|label|timing
+ *   CODEPLUMB_PRIVATE_DIR=<dir> pnpm tsx evals/run-m2.ts <copy>              reprint the tables
+ *   CODEPLUMB_PRIVATE_DIR=<dir> CLAUDE_PLUGIN_DATA=<data dir> pnpm tsx evals/run-m2.ts <copy> --rerun seeded|replay|label|timing
  *
  * <copy> is the throwaway copy of the private test bed (never the original). Raw results live in
- * `$GANTRY_PRIVATE_DIR/m2/`; this script prints counts, rates, timings and opaque ids only. Exits non-zero when an
+ * `$CODEPLUMB_PRIVATE_DIR/m2/`; this script prints counts, rates, timings and opaque ids only. Exits non-zero when an
  * acceptance line is missed. Run `pnpm build` first (the hook CLI is `plugin/dist/cli.js`).
  */
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DEFAULT_CONFIG_THRESHOLDS } from "./m2/defaults.js";
-import { gantryRoot, pct, privateDir, readPrivate, table } from "./m2/lib.js";
+import { codeplumbRoot, pct, privateDir, readPrivate, table } from "./m2/lib.js";
 import { printSeeded, type SeededResult } from "./m2/seeded-report.js";
 import { type Labels, loadEdits, measure, runSweep, seededRecall } from "./m2/sweep.js";
 
@@ -24,9 +24,9 @@ if (rerun >= 0) {
     process.stderr.write("usage: run-m2.ts <copy> --rerun seeded|replay|label|timing\n");
     process.exit(2);
   }
-  const r = spawnSync("pnpm", ["tsx", join(gantryRoot, "evals", "m2", `${step}.ts`), resolve(copy)], {
+  const r = spawnSync("pnpm", ["tsx", join(codeplumbRoot, "evals", "m2", `${step}.ts`), resolve(copy)], {
     stdio: "inherit",
-    cwd: gantryRoot,
+    cwd: codeplumbRoot,
   });
   process.exit(r.status ?? 1);
 }

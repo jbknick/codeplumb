@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import {
   buildChangeSet,
+  CodeplumbError,
   collisions,
-  GantryError,
   loadConfig,
   openStore,
   openTeamCache,
@@ -10,12 +10,12 @@ import {
   readChangeSetsFull,
   resetStaleStore,
   resolveTeamTarget,
-} from "@gantry/core";
-import type { Collision } from "@gantry/protocol";
+} from "@codeplumb/core";
+import type { Collision } from "@codeplumb/protocol";
 import { EXIT_ERROR, EXIT_OK } from "./shared.js";
 import type { TeamContext } from "./team.js";
 
-/** What `gantry team collisions --json` prints: every collision of this pull request, all tiers, `a` below `b`. */
+/** What `codeplumb team collisions --json` prints: every collision of this pull request, all tiers, `a` below `b`. */
 export interface TeamCollisionsResult {
   collisions: Collision[];
 }
@@ -26,7 +26,7 @@ const PULL_TIMEOUT_MS = 5000;
 const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 /**
- * `gantry team collisions --base <sha> --head <sha> --pr <n> --owner <login> --head-ref <name> --base-branch <name>
+ * `codeplumb team collisions --base <sha> --head <sha> --pr <n> --owner <login> --head-ref <name> --base-branch <name>
  * [--json]` (spec sections 10, 11 and 14). Builds the pull request's own change set from the index as it is (the head
  * checkout, indexed by the caller), pulls the repo's other change sets from the team server (one pull, 5 seconds, into
  * the team cache), and computes `collisions` for the pull request against all of them. The pull's copy of this pull
@@ -54,7 +54,7 @@ export async function teamCollisions(
   }
   try {
     if (!fs.existsSync(ctx.paths.dbPath)) {
-      ctx.err("no index here: run gantry init first\n");
+      ctx.err("no index here: run codeplumb init first\n");
       return EXIT_ERROR;
     }
     const pulled = await pullTeamCache(ctx.paths, target.config, {
@@ -64,7 +64,7 @@ export async function teamCollisions(
       ...(ctx.now === undefined ? {} : { now: ctx.now }),
     });
     if (pulled.status === "failed" || pulled.status === "skipped") {
-      throw new GantryError(
+      throw new CodeplumbError(
         "team_unreachable",
         pulled.error ?? "The team server could not be asked for the open change sets.",
       );
@@ -102,7 +102,7 @@ export async function teamCollisions(
     }
     return EXIT_OK;
   } catch (err) {
-    const text = err instanceof GantryError ? `${err.code}: ${err.message}` : (err as Error).message;
+    const text = err instanceof CodeplumbError ? `${err.code}: ${err.message}` : (err as Error).message;
     ctx.err(`${oneLine(text).split(target.token).join("***")}\n`);
     return EXIT_ERROR;
   }

@@ -1,9 +1,9 @@
 {
-  "name": "gantry-cli",
+  "name": "codeplumb-cli",
   "private": true,
   "type": "module",
   "bin": {
-    "gantry": "bin/gantry"
+    "codeplumb": "bin/codeplumb"
   },
   "dependencies": {
     "@ast-grep/lang-csharp": "0.0.6",

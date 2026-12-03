@@ -38,10 +38,10 @@ M17 waits for the repo part in stable IDs so that overlay entries are not re-key
 
 ## M16 Duplicates report and PR comment (side work)
 
-- **`gantry duplicates [--json] [--since <ref>] [--workspace <w>]`.** The ranked groups of the Duplicates view from the same engine (section 17), with the totals strip. `--since` keeps only groups with a member added or changed after `<ref>`. Exits 0. This is the command the README Status table lists as not built.
-- **PR comment.** A composite GitHub Action that indexes the checkout, runs `gantry review <base>...<head> --json` and the duplicate check on the symbols that are new or changed against the base (the pre-commit check, section 14), and posts one comment, updated in place on each push. No model calls. Exact and near tiers by default; the code-vector tier only when the workflow opts into `gantry embed`.
-- The Action is something Gantry ships for users' repos. It is not CI for this repo, which keeps its rule of no CI service (section 1). Gantry never writes the workflow file into a target repo: the user adds it.
-- **Install in a runner.** `pnpm release` builds a tarball that a tagged GitHub release carries (#281); the Action downloads it by tag and checksum. The tarball holds the bundled CLI and a lockfile for its native dependencies (`better-sqlite3`, `sqlite-vec`, the parsers), which the runner installs with `npm ci`; there is one tarball, not one per platform. No package registry for Gantry itself.
+- **`codeplumb duplicates [--json] [--since <ref>] [--workspace <w>]`.** The ranked groups of the Duplicates view from the same engine (section 17), with the totals strip. `--since` keeps only groups with a member added or changed after `<ref>`. Exits 0. This is the command the README Status table lists as not built.
+- **PR comment.** A composite GitHub Action that indexes the checkout, runs `codeplumb review <base>...<head> --json` and the duplicate check on the symbols that are new or changed against the base (the pre-commit check, section 14), and posts one comment, updated in place on each push. No model calls. Exact and near tiers by default; the code-vector tier only when the workflow opts into `codeplumb embed`.
+- The Action is something Codeplumb ships for users' repos. It is not CI for this repo, which keeps its rule of no CI service (section 1). Codeplumb never writes the workflow file into a target repo: the user adds it.
+- **Install in a runner.** `pnpm release` builds a tarball that a tagged GitHub release carries (#281); the Action downloads it by tag and checksum. The tarball holds the bundled CLI and a lockfile for its native dependencies (`better-sqlite3`, `sqlite-vec`, the parsers), which the runner installs with `npm ci`; there is one tarball, not one per platform. No package registry for Codeplumb itself.
 - **Issues:** #279 (spike), #280, #281, #282.
 - **Unverified:** cold index plus review time on GitHub's runner; the comment size limit on large PRs; pull requests from forks, whose token cannot comment.
 
@@ -58,7 +58,7 @@ M17 waits for the repo part in stable IDs so that overlay entries are not re-key
 
 ## M17 Curation overlay (Path C)
 
-- **Overlay file.** `<dataDir>/overlay.db`, separate from `gantry.db`. M7 deletes and rebuilds a store whose schema is not current; curation must not be deleted with it. The `dismissals` and `layouts` tables move here for the same reason: both hold a person's decisions, not index output.
+- **Overlay file.** `<dataDir>/overlay.db`, separate from `codeplumb.db`. M7 deletes and rebuilds a store whose schema is not current; curation must not be deleted with it. The `dismissals` and `layouts` tables move here for the same reason: both hold a person's decisions, not index output.
 - **Objects.** Label (a display name for a node), hidden (a selector), group (a name plus selectors) and saved view (a named filter spec: view, level, focus, hidden, groups, filters).
 - **Selectors, not code.** A selector is a path glob, a kind, a workspace or a list of ids. A filter spec is JSON checked by zod. The same spec always draws the same picture.
 - **By selection.** Rename, hide and group from the explorer; a view switcher; reset.
@@ -76,7 +76,7 @@ Today `computeImpact` stops at 3 hops or 500 callers (section 11, #43 and #169),
 - **A third tier.** Directly affected (hop 1) and potentially affected (hops 2 and 3) keep their meaning and their risk rules. Hops 4 and beyond are a new tier, **reachable**, so a consumer of today's output sees the same first two tiers.
 - **Ranking inside each tier:** hop, then path confidence (the lowest edge confidence on the best path; edges are `high` or `low`, section 7), then fan-in, then the existing sort (workspace, path, name, id). Deterministic.
 - **Hubs collapse.** A node whose fan-in is above a threshold (fitted by the spike) is a hub. The walk goes through it, but its consumers are listed as one entry, `{ hub, consumers_total, by_workspace }`, which the explorer expands on click.
-- **Where it shows.** `gantry review` prints the reachable tier's total and its top entries; `--json` has it in full, capped like the other tiers. `gantry_impact` adds totals per workspace and the collapsed hubs, inside its 4,000 characters. The review view gains an outer ring. The M16 comment shows the reachable total and the hubs.
+- **Where it shows.** `codeplumb review` prints the reachable tier's total and its top entries; `--json` has it in full, capped like the other tiers. `codeplumb_impact` adds totals per workspace and the collapsed hubs, inside its 4,000 characters. The review view gains an outer ring. The M16 comment shows the reachable total and the hubs.
 - **Risk is unchanged** until the spike shows that a rule on the reachable tier predicts something.
 - **Issues:** #292 (spike), #293 to #296.
 - **Unverified:** whether the walk to the end stays fast on a 10,000-file repo; where the hub threshold sits; whether the ranking puts the consumers that mattered near the top.
@@ -97,9 +97,9 @@ The sandbox repo for `ci-install` is created by the maintainer; this repo keeps 
 
 The V2 plan's rules apply: a Verify block in every issue, pinned inputs, byte-stable output compared by sha256, UI through Playwright with reduced motion against the built CLI, timings in the milestone report and never in `pnpm check`. Each milestone adds:
 
-- **M16.** `gantry duplicates --json` on `fixtures/pnpm-turbo` matches a committed snapshot, and two runs give the same sha256. The Action's script runs in vitest against a fake GitHub API (`node:http`) that asserts one comment is created, then updated in place on a second run.
+- **M16.** `codeplumb duplicates --json` on `fixtures/pnpm-turbo` matches a committed snapshot, and two runs give the same sha256. The Action's script runs in vitest against a fake GitHub API (`node:http`) that asserts one comment is created, then updated in place on a second run.
 - **M17.** Unit tests for the overlay schema and selectors. Rebuilding the index leaves `overlay.db` byte-identical (sha256 before and after). A Playwright spec renames, hides and groups a node on `fixtures/pnpm-turbo`, saves a view, reloads and finds all four. A fixture with two groups and one crossing makes the Stop hook print one exact line.
-- **M18.** A new fixture, `fixtures/deep-radius`, has a six-hop chain and one hub; `gantry review <range> --json` on its committed branch matches a snapshot holding the reachable tier, the ranking and the collapsed hub. A Playwright spec finds the outer ring and expands the hub.
+- **M18.** A new fixture, `fixtures/deep-radius`, has a six-hop chain and one hub; `codeplumb review <range> --json` on its committed branch matches a snapshot holding the reachable tier, the ranking and the collapsed hub. A Playwright spec finds the outer ring and expands the hub.
 
 ## Build order
 
@@ -110,32 +110,32 @@ The V2 plan's rules apply: a Verify block in every issue, pinned inputs, byte-st
 
 ## Cut
 
-- Editing a view by prompt (`/gantry:view` and the tool that saved its result) and its spike. Lost: describing a view in words instead of selecting.
+- Editing a view by prompt (`/codeplumb:view` and the tool that saved its result) and its spike. Lost: describing a view in words instead of selecting.
 - Pins (saved positions). Lost: a hand-placed layout that survives a re-layout.
 
 ## Contract changes by spec section
 
-| Section                | Change                                                                                                                                  | Milestone |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| 1 Ground rules         | The shipped GitHub Action is not CI for this repo.                                                                                      | M16       |
-| 3 Repo layout          | `action/`.                                                                                                                              | M16       |
-| 2 Dependencies         | The UI kit's packages (see "UI kit").                                                                                                   | UI kit    |
-| 4 Paths and data       | `overlay.db` in the data dir.                                                                                                           | M17       |
-| 5 Config               | `views.slices` replaced by overlay groups. No `block` mode for boundaries.                                                              | M17       |
-| 7 Core types           | `Selector`, `FilterSpec`, `Group`, `SavedView`. Tier `reachable`.                                                                       | M17, M18  |
-| 9 Store schema         | Overlay schema: labels, hidden, groups, group rules, views, dismissals (moved), layouts (moved).                                        | M17       |
-| 10 CLI                 | `gantry duplicates`.                                                                                                                    | M16       |
-| 11 Lifecycle, explorer | Overlay applied at view time. Impact walk to the end, ranking, hubs. Explorer API: overlay read and write, review view outer ring.      | M17, M18  |
-| 13 Fixtures and evals  | Public fixtures for overlays and deep radius. Evals on public repos' PR and issue history only.                                         | all       |
-| 14 Hook contracts      | Stop and pre-commit notes gain boundary crossings, inside the existing 600 characters and budget.                                       | M17       |
-| 15 MCP                 | `gantry_open_view` accepts a saved view. `gantry_impact` gains the reachable tier and hubs. Every answer stays within 4,000 characters. | M17, M18  |
+| Section                | Change                                                                                                                                        | Milestone |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| 1 Ground rules         | The shipped GitHub Action is not CI for this repo.                                                                                            | M16       |
+| 3 Repo layout          | `action/`.                                                                                                                                    | M16       |
+| 2 Dependencies         | The UI kit's packages (see "UI kit").                                                                                                         | UI kit    |
+| 4 Paths and data       | `overlay.db` in the data dir.                                                                                                                 | M17       |
+| 5 Config               | `views.slices` replaced by overlay groups. No `block` mode for boundaries.                                                                    | M17       |
+| 7 Core types           | `Selector`, `FilterSpec`, `Group`, `SavedView`. Tier `reachable`.                                                                             | M17, M18  |
+| 9 Store schema         | Overlay schema: labels, hidden, groups, group rules, views, dismissals (moved), layouts (moved).                                              | M17       |
+| 10 CLI                 | `codeplumb duplicates`.                                                                                                                       | M16       |
+| 11 Lifecycle, explorer | Overlay applied at view time. Impact walk to the end, ranking, hubs. Explorer API: overlay read and write, review view outer ring.            | M17, M18  |
+| 13 Fixtures and evals  | Public fixtures for overlays and deep radius. Evals on public repos' PR and issue history only.                                               | all       |
+| 14 Hook contracts      | Stop and pre-commit notes gain boundary crossings, inside the existing 600 characters and budget.                                             | M17       |
+| 15 MCP                 | `codeplumb_open_view` accepts a saved view. `codeplumb_impact` gains the reachable tier and hubs. Every answer stays within 4,000 characters. | M17, M18  |
 
 ## Conflicts with the V2 plan and the spec
 
 - **Stable IDs.** M17's overlay entries hold node ids, so they need the repo part in stable IDs, named the same on every machine. That is V2's #263, in M7.
-- **M7 deletes stale stores.** That would delete curation and "not a duplicate" decisions if they stayed in `gantry.db`. M17 moves them to the overlay file, which M7's rule must not cover.
+- **M7 deletes stale stores.** That would delete curation and "not a duplicate" decisions if they stayed in `codeplumb.db`. M17 moves them to the overlay file, which M7's rule must not cover.
 - **Section 1** says never to add GitHub Actions. M16 ships one for users. The spec must say the rule is about this repo's own gate.
-- **M9 recipes are committed** (`.gantry/recipe.json`, #244), so the M16 Action applies the same recipe as every developer and its radius matches the local one. A repo with no recipe gets a structural radius, and the comment says so.
+- **M9 recipes are committed** (`.codeplumb/recipe.json`, #244), so the M16 Action applies the same recipe as every developer and its radius matches the local one. A repo with no recipe gets a structural radius, and the comment says so.
 
 ## Still unverified
 

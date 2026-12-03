@@ -1,5 +1,5 @@
 {
-  "name": "@gantry/mcp",
+  "name": "@codeplumb/mcp",
   "version": "0.7.0",
   "private": true,
   "type": "module",
@@ -12,12 +12,12 @@
     }
   },
   "dependencies": {
-    "@gantry/core": "workspace:*",
-    "@gantry/explorer": "workspace:*",
+    "@codeplumb/core": "workspace:*",
+    "@codeplumb/explorer": "workspace:*",
     "@modelcontextprotocol/sdk": "1.32.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@gantry/protocol": "workspace:*"
+    "@codeplumb/protocol": "workspace:*"
   }
 }

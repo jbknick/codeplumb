@@ -1,22 +1,22 @@
 import { spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import type { GantryPaths } from "@gantry/core";
+import type { CodeplumbPaths } from "@codeplumb/core";
 import { type ExplorerState, findRunningExplorer } from "./state.js";
 
-/** How long to wait for a freshly spawned explorer; `gantry_open_view`'s contract is a URL within 3 s. */
+/** How long to wait for a freshly spawned explorer; `codeplumb_open_view`'s contract is a URL within 3 s. */
 export const START_TIMEOUT_MS = 2500;
 const POLL_MS = 40;
 /** The detached explorer exits after this long without a request (it holds a ~640 MB model after a search). */
 export const IDLE_TIMEOUT_MINUTES = 30;
 
 /**
- * Starts `gantry map --no-open` detached. Its output has no access token (`--no-url`) and goes to
+ * Starts `codeplumb map --no-open` detached. Its output has no access token (`--no-url`) and goes to
  * `<logsDir>/explorer.log` (never to this process's stdout, which may carry protocol frames, and never into the
  * repository). `exited` resolves when the child ends, so the caller can stop waiting.
  */
 function spawnExplorer(
-  paths: GantryPaths,
+  paths: CodeplumbPaths,
   cli: string,
   env: NodeJS.ProcessEnv,
 ): { exited: Promise<number | null> } {
@@ -57,12 +57,12 @@ export type EnsureResult =
   | { ok: false; message: string };
 
 /**
- * The running explorer of this worktree, or a new one started in the background with the `gantry` CLI bundle at
- * `cli` (shared by `gantry_open_view` and `gantry review --open`). Returns within `timeoutMs` (a hard bound: an
+ * The running explorer of this worktree, or a new one started in the background with the `codeplumb` CLI bundle at
+ * `cli` (shared by `codeplumb_open_view` and `codeplumb review --open`). Returns within `timeoutMs` (a hard bound: an
  * explorer that accepts connections but never answers cannot hold the caller longer).
  */
 export async function ensureExplorer(opts: {
-  paths: GantryPaths;
+  paths: CodeplumbPaths;
   cli: string | undefined;
   env: NodeJS.ProcessEnv;
   timeoutMs?: number;
@@ -87,7 +87,7 @@ export async function ensureExplorer(opts: {
 }
 
 async function ensureExplorerUnbounded(
-  opts: { paths: GantryPaths; cli: string | undefined; env: NodeJS.ProcessEnv },
+  opts: { paths: CodeplumbPaths; cli: string | undefined; env: NodeJS.ProcessEnv },
   timeoutMs: number,
 ): Promise<EnsureResult> {
   const { paths, env } = opts;
@@ -95,7 +95,8 @@ async function ensureExplorerUnbounded(
   try {
     state = await findRunningExplorer(paths);
     if (!state) {
-      if (!opts.cli) throw new Error("Cannot find the gantry CLI bundle (plugin/dist/cli.js); run the build");
+      if (!opts.cli)
+        throw new Error("Cannot find the codeplumb CLI bundle (plugin/dist/cli.js); run the build");
       const { exited } = spawnExplorer(paths, opts.cli, env);
       let dead = false;
       void exited.then(() => {

@@ -10,19 +10,19 @@ import { copyPrompts, entry, external } from "../tsup.config.js";
 const root = join(import.meta.dirname, "..");
 
 export interface TestBundle {
-  /** A plugin home: `bin/gantry`, `.claude-plugin/plugin.json` and `dist/<name>.js` for each requested entry. */
+  /** A plugin home: `bin/codeplumb`, `.claude-plugin/plugin.json` and `dist/<name>.js` for each requested entry. */
   home: string;
   cleanup(): void;
 }
 
 export async function bundlePlugin(names: (keyof typeof entry)[]): Promise<TestBundle> {
-  const home = mkdtempSync(join(tmpdir(), "gantry-test-bundle-"));
+  const home = mkdtempSync(join(tmpdir(), "codeplumb-test-bundle-"));
   const cleanup = () => rmSync(home, { recursive: true, force: true });
   try {
     mkdirSync(join(home, ".claude-plugin"));
     mkdirSync(join(home, "bin"));
     copyFileSync(join(root, "plugin/.claude-plugin/plugin.json"), join(home, ".claude-plugin/plugin.json"));
-    copyFileSync(join(root, "plugin/bin/gantry"), join(home, "bin/gantry"));
+    copyFileSync(join(root, "plugin/bin/codeplumb"), join(home, "bin/codeplumb"));
     symlinkSync(join(root, "node_modules"), join(home, "node_modules"), "dir");
     await build({
       entry: Object.fromEntries(names.map((n) => [n, join(root, entry[n])])),
@@ -32,13 +32,13 @@ export async function bundlePlugin(names: (keyof typeof entry)[]): Promise<TestB
       target: "node22",
       external,
       // Workspace packages resolve to their source, by exact specifier only: a subpath such as
-      // @gantry/protocol/testing keeps resolving through the package's own exports.
+      // @codeplumb/protocol/testing keeps resolving through the package's own exports.
       esbuildPlugins: [
         {
-          name: "gantry-workspace-source",
+          name: "codeplumb-workspace-source",
           setup(b) {
-            b.onResolve({ filter: /^@gantry\/(core|protocol)$/ }, (a) => ({
-              path: join(root, "packages", a.path.slice("@gantry/".length), "src/index.ts"),
+            b.onResolve({ filter: /^@codeplumb\/(core|protocol)$/ }, (a) => ({
+              path: join(root, "packages", a.path.slice("@codeplumb/".length), "src/index.ts"),
             }));
           },
         },

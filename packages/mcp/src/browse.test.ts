@@ -7,7 +7,7 @@ import {
   openStore,
   refreshDescriptionFts,
   vecAvailable,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { MAX_RESPONSE_CHARS } from "./envelope.js";
 import {
@@ -106,10 +106,10 @@ async function setup(files: Record<string, string> = {}, embed = true) {
   return { repo, ...conn };
 }
 
-describe("gantry_search", () => {
+describe("codeplumb_search", () => {
   it("finds slugify by meaning and returns the description only as untrusted_description", async () => {
     const { client } = await setup();
-    const r = await call(client, "gantry_search", { query: "turn a title into a url-safe string" });
+    const r = await call(client, "codeplumb_search", { query: "turn a title into a url-safe string" });
     expect(r.isError).toBe(false);
     expect(r.text.length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
     const hits = r.json.hits as Record<string, unknown>[];
@@ -139,7 +139,7 @@ describe("gantry_search", () => {
 
   it("still finds it by description words when the model is not cached", async () => {
     const { client } = await setup({}, false);
-    const r = await call(client, "gantry_search", { query: "title url safe string" });
+    const r = await call(client, "codeplumb_search", { query: "title url safe string" });
     expect((r.json.hits as { name: string }[])[0]?.name).toBe("slugify");
     expectMarkerOnlyInUntrusted(r.json, r.text);
   });
@@ -149,30 +149,30 @@ describe("gantry_search", () => {
     for (let i = 0; i < 40; i++)
       many[`src/gen/item${String(i).padStart(2, "0")}.ts`] = fn(`slugItem${i}`, `x${i}`);
     const { client } = await setup(many);
-    const wide = await call(client, "gantry_search", { query: "slug item", limit: 50 });
+    const wide = await call(client, "codeplumb_search", { query: "slug item", limit: 50 });
     expect(wide.text.length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
     expect(wide.json.truncated).toBe(true);
-    const again = await call(client, "gantry_search", { query: "slug item", limit: 50 });
+    const again = await call(client, "codeplumb_search", { query: "slug item", limit: 50 });
     expect(again.text).toBe(wide.text);
-    const none = await call(client, "gantry_search", { query: "slug", kind: ["class"] });
+    const none = await call(client, "codeplumb_search", { query: "slug", kind: ["class"] });
     expect(none.json.hits).toEqual([]);
-    const bad = await client.callTool({ name: "gantry_search", arguments: { query: "x", limit: 51 } });
+    const bad = await client.callTool({ name: "codeplumb_search", arguments: { query: "x", limit: 51 } });
     expect(bad.isError).toBe(true);
   });
 });
 
-describe("gantry_browse", () => {
+describe("codeplumb_browse", () => {
   it("lists a workspace, a directory and a file with counts and a catalog path in the data dir", async () => {
     const { client, repo } = await setup();
     const wsId = repo.withStore((s) => s.listWorkspaces()[0]?.id as string);
-    const ws = await call(client, "gantry_browse", { target: wsId });
+    const ws = await call(client, "codeplumb_browse", { target: wsId });
     expect(ws.isError).toBe(false);
     expect(ws.text.length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
     const top = ws.json.items as { name: string; kind: string; count: number }[];
     expect(top.map((i) => i.name)).toContain("src");
     expect(top.find((i) => i.name === "src")).toMatchObject({ kind: "dir", count: 2 });
 
-    const dir = await call(client, "gantry_browse", { target: "src/lib" });
+    const dir = await call(client, "codeplumb_browse", { target: "src/lib" });
     expect(dir.json.items).toMatchObject([
       { name: "slug.ts", kind: "file", count: 1, path: "src/lib/slug.ts", [UNTRUSTED_FIELD]: null },
     ]);
@@ -181,23 +181,23 @@ describe("gantry_browse", () => {
     expect(relative(repo.paths.dataDir, catalogPath).startsWith("catalog")).toBe(true);
     expect(relative(repo.dir, catalogPath).startsWith("..")).toBe(true);
 
-    const file = await call(client, "gantry_browse", { target: "src/lib/slug.ts" });
+    const file = await call(client, "codeplumb_browse", { target: "src/lib/slug.ts" });
     expect(file.json.items).toMatchObject([{ name: "slugify", kind: "function", exported: true, line: 1 }]);
     expectMarkerOnlyInUntrusted(file.json, file.text);
   });
 
   it("answers an unknown target with a not_found payload", async () => {
     const { client } = await setup();
-    const r = await call(client, "gantry_browse", { target: "nope/nothing" });
+    const r = await call(client, "codeplumb_browse", { target: "nope/nothing" });
     expect(r.json).toMatchObject({ error: "not_found", items: [] });
   });
 });
 
-describe("gantry_node", () => {
+describe("codeplumb_node", () => {
   it("returns the node, its description only as untrusted_description, and fan counts", async () => {
     const { client } = await setup();
     for (const target of ["sym:repo:src/lib/slug.ts#slugify", "src/lib/slug.ts:2"]) {
-      const r = await call(client, "gantry_node", { target });
+      const r = await call(client, "codeplumb_node", { target });
       expect(r.isError).toBe(false);
       expect(r.json.node).toMatchObject({
         id: "sym:repo:src/lib/slug.ts#slugify",
@@ -209,12 +209,12 @@ describe("gantry_node", () => {
       expect(r.json).toHaveProperty("fan_out");
       expectMarkerOnlyInUntrusted(r.json, r.text);
     }
-    const file = await call(client, "gantry_node", { target: "src/lib/slug.ts" });
+    const file = await call(client, "codeplumb_node", { target: "src/lib/slug.ts" });
     expect(file.json).toMatchObject({
       node: { kind: "file", path: "src/lib/slug.ts" },
       [UNTRUSTED_FIELD]: null,
     });
-    const missing = await call(client, "gantry_node", { target: "src/missing.ts" });
+    const missing = await call(client, "codeplumb_node", { target: "src/missing.ts" });
     expect(missing.json.error).toBe("not_found");
   });
 
@@ -227,7 +227,7 @@ describe("gantry_node", () => {
         `import { hub } from "./hub";\nexport function use${i}(n: number): number {\n  return hub(n);\n}\n`;
     }
     const { client } = await setup(files);
-    const r = await call(client, "gantry_node", { target: "file:repo:src/hub.ts" });
+    const r = await call(client, "codeplumb_node", { target: "file:repo:src/hub.ts" });
     const neighbors = r.json.neighbors as Record<string, string[]>;
     expect(neighbors["imports:in"]).toHaveLength(20);
     expect((r.json.more as Record<string, number>)["imports:in"]).toBe(5);
@@ -241,7 +241,7 @@ describe("every search, browse and node tool", () => {
     const { tools } = await client.listTools();
     for (const t of tools) expect(t.description).not.toContain(MARKER);
     expect(TOOLS.filter((t) => t.maxResponseChars !== undefined).map((t) => t.name)).toEqual([
-      "gantry_claim_batch",
+      "codeplumb_claim_batch",
     ]);
   });
 });

@@ -63,7 +63,7 @@ export function useTeamViews(): TeamViewsState {
 
 // ---- the person's own last choice: a later session opens on it, not on the team default
 
-/** Tells the explorer's server which saved view the person picked, so a later `gantry map` (any port) opens on it. */
+/** Tells the explorer's server which saved view the person picked, so a later `codeplumb map` (any port) opens on it. */
 export function rememberView(id: string): void {
   void api.putLastView(id).catch(() => {
     // not remembered: the next session opens on the team default

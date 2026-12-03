@@ -12,7 +12,7 @@ const script = join(import.meta.dirname, "../post-failure.sh");
 let dir: string;
 let fake: FakeGithub | undefined;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "gantry-failure-test-"));
+  dir = mkdtempSync(join(tmpdir(), "codeplumb-failure-test-"));
 });
 afterEach(async () => {
   await fake?.close();
@@ -25,9 +25,9 @@ function runScript(extra: Record<string, string>): Promise<{ status: number; std
     const child = spawn("bash", [script], {
       env: {
         PATH: process.env.PATH ?? "",
-        GANTRY_TOKEN: "test-token",
+        CODEPLUMB_TOKEN: "test-token",
         GITHUB_REPOSITORY: "octo/repo",
-        GANTRY_PR: "7",
+        CODEPLUMB_PR: "7",
         GITHUB_STEP_SUMMARY: join(dir, "summary.md"),
         GITHUB_OUTPUT: join(dir, "output.txt"),
         ...extra,
@@ -41,16 +41,16 @@ function runScript(extra: Record<string, string>): Promise<{ status: number; std
   });
 }
 
-const reason = "checksum mismatch for gantry-0.1.0.tgz: the download was not used";
+const reason = "checksum mismatch for codeplumb-0.1.0.tgz: the download was not used";
 const read = (name: string): string => readFileSync(join(dir, name), "utf8");
 
 describe("post-failure.sh", () => {
   it("creates the notice, then updates that same comment in place, with the text of buildFailureComment", async () => {
     fake = await startFakeGithub({ pageSize: 2 });
-    const a = await runScript({ GANTRY_FAILURE: reason, GITHUB_API_URL: fake.url });
+    const a = await runScript({ CODEPLUMB_FAILURE: reason, GITHUB_API_URL: fake.url });
     expect(a.status).toBe(0);
     expect(read("output.txt")).toContain("comment=created");
-    const b = await runScript({ GANTRY_FAILURE: "download failed", GITHUB_API_URL: fake.url });
+    const b = await runScript({ CODEPLUMB_FAILURE: "download failed", GITHUB_API_URL: fake.url });
     expect(b.status).toBe(0);
     expect(fake.comments).toHaveLength(1);
     expect(fake.comments[0]?.body).toBe(buildFailureComment("download failed"));
@@ -60,7 +60,7 @@ describe("post-failure.sh", () => {
 
   it("writes the same bytes as buildFailureComment", async () => {
     fake = await startFakeGithub();
-    await runScript({ GANTRY_FAILURE: reason, GITHUB_API_URL: fake.url });
+    await runScript({ CODEPLUMB_FAILURE: reason, GITHUB_API_URL: fake.url });
     expect(fake.comments[0]?.body).toBe(buildFailureComment(reason));
   });
 
@@ -69,7 +69,7 @@ describe("post-failure.sh", () => {
       pageSize: 2,
       comments: [{ body: "one" }, { body: "two" }, { body: "three" }, { body: `${MARKER}\nold` }],
     });
-    await runScript({ GANTRY_FAILURE: reason, GITHUB_API_URL: fake.url });
+    await runScript({ CODEPLUMB_FAILURE: reason, GITHUB_API_URL: fake.url });
     expect(fake.comments).toHaveLength(4);
     expect(fake.comments[3]?.body).toBe(buildFailureComment(reason));
   });
@@ -77,18 +77,22 @@ describe("post-failure.sh", () => {
   it("keeps the reason to one bounded line of plain characters", async () => {
     fake = await startFakeGithub();
     await runScript({
-      GANTRY_FAILURE: `bad\n\`\`\` "quoted" \\ [x](http://evil) ${"y".repeat(1000)}`,
+      CODEPLUMB_FAILURE: `bad\n\`\`\` "quoted" \\ [x](http://evil) ${"y".repeat(1000)}`,
       GITHUB_API_URL: fake.url,
     });
     const body = fake.comments[0]?.body ?? "";
-    expect(body.split("\n").filter((l) => l.startsWith("Gantry could not analyze"))).toHaveLength(1);
+    expect(body.split("\n").filter((l) => l.startsWith("Codeplumb could not analyze"))).toHaveLength(1);
     expect(body).not.toContain("```");
     expect(body.length).toBeLessThan(500);
   });
 
   it("goes to the job summary for a fork, with no API call", async () => {
     fake = await startFakeGithub();
-    const r = await runScript({ GANTRY_FAILURE: reason, GITHUB_API_URL: fake.url, GANTRY_FORK: "true" });
+    const r = await runScript({
+      CODEPLUMB_FAILURE: reason,
+      GITHUB_API_URL: fake.url,
+      CODEPLUMB_FORK: "true",
+    });
     expect(r.status).toBe(0);
     expect(fake.calls).toHaveLength(0);
     expect(read("summary.md")).toContain("the analysis failed");
@@ -97,16 +101,16 @@ describe("post-failure.sh", () => {
 
   it("goes to the job summary, exit 0, when the token is refused or the API is unreachable", async () => {
     fake = await startFakeGithub({ refuseWrites: 403 });
-    const refused = await runScript({ GANTRY_FAILURE: reason, GITHUB_API_URL: fake.url });
+    const refused = await runScript({ CODEPLUMB_FAILURE: reason, GITHUB_API_URL: fake.url });
     expect(refused.status).toBe(0);
     expect(read("summary.md")).toContain(MARKER);
-    const down = await runScript({ GANTRY_FAILURE: reason, GITHUB_API_URL: "http://127.0.0.1:1" });
+    const down = await runScript({ CODEPLUMB_FAILURE: reason, GITHUB_API_URL: "http://127.0.0.1:1" });
     expect(down.status).toBe(0);
-    expect(down.stdout).toContain("gantry-action: summary");
+    expect(down.stdout).toContain("codeplumb-action: summary");
   });
 
   it("goes to the job summary when the run is not for a pull request", async () => {
-    const r = await runScript({ GANTRY_FAILURE: reason, GANTRY_PR: "" });
+    const r = await runScript({ CODEPLUMB_FAILURE: reason, CODEPLUMB_PR: "" });
     expect(r.status).toBe(0);
     expect(read("summary.md")).toContain("the analysis failed");
   });

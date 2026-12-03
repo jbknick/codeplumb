@@ -44,7 +44,7 @@ export function DuplicatesPanel({ data, filters, onFiltersChange }: FilterPanelP
               />
               <span className="check-text">
                 <span>{TIER_WORDS[t].label}</span>
-                {skipped && <span className="check-note">Not checked yet: run gantry embed</span>}
+                {skipped && <span className="check-note">Not checked yet: run codeplumb embed</span>}
               </span>
             </label>
           );

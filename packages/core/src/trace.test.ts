@@ -27,7 +27,7 @@ let store: Store;
 const cleanups: (() => Promise<void> | void)[] = [];
 beforeAll(async () => {
   const fx = await materializeFixture("adapters");
-  const data = mkdtempSync(join(tmpdir(), "gantry-trace-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-trace-"));
   cleanups.push(
     () => fx.cleanup(),
     () => rmSync(data, { recursive: true, force: true }),
@@ -183,7 +183,7 @@ describe("cross-repo traces on fixtures/linking-repos", () => {
   let wsStore: Store;
   beforeAll(async () => {
     const fx = await materializeLinkingRepos();
-    const data = mkdtempSync(join(tmpdir(), "gantry-trace-ws-"));
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-trace-ws-"));
     cleanups.push(
       () => fx.cleanup(),
       () => rmSync(data, { recursive: true, force: true }),
@@ -236,10 +236,10 @@ describe("cross-repo traces on fixtures/linking-repos", () => {
 
 describe("cycles", () => {
   it("visits each node once on a call cycle and ends", async () => {
-    const parent = mkdtempSync(join(tmpdir(), "gantry-trace-cycle-"));
+    const parent = mkdtempSync(join(tmpdir(), "codeplumb-trace-cycle-"));
     const dir = join(parent, "cycle"); // the repo name (no remote) is this basename
     mkdirSync(dir);
-    const data = mkdtempSync(join(tmpdir(), "gantry-trace-cycle-data-"));
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-trace-cycle-data-"));
     cleanups.push(
       () => rmSync(parent, { recursive: true, force: true }),
       () => rmSync(data, { recursive: true, force: true }),

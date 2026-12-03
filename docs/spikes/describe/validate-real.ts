@@ -1,5 +1,5 @@
 // Runs validateDescription (issue #22) over the stored real model outputs of the M0 describe spike. No model calls.
-// Usage: GANTRY_PRIVATE_DIR=<dir holding labelled/ and describe-out/> pnpm tsx docs/spikes/describe/validate-real.ts
+// Usage: CODEPLUMB_PRIVATE_DIR=<dir holding labelled/ and describe-out/> pnpm tsx docs/spikes/describe/validate-real.ts
 // Prints COUNTS ONLY: accepted, repaired, and rejected per reason code, plus how often each fixed-vocabulary rule
 // fired. It never prints a description, a fact sheet, a token from either, or a failure detail. The inputs are private
 // (git-ignored evals/private/) and must not be copied into commits or the PR.

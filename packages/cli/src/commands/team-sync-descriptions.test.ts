@@ -2,16 +2,16 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  type CodeplumbPaths,
   contentKey,
   FUNCTION_LIKE_KINDS,
-  type GantryPaths,
   indexRepo,
   openStore,
   resetTeamProtocolCache,
   resolvePaths,
-} from "@gantry/core";
-import type { Description } from "@gantry/protocol";
-import { type FakeServer, startFakeServer } from "@gantry/protocol/testing";
+} from "@codeplumb/core";
+import type { Description } from "@codeplumb/protocol";
+import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type TeamContext, teamSyncDescriptions } from "./team.js";
 
@@ -29,7 +29,7 @@ const CI_TOKEN = "gct_ci-sync-cli";
 
 let fx: Fixture;
 let data: string;
-let paths: GantryPaths;
+let paths: CodeplumbPaths;
 let keys: string[];
 let fake: FakeServer;
 
@@ -38,7 +38,7 @@ beforeAll(async () => {
     dirName: "pnpm-turbo",
     origin: "https://github.com/fixture/pnpm-turbo.git",
   });
-  data = mkdtempSync(join(tmpdir(), "gantry-sync-cli-"));
+  data = mkdtempSync(join(tmpdir(), "codeplumb-sync-cli-"));
   mkdirSync(join(data, "home"), { recursive: true });
   paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });
@@ -92,7 +92,7 @@ async function run(env: Record<string, string>, json = false) {
   let err = "";
   const ctx: TeamContext = {
     paths,
-    env: { GANTRY_CREDENTIALS_FILE: join(data, "none.json"), ...env },
+    env: { CODEPLUMB_CREDENTIALS_FILE: join(data, "none.json"), ...env },
     out: (t) => {
       out += t;
     },
@@ -103,9 +103,13 @@ async function run(env: Record<string, string>, json = false) {
   const code = await teamSyncDescriptions(ctx, json ? { json: true } : {});
   return { code, out, err };
 }
-const linked = (token = USER_TOKEN) => ({ GANTRY_SERVER: fake.url, GANTRY_ORG: "acme", GANTRY_TOKEN: token });
+const linked = (token = USER_TOKEN) => ({
+  CODEPLUMB_SERVER: fake.url,
+  CODEPLUMB_ORG: "acme",
+  CODEPLUMB_TOKEN: token,
+});
 
-describe("gantry team sync-descriptions", () => {
+describe("codeplumb team sync-descriptions", () => {
   it("prints how many of the functions without a description it filled, then none the second time", async () => {
     const first = await run(linked());
     expect(first).toEqual({
@@ -129,7 +133,9 @@ describe("gantry team sync-descriptions", () => {
 
   it("says not linked to a team and exits 1 when there is no server, organization or token", async () => {
     expect(await run({})).toEqual({ code: 1, out: "", err: "not linked to a team\n" });
-    expect((await run({ GANTRY_SERVER: fake.url, GANTRY_ORG: "acme" })).err).toBe("not linked to a team\n");
+    expect((await run({ CODEPLUMB_SERVER: fake.url, CODEPLUMB_ORG: "acme" })).err).toBe(
+      "not linked to a team\n",
+    );
   });
 
   it("exits 1 with the sign-in message when the server answers 403 (a CI token)", async () => {
@@ -137,14 +143,14 @@ describe("gantry team sync-descriptions", () => {
     expect(r).toEqual({
       code: 1,
       out: "",
-      err: "Descriptions need a signed-in user. Run gantry team login.\n",
+      err: "Descriptions need a signed-in user. Run codeplumb team login.\n",
     });
     // A request the server itself answers 403 (here another organization) gets the same message.
-    const other = await run({ ...linked(), GANTRY_ORG: "other" });
+    const other = await run({ ...linked(), CODEPLUMB_ORG: "other" });
     expect(other).toEqual({
       code: 1,
       out: "",
-      err: "Descriptions need a signed-in user. Run gantry team login.\n",
+      err: "Descriptions need a signed-in user. Run codeplumb team login.\n",
     });
   });
 });

@@ -16,8 +16,8 @@ import { embedPending, ensureVecTables, knn, offlineEmbedder, putVectors, vecAva
 let dir: string;
 let store: Store;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "gantry-failopen-"));
-  store = openStore(join(dir, "gantry.db"));
+  dir = mkdtempSync(join(tmpdir(), "codeplumb-failopen-"));
+  store = openStore(join(dir, "codeplumb.db"));
 });
 afterEach(() => {
   store.close();

@@ -466,7 +466,7 @@ export function FlowCanvas({
     el.addEventListener("dblclick", onDbl);
     el.addEventListener("wheel", onWheel, { passive: false });
     el.addEventListener("pointerleave", onLeave);
-    el.addEventListener("gantry:probe", onProbe);
+    el.addEventListener("codeplumb:probe", onProbe);
     el.dataset.ready = "true";
     el.dataset.nodes = String(boxes.length);
     el.dataset.edges = String(edges.length);
@@ -478,7 +478,7 @@ export function FlowCanvas({
       el.removeEventListener("dblclick", onDbl);
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("pointerleave", onLeave);
-      el.removeEventListener("gantry:probe", onProbe);
+      el.removeEventListener("codeplumb:probe", onProbe);
       delete el.dataset.ready;
     };
   }, [pos, boxes, curves, edges, byId, draw, toWorld, lanesX, theme, fitView]);

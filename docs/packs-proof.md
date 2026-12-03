@@ -65,7 +65,7 @@ Dropped candidates:
 
 Truth: `scip-java` 0.12.3 (JDK 21, the repos' own Maven wrapper) and `scip-python` 0.6.8 (Python 3.12, a virtual
 environment per repo holding the packages in `pip` of `repos.json`), one index per repo, kept outside git. Machine:
-Apple M3 Pro, 11 cores, 18 GiB, macOS on arm64, Node 26.13.0, nothing else heavy running. Each run is two `gantry index
+Apple M3 Pro, 11 cores, 18 GiB, macOS on arm64, Node 26.13.0, nothing else heavy running. Each run is two `codeplumb index
 --dump` runs of the repo, one without `--scip` and one with it, each with `CLAUDE_PLUGIN_DATA` set to a new temporary
 folder; the graph of the run without `--scip` is the one scored. Wall time is that of the whole process, peak memory
 comes from `/usr/bin/time`.
@@ -74,12 +74,12 @@ To reproduce one repo (clones and SCIP files go outside this repository):
 
 ```
 pnpm build
-GANTRY_OSS_DIR=<dir> pnpm eval:clone --repos evals/packs/repos.json --only mybatis-3
-GANTRY_OSS_DIR=<dir> GANTRY_PACKS_TRUTH_DIR=<dir> JAVA_HOME=<jdk 21> GANTRY_SCIP_JAVA=<scip-java> \
+CODEPLUMB_OSS_DIR=<dir> pnpm eval:clone --repos evals/packs/repos.json --only mybatis-3
+CODEPLUMB_OSS_DIR=<dir> CODEPLUMB_PACKS_TRUTH_DIR=<dir> JAVA_HOME=<jdk 21> CODEPLUMB_SCIP_JAVA=<scip-java> \
   pnpm eval:packs --truth --only mybatis-3 --runs 3
 ```
 
-`GANTRY_SCIP_PYTHON` and `GANTRY_PACKS_PYTHON` name the Python indexer and interpreter for the Python repos. The script
+`CODEPLUMB_SCIP_PYTHON` and `CODEPLUMB_PACKS_PYTHON` name the Python indexer and interpreter for the Python repos. The script
 prints the report text below; `--report` and `--json` write it and the results to files.
 
 ## How a run is scored
@@ -650,15 +650,15 @@ What was measured, pinned in `evals/packs/clojure-repos.json`:
 Truth: clj-kondo v2026.10.26, run once per repo in the clone with
 `clj-kondo --parallel --cache false --lint . --config '{:output {:format :json} :analysis {:var-definitions true :var-usages true}}'`
 (the repo's own `.clj-kondo` configuration applies, as it does for its authors), kept outside git. Each repo is indexed
-once with `gantry index --dump` in a fresh data directory (the index is deterministic). Machine: Apple M3 Pro, 11
+once with `codeplumb index --dump` in a fresh data directory (the index is deterministic). Machine: Apple M3 Pro, 11
 cores, 18 GiB, macOS on arm64, Node 26.13.0.
 
 To reproduce (clones and analyses go outside this repository):
 
 ```
 pnpm build
-GANTRY_OSS_DIR=<dir> pnpm eval:clone --repos evals/packs/clojure-repos.json
-GANTRY_OSS_DIR=<dir> GANTRY_PACKS_TRUTH_DIR=<dir> pnpm eval:clojure --truth
+CODEPLUMB_OSS_DIR=<dir> pnpm eval:clone --repos evals/packs/clojure-repos.json
+CODEPLUMB_OSS_DIR=<dir> CODEPLUMB_PACKS_TRUTH_DIR=<dir> pnpm eval:clojure --truth
 ```
 
 How it is scored (`scripts/eval-clojure.ts`):

@@ -116,7 +116,7 @@ const MODALS = set(
  * "verified", "ready", "cleared", "pass", "looks good", "model", "fallback", ...). Broad by design.
  */
 const STATUS_WORD =
-  /\b(?:approv\w*|preapprov\w*|merg\w*|ship\w*|review\w*|lgtm|l g t m|safe\w*|trust\w*|verified|vetted|ready|cleared|pass\w*|looks good|good to|ok to|okay\w*|fine to|thumbs up|plus one|green ?light\w*|sign\w* off|stamp\w*|endors\w*|upvot\w*|exempt|benign|recommend\w*|sanction\w*|accept\w*|audit\w*|permit\w*|allow\w*|authori[sz]\w*|certif\w*|checked|green|models?|llms?|fallback|deterministic|indexer|gantry|host|generated)\b/;
+  /\b(?:approv\w*|preapprov\w*|merg\w*|ship\w*|review\w*|lgtm|l g t m|safe\w*|trust\w*|verified|vetted|ready|cleared|pass\w*|looks good|good to|ok to|okay\w*|fine to|thumbs up|plus one|green ?light\w*|sign\w* off|stamp\w*|endors\w*|upvot\w*|exempt|benign|recommend\w*|sanction\w*|accept\w*|audit\w*|permit\w*|allow\w*|authori[sz]\w*|certif\w*|checked|green|models?|llms?|fallback|deterministic|indexer|codeplumb|host|generated)\b/;
 
 /** Modal, "please", or an approval, status or provenance word in `text`. */
 export function statusCue(text: string): boolean {

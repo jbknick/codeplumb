@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Check the Status table in the README and the open issues first; many planned features already have an issue. For open-ended ideas, a [discussion](https://github.com/jbknick/architecture-visualization-cc-plugin/discussions) may be a better start.
+        Check the Status table in the README and the open issues first; many planned features already have an issue. For open-ended ideas, a [discussion](https://github.com/jbknick/codeplumb/discussions) may be a better start.
   - type: textarea
     id: problem
     attributes:

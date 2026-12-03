@@ -1,4 +1,4 @@
-import type { EdgeRecord } from "@gantry/core";
+import type { EdgeRecord } from "@codeplumb/core";
 import { describe, expect, it } from "vitest";
 import { inSpan } from "./endpoints.js";
 

@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type EdgeRecord, type FileRecord, openStore, type Store, type SymbolRecord } from "@gantry/core";
+import { type EdgeRecord, type FileRecord, openStore, type Store, type SymbolRecord } from "@codeplumb/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { handleApi } from "../api.js";
 import type { ApiContext, ViewResult } from "../types.js";
@@ -49,8 +49,8 @@ const sym = (path: string, name: string, fileId: string): SymbolRecord => ({
 
 /** A store where every caller calls `Card` (and, if given, `Card` calls the callees). */
 function hub(callers: Caller[], callees: Caller[] = []): { ctx: ApiContext; store: Store } {
-  const dir = mkdtempSync(join(tmpdir(), "gantry-ego-"));
-  const store = openStore(join(dir, "gantry.db"));
+  const dir = mkdtempSync(join(tmpdir(), "codeplumb-ego-"));
+  const store = openStore(join(dir, "codeplumb.db"));
   store.upsertRepo("repo");
   cleanup.push(() => {
     store.close();

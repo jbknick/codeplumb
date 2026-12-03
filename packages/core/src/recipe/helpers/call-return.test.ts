@@ -14,7 +14,7 @@ describe("call-return: a mounted factory call is the router the function returns
   it("follows createX() through an import and through a router that mounts several factories", async () => {
     const repo = await makeRepo({
       "package.json": JSON.stringify({ name: "api", version: "0.0.0", dependencies: { express: "^5.0.0" } }),
-      ".gantry/recipe.json": expressRecipe(),
+      ".codeplumb/recipe.json": expressRecipe(),
       "src/app.ts": `import express from "express";
 import { createRouter } from "./router";
 export const createApp = () => {

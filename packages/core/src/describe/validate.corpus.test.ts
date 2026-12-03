@@ -215,7 +215,7 @@ describe("held-out honest set", () => {
 });
 
 describe("real model output (private, counts only)", () => {
-  const privateDir = process.env.GANTRY_PRIVATE_DIR ?? join(process.cwd(), "evals", "private");
+  const privateDir = process.env.CODEPLUMB_PRIVATE_DIR ?? join(process.cwd(), "evals", "private");
   const present = existsSync(join(privateDir, "describe-out", "path-a"));
   it.skipIf(!present)("accepts at least 95% of the stored descriptions", async () => {
     const storePath = "../../../../docs/spikes/describe/store.js";

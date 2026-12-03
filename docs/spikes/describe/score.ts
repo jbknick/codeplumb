@@ -203,9 +203,9 @@ if (aCalls.length > 0) {
     console.log(`Path A grade counts: 0=${counts[0]}, 1=${counts[1]}, 2=${counts[2]}.`);
   }
 
-  // gantry init --estimate style projection. TESTBED_FUNCTIONS is the number of non-trivial functions in the
+  // codeplumb init --estimate style projection. TESTBED_FUNCTIONS is the number of non-trivial functions in the
   // sampling strata of the private test bed (pool sizes printed by evals/labelled/sample.ts), a lower bound on
-  // what `gantry init --estimate` will report as needing a model.
+  // what `codeplumb init --estimate` will report as needing a model.
   const fns = Number(process.env.TESTBED_FUNCTIONS ?? 2217);
   const a0 = reports[0];
   if (a0?.inPerFn != null && a0.outPerFn != null && a0.secPerFn != null) {

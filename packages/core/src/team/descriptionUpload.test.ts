@@ -2,22 +2,22 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
-import { type Description, DescriptionSchema, UploadRefused } from "@gantry/protocol";
-import { type FakeServer, startFakeServer } from "@gantry/protocol/testing";
+import { type Description, DescriptionSchema, UploadRefused } from "@codeplumb/protocol";
+import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GantryConfig } from "../config/index.js";
-import type { GantryPaths } from "../paths/index.js";
+import type { CodeplumbConfig } from "../config/index.js";
+import type { CodeplumbPaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
 import { resetTeamProtocolCache, teamClient } from "./client.js";
 import { descriptionRecords, uploadDescriptions } from "./descriptionUpload.js";
 
 const USER_TOKEN = "tok-user-52ab";
 const REPO = "acme/storefront";
-const paths = { repo: REPO } as GantryPaths;
-const configFor = (server: string): GantryConfig =>
+const paths = { repo: REPO } as CodeplumbPaths;
+const configFor = (server: string): CodeplumbConfig =>
   ({
     team: { server, org: "acme", upload: { descriptions: true, working: false } },
-  }) as unknown as GantryConfig;
+  }) as unknown as CodeplumbConfig;
 
 let fake: FakeServer;
 let tmp: string;
@@ -25,7 +25,7 @@ let store: Store;
 
 beforeEach(async () => {
   resetTeamProtocolCache();
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gantry-desc-upload-"));
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-desc-upload-"));
   store = openStore(path.join(tmp, "index.db"));
   fake = await startFakeServer({ tokens: [USER_TOKEN] });
 });
@@ -69,7 +69,7 @@ function seed(...rows: Seed[]): void {
 
 const client = (fetchFn?: typeof fetch) =>
   teamClient(paths, configFor(fake.url), {
-    env: { GANTRY_CREDENTIALS_FILE: path.join(tmp, "credentials.json") },
+    env: { CODEPLUMB_CREDENTIALS_FILE: path.join(tmp, "credentials.json") },
     server: fake.url,
     org: "acme",
     token: USER_TOKEN,

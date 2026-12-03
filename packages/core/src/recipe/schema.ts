@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * The recipe file `.gantry/recipe.json` (spec section 5): where routes, pages and endpoints are declared in this
+ * The recipe file `.codeplumb/recipe.json` (spec section 5): where routes, pages and endpoints are declared in this
  * repository, as data. A recipe is read, never evaluated: no field is run as code. Every object is strict, so an
  * unknown key is an error.
  */
@@ -225,7 +225,7 @@ export const TsRuleSchema = z.strictObject({
   rule: astRule,
   constraints: z.record(z.string(), astRule).optional(),
   emit: EmitSchema,
-  /** Snippets that must match (each at least once) and snippets that must not, checked by `gantry recipe check`. */
+  /** Snippets that must match (each at least once) and snippets that must not, checked by `codeplumb recipe check`. */
   examples: z.strictObject({ match: z.array(z.string()), noMatch: z.array(z.string()) }),
 });
 export type RecipeRule = z.infer<typeof TsRuleSchema>;

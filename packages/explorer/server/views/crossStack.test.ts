@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type GantryPaths,
+  type CodeplumbPaths,
   indexRepo,
   loadConfig,
   openStore,
@@ -11,7 +11,7 @@ import {
   type Store,
   snapshotStore,
   trace,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HttpError, handleApi } from "../api.js";
 import type { ApiContext, ViewResult } from "../types.js";
@@ -42,12 +42,12 @@ const cleanups: (() => Promise<void> | void)[] = [];
 
 async function indexed(name: string, describeAll = false): Promise<Indexed> {
   const fx = await materializeFixture(name);
-  const data = mkdtempSync(join(tmpdir(), "gantry-cross-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-cross-"));
   cleanups.push(
     () => fx.cleanup(),
     () => rmSync(data, { recursive: true, force: true }),
   );
-  const paths: GantryPaths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
+  const paths: CodeplumbPaths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });
   const store = openStore(paths.dbPath);
   cleanups.push(() => store.close());

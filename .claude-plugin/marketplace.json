@@ -1,12 +1,12 @@
 {
-  "name": "gantry-dev",
+  "name": "codeplumb-dev",
   "owner": { "name": "jbknick" },
-  "description": "Local development marketplace for the Gantry plugin",
+  "description": "Local development marketplace for the Codeplumb plugin",
   "plugins": [
     {
-      "name": "gantry",
+      "name": "codeplumb",
       "source": "./plugin",
-      "description": "Claude Code Architecture Visualization Plugin (local development copy)"
+      "description": "Codeplumb (local development copy)"
     }
   ]
 }

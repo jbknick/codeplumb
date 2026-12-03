@@ -1,13 +1,13 @@
 import { rmSync } from "node:fs";
 import {
+  type CodeplumbConfig,
+  type CodeplumbPaths,
   type EdgeRecord,
   type FileRecord,
-  type GantryConfig,
-  type GantryPaths,
   openStore,
   type Store,
   type SymbolRecord,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HttpError, handleApi } from "../api.js";
 import { fixtureStore } from "../testkit.js";
@@ -21,7 +21,7 @@ let dir: string;
 beforeAll(() => {
   ({ store, dir } = fixtureStore("pnpm-turbo"));
   // The views only read the store; paths and config are placeholders.
-  ctx = { store, paths: { root: dir } as GantryPaths, config: {} as GantryConfig };
+  ctx = { store, paths: { root: dir } as CodeplumbPaths, config: {} as CodeplumbConfig };
 });
 afterAll(() => {
   store.close();
@@ -225,8 +225,8 @@ describe("scale", () => {
     const { mkdtempSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");
-    bigDir = mkdtempSync(join(tmpdir(), "gantry-big-"));
-    big = openStore(join(bigDir, "gantry.db"));
+    bigDir = mkdtempSync(join(tmpdir(), "codeplumb-big-"));
+    big = openStore(join(bigDir, "codeplumb.db"));
     const wss = Array.from({ length: 20 }, (_, i) => ({
       id: `ws:pnpm-turbo:w${i}`,
       name: `w${i}`,

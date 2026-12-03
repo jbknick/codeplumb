@@ -1,4 +1,4 @@
-import { type GantryConfig, loadConfigForDb } from "../config/index.js";
+import { type CodeplumbConfig, loadConfigForDb } from "../config/index.js";
 import { contentKey, FUNCTION_LIKE_KINDS } from "../describe/factsheet.js";
 import { allVectors, getVector, knn, type VecTable, vecAvailable } from "../embed/vec.js";
 import { hashSymbol, MINHASH_PERMUTATIONS, minhashJaccard } from "../hash/index.js";
@@ -72,7 +72,7 @@ export interface DupOptions {
   tiers?: Tier[];
   excludeIds?: string[];
   /** Config to use instead of reading `<dataDir>/config.json` (thresholds and `duplicates.ignore`). */
-  config?: GantryConfig;
+  config?: CodeplumbConfig;
 }
 export type SkipReason =
   | "no_function"
@@ -83,7 +83,7 @@ export type SkipReason =
 export interface DupSkip {
   tier: Tier;
   reason: SkipReason;
-  /** Ready to show: for the vector tiers "vector tiers unavailable: run gantry embed". */
+  /** Ready to show: for the vector tiers "vector tiers unavailable: run codeplumb embed". */
   message: string;
 }
 export interface DupResult {
@@ -106,14 +106,17 @@ const MIN_INDEXED_STMTS = Math.min(...languages().map((m) => m.thresholds.exactM
  * The similarity thresholds for a language (spec section 17). Every language starts with the configured values, which
  * are the TypeScript ones; a language gets its own only when seeded duplicates in it fail.
  */
-export function thresholdsFor(config: GantryConfig, _lang: Lang): GantryConfig["duplicates"]["thresholds"] {
+export function thresholdsFor(
+  config: CodeplumbConfig,
+  _lang: Lang,
+): CodeplumbConfig["duplicates"]["thresholds"] {
   return config.duplicates.thresholds;
 }
 export const KNN_K = 10;
 export const DEFAULT_LIMIT = 10;
 const LSH_BANDS = 16;
 const LSH_ROWS = 4;
-const VECTOR_MESSAGE = "vector tiers unavailable: run gantry embed";
+const VECTOR_MESSAGE = "vector tiers unavailable: run codeplumb embed";
 
 // --- index --------------------------------------------------------------------------------------
 
@@ -567,7 +570,7 @@ const storeDeps = (store: Store): Deps => ({
 
 /**
  * Like `findDuplicates`, and also says which tiers were skipped and why (for example
- * "vector tiers unavailable: run gantry embed"), so a caller can tell "nothing found" from "not checked".
+ * "vector tiers unavailable: run codeplumb embed"), so a caller can tell "nothing found" from "not checked".
  * Thresholds and `duplicates.ignore` are read from the config on every call.
  */
 export async function findDuplicatesDetailed(
@@ -617,7 +620,7 @@ export async function findDuplicates(store: Store, q: DupQuery, opts?: DupOption
 export interface RebuildOptions {
   /** Tiers to rebuild. Default exact, near and code_vector (the semantic tier does not make edges). */
   tiers?: Tier[];
-  config?: GantryConfig;
+  config?: CodeplumbConfig;
   /** Candidates kept per symbol. Default 10. */
   perSymbolLimit?: number;
   /**

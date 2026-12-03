@@ -103,7 +103,7 @@ describe("Team panel", () => {
     expect(first.textContent).toMatch(/\d+\+? reachable/);
     expect(screen.getByTestId("team-freshness").textContent).toContain("Team data pulled 12 min ago");
     expect(screen.getByRole("button", { name: /refresh/i })).toBeTruthy();
-    expect(screen.getByText(/gantry team status --pull/)).toBeTruthy();
+    expect(screen.getByText(/codeplumb team status --pull/)).toBeTruthy();
     expect(screen.getByText("3 open")).toBeTruthy();
   });
 

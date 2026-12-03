@@ -1,12 +1,12 @@
 /**
  * Pre-commit timing (issue #32, step 4): the wall time of a real `git commit` of 20 changed .ts/.tsx files with the
- * Gantry pre-commit hook, in `off` mode and in `timeboxed` mode at two budgets (8000 and 20000 ms).
+ * Codeplumb pre-commit hook, in `off` mode and in `timeboxed` mode at two budgets (8000 and 20000 ms).
  * Timeboxed runs make model calls (the headless worker) when logged in; each run starts from a fresh copy of the
  * data dir so the staged functions are undescribed every time.
  *
  * Usage: CLAUDE_PLUGIN_DATA=<data dir of the clone> pnpm tsx evals/m2/timing.ts <clone> [--repeats 3]
  * The clone is a throwaway: it is reset to its starting HEAD at the end. Writes `timing.json` (private) and prints
- * aggregates. Nothing is written to ~/.gantry: the hook is a script in a temp dir wired with core.hooksPath.
+ * aggregates. Nothing is written to ~/.codeplumb: the hook is a script in a temp dir wired with core.hooksPath.
  */
 import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -41,10 +41,10 @@ for (const c of git(repo, ["log", "--no-merges", "-n", "60", "--format=%H"]).spl
   if (files.length >= FILES) break;
 }
 const chosen = files.slice(0, FILES);
-const hooks = mkdtempSync(join(tmpdir(), "gantry-timing-hooks-"));
+const hooks = mkdtempSync(join(tmpdir(), "codeplumb-timing-hooks-"));
 writeFileSync(
   join(hooks, "pre-commit"),
-  `#!/bin/sh\n[ "$GANTRY_WORKER" = 1 ] || node '${cliJs}' hook pre-commit </dev/null || true\nexit 0\n`,
+  `#!/bin/sh\n[ "$CODEPLUMB_WORKER" = 1 ] || node '${cliJs}' hook pre-commit </dev/null || true\nexit 0\n`,
 );
 chmodSync(join(hooks, "pre-commit"), 0o755);
 const claudeBin = process.env.CLAUDE_CODE_EXECPATH ?? join(homedir(), ".local", "bin", "claude");
@@ -78,7 +78,7 @@ try {
   for (const m of modes) {
     for (let i = 1; i <= repeats; i++) {
       git(repo, ["reset", "-q", "--hard", startHead]);
-      const data = mkdtempSync(join(tmpdir(), "gantry-timing-data-"));
+      const data = mkdtempSync(join(tmpdir(), "codeplumb-timing-data-"));
       cpSync(dataSrc, data, { recursive: true });
       const env = { ...process.env, CLAUDE_PLUGIN_DATA: data, CLAUDE_CODE_EXECPATH: claudeBin };
       const cfgPath = join(resolvePaths(repo, env).dataDir, "config.json");
@@ -97,7 +97,7 @@ try {
           "-c",
           "user.email=eval@example.invalid",
           "-c",
-          "user.name=Gantry Eval",
+          "user.name=Codeplumb Eval",
           "-c",
           "commit.gpgsign=false",
           "commit",

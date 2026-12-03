@@ -6,10 +6,10 @@
 // forms, without running the code. The index is deterministic, so one run is scored.
 //
 // Where things are, all outside this repository:
-//   GANTRY_OSS_DIR              the clones (as for eval:clone)
-//   GANTRY_PACKS_TRUTH_DIR      the analyses `<name>.kondo.json` (default `<GANTRY_OSS_DIR>/packs-truth`); kept out of git
-//   GANTRY_CLI                  the built CLI (default plugin/dist/cli.js)
-//   GANTRY_CLJ_KONDO            clj-kondo (default `clj-kondo` on PATH), run by `--truth` for a missing analysis
+//   CODEPLUMB_OSS_DIR              the clones (as for eval:clone)
+//   CODEPLUMB_PACKS_TRUTH_DIR      the analyses `<name>.kondo.json` (default `<CODEPLUMB_OSS_DIR>/packs-truth`); kept out of git
+//   CODEPLUMB_CLI                  the built CLI (default plugin/dist/cli.js)
+//   CODEPLUMB_CLJ_KONDO            clj-kondo (default `clj-kondo` on PATH), run by `--truth` for a missing analysis
 // Exit 0: the proof ran. 1: a step failed. 2: invalid input.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -273,8 +273,8 @@ function parseArgs(argv: string[]) {
   return out;
 }
 
-const truthDir = () => resolve(process.env.GANTRY_PACKS_TRUTH_DIR || join(ossDir(), "packs-truth"));
-const cliPath = () => resolve(process.env.GANTRY_CLI || join(repoRoot, "plugin/dist/cli.js"));
+const truthDir = () => resolve(process.env.CODEPLUMB_PACKS_TRUTH_DIR || join(ossDir(), "packs-truth"));
+const cliPath = () => resolve(process.env.CODEPLUMB_CLI || join(repoRoot, "plugin/dist/cli.js"));
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -301,7 +301,7 @@ function kondoOf(r: Repo, clone: string, make: boolean): Kondo {
     try {
       // clj-kondo exits 2 or 3 when it finds lint warnings or errors; the analysis is written either way.
       const res = spawnSync(
-        process.env.GANTRY_CLJ_KONDO || "clj-kondo",
+        process.env.CODEPLUMB_CLJ_KONDO || "clj-kondo",
         ["--parallel", "--cache", "false", "--lint", ".", "--config", KONDO_CONFIG],
         { cwd: clone, stdio: ["ignore", fd, "ignore"] },
       );
@@ -316,7 +316,7 @@ function kondoOf(r: Repo, clone: string, make: boolean): Kondo {
 
 /** One `index --dump` of the clone in a fresh data directory, with its wall time and peak memory. */
 function indexRun(clone: string): { dump: ClojureDump; wallMs: number; rssBytes: number } {
-  const data = mkdtempSync(join(tmpdir(), "gantry-clojure-data-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-clojure-data-"));
   const out = join(data, "dump.json");
   const fd = openSync(out, "w");
   try {

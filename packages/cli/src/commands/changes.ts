@@ -8,14 +8,14 @@ import {
   resolvePaths,
   storeResolver,
   targetKind,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import type { Command } from "commander";
 import { openFresh, table } from "./lookup.js";
 import { EXIT_ERROR, EXIT_OK, fail, writeStdout } from "./shared.js";
 import { formatAge } from "./team.js";
 
-export const NO_TEAM_CACHE = "No team cache. Run gantry team status --pull.";
-const NO_OWN_CHANGE = "No open change for this branch. Run gantry changes <path> to ask about a file.";
+export const NO_TEAM_CACHE = "No team cache. Run codeplumb team status --pull.";
+const NO_OWN_CHANGE = "No open change for this branch. Run codeplumb changes <path> to ask about a file.";
 
 export interface ChangesContext {
   cwd: string;
@@ -56,7 +56,7 @@ export function changesText(a: ChangesAnswer & { cache_age_s: number | null }): 
 }
 
 /**
- * `gantry changes [target]`: reads the team cache and the local index, never the network. Exit 0 with an answer,
+ * `codeplumb changes [target]`: reads the team cache and the local index, never the network. Exit 0 with an answer,
  * 1 with no cache, an unknown pull request or a target that is no node.
  */
 export async function runChanges(

@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ensureDataDir, rebuildIndex, resetStaleStore } from "@gantry/core";
-import { startOrReuseExplorer } from "@gantry/explorer";
+import { ensureDataDir, rebuildIndex, resetStaleStore } from "@codeplumb/core";
+import { startOrReuseExplorer } from "@codeplumb/explorer";
 import { type Command, Option } from "commander";
 import { resolveCliPaths, WORKSPACE_FLAG } from "./shared.js";
 
@@ -57,7 +57,7 @@ export function registerMap(program: Command): void {
           }
         }
         const paths = resolveCliPaths(opts);
-        // A store built by another version of Gantry is deleted and rebuilt in full first, so the views show a whole
+        // A store built by another version of Codeplumb is deleted and rebuilt in full first, so the views show a whole
         // index. Fails open: the explorer then serves whatever index there is.
         const reset = resetStaleStore(paths);
         ensureDataDir(paths);
@@ -65,10 +65,10 @@ export function registerMap(program: Command): void {
           try {
             const t0 = Date.now();
             await rebuildIndex(paths);
-            process.stderr.write(`gantry map: re-indexed in ${Date.now() - t0} ms\n`);
+            process.stderr.write(`codeplumb map: re-indexed in ${Date.now() - t0} ms\n`);
           } catch (err) {
             process.stderr.write(
-              `gantry map: re-index failed: ${err instanceof Error ? err.message : String(err)}\n`,
+              `codeplumb map: re-index failed: ${err instanceof Error ? err.message : String(err)}\n`,
             );
           }
         }
@@ -91,7 +91,7 @@ export function registerMap(program: Command): void {
             ...(idleMin ? { idleTimeoutMs: idleMin * 60_000, onIdle: () => process.exit(0) } : {}),
           });
         } catch (err) {
-          process.stderr.write(`gantry map: ${err instanceof Error ? err.message : String(err)}\n`);
+          process.stderr.write(`codeplumb map: ${err instanceof Error ? err.message : String(err)}\n`);
           process.exitCode = 1;
           return;
         }

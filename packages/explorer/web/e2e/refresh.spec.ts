@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "playwright/test";
 
 // Refresh on request (spec section 11 (c), issue #40) against the REAL server: the pnpm-turbo fixture is copied into a
-// temp git repo, indexed, served by `gantry map --no-open`, then edited on disk. Needs `pnpm build` first.
+// temp git repo, indexed, served by `codeplumb map --no-open`, then edited on disk. Needs `pnpm build` first.
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../../..");
 const cliJs = join(repoRoot, "plugin/dist/cli.js");
@@ -26,7 +26,7 @@ let url = "";
 test.beforeAll(async () => {
   test.setTimeout(120_000);
   if (!existsSync(cliJs)) throw new Error("plugin/dist/cli.js is missing: run `pnpm build` first");
-  tmp = mkdtempSync(join(tmpdir(), "gantry-e2e-refresh-"));
+  tmp = mkdtempSync(join(tmpdir(), "codeplumb-e2e-refresh-"));
   repo = join(tmp, "pnpm-turbo");
   cpSync(join(repoRoot, "fixtures/pnpm-turbo"), repo, { recursive: true });
   const env: NodeJS.ProcessEnv = {
@@ -34,9 +34,9 @@ test.beforeAll(async () => {
     HOME: join(tmp, "home"),
     CLAUDE_PLUGIN_DATA: join(tmp, "data"),
     GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_AUTHOR_NAME: "Gantry Test",
+    GIT_AUTHOR_NAME: "Codeplumb Test",
     GIT_AUTHOR_EMAIL: "test@example.com",
-    GIT_COMMITTER_NAME: "Gantry Test",
+    GIT_COMMITTER_NAME: "Codeplumb Test",
     GIT_COMMITTER_EMAIL: "test@example.com",
   };
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, env, stdio: "ignore" });
@@ -52,7 +52,7 @@ test.beforeAll(async () => {
       const line = out.split("\n")[0];
       if (out.includes("\n") && line) ok(line);
     });
-    server?.on("exit", (code) => fail(new Error(`gantry map exited with ${code}`)));
+    server?.on("exit", (code) => fail(new Error(`codeplumb map exited with ${code}`)));
   });
 });
 
@@ -73,7 +73,7 @@ const surface = (page: Page) => page.getByTestId("graph-canvas").locator(".gc-si
 async function probe(page: Page): Promise<Probe> {
   return JSON.parse(
     await surface(page).evaluate((el) => {
-      el.dispatchEvent(new CustomEvent("gantry:probe", { detail: { positions: true } }));
+      el.dispatchEvent(new CustomEvent("codeplumb:probe", { detail: { positions: true } }));
       return (el as HTMLElement).dataset.probe ?? "{}";
     }),
   ) as Probe;

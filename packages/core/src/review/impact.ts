@@ -2,7 +2,7 @@ import { checkImports } from "../advice/imports.js";
 import { findDuplicates } from "../dup/engine.js";
 import { isSymId, fileId as makeFileId, pathOfFileId } from "../ids.js";
 import { parseFile } from "../lang/index.js";
-import type { GantryPaths } from "../paths/index.js";
+import type { CodeplumbPaths } from "../paths/index.js";
 import type { Store } from "../store/index.js";
 import {
   type ChangeConsumers,
@@ -242,7 +242,7 @@ export function computeImpact(store: Store, changes: SymbolChange[], opts: Impac
  * duplicate indexed code (`findDuplicates`, exact and near tiers). Reads blobs with `git show`; writes nothing.
  */
 export async function reviewImpact(
-  paths: GantryPaths,
+  paths: CodeplumbPaths,
   store: Store,
   diff: ReviewDiff,
   opts: ImpactOptions = {},
@@ -344,7 +344,7 @@ function consumerLine(c: Consumer): string {
   return `${c.name} (${c.kind}${where ? `, ${where}` : ""}) ${c.uses.join(", ")}${via}${crosses}`;
 }
 
-/** Text summary for `gantry review` without `--json`: risk, reasons, hop counts, crossings, consumers and notes. */
+/** Text summary for `codeplumb review` without `--json`: risk, reasons, hop counts, crossings, consumers and notes. */
 export function formatImpact(diff: ReviewDiff, impact: Impact): string {
   const lines: string[] = [];
   const kinds = new Map<string, number>();

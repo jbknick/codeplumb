@@ -8,7 +8,7 @@ import {
   readRecipeFile,
   recipeCheckOk,
   resolvePaths,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import type { Command } from "commander";
 import { EXIT_ERROR, EXIT_OK, fail, writeStdout } from "./shared.js";
 
@@ -59,18 +59,18 @@ export function recipeCheckText(c: RecipeCheck, nodes?: RecipeNodes): string {
 }
 
 export const RECIPE_CHECK_USAGE =
-  "gantry recipe check takes one recipe file: `gantry recipe check [<file>] [--nodes] [--limit <n>] [--json]`. " +
+  "codeplumb recipe check takes one recipe file: `codeplumb recipe check [<file>] [--nodes] [--limit <n>] [--json]`. " +
   "It checks the repository of the current directory, so run it from the repo (there is no path to check); " +
-  "with no file it reads .gantry/recipe.json.";
+  "with no file it reads .codeplumb/recipe.json.";
 
 export function registerRecipe(program: Command): void {
-  const recipe = program.command("recipe").description("The repository's recipe (.gantry/recipe.json)");
+  const recipe = program.command("recipe").description("The repository's recipe (.codeplumb/recipe.json)");
   recipe
     .command("check")
     .description(
       "Validate a recipe, run every rule's examples, count each rule's matches in this repo and, with --nodes, list the nodes the index makes from it",
     )
-    .argument("[file]", "the recipe to check (default .gantry/recipe.json)")
+    .argument("[file]", "the recipe to check (default .codeplumb/recipe.json)")
     .option(
       "--nodes",
       "list the routes, endpoints, middleware, tables, reads and writes the index makes (file:line)",
@@ -83,7 +83,7 @@ export function registerRecipe(program: Command): void {
         try {
           if (cmd.args.length > 1) {
             process.stderr.write(
-              `gantry: unexpected extra argument "${cmd.args[1]}". ${RECIPE_CHECK_USAGE}\n`,
+              `codeplumb: unexpected extra argument "${cmd.args[1]}". ${RECIPE_CHECK_USAGE}\n`,
             );
             process.exitCode = EXIT_ERROR;
             return;
@@ -93,7 +93,7 @@ export function registerRecipe(program: Command): void {
             limit = Number(opts.limit);
             if (!Number.isInteger(limit) || limit < 1) {
               process.stderr.write(
-                `gantry: --limit takes a whole number of 1 or more, got "${opts.limit}"\n`,
+                `codeplumb: --limit takes a whole number of 1 or more, got "${opts.limit}"\n`,
               );
               process.exitCode = EXIT_ERROR;
               return;

@@ -2,16 +2,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type GantryPaths,
+  type CodeplumbPaths,
   heal,
   openTeamCache,
   readCacheSummary,
   readChangeSets,
   resetTeamProtocolCache,
   resolvePaths,
-} from "@gantry/core";
-import type { ChangeSet } from "@gantry/protocol";
-import { type FakeServer, startFakeServer } from "@gantry/protocol/testing";
+} from "@codeplumb/core";
+import type { ChangeSet } from "@codeplumb/protocol";
+import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Connected, call, connect, silentLog } from "./testkit.js";
 
@@ -53,7 +53,7 @@ function changeSet(n: number): ChangeSet {
 
 let fx: MaterializedFixture;
 let data: string;
-let paths: GantryPaths;
+let paths: CodeplumbPaths;
 let env: NodeJS.ProcessEnv;
 let fake: FakeServer | undefined;
 let conn: Connected | undefined;
@@ -83,13 +83,13 @@ beforeEach(async () => {
   clock = Date.now();
   fx = await materializeFixture("pnpm-turbo");
   fx.git(["remote", "add", "origin", `https://github.com/${REPO}.git`]);
-  data = mkdtempSync(join(tmpdir(), "gantry-mcp-teampull-"));
+  data = mkdtempSync(join(tmpdir(), "codeplumb-mcp-teampull-"));
   const base = { ...process.env, HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data };
   paths = resolvePaths(fx.dir, base);
   await heal(paths);
   fake = await startFakeServer({ tokens: [USER_TOKEN], repo: REPO });
   for (const n of [1, 2]) fake.state.changeSets.set(changeSet(n).id, changeSet(n));
-  env = { ...base, GANTRY_SERVER: fake.url, GANTRY_ORG: "acme", GANTRY_TOKEN: USER_TOKEN };
+  env = { ...base, CODEPLUMB_SERVER: fake.url, CODEPLUMB_ORG: "acme", CODEPLUMB_TOKEN: USER_TOKEN };
 });
 afterEach(async () => {
   await conn?.close();
@@ -107,7 +107,7 @@ const start = async (): Promise<Connected> => {
   });
   return conn;
 };
-const browse = (c: Connected) => call(c.client, "gantry_browse", { target: "." });
+const browse = (c: Connected) => call(c.client, "codeplumb_browse", { target: "." });
 const summary = () => {
   const cache = openTeamCache(paths, { readonly: true });
   try {
@@ -170,7 +170,7 @@ describe("the MCP server's team pull", () => {
   it("is not delayed past 1,600 ms by a server that hangs for 5 s", async () => {
     await fake?.close();
     fake = await startFakeServer({ tokens: [USER_TOKEN], repo: REPO, pullDelayMs: 5000 });
-    env = { ...env, GANTRY_SERVER: fake.url };
+    env = { ...env, CODEPLUMB_SERVER: fake.url };
     const c = await start();
 
     const elapsed = async (): Promise<number> => {
@@ -212,7 +212,7 @@ describe("the MCP server's team pull", () => {
   });
 
   it("does nothing when no server is configured", async () => {
-    env = { ...env, GANTRY_SERVER: "", GANTRY_ORG: "", GANTRY_TOKEN: "" };
+    env = { ...env, CODEPLUMB_SERVER: "", CODEPLUMB_ORG: "", CODEPLUMB_TOKEN: "" };
     const c = await start();
     await browse(c);
     expect(pullRequests).toHaveLength(0);

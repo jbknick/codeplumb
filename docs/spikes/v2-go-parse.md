@@ -9,7 +9,7 @@ Public repos only. Code: `docs/spikes/v2-go/` (`lib.ts`, `parse.ts`, ground trut
 - Machine: Apple M3 Pro, macOS arm64, Node v26.13.0, pnpm 10.31.0.
 - Parser: `@ast-grep/napi` 0.51.3 (latest on npm, 2026-11-16) with `@ast-grep/lang-go` 0.0.6 (latest, 2026-03-15; built from `tree-sitter-go` 0.25.0, depends on `@ast-grep/setup-lang` 0.0.6). Installed in the spike's own `docs/spikes/v2-go/package.json` with `npm install --no-audit --no-fund` (not a pnpm workspace member, not in `tsconfig.json` references; `node_modules` is git-ignored). npm blocked the package's `postinstall` script, and it still loaded: the tarball ships prebuilt `parser.so` files for macOS arm64/x64, Linux arm64/x64 and Windows x64, and `postinstall` only builds from source (needs `tree-sitter-cli`) when no prebuild matches.
 - Ground truth: `go/parser` + `go/ast` from Go 1.27.4 (Homebrew), every non-test `.go` file, all build tags; `golang.org/x/tools` v0.52.0 for the type-checked calls. `truth/` is its own Go module.
-- Repos, cloned to `/private/tmp/claude-501/gantry-spikes/`:
+- Repos, cloned to `/private/tmp/claude-501/codeplumb-spikes/`:
   - `caddyserver/caddy` at `7ce9f0823762109fc67911f95f6af1a697345ab7` (2026-11-14): 429 `.go` files, 199 `_test.go`, **230 source files**, 2.5 MB.
   - `gohugoio/hugo` at `93be9f1f5b43446231ed3255b660cd7d3dd0ba11` (2026-11-17): 913 `.go` files, 394 `_test.go`, **519 source files**, 3.5 MB, 11 generated (`// Code generated ... DO NOT EDIT.`), 3 nested `go.mod` modules.
 - File set: `git ls-files '*.go'` minus `_test.go`, `vendor/`, `testdata/` and dot folders (the same rules the Go tool applies).

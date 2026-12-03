@@ -15,15 +15,15 @@ import {
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import path from "node:path";
 import {
+  type CodeplumbConfig,
+  type CodeplumbPaths,
   cachedEmbedder,
   type Embedder,
-  type GantryConfig,
-  type GantryPaths,
   loadConfig,
   openStore,
   resetStaleStore,
   type Store,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { HttpError, handleApi } from "./api.js";
 import { MAX_DISMISS_BODY_BYTES, putDismiss } from "./dismiss.js";
 import { MAX_LAYOUT_BODY_BYTES, putLayout } from "./layout.js";
@@ -52,14 +52,14 @@ export {
 } from "./state.js";
 
 export interface ExplorerServerOptions {
-  paths: GantryPaths;
+  paths: CodeplumbPaths;
   /** Port to bind on 127.0.0.1; 0 (default) lets the OS pick. */
   port?: number;
   /** Directory holding the Vite build. Default: none (a placeholder page is served). */
   staticDir?: string;
   /** Inject a store (tests); otherwise `paths.dbPath` is opened and closed with the server. */
   store?: Store;
-  config?: GantryConfig;
+  config?: CodeplumbConfig;
   /** Default: the embedding model if it is already cached. Tests pass a fake or `async () => undefined`. */
   getEmbedder?: () => Promise<Embedder | undefined>;
   /** Write `<dataDir>/explorer.json` (default true). */
@@ -81,7 +81,7 @@ export interface ExplorerServer {
   close(): Promise<void>;
 }
 
-export const cookieName = (port: number): string => `gantry_t_${port}`;
+export const cookieName = (port: number): string => `codeplumb_t_${port}`;
 
 /**
  * Sent with every HTML response. Same-origin scripts only (Vite emits module scripts and an ES worker as
@@ -169,7 +169,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(data);
 }
 
-const PLACEHOLDER = `<!doctype html><meta charset="utf-8"><title>Claude Code Architecture Visualization Plugin</title><body style="font-family:system-ui;padding:2rem"><h1>Claude Code Architecture Visualization Plugin</h1><p>The explorer UI is not built yet. The JSON API is available under <code>/api/</code>.</p>`;
+const PLACEHOLDER = `<!doctype html><meta charset="utf-8"><title>Codeplumb</title><body style="font-family:system-ui;padding:2rem"><h1>Codeplumb</h1><p>The explorer UI is not built yet. The JSON API is available under <code>/api/</code>.</p>`;
 
 function serveStatic(res: ServerResponse, staticDir: string | undefined, pathname: string): void {
   const respondPlaceholder = () => {
@@ -285,7 +285,7 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
         if (origin !== undefined && origin !== `http://${host}`) {
           return void sendJson(res, 403, { error: "Bad Origin" });
         }
-        const header = req.headers["x-gantry-token"];
+        const header = req.headers["x-codeplumb-token"];
         const supplied =
           (Array.isArray(header) ? header[0] : header) ?? parseCookies(req.headers.cookie)[cookieName(port)];
         if (!supplied || !safeEqual(supplied, token))

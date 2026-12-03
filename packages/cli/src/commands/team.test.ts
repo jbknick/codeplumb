@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { type GantryPaths, resetTeamProtocolCache } from "@gantry/core";
-import { type ChangeSet, PROTOCOL_VERSION } from "@gantry/protocol";
-import { type FakeServer, startFakeServer } from "@gantry/protocol/testing";
+import { type CodeplumbPaths, resetTeamProtocolCache } from "@codeplumb/core";
+import { type ChangeSet, PROTOCOL_VERSION } from "@codeplumb/protocol";
+import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -18,10 +18,10 @@ import {
 
 const USER_TOKEN = "tok-user-9f3a";
 const REPO = "acme/storefront";
-const SHOWN = "https://gantry.example.com";
+const SHOWN = "https://codeplumb.example.com";
 
 let tmp: string;
-let paths: GantryPaths;
+let paths: CodeplumbPaths;
 let env: NodeJS.ProcessEnv;
 let fake: FakeServer;
 let stdout: string[];
@@ -39,15 +39,15 @@ const printed = (lines: string[]): string => lines.join("").replaceAll(fake.url,
 
 beforeEach(async () => {
   resetTeamProtocolCache();
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gantry-team-cmd-"));
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-team-cmd-"));
   paths = {
     root: tmp,
     repo: REPO,
     dataDir: path.join(tmp, "data"),
     configPath: path.join(tmp, "data", "config.json"),
     globalConfigPath: path.join(tmp, "global.json"),
-  } as GantryPaths;
-  env = { GANTRY_CREDENTIALS_FILE: path.join(tmp, "credentials.json") };
+  } as CodeplumbPaths;
+  env = { CODEPLUMB_CREDENTIALS_FILE: path.join(tmp, "credentials.json") };
   stdout = [];
   stderr = [];
   fake = await startFakeServer({ tokens: ["gct_fake", USER_TOKEN], repo: REPO });
@@ -59,16 +59,16 @@ afterEach(async () => {
 
 const link = (org = "acme") => teamLink(ctx(), { server: fake.url, org });
 const signIn = () => {
-  env.GANTRY_TOKEN = USER_TOKEN;
+  env.CODEPLUMB_TOKEN = USER_TOKEN;
 };
 
 describe("help", () => {
   it("lists the subcommands", () => {
-    const program = new Command().name("gantry");
+    const program = new Command().name("codeplumb");
     registerTeam(program);
     const team = program.commands.find((c) => c.name() === "team");
     expect(team?.helpInformation()).toMatchInlineSnapshot(`
-      "Usage: gantry team [options] [command]
+      "Usage: codeplumb team [options] [command]
 
       Connect this checkout to a team server (sign in, link, check the connection)
 
@@ -101,13 +101,13 @@ describe("help", () => {
   });
 });
 
-describe("gantry team link", () => {
+describe("codeplumb team link", () => {
   it("links a connected repo", async () => {
     signIn();
     expect(await link()).toBe(0);
     expect(
       printed(stdout),
-    ).toMatchInlineSnapshot(`"Linked acme/storefront to acme on https://gantry.example.com.
+    ).toMatchInlineSnapshot(`"Linked acme/storefront to acme on https://codeplumb.example.com.
 "`);
     expect(JSON.parse(fs.readFileSync(paths.configPath, "utf8"))).toEqual({
       team: { server: fake.url, org: "acme" },
@@ -125,9 +125,9 @@ describe("gantry team link", () => {
   it("asks for a sign-in when there is no token", async () => {
     expect(await link()).toBe(0);
     expect(printed(stdout)).toBe(
-      "Linked acme/storefront to acme on https://gantry.example.com. Run gantry team login.\n",
+      "Linked acme/storefront to acme on https://codeplumb.example.com. Run codeplumb team login.\n",
     );
-    expect(fs.existsSync(env.GANTRY_CREDENTIALS_FILE ?? "")).toBe(false);
+    expect(fs.existsSync(env.CODEPLUMB_CREDENTIALS_FILE ?? "")).toBe(false);
   });
 
   it("keeps the link and warns, exit 0, when the server cannot be reached", async () => {
@@ -136,10 +136,10 @@ describe("gantry team link", () => {
     signIn();
     expect(await teamLink(ctx(), { server: url, org: "acme" })).toBe(0);
     expect(stdout.join("").replaceAll(url, SHOWN)).toBe(
-      "Linked acme/storefront to acme on https://gantry.example.com.\n",
+      "Linked acme/storefront to acme on https://codeplumb.example.com.\n",
     );
     expect(stderr.join("").replaceAll(url, SHOWN)).toBe(
-      "Could not check the link: Cannot reach https://gantry.example.com.\n",
+      "Could not check the link: Cannot reach https://codeplumb.example.com.\n",
     );
     expect(JSON.parse(fs.readFileSync(paths.configPath, "utf8"))).toEqual({
       team: { server: url, org: "acme" },
@@ -148,11 +148,11 @@ describe("gantry team link", () => {
   });
 
   it("keeps the link and says to sign in, exit 0, when the token is rejected", async () => {
-    env.GANTRY_TOKEN = "tok-rejected";
+    env.CODEPLUMB_TOKEN = "tok-rejected";
     expect(await link()).toBe(0);
-    expect(printed(stdout)).toBe("Linked acme/storefront to acme on https://gantry.example.com.\n");
+    expect(printed(stdout)).toBe("Linked acme/storefront to acme on https://codeplumb.example.com.\n");
     expect(stderr.join("")).toBe(
-      "team_unauthorized: The server did not accept the token. Run gantry team login.\n",
+      "team_unauthorized: The server did not accept the token. Run codeplumb team login.\n",
     );
     expect(JSON.parse(fs.readFileSync(paths.configPath, "utf8"))).toEqual({
       team: { server: fake.url, org: "acme" },
@@ -160,7 +160,7 @@ describe("gantry team link", () => {
   });
 
   it("refuses a server that is not https or localhost, and writes nothing", async () => {
-    expect(await teamLink(ctx(), { server: "http://gantry.example.com", org: "acme" })).toBe(1);
+    expect(await teamLink(ctx(), { server: "http://codeplumb.example.com", org: "acme" })).toBe(1);
     expect(stderr.join("")).toBe(
       "team_config: The server must be an https URL (http only for localhost and 127.0.0.1).\n",
     );
@@ -168,10 +168,10 @@ describe("gantry team link", () => {
   });
 });
 
-describe("gantry team login", () => {
+describe("codeplumb team login", () => {
   it("says there is no server when none is given or linked", async () => {
     expect(await teamLogin(ctx(), {})).toBe(1);
-    expect(stderr.join("")).toBe("No server. Pass --server or run gantry team link first.\n");
+    expect(stderr.join("")).toBe("No server. Pass --server or run codeplumb team link first.\n");
     expect(stdout).toEqual([]);
   });
 
@@ -196,17 +196,17 @@ describe("gantry team login", () => {
     const shown = printed(stdout)
       .replace(/[0-9A-F]{4}-[0-9A-F]{4}/, "BCDF-GHJK")
       .replace(/user_code=[0-9A-F]{8}/, "user_code=BCDFGHJK")
-      .replace("http://127.0.0.1/device", "https://gantry.example.com/device");
+      .replace("http://127.0.0.1/device", "https://codeplumb.example.com/device");
     expect(shown).toMatchInlineSnapshot(`
-      "Open https://gantry.example.com/device?user_code=BCDFGHJK and check that the page shows this code:
+      "Open https://codeplumb.example.com/device?user_code=BCDFGHJK and check that the page shows this code:
 
           BCDF-GHJK
 
       Waiting for approval... (expires in 15 minutes)
-      Signed in as octo-dev on https://gantry.example.com.
+      Signed in as octo-dev on https://codeplumb.example.com.
       "
     `);
-    const stored = JSON.parse(fs.readFileSync(env.GANTRY_CREDENTIALS_FILE ?? "", "utf8")) as {
+    const stored = JSON.parse(fs.readFileSync(env.CODEPLUMB_CREDENTIALS_FILE ?? "", "utf8")) as {
       servers: Record<string, { token: string; user: string; expires_at: string }>;
     };
     expect(stored.servers[fake.url]).toMatchObject({ token: USER_TOKEN, user: "octo-dev" });
@@ -314,7 +314,7 @@ describe("gantry team login", () => {
     expect(exit).toBe(1);
     expect(sleeps).toHaveLength(1);
     expect(stderr.join("")).toBe("team_rejected: The sign-in was denied.\n");
-    expect(fs.existsSync(env.GANTRY_CREDENTIALS_FILE ?? "")).toBe(false);
+    expect(fs.existsSync(env.CODEPLUMB_CREDENTIALS_FILE ?? "")).toBe(false);
   });
 
   it("stops when the code expires", async () => {
@@ -330,18 +330,18 @@ describe("gantry team login", () => {
     );
     expect(exit).toBe(1);
     expect(stderr.join("")).toBe("team_rejected: The code expired.\n");
-    expect(fs.existsSync(env.GANTRY_CREDENTIALS_FILE ?? "")).toBe(false);
+    expect(fs.existsSync(env.CODEPLUMB_CREDENTIALS_FILE ?? "")).toBe(false);
   });
 });
 
-describe("gantry team status", () => {
+describe("codeplumb team status", () => {
   it("prints the connection", async () => {
     await link();
     signIn();
     stdout.length = 0;
     expect(await teamStatus(ctx(), {})).toBe(0);
     expect(printed(stdout)).toMatchInlineSnapshot(`
-      "server:    https://gantry.example.com
+      "server:    https://codeplumb.example.com
       org:       acme
       user:      octo-dev
       repo:      acme/storefront
@@ -357,7 +357,7 @@ describe("gantry team status", () => {
     stdout.length = 0;
     expect(await teamStatus(ctx(), { json: true })).toBe(0);
     expect(printed(stdout)).toBe(
-      `{"server":"https://gantry.example.com","org":"acme","user":"octo-dev","repo":"acme/storefront","reachable":true,"protocol":${PROTOCOL_VERSION},"cache":{"change_sets":0,"pulled_at":null,"age_s":null,"last_error":null}}\n`,
+      `{"server":"https://codeplumb.example.com","org":"acme","user":"octo-dev","repo":"acme/storefront","reachable":true,"protocol":${PROTOCOL_VERSION},"cache":{"change_sets":0,"pulled_at":null,"age_s":null,"last_error":null}}\n`,
     );
   });
 
@@ -381,10 +381,10 @@ describe("gantry team status", () => {
 
   it("names team_unauthorized for a rejected token", async () => {
     await link();
-    env.GANTRY_TOKEN = "tok-rejected";
+    env.CODEPLUMB_TOKEN = "tok-rejected";
     expect(await teamStatus(ctx(), {})).toBe(1);
     expect(printed(stderr)).toBe(
-      "team_unauthorized: The server did not accept the token. Run gantry team login.\n",
+      "team_unauthorized: The server did not accept the token. Run codeplumb team login.\n",
     );
     expect(stderr.join("")).not.toContain("tok-rejected");
   });
@@ -394,19 +394,19 @@ describe("gantry team status", () => {
     signIn();
     expect(await teamStatus(ctx(), {})).toBe(1);
     expect(printed(stderr)).toBe(
-      "team_forbidden: You are not a member of other-org on https://gantry.example.com.\n",
+      "team_forbidden: You are not a member of other-org on https://codeplumb.example.com.\n",
     );
   });
 
   it("says it is not linked when nothing names a server", async () => {
     expect(await teamStatus(ctx(), {})).toBe(1);
-    expect(stderr.join("")).toBe("Not linked. Run gantry team link --server <url> --org <slug>.\n");
+    expect(stderr.join("")).toBe("Not linked. Run codeplumb team link --server <url> --org <slug>.\n");
   });
 
   it("works from the environment alone and writes nothing", async () => {
-    env.GANTRY_SERVER = fake.url;
-    env.GANTRY_ORG = "acme";
-    env.GANTRY_TOKEN = USER_TOKEN;
+    env.CODEPLUMB_SERVER = fake.url;
+    env.CODEPLUMB_ORG = "acme";
+    env.CODEPLUMB_TOKEN = USER_TOKEN;
     expect(await teamStatus(ctx(), { json: true })).toBe(0);
     expect(JSON.parse(stdout.join(""))).toEqual({
       server: fake.url,
@@ -418,11 +418,11 @@ describe("gantry team status", () => {
       cache: { change_sets: 0, pulled_at: null, age_s: null, last_error: null },
     });
     expect(fs.existsSync(paths.dataDir)).toBe(false);
-    expect(fs.existsSync(env.GANTRY_CREDENTIALS_FILE ?? "")).toBe(false);
+    expect(fs.existsSync(env.CODEPLUMB_CREDENTIALS_FILE ?? "")).toBe(false);
   });
 });
 
-describe("gantry team status, the cache line", () => {
+describe("codeplumb team status, the cache line", () => {
   const T0 = Date.parse("2026-11-25T14:00:00.000Z");
   const csFor = (n: number): ChangeSet => ({
     id: `cs:pr:${REPO}#${n}`,
@@ -467,7 +467,7 @@ describe("gantry team status, the cache line", () => {
     stdout.length = 0;
     expect(await teamStatus(ctx({ now: () => T0 + 126_000 }), {})).toBe(0);
     expect(printed(stdout)).toMatchInlineSnapshot(`
-      "server:    https://gantry.example.com
+      "server:    https://codeplumb.example.com
       org:       acme
       user:      octo-dev
       repo:      acme/storefront
@@ -529,7 +529,7 @@ describe("gantry team status, the cache line", () => {
   });
 });
 
-describe("gantry team logout", () => {
+describe("codeplumb team logout", () => {
   it("removes the sign-in and then says there is none", async () => {
     await link();
     let first = true;
@@ -547,10 +547,10 @@ describe("gantry team logout", () => {
     );
     stdout.length = 0;
     expect(await teamLogout(ctx(), {})).toBe(0);
-    expect(printed(stdout)).toBe("Signed out of https://gantry.example.com.\n");
-    expect(fs.readFileSync(env.GANTRY_CREDENTIALS_FILE ?? "", "utf8")).not.toContain(USER_TOKEN);
+    expect(printed(stdout)).toBe("Signed out of https://codeplumb.example.com.\n");
+    expect(fs.readFileSync(env.CODEPLUMB_CREDENTIALS_FILE ?? "", "utf8")).not.toContain(USER_TOKEN);
     stdout.length = 0;
     expect(await teamLogout(ctx(), {})).toBe(0);
-    expect(printed(stdout)).toBe("Not signed in on https://gantry.example.com.\n");
+    expect(printed(stdout)).toBe("Not signed in on https://codeplumb.example.com.\n");
   });
 });

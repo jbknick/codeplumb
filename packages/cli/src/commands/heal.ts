@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { heal, resetStaleStore } from "@gantry/core";
+import { heal, resetStaleStore } from "@codeplumb/core";
 import type { Command } from "commander";
 import { EXIT_OK, fail, resolveCliPaths, WORKSPACE_FLAG } from "./shared.js";
 
@@ -15,11 +15,11 @@ export function registerHeal(program: Command): void {
       try {
         const paths = resolveCliPaths(opts);
         resetStaleStore(paths);
-        // Heal keeps an index current; it never creates one, so a run before `gantry init` leaves no empty data dir
+        // Heal keeps an index current; it never creates one, so a run before `codeplumb init` leaves no empty data dir
         // behind (#147).
         if (!fs.existsSync(paths.dbPath)) {
           process.stderr.write(
-            `gantry: no index for this repository in ${paths.dataDir}; run /gantry:init (or gantry init) first\n`,
+            `codeplumb: no index for this repository in ${paths.dataDir}; run /codeplumb:init (or codeplumb init) first\n`,
           );
           process.exitCode = EXIT_OK;
           return;

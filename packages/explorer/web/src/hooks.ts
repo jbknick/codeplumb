@@ -12,7 +12,7 @@ import {
 import { refreshStore, useRefresh } from "./refresh.ts";
 
 /** Dispatch on `window` to fetch the current view again (after a write such as a dismissal). */
-export const RELOAD_VIEW_EVENT = "gantry:reload-view";
+export const RELOAD_VIEW_EVENT = "codeplumb:reload-view";
 
 export interface Loadable<T> {
   data: T | null;

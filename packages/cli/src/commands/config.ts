@@ -1,4 +1,4 @@
-import { ensureDataDir, loadConfig, resolvePaths, saveProjectConfig } from "@gantry/core";
+import { ensureDataDir, loadConfig, resolvePaths, saveProjectConfig } from "@codeplumb/core";
 import type { Command } from "commander";
 import { EXIT_OK, fail, writeStdout } from "./shared.js";
 

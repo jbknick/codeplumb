@@ -1,6 +1,6 @@
 import { closeSync, fstatSync, openSync, readSync, realpathSync } from "node:fs";
 import path from "node:path";
-import type { FilterSpec } from "@gantry/core";
+import type { FilterSpec } from "@codeplumb/core";
 import {
   behaviorOf,
   countEffective,
@@ -20,7 +20,7 @@ import {
   pathOfFileId,
   readOverlay,
   repoOfId,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { HttpError } from "./errors.js";
 import { getLayout } from "./layout.js";
 import { applyOverlay } from "./overlay.js";
@@ -333,7 +333,7 @@ async function search(ctx: ApiContext, raw: string): Promise<{ hits: SearchHit[]
   const { store } = ctx;
   const q = raw.trim();
   if (!q) return { hits: [] };
-  // The same hybrid search as `gantry_search`: keywords always, meaning only when the model is already cached.
+  // The same hybrid search as `codeplumb_search`: keywords always, meaning only when the model is already cached.
   const embedder = await ctx.getEmbedder?.();
   const found = await hybridSearch(store, q, { limit: SEARCH_LIMIT, ...(embedder ? { embedder } : {}) });
   const hits: SearchHit[] = found.map((h) => {

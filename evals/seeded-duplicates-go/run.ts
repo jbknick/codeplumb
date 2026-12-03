@@ -1,9 +1,9 @@
 /**
  * Go seeded duplicates with the local embedding model (not part of `pnpm check`). Same loop as `seeded.test.ts`, and
- * with `--embed` each draft is embedded by `gantry embed` (the built CLI, so run `pnpm build` first) before the engine
+ * with `--embed` each draft is embedded by `codeplumb embed` (the built CLI, so run `pnpm build` first) before the engine
  * is asked, which lets the code_vector tier answer the misleading cases.
  *
- * Usage: GANTRY_MODELS_DIR=$HOME/.gantry/models pnpm tsx evals/seeded-duplicates-go/run.ts --embed
+ * Usage: CODEPLUMB_MODELS_DIR=$HOME/.codeplumb/models pnpm tsx evals/seeded-duplicates-go/run.ts --embed
  * Prints `{ found, misleadingFound, perCase: [{ id, tier, score }], negatives: [{ id, candidates }] }` as JSON.
  * Bar (docs/milestones/M2.md section 1): found >= 8 of 10 and misleadingFound >= 2 of 3.
  */

@@ -1,4 +1,4 @@
-import { type TraceResult, trace } from "@gantry/core";
+import { type TraceResult, trace } from "@codeplumb/core";
 import type { Command } from "commander";
 import { openFresh } from "./lookup.js";
 import { EXIT_OK, fail, writeStdout } from "./shared.js";

@@ -34,7 +34,7 @@ const fixtures: MaterializedFixture[] = [];
 
 // Bundle the real CLI entry like commands.test.ts does, so the test runs the artifact users run.
 beforeAll(async () => {
-  bundleDir = mkdtempSync(join(tmpdir(), "gantry-dup-bundle-"));
+  bundleDir = mkdtempSync(join(tmpdir(), "codeplumb-dup-bundle-"));
   mkdirSync(join(bundleDir, ".claude-plugin"));
   copyFileSync(
     join(repoRoot, "plugin/.claude-plugin/plugin.json"),
@@ -56,7 +56,7 @@ beforeAll(async () => {
       "onnxruntime-node",
     ],
     esbuildOptions(o) {
-      o.alias = { "@gantry/core": join(repoRoot, "packages/core/src/index.ts") };
+      o.alias = { "@codeplumb/core": join(repoRoot, "packages/core/src/index.ts") };
     },
     silent: true,
     dts: false,
@@ -72,7 +72,7 @@ afterAll(async () => {
 });
 
 function freshData(): string {
-  const d = mkdtempSync(join(tmpdir(), "gantry-dup-data-"));
+  const d = mkdtempSync(join(tmpdir(), "codeplumb-dup-data-"));
   tmpDirs.push(d);
   return d;
 }
@@ -100,7 +100,7 @@ interface Json {
   clusters: { id: string; workspaces: string[]; members: { id: string; path: string }[] }[];
 }
 
-describe("gantry duplicates", () => {
+describe("codeplumb duplicates", () => {
   it("--json matches the committed snapshot and is byte-identical across runs and data dirs", async () => {
     const { fx, data } = await indexed();
     const a = run(fx.dir, data, ["duplicates", "--json"]);
@@ -180,7 +180,7 @@ describe("gantry duplicates", () => {
 
 /** A one-package repo with one exact duplicate pair: `clamp` in a.ts and b.ts. */
 function exactPairRepo(): string {
-  const dir = mkdtempSync(join(tmpdir(), "gantry-dup-pair-"));
+  const dir = mkdtempSync(join(tmpdir(), "codeplumb-dup-pair-"));
   tmpDirs.push(dir);
   const body = [
     "export function clamp(value: number, low: number, high: number): number {",
@@ -204,7 +204,7 @@ function exactPairRepo(): string {
   return dir;
 }
 
-describe("gantry duplicates after gantry index (#429)", () => {
+describe("codeplumb duplicates after codeplumb index (#429)", () => {
   it("still reports the exact pair after a full and a targeted index", () => {
     const dir = exactPairRepo();
     const data = freshData();

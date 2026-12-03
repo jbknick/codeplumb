@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileId, symId } from "../ids.js";
 import { indexRepo } from "../indexer.js";
-import { type GantryPaths, resolvePaths } from "../paths/index.js";
+import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
 import type { EdgeRecord, FileRecord, SymbolRecord } from "../types.js";
 
@@ -19,7 +19,7 @@ const { materializeFixture } = (await import(/* @vite-ignore */ helperPath)) as 
 
 export interface Indexed {
   fx: MaterializedFixture;
-  paths: GantryPaths;
+  paths: CodeplumbPaths;
   store: Store;
   close(): Promise<void>;
 }
@@ -39,7 +39,7 @@ export async function indexedFixture(
     mkdirSync(dirname(join(fx.dir, rel)), { recursive: true });
     writeFileSync(join(fx.dir, rel), text);
   }
-  const data = mkdtempSync(join(tmpdir(), "gantry-describe-data-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-describe-data-"));
   dataDirs.push(data);
   const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });

@@ -1,6 +1,6 @@
 /**
  * Shared helpers for the M2 evals (issue #32). Private inputs and raw results live only under
- * `$GANTRY_PRIVATE_DIR/m2/` (git-ignored, outside this repo); nothing here prints a path, a symbol name or code
+ * `$CODEPLUMB_PRIVATE_DIR/m2/` (git-ignored, outside this repo); nothing here prints a path, a symbol name or code
  * from the test bed, only counts, ratios, timings and opaque case ids.
  */
 import { spawnSync } from "node:child_process";
@@ -9,12 +9,12 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const here = dirname(fileURLToPath(import.meta.url));
-export const gantryRoot = resolve(here, "..", "..");
-export const cliJs = join(gantryRoot, "plugin", "dist", "cli.js");
+export const codeplumbRoot = resolve(here, "..", "..");
+export const cliJs = join(codeplumbRoot, "plugin", "dist", "cli.js");
 
-/** Where private data goes: `$GANTRY_PRIVATE_DIR`, else the git-ignored `evals/private/` of this repo (may be a symlink to a directory outside it). */
+/** Where private data goes: `$CODEPLUMB_PRIVATE_DIR`, else the git-ignored `evals/private/` of this repo (may be a symlink to a directory outside it). */
 export function privateDir(): string {
-  const d = process.env.GANTRY_PRIVATE_DIR ?? join(gantryRoot, "evals", "private");
+  const d = process.env.CODEPLUMB_PRIVATE_DIR ?? join(codeplumbRoot, "evals", "private");
   const dir = join(resolve(d), "m2");
   mkdirSync(dir, { recursive: true });
   return dir;
@@ -72,7 +72,7 @@ export interface SeededCase {
   id: string;
   /** Name differs from the existing function's and says nothing about what it does (spec section 13). */
   misleading: boolean;
-  /** What the author would type into gantry_find_similar's `query`. Generic for the public cases; a private case gets it from its binding. */
+  /** What the author would type into codeplumb_find_similar's `query`. Generic for the public cases; a private case gets it from its binding. */
   query?: string;
   /** Hand-written, generic code. Absent for the private verbatim-copy cases. */
   newCode?: string;

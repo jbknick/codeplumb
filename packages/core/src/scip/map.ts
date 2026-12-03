@@ -32,7 +32,7 @@ export interface ScipStats {
   documents: number;
   /** Edges written from the index. */
   edges: number;
-  /** Occurrences of non-local symbols that map to no Gantry symbol or to no edge. */
+  /** Occurrences of non-local symbols that map to no Codeplumb symbol or to no edge. */
   unmapped: number;
   /** Documents that were ignored because their file is not the file that was indexed. */
   stale: number;

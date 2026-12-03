@@ -18,7 +18,7 @@ test("map tiles show dup, misleading and undescribed marks; the legend names all
   await page.waitForTimeout(800);
   const probe = JSON.parse(
     await canvas.locator(".gc-sigma").evaluate((el) => {
-      el.dispatchEvent(new CustomEvent("gantry:probe"));
+      el.dispatchEvent(new CustomEvent("codeplumb:probe"));
       return (el as HTMLElement).dataset.probe ?? "{}";
     }),
   ) as { badged: { id: string; badges: string[] }[] };

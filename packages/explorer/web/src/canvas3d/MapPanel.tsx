@@ -20,8 +20,8 @@ const LEVELS = [
   { id: "files", label: "Files" },
 ] as const;
 
-const HOWTO_KEY = "gantry.map3d.howto"; // "open" | "collapsed": the person's own choice
-const SEEN_KEY = "gantry.map3d.howto-seen"; // set after the first view; later visits start collapsed
+const HOWTO_KEY = "codeplumb.map3d.howto"; // "open" | "collapsed": the person's own choice
+const SEEN_KEY = "codeplumb.map3d.howto-seen"; // set after the first view; later visits start collapsed
 /** Up to this many workspaces the block starts open on a first visit; with more, the list needs the room. */
 const OPEN_FIRST_VIEW_MAX = 6;
 

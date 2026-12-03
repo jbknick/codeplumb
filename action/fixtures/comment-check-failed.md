@@ -1,12 +1,12 @@
-<!-- gantry:pr-comment -->
-## Gantry: what this pull request changes
+<!-- codeplumb:pr-comment -->
+## Codeplumb: what this pull request changes
 
 **Risk: medium (42/100)** · 1 file · 1 symbol change (1 modified) · `724fac1...adf8875`
 - `+30 signature changed on an exported symbol`
 - `+2 1 direct callers`
 - `+10 changed function in a file no test imports`
 
-> **Structural radius only.** This repository has no committed `.gantry/recipe.json`, so the radius follows imports, calls and renders, and routes, endpoints and tables are not linked. A recipe lets this comment show what developers see locally.
+> **Structural radius only.** This repository has no committed `.codeplumb/recipe.json`, so the radius follows imports, calls and renders, and routes, endpoints and tables are not linked. A recipe lets this comment show what developers see locally.
 
 ### Duplicates
 
@@ -44,4 +44,4 @@ Directly affected (1):
 
 </details>
 
-<sub>Gantry · duplicate tiers: exact and near · no model calls · updated for adf8875</sub>
+<sub>Codeplumb · duplicate tiers: exact and near · no model calls · updated for adf8875</sub>

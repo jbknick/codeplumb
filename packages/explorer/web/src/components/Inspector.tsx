@@ -181,7 +181,7 @@ function GraphNodeFacts({ node, view }: { node: GraphNode; view: string | null }
 
 /**
  * Workspaces and folders only: the cached overview if there is one that is still current, else a hint. Overviews are
- * written only on request (`/gantry:overview`), never by the explorer. The text is untrusted, shown as plain text.
+ * written only on request (`/codeplumb:overview`), never by the explorer. The text is untrusted, shown as plain text.
  */
 function OverviewSection({ id }: { id: string }) {
   const { data, loading, error } = useOverview(id);
@@ -204,7 +204,7 @@ function OverviewSection({ id }: { id: string }) {
             : data?.stale
               ? "The saved overview is out of date because code inside changed. "
               : "No overview yet. "}
-          Run <code>/gantry:overview {id}</code> in Claude Code
+          Run <code>/codeplumb:overview {id}</code> in Claude Code
           {data?.stale ? " to write a new one." : "."}
         </p>
       )}

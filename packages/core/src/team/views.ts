@@ -5,7 +5,7 @@ import { readTeamGroups, readTeamSetting, readTeamViews, type TeamCache } from "
 
 // Shared views and groups (spec sections 7 and 11). The first three functions are readers: synchronous, no network,
 // and safe for a hook to import. The four `publish`/`unpublish` functions call a server and are used by
-// `gantry team publish` only; no hook imports them (`team.guard.test.ts` and `cache.guard.test.ts` check).
+// `codeplumb team publish` only; no hook imports them (`team.guard.test.ts` and `cache.guard.test.ts` check).
 
 export type Origin = "team" | "local";
 export type MergedGroup = Group & { origin: Origin; shadowed?: true };
@@ -48,7 +48,7 @@ export function defaultViewId(cache: TeamCache | undefined): string | undefined 
   return readTeamViews(cache).some((v) => v.id === id) ? id : undefined;
 }
 
-// ---- writers: the server decides who may publish; a refusal comes back as the client's `GantryError`
+// ---- writers: the server decides who may publish; a refusal comes back as the client's `CodeplumbError`
 
 /** The four write calls of the team client (the team client has them); a structural type keeps this file free of the client. */
 export interface TeamViewsWriter {

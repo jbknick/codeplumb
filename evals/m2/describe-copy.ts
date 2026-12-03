@@ -1,10 +1,10 @@
 /**
  * Describes the whole backlog of an indexed eval copy with the headless worker (spec section 16), four calls at a
  * time, and prints aggregate counts only. Model calls: Haiku/low by the `describe.sync` route. Usage is recorded
- * in the copy's usage_log (see `gantry usage`).
+ * in the copy's usage_log (see `codeplumb usage`).
  *
  * Usage: CLAUDE_PLUGIN_DATA=<dir> pnpm tsx evals/m2/describe-copy.ts <repo-copy> [--max-batches n]
- * Needs `gantry init` to have been run on the copy. Reads the copy, never writes to it.
+ * Needs `codeplumb init` to have been run on the copy. Reads the copy, never writes to it.
  */
 import { resolve } from "node:path";
 import {

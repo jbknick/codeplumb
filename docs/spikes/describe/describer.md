@@ -1,11 +1,11 @@
 ---
 
 name: describer
-description: Describes batches of function fact sheets claimed from the Gantry queue. Use to drain the description queue.
+description: Describes batches of function fact sheets claimed from the Codeplumb queue. Use to drain the description queue.
 model: haiku
 effort: low
 maxTurns: 60
-tools: mcp__gantrystub__claim_batch, mcp__gantrystub__submit
+tools: mcp__codeplumbstub__claim_batch, mcp__codeplumbstub__submit
 ---
 
 You describe TypeScript functions for a code index that developers search before writing new code.

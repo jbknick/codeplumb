@@ -1,12 +1,12 @@
 {
-  "description": "Gantry reuse guard: session reminder; edits are recorded after each tool call and checked for duplicates and undeclared imports when the turn ends",
+  "description": "Codeplumb reuse guard: session reminder; edits are recorded after each tool call and checked for duplicates and undeclared imports when the turn ends",
   "hooks": {
     "SessionStart": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/gantry\" hook session-start",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/codeplumb\" hook session-start",
             "timeout": 30
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/gantry\" hook post-tool-use",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/codeplumb\" hook post-tool-use",
             "timeout": 5
           }
         ]
@@ -29,7 +29,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/gantry\" hook stop",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/codeplumb\" hook stop",
             "timeout": 5
           }
         ]

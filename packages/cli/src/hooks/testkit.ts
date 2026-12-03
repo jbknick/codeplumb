@@ -4,7 +4,7 @@ import path from "node:path";
 
 /**
  * Hook tests write hooks, git config and a shim. Call this before any install code runs: it throws
- * unless HOME is a directory under the OS temp dir, so the real `~/.gantry` can never be touched.
+ * unless HOME is a directory under the OS temp dir, so the real `~/.codeplumb` can never be touched.
  */
 export function assertTempHome(home: string | undefined = process.env.HOME): string {
   if (!home) throw new Error("HOME is not set");

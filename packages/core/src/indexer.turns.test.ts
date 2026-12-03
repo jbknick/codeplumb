@@ -31,7 +31,7 @@ describe("indexRepo and the event loop (#358)", () => {
     }
     const fx = await materializeFiles(files, "synthetic");
     cleanups.push(fx.cleanup);
-    const data = mkdtempSync(join(tmpdir(), "gantry-data-"));
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-data-"));
     cleanups.push(() => rmSync(data, { recursive: true, force: true }));
     const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
 

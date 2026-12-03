@@ -449,7 +449,7 @@ class DataAccess {
   private skipRule(id: string, r: Extract<TextRun, { ok: false }>): void {
     if (this.skipped.has(id)) return;
     this.skipped.add(id);
-    process.stderr.write(`Gantry: recipe rule ${id} skipped: ${runFailure(r, this.runner)}\n`);
+    process.stderr.write(`Codeplumb: recipe rule ${id} skipped: ${runFailure(r, this.runner)}\n`);
   }
 
   /**

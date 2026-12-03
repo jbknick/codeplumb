@@ -16,7 +16,7 @@ const dirs: string[] = [];
 afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
-const tmp = (prefix = "gantry-evaltest-") => {
+const tmp = (prefix = "codeplumb-evaltest-") => {
   const d = mkdtempSync(join(tmpdir(), prefix));
   dirs.push(d);
   return d;
@@ -87,7 +87,7 @@ function scratchCorpus() {
 describe("clone", () => {
   it("clones, is idempotent, refuses another commit and an invalid file", () => {
     const c = scratchCorpus();
-    const env = { GANTRY_OSS_DIR: c.oss };
+    const env = { CODEPLUMB_OSS_DIR: c.oss };
     const target = join(c.oss, `tiny@${c.sha.slice(0, 7)}`);
 
     const first = run("eval-clone", ["--repos", c.reposFile], env);
@@ -116,7 +116,7 @@ describe("clone", () => {
 
   it("reports a dirty tree as exit 2 and a failed clone as exit 1", () => {
     const c = scratchCorpus();
-    const env = { GANTRY_OSS_DIR: c.oss };
+    const env = { CODEPLUMB_OSS_DIR: c.oss };
     run("eval-clone", ["--repos", c.reposFile], env);
     writeFileSync(join(c.oss, `tiny@${c.sha.slice(0, 7)}`, "src", "db.ts"), "dirty");
     expect(run("eval-clone", ["--repos", c.reposFile], env).code).toBe(2);
@@ -124,7 +124,7 @@ describe("clone", () => {
     const repos = json(c.reposFile);
     repos.repos[0].url = `file://${join(c.root, "nowhere")}`;
     writeFileSync(c.reposFile, JSON.stringify(repos));
-    const r = run("eval-clone", ["--repos", c.reposFile], { GANTRY_OSS_DIR: join(c.root, "oss2") });
+    const r = run("eval-clone", ["--repos", c.reposFile], { CODEPLUMB_OSS_DIR: join(c.root, "oss2") });
     expect(r.code).toBe(1);
     expect(r.out).toContain("error:");
     expect(existsSync(join(c.root, "oss2", `tiny@${c.sha.slice(0, 7)}`))).toBe(false);
@@ -132,7 +132,7 @@ describe("clone", () => {
 
   it("refuses a target directory inside this repository", () => {
     const r = run("eval-clone", ["--repos", join(tiny, "repos.json")], {
-      GANTRY_OSS_DIR: join(here, "..", "oss-clones"),
+      CODEPLUMB_OSS_DIR: join(here, "..", "oss-clones"),
     });
     expect(r.code).toBe(2);
     expect(existsSync(join(here, "..", "oss-clones"))).toBe(false);

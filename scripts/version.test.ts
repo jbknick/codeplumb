@@ -25,7 +25,7 @@ function put(root: string, file: string, version: string | null, extra = "") {
 
 /** A scratch repository holding every version file, one commit and no tag. */
 function scratch(version = "0.0.1"): string {
-  const root = mkdtempSync(join(tmpdir(), "gantry-release-"));
+  const root = mkdtempSync(join(tmpdir(), "codeplumb-release-"));
   dirs.push(root);
   run(root, "init", "-q", "-b", "main");
   run(root, "config", "user.email", "t@example.com");
@@ -45,7 +45,7 @@ function scratch(version = "0.0.1"): string {
   // a protocol package the release script compiles from its own build config, and another package that must not ship
   put(root, "packages/protocol/package.json", version, ',\n  "type": "module"');
   const protocol = JSON.parse(readFileSync(join(root, "packages/protocol/package.json"), "utf8"));
-  protocol.name = "@gantry/protocol";
+  protocol.name = "@codeplumb/protocol";
   writeFileSync(join(root, "packages/protocol/package.json"), `${JSON.stringify(protocol, null, 2)}\n`);
   put(root, "packages/protocol/tsconfig.json", null, "");
   const compilerOptions = {
@@ -130,7 +130,7 @@ describe("checkReleaseDeps", () => {
   const releaseDeps = (root: string, version: string) =>
     writeFileSync(
       join(root, "scripts/release-deps/package.json"),
-      `{ "name": "gantry-cli", "dependencies": { "zod": "${version}", "other": "9.9.9" } }\n`,
+      `{ "name": "codeplumb-cli", "dependencies": { "zod": "${version}", "other": "9.9.9" } }\n`,
     );
 
   it("passes on equal versions, drops a range's prefix, and ignores packages the root lacks", () => {
@@ -172,7 +172,9 @@ describe("release", () => {
     const root = scratch();
     const { pack, protocol } = release(root, "minor", "2026-11-16", fakeBuild);
     expect(existsSync(pack.tarball)).toBe(true);
-    expect(readFileSync(protocol.sha256File, "utf8")).toBe(`${protocol.sha256}  gantry-protocol-0.1.0.tgz\n`);
+    expect(readFileSync(protocol.sha256File, "utf8")).toBe(
+      `${protocol.sha256}  codeplumb-protocol-0.1.0.tgz\n`,
+    );
     const files = execFileSync("tar", ["-tzf", protocol.tarball], { encoding: "utf8" }).trim().split("\n");
     expect(files).toEqual([
       "package/LICENSE",
@@ -180,13 +182,13 @@ describe("release", () => {
       "package/dist/index.js",
       "package/package.json",
     ]);
-    const out = mkdtempSync(join(tmpdir(), "gantry-release-unpack-"));
+    const out = mkdtempSync(join(tmpdir(), "codeplumb-release-unpack-"));
     dirs.push(out);
     execFileSync("tar", ["-xzf", protocol.tarball, "-C", out]);
     const pkg = JSON.parse(readFileSync(join(out, "package/package.json"), "utf8"));
-    expect(pkg).toMatchObject({ name: "@gantry/protocol", version: "0.1.0" });
+    expect(pkg).toMatchObject({ name: "@codeplumb/protocol", version: "0.1.0" });
     expect(readFileSync(join(out, "package/dist/index.js"), "utf8")).toContain("PROTOCOL_VERSION");
-    expect(readFileSync(pack.sha256File, "utf8")).toBe(`${pack.sha256}  gantry-0.1.0.tgz\n`);
+    expect(readFileSync(pack.sha256File, "utf8")).toBe(`${pack.sha256}  codeplumb-0.1.0.tgz\n`);
     expect(run(root, "remote")).toBe("");
   });
 
@@ -225,10 +227,10 @@ describe("release", () => {
     });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain(
-      "gh release create v0.0.2 dist/gantry-0.0.2.tgz dist/gantry-0.0.2.tgz.sha256 dist/gantry-protocol-0.0.2.tgz dist/gantry-protocol-0.0.2.tgz.sha256 --notes-from-tag",
+      "gh release create v0.0.2 dist/codeplumb-0.0.2.tgz dist/codeplumb-0.0.2.tgz.sha256 dist/codeplumb-protocol-0.0.2.tgz dist/codeplumb-protocol-0.0.2.tgz.sha256 --notes-from-tag",
     );
-    expect(existsSync(join(root, "dist/gantry-0.0.2.tgz"))).toBe(true);
-    expect(existsSync(join(root, "dist/gantry-protocol-0.0.2.tgz.sha256"))).toBe(true);
+    expect(existsSync(join(root, "dist/codeplumb-0.0.2.tgz"))).toBe(true);
+    expect(existsSync(join(root, "dist/codeplumb-protocol-0.0.2.tgz.sha256"))).toBe(true);
     expect(run(root, "tag", "--list")).toBe("v0.0.2");
     expect(run(root, "remote")).toBe("");
   });

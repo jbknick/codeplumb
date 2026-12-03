@@ -30,15 +30,15 @@ describe("shell", () => {
     expect(screen.getByText("31 edges indexed")).toBeTruthy();
   });
 
-  it("shows the Debug tab only when opted in (localStorage gantry.debug=1)", async () => {
-    window.localStorage.setItem("gantry.debug", "1");
+  it("shows the Debug tab only when opted in (localStorage codeplumb.debug=1)", async () => {
+    window.localStorage.setItem("codeplumb.debug", "1");
     try {
       installMockFetch();
       renderApp();
       await screen.findByText("pnpm-turbo");
       expect(screen.getAllByRole("tab")[0]?.textContent).toBe("Debug: workspaces");
     } finally {
-      window.localStorage.removeItem("gantry.debug");
+      window.localStorage.removeItem("codeplumb.debug");
     }
   });
 

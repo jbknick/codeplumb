@@ -146,7 +146,7 @@ function Tier({
       ))}
       {total > list.length + collapsed && (
         <p className="muted rv-more">
-          and {total - list.length - collapsed} more (all of them in <code>gantry review --json</code>)
+          and {total - list.length - collapsed} more (all of them in <code>codeplumb review --json</code>)
         </p>
       )}
     </div>

@@ -46,7 +46,7 @@ function harness(result: { code?: number; stdout?: string; stderr?: string } | "
   const lines: string[] = [];
   const exec: UploadExec = async (file, args, _cwd, env) => {
     calls.push({ file, args, env });
-    if (result === "throw") throw new Error(`cannot start ${file} with ${env.GANTRY_TOKEN}`);
+    if (result === "throw") throw new Error(`cannot start ${file} with ${env.CODEPLUMB_TOKEN}`);
     return { code: result.code ?? 0, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
   };
   const github = fakeGitHub();
@@ -59,36 +59,36 @@ function harness(result: { code?: number; stdout?: string; stderr?: string } | "
 }
 
 const base: NodeJS.ProcessEnv = {
-  GANTRY_HOME: "/gantry",
-  GANTRY_SERVER: "https://team.example.test",
-  GANTRY_ORG: "acme",
-  GANTRY_TOKEN: TOKEN,
+  CODEPLUMB_HOME: "/codeplumb",
+  CODEPLUMB_SERVER: "https://team.example.test",
+  CODEPLUMB_ORG: "acme",
+  CODEPLUMB_TOKEN: TOKEN,
   GITHUB_REPOSITORY: "acme/repo",
 };
 
 const push = (over: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
   ...base,
-  GANTRY_EVENT: "push",
-  GANTRY_EVENT_ACTION: "",
-  GANTRY_REF_NAME: "main",
-  GANTRY_DEFAULT_BRANCH: "main",
+  CODEPLUMB_EVENT: "push",
+  CODEPLUMB_EVENT_ACTION: "",
+  CODEPLUMB_REF_NAME: "main",
+  CODEPLUMB_DEFAULT_BRANCH: "main",
   GITHUB_REF: "refs/heads/main",
   ...over,
 });
 
 const pr = (action: string, over: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
   ...base,
-  GANTRY_EVENT: "pull_request",
-  GANTRY_EVENT_ACTION: action,
-  GANTRY_PR: "7",
-  GANTRY_PR_BASE_SHA: BASE,
-  GANTRY_PR_HEAD_SHA: HEAD,
-  GANTRY_PR_OWNER: "octocat",
-  GANTRY_PR_TITLE: "Fix the slug",
-  GANTRY_PR_HEAD_REF: "feat/slug",
-  GANTRY_PR_BASE_BRANCH: "main",
-  GANTRY_PR_CREATED_AT: "2026-01-01T00:00:00Z",
-  GANTRY_HEAD_REPO: "acme/repo",
+  CODEPLUMB_EVENT: "pull_request",
+  CODEPLUMB_EVENT_ACTION: action,
+  CODEPLUMB_PR: "7",
+  CODEPLUMB_PR_BASE_SHA: BASE,
+  CODEPLUMB_PR_HEAD_SHA: HEAD,
+  CODEPLUMB_PR_OWNER: "octocat",
+  CODEPLUMB_PR_TITLE: "Fix the slug",
+  CODEPLUMB_PR_HEAD_REF: "feat/slug",
+  CODEPLUMB_PR_BASE_BRANCH: "main",
+  CODEPLUMB_PR_CREATED_AT: "2026-01-01T00:00:00Z",
+  CODEPLUMB_HEAD_REPO: "acme/repo",
   ...over,
 });
 
@@ -99,11 +99,11 @@ describe("runUpload: the collisions the comment step computed", () => {
   });
   /** A RUNNER_TEMP, with the hand-over file when `file` is true. */
   const runnerTemp = (file: boolean): string => {
-    const dir = mkdtempSync(join(tmpdir(), "gantry-upload-collisions-"));
+    const dir = mkdtempSync(join(tmpdir(), "codeplumb-upload-collisions-"));
     dirs.push(dir);
     if (file) {
-      mkdirSync(join(dir, "gantry"));
-      writeFileSync(join(dir, "gantry", "collisions.json"), '{"collisions":[],"collisions_total":0}\n');
+      mkdirSync(join(dir, "codeplumb"));
+      writeFileSync(join(dir, "codeplumb", "collisions.json"), '{"collisions":[],"collisions_total":0}\n');
     }
     return dir;
   };
@@ -114,7 +114,11 @@ describe("runUpload: the collisions the comment step computed", () => {
     for (const action of ["opened", "synchronize", "reopened"]) {
       const h = harness();
       expect((await runUpload(pr(action, { RUNNER_TEMP: dir }), h.deps)).outcome).toBe("uploaded");
-      expect(h.calls[0]?.args).toEqual([...OPENED, "--collisions", join(dir, "gantry", "collisions.json")]);
+      expect(h.calls[0]?.args).toEqual([
+        ...OPENED,
+        "--collisions",
+        join(dir, "codeplumb", "collisions.json"),
+      ]);
     }
   });
 
@@ -129,7 +133,7 @@ describe("runUpload: the collisions the comment step computed", () => {
   it("(h) adds it to no other upload: not a close, not the main graph, not a branch", async () => {
     const dir = runnerTemp(true);
     const closed = harness();
-    await runUpload(pr("closed", { RUNNER_TEMP: dir, GANTRY_PR_MERGED: "true" }), closed.deps);
+    await runUpload(pr("closed", { RUNNER_TEMP: dir, CODEPLUMB_PR_MERGED: "true" }), closed.deps);
     expect(closed.calls[0]?.args).toEqual(["upload", "--pr", "7", "--head", HEAD, "--close", "--merged"]);
     const main = harness();
     await runUpload(push({ RUNNER_TEMP: dir }), main.deps);
@@ -138,8 +142,8 @@ describe("runUpload: the collisions the comment step computed", () => {
     await runUpload(
       push({
         RUNNER_TEMP: dir,
-        GANTRY_BRANCHES: "push",
-        GANTRY_REF_NAME: "feat/x",
+        CODEPLUMB_BRANCHES: "push",
+        CODEPLUMB_REF_NAME: "feat/x",
         GITHUB_REF: "refs/heads/feat/x",
       }),
       branch.deps,
@@ -158,7 +162,7 @@ describe("runUpload: the collisions the comment step computed", () => {
 describe("runUpload", () => {
   it("skips a fork: nothing runs", async () => {
     const h = harness();
-    const r = await runUpload(pr("opened", { GANTRY_HEAD_REPO: "other/repo" }), h.deps);
+    const r = await runUpload(pr("opened", { CODEPLUMB_HEAD_REPO: "other/repo" }), h.deps);
     expect(r.outcome).toBe("skipped");
     expect(h.calls).toEqual([]);
     expect(h.lines).toEqual(["fork: upload skipped"]);
@@ -166,17 +170,17 @@ describe("runUpload", () => {
 
   it("treats a pull request with no head repository (a deleted fork) as a fork, and compares case-insensitively", async () => {
     const a = harness();
-    await runUpload(pr("closed", { GANTRY_HEAD_REPO: "" }), a.deps);
+    await runUpload(pr("closed", { CODEPLUMB_HEAD_REPO: "" }), a.deps);
     expect(a.calls).toEqual([]);
     expect(a.lines).toEqual(["fork: upload skipped"]);
     const b = harness();
-    await runUpload(pr("opened", { GANTRY_HEAD_REPO: "ACME/Repo" }), b.deps);
+    await runUpload(pr("opened", { CODEPLUMB_HEAD_REPO: "ACME/Repo" }), b.deps);
     expect(b.calls).toHaveLength(1);
   });
 
   it("skips a fork even when it is closed", async () => {
     const h = harness();
-    await runUpload(pr("closed", { GANTRY_HEAD_REPO: "other/repo", GANTRY_PR_MERGED: "true" }), h.deps);
+    await runUpload(pr("closed", { CODEPLUMB_HEAD_REPO: "other/repo", CODEPLUMB_PR_MERGED: "true" }), h.deps);
     expect(h.calls).toEqual([]);
   });
 
@@ -185,13 +189,16 @@ describe("runUpload", () => {
     const r = await runUpload(push(), h.deps);
     expect(r.outcome).toBe("uploaded");
     expect(h.calls).toHaveLength(1);
-    expect(h.calls[0]?.file).toBe("/gantry/bin/gantry");
+    expect(h.calls[0]?.file).toBe("/codeplumb/bin/codeplumb");
     expect(h.calls[0]?.args).toEqual(["upload", "--force-main"]);
   });
 
   it("logs and runs nothing on a push to another branch", async () => {
     const h = harness();
-    const r = await runUpload(push({ GANTRY_REF_NAME: "feature", GITHUB_REF: "refs/heads/feature" }), h.deps);
+    const r = await runUpload(
+      push({ CODEPLUMB_REF_NAME: "feature", GITHUB_REF: "refs/heads/feature" }),
+      h.deps,
+    );
     expect(r.outcome).toBe("skipped");
     expect(h.calls).toEqual([]);
     expect(h.lines).toEqual(["upload skipped: push to feature is not the default branch (main)"]);
@@ -215,14 +222,14 @@ describe("runUpload", () => {
     await runUpload(pr("opened"), h.deps);
     const call = h.calls[0];
     expect(call?.env).toMatchObject({
-      GANTRY_SERVER: "https://team.example.test",
-      GANTRY_ORG: "acme",
-      GANTRY_TOKEN: TOKEN,
-      GANTRY_PR_OWNER: "octocat",
-      GANTRY_PR_TITLE: "Fix the slug",
-      GANTRY_PR_HEAD_REF: "feat/slug",
-      GANTRY_PR_BASE_BRANCH: "main",
-      GANTRY_PR_CREATED_AT: "2026-01-01T00:00:00Z",
+      CODEPLUMB_SERVER: "https://team.example.test",
+      CODEPLUMB_ORG: "acme",
+      CODEPLUMB_TOKEN: TOKEN,
+      CODEPLUMB_PR_OWNER: "octocat",
+      CODEPLUMB_PR_TITLE: "Fix the slug",
+      CODEPLUMB_PR_HEAD_REF: "feat/slug",
+      CODEPLUMB_PR_BASE_BRANCH: "main",
+      CODEPLUMB_PR_CREATED_AT: "2026-01-01T00:00:00Z",
     });
     expect(call?.args.join(" ")).not.toContain(TOKEN);
     expect(call?.args.join(" ")).not.toContain("Fix the slug");
@@ -230,25 +237,31 @@ describe("runUpload", () => {
 
   it("closes a merged pull request with --close --merged", async () => {
     const h = harness();
-    await runUpload(pr("closed", { GANTRY_PR_MERGED: "true" }), h.deps);
+    await runUpload(pr("closed", { CODEPLUMB_PR_MERGED: "true" }), h.deps);
     expect(h.calls[0]?.args).toEqual(["upload", "--pr", "7", "--head", HEAD, "--close", "--merged"]);
   });
 
   it("closes an unmerged pull request with --close only", async () => {
     const h = harness();
-    await runUpload(pr("closed", { GANTRY_PR_MERGED: "false" }), h.deps);
+    await runUpload(pr("closed", { CODEPLUMB_PR_MERGED: "false" }), h.deps);
     expect(h.calls[0]?.args).toEqual(["upload", "--pr", "7", "--head", HEAD, "--close"]);
   });
 
   it("closes even when the index failed", async () => {
     const h = harness();
-    const r = await runUpload(pr("closed", { GANTRY_INDEX_FAILED: "gantry init failed (exit 1)" }), h.deps);
+    const r = await runUpload(
+      pr("closed", { CODEPLUMB_INDEX_FAILED: "codeplumb init failed (exit 1)" }),
+      h.deps,
+    );
     expect(r.outcome).toBe("uploaded");
     expect(h.calls).toHaveLength(1);
   });
 
   it("skips a push and a pull request upload when the index failed", async () => {
-    for (const env of [push({ GANTRY_INDEX_FAILED: "x" }), pr("synchronize", { GANTRY_INDEX_FAILED: "x" })]) {
+    for (const env of [
+      push({ CODEPLUMB_INDEX_FAILED: "x" }),
+      pr("synchronize", { CODEPLUMB_INDEX_FAILED: "x" }),
+    ]) {
       const h = harness();
       const r = await runUpload(env, h.deps);
       expect(r.outcome).toBe("skipped");
@@ -263,11 +276,14 @@ describe("runUpload", () => {
     expect(a.calls).toEqual([]);
     expect(a.lines).toEqual(["upload skipped: pull request action labeled does not upload"]);
     const b = harness();
-    await runUpload({ ...base, GANTRY_EVENT: "pull_request_target", GANTRY_EVENT_ACTION: "opened" }, b.deps);
+    await runUpload(
+      { ...base, CODEPLUMB_EVENT: "pull_request_target", CODEPLUMB_EVENT_ACTION: "opened" },
+      b.deps,
+    );
     expect(b.calls).toEqual([]);
     expect(b.lines).toEqual(["upload skipped: event pull_request_target does not upload"]);
     const c = harness();
-    await runUpload({ ...base, GANTRY_EVENT: "schedule" }, c.deps);
+    await runUpload({ ...base, CODEPLUMB_EVENT: "schedule" }, c.deps);
     expect(c.calls).toEqual([]);
     expect(c.lines).toEqual(["upload skipped: event schedule does not upload"]);
   });
@@ -281,7 +297,7 @@ describe("runUpload", () => {
     expect(r.outcome).toBe("failed");
     const warnings = h.lines.filter((l) => l.startsWith("::warning"));
     expect(warnings).toEqual([
-      "::warning title=Gantry::upload failed: team_unreachable: could not reach *** at the server",
+      "::warning title=Codeplumb::upload failed: team_unreachable: could not reach *** at the server",
     ]);
   });
 
@@ -290,32 +306,34 @@ describe("runUpload", () => {
     const r = await runUpload(push(), h.deps);
     expect(r.outcome).toBe("failed");
     expect(h.lines).toHaveLength(1);
-    expect(h.lines[0]).toMatch(/^::warning title=Gantry::upload failed: cannot start/);
+    expect(h.lines[0]).toMatch(/^::warning title=Codeplumb::upload failed: cannot start/);
     expect(h.lines.join("\n")).not.toContain(TOKEN);
   });
 
   it("names the exit code when the CLI printed nothing", async () => {
     const h = harness({ code: 127 });
     await runUpload(push(), h.deps);
-    expect(h.lines).toEqual(["::warning title=Gantry::upload failed: gantry upload exited with code 127"]);
+    expect(h.lines).toEqual([
+      "::warning title=Codeplumb::upload failed: codeplumb upload exited with code 127",
+    ]);
   });
 
   it("keeps the warning to one line when the reason has line breaks", async () => {
     const h = harness({ code: 1, stderr: "a\r\nb\tc\n" });
     await runUpload(push(), h.deps);
-    expect(h.lines).toEqual(["::warning title=Gantry::upload failed: b c"]);
+    expect(h.lines).toEqual(["::warning title=Codeplumb::upload failed: b c"]);
   });
 
   it("warns, runs nothing, when a pull request event lacks its numbers", async () => {
     const h = harness();
-    await runUpload(pr("opened", { GANTRY_PR: "", GANTRY_PR_BASE_SHA: "" }), h.deps);
+    await runUpload(pr("opened", { CODEPLUMB_PR: "", CODEPLUMB_PR_BASE_SHA: "" }), h.deps);
     expect(h.calls).toEqual([]);
     expect(h.lines).toHaveLength(1);
-    expect(h.lines[0]).toMatch(/^::warning title=Gantry::upload failed: /);
+    expect(h.lines[0]).toMatch(/^::warning title=Codeplumb::upload failed: /);
   });
 
   it("never logs the token, on any path", async () => {
-    for (const env of [push(), pr("opened"), pr("closed"), pr("opened", { GANTRY_HEAD_REPO: "o/r" })]) {
+    for (const env of [push(), pr("opened"), pr("closed"), pr("opened", { CODEPLUMB_HEAD_REPO: "o/r" })]) {
       const h = harness({ code: 1, stdout: `sent with ${TOKEN}\n`, stderr: `bad ${TOKEN}\n` });
       await runUpload(env, h.deps);
       expect(h.lines.join("\n")).not.toContain(TOKEN);
@@ -326,20 +344,20 @@ describe("runUpload", () => {
 describe("runUpload: pushed branches (team-branches: push)", () => {
   const branchPush = (over: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv =>
     push({
-      GANTRY_BRANCHES: "push",
-      GANTRY_REF_NAME: "feat/x",
+      CODEPLUMB_BRANCHES: "push",
+      CODEPLUMB_REF_NAME: "feat/x",
       GITHUB_REF: "refs/heads/feat/x",
       GITHUB_TOKEN: GH_TOKEN,
       ...over,
     });
   const deleted = (over: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
     ...base,
-    GANTRY_BRANCHES: "push",
-    GANTRY_EVENT: "delete",
-    GANTRY_REF_TYPE: "branch",
-    GANTRY_EVENT_REF: "feat/x",
-    GANTRY_REF_NAME: "main",
-    GANTRY_DEFAULT_BRANCH: "main",
+    CODEPLUMB_BRANCHES: "push",
+    CODEPLUMB_EVENT: "delete",
+    CODEPLUMB_REF_TYPE: "branch",
+    CODEPLUMB_EVENT_REF: "feat/x",
+    CODEPLUMB_REF_NAME: "main",
+    CODEPLUMB_DEFAULT_BRANCH: "main",
     GITHUB_REF: "refs/heads/main",
     GITHUB_TOKEN: GH_TOKEN,
     ...over,
@@ -350,13 +368,13 @@ describe("runUpload: pushed branches (team-branches: push)", () => {
     const r = await runUpload(branchPush(), h.deps);
     expect(r.outcome).toBe("uploaded");
     expect(h.calls).toHaveLength(1);
-    expect(h.calls[0]?.file).toBe("/gantry/bin/gantry");
+    expect(h.calls[0]?.file).toBe("/codeplumb/bin/codeplumb");
     expect(h.calls[0]?.args).toEqual(["upload", "--branch", "feat/x", "--base-branch", "main"]);
   });
 
   it("still uploads the default branch as the snapshot when team-branches is push", async () => {
     const h = harness();
-    await runUpload(push({ GANTRY_BRANCHES: "push", GITHUB_TOKEN: GH_TOKEN }), h.deps);
+    await runUpload(push({ CODEPLUMB_BRANCHES: "push", GITHUB_TOKEN: GH_TOKEN }), h.deps);
     expect(h.calls.map((c) => c.args)).toEqual([["upload", "--force-main"]]);
     expect(h.github.calls).toEqual([]);
   });
@@ -415,9 +433,9 @@ describe("runUpload: pushed branches (team-branches: push)", () => {
   });
 
   it("with team-branches off or unset, logs the existing line and runs and calls nothing", async () => {
-    for (const GANTRY_BRANCHES of ["off", "", "pull", "PUSH"]) {
+    for (const CODEPLUMB_BRANCHES of ["off", "", "pull", "PUSH"]) {
       const h = harness();
-      const r = await runUpload(branchPush({ GANTRY_BRANCHES }), h.deps);
+      const r = await runUpload(branchPush({ CODEPLUMB_BRANCHES }), h.deps);
       expect(r.outcome).toBe("skipped");
       expect(h.calls).toEqual([]);
       expect(h.github.calls).toEqual([]);
@@ -427,7 +445,7 @@ describe("runUpload: pushed branches (team-branches: push)", () => {
 
   it("with team-branches off, a delete event logs the existing line and runs nothing", async () => {
     const h = harness();
-    const r = await runUpload(deleted({ GANTRY_BRANCHES: "off" }), h.deps);
+    const r = await runUpload(deleted({ CODEPLUMB_BRANCHES: "off" }), h.deps);
     expect(r.outcome).toBe("skipped");
     expect(h.calls).toEqual([]);
     expect(h.lines).toEqual(["upload skipped: event delete does not upload"]);
@@ -444,23 +462,23 @@ describe("runUpload: pushed branches (team-branches: push)", () => {
 
   it("does not close for a deleted tag", async () => {
     const h = harness();
-    const r = await runUpload(deleted({ GANTRY_REF_TYPE: "tag", GANTRY_EVENT_REF: "v1.0.0" }), h.deps);
+    const r = await runUpload(deleted({ CODEPLUMB_REF_TYPE: "tag", CODEPLUMB_EVENT_REF: "v1.0.0" }), h.deps);
     expect(r.outcome).toBe("skipped");
     expect(h.calls).toEqual([]);
   });
 
   it("warns, runs nothing, when a delete event names no branch", async () => {
     const h = harness();
-    await runUpload(deleted({ GANTRY_EVENT_REF: "" }), h.deps);
+    await runUpload(deleted({ CODEPLUMB_EVENT_REF: "" }), h.deps);
     expect(h.calls).toEqual([]);
     expect(h.lines).toHaveLength(1);
-    expect(h.lines[0]).toMatch(/^::warning title=Gantry::upload failed: /);
+    expect(h.lines[0]).toMatch(/^::warning title=Codeplumb::upload failed: /);
   });
 
   it("does not upload a pushed tag or a push when the default branch is unknown", async () => {
     for (const env of [
-      branchPush({ GITHUB_REF: "refs/tags/v1", GANTRY_REF_NAME: "v1" }),
-      branchPush({ GANTRY_DEFAULT_BRANCH: "" }),
+      branchPush({ GITHUB_REF: "refs/tags/v1", CODEPLUMB_REF_NAME: "v1" }),
+      branchPush({ CODEPLUMB_DEFAULT_BRANCH: "" }),
     ]) {
       const h = harness();
       const r = await runUpload(env, h.deps);
@@ -471,14 +489,14 @@ describe("runUpload: pushed branches (team-branches: push)", () => {
 
   it("skips a branch push when the index failed, before any call", async () => {
     const h = harness();
-    await runUpload(branchPush({ GANTRY_INDEX_FAILED: "gantry init failed (exit 1)" }), h.deps);
+    await runUpload(branchPush({ CODEPLUMB_INDEX_FAILED: "codeplumb init failed (exit 1)" }), h.deps);
     expect(h.calls).toEqual([]);
     expect(h.github.calls).toEqual([]);
     expect(h.lines).toEqual(["upload skipped: the index failed"]);
   });
 
   it("uploads nothing for a run with no team token (a fork has none), whatever the event", async () => {
-    for (const env of [branchPush({ GANTRY_TOKEN: "" }), deleted({ GANTRY_TOKEN: "" })]) {
+    for (const env of [branchPush({ CODEPLUMB_TOKEN: "" }), deleted({ CODEPLUMB_TOKEN: "" })]) {
       const h = harness();
       const r = await runUpload(env, h.deps);
       expect(r.outcome).toBe("skipped");
@@ -490,7 +508,7 @@ describe("runUpload: pushed branches (team-branches: push)", () => {
 
   it("still uploads nothing for a pull request from a fork when team-branches is push", async () => {
     const h = harness();
-    await runUpload(pr("opened", { GANTRY_BRANCHES: "push", GANTRY_HEAD_REPO: "other/repo" }), h.deps);
+    await runUpload(pr("opened", { CODEPLUMB_BRANCHES: "push", CODEPLUMB_HEAD_REPO: "other/repo" }), h.deps);
     expect(h.calls).toEqual([]);
     expect(h.lines).toEqual(["fork: upload skipped"]);
   });
@@ -506,7 +524,10 @@ describe("runUpload: pushed branches (team-branches: push)", () => {
     }
     expect(h.calls).toHaveLength(2);
     for (const call of h.calls) {
-      expect(call.env).toMatchObject({ GANTRY_SERVER: "https://team.example.test", GANTRY_TOKEN: TOKEN });
+      expect(call.env).toMatchObject({
+        CODEPLUMB_SERVER: "https://team.example.test",
+        CODEPLUMB_TOKEN: TOKEN,
+      });
       expect(call.env.GITHUB_TOKEN).toBeUndefined();
       expect(call.args.join(" ")).not.toContain(GH_TOKEN);
       expect(call.args.join(" ")).not.toContain(TOKEN);

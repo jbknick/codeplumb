@@ -13,7 +13,7 @@ import { createServer as createHttpServer } from "node:http";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type GantryPaths, openStore, resolvePaths, type Store } from "@gantry/core";
+import { type CodeplumbPaths, openStore, resolvePaths, type Store } from "@codeplumb/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   ExplorerAlreadyRunning,
@@ -27,13 +27,13 @@ import {
 import { acquireLock, LOCK_STALE_MS, lockFilePath } from "./state.js";
 
 let tmp: string;
-let paths: GantryPaths;
+let paths: CodeplumbPaths;
 let store: Store;
 const open: { close(): Promise<void> }[] = [];
 const sinks: Server[] = [];
 
 beforeEach(() => {
-  tmp = mkdtempSync(join(tmpdir(), "gantry-state-"));
+  tmp = mkdtempSync(join(tmpdir(), "codeplumb-state-"));
   const repo = join(tmp, "repo");
   execFileSync("git", ["init", "-q", repo]);
   paths = resolvePaths(repo, { HOME: join(tmp, "home"), CLAUDE_PLUGIN_DATA: join(tmp, "data") });
@@ -233,7 +233,7 @@ describe("idle timeout (#123)", () => {
     const s = await startExplorerServer({ paths, store, idleTimeoutMs: 300, onIdle: () => void idle++ });
     open.push(s);
     for (let i = 0; i < 10; i++) {
-      await fetch(`http://127.0.0.1:${s.port}/api/meta`, { headers: { "x-gantry-token": s.token } });
+      await fetch(`http://127.0.0.1:${s.port}/api/meta`, { headers: { "x-codeplumb-token": s.token } });
       await new Promise((r) => setTimeout(r, 80));
     }
     expect(idle).toBe(0);

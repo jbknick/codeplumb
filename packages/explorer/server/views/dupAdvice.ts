@@ -1,5 +1,5 @@
-import type { GantryConfig, Store, SymbolRecord } from "@gantry/core";
-import * as core from "@gantry/core";
+import type { CodeplumbConfig, Store, SymbolRecord } from "@codeplumb/core";
+import * as core from "@codeplumb/core";
 
 /** Reuse advice for one cluster member: what to do instead of keeping its own copy (spec section 18). */
 export interface MemberAdvice {
@@ -15,7 +15,7 @@ type AdviseReuse = (
   callerPath: string,
   match: SymbolRecord,
   description?: unknown,
-  config?: GantryConfig,
+  config?: CodeplumbConfig,
   callerRepo?: string,
 ) => MemberAdvice[];
 
@@ -29,7 +29,7 @@ const ADVISE_KEY = "adviseReuse";
  */
 export function adviceFor(
   store: Store,
-  config: GantryConfig,
+  config: CodeplumbConfig,
   memberPath: string,
   memberRepo: string,
   keep: SymbolRecord,

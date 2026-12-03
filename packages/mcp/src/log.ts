@@ -26,7 +26,7 @@ const describeError = (err: unknown): string =>
 /** Logs to stderr; errors are also appended to `<logsDir>/mcp.log` when a directory is known (best effort). */
 export function createLogger(logsDir?: () => string | undefined): Logger {
   const write = (line: string, toFile: boolean): void => {
-    process.stderr.write(`gantry-mcp: ${line}\n`);
+    process.stderr.write(`codeplumb-mcp: ${line}\n`);
     if (!toFile) return;
     try {
       const dir = logsDir?.();

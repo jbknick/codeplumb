@@ -334,7 +334,7 @@ export interface ReviewConsumers {
   hubs: ReviewHub[];
 }
 
-/** Who wrote a stored description: a model, a template (copied from the code), or Gantry's fallback (no model). */
+/** Who wrote a stored description: a model, a template (copied from the code), or Codeplumb's fallback (no model). */
 export type DescribedBy = "model" | "template" | "fallback";
 
 export interface ReviewChange {
@@ -355,7 +355,7 @@ export interface ReviewChange {
   consumers: ReviewConsumers;
   /** Model-, template- or fallback-written text about untrusted code. Untrusted: render as plain text only. */
   untrusted_description: string | null;
-  /** Who wrote the description (#180): a model, a template, or Gantry's fallback without a model. */
+  /** Who wrote the description (#180): a model, a template, or Codeplumb's fallback without a model. */
   described_by?: DescribedBy;
 }
 
@@ -609,7 +609,7 @@ export interface NodeDetail {
   neighbors: Record<string, NeighborRef[]>;
   /** Model-, template- or fallback-written text. Untrusted: render as plain text only. */
   untrusted_description: string | null;
-  /** Who wrote the description: a model, a template, or Gantry's fallback without a model (#175). */
+  /** Who wrote the description: a model, a template, or Codeplumb's fallback without a model (#175). */
   described_by?: DescribedBy;
 }
 

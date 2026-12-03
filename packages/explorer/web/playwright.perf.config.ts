@@ -1,6 +1,6 @@
 import { defineConfig } from "playwright/test";
 
-// `pnpm --filter @gantry/explorer perf`: opens the synthetic 30k-function graph and reports fps.
+// `pnpm --filter @codeplumb/explorer perf`: opens the synthetic 30k-function graph and reports fps.
 // By default Chromium uses the machine's GPU (on a Mac, through ANGLE/Metal), which is what an operator sees.
 // PERF_GL=swiftshader forces software GL: reproducible anywhere, but far slower than any real GPU.
 const port = process.env.MOCK_PORT ?? "4174";

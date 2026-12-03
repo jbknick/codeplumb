@@ -15,19 +15,19 @@ import {
   PROTOCOL_VERSION,
   ROUTES,
   UploadRefused,
-} from "@gantry/protocol";
+} from "@codeplumb/protocol";
 import type { z } from "zod";
-import type { GantryConfig } from "../config/index.js";
+import type { CodeplumbConfig } from "../config/index.js";
 import { normalizeServer, resolveTeamSettings } from "../config/team.js";
-import { GantryError } from "../errors.js";
-import type { GantryPaths } from "../paths/index.js";
+import { CodeplumbError } from "../errors.js";
+import type { CodeplumbPaths } from "../paths/index.js";
 import { readCredential } from "./credentials.js";
 
 // This module is the only place that calls `fetch` for a team server. Nothing under `packages/cli/src/hooks/`
 // imports it (a test checks), so no hook ever waits on the network.
 
 const DEFAULT_TIMEOUT_MS = 5000;
-const CLIENT_ID = "gantry-cli";
+const CLIENT_ID = "codeplumb-cli";
 
 /** The highest protocol version any server answer has named in this process; one cache for every client. */
 let learned: number | undefined;
@@ -44,9 +44,9 @@ export interface TeamClientOptions {
   /** Default 5,000 ms. */
   timeoutMs?: number;
   env?: NodeJS.ProcessEnv;
-  /** Use this server instead of `GANTRY_SERVER` or `team.server` (the `--server` option). */
+  /** Use this server instead of `CODEPLUMB_SERVER` or `team.server` (the `--server` option). */
   server?: string;
-  /** Use this organization; `null` sends no `X-Gantry-Org` header at all (a user token before any link exists). */
+  /** Use this organization; `null` sends no `X-Codeplumb-Org` header at all (a user token before any link exists). */
   org?: string | null;
   /** Use this bearer token; `null` sends none (the server then answers 401, which proves it is reachable). */
   token?: string | null;
@@ -148,7 +148,7 @@ async function exchange(
     const res = await doFetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
     return { status: res.status, headers: res.headers, text: await res.text() };
   } catch {
-    throw new GantryError("team_unreachable", `Cannot reach ${new URL(url).origin}.`);
+    throw new CodeplumbError("team_unreachable", `Cannot reach ${new URL(url).origin}.`);
   }
 }
 
@@ -165,32 +165,32 @@ function parseJson(text: string): unknown {
   }
 }
 
-/** Maps a non-2xx answer to a `GantryError` (spec section 20, "Errors"). */
-function failure(status: number, text: string): GantryError {
+/** Maps a non-2xx answer to a `CodeplumbError` (spec section 20, "Errors"). */
+function failure(status: number, text: string): CodeplumbError {
   const body = ErrorSchema.safeParse(parseJson(text));
   const message = body.success ? body.data.message : `The server answered ${status}.`;
   const answer = { status, ...(body.success ? { error: body.data.error } : {}) };
-  if (status === 401) return new GantryError("team_unauthorized", message, answer);
-  if (status === 403) return new GantryError("team_forbidden", message, answer);
+  if (status === 401) return new CodeplumbError("team_unauthorized", message, answer);
+  if (status === 403) return new CodeplumbError("team_forbidden", message, answer);
   if (status === 400 && body.success && body.data.error === "protocol_version") {
-    return new GantryError("team_protocol", message, answer);
+    return new CodeplumbError("team_protocol", message, answer);
   }
-  return new GantryError("team_rejected", message, answer);
+  return new CodeplumbError("team_rejected", message, answer);
 }
 
 /**
- * A typed client for a team server, built from `ROUTES` in `@gantry/protocol`. Settings come from the config's
- * `team` block, overridden by `GANTRY_SERVER`, `GANTRY_ORG` and `GANTRY_TOKEN` (and by `opts`). A user's token comes
- * from the credentials file, unless `GANTRY_TOKEN` is set, in which case the file is not read.
+ * A typed client for a team server, built from `ROUTES` in `@codeplumb/protocol`. Settings come from the config's
+ * `team` block, overridden by `CODEPLUMB_SERVER`, `CODEPLUMB_ORG` and `CODEPLUMB_TOKEN` (and by `opts`). A user's token comes
+ * from the credentials file, unless `CODEPLUMB_TOKEN` is set, in which case the file is not read.
  */
-export function teamClient(paths: GantryPaths, config: GantryConfig, opts: TeamClientOptions = {}) {
+export function teamClient(paths: CodeplumbPaths, config: CodeplumbConfig, opts: TeamClientOptions = {}) {
   const env = opts.env ?? process.env;
   const doFetch = opts.fetch ?? fetch;
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const settings = resolveTeamSettings(config, env);
   const server = opts.server === undefined ? settings.server : normalizeServer(opts.server);
   if (server === undefined) {
-    throw new GantryError("team_config", "No server. Pass --server or run gantry team link first.");
+    throw new CodeplumbError("team_config", "No server. Pass --server or run codeplumb team link first.");
   }
   const org = opts.org === null ? undefined : (opts.org ?? settings.org);
   const token =
@@ -240,7 +240,7 @@ export function teamClient(paths: GantryPaths, config: GantryConfig, opts: TeamC
     if (res.status < 200 || res.status >= 300) throw failure(res.status, res.text);
     const parsed = route.response.safeParse(parseJson(res.text));
     if (!parsed.success) {
-      throw new GantryError("team_rejected", "The server's answer does not match the protocol.");
+      throw new CodeplumbError("team_rejected", "The server's answer does not match the protocol.");
     }
     return parsed.data as Answer<K>;
   }
@@ -273,7 +273,7 @@ export function teamClient(paths: GantryPaths, config: GantryConfig, opts: TeamC
   return {
     server,
     org,
-    /** Whether a bearer token is available (from `GANTRY_TOKEN`, the credentials file or `opts`). */
+    /** Whether a bearer token is available (from `CODEPLUMB_TOKEN`, the credentials file or `opts`). */
     hasToken: token !== undefined,
     /** The repo name the paths carry (the one used in ids). */
     repo: paths.repo,
@@ -299,7 +299,7 @@ export function teamClient(paths: GantryPaths, config: GantryConfig, opts: TeamC
       call("closeChangeSet", { params: { repo, id }, body }),
     pull: (query: { repo: string; cursor?: string }) => call("pull", { query }),
     /**
-     * One page of a pull with its `ETag` and `X-Gantry-Truncated` headers. With `etag` the request is conditional
+     * One page of a pull with its `ETag` and `X-Codeplumb-Truncated` headers. With `etag` the request is conditional
      * (`If-None-Match`, first page only): a 304 answers `{ notModified: true }`.
      */
     async pullPage(query: { repo: string; cursor?: string }, etag?: string): Promise<PullPage> {
@@ -327,12 +327,12 @@ export function teamClient(paths: GantryPaths, config: GantryConfig, opts: TeamC
     putView: (repo: string, id: string, body: unknown) => call("putView", { params: { repo, id }, body }),
     deleteView: (repo: string, id: string) => call("deleteView", { params: { repo, id } }),
 
-    /** Starts a device sign-in (`POST /api/auth/device/code`, client id `gantry-cli`, no scope). */
+    /** Starts a device sign-in (`POST /api/auth/device/code`, client id `codeplumb-cli`, no scope). */
     async deviceCode(): Promise<DeviceCode> {
       const res = await device("/api/auth/device/code", { client_id: CLIENT_ID });
       const parsed = DeviceCodeResponseSchema.safeParse(res.status === 200 ? parseJson(res.text) : undefined);
       if (!parsed.success)
-        throw new GantryError("team_rejected", `The server did not start a sign-in (${res.status}).`);
+        throw new CodeplumbError("team_rejected", `The server did not start a sign-in (${res.status}).`);
       return parsed.data;
     },
     /** One poll of `POST /api/auth/device/token`. */
@@ -345,7 +345,7 @@ export function teamClient(paths: GantryPaths, config: GantryConfig, opts: TeamC
       if (res.status === 200) {
         const parsed = DeviceTokenResponseSchema.safeParse(parseJson(res.text));
         if (!parsed.success)
-          throw new GantryError("team_rejected", "The server's token answer is not valid.");
+          throw new CodeplumbError("team_rejected", "The server's token answer is not valid.");
         return {
           status: "approved",
           accessToken: parsed.data.access_token,
@@ -357,7 +357,7 @@ export function teamClient(paths: GantryPaths, config: GantryConfig, opts: TeamC
       if (error === "slow_down") return { status: "slow_down" };
       if (error === "access_denied") return { status: "denied" };
       if (error === "expired_token") return { status: "expired" };
-      throw new GantryError("team_rejected", `The server refused the sign-in (${res.status}).`);
+      throw new CodeplumbError("team_rejected", `The server refused the sign-in (${res.status}).`);
     },
   };
 }

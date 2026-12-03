@@ -1,7 +1,7 @@
 import { defineConfig } from "playwright/test";
 
 // The smoke test runs the built UI against the in-repo mock API (mock/server.ts). The real-server spec starts
-// its own `gantry map` and ignores baseURL. Set MOCK_PORT if 4173 is taken.
+// its own `codeplumb map` and ignores baseURL. Set MOCK_PORT if 4173 is taken.
 const port = Number(process.env.MOCK_PORT ?? 4173);
 
 export default defineConfig({

@@ -17,13 +17,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  type CodeplumbPaths,
   contentKey,
-  type GantryPaths,
   openStore,
   readSchemaVersion,
   resolvePaths,
   storeDescriptions,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { build } from "tsup";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { preCommit, runHook } from "./entry.js";
@@ -80,7 +80,7 @@ const ENV_KEYS = [
 
 // Everything below runs against a temp HOME and temp data dir; the guard runs before any install code.
 beforeAll(async () => {
-  tmpRoot = mkdtempSync(join(tmpdir(), "gantry-hooks-test-"));
+  tmpRoot = mkdtempSync(join(tmpdir(), "codeplumb-hooks-test-"));
   home = join(tmpRoot, "home");
   dataRoot = join(tmpRoot, "data");
   mkdirSync(home, { recursive: true });
@@ -115,7 +115,7 @@ beforeAll(async () => {
       "onnxruntime-node",
     ],
     esbuildOptions(o) {
-      o.alias = { "@gantry/core": join(repoRoot, "packages/core/src/index.ts") };
+      o.alias = { "@codeplumb/core": join(repoRoot, "packages/core/src/index.ts") };
     },
     silent: true,
     dts: false,
@@ -140,7 +140,7 @@ async function fixture(name: "single-pkg" | "pnpm-turbo" | "go-basic" = "single-
   return fx;
 }
 
-const pathsOf = (dir: string): GantryPaths => resolvePaths(dir, env);
+const pathsOf = (dir: string): CodeplumbPaths => resolvePaths(dir, env);
 const install = (dir: string) => installHooks(pathsOf(dir), { cliPath: cli, env });
 const uninstall = (dir: string) => uninstallHooks(pathsOf(dir), env);
 
@@ -155,7 +155,7 @@ function sh(cwd: string, cmd: string, args: string[], extraEnv: NodeJS.ProcessEn
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
 const git = (cwd: string, args: string[], extraEnv?: NodeJS.ProcessEnv) => sh(cwd, "git", args, extraEnv);
-const gantry = (cwd: string, args: string[], extraEnv?: NodeJS.ProcessEnv) =>
+const codeplumb = (cwd: string, args: string[], extraEnv?: NodeJS.ProcessEnv) =>
   sh(cwd, "node", [cli, ...args], extraEnv);
 
 /** Name -> [mode, bytes] for every file in a directory (the "state" an uninstall must restore). */
@@ -193,12 +193,12 @@ describe("script text", () => {
   it("hook scripts are three lines of POSIX sh and follow spec section 12", () => {
     const s = hookScript("pre-commit", false);
     expect(s.trimEnd().split("\n")).toHaveLength(3);
-    expect(s).toContain('[ "$GANTRY_WORKER" = 1 ]');
-    expect(s).toContain('"$HOME/.gantry/bin/gantry" hook pre-commit "$@"');
+    expect(s).toContain('[ "$CODEPLUMB_WORKER" = 1 ]');
+    expect(s).toContain('"$HOME/.codeplumb/bin/codeplumb" hook pre-commit "$@"');
     expect(s).toContain("|| true");
     expect(s.trimEnd().endsWith("exit 0")).toBe(true);
     expect(hookScript("pre-commit", true).trimEnd().split("\n")).toHaveLength(3);
-    expect(hookScript("pre-commit", true)).toContain(".gantry-prev");
+    expect(hookScript("pre-commit", true)).toContain(".codeplumb-prev");
   });
 
   it("the shim embeds absolute paths and quotes awkward ones", () => {
@@ -218,7 +218,7 @@ describe("install and uninstall round trips", () => {
     for (const n of ["pre-commit", "pre-push", "post-checkout", "post-merge", "post-rewrite"]) {
       const st = statSync(join(hooksDir, n));
       expect(st.mode & 0o777).toBe(0o755);
-      expect(existsSync(join(hooksDir, `${n}.gantry-prev`))).toBe(false);
+      expect(existsSync(join(hooksDir, `${n}.codeplumb-prev`))).toBe(false);
     }
     expect(statSync(pathsOf(fx.dir).shimPath).mode & 0o777).toBe(0o755);
     const shim = readFileSync(pathsOf(fx.dir).shimPath, "utf8");
@@ -241,14 +241,14 @@ describe("install and uninstall round trips", () => {
     const r2 = install(fx.dir);
     expect(r2.warnings).toEqual([]);
     expect(snapshot(hooksDir)).toEqual(once);
-    expect(readdirSync(hooksDir).filter((f) => f.endsWith(".gantry-prev"))).toEqual([
-      "pre-commit.gantry-prev",
+    expect(readdirSync(hooksDir).filter((f) => f.endsWith(".codeplumb-prev"))).toEqual([
+      "pre-commit.codeplumb-prev",
     ]);
     uninstall(fx.dir);
     expect(snapshot(hooksDir)).toEqual(orig);
   });
 
-  it("chains an existing plain hook: runs after Gantry, same args, exit code propagates, byte-exact restore", async () => {
+  it("chains an existing plain hook: runs after Codeplumb, same args, exit code propagates, byte-exact restore", async () => {
     const fx = await fixture();
     const hooksDir = join(fx.dir, ".git/hooks");
     const log = join(tmpRoot, "chain.log");
@@ -259,17 +259,17 @@ describe("install and uninstall round trips", () => {
     const before = snapshot(hooksDir);
     const r = install(fx.dir);
     expect([...r.chained].sort()).toEqual(["post-checkout", "pre-commit"]);
-    expect(readFileSync(join(hooksDir, "pre-commit.gantry-prev"), "utf8")).toBe(original);
+    expect(readFileSync(join(hooksDir, "pre-commit.codeplumb-prev"), "utf8")).toBe(original);
 
-    // A fake shim records when Gantry ran, so the order is observable.
-    writeFileSync(pathsOf(fx.dir).shimPath, `#!/bin/sh\necho "gantry $*" >> '${log}'\n`, { mode: 0o755 });
+    // A fake shim records when Codeplumb ran, so the order is observable.
+    writeFileSync(pathsOf(fx.dir).shimPath, `#!/bin/sh\necho "codeplumb $*" >> '${log}'\n`, { mode: 0o755 });
     const co = git(fx.dir, ["checkout", "-q", "-b", "other"]);
     expect(co.code).toBe(0);
     const lines = readFileSync(log, "utf8").trim().split("\n");
-    expect(lines[0]).toMatch(/^gantry hook post-checkout [0-9a-f]{40} [0-9a-f]{40} 1$/);
-    expect(lines[1]).toMatch(/^prev .*post-checkout\.gantry-prev [0-9a-f]{40} [0-9a-f]{40} 1$/);
+    expect(lines[0]).toMatch(/^codeplumb hook post-checkout [0-9a-f]{40} [0-9a-f]{40} 1$/);
+    expect(lines[1]).toMatch(/^prev .*post-checkout\.codeplumb-prev [0-9a-f]{40} [0-9a-f]{40} 1$/);
 
-    // The original's non-zero exit blocks the commit; Gantry's own failure never would.
+    // The original's non-zero exit blocks the commit; Codeplumb's own failure never would.
     writeFileSync(join(fx.dir, "a.txt"), "a\n");
     git(fx.dir, ["add", "a.txt"]);
     expect(git(fx.dir, ["commit", "-q", "-m", "x"], { PREV_EXIT: "7" }).code).toBe(1);
@@ -367,27 +367,27 @@ describe("install and uninstall round trips", () => {
     }
   });
 
-  it("gantry hooks install / uninstall and gantry uninstall [--keep-data] work through the bundled CLI", async () => {
+  it("codeplumb hooks install / uninstall and codeplumb uninstall [--keep-data] work through the bundled CLI", async () => {
     const fx = await fixture();
     const hooksDir = join(fx.dir, ".git/hooks");
     const before = snapshot(hooksDir);
-    const i = gantry(fx.dir, ["hooks", "install"]);
+    const i = codeplumb(fx.dir, ["hooks", "install"]);
     expect(i.err).toBe("");
     expect(i.code).toBe(0);
     expect(readFileSync(pathsOf(fx.dir).shimPath, "utf8")).toContain(cli);
     expect(git(fx.dir, ["commit", "--allow-empty", "-q", "-m", "t"]).code).toBe(0);
-    expect(gantry(fx.dir, ["hooks", "uninstall"]).code).toBe(0);
+    expect(codeplumb(fx.dir, ["hooks", "uninstall"]).code).toBe(0);
     expect(snapshot(hooksDir)).toEqual(before);
 
-    gantry(fx.dir, ["hooks", "install"]);
+    codeplumb(fx.dir, ["hooks", "install"]);
     const p = pathsOf(fx.dir);
     expect(existsSync(p.dataDir)).toBe(true);
-    expect(gantry(fx.dir, ["uninstall", "--keep-data"]).code).toBe(0);
+    expect(codeplumb(fx.dir, ["uninstall", "--keep-data"]).code).toBe(0);
     expect(existsSync(p.dataDir)).toBe(true);
     expect(snapshot(hooksDir)).toEqual(before);
 
-    gantry(fx.dir, ["hooks", "install"]);
-    expect(gantry(fx.dir, ["uninstall"]).code).toBe(0);
+    codeplumb(fx.dir, ["hooks", "install"]);
+    expect(codeplumb(fx.dir, ["uninstall"]).code).toBe(0);
     expect(existsSync(p.dataDir)).toBe(false);
     expect(snapshot(hooksDir)).toEqual(before);
   });
@@ -418,7 +418,7 @@ describe("fail open and worker guard", () => {
     }
   });
 
-  it("a Gantry error is logged to hooks.log, stdout stays empty and the exit code is 0", async () => {
+  it("a Codeplumb error is logged to hooks.log, stdout stays empty and the exit code is 0", async () => {
     const fx = await fixture();
     install(fx.dir);
     const p = pathsOf(fx.dir);
@@ -426,24 +426,24 @@ describe("fail open and worker guard", () => {
     mkdirSync(join(fx.dir, "src"), { recursive: true });
     writeFileSync(join(fx.dir, "src/a.ts"), "export function a() { return 1; }\n");
     git(fx.dir, ["add", "src/a.ts"]);
-    const r = gantry(fx.dir, ["hook", "pre-commit"]);
+    const r = codeplumb(fx.dir, ["hook", "pre-commit"]);
     expect(r.code).toBe(0);
     expect(r.out).toBe("");
     expect(readFileSync(join(p.logsDir, "hooks.log"), "utf8")).toMatch(/pre-commit error:/);
     expect(git(fx.dir, ["commit", "-q", "-m", "x"]).code).toBe(0);
   });
 
-  it("GANTRY_WORKER=1 runs no Gantry code: no output, log untouched, commit and checkout succeed", async () => {
+  it("CODEPLUMB_WORKER=1 runs no Codeplumb code: no output, log untouched, commit and checkout succeed", async () => {
     const fx = await fixture();
     install(fx.dir);
     const p = pathsOf(fx.dir);
-    // Corrupt db so any Gantry code that ran would log an error (the control run proves that).
+    // Corrupt db so any Codeplumb code that ran would log an error (the control run proves that).
     writeFileSync(p.dbPath, "this is not a sqlite database");
     const log = join(p.logsDir, "hooks.log");
     writeFileSync(join(fx.dir, "w.ts"), "export function w() { return 1; }\n");
     git(fx.dir, ["add", "w.ts"]);
 
-    const worker = git(fx.dir, ["commit", "-q", "-m", "w"], { GANTRY_WORKER: "1" });
+    const worker = git(fx.dir, ["commit", "-q", "-m", "w"], { CODEPLUMB_WORKER: "1" });
     expect(worker.code).toBe(0);
     expect(worker.out + worker.err).toBe("");
     expect(existsSync(log)).toBe(false);
@@ -455,14 +455,14 @@ describe("fail open and worker guard", () => {
       "post-rewrite",
       "session-start",
     ]) {
-      const r = gantry(fx.dir, ["hook", h, "a", "b"], { GANTRY_WORKER: "1" });
+      const r = codeplumb(fx.dir, ["hook", h, "a", "b"], { CODEPLUMB_WORKER: "1" });
       expect(r).toEqual({ code: 0, out: "", err: "" });
     }
     expect(existsSync(log)).toBe(false);
-    expect(await runHook("pre-commit", [], fx.dir, { ...env, GANTRY_WORKER: "1" })).toBeUndefined();
+    expect(await runHook("pre-commit", [], fx.dir, { ...env, CODEPLUMB_WORKER: "1" })).toBeUndefined();
     expect(existsSync(log)).toBe(false);
 
-    // Control: without the guard the same commit runs Gantry (and fails open).
+    // Control: without the guard the same commit runs Codeplumb (and fails open).
     writeFileSync(join(fx.dir, "w2.ts"), "export function w2() { return 2; }\n");
     git(fx.dir, ["add", "w2.ts"]);
     expect(git(fx.dir, ["commit", "-q", "-m", "w2"]).code).toBe(0);
@@ -473,11 +473,11 @@ describe("fail open and worker guard", () => {
 describe("entry points", () => {
   async function indexed() {
     const fx = await fixture("pnpm-turbo");
-    expect(gantry(fx.dir, ["init"]).code).toBe(0);
+    expect(codeplumb(fx.dir, ["init"]).code).toBe(0);
     install(fx.dir);
     return fx;
   }
-  const backlog = (p: GantryPaths) => {
+  const backlog = (p: CodeplumbPaths) => {
     const s = openStore(p.dbPath);
     try {
       return s.db
@@ -492,7 +492,7 @@ describe("entry points", () => {
       s.close();
     }
   };
-  const workingRows = (p: GantryPaths) => {
+  const workingRows = (p: CodeplumbPaths) => {
     const s = openStore(p.dbPath);
     try {
       return (s.db.prepare("SELECT COUNT(*) AS n FROM files WHERE layer = 'working'").get() as { n: number })
@@ -518,7 +518,7 @@ describe("entry points", () => {
     );
     const workingBefore = workingRows(p);
 
-    const r = gantry(fx.dir, ["hook", "pre-commit"]);
+    const r = codeplumb(fx.dir, ["hook", "pre-commit"]);
     expect(r).toEqual({ code: 0, out: "", err: "" });
     const rows = backlog(p).filter((b) => b.symbol_id.includes("staged.ts"));
     expect(rows.map((b) => [b.symbol_id, b.priority, b.status])).toEqual([
@@ -530,7 +530,7 @@ describe("entry points", () => {
 
     // Ground truth: commit what was staged, heal main from the HEAD blob, compare exact hashes.
     expect(git(fx.dir, ["commit", "-q", "-m", "staged"]).code).toBe(0);
-    expect(gantry(fx.dir, ["heal"]).code).toBe(0);
+    expect(codeplumb(fx.dir, ["heal"]).code).toBe(0);
     const s = openStore(p.dbPath);
     const hash = (
       s.db
@@ -544,7 +544,7 @@ describe("entry points", () => {
     // The tree version (what is on disk now) has a different key and was never enqueued.
     git(fx.dir, ["add", "packages/utils/src/staged.ts"]);
     const before = backlog(p).length;
-    gantry(fx.dir, ["hook", "pre-commit"]);
+    codeplumb(fx.dir, ["hook", "pre-commit"]);
     const after = backlog(p);
     expect(after.length).toBe(before + 2);
     expect(after.filter((b) => b.symbol_id.endsWith("#stagedFn")).map((b) => b.content_key)).toContain(
@@ -560,7 +560,7 @@ describe("entry points", () => {
       "export function describedFn() { const n = 41; return n; }\n",
     );
     git(fx.dir, ["add", "packages/utils/src/d.ts"]);
-    gantry(fx.dir, ["hook", "pre-commit"]);
+    codeplumb(fx.dir, ["hook", "pre-commit"]);
     const key = backlog(p).find((b) => b.symbol_id.endsWith("#describedFn"))?.content_key as string;
     expect(key).toBeTruthy();
     const s = openStore(p.dbPath);
@@ -571,7 +571,7 @@ describe("entry points", () => {
       )
       .run(key);
     s.close();
-    gantry(fx.dir, ["hook", "pre-commit"]);
+    codeplumb(fx.dir, ["hook", "pre-commit"]);
     expect(backlog(p).filter((b) => b.symbol_id.endsWith("#describedFn"))).toEqual([]);
   });
 
@@ -583,7 +583,7 @@ describe("entry points", () => {
       "export function tinyFn(a: number) {\n  return a + 1;\n}\nexport function bigFn(a: number) {\n  const b = a + 1;\n  return b;\n}\n",
     );
     git(fx.dir, ["add", "packages/utils/src/tiny.ts"]);
-    expect(gantry(fx.dir, ["hook", "pre-commit"])).toEqual({ code: 0, out: "", err: "" });
+    expect(codeplumb(fx.dir, ["hook", "pre-commit"])).toEqual({ code: 0, out: "", err: "" });
     expect(backlog(p).map((b) => b.symbol_id)).not.toContain(
       "sym:pnpm-turbo:packages/utils/src/tiny.ts#tinyFn",
     );
@@ -637,7 +637,7 @@ describe("entry points", () => {
     git(fx.dir, ["commit", "--amend", "-q", "-m", "amended"]);
     expect(metaHead()).toBe(git(fx.dir, ["rev-parse", "HEAD"]).out.trim());
     for (const h of ["post-checkout", "post-merge", "post-rewrite"]) {
-      expect(gantry(fx.dir, ["hook", h, "0", "0", "1"])).toEqual({ code: 0, out: "", err: "" });
+      expect(codeplumb(fx.dir, ["hook", h, "0", "0", "1"])).toEqual({ code: 0, out: "", err: "" });
     }
   });
 
@@ -657,22 +657,22 @@ describe("entry points", () => {
     expect(backlog(pathsOf(fx.dir)).some((b) => b.symbol_id.endsWith("#pushMe"))).toBe(true);
     const push = git(fx.dir, ["push", "-q", "origin", "main"]);
     expect(push.code).toBe(0);
-    expect(push.err).toMatch(/gantry: 1 function in this push has no description yet/);
+    expect(push.err).toMatch(/codeplumb: 1 function in this push has no description yet/);
     expect(git(remote, ["rev-parse", "main"]).out.trim()).toBe(git(fx.dir, ["rev-parse", "HEAD"]).out.trim());
   });
 
   it("session-start heals and prints a line only when the index is missing", async () => {
     const fx = await fixture();
-    const missing = gantry(fx.dir, ["hook", "session-start"]);
+    const missing = codeplumb(fx.dir, ["hook", "session-start"]);
     expect(missing.code).toBe(0);
-    expect(missing.out).toBe("Gantry: run /gantry:init to index this repo\n");
-    expect(gantry(fx.dir, ["init"]).code).toBe(0);
-    expect(gantry(fx.dir, ["hook", "session-start"])).toEqual({ code: 0, out: "", err: "" });
+    expect(missing.out).toBe("Codeplumb: run /codeplumb:init to index this repo\n");
+    expect(codeplumb(fx.dir, ["init"]).code).toBe(0);
+    expect(codeplumb(fx.dir, ["hook", "session-start"])).toEqual({ code: 0, out: "", err: "" });
   });
 
   it("every hook leaves a stale store alone and exits 0; the next non-hook command rebuilds it", async () => {
     const fx = await fixture();
-    expect(gantry(fx.dir, ["init"]).code).toBe(0);
+    expect(codeplumb(fx.dir, ["init"]).code).toBe(0);
     const p = pathsOf(fx.dir);
     const versionOf = () => String(readSchemaVersion(p.dbPath));
     const setVersion = (v: string) => {
@@ -719,17 +719,17 @@ describe("entry points", () => {
     // SessionStart prints its usual reminder and does not rebuild.
     expect(run("session-start")).toMatchObject({
       code: 0,
-      out: "Gantry: run /gantry:init to index this repo\n",
+      out: "Codeplumb: run /codeplumb:init to index this repo\n",
       err: "",
     });
     expect(versionOf()).toBe("6");
     expect(readFileSync(join(p.logsDir, "hooks.log"), "utf8")).toContain("stale store (schema 6, now 27)");
 
     // The next non-hook command rebuilds from scratch, with one message naming the reason.
-    const init = gantry(fx.dir, ["init"]);
+    const init = codeplumb(fx.dir, ["init"]);
     expect(init.code).toBe(0);
     expect(
-      init.err.split("built by an older version of Gantry (schema 6, now 27); rebuilding it").length - 1,
+      init.err.split("built by an older version of Codeplumb (schema 6, now 27); rebuilding it").length - 1,
     ).toBe(1);
     expect(versionOf()).toBe("27");
   });
@@ -738,17 +738,17 @@ describe("entry points", () => {
     const fx = await fixture();
     const p = pathsOf(fx.dir);
     for (const h of ["session-start", "post-checkout", "post-merge", "post-rewrite", "pre-push"]) {
-      expect(gantry(fx.dir, ["hook", h]).code).toBe(0);
+      expect(codeplumb(fx.dir, ["hook", h]).code).toBe(0);
     }
     expect(existsSync(p.dataDir)).toBe(false);
     // A store a lookup created (symbols, no backlog) is not an init: the reminder still shows.
-    expect(gantry(fx.dir, ["search", "anything"]).code).toBe(0);
+    expect(codeplumb(fx.dir, ["search", "anything"]).code).toBe(0);
     expect(existsSync(p.dbPath)).toBe(true);
-    expect(gantry(fx.dir, ["hook", "session-start"]).out).toBe(
-      "Gantry: run /gantry:init to index this repo\n",
+    expect(codeplumb(fx.dir, ["hook", "session-start"]).out).toBe(
+      "Codeplumb: run /codeplumb:init to index this repo\n",
     );
-    expect(gantry(fx.dir, ["init"]).code).toBe(0);
-    expect(gantry(fx.dir, ["hook", "session-start"]).out).toBe("");
+    expect(codeplumb(fx.dir, ["init"]).code).toBe(0);
+    expect(codeplumb(fx.dir, ["hook", "session-start"]).out).toBe("");
   });
 
   it("session-start reminds about the backlog at the threshold and not below it", async () => {
@@ -758,20 +758,20 @@ describe("entry points", () => {
     expect(n).toBeGreaterThan(0);
     mkdirSync(dirname(p.configPath), { recursive: true });
     writeFileSync(p.configPath, JSON.stringify({ backlogReminderThreshold: n + 1 }));
-    expect(gantry(fx.dir, ["hook", "session-start"])).toEqual({ code: 0, out: "", err: "" });
+    expect(codeplumb(fx.dir, ["hook", "session-start"])).toEqual({ code: 0, out: "", err: "" });
     writeFileSync(p.configPath, JSON.stringify({ backlogReminderThreshold: n }));
-    expect(gantry(fx.dir, ["hook", "session-start"])).toEqual({
+    expect(codeplumb(fx.dir, ["hook", "session-start"])).toEqual({
       code: 0,
-      out: `Gantry: ${n} functions await descriptions \u2014 run /gantry:sync when convenient\n`,
+      out: `Codeplumb: ${n} functions await descriptions \u2014 run /codeplumb:sync when convenient\n`,
       err: "",
     });
   });
 
   it("post-tool-use without usable stdin and unknown hook names fail open", async () => {
     const fx = await indexed();
-    expect(gantry(fx.dir, ["hook", "post-tool-use"])).toEqual({ code: 0, out: "", err: "" });
-    expect(gantry(fx.dir, ["hook", "no-such-hook"])).toEqual({ code: 0, out: "", err: "" });
-    expect(gantry(tmpdir(), ["hook", "pre-commit"]).out).toBe("");
+    expect(codeplumb(fx.dir, ["hook", "post-tool-use"])).toEqual({ code: 0, out: "", err: "" });
+    expect(codeplumb(fx.dir, ["hook", "no-such-hook"])).toEqual({ code: 0, out: "", err: "" });
+    expect(codeplumb(tmpdir(), ["hook", "pre-commit"]).out).toBe("");
   });
 });
 
@@ -779,17 +779,17 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
   const SLUG =
     'export function slugify(input: string): string {\n  const lower = input.toLowerCase();\n  const trimmed = lower.trim();\n  const dashed = trimmed.replace(/\\s+/g, "-");\n  const clean = dashed.replace(/[^a-z0-9-]/g, "");\n  const collapsed = clean.replace(/-+/g, "-");\n  return collapsed.replace(/^-|-$/g, "");\n}\n';
   const SLUG_LINE =
-    "Gantry: slugify (apps/web/src/lib/new.ts:1) looks like slugify in apps/web/src/lib/slug.ts:1 [exact 1.00]. Import it: import { slugify } from './slug'";
+    "Codeplumb: slugify (apps/web/src/lib/new.ts:1) looks like slugify in apps/web/src/lib/slug.ts:1 [exact 1.00]. Import it: import { slugify } from './slug'";
 
   const UTILS_LINE =
-    "Gantry: slugify (apps/web/src/lib/moved.ts:1) looks like slugify in packages/utils/src/slug.ts:2 [exact 1.00]. Export it from @acme/utils (add to exports map) or move it to a shared package";
+    "Codeplumb: slugify (apps/web/src/lib/moved.ts:1) looks like slugify in packages/utils/src/slug.ts:2 [exact 1.00]. Export it from @acme/utils (add to exports map) or move it to a shared package";
 
   async function indexedFx() {
     const fx = await fixture("pnpm-turbo");
-    expect(gantry(fx.dir, ["init"]).code).toBe(0);
+    expect(codeplumb(fx.dir, ["init"]).code).toBe(0);
     return fx;
   }
-  /** Runs `gantry hook <name>` with `payload` as stdin, from outside the repo. */
+  /** Runs `codeplumb hook <name>` with `payload` as stdin, from outside the repo. */
   function hook(name: string, payload: unknown, extraEnv: NodeJS.ProcessEnv = {}) {
     assertTempHome(env.HOME);
     const r = spawnSync("node", [cli, "hook", name], {
@@ -865,13 +865,13 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
 
   it("a renamed copy of a Go function yields the note with the Go import line (#223)", async () => {
     const fx = await fixture("go-basic");
-    expect(gantry(fx.dir, ["init"]).code).toBe(0);
+    expect(codeplumb(fx.dir, ["init"]).code).toBe(0);
     const copy =
       "package main\n\nimport \"strings\"\n\nfunc MakeSlug(s string) string {\n\tvar b strings.Builder\n\tfor _, r := range strings.ToLower(s) {\n\t\tswitch {\n\t\tcase r >= 'a' && r <= 'z', r >= '0' && r <= '9':\n\t\t\tb.WriteRune(r)\n\t\tdefault:\n\t\t\tb.WriteByte('-')\n\t\t}\n\t}\n\treturn trimDashes(b.String())\n}\n";
     const r = edit(fx, "cmd/server/slugcopy.go", copy);
     expect(r.code).toBe(0);
     expect(contextOf(r.out)).toBe(
-      'Gantry: MakeSlug (cmd/server/slugcopy.go:5) looks like Slugify in internal/text/slug.go:6 [exact 1.00]. Import it: import "example.com/gobasic/internal/text"',
+      'Codeplumb: MakeSlug (cmd/server/slugcopy.go:5) looks like Slugify in internal/text/slug.go:6 [exact 1.00]. Import it: import "example.com/gobasic/internal/text"',
     );
   });
 
@@ -1143,7 +1143,7 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
       'import { db } from "@acme/db";\nexport const handle = db;\n',
     );
     expect(r.code).toBe(0);
-    expect(contextOf(r.out)).toBe('Gantry: Declare "@acme/db" in apps/web/package.json (line 1)');
+    expect(contextOf(r.out)).toBe('Codeplumb: Declare "@acme/db" in apps/web/package.json (line 1)');
   });
 
   it("drops a duplicate whose match changed on disk so that it no longer matches (double-check)", async () => {
@@ -1206,12 +1206,12 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     expect(fx.git(["status", "--porcelain"])).toBe("?? apps/web/src/lib/new.ts\n");
   });
 
-  it("GANTRY_WORKER=1 returns at once with no output and leaves the index alone", async () => {
+  it("CODEPLUMB_WORKER=1 returns at once with no output and leaves the index alone", async () => {
     const fx = await indexedFx();
     const store = openStore(pathsOf(fx.dir).dbPath);
     const count = () => (store.db.prepare("SELECT COUNT(*) AS n FROM files").get() as { n: number }).n;
     const n0 = count();
-    expect(edit(fx, "apps/web/src/lib/new.ts", SLUG, { GANTRY_WORKER: "1" })).toEqual({
+    expect(edit(fx, "apps/web/src/lib/new.ts", SLUG, { CODEPLUMB_WORKER: "1" })).toEqual({
       code: 0,
       out: "",
       err: "",
@@ -1224,7 +1224,7 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
       cwd: fx.dir,
     });
     expect(
-      await runHook("post-tool-use", [], fx.dir, { ...env, GANTRY_WORKER: "1" }, undefined, input),
+      await runHook("post-tool-use", [], fx.dir, { ...env, CODEPLUMB_WORKER: "1" }, undefined, input),
     ).toBeUndefined();
   });
 
@@ -1240,7 +1240,7 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
       "post-tool-use",
       [],
       fx.dir,
-      { ...env, GANTRY_POST_TOOL_BUDGET_MS: "0" },
+      { ...env, CODEPLUMB_POST_TOOL_BUDGET_MS: "0" },
       undefined,
       input,
     );
@@ -1330,7 +1330,7 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     git(fx.dir, ["add", "apps/web/src/lib/new.ts"]);
     const r = git(fx.dir, ["commit", "-m", "dup"]);
     expect(r.code).toBe(0);
-    const lines = r.err.split("\n").filter((l) => l.startsWith("Gantry: "));
+    const lines = r.err.split("\n").filter((l) => l.startsWith("Codeplumb: "));
     expect(lines.length).toBeLessThanOrEqual(10);
     expect(lines).toContain(SLUG_LINE);
     expect(lines.some((l) => l.includes('Declare "@acme/db" in apps/web/package.json (line 9)'))).toBe(true);
@@ -1343,14 +1343,14 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     mkdirSync(join(fx.dir, "apps/web/src"), { recursive: true });
     writeFileSync(join(fx.dir, "apps/web/src/slug-copy.ts"), SLUG);
     git(fx.dir, ["add", "slug-copy.ts", "apps/web/src/slug-copy.ts"]);
-    const r = gantry(fx.dir, ["hook", "pre-commit"]);
+    const r = codeplumb(fx.dir, ["hook", "pre-commit"]);
     expect(r.code).toBe(0);
     expect(r.out).toBe("");
     expect(r.err).toContain(
-      "Gantry: slugify (slug-copy.ts:1) looks like slugify in apps/web/src/lib/slug.ts:1 [exact 1.00]",
+      "Codeplumb: slugify (slug-copy.ts:1) looks like slugify in apps/web/src/lib/slug.ts:1 [exact 1.00]",
     );
     expect(r.err).toContain(
-      "Gantry: slugify (apps/web/src/slug-copy.ts:1) looks like slugify in apps/web/src/lib/slug.ts:1 [exact 1.00]. Import it: import { slugify } from './lib/slug'",
+      "Codeplumb: slugify (apps/web/src/slug-copy.ts:1) looks like slugify in apps/web/src/lib/slug.ts:1 [exact 1.00]. Import it: import { slugify } from './lib/slug'",
     );
   });
 
@@ -1359,7 +1359,7 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     const e = edit(fx, "apps/web/src/lib/new.ts", SLUG);
     expect(e.out).toContain("looks like slugify");
     git(fx.dir, ["add", "apps/web/src/lib/new.ts"]);
-    const r = gantry(fx.dir, ["hook", "pre-commit"]);
+    const r = codeplumb(fx.dir, ["hook", "pre-commit"]);
     expect(r.code).toBe(0);
     expect(r.err).toContain(SLUG_LINE);
   });
@@ -1368,28 +1368,28 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     const fx = await indexedFx();
     install(fx.dir);
     // The legacy location has no store for this repo, so only the data base recorded at install can find it.
-    expect(existsSync(join(home, ".gantry/data/repos", pathsOf(fx.dir).worktreeHash))).toBe(false);
+    expect(existsSync(join(home, ".codeplumb/data/repos", pathsOf(fx.dir).worktreeHash))).toBe(false);
     expect(readFileSync(join(fx.dir, ".git/hooks/pre-commit"), "utf8")).toContain(
-      `CLAUDE_PLUGIN_DATA='${dataRoot}' "$HOME/.gantry/bin/gantry" hook pre-commit`,
+      `CLAUDE_PLUGIN_DATA='${dataRoot}' "$HOME/.codeplumb/bin/codeplumb" hook pre-commit`,
     );
     writeFileSync(join(fx.dir, "slug-copy.ts"), SLUG);
     git(fx.dir, ["add", "slug-copy.ts"]);
     const r = git(fx.dir, ["commit", "-m", "dup"], { CLAUDE_PLUGIN_DATA: "", CLAUDE_PLUGIN_ROOT: "" });
     expect(r.code).toBe(0);
     expect(r.err).toContain(
-      "Gantry: slugify (slug-copy.ts:1) looks like slugify in apps/web/src/lib/slug.ts:1",
+      "Codeplumb: slugify (slug-copy.ts:1) looks like slugify in apps/web/src/lib/slug.ts:1",
     );
   });
 
   it("hooks install warns when no plugin data directory is found, and stays quiet with one", async () => {
     const fx = await fixture();
     const bare = { CLAUDE_PLUGIN_DATA: "", CLAUDE_PLUGIN_ROOT: "" };
-    const w = gantry(fx.dir, ["hooks", "install"], bare);
+    const w = codeplumb(fx.dir, ["hooks", "install"], bare);
     expect(w.code).toBe(0);
-    expect(w.err).toContain("gantry: warning: no plugin data directory found; the git hooks will read ");
-    expect(w.err).toContain("Run this from /gantry:init or set CLAUDE_PLUGIN_DATA.");
-    gantry(fx.dir, ["hooks", "uninstall"], bare);
-    const ok = gantry(fx.dir, ["hooks", "install"]);
+    expect(w.err).toContain("codeplumb: warning: no plugin data directory found; the git hooks will read ");
+    expect(w.err).toContain("Run this from /codeplumb:init or set CLAUDE_PLUGIN_DATA.");
+    codeplumb(fx.dir, ["hooks", "uninstall"], bare);
+    const ok = codeplumb(fx.dir, ["hooks", "install"]);
     expect(ok.err).not.toContain("no plugin data directory found");
     expect(readFileSync(join(fx.dir, ".git/hooks/post-merge"), "utf8")).toContain(
       `CLAUDE_PLUGIN_DATA='${dataRoot}'`,
@@ -1399,7 +1399,7 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
   it("an install against the default data dir writes the plain call line", () => {
     const line = hookScript("pre-commit", false).split("\n")[1];
     expect(line).toBe(
-      '[ "$GANTRY_WORKER" = 1 ] || "$HOME/.gantry/bin/gantry" hook pre-commit "$@" </dev/null || true',
+      '[ "$CODEPLUMB_WORKER" = 1 ] || "$HOME/.codeplumb/bin/codeplumb" hook pre-commit "$@" </dev/null || true',
     );
     expect(hookScript("pre-commit", false, "/d/it's")).toContain(`CLAUDE_PLUGIN_DATA='/d/it'\\''s' "$HOME`);
   });
@@ -1455,7 +1455,7 @@ describe("hooks in a workspace of two repos", () => {
     installHooksInWorkspace(api, { cliPath: cli, env });
     mkdirSync(api.dataDir, { recursive: true });
     writeFileSync(api.dbPath, "this is not a sqlite database");
-    const r = gantry(mr.repos.api, ["hook", "post-checkout"]);
+    const r = codeplumb(mr.repos.api, ["hook", "post-checkout"]);
     expect(r.code).toBe(0);
     expect(r.out).toBe("");
     expect(readFileSync(join(api.logsDir, "hooks.log"), "utf8")).toMatch(/post-checkout error:/);
@@ -1463,7 +1463,7 @@ describe("hooks in a workspace of two repos", () => {
 
   it("a workspace that grows from one repo to two re-installs over its own wrapper dir and uninstalls cleanly", async () => {
     const mr = await workspace();
-    const file = join(mr.root, "gantry-workspace.json");
+    const file = join(mr.root, "codeplumb-workspace.json");
     const both = readFileSync(file, "utf8");
     const parsed = JSON.parse(both) as { repos: { path: string }[] };
     writeFileSync(file, JSON.stringify({ repos: parsed.repos.filter((r) => r.path.includes("web")) }));
@@ -1477,10 +1477,10 @@ describe("hooks in a workspace of two repos", () => {
     expect(grown.workspace.repos).toHaveLength(2);
     installHooksInWorkspace(grown, { cliPath: cli, env });
 
-    writeFileSync(grown.shimPath, `#!/bin/sh\necho "gantry $*" >> '${log}'\n`, { mode: 0o755 });
+    writeFileSync(grown.shimPath, `#!/bin/sh\necho "codeplumb $*" >> '${log}'\n`, { mode: 0o755 });
     expect(commitFile(mr.repos.web).code).toBe(0);
     const lines = readFileSync(log, "utf8").trim().split("\n").sort();
-    expect(lines).toEqual(["gantry hook pre-commit", "husky"]);
+    expect(lines).toEqual(["codeplumb hook pre-commit", "husky"]);
 
     uninstallHooksInWorkspace(grown, env);
     expect(hooksPathConfig(mr.repos.web).out.trim()).toBe(".husky");

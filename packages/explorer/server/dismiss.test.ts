@@ -1,13 +1,13 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import {
+  type CodeplumbConfig,
+  type CodeplumbPaths,
   findDuplicates,
-  type GantryConfig,
-  type GantryPaths,
   openStore,
   rebuildSimilarEdges,
   type Store,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type ExplorerServer, startExplorerServer } from "./index.js";
 import { fixtureStore } from "./testkit.js";
@@ -30,19 +30,20 @@ const config = {
       semantic: 0.6,
     },
   },
-} as unknown as GantryConfig;
+} as unknown as CodeplumbConfig;
 
 let dir: string;
 let store: Store;
 let srv: ExplorerServer;
 
-const paths = (): GantryPaths => ({ root: dir, dataDir: dir, dbPath: join(dir, "gantry.db") }) as GantryPaths;
+const paths = (): CodeplumbPaths =>
+  ({ root: dir, dataDir: dir, dbPath: join(dir, "codeplumb.db") }) as CodeplumbPaths;
 
 async function start(s: Store): Promise<ExplorerServer> {
   return startExplorerServer({ paths: paths(), store: s, config, writeStateFile: false });
 }
 
-const headers = (extra: Record<string, string> = {}) => ({ "x-gantry-token": srv.token, ...extra });
+const headers = (extra: Record<string, string> = {}) => ({ "x-codeplumb-token": srv.token, ...extra });
 const url = (p: string) => `http://127.0.0.1:${srv.port}${p}`;
 const put = (body: unknown, extra: Record<string, string> = { "content-type": "application/json" }) =>
   fetch(url("/api/dismiss"), {
@@ -133,7 +134,7 @@ describe("PUT /api/dismiss", () => {
     // Restart: a new server on a freshly opened store of the same database file.
     await srv.close();
     store.close();
-    store = openStore(join(dir, "gantry.db"));
+    store = openStore(join(dir, "codeplumb.db"));
     srv = await start(store);
     const after = await clusters();
     expect(after.clusters).toHaveLength(1);

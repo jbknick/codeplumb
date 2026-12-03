@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { openStore, saveView } from "@gantry/core";
+import { openStore, saveView } from "@codeplumb/core";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { type Connected, call, connect, indexAndSync, makeRepo, type Repo, silentLog } from "../testkit.js";
 import type { Tool } from "../tool.js";
@@ -54,19 +54,19 @@ async function setup() {
   return { repo, ...conn };
 }
 
-describe("gantry_open_view registration", () => {
+describe("codeplumb_open_view registration", () => {
   it("is registered with the untrusted-data notice and takes view, focus, filters", () => {
     expect(TOOLS).toContain(openViewTool);
-    expect(openViewTool.name).toBe("gantry_open_view");
+    expect(openViewTool.name).toBe("codeplumb_open_view");
     expect(openViewTool.description).toContain("untrusted_description");
     expect(Object.keys(openViewTool.inputSchema).sort()).toEqual(["filters", "focus", "saved_view", "view"]);
   });
 });
 
-describe("gantry_open_view", () => {
+describe("codeplumb_open_view", () => {
   it("rejects an unknown view without starting a server", async () => {
     const { repo, client } = await setup();
-    const r = await call(client, "gantry_open_view", { view: "nope" });
+    const r = await call(client, "codeplumb_open_view", { view: "nope" });
     expect(r.json.error).toBe("unknown_view");
     expect(r.json.views).toContain("project-map");
     expect(existsSync(join(repo.paths.dataDir, "explorer.json"))).toBe(false);
@@ -78,7 +78,7 @@ describe("gantry_open_view", () => {
     writeFileSync(victim, "keep");
     mkdirSync(repo.paths.logsDir, { recursive: true });
     symlinkSync(victim, join(repo.paths.logsDir, "explorer.log"));
-    const r = await call(client, "gantry_open_view", { view: "ego" });
+    const r = await call(client, "codeplumb_open_view", { view: "ego" });
     expect(r.isError).toBe(false);
     expect(readFileSync(victim, "utf8")).toBe("keep");
     rmSync(victim, { force: true });
@@ -96,10 +96,10 @@ describe("gantry_open_view", () => {
     } finally {
       store.close();
     }
-    const unknown = await call(client, "gantry_open_view", { view: "project-map", saved_view: "nope" });
+    const unknown = await call(client, "codeplumb_open_view", { view: "project-map", saved_view: "nope" });
     expect(unknown.json.error).toBe("unknown_saved_view");
     expect(unknown.json.views).toEqual(["curated"]);
-    const mismatch = await call(client, "gantry_open_view", { view: "ego", saved_view: "curated" });
+    const mismatch = await call(client, "codeplumb_open_view", { view: "ego", saved_view: "curated" });
     expect(mismatch.json.error).toBe("saved_view_mismatch");
     expect(mismatch.json.view).toBe("project-map");
     expect(existsSync(join(repo.paths.dataDir, "explorer.json"))).toBe(false);
@@ -117,7 +117,7 @@ describe("gantry_open_view", () => {
     } finally {
       store.close();
     }
-    const r = await call(client, "gantry_open_view", { view: "project-map", saved_view: "curated" });
+    const r = await call(client, "codeplumb_open_view", { view: "project-map", saved_view: "curated" });
     expect(r.isError).toBe(false);
     expect(new URL(r.json.url as string).hash).toBe("#/project-map?saved=curated");
   }, 15000);
@@ -125,7 +125,7 @@ describe("gantry_open_view", () => {
   it("rejects focus, saved, t and view as filter keys", async () => {
     const { repo, client } = await setup();
     for (const key of ["focus", "saved", "t", "view"]) {
-      const r = await call(client, "gantry_open_view", { view: "ego", filters: { [key]: "x" } });
+      const r = await call(client, "codeplumb_open_view", { view: "ego", filters: { [key]: "x" } });
       expect(r.json.error).toBe("reserved_filter_key");
     }
     expect(existsSync(join(repo.paths.dataDir, "explorer.json"))).toBe(false);
@@ -135,7 +135,7 @@ describe("gantry_open_view", () => {
   it("starts a detached explorer within 3 s, returns a working URL, then reuses it", async () => {
     const { repo, client } = await setup();
     const t0 = Date.now();
-    const r = await call(client, "gantry_open_view", {
+    const r = await call(client, "codeplumb_open_view", {
       view: "ego",
       focus: "sym:repo:src/math.ts#clamp",
       filters: { depth: "2" },
@@ -150,7 +150,7 @@ describe("gantry_open_view", () => {
 
     // Working: the token authenticates, no token does not.
     const token = url.searchParams.get("t") ?? "";
-    const meta = await fetch(`${url.origin}/api/meta`, { headers: { "x-gantry-token": token } });
+    const meta = await fetch(`${url.origin}/api/meta`, { headers: { "x-codeplumb-token": token } });
     expect(meta.status).toBe(200);
     expect((await fetch(`${url.origin}/api/meta`)).status).toBe(403);
 
@@ -159,7 +159,7 @@ describe("gantry_open_view", () => {
     expect(repo.git("status", "--porcelain").trim()).toBe("");
 
     // The second call reuses the running server (same port and token).
-    const again = await call(client, "gantry_open_view", { view: "duplicates" });
+    const again = await call(client, "codeplumb_open_view", { view: "duplicates" });
     const url2 = new URL(again.json.url as string);
     expect(url2.origin).toBe(url.origin);
     expect(url2.searchParams.get("t")).toBe(token);
@@ -180,7 +180,7 @@ describe("gantry_open_view", () => {
     repo.git("add", "-A");
     repo.git("commit", "-q", "-m", "two");
     repo.git("checkout", "-q", "main");
-    const r = await call(client, "gantry_open_view", {
+    const r = await call(client, "codeplumb_open_view", {
       view: "review",
       focus: "sym:repo:src/math.ts#two",
       filters: { range: "main...feature" },
@@ -193,7 +193,7 @@ describe("gantry_open_view", () => {
     const token = url.searchParams.get("t") ?? "";
     const q = encodeURIComponent(JSON.stringify({ range: "main...feature" }));
     const res = await fetch(`${url.origin}/api/view/review?filters=${q}`, {
-      headers: { "x-gantry-token": token },
+      headers: { "x-codeplumb-token": token },
     });
     expect(res.status).toBe(200);
     const body = (await res.json()) as { review: { changes: { id: string; kind: string }[] } };
@@ -203,7 +203,7 @@ describe("gantry_open_view", () => {
     // Same token, Origin and Host checks as every other view.
     expect((await fetch(`${url.origin}/api/view/review?filters=${q}`)).status).toBe(403);
     const evil = await fetch(`${url.origin}/api/view/review?filters=${q}`, {
-      headers: { "x-gantry-token": token, origin: "http://evil.example" },
+      headers: { "x-codeplumb-token": token, origin: "http://evil.example" },
     });
     expect(evil.status).toBe(403);
   }, 15000);

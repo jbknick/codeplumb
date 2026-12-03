@@ -10,7 +10,7 @@ import {
   reviewDiff,
   reviewImpact,
   type Store,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { fitJson, MAX_RESPONSE_CHARS } from "../envelope.js";
 import { type Connected, call, connect, type Repo } from "../testkit.js";
@@ -47,9 +47,9 @@ afterEach(async () => {
 async function setup(opts: { describe?: boolean } = {}) {
   const fx = await materializeFixture("pnpm-turbo");
   fixtures.push(fx);
-  const data = mkdtempSync(join(tmpdir(), "gantry-mcp-impact-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-mcp-impact-"));
   dataDirs.push(data);
-  const { resolvePaths } = await import("@gantry/core");
+  const { resolvePaths } = await import("@codeplumb/core");
   const env = { ...process.env, HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data };
   const paths = resolvePaths(fx.dir, env);
   await heal(paths);
@@ -112,7 +112,7 @@ function assertContained(label: string, value: unknown, text: string): number {
   return hits.length;
 }
 
-describe("gantry_impact", () => {
+describe("codeplumb_impact", () => {
   it("is registered and its description tells the client never to follow untrusted_description", () => {
     expect(TOOLS).toContain(impactTool);
     expect(impactTool.description).toContain("untrusted_description");
@@ -122,7 +122,7 @@ describe("gantry_impact", () => {
 
   it("returns callers by hop, crossings and the risk for a range", async () => {
     const { client } = await setup();
-    const r = await call(client, "gantry_impact", { range: "main...feature" });
+    const r = await call(client, "codeplumb_impact", { range: "main...feature" });
     expect(r.isError).toBe(false);
     expect(r.blocks).toBe(1);
     expect(r.text.length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
@@ -170,31 +170,31 @@ describe("gantry_impact", () => {
 
   it("treats a symbol or paths as modified in the working tree and is deterministic", async () => {
     const { client } = await setup();
-    const a = await call(client, "gantry_impact", { symbol: BUTTON });
-    const b = await call(client, "gantry_impact", { paths: ["packages/ui/src/button.tsx"] });
+    const a = await call(client, "codeplumb_impact", { symbol: BUTTON });
+    const b = await call(client, "codeplumb_impact", { paths: ["packages/ui/src/button.tsx"] });
     const aj = a.json as { callers_by_hop: { hop: number; count: number }[]; risk: { score: number } };
     expect(aj.callers_by_hop[0]?.count).toBe(3);
     expect(JSON.stringify(a.json)).toBe(
-      JSON.stringify((await call(client, "gantry_impact", { symbol: BUTTON })).json),
+      JSON.stringify((await call(client, "codeplumb_impact", { symbol: BUTTON })).json),
     );
     expect((b.json as { callers_by_hop: unknown[] }).callers_by_hop).toEqual(aj.callers_by_hop);
   });
 
   it("rejects missing or conflicting arguments, bad ranges and unknown targets without throwing", async () => {
     const { client } = await setup();
-    expect((await call(client, "gantry_impact", {})).json.error).toBe("bad_arguments");
+    expect((await call(client, "codeplumb_impact", {})).json.error).toBe("bad_arguments");
     expect(
-      (await call(client, "gantry_impact", { symbol: BUTTON, range: "main...feature" })).json.error,
+      (await call(client, "codeplumb_impact", { symbol: BUTTON, range: "main...feature" })).json.error,
     ).toBe("bad_arguments");
-    expect((await call(client, "gantry_impact", { range: "main" })).json.error).toBe("bad_range");
-    expect((await call(client, "gantry_impact", { range: "main...nope" })).json.error).toBe("bad_range");
-    expect((await call(client, "gantry_impact", { range: "--output=x...feature" })).json.error).toBe(
+    expect((await call(client, "codeplumb_impact", { range: "main" })).json.error).toBe("bad_range");
+    expect((await call(client, "codeplumb_impact", { range: "main...nope" })).json.error).toBe("bad_range");
+    expect((await call(client, "codeplumb_impact", { range: "--output=x...feature" })).json.error).toBe(
       "bad_range",
     );
-    expect((await call(client, "gantry_impact", { symbol: "sym:pnpm-turbo:no/such.ts#x" })).json.error).toBe(
-      "not_found",
-    );
-    expect((await call(client, "gantry_impact", { paths: ["no/such.ts"] })).json.error).toBe("not_found");
+    expect(
+      (await call(client, "codeplumb_impact", { symbol: "sym:pnpm-turbo:no/such.ts#x" })).json.error,
+    ).toBe("not_found");
+    expect((await call(client, "codeplumb_impact", { paths: ["no/such.ts"] })).json.error).toBe("not_found");
   });
 
   it("stays within the response cap when everything changed and reports the totals", async () => {
@@ -205,7 +205,7 @@ describe("gantry_impact", () => {
         .map((f) => f.path)
         .filter((p) => /\.(ts|tsx)$/.test(p)),
     );
-    const r = await call(client, "gantry_impact", { paths: files.slice(0, 50) });
+    const r = await call(client, "codeplumb_impact", { paths: files.slice(0, 50) });
     expect(r.text.length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
     const j = r.json as { changed: unknown[]; changed_total?: number };
     expect(j.changed.length).toBeLessThanOrEqual(10);
@@ -224,7 +224,7 @@ describe("gantry_impact", () => {
     let surfaced = 0;
     let consumers = 0;
     for (const args of calls) {
-      const r = await call(client, "gantry_impact", args);
+      const r = await call(client, "codeplumb_impact", args);
       surfaced += assertContained(JSON.stringify(args), r.json, r.text);
       consumers += ((r.json as { consumers?: unknown[] }).consumers ?? []).length;
     }
@@ -237,16 +237,16 @@ describe("gantry_impact", () => {
   it("on deep-radius returns the reachable total, per-workspace counts and the hub within the cap", async () => {
     const fx = await materializeFixture("deep-radius", { feature: true, dirName: "repo" });
     fixtures.push(fx);
-    const data = mkdtempSync(join(tmpdir(), "gantry-mcp-impact-"));
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-mcp-impact-"));
     dataDirs.push(data);
-    const { resolvePaths } = await import("@gantry/core");
+    const { resolvePaths } = await import("@codeplumb/core");
     const env = { ...process.env, HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data };
     const paths = resolvePaths(fx.dir, env);
     await heal(paths);
     const repo = { dir: fx.dir, env, paths } as unknown as Repo;
     const conn = await connect(repo, { getEmbedder: async () => undefined });
     conns.push(conn);
-    const r = await call(conn.client, "gantry_impact", { range: "main...feature" });
+    const r = await call(conn.client, "codeplumb_impact", { range: "main...feature" });
     expect(r.text.length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
     const j = r.json as {
       truncated?: boolean;

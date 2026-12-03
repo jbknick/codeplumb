@@ -68,15 +68,15 @@ export class Harness {
 
   /** Copies `base/` to a temp git repo, commits it and indexes the main layer. */
   static async create(): Promise<Harness> {
-    const parent = mkdtempSync(join(tmpdir(), "gantry-seeded-go-"));
+    const parent = mkdtempSync(join(tmpdir(), "codeplumb-seeded-go-"));
     const dir = join(parent, "seeded"); // the repo name (no remote) is this basename
     cpSync(baseDir, dir, { recursive: true });
-    const data = mkdtempSync(join(tmpdir(), "gantry-seeded-go-data-"));
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-seeded-go-data-"));
     const git = (...args: string[]): void => {
       execFileSync("git", args, { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
     };
     git("init", "-b", "main");
-    git("config", "user.name", "Gantry Seeded");
+    git("config", "user.name", "Codeplumb Seeded");
     git("config", "user.email", "seeded@example.invalid");
     git("config", "commit.gpgsign", "false");
     git("add", "-A", "-f");
@@ -139,7 +139,7 @@ export class Harness {
   embed(): void {
     const cli = join(here, "..", "..", "plugin", "dist", "cli.js");
     const r = spawnSync("node", [cli, "embed"], { cwd: this.dir, env: this.env, encoding: "utf8" });
-    if (r.status !== 0) throw new Error(`gantry embed failed: ${r.stderr || r.stdout}`);
+    if (r.status !== 0) throw new Error(`codeplumb embed failed: ${r.stderr || r.stdout}`);
   }
 
   /** Removes the file and drops the working layer, so the next case starts from the base module alone. */

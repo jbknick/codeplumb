@@ -340,7 +340,7 @@ describe("claimBatch and releaseExpiredClaims", () => {
       (_, i) => `export function fn${i}(a: number) {\n  const b = a + ${i};\n  return b * 2;\n}\n`,
     ).join("\n");
     const ix = await indexedFixture("pnpm-turbo", { "packages/utils/src/many.ts": many });
-    const out = mkdtempSync(join(tmpdir(), "gantry-claim-bundle-"));
+    const out = mkdtempSync(join(tmpdir(), "codeplumb-claim-bundle-"));
     cleanups.push(() => rmSync(out, { recursive: true, force: true }));
     try {
       syncBacklog(ix.store);

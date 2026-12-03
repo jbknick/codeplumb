@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { dumpGraph, indexRepo } from "../indexer.js";
-import { type GantryPaths, resolvePaths } from "../paths/index.js";
+import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
 import { heal, refreshWorking, staleFiles } from "./index.js";
 
@@ -27,8 +27,8 @@ afterEach(async () => {
   for (const f of fixtures.splice(0)) await f.cleanup();
 });
 
-function pathsFor(dir: string): GantryPaths {
-  const data = mkdtempSync(join(tmpdir(), "gantry-heal-data-"));
+function pathsFor(dir: string): CodeplumbPaths {
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-heal-data-"));
   dataDirs.push(data);
   return resolvePaths(dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
 }
@@ -41,7 +41,7 @@ async function setup(name: "pnpm-turbo" | "single-pkg" = "pnpm-turbo") {
   return { fx, paths };
 }
 
-function dump(paths: GantryPaths) {
+function dump(paths: CodeplumbPaths) {
   const s = openStore(paths.dbPath);
   try {
     return JSON.stringify(dumpGraph(s));
@@ -82,7 +82,7 @@ function featureCommit(fx: MaterializedFixture, tag: string): void {
 function head(fx: MaterializedFixture): string {
   return fx.git(["rev-parse", "HEAD"]).trim();
 }
-function metaHead(paths: GantryPaths): string | undefined {
+function metaHead(paths: CodeplumbPaths): string | undefined {
   const s = openStore(paths.dbPath);
   try {
     return s.headSha();
@@ -295,7 +295,7 @@ describe("heal: fallbacks and no-ops", () => {
 });
 
 describe("heal and the working layer", () => {
-  const workingIds = (paths: GantryPaths): string[] => {
+  const workingIds = (paths: CodeplumbPaths): string[] => {
     const s = openStore(paths.dbPath);
     try {
       return (
@@ -340,7 +340,7 @@ describe("heal and the working layer", () => {
 
 describe("refreshWorking", () => {
   const rel = "packages/utils/src/slug.ts";
-  const workingRows = (paths: GantryPaths) => {
+  const workingRows = (paths: CodeplumbPaths) => {
     const s = openStore(paths.dbPath);
     try {
       return s.db.prepare("SELECT id, deleted FROM files WHERE layer = 'working' ORDER BY id").all() as {
@@ -417,7 +417,7 @@ describe("refreshWorking", () => {
 
 describe("staleFiles", () => {
   const rel = "packages/utils/src/slug.ts";
-  const stale = (paths: GantryPaths) => {
+  const stale = (paths: CodeplumbPaths) => {
     const s = openStore(paths.dbPath);
     try {
       return staleFiles(paths, s);

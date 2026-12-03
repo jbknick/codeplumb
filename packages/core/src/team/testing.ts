@@ -1,14 +1,14 @@
 // A seeded `team-cache.db` for tests and the explorer's end-to-end specs: no server, no pull.
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
-import type { ChangeSet } from "@gantry/protocol";
+import type { ChangeSet } from "@codeplumb/protocol";
 import Database from "better-sqlite3";
 import { TEAM_CACHE_SCHEMA } from "./cacheSchema.js";
 
 /** The `meta` rows `seedTeamCache` writes. */
 export const SEEDED_META = {
   pulled_at: "2026-11-25T14:00:00Z",
-  server: "https://gantry.example.com",
+  server: "https://codeplumb.example.com",
   org: "acme",
   repo: "fixture/pnpm-turbo",
 } as const;

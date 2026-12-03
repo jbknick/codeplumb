@@ -30,13 +30,13 @@ let savedModelsDir: string | undefined;
 
 beforeAll(() => {
   // An empty model directory: no embedding model, so no vectors and only the keyword half of the search runs.
-  savedModelsDir = process.env.GANTRY_MODELS_DIR;
-  modelsDir = mkdtempSync(join(tmpdir(), "gantry-go-search-models-"));
-  process.env.GANTRY_MODELS_DIR = modelsDir;
+  savedModelsDir = process.env.CODEPLUMB_MODELS_DIR;
+  modelsDir = mkdtempSync(join(tmpdir(), "codeplumb-go-search-models-"));
+  process.env.CODEPLUMB_MODELS_DIR = modelsDir;
 });
 afterAll(() => {
-  if (savedModelsDir === undefined) delete process.env.GANTRY_MODELS_DIR;
-  else process.env.GANTRY_MODELS_DIR = savedModelsDir;
+  if (savedModelsDir === undefined) delete process.env.CODEPLUMB_MODELS_DIR;
+  else process.env.CODEPLUMB_MODELS_DIR = savedModelsDir;
   rmSync(modelsDir, { recursive: true, force: true });
 });
 afterEach(cleanupData);
@@ -86,7 +86,7 @@ describe("Go descriptions and search (fixed part)", () => {
       else misses.push(`${q} -> ${hits.map((h) => h.name).join(", ")}`);
     }
     console.log(
-      `vectors: none (GANTRY_MODELS_DIR is an empty directory)\ntop5: ${top5}/10${misses.length > 0 ? `\nmissed:\n${misses.join("\n")}` : ""}`,
+      `vectors: none (CODEPLUMB_MODELS_DIR is an empty directory)\ntop5: ${top5}/10${misses.length > 0 ? `\nmissed:\n${misses.join("\n")}` : ""}`,
     );
     expect(misses.length, misses.join("\n")).toBeLessThanOrEqual(10 - TOP_MIN);
     expect(top5).toBeGreaterThanOrEqual(TOP_MIN);

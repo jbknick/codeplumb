@@ -34,7 +34,7 @@ let base = "";
 test.beforeAll(async () => {
   test.setTimeout(120_000);
   if (!existsSync(cliJs)) throw new Error("plugin/dist/cli.js is missing: run `pnpm build` first");
-  tmp = mkdtempSync(join(tmpdir(), "gantry-e2e-review-"));
+  tmp = mkdtempSync(join(tmpdir(), "codeplumb-e2e-review-"));
   const repo = join(tmp, "pnpm-turbo");
   cpSync(join(repoRoot, "fixtures/pnpm-turbo"), repo, { recursive: true });
   const env: NodeJS.ProcessEnv = {
@@ -42,9 +42,9 @@ test.beforeAll(async () => {
     HOME: join(tmp, "home"),
     CLAUDE_PLUGIN_DATA: join(tmp, "data"),
     GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_AUTHOR_NAME: "Gantry Test",
+    GIT_AUTHOR_NAME: "Codeplumb Test",
     GIT_AUTHOR_EMAIL: "test@example.com",
-    GIT_COMMITTER_NAME: "Gantry Test",
+    GIT_COMMITTER_NAME: "Codeplumb Test",
     GIT_COMMITTER_EMAIL: "test@example.com",
   };
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, env, stdio: "ignore" });
@@ -91,7 +91,7 @@ test.beforeAll(async () => {
       const line = out.split("\n")[0];
       if (out.includes("\n") && line) ok(line);
     });
-    server?.on("exit", (code) => fail(new Error(`gantry map exited with ${code}`)));
+    server?.on("exit", (code) => fail(new Error(`codeplumb map exited with ${code}`)));
   });
   base = url.replace(/#.*$/, "");
 });
@@ -140,7 +140,7 @@ async function probe2d(page: Page): Promise<ReviewProbe> {
   await expect(box).not.toHaveAttribute("data-moving", "true");
   return JSON.parse(
     await surface(page).evaluate((el) => {
-      el.dispatchEvent(new CustomEvent("gantry:probe", { detail: { positions: true } }));
+      el.dispatchEvent(new CustomEvent("codeplumb:probe", { detail: { positions: true } }));
       return (el as HTMLElement).dataset.probe ?? "{}";
     }),
   ) as ReviewProbe;
@@ -442,7 +442,7 @@ test("selecting a change fits its node and all its direct consumers in view, zoo
   // Zoomed in on the full map, but never past the zoom of the plain map to the change's node alone.
   expect(p.scale).toBeGreaterThan(full.fitScale * 1.05);
   await page.getByTestId("graph-canvas").evaluate((el, id) => {
-    el.dispatchEvent(new CustomEvent("gantry:zoom-to", { detail: { id } }));
+    el.dispatchEvent(new CustomEvent("codeplumb:zoom-to", { detail: { id } }));
   }, BUTTON_FILE);
   // The camera moves to the node alone (closer than the group), then settles.
   await expect.poll(async () => (await probe2d(page)).scale).toBeGreaterThan(p.scale * 1.01);
@@ -507,7 +507,7 @@ test("consumers on the rings: a selected change keeps its direct consumers stron
   await expect(rings).toHaveAttribute("data-focus-change", BUTTON);
 });
 
-test("a focus-only deep link (as gantry_open_view returns) opens that symbol in the inspector", async ({
+test("a focus-only deep link (as codeplumb_open_view returns) opens that symbol in the inspector", async ({
   page,
 }) => {
   await open(page, `#/review?focus=${encodeURIComponent(BUTTON)}&range=main...feature`);
@@ -561,7 +561,7 @@ test("3D settlements: selecting a change frames its building and every direct co
   const ids = [BUTTON_FILE, HOME_FILE];
   const projected = JSON.parse(
     await host.evaluate((el, want) => {
-      el.dispatchEvent(new CustomEvent("gantry:project", { detail: { ids: want } }));
+      el.dispatchEvent(new CustomEvent("codeplumb:project", { detail: { ids: want } }));
       return (el as HTMLElement).dataset.projected ?? "[]";
     }, ids),
   ) as { id: string; x: number; y: number; z: number }[];
@@ -629,15 +629,15 @@ test("the review API keeps the token, Origin and Host checks", async ({ request 
     expect((await request.get(`${u.origin}/api/view/${view}?filters=${q}`)).status()).toBe(403);
     const token = u.searchParams.get("t") ?? "";
     const ok = await request.get(`${u.origin}/api/view/${view}?filters=${q}`, {
-      headers: { "x-gantry-token": token },
+      headers: { "x-codeplumb-token": token },
     });
     expect(ok.status()).toBe(200);
     const evil = await request.get(`${u.origin}/api/view/${view}?filters=${q}`, {
-      headers: { "x-gantry-token": token, origin: "http://evil.example" },
+      headers: { "x-codeplumb-token": token, origin: "http://evil.example" },
     });
     expect(evil.status()).toBe(403);
     const badHost = await request.get(`${u.origin}/api/view/${view}?filters=${q}`, {
-      headers: { "x-gantry-token": token, host: "evil.example" },
+      headers: { "x-codeplumb-token": token, host: "evil.example" },
     });
     expect(badHost.status()).toBe(403);
   }

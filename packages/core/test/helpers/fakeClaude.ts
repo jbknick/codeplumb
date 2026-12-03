@@ -25,7 +25,7 @@ export interface FakeCall {
   kind: "auth" | "run";
   argv: string[];
   cwd: string;
-  gantryWorker: string | null;
+  codeplumbWorker: string | null;
   effortLevelSet: boolean;
   keys: string[];
   stdinBytes: number;
@@ -43,7 +43,7 @@ const cfg = JSON.parse(fs.readFileSync(path.join(dir, "fake.json"), "utf8"));
 const argv = process.argv.slice(2);
 const flag = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : null; };
 const log = (o) => fs.appendFileSync(path.join(dir, "calls.jsonl"), JSON.stringify(o) + "\\n");
-const base = () => ({ argv, cwd: process.cwd(), gantryWorker: process.env.GANTRY_WORKER ?? null, effortLevelSet: "CLAUDE_CODE_EFFORT_LEVEL" in process.env });
+const base = () => ({ argv, cwd: process.cwd(), codeplumbWorker: process.env.CODEPLUMB_WORKER ?? null, effortLevelSet: "CLAUDE_CODE_EFFORT_LEVEL" in process.env });
 
 if (argv[0] === "auth" && argv[1] === "status") {
   log({ kind: "auth", ...base(), keys: [], stdinBytes: 0, systemPromptFile: null, model: null, effort: null });

@@ -11,7 +11,7 @@ import {
   type Store,
   type SymbolRecord,
   workspaceForPath,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { type CrossingFinding, cleanGroupName } from "./findings.js";
 
 const SYMBOL_EDGES: EdgeKind[] = ["calls", "renders", "uses_hook"];

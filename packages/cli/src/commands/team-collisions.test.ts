@@ -2,9 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { indexRepo, resetTeamProtocolCache, resolvePaths } from "@gantry/core";
-import type { ChangeSet } from "@gantry/protocol";
-import { type FakeServer, startFakeServer } from "@gantry/protocol/testing";
+import { indexRepo, resetTeamProtocolCache, resolvePaths } from "@codeplumb/core";
+import type { ChangeSet } from "@codeplumb/protocol";
+import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { TeamContext } from "./team.js";
 import { teamCollisions } from "./team-collisions.js";
@@ -61,7 +61,7 @@ beforeAll(async () => {
   });
   base = fx.git(["rev-parse", "main"]).trim();
   head = fx.git(["rev-parse", "feat/slug-cache"]).trim();
-  data = fs.mkdtempSync(path.join(os.tmpdir(), "gantry-team-collisions-cmd-"));
+  data = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-team-collisions-cmd-"));
   env = baseEnv();
   // The Action indexes the checkout of the head before the comment step.
   fx.git(["checkout", "-q", "feat/slug-cache"]);
@@ -77,7 +77,7 @@ function baseEnv(): NodeJS.ProcessEnv {
     ...process.env,
     HOME: path.join(data, "home"),
     CLAUDE_PLUGIN_DATA: data,
-    GANTRY_CREDENTIALS_FILE: path.join(data, "no-credentials.json"),
+    CODEPLUMB_CREDENTIALS_FILE: path.join(data, "no-credentials.json"),
   };
 }
 
@@ -99,7 +99,7 @@ async function serve(opts: { pullStatus?: number } = {}): Promise<void> {
     ...(opts.pullStatus === undefined ? {} : { pullStatus: opts.pullStatus }),
   });
   for (const cs of CHANGE_SETS) fake.state.changeSets.set(cs.id, cs);
-  env = { ...baseEnv(), GANTRY_SERVER: fake.url, GANTRY_ORG: ORG, GANTRY_TOKEN: TOKEN };
+  env = { ...baseEnv(), CODEPLUMB_SERVER: fake.url, CODEPLUMB_ORG: ORG, CODEPLUMB_TOKEN: TOKEN };
 }
 
 const ctx = (): TeamContext => ({
@@ -119,7 +119,7 @@ const opts = () => ({
 const answer = (): { collisions: { a: string; b: string; tier: string; nodes: string[]; own?: boolean }[] } =>
   JSON.parse(stdout.join(""));
 
-describe("gantry team collisions", () => {
+describe("codeplumb team collisions", () => {
   it("lists the collisions of the pull request's own change set, built from the checkout, against the pull", async () => {
     await serve();
     expect(await teamCollisions(ctx(), { ...opts(), json: true })).toBe(0);
@@ -189,7 +189,7 @@ describe("gantry team collisions", () => {
 
   it("with no team linked prints not linked to a team and exits 1", async () => {
     await serve();
-    env = { ...env, GANTRY_SERVER: "", GANTRY_ORG: "", GANTRY_TOKEN: "" };
+    env = { ...env, CODEPLUMB_SERVER: "", CODEPLUMB_ORG: "", CODEPLUMB_TOKEN: "" };
     expect(await teamCollisions(ctx(), opts())).toBe(1);
     expect(stdout).toEqual([]);
     expect(stderr.join("")).toBe("not linked to a team\n");

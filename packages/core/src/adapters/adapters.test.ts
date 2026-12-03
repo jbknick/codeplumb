@@ -30,7 +30,7 @@ afterAll(async () => {
 /** Indexes a fixture (main layer); with `edit`, then rewrites one file and re-indexes only it into the working layer. */
 async function indexFixture(name: string, edit?: { path: string; from: string; to: string }): Promise<Graph> {
   const fx = await materializeFixture(name);
-  const data = mkdtempSync(join(tmpdir(), "gantry-adapters-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-adapters-"));
   try {
     const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
     await indexRepo(paths, { layer: "main" });

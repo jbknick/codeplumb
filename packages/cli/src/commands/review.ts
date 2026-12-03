@@ -2,8 +2,8 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  type CodeplumbPaths,
   formatImpact,
-  type GantryPaths,
   type Impact,
   openStore,
   parseRange,
@@ -12,8 +12,8 @@ import {
   resolvePullRequest,
   reviewDiff,
   reviewImpact,
-} from "@gantry/core";
-import { buildExplorerUrl, ensureExplorer } from "@gantry/explorer";
+} from "@codeplumb/core";
+import { buildExplorerUrl, ensureExplorer } from "@codeplumb/explorer";
 import type { Command } from "commander";
 import { openFresh } from "./lookup.js";
 import { openBrowser } from "./map.js";
@@ -31,9 +31,9 @@ function cliBundle(): string | undefined {
   );
 }
 
-/** Opens the review view the way `gantry_open_view` does (start or reuse the explorer); returns the URL. */
-async function openReviewView(paths: GantryPaths, range: string): Promise<string> {
-  // A command line can wait longer than `gantry_open_view`'s 3 s contract: a cold start on a large repo may need it.
+/** Opens the review view the way `codeplumb_open_view` does (start or reuse the explorer); returns the URL. */
+async function openReviewView(paths: CodeplumbPaths, range: string): Promise<string> {
+  // A command line can wait longer than `codeplumb_open_view`'s 3 s contract: a cold start on a large repo may need it.
   const r = await ensureExplorer({
     paths,
     cli: cliBundle(),
@@ -61,14 +61,14 @@ export function registerReview(program: Command): void {
     .action(async (range: string | undefined, opts: { pr?: string; json?: boolean; open?: boolean }) => {
       try {
         if ((range === undefined) === (opts.pr === undefined)) {
-          process.stderr.write("gantry: give either <base>...<head> or --pr <n>\n");
+          process.stderr.write("codeplumb: give either <base>...<head> or --pr <n>\n");
           process.exitCode = EXIT_ERROR;
           return;
         }
         const paths = resolvePaths(process.cwd());
         resetStaleStore(paths);
         if (opts.pr !== undefined && !PR_RE.test(opts.pr)) {
-          process.stderr.write(`gantry: invalid pull request number: ${opts.pr}\n`);
+          process.stderr.write(`codeplumb: invalid pull request number: ${opts.pr}\n`);
           process.exitCode = EXIT_ERROR;
           return;
         }

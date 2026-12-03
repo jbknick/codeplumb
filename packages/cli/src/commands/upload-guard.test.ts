@@ -3,15 +3,15 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { gunzipSync } from "node:zlib";
 import {
-  type GantryPaths,
+  type CodeplumbPaths,
   indexRepo,
   openStore,
   resetTeamProtocolCache,
   resolvePaths,
   storeDescriptions,
-} from "@gantry/core";
-import { DEFAULT_PART_LIMITS, UploadRefused } from "@gantry/protocol";
-import { type FakeServer, startFakeServer } from "@gantry/protocol/testing";
+} from "@codeplumb/core";
+import { DEFAULT_PART_LIMITS, UploadRefused } from "@codeplumb/protocol";
+import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildUploadParts, runUpload, serialiseBody, type UploadOptions } from "./upload.js";
 
@@ -20,8 +20,8 @@ import { buildUploadParts, runUpload, serialiseBody, type UploadOptions } from "
 const hook = vi.hoisted(() => ({
   tamper: undefined as undefined | ((record: Record<string, unknown>) => void),
 }));
-vi.mock("@gantry/core", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@gantry/core")>();
+vi.mock("@codeplumb/core", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@codeplumb/core")>();
   const through = <T extends { t: string }>(records: T[]): T[] => {
     if (hook.tamper === undefined) return records;
     return records.map((r) => {
@@ -65,7 +65,7 @@ const BEHAVIORS = ["Turns a title into a lower-case slug.", "Joins path parts wi
 
 let fx: UploadFixture;
 let data: string;
-let paths: GantryPaths;
+let paths: CodeplumbPaths;
 let fake: FakeServer;
 
 function seedDescriptions(): void {
@@ -99,7 +99,7 @@ beforeAll(async () => {
       to: 'dashed.replace(/[^a-z0-9_-]/g, "")',
     },
   });
-  data = mkdtempSync(join(tmpdir(), "gantry-guard-data-"));
+  data = mkdtempSync(join(tmpdir(), "codeplumb-guard-data-"));
   paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });
   fx.git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
@@ -143,11 +143,11 @@ async function upload(opts: UploadOptions, env: Record<string, string | undefine
     {
       paths,
       env: {
-        GANTRY_CREDENTIALS_FILE: join(data, "no-credentials.json"),
-        GANTRY_SERVER: fake.url,
-        GANTRY_ORG: "acme",
+        CODEPLUMB_CREDENTIALS_FILE: join(data, "no-credentials.json"),
+        CODEPLUMB_SERVER: fake.url,
+        CODEPLUMB_ORG: "acme",
         // descriptions need a signed-in user; graphs go with the CI token
-        GANTRY_TOKEN: opts.descriptions === true ? USER_TOKEN : CI_TOKEN,
+        CODEPLUMB_TOKEN: opts.descriptions === true ? USER_TOKEN : CI_TOKEN,
         ...env,
       },
       out: (t) => {
@@ -357,9 +357,13 @@ describe("the description switch", () => {
     expect(on.requests).toEqual([]);
   });
 
-  it("off: GANTRY_* environment values, a CI token and a missing token do not turn it back on", async () => {
+  it("off: CODEPLUMB_* environment values, a CI token and a missing token do not turn it back on", async () => {
     writeConfig(false);
-    for (const env of [{ GANTRY_TOKEN: "gct_ci-30a7" }, { GANTRY_TOKEN: "" }, { GANTRY_SERVER: fake.url }]) {
+    for (const env of [
+      { CODEPLUMB_TOKEN: "gct_ci-30a7" },
+      { CODEPLUMB_TOKEN: "" },
+      { CODEPLUMB_SERVER: fake.url },
+    ]) {
       const run = await upload({ descriptions: true, json: true }, env);
       expect(run.requests).toEqual([]);
       expect(run.out).toContain('"reason":"switched off"');
@@ -372,7 +376,7 @@ describe("the description switch", () => {
       paths.configPath,
       JSON.stringify({ team: { server: fake.url, org: "acme", upload: { descriptions: false } } }),
     );
-    const run = await upload({ descriptions: true }, { GANTRY_SERVER: fake.url, GANTRY_ORG: "acme" });
+    const run = await upload({ descriptions: true }, { CODEPLUMB_SERVER: fake.url, CODEPLUMB_ORG: "acme" });
     expect(run.requests).toEqual([]);
   });
 });

@@ -25,7 +25,7 @@ describe("the spike's Hono cases, from the committed recipe", () => {
     const repo = await makeRepo({
       "package.json": JSON.stringify({ name: "root", private: true, workspaces: ["apps/*", "packages/*"] }),
       "pnpm-workspace.yaml": "packages:\n  - apps/*\n  - packages/*\n",
-      ".gantry/recipe.json": adaptersRecipeText(),
+      ".codeplumb/recipe.json": adaptersRecipeText(),
       "apps/server/package.json": pkg("@demo/server", { "@demo/posts": "workspace:*", hono: "^4.0.0" }),
       "apps/server/src/paths.ts": `export const HEALTH_PATH = "/health";\n`,
       "apps/server/src/users.ts": `import { Hono } from "hono";
@@ -75,7 +75,7 @@ describe("a path the helpers cannot read stays visible", () => {
   it("keeps the unreadable piece as {name}, gives the node a reason and its edges low confidence", async () => {
     const repo = await makeRepo({
       "package.json": pkg("app", { hono: "^4.0.0" }),
-      ".gantry/recipe.json": adaptersRecipeText(),
+      ".codeplumb/recipe.json": adaptersRecipeText(),
       "src/app.ts": `import { Hono } from "hono";
 import { PREFIX } from "some-config";
 export const app = new Hono();
@@ -103,7 +103,7 @@ app.get("/ok", handler);
   it("a receiver that is not a declared router is never an endpoint", async () => {
     const repo = await makeRepo({
       "package.json": pkg("app", { hono: "^4.0.0" }),
-      ".gantry/recipe.json": adaptersRecipeText(),
+      ".codeplumb/recipe.json": adaptersRecipeText(),
       "src/app.ts": `import { Hono } from "hono";
 export const app = new Hono();
 const cache = new Map<string, string>();

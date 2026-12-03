@@ -10,7 +10,7 @@ const repoRoot = resolve(here, "../../../..");
 const cliJs = join(repoRoot, "plugin/dist/cli.js");
 
 // The explorer's chrome is built from the UI kit (SmoothUI components, shadcn primitives, Hugeicons). This spec opens
-// every view of the built explorer, served by the real `gantry map` on fixtures/pnpm-turbo, in light and dark, with
+// every view of the built explorer, served by the real `codeplumb map` on fixtures/pnpm-turbo, in light and dark, with
 // reduced motion forced (so nothing animates and a screenshot is stable), and checks that the chrome is there and that
 // nothing logged an error or broke the server's Content-Security-Policy. Needs `pnpm build` first (pnpm e2e does it).
 test.describe.configure({ mode: "serial" });
@@ -26,7 +26,7 @@ let url = "";
 test.beforeAll(async () => {
   test.setTimeout(120_000);
   if (!existsSync(cliJs)) throw new Error("plugin/dist/cli.js is missing: run `pnpm build` first");
-  tmp = mkdtempSync(join(tmpdir(), "gantry-e2e-ui-kit-"));
+  tmp = mkdtempSync(join(tmpdir(), "codeplumb-e2e-ui-kit-"));
   const repo = join(tmp, "pnpm-turbo");
   cpSync(join(repoRoot, "fixtures/pnpm-turbo"), repo, { recursive: true });
   const env: NodeJS.ProcessEnv = {
@@ -34,9 +34,9 @@ test.beforeAll(async () => {
     HOME: join(tmp, "home"),
     CLAUDE_PLUGIN_DATA: join(tmp, "data"),
     GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_AUTHOR_NAME: "Gantry Test",
+    GIT_AUTHOR_NAME: "Codeplumb Test",
     GIT_AUTHOR_EMAIL: "test@example.com",
-    GIT_COMMITTER_NAME: "Gantry Test",
+    GIT_COMMITTER_NAME: "Codeplumb Test",
     GIT_COMMITTER_EMAIL: "test@example.com",
   };
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, env, stdio: "ignore" });
@@ -56,7 +56,7 @@ test.beforeAll(async () => {
     server?.stderr?.on("data", (c: Buffer) => {
       err += c.toString();
     });
-    server?.on("exit", (code) => fail(new Error(`gantry map exited with ${code}: ${err}`)));
+    server?.on("exit", (code) => fail(new Error(`codeplumb map exited with ${code}: ${err}`)));
   });
 });
 

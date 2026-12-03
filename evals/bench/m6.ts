@@ -11,13 +11,13 @@
  * those endpoints; `pages` must appear in trace(table) (up) for every table. Raw-SQL tables are listed apart and
  * not expected (the Drizzle adapter does not read raw SQL).
  *
- * The repo is only read: a fresh index is built into `<--data>/gantry-m6-bench` (a directory the bench owns and
+ * The repo is only read: a fresh index is built into `<--data>/codeplumb-m6-bench` (a directory the bench owns and
  * clears; --data defaults to a temp dir and is refused inside the repo), and
  * `git status --porcelain` is compared before and after. The same checks run through the views' API (page -> API,
  * API -> tables, feature path, table usage), so the views are diffed too.
  *
- * Page loads: each view is opened through the `gantry_open_view` tool's own code (the production build served by
- * `gantry map`, started on the fresh data dir) in headless Chromium, timed to the drawn canvas, `--runs` times.
+ * Page loads: each view is opened through the `codeplumb_open_view` tool's own code (the production build served by
+ * `codeplumb map`, started on the fresh data dir) in headless Chromium, timed to the drawn canvas, `--runs` times.
  *
  * Output: aggregate numbers only (counts, ms, match yes/no) on stdout. Raw per-feature diffs (with ids) go to
  * --out only, which must be outside this repository unless it is under evals/private/.
@@ -29,7 +29,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  type GantryPaths,
+  type CodeplumbPaths,
   indexRepo,
   loadConfig,
   openStore,
@@ -69,12 +69,12 @@ const inside = (child: string, parent: string) => {
   const r = relative(resolve(parent), resolve(child));
   return r === "" || (!r.startsWith("..") && !r.startsWith("/"));
 };
-const scratch = mkdtempSync(join(tmpdir(), "gantry-m6-"));
-// The index goes into a subdirectory the bench owns (`<--data>/gantry-m6-bench`), never into --data itself, so the
+const scratch = mkdtempSync(join(tmpdir(), "codeplumb-m6-"));
+// The index goes into a subdirectory the bench owns (`<--data>/codeplumb-m6-bench`), never into --data itself, so the
 // fresh-index delete below can only remove what an earlier bench run wrote.
 const dataRoot = resolve(arg("--data") ?? join(scratch, "data"));
 if (inside(dataRoot, repo)) throw new Error("--data is inside the repository under test");
-const dataDir = join(dataRoot, "gantry-m6-bench");
+const dataDir = join(dataRoot, "codeplumb-m6-bench");
 const outDir = arg("--out") ? resolve(arg("--out") as string) : undefined;
 if (outDir) {
   if (inside(outDir, root) && !inside(outDir, join(root, "evals", "private")))
@@ -82,7 +82,7 @@ if (outDir) {
   if (inside(outDir, repo)) throw new Error("--out is inside the repository under test");
   mkdirSync(outDir, { recursive: true });
 }
-/** Stops the explorer `gantry_open_view` started, if any (it is named in the bench's own data dir). */
+/** Stops the explorer `codeplumb_open_view` started, if any (it is named in the bench's own data dir). */
 function stopExplorer(dir: string | undefined) {
   if (!dir) return;
   try {
@@ -118,7 +118,10 @@ const round = (x: number) => Math.round(x * 10) / 10;
 
 // ---- fresh index ------------------------------------------------------------------------------------------------
 const before = gitStatus();
-const paths: GantryPaths = resolvePaths(repo, { HOME: join(scratch, "home"), CLAUDE_PLUGIN_DATA: dataDir });
+const paths: CodeplumbPaths = resolvePaths(repo, {
+  HOME: join(scratch, "home"),
+  CLAUDE_PLUGIN_DATA: dataDir,
+});
 if (!inside(paths.dataDir, dataDir)) throw new Error("the data dir is not inside the bench's own directory");
 rmSync(paths.dataDir, { recursive: true, force: true });
 explorerDir = paths.dataDir;
@@ -310,7 +313,7 @@ try {
       url?: string;
       error?: string;
     };
-    if (!r.url) throw new Error(`gantry_open_view: ${r.error ?? "no url"}`);
+    if (!r.url) throw new Error(`codeplumb_open_view: ${r.error ?? "no url"}`);
     const times: number[] = [];
     for (let i = 0; i < runs; i++) {
       await page.goto("about:blank");

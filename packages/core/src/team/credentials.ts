@@ -10,13 +10,13 @@ const FileSchema = z.object({ servers: z.record(z.string(), EntrySchema) });
 export type Credential = z.infer<typeof EntrySchema>;
 
 /**
- * The credentials file: `GANTRY_CREDENTIALS_FILE` when set (tests), else `~/.gantry/credentials.json`. It holds one
+ * The credentials file: `CODEPLUMB_CREDENTIALS_FILE` when set (tests), else `~/.codeplumb/credentials.json`. It holds one
  * entry per server URL and is written with mode 600 in a directory of mode 700 (spec section 4).
  */
 export function credentialsPath(env: NodeJS.ProcessEnv = process.env): string {
-  const override = env.GANTRY_CREDENTIALS_FILE;
+  const override = env.CODEPLUMB_CREDENTIALS_FILE;
   if (override !== undefined && override !== "") return override;
-  return path.join(env.HOME || os.homedir(), ".gantry", "credentials.json");
+  return path.join(env.HOME || os.homedir(), ".codeplumb", "credentials.json");
 }
 
 function readAll(file: string): Record<string, Credential> {
@@ -36,11 +36,11 @@ function readAll(file: string): Record<string, Credential> {
 
 function writeAll(file: string, servers: Record<string, Credential>, env: NodeJS.ProcessEnv): void {
   const dir = path.dirname(file);
-  // mkdir's mode applies only to a directory it creates, and ~/.gantry usually exists already (the hooks install
-  // makes ~/.gantry/bin), so the default directory is tightened to 700 here. A directory the user named through
-  // GANTRY_CREDENTIALS_FILE is theirs: it gets 700 only when this call created it.
+  // mkdir's mode applies only to a directory it creates, and ~/.codeplumb usually exists already (the hooks install
+  // makes ~/.codeplumb/bin), so the default directory is tightened to 700 here. A directory the user named through
+  // CODEPLUMB_CREDENTIALS_FILE is theirs: it gets 700 only when this call created it.
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (file === credentialsPath({ ...env, GANTRY_CREDENTIALS_FILE: "" })) fs.chmodSync(dir, 0o700);
+  if (file === credentialsPath({ ...env, CODEPLUMB_CREDENTIALS_FILE: "" })) fs.chmodSync(dir, 0o700);
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify({ servers }, null, 2)}\n`, { mode: 0o600, flag: "wx" });
   fs.chmodSync(tmp, 0o600);

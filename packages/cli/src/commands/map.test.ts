@@ -2,7 +2,7 @@ import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_pr
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolvePaths } from "@gantry/core";
+import { resolvePaths } from "@codeplumb/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 function spawnAsync(
@@ -31,7 +31,7 @@ const { bundlePlugin } = (await import(/* @vite-ignore */ helperPath)) as {
 };
 
 // Exercises the real CLI entry, bundled from source in beforeAll.
-describe("gantry map (bundled CLI)", () => {
+describe("codeplumb map (bundled CLI)", () => {
   let bundle: TestBundle | undefined;
   let cliJs: string;
   let tmp: string;
@@ -42,7 +42,7 @@ describe("gantry map (bundled CLI)", () => {
   beforeAll(async () => {
     bundle = await bundlePlugin(["cli"]);
     cliJs = join(bundle.home, "dist/cli.js");
-    tmp = mkdtempSync(join(tmpdir(), "gantry-map-"));
+    tmp = mkdtempSync(join(tmpdir(), "codeplumb-map-"));
     repo = join(tmp, "repo");
     execFileSync("git", ["init", "-q", repo]);
     env = { ...process.env, HOME: join(tmp, "home"), CLAUDE_PLUGIN_DATA: join(tmp, "data") };
@@ -53,7 +53,7 @@ describe("gantry map (bundled CLI)", () => {
     bundle?.cleanup();
   });
 
-  it("starts, serves the API, and a second `gantry map` reuses the same server", async () => {
+  it("starts, serves the API, and a second `codeplumb map` reuses the same server", async () => {
     first = spawn("node", [cliJs, "map", "--no-open"], { cwd: repo, env, stdio: ["ignore", "pipe", "pipe"] });
     const url = await new Promise<string>((resolve, reject) => {
       let out = "";
@@ -71,7 +71,9 @@ describe("gantry map (bundled CLI)", () => {
     expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\?t=[A-Za-z0-9_-]+$/);
 
     const { port, token } = { port: new URL(url).port, token: new URL(url).searchParams.get("t") ?? "" };
-    const meta = await fetch(`http://127.0.0.1:${port}/api/meta`, { headers: { "x-gantry-token": token } });
+    const meta = await fetch(`http://127.0.0.1:${port}/api/meta`, {
+      headers: { "x-codeplumb-token": token },
+    });
     expect(meta.status).toBe(200);
     expect(((await meta.json()) as { views: { id: string }[] }).views[0]?.id).toBe("debug");
     expect((await fetch(`http://127.0.0.1:${port}/api/meta`)).status).toBe(403);

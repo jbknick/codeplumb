@@ -5,8 +5,8 @@
  *        [--i-know-this-is-a-throwaway-clone]
  *
  * Runs the built CLI (`plugin/dist/cli.js`) against <repo> with a throwaway data dir (CLAUDE_PLUGIN_DATA) per
- * cold run, so nothing is written to ~/.gantry. It does edit one tracked file in <repo> and stashes it
- * (`git stash push -u -m gantry-m1-bench-<nonce>`), so it refuses any <repo> outside the system temp dir
+ * cold run, so nothing is written to ~/.codeplumb. It does edit one tracked file in <repo> and stashes it
+ * (`git stash push -u -m codeplumb-m1-bench-<nonce>`), so it refuses any <repo> outside the system temp dir
  * unless --i-know-this-is-a-throwaway-clone is passed. The edit and the stash are always undone, also on
  * Ctrl-C (see m1-safety.ts and the recovery notes in docs/milestones/M1.md).
  * Prints aggregate numbers only (counts, percentages, timings); never paths, symbols or graph content.
@@ -30,9 +30,9 @@ import {
 import { assertThrowawayClone, ProbeGuard, THROWAWAY_FLAG } from "./m1-safety.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const gantryRoot = resolve(here, "..", "..");
-const cli = join(gantryRoot, "plugin", "dist", "cli.js");
-const PROBE = "__gantryBenchProbe";
+const codeplumbRoot = resolve(here, "..", "..");
+const cli = join(codeplumbRoot, "plugin", "dist", "cli.js");
+const PROBE = "__codeplumbBenchProbe";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -61,11 +61,11 @@ if (!existsSync(cli)) {
   process.exit(2);
 }
 
-const tmpRoot = mkdtempSync(join(tmpdir(), "gantry-m1-"));
+const tmpRoot = mkdtempSync(join(tmpdir(), "codeplumb-m1-"));
 let dirN = 0;
 const freshDataDir = (): string => join(tmpRoot, `data-${dirN++}`);
 
-function gantry(
+function codeplumb(
   args: string[],
   cwd: string,
   dataDir: string,
@@ -83,12 +83,12 @@ function gantry(
 const sha256 = (s: string): string => createHash("sha256").update(s).digest("hex");
 
 function initRun(path: string): InitRun {
-  const r = gantry(["init"], path, freshDataDir());
-  if (r.code !== 0) throw new Error(`gantry init failed (exit ${r.code}): ${r.err.trim().slice(0, 300)}`);
+  const r = codeplumb(["init"], path, freshDataDir());
+  if (r.code !== 0) throw new Error(`codeplumb init failed (exit ${r.code}): ${r.err.trim().slice(0, 300)}`);
   return { ...parseSummary(r.out), wallMs: r.ms };
 }
 
-/** Graph dump of the current store in <dataDir>, formatted exactly like `gantry index --dump`. */
+/** Graph dump of the current store in <dataDir>, formatted exactly like `codeplumb index --dump`. */
 function storeDumpSha(dataDir: string): { sha: string; files: string[] } {
   const prev = process.env.CLAUDE_PLUGIN_DATA;
   process.env.CLAUDE_PLUGIN_DATA = dataDir;
@@ -105,7 +105,7 @@ function storeDumpSha(dataDir: string): { sha: string; files: string[] } {
 }
 
 function vitest(args: string[]): boolean {
-  const r = spawnSync("pnpm", ["exec", "vitest", "run", ...args], { cwd: gantryRoot, stdio: "ignore" });
+  const r = spawnSync("pnpm", ["exec", "vitest", "run", ...args], { cwd: codeplumbRoot, stdio: "ignore" });
   return r.status === 0;
 }
 
@@ -125,9 +125,9 @@ async function main(): Promise<number> {
   // Step 2: determinism, two cold `index --dump` runs.
   process.stderr.write("determinism\n");
   const dirA = freshDataDir();
-  const a = gantry(["index", "--dump"], repo, dirA);
-  const b = gantry(["index", "--dump"], repo, freshDataDir());
-  if (a.code !== 0 || b.code !== 0) throw new Error("gantry index --dump failed");
+  const a = codeplumb(["index", "--dump"], repo, dirA);
+  const b = codeplumb(["index", "--dump"], repo, freshDataDir());
+  if (a.code !== 0 || b.code !== 0) throw new Error("codeplumb index --dump failed");
   const shaA = sha256(a.out);
   const shaB = sha256(b.out);
 
@@ -142,8 +142,8 @@ async function main(): Promise<number> {
   if (!target) throw new Error("no editable source file found");
   const guard = new ProbeGuard(repo, target);
   guard.arm(); // refuses a dirty tree; restores the clone on Ctrl-C, SIGTERM and exit
-  gantry(["search", PROBE], repo, dirA); // settle: heal check + refresh on the clean tree
-  const noop = gantry(["search", PROBE], repo, dirA);
+  codeplumb(["search", PROBE], repo, dirA); // settle: heal check + refresh on the clean tree
+  const noop = codeplumb(["search", PROBE], repo, dirA);
 
   let editVisible = false;
   let refreshMs = Number.NaN;
@@ -152,12 +152,12 @@ async function main(): Promise<number> {
   try {
     appendFileSync(abs, `\nexport function ${PROBE}(): number {\n  return 1;\n}\n`);
     guard.markEdited();
-    const edited = gantry(["search", PROBE], repo, dirA);
+    const edited = codeplumb(["search", PROBE], repo, dirA);
     refreshMs = edited.ms;
     editVisible = edited.out.includes(PROBE);
 
     guard.stash();
-    gantry(["search", PROBE], repo, dirA); // heal + refresh after the tree went back to clean
+    codeplumb(["search", PROBE], repo, dirA); // heal + refresh after the tree went back to clean
     const after = storeDumpSha(dirA);
     stashHealed = after.sha === clean.sha;
   } finally {

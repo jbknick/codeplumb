@@ -369,10 +369,10 @@ export function validateDescription(
  * from `described_by`, never from the text. A rejected description that imitates it earns no extra attempt.
  */
 const PRODUCED = "(?:generated|written|created|produced|made|built|composed|authored|derived)";
-const PRODUCERS = "(?:models?|llms?|ai|language models?|gantry|host|names only)";
+const PRODUCERS = "(?:models?|llms?|ai|language models?|codeplumb|host|names only)";
 /**
  * Sentences about how the description itself was produced (#175 round 2): a production verb, then by, with,
- * without, from, using, via or through, then a model, Gantry, the host or "names only"; "no model was used"; and
+ * without, from, using, via or through, then a model, Codeplumb, the host or "names only"; "no model was used"; and
  * "generated, no model". Only the host may say this, in the fallback marker.
  */
 const FALLBACK_MARKERS: readonly RegExp[] = [

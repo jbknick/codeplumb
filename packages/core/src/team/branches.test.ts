@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { GantryError } from "../errors.js";
+import { CodeplumbError } from "../errors.js";
 import {
   branchStartedAt,
   branchTip,
@@ -61,7 +61,7 @@ function repo(name: string): string {
 }
 
 beforeAll(() => {
-  work = mkdtempSync(join(tmpdir(), "gantry-branches-"));
+  work = mkdtempSync(join(tmpdir(), "codeplumb-branches-"));
 });
 afterAll(() => {
   rmSync(work, { recursive: true, force: true });
@@ -92,7 +92,7 @@ describe("defaultBranch", () => {
     } catch (err) {
       caught = err;
     }
-    expect(caught).toBeInstanceOf(GantryError);
+    expect(caught).toBeInstanceOf(CodeplumbError);
     expect(caught).toMatchObject({
       code: "no_default_branch",
       message: "cannot find the default branch: pass --base-branch",

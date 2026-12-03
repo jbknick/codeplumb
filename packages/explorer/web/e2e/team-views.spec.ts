@@ -3,8 +3,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type Group, openTeamCache, resolvePaths, seedTeamCache, teamCachePath } from "@gantry/core";
-import { type FakeServer, startFakeServer } from "@gantry/protocol/testing";
+import { type Group, openTeamCache, resolvePaths, seedTeamCache, teamCachePath } from "@codeplumb/core";
+import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { expect, type Page, test } from "playwright/test";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -17,7 +17,7 @@ const PORT = 47833;
 const PORT_NO_CACHE = 47834;
 
 // Shared views and the team default on the real explorer server: a copy of `fixtures/overlay-groups` in a temp git
-// repo, indexed with `gantry init`, a `team-cache.db` that holds three team views (one the default) and two team
+// repo, indexed with `codeplumb init`, a `team-cache.db` that holds three team views (one the default) and two team
 // groups, and the fake team server for the publish calls (the person is a member). Motion is forced off. Needs
 // `pnpm build` first.
 test.describe.configure({ mode: "serial" });
@@ -67,15 +67,15 @@ function makeRepo(name: string): { repo: string; env: NodeJS.ProcessEnv } {
     ...process.env,
     HOME: join(tmp, `${name}-home`),
     CLAUDE_PLUGIN_DATA: join(tmp, `${name}-data`),
-    GANTRY_CREDENTIALS_FILE: join(tmp, `${name}-credentials.json`),
+    CODEPLUMB_CREDENTIALS_FILE: join(tmp, `${name}-credentials.json`),
     GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_AUTHOR_NAME: "Gantry Test",
+    GIT_AUTHOR_NAME: "Codeplumb Test",
     GIT_AUTHOR_EMAIL: "test@example.com",
-    GIT_COMMITTER_NAME: "Gantry Test",
+    GIT_COMMITTER_NAME: "Codeplumb Test",
     GIT_COMMITTER_EMAIL: "test@example.com",
   };
   // No team variable of the machine running the test reaches the explorer.
-  for (const key of ["GANTRY_SERVER", "GANTRY_ORG", "GANTRY_TOKEN"]) delete env[key];
+  for (const key of ["CODEPLUMB_SERVER", "CODEPLUMB_ORG", "CODEPLUMB_TOKEN"]) delete env[key];
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, env, stdio: "ignore" });
   git("init", "-q");
   git("remote", "add", "origin", `https://github.com/${REPO}.git`);
@@ -106,7 +106,7 @@ function startMap(
     proc.stderr?.on("data", (c: Buffer) => {
       err += c.toString();
     });
-    proc.on("exit", (code) => fail(new Error(`gantry map exited with ${code}: ${err}`)));
+    proc.on("exit", (code) => fail(new Error(`codeplumb map exited with ${code}: ${err}`)));
   });
 }
 
@@ -137,16 +137,16 @@ function seedCache(): void {
 test.beforeAll(async () => {
   test.setTimeout(180_000);
   if (!existsSync(cliJs)) throw new Error("plugin/dist/cli.js is missing: run `pnpm build` first");
-  tmp = mkdtempSync(join(tmpdir(), "gantry-team-views-e2e-"));
+  tmp = mkdtempSync(join(tmpdir(), "codeplumb-team-views-e2e-"));
   fake = await startFakeServer({ role: "member", repo: REPO });
   fake.state.views.set(REPO, new Map(TEAM_VIEWS.map((v) => [v.id, v])));
   fake.state.groups.set(REPO, new Map(TEAM_GROUPS.map((g) => [g.id, g])));
   const withTeam = makeRepo("with-cache");
   const env = {
     ...withTeam.env,
-    GANTRY_SERVER: fake.url,
-    GANTRY_ORG: "acme",
-    GANTRY_TOKEN: "fake-user",
+    CODEPLUMB_SERVER: fake.url,
+    CODEPLUMB_ORG: "acme",
+    CODEPLUMB_TOKEN: "fake-user",
   };
   paths = resolvePaths(withTeam.repo, env);
   cacheFile = teamCachePath(paths);

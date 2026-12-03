@@ -8,7 +8,7 @@ import {
   refreshDescriptionFts,
   resolvePaths,
   type TraceResult,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { MAX_RESPONSE_CHARS } from "../envelope.js";
 import { type Connected, call, connect, type Repo } from "../testkit.js";
@@ -41,9 +41,9 @@ afterEach(async () => {
 async function setup() {
   const fx = await materializeFixture("adapters");
   fixtures.push(fx);
-  const data = mkdtempSync(join(tmpdir(), "gantry-mcp-trace-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-mcp-trace-"));
   dataDirs.push(data);
-  const { resolvePaths } = await import("@gantry/core");
+  const { resolvePaths } = await import("@codeplumb/core");
   const env = { ...process.env, HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data };
   const paths = resolvePaths(fx.dir, env);
   await heal(paths);
@@ -73,7 +73,7 @@ async function setup() {
   return { withStore, ...conn };
 }
 
-describe("gantry_trace", () => {
+describe("codeplumb_trace", () => {
   it("is registered with a target and an optional direction", () => {
     expect(TOOLS).toContain(traceTool);
     expect(Object.keys(traceTool.inputSchema).sort()).toEqual(["direction", "target"]);
@@ -82,7 +82,7 @@ describe("gantry_trace", () => {
 
   it("traces the page down to its endpoints and tables, and the table up to its pages", async () => {
     const { client } = await setup();
-    const down = await call(client, "gantry_trace", { target: "/posts/$postId" });
+    const down = await call(client, "codeplumb_trace", { target: "/posts/$postId" });
     expect(down.isError).toBe(false);
     expect(down.text.length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
     const d = down.json as {
@@ -99,24 +99,24 @@ describe("gantry_trace", () => {
     ).toBeUndefined();
     expect(d.tables).toContain("table:adapters:posts");
 
-    const up = await call(client, "gantry_trace", { target: "table:posts" });
+    const up = await call(client, "codeplumb_trace", { target: "table:posts" });
     const u = up.json as { direction: string; routes: string[] };
     expect(u.direction).toBe("up");
     expect(u.routes).toEqual([ROUTE]);
-    expect((await call(client, "gantry_trace", { target: "nope" })).json.error).toBe("not_found");
+    expect((await call(client, "codeplumb_trace", { target: "nope" })).json.error).toBe("not_found");
   });
 
   it("follows a page in one repo to the handler and table in another, and back up", async () => {
     const fx = await materializeLinkingRepos();
     fixtures.push({ dir: fx.repos.web, cleanup: fx.cleanup });
-    const data = mkdtempSync(join(tmpdir(), "gantry-mcp-trace-ws-"));
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-mcp-trace-ws-"));
     dataDirs.push(data);
     const env = { ...process.env, HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data };
     await heal(resolvePaths(fx.repos.web, env));
     const conn = await connect({ dir: fx.repos.web, env } as unknown as Repo);
     conns.push(conn);
 
-    const down = await call(conn.client, "gantry_trace", { target: "/invoices/$id" });
+    const down = await call(conn.client, "codeplumb_trace", { target: "/invoices/$id" });
     expect(down.isError).toBe(false);
     const d = down.json as {
       target: string;
@@ -137,7 +137,7 @@ describe("gantry_trace", () => {
       repo: "billing",
     });
 
-    const up = await call(conn.client, "gantry_trace", { target: "table:billing:invoices" });
+    const up = await call(conn.client, "codeplumb_trace", { target: "table:billing:invoices" });
     expect((up.json as { routes: string[] }).routes).toEqual(["route:web:.:/invoices/$id"]);
   });
 
@@ -150,7 +150,7 @@ describe("gantry_trace", () => {
     let steps = 0;
     for (const target of ids) {
       for (const direction of ["down", "up"] as const) {
-        const r = await call(client, "gantry_trace", { target, direction });
+        const r = await call(client, "codeplumb_trace", { target, direction });
         expect({ target, leak: r.text.includes(MARKER) }).toEqual({ target, leak: false });
         expect(r.text.length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
         steps += ((r.json.chain as unknown[] | undefined) ?? []).length;

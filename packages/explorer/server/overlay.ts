@@ -19,7 +19,7 @@ import {
   saveView,
   setHidden,
   setLabel,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { z } from "zod";
 import { HttpError } from "./errors.js";
 import type { ApiContext, GraphNode, ViewResult } from "./types.js";

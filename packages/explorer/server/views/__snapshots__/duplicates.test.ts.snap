@@ -210,12 +210,12 @@ exports[`duplicates view > snapshot: fixture clusters 1`] = `
   },
   "skipped": [
     {
-      "message": "Run gantry embed to also find renamed copies.",
+      "message": "Run codeplumb embed to also find renamed copies.",
       "reason": "not_embedded",
       "tier": "code_vector",
     },
     {
-      "message": "Run gantry embed to also find code that does the same thing in different words.",
+      "message": "Run codeplumb embed to also find code that does the same thing in different words.",
       "reason": "no_description",
       "tier": "semantic",
     },

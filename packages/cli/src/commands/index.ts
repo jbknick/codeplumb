@@ -8,7 +8,7 @@ import {
   reattachOverlay,
   rebuildSimilarEdges,
   resetStaleStore,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import type { Command } from "commander";
 import { noteFreshIndex } from "./init.js";
 import {
@@ -41,7 +41,7 @@ export function registerIndex(program: Command): void {
       }) => {
         try {
           if (opts.layer !== "main" && opts.layer !== "working") {
-            process.stderr.write(`gantry: --layer must be "main" or "working"\n`);
+            process.stderr.write(`codeplumb: --layer must be "main" or "working"\n`);
             process.exitCode = EXIT_ERROR;
             return;
           }

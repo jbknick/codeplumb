@@ -26,7 +26,7 @@ afterEach(async () => {
 async function setup(): Promise<Store> {
   const mr = await materializeMultirepo();
   cleanups.push(() => mr.cleanup());
-  const data = mkdtempSync(join(tmpdir(), "gantry-advice-mr-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-advice-mr-"));
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
   const web = resolvePaths(mr.repos.web, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(web, { layer: "main" });

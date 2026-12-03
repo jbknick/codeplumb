@@ -7,10 +7,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { packProtocol } from "./pack.js";
 
 // Offline install check for the protocol tarball: build packages/protocol into a scratch copy of the repository, pack it,
-// extract it into <temp>/node_modules/@gantry/protocol beside a symlink to this repository's installed zod, and import it
+// extract it into <temp>/node_modules/@codeplumb/protocol beside a symlink to this repository's installed zod, and import it
 // the way a consumer does. No npm registry is used.
 const REPO = join(import.meta.dirname, "..");
-const scratch = mkdtempSync(join(tmpdir(), "gantry-protocol-install-"));
+const scratch = mkdtempSync(join(tmpdir(), "codeplumb-protocol-install-"));
 const consumer = join(scratch, "consumer");
 const node = (code: string) =>
   execFileSync(process.execPath, ["-e", code], { cwd: consumer, encoding: "utf8" }).trim();
@@ -58,7 +58,7 @@ beforeAll(() => {
     { cwd: root, stdio: "pipe" },
   );
   const { tarball } = packProtocol(root, "0.1.0");
-  const target = join(consumer, "node_modules/@gantry/protocol");
+  const target = join(consumer, "node_modules/@codeplumb/protocol");
   mkdirSync(target, { recursive: true });
   execFileSync("tar", ["-xzf", tarball, "-C", target, "--strip-components=1"]);
   const zod = dirname(
@@ -72,19 +72,23 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 describe("the protocol tarball, extracted beside zod", () => {
   it("exposes the package entry point: PROTOCOL_VERSION is 4", () => {
-    expect(node("import('@gantry/protocol').then(m => console.log(m.PROTOCOL_VERSION))")).toBe("4");
+    expect(node("import('@codeplumb/protocol').then(m => console.log(m.PROTOCOL_VERSION))")).toBe("4");
   });
 
   it("resolves the ./testing entry point", () => {
-    expect(node("import('@gantry/protocol/testing').then(m => console.log(Object.keys(m).length > 0))")).toBe(
-      "true",
-    );
+    expect(
+      node("import('@codeplumb/protocol/testing').then(m => console.log(Object.keys(m).length > 0))"),
+    ).toBe("true");
   });
 
   it("carries no test file", () => {
-    expect(existsSync(join(consumer, "node_modules/@gantry/protocol/dist/schemas.test.js"))).toBe(false);
-    expect(existsSync(join(consumer, "node_modules/@gantry/protocol/dist/stale.js"))).toBe(false);
-    expect(existsSync(join(consumer, "node_modules/@gantry/protocol/dist/testing/samples.js"))).toBe(false);
-    expect(existsSync(join(consumer, "node_modules/@gantry/protocol/dist/testing/fakeServer.js"))).toBe(true);
+    expect(existsSync(join(consumer, "node_modules/@codeplumb/protocol/dist/schemas.test.js"))).toBe(false);
+    expect(existsSync(join(consumer, "node_modules/@codeplumb/protocol/dist/stale.js"))).toBe(false);
+    expect(existsSync(join(consumer, "node_modules/@codeplumb/protocol/dist/testing/samples.js"))).toBe(
+      false,
+    );
+    expect(existsSync(join(consumer, "node_modules/@codeplumb/protocol/dist/testing/fakeServer.js"))).toBe(
+      true,
+    );
   });
 });

@@ -1,5 +1,5 @@
-import { loadConfig, reviewDiff, type Store } from "@gantry/core";
-import { buildDuplicates, type DupCluster, type DuplicatesResult } from "@gantry/explorer";
+import { loadConfig, reviewDiff, type Store } from "@codeplumb/core";
+import { buildDuplicates, type DupCluster, type DuplicatesResult } from "@codeplumb/explorer";
 import type { Command } from "commander";
 import { openFresh } from "./lookup.js";
 import { EXIT_OK, fail, writeStdout } from "./shared.js";
@@ -17,7 +17,7 @@ function resolveWorkspaces(store: Store, given: string[]): string[] {
 }
 
 /**
- * Ids of the symbols that changed between `ref`...HEAD (the diff `gantry review` computes) and in the working
+ * Ids of the symbols that changed between `ref`...HEAD (the diff `codeplumb review` computes) and in the working
  * tree (working-layer symbols that are new or whose code differs from the main layer).
  */
 async function changedSymbolIds(

@@ -7,9 +7,9 @@ import { fileURLToPath } from "node:url";
 const fixturesRoot = join(dirname(fileURLToPath(import.meta.url)), "../../../../fixtures");
 
 const FIXED = {
-  GIT_AUTHOR_NAME: "Gantry Fixture",
+  GIT_AUTHOR_NAME: "Codeplumb Fixture",
   GIT_AUTHOR_EMAIL: "fixture@example.invalid",
-  GIT_COMMITTER_NAME: "Gantry Fixture",
+  GIT_COMMITTER_NAME: "Codeplumb Fixture",
   GIT_COMMITTER_EMAIL: "fixture@example.invalid",
   GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z",
   GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z",
@@ -35,7 +35,7 @@ export async function materializeUploadFixture(
     edit?: { file: string; from: string; to: string };
   },
 ): Promise<UploadFixture> {
-  const parent = await mkdtemp(join(tmpdir(), "gantry-upload-"));
+  const parent = await mkdtemp(join(tmpdir(), "codeplumb-upload-"));
   const dir = join(parent, opts.dirName);
   await cp(join(fixturesRoot, name), dir, { recursive: true });
   const git = (args: string[]): string =>
@@ -46,7 +46,7 @@ export async function materializeUploadFixture(
       env: { ...process.env, ...FIXED },
     });
   git(["init", "-q", "-b", "main"]);
-  git(["config", "user.name", "Gantry Fixture"]);
+  git(["config", "user.name", "Codeplumb Fixture"]);
   git(["config", "user.email", "fixture@example.invalid"]);
   git(["config", "commit.gpgsign", "false"]);
   if (opts.origin !== undefined) git(["remote", "add", "origin", opts.origin]);

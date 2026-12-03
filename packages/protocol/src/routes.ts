@@ -19,20 +19,20 @@ import {
   WhoamiResponseSchema,
 } from "./schemas.js";
 
-/** The wire protocol version this package speaks. Sent as `X-Gantry-Protocol`. */
+/** The wire protocol version this package speaks. Sent as `X-Codeplumb-Protocol`. */
 export const PROTOCOL_VERSION = 4;
 
-export const HEADER_PROTOCOL = "X-Gantry-Protocol";
+export const HEADER_PROTOCOL = "X-Codeplumb-Protocol";
 /** On every response: the highest protocol version the server supports. */
-export const HEADER_PROTOCOL_MAX = "X-Gantry-Protocol-Max";
+export const HEADER_PROTOCOL_MAX = "X-Codeplumb-Protocol-Max";
 /** A user token names its organization with this header. */
-export const HEADER_ORG = "X-Gantry-Org";
+export const HEADER_ORG = "X-Codeplumb-Org";
 /** On `POST /v1/repos/:repo/uploads`: `main` or the change set id, percent-encoded (see `encodeTarget`). */
-export const HEADER_TARGET = "X-Gantry-Target";
+export const HEADER_TARGET = "X-Codeplumb-Target";
 /** On every part: the number of parts the client cut the upload into. */
-export const HEADER_PART_COUNT = "X-Gantry-Part-Count";
+export const HEADER_PART_COUNT = "X-Codeplumb-Part-Count";
 /** On the last page of a pull, when the list of change sets was cut. */
-export const HEADER_TRUNCATED = "X-Gantry-Truncated";
+export const HEADER_TRUNCATED = "X-Codeplumb-Truncated";
 
 /**
  * Maps a request field or route key to the protocol version that introduced it. A route key is its method and path,

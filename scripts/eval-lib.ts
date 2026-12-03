@@ -59,5 +59,5 @@ export function readJson<T>(path: string, schema: z.ZodType<T>, what: string): T
 export const readRepos = (path = reposPath) => readJson(path, reposSchema, "repos file").repos;
 
 /** Where clones live, outside this repository. */
-export const ossDir = () => process.env.GANTRY_OSS_DIR || join(homedir(), "Dev", "gantry-oss");
+export const ossDir = () => process.env.CODEPLUMB_OSS_DIR || join(homedir(), "Dev", "codeplumb-oss");
 export const targetDir = (r: Repo, base = ossDir()) => join(base, `${r.name}@${r.sha.slice(0, 7)}`);

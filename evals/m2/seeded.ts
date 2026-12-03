@@ -1,7 +1,7 @@
 /**
  * Seeded duplicates (issue #32, step 1). For each case in `evals/seeded-duplicates/cases.json` and its private
- * binding (existing symbol id + target file, in `$GANTRY_PRIVATE_DIR/m2/seeded-bindings.json`):
- *   1. gantry_find_similar, code form and query form, before the file exists (as an agent would call it);
+ * binding (existing symbol id + target file, in `$CODEPLUMB_PRIVATE_DIR/m2/seeded-bindings.json`):
+ *   1. codeplumb_find_similar, code form and query form, before the file exists (as an agent would call it);
  *   2. write the new code to the target file in the throwaway copy and run the real PostToolUse hook CLI;
  *   3. diagnostics for the threshold fit: the cosine between the draft's code vector (computed here, the
  *      product does not embed a draft) and the existing function's stored vector, and the query's cosine to
@@ -9,7 +9,7 @@
  * A case is FOUND when the existing function is returned by the hook or by either find_similar form; its advice
  * is CORRECT when the situation adviseReuse gives for the target file equals the expected situation.
  *
- * Usage: GANTRY_PRIVATE_DIR=... CLAUDE_PLUGIN_DATA=<data dir of the copy> pnpm tsx evals/m2/seeded.ts <copy>
+ * Usage: CODEPLUMB_PRIVATE_DIR=... CLAUDE_PLUGIN_DATA=<data dir of the copy> pnpm tsx evals/m2/seeded.ts <copy>
  * The data dir is copied first and the copy is the one written to, so the original index stays clean. The copy
  * of the repo gets the seeded files and is restored with `git checkout`/`git clean` at the end.
  */
@@ -32,7 +32,7 @@ import {
 } from "../../packages/core/src/index.js";
 import { findSimilarTool } from "../../packages/mcp/src/tools/findSimilar.js";
 import {
-  gantryRoot,
+  codeplumbRoot,
   git,
   readPrivate,
   runPostToolHook,
@@ -47,12 +47,12 @@ const repo = resolve(process.argv[2] ?? "");
 const dataSrc = process.env.CLAUDE_PLUGIN_DATA;
 if (!dataSrc) throw new Error("set CLAUDE_PLUGIN_DATA to the data dir used to index the copy");
 const cases = JSON.parse(
-  readFileSync(join(gantryRoot, "evals", "seeded-duplicates", "cases.json"), "utf8"),
+  readFileSync(join(codeplumbRoot, "evals", "seeded-duplicates", "cases.json"), "utf8"),
 ) as SeededCase[];
 const bindings = new Map(readPrivate<SeededBinding[]>("seeded-bindings.json").map((b) => [b.id, b]));
 
 assertThrowawayCopy(repo);
-const dataCopy = mkdtempSync(join(tmpdir(), "gantry-seeded-data-"));
+const dataCopy = mkdtempSync(join(tmpdir(), "codeplumb-seeded-data-"));
 cpSync(dataSrc, dataCopy, { recursive: true });
 const env = { ...process.env, CLAUDE_PLUGIN_DATA: dataCopy };
 process.env.CLAUDE_PLUGIN_DATA = dataCopy;

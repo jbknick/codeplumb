@@ -24,10 +24,10 @@ afterEach(() => {
 });
 
 function open(): { store: Store; reopen: () => Store } {
-  const dir = mkdtempSync(join(tmpdir(), "gantry-overlay-repo-"));
+  const dir = mkdtempSync(join(tmpdir(), "codeplumb-overlay-repo-"));
   dirs.push(dir);
   mkdirSync(dir, { recursive: true });
-  const path = join(dir, "gantry.db");
+  const path = join(dir, "codeplumb.db");
   const make = (): Store => {
     const s = openStore(path, { overlayPath: join(dir, "overlay.db") });
     stores.push(s);

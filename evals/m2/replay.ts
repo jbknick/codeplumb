@@ -8,7 +8,7 @@
  * checks run on the post-batch state, each finding is double-checked against disk, and the real Stop hook settles
  * the batch. Then the commit is undone (clone reset, working layer cleared).
  *
- * Per changed .ts/.tsx file (an "edit") it records, in `$GANTRY_PRIVATE_DIR/m2/replay.jsonl` (private):
+ * Per changed .ts/.tsx file (an "edit") it records, in `$CODEPLUMB_PRIVATE_DIR/m2/replay.jsonl` (private):
  *   - `cands`: every duplicate candidate of the file's changed functions at LOOSE thresholds (nearJaccard 0.75, no
  *     token gate, codeVector 0.90), with the code vector computed for the new function, the shape and token Jaccard
  *     of near candidates and whether the double-check against disk kept it (`verified`), so sweep.ts can re-apply
@@ -21,7 +21,7 @@
  *     lost too (the replay undoes the commit, so no later Stop sees it). sweep.ts drops the findings of lost edits.
  * Prints aggregate counts only.
  *
- * Usage: GANTRY_PRIVATE_DIR=... CLAUDE_PLUGIN_DATA=<data dir> pnpm tsx evals/m2/replay.ts <clone> [--commits 200]
+ * Usage: CODEPLUMB_PRIVATE_DIR=... CLAUDE_PLUGIN_DATA=<data dir> pnpm tsx evals/m2/replay.ts <clone> [--commits 200]
  * The clone must be a throwaway (checked out and cleaned repeatedly); its original HEAD is restored at the end.
  */
 
@@ -230,7 +230,7 @@ try {
 
     // 3. The real Stop hook settles the batch: the built CLI, its own process, the real budget.
     const env = { ...process.env };
-    delete env.GANTRY_POST_TOOL_BUDGET_MS;
+    delete env.CODEPLUMB_POST_TOOL_BUDGET_MS;
     const ts = Date.now();
     const stop = spawnSync("node", [cliJs, "hook", "stop"], {
       cwd: repo,

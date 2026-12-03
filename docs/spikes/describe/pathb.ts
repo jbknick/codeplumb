@@ -13,9 +13,9 @@ import { type CallRecord, here, labelledFile, loadLabelled, outDir, writeJson } 
 
 const argv = process.argv.slice(2);
 const flag = (f: string) => argv.includes(f);
-const claude = process.env.GANTRY_CLAUDE_BIN ?? process.env.CLAUDE_CODE_EXECPATH ?? "claude";
+const claude = process.env.CODEPLUMB_CLAUDE_BIN ?? process.env.CLAUDE_CODE_EXECPATH ?? "claude";
 const pbDir = join(outDir, "path-b");
-const SERVER = "gantrystub";
+const SERVER = "codeplumbstub";
 const TOOLS = [`mcp__${SERVER}__claim_batch`, `mcp__${SERVER}__submit`];
 
 const LOOP = `
@@ -34,7 +34,7 @@ export function agentFile(): string {
   );
   return `---
 name: describer
-description: Describes batches of function fact sheets claimed from the Gantry queue. Use to drain the description queue.
+description: Describes batches of function fact sheets claimed from the Codeplumb queue. Use to drain the description queue.
 model: haiku
 effort: low
 maxTurns: 60
@@ -127,7 +127,7 @@ export function finalize(
 }
 
 async function headless(): Promise<void> {
-  const scratch = mkdtempSync(join(tmpdir(), "gantry-pathb-"));
+  const scratch = mkdtempSync(join(tmpdir(), "codeplumb-pathb-"));
   mkdirSync(join(scratch, ".claude", "agents"), { recursive: true });
   writeFileSync(join(scratch, ".claude", "agents", "describer.md"), agentFile());
   const stub = join(here, "mcp-stub.mjs");
@@ -170,7 +170,7 @@ async function headless(): Promise<void> {
     "--max-budget-usd",
     "5",
   ];
-  const env: NodeJS.ProcessEnv = { ...process.env, GANTRY_WORKER: "1" };
+  const env: NodeJS.ProcessEnv = { ...process.env, CODEPLUMB_WORKER: "1" };
   delete env.CLAUDE_CODE_EFFORT_LEVEL;
   const r = await run(args, scratch, env, 20 * 60_000);
   console.log(`claude exited; wall ${(r.wallMs / 1000).toFixed(1)} s${r.timedOut ? " (TIMED OUT)" : ""}`);

@@ -10,7 +10,7 @@ describe("supports", () => {
 
   it("is at version 4, lists the lookup route as introduced by 2, session change sets by 3 and collisions by 4", () => {
     expect(PROTOCOL_VERSION).toBe(4);
-    expect(HEADER_PROTOCOL).toBe("X-Gantry-Protocol");
+    expect(HEADER_PROTOCOL).toBe("X-Codeplumb-Protocol");
     expect(FIELD_SINCE).toEqual({
       "POST /v1/descriptions/lookup": 2,
       session_change_sets: 3,

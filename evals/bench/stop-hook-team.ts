@@ -94,7 +94,7 @@ function stopHook(cli: string, cwd: string, env: NodeJS.ProcessEnv, session: str
 }
 
 const bundle = await bundlePlugin(["cli"]);
-const data = mkdtempSync(join(tmpdir(), "gantry-stop-team-bench-"));
+const data = mkdtempSync(join(tmpdir(), "codeplumb-stop-team-bench-"));
 const fx = await materializeFixture("pnpm-turbo");
 try {
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data };

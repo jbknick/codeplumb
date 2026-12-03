@@ -21,7 +21,7 @@ export interface WorkspaceInfo {
   repos: { name: string; root: string }[];
 }
 
-export interface GantryPaths {
+export interface CodeplumbPaths {
   /** The work tree root of the repo the command runs in (the other repos of a workspace are in `workspace.repos`). */
   root: string;
   /** The repo name carried in every stable id (`repoName`, spec section 6); the same on every machine. */
@@ -92,7 +92,7 @@ export function resolvePaths(
   cwd: string,
   env: NodeJS.ProcessEnv = process.env,
   opts: ResolveOptions = {},
-): GantryPaths {
+): CodeplumbPaths {
   const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
     cwd,
     encoding: "utf8",
@@ -104,8 +104,8 @@ export function resolvePaths(
   const root = fs.realpathSync(top);
   const worktreeHash = createHash("sha256").update(root).digest("hex").slice(0, 16);
   const home = env.HOME || os.homedir();
-  const gantryHome = path.join(home, ".gantry");
-  const terminalBase = path.join(gantryHome, "data");
+  const codeplumbHome = path.join(home, ".codeplumb");
+  const terminalBase = path.join(codeplumbHome, "data");
   const pluginBase =
     env.CLAUDE_PLUGIN_DATA ||
     (env.CLAUDE_PLUGIN_ROOT ? pluginDataFromRoot(env.CLAUDE_PLUGIN_ROOT) : undefined);
@@ -135,13 +135,13 @@ export function resolvePaths(
     workspace,
     worktreeHash,
     dataDir,
-    dbPath: path.join(dataDir, "gantry.db"),
+    dbPath: path.join(dataDir, "codeplumb.db"),
     overlayPath: path.join(dataDir, "overlay.db"),
     configPath: path.join(dataDir, "config.json"),
     catalogDir: path.join(dataDir, "catalog"),
     logsDir: path.join(dataDir, "logs"),
-    globalConfigPath: path.join(gantryHome, "config.json"),
-    shimPath: path.join(gantryHome, "bin", "gantry"),
+    globalConfigPath: path.join(codeplumbHome, "config.json"),
+    shimPath: path.join(codeplumbHome, "bin", "codeplumb"),
   };
 }
 
@@ -149,7 +149,7 @@ export function resolvePaths(
  * The paths of another repo of the same workspace: the same data dir, with that repo's root, name and worktree hash.
  * Throws when the workspace does not list `repo`.
  */
-export function pathsForRepo(paths: GantryPaths, repo: string): GantryPaths {
+export function pathsForRepo(paths: CodeplumbPaths, repo: string): CodeplumbPaths {
   if (repo === paths.repo) return paths;
   const member = paths.workspace.repos.find((r) => r.name === repo);
   if (!member) throw new Error(`the workspace has no repo named ${repo}`);
@@ -162,7 +162,7 @@ export function pathsForRepo(paths: GantryPaths, repo: string): GantryPaths {
 }
 
 /** The repo of the workspace whose work tree holds `file` (an absolute path, or one relative to `paths.root`). */
-export function repoOfPath(paths: GantryPaths, file: string): GantryPaths | undefined {
+export function repoOfPath(paths: CodeplumbPaths, file: string): CodeplumbPaths | undefined {
   let real: string;
   try {
     real = fs.realpathSync(path.isAbsolute(file) ? file : path.join(paths.root, file));
@@ -179,7 +179,7 @@ export function repoOfPath(paths: GantryPaths, file: string): GantryPaths | unde
 }
 
 /** mkdir -p the data dir and its subdirs with mode 0700. */
-export function ensureDataDir(p: GantryPaths): void {
+export function ensureDataDir(p: CodeplumbPaths): void {
   for (const dir of [p.dataDir, p.catalogDir, p.logsDir]) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     fs.chmodSync(dir, 0o700);

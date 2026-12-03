@@ -1,4 +1,4 @@
-import { langLabel, nodeInfo, pathOfFileId } from "@gantry/core";
+import { langLabel, nodeInfo, pathOfFileId } from "@codeplumb/core";
 import type { Command } from "commander";
 import { openFresh, table } from "./lookup.js";
 import { EXIT_OK, fail, writeStdout } from "./shared.js";

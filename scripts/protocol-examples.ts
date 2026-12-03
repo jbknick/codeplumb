@@ -1,5 +1,5 @@
 /**
- * Writes the example payloads of `@gantry/protocol` into `packages/protocol/examples/`:
+ * Writes the example payloads of `@codeplumb/protocol` into `packages/protocol/examples/`:
  * `pnpm exec tsx scripts/protocol-examples.ts`.
  *
  * The data is `fixtures/pnpm-turbo`, indexed in a temporary copy, with the repo named `fixture/pnpm-turbo`. The
@@ -39,7 +39,7 @@ const rename = (id: string): string => id.replace(/^([a-z]+):pnpm-turbo:/, `$1:$
 
 async function snapshot(): Promise<MainSnapshot> {
   const fx = await materializeFixture("pnpm-turbo");
-  const data = mkdtempSync(join(tmpdir(), "gantry-protocol-examples-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-protocol-examples-"));
   try {
     const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
     await indexRepo(paths, { layer: "main" });

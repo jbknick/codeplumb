@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { type FakeServer, startFakeServer } from "@gantry/protocol/testing";
+import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { GantryPaths } from "../paths/index.js";
+import type { CodeplumbPaths } from "../paths/index.js";
 import {
   cacheAgeSeconds,
   openTeamCache,
@@ -24,7 +24,7 @@ import { resetTeamProtocolCache } from "./client.js";
 
 let fake: FakeServer;
 let tmp: ReturnType<typeof tempPaths>;
-let paths: GantryPaths;
+let paths: CodeplumbPaths;
 let env: NodeJS.ProcessEnv;
 
 beforeEach(async () => {
@@ -438,7 +438,7 @@ describe("skipped", () => {
 
   it("with no token", async () => {
     const result = await pullTeamCache(paths, configFor(fake.url), {
-      env: { GANTRY_CREDENTIALS_FILE: path.join(tmp.dir, "none.json") },
+      env: { CODEPLUMB_CREDENTIALS_FILE: path.join(tmp.dir, "none.json") },
     });
     expect(result).toEqual({ status: "skipped", change_sets: 0 });
     expect(fs.existsSync(teamCachePath(paths))).toBe(false);
@@ -449,7 +449,7 @@ describe("a CI token", () => {
   it("pulls without an organization", async () => {
     seed(changeSet(1));
     const config = { team: { server: fake.url, upload: { descriptions: true, working: false } } } as never;
-    const result = await pullTeamCache(paths, config, { env: { GANTRY_TOKEN: "gct_fake" } });
+    const result = await pullTeamCache(paths, config, { env: { CODEPLUMB_TOKEN: "gct_fake" } });
     expect(result).toEqual({ status: "updated", change_sets: 1 });
     expect(metaOf("org")).toBe("");
   });

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { dismiss, findDuplicates } from "../dup/engine.js";
 import { indexRepo } from "../indexer.js";
-import { type GantryPaths, resolvePaths } from "../paths/index.js";
+import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
 import { openStore, resetStaleStore, type Store } from "./index.js";
 
 interface MaterializedFixture {
@@ -24,10 +24,10 @@ afterEach(async () => {
   for (const f of fixtures.splice(0)) await f.cleanup();
 });
 
-async function setup(): Promise<GantryPaths> {
+async function setup(): Promise<CodeplumbPaths> {
   const fx = await materializeFixture("pnpm-turbo");
   fixtures.push(fx);
-  const data = mkdtempSync(join(tmpdir(), "gantry-overlay-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-overlay-"));
   dirs.push(data);
   const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   mkdirSync(paths.dataDir, { recursive: true });
@@ -35,11 +35,11 @@ async function setup(): Promise<GantryPaths> {
 }
 
 const sha = (f: string): string => createHash("sha256").update(readFileSync(f)).digest("hex");
-const open = (paths: GantryPaths): Store =>
+const open = (paths: CodeplumbPaths): Store =>
   openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
 
 /** The rebuild of a store from another version (spec section 9): drop the version, then `resetStaleStore`. */
-function rebuild(paths: GantryPaths): void {
+function rebuild(paths: CodeplumbPaths): void {
   const s = open(paths);
   s.setMeta("schema_version", "1");
   s.close();
@@ -56,7 +56,7 @@ function slugPair(store: Store): [string, string] {
 }
 
 describe("the overlay file (overlay.db)", () => {
-  it("is created by the first openStore and holds the curation tables; gantry.db has none of them", async () => {
+  it("is created by the first openStore and holds the curation tables; codeplumb.db has none of them", async () => {
     const paths = await setup();
     expect(paths.overlayPath).toBe(join(paths.dataDir, "overlay.db"));
     const s = open(paths);

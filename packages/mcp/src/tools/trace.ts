@@ -1,4 +1,4 @@
-import { type TraceResult, trace } from "@gantry/core";
+import { type TraceResult, trace } from "@codeplumb/core";
 import { z } from "zod";
 import { MAX_RESPONSE_CHARS } from "../envelope.js";
 import { defineTool } from "../tool.js";
@@ -98,7 +98,7 @@ export function shapeTrace(r: TraceResult, budget: number = TRACE_LIMITS.budget)
 }
 
 export const traceTool = defineTool({
-  name: "gantry_trace",
+  name: "codeplumb_trace",
   description:
     "Page → API → table chain. From a route (route:<ws>:<route id>, or a route path such as /posts/$postId) it follows the page's component, what it renders, calls and hooks, the endpoints those request (oRPC procedures, Hono routes, server functions), their handlers and the database tables they read or write; from a table (table:<name>) it goes up to the endpoints and pages that use it. " +
     "Also takes an endpoint id or label (ep:..., GET /api/posts/:id, rpc posts.list), a symbol id, a file path or path:line; direction defaults to up for a table and down otherwise. " +

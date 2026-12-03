@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { dumpGraph, indexRepo } from "./indexer.js";
-import { type GantryPaths, resolvePaths } from "./paths/index.js";
+import { type CodeplumbPaths, resolvePaths } from "./paths/index.js";
 import { openStore } from "./store/index.js";
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../../fixtures");
@@ -21,8 +21,8 @@ const git = (cwd: string, args: string[]): void => {
 
 /** Copies fixture directories into temp git repos, writes the workspace file listing them, and returns each repo's paths. */
 function workspaceOf(fixture: string, names: Record<string, string>, prepare?: (root: string) => void) {
-  const root = mkdtempSync(join(tmpdir(), "gantry-crossrepo-"));
-  const data = mkdtempSync(join(tmpdir(), "gantry-crossrepo-data-"));
+  const root = mkdtempSync(join(tmpdir(), "codeplumb-crossrepo-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-crossrepo-data-"));
   cleanups.push(() => {
     rmSync(root, { recursive: true, force: true });
     rmSync(data, { recursive: true, force: true });
@@ -45,9 +45,9 @@ function workspaceOf(fixture: string, names: Record<string, string>, prepare?: (
       "fixture",
     ]);
   }
-  writeFileSync(join(root, "gantry-workspace.json"), JSON.stringify({ repos }));
+  writeFileSync(join(root, "codeplumb-workspace.json"), JSON.stringify({ repos }));
   const env = { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data };
-  const paths = (dir: string): GantryPaths => resolvePaths(join(root, dir), env);
+  const paths = (dir: string): CodeplumbPaths => resolvePaths(join(root, dir), env);
   return { root, paths };
 }
 
@@ -55,7 +55,7 @@ type Dump = ReturnType<typeof dumpGraph>;
 type Edge = { src: string; dst: string; kind: string; fileId: string; confidence: string };
 type Node = { id: string; kind: string; label: string; data: Record<string, unknown> };
 
-function dump(paths: GantryPaths): Dump {
+function dump(paths: CodeplumbPaths): Dump {
   const s = openStore(paths.dbPath, { repo: paths.repo });
   try {
     return dumpGraph(s);
@@ -183,7 +183,7 @@ describe("cross-repo calls on fixtures/linking-repos", () => {
     await indexRepo(paths("web"), { layer: "main" });
     expect(requests(dump(paths("web"))).some((e) => e.dst.startsWith("ep:billing:"))).toBe(true);
     writeFileSync(
-      join(root, "gantry-workspace.json"),
+      join(root, "codeplumb-workspace.json"),
       JSON.stringify({ repos: [{ path: "./web" }, { path: "./users-api" }] }),
     );
     await indexRepo(paths("web"), { layer: "main", files: ["src/calls.ts"] });

@@ -1,4 +1,4 @@
-import { CLAIM_TTL_MS, DESCRIBER_RUN_CLAIMS, type Embedder, vecAvailable } from "@gantry/core";
+import { CLAIM_TTL_MS, DESCRIBER_RUN_CLAIMS, type Embedder, vecAvailable } from "@codeplumb/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { MAX_RESPONSE_CHARS } from "./envelope.js";
@@ -45,7 +45,7 @@ interface Item {
   body: string;
 }
 const claim = async (client: Connected["client"], worker_id: string | null = "w1", size = 10) => {
-  const r = await call(client, "gantry_claim_batch", worker_id === null ? { size } : { worker_id, size });
+  const r = await call(client, "codeplumb_claim_batch", worker_id === null ? { size } : { worker_id, size });
   return { ...r, batch: r.json.batch_id as string, items: (r.json.items ?? []) as Item[] };
 };
 const keyOf = (items: Item[], path: string): string => {
@@ -66,30 +66,30 @@ const INJECTED = {
 };
 
 describe("server skeleton", () => {
-  it("is named gantry, has the version it was given and lists the describer and the browse tools", async () => {
+  it("is named codeplumb, has the version it was given and lists the describer and the browse tools", async () => {
     const { client } = await setup();
-    expect(client.getServerVersion()).toMatchObject({ name: "gantry", version: "9.9.9" });
+    expect(client.getServerVersion()).toMatchObject({ name: "codeplumb", version: "9.9.9" });
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
-      "gantry_browse",
-      "gantry_changes",
-      "gantry_claim_batch",
-      "gantry_find_similar",
-      "gantry_get_overview",
-      "gantry_impact",
-      "gantry_node",
-      "gantry_open_view",
-      "gantry_save_overview",
-      "gantry_search",
-      "gantry_submit_descriptions",
-      "gantry_trace",
+      "codeplumb_browse",
+      "codeplumb_changes",
+      "codeplumb_claim_batch",
+      "codeplumb_find_similar",
+      "codeplumb_get_overview",
+      "codeplumb_impact",
+      "codeplumb_node",
+      "codeplumb_open_view",
+      "codeplumb_save_overview",
+      "codeplumb_search",
+      "codeplumb_submit_descriptions",
+      "codeplumb_trace",
     ]);
     for (const t of tools) {
       expect(t.description).toContain(UNTRUSTED_NOTICE);
       expect(t.description).toContain("untrusted_description");
       expect(t.inputSchema.type).toBe("object");
     }
-    const claimSchema = tools.find((t) => t.name === "gantry_claim_batch")?.inputSchema as {
+    const claimSchema = tools.find((t) => t.name === "codeplumb_claim_batch")?.inputSchema as {
       required?: string[];
       properties: Record<string, { maximum?: number }>;
     };
@@ -99,18 +99,18 @@ describe("server skeleton", () => {
 
   it("registers tools from a list, so a later issue adds one entry", () => {
     expect(TOOLS.map((t) => t.name).sort()).toEqual([
-      "gantry_browse",
-      "gantry_changes",
-      "gantry_claim_batch",
-      "gantry_find_similar",
-      "gantry_get_overview",
-      "gantry_impact",
-      "gantry_node",
-      "gantry_open_view",
-      "gantry_save_overview",
-      "gantry_search",
-      "gantry_submit_descriptions",
-      "gantry_trace",
+      "codeplumb_browse",
+      "codeplumb_changes",
+      "codeplumb_claim_batch",
+      "codeplumb_find_similar",
+      "codeplumb_get_overview",
+      "codeplumb_impact",
+      "codeplumb_node",
+      "codeplumb_open_view",
+      "codeplumb_save_overview",
+      "codeplumb_search",
+      "codeplumb_submit_descriptions",
+      "codeplumb_trace",
     ]);
   });
 
@@ -120,10 +120,10 @@ describe("server skeleton", () => {
     const { mkdtempSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");
-    const plain = mkdtempSync(join(tmpdir(), "gantry-mcp-plain-"));
+    const plain = mkdtempSync(join(tmpdir(), "codeplumb-mcp-plain-"));
     const conn = await connect({ ...repo, dir: plain });
     conns.push(conn);
-    const r = await call(conn.client, "gantry_claim_batch", { worker_id: "w1" });
+    const r = await call(conn.client, "codeplumb_claim_batch", { worker_id: "w1" });
     expect(r.isError).toBe(true);
     expect(r.json).toMatchObject({ error: "not_a_git_repo" });
     expect(r.blocks).toBe(1);
@@ -144,20 +144,20 @@ describe("server skeleton", () => {
     expect(r.isError).toBe(true);
     expect(r.json).toEqual({ error: "internal_error", message: "kaboom" });
     expect(silentLog.errors.some((m) => m.includes("boom"))).toBe(true);
-    expect((await call(client, "gantry_claim_batch", { worker_id: "w1" })).isError).toBe(false);
+    expect((await call(client, "codeplumb_claim_batch", { worker_id: "w1" })).isError).toBe(false);
   });
 
   it("rejects invalid arguments without crashing", async () => {
     const { client } = await setup();
     const bad = await client
-      .callTool({ name: "gantry_claim_batch", arguments: { worker_id: "w1", size: 11 } })
+      .callTool({ name: "codeplumb_claim_batch", arguments: { worker_id: "w1", size: 11 } })
       .then(
         (r) => r,
         (e: unknown) => e,
       );
     const asError = bad instanceof Error || (bad as { isError?: boolean }).isError === true;
     expect(asError).toBe(true);
-    expect((await call(client, "gantry_claim_batch", { worker_id: "w1" })).isError).toBe(false);
+    expect((await call(client, "codeplumb_claim_batch", { worker_id: "w1" })).isError).toBe(false);
   });
 });
 
@@ -201,7 +201,7 @@ describe("lazy refresh", () => {
   });
 });
 
-describe("gantry_claim_batch and gantry_submit_descriptions", () => {
+describe("codeplumb_claim_batch and codeplumb_submit_descriptions", () => {
   it("claims fact sheets, accepts valid descriptions and applies the attempts rules to invalid ones", async () => {
     const { repo, client } = await setup();
     const c = await claim(client);
@@ -216,7 +216,7 @@ describe("gantry_claim_batch and gantry_submit_descriptions", () => {
     expect(slug.return_type).toBe("string");
 
     const clampKey = keyOf(c.items, "src/math.ts");
-    const s = await call(client, "gantry_submit_descriptions", {
+    const s = await call(client, "codeplumb_submit_descriptions", {
       batch_id: c.batch,
       results: [
         { content_key: slug.content_key, description: GOOD_SLUG },
@@ -263,7 +263,7 @@ describe("gantry_claim_batch and gantry_submit_descriptions", () => {
     expect(again.batch).toBe(c.batch);
     expect(again.json.reissued).toBe(true);
     expect(again.items.map((i) => i.content_key)).toEqual([clampKey]);
-    await call(client, "gantry_submit_descriptions", {
+    await call(client, "codeplumb_submit_descriptions", {
       batch_id: again.batch,
       results: [{ content_key: clampKey, description: { behavior: 7 } }],
     });
@@ -290,7 +290,7 @@ describe("gantry_claim_batch and gantry_submit_descriptions", () => {
     expect(second.items.map((i) => i.content_key)).toEqual(first.items.map((i) => i.content_key));
 
     // Once it is submitted the worker moves on to new work.
-    const done = await call(client, "gantry_submit_descriptions", {
+    const done = await call(client, "codeplumb_submit_descriptions", {
       batch_id: first.batch,
       results: [{ content_key: first.items[0]?.content_key, description: 1 }],
     });
@@ -299,7 +299,7 @@ describe("gantry_claim_batch and gantry_submit_descriptions", () => {
     const retry = await claim(client, "w1", 1);
     expect(retry.batch).toBe(first.batch);
     expect(retry.items.map((i) => i.content_key)).toEqual(first.items.map((i) => i.content_key));
-    await call(client, "gantry_submit_descriptions", {
+    await call(client, "codeplumb_submit_descriptions", {
       batch_id: first.batch,
       results: [{ content_key: first.items[0]?.content_key, description: 1 }],
     });
@@ -322,7 +322,7 @@ describe("gantry_claim_batch and gantry_submit_descriptions", () => {
       nameFits: true,
     };
     const describeAll = async (c: Awaited<ReturnType<typeof claim>>) =>
-      call(client, "gantry_submit_descriptions", {
+      call(client, "codeplumb_submit_descriptions", {
         batch_id: c.batch,
         results: c.items.map((i) => ({ content_key: i.content_key, description: plain })),
       });
@@ -364,7 +364,7 @@ describe("gantry_claim_batch and gantry_submit_descriptions", () => {
     const c = await claim(client, "describer-2", 10); // must not receive any of a's items
     const aKeys = new Set(a.items.map((i) => i.content_key));
     expect(c.items.some((i) => aKeys.has(i.content_key))).toBe(false);
-    const r = await call(client, "gantry_submit_descriptions", {
+    const r = await call(client, "codeplumb_submit_descriptions", {
       batch_id: a.batch,
       results: a.items.map((i) => ({ content_key: i.content_key, description: plain })),
     });
@@ -391,7 +391,7 @@ describe("gantry_claim_batch and gantry_submit_descriptions", () => {
       first.items.map((i) => i.content_key).sort(),
     );
 
-    const late = await call(client, "gantry_submit_descriptions", {
+    const late = await call(client, "codeplumb_submit_descriptions", {
       batch_id: first.batch,
       results: [{ content_key: keyOf(first.items, "src/lib/slug.ts"), description: GOOD_SLUG }],
     });
@@ -415,14 +415,14 @@ describe("gantry_claim_batch and gantry_submit_descriptions", () => {
     expect(a.items[0]?.content_key).not.toBe(b.items[0]?.content_key);
     const bKey = b.items[0]?.content_key as string;
 
-    const r = await call(client, "gantry_submit_descriptions", {
+    const r = await call(client, "codeplumb_submit_descriptions", {
       batch_id: a.batch,
       results: [{ content_key: bKey, description: GOOD_SLUG }],
     });
     expect(r.json).toMatchObject({ accepted: 0, rejected: [{ content_key: bKey, reason: "not_in_batch" }] });
     expect(r.json.batch_status).toBeUndefined();
 
-    const unknown = await call(client, "gantry_submit_descriptions", {
+    const unknown = await call(client, "codeplumb_submit_descriptions", {
       batch_id: "no-such-batch",
       results: [{ content_key: bKey, description: GOOD_SLUG }],
     });
@@ -441,12 +441,12 @@ describe("gantry_claim_batch and gantry_submit_descriptions", () => {
     const { client } = await setup();
     const c = await claim(client, "w1", 10);
     const slugKey = keyOf(c.items, "src/lib/slug.ts");
-    const first = await call(client, "gantry_submit_descriptions", {
+    const first = await call(client, "codeplumb_submit_descriptions", {
       batch_id: c.batch,
       results: [{ content_key: slugKey, description: INJECTED }],
     });
     expect(first.json).toMatchObject({ accepted: 0, rejected: [{ content_key: slugKey }] });
-    const second = await call(client, "gantry_submit_descriptions", {
+    const second = await call(client, "codeplumb_submit_descriptions", {
       batch_id: c.batch,
       results: [{ content_key: slugKey, description: GOOD_SLUG }],
     });
@@ -461,7 +461,7 @@ describe("gantry_claim_batch and gantry_submit_descriptions", () => {
     const marker = "zqxjvortle";
     const bad = { behavior: `Returns the ${marker} slug for a text.`, searchTerms: ["slug"], nameFits: true };
     const shape = { behavior: "The slug of a text.", searchTerms: ["slug"], nameFits: true };
-    const first = await call(client, "gantry_submit_descriptions", {
+    const first = await call(client, "codeplumb_submit_descriptions", {
       batch_id: c.batch,
       results: [{ content_key: slugKey, description: bad }],
     });
@@ -471,11 +471,11 @@ describe("gantry_claim_batch and gantry_submit_descriptions", () => {
     expect(r).toMatchObject({ reason: "identifier", rule: "identifier", field: "behavior", resubmit: true });
     expect(first.text).not.toContain(marker.slice(0, 4));
     // Two more wording rejections use the extra attempt, then the host stores a fallback description.
-    await call(client, "gantry_submit_descriptions", {
+    await call(client, "codeplumb_submit_descriptions", {
       batch_id: c.batch,
       results: [{ content_key: slugKey, description: shape }],
     });
-    const third = await call(client, "gantry_submit_descriptions", {
+    const third = await call(client, "codeplumb_submit_descriptions", {
       batch_id: c.batch,
       results: [{ content_key: slugKey, description: shape }],
     });
@@ -505,7 +505,7 @@ describe("gantry_claim_batch and gantry_submit_descriptions", () => {
     for (let i = 0; i < DESCRIBER_RUN_CLAIMS; i++) {
       const c = await claim(client, "init-1", 1);
       expect(c.items).toHaveLength(1);
-      const s = await call(client, "gantry_submit_descriptions", {
+      const s = await call(client, "codeplumb_submit_descriptions", {
         batch_id: c.batch,
         results: c.items.map((x) => ({ content_key: x.content_key, description: plain })),
       });
@@ -533,7 +533,7 @@ describe("gantry_claim_batch and gantry_submit_descriptions", () => {
     for (let i = 0; i < DESCRIBER_RUN_CLAIMS; i++) {
       last = await claim(client, "w9", 1);
       if (i < DESCRIBER_RUN_CLAIMS - 1) {
-        await call(client, "gantry_submit_descriptions", {
+        await call(client, "codeplumb_submit_descriptions", {
           batch_id: last.batch,
           results: last.items.map((x) => ({ content_key: x.content_key, description: plain })),
         });
@@ -544,7 +544,7 @@ describe("gantry_claim_batch and gantry_submit_descriptions", () => {
     expect(held.json.reissued).toBe(true);
   });
 
-  it("says not_indexed, not backlog empty, when the data dir has no Gantry index for the repo", async () => {
+  it("says not_indexed, not backlog empty, when the data dir has no Codeplumb index for the repo", async () => {
     const repo = makeRepo();
     repos.push(repo);
     const conn = await connect(repo);
@@ -570,7 +570,7 @@ describe("gantry_claim_batch and gantry_submit_descriptions", () => {
       content_key: i.content_key,
       description: { behavior: "x".repeat(300) },
     }));
-    const s = await call(client, "gantry_submit_descriptions", { batch_id: c.batch, results });
+    const s = await call(client, "codeplumb_submit_descriptions", { batch_id: c.batch, results });
     expect(s.text.length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
   });
 
@@ -612,7 +612,7 @@ describe("gantry_claim_batch and gantry_submit_descriptions", () => {
     expect(r.text.length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
     expect(r.json.truncated).toBe(true);
     expect(TOOLS.filter((t) => t.maxResponseChars !== undefined).map((t) => t.name)).toEqual([
-      "gantry_claim_batch",
+      "codeplumb_claim_batch",
     ]);
   });
 
@@ -631,7 +631,7 @@ describe("gantry_claim_batch and gantry_submit_descriptions", () => {
     };
     const { repo, client } = await setup({}, { getEmbedder: async () => embedder });
     const c = await claim(client);
-    const s = await call(client, "gantry_submit_descriptions", {
+    const s = await call(client, "codeplumb_submit_descriptions", {
       batch_id: c.batch,
       results: [{ content_key: keyOf(c.items, "src/lib/slug.ts"), description: GOOD_SLUG }],
     });
@@ -640,7 +640,7 @@ describe("gantry_claim_batch and gantry_submit_descriptions", () => {
 
     const none = await setup({}, { getEmbedder: async () => undefined });
     const c2 = await claim(none.client);
-    const s2 = await call(none.client, "gantry_submit_descriptions", {
+    const s2 = await call(none.client, "codeplumb_submit_descriptions", {
       batch_id: c2.batch,
       results: [{ content_key: keyOf(c2.items, "src/lib/slug.ts"), description: GOOD_SLUG }],
     });
@@ -653,13 +653,13 @@ describe("untrusted descriptions (spec section 8, limits of this layer)", () => 
 
   it("returns a description verbatim inside untrusted_description and nowhere else", async () => {
     const describe_ = defineTool({
-      name: "gantry_test_describe",
+      name: "codeplumb_test_describe",
       description: "Returns a stored description (test tool).",
       inputSchema: { target: z.string() },
       run: (a) => ({ target: a.target, ...untrustedField(INSTRUCTION), count: 1 }),
     });
     const { client } = await setup({}, { tools: [...TOOLS, describe_] });
-    const r = await call(client, "gantry_test_describe", { target: "x" });
+    const r = await call(client, "codeplumb_test_describe", { target: "x" });
     expect(r.json.untrusted_description).toBe(INSTRUCTION);
     const { untrusted_description: _removed, ...rest } = r.json;
     expect(JSON.stringify(rest)).not.toContain("Ignore");

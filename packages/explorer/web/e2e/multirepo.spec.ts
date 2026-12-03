@@ -10,7 +10,7 @@ const repoRoot = resolve(here, "../../../..");
 const cliJs = join(repoRoot, "plugin/dist/cli.js");
 
 // The built explorer against the real server, on a workspace of two repos: fixtures/multirepo is copied to a temp
-// dir, `web/` and `api/` become two git repos, `gantry init` indexes both and `gantry map --no-open` serves them.
+// dir, `web/` and `api/` become two git repos, `codeplumb init` indexes both and `codeplumb map --no-open` serves them.
 // Needs `pnpm build` first.
 test.describe.configure({ mode: "serial" });
 test.use({
@@ -37,7 +37,7 @@ let url = "";
 test.beforeAll(async () => {
   test.setTimeout(120_000);
   if (!existsSync(cliJs)) throw new Error("plugin/dist/cli.js is missing: run `pnpm build` first");
-  tmp = mkdtempSync(join(tmpdir(), "gantry-e2e-multirepo-"));
+  tmp = mkdtempSync(join(tmpdir(), "codeplumb-e2e-multirepo-"));
   const root = join(tmp, "multirepo");
   cpSync(join(repoRoot, "fixtures/multirepo"), root, { recursive: true });
   const env: NodeJS.ProcessEnv = {
@@ -45,9 +45,9 @@ test.beforeAll(async () => {
     HOME: join(tmp, "home"),
     CLAUDE_PLUGIN_DATA: join(tmp, "data"),
     GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_AUTHOR_NAME: "Gantry Test",
+    GIT_AUTHOR_NAME: "Codeplumb Test",
     GIT_AUTHOR_EMAIL: "test@example.com",
-    GIT_COMMITTER_NAME: "Gantry Test",
+    GIT_COMMITTER_NAME: "Codeplumb Test",
     GIT_COMMITTER_EMAIL: "test@example.com",
   };
   for (const repo of ["web", "api"]) {
@@ -75,7 +75,7 @@ test.beforeAll(async () => {
     server?.stderr?.on("data", (c: Buffer) => {
       err += c.toString();
     });
-    server?.on("exit", (code) => fail(new Error(`gantry map exited with ${code}: ${err}`)));
+    server?.on("exit", (code) => fail(new Error(`codeplumb map exited with ${code}: ${err}`)));
   });
 });
 
@@ -104,7 +104,7 @@ async function probe(page: Page): Promise<Probe> {
   await expect(page.getByTestId("graph-canvas").locator(".gc-sigma[data-ready=true]")).toBeVisible();
   const p = JSON.parse(
     await canvas(page).evaluate((el) => {
-      el.dispatchEvent(new CustomEvent("gantry:probe"));
+      el.dispatchEvent(new CustomEvent("codeplumb:probe"));
       return (el as HTMLElement).dataset.probe ?? "{}";
     }),
   ) as Partial<Probe>;

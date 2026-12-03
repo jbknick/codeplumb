@@ -53,7 +53,7 @@ export function matchText(runner: RegexRunner, rule: TextRuleLike, text: string)
   };
 }
 
-/** The reason a run did not finish, as the text of `gantry recipe check` and of the skip note. */
+/** The reason a run did not finish, as the text of `codeplumb recipe check` and of the skip note. */
 export const runFailure = (r: Extract<TextRun, { ok: false }>, runner: RegexRunner): string =>
   r.reason === "invalid" ? `invalid regex: ${r.error ?? ""}` : `regex exceeded ${runner.jobBudgetMs} ms`;
 

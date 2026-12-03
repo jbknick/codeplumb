@@ -11,7 +11,7 @@
  *   views        views 1-5 on <repo>: load time to first render, layout time, fps while panning (pan-seconds each)
  *   perf30k      the synthetic 30,000-function graph (packages/explorer/web/src/canvas/synthetic.ts, served by the mock API)
  *   determinism  two fresh data dirs, layout hashes of the project map, pages and slices
- *   deeplinks    `gantry_open_view` for every view with a focus; the inspector must show that node
+ *   deeplinks    `codeplumb_open_view` for every view with a focus; the inspector must show that node
  *   security     a page on a second origin requests /api/view/project-map: 403
  * Output: aggregate numbers only (counts, ms, fps, yes/no) on stdout. With --out, the same JSON plus screenshots go
  * to <out>/ (keep that directory outside any public repo). Nothing printed names a path, a file or a symbol of <repo>.
@@ -58,7 +58,7 @@ const glArgs =
     ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]
     : ["--use-angle=metal", "--ignore-gpu-blocklist"];
 
-const scratch = mkdtempSync(join(tmpdir(), "gantry-m3-"));
+const scratch = mkdtempSync(join(tmpdir(), "codeplumb-m3-"));
 const insideDir = (child: string, parent: string) => {
   const r = relative(resolve(parent), resolve(child));
   return r === "" || (!r.startsWith("..") && !r.startsWith("/"));
@@ -111,9 +111,9 @@ function prepareRepo(): { repo: string; isFixture: boolean } {
   const env = {
     ...process.env,
     GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_AUTHOR_NAME: "Gantry Test",
+    GIT_AUTHOR_NAME: "Codeplumb Test",
     GIT_AUTHOR_EMAIL: "test@example.com",
-    GIT_COMMITTER_NAME: "Gantry Test",
+    GIT_COMMITTER_NAME: "Codeplumb Test",
     GIT_COMMITTER_EMAIL: "test@example.com",
   };
   for (const a of [
@@ -141,7 +141,7 @@ interface Explorer {
   stop(): void;
 }
 
-/** Fresh data dir -> `gantry init` -> the explorer started through `gantry_open_view`'s own logic. */
+/** Fresh data dir -> `codeplumb init` -> the explorer started through `codeplumb_open_view`'s own logic. */
 async function startExplorer(
   repo: string,
   label: string,
@@ -151,7 +151,7 @@ async function startExplorer(
   const env = dataEnv(dataDir);
   const t0 = Date.now();
   const init = spawnSync("node", [cli, "init"], { cwd: repo, env, encoding: "utf8", maxBuffer: 64 << 20 });
-  if (init.status !== 0) throw new Error("gantry init failed");
+  if (init.status !== 0) throw new Error("codeplumb init failed");
   const initMs = Date.now() - t0;
   const stopLater = registerExplorerStop(repo, env);
   const url = await openUrl(repo, env, { view: "project-map" });
@@ -180,7 +180,7 @@ function registerExplorerStop(repo: string, env: NodeJS.ProcessEnv): () => void 
   return stop;
 }
 
-/** The `gantry_open_view` tool's own code path (starts or reuses the explorer, builds the tokenised URL). */
+/** The `codeplumb_open_view` tool's own code path (starts or reuses the explorer, builds the tokenised URL). */
 async function openUrl(
   repo: string,
   env: NodeJS.ProcessEnv,
@@ -189,7 +189,7 @@ async function openUrl(
   const paths = resolvePaths(repo, env);
   // biome-ignore lint/suspicious/noExplicitAny: the tool context is only partly needed here
   const r = (await openViewTool.run(args, { paths, env } as any)) as { url?: string; error?: string };
-  if (!r.url) throw new Error(`gantry_open_view: ${r.error ?? "no url"}`);
+  if (!r.url) throw new Error(`codeplumb_open_view: ${r.error ?? "no url"}`);
   return r.url;
 }
 
@@ -348,7 +348,7 @@ async function newPage(browser: Page, origin: string, token?: string) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "light" });
   await ctx.addInitScript(() => {
     try {
-      localStorage.setItem("gantry.debug", "1"); // shows the layout strategy and timing chip
+      localStorage.setItem("codeplumb.debug", "1"); // shows the layout strategy and timing chip
     } catch {
       // ignore
     }
@@ -552,7 +552,7 @@ async function layoutHash(page: Page, view: string): Promise<{ hash: string; nod
     ] as (HTMLElement | null)[];
     for (const el of cands) {
       if (!el) continue;
-      el.dispatchEvent(new CustomEvent("gantry:probe"));
+      el.dispatchEvent(new CustomEvent("codeplumb:probe"));
       if (el.dataset.probe) return el.dataset.probe;
     }
     return "";
@@ -609,7 +609,7 @@ async function stepDeepLinks(repo: string) {
   mkdirSync(dataDir, { recursive: true });
   const env = dataEnv(dataDir);
   const init = spawnSync("node", [cli, "init"], { cwd: repo, env, encoding: "utf8", maxBuffer: 64 << 20 });
-  if (init.status !== 0) throw new Error("gantry init failed");
+  if (init.status !== 0) throw new Error("codeplumb init failed");
   const stopExplorer = registerExplorerStop(repo, env);
   const t0 = Date.now();
   const first = await openUrl(repo, env, { view: "project-map" }); // starts the explorer through the tool
@@ -804,7 +804,7 @@ async function main() {
     const ex = await startExplorer(repo, "views");
     const meta = (await (
       await fetch(`${ex.origin}/api/meta`, {
-        headers: { "x-gantry-token": new URL(ex.url).searchParams.get("t") as string },
+        headers: { "x-codeplumb-token": new URL(ex.url).searchParams.get("t") as string },
       })
     ).json()) as { counts: Record<string, number> };
     const est = spawnSync("node", [cli, "init", "--estimate"], { cwd: repo, env: ex.env, encoding: "utf8" });

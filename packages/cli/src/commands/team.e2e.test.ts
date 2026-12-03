@@ -15,9 +15,9 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolvePaths } from "@gantry/core";
-import { PROTOCOL_VERSION } from "@gantry/protocol";
-import { type FakeServer, startFakeServer } from "@gantry/protocol/testing";
+import { resolvePaths } from "@codeplumb/core";
+import { PROTOCOL_VERSION } from "@codeplumb/protocol";
+import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { build } from "tsup";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -39,7 +39,7 @@ let cli: string;
 
 // The same bundle the other command tests run: the real CLI entry, built from source.
 beforeAll(async () => {
-  bundleDir = mkdtempSync(join(tmpdir(), "gantry-team-bundle-"));
+  bundleDir = mkdtempSync(join(tmpdir(), "codeplumb-team-bundle-"));
   mkdirSync(join(bundleDir, ".claude-plugin"));
   copyFileSync(
     join(repoRoot, "plugin/.claude-plugin/plugin.json"),
@@ -62,8 +62,8 @@ beforeAll(async () => {
     ],
     esbuildOptions(o) {
       o.alias = {
-        "@gantry/core": join(repoRoot, "packages/core/src/index.ts"),
-        "@gantry/protocol": join(repoRoot, "packages/protocol/src/index.ts"),
+        "@codeplumb/core": join(repoRoot, "packages/core/src/index.ts"),
+        "@codeplumb/protocol": join(repoRoot, "packages/protocol/src/index.ts"),
       };
     },
     silent: true,
@@ -94,7 +94,7 @@ async function recordingProxy(
       seen.push({
         method: req.method ?? "",
         path: req.url ?? "",
-        org: h["x-gantry-org"] as string | undefined,
+        org: h["x-codeplumb-org"] as string | undefined,
         authorization: h.authorization,
       });
       const body = Buffer.concat(chunks);
@@ -137,17 +137,17 @@ function baseEnv(extra: Record<string, string> = {}): Record<string, string> {
     ...(process.env as Record<string, string>),
     HOME: home,
     CLAUDE_PLUGIN_DATA: pluginData,
-    GANTRY_CREDENTIALS_FILE: credentials,
-    GANTRY_DEVICE_POLL_MS: "30",
-    GANTRY_SERVER: "",
-    GANTRY_ORG: "",
-    GANTRY_TOKEN: "",
+    CODEPLUMB_CREDENTIALS_FILE: credentials,
+    CODEPLUMB_DEVICE_POLL_MS: "30",
+    CODEPLUMB_SERVER: "",
+    CODEPLUMB_ORG: "",
+    CODEPLUMB_TOKEN: "",
     ...extra,
   };
 }
 
 /** Runs the built CLI in the fixture repo. `onOut` sees stdout as it arrives (login prints its code, then waits). */
-function gantry(
+function codeplumb(
   args: string[],
   extraEnv: Record<string, string> = {},
   onOut?: (text: string) => void,
@@ -173,7 +173,7 @@ function gantry(
 /** `login`, approving the code as soon as it is printed. */
 function login(extraArgs: string[] = [], extraEnv: Record<string, string> = {}): Promise<Run> {
   let approved = false;
-  return gantry(["team", "login", ...extraArgs], extraEnv, (text) => {
+  return codeplumb(["team", "login", ...extraArgs], extraEnv, (text) => {
     const m = /([0-9A-F]{4})-([0-9A-F]{4})/.exec(text);
     if (m && !approved) {
       approved = fake.state.approveDevice(`${m[1]}${m[2]}`);
@@ -185,9 +185,9 @@ const mode = (p: string): number => statSync(p).mode & 0o777;
 
 beforeEach(async () => {
   fx = await materializeFixture("single-pkg");
-  home = mkdtempSync(join(tmpdir(), "gantry-team-home-"));
-  pluginData = mkdtempSync(join(tmpdir(), "gantry-team-data-"));
-  credentials = join(home, "dot-gantry", "credentials.json");
+  home = mkdtempSync(join(tmpdir(), "codeplumb-team-home-"));
+  pluginData = mkdtempSync(join(tmpdir(), "codeplumb-team-data-"));
+  credentials = join(home, "dot-codeplumb", "credentials.json");
   repoName = resolvePaths(fx.dir, { HOME: home, CLAUDE_PLUGIN_DATA: pluginData }).repo;
   fake = await startFakeServer({ tokens: ["gct_fake", USER_TOKEN], repo: repoName });
   proxy = await recordingProxy(fake.url);
@@ -201,14 +201,14 @@ afterEach(async () => {
   rmSync(pluginData, { recursive: true, force: true });
 });
 
-describe("gantry team, built, against the fake server", () => {
+describe("codeplumb team, built, against the fake server", () => {
   it("links, signs in, reports the connection and signs out", async () => {
     const server = proxy.url;
     const configFile = resolvePaths(fx.dir, { HOME: home, CLAUDE_PLUGIN_DATA: pluginData }).configPath;
 
-    const linked = await gantry(["team", "link", "--server", server, "--org", "acme"]);
+    const linked = await codeplumb(["team", "link", "--server", server, "--org", "acme"]);
     expect(linked.code).toBe(0);
-    expect(linked.out).toBe(`Linked ${repoName} to acme on ${server}. Run gantry team login.\n`);
+    expect(linked.out).toBe(`Linked ${repoName} to acme on ${server}. Run codeplumb team login.\n`);
     expect(JSON.parse(readFileSync(configFile, "utf8"))).toEqual({ team: { server, org: "acme" } });
     expect(existsSync(credentials)).toBe(false);
 
@@ -225,7 +225,7 @@ describe("gantry team, built, against the fake server", () => {
       user: "octo-dev",
     });
 
-    const status = await gantry(["team", "status", "--json"]);
+    const status = await codeplumb(["team", "status", "--json"]);
     expect(status.code).toBe(0);
     expect(JSON.parse(status.out)).toEqual({
       server,
@@ -238,14 +238,14 @@ describe("gantry team, built, against the fake server", () => {
     });
     expect(proxy.seen.filter((s) => s.path.startsWith("/v1/whoami?")).map((s) => s.org)).toContain("acme");
 
-    const linkedAgain = await gantry(["team", "link", "--server", server, "--org", "acme"]);
+    const linkedAgain = await codeplumb(["team", "link", "--server", server, "--org", "acme"]);
     expect(linkedAgain.out).toBe(`Linked ${repoName} to acme on ${server}.\n`);
 
-    const out = await gantry(["team", "logout"]);
+    const out = await codeplumb(["team", "logout"]);
     expect(out.code).toBe(0);
     expect(readFileSync(credentials, "utf8")).not.toContain(USER_TOKEN);
     expect(mode(credentials)).toBe(0o600);
-    const after = await gantry(["team", "status", "--json"]);
+    const after = await codeplumb(["team", "status", "--json"]);
     expect(after.code).toBe(1);
     expect(JSON.parse(after.out)).toMatchObject({ user: null, reachable: true });
 
@@ -266,8 +266,8 @@ describe("gantry team, built, against the fake server", () => {
   });
 
   it("works from three environment variables alone and writes nothing", async () => {
-    const env = { GANTRY_SERVER: proxy.url, GANTRY_ORG: "acme", GANTRY_TOKEN: USER_TOKEN };
-    const status = await gantry(["team", "status", "--json"], env);
+    const env = { CODEPLUMB_SERVER: proxy.url, CODEPLUMB_ORG: "acme", CODEPLUMB_TOKEN: USER_TOKEN };
+    const status = await codeplumb(["team", "status", "--json"], env);
     expect(status.code).toBe(0);
     expect(status.out).toBe(
       `${JSON.stringify({ server: proxy.url, org: "acme", user: "octo-dev", repo: repoName, reachable: true, protocol: PROTOCOL_VERSION, cache: { change_sets: 0, pulled_at: null, age_s: null, last_error: null } })}\n`,
@@ -305,9 +305,9 @@ describe("gantry team, built, against the fake server", () => {
         links: [],
       });
     }
-    const env = { GANTRY_SERVER: fake.url, GANTRY_ORG: "acme", GANTRY_TOKEN: USER_TOKEN };
+    const env = { CODEPLUMB_SERVER: fake.url, CODEPLUMB_ORG: "acme", CODEPLUMB_TOKEN: USER_TOKEN };
 
-    const before = await gantry(["team", "status", "--json"], env);
+    const before = await codeplumb(["team", "status", "--json"], env);
     expect(JSON.parse(before.out).cache).toEqual({
       change_sets: 0,
       pulled_at: null,
@@ -315,18 +315,18 @@ describe("gantry team, built, against the fake server", () => {
       last_error: null,
     });
 
-    const pulled = await gantry(["team", "status", "--pull"], env);
+    const pulled = await codeplumb(["team", "status", "--pull"], env);
     expect(pulled.code).toBe(0);
     expect(pulled.out).toMatch(/\ncache: {5}2 open changes, pulled \d+ s ago\n$/);
 
     // without --pull, status reads the file and asks the server nothing about team state
-    const read = await gantry(["team", "status", "--json"], env);
+    const read = await codeplumb(["team", "status", "--json"], env);
     expect(JSON.parse(read.out).cache).toMatchObject({ change_sets: 2, last_error: null });
     const pulledAt = JSON.parse(read.out).cache.pulled_at as string;
 
     const url = fake.url;
     await fake.close();
-    const down = await gantry(["team", "status", "--pull", "--json"], { ...env, GANTRY_SERVER: url });
+    const down = await codeplumb(["team", "status", "--pull", "--json"], { ...env, CODEPLUMB_SERVER: url });
     expect(down.code).toBe(1);
     const cache = JSON.parse(down.out).cache as {
       change_sets: number;

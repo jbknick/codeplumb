@@ -1,12 +1,12 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  CodeplumbError,
   cacheAgeSeconds,
   collisions,
   defaultViewId,
   fileIdOfSymId,
   fullChangeSets,
-  GantryError,
   isFileId,
   isSymId,
   mergedGroups,
@@ -27,7 +27,7 @@ import {
   unpublishGroup,
   unpublishView,
   untrustedText,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { HttpError } from "./errors.js";
 import type { ApiContext, TeamChangeSet, TeamLayerResponse, TeamViewsResponse } from "./types.js";
 
@@ -283,7 +283,7 @@ export function isTeamPublish(method: string, pathname: string): boolean {
 }
 
 /** The status a team server's refusal is shown with: 403 and 404 as the server said, anything else 502. */
-function refusal(err: GantryError): HttpError {
+function refusal(err: CodeplumbError): HttpError {
   const status = err.code === "team_forbidden" ? 403 : err.answer?.status === 404 ? 404 : 502;
   return new HttpError(status, err.message);
 }
@@ -311,7 +311,7 @@ export async function teamPublish(
   try {
     const client = teamClient(ctx.paths, ctx.config);
     if (!client.hasToken || client.org === undefined)
-      throw new HttpError(502, "Not linked to a team: run gantry team login, then gantry team link.");
+      throw new HttpError(502, "Not linked to a team: run codeplumb team login, then codeplumb team link.");
     const repo = ctx.paths.repo;
     const refresh = () => pullTeamCache(ctx.paths, ctx.config);
     if (method === "POST") {
@@ -334,7 +334,7 @@ export async function teamPublish(
     if (!deleted) throw new HttpError(404, `The team has no ${kind} ${id}.`);
     return { published: false };
   } catch (err) {
-    if (err instanceof GantryError) throw refusal(err);
+    if (err instanceof CodeplumbError) throw refusal(err);
     throw err;
   }
 }

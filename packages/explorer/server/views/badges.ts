@@ -1,4 +1,4 @@
-import { contentKey, FUNCTION_LIKE_KINDS, type Store, type SymbolRecord } from "@gantry/core";
+import { contentKey, FUNCTION_LIKE_KINDS, type Store, type SymbolRecord } from "@codeplumb/core";
 
 /** M2 badge names, in the order they appear on a node. */
 export const M2_BADGES = ["dup", "undescribed", "misleading"] as const;

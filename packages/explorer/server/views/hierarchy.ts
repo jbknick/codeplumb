@@ -4,7 +4,7 @@ import {
   repoOfId,
   type SymbolRecord,
   type WorkspaceRecord,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import type { GraphNode } from "../types.js";
 import { type BadgeIndex, symbolBadges } from "./badges.js";
 import { cmp, getOrInit } from "./options.js";

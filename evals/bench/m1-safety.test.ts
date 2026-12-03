@@ -20,7 +20,7 @@ function git(cwd: string, ...args: string[]): string {
 
 /** A throwaway repo with one committed file. */
 function makeRepo(): { dir: string; file: string } {
-  const dir = mkdtempSync(join(tmpdir(), "gantry-safety-"));
+  const dir = mkdtempSync(join(tmpdir(), "codeplumb-safety-"));
   dirs.push(dir);
   git(dir, "init", "-q");
   git(dir, "config", "user.email", "t@example.com");
@@ -45,7 +45,7 @@ describe("assertThrowawayClone", () => {
     expect(isUnderTmp(dir)).toBe(true);
     expect(() => assertThrowawayClone(dir, false)).not.toThrow();
     // A fixed path outside every temp root: the repo checkout itself may live under /tmp (it does in CI-like clones).
-    const outside = "/nonexistent-gantry-checkout/repo";
+    const outside = "/nonexistent-codeplumb-checkout/repo";
     expect(isUnderTmp(outside)).toBe(false);
     expect(() => assertThrowawayClone(outside, false)).toThrow(THROWAWAY_FLAG);
     expect(() => assertThrowawayClone(outside, true)).not.toThrow();

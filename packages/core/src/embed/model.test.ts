@@ -16,7 +16,7 @@ import {
 } from "./index.js";
 
 /**
- * Tests that need the real model. They use the model already in the shared cache (`~/.gantry/models`)
+ * Tests that need the real model. They use the model already in the shared cache (`~/.codeplumb/models`)
  * and are skipped, not downloaded, when it is absent: `pnpm check` never touches the network.
  */
 const cached = existsSync(join(modelCacheDir(), EMBED_MODEL_ID, "onnx", "model_quantized.onnx"));
@@ -126,8 +126,8 @@ describe.skipIf(!cached)("real model (jina-embeddings-v2-base-code, q8)", () => 
   }, 120_000);
 
   // Short snippets only (25.7 ms each): real bodies cost more, see bench.test.ts for realistic sizes.
-  // Opt-in (about 30 s): GANTRY_EMBED_BENCH=1 pnpm vitest run packages/core/src/embed/model.test.ts
-  it.skipIf(process.env.GANTRY_EMBED_BENCH !== "1")(
+  // Opt-in (about 30 s): CODEPLUMB_EMBED_BENCH=1 pnpm vitest run packages/core/src/embed/model.test.ts
+  it.skipIf(process.env.CODEPLUMB_EMBED_BENCH !== "1")(
     "embeds 1,000 code snippets in under 30 s (acceptance)",
     async () => {
       const base = pairs

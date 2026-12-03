@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writ
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type GantryPaths, openStore, resolvePaths } from "@gantry/core";
+import { type CodeplumbPaths, openStore, resolvePaths } from "@codeplumb/core";
 import { build } from "tsup";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runHook } from "./entry.js";
@@ -20,7 +20,7 @@ interface MaterializedFixture {
 interface FakeCall {
   kind: string;
   argv: string[];
-  gantryWorker: string | null;
+  codeplumbWorker: string | null;
   effortLevelSet: boolean;
   keys: string[];
   model: string | null;
@@ -58,7 +58,7 @@ const ENV_KEYS = [
 ];
 
 beforeAll(async () => {
-  tmpRoot = mkdtempSync(join(tmpdir(), "gantry-describe-cli-test-"));
+  tmpRoot = mkdtempSync(join(tmpdir(), "codeplumb-describe-cli-test-"));
   mkdirSync(join(tmpRoot, "home"), { recursive: true });
   for (const k of ENV_KEYS) saved[k] = process.env[k];
   process.env.HOME = join(tmpRoot, "home");
@@ -88,7 +88,7 @@ beforeAll(async () => {
       "onnxruntime-node",
     ],
     esbuildOptions(o) {
-      o.alias = { "@gantry/core": join(repoRoot, "packages/core/src/index.ts") };
+      o.alias = { "@codeplumb/core": join(repoRoot, "packages/core/src/index.ts") };
     },
     silent: true,
     dts: false,
@@ -110,7 +110,7 @@ afterAll(async () => {
   for (const f of fixtures.splice(0)) await f.cleanup();
 });
 
-const pathsOf = (dir: string): GantryPaths => resolvePaths(dir, env);
+const pathsOf = (dir: string): CodeplumbPaths => resolvePaths(dir, env);
 
 function sh(cwd: string, cmd: string, args: string[], extraEnv: NodeJS.ProcessEnv = {}) {
   assertTempHome(env.HOME);
@@ -123,7 +123,7 @@ function sh(cwd: string, cmd: string, args: string[], extraEnv: NodeJS.ProcessEn
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
 const git = (cwd: string, args: string[]) => sh(cwd, "git", args);
-const gantry = (cwd: string, args: string[], extraEnv?: NodeJS.ProcessEnv) =>
+const codeplumb = (cwd: string, args: string[], extraEnv?: NodeJS.ProcessEnv) =>
   sh(cwd, "node", [cli, ...args], extraEnv);
 
 const SOURCE = [0, 1, 2]
@@ -135,7 +135,7 @@ const SOURCE = [0, 1, 2]
 
 interface Setup {
   dir: string;
-  p: GantryPaths;
+  p: CodeplumbPaths;
   fake: FakeClaude;
 }
 
@@ -147,7 +147,7 @@ async function setup(
   assertTempHome();
   const fx = await materializeFixture("single-pkg");
   fixtures.push(fx);
-  expect(gantry(fx.dir, ["init"]).code).toBe(0);
+  expect(codeplumb(fx.dir, ["init"]).code).toBe(0);
   const p = pathsOf(fx.dir);
   const fake = writeFakeClaude(mkdtempSync(join(tmpRoot, "fake-")), fakeCfg);
   mkdirSync(p.dataDir, { recursive: true });
@@ -157,7 +157,7 @@ async function setup(
   return { dir: fx.dir, p, fake };
 }
 
-const rows = (p: GantryPaths, sql: string) => {
+const rows = (p: CodeplumbPaths, sql: string) => {
   const s = openStore(p.dbPath);
   try {
     return s.db.prepare(sql).all() as Record<string, unknown>[];
@@ -165,7 +165,7 @@ const rows = (p: GantryPaths, sql: string) => {
     s.close();
   }
 };
-const workerDescriptions = (p: GantryPaths) =>
+const workerDescriptions = (p: CodeplumbPaths) =>
   rows(p, "SELECT * FROM descriptions WHERE provenance = 'model'");
 const porcelain = (dir: string) => git(dir, ["status", "--porcelain", "--ignored"]).out;
 
@@ -173,15 +173,15 @@ describe("precommit.mode off (the default)", () => {
   it("only enqueues: the hook never starts a worker and prints nothing", async () => {
     const s = await setup({ mode: "off" });
     const before = porcelain(s.dir);
-    expect(gantry(s.dir, ["hook", "pre-commit"])).toEqual({ code: 0, out: "", err: "" });
+    expect(codeplumb(s.dir, ["hook", "pre-commit"])).toEqual({ code: 0, out: "", err: "" });
     expect(s.fake.calls()).toHaveLength(0);
     expect(rows(s.p, "SELECT status FROM backlog WHERE symbol_id LIKE '%staged%'")).toHaveLength(3);
     expect(porcelain(s.dir)).toBe(before);
   });
 
-  it("`gantry describe --staged` does nothing and says why", async () => {
+  it("`codeplumb describe --staged` does nothing and says why", async () => {
     const s = await setup({ mode: "off" });
-    const r = gantry(s.dir, ["describe", "--staged"]);
+    const r = codeplumb(s.dir, ["describe", "--staged"]);
     expect(r.code).toBe(0);
     expect(r.out).toBe("");
     expect(r.err).toMatch(/precommit\.mode is off/);
@@ -193,8 +193,8 @@ describe("timeboxed and strict", () => {
   it("timeboxed: describes the staged functions, prints one stderr line, logs usage, writes nothing into the repo", async () => {
     const s = await setup({ mode: "timeboxed", budgetMs: 30_000 }, { loggedIn: true });
     const before = porcelain(s.dir);
-    const r = gantry(s.dir, ["hook", "pre-commit"]);
-    expect(r).toEqual({ code: 0, out: "", err: "gantry: described 3, queued 0\n" });
+    const r = codeplumb(s.dir, ["hook", "pre-commit"]);
+    expect(r).toEqual({ code: 0, out: "", err: "codeplumb: described 3, queued 0\n" });
     expect(workerDescriptions(s.p)).toHaveLength(3);
     expect(rows(s.p, "SELECT * FROM backlog WHERE symbol_id LIKE '%staged%'")).toHaveLength(0);
     const log = rows(
@@ -212,21 +212,21 @@ describe("timeboxed and strict", () => {
       },
     ]);
     const call = s.fake.runCalls()[0];
-    expect(call?.gantryWorker).toBe("1");
+    expect(call?.codeplumbWorker).toBe("1");
     expect(call?.effortLevelSet).toBe(false);
     expect(porcelain(s.dir)).toBe(before);
   });
 
   it("strict: no deadline, same result, still exit 0", async () => {
     const s = await setup({ mode: "strict" }, { delayMs: 300 });
-    const r = gantry(s.dir, ["hook", "pre-commit"]);
-    expect(r).toEqual({ code: 0, out: "", err: "gantry: described 3, queued 0\n" });
+    const r = codeplumb(s.dir, ["hook", "pre-commit"]);
+    expect(r).toEqual({ code: 0, out: "", err: "codeplumb: described 3, queued 0\n" });
   });
 
   it("maxFunctions caps the batch; the rest stays queued", async () => {
     const s = await setup({ mode: "timeboxed", budgetMs: 30_000, maxFunctions: 2 });
-    const r = gantry(s.dir, ["hook", "pre-commit"]);
-    expect(r.err).toBe("gantry: described 2, queued 1\n");
+    const r = codeplumb(s.dir, ["hook", "pre-commit"]);
+    expect(r.err).toBe("codeplumb: described 2, queued 1\n");
     expect(s.fake.runCalls()[0]?.keys).toHaveLength(2);
     expect(rows(s.p, "SELECT status FROM backlog WHERE symbol_id LIKE '%staged%'")).toEqual([
       { status: "pending" },
@@ -235,8 +235,8 @@ describe("timeboxed and strict", () => {
 
   it("worker not logged in: everything stays queued, exit 0", async () => {
     const s = await setup({ mode: "timeboxed", budgetMs: 30_000 }, { loggedIn: false });
-    const r = gantry(s.dir, ["hook", "pre-commit"]);
-    expect(r).toEqual({ code: 0, out: "", err: "gantry: described 0, queued 3\n" });
+    const r = codeplumb(s.dir, ["hook", "pre-commit"]);
+    expect(r).toEqual({ code: 0, out: "", err: "codeplumb: described 0, queued 3\n" });
     expect(s.fake.runCalls()).toHaveLength(0);
     expect(rows(s.p, "SELECT status FROM backlog WHERE symbol_id LIKE '%staged%'")).toHaveLength(3);
     expect(workerDescriptions(s.p)).toHaveLength(0);
@@ -244,20 +244,20 @@ describe("timeboxed and strict", () => {
 
   it("crashing worker: everything queued, exit 0", async () => {
     const s = await setup({ mode: "timeboxed", budgetMs: 30_000 }, { mode: "crash" });
-    const r = gantry(s.dir, ["hook", "pre-commit"]);
+    const r = codeplumb(s.dir, ["hook", "pre-commit"]);
     expect(r.code).toBe(0);
-    expect(r.err).toBe("gantry: described 0, queued 3\n");
+    expect(r.err).toBe("codeplumb: described 0, queued 3\n");
   });
 
-  it("invalid output is re-queued, then retried on the describe.retry route; `gantry usage` groups by task and model", async () => {
+  it("invalid output is re-queued, then retried on the describe.retry route; `codeplumb usage` groups by task and model", async () => {
     const s = await setup(
       { mode: "timeboxed", budgetMs: 30_000 },
       { mode: "invalid", perModel: { sonnet: "valid" } },
     );
-    const r = gantry(s.dir, ["hook", "pre-commit"]);
-    expect(r.err).toBe("gantry: described 3, queued 0\n");
+    const r = codeplumb(s.dir, ["hook", "pre-commit"]);
+    expect(r.err).toBe("codeplumb: described 3, queued 0\n");
     expect(s.fake.runCalls().map((c) => c.model)).toEqual(["haiku", "sonnet"]);
-    const usage = JSON.parse(gantry(s.dir, ["usage", "--json"]).out) as {
+    const usage = JSON.parse(codeplumb(s.dir, ["usage", "--json"]).out) as {
       task: string;
       model: string;
       functions: number;
@@ -266,12 +266,12 @@ describe("timeboxed and strict", () => {
       ["describe.precommit", "haiku", 3],
       ["describe.retry", "sonnet", 3],
     ]);
-    expect(gantry(s.dir, ["usage"]).out).toMatch(/describe\.retry\s+sonnet/);
+    expect(codeplumb(s.dir, ["usage"]).out).toMatch(/describe\.retry\s+sonnet/);
   });
 
-  it("`gantry describe --staged --json` reports the result on stdout", async () => {
+  it("`codeplumb describe --staged --json` reports the result on stdout", async () => {
     const s = await setup({ mode: "timeboxed", budgetMs: 30_000 });
-    const r = gantry(s.dir, ["describe", "--staged", "--json"]);
+    const r = codeplumb(s.dir, ["describe", "--staged", "--json"]);
     expect(r.code).toBe(0);
     expect(JSON.parse(r.out)).toMatchObject({
       described: 3,
@@ -280,7 +280,7 @@ describe("timeboxed and strict", () => {
       inputTokens: 900,
       outputTokens: 60,
     });
-    expect(r.err).toBe("gantry: described 3, queued 0\n");
+    expect(r.err).toBe("codeplumb: described 3, queued 0\n");
   });
 });
 
@@ -303,7 +303,7 @@ describe("deadline", () => {
     // Killed at the budget, not waited out (the fake hangs for 60 s); the slack covers a stalled event loop.
     expect(ms).toBeLessThan(budgetMs + 5000);
     expect(s.fake.runCalls().length).toBeGreaterThanOrEqual(1);
-    expect(errs.join("")).toBe("gantry: described 0, queued 3\n");
+    expect(errs.join("")).toBe("codeplumb: described 0, queued 3\n");
     expect(workerDescriptions(s.p)).toHaveLength(0);
     expect(rows(s.p, "SELECT status FROM backlog WHERE symbol_id LIKE '%staged%'")).toHaveLength(3);
     await new Promise((res) => setTimeout(res, 100));
@@ -315,38 +315,38 @@ describe("deadline", () => {
     const errs: string[] = [];
     await runHook("pre-commit", [], s.dir, env, (x) => void errs.push(x));
     expect(s.fake.runCalls()).toHaveLength(0);
-    expect(errs.join("")).toBe("gantry: described 0, queued 3\n");
+    expect(errs.join("")).toBe("codeplumb: described 0, queued 3\n");
   });
 });
 
 describe("recursion guard", () => {
-  it("GANTRY_WORKER=1 makes the hook and the describe command no-ops, even in timeboxed mode", async () => {
+  it("CODEPLUMB_WORKER=1 makes the hook and the describe command no-ops, even in timeboxed mode", async () => {
     const s = await setup({ mode: "timeboxed", budgetMs: 30_000 });
-    expect(gantry(s.dir, ["hook", "pre-commit"], { GANTRY_WORKER: "1" })).toEqual({
+    expect(codeplumb(s.dir, ["hook", "pre-commit"], { CODEPLUMB_WORKER: "1" })).toEqual({
       code: 0,
       out: "",
       err: "",
     });
-    expect(gantry(s.dir, ["describe", "--staged"], { GANTRY_WORKER: "1" })).toEqual({
+    expect(codeplumb(s.dir, ["describe", "--staged"], { CODEPLUMB_WORKER: "1" })).toEqual({
       code: 0,
       out: "",
       err: "",
     });
-    expect(await runHook("pre-commit", [], s.dir, { ...env, GANTRY_WORKER: "1" })).toBeUndefined();
+    expect(await runHook("pre-commit", [], s.dir, { ...env, CODEPLUMB_WORKER: "1" })).toBeUndefined();
     expect(s.fake.calls()).toHaveLength(0);
     expect(rows(s.p, "SELECT * FROM backlog WHERE symbol_id LIKE '%staged%'")).toHaveLength(0);
   });
 
-  it("the worker child gets GANTRY_WORKER=1 and runs in a throwaway directory, not the repo", async () => {
+  it("the worker child gets CODEPLUMB_WORKER=1 and runs in a throwaway directory, not the repo", async () => {
     const s = await setup({ mode: "timeboxed", budgetMs: 30_000 });
-    gantry(s.dir, ["hook", "pre-commit"], { CLAUDE_CODE_EFFORT_LEVEL: "max" });
+    codeplumb(s.dir, ["hook", "pre-commit"], { CLAUDE_CODE_EFFORT_LEVEL: "max" });
     const log = readFileSync(join(dirname(s.fake.bin), "calls.jsonl"), "utf8")
       .split("\n")
       .filter(Boolean)
-      .map((l) => JSON.parse(l) as { cwd: string; gantryWorker: string; effortLevelSet: boolean });
+      .map((l) => JSON.parse(l) as { cwd: string; codeplumbWorker: string; effortLevelSet: boolean });
     expect(log.length).toBeGreaterThan(0);
     for (const c of log) {
-      expect(c.gantryWorker).toBe("1");
+      expect(c.codeplumbWorker).toBe("1");
       expect(c.effortLevelSet).toBe(false);
       expect(c.cwd.startsWith(s.dir)).toBe(false);
     }

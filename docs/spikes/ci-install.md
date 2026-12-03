@@ -7,14 +7,14 @@ Issue #279. Question: does the release tarball install on a GitHub Actions `ubun
 - The bar is met for everything that could be measured. At 5,000 files, install + cold index + review + duplicates take a median of 60.7 s against 300 s.
 - Two things did not come out as planned, and both need a decision before the Action (#282) is built:
   1. Posting a comment could not be timed. With the workflow limited to `contents: read`, the comment call is refused (HTTP 403). The sandbox also has no pull request. The bar's "comment" part is therefore unmeasured, not missed. A comment is a single API call, but the refused calls (0.4 to 3.4 s) say nothing about the time of a successful one and are not used as a measurement.
-  2. The 10,000-file repo did not finish `gantry init`: the 16 GiB runner ran out of memory and the job was killed, in all 6 jobs. At 5,000 files the same step peaks at 1.3 GB, so the 10,000-file failure is not a gentle extension of the trend. It needs its own look (see "10,000 files").
+  2. The 10,000-file repo did not finish `codeplumb init`: the 16 GiB runner ran out of memory and the job was killed, in all 6 jobs. At 5,000 files the same step peaks at 1.3 GB, so the 10,000-file failure is not a gentle extension of the trend. It needs its own look (see "10,000 files").
 
 ## Setup
 
-- Sandbox repo (public): https://github.com/jbknick/gantry-ci-sandbox, release `v0.1.0-sandbox.1` with `gantry-0.1.0.tgz` (sha256 `7da512528e0579422ee968f1f7a237b281f86838c052b3a5c72d8d481d083b49`) and its `.sha256`, built from this repo at 3f86b0f.
+- Sandbox repo (public): https://github.com/jbknick/codeplumb-ci-sandbox, release `v0.1.0-sandbox.1` with `codeplumb-0.1.0.tgz` (sha256 `7da512528e0579422ee968f1f7a237b281f86838c052b3a5c72d8d481d083b49`) and its `.sha256`, built from this repo at 3f86b0f.
 - Runner: `ubuntu-latest` = Ubuntu 26.04.1 LTS, runner image `ubuntu-26.04` version 20261116.202.1 (the `ImageVersion` variable inside the job reported `ubuntu26/20261111.196.1`), 4 CPUs, 15,983 MiB RAM, Node v26.13.1, npm 11.20.0. Standard GitHub runner on a public repo.
 - Each size was dispatched once; one dispatch runs 3 jobs on separate fresh runners (matrix), so each cell is a median of 3 runs.
-- The workflow ([`ci-install/workflow.yml`](ci-install/workflow.yml), copied here for the record; it runs only in the sandbox) checks out the pinned repo at its SHA with full history, then times with `date +%s%N`: install (download, both checksum checks, `tar`, `npm ci --omit=dev`, `gantry --version`), `gantry init` (fresh `CLAUDE_PLUGIN_DATA`), `gantry review <parent>...<sha> --json`, `gantry duplicates --json`, then a comment create and update. It verifies the tarball sha256 against a value pinned in the file before installing, pins every action by full commit SHA, asks for `contents: read` only and uses no secrets.
+- The workflow ([`ci-install/workflow.yml`](ci-install/workflow.yml), copied here for the record; it runs only in the sandbox) checks out the pinned repo at its SHA with full history, then times with `date +%s%N`: install (download, both checksum checks, `tar`, `npm ci --omit=dev`, `codeplumb --version`), `codeplumb init` (fresh `CLAUDE_PLUGIN_DATA`), `codeplumb review <parent>...<sha> --json`, `codeplumb duplicates --json`, then a comment create and update. It verifies the tarball sha256 against a value pinned in the file before installing, pins every action by full commit SHA, asks for `contents: read` only and uses no secrets.
 - Repos (pinned in `evals/oss/repos.json`):
 
 | Size   | Repo                                   | SHA                                        | `.ts`/`.tsx` files at the SHA |
@@ -25,7 +25,7 @@ Issue #279. Question: does the release tarball install on a GitHub Actions `ubun
 
 ## Results (medians of 3, seconds)
 
-Total = install + cold index + review + duplicates (the comment steps are excluded, see above). Peak RSS is that of `gantry init`, the largest of the steps.
+Total = install + cold index + review + duplicates (the comment steps are excluded, see above). Peak RSS is that of `codeplumb init`, the largest of the steps.
 
 | Files                              | Install | Cold index            | Review | Duplicates | Comment create     | Comment update | Total | Peak RSS (init)                         | Bar (total ≤ 300 s) |
 | ---------------------------------- | ------- | --------------------- | ------ | ---------- | ------------------ | -------------- | ----- | --------------------------------------- | ------------------- |
@@ -40,26 +40,26 @@ Individual runs (install / init / review / duplicates, seconds):
 
 Run URLs:
 
-- 1,000 files: https://github.com/jbknick/gantry-ci-sandbox/actions/runs/44699767667
-- 5,000 files: https://github.com/jbknick/gantry-ci-sandbox/actions/runs/44699773070
-- 10,000 files: https://github.com/jbknick/gantry-ci-sandbox/actions/runs/44693577399 (memory log of the failure) and https://github.com/jbknick/gantry-ci-sandbox/actions/runs/44692544863 (same result with the previous revision of the workflow)
+- 1,000 files: https://github.com/jbknick/codeplumb-ci-sandbox/actions/runs/44699767667
+- 5,000 files: https://github.com/jbknick/codeplumb-ci-sandbox/actions/runs/44699773070
+- 10,000 files: https://github.com/jbknick/codeplumb-ci-sandbox/actions/runs/44693577399 (memory log of the failure) and https://github.com/jbknick/codeplumb-ci-sandbox/actions/runs/44692544863 (same result with the previous revision of the workflow)
 - Earlier runs on earlier revisions of the workflow, not used in the table: 44692200786 (the shell stopped at the first failing step), 44692360215 (1,000 files, one revision before the final one; same numbers within noise).
 
 ## Findings
 
 ### Install
 
-The tarball installs on a stock runner with the README one-liner steps. Download, both checksum checks and `npm ci` took 10.4 to 12.2 s in all 6 runs, with a peak RSS of 0.8 GB, and `gantry --version` printed. No step needed anything beyond Node 26.
+The tarball installs on a stock runner with the README one-liner steps. Download, both checksum checks and `npm ci` took 10.4 to 12.2 s in all 6 runs, with a peak RSS of 0.8 GB, and `codeplumb --version` printed. No step needed anything beyond Node 26.
 
 ### 5,000 files
 
 The cold index is the whole cost: 38 to 67 s. Review (0.15 to 0.21 s) and duplicates (0.4 to 1.4 s) are small next to it. The bar has about 240 s of headroom at this size even before caching an index between runs.
 
-The review range asked for by the issue (the SHA's parent to the SHA) produced a 426-byte JSON in both the 1,000- and 5,000-file repos, identical in size, so those commits changed little or no indexed code. The review time in the table is therefore the cost of a near-empty diff on a full index, not of a large pull request. To get some idea of a larger one, the workflow also ran `gantry review <sha>~100...<sha>` (outside the bar): 11 to 14 s at 1,000 files and 180 to 267 s at 5,000 files (peak RSS 0.5 GB). A review of a 100-commit span on a 6,000-file repo would by itself use most of the 5-minute budget. Real pull requests sit between the two; this spike did not measure one.
+The review range asked for by the issue (the SHA's parent to the SHA) produced a 426-byte JSON in both the 1,000- and 5,000-file repos, identical in size, so those commits changed little or no indexed code. The review time in the table is therefore the cost of a near-empty diff on a full index, not of a large pull request. To get some idea of a larger one, the workflow also ran `codeplumb review <sha>~100...<sha>` (outside the bar): 11 to 14 s at 1,000 files and 180 to 267 s at 5,000 files (peak RSS 0.5 GB). A review of a 100-commit span on a 6,000-file repo would by itself use most of the 5-minute budget. Real pull requests sit between the two; this spike did not measure one.
 
 ### 10,000 files
 
-`gantry init` on grafana at the pinned SHA used memory steadily for about 5 minutes (1.2 GiB after 10 s, 8.4 GiB after 70 s, 15.9 GiB after 5 minutes) and the runner was killed (exit code 143) before the index finished. Disk use stayed at 43%. All 6 jobs behaved the same, so this is not noise. The repo has 10,109 `.ts`/`.tsx` files but also a large amount of Go and JavaScript, which `init` indexes too, so file count alone does not explain it; formbricks needed 1.3 GB for 6,054 indexed files. This spike did not look into where the memory goes (optimizing the index is out of scope). Until it is understood, the Action cannot promise a cold index on a repository of this size on a standard runner; a fresh index per run is the wrong default for it, and a restored index or a limit on the paths indexed are the options to evaluate.
+`codeplumb init` on grafana at the pinned SHA used memory steadily for about 5 minutes (1.2 GiB after 10 s, 8.4 GiB after 70 s, 15.9 GiB after 5 minutes) and the runner was killed (exit code 143) before the index finished. Disk use stayed at 43%. All 6 jobs behaved the same, so this is not noise. The repo has 10,109 `.ts`/`.tsx` files but also a large amount of Go and JavaScript, which `init` indexes too, so file count alone does not explain it; formbricks needed 1.3 GB for 6,054 indexed files. This spike did not look into where the memory goes (optimizing the index is out of scope). Until it is understood, the Action cannot promise a cold index on a repository of this size on a standard runner; a fresh index per run is the wrong default for it, and a restored index or a limit on the paths indexed are the options to evaluate.
 
 Follow-up (#358): grafana has 7,238 Go files next to its 10,109 `.ts`/`.tsx` files. The memory is native memory of the Go parser (`@ast-grep/napi`), not the V8 heap (1.1 GiB at most). Its syntax trees are freed by finalizers that Node runs on a turn of the event loop, and `init` ran long synchronous loops (the parse loop, the write loop and `syncBacklog`) that never turned it, so every tree stayed until the loop was free. `syncBacklog` alone went from 0.15 GiB to 5.3 GiB while it parsed each Go file to look for a description template, which Go does not have. The fix gives the loop a turn every 100 files and skips Go in that step. The remaining peak (about 5.2 GiB on a 16 GiB Mac, cold) is the Go resolver, which keeps the trees of all Go files for cross-file type inference.
 
@@ -76,7 +76,7 @@ Follow-up (#358): grafana has 7,238 Go files next to its 10,109 `.ts`/`.tsx` fil
 - Comment create and update are not measured, for the reasons above. No sandbox pull request was created and no permission beyond `contents: read` was requested.
 - Added to the workflow beyond the issue: peak RSS per step, a memory log, and the 100-commit review.
 - The pinned sha256 check is in addition to the `.sha256` file check.
-- `gantry duplicates --json` exists on `main` (#280 has merged), so it was run.
+- `codeplumb duplicates --json` exists on `main` (#280 has merged), so it was run.
 
 ## Not changed
 

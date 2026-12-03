@@ -6,13 +6,13 @@
 // metric against the bars of the issue, the wall time and the peak resident memory, and one verdict line per language.
 //
 // Where things are, all outside this repository:
-//   GANTRY_OSS_DIR              the clones (as for eval:clone)
-//   GANTRY_PACKS_TRUTH_DIR      the SCIP files `<name>.scip` (default `<GANTRY_OSS_DIR>/packs-truth`); kept out of git
-//   GANTRY_CLI                  the built CLI (default plugin/dist/cli.js)
+//   CODEPLUMB_OSS_DIR              the clones (as for eval:clone)
+//   CODEPLUMB_PACKS_TRUTH_DIR      the SCIP files `<name>.scip` (default `<CODEPLUMB_OSS_DIR>/packs-truth`); kept out of git
+//   CODEPLUMB_CLI                  the built CLI (default plugin/dist/cli.js)
 // `--truth` makes a missing `<name>.scip` first, never overwriting one: Java with `scip-java index` (the JDK of
-// JAVA_HOME and Maven or Gradle on PATH; the tool is GANTRY_SCIP_JAVA or `scip-java` on PATH), Python with
-// `scip-python index` (GANTRY_SCIP_PYTHON or `scip-python`) inside a virtual environment `venv-<name>` of
-// GANTRY_PACKS_PYTHON (default `python3`) with the repo's `pip` packages. Gantry itself never runs any of them.
+// JAVA_HOME and Maven or Gradle on PATH; the tool is CODEPLUMB_SCIP_JAVA or `scip-java` on PATH), Python with
+// `scip-python index` (CODEPLUMB_SCIP_PYTHON or `scip-python`) inside a virtual environment `venv-<name>` of
+// CODEPLUMB_PACKS_PYTHON (default `python3`) with the repo's `pip` packages. Codeplumb itself never runs any of them.
 // Peak memory is read from `/usr/bin/time`. Files written: the report (`--report`) and the results (`--json`).
 // Exit 0: the proof ran (a missed bar is a result, not an error). 1: a step failed. 2: invalid input.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -116,8 +116,8 @@ function parseArgs(argv: string[]) {
   return out;
 }
 
-const truthDir = () => resolve(process.env.GANTRY_PACKS_TRUTH_DIR || join(ossDir(), "packs-truth"));
-const cliPath = () => resolve(process.env.GANTRY_CLI || join(repoRoot, "plugin/dist/cli.js"));
+const truthDir = () => resolve(process.env.CODEPLUMB_PACKS_TRUTH_DIR || join(ossDir(), "packs-truth"));
+const cliPath = () => resolve(process.env.CODEPLUMB_CLI || join(repoRoot, "plugin/dist/cli.js"));
 
 function langOf(r: Repo): PackLang {
   const l = r.lang[0];
@@ -148,11 +148,11 @@ function makeTruth(r: Repo, clone: string, file: string): void {
     let args: string[];
     let env: NodeJS.ProcessEnv = process.env;
     if (langOf(r) === "java") {
-      tool = process.env.GANTRY_SCIP_JAVA || "scip-java";
+      tool = process.env.CODEPLUMB_SCIP_JAVA || "scip-java";
       args = ["index", "--output", file];
     } else {
       const venv = join(truthDir(), `venv-${r.name}`);
-      const py = process.env.GANTRY_PACKS_PYTHON || "python3";
+      const py = process.env.CODEPLUMB_PACKS_PYTHON || "python3";
       execFileSync(py, ["-m", "venv", venv], { stdio: ["ignore", log, log] });
       if (r.pip && r.pip.length > 0)
         execFileSync(join(venv, "bin/pip"), ["install", "-q", ...r.pip], { stdio: ["ignore", log, log] });
@@ -163,7 +163,7 @@ function makeTruth(r: Repo, clone: string, file: string): void {
           ? { PYTHONPATH: r.pythonPath.map((p) => join(clone, p)).join(":") }
           : {}),
       };
-      tool = process.env.GANTRY_SCIP_PYTHON || "scip-python";
+      tool = process.env.CODEPLUMB_SCIP_PYTHON || "scip-python";
       args = ["index", ".", "--project-name", r.name, "--output", file];
     }
     const res = spawnSync(tool, args, { cwd: clone, env, stdio: ["ignore", log, log] });
@@ -180,7 +180,7 @@ function makeTruth(r: Repo, clone: string, file: string): void {
 
 /** One `index --dump` of the clone in a fresh data directory, with its wall time and peak memory. */
 function indexRun(clone: string, scip: string | null): { dump: Dump; measured: Measured; stderr: string } {
-  const data = mkdtempSync(join(tmpdir(), "gantry-packs-data-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-packs-data-"));
   const out = join(data, "dump.json");
   const fd = openSync(out, "w");
   try {

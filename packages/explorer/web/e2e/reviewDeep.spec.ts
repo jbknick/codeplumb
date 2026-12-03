@@ -36,7 +36,7 @@ let base = "";
 test.beforeAll(async () => {
   test.setTimeout(120_000);
   if (!existsSync(cliJs)) throw new Error("plugin/dist/cli.js is missing: run `pnpm build` first");
-  tmp = mkdtempSync(join(tmpdir(), "gantry-e2e-deep-"));
+  tmp = mkdtempSync(join(tmpdir(), "codeplumb-e2e-deep-"));
   const repo = join(tmp, "repo");
   execFileSync("pnpm", ["exec", "tsx", "scripts/fixture-repo.ts", "deep-radius", repo], {
     cwd: repoRoot,
@@ -61,7 +61,7 @@ test.beforeAll(async () => {
       const line = out.split("\n")[0];
       if (out.includes("\n") && line) ok(line);
     });
-    server?.on("exit", (code) => fail(new Error(`gantry map exited with ${code}`)));
+    server?.on("exit", (code) => fail(new Error(`codeplumb map exited with ${code}`)));
   });
   base = url.replace(/#.*$/, "");
 });

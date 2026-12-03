@@ -67,7 +67,7 @@ const index = (docs: number[][]): Buffer =>
     ...len(3, [...str(1, "ext . . . g().")]),
   ]);
 
-const dir = mkdtempSync(join(tmpdir(), "gantry-scip-read-"));
+const dir = mkdtempSync(join(tmpdir(), "codeplumb-scip-read-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 async function read(bytes: Buffer, name: string) {

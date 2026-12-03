@@ -30,7 +30,7 @@ afterEach(async () => {
 async function setup() {
   const mr = await materializeMultirepo();
   cleanups.push(() => mr.cleanup());
-  const data = mkdtempSync(join(tmpdir(), "gantry-heal-mr-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-heal-mr-"));
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
   const env = { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data };
   const web = resolvePaths(mr.repos.web, env);

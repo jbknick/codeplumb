@@ -1,6 +1,6 @@
 /**
  * Embedding bake-off. Usage: pnpm tsx docs/spikes/embed/run.ts [--models a,b] [--json out.json]
- * Downloads each candidate (q8 ONNX) into ~/.gantry/models on first use, then reports per model:
+ * Downloads each candidate (q8 ONNX) into ~/.codeplumb/models on first use, then reports per model:
  * dimension, load time, ms/embedding (batch 32) and same-vs-different separation for descriptions,
  * raw code, and normalized code.
  */
@@ -21,7 +21,7 @@ import {
 } from "./lib.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
-env.cacheDir = join(homedir(), ".gantry", "models");
+env.cacheDir = join(homedir(), ".codeplumb", "models");
 
 interface Candidate {
   id: string;

@@ -1,4 +1,4 @@
-import { isSymId } from "@gantry/core";
+import { isSymId } from "@codeplumb/core";
 import type { ApiContext } from "../types.js";
 import {
   crossCtx,

@@ -9,7 +9,7 @@ import { rebuildSimilarEdges } from "../dup/index.js";
 import { fileId } from "../ids.js";
 import { indexRepo } from "../indexer.js";
 import { reattachOverlay } from "../overlay/reattach.js";
-import { type GantryPaths, pathsForRepo } from "../paths/index.js";
+import { type CodeplumbPaths, pathsForRepo } from "../paths/index.js";
 import { loadRecipe } from "../recipe/load.js";
 import { isQueryFile } from "../recipe/query-files.js";
 import { refreshDescriptionFts } from "../search/descfts.js";
@@ -148,7 +148,7 @@ function dropRedundantWorking(store: Store, repo: string): void {
  * Holds the store write lock across async work: `BEGIN IMMEDIATE` waits up to the busy timeout, and
  * the indexer's own transactions nest inside it as savepoints. A failure rolls everything back.
  */
-async function withWriteLock<T>(paths: GantryPaths, fn: (store: Store) => Promise<T>): Promise<T> {
+async function withWriteLock<T>(paths: CodeplumbPaths, fn: (store: Store) => Promise<T>): Promise<T> {
   const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
   try {
     store.db.exec("BEGIN IMMEDIATE");
@@ -175,7 +175,7 @@ function indexedFileCount(store: Store, repo: string): number {
 }
 
 /** The repos a heal or refresh covers: the one named, or every repo of the workspace in name order. */
-function targets(paths: GantryPaths, repo: string | undefined): GantryPaths[] {
+function targets(paths: CodeplumbPaths, repo: string | undefined): CodeplumbPaths[] {
   return repo !== undefined
     ? [pathsForRepo(paths, repo)]
     : paths.workspace.repos.map((r) => pathsForRepo(paths, r.name));
@@ -186,7 +186,7 @@ function targets(paths: GantryPaths, repo: string | undefined): GantryPaths[] {
  * every repo of the workspace is, in turn. Rows of the other repos are never deleted or rewritten.
  */
 export async function heal(
-  paths: GantryPaths,
+  paths: CodeplumbPaths,
   opts?: { from?: string; reattach?: boolean; repo?: string },
 ): Promise<{ changed: number; full: boolean; ms: number }> {
   const t0 = performance.now();
@@ -209,7 +209,7 @@ export async function heal(
  * re-attaches hand-picked overlay entries to moved functions (#288); a Claude Code hook never sets it (budget).
  */
 async function healRepo(
-  paths: GantryPaths,
+  paths: CodeplumbPaths,
   opts?: { from?: string; reattach?: boolean },
 ): Promise<{ changed: number; full: boolean; ms: number }> {
   const t0 = performance.now();
@@ -278,7 +278,7 @@ async function healRepo(
       }
       store.setHeadSha(paths.repo, newSha);
     }
-    // Derived edges follow the main layer; exact and near only (vector edges are rebuilt by `gantry embed`).
+    // Derived edges follow the main layer; exact and near only (vector edges are rebuilt by `codeplumb embed`).
     if (changed > 0) await rebuildSimilarEdges(store, { tiers: ["exact", "near"], repo: paths.repo });
     if (changed > 0) {
       // Incremental indexing rewrites FTS rows without description columns; then the catalog follows the graph.
@@ -319,7 +319,7 @@ function statusPaths(root: string): string[] {
  * stored one, marks removed files deleted, and drops working rows for files that match main again.
  */
 export async function refreshWorking(
-  paths: GantryPaths,
+  paths: CodeplumbPaths,
   opts?: { reattach?: boolean; repo?: string },
 ): Promise<{ reindexed: number; cleared: number; ms: number }> {
   const t0 = performance.now();
@@ -334,7 +334,7 @@ export async function refreshWorking(
 }
 
 async function refreshWorkingRepo(
-  paths: GantryPaths,
+  paths: CodeplumbPaths,
   reattach: boolean | undefined,
 ): Promise<{ reindexed: number; cleared: number; ms: number }> {
   const t0 = performance.now();
@@ -408,7 +408,7 @@ export interface StaleFiles {
   head: boolean;
 }
 
-function hasMainIndex(paths: GantryPaths): boolean {
+function hasMainIndex(paths: CodeplumbPaths): boolean {
   const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
   try {
     return store.getMeta("indexed_at") !== undefined;
@@ -421,13 +421,13 @@ function hasMainIndex(paths: GantryPaths): boolean {
  * Builds the index of a store that `resetStaleStore` just deleted (spec section 11): a heal, which indexes everything
  * because the new store has no `head_sha`; outside a commit (no `HEAD`) it is a plain full main index.
  */
-export async function rebuildIndex(paths: GantryPaths): Promise<void> {
+export async function rebuildIndex(paths: CodeplumbPaths): Promise<void> {
   await heal(paths, { reattach: true });
   if (!hasMainIndex(paths)) await indexRepo(paths, { layer: "main" });
 }
 
 /** True when `HEAD` of any repo of the workspace is not the commit its main layer was built for, so a heal is due. One `git rev-parse` per repo. */
-export function healPending(paths: GantryPaths, store: Store): boolean {
+export function healPending(paths: CodeplumbPaths, store: Store): boolean {
   return paths.workspace.repos.some((r) => {
     const headSha = revParseHead(r.root);
     return headSha !== undefined && store.headSha(r.name) !== headSha;
@@ -440,7 +440,7 @@ export function healPending(paths: GantryPaths, store: Store): boolean {
  * enough to run before every explorer request; reads through the caller's open store. `repo` names another repo of the
  * workspace (default: the repo `paths` is for).
  */
-export function staleFiles(workspacePaths: GantryPaths, store: Store, repo?: string): StaleFiles {
+export function staleFiles(workspacePaths: CodeplumbPaths, store: Store, repo?: string): StaleFiles {
   const paths = repo === undefined ? workspacePaths : pathsForRepo(workspacePaths, repo);
   const root = paths.root;
   const config = loadConfig(paths);

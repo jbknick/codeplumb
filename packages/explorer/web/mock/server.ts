@@ -1,5 +1,5 @@
 // Dev/test mock of the explorer server: serves the built UI from plugin/dist/explorer plus the fixture API.
-// Run with `pnpm --filter @gantry/explorer mock` after `pnpm --filter @gantry/explorer build:web`.
+// Run with `pnpm --filter @codeplumb/explorer mock` after `pnpm --filter @codeplumb/explorer build:web`.
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, extname, join, normalize, resolve } from "node:path";

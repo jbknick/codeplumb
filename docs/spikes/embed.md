@@ -31,7 +31,7 @@ Everything is in `docs/spikes/embed/`:
 - `run.ts`: the bake-off. `pnpm tsx docs/spikes/embed/run.ts` prints the tables below; `--detail` adds threshold sweeps and per-pair scores; `--json <file>` writes the numbers (`results.json` holds a `--detail` run).
 - `vec.ts`: the sqlite-vec check. `pnpm tsx docs/spikes/embed/vec.ts [dim] [rows]`.
 
-Setup: `@huggingface/transformers` 4.3.2, `dtype: "q8"`, `env.cacheDir = ~/.gantry/models`, mean pooling and L2 normalization, Node v26.13.0, macOS 27.2 on an Apple M3 Pro (arm64). Prefixes: none for MiniLM, bge and Jina; `search_document: ` on both sides for nomic, because both texts of a pair are stored documents. The nomic card also lists a `clustering:` prefix for similarity tasks, which was not tried and might change its numbers.
+Setup: `@huggingface/transformers` 4.3.2, `dtype: "q8"`, `env.cacheDir = ~/.codeplumb/models`, mean pooling and L2 normalization, Node v26.13.0, macOS 27.2 on an Apple M3 Pro (arm64). Prefixes: none for MiniLM, bge and Jina; `search_document: ` on both sides for nomic, because both texts of a pair are stored documents. The nomic card also lists a `clustering:` prefix for similarity tasks, which was not tried and might change its numbers.
 
 Normalizer (`normalizeCode`): identifiers that are not keywords become `v1, v2, ...` in order of first appearance, string and template literals become `"s"`, comments are dropped, whitespace collapsed, regex literals kept. Two variants were measured:
 
@@ -115,7 +115,7 @@ Threshold sweep for Jina (recall = same pairs at or above the threshold, FP = di
 
 ## sqlite-vec
 
-Version that works: `sqlite-vec@0.1.9`, pinned exactly (`"sqlite-vec": "0.1.9"`, no caret) in `packages/core/package.json`. It is a dependency of `@gantry/core` with `better-sqlite3` 13.1.1.
+Version that works: `sqlite-vec@0.1.9`, pinned exactly (`"sqlite-vec": "0.1.9"`, no caret) in `packages/core/package.json`. It is a dependency of `@codeplumb/core` with `better-sqlite3` 13.1.1.
 
 Loading:
 
@@ -162,5 +162,5 @@ To close the Linux row, run on a Linux x64 host: `pnpm install && pnpm tsx docs/
 ## Notes
 
 - Model licenses from the Hugging Face API: all-MiniLM-L6-v2, nomic-embed-text-v1.5 and jina-embeddings-v2-base-code are Apache-2.0. The API reported no license for the bge-small-en-v1.5 Xenova mirror.
-- Disk use under `~/.gantry/models/` is about 365 MB for the four candidates; the chosen model alone is 163 MB.
+- Disk use under `~/.codeplumb/models/` is about 365 MB for the four candidates; the chosen model alone is 163 MB.
 - Dependencies added: `sqlite-vec` (exact) and `@huggingface/transformers` to `packages/core`, both listed in spec section 2. `tsx` (spec dev dependency) plus `sqlite-vec`, `better-sqlite3` and `@huggingface/transformers` to the root `devDependencies`, so the scripts under `docs/` resolve them; the root copies can go when the production embed module lands.

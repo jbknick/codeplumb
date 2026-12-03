@@ -1,9 +1,9 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ChangeSet } from "@gantry/protocol";
+import type { ChangeSet } from "@codeplumb/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { GantryPaths } from "../paths/index.js";
+import type { CodeplumbPaths } from "../paths/index.js";
 import { openTeamCache, readChangeSetsFull } from "./cache.js";
 import { collisions } from "./collisions.js";
 import { seedTeamCache } from "./testing.js";
@@ -15,7 +15,7 @@ const EXPECTED = join(DIR, "expected-collisions.json");
 let tmp: string;
 
 beforeAll(() => {
-  tmp = mkdtempSync(join(tmpdir(), "gantry-collisions-"));
+  tmp = mkdtempSync(join(tmpdir(), "codeplumb-collisions-"));
 });
 afterAll(() => {
   rmSync(tmp, { recursive: true, force: true });
@@ -24,7 +24,7 @@ afterAll(() => {
 describe("collisions over the Team layer fixture", () => {
   it("equals the committed expected-collisions.json, byte for byte", () => {
     seedTeamCache(join(tmp, "data", "team-cache.db"), CHANGE_SETS);
-    const cache = openTeamCache({ dataDir: join(tmp, "data") } as GantryPaths, { readonly: true });
+    const cache = openTeamCache({ dataDir: join(tmp, "data") } as CodeplumbPaths, { readonly: true });
     expect(cache).toBeDefined();
     try {
       const found = collisions(readChangeSetsFull(cache));

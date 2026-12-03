@@ -2,7 +2,7 @@
  * Draws the operator's spot-check sample: 20 of the alerts the hook raises at the configured defaults (the
  * ones the false-alert figure is about), 10 labelled true and 10 labelled false when there are that many,
  * in a fixed order (by the opaque id). Prints opaque ids only: the first 8 hex digits of a hash of the alert key.
- * The key for each id is written to `$GANTRY_PRIVATE_DIR/m2/spotcheck.json`.
+ * The key for each id is written to `$CODEPLUMB_PRIVATE_DIR/m2/spotcheck.json`.
  *
  * Usage: pnpm tsx evals/m2/spotcheck.ts
  */

@@ -7,7 +7,7 @@ import type { Adapter } from "./framework.js";
 
 /**
  * The recipe adapter (spec section 9): routes, pages, endpoints, middleware, tables and the reads and writes of
- * tables from the repo's `.gantry/recipe.json`. It holds no framework or ORM knowledge. `extract` runs the rules of
+ * tables from the repo's `.codeplumb/recipe.json`. It holds no framework or ORM knowledge. `extract` runs the rules of
  * the recipe on each file of a workspace the rules apply to; `link` runs the helpers across files (mounts and base
  * paths, file-system routes, table bindings, models, SQL text) and writes the nodes and edges. With no recipe it
  * does nothing. It reads TypeScript and Go files; a rule's `language` says which.

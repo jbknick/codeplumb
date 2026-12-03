@@ -1,5 +1,5 @@
-// The body of the pull request comment (issue #282). A summary built from `gantry review --json` and
-// `gantry duplicates --since <base> --json`: the raw JSON is never posted. Every list has a cap, every line a
+// The body of the pull request comment (issue #282). A summary built from `codeplumb review --json` and
+// `codeplumb duplicates --since <base> --json`: the raw JSON is never posted. Every list has a cap, every line a
 // length limit, and `buildComment` fits the whole body under `MAX_BODY` (GitHub refuses a body over 65,536
 // characters), so the size is bounded whatever the input.
 //
@@ -12,19 +12,19 @@ import { cleanUntrustedText } from "../../packages/core/src/text/untrusted.js";
 import type { DupCluster, DuplicatesResult } from "../../packages/explorer/src/index.js";
 
 /** Hidden first line of the comment; the script finds its earlier comment by it. */
-export const MARKER = "<!-- gantry:pr-comment -->";
+export const MARKER = "<!-- codeplumb:pr-comment -->";
 /** GitHub's limit for the body of an issue or pull request comment, in characters. */
 export const GITHUB_COMMENT_LIMIT = 65_536;
 /** The body is cut to fit this, which leaves room below GitHub's limit. */
 export const MAX_BODY = 60_000;
 
-/** What `gantry review <base>...<head> --json` prints (`impact` is null when there is no index). */
+/** What `codeplumb review <base>...<head> --json` prints (`impact` is null when there is no index). */
 export type ReviewJson = ReviewDiff & { impact: Impact | null };
-/** What `gantry duplicates --json` prints (the fields the comment reads). */
+/** What `codeplumb duplicates --json` prints (the fields the comment reads). */
 export type DuplicatesJson = Pick<DuplicatesResult, "summary" | "clusters">;
 
 /**
- * One edge of `gantry team boundaries --json` (the fields of the CLI's `CrossingFinding` that the comment reads).
+ * One edge of `codeplumb team boundaries --json` (the fields of the CLI's `CrossingFinding` that the comment reads).
  * `srcLine` is 0 for an import. Group and symbol names are untrusted text.
  */
 export interface CrossingFinding {
@@ -41,7 +41,7 @@ export interface CrossingFinding {
 }
 
 /**
- * One collision of `gantry team collisions --json` (the fields of the protocol's `Collision` that the Action reads).
+ * One collision of `codeplumb team collisions --json` (the fields of the protocol's `Collision` that the Action reads).
  * Everything but `tier` is data from the server and is never printed: the comment says a number only.
  */
 export interface CollisionFinding {
@@ -59,12 +59,12 @@ export interface CommentInput {
   /** Null when the duplicate check could not run; `duplicatesError` then says why. */
   duplicates: DuplicatesJson | null;
   duplicatesError?: string;
-  /** Whether the head commit holds `.gantry/recipe.json`. Without it the radius is structural only. */
+  /** Whether the head commit holds `.codeplumb/recipe.json`. Without it the radius is structural only. */
   hasRecipe: boolean;
   /** Whether the workflow embedded code vectors (`embed: true`), which adds the code-vector tier. */
   embed: boolean;
   version?: string;
-  /** What `gantry team boundaries --json` printed, when the Action has the team values; absent or null otherwise. */
+  /** What `codeplumb team boundaries --json` printed, when the Action has the team values; absent or null otherwise. */
   teamBoundaries?: { crossings: CrossingFinding[]; total: number } | null;
   /**
    * Set only when the repo's boundary mode is `check` and the check applies to this run: the `Team boundaries (n)`
@@ -150,7 +150,7 @@ function headerSection(input: CommentInput): string {
   const { review } = input;
   const range = `${shortRef(review.base)}...${shortRef(review.head)}`;
   const files = plural(review.files.length, "file");
-  const lines = [MARKER, "## Gantry: what this pull request changes", ""];
+  const lines = [MARKER, "## Codeplumb: what this pull request changes", ""];
   if (review.impact === null) {
     lines.push(
       `**No impact data**: this repository has no index, so only the ${files} in ${code(range)} are counted.`,
@@ -168,7 +168,7 @@ function headerSection(input: CommentInput): string {
   if (!input.hasRecipe) {
     lines.push(
       "",
-      "> **Structural radius only.** This repository has no committed `.gantry/recipe.json`, so the radius follows imports, calls and renders, and routes, endpoints and tables are not linked. A recipe lets this comment show what developers see locally.",
+      "> **Structural radius only.** This repository has no committed `.codeplumb/recipe.json`, so the radius follows imports, calls and renders, and routes, endpoints and tables are not linked. A recipe lets this comment show what developers see locally.",
     );
   }
   return `${lines.join("\n")}\n`;
@@ -211,7 +211,7 @@ function duplicatesSection(input: CommentInput): string {
       lines.push(`   - and ${others.length - CAPS.membersPerCluster} more`);
   });
   if (clusters.length > CAPS.clusters)
-    lines.push(`${clusters.length - CAPS.clusters} more group(s) are in \`gantry duplicates --since\`.`);
+    lines.push(`${clusters.length - CAPS.clusters} more group(s) are in \`codeplumb duplicates --since\`.`);
   return `${lines.join("\n")}\n`;
 }
 
@@ -239,7 +239,7 @@ function changedSection(review: ReviewJson): string {
     );
   }
   if (impact.changed.length > CAPS.changedRows)
-    lines.push("", `and ${impact.changed.length - CAPS.changedRows} more in \`gantry review --json\`.`);
+    lines.push("", `and ${impact.changed.length - CAPS.changedRows} more in \`codeplumb review --json\`.`);
   return `${lines.join("\n")}\n`;
 }
 
@@ -301,7 +301,7 @@ export function collisionCountLine(list: CollisionFinding[] | null | undefined, 
     n === 1
       ? "1 other open change touches the same code as this pull request."
       : `${n} other open changes touch the same code as this pull request.`;
-  return `${opening} Run \`gantry changes pr:${pr}\` or call the \`gantry_changes\` tool with \`pr:${pr}\` to see ${n === 1 ? "it" : "them"}.\n`;
+  return `${opening} Run \`codeplumb changes pr:${pr}\` or call the \`codeplumb_changes\` tool with \`pr:${pr}\` to see ${n === 1 ? "it" : "them"}.\n`;
 }
 
 /** Untrusted text as plain text for the job summary: cleaned, cut, and every Markdown character escaped. */
@@ -368,7 +368,7 @@ function consumersSection(review: ReviewJson): string {
   }
   if (used.length > CAPS.consumerChanges)
     lines.push(
-      `Consumers of ${used.length - CAPS.consumerChanges} more change(s) are in \`gantry review --json\`.`,
+      `Consumers of ${used.length - CAPS.consumerChanges} more change(s) are in \`codeplumb review --json\`.`,
     );
   return `${lines.join("\n").trimEnd()}\n`;
 }
@@ -389,7 +389,7 @@ function notesSection(input: CommentInput): string {
 
 function footerSection(input: CommentInput): string {
   const tiers = input.embed ? "exact, near and code-vector" : "exact and near";
-  const v = input.version ? `Gantry ${sanitize(input.version, 20)} · ` : "Gantry · ";
+  const v = input.version ? `Codeplumb ${sanitize(input.version, 20)} · ` : "Codeplumb · ";
   return `<sub>${v}duplicate tiers: ${tiers} · no model calls · updated for ${shortRef(sanitize(input.review.head, 60))}</sub>\n`;
 }
 
@@ -401,11 +401,11 @@ function footerSection(input: CommentInput): string {
 export function buildFailureComment(reason: string): string {
   return [
     MARKER,
-    "## Gantry: the analysis failed",
+    "## Codeplumb: the analysis failed",
     "",
-    `Gantry could not analyze this pull request: ${code(reason, FAILURE_MAX)}`,
+    `Codeplumb could not analyze this pull request: ${code(reason, FAILURE_MAX)}`,
     "",
-    "<sub>The pull request itself is not affected. The job log of the Gantry step has the details.</sub>",
+    "<sub>The pull request itself is not affected. The job log of the Codeplumb step has the details.</sub>",
     "",
   ].join("\n");
 }

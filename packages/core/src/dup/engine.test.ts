@@ -2,13 +2,13 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { GantryConfigSchema, loadConfigForDb } from "../config/index.js";
+import { CodeplumbConfigSchema, loadConfigForDb } from "../config/index.js";
 import { contentKey } from "../describe/factsheet.js";
 import { ensureVecTables, putVectors, vecAvailable } from "../embed/index.js";
 import { hashSymbol, MINHASH_PERMUTATIONS } from "../hash/index.js";
 import { indexRepo } from "../indexer.js";
 import { parseSource } from "../parse/index.js";
-import { type GantryPaths, resolvePaths } from "../paths/index.js";
+import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
 import type { FileRecord, Lang, SymbolRecord } from "../types.js";
 import {
@@ -32,9 +32,9 @@ const { materializeFixture } = (await import(/* @vite-ignore */ helperPath)) as 
   materializeFixture: (name: string) => Promise<MaterializedFixture>;
 };
 
-// The global config (~/.gantry/config.json) is read on every call: keep the developer's own out of the tests.
+// The global config (~/.codeplumb/config.json) is read on every call: keep the developer's own out of the tests.
 beforeAll(() => {
-  process.env.HOME = mkdtempSync(join(tmpdir(), "gantry-dup-home-"));
+  process.env.HOME = mkdtempSync(join(tmpdir(), "codeplumb-dup-home-"));
 });
 
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -45,8 +45,8 @@ afterEach(async () => {
 // --- helpers -------------------------------------------------------------------------------------
 
 function tmpStore(): { store: Store; dir: string } {
-  const dir = mkdtempSync(join(tmpdir(), "gantry-dup-"));
-  const store = openStore(join(dir, "data", "gantry.db"));
+  const dir = mkdtempSync(join(tmpdir(), "codeplumb-dup-"));
+  const store = openStore(join(dir, "data", "codeplumb.db"));
   cleanups.push(() => {
     store.close();
     rmSync(dir, { recursive: true, force: true });
@@ -133,9 +133,9 @@ const ids = (c: DupCandidate[]) => c.map((x) => x.symbolId);
 
 // --- fixture pairs -------------------------------------------------------------------------------
 
-async function fixtureStore(): Promise<{ store: Store; paths: GantryPaths; fx: MaterializedFixture }> {
+async function fixtureStore(): Promise<{ store: Store; paths: CodeplumbPaths; fx: MaterializedFixture }> {
   const fx = await materializeFixture("pnpm-turbo");
-  const data = mkdtempSync(join(tmpdir(), "gantry-dup-data-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-dup-data-"));
   const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });
   const store = openStore(paths.dbPath);
@@ -396,7 +396,7 @@ describe("tiers and filters (synthetic hashes)", () => {
     writeFileSync(cfg, JSON.stringify({ duplicates: { thresholds: { nearJaccard: 0.9 } } }));
     expect(await findDuplicates(store, { symbol: target })).toEqual([]);
     expect(
-      loadConfigForDb(join(dir, "data", "gantry.db"), { HOME: dir }).duplicates.thresholds.nearJaccard,
+      loadConfigForDb(join(dir, "data", "codeplumb.db"), { HOME: dir }).duplicates.thresholds.nearJaccard,
     ).toBe(0.9);
   });
 
@@ -433,7 +433,7 @@ describe("tiers and filters (synthetic hashes)", () => {
       "sym:repo:legacy/old.ts#twin",
       "sym:repo:src/real.ts#twin",
     ]);
-    const config = GantryConfigSchema.parse({
+    const config = CodeplumbConfigSchema.parse({
       ...loadConfigForDb(store.db.name, { HOME: "/nonexistent" }),
     });
     config.duplicates.ignore = ["legacy/**"];
@@ -692,8 +692,8 @@ describe("vector tiers", () => {
     expect(ids(res.candidates)).toEqual(["sym:repo:src/b.ts#b"]);
     if (vecAvailable(store)) {
       expect(res.skipped.map((s) => [s.tier, s.reason, s.message])).toEqual([
-        ["code_vector", "not_embedded", "vector tiers unavailable: run gantry embed"],
-        ["semantic", "no_description", "vector tiers unavailable: run gantry embed"],
+        ["code_vector", "not_embedded", "vector tiers unavailable: run codeplumb embed"],
+        ["semantic", "no_description", "vector tiers unavailable: run codeplumb embed"],
       ]);
     }
     // sqlite-vec not loaded for this store: reported as unavailable, nothing thrown.
@@ -773,10 +773,10 @@ describe("rebuildSimilarEdges (synthetic)", () => {
 // --- performance --------------------------------------------------------------------------------------
 
 describe("performance", () => {
-  // Absolute speed is asserted only under `pnpm perf` (GANTRY_PERF=1), which is meant to run on a quiet machine
+  // Absolute speed is asserted only under `pnpm perf` (CODEPLUMB_PERF=1), which is meant to run on a quiet machine
   // before a release. In `pnpm check` the same test keeps loose sanity bounds (about 10x the targets), so a
   // quadratic blow-up still fails but a machine running other suites does not. Results are asserted either way.
-  const PERF = process.env.GANTRY_PERF === "1";
+  const PERF = process.env.CODEPLUMB_PERF === "1";
   const limit = (strict: number, loose: number): number => (PERF ? strict : loose);
   it("checks one function against a 6,000-function index well inside the hook budget", {
     retry: PERF ? 2 : 0,

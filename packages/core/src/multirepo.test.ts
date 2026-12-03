@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { contentKey } from "./describe/factsheet.js";
 import { dumpGraph, indexRepo } from "./indexer.js";
 import { setLabel } from "./overlay/repo.js";
-import { type GantryPaths, resolvePaths } from "./paths/index.js";
+import { type CodeplumbPaths, resolvePaths } from "./paths/index.js";
 import { openStore } from "./store/index.js";
 
 // The helper lives outside tsconfig rootDir (src), so load it dynamically by path.
@@ -35,7 +35,7 @@ afterEach(async () => {
 async function setup() {
   const mr = await materializeMultirepo();
   cleanups.push(() => mr.cleanup());
-  const data = mkdtempSync(join(tmpdir(), "gantry-mr-data-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-mr-data-"));
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
   const env = { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data };
   const web = resolvePaths(mr.repos.web, env);
@@ -44,7 +44,7 @@ async function setup() {
 }
 
 type Dump = ReturnType<typeof dumpGraph>;
-function dump(paths: GantryPaths): Dump {
+function dump(paths: CodeplumbPaths): Dump {
   const s = openStore(paths.dbPath, { repo: paths.repo });
   try {
     return dumpGraph(s);
@@ -147,7 +147,7 @@ describe("a workspace of two repos", () => {
     await indexRepo(web, { layer: "main" });
     const first = text(dump(web));
     await expect(first).toMatchFileSnapshot("__snapshots__/dump-multirepo.json");
-    const other = mkdtempSync(join(tmpdir(), "gantry-mr-data2-"));
+    const other = mkdtempSync(join(tmpdir(), "codeplumb-mr-data2-"));
     cleanups.push(() => rmSync(other, { recursive: true, force: true }));
     const again = resolvePaths(web.root, { HOME: join(other, "home"), CLAUDE_PLUGIN_DATA: other });
     expect(again.dataDir).not.toBe(web.dataDir);
@@ -179,7 +179,7 @@ describe("a workspace of two repos", () => {
     const { mr, env, web } = await setup();
     await indexRepo(web, { layer: "main" });
     expect((dump(web).files as Row[]).some((f) => f.repo === "acme/api")).toBe(true);
-    writeFileSync(join(mr.root, "gantry-workspace.json"), JSON.stringify({ repos: [{ path: "./web" }] }));
+    writeFileSync(join(mr.root, "codeplumb-workspace.json"), JSON.stringify({ repos: [{ path: "./web" }] }));
     const alone = resolvePaths(mr.repos.web, env);
     expect(alone.workspace.repos.map((r) => r.name)).toEqual(["web"]);
     expect(alone.dataDir).toBe(web.dataDir);
@@ -243,7 +243,7 @@ describe("a workspace of two repos", () => {
         s.close();
       }
     };
-    const file = join(mr.root, "gantry-workspace.json");
+    const file = join(mr.root, "codeplumb-workspace.json");
     writeFileSync(file, JSON.stringify({ repos: [{ path: "./web" }] }));
     await indexRepo(resolvePaths(mr.repos.web, env), { layer: "main" });
     // Gone from the index, but the description and the overlay label are still stored.
@@ -274,7 +274,7 @@ describe("a repo with no workspace file", () => {
   it("is a workspace of one in repos/<worktreeHash>, and its dump only gains repo fields and repos", async () => {
     const fx = await materializeFixture("single-pkg");
     cleanups.push(() => fx.cleanup());
-    const data = mkdtempSync(join(tmpdir(), "gantry-mr-one-"));
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-mr-one-"));
     cleanups.push(() => rmSync(data, { recursive: true, force: true }));
     const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
     expect(paths.workspace.file).toBeNull();

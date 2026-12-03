@@ -1,16 +1,16 @@
 import {
+  type CodeplumbConfig,
+  type CodeplumbPaths,
   cacheAgeSeconds,
   currentBaseBranch,
   currentBranch,
   fileId,
-  type GantryConfig,
-  type GantryPaths,
   openTeamCache,
   readChangeSets,
   readChangeSetsChanging,
   type Store,
   type TeamCache,
-} from "@gantry/core";
+} from "@codeplumb/core";
 
 // The Stop note's team line (spec section 14): how many other open changes touch one file the agent edited this
 // turn, and the command that lists them. It reads the local team cache read-only and the local index, makes no
@@ -22,11 +22,11 @@ export const TEAM_LINE_BUDGET_MS = 300;
 const STALE_AFTER_S = 24 * 3600;
 /** A cache last pulled longer ago than this gets no line. */
 const DROP_AFTER_S = 7 * 24 * 3600;
-/** The most symbols of one file that are looked up, as for `gantry changes <path>`. */
+/** The most symbols of one file that are looked up, as for `codeplumb changes <path>`. */
 const MAX_FILE_SYMBOLS = 200;
 /** The longest path shown in the first mention. */
 const SHOWN_PATH_CHARS = 60;
-/** The change sets that count: open ones (the states `gantry changes` lists). */
+/** The change sets that count: open ones (the states `codeplumb changes` lists). */
 const OPEN = new Set(["in_review", "in_progress"]);
 // A path with a control character or a line separator could not be run and could add a line to the note.
 const UNSAFE_PATH = /[\p{C}\u2028\u2029]/u;
@@ -81,15 +81,15 @@ function shownPath(p: string): string {
 export function formatTeamLine(path: string, n: number, ageS: number): string {
   const head =
     n === 1
-      ? `Gantry: 1 other open change touches ${shownPath(path)}. Run gantry changes ${path} to see it.`
-      : `Gantry: ${n} other open changes touch ${shownPath(path)}. Run gantry changes ${path} to see them.`;
+      ? `Codeplumb: 1 other open change touches ${shownPath(path)}. Run codeplumb changes ${path} to see it.`
+      : `Codeplumb: ${n} other open changes touch ${shownPath(path)}. Run codeplumb changes ${path} to see them.`;
   return ageS > STALE_AFTER_S ? `${head} (team data ${Math.floor(ageS / 3600)}h old)` : head;
 }
 
 /**
  * The team line for the files edited this turn, or `{}` for none. `n` is the number of other open change sets that
  * list the file, or one of its symbols in the local index, among their changed nodes (not among the nodes they only
- * reach): the same count as the `touches: "node"` entries of `gantry changes <path>`. The line names the edited file
+ * reach): the same count as the `touches: "node"` entries of `codeplumb changes <path>`. The line names the edited file
  * with the most such change sets (the first by path on a tie). A missing or unreadable cache, a cache last pulled
  * more than 7 days ago, no pull time, no match, or a lookup that runs past its budget all give `{}`; it never throws.
  */
@@ -137,8 +137,8 @@ export interface TeamLineOptions {
  * `team.hook.lines` is false. The whole lookup, git included, shares one budget.
  */
 export function teamLineForRepo(
-  paths: GantryPaths,
-  config: GantryConfig,
+  paths: CodeplumbPaths,
+  config: CodeplumbConfig,
   store: Store,
   editedFiles: readonly string[],
   opts: TeamLineOptions = {},

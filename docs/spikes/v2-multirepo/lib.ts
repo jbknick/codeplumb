@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
-  type GantryPaths,
+  type CodeplumbPaths,
   indexRepo,
   openStore,
   resolvePaths,
@@ -17,7 +17,7 @@ type Db = Store["db"];
 export const git = (cwd: string, ...args: string[]): string =>
   execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
-/** An environment whose HOME is `home`, so the data dir (`~/.gantry/data/repos/<hash>`) is fresh and ours. */
+/** An environment whose HOME is `home`, so the data dir (`~/.codeplumb/data/repos/<hash>`) is fresh and ours. */
 export function envFor(home: string): NodeJS.ProcessEnv {
   const e: NodeJS.ProcessEnv = { ...process.env, HOME: home };
   e.CLAUDE_PLUGIN_DATA = undefined;
@@ -25,7 +25,7 @@ export function envFor(home: string): NodeJS.ProcessEnv {
   return e;
 }
 
-export const pathsFor = (root: string, home: string): GantryPaths => resolvePaths(root, envFor(home));
+export const pathsFor = (root: string, home: string): CodeplumbPaths => resolvePaths(root, envFor(home));
 
 export function loadAvg(): string {
   return execFileSync("uptime", { encoding: "utf8" })
@@ -49,7 +49,7 @@ export function copyClone(src: string, dest: string): void {
 
 /** Index one repo into its own store (the "separate store" case). */
 export async function indexSeparate(
-  paths: GantryPaths,
+  paths: CodeplumbPaths,
 ): Promise<{ ms: number; files: number; symbols: number }> {
   const r = await indexRepo(paths, { layer: "main" });
   return { ms: r.ms, files: r.files, symbols: r.symbols };

@@ -1,4 +1,4 @@
-import type { FileRecord } from "@gantry/core";
+import type { FileRecord } from "@codeplumb/core";
 import type { ApiContext, GraphEdge, GraphNode, ViewModule, ViewParams, ViewResult } from "../types.js";
 import { ImportAggregator } from "./aggregate.js";
 import { shortWorkspaceLabels } from "./labels.js";

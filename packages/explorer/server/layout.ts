@@ -1,4 +1,4 @@
-import type { Store } from "@gantry/core";
+import type { Store } from "@codeplumb/core";
 import { HttpError } from "./api.js";
 import { getView } from "./views/index.js";
 

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { indexRepo } from "../indexer.js";
-import { type GantryPaths, resolvePaths } from "../paths/index.js";
+import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
 import { CONSUMER_KINDS, HUB_THRESHOLD, MAX_CONSUMER_WALK, MAX_CONSUMERS } from "./consumers.js";
 import { reviewDiff } from "./diff.js";
@@ -50,9 +50,9 @@ async function setup(prepare?: (fx: MaterializedFixture) => void) {
     prepare(fx);
     commit(fx, "prepare");
   }
-  const data = mkdtempSync(join(tmpdir(), "gantry-consumers-data-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-consumers-data-"));
   dataDirs.push(data);
-  const paths: GantryPaths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
+  const paths: CodeplumbPaths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });
   const store = openStore(paths.dbPath);
   stores.push(store);
@@ -171,9 +171,12 @@ describe("a hub's consumers are one entry (#294)", () => {
 
   async function indexedFixture(fx: MaterializedFixture) {
     fixtures.push(fx);
-    const data = mkdtempSync(join(tmpdir(), "gantry-hubs-data-"));
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-hubs-data-"));
     dataDirs.push(data);
-    const paths: GantryPaths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
+    const paths: CodeplumbPaths = resolvePaths(fx.dir, {
+      HOME: join(data, "home"),
+      CLAUDE_PLUGIN_DATA: data,
+    });
     await indexRepo(paths, { layer: "main" });
     const store = openStore(paths.dbPath);
     stores.push(store);

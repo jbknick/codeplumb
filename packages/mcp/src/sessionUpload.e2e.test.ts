@@ -6,9 +6,9 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { heal, resolvePaths, saveProjectConfig, writeCredential } from "@gantry/core";
-import { assertNoSource, type ChangeSet } from "@gantry/protocol";
-import { type FakeServer, startFakeServer } from "@gantry/protocol/testing";
+import { heal, resolvePaths, saveProjectConfig, writeCredential } from "@codeplumb/core";
+import { assertNoSource, type ChangeSet } from "@codeplumb/protocol";
+import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 interface MaterializedFixture {
@@ -95,16 +95,16 @@ beforeEach(async () => {
   fx.git(["remote", "add", "origin", `https://github.com/${REPO}.git`]);
   fx.git(["update-ref", "refs/remotes/origin/main", "HEAD"]);
   fx.git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
-  data = mkdtempSync(join(tmpdir(), "gantry-session-e2e-"));
+  data = mkdtempSync(join(tmpdir(), "codeplumb-session-e2e-"));
   env = {
     ...process.env,
     HOME: join(data, "home"),
     CLAUDE_PLUGIN_DATA: data,
-    GANTRY_CREDENTIALS_FILE: join(data, "credentials.json"),
+    CODEPLUMB_CREDENTIALS_FILE: join(data, "credentials.json"),
   };
-  delete env.GANTRY_SERVER;
-  delete env.GANTRY_ORG;
-  delete env.GANTRY_TOKEN;
+  delete env.CODEPLUMB_SERVER;
+  delete env.CODEPLUMB_ORG;
+  delete env.CODEPLUMB_TOKEN;
   await heal(resolvePaths(fx.dir, env));
   fake = await startFakeServer({ tokens: [USER_TOKEN], repo: REPO });
   proxy = await recordingProxy(fake.url);
@@ -187,7 +187,7 @@ async function browse(id: number): Promise<void> {
     jsonrpc: "2.0",
     id,
     method: "tools/call",
-    params: { name: "gantry_browse", arguments: { target: "." } },
+    params: { name: "codeplumb_browse", arguments: { target: "." } },
   });
   const result = (await reply(id)).result as { isError?: boolean };
   expect(result.isError).toBeUndefined();

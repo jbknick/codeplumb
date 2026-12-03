@@ -1,12 +1,12 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { kindOfId, qualifyId, readOverlay } from "@gantry/core";
-import { buildExplorerUrl, ensureExplorer, listViews } from "@gantry/explorer";
+import { kindOfId, qualifyId, readOverlay } from "@codeplumb/core";
+import { buildExplorerUrl, ensureExplorer, listViews } from "@codeplumb/explorer";
 import { z } from "zod";
 import { defineTool } from "../tool.js";
 
-export { START_TIMEOUT_MS } from "@gantry/explorer";
+export { START_TIMEOUT_MS } from "@codeplumb/explorer";
 
 /** A node id typed without the repo part (`route:<ws>:<path>`, `table:<name>`) gets this repo after its prefix. */
 function qualifyFocus(repo: string, focus: string): string {
@@ -18,7 +18,7 @@ function qualifyFocus(repo: string, focus: string): string {
 /** Parts of the URL that are set by other arguments; a filter must not override them. */
 const RESERVED_FILTER_KEYS = new Set(["focus", "saved", "t", "view"]);
 
-/** `gantry` CLI bundle: next to the MCP bundle in `plugin/dist/`, or (running from source) at the repo's `plugin/dist/`. */
+/** `codeplumb` CLI bundle: next to the MCP bundle in `plugin/dist/`, or (running from source) at the repo's `plugin/dist/`. */
 function cliPath(): string | undefined {
   const here = dirname(fileURLToPath(import.meta.url));
   return [join(here, "cli.js"), join(here, "..", "..", "..", "..", "plugin", "dist", "cli.js")].find((p) =>
@@ -29,7 +29,7 @@ function cliPath(): string | undefined {
 /** `cli` is the CLI bundle to start the explorer with; by default it is found next to the MCP bundle. */
 export const createOpenViewTool = (cli?: string) =>
   defineTool({
-    name: "gantry_open_view",
+    name: "codeplumb_open_view",
     description:
       "Opens the architecture explorer for this worktree and returns {url}, a local http://127.0.0.1 link with an access token that the user opens in a browser. " +
       "It starts the explorer server in the background if it is not running (within 3 seconds) and reuses it otherwise. " +

@@ -1,7 +1,7 @@
-<!-- gantry:pr-comment -->
-## Gantry: what this pull request changes
+<!-- codeplumb:pr-comment -->
+## Codeplumb: what this pull request changes
 
-**Risk: low (12/100)** · 1 file · 1 symbol change (1 modified) · `e057b6c...ce69076`
+**Risk: low (12/100)** · 1 file · 1 symbol change (1 modified) · `abda592...4d6cda0`
 - `+2 1 direct callers`
 - `+10 changed function in a file no test imports`
 
@@ -18,7 +18,7 @@
 | --- | --- | --- | ---: | ---: |
 | modified | `slugify` | `packages/utils/src/slug.ts:2` | 1 | 0 |
 
-2 other open changes touch the same code as this pull request. Run `gantry changes pr:138` or call the `gantry_changes` tool with `pr:138` to see them.
+2 other open changes touch the same code as this pull request. Run `codeplumb changes pr:138` or call the `codeplumb_changes` tool with `pr:138` to see them.
 
 ### Consumers
 
@@ -31,4 +31,4 @@ Directly affected (1):
 
 </details>
 
-<sub>Gantry · duplicate tiers: exact and near · no model calls · updated for ce69076</sub>
+<sub>Codeplumb · duplicate tiers: exact and near · no model calls · updated for 4d6cda0</sub>

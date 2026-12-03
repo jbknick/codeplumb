@@ -11,7 +11,7 @@ let wt: string;
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "ignore" });
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gantry-paths-")));
+  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-paths-")));
   repo = path.join(tmp, "repo");
   wt = path.join(tmp, "wt");
   fs.mkdirSync(repo);
@@ -43,16 +43,16 @@ describe("resolvePaths", () => {
     expect(resolvePaths(link, env).dataDir).toBe(resolvePaths(repo, env).dataDir);
   });
 
-  test("default layout under ~/.gantry", () => {
+  test("default layout under ~/.codeplumb", () => {
     const p = resolvePaths(repo, env);
-    expect(p.dataDir).toBe(`/home/x/.gantry/data/repos/${p.worktreeHash}`);
-    expect(p.dbPath).toBe(path.join(p.dataDir, "gantry.db"));
+    expect(p.dataDir).toBe(`/home/x/.codeplumb/data/repos/${p.worktreeHash}`);
+    expect(p.dbPath).toBe(path.join(p.dataDir, "codeplumb.db"));
     expect(p.overlayPath).toBe(path.join(p.dataDir, "overlay.db"));
     expect(p.configPath).toBe(path.join(p.dataDir, "config.json"));
     expect(p.catalogDir).toBe(path.join(p.dataDir, "catalog"));
     expect(p.logsDir).toBe(path.join(p.dataDir, "logs"));
-    expect(p.globalConfigPath).toBe("/home/x/.gantry/config.json");
-    expect(p.shimPath).toBe("/home/x/.gantry/bin/gantry");
+    expect(p.globalConfigPath).toBe("/home/x/.codeplumb/config.json");
+    expect(p.shimPath).toBe("/home/x/.codeplumb/bin/codeplumb");
   });
 
   test("CLAUDE_PLUGIN_DATA override wins", () => {
@@ -61,17 +61,17 @@ describe("resolvePaths", () => {
   });
 
   test("derives the plugin data dir from CLAUDE_PLUGIN_ROOT when CLAUDE_PLUGIN_DATA is missing", () => {
-    const root = "/home/x/.claude/plugins/cache/gantry-dev/gantry/0.1.0";
-    expect(pluginDataFromRoot(root)).toBe("/home/x/.claude/plugins/data/gantry-gantry-dev");
+    const root = "/home/x/.claude/plugins/cache/codeplumb-dev/codeplumb/0.1.0";
+    expect(pluginDataFromRoot(root)).toBe("/home/x/.claude/plugins/data/codeplumb-codeplumb-dev");
     expect(pluginDataFromRoot("/work/plugin")).toBeUndefined();
     const viaRoot = resolvePaths(repo, { ...env, CLAUDE_PLUGIN_ROOT: root });
     const viaData = resolvePaths(repo, {
       ...env,
-      CLAUDE_PLUGIN_DATA: "/home/x/.claude/plugins/data/gantry-gantry-dev",
+      CLAUDE_PLUGIN_DATA: "/home/x/.claude/plugins/data/codeplumb-codeplumb-dev",
     });
     expect(viaRoot.dataDir).toBe(viaData.dataDir);
     expect(viaRoot.dataDir).toBe(
-      `/home/x/.claude/plugins/data/gantry-gantry-dev/repos/${viaRoot.worktreeHash}`,
+      `/home/x/.claude/plugins/data/codeplumb-codeplumb-dev/repos/${viaRoot.worktreeHash}`,
     );
     // an explicit CLAUDE_PLUGIN_DATA wins over the root
     expect(
@@ -79,43 +79,43 @@ describe("resolvePaths", () => {
     ).toBe(`/plug/repos/${viaRoot.worktreeHash}`);
   });
 
-  test("with a plugin base nothing under ~/.gantry/data is used, even when an index exists there", () => {
+  test("with a plugin base nothing under ~/.codeplumb/data is used, even when an index exists there", () => {
     const home = path.join(tmp, "legacyhome");
-    const root = path.join(tmp, ".claude/plugins/cache/gantry-dev/gantry/0.1.0");
+    const root = path.join(tmp, ".claude/plugins/cache/codeplumb-dev/codeplumb/0.1.0");
     const mcpEnv = {
       HOME: home,
-      CLAUDE_PLUGIN_DATA: path.join(tmp, ".claude/plugins/data/gantry-gantry-dev"),
+      CLAUDE_PLUGIN_DATA: path.join(tmp, ".claude/plugins/data/codeplumb-codeplumb-dev"),
     };
     const skillEnv = { HOME: home, CLAUDE_PLUGIN_ROOT: root };
     const hash = resolvePaths(repo, mcpEnv).worktreeHash;
-    const old = path.join(home, ".gantry/data/repos", hash);
+    const old = path.join(home, ".codeplumb/data/repos", hash);
     fs.mkdirSync(old, { recursive: true });
-    fs.writeFileSync(path.join(old, "gantry.db"), "");
+    fs.writeFileSync(path.join(old, "codeplumb.db"), "");
     const plugin = path.join(mcpEnv.CLAUDE_PLUGIN_DATA, "repos", hash);
     expect(resolvePaths(repo, mcpEnv).dataDir).toBe(plugin);
     expect(resolvePaths(repo, skillEnv).dataDir).toBe(plugin);
-    // a terminal run with no plugin base still uses ~/.gantry/data
+    // a terminal run with no plugin base still uses ~/.codeplumb/data
     expect(resolvePaths(repo, { HOME: home }).dataDir).toBe(old);
   });
 
-  test("bin/gantry exports CLAUDE_PLUGIN_ROOT so a Bash-tool run resolves the plugin data dir", () => {
-    const bin = fs.mkdtempSync(path.join(os.tmpdir(), "gantry-bin-"));
+  test("bin/codeplumb exports CLAUDE_PLUGIN_ROOT so a Bash-tool run resolves the plugin data dir", () => {
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-bin-"));
     try {
-      const root = path.join(bin, ".claude/plugins/cache/gantry-dev/gantry/0.1.0");
+      const root = path.join(bin, ".claude/plugins/cache/codeplumb-dev/codeplumb/0.1.0");
       fs.mkdirSync(path.join(root, "bin"), { recursive: true });
       fs.mkdirSync(path.join(root, "dist"), { recursive: true });
       fs.copyFileSync(
-        path.resolve(__dirname, "../../../../plugin/bin/gantry"),
-        path.join(root, "bin/gantry"),
+        path.resolve(__dirname, "../../../../plugin/bin/codeplumb"),
+        path.join(root, "bin/codeplumb"),
       );
-      fs.chmodSync(path.join(root, "bin/gantry"), 0o755);
+      fs.chmodSync(path.join(root, "bin/codeplumb"), 0o755);
       fs.writeFileSync(
         path.join(root, "dist/cli.js"),
         "console.log(process.env.CLAUDE_PLUGIN_ROOT, process.env.CLAUDE_PLUGIN_DATA ?? '')",
       );
       const clean = { PATH: process.env.PATH ?? "" };
       const run = (extra: Record<string, string>) =>
-        spawnSync(path.join(root, "bin/gantry"), [], {
+        spawnSync(path.join(root, "bin/codeplumb"), [], {
           env: { ...clean, ...extra },
           encoding: "utf8",
         }).stdout.trim();
@@ -127,7 +127,7 @@ describe("resolvePaths", () => {
   });
 
   test("throws NotAGitRepoError outside a repo", () => {
-    const plain = fs.mkdtempSync(path.join(os.tmpdir(), "gantry-nogit-"));
+    const plain = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-nogit-"));
     try {
       expect(() => resolvePaths(plain, env)).toThrow(NotAGitRepoError);
     } finally {

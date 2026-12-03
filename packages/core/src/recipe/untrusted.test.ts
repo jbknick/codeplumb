@@ -51,14 +51,14 @@ describe("a recipe regex that backtracks catastrophically", () => {
       "package.json": pkg,
       "src/a.ts": "export const a = 1;\n",
       "db/big.schema": `table real\n${longLine}\n`,
-      ".gantry/recipe.json": JSON.stringify(recipe([textRule("bad", regex), good])),
+      ".codeplumb/recipe.json": JSON.stringify(recipe([textRule("bad", regex), good])),
     });
     const lines = stderrLines();
     const t0 = performance.now();
     const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] });
     expect(performance.now() - t0).toBeLessThan(5000);
     expect(lines.filter((l) => l.includes("recipe rule bad skipped"))).toEqual([
-      "Gantry: recipe rule bad skipped: regex exceeded 100 ms\n",
+      "Codeplumb: recipe rule bad skipped: regex exceeded 100 ms\n",
     ]);
     // The rest of the recipe ran.
     expect(g.nodes.filter((n) => n.kind === "table").map((n) => n.label)).toEqual(["real"]);
@@ -68,7 +68,7 @@ describe("a recipe regex that backtracks catastrophically", () => {
     const decl = `${"a".repeat(100_000)}!`;
     const repo = await makeRepo({
       "package.json": pkg,
-      ".gantry/recipe.json": JSON.stringify(
+      ".codeplumb/recipe.json": JSON.stringify(
         recipe(
           [
             {
@@ -96,7 +96,7 @@ describe("a recipe regex that backtracks catastrophically", () => {
     const t0 = performance.now();
     const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] });
     expect(performance.now() - t0).toBeLessThan(5000);
-    expect(lines).toContain("Gantry: recipe rule r skipped: regex exceeded 100 ms\n");
+    expect(lines).toContain("Codeplumb: recipe rule r skipped: regex exceeded 100 ms\n");
     expect(g.nodes.filter((n) => n.kind === "table").map((n) => n.label)).toEqual(["A"]);
   });
 
@@ -155,7 +155,7 @@ describe("text files stay inside the repository", () => {
   });
 
   it("skips a symbolic link to a file outside, a link to a file inside, and a path through a linked directory", async () => {
-    const outside = mkdtempSync(join(tmpdir(), "gantry-outside-"));
+    const outside = mkdtempSync(join(tmpdir(), "codeplumb-outside-"));
     dirs.push(outside);
     writeFileSync(join(outside, "secret.schema"), "table stolen\n");
     mkdirSync(join(outside, "dir"));

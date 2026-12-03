@@ -1,4 +1,4 @@
-// Typed sample inputs for the Action's tests: the shapes of `gantry review --json` and `gantry duplicates --json`,
+// Typed sample inputs for the Action's tests: the shapes of `codeplumb review --json` and `codeplumb duplicates --json`,
 // checked against the real types by tsc, so a change to either output breaks the build here first.
 import type { DuplicatesJson, ReviewJson } from "./comment.js";
 

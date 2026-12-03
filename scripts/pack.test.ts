@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 const tmp = (): string => {
-  const d = mkdtempSync(join(tmpdir(), "gantry-pack-"));
+  const d = mkdtempSync(join(tmpdir(), "codeplumb-pack-"));
   dirs.push(d);
   return d;
 };
@@ -27,7 +27,7 @@ const git = (cwd: string, ...args: string[]) =>
 /** A small fake repository: plugin/ with a "built" dist, release-deps and a LICENSE, committed at a fixed time. */
 function fake(): string {
   const root = tmp();
-  put(root, "plugin/bin/gantry", "#!/bin/sh\necho gantry\n", 0o755);
+  put(root, "plugin/bin/codeplumb", "#!/bin/sh\necho codeplumb\n", 0o755);
   put(root, "plugin/dist/cli.js", "console.log('cli');\n");
   put(root, "plugin/dist/mcp.js", "console.log('mcp');\n");
   put(root, "plugin/dist/prompts/describe.md", "prompt\n");
@@ -43,7 +43,7 @@ function fake(): string {
   put(
     root,
     "scripts/release-deps/package.json",
-    `${JSON.stringify({ name: "gantry-cli", private: true, type: "module", bin: { gantry: "bin/gantry" }, dependencies: { zod: "1.0.0" } }, null, 2)}\n`,
+    `${JSON.stringify({ name: "codeplumb-cli", private: true, type: "module", bin: { codeplumb: "bin/codeplumb" }, dependencies: { zod: "1.0.0" } }, null, 2)}\n`,
   );
   put(root, "scripts/release-deps/package-lock.json", '{"lockfileVersion":3}\n');
   git(root, "init", "-q", "-b", "main");
@@ -75,7 +75,7 @@ describe("packRelease", () => {
     expect(readFileSync(b.tarball).equals(bytes)).toBe(true);
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(a.sha256);
     const line = readFileSync(a.sha256File, "utf8");
-    expect(line).toBe(`${a.sha256}  gantry-1.2.3.tgz\n`);
+    expect(line).toBe(`${a.sha256}  codeplumb-1.2.3.tgz\n`);
     const shasum = execFileSync("shasum", ["-a", "256", a.tarball], { encoding: "utf8" });
     expect(shasum.split(/\s+/)[0]).toBe(a.sha256);
   });
@@ -84,27 +84,27 @@ describe("packRelease", () => {
     const root = fake();
     const { tarball } = packRelease(root, "1.2.3");
     expect(listing(tarball)).toEqual([
-      "gantry/",
-      "gantry/.claude-plugin/",
-      "gantry/.claude-plugin/plugin.json",
-      "gantry/.mcp.json",
-      "gantry/LICENSE",
-      "gantry/agents/",
-      "gantry/agents/describer.md",
-      "gantry/bin/",
-      "gantry/bin/gantry",
-      "gantry/dist/",
-      "gantry/dist/cli.js",
-      "gantry/dist/mcp.js",
-      "gantry/dist/prompts/",
-      "gantry/dist/prompts/describe.md",
-      "gantry/hooks/",
-      "gantry/hooks/hooks.json",
-      "gantry/package-lock.json",
-      "gantry/package.json",
-      "gantry/skills/",
-      "gantry/skills/map/",
-      "gantry/skills/map/SKILL.md",
+      "codeplumb/",
+      "codeplumb/.claude-plugin/",
+      "codeplumb/.claude-plugin/plugin.json",
+      "codeplumb/.mcp.json",
+      "codeplumb/LICENSE",
+      "codeplumb/agents/",
+      "codeplumb/agents/describer.md",
+      "codeplumb/bin/",
+      "codeplumb/bin/codeplumb",
+      "codeplumb/dist/",
+      "codeplumb/dist/cli.js",
+      "codeplumb/dist/mcp.js",
+      "codeplumb/dist/prompts/",
+      "codeplumb/dist/prompts/describe.md",
+      "codeplumb/hooks/",
+      "codeplumb/hooks/hooks.json",
+      "codeplumb/package-lock.json",
+      "codeplumb/package.json",
+      "codeplumb/skills/",
+      "codeplumb/skills/map/",
+      "codeplumb/skills/map/SKILL.md",
     ]);
   });
 
@@ -113,20 +113,20 @@ describe("packRelease", () => {
     const { tarball } = packRelease(root, "1.2.3");
     const out = tmp();
     execFileSync("tar", ["-xzf", tarball, "-C", out]);
-    expect(statSync(join(out, "gantry/bin/gantry")).mode & 0o777).toBe(0o755);
-    expect(statSync(join(out, "gantry/dist/cli.js")).mode & 0o777).toBe(0o644);
-    expect(statSync(join(out, "gantry/dist/cli.js")).mtimeMs).toBe(Date.parse("2026-01-02T03:04:05Z"));
-    expect(readFileSync(join(out, "gantry/dist/cli.js"), "utf8")).toBe("console.log('cli');\n");
-    expect(readFileSync(join(out, "gantry/package-lock.json"), "utf8")).toBe('{"lockfileVersion":3}\n');
+    expect(statSync(join(out, "codeplumb/bin/codeplumb")).mode & 0o777).toBe(0o755);
+    expect(statSync(join(out, "codeplumb/dist/cli.js")).mode & 0o777).toBe(0o644);
+    expect(statSync(join(out, "codeplumb/dist/cli.js")).mtimeMs).toBe(Date.parse("2026-01-02T03:04:05Z"));
+    expect(readFileSync(join(out, "codeplumb/dist/cli.js"), "utf8")).toBe("console.log('cli');\n");
+    expect(readFileSync(join(out, "codeplumb/package-lock.json"), "utf8")).toBe('{"lockfileVersion":3}\n');
     const verbose = execFileSync("tar", ["-tvzf", tarball], { encoding: "utf8" });
-    expect(verbose).toMatch(/^-rwxr-xr-x +\d+ 0 +0 +\d+ .* gantry\/bin\/gantry$/m);
-    const pkg = JSON.parse(readFileSync(join(out, "gantry/package.json"), "utf8"));
+    expect(verbose).toMatch(/^-rwxr-xr-x +\d+ 0 +0 +\d+ .* codeplumb\/bin\/codeplumb$/m);
+    const pkg = JSON.parse(readFileSync(join(out, "codeplumb/package.json"), "utf8"));
     expect(pkg).toEqual({
-      name: "gantry-cli",
+      name: "codeplumb-cli",
       version: "1.2.3",
       private: true,
       type: "module",
-      bin: { gantry: "bin/gantry" },
+      bin: { codeplumb: "bin/codeplumb" },
       dependencies: { zod: "1.0.0" },
     });
   });
@@ -172,7 +172,7 @@ function fakeWithProtocol(): string {
   put(
     root,
     "packages/protocol/package.json",
-    `${JSON.stringify({ name: "@gantry/protocol", version: "0.0.0", private: true, type: "module", main: "./dist/index.js", exports: { ".": "./dist/index.js", "./testing": "./dist/testing/index.js" }, dependencies: { zod: "4.6.7" }, devDependencies: { "@gantry/core": "workspace:*" }, files: ["dist", "examples", "LICENSE"] }, null, 2)}\n`,
+    `${JSON.stringify({ name: "@codeplumb/protocol", version: "0.0.0", private: true, type: "module", main: "./dist/index.js", exports: { ".": "./dist/index.js", "./testing": "./dist/testing/index.js" }, dependencies: { zod: "4.6.7" }, devDependencies: { "@codeplumb/core": "workspace:*" }, files: ["dist", "examples", "LICENSE"] }, null, 2)}\n`,
   );
   put(root, "packages/protocol/dist/index.js", "export const PROTOCOL_VERSION = 1;\n");
   put(root, "packages/protocol/dist/index.d.ts", "export declare const PROTOCOL_VERSION = 1;\n");
@@ -201,22 +201,22 @@ function fakeWithProtocol(): string {
 }
 
 describe("packProtocol", () => {
-  it("writes gantry-protocol-<version>.tgz beside the CLI tarball, with a one-line .sha256 that matches", () => {
+  it("writes codeplumb-protocol-<version>.tgz beside the CLI tarball, with a one-line .sha256 that matches", () => {
     const root = fakeWithProtocol();
     const cli = packRelease(root, "1.2.3");
     const p = packProtocol(root, "1.2.3", stub(root));
-    expect(p.tarball).toBe(join(root, "dist/gantry-protocol-1.2.3.tgz"));
+    expect(p.tarball).toBe(join(root, "dist/codeplumb-protocol-1.2.3.tgz"));
     expect(readdirSync(join(root, "dist")).sort()).toEqual([
-      "gantry-1.2.3.tgz",
-      "gantry-1.2.3.tgz.sha256",
-      "gantry-protocol-1.2.3.tgz",
-      "gantry-protocol-1.2.3.tgz.sha256",
+      "codeplumb-1.2.3.tgz",
+      "codeplumb-1.2.3.tgz.sha256",
+      "codeplumb-protocol-1.2.3.tgz",
+      "codeplumb-protocol-1.2.3.tgz.sha256",
     ]);
     const line = readFileSync(p.sha256File, "utf8");
-    expect(line).toBe(`${p.sha256}  gantry-protocol-1.2.3.tgz\n`);
+    expect(line).toBe(`${p.sha256}  codeplumb-protocol-1.2.3.tgz\n`);
     const shasum = execFileSync("shasum", ["-a", "256", p.tarball], { encoding: "utf8" });
     expect(shasum.split(/\s+/)[0]).toBe(p.sha256);
-    expect(readFileSync(cli.sha256File, "utf8")).toBe(`${cli.sha256}  gantry-1.2.3.tgz\n`);
+    expect(readFileSync(cli.sha256File, "utf8")).toBe(`${cli.sha256}  codeplumb-1.2.3.tgz\n`);
   });
 
   it("lists package.json, LICENSE, the examples and the non-test dist files, and nothing else", () => {
@@ -243,7 +243,7 @@ describe("packProtocol", () => {
     execFileSync("tar", ["-xzf", packProtocol(root, "1.2.3", stub(root)).tarball, "-C", out]);
     const pkg = JSON.parse(readFileSync(join(out, "package/package.json"), "utf8"));
     expect(pkg.version).toBe("1.2.3");
-    expect(pkg.name).toBe("@gantry/protocol");
+    expect(pkg.name).toBe("@codeplumb/protocol");
     expect(pkg.dependencies).toEqual({ zod: "4.6.7" });
     expect(pkg).not.toHaveProperty("devDependencies");
     expect(pkg).not.toHaveProperty("private");
@@ -305,7 +305,7 @@ describe("packProtocol build", () => {
     put(
       root,
       "packages/protocol/package.json",
-      '{"name":"@gantry/protocol","version":"0.0.0","type":"module"}\n',
+      '{"name":"@codeplumb/protocol","version":"0.0.0","type":"module"}\n',
     );
     put(
       root,

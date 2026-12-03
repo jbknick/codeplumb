@@ -69,17 +69,17 @@ importers:
 
   packages/cli:
     dependencies:
-      '@gantry/core':
+      '@codeplumb/core':
         specifier: workspace:*
         version: link:../core
-      '@gantry/explorer':
+      '@codeplumb/explorer':
         specifier: workspace:*
         version: link:../explorer
       commander:
         specifier: ^15.1.0
         version: 15.1.0
     devDependencies:
-      '@gantry/protocol':
+      '@codeplumb/protocol':
         specifier: workspace:*
         version: link:../protocol
 
@@ -103,7 +103,7 @@ importers:
       '@ast-grep/napi':
         specifier: 0.51.3
         version: 0.51.3
-      '@gantry/protocol':
+      '@codeplumb/protocol':
         specifier: workspace:*
         version: link:../protocol
       '@huggingface/transformers':
@@ -143,7 +143,7 @@ importers:
       '@base-ui/react':
         specifier: ^1.9.0
         version: 1.9.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@gantry/core':
+      '@codeplumb/core':
         specifier: workspace:*
         version: link:../core
       '@hugeicons/core-free-icons':
@@ -192,7 +192,7 @@ importers:
         specifier: ^1.10.0
         version: 1.10.0(three@0.187.0)
     devDependencies:
-      '@gantry/protocol':
+      '@codeplumb/protocol':
         specifier: workspace:*
         version: link:../protocol
       '@testing-library/dom':
@@ -231,10 +231,10 @@ importers:
 
   packages/mcp:
     dependencies:
-      '@gantry/core':
+      '@codeplumb/core':
         specifier: workspace:*
         version: link:../core
-      '@gantry/explorer':
+      '@codeplumb/explorer':
         specifier: workspace:*
         version: link:../explorer
       '@modelcontextprotocol/sdk':
@@ -244,7 +244,7 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@gantry/protocol':
+      '@codeplumb/protocol':
         specifier: workspace:*
         version: link:../protocol
 

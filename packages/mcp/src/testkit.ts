@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { type GantryPaths, heal, openStore, resolvePaths, type Store, syncBacklog } from "@gantry/core";
+import { type CodeplumbPaths, heal, openStore, resolvePaths, type Store, syncBacklog } from "@codeplumb/core";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { Logger } from "./log.js";
@@ -20,7 +20,7 @@ export const silentLog: Logger & { errors: string[] } = {
 export interface Repo {
   dir: string;
   env: NodeJS.ProcessEnv;
-  paths: GantryPaths;
+  paths: CodeplumbPaths;
   git(...args: string[]): string;
   write(rel: string, text: string): void;
   commit(message: string): void;
@@ -56,10 +56,10 @@ export const CLAMP_SOURCE = `export function clamp(value: number, min: number, m
 `;
 
 export function makeRepo(files: Record<string, string> = {}, opts: { origin?: string } = {}): Repo {
-  const parent = mkdtempSync(join(tmpdir(), "gantry-mcp-repo-"));
+  const parent = mkdtempSync(join(tmpdir(), "codeplumb-mcp-repo-"));
   const dir = join(parent, "repo"); // the repo name (no remote) is this basename
   mkdirSync(dir);
-  const data = mkdtempSync(join(tmpdir(), "gantry-mcp-data-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-mcp-data-"));
   const env = { ...process.env, HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data };
   const git = (...args: string[]): string =>
     execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -68,7 +68,7 @@ export function makeRepo(files: Record<string, string> = {}, opts: { origin?: st
     writeFileSync(join(dir, rel), text);
   };
   git("init", "-b", "main");
-  git("config", "user.name", "Gantry Test");
+  git("config", "user.name", "Codeplumb Test");
   git("config", "user.email", "test@example.invalid");
   git("config", "commit.gpgsign", "false");
   if (opts.origin !== undefined) git("remote", "add", "origin", opts.origin);
@@ -151,7 +151,7 @@ export async function call(
   };
 }
 
-/** Indexes the repo and fills the description backlog the way `gantry sync` would (the server never does this on its own). */
+/** Indexes the repo and fills the description backlog the way `codeplumb sync` would (the server never does this on its own). */
 export async function indexAndSync(repo: Repo): Promise<void> {
   await heal(repo.paths);
   repo.withStore((s) => {

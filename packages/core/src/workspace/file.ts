@@ -5,8 +5,8 @@ import path from "node:path";
 import { z } from "zod";
 import { repoName } from "../paths/repo-name.js";
 
-/** The name of the file that lists the repos of one Gantry project (spec section 4). */
-export const WORKSPACE_FILE = "gantry-workspace.json";
+/** The name of the file that lists the repos of one Codeplumb project (spec section 4). */
+export const WORKSPACE_FILE = "codeplumb-workspace.json";
 
 const URL_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
 const SCP_LIKE = /^[^/]+@[^:]+:/;
@@ -150,7 +150,7 @@ export function loadWorkspaceFile(file: string): LoadedWorkspace {
 /**
  * The workspace file that lists `repoRoot` (spec section 4). Walks up from the parent of `startAbove` (default
  * `repoRoot`) to the filesystem root, but not above the user's home directory when the walk passes through it, and
- * takes the `gantry-workspace.json` that lists the repo (each `path` compared by real path). A file that does not list
+ * takes the `codeplumb-workspace.json` that lists the repo (each `path` compared by real path). A file that does not list
  * the repo is passed over; with no file that lists it the answer is `undefined`, a workspace of one. A file that is
  * invalid is an error, and so is a repo that two files list (there would be two indexes of it): the message names both
  * files. `startAbove` is the path the user is in, which may reach the repo through a symlink.

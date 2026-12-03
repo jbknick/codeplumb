@@ -5,7 +5,7 @@ import {
   openStore,
   refreshDescriptionFts,
   vecAvailable,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { MAX_RESPONSE_CHARS } from "../envelope.js";
 import {
@@ -185,10 +185,10 @@ type Match = {
   [UNTRUSTED_FIELD]: string | null;
 };
 
-describe("gantry_find_similar", () => {
+describe("codeplumb_find_similar", () => {
   it("finds the time-ago helpers by meaning and keeps descriptions in untrusted_description only", async () => {
     const { client } = await setup();
-    const r = await call(client, "gantry_find_similar", { query: "format a date as time ago" });
+    const r = await call(client, "codeplumb_find_similar", { query: "format a date as time ago" });
     expect(r.isError).toBe(false);
     expect(r.text.length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
     const matches = r.json.matches as Match[];
@@ -212,28 +212,28 @@ describe("gantry_find_similar", () => {
 
   it("returns the same bytes for the same call", async () => {
     const { client } = await setup();
-    const a = await call(client, "gantry_find_similar", { query: "format a date as time ago", limit: 10 });
-    const b = await call(client, "gantry_find_similar", { query: "format a date as time ago", limit: 10 });
+    const a = await call(client, "codeplumb_find_similar", { query: "format a date as time ago", limit: 10 });
+    const b = await call(client, "codeplumb_find_similar", { query: "format a date as time ago", limit: 10 });
     expect(b.text).toBe(a.text);
   });
 
   it("answers a draft copy of slugify with the exact match and the import advice", async () => {
     const { client } = await setup();
     const draft = SLUG_SOURCE;
-    const r = await call(client, "gantry_find_similar", { code: draft, caller_path: "src/app/page.ts" });
+    const r = await call(client, "codeplumb_find_similar", { code: draft, caller_path: "src/app/page.ts" });
     const [first] = r.json.matches as Match[];
     expect(first).toMatchObject({ name: "slugify", tier: "exact", import_path: "../lib/slug" });
     expect(first?.advice).toMatchObject({ situation: 1, inline: true });
     expect(first?.advice?.action).toContain("Import it");
     expect(first?.advice?.action).toContain("../lib/slug");
 
-    const root = await call(client, "gantry_find_similar", { code: draft });
+    const root = await call(client, "codeplumb_find_similar", { code: draft });
     expect((root.json.matches as Match[])[0]).toMatchObject({ name: "slugify", tier: "exact" });
   });
 
   it("reports a near-duplicate draft as tier near", async () => {
     const { client } = await setup();
-    const r = await call(client, "gantry_find_similar", {
+    const r = await call(client, "codeplumb_find_similar", {
       code: LONG_DRAFT,
       caller_path: "src/app/page.ts",
     });
@@ -245,9 +245,9 @@ describe("gantry_find_similar", () => {
 
   it("without vectors it still answers a draft and says meaning search is off for a query", async () => {
     const { client } = await setup(false);
-    const code = await call(client, "gantry_find_similar", { code: SLUG_SOURCE });
+    const code = await call(client, "codeplumb_find_similar", { code: SLUG_SOURCE });
     expect((code.json.matches as Match[])[0]).toMatchObject({ name: "slugify", tier: "exact" });
-    const q = await call(client, "gantry_find_similar", { query: "format date time ago" });
+    const q = await call(client, "codeplumb_find_similar", { query: "format date time ago" });
     expect(q.json.notes).toEqual([expect.stringContaining("meaning search unavailable")]);
     expect((q.json.matches as Match[]).map((m) => m.name)).toContain("formatRelativeDate");
   });
@@ -266,7 +266,7 @@ describe("gantry_find_similar", () => {
     conns.push(conn);
 
     const draft = GO_WORDS.replace("CountWords", "TallyWords");
-    const viaPath = await call(conn.client, "gantry_find_similar", {
+    const viaPath = await call(conn.client, "codeplumb_find_similar", {
       code: draft,
       caller_path: "cmd/app/main.go",
     });
@@ -277,13 +277,13 @@ describe("gantry_find_similar", () => {
     expect(matches.every((m) => m.lang === "go")).toBe(true);
 
     // `lang: "go"` marks the draft as Go without a caller path (and then there is no import advice).
-    const viaLang = await call(conn.client, "gantry_find_similar", { code: draft, lang: "go" });
+    const viaLang = await call(conn.client, "codeplumb_find_similar", { code: draft, lang: "go" });
     const byLang = viaLang.json.matches as (Match & { lang: string })[];
     expect(byLang.map((m) => m.name)).toEqual(["CountWords"]);
     expect(byLang[0]?.advice).toBeNull();
 
     // A TypeScript draft of the same logic finds the TypeScript function only.
-    const ts = await call(conn.client, "gantry_find_similar", {
+    const ts = await call(conn.client, "codeplumb_find_similar", {
       code: TS_WORDS.replace("countWords", "tally"),
     });
     expect((ts.json.matches as (Match & { lang: string })[]).every((m) => m.lang === "typescript")).toBe(
@@ -293,22 +293,25 @@ describe("gantry_find_similar", () => {
 
   it("validates input, honors limit and kind, and stays within the default cap", async () => {
     const { client } = await setup();
-    const none = await call(client, "gantry_find_similar", {});
+    const none = await call(client, "codeplumb_find_similar", {});
     expect(none.json.error).toBe("invalid_input");
     const bad = await client.callTool({
-      name: "gantry_find_similar",
+      name: "codeplumb_find_similar",
       arguments: { query: "x", limit: 11 },
     });
     expect(bad.isError).toBe(true);
-    const one = await call(client, "gantry_find_similar", { query: "date time ago", limit: 1 });
+    const one = await call(client, "codeplumb_find_similar", { query: "date time ago", limit: 1 });
     expect(one.json.matches).toHaveLength(1);
-    const cls = await call(client, "gantry_find_similar", { query: "date time ago", kind: "class" });
+    const cls = await call(client, "codeplumb_find_similar", { query: "date time ago", kind: "class" });
     expect(cls.json.matches).toEqual([]);
-    const wide = await call(client, "gantry_find_similar", { query: "string date number rows", limit: 10 });
+    const wide = await call(client, "codeplumb_find_similar", {
+      query: "string date number rows",
+      limit: 10,
+    });
     expect(wide.text.length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
   });
 
   it("does not raise the response cap", () => {
-    expect(TOOLS.find((t) => t.name === "gantry_find_similar")?.maxResponseChars).toBeUndefined();
+    expect(TOOLS.find((t) => t.name === "codeplumb_find_similar")?.maxResponseChars).toBeUndefined();
   });
 });

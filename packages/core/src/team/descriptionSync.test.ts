@@ -1,14 +1,14 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { type Description, PROTOCOL_VERSION } from "@gantry/protocol";
-import { type FakeServer, startFakeServer } from "@gantry/protocol/testing";
+import { type Description, PROTOCOL_VERSION } from "@codeplumb/protocol";
+import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { GantryConfig } from "../config/index.js";
+import type { CodeplumbConfig } from "../config/index.js";
 import { contentKey, FUNCTION_LIKE_KINDS } from "../describe/factsheet.js";
 import { storeDescriptions } from "../describe/store.js";
 import { cleanupData, fakeSymbol, type Indexed, indexedFixture, putFile } from "../describe/testkit.js";
-import type { GantryPaths } from "../paths/index.js";
+import type { CodeplumbPaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
 import { resetTeamProtocolCache, teamClient } from "./client.js";
 import { LOOKUP_UNSUPPORTED, syncDescriptions } from "./descriptionSync.js";
@@ -16,11 +16,11 @@ import { uploadDescriptions } from "./descriptionUpload.js";
 
 const USER_TOKEN = "tok-user-sync-32";
 const REPO = "acme/storefront";
-const paths = { repo: REPO } as GantryPaths;
-const configFor = (server: string): GantryConfig =>
+const paths = { repo: REPO } as CodeplumbPaths;
+const configFor = (server: string): CodeplumbConfig =>
   ({
     team: { server, org: "acme", upload: { descriptions: true, working: false } },
-  }) as unknown as GantryConfig;
+  }) as unknown as CodeplumbConfig;
 
 const SLUG_TEXT = {
   behavior: "Converts text into a lowercase URL slug by trimming and replacing whitespace with dashes.",
@@ -50,14 +50,14 @@ function recorder(): { fetch: typeof fetch; calls: Call[]; lookups(): number } {
 }
 const clientFor = (server: FakeServer, f?: typeof fetch) =>
   teamClient(paths, configFor(server.url), {
-    env: { GANTRY_CREDENTIALS_FILE: path.join(tmp, "credentials.json") },
+    env: { CODEPLUMB_CREDENTIALS_FILE: path.join(tmp, "credentials.json") },
     token: USER_TOKEN,
     ...(f === undefined ? {} : { fetch: f }),
   });
 
 beforeEach(async () => {
   resetTeamProtocolCache();
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gantry-desc-sync-"));
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-desc-sync-"));
   fake = await startFakeServer({ tokens: [USER_TOKEN] });
 });
 afterEach(async () => {

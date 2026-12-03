@@ -1,6 +1,6 @@
 # Spike: one store holds several repos
 
-V2 plan, M11 ("Multirepo workspaces"). Question: does one SQLite store with a `repo` column give correct search, duplicates, per-repo heal and sibling-package resolution for two related public repos, what does it cost, and does the decided workspace file (`gantry-workspace.json`, found by walking up) have a problem?
+V2 plan, M11 ("Multirepo workspaces"). Question: does one SQLite store with a `repo` column give correct search, duplicates, per-repo heal and sibling-package resolution for two related public repos, what does it cost, and does the decided workspace file (`codeplumb-workspace.json`, found by walking up) have a problem?
 
 ## Setup
 
@@ -13,7 +13,7 @@ V2 plan, M11 ("Multirepo workspaces"). Question: does one SQLite store with a `r
   - `lib.ts`: the one store (the stock schema from `openStore`, then `workspaces` recreated with `repo` and key `(repo, id)`, and `ALTER TABLE files ADD COLUMN repo`), `mergeRepo` (copies a finished single-repo store into it, tagging `files` and `workspaces` with the repo), `dropRepo`, per-repo row hashes, duplicate groups.
   - `workspace-file.ts`: `findWorkspaceFile` (walk up), membership test, store key, and the edge-case scenarios.
   - `run.ts`: everything else. It makes private copies of the two clones in a fresh temp dir (own `HOME`, so every data dir is fresh), so the pinned clones are never touched, and prints the results as JSON.
-- Command: `pnpm tsx docs/spikes/v2-multirepo/run.ts ~/Dev/gantry-oss/hono@75ff8e3 ~/Dev/gantry-oss/middleware@6f11fdd`. It needs `pnpm build` first.
+- Command: `pnpm tsx docs/spikes/v2-multirepo/run.ts ~/Dev/codeplumb-oss/hono@75ff8e3 ~/Dev/codeplumb-oss/middleware@6f11fdd`. It needs `pnpm build` first.
 
 ## Results
 
@@ -33,7 +33,7 @@ Numbers are from one run of the command above (the JSON it prints). The sha256 v
 | Sibling imports resolved to hono source, with the sibling's workspaces                                | **338 / 339 = 99.7%**                                                                                                                             |
 | Sibling imports resolved to hono source, without the sibling (fresh clone, no install)                | **0 / 339 = 0%** (339 resolve to `external`, i.e. a declared package, none to a file)                                                             |
 | Index time, median of 3: one store vs two separate stores summed                                      | 7,885 ms vs 7,810 ms, **1.010x**                                                                                                                  |
-| `gantry.db` size, median of 3: one store vs two separate stores summed                                | 8,761,344 vs 9,113,600 bytes, **0.961x**                                                                                                          |
+| `codeplumb.db` size, median of 3: one store vs two separate stores summed                             | 8,761,344 vs 9,113,600 bytes, **0.961x**                                                                                                          |
 | Workspace file                                                                                        | Works in the decided form; five problems (see Findings, part 4)                                                                                   |
 
 Index time per run (hono + middleware passes, then the merge into the one store; the one-store time is the three added):

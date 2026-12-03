@@ -1,16 +1,16 @@
 import {
+  type CodeplumbPaths,
   ensureDataDir,
-  type GantryPaths,
   heal,
   openStore,
   refreshWorking,
   resetStaleStore,
   resolvePaths,
   type Store,
-} from "@gantry/core";
+} from "@codeplumb/core";
 
 /** Resolves paths, brings the main graph to HEAD and the working layer to the tree, then opens the store. */
-export async function openFresh(cwd: string): Promise<{ paths: GantryPaths; store: Store }> {
+export async function openFresh(cwd: string): Promise<{ paths: CodeplumbPaths; store: Store }> {
   const paths = resolvePaths(cwd);
   resetStaleStore(paths);
   ensureDataDir(paths);

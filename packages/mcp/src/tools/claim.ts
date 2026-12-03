@@ -9,7 +9,7 @@ import {
   reissueBatch,
   releaseBatchItems,
   releaseExpiredClaims,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { z } from "zod";
 /** Describer-only tool: 10 sheets are about 6,000 characters typical; 20,000 is what a subagent reads in one result (#141). */
 export const CLAIM_MAX_CHARS = 20_000;
@@ -90,15 +90,15 @@ function fit(base: object, items: ClaimItem[]): ClaimItem[] {
 }
 
 export const claimTool = defineTool({
-  name: "gantry_claim_batch",
+  name: "codeplumb_claim_batch",
   maxResponseChars: CLAIM_MAX_CHARS,
   description:
     "Describer agents only. Claims functions that still need a description and returns their fact sheets as {batch_id, items}, each item {content_key, path, kind, signature, doc, callees, return_type, body}. " +
     "Pass the worker_id from your prompt and reuse it on every call; if you have none, omit it and reuse the worker_id the response returns. " +
     "A batch you claimed and did not submit is returned again under the same batch_id before any new function is handed out, and claims expire after 10 minutes. Submit with the batch_id. " +
     "A response holds at most 20,000 characters; if the sheets do not all fit, fewer than size items come back (truncated: true) and the rest stay queued for your next call. " +
-    "When items is empty the response says why in stop: backlog_empty (nothing left to claim), not_indexed (this data dir has no Gantry index for the repository, so run /gantry:init; never report it as an empty backlog) or run_limit (this run is over: stop and report; remaining says how much work is left). " +
-    "Submit the descriptions with gantry_submit_descriptions.",
+    "When items is empty the response says why in stop: backlog_empty (nothing left to claim), not_indexed (this data dir has no Codeplumb index for the repository, so run /codeplumb:init; never report it as an empty backlog) or run_limit (this run is over: stop and report; remaining says how much work is left). " +
+    "Submit the descriptions with codeplumb_submit_descriptions.",
   inputSchema: {
     worker_id: z
       .string()
@@ -152,7 +152,7 @@ export const claimTool = defineTool({
           indexed: false,
           data_dir: paths.dataDir,
           message:
-            "This data dir has no Gantry index for the repository. Run /gantry:init; the backlog is not empty, it was never built.",
+            "This data dir has no Codeplumb index for the repository. Run /codeplumb:init; the backlog is not empty, it was never built.",
         };
       }
       return { ...base, items: [], stop: "backlog_empty", indexed: true, remaining: left() };

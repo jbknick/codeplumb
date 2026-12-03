@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, w
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type FakeServer, startFakeServer } from "@gantry/protocol/testing";
+import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cacheAgeSeconds,
@@ -52,7 +52,7 @@ describe("no hook reaches the network through the team cache", () => {
       expect(text).not.toMatch(/\bpullTeamCache\b/);
       expect(text).not.toMatch(/team\/client/);
       expect(text).not.toMatch(/\bteamClient\b/);
-      expect(text).not.toMatch(/@gantry\/mcp|mcp\/src/);
+      expect(text).not.toMatch(/@codeplumb\/mcp|mcp\/src/);
     });
 
     it(`${rel(file)} opens the team cache read-only, if at all`, () => {
@@ -63,7 +63,7 @@ describe("no hook reaches the network through the team cache", () => {
     });
   }
 
-  it("only the cache itself, the MCP server, gantry team, gantry team collisions and the explorer's publish routes call pullTeamCache", () => {
+  it("only the cache itself, the MCP server, codeplumb team, codeplumb team collisions and the explorer's publish routes call pullTeamCache", () => {
     const callers = all
       .filter((f) => /\bpullTeamCache\b/.test(readFileSync(f, "utf8")))
       .map(rel)
@@ -121,7 +121,7 @@ const strip = (text: string): string =>
 const read = (file: string): string => strip(readFileSync(file, "utf8"));
 const CLIENT = join(packagesDir, "core", "src", "team", "client.ts");
 const CACHE = join(packagesDir, "core", "src", "team", "cache.ts");
-/** The two files only `gantry upload` may reach: the settings resolver and the command that sends. */
+/** The two files only `codeplumb upload` may reach: the settings resolver and the command that sends. */
 const RESOLVE = join(packagesDir, "core", "src", "team", "resolve.ts");
 const UPLOAD = join(packagesDir, "cli", "src", "commands", "upload.ts");
 const DESCRIPTION_UPLOAD = join(packagesDir, "core", "src", "team", "descriptionUpload.ts");
@@ -139,7 +139,7 @@ function resolveSpec(from: string, spec: string): string | undefined {
       if (existsSync(candidate)) return candidate;
     return undefined;
   }
-  const m = /^@gantry\/(core|cli|mcp|explorer)$/.exec(spec);
+  const m = /^@codeplumb\/(core|cli|mcp|explorer)$/.exec(spec);
   return m ? join(packagesDir, m[1] as string, "src", "index.ts") : undefined;
 }
 
@@ -240,12 +240,12 @@ describe("the hooks' import graph", () => {
   });
 
   it("finds a helper that wraps the client and a hook that calls it (the walker works)", () => {
-    const dir = mkdtempSync(join(tmpdir(), "gantry-guard-"));
+    const dir = mkdtempSync(join(tmpdir(), "codeplumb-guard-"));
     try {
       const helper = join(dir, "helper.ts");
       writeFileSync(
         helper,
-        `import { teamClient } from "@gantry/core";\nexport const viaHelper = () => teamClient;\n`,
+        `import { teamClient } from "@codeplumb/core";\nexport const viaHelper = () => teamClient;\n`,
       );
       const hook = join(dir, "hook.ts");
       writeFileSync(hook, `import { viaHelper } from "./helper.js";\nviaHelper();\n`);
@@ -254,18 +254,18 @@ describe("the hooks' import graph", () => {
         `${rel(helper)} imports teamClient from the team client`,
       ]);
       const direct = join(dir, "direct.ts");
-      writeFileSync(direct, `import { pullTeamCache, readChangeSets } from "@gantry/core";\n`);
+      writeFileSync(direct, `import { pullTeamCache, readChangeSets } from "@codeplumb/core";\n`);
       expect(violations([direct])).toEqual([
         `${rel(direct)} uses the team client or the pull`,
         `${rel(direct)} imports pullTeamCache from cache.ts, which is not a reader`,
       ]);
       const writer = join(dir, "writer.ts");
-      writeFileSync(writer, `import { publishView } from "@gantry/core";\n`);
+      writeFileSync(writer, `import { publishView } from "@codeplumb/core";\n`);
       expect(violations([writer])).toEqual([
         `${rel(writer)} imports publishView, which calls the team server`,
       ]);
       const ok = join(dir, "ok.ts");
-      writeFileSync(ok, `import { openTeamCache, readChangeSets } from "@gantry/core";\n`);
+      writeFileSync(ok, `import { openTeamCache, readChangeSets } from "@codeplumb/core";\n`);
       expect(violations([ok])).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -275,7 +275,7 @@ describe("the hooks' import graph", () => {
   it("the end-of-turn note reads team boundaries through the readers and mergedGroups only", () => {
     const file = hookFiles.find((f) => rel(f) === join("cli", "src", "hooks", "postToolUse.ts")) as string;
     const names = edgesOf(read(file))
-      .filter((e) => e.spec === "@gantry/core")
+      .filter((e) => e.spec === "@codeplumb/core")
       .flatMap((e) => e.names ?? []);
     expect(names).toEqual(expect.arrayContaining(["openTeamCache", "readTeamRepo", "mergedGroups"]));
     for (const name of names) expect(WRITERS.has(name)).toBe(false);
@@ -300,7 +300,7 @@ describe("the hooks' import graph", () => {
     ]);
   });
 
-  it("only resolve.ts, gantry upload, gantry team boundaries and gantry team collisions mention resolveTeamTarget, and only main.ts registers the command", () => {
+  it("only resolve.ts, codeplumb upload, codeplumb team boundaries and codeplumb team collisions mention resolveTeamTarget, and only main.ts registers the command", () => {
     const mentions = (name: RegExp): string[] =>
       all
         .filter((f) => name.test(readFileSync(f, "utf8")))
@@ -321,10 +321,10 @@ describe("the hooks' import graph", () => {
   });
 
   it("reaches neither resolveTeamTarget nor the upload command from a hook, however it is imported", () => {
-    const dir = mkdtempSync(join(tmpdir(), "gantry-guard-"));
+    const dir = mkdtempSync(join(tmpdir(), "codeplumb-guard-"));
     try {
       const viaName = join(dir, "name.ts");
-      writeFileSync(viaName, `import { resolveTeamTarget } from "@gantry/core";\nresolveTeamTarget;\n`);
+      writeFileSync(viaName, `import { resolveTeamTarget } from "@codeplumb/core";\nresolveTeamTarget;\n`);
       expect(violations([viaName])).toEqual([
         `${rel(viaName)} uses the team client or the pull`,
         `${rel(viaName)} imports resolveTeamTarget from ${rel(RESOLVE)}, the upload command's`,
@@ -343,12 +343,12 @@ describe("the hooks' import graph", () => {
 
 describe("the description upload", () => {
   it("is not reached from a hook through a helper that wraps it (the walker works)", () => {
-    const dir = mkdtempSync(join(tmpdir(), "gantry-guard-"));
+    const dir = mkdtempSync(join(tmpdir(), "codeplumb-guard-"));
     try {
       const helper = join(dir, "helper.ts");
       writeFileSync(
         helper,
-        `import { uploadDescriptions } from "@gantry/core";\nexport const viaHelper = () => uploadDescriptions;\n`,
+        `import { uploadDescriptions } from "@codeplumb/core";\nexport const viaHelper = () => uploadDescriptions;\n`,
       );
       const hook = join(dir, "hook.ts");
       writeFileSync(hook, `import { viaHelper } from "./helper.js";\nviaHelper();\n`);
@@ -364,12 +364,12 @@ describe("the description upload", () => {
 
 describe("the description sync", () => {
   it("is not reached from a hook through a helper that wraps it (the walker works)", () => {
-    const dir = mkdtempSync(join(tmpdir(), "gantry-guard-"));
+    const dir = mkdtempSync(join(tmpdir(), "codeplumb-guard-"));
     try {
       const helper = join(dir, "helper.ts");
       writeFileSync(
         helper,
-        `import { syncTeamDescriptions } from "@gantry/core";\nexport const viaHelper = () => syncTeamDescriptions;\n`,
+        `import { syncTeamDescriptions } from "@codeplumb/core";\nexport const viaHelper = () => syncTeamDescriptions;\n`,
       );
       const hook = join(dir, "hook.ts");
       writeFileSync(hook, `import { viaHelper } from "./helper.js";\nviaHelper();\n`);
@@ -378,7 +378,7 @@ describe("the description sync", () => {
         `${rel(helper)} imports syncTeamDescriptions from ${rel(DESCRIPTION_SYNC)}, the upload command's`,
       ]);
       const direct = join(dir, "direct.ts");
-      writeFileSync(direct, `import { syncDescriptions } from "@gantry/core";\nsyncDescriptions;\n`);
+      writeFileSync(direct, `import { syncDescriptions } from "@codeplumb/core";\nsyncDescriptions;\n`);
       expect(violations([direct])).toEqual([
         `${rel(direct)} uses the team client or the pull`,
         `${rel(direct)} imports syncDescriptions from ${rel(DESCRIPTION_SYNC)}, the upload command's`,
@@ -388,7 +388,7 @@ describe("the description sync", () => {
     }
   });
 
-  it("is called only by gantry team, gantry init and the MCP server's start-up, and no hook file mentions it", () => {
+  it("is called only by codeplumb team, codeplumb init and the MCP server's start-up, and no hook file mentions it", () => {
     const mentions = all
       .filter((f) => /\b(syncTeamDescriptions|syncDescriptionsAtStart)\b/.test(read(f)))
       .map(rel)

@@ -10,7 +10,7 @@ import { makeRepo, type Repo } from "./testkit.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "../../..");
-const out = mkdtempSync(join(tmpdir(), "gantry-mcp-bundle-"));
+const out = mkdtempSync(join(tmpdir(), "codeplumb-mcp-bundle-"));
 let repo: Repo;
 
 beforeAll(async () => {
@@ -84,7 +84,7 @@ describe("node mcp.js over stdio", () => {
         },
       });
       const init = (await reply(1)).result as { serverInfo: { name: string; version: string } };
-      expect(init.serverInfo.name).toBe("gantry");
+      expect(init.serverInfo.name).toBe("codeplumb");
       send({ jsonrpc: "2.0", method: "notifications/initialized" });
 
       send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
@@ -92,25 +92,25 @@ describe("node mcp.js over stdio", () => {
         .map((t) => t.name)
         .sort();
       expect(tools).toEqual([
-        "gantry_browse",
-        "gantry_changes",
-        "gantry_claim_batch",
-        "gantry_find_similar",
-        "gantry_get_overview",
-        "gantry_impact",
-        "gantry_node",
-        "gantry_open_view",
-        "gantry_save_overview",
-        "gantry_search",
-        "gantry_submit_descriptions",
-        "gantry_trace",
+        "codeplumb_browse",
+        "codeplumb_changes",
+        "codeplumb_claim_batch",
+        "codeplumb_find_similar",
+        "codeplumb_get_overview",
+        "codeplumb_impact",
+        "codeplumb_node",
+        "codeplumb_open_view",
+        "codeplumb_save_overview",
+        "codeplumb_search",
+        "codeplumb_submit_descriptions",
+        "codeplumb_trace",
       ]);
 
       send({
         jsonrpc: "2.0",
         id: 3,
         method: "tools/call",
-        params: { name: "gantry_claim_batch", arguments: { worker_id: "e2e", size: 5 } },
+        params: { name: "codeplumb_claim_batch", arguments: { worker_id: "e2e", size: 5 } },
       });
       const call = (await reply(3)).result as {
         content: { type: string; text: string }[];

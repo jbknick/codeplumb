@@ -16,7 +16,7 @@ The Bar is missed as written. The walk as the prototype reads it (one store quer
 | formbricks | [https://github.com/formbricks/formbricks](https://github.com/formbricks/formbricks) | `b52ebf833e92c1205d95492dc43567760ef56706` | 6,054         | 35                 | 410 (17 PRs)    |
 | n8n        | [https://github.com/n8n-io/n8n](https://github.com/n8n-io/n8n)                       | `bac26db0ff582aa01916e4d1467cf4632b2440e4` | 24,968        | 0 (walk time only) | 0               |
 
-"Files indexed" is the number of files in the store after `init` (`store.effectiveFiles()`). `gantry init` prints a smaller "Indexed" count (cal.com 4,974, formbricks 6,033, n8n 24,864); cal.com is under 10,000 by either count, so the walk time is measured on n8n as step 1 says. 70 PRs in all, none failed to index; 58 have a non-empty radius (29 per repo). 470 pairs over 30 PRs: pairs of one PR share a radius, and formbricks has 410 of them because a few PRs touch widely used files that many later `fix` PRs edit. All the pair statistics below are per pair, as the issue defines them.
+"Files indexed" is the number of files in the store after `init` (`store.effectiveFiles()`). `codeplumb init` prints a smaller "Indexed" count (cal.com 4,974, formbricks 6,033, n8n 24,864); cal.com is under 10,000 by either count, so the walk time is measured on n8n as step 1 says. 70 PRs in all, none failed to index; 58 have a non-empty radius (29 per repo). 470 pairs over 30 PRs: pairs of one PR share a radius, and formbricks has 410 of them because a few PRs touch widely used files that many later `fix` PRs edit. All the pair statistics below are per pair, as the issue defines them.
 
 ### Radius per hop
 
@@ -113,14 +113,14 @@ MacBook with Apple M3 Pro (11 cores), 18 GB, macOS (Darwin 27.2.0), Node v26.13.
 
 - The Bar is judged on (A), the walk as the issue describes it, which misses. (B) is an addition of this spike, not in the steps; it is shown because it decides what GH-293 can ship.
 - (A) is timed with a 25-node cap, not to the end, because an uncapped run on the large seeds takes tens of minutes. The full cost is projected from the measured per-query time.
-- `run.ts` and `walk.ts` import `packages/core/src` by relative path, not `@gantry/core`: a script under `docs/` does not resolve workspace packages. Nothing under `packages/` is changed.
-- The work directory holds its own copies of the clones (the shared clones in `~/Dev/gantry-oss/` are not touched); the PR copies are made with `git clone` from them and a worktree per PR.
+- `run.ts` and `walk.ts` import `packages/core/src` by relative path, not `@codeplumb/core`: a script under `docs/` does not resolve workspace packages. Nothing under `packages/` is changed.
+- The work directory holds its own copies of the clones (the shared clones in `~/Dev/codeplumb-oss/` are not touched); the PR copies are made with `git clone` from them and a worktree per PR.
 - 35 PRs per repo (70 in all), not "all that qualify".
 - The timing seeds are chosen by hop-1 consumer count among all exported functions, so three of the ten are test helpers in `packages/@n8n/typeorm/test/utils/test-utils.ts`. Their radii are small (about 690 nodes); excluding them would raise the median.
 - In the n8n timing, hop 1 includes the importers of the seed's file, as `directConsumers` reads them; that is why radii are larger than the number of hop-1 consumers of the symbol alone.
 - The `hub_threshold` rule counts a pair as kept only when every edited consumer of the pair is listed (the stricter of two readings of the issue); the other reading gives 593.
 - The `reachable_risk_rule` separation test (median of the group with a fix above the p75 of the group without, at least 5 PRs in each) is this spike's choice; the issue gives no test.
-- Files indexed uses the store's file count; `gantry init` prints a slightly smaller number (see Corpus).
+- Files indexed uses the store's file count; `codeplumb init` prints a slightly smaller number (see Corpus).
 
 ## Spec check
 

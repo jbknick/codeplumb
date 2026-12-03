@@ -12,17 +12,17 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  type CodeplumbPaths,
   contentKey,
   type EdgeRecord,
   type FileRecord,
-  type GantryPaths,
   loadConfig,
   openStore,
   refreshDescriptionFts,
   resolvePaths,
   type Store,
   type SymbolRecord,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   buildExplorerUrl,
@@ -120,13 +120,13 @@ const edgeRec = (path: string, src: string, dst: string, kind: EdgeRecord["kind"
 
 let tmp: string;
 let repo: string;
-let paths: GantryPaths;
+let paths: CodeplumbPaths;
 let store: Store;
 let srv: ExplorerServer;
 let staticDir: string;
 
 beforeAll(async () => {
-  tmp = mkdtempSync(join(tmpdir(), "gantry-explorer-"));
+  tmp = mkdtempSync(join(tmpdir(), "codeplumb-explorer-"));
   repo = join(tmp, "repo");
   mkdirSync(join(repo, "src"), { recursive: true });
   execFileSync("git", ["init", "-q", repo]);
@@ -228,7 +228,7 @@ afterAll(async () => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
-const auth = () => ({ "x-gantry-token": srv.token });
+const auth = () => ({ "x-codeplumb-token": srv.token });
 const api = (path: string, headers: Record<string, string> = {}) =>
   get(srv.port, path, { ...auth(), ...headers });
 
@@ -241,7 +241,7 @@ describe("security", () => {
 
   it("rejects /api requests without a token (403)", async () => {
     expect((await get(srv.port, "/api/meta")).status).toBe(403);
-    expect((await get(srv.port, "/api/meta", { "x-gantry-token": "nope" })).status).toBe(403);
+    expect((await get(srv.port, "/api/meta", { "x-codeplumb-token": "nope" })).status).toBe(403);
     expect((await get(srv.port, "/api/meta", { cookie: `${cookieName(srv.port)}=wrong` })).status).toBe(403);
   });
 
@@ -274,15 +274,15 @@ describe("security", () => {
       };
       const a = await set(srv);
       const b = await set(other);
-      expect(a.startsWith(`gantry_t_${srv.port}=`)).toBe(true);
-      expect(b.startsWith(`gantry_t_${other.port}=`)).toBe(true);
+      expect(a.startsWith(`codeplumb_t_${srv.port}=`)).toBe(true);
+      expect(b.startsWith(`codeplumb_t_${other.port}=`)).toBe(true);
       const jar = `${a}; ${b}`; // what one browser sends to both ports
       expect((await get(srv.port, "/api/meta", { cookie: jar })).status).toBe(200);
       expect((await get(other.port, "/api/meta", { cookie: jar })).status).toBe(200);
       // A cookie for the other port (or the old shared name) never authenticates.
       expect((await get(srv.port, "/api/meta", { cookie: b })).status).toBe(403);
       expect((await get(other.port, "/api/meta", { cookie: a })).status).toBe(403);
-      expect((await get(srv.port, "/api/meta", { cookie: `gantry_t=${srv.token}` })).status).toBe(403);
+      expect((await get(srv.port, "/api/meta", { cookie: `codeplumb_t=${srv.token}` })).status).toBe(403);
     } finally {
       await other.close();
     }
@@ -492,7 +492,7 @@ describe("static", () => {
       const res = await get(s.port, "/");
       expect(res.status).toBe(200);
       expect(res.body).toContain("not built");
-      expect(res.body).toContain("<title>Claude Code Architecture Visualization Plugin</title>");
+      expect(res.body).toContain("<title>Codeplumb</title>");
     } finally {
       await s.close();
     }
@@ -674,7 +674,7 @@ describe("/api/search", () => {
       getEmbedder: async () => undefined,
     });
     try {
-      const res = await get(noModel.port, "/api/search?q=alpha", { "x-gantry-token": noModel.token });
+      const res = await get(noModel.port, "/api/search?q=alpha", { "x-codeplumb-token": noModel.token });
       expect(Object.keys(res.json().hits[0]).sort()).toEqual(
         [
           "exported",
@@ -727,7 +727,7 @@ describe("/api/search", () => {
     });
     try {
       const t0 = performance.now();
-      const res = await get(s.port, "/api/search?q=X999", { "x-gantry-token": s.token });
+      const res = await get(s.port, "/api/search?q=X999", { "x-codeplumb-token": s.token });
       const ms = performance.now() - t0;
       const names = res.json().hits.map((h: { name: string }) => h.name);
       expect(names).toHaveLength(20);
@@ -758,7 +758,7 @@ describe("/api/search", () => {
     }
     const s = await startExplorerServer({ paths, store: many, writeStateFile: false });
     try {
-      const res = await get(s.port, "/api/search?q=widget", { "x-gantry-token": s.token });
+      const res = await get(s.port, "/api/search?q=widget", { "x-codeplumb-token": s.token });
       expect(res.json().hits).toHaveLength(20);
     } finally {
       await s.close();

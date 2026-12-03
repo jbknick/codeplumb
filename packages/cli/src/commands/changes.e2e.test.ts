@@ -12,11 +12,11 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolvePaths, seedTeamCache } from "@gantry/core";
+import { resolvePaths, seedTeamCache } from "@codeplumb/core";
 import { build } from "tsup";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-// The flow is always: copy `fixtures/pnpm-turbo`, `gantry init`, `gantry index`, seed the cache, run `gantry changes`.
+// The flow is always: copy `fixtures/pnpm-turbo`, `codeplumb init`, `codeplumb index`, seed the cache, run `codeplumb changes`.
 // `UPDATE_EXPECTED=1 pnpm vitest run packages/cli/src/commands/changes.e2e.test.ts` rewrites
 // `fixtures/team-changesets/expected-changes.json` from the answer for `slug.ts`; without it the test compares.
 
@@ -43,7 +43,7 @@ let data: string;
 
 // The real CLI entry, built from source into a bundle the way the other command tests do.
 beforeAll(async () => {
-  bundleDir = mkdtempSync(join(tmpdir(), "gantry-changes-bundle-"));
+  bundleDir = mkdtempSync(join(tmpdir(), "codeplumb-changes-bundle-"));
   mkdirSync(join(bundleDir, ".claude-plugin"));
   copyFileSync(
     join(repoRoot, "plugin/.claude-plugin/plugin.json"),
@@ -66,8 +66,8 @@ beforeAll(async () => {
     ],
     esbuildOptions(o) {
       o.alias = {
-        "@gantry/core": join(repoRoot, "packages/core/src/index.ts"),
-        "@gantry/protocol": join(repoRoot, "packages/protocol/src/index.ts"),
+        "@codeplumb/core": join(repoRoot, "packages/core/src/index.ts"),
+        "@codeplumb/protocol": join(repoRoot, "packages/protocol/src/index.ts"),
       };
     },
     silent: true,
@@ -77,7 +77,7 @@ beforeAll(async () => {
   cli = join(bundleDir, "dist/cli.js");
   fx = await materializeFixture("pnpm-turbo");
   fx.git(["remote", "add", "origin", "https://github.com/fixture/pnpm-turbo.git"]);
-  data = mkdtempSync(join(tmpdir(), "gantry-changes-e2e-data-"));
+  data = mkdtempSync(join(tmpdir(), "codeplumb-changes-e2e-data-"));
 }, 90_000);
 
 afterAll(async () => {
@@ -86,7 +86,7 @@ afterAll(async () => {
   await fx?.cleanup();
 });
 
-function gantry(args: string[]) {
+function codeplumb(args: string[]) {
   const r = spawnSync("node", [cli, ...args], {
     cwd: fx.dir,
     encoding: "utf8",
@@ -99,17 +99,17 @@ function gantry(args: string[]) {
 /** The age of the cache depends on the clock; it is the one field that differs between runs. */
 const fixAge = (text: string): string => text.replace(/"cache_age_s": \d+/, '"cache_age_s": 0');
 
-describe("gantry changes, built, over the Team layer fixture", () => {
+describe("codeplumb changes, built, over the Team layer fixture", () => {
   it("answers for a file, a pull request and an unknown pull request, then for no cache", () => {
-    expect(gantry(["init"]).code).toBe(0);
-    expect(gantry(["index"]).code).toBe(0);
+    expect(codeplumb(["init"]).code).toBe(0);
+    expect(codeplumb(["index"]).code).toBe(0);
     const cache = join(
       resolvePaths(fx.dir, { ...process.env, HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data }).dataDir,
       "team-cache.db",
     );
     seedTeamCache(cache, CHANGE_SETS);
 
-    const file = gantry(["changes", SLUG, "--json"]);
+    const file = codeplumb(["changes", SLUG, "--json"]);
     expect(file.code).toBe(0);
     expect(file.err).toBe("");
     const got = fixAge(file.out);
@@ -126,7 +126,7 @@ describe("gantry changes, built, over the Team layer fixture", () => {
     ]);
     expect(answer.collisions.map((c) => c.tier)).toEqual(["direct", "direct", "direct"]);
 
-    const pr = gantry(["changes", "pr:138", "--json"]);
+    const pr = codeplumb(["changes", "pr:138", "--json"]);
     expect(pr.code).toBe(0);
     const prAnswer = JSON.parse(pr.out) as { changes: { ref: string; touches: string; tier: string }[] };
     expect(prAnswer.changes.map((c) => [c.ref, c.touches, c.tier])).toEqual([
@@ -136,15 +136,15 @@ describe("gantry changes, built, over the Team layer fixture", () => {
     ]);
     expect(prAnswer.changes.filter((c) => c.touches === "node")).toHaveLength(2);
 
-    const unknown = gantry(["changes", "pr:999"]);
+    const unknown = codeplumb(["changes", "pr:999"]);
     expect(unknown.code).toBe(1);
     expect(unknown.err).toBe("no open change for pr:999\n");
 
     rmSync(cache, { force: true });
     for (const s of ["-wal", "-shm"]) rmSync(`${cache}${s}`, { force: true });
     expect(existsSync(cache)).toBe(false);
-    const none = gantry(["changes", SLUG, "--json"]);
+    const none = codeplumb(["changes", SLUG, "--json"]);
     expect(none.code).toBe(1);
-    expect(none.err).toBe("No team cache. Run gantry team status --pull.\n");
+    expect(none.err).toBe("No team cache. Run codeplumb team status --pull.\n");
   }, 90_000);
 });

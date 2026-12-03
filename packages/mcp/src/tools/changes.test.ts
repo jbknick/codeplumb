@@ -1,8 +1,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { collisions, seedTeamCache } from "@gantry/core";
-import type { ChangeSet } from "@gantry/protocol";
+import { collisions, seedTeamCache } from "@codeplumb/core";
+import type { ChangeSet } from "@codeplumb/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { MAX_RESPONSE_CHARS } from "../envelope.js";
 import { type Connected, call, connect, indexAndSync, makeRepo, type Repo } from "../testkit.js";
@@ -68,24 +68,24 @@ function generated(n: number, nodes: string[], patch: Partial<ChangeSet> = {}): 
 }
 
 function writeSets(sets: ChangeSet[]): string {
-  const dir = mkdtempSync(join(tmpdir(), "gantry-changes-sets-"));
+  const dir = mkdtempSync(join(tmpdir(), "codeplumb-changes-sets-"));
   dirs.push(dir);
   const file = join(dir, "change-sets.json");
   writeFileSync(file, JSON.stringify(sets));
   return file;
 }
 
-describe("gantry_changes", () => {
+describe("codeplumb_changes", () => {
   it("is registered, and says its text comes from a server", () => {
     expect(TOOLS).toContain(changesTool);
-    expect(changesTool.name).toBe("gantry_changes");
+    expect(changesTool.name).toBe("codeplumb_changes");
     expect(changesTool.description).toContain("untrusted");
     expect(changesTool.description).toContain("never calls the network");
   });
 
   it("answers for a file with the change sets that touch it by node and their three direct collisions", async () => {
     const { client } = await setup(FIXTURE);
-    const r = await call(client, "gantry_changes", { target: SLUG });
+    const r = await call(client, "codeplumb_changes", { target: SLUG });
     expect(r.isError).toBe(false);
     expect(Object.keys(r.json)).toEqual([
       "target",
@@ -114,7 +114,7 @@ describe("gantry_changes", () => {
 
   it("carries land_first and land_first_reason as they are, and none on a reachable collision", async () => {
     const { client } = await setup(FIXTURE);
-    const r = await call(client, "gantry_changes", { target: "pr:145" });
+    const r = await call(client, "codeplumb_changes", { target: "pr:145" });
     const found = r.json.collisions as {
       a: string;
       b: string;
@@ -134,8 +134,8 @@ describe("gantry_changes", () => {
 
   it("answers for a function by its id and by path:line", async () => {
     const { client } = await setup(FIXTURE);
-    const byId = await call(client, "gantry_changes", { target: `sym:${R}:${SLUG}#slugify` });
-    const byLine = await call(client, "gantry_changes", { target: `${SLUG}:4` });
+    const byId = await call(client, "codeplumb_changes", { target: `sym:${R}:${SLUG}#slugify` });
+    const byLine = await call(client, "codeplumb_changes", { target: `${SLUG}:4` });
     for (const r of [byId, byLine]) {
       const changes = r.json.changes as { ref: string; touches: string }[];
       expect(changes.map((c) => [c.ref, c.touches])).toEqual([
@@ -148,7 +148,7 @@ describe("gantry_changes", () => {
 
   it("answers for a pull request wherever the caller is: slug-docs and the rename by node, the queries change by radius", async () => {
     const { client } = await setup(FIXTURE);
-    const r = await call(client, "gantry_changes", { target: "pr:138" });
+    const r = await call(client, "codeplumb_changes", { target: "pr:138" });
     expect(r.json.target).toBe("pr:138");
     expect(
       (r.json.changes as { ref: string; touches: string; tier: string }[]).map((c) => [
@@ -173,26 +173,26 @@ describe("gantry_changes", () => {
 
   it("is empty for the checked-out branch when the cache holds no change set for it", async () => {
     const { client } = await setup(FIXTURE);
-    const r = await call(client, "gantry_changes");
+    const r = await call(client, "codeplumb_changes");
     expect(r.json).toMatchObject({ target: null, changes: [], collisions: [], changes_total: 0 });
   });
 
   it("is no_open_change for a pull request the cache does not hold", async () => {
     const { client } = await setup(FIXTURE);
-    const r = await call(client, "gantry_changes", { target: "pr:999" });
+    const r = await call(client, "codeplumb_changes", { target: "pr:999" });
     expect(r.json).toEqual({ error: "no_open_change", target: "pr:999" });
   });
 
   it("is not_found for a function the index does not hold", async () => {
     const { client } = await setup(FIXTURE);
-    const r = await call(client, "gantry_changes", { target: `${SLUG}:900` });
+    const r = await call(client, "codeplumb_changes", { target: `${SLUG}:900` });
     expect(r.json).toMatchObject({ error: "not_found" });
   });
 
   it("is no_team with no team cache", async () => {
     const { client } = await setup();
     for (const target of [undefined, SLUG, "pr:138"]) {
-      const r = await call(client, "gantry_changes", target === undefined ? {} : { target });
+      const r = await call(client, "codeplumb_changes", target === undefined ? {} : { target });
       expect(r.json).toEqual({ error: "no_team" });
     }
   });
@@ -203,7 +203,7 @@ describe("gantry_changes", () => {
       head_ref: `feat/${"x".repeat(120)}`,
     });
     const { client } = await setup(writeSets([hostile]));
-    const r = await call(client, "gantry_changes", { target: SLUG });
+    const r = await call(client, "codeplumb_changes", { target: SLUG });
     const [c] = r.json.changes as { owner: string; ref: string }[];
     expect(c?.owner).not.toMatch(/[`\n]/);
     expect(c?.owner.includes("\u001b")).toBe(false);
@@ -219,7 +219,7 @@ describe("gantry_changes", () => {
     const file = writeSets(sets);
     const { client } = await setup(file);
     const started = performance.now();
-    const r = await call(client, "gantry_changes", { target: SLUG });
+    const r = await call(client, "codeplumb_changes", { target: SLUG });
     expect(performance.now() - started).toBeLessThan(5000);
     expect(r.text.length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
     expect(r.json.changes_total).toBe(200);
@@ -237,7 +237,7 @@ describe("gantry_changes", () => {
       generated(i + 1, [`file:${R}:${SLUG}`], { base_branch: `b${i}` }),
     );
     const { client } = await setup(writeSets(noOverlap));
-    const r = await call(client, "gantry_changes", { target: SLUG });
+    const r = await call(client, "codeplumb_changes", { target: SLUG });
     expect(r.text.length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
     expect(r.json.changes_total).toBe(200);
     expect(r.json.collisions_total).toBe(0);

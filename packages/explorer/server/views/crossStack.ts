@@ -9,7 +9,7 @@ import {
   type TraceEdge,
   type TraceResult,
   trace,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import type { ApiContext, GraphEdge, GraphNode, ViewParams } from "../types.js";
 import { shortWorkspaceLabels } from "./labels.js";
 import { cmp, optList } from "./options.js";

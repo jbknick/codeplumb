@@ -21,8 +21,8 @@ describe("review reads each side's recipe from its ref", () => {
     });
     const base = repo.git(["rev-parse", "HEAD"]).trim();
     repo.git(["checkout", "-q", "-b", "feature"]);
-    mkdirSync(join(repo.dir, ".gantry"), { recursive: true });
-    writeFileSync(join(repo.dir, ".gantry/recipe.json"), adaptersRecipeText());
+    mkdirSync(join(repo.dir, ".codeplumb"), { recursive: true });
+    writeFileSync(join(repo.dir, ".codeplumb/recipe.json"), adaptersRecipeText());
     repo.git(["add", "-A", "-f"]);
     repo.git(["commit", "-q", "-m", "add the recipe"]);
     const head = repo.git(["rev-parse", "HEAD"]).trim();

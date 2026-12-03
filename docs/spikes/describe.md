@@ -14,7 +14,7 @@ This report holds aggregate numbers only. The 200-function labeled set (evals/la
 
 - Input: the 200-function labeled set (40 component, 30 hook, 50 util, 40 server, 40 helper), reviewed by the operator with 0 corrections. 23 labels have `nameFits: false`.
 - Fact sheets are rendered from the stored fields (kind, name, path, signature, doc, callees, return type, body trimmed to 1,500 chars).
-- Path A: the spec section 16 recipe unchanged from `docs/spikes/worker.md` (verdict WORKER OK): `GANTRY_WORKER=1`, `CLAUDE_CODE_EFFORT_LEVEL` removed, `--model haiku --effort low --safe-mode --tools '' --disallowedTools 'mcp__*' --strict-mcp-config --system-prompt-file system-prompt.md --no-session-persistence --output-format json --json-schema <results schema>`. Called from a scratch directory. 5 calls of 40, one try each, no retries needed.
+- Path A: the spec section 16 recipe unchanged from `docs/spikes/worker.md` (verdict WORKER OK): `CODEPLUMB_WORKER=1`, `CLAUDE_CODE_EFFORT_LEVEL` removed, `--model haiku --effort low --safe-mode --tools '' --disallowedTools 'mcp__*' --strict-mcp-config --system-prompt-file system-prompt.md --no-session-persistence --output-format json --json-schema <results schema>`. Called from a scratch directory. 5 calls of 40, one try each, no retries needed.
 - Grading: Sonnet, `--effort low`, same lock-down, 5 calls of 40. Fixed rubric from the issue: 2 = says what it does correctly and specifically; 1 = correct but vague; 0 = wrong or misleading. The grader sees the function name, signature, the human reference and the candidate (not the body). Grades are model-judged and no human spot-checked them.
 - Checks per spec section 8: schema (shape plus the 200-char limit), length (at most 25 words), identifier check (rule 3: every camelCase, PascalCase or snake_case token in `behavior` must occur in the fact sheet; small stop-list of product names such as JavaScript). Missing functions count as failures in every rate.
 - nameFits metrics: positive class is "the name misleads" (`nameFits: false`).
@@ -72,8 +72,8 @@ Status: pending operator. Nothing here is a Path B measurement, and Path B outpu
 
 What was built, all in `docs/spikes/describe/`:
 
-- `mcp-stub.mjs`: about 50-line stdio MCP server named `gantrystub` exposing `claim_batch` (next 40 fact sheets from the JSONL; claimed but unsubmitted sheets are re-issued first) and `submit` (validates the schema and 25-word limit per item, returns rejected keys with problems). Every claim and accepted submission is appended with a timestamp to `events.jsonl` in `STUB_OUT`.
-- `describer.md`: the agent file (`model: haiku`, `effort: low`, `maxTurns: 60`, `tools:` only `mcp__gantrystub__claim_batch` and `mcp__gantrystub__submit`). Generated from `system-prompt.md` by `pathb.ts --write-agent`.
+- `mcp-stub.mjs`: about 50-line stdio MCP server named `codeplumbstub` exposing `claim_batch` (next 40 fact sheets from the JSONL; claimed but unsubmitted sheets are re-issued first) and `submit` (validates the schema and 25-word limit per item, returns rejected keys with problems). Every claim and accepted submission is appended with a timestamp to `events.jsonl` in `STUB_OUT`.
+- `describer.md`: the agent file (`model: haiku`, `effort: low`, `maxTurns: 60`, `tools:` only `mcp__codeplumbstub__claim_batch` and `mcp__codeplumbstub__submit`). Generated from `system-prompt.md` by `pathb.ts --write-agent`.
 - `pathb.ts --headless` (approximation) and `--finalize` (turns `events.jsonl` into the stored Path B record: functions per minute from first claim to last submit).
 
 Headless approximation (`claude -p` with a project agent file, `--mcp-config` plus `--strict-mcp-config`, Haiku/low main session told to invoke the describer until the queue is empty), 2 attempts, neither completed:
@@ -87,18 +87,18 @@ Per the spike's call budget the approximation stopped there. These are the two f
 
 1. Make a scratch project directory outside any real repo and put in it:
    - `.claude/agents/describer.md`: a copy of `docs/spikes/describe/describer.md`.
-   - `.mcp.json` with a `gantrystub` server: `command: node`, `args: [<absolute path to docs/spikes/describe/mcp-stub.mjs>]`, `env: { STUB_DATA: <repo>/evals/private/labelled/testbed.jsonl, STUB_OUT: <repo>/evals/private/describe-out/path-b, STUB_BATCH: "40" }`.
-2. Start `claude` in that directory (not `claude -p`) and approve the project MCP server. Check `/agents` lists `describer` and `/mcp` shows `gantrystub` connected.
+   - `.mcp.json` with a `codeplumbstub` server: `command: node`, `args: [<absolute path to docs/spikes/describe/mcp-stub.mjs>]`, `env: { STUB_DATA: <repo>/evals/private/labelled/testbed.jsonl, STUB_OUT: <repo>/evals/private/describe-out/path-b, STUB_BATCH: "40" }`.
+2. Start `claude` in that directory (not `claude -p`) and approve the project MCP server. Check `/agents` lists `describer` and `/mcp` shows `codeplumbstub` connected.
 3. Run `/usage` and write down the session and weekly figures.
 4. Send: `Use the describer subagent to drain the description queue. Invoke it with the prompt "Drain the queue." and invoke it again if it stops before saying "queue empty". Describe nothing yourself.`
 5. When it finishes (200 accepted, or you stop it), run `/usage` again and write down the difference.
-6. In the repo: `pnpm tsx docs/spikes/describe/pathb.ts --finalize` (prints functions per minute), then `GANTRY_CLAUDE_BIN=<claude path> pnpm tsx docs/spikes/describe/run.ts --grade b` (5 Sonnet calls), then `pnpm tsx docs/spikes/describe/score.ts`. Add the `/usage` before/after figures and the Path B row to this report. If the first claim or submit takes long, note the model's turn count too.
+6. In the repo: `pnpm tsx docs/spikes/describe/pathb.ts --finalize` (prints functions per minute), then `CODEPLUMB_CLAUDE_BIN=<claude path> pnpm tsx docs/spikes/describe/run.ts --grade b` (5 Sonnet calls), then `pnpm tsx docs/spikes/describe/score.ts`. Add the `/usage` before/after figures and the Path B row to this report. If the first claim or submit takes long, note the model's turn count too.
 
 `/usage` before and after is operator-only and is pending. A headless run has no plan-usage readout either, so no usage figure exists for Path B yet.
 
-## Projection for the private test bed (`gantry init --estimate` style)
+## Projection for the private test bed (`codeplumb init --estimate` style)
 
-No `gantry init --estimate` run was made against the test bed (it writes to the repo). Function count used: 2,217, the number of non-trivial functions in the five sampling strata (pool sizes printed by `evals/labelled/sample.ts`: 473 component, 30 hook, 185 util, 485 server, 1,044 helper). This is a lower bound for the real estimate, which may include others, and it is an input, so override it with `TESTBED_FUNCTIONS=<n>` when scoring. Functions times the measured Path A numbers per function (953 tokens in, 250 tokens out, 0.96 s):
+No `codeplumb init --estimate` run was made against the test bed (it writes to the repo). Function count used: 2,217, the number of non-trivial functions in the five sampling strata (pool sizes printed by `evals/labelled/sample.ts`: 473 component, 30 hook, 185 util, 485 server, 1,044 helper). This is a lower bound for the real estimate, which may include others, and it is an input, so override it with `TESTBED_FUNCTIONS=<n>` when scoring. Functions times the measured Path A numbers per function (953 tokens in, 250 tokens out, 0.96 s):
 
 | measure                                        | value     |
 | ---------------------------------------------- | --------- |

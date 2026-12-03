@@ -1,11 +1,11 @@
 // Containment for #175: a fallback description (written by the host without a model, after repeated wording
-// rejections) is still description text. Read back through gantry_node, gantry_search, gantry_browse and the explorer
+// rejections) is still description text. Read back through codeplumb_node, codeplumb_search, codeplumb_browse and the explorer
 // /api/node, it appears only as the value of `untrusted_description`, and its provenance comes out separately as
 // `described_by: "fallback"`, a fixed value outside the untrusted text.
 
 import { readFileSync } from "node:fs";
-import { FALLBACK_MARK, loadConfig, openStore } from "@gantry/core";
-import { handleApi } from "@gantry/explorer";
+import { FALLBACK_MARK, loadConfig, openStore } from "@codeplumb/core";
+import { handleApi } from "@codeplumb/explorer";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Connected, call, connect, fn, indexAndSync, makeRepo, type Repo } from "./testkit.js";
 
@@ -54,14 +54,14 @@ describe("fallback description containment (#175)", () => {
     conns.push(conn);
     const { client } = conn;
 
-    const c = await call(client, "gantry_claim_batch", { worker_id: "w1", size: 10 });
+    const c = await call(client, "codeplumb_claim_batch", { worker_id: "w1", size: 10 });
     const items = c.json.items as { content_key: string; path: string }[];
     const key = items.find((i) => i.path === "src/text/clean.ts")?.content_key as string;
     const bad = { behavior: "The clean text of an input.", searchTerms: ["clean text"], nameFits: true };
     let last: Record<string, unknown> = {};
     for (let i = 0; i < 3; i++) {
       last = (
-        await call(client, "gantry_submit_descriptions", {
+        await call(client, "codeplumb_submit_descriptions", {
           batch_id: c.json.batch_id,
           results: [{ content_key: key, description: bad }],
         })
@@ -83,10 +83,10 @@ describe("fallback description containment (#175)", () => {
     const id = repo.withStore((s) => s.effectiveSymbols().find((x) => x.name === "cleanText")?.id as string);
     let surfaced = 0;
     for (const [name, args] of [
-      ["gantry_node", { target: id }],
-      ["gantry_search", { query: "clean text" }],
-      ["gantry_browse", { target: "src/text/clean.ts" }],
-      ["gantry_find_similar", { query: "clean text" }],
+      ["codeplumb_node", { target: id }],
+      ["codeplumb_search", { query: "clean text" }],
+      ["codeplumb_browse", { target: "src/text/clean.ts" }],
+      ["codeplumb_find_similar", { query: "clean text" }],
     ] as [string, Record<string, unknown>][]) {
       const r = await call(client, name, args);
       surfaced += assertContained(name, r.json, marker);
@@ -95,7 +95,7 @@ describe("fallback description containment (#175)", () => {
     expect(surfaced).toBeGreaterThanOrEqual(3);
 
     // The catalog line is tagged from the provenance column (round 2).
-    const browse = await call(client, "gantry_browse", { target: "src/text" });
+    const browse = await call(client, "codeplumb_browse", { target: "src/text" });
     const catalog = readFileSync(browse.json.catalog_path as string, "utf8");
     expect(catalog).toContain(`untrusted fallback description: "${marker}"`);
 

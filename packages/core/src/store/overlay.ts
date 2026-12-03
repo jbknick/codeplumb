@@ -4,10 +4,10 @@ import type Database from "better-sqlite3";
 /**
  * The overlay: `<dataDir>/overlay.db`, a second SQLite file attached to every store connection as `overlay`.
  * It holds what a person decided (duplicate dismissals, saved node positions, labels, hidden parts, groups, saved views, the `exactHash` and `renamedHash` anchors and the kind family that re-attach them after a move), so deleting and rebuilding
- * `gantry.db` (spec section 9, `resetStaleStore`) never loses it.
+ * `codeplumb.db` (spec section 9, `resetStaleStore`) never loses it.
  *
  * Rule for this file: tables are only ever added, with `CREATE TABLE IF NOT EXISTS`; they are never dropped or
- * altered. The overlay has no schema version, and Gantry never deletes it (only `gantry uninstall` does, as part of
+ * altered. The overlay has no schema version, and Codeplumb never deletes it (only `codeplumb uninstall` does, as part of
  * the data dir). Opening it writes nothing when it is already up to date.
  */
 export const OVERLAY_SCHEMA = `CREATE TABLE IF NOT EXISTS overlay.dismissals(a TEXT, b TEXT, reason TEXT, PRIMARY KEY(a, b));

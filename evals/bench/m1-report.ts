@@ -4,7 +4,7 @@
  */
 
 export const MAX_INIT_MS = 120_000;
-/** `gantry search` right after one edit (heal check + working refresh + query), issue #94. */
+/** `codeplumb search` right after one edit (heal check + working refresh + query), issue #94. */
 export const MAX_REFRESH_MS = 1_000;
 export const MAX_UNRESOLVED_PCT = 5;
 
@@ -33,9 +33,9 @@ export interface BenchResults {
   specifiers: SpecifierCounts;
   shaA: string;
   shaB: string;
-  /** Wall ms of `gantry search` right after one file was edited (heal check + working refresh + query). */
+  /** Wall ms of `codeplumb search` right after one file was edited (heal check + working refresh + query). */
   refreshMs: number;
-  /** Wall ms of `gantry search` with a clean tree, for comparison. */
+  /** Wall ms of `codeplumb search` with a clean tree, for comparison. */
   noopSearchMs: number;
   /** The search found the symbol added by the edit, so the working layer saw it. */
   editVisible: boolean;
@@ -62,7 +62,7 @@ export function median(xs: number[]): number {
   return s.length % 2 ? (s[mid] as number) : ((s[mid - 1] as number) + (s[mid] as number)) / 2;
 }
 
-/** Parses the `Indexed N files in M ms` summary that `gantry init` and `gantry index` print. */
+/** Parses the `Indexed N files in M ms` summary that `codeplumb init` and `codeplumb index` print. */
 export function parseSummary(text: string): Omit<InitRun, "wallMs"> {
   const num = (re: RegExp): number => {
     const m = re.exec(text);

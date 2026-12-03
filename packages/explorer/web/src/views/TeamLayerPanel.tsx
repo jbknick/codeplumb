@@ -104,7 +104,7 @@ function Pulled({ ageWhenRead }: { ageWhenRead: number | null }) {
         Refresh
       </Button>
       <p className="team-pulled-note">
-        Refresh re-reads the local cache. <code>gantry team status --pull</code> fetches new data.
+        Refresh re-reads the local cache. <code>codeplumb team status --pull</code> fetches new data.
       </p>
     </div>
   );

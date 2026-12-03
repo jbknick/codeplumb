@@ -73,7 +73,7 @@ export default function SettlementCanvas({ focus, onSelect, onHover, data: viewD
       const ids = (e as CustomEvent<{ ids?: string[] }>).detail?.ids ?? [];
       el.dataset.projected = JSON.stringify(s.projectIds(ids));
     };
-    el.addEventListener("gantry:project", onProject);
+    el.addEventListener("codeplumb:project", onProject);
     s.setAutoRotate(mapUi.get().autoRotate);
     const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
     const onScheme = () => s.setScheme(currentScheme());
@@ -84,7 +84,7 @@ export default function SettlementCanvas({ focus, onSelect, onHover, data: viewD
     };
     rm?.addEventListener?.("change", onMotion);
     return () => {
-      el.removeEventListener("gantry:project", onProject);
+      el.removeEventListener("codeplumb:project", onProject);
       mq?.removeEventListener?.("change", onScheme);
       rm?.removeEventListener?.("change", onMotion);
       scene.current = null;

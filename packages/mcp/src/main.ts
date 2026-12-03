@@ -37,10 +37,10 @@ async function main(): Promise<void> {
   process.once("SIGINT", leave);
 }
 
-process.on("unhandledRejection", (err) => console.error("gantry-mcp: unhandled rejection", err));
-process.on("uncaughtException", (err) => console.error("gantry-mcp: uncaught exception", err));
+process.on("unhandledRejection", (err) => console.error("codeplumb-mcp: unhandled rejection", err));
+process.on("uncaughtException", (err) => console.error("codeplumb-mcp: uncaught exception", err));
 
 main().catch((err) => {
-  console.error("gantry-mcp: failed to start", err);
+  console.error("codeplumb-mcp: failed to start", err);
   process.exit(1);
 });

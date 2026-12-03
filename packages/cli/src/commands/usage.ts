@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { openStore, resetStaleStore, resolvePaths, usageSummary } from "@gantry/core";
+import { openStore, resetStaleStore, resolvePaths, usageSummary } from "@codeplumb/core";
 import type { Command } from "commander";
 import { table } from "./lookup.js";
 import { EXIT_OK, fail, writeStdout } from "./shared.js";

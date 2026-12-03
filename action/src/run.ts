@@ -1,6 +1,6 @@
 // The Action's script (issue #282), bundled into the release tarball as dist/action.js. It runs after the install and
 // index steps of action.yml: it asks the installed CLI for the review and the duplicates of the pull request, builds
-// the comment and posts it. No model calls. It fails open: a Gantry error (a failed install, index, embed or review,
+// the comment and posts it. No model calls. It fails open: a Codeplumb error (a failed install, index, embed or review,
 // or a review that is not JSON) is logged as a warning and the comment says that the analysis failed and why; a comment
 // that cannot be posted never fails the job either, the body goes to the job summary instead. Only a misconfigured
 // workflow (no base and head to review) fails the job, and a repo whose team set the boundary mode to `check`: a pull
@@ -87,7 +87,7 @@ export interface RunResult {
   /** The crossings behind a `failed` check, in the order the CLI printed them. Empty otherwise. */
   boundaryCrossings: CrossingFinding[];
   /**
-   * The collisions of this pull request with the other open change sets, as `gantry team collisions --json` printed
+   * The collisions of this pull request with the other open change sets, as `codeplumb team collisions --json` printed
    * them (all tiers, in its order), for the upload step to hand over. Empty when they were not asked for, the pull
    * failed or the run is a fork's. The comment counts only the `direct` ones.
    */
@@ -126,7 +126,7 @@ export function isForkPullRequest(pr: PullRequestPayload | undefined): boolean {
   return head === undefined || base === undefined || head.toLowerCase() !== base.toLowerCase();
 }
 
-/** What `gantry team boundaries --json` printed, as far as the Action uses it. */
+/** What `codeplumb team boundaries --json` printed, as far as the Action uses it. */
 interface TeamBoundariesAnswer {
   crossings: CrossingFinding[];
   total: number;
@@ -135,7 +135,7 @@ interface TeamBoundariesAnswer {
 }
 
 /**
- * The crossings that `gantry team boundaries --json` printed, or why they cannot be used. The text comes from the
+ * The crossings that `codeplumb team boundaries --json` printed, or why they cannot be used. The text comes from the
  * team's groups and the repository, so each field is checked to be a string or a number before the comment sees it.
  */
 function parseTeamBoundaries(text: string): TeamBoundariesAnswer {
@@ -163,7 +163,7 @@ function parseTeamBoundaries(text: string): TeamBoundariesAnswer {
 const TIERS = new Set(["direct", "potential", "reachable"]);
 
 /**
- * The collisions that `gantry team collisions --json` printed, or why they cannot be used. An entry that lacks string
+ * The collisions that `codeplumb team collisions --json` printed, or why they cannot be used. An entry that lacks string
  * ids, a known tier or a node list is dropped, so the count never reads a missing field. Nothing in an entry is printed.
  */
 function parseTeamCollisions(text: string): CollisionFinding[] {
@@ -193,12 +193,12 @@ function parseTeamCollisions(text: string): CollisionFinding[] {
 export const COLLISIONS_FILE_MAX = 50;
 
 /**
- * Where the comment step leaves the collisions it computed for the upload step: `$RUNNER_TEMP/gantry/collisions.json`
+ * Where the comment step leaves the collisions it computed for the upload step: `$RUNNER_TEMP/codeplumb/collisions.json`
  * (`action/src/upload.ts` names the same path), or undefined when the runner sets no `RUNNER_TEMP`.
  */
 function collisionsFilePath(env: NodeJS.ProcessEnv): string | undefined {
   const dir = (env.RUNNER_TEMP ?? "").trim();
-  return dir === "" ? undefined : join(dir, "gantry", "collisions.json");
+  return dir === "" ? undefined : join(dir, "codeplumb", "collisions.json");
 }
 
 function failure(what: string, r: ExecResult): Error {
@@ -216,15 +216,15 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
   const log = deps.log ?? ((line: string) => console.log(line));
   const now = deps.now ?? (() => Date.now());
   const cwd = deps.cwd ?? process.cwd();
-  const gantryBin = env.GANTRY_BIN;
-  if (!gantryBin) throw new Error("GANTRY_BIN is not set: the install step of action.yml sets it");
-  const gantry: string = gantryBin;
+  const codeplumbBin = env.CODEPLUMB_BIN;
+  if (!codeplumbBin) throw new Error("CODEPLUMB_BIN is not set: the install step of action.yml sets it");
+  const codeplumb: string = codeplumbBin;
 
   const event = readEvent(env.GITHUB_EVENT_PATH);
   const pr = event.pull_request;
   const prNumber = pr?.number ?? event.number;
-  const baseRef = env.GANTRY_BASE || pr?.base?.sha;
-  const headRef = env.GANTRY_HEAD || pr?.head?.sha;
+  const baseRef = env.CODEPLUMB_BASE || pr?.base?.sha;
+  const headRef = env.CODEPLUMB_HEAD || pr?.head?.sha;
   if (!baseRef || !headRef) {
     throw new Error(
       "no base and head to review: run on a pull_request event, or set the base and head inputs",
@@ -237,10 +237,10 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
   // ever reaches the one child that talks to the team server.
   const plainEnv: NodeJS.ProcessEnv = { ...env };
   for (const k of [
-    "GANTRY_TEAM_SERVER",
-    "GANTRY_TEAM_ORG",
-    "GANTRY_TEAM_TOKEN",
-    "GANTRY_TEAM_BOUNDARY_CHECK",
+    "CODEPLUMB_TEAM_SERVER",
+    "CODEPLUMB_TEAM_ORG",
+    "CODEPLUMB_TEAM_TOKEN",
+    "CODEPLUMB_TEAM_BOUNDARY_CHECK",
   ])
     delete plainEnv[k];
 
@@ -249,13 +249,13 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
     try {
       return await f();
     } finally {
-      log(`gantry-action: ${label} took ${now() - t0} ms`);
+      log(`codeplumb-action: ${label} took ${now() - t0} ms`);
     }
   };
 
   // The boundary check applies only when the team asked for it on the server (mode `check`) and the workflow did not
   // turn it off (`team-boundary-check: off`). Anything that goes wrong before the answer is known leaves it `off`.
-  const checkAllowed = (env.GANTRY_TEAM_BOUNDARY_CHECK ?? "").trim().toLowerCase() !== "off";
+  const checkAllowed = (env.CODEPLUMB_TEAM_BOUNDARY_CHECK ?? "").trim().toLowerCase() !== "off";
   let boundaryCheck: BoundaryCheck = "off";
   let boundaryCrossings: CrossingFinding[] = [];
   let collisions: CollisionFinding[] = [];
@@ -273,7 +273,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
 
   let body: string;
   try {
-    const earlier = (env.GANTRY_FAILURE ?? "").trim();
+    const earlier = (env.CODEPLUMB_FAILURE ?? "").trim();
     // An earlier step of action.yml (install, index, embed) already failed and said why.
     if (earlier !== "") throw new Error(earlier);
     body = await analyse();
@@ -284,59 +284,59 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
     collisionsKnown = false;
     const reason = err instanceof Error ? err.message : String(err);
     log(
-      `::warning title=Gantry::The analysis failed, the comment says so: ${reason.replace(/[\r\n]+/g, " ")}`,
+      `::warning title=Codeplumb::The analysis failed, the comment says so: ${reason.replace(/[\r\n]+/g, " ")}`,
     );
     body = buildFailureComment(reason);
   }
 
   async function analyse(): Promise<string> {
     const reviewRun = await timed("review", () =>
-      exec(gantry, ["review", `${base}...${head}`, "--json"], cwd, plainEnv),
+      exec(codeplumb, ["review", `${base}...${head}`, "--json"], cwd, plainEnv),
     );
-    if (reviewRun.code !== 0) throw failure("gantry review", reviewRun);
+    if (reviewRun.code !== 0) throw failure("codeplumb review", reviewRun);
     let review: ReviewJson;
     try {
       review = JSON.parse(reviewRun.stdout) as ReviewJson;
     } catch {
-      throw new Error("gantry review did not print JSON");
+      throw new Error("codeplumb review did not print JSON");
     }
 
     let duplicates: DuplicatesJson | null = null;
     let duplicatesError: string | undefined;
     const dupRun = await timed("duplicates", () =>
-      exec(gantry, ["duplicates", "--since", base, "--json"], cwd, plainEnv),
+      exec(codeplumb, ["duplicates", "--since", base, "--json"], cwd, plainEnv),
     );
     if (dupRun.code !== 0) {
-      duplicatesError = failure("gantry duplicates", dupRun).message;
+      duplicatesError = failure("codeplumb duplicates", dupRun).message;
     } else {
       try {
         duplicates = JSON.parse(dupRun.stdout) as DuplicatesJson;
       } catch {
-        duplicatesError = "gantry duplicates did not print JSON";
+        duplicatesError = "codeplumb duplicates did not print JSON";
       }
     }
     if (duplicatesError !== undefined) {
-      log(`::warning title=Gantry::${duplicatesError.replace(/[\r\n]+/g, " ")}`);
+      log(`::warning title=Codeplumb::${duplicatesError.replace(/[\r\n]+/g, " ")}`);
     }
 
     // Team boundaries: only with the three team values and never for a fork (it has no secrets, and its code is not
-    // the team's). The team token goes to the child as GANTRY_TOKEN, the name `gantry` reads; the GitHub token is
+    // the team's). The team token goes to the child as CODEPLUMB_TOKEN, the name `codeplumb` reads; the GitHub token is
     // never in that environment and the team token is never given to the comment client below.
     let teamBoundaries: CommentInput["teamBoundaries"];
     let statusLine: CommentInput["boundaryCheck"];
-    const teamServer = env.GANTRY_TEAM_SERVER ?? "";
-    const teamOrg = env.GANTRY_TEAM_ORG ?? "";
-    const teamToken = env.GANTRY_TEAM_TOKEN ?? "";
+    const teamServer = env.CODEPLUMB_TEAM_SERVER ?? "";
+    const teamOrg = env.CODEPLUMB_TEAM_ORG ?? "";
+    const teamToken = env.CODEPLUMB_TEAM_TOKEN ?? "";
     if (teamServer !== "" && teamOrg !== "" && teamToken !== "" && !isForkPullRequest(pr)) {
       const childEnv: NodeJS.ProcessEnv = { ...plainEnv };
-      childEnv.GANTRY_SERVER = teamServer;
-      childEnv.GANTRY_ORG = teamOrg;
-      childEnv.GANTRY_TOKEN = teamToken;
+      childEnv.CODEPLUMB_SERVER = teamServer;
+      childEnv.CODEPLUMB_ORG = teamOrg;
+      childEnv.CODEPLUMB_TOKEN = teamToken;
       try {
         const teamRun = await timed("team boundaries", () =>
-          exec(gantry, ["team", "boundaries", "--base", base, "--head", head, "--json"], cwd, childEnv),
+          exec(codeplumb, ["team", "boundaries", "--base", base, "--head", head, "--json"], cwd, childEnv),
         );
-        if (teamRun.code !== 0) throw failure("gantry team boundaries", teamRun);
+        if (teamRun.code !== 0) throw failure("codeplumb team boundaries", teamRun);
         const answer = parseTeamBoundaries(teamRun.stdout);
         teamBoundaries = { crossings: answer.crossings, total: answer.total };
         if (checkAllowed && answer.mode === "check") {
@@ -350,7 +350,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
           .join("***")
           .replace(/[\r\n]+/g, " ")
           .slice(0, 300);
-        log(`::warning title=Gantry::team boundaries unavailable: ${reason}`);
+        log(`::warning title=Codeplumb::team boundaries unavailable: ${reason}`);
       }
     }
 
@@ -377,13 +377,13 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       author !== ""
     ) {
       const childEnv: NodeJS.ProcessEnv = { ...plainEnv };
-      childEnv.GANTRY_SERVER = teamServer;
-      childEnv.GANTRY_ORG = teamOrg;
-      childEnv.GANTRY_TOKEN = teamToken;
+      childEnv.CODEPLUMB_SERVER = teamServer;
+      childEnv.CODEPLUMB_ORG = teamOrg;
+      childEnv.CODEPLUMB_TOKEN = teamToken;
       try {
         const collisionRun = await timed("team collisions", () =>
           exec(
-            gantry,
+            codeplumb,
             [
               "team",
               "collisions",
@@ -401,7 +401,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
             childEnv,
           ),
         );
-        if (collisionRun.code !== 0) throw failure("gantry team collisions", collisionRun);
+        if (collisionRun.code !== 0) throw failure("codeplumb team collisions", collisionRun);
         collisions = parseTeamCollisions(collisionRun.stdout);
         collisionsKnown = true;
         collisionInput = { list: collisions, pr: prNumber as number };
@@ -411,26 +411,26 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
           .join("***")
           .replace(/[\r\n]+/g, " ")
           .slice(0, 300);
-        log(`gantry-action: team collisions unavailable: ${reason}`);
+        log(`codeplumb-action: team collisions unavailable: ${reason}`);
       }
     }
 
     // The recipe of the head commit decides whether the radius is structural only (read from git, never from disk).
-    const recipe = await exec("git", ["cat-file", "-e", `${head}:.gantry/recipe.json`], cwd, plainEnv);
+    const recipe = await exec("git", ["cat-file", "-e", `${head}:.codeplumb/recipe.json`], cwd, plainEnv);
     return buildComment({
       review,
       duplicates,
       duplicatesError,
       hasRecipe: recipe.code === 0,
-      embed: /^(1|true|yes)$/i.test(env.GANTRY_EMBED ?? ""),
-      version: env.GANTRY_VERSION,
+      embed: /^(1|true|yes)$/i.test(env.CODEPLUMB_EMBED ?? ""),
+      version: env.CODEPLUMB_VERSION,
       teamBoundaries,
       ...(statusLine === undefined ? {} : { boundaryCheck: statusLine }),
       ...(collisionInput === undefined ? {} : { collisions: collisionInput }),
     });
   }
 
-  // The upload step reads this file (`gantry upload --collisions`): the list the comment's count line was taken from,
+  // The upload step reads this file (`codeplumb upload --collisions`): the list the comment's count line was taken from,
   // all tiers, the first 50 in the CLI's order, with the full count. No file means "unknown", not "none". A file that
   // cannot be written is one plain log line and never changes the comment or the exit code.
   if (collisionsKnown && handOver !== undefined) {
@@ -444,7 +444,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       const reason = (err instanceof Error ? err.message : String(err))
         .replace(/[\r\n]+/g, " ")
         .slice(0, 300);
-      log(`gantry-action: collisions not handed to the upload step: ${reason}`);
+      log(`codeplumb-action: collisions not handed to the upload step: ${reason}`);
     }
   }
 
@@ -453,13 +453,13 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
     result = { action: "skipped", reason: "this run is not for a pull request" };
   } else if (isForkPullRequest(pr)) {
     result = { action: "skipped", reason: "pull request from a fork: its token cannot comment" };
-  } else if (!env.GANTRY_TOKEN || !env.GITHUB_REPOSITORY) {
+  } else if (!env.CODEPLUMB_TOKEN || !env.GITHUB_REPOSITORY) {
     result = { action: "skipped", reason: "no github-token or repository to comment with" };
   } else {
     const client = new GithubComments(
       {
         apiUrl: env.GITHUB_API_URL || "https://api.github.com",
-        token: env.GANTRY_TOKEN,
+        token: env.CODEPLUMB_TOKEN,
         repo: env.GITHUB_REPOSITORY,
         pr: prNumber,
       },
@@ -470,7 +470,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
 
   let out: RunResult;
   if (result.action === "skipped") {
-    log(`::notice title=Gantry::No comment posted (${result.reason}). The review is in the job summary.`);
+    log(`::notice title=Codeplumb::No comment posted (${result.reason}). The review is in the job summary.`);
     append(env.GITHUB_STEP_SUMMARY, `${body}\n`);
     out = {
       comment: "summary",
@@ -482,7 +482,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       collisions,
     };
   } else {
-    log(`gantry-action: comment ${result.action} (${result.url})`);
+    log(`codeplumb-action: comment ${result.action} (${result.url})`);
     out = { comment: result.action, url: result.url, body, boundaryCheck, boundaryCrossings, collisions };
   }
   append(env.GITHUB_OUTPUT, `comment=${out.comment}\ncomment-url=${out.url}\n`);
@@ -506,7 +506,7 @@ export function finishRun(result: RunResult, env: NodeJS.ProcessEnv, log: (line:
   append(summary, `${started ? "\n" : ""}${buildBoundarySummary(result.boundaryCrossings)}`);
   const n = result.boundaryCrossings.length;
   log(
-    `gantry-action: boundary check failed: ${n} ${n === 1 ? "crossing" : "crossings"} of a team boundary (listed in the job summary)`,
+    `codeplumb-action: boundary check failed: ${n} ${n === 1 ? "crossing" : "crossings"} of a team boundary (listed in the job summary)`,
   );
   return 1;
 }

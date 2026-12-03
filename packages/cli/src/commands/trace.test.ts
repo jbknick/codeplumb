@@ -1,4 +1,4 @@
-import type { TraceResult } from "@gantry/core";
+import type { TraceResult } from "@codeplumb/core";
 import { describe, expect, it } from "vitest";
 import { traceText } from "./trace.js";
 

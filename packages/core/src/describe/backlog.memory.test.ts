@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { indexRepo } from "../indexer.js";
-import { type GantryPaths, resolvePaths } from "../paths/index.js";
+import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
 import { syncBacklog } from "./backlog.js";
 
-// Memory regression for #358: `gantry init` on a repository with thousands of Go files ran out of memory. The tree-sitter
+// Memory regression for #358: `codeplumb init` on a repository with thousands of Go files ran out of memory. The tree-sitter
 // trees of the Go parser (`@ast-grep/napi`) are freed by finalizers that run on a turn of the event loop, so a
 // synchronous loop that parses many Go files keeps every tree. `syncBacklog` parsed every Go file with a one-statement
 // function (Go has no description templates, so the parse was wasted), which took grafana from 0.15 GiB to 5.3 GiB
@@ -58,10 +58,10 @@ function goRepo(packages: number, perPackage: number, funcs: number): Record<str
   return files;
 }
 
-async function indexed(files: Record<string, string>): Promise<GantryPaths> {
+async function indexed(files: Record<string, string>): Promise<CodeplumbPaths> {
   const fx = await materializeFiles(files, "synthetic");
   cleanups.push(fx.cleanup);
-  const data = mkdtempSync(join(tmpdir(), "gantry-data-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-data-"));
   dataDirs.push(data);
   const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });

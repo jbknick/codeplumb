@@ -2,7 +2,7 @@
 // Sonnet retry of the worst items. Every step stores its raw output under evals/private/describe-out/ and skips
 // work that is already stored, so a re-run never spends a model call twice.
 //
-// Usage (GANTRY_CLAUDE_BIN or --claude points at the binary):
+// Usage (CODEPLUMB_CLAUDE_BIN or --claude points at the binary):
 //   pnpm tsx docs/spikes/describe/run.ts --path-a                 5 Haiku/low calls of 40 functions
 //   pnpm tsx docs/spikes/describe/run.ts --grade a                Sonnet/low grading, 5 calls of 40
 //   pnpm tsx docs/spikes/describe/run.ts --retry                  Sonnet/low rewrite of the 20 worst, 1 call
@@ -46,10 +46,10 @@ const opt = (f: string) => {
   return i >= 0 ? argv[i + 1] : undefined;
 };
 const claude =
-  opt("--claude") ?? process.env.GANTRY_CLAUDE_BIN ?? process.env.CLAUDE_CODE_EXECPATH ?? "claude";
+  opt("--claude") ?? process.env.CODEPLUMB_CLAUDE_BIN ?? process.env.CLAUDE_CODE_EXECPATH ?? "claude";
 
 function workerEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, GANTRY_WORKER: "1" };
+  const env: NodeJS.ProcessEnv = { ...process.env, CODEPLUMB_WORKER: "1" };
   delete env.CLAUDE_CODE_EFFORT_LEVEL;
   return env;
 }
@@ -90,7 +90,7 @@ function spawnClaude(args: string[], stdin: string, cwd: string): Promise<Raw> {
   });
 }
 
-const scratch = mkdtempSync(join(tmpdir(), "gantry-describe-spike-"));
+const scratch = mkdtempSync(join(tmpdir(), "codeplumb-describe-spike-"));
 const graderFile = join(scratch, "grader-prompt.txt");
 writeFileSync(graderFile, GRADER_PROMPT);
 const describeFile = join(here, "system-prompt.md");

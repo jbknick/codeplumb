@@ -33,8 +33,10 @@ const SKIP_DIRS = new Set([join(repoRoot, "packages", "core", "dist")]);
 
 // The three overrides exist for the interrupt test (packages/core/test/describe-mutations.test.ts): a source
 // directory, a stub test command and a cap on the number of mutations. Normal runs use none of them.
-// GANTRY_MUTATION_DIR names the directory of the files to mutate; the files changed are their copies under copyRoot.
-const dir = resolve(process.env.GANTRY_MUTATION_DIR ?? join(repoRoot, "packages", "core", "src", "describe"));
+// CODEPLUMB_MUTATION_DIR names the directory of the files to mutate; the files changed are their copies under copyRoot.
+const dir = resolve(
+  process.env.CODEPLUMB_MUTATION_DIR ?? join(repoRoot, "packages", "core", "src", "describe"),
+);
 
 interface Mutation {
   name: string;
@@ -422,13 +424,13 @@ const MUTATIONS: Mutation[] = [
 ];
 
 const TEST_CMD =
-  process.env.GANTRY_MUTATION_CMD ??
+  process.env.CODEPLUMB_MUTATION_CMD ??
   "pnpm vitest run packages/core/src/describe packages/core/src/catalog --reporter=dot --bail=1";
 type Outcome = "green" | "killed" | "error";
 let lastOutput = "";
 let child: ReturnType<typeof spawn> | null = null;
 
-const copyRoot = mkdtempSync(join(tmpdir(), "gantry-mut-"));
+const copyRoot = mkdtempSync(join(tmpdir(), "codeplumb-mut-"));
 /** The directory of the files to mutate, inside the copy. */
 let mutDir = dir;
 
@@ -453,7 +455,7 @@ function makeCopy(): void {
 
 /**
  * Runs the describe tests asynchronously, so the signal handlers below can run while a test is going. "killed" means a
- * test failed; a compile error, crash or timeout is "error", not a kill. GANTRY_MUTATION_RUN tells tests to skip their
+ * test failed; a compile error, crash or timeout is "error", not a kill. CODEPLUMB_MUTATION_RUN tells tests to skip their
  * timing assertions, which a slow machine could turn into a false kill.
  */
 function runTests(): Promise<Outcome> {
@@ -465,7 +467,7 @@ function runTests(): Promise<Outcome> {
       detached: true,
       cwd: copyRoot,
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, GANTRY_MUTATION_RUN: "1" },
+      env: { ...process.env, CODEPLUMB_MUTATION_RUN: "1" },
     });
     child = c;
     const timer = setTimeout(() => killChild(), 300_000);
@@ -530,7 +532,7 @@ if ((await runTests()) !== "green") {
   }
 }
 
-const limit = Number(process.env.GANTRY_MUTATION_LIMIT ?? MUTATIONS.length);
+const limit = Number(process.env.CODEPLUMB_MUTATION_LIMIT ?? MUTATIONS.length);
 const run = MUTATIONS.slice(0, limit);
 let bad = 0;
 for (const m of run) {

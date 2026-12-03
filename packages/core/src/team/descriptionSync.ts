@@ -6,15 +6,15 @@ import {
   LIMITS,
   RepoSchema,
   supports,
-} from "@gantry/protocol";
-import type { GantryConfig } from "../config/index.js";
+} from "@codeplumb/protocol";
+import type { CodeplumbConfig } from "../config/index.js";
 import { readFileSource } from "../describe/backlog.js";
 import { buildFactSheet, contentKey, FUNCTION_LIKE_KINDS, PROMPT_MAJOR } from "../describe/factsheet.js";
 import { type AcceptedDescription, storeDescriptions } from "../describe/store.js";
 import { validateDescription } from "../describe/validate.js";
 import { isSensitive } from "../discover/index.js";
 import { pathOfFileId } from "../ids.js";
-import type { GantryPaths } from "../paths/index.js";
+import type { CodeplumbPaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
 import { resetStaleStore } from "../store/stale.js";
 import type { SymbolRecord } from "../types.js";
@@ -214,12 +214,12 @@ export type TeamSyncOutcome =
 
 /**
  * The sync for this checkout: resolves the team from the config and the environment, opens the local index and runs
- * `syncDescriptions`. It is what `gantry team sync-descriptions` and the MCP server's start-up call, and the one
+ * `syncDescriptions`. It is what `codeplumb team sync-descriptions` and the MCP server's start-up call, and the one
  * place that joins the team settings, the client and the store for it. Errors from the server reject.
  */
 export async function syncTeamDescriptions(
-  paths: GantryPaths,
-  config: GantryConfig,
+  paths: CodeplumbPaths,
+  config: CodeplumbConfig,
   o: TeamSyncOptions,
 ): Promise<TeamSyncOutcome> {
   const target = resolveTeamTarget(paths, config, o.env);

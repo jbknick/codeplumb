@@ -9,11 +9,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { decodePart, splitIntoParts } from "@gantry/protocol";
+import { decodePart, splitIntoParts } from "@codeplumb/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { rebuildIndex, refreshWorking } from "../heal/index.js";
 import { dumpGraph, indexRepo } from "../indexer.js";
-import { type GantryPaths, resolvePaths } from "../paths/index.js";
+import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
 import type { ChangeConsumers, Consumer, HubEntry } from "../review/consumers.js";
 import { openStore, type Store } from "../store/index.js";
 import {
@@ -63,7 +63,7 @@ const json = (v: unknown): string => `${JSON.stringify(v, null, 2)}\n`;
 
 let fx: UploadFixture;
 let data: string;
-let paths: GantryPaths;
+let paths: CodeplumbPaths;
 let store: Store;
 
 beforeAll(async () => {
@@ -77,7 +77,7 @@ beforeAll(async () => {
       to: 'dashed.replace(/[^a-z0-9_-]/g, "")',
     },
   });
-  data = mkdtempSync(join(tmpdir(), "gantry-data-"));
+  data = mkdtempSync(join(tmpdir(), "codeplumb-data-"));
   paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });
   store = openStore(paths.dbPath);
@@ -102,7 +102,7 @@ describe("buildMainSnapshot", () => {
     await expect(first).toMatchFileSnapshot("../../../../fixtures/team-upload/main-snapshot.json");
   });
 
-  it("has the counts of `gantry index --dump`, and the sha of HEAD", () => {
+  it("has the counts of `codeplumb index --dump`, and the sha of HEAD", () => {
     const snapshot = buildMainSnapshot(store, paths);
     const dump = dumpGraph(store);
     expect(snapshot.workspaces.length).toBe(dump.workspaces.length);
@@ -464,7 +464,7 @@ describe("the radius", () => {
 describe("a main snapshot in a dirty working tree", () => {
   interface Env {
     fx: UploadFixture;
-    paths: GantryPaths;
+    paths: CodeplumbPaths;
     data: string;
   }
   const open: Env[] = [];
@@ -473,7 +473,7 @@ describe("a main snapshot in a dirty working tree", () => {
       dirName: "pnpm-turbo",
       origin: "https://github.com/fixture/pnpm-turbo.git",
     });
-    const d = mkdtempSync(join(tmpdir(), "gantry-data-dirty-"));
+    const d = mkdtempSync(join(tmpdir(), "codeplumb-data-dirty-"));
     const e = {
       fx: f,
       data: d,
@@ -492,7 +492,7 @@ describe("a main snapshot in a dirty working tree", () => {
     const file = join(e.fx.dir, rel);
     writeFileSync(file, readFileSync(file, "utf8") + text);
   };
-  /** What `gantry upload` sends as the body of a main upload. */
+  /** What `codeplumb upload` sends as the body of a main upload. */
   const body = async (e: Env): Promise<string> =>
     JSON.stringify((await buildMainSnapshotOfHead(e.paths)).snapshot);
   const dirtyTree = (e: Env) => {
@@ -577,7 +577,7 @@ describe("a main snapshot in a dirty working tree", () => {
   it("takes sha from the commit it indexed, and leaves no checkout, worktree or store behind", async () => {
     const e = await make();
     const before = e.fx.git(["worktree", "list"]);
-    const scratch = mkdtempSync(join(tmpdir(), "gantry-tmpdir-"));
+    const scratch = mkdtempSync(join(tmpdir(), "codeplumb-tmpdir-"));
     const saved = process.env.TMPDIR;
     process.env.TMPDIR = scratch; // the temporary checkout is made here, so nothing else can add to it
     try {

@@ -30,7 +30,7 @@ async function fixture(name: string): Promise<{ dir: string; graph: Graph; recip
   return {
     dir: fx.dir,
     graph: await indexGraph(fx.dir),
-    recipe: readFileSync(join(fx.dir, ".gantry/recipe.json"), "utf8"),
+    recipe: readFileSync(join(fx.dir, ".codeplumb/recipe.json"), "utf8"),
   };
 }
 
@@ -167,7 +167,7 @@ describe("Go recipes: raw SQL, a typed value and query files", () => {
   });
 });
 
-describe("gantry recipe check on the Go fixtures", () => {
+describe("codeplumb recipe check on the Go fixtures", () => {
   for (const name of ["nethttp", "chi", "gin", "sql"]) {
     it(`${name}: every rule is valid, its examples pass, and --nodes lists the nodes the index stores`, async () => {
       const { dir, graph, recipe } = await fixture(name);
@@ -320,7 +320,7 @@ func (o other) run(x unknownType, m *http.ServeMux) { x.calledButUnresolved(m) }
 
 func (o other) calledButUnresolved(m *http.ServeMux) { m.HandleFunc("GET /unresolved", live) }
 `,
-    ".gantry/recipe.json": recipe,
+    ".codeplumb/recipe.json": recipe,
   });
   const labels = async (uncalled: boolean): Promise<string[]> => {
     const repo = await makeRepo(files(recipeFor(uncalled)));

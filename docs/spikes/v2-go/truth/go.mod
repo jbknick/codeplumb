@@ -1,4 +1,4 @@
-module gantry-spike/truth
+module codeplumb-spike/truth
 
 go 1.27.4
 

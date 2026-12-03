@@ -3,7 +3,7 @@
 // plugin/dist/upload.js, run as child processes of one job on a copy of fixtures/pnpm-turbo whose head commit edits
 // `slugify` (pull request 138, head branch feat/slug-cache), against the fake protocol server holding
 // fixtures/team-changesets and the fake GitHub API. The comment step computes the collisions and leaves them in
-// $RUNNER_TEMP/gantry/collisions.json; the upload step hands the file to `gantry upload`. The `k` records the fake
+// $RUNNER_TEMP/codeplumb/collisions.json; the upload step hands the file to `codeplumb upload`. The `k` records the fake
 // server stored are compared with the list the comment step wrote, and its pairs with the direct entries of
 // action/fixtures/uploaded-collisions.json (the entries of expected-collisions.json that involve the pull request); the
 // comment is compared with action/fixtures/comment-collisions.md. The real CLI builds the pull request's own change set
@@ -71,7 +71,7 @@ function childEnv(extra: Record<string, string>): Record<string, string> {
     PATH: process.env.PATH ?? "",
     HOME: join(work, "home"),
     CLAUDE_PLUGIN_DATA: data,
-    GANTRY_CREDENTIALS_FILE: join(work, "no-credentials.json"),
+    CODEPLUMB_CREDENTIALS_FILE: join(work, "no-credentials.json"),
     RUNNER_TEMP: temp,
     ...extra,
   };
@@ -110,17 +110,17 @@ function commentStep(): Promise<{ code: number; out: string }> {
   return spawnNode(
     join(home, "dist/action.js"),
     childEnv({
-      GANTRY_BIN: join(home, "bin/gantry"),
-      GANTRY_HOME: home,
-      GANTRY_TOKEN: GITHUB_TOKEN,
+      CODEPLUMB_BIN: join(home, "bin/codeplumb"),
+      CODEPLUMB_HOME: home,
+      CODEPLUMB_TOKEN: GITHUB_TOKEN,
       GITHUB_API_URL: github.url,
       GITHUB_REPOSITORY: REPO,
       GITHUB_EVENT_PATH: eventPath,
       GITHUB_OUTPUT: join(work, `output-${++runs}.txt`),
       GITHUB_STEP_SUMMARY: join(work, `summary-${runs}.md`),
-      GANTRY_TEAM_SERVER: fake?.url ?? "http://127.0.0.1:1",
-      GANTRY_TEAM_ORG: "acme",
-      GANTRY_TEAM_TOKEN: TEAM_TOKEN,
+      CODEPLUMB_TEAM_SERVER: fake?.url ?? "http://127.0.0.1:1",
+      CODEPLUMB_TEAM_ORG: "acme",
+      CODEPLUMB_TEAM_TOKEN: TEAM_TOKEN,
     }),
   );
 }
@@ -130,22 +130,22 @@ function uploadStep(): Promise<{ code: number; out: string }> {
   return spawnNode(
     join(home, "dist/upload.js"),
     childEnv({
-      GANTRY_HOME: home,
+      CODEPLUMB_HOME: home,
       GITHUB_REPOSITORY: REPO,
-      GANTRY_SERVER: fake?.url ?? "http://127.0.0.1:1",
-      GANTRY_ORG: "acme",
-      GANTRY_TOKEN: TEAM_TOKEN,
-      GANTRY_EVENT: "pull_request",
-      GANTRY_EVENT_ACTION: "synchronize",
-      GANTRY_PR: "138",
-      GANTRY_PR_BASE_SHA: base,
-      GANTRY_PR_HEAD_SHA: head,
-      GANTRY_PR_OWNER: "ana",
-      GANTRY_PR_TITLE: "Keep underscores in slugs",
-      GANTRY_PR_HEAD_REF: "feat/slug-cache",
-      GANTRY_PR_BASE_BRANCH: "main",
-      GANTRY_PR_CREATED_AT: "2026-01-01T00:00:00Z",
-      GANTRY_HEAD_REPO: REPO,
+      CODEPLUMB_SERVER: fake?.url ?? "http://127.0.0.1:1",
+      CODEPLUMB_ORG: "acme",
+      CODEPLUMB_TOKEN: TEAM_TOKEN,
+      CODEPLUMB_EVENT: "pull_request",
+      CODEPLUMB_EVENT_ACTION: "synchronize",
+      CODEPLUMB_PR: "138",
+      CODEPLUMB_PR_BASE_SHA: base,
+      CODEPLUMB_PR_HEAD_SHA: head,
+      CODEPLUMB_PR_OWNER: "ana",
+      CODEPLUMB_PR_TITLE: "Keep underscores in slugs",
+      CODEPLUMB_PR_HEAD_REF: "feat/slug-cache",
+      CODEPLUMB_PR_BASE_BRANCH: "main",
+      CODEPLUMB_PR_CREATED_AT: "2026-01-01T00:00:00Z",
+      CODEPLUMB_HEAD_REPO: REPO,
     }),
   );
 }
@@ -176,7 +176,7 @@ function received() {
 beforeAll(async () => {
   bundle = await bundlePlugin(["cli", "action", "upload"]);
   home = bundle.home;
-  work = mkdtempSync(join(tmpdir(), "gantry-upload-collisions-e2e-"));
+  work = mkdtempSync(join(tmpdir(), "codeplumb-upload-collisions-e2e-"));
   mkdirSync(join(work, "home"));
   dir = join(work, "pnpm-turbo");
   if (spawnSync("cp", ["-R", join(root, "fixtures/pnpm-turbo"), dir]).status !== 0) {
@@ -209,12 +209,12 @@ beforeEach(async () => {
   temp = mkdtempSync(join(work, "runner-temp-"));
   github = await startFakeGithub({ token: GITHUB_TOKEN });
   // The index of the head checkout, as the Action's index step leaves it.
-  const init = spawnSync(join(home, "bin/gantry"), ["init"], {
+  const init = spawnSync(join(home, "bin/codeplumb"), ["init"], {
     cwd: dir,
     encoding: "utf8",
     env: childEnv({}),
   });
-  if (init.status !== 0) throw new Error(`gantry init failed: ${init.stderr}`);
+  if (init.status !== 0) throw new Error(`codeplumb init failed: ${init.stderr}`);
 }, 120_000);
 afterEach(async () => {
   await fake?.close().catch(() => undefined);
@@ -232,7 +232,7 @@ describe("the collisions travel with the change set, end to end", () => {
     const body = github.comments[0]?.body ?? "";
     expect(body).toBe(readFileSync(join(FIXTURES, "comment-collisions.md"), "utf8"));
     expect(body).toContain("2 other open changes touch the same code as this pull request.");
-    const file = join(temp, "gantry", "collisions.json");
+    const file = join(temp, "codeplumb", "collisions.json");
     const written = JSON.parse(readFileSync(file, "utf8")) as {
       collisions: Collision[];
       collisions_total: number;
@@ -250,7 +250,7 @@ describe("the collisions travel with the change set, end to end", () => {
     const upload = await uploadStep();
     expect(upload.code).toBe(0);
     expect(warnings(upload.out)).toEqual([]);
-    expect(upload.out).toContain("gantry-upload: done in");
+    expect(upload.out).toContain("codeplumb-upload: done in");
 
     const sent = received();
     expect(sent).toHaveLength(1);
@@ -273,7 +273,7 @@ describe("the collisions travel with the change set, end to end", () => {
     await serve(500);
     const comment = await commentStep();
     expect(comment.code).toBe(0);
-    expect(existsSync(join(temp, "gantry", "collisions.json"))).toBe(false);
+    expect(existsSync(join(temp, "codeplumb", "collisions.json"))).toBe(false);
     expect(github.comments[0]?.body).not.toContain("other open change");
     expect(comment.out).not.toContain("::error");
 
@@ -293,7 +293,7 @@ describe("the collisions travel with the change set, end to end", () => {
     await serve(undefined, 3);
     const comment = await commentStep();
     expect(comment.code).toBe(0);
-    expect(existsSync(join(temp, "gantry", "collisions.json"))).toBe(true);
+    expect(existsSync(join(temp, "codeplumb", "collisions.json"))).toBe(true);
     const upload = await uploadStep();
     expect(upload.code).toBe(0);
     expect(warnings(upload.out)).toEqual([]);

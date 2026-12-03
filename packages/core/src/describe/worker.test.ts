@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type GantryConfig, loadConfig } from "../config/index.js";
+import { type CodeplumbConfig, loadConfig } from "../config/index.js";
 import { pathOfFileId } from "../ids.js";
 import type { Store } from "../store/index.js";
 import type { FactSheet } from "../types.js";
@@ -33,7 +33,7 @@ interface FakeClaude {
     kind: string;
     argv: string[];
     cwd: string;
-    gantryWorker: string | null;
+    codeplumbWorker: string | null;
     effortLevelSet: boolean;
     keys: string[];
     model: string | null;
@@ -60,13 +60,13 @@ const EXTRA = {
 let ix: Indexed;
 let fake: FakeClaude;
 let fakeDir: string;
-let config: GantryConfig;
+let config: CodeplumbConfig;
 let sheets: FactSheet[];
 const SAVED = process.env.CLAUDE_CODE_EFFORT_LEVEL;
 
 beforeEach(async () => {
   ix = await indexedFixture("single-pkg", EXTRA);
-  fakeDir = mkdtempSync(join(tmpdir(), "gantry-fake-claude-"));
+  fakeDir = mkdtempSync(join(tmpdir(), "codeplumb-fake-claude-"));
   fake = writeFakeClaude(fakeDir);
   config = { ...loadConfig(ix.paths), worker: { binary: fake.bin } };
   syncBacklog(ix.store);
@@ -173,9 +173,9 @@ describe("recipe pieces", () => {
     expect(resolveClaudeBinary({ ...config, worker: {} }, {})).toBe("claude");
   });
 
-  it("sets GANTRY_WORKER=1 and removes CLAUDE_CODE_EFFORT_LEVEL from the child env", () => {
+  it("sets CODEPLUMB_WORKER=1 and removes CLAUDE_CODE_EFFORT_LEVEL from the child env", () => {
     const env = workerEnv({ A: "1", CLAUDE_CODE_EFFORT_LEVEL: "max" });
-    expect(env).toMatchObject({ A: "1", GANTRY_WORKER: "1" });
+    expect(env).toMatchObject({ A: "1", CODEPLUMB_WORKER: "1" });
     expect("CLAUDE_CODE_EFFORT_LEVEL" in env).toBe(false);
   });
 
@@ -232,7 +232,7 @@ describe("describeWithWorker", () => {
 
     const [call] = fake.runCalls();
     expect(call?.argv).toEqual(workerArgs("haiku", "low", promptFile()));
-    expect(call?.gantryWorker).toBe("1");
+    expect(call?.codeplumbWorker).toBe("1");
     expect(call?.effortLevelSet).toBe(false);
     expect(call?.keys).toEqual(sheets.map((s) => s.contentKey));
     expect(call?.cwd).not.toContain(ix.fx.dir);

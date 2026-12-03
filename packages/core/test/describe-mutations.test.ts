@@ -12,11 +12,11 @@ const root = join(import.meta.dirname, "..", "..", "..");
 const validatePath = join(root, "packages", "core", "src", "describe", "validate.ts");
 const sha = (t: string | Buffer) => createHash("sha256").update(t).digest("hex");
 const gitStatus = () => spawnSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8" }).stdout;
-const copies = (tmp: string) => readdirSync(tmp).filter((n) => n.startsWith("gantry-mut-"));
+const copies = (tmp: string) => readdirSync(tmp).filter((n) => n.startsWith("codeplumb-mut-"));
 
 const scratch: string[] = [];
 const scratchDir = (label: string) => {
-  const d = mkdtempSync(join(tmpdir(), `gantry-test-${label}-`));
+  const d = mkdtempSync(join(tmpdir(), `codeplumb-test-${label}-`));
   scratch.push(d);
   return d;
 };
@@ -44,9 +44,9 @@ it("leaves the checkout unchanged and removes its temporary copy when terminated
     env: {
       ...process.env,
       TMPDIR: privateTmp,
-      GANTRY_MUTATION_DIR: dir,
-      GANTRY_MUTATION_CMD: stub,
-      GANTRY_MUTATION_LIMIT: "1",
+      CODEPLUMB_MUTATION_DIR: dir,
+      CODEPLUMB_MUTATION_CMD: stub,
+      CODEPLUMB_MUTATION_LIMIT: "1",
     },
     stdio: "ignore",
   });
@@ -74,7 +74,7 @@ it("applies the mutation to the copy in the test command's cwd, not to the check
   const run = spawnSync(join(root, "node_modules", ".bin", "tsx"), ["scripts/describe-mutations.ts"], {
     cwd: root,
     encoding: "utf8",
-    env: { ...process.env, GANTRY_MUTATION_CMD: stub, GANTRY_MUTATION_LIMIT: "1" },
+    env: { ...process.env, CODEPLUMB_MUTATION_CMD: stub, CODEPLUMB_MUTATION_LIMIT: "1" },
   });
   expect(run.stdout).toContain("SURVIVED"); // the stub never fails, so the mutation survives; only the hashes matter
   const [baseline, mutated] = readFileSync(marker, "utf8").trim().split("\n");

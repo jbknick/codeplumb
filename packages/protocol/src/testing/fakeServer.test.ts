@@ -248,7 +248,7 @@ describe("auth, headers and validation", () => {
     { repo: REPO, id: "5f3a9c1e7b2d4a60918c3e7d", n: "1" },
   ]);
 
-  it("answers 400 to a user token without X-Gantry-Org on every route but whoami", async () => {
+  it("answers 400 to a user token without X-Codeplumb-Org on every route but whoami", async () => {
     for (const [name, def, params] of concrete) {
       const r = await call(def, params, { token: USER });
       if (name === "whoami") {
@@ -281,7 +281,7 @@ describe("auth, headers and validation", () => {
     expect((await call(ROUTES.pull, {}, {}, "?repo=other%2Frepo")).status).toBe(403);
   });
 
-  it("ignores X-Gantry-Org for a CI token", async () => {
+  it("ignores X-Codeplumb-Org for a CI token", async () => {
     expect((await call(ROUTES.whoami, {}, { org: "anything" })).status).toBe(200);
   });
 
@@ -536,7 +536,7 @@ describe("uploads in parts", () => {
     expect(r.status).toBe(400);
   });
 
-  it("checks X-Gantry-Part-Count and the part number", async () => {
+  it("checks X-Codeplumb-Part-Count and the part number", async () => {
     const snap = snapshot();
     const started = await begin({ kind: "main", sha: SHA, counts: countsOf(snap) });
     const id = (started.json as { upload_id: string }).upload_id;
@@ -817,7 +817,7 @@ describe("device sign-in", () => {
     try {
       const res = await fetch(`${plain.url}/api/auth/device/code`, {
         method: "POST",
-        body: JSON.stringify({ client_id: "gantry-cli" }),
+        body: JSON.stringify({ client_id: "codeplumb-cli" }),
       });
       const body = (await res.json()) as Record<string, unknown>;
       expect(body.verification_uri).toBe("http://127.0.0.1/device");
@@ -830,7 +830,7 @@ describe("device sign-in", () => {
   it("issues a code, answers pending until approved, then gives a user token that works", async () => {
     const codeRes = await fetch(`${server.url}/api/auth/device/code`, {
       method: "POST",
-      body: JSON.stringify({ client_id: "gantry-cli" }),
+      body: JSON.stringify({ client_id: "codeplumb-cli" }),
     });
     const code = (await codeRes.json()) as {
       device_code: string;
@@ -845,7 +845,7 @@ describe("device sign-in", () => {
         body: JSON.stringify({
           grant_type: "urn:ietf:params:oauth:grant-type:device_code",
           device_code: code.device_code,
-          client_id: "gantry-cli",
+          client_id: "codeplumb-cli",
         }),
       });
     const pending = await poll();

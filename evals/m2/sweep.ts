@@ -5,7 +5,7 @@
  * gates the description-to-description tier). Candidates and imports the double-check dropped (`verified: false`,
  * #131) are never shown. A replay from before #131 has no token scores or verdicts: they pass. Prints aggregates only.
  *
- * Usage: GANTRY_PRIVATE_DIR=... pnpm tsx evals/m2/sweep.ts [--json]
+ * Usage: CODEPLUMB_PRIVATE_DIR=... pnpm tsx evals/m2/sweep.ts [--json]
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

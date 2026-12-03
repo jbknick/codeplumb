@@ -4,12 +4,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   type AdapterNodeRecord,
+  type CodeplumbConfig,
   createResolver,
   detectTanstackRoutes,
   detectWorkspaces,
   type EdgeRecord,
   type FileRecord,
-  type GantryConfig,
   hashSymbol,
   isIndexable,
   openStore,
@@ -20,11 +20,11 @@ import {
   type SymbolRecord,
   type WorkspaceRecord,
   workspaceId,
-} from "@gantry/core";
+} from "@codeplumb/core";
 
 /** Test helpers: load a fixture repo into a store with the core modules (stand-in until `indexRepo` lands). */
 const fixturesRoot = join(dirname(fileURLToPath(import.meta.url)), "../../../fixtures");
-const config = { exclude: [] } as unknown as GantryConfig; // isIndexable only reads `exclude`
+const config = { exclude: [] } as unknown as CodeplumbConfig; // isIndexable only reads `exclude`
 
 function walk(root: string, dir = ""): string[] {
   const out: string[] = [];
@@ -57,8 +57,8 @@ export function fixtureStore(name: string, repo: string = name): { store: Store;
     const pf = parseSource(repo, rel, src);
     parsed.set(pf.fileId, pf);
   }
-  const dir = mkdtempSync(join(tmpdir(), "gantry-views-"));
-  const store = openStore(join(dir, "gantry.db"));
+  const dir = mkdtempSync(join(tmpdir(), "codeplumb-views-"));
+  const store = openStore(join(dir, "codeplumb.db"));
   store.upsertRepo(repo, root);
   store.upsertWorkspaces(workspaces);
   const resolver = createResolver({ root, repo, workspaces, parsed });

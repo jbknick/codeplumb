@@ -1,55 +1,55 @@
 # Installing the plugin from a local clone
 
-The plugin lives in `plugin/`. A development marketplace file at `.claude-plugin/marketplace.json` (marketplace name `gantry-dev`) points at it, so you install it from your clone. You need Node 26, pnpm 10.31.0 and Claude Code.
+The plugin lives in `plugin/`. A development marketplace file at `.claude-plugin/marketplace.json` (marketplace name `codeplumb-dev`) points at it, so you install it from your clone. You need Node 26, pnpm 10.31.0 and Claude Code.
 
 ## Install
 
 ```sh
-git clone https://github.com/jbknick/architecture-visualization-cc-plugin.git
-cd architecture-visualization-cc-plugin
+git clone https://github.com/jbknick/codeplumb.git
+cd codeplumb
 pnpm install && pnpm build
 ```
 
 `pnpm build` writes `plugin/dist/` (the CLI, the MCP server and the explorer). The plugin does not work without it. Then, in a Claude Code session:
 
 ```
-/plugin marketplace add /absolute/path/to/architecture-visualization-cc-plugin
-/plugin install gantry@gantry-dev
+/plugin marketplace add /absolute/path/to/codeplumb
+/plugin install codeplumb@codeplumb-dev
 /reload-plugins
 ```
 
-The plugin adds the `gantry` MCP server, the `describer` agent and the read-only `explainer` agent and six skills that only you can start: `/gantry:init`, `/gantry:sync`, `/gantry:explain`, `/gantry:overview`, `/gantry:map` and `/gantry:review`. You can check the files without a session: `claude plugin validate plugin` and `claude plugin validate .claude-plugin/marketplace.json`.
+The plugin adds the `codeplumb` MCP server, the `describer` agent and the read-only `explainer` agent and six skills that only you can start: `/codeplumb:init`, `/codeplumb:sync`, `/codeplumb:explain`, `/codeplumb:overview`, `/codeplumb:map` and `/codeplumb:review`. You can check the files without a session: `claude plugin validate plugin` and `claude plugin validate .claude-plugin/marketplace.json`.
 
 ## Using the protocol package
 
-Every release also carries `gantry-protocol-<version>.tgz`, the `@gantry/protocol` package (the wire schemas, route table, limits and a test double), with its checksum in `gantry-protocol-<version>.tgz.sha256` (one line, `<sha256>  gantry-protocol-<version>.tgz`). Any consumer that must speak the wire format without installing the CLI pins it by URL and checksum: put `"@gantry/protocol": "https://github.com/jbknick/architecture-visualization-cc-plugin/releases/download/v<version>/gantry-protocol-<version>.tgz"` in its `package.json` dependencies, and check the downloaded file against the checksum the `.sha256` file holds (`sha256sum -c gantry-protocol-<version>.tgz.sha256`). The package exports `.` and `./testing`, and its only dependency is `zod`, at an exact version. It is not published to a package registry.
+Every release also carries `codeplumb-protocol-<version>.tgz`, the `@codeplumb/protocol` package (the wire schemas, route table, limits and a test double), with its checksum in `codeplumb-protocol-<version>.tgz.sha256` (one line, `<sha256>  codeplumb-protocol-<version>.tgz`). Any consumer that must speak the wire format without installing the CLI pins it by URL and checksum: put `"@codeplumb/protocol": "https://github.com/jbknick/codeplumb/releases/download/v<version>/codeplumb-protocol-<version>.tgz"` in its `package.json` dependencies, and check the downloaded file against the checksum the `.sha256` file holds (`sha256sum -c codeplumb-protocol-<version>.tgz.sha256`). The package exports `.` and `./testing`, and its only dependency is `zod`, at an exact version. It is not published to a package registry.
 
 ## Where the data lives
 
-The MCP server, the hooks and the skills all use one data directory per repo: the plugin data dir Claude Code gives the plugin (`~/.claude/plugins/data/gantry-gantry-dev/` for this marketplace), under `repos/<hash>/` (repos that a `gantry-workspace.json` lists share one, under `workspaces/<hash>/`). Commands that Claude runs through the Bash tool do not receive `CLAUDE_PLUGIN_DATA`, so the skills pass it in explicitly and `bin/gantry` derives it from its own install path when it is missing. Running `bin/gantry` from a terminal at the installed path (`~/.claude/plugins/cache/gantry-dev/gantry/<version>/bin/gantry`) gives the same directory. Running it from your clone (`<clone>/plugin/bin/gantry`) does not, so for terminal checks set `CLAUDE_PLUGIN_DATA=~/.claude/plugins/data/gantry-gantry-dev` first.
+The MCP server, the hooks and the skills all use one data directory per repo: the plugin data dir Claude Code gives the plugin (`~/.claude/plugins/data/codeplumb-codeplumb-dev/` for this marketplace), under `repos/<hash>/` (repos that a `codeplumb-workspace.json` lists share one, under `workspaces/<hash>/`). Commands that Claude runs through the Bash tool do not receive `CLAUDE_PLUGIN_DATA`, so the skills pass it in explicitly and `bin/codeplumb` derives it from its own install path when it is missing. Running `bin/codeplumb` from a terminal at the installed path (`~/.claude/plugins/cache/codeplumb-dev/codeplumb/<version>/bin/codeplumb`) gives the same directory. Running it from your clone (`<clone>/plugin/bin/codeplumb`) does not, so for terminal checks set `CLAUDE_PLUGIN_DATA=~/.claude/plugins/data/codeplumb-codeplumb-dev` first.
 
-`gantry init` prints the data dir it used (`data:`), and `gantry backlog` prints it too (`Data:`, or `data_dir` with `--json`), so you can check that the CLI and the MCP server read the same store. A describer that finds no index in its data dir reports `NOT INDEXED` with that dir instead of an empty backlog.
+`codeplumb init` prints the data dir it used (`data:`), and `codeplumb backlog` prints it too (`Data:`, or `data_dir` with `--json`), so you can check that the CLI and the MCP server read the same store. A describer that finds no index in its data dir reports `NOT INDEXED` with that dir instead of an empty backlog.
 
-The index lives only in that directory. With a plugin data dir in effect, nothing under `~/.gantry/data` is read or written, even if an index exists there; when the plugin data dir has no index for the repo, `gantry init` builds a fresh one and prints `gantry: no index for this repository in <dir>; building a fresh one`. Only a terminal run from a clone, which has no plugin data dir, uses `~/.gantry/data`. Commands that only read (`backlog`, `usage`, `heal`), the session-start hook and the git hooks never create a data dir for a repo without an index.
+The index lives only in that directory. With a plugin data dir in effect, nothing under `~/.codeplumb/data` is read or written, even if an index exists there; when the plugin data dir has no index for the repo, `codeplumb init` builds a fresh one and prints `codeplumb: no index for this repository in <dir>; building a fresh one`. Only a terminal run from a clone, which has no plugin data dir, uses `~/.codeplumb/data`. Commands that only read (`backlog`, `usage`, `heal`), the session-start hook and the git hooks never create a data dir for a repo without an index.
 
 Uninstalling the plugin deletes its data directory, and the indexes with it. Update in place instead (see README, "Updating the plugin").
 
 ### After an upgrade
 
-When an update changes the index store (its schema, or what indexing writes for unchanged files), the first non-hook command after the update deletes the old index and builds it again from scratch, and says why in one line (`gantry: the index was built by an older version of Gantry (schema 6, now 7); rebuilding it`). Non-hook means `gantry init`, `index`, `heal`, `map`, `search`, `node`, `trace`, `review`, the MCP server's first tool call and the explorer; hooks leave a stale index alone and exit quietly, and the session-start hook then reminds you to run `/gantry:init`. Descriptions and embeddings are not kept, so run `/gantry:sync` afterwards to describe the functions again.
+When an update changes the index store (its schema, or what indexing writes for unchanged files), the first non-hook command after the update deletes the old index and builds it again from scratch, and says why in one line (`codeplumb: the index was built by an older version of Codeplumb (schema 6, now 7); rebuilding it`). Non-hook means `codeplumb init`, `index`, `heal`, `map`, `search`, `node`, `trace`, `review`, the MCP server's first tool call and the explorer; hooks leave a stale index alone and exit quietly, and the session-start hook then reminds you to run `/codeplumb:init`. Descriptions and embeddings are not kept, so run `/codeplumb:sync` afterwards to describe the functions again.
 
-To start over with a fresh index instead, delete `~/.gantry/data/repos/<hash>/` (or run `gantry uninstall` in the repo) and re-run `/gantry:init`.
+To start over with a fresh index instead, delete `~/.codeplumb/data/repos/<hash>/` (or run `codeplumb uninstall` in the repo) and re-run `/codeplumb:init`.
 
 ## Use
 
-- `/gantry:init` in a TypeScript git repo: indexes it, shows the estimate (functions to describe, tokens, batches), asks whether to describe everything, exported functions only, or later, then starts 4 background `describer` agents. You can keep working. It offers to install the git hooks.
-- `/gantry:sync`: shows the backlog (`gantry backlog --json`) and starts describers for what is left. Run it again after an interruption: a claim that was not submitted expires after 10 minutes and returns to the queue.
-- Large backlogs: a describer's run ends after 15 claims (about 150 functions), with a `MORE WORK` report, well before the subagent's `maxTurns` of 60. While work is left, `/gantry:init` and `/gantry:sync` start a fresh describer with the same worker id; they do not resume the old one, which would carry its whole history. The server hands the new run any batch the old one left unsubmitted. No env vars, worker ids or size overrides are needed.
-- `/gantry:explain <target>`: a function, `path:line`, file, workspace or folder explained in at most 200 words with `path:line` references. Reads only.
-- `/gantry:overview <workspace|dir>`: the cached overview if code inside has not changed, else the `explainer` writes and saves one. Overviews are never written unless you ask. They show in the explorer inspector for workspaces and folders.
-- `/gantry:map [view] [focus]`: opens the explorer and prints its URL.
-- `/gantry:review <base>...<head>` or `/gantry:review --pr <n>`: reviews a branch or pull request from its blast radius (`gantry review --json`): risk first, then changed signatures with their direct callers, crossings and notes, and ends with a short list of findings and a link to the review view. Reads only; it never posts to GitHub. `--pr` needs a logged-in `gh`.
-- `"<plugin>/bin/gantry" backlog [--json]` shows pending, claimed and failed counts, the split by priority (0 exported and entry files, 1 other exported, 2 local) and the data dir. `backlog --failed [--json]` lists each failed function with the rule name of its last rejection (for example `identifier` or `shape`; the description text is never shown), and `backlog --retry-failed` puts them back to pending for the next `/gantry:sync`.
+- `/codeplumb:init` in a TypeScript git repo: indexes it, shows the estimate (functions to describe, tokens, batches), asks whether to describe everything, exported functions only, or later, then starts 4 background `describer` agents. You can keep working. It offers to install the git hooks.
+- `/codeplumb:sync`: shows the backlog (`codeplumb backlog --json`) and starts describers for what is left. Run it again after an interruption: a claim that was not submitted expires after 10 minutes and returns to the queue.
+- Large backlogs: a describer's run ends after 15 claims (about 150 functions), with a `MORE WORK` report, well before the subagent's `maxTurns` of 60. While work is left, `/codeplumb:init` and `/codeplumb:sync` start a fresh describer with the same worker id; they do not resume the old one, which would carry its whole history. The server hands the new run any batch the old one left unsubmitted. No env vars, worker ids or size overrides are needed.
+- `/codeplumb:explain <target>`: a function, `path:line`, file, workspace or folder explained in at most 200 words with `path:line` references. Reads only.
+- `/codeplumb:overview <workspace|dir>`: the cached overview if code inside has not changed, else the `explainer` writes and saves one. Overviews are never written unless you ask. They show in the explorer inspector for workspaces and folders.
+- `/codeplumb:map [view] [focus]`: opens the explorer and prints its URL.
+- `/codeplumb:review <base>...<head>` or `/codeplumb:review --pr <n>`: reviews a branch or pull request from its blast radius (`codeplumb review --json`): risk first, then changed signatures with their direct callers, crossings and notes, and ends with a short list of findings and a link to the review view. Reads only; it never posts to GitHub. `--pr` needs a logged-in `gh`.
+- `"<plugin>/bin/codeplumb" backlog [--json]` shows pending, claimed and failed counts, the split by priority (0 exported and entry files, 1 other exported, 2 local) and the data dir. `backlog --failed [--json]` lists each failed function with the rule name of its last rejection (for example `identifier` or `shape`; the description text is never shown), and `backlog --retry-failed` puts them back to pending for the next `/codeplumb:sync`.
 
 ## Operator check (an interactive session is required)
 
@@ -61,35 +61,35 @@ This is the acceptance check for the plugin. It makes real model calls (Haiku) o
    FX=$(mktemp -d)/pnpm-turbo && cp -R fixtures/pnpm-turbo "$FX" && cd "$FX" \
      && git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -qm init
    ```
-2. Start Claude Code in `$FX` (`cd "$FX" && claude`). Run `/plugin marketplace add <clone path>`, `/plugin install gantry@gantry-dev`, `/reload-plugins`. Check `/plugin` shows `gantry` enabled with no errors and `/mcp` shows `plugin:gantry:gantry` connected.
-3. In a second terminal, set `export CLAUDE_PLUGIN_DATA=~/.claude/plugins/data/gantry-gantry-dev` (the directory the plugin uses, see above) and `G=<clone path>/plugin/bin/gantry`, and run `cd "$FX" && "$G" init --estimate` once, so you know the total. Run `"$G" backlog --json` and note `total` (call it N) then note the time right before you start step 4 (`date +%s`, call it T0).
-4. In the session run `/gantry:init`. Expect the estimate, then the question. Answer "everything". Expect 4 background `describer` agents.
-5. Watch progress: `watch -n 10 "cd $FX && $G backlog --json"`. `byStatus.pending` falls in steps of 10 per agent and reaches 0; `claimed` returns to 0 once every agent finishes. `failed` should stay 0 or small; `"$G" backlog --failed` names the rule each one failed. `data_dir` must match the `data:` line of `/gantry:init`. On a backlog above about 600 functions, expect describers to report `MORE WORK` and the session to start fresh ones with the same ids until the backlog is done.
+2. Start Claude Code in `$FX` (`cd "$FX" && claude`). Run `/plugin marketplace add <clone path>`, `/plugin install codeplumb@codeplumb-dev`, `/reload-plugins`. Check `/plugin` shows `codeplumb` enabled with no errors and `/mcp` shows `plugin:codeplumb:codeplumb` connected.
+3. In a second terminal, set `export CLAUDE_PLUGIN_DATA=~/.claude/plugins/data/codeplumb-codeplumb-dev` (the directory the plugin uses, see above) and `G=<clone path>/plugin/bin/codeplumb`, and run `cd "$FX" && "$G" init --estimate` once, so you know the total. Run `"$G" backlog --json` and note `total` (call it N) then note the time right before you start step 4 (`date +%s`, call it T0).
+4. In the session run `/codeplumb:init`. Expect the estimate, then the question. Answer "everything". Expect 4 background `describer` agents.
+5. Watch progress: `watch -n 10 "cd $FX && $G backlog --json"`. `byStatus.pending` falls in steps of 10 per agent and reaches 0; `claimed` returns to 0 once every agent finishes. `failed` should stay 0 or small; `"$G" backlog --failed` names the rule each one failed. `data_dir` must match the `data:` line of `/codeplumb:init`. On a backlog above about 600 functions, expect describers to report `MORE WORK` and the session to start fresh ones with the same ids until the backlog is done.
 6. When `pending` and `claimed` are both 0, note the time (T1). Functions per minute = `N_done / ((T1 - T0) / 60)`, where `N_done = N - failed`. Also run `"$G" usage` and `"$G" search <word>`, and confirm `git -C "$FX" status --porcelain` is empty (nothing is written into the repo).
-7. Check the tool limit: in the session, ask `/agents` (or the transcript of a describer) and confirm it only called `gantry_claim_batch` and `gantry_submit_descriptions`.
+7. Check the tool limit: in the session, ask `/agents` (or the transcript of a describer) and confirm it only called `codeplumb_claim_batch` and `codeplumb_submit_descriptions`.
 8. Record N, T1 - T0, functions per minute and the `failed` count in the PR.
 
 ### Hooks check (PostToolUse, Stop and SessionStart)
 
 No model calls and no description run are needed for this one. Do it in the same scratch repo `$FX` with the plugin installed (the index must exist: run `"$G" init` first).
 
-1. Run `claude plugin validate plugin`; it must pass and list the hooks. In the session, `/hooks` shows `SessionStart`, `PostToolUse` and `Stop` entries from the `gantry` plugin.
-2. Start a new session in `$FX`. If you ran `"$G" init`, no line appears (or `Gantry: N functions await descriptions ...` when the backlog is at or above the threshold). In a repo that has no index, the line is `Gantry: run /gantry:init to index this repo`.
-3. Ask Claude: "Create `apps/web/src/lib/new.ts` with a `slugify(input: string): string` function that lowercases, trims, turns whitespace into dashes, strips anything outside a-z, 0-9 and dash, collapses repeated dashes and trims leading and trailing dashes." At the end of that turn (the `Stop` hook; the edit itself prints nothing), Claude should say it saw a Gantry note and switch to `import { slugify } from './slug'` (or tell you it exists). The note itself is in the transcript (`ctrl+o`) as `Gantry: slugify (apps/web/src/lib/new.ts:1) looks like slugify in apps/web/src/lib/slug.ts:1 [exact 1.00]. Import it: ...` (the tier may be `near` if Claude words the function differently).
-4. Ask Claude to add `import { db } from "@acme/db"` to a file in `apps/web/src`. Expect `Gantry: Declare "@acme/db" in apps/web/package.json (line N)`.
-5. Ask for an unrelated edit (a new constant). Expect no Gantry text at all.
-6. `git -C "$FX" status --porcelain` shows only the files Claude wrote, nothing from Gantry. Run `git add -A && git commit -m t` after `"$G" hooks install`: the same findings appear on stderr in the Bash output and the commit succeeds.
-7. Ask Claude, in one request, to add `import { db } from "@acme/db"` to a file in `apps/web/src` and to add `"@acme/db": "workspace:*"` to `apps/web/package.json`. Expect no Gantry text: the check runs once the turn's edits are done.
+1. Run `claude plugin validate plugin`; it must pass and list the hooks. In the session, `/hooks` shows `SessionStart`, `PostToolUse` and `Stop` entries from the `codeplumb` plugin.
+2. Start a new session in `$FX`. If you ran `"$G" init`, no line appears (or `Codeplumb: N functions await descriptions ...` when the backlog is at or above the threshold). In a repo that has no index, the line is `Codeplumb: run /codeplumb:init to index this repo`.
+3. Ask Claude: "Create `apps/web/src/lib/new.ts` with a `slugify(input: string): string` function that lowercases, trims, turns whitespace into dashes, strips anything outside a-z, 0-9 and dash, collapses repeated dashes and trims leading and trailing dashes." At the end of that turn (the `Stop` hook; the edit itself prints nothing), Claude should say it saw a Codeplumb note and switch to `import { slugify } from './slug'` (or tell you it exists). The note itself is in the transcript (`ctrl+o`) as `Codeplumb: slugify (apps/web/src/lib/new.ts:1) looks like slugify in apps/web/src/lib/slug.ts:1 [exact 1.00]. Import it: ...` (the tier may be `near` if Claude words the function differently).
+4. Ask Claude to add `import { db } from "@acme/db"` to a file in `apps/web/src`. Expect `Codeplumb: Declare "@acme/db" in apps/web/package.json (line N)`.
+5. Ask for an unrelated edit (a new constant). Expect no Codeplumb text at all.
+6. `git -C "$FX" status --porcelain` shows only the files Claude wrote, nothing from Codeplumb. Run `git add -A && git commit -m t` after `"$G" hooks install`: the same findings appear on stderr in the Bash output and the commit succeeds.
+7. Ask Claude, in one request, to add `import { db } from "@acme/db"` to a file in `apps/web/src` and to add `"@acme/db": "workspace:*"` to `apps/web/package.json`. Expect no Codeplumb text: the check runs once the turn's edits are done.
 8. Time one hook run by hand (without a session id the edit is settled at once): `time (echo '{"tool_name":"Write","tool_input":{"file_path":"'"$FX"'/apps/web/src/lib/new.ts"},"cwd":"'"$FX"'"}' | "$G" hook post-tool-use)`; record it in the PR.
 
-### Explainer check (`/gantry:explain`, `/gantry:overview`, `/gantry:map`)
+### Explainer check (`/codeplumb:explain`, `/codeplumb:overview`, `/codeplumb:map`)
 
-Interactive session required: it makes real model calls (Sonnet). Use the scratch repo `$FX` of the first check, with the plugin installed and the index built (`"$G" init`). Descriptions are not needed; run `/gantry:init` first if you want the explainer to see them.
+Interactive session required: it makes real model calls (Sonnet). Use the scratch repo `$FX` of the first check, with the plugin installed and the index built (`"$G" init`). Descriptions are not needed; run `/codeplumb:init` first if you want the explainer to see them.
 
-1. In the session in `$FX` run `/gantry:explain formatRelativeDate`. Expect an answer of at most 200 words that names `packages/utils/src/date.ts:1` (where it is defined), its callers or the fact that nothing calls it, and `path:line` references for every claim. In the transcript (`ctrl+o`) the `explainer` subagent used only `gantry_*`, `Read`, `Grep` or `Glob` calls. Record the answer in the issue.
-2. Run `/gantry:overview @acme/utils`. Expect an overview of at most 1,200 characters, then `"$G" usage` shows a row with task `overview` and source `explainer`. Run it again: it returns the same text at once with no subagent and no new usage row.
-3. Edit a function in `packages/utils/src/date.ts` (add a statement) and run `/gantry:overview @acme/utils` again: a new overview is written.
-4. Run `/gantry:map project-map ws:@acme/utils`. Expect a `http://127.0.0.1:<port>/...` link; open it. Select the `@acme/utils` workspace: the inspector shows "Overview — generated, may be wrong" with the text from step 3. Select `@acme/web`: it shows "Run /gantry:overview ws:@acme/web in Claude Code".
+1. In the session in `$FX` run `/codeplumb:explain formatRelativeDate`. Expect an answer of at most 200 words that names `packages/utils/src/date.ts:1` (where it is defined), its callers or the fact that nothing calls it, and `path:line` references for every claim. In the transcript (`ctrl+o`) the `explainer` subagent used only `codeplumb_*`, `Read`, `Grep` or `Glob` calls. Record the answer in the issue.
+2. Run `/codeplumb:overview @acme/utils`. Expect an overview of at most 1,200 characters, then `"$G" usage` shows a row with task `overview` and source `explainer`. Run it again: it returns the same text at once with no subagent and no new usage row.
+3. Edit a function in `packages/utils/src/date.ts` (add a statement) and run `/codeplumb:overview @acme/utils` again: a new overview is written.
+4. Run `/codeplumb:map project-map ws:@acme/utils`. Expect a `http://127.0.0.1:<port>/...` link; open it. Select the `@acme/utils` workspace: the inspector shows "Overview — generated, may be wrong" with the text from step 3. Select `@acme/web`: it shows "Run /codeplumb:overview ws:@acme/web in Claude Code".
 5. `git -C "$FX" status --porcelain` is empty (nothing was written into the repo) and `/agents` shows `explainer` with no `Write`, `Edit` or `Bash` tool.
 
-Clean up with `/plugin uninstall gantry@gantry-dev`, `/plugin marketplace remove gantry-dev` and `"$G" uninstall` in `$FX`.
+Clean up with `/plugin uninstall codeplumb@codeplumb-dev`, `/plugin marketplace remove codeplumb-dev` and `"$G" uninstall` in `$FX`.

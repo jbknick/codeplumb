@@ -1,7 +1,7 @@
 // The upload step of the Action. It runs after the index and the comment steps of action.yml and sends what a team
 // server needs: the graph of the default branch after a push, a pull request's change set on its events, a close call
 // when the pull request closes. It decides from the event values in the environment, runs the installed CLI
-// (`gantry upload`) and nothing else. A pull request from a fork uploads nothing. With `team-branches: push` a push to
+// (`codeplumb upload`) and nothing else. A pull request from a fork uploads nothing. With `team-branches: push` a push to
 // another branch uploads that branch as an in-progress change set (unless it has an open pull request, which one call
 // to the GitHub API settles), and deleting the branch closes it. It fails open: an upload that does not work is one
 // warning line, never a failed job. The team token is only ever passed to the CLI through the child's environment;
@@ -58,14 +58,14 @@ export interface UploadResult {
 
 /** The environment names the CLI reads its settings from; the child gets them on top of the step's environment. */
 const CHILD_NAMES = [
-  "GANTRY_SERVER",
-  "GANTRY_ORG",
-  "GANTRY_TOKEN",
-  "GANTRY_PR_OWNER",
-  "GANTRY_PR_TITLE",
-  "GANTRY_PR_HEAD_REF",
-  "GANTRY_PR_BASE_BRANCH",
-  "GANTRY_PR_CREATED_AT",
+  "CODEPLUMB_SERVER",
+  "CODEPLUMB_ORG",
+  "CODEPLUMB_TOKEN",
+  "CODEPLUMB_PR_OWNER",
+  "CODEPLUMB_PR_TITLE",
+  "CODEPLUMB_PR_HEAD_REF",
+  "CODEPLUMB_PR_BASE_BRANCH",
+  "CODEPLUMB_PR_CREATED_AT",
 ] as const;
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
@@ -92,7 +92,7 @@ async function hasOpenPullRequest(
         Authorization: `Bearer ${githubToken}`,
         Accept: "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "gantry-action",
+        "User-Agent": "codeplumb-action",
       },
       signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
     });
@@ -108,20 +108,20 @@ export async function runUpload(env: NodeJS.ProcessEnv, deps: UploadDeps = {}): 
   const exec = deps.exec ?? defaultUploadExec;
   const log = deps.log ?? ((line: string) => console.log(line));
   const cwd = deps.cwd ?? process.cwd();
-  const token = env.GANTRY_TOKEN ?? "";
+  const token = env.CODEPLUMB_TOKEN ?? "";
   const githubToken = (env.GITHUB_TOKEN ?? "").trim();
   const scrub = (text: string): string =>
     [token, githubToken].reduce((t, secret) => (secret === "" ? t : t.split(secret).join("***")), text);
   const say = (line: string): void => log(scrub(line));
   const val = (name: string): string => (env[name] ?? "").trim();
   const warn = (reason: string): UploadResult => {
-    say(`::warning title=Gantry::upload failed: ${oneLine(reason)}`);
+    say(`::warning title=Codeplumb::upload failed: ${oneLine(reason)}`);
     return { outcome: "failed" };
   };
 
   try {
-    const event = val("GANTRY_EVENT");
-    const action = val("GANTRY_EVENT_ACTION");
+    const event = val("CODEPLUMB_EVENT");
+    const action = val("CODEPLUMB_EVENT_ACTION");
     const skip = (line: string): UploadResult => {
       say(line);
       return { outcome: "skipped" };
@@ -130,23 +130,23 @@ export async function runUpload(env: NodeJS.ProcessEnv, deps: UploadDeps = {}): 
     let args: string[];
     if (event === "pull_request") {
       // 1. A pull request from another repository (or from a deleted one) never uploads.
-      const headRepo = val("GANTRY_HEAD_REPO").toLowerCase();
+      const headRepo = val("CODEPLUMB_HEAD_REPO").toLowerCase();
       if (headRepo === "" || headRepo !== val("GITHUB_REPOSITORY").toLowerCase()) {
         return skip("fork: upload skipped");
       }
-      const number = val("GANTRY_PR");
-      const head = val("GANTRY_PR_HEAD_SHA");
+      const number = val("CODEPLUMB_PR");
+      const head = val("CODEPLUMB_PR_HEAD_SHA");
       if (action === "closed") {
         // 4. A close needs no index, so the failed index does not stop it.
         if (!PR_RE.test(number) || !SHA_RE.test(head)) {
           return warn("the event has no pull request number and head commit");
         }
         args = ["upload", "--pr", number, "--head", head, "--close"];
-        if (val("GANTRY_PR_MERGED") === "true") args.push("--merged");
+        if (val("CODEPLUMB_PR_MERGED") === "true") args.push("--merged");
       } else if (action === "opened" || action === "synchronize" || action === "reopened") {
         // 3.
-        if (val("GANTRY_INDEX_FAILED") !== "") return skip("upload skipped: the index failed");
-        const base = val("GANTRY_PR_BASE_SHA");
+        if (val("CODEPLUMB_INDEX_FAILED") !== "") return skip("upload skipped: the index failed");
+        const base = val("CODEPLUMB_PR_BASE_SHA");
         if (!PR_RE.test(number) || !SHA_RE.test(base) || !SHA_RE.test(head)) {
           return warn("the event has no pull request number, base commit and head commit");
         }
@@ -154,7 +154,7 @@ export async function runUpload(env: NodeJS.ProcessEnv, deps: UploadDeps = {}): 
         // The comment step leaves the collisions it computed here (`action/src/run.ts` writes the same path); no file
         // means they are unknown, so the upload carries none.
         const dir = val("RUNNER_TEMP");
-        const collisionsFile = dir === "" ? "" : join(dir, "gantry", "collisions.json");
+        const collisionsFile = dir === "" ? "" : join(dir, "codeplumb", "collisions.json");
         if (collisionsFile !== "" && existsSync(collisionsFile)) args.push("--collisions", collisionsFile);
       } else {
         return skip(`upload skipped: pull request action ${action} does not upload`);
@@ -162,15 +162,15 @@ export async function runUpload(env: NodeJS.ProcessEnv, deps: UploadDeps = {}): 
     } else if (event === "push") {
       // 2. The default branch uploads as the snapshot; origin/HEAD is usually unset in CI, so the Action checks from
       //    the event. Another branch uploads as an in-progress change set only with `team-branches: push`.
-      const branch = val("GANTRY_REF_NAME");
-      const def = val("GANTRY_DEFAULT_BRANCH");
+      const branch = val("CODEPLUMB_REF_NAME");
+      const def = val("CODEPLUMB_DEFAULT_BRANCH");
       const isBranch = val("GITHUB_REF").startsWith("refs/heads/");
       const branchUpload =
-        val("GANTRY_BRANCHES") === "push" && branch !== "" && def !== "" && branch !== def && isBranch;
+        val("CODEPLUMB_BRANCHES") === "push" && branch !== "" && def !== "" && branch !== def && isBranch;
       if (!branchUpload && (branch === "" || branch !== def || !isBranch)) {
         return skip(`upload skipped: push to ${branch} is not the default branch (${def})`);
       }
-      if (val("GANTRY_INDEX_FAILED") !== "") return skip("upload skipped: the index failed");
+      if (val("CODEPLUMB_INDEX_FAILED") !== "") return skip("upload skipped: the index failed");
       if (branchUpload) {
         // A run with no team token (a fork's run has none) sends nothing.
         if (token === "") return skip("upload skipped: no team token");
@@ -184,11 +184,11 @@ export async function runUpload(env: NodeJS.ProcessEnv, deps: UploadDeps = {}): 
       }
     } else if (
       event === "delete" &&
-      val("GANTRY_BRANCHES") === "push" &&
-      val("GANTRY_REF_TYPE") === "branch"
+      val("CODEPLUMB_BRANCHES") === "push" &&
+      val("CODEPLUMB_REF_TYPE") === "branch"
     ) {
       // 2b. A deleted branch closes its change set. Nothing was indexed, and no checkout of the branch exists.
-      const ref = val("GANTRY_EVENT_REF");
+      const ref = val("CODEPLUMB_EVENT_REF");
       if (token === "") return skip("upload skipped: no team token");
       if (ref === "") return warn("the delete event names no branch");
       args = ["upload", "--branch", ref, "--close"];
@@ -197,20 +197,20 @@ export async function runUpload(env: NodeJS.ProcessEnv, deps: UploadDeps = {}): 
       return skip(`upload skipped: event ${event} does not upload`);
     }
 
-    const home = val("GANTRY_HOME");
-    if (home === "") return warn("GANTRY_HOME is not set");
+    const home = val("CODEPLUMB_HOME");
+    if (home === "") return warn("CODEPLUMB_HOME is not set");
     const childEnv: NodeJS.ProcessEnv = { ...env };
     for (const name of CHILD_NAMES) if (env[name] !== undefined) childEnv[name] = env[name];
     // The CLI talks to the team server only; the GitHub token has no use there.
     delete childEnv.GITHUB_TOKEN;
-    const r = await exec(`${home}/bin/gantry`, args, cwd, childEnv);
-    for (const line of r.stdout.split("\n")) if (line.trim() !== "") say(`gantry-upload: ${line.trim()}`);
+    const r = await exec(`${home}/bin/codeplumb`, args, cwd, childEnv);
+    for (const line of r.stdout.split("\n")) if (line.trim() !== "") say(`codeplumb-upload: ${line.trim()}`);
     if (r.code === 0) return { outcome: "uploaded" };
     const lines = r.stderr
       .split("\n")
       .map((l) => l.trim())
       .filter((l) => l !== "");
-    return warn(scrub(lines[lines.length - 1] ?? `gantry upload exited with code ${r.code}`));
+    return warn(scrub(lines[lines.length - 1] ?? `codeplumb upload exited with code ${r.code}`));
   } catch (err) {
     return warn(scrub(err instanceof Error ? err.message : String(err)));
   }

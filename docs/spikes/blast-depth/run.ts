@@ -7,8 +7,8 @@
  *   pnpm exec tsx docs/spikes/blast-depth/run.ts --check             recompute every radius, exit 0 only if results.json matches
  *   pnpm exec tsx docs/spikes/blast-depth/run.ts --report            print the report tables computed from results.json
  *   pnpm exec tsx docs/spikes/blast-depth/run.ts --time <repo> [--cap N]   walk time on a repo (rows for the table)
- * The work dir (BLAST_WORK, default <tmpdir>/gantry-blast-depth) holds this spike's own copies of the pinned clones
- * (the shared clones in GANTRY_OSS_DIR are never touched), the worktrees, fresh data dirs and the caches.
+ * The work dir (BLAST_WORK, default <tmpdir>/codeplumb-blast-depth) holds this spike's own copies of the pinned clones
+ * (the shared clones in CODEPLUMB_OSS_DIR are never touched), the worktrees, fresh data dirs and the caches.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -27,7 +27,7 @@ import { loadConsumerMap, visibleFrom, walkBatched, walkRadius } from "./walk.js
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
 const CLI = join(repoRoot, "plugin/dist/cli.js");
-const WORK = process.env.BLAST_WORK || join(tmpdir(), "gantry-blast-depth");
+const WORK = process.env.BLAST_WORK || join(tmpdir(), "codeplumb-blast-depth");
 const PRS_PER_REPO = 35;
 const GH_LIMIT = 300;
 const FIX_WINDOW_MS = 30 * 24 * 3600 * 1000;

@@ -39,7 +39,9 @@ function main(): number {
     const base = resolve(ossDir());
     const rel = relative(repoRoot, base);
     if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) {
-      throw new InputError(`${base} is inside this repository; set GANTRY_OSS_DIR to a directory outside it`);
+      throw new InputError(
+        `${base} is inside this repository; set CODEPLUMB_OSS_DIR to a directory outside it`,
+      );
     }
     mkdirSync(base, { recursive: true });
     for (const r of all.filter((x) => only.length === 0 || only.includes(x.name))) {

@@ -68,7 +68,7 @@ if (outDir) {
   mkdirSync(outDir, { recursive: true });
 }
 
-const scratch = mkdtempSync(join(tmpdir(), "gantry-m4-"));
+const scratch = mkdtempSync(join(tmpdir(), "codeplumb-m4-"));
 const children: ChildProcess[] = [];
 let cleaned = false;
 function cleanup() {
@@ -93,9 +93,9 @@ const median = (xs: number[]) => {
 const gitEnv = {
   ...process.env,
   GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_AUTHOR_NAME: "Gantry Bench",
+  GIT_AUTHOR_NAME: "Codeplumb Bench",
   GIT_AUTHOR_EMAIL: "bench@example.invalid",
-  GIT_COMMITTER_NAME: "Gantry Bench",
+  GIT_COMMITTER_NAME: "Codeplumb Bench",
   GIT_COMMITTER_EMAIL: "bench@example.invalid",
 };
 const statusHash = (repo: string) =>
@@ -138,7 +138,7 @@ async function startMap(
       const line = out.split("\n")[0];
       if (out.includes("\n") && line) ok(line.trim());
     });
-    child.on("exit", (code) => fail(new Error(`gantry map exited with ${code}`)));
+    child.on("exit", (code) => fail(new Error(`codeplumb map exited with ${code}`)));
   });
   const u = new URL(url);
   return { url, token: u.searchParams.get("t") ?? "", origin: u.origin };
@@ -148,7 +148,7 @@ async function api(origin: string, token: string, path: string, init: RequestIni
   const t0 = performance.now();
   const res = await fetch(`${origin}${path}`, {
     ...init,
-    headers: { "x-gantry-token": token, ...(init.headers ?? {}) },
+    headers: { "x-codeplumb-token": token, ...(init.headers ?? {}) },
   });
   const body = await res.json();
   return { status: res.status, body, ms: performance.now() - t0 };
@@ -159,7 +159,7 @@ const surface = (page: Page) => page.getByTestId("graph-canvas").locator(".gc-si
 async function probe(page: Page, positions: boolean) {
   return JSON.parse(
     await surface(page).evaluate((el: HTMLElement, withPositions: boolean) => {
-      el.dispatchEvent(new CustomEvent("gantry:probe", { detail: { positions: withPositions } }));
+      el.dispatchEvent(new CustomEvent("codeplumb:probe", { detail: { positions: withPositions } }));
       return el.dataset.probe ?? "{}";
     }, positions),
   ) as { positions?: Record<string, [number, number]>; generation: number; fresh: string[]; kept: boolean };
@@ -172,7 +172,7 @@ async function main() {
   log("indexing…");
   const t0 = Date.now();
   const init = spawnSync("node", [cli, "init"], { cwd: repo, env, encoding: "utf8", maxBuffer: 64 << 20 });
-  if (init.status !== 0) throw new Error("gantry init failed");
+  if (init.status !== 0) throw new Error("codeplumb init failed");
   const initMs = Date.now() - t0;
   const { url, token, origin } = await startMap(repo, env);
   const meta = (await api(origin, token, "/api/meta")).body;
@@ -222,7 +222,7 @@ async function main() {
         const p = join(repo, f);
         writeFileSync(
           p,
-          `${readFileSync(p, "utf8")}\nexport function gantryM4Probe${++serial}(): number {\n  return ${serial};\n}\n`,
+          `${readFileSync(p, "utf8")}\nexport function codeplumbM4Probe${++serial}(): number {\n  return ${serial};\n}\n`,
         );
       }
       // The marker: the next request after the save says how many files changed.
@@ -248,7 +248,7 @@ async function main() {
         ([gen, ids]: [number, string[]]) => {
           const el = document.querySelector(".gc-sigma") as HTMLElement | null;
           if (el?.dataset.ready !== "true") return false;
-          el.dispatchEvent(new CustomEvent("gantry:probe"));
+          el.dispatchEvent(new CustomEvent("codeplumb:probe"));
           const p = JSON.parse(el.dataset.probe ?? "{}") as { generation?: number; fresh?: string[] };
           return p.generation === gen && ids.every((id) => p.fresh?.includes(id));
         },

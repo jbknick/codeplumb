@@ -1,9 +1,9 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type ChangeSet, ChangeSetSchema } from "@gantry/protocol";
+import { type ChangeSet, ChangeSetSchema } from "@codeplumb/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { GantryPaths } from "../paths/index.js";
+import type { CodeplumbPaths } from "../paths/index.js";
 import { openTeamCache, readChangeSetsFull, type TeamCache } from "./cache.js";
 import { changeSet, REPO } from "./cacheTestkit.js";
 import { seedTeamCache } from "./testing.js";
@@ -12,7 +12,7 @@ let dir: string;
 let cache: TeamCache | undefined;
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "gantry-full-"));
+  dir = mkdtempSync(join(tmpdir(), "codeplumb-full-"));
 });
 afterEach(() => {
   cache?.close();
@@ -24,7 +24,7 @@ const open = (sets: unknown[]): TeamCache | undefined => {
   const file = join(dir, "sets.json");
   writeFileSync(file, JSON.stringify(sets));
   seedTeamCache(join(dir, "data", "team-cache.db"), file);
-  cache = openTeamCache({ dataDir: join(dir, "data") } as GantryPaths, { readonly: true });
+  cache = openTeamCache({ dataDir: join(dir, "data") } as CodeplumbPaths, { readonly: true });
   return cache;
 };
 

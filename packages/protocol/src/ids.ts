@@ -1,4 +1,4 @@
-/** Change set ids and the encoding of the `X-Gantry-Target` header. */
+/** Change set ids and the encoding of the `X-Codeplumb-Target` header. */
 
 const PR_ID = /^cs:pr:([^/#\s]+\/[^/#\s]+)#([1-9][0-9]*)$/;
 const BRANCH_ID = /^cs:branch:([^/:\s]+\/[^/:\s]+):(.+)$/;
@@ -44,7 +44,7 @@ export function parseChangeSetId(id: string): ParsedChangeSetId | undefined {
 }
 
 /**
- * `X-Gantry-Target` is always sent percent-encoded (`main` stays `main`), so a `%` or a character outside Latin-1 in
+ * `X-Codeplumb-Target` is always sent percent-encoded (`main` stays `main`), so a `%` or a character outside Latin-1 in
  * a branch name can travel in a header. The receiver decodes it exactly once.
  */
 export function encodeTarget(target: string): string {

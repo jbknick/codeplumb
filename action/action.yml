@@ -1,27 +1,27 @@
-# Gantry pull request comment (issue #282; spec sections 1, 3, 10 and 14). A composite Action for the workflows of
+# Codeplumb pull request comment (issue #282; spec sections 1, 3, 10 and 14). A composite Action for the workflows of
 # users' own repositories: it installs the release tarball by version and checksum, indexes the checkout, and posts one
 # comment on the pull request with its blast radius and the duplicates it adds, updated in place on each push. No model
-# calls. It fails open: a Gantry error never fails the job, the comment says the analysis failed and why. The one
+# calls. It fails open: a Codeplumb error never fails the job, the comment says the analysis failed and why. The one
 # exception is a repo whose team set the boundary mode to check: a pull request that crosses a team boundary then fails
 # the comment step, after the comment is posted, so branch protection can require the job. The script
 # that builds the comment is bundled into the tarball (dist/action.js); no JavaScript is committed here. This is not CI
-# for the Gantry repository, which has no workflow of its own.
-name: Gantry pull request comment
+# for the Codeplumb repository, which has no workflow of its own.
+name: Codeplumb pull request comment
 description: Comment on each pull request with the symbols it changes, what consumes them and the duplicates it adds.
 
 inputs:
   version:
-    description: "Gantry release to install, for example 0.1.0. The tarball of the release tagged v<version> is downloaded."
+    description: "Codeplumb release to install, for example 0.1.0. The tarball of the release tagged v<version> is downloaded."
     required: true
   sha256:
-    description: "SHA-256 of gantry-<version>.tgz, from the release's .sha256 file. The tarball is not used if the download differs."
+    description: "SHA-256 of codeplumb-<version>.tgz, from the release's .sha256 file. The tarball is not used if the download differs."
     required: true
   github-token:
     description: "Token that posts the comment. The workflow needs `pull-requests: write` for it."
     required: false
     default: ${{ github.token }}
   embed:
-    description: "Set to true to also run `gantry embed`, which adds the code-vector tier to the duplicate check (slow on a large repository). Exact and near tiers always run."
+    description: "Set to true to also run `codeplumb embed`, which adds the code-vector tier to the duplicate check (slow on a large repository). Exact and near tiers always run."
     required: false
     default: "false"
   base:
@@ -73,69 +73,69 @@ runs:
       with:
         node-version: "26"
 
-    # Every Gantry step below fails open: on an error it logs a warning, writes `failed=<one sanitized line>` to its
-    # outputs and exits 0, and the later Gantry steps are skipped. The last step still runs and posts a comment that
+    # Every Codeplumb step below fails open: on an error it logs a warning, writes `failed=<one sanitized line>` to its
+    # outputs and exits 0, and the later Codeplumb steps are skipped. The last step still runs and posts a comment that
     # says the analysis failed and why.
-    - name: Install Gantry
+    - name: Install Codeplumb
       id: install
       shell: bash
       env:
-        GANTRY_VERSION: ${{ inputs.version }}
-        GANTRY_SHA256: ${{ inputs.sha256 }}
+        CODEPLUMB_VERSION: ${{ inputs.version }}
+        CODEPLUMB_SHA256: ${{ inputs.sha256 }}
         # Where the tarball is downloaded from; set it in the workflow's env only to try a build from another place.
-        GANTRY_RELEASE_BASE: ${{ env.GANTRY_RELEASE_BASE }}
+        CODEPLUMB_RELEASE_BASE: ${{ env.CODEPLUMB_RELEASE_BASE }}
       run: |
         set -uo pipefail
         fail() {
           reason=$(printf '%s' "$1" | tr -c 'A-Za-z0-9 ._:,;()/=@+-' ' ' | tr -s ' ' | cut -c1-200)
-          echo "::warning title=Gantry::Install failed, the pull request comment will say so: $reason"
+          echo "::warning title=Codeplumb::Install failed, the pull request comment will say so: $reason"
           echo "failed=$reason" >> "$GITHUB_OUTPUT"
           exit 0
         }
-        case "$GANTRY_VERSION" in
+        case "$CODEPLUMB_VERSION" in
           [0-9]*.[0-9]*.[0-9]*) ;;
-          *) fail "version must look like 0.1.0 (got $GANTRY_VERSION)" ;;
+          *) fail "version must look like 0.1.0 (got $CODEPLUMB_VERSION)" ;;
         esac
-        case "$GANTRY_SHA256" in
+        case "$CODEPLUMB_SHA256" in
           *[!0-9a-fA-F]*|"") fail "sha256 must be 64 hex digits" ;;
         esac
-        [ "${#GANTRY_SHA256}" -eq 64 ] || fail "sha256 must be 64 hex digits"
+        [ "${#CODEPLUMB_SHA256}" -eq 64 ] || fail "sha256 must be 64 hex digits"
         sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
-        base="${GANTRY_RELEASE_BASE:-https://github.com/jbknick/architecture-visualization-cc-plugin/releases/download/v${GANTRY_VERSION}}"
-        dir="$RUNNER_TEMP/gantry-install"
+        base="${CODEPLUMB_RELEASE_BASE:-https://github.com/jbknick/codeplumb/releases/download/v${CODEPLUMB_VERSION}}"
+        dir="$RUNNER_TEMP/codeplumb-install"
         rm -rf "$dir"; mkdir -p "$dir" || fail "cannot create the install directory"
         cd "$dir" || fail "cannot enter the install directory"
-        tarball="gantry-${GANTRY_VERSION}.tgz"
+        tarball="codeplumb-${CODEPLUMB_VERSION}.tgz"
         curl -fsSLO "$base/$tarball" || fail "download of $tarball failed"
         curl -fsSLO "$base/$tarball.sha256" || fail "download of $tarball.sha256 failed"
         actual=$(sha "$tarball") || fail "cannot compute the checksum of $tarball"
         expected_file=$(cut -d' ' -f1 "$tarball.sha256")
-        want=$(printf '%s' "$GANTRY_SHA256" | tr 'A-F' 'a-f')
+        want=$(printf '%s' "$CODEPLUMB_SHA256" | tr 'A-F' 'a-f')
         if [ "$actual" != "$want" ] || [ "$actual" != "$expected_file" ]; then
           # Never extract or run a tarball that does not match: remove it, and say so loudly.
           rm -f "$tarball"
-          echo "::error title=Gantry::checksum mismatch for $tarball (downloaded $actual, input $want, release file $expected_file). The tarball was not used."
+          echo "::error title=Codeplumb::checksum mismatch for $tarball (downloaded $actual, input $want, release file $expected_file). The tarball was not used."
           fail "checksum mismatch for $tarball: the download was not used"
         fi
         tar -xzf "$tarball" || fail "cannot extract $tarball"
-        (cd gantry && npm ci --omit=dev --no-audit --no-fund) || fail "npm ci failed in the extracted tarball"
-        ./gantry/bin/gantry --version || fail "the installed gantry does not start"
-        echo "home=$dir/gantry" >> "$GITHUB_OUTPUT"
+        (cd codeplumb && npm ci --omit=dev --no-audit --no-fund) || fail "npm ci failed in the extracted tarball"
+        ./codeplumb/bin/codeplumb --version || fail "the installed codeplumb does not start"
+        echo "home=$dir/codeplumb" >> "$GITHUB_OUTPUT"
 
     - name: Index the checkout
       id: index
       if: steps.install.outputs.failed == '' && github.event.action != 'closed' && github.event_name != 'delete'
       shell: bash
       env:
-        GANTRY_HOME: ${{ steps.install.outputs.home }}
-        CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/gantry-data
+        CODEPLUMB_HOME: ${{ steps.install.outputs.home }}
+        CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/codeplumb-data
       run: |
         set -uo pipefail
-        "$GANTRY_HOME/bin/gantry" init
+        "$CODEPLUMB_HOME/bin/codeplumb" init
         code=$?
         if [ "$code" -ne 0 ]; then
-          echo "::warning title=Gantry::gantry init failed (exit $code), the pull request comment will say so"
-          echo "failed=gantry init failed (exit $code)" >> "$GITHUB_OUTPUT"
+          echo "::warning title=Codeplumb::codeplumb init failed (exit $code), the pull request comment will say so"
+          echo "failed=codeplumb init failed (exit $code)" >> "$GITHUB_OUTPUT"
         fi
 
     - name: Embed code vectors
@@ -143,15 +143,15 @@ runs:
       if: inputs.embed == 'true' && steps.install.outputs.failed == '' && steps.index.outputs.failed == '' && github.event.action != 'closed' && github.event_name != 'delete' && (github.event.pull_request || (inputs.base != '' && inputs.head != ''))
       shell: bash
       env:
-        GANTRY_HOME: ${{ steps.install.outputs.home }}
-        CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/gantry-data
+        CODEPLUMB_HOME: ${{ steps.install.outputs.home }}
+        CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/codeplumb-data
       run: |
         set -uo pipefail
-        "$GANTRY_HOME/bin/gantry" embed
+        "$CODEPLUMB_HOME/bin/codeplumb" embed
         code=$?
         if [ "$code" -ne 0 ]; then
-          echo "::warning title=Gantry::gantry embed failed (exit $code), the pull request comment will say so"
-          echo "failed=gantry embed failed (exit $code)" >> "$GITHUB_OUTPUT"
+          echo "::warning title=Codeplumb::codeplumb embed failed (exit $code), the pull request comment will say so"
+          echo "failed=codeplumb embed failed (exit $code)" >> "$GITHUB_OUTPUT"
         fi
 
     - name: Comment on the pull request
@@ -159,37 +159,37 @@ runs:
       if: ${{ !cancelled() && github.event.action != 'closed' && github.event_name != 'delete' && (github.event.pull_request || (inputs.base != '' && inputs.head != '')) }}
       shell: bash
       env:
-        GANTRY_HOME: ${{ steps.install.outputs.home }}
-        CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/gantry-data
-        GANTRY_TOKEN: ${{ inputs.github-token }}
-        GANTRY_BASE: ${{ inputs.base }}
-        GANTRY_HEAD: ${{ inputs.head }}
-        GANTRY_EMBED: ${{ inputs.embed }}
-        GANTRY_VERSION: ${{ inputs.version }}
-        GANTRY_INSTALL_FAILED: ${{ steps.install.outputs.failed }}
-        # Why an earlier Gantry step failed, empty when none did. action.js turns it into the failure comment.
-        GANTRY_FAILURE: ${{ steps.install.outputs.failed || steps.index.outputs.failed || steps.embed.outputs.failed }}
-        GANTRY_PR: ${{ github.event.pull_request.number }}
-        GANTRY_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-        # The team's values, for the team boundaries section. This step's GANTRY_TOKEN is the GitHub token, so the team
+        CODEPLUMB_HOME: ${{ steps.install.outputs.home }}
+        CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/codeplumb-data
+        CODEPLUMB_TOKEN: ${{ inputs.github-token }}
+        CODEPLUMB_BASE: ${{ inputs.base }}
+        CODEPLUMB_HEAD: ${{ inputs.head }}
+        CODEPLUMB_EMBED: ${{ inputs.embed }}
+        CODEPLUMB_VERSION: ${{ inputs.version }}
+        CODEPLUMB_INSTALL_FAILED: ${{ steps.install.outputs.failed }}
+        # Why an earlier Codeplumb step failed, empty when none did. action.js turns it into the failure comment.
+        CODEPLUMB_FAILURE: ${{ steps.install.outputs.failed || steps.index.outputs.failed || steps.embed.outputs.failed }}
+        CODEPLUMB_PR: ${{ github.event.pull_request.number }}
+        CODEPLUMB_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        # The team's values, for the team boundaries section. This step's CODEPLUMB_TOKEN is the GitHub token, so the team
         # token has a name of its own here; the script hands it to the CLI under the name the CLI reads. Empty: no section.
-        GANTRY_TEAM_SERVER: ${{ inputs.team-server }}
-        GANTRY_TEAM_ORG: ${{ inputs.team-org }}
-        GANTRY_TEAM_TOKEN: ${{ inputs.team-token }}
+        CODEPLUMB_TEAM_SERVER: ${{ inputs.team-server }}
+        CODEPLUMB_TEAM_ORG: ${{ inputs.team-org }}
+        CODEPLUMB_TEAM_TOKEN: ${{ inputs.team-token }}
         # auto or off. off makes the team's boundary check a warning for this workflow, whatever the server's mode is.
-        GANTRY_TEAM_BOUNDARY_CHECK: ${{ inputs.team-boundary-check }}
+        CODEPLUMB_TEAM_BOUNDARY_CHECK: ${{ inputs.team-boundary-check }}
       run: |
         set -uo pipefail
-        if [ -n "$GANTRY_INSTALL_FAILED" ]; then
+        if [ -n "$CODEPLUMB_INSTALL_FAILED" ]; then
           # No tarball, so no dist/action.js: post the failure notice with the small script that ships in this Action.
-          GANTRY_FORK=false
-          if [ -n "$GANTRY_HEAD_REPO" ] && [ "$GANTRY_HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then GANTRY_FORK=true; fi
-          export GANTRY_FORK
+          CODEPLUMB_FORK=false
+          if [ -n "$CODEPLUMB_HEAD_REPO" ] && [ "$CODEPLUMB_HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then CODEPLUMB_FORK=true; fi
+          export CODEPLUMB_FORK
           bash "$GITHUB_ACTION_PATH/post-failure.sh"
           exit 0
         fi
-        export GANTRY_BIN="$GANTRY_HOME/bin/gantry"
-        node "$GANTRY_HOME/dist/action.js"
+        export CODEPLUMB_BIN="$CODEPLUMB_HOME/bin/codeplumb"
+        node "$CODEPLUMB_HOME/dist/action.js"
 
     # Sends the graph to a team server when team-server, team-org and team-token are all set. Every event value reaches
     # the script through the environment, never through the text of the script. It fails open: a failed upload is one
@@ -199,37 +199,37 @@ runs:
       if: ${{ !cancelled() && inputs.team-server != '' && inputs.team-org != '' && inputs.team-token != '' && steps.install.outputs.failed == '' }}
       shell: bash
       env:
-        GANTRY_HOME: ${{ steps.install.outputs.home }}
-        CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/gantry-data
-        GANTRY_SERVER: ${{ inputs.team-server }}
-        GANTRY_ORG: ${{ inputs.team-org }}
-        GANTRY_TOKEN: ${{ inputs.team-token }}
+        CODEPLUMB_HOME: ${{ steps.install.outputs.home }}
+        CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/codeplumb-data
+        CODEPLUMB_SERVER: ${{ inputs.team-server }}
+        CODEPLUMB_ORG: ${{ inputs.team-org }}
+        CODEPLUMB_TOKEN: ${{ inputs.team-token }}
         # Only for the pull request lookup of a pushed branch (team-branches: push); it is sent to api.github.com only.
         GITHUB_TOKEN: ${{ github.token }}
-        GANTRY_BRANCHES: ${{ inputs.team-branches }}
-        GANTRY_EVENT: ${{ github.event_name }}
-        GANTRY_EVENT_ACTION: ${{ github.event.action }}
-        GANTRY_REF_NAME: ${{ github.ref_name }}
-        GANTRY_REF_TYPE: ${{ github.event.ref_type }}
-        GANTRY_EVENT_REF: ${{ github.event.ref }}
-        GANTRY_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        GANTRY_PR: ${{ github.event.pull_request.number }}
-        GANTRY_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        GANTRY_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        GANTRY_PR_OWNER: ${{ github.event.pull_request.user.login }}
-        GANTRY_PR_TITLE: ${{ github.event.pull_request.title }}
-        GANTRY_PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
-        GANTRY_PR_BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
-        GANTRY_PR_CREATED_AT: ${{ github.event.pull_request.created_at }}
-        GANTRY_PR_MERGED: ${{ github.event.pull_request.merged }}
-        GANTRY_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-        GANTRY_INDEX_FAILED: ${{ steps.index.outputs.failed }}
+        CODEPLUMB_BRANCHES: ${{ inputs.team-branches }}
+        CODEPLUMB_EVENT: ${{ github.event_name }}
+        CODEPLUMB_EVENT_ACTION: ${{ github.event.action }}
+        CODEPLUMB_REF_NAME: ${{ github.ref_name }}
+        CODEPLUMB_REF_TYPE: ${{ github.event.ref_type }}
+        CODEPLUMB_EVENT_REF: ${{ github.event.ref }}
+        CODEPLUMB_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        CODEPLUMB_PR: ${{ github.event.pull_request.number }}
+        CODEPLUMB_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        CODEPLUMB_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        CODEPLUMB_PR_OWNER: ${{ github.event.pull_request.user.login }}
+        CODEPLUMB_PR_TITLE: ${{ github.event.pull_request.title }}
+        CODEPLUMB_PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        CODEPLUMB_PR_BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
+        CODEPLUMB_PR_CREATED_AT: ${{ github.event.pull_request.created_at }}
+        CODEPLUMB_PR_MERGED: ${{ github.event.pull_request.merged }}
+        CODEPLUMB_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        CODEPLUMB_INDEX_FAILED: ${{ steps.index.outputs.failed }}
       run: |
         set -uo pipefail
         # A tarball from before the upload step has no dist/upload.js: say so and go on, never fail the job.
-        if [ ! -f "$GANTRY_HOME/dist/upload.js" ]; then
-          echo "::warning title=Gantry::the installed Gantry version has no upload step, so nothing was uploaded; use a newer version"
+        if [ ! -f "$CODEPLUMB_HOME/dist/upload.js" ]; then
+          echo "::warning title=Codeplumb::the installed Codeplumb version has no upload step, so nothing was uploaded; use a newer version"
           exit 0
         fi
-        node "$GANTRY_HOME/dist/upload.js" || echo "::warning title=Gantry::upload failed: the upload script exited with an error"
+        node "$CODEPLUMB_HOME/dist/upload.js" || echo "::warning title=Codeplumb::upload failed: the upload script exited with an error"
         exit 0

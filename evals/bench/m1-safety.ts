@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 
 export const THROWAWAY_FLAG = "--i-know-this-is-a-throwaway-clone";
-export const STASH_PREFIX = "gantry-m1-bench";
+export const STASH_PREFIX = "codeplumb-m1-bench";
 
 /** realpath of the nearest existing ancestor plus the rest, so a path that does not exist yet still compares. */
 function realOrResolved(p: string): string {

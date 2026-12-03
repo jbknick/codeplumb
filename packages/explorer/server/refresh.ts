@@ -1,4 +1,11 @@
-import { type GantryPaths, heal, healPending, refreshWorking, type Store, staleFiles } from "@gantry/core";
+import {
+  type CodeplumbPaths,
+  heal,
+  healPending,
+  refreshWorking,
+  type Store,
+  staleFiles,
+} from "@codeplumb/core";
 
 // The explorer is not live (spec section 11 (c)): no watcher, no push. Every API request checks what changed since
 // the index was last brought up to date (cheap: git status plus mtime), and `POST /api/refresh` brings it up to date.
@@ -20,7 +27,7 @@ export interface RefreshResult {
 }
 
 /** `{ files }` for view responses: how many files changed since the last refresh. Never throws. */
-export function staleInfo(paths: GantryPaths, store: Store): StaleInfo {
+export function staleInfo(paths: CodeplumbPaths, store: Store): StaleInfo {
   try {
     let files = 0;
     for (const r of paths.workspace.repos) files += staleFiles(paths, store, r.name).files.length;
@@ -70,7 +77,7 @@ function diffMaps(before: Map<string, string>, after: Map<string, string>) {
  * server's lazy refresh. Never calls a model and writes nothing into the repository. `store` is the explorer's own
  * connection, used to read the before and after state; the writes go through core's own connections.
  */
-export async function runRefresh(paths: GantryPaths, store: Store): Promise<RefreshResult> {
+export async function runRefresh(paths: CodeplumbPaths, store: Store): Promise<RefreshResult> {
   const t0 = performance.now();
   const before = snapshot(store);
   const head = healPending(paths, store);

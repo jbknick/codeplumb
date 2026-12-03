@@ -13,15 +13,15 @@ import { type FakeGithub, startFakeGithub } from "./testkit.js";
 const GITHUB_TOKEN = "ghs_github-token-41b7";
 const TEAM_TOKEN = "gct_team-token-9d2e";
 const TEAM = {
-  GANTRY_TEAM_SERVER: "https://team.example.test",
-  GANTRY_TEAM_ORG: "acme",
-  GANTRY_TEAM_TOKEN: TEAM_TOKEN,
+  CODEPLUMB_TEAM_SERVER: "https://team.example.test",
+  CODEPLUMB_TEAM_ORG: "acme",
+  CODEPLUMB_TEAM_TOKEN: TEAM_TOKEN,
 };
 
 let dir: string;
 let fake: FakeGithub | undefined;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "gantry-team-run-"));
+  dir = mkdtempSync(join(tmpdir(), "codeplumb-team-run-"));
 });
 afterEach(async () => {
   await fake?.close();
@@ -79,8 +79,8 @@ function env(extra: Record<string, string>, ev: unknown = event()): NodeJS.Proce
   const eventPath = join(dir, "event.json");
   writeFileSync(eventPath, JSON.stringify(ev));
   return {
-    GANTRY_BIN: "gantry",
-    GANTRY_TOKEN: GITHUB_TOKEN,
+    CODEPLUMB_BIN: "codeplumb",
+    CODEPLUMB_TOKEN: GITHUB_TOKEN,
     GITHUB_API_URL: fake?.url ?? "http://127.0.0.1:1",
     GITHUB_REPOSITORY: "octo/repo",
     GITHUB_EVENT_PATH: eventPath,
@@ -108,24 +108,24 @@ describe("team boundaries in the pull request comment run", () => {
     );
   });
 
-  it("gives the child the team values as GANTRY_SERVER, GANTRY_ORG and GANTRY_TOKEN, and never the GitHub token", async () => {
+  it("gives the child the team values as CODEPLUMB_SERVER, CODEPLUMB_ORG and CODEPLUMB_TOKEN, and never the GitHub token", async () => {
     fake = await startFakeGithub({ token: GITHUB_TOKEN });
     const exec = stubExec(ok([]));
     await run(env(TEAM), { ...base([]), exec });
     const child = teamCalls(exec)[0]?.env;
-    expect(child?.GANTRY_SERVER).toBe(TEAM.GANTRY_TEAM_SERVER);
-    expect(child?.GANTRY_ORG).toBe("acme");
-    expect(child?.GANTRY_TOKEN).toBe(TEAM_TOKEN);
+    expect(child?.CODEPLUMB_SERVER).toBe(TEAM.CODEPLUMB_TEAM_SERVER);
+    expect(child?.CODEPLUMB_ORG).toBe("acme");
+    expect(child?.CODEPLUMB_TOKEN).toBe(TEAM_TOKEN);
     expect(JSON.stringify(child)).not.toContain(GITHUB_TOKEN);
     // The other children (review, duplicates, git) get the step's environment without any team value.
     const others = exec.calls.filter((x) => x.args[0] !== "team");
     expect(others.map((c) => c.args[0])).toEqual(["review", "duplicates", "cat-file"]);
     for (const c of others) {
-      expect(Object.keys(c.env ?? {}).filter((k) => k.startsWith("GANTRY_TEAM_"))).toEqual([]);
+      expect(Object.keys(c.env ?? {}).filter((k) => k.startsWith("CODEPLUMB_TEAM_"))).toEqual([]);
       expect(JSON.stringify(c.env)).not.toContain(TEAM_TOKEN);
-      expect(c.env?.GANTRY_TOKEN).toBe(GITHUB_TOKEN);
+      expect(c.env?.CODEPLUMB_TOKEN).toBe(GITHUB_TOKEN);
     }
-    expect(Object.keys(child ?? {}).filter((k) => k.startsWith("GANTRY_TEAM_"))).toEqual([]);
+    expect(Object.keys(child ?? {}).filter((k) => k.startsWith("CODEPLUMB_TEAM_"))).toEqual([]);
   });
 
   it("posts the comment with the GitHub token only: the fake API accepts nothing else", async () => {
@@ -135,7 +135,7 @@ describe("team boundaries in the pull request comment run", () => {
     expect(JSON.stringify(fake.comments)).not.toContain(TEAM_TOKEN);
     expect(JSON.stringify(fake.calls)).not.toContain(TEAM_TOKEN);
     // And the token that reached the comment client was not the team's: a run whose only token is the team's fails.
-    const refused = await run(env({ ...TEAM, GANTRY_TOKEN: TEAM_TOKEN }), {
+    const refused = await run(env({ ...TEAM, CODEPLUMB_TOKEN: TEAM_TOKEN }), {
       ...base([]),
       exec: stubExec(ok([])),
     });
@@ -166,10 +166,13 @@ describe("team boundaries in the pull request comment run", () => {
     const exec = stubExec(ok([finding()]));
     const plain = await run(env({}), { ...base([]), exec });
     expect(teamCalls(exec)).toEqual([]);
-    const withEmpty = await run(env({ GANTRY_TEAM_SERVER: "", GANTRY_TEAM_ORG: "", GANTRY_TEAM_TOKEN: "" }), {
-      ...base([]),
-      exec,
-    });
+    const withEmpty = await run(
+      env({ CODEPLUMB_TEAM_SERVER: "", CODEPLUMB_TEAM_ORG: "", CODEPLUMB_TEAM_TOKEN: "" }),
+      {
+        ...base([]),
+        exec,
+      },
+    );
     expect(withEmpty.body).toBe(plain.body);
   });
 
@@ -188,7 +191,7 @@ describe("team boundaries in the pull request comment run", () => {
     expect(fake.comments[0]?.body).not.toContain("the analysis failed");
     const warnings = logs.filter((l) => l.startsWith("::warning"));
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatch(/^::warning title=Gantry::team boundaries unavailable: \S/);
+    expect(warnings[0]).toMatch(/^::warning title=Codeplumb::team boundaries unavailable: \S/);
     expect(warnings[0]).not.toContain(TEAM_TOKEN);
   });
 
@@ -218,14 +221,14 @@ describe("action.yml hands the comment step the team values", () => {
   const commentStep = yml.slice(yml.indexOf("id: comment"), yml.indexOf("id: upload"));
 
   it("under names of their own, next to the GitHub token", () => {
-    expect(commentStep).toContain(`GANTRY_TEAM_SERVER: ${expr("inputs.team-server")}`);
-    expect(commentStep).toContain(`GANTRY_TEAM_ORG: ${expr("inputs.team-org")}`);
-    expect(commentStep).toContain(`GANTRY_TEAM_TOKEN: ${expr("inputs.team-token")}`);
-    expect(commentStep).toContain(`GANTRY_TOKEN: ${expr("inputs.github-token")}`);
-    expect(commentStep).not.toMatch(/GANTRY_TOKEN: .*team-token/);
+    expect(commentStep).toContain(`CODEPLUMB_TEAM_SERVER: ${expr("inputs.team-server")}`);
+    expect(commentStep).toContain(`CODEPLUMB_TEAM_ORG: ${expr("inputs.team-org")}`);
+    expect(commentStep).toContain(`CODEPLUMB_TEAM_TOKEN: ${expr("inputs.team-token")}`);
+    expect(commentStep).toContain(`CODEPLUMB_TOKEN: ${expr("inputs.github-token")}`);
+    expect(commentStep).not.toMatch(/CODEPLUMB_TOKEN: .*team-token/);
   });
 
   it("only in the comment step's environment, as three lines in the file", () => {
-    expect(yml.match(/GANTRY_TEAM_(SERVER|ORG|TOKEN)/g)).toHaveLength(3);
+    expect(yml.match(/CODEPLUMB_TEAM_(SERVER|ORG|TOKEN)/g)).toHaveLength(3);
   });
 });

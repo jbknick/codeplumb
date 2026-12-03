@@ -4,7 +4,7 @@
 // Truth `pkgpath.Name` / `pkgpath.Recv.Name` is mapped to the symbols of the dump through the module path of the
 // workspace that holds the file and the package directory. Only truth files in `callFiles` (the host build) are
 // scored; each truth edge takes the kind of its first call site; a call of a function by itself is left out because
-// the index stores no self edge. The Go toolchain is needed only to produce the truth file, never by Gantry.
+// the index stores no self edge. The Go toolchain is needed only to produce the truth file, never by Codeplumb.
 //
 // A call through an interface is matched on (caller, method name): the index points a call to a method that an
 // embedded interface declares at the embedded interface's symbol, where go/types names the receiver's own interface.

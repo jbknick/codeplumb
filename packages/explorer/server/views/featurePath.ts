@@ -1,4 +1,4 @@
-import { repoOfId, resolveTraceTarget, type TraceResult } from "@gantry/core";
+import { repoOfId, resolveTraceTarget, type TraceResult } from "@codeplumb/core";
 import { HttpError } from "../errors.js";
 import type { ViewModule, ViewResult } from "../types.js";
 import {
@@ -94,7 +94,7 @@ function choicesOf(c: CrossCtx): FocusChoice[] {
 
 /**
  * View 10. Full feature path (#48, hint `elk-layered` with swimlanes page / client / endpoint / service / table).
- * Needs `focus`: a route or an endpoint (an id, a URL path or an endpoint label, as `gantry trace` takes). From a
+ * Needs `focus`: a route or an endpoint (an id, a URL path or an endpoint label, as `codeplumb trace` takes). From a
  * route the path is its down `trace`; from an endpoint the down trace plus the up trace (the pages and client code
  * that request it). Every chain node is drawn in its lane and every traversed edge between them. Without a focus the
  * response has no nodes and lists `choices`. At most 600 nodes (`truncated`); `gaps` are the traces' own.

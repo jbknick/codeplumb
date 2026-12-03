@@ -7,7 +7,7 @@ export type MapStyle = "settlements" | "city" | "islands";
 export type CameraView = "angled" | "top" | "reset" | "small" | "street";
 
 // A new key for the settlements default (#114): a choice remembered before it existed does not hide the new view.
-export const STYLE_KEY = "gantry.map3d.style.v2";
+export const STYLE_KEY = "codeplumb.map3d.style.v2";
 
 /** The rendering style: `style=city|islands` in the hash, else the remembered choice, else the settlements (default). */
 export function readStyle(filters: Record<string, string>): MapStyle {

@@ -980,7 +980,7 @@ export function TreemapCanvas({
           : last.groups,
       });
     };
-    box.addEventListener("gantry:probe", onProbe);
+    box.addEventListener("codeplumb:probe", onProbe);
 
     // A canvas that changed size a lot (the inspector opened, the window was resized) gets a layout made for its
     // new size, so titles and gaps keep their readable size. Otherwise the camera just refits.
@@ -1026,7 +1026,7 @@ export function TreemapCanvas({
       box.removeEventListener("pointerleave", onLeave);
       box.removeEventListener("dblclick", onDouble);
       box.removeEventListener("wheel", onWheel);
-      box.removeEventListener("gantry:probe", onProbe);
+      box.removeEventListener("codeplumb:probe", onProbe);
       engine.current = null;
     };
   }, [layout, scene, sceneKey, generation]);
@@ -1123,8 +1123,8 @@ export function TreemapCanvas({
       const index = id ? scene.tree.index.get(id) : undefined;
       if (index !== undefined) engine.current?.zoomTo(index);
     };
-    el.addEventListener("gantry:zoom-to", handler);
-    return () => el.removeEventListener("gantry:zoom-to", handler);
+    el.addEventListener("codeplumb:zoom-to", handler);
+    return () => el.removeEventListener("codeplumb:zoom-to", handler);
   }, [scene]);
 
   const relayout = useCallback(() => {

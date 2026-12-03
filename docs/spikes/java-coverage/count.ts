@@ -45,7 +45,7 @@ interface Node {
   findAll(rule: { rule: Record<string, unknown> }): Node[];
 }
 
-const work = mkdtempSync(join(tmpdir(), "gantry-java-coverage-"));
+const work = mkdtempSync(join(tmpdir(), "codeplumb-java-coverage-"));
 try {
   const repo = join(work, "gson");
   mkdirSync(repo);

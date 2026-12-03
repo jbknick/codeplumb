@@ -37,7 +37,7 @@ export function defaultEdgeKinds(focus: string | null): string[] {
 function zoomCanvasTo(id: string): void {
   document
     .querySelector('[data-testid="graph-canvas"]')
-    ?.dispatchEvent(new CustomEvent("gantry:zoom-to", { detail: { id } }));
+    ?.dispatchEvent(new CustomEvent("codeplumb:zoom-to", { detail: { id } }));
 }
 
 function GroupsSection({
@@ -242,7 +242,7 @@ export function EgoPanel({ nodes, filters, onFiltersChange, route, onRouteChange
 
       <section className="filter-group" aria-label="Certainty">
         <h3>Certainty</h3>
-        <label className="check" title="Hide links that Gantry could only guess at">
+        <label className="check" title="Hide links that Codeplumb could only guess at">
           <Checkbox
             checked={getBool(filters, "highConfidence", false)}
             onCheckedChange={(checked) => onFiltersChange(setBool(filters, "highConfidence", checked, false))}

@@ -2,9 +2,9 @@ import fs from "node:fs";
 import {
   BATCH_SIZE,
   BATCHES_PER_ROUND,
+  type CodeplumbPaths,
   type Estimate,
   estimate,
-  type GantryPaths,
   heal,
   indexCounts,
   indexRepo,
@@ -17,7 +17,7 @@ import {
   syncBacklog,
   syncTeamDescriptions,
   writeCatalog,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import type { Command } from "commander";
 import { runEmbed, summaryOf } from "./embed.js";
 import { EXIT_OK, fail, recipeLines, resolveCliPaths, summaryLines, WORKSPACE_FLAG } from "./shared.js";
@@ -28,7 +28,7 @@ const INIT_SYNC_TIMEOUT_MS = 5000;
 
 const nf = new Intl.NumberFormat("en-US");
 
-/** Estimate block printed by `gantry init --estimate` (spec section 10); no model is ever called. */
+/** Estimate block printed by `codeplumb init --estimate` (spec section 10); no model is ever called. */
 export function estimateLines(e: Estimate, exportsFirst: boolean): string[] {
   const minutes = (e.toDescribe * SECONDS_PER_FUNCTION_SEQUENTIAL) / 60;
   const time = minutes > 0 && minutes < 1 ? "<1" : nf.format(Math.round(minutes));
@@ -45,9 +45,9 @@ export function estimateLines(e: Estimate, exportsFirst: boolean): string[] {
   ];
 }
 
-export function noteFreshIndex(paths: GantryPaths): void {
+export function noteFreshIndex(paths: CodeplumbPaths): void {
   if (fs.existsSync(paths.dbPath)) return;
-  process.stderr.write(`gantry: no index for this repository in ${paths.dataDir}; building a fresh one\n`);
+  process.stderr.write(`codeplumb: no index for this repository in ${paths.dataDir}; building a fresh one\n`);
 }
 
 /**
@@ -56,7 +56,7 @@ export function noteFreshIndex(paths: GantryPaths): void {
  * team, no sign-in or an unreachable server it does nothing, and a failure is one line on stderr, never an error.
  */
 export async function syncTeamDescriptionsBeforeBacklog(
-  paths: GantryPaths,
+  paths: CodeplumbPaths,
   env: NodeJS.ProcessEnv,
 ): Promise<void> {
   try {
@@ -64,21 +64,21 @@ export async function syncTeamDescriptionsBeforeBacklog(
       env,
       limit: INIT_SYNC_LIMIT,
       timeoutMs: INIT_SYNC_TIMEOUT_MS,
-      log: (line) => process.stderr.write(`gantry: ${line}\n`),
+      log: (line) => process.stderr.write(`codeplumb: ${line}\n`),
     });
     if (outcome.status === "done" && outcome.filled > 0) {
-      process.stderr.write(`gantry: filled ${outcome.filled} descriptions from the team\n`);
+      process.stderr.write(`codeplumb: filled ${outcome.filled} descriptions from the team\n`);
     }
   } catch (err) {
     process.stderr.write(
-      `gantry: description sync skipped: ${err instanceof Error ? err.message : String(err)}\n`,
+      `codeplumb: description sync skipped: ${err instanceof Error ? err.message : String(err)}\n`,
     );
   }
 }
 
-/** `gantry init` after the paths are known: index, heal, team descriptions, backlog, catalog. */
+/** `codeplumb init` after the paths are known: index, heal, team descriptions, backlog, catalog. */
 export async function initRepo(
-  paths: GantryPaths,
+  paths: CodeplumbPaths,
   opts: { estimate?: boolean; exportsFirst?: boolean; embed?: boolean },
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
@@ -109,7 +109,7 @@ export async function initRepo(
         const e = await runEmbed(store, paths.root);
         for (const line of summaryOf(e)) process.stdout.write(`${line}\n`);
       } catch (e) {
-        process.stderr.write(`gantry: embedding skipped: ${e instanceof Error ? e.message : String(e)}\n`);
+        process.stderr.write(`codeplumb: embedding skipped: ${e instanceof Error ? e.message : String(e)}\n`);
       }
     }
   } finally {
@@ -128,7 +128,7 @@ export function registerInit(program: Command): void {
     )
     .option(
       "--embed",
-      "after indexing, also embed code and descriptions (slow on a large repo; see `gantry embed`)",
+      "after indexing, also embed code and descriptions (slow on a large repo; see `codeplumb embed`)",
     )
     .option(...WORKSPACE_FLAG)
     .action(

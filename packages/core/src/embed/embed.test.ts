@@ -55,8 +55,8 @@ function fakeEmbedder(dim = 32, modelId = "fake/test-model"): Embedder & { calls
 let dir: string;
 let store: Store;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "gantry-embed-"));
-  store = openStore(join(dir, "data", "gantry.db"));
+  dir = mkdtempSync(join(tmpdir(), "codeplumb-embed-"));
+  store = openStore(join(dir, "data", "codeplumb.db"));
 });
 afterEach(() => {
   store.close();
@@ -145,7 +145,7 @@ describe("vec tables of a new store", () => {
   it("survives a reopen", () => {
     putVectors(store, "vec_code", [{ contentKey: "a:p1", vector: unit(EMBED_DIM, 0) }]);
     store.close();
-    store = openStore(join(dir, "data", "gantry.db"));
+    store = openStore(join(dir, "data", "codeplumb.db"));
     expect(storedKeys(store, "vec_code")).toEqual(new Set(["a:p1"]));
   });
 });
@@ -300,7 +300,7 @@ describe("embedPending", () => {
   });
 
   it("loadEmbedder falls back to the zero embedder when the model is neither cached nor downloadable", async () => {
-    const empty = mkdtempSync(join(tmpdir(), "gantry-nomodel-"));
+    const empty = mkdtempSync(join(tmpdir(), "codeplumb-nomodel-"));
     try {
       const e = await loadEmbedder({ cacheDir: empty, allowRemote: false });
       expect(e.available).toBe(false);

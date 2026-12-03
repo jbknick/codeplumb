@@ -24,7 +24,7 @@ afterAll(async () => {
 
 /** Indexes a repo directory and returns the `calls`, `extends` and `implements` edges as `src -> dst` strings. */
 async function edgesOf(dir: string): Promise<{ kind: string; src: string; dst: string; conf: string }[]> {
-  const data = mkdtempSync(join(tmpdir(), "gantry-data-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-data-"));
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
   const paths = resolvePaths(dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });

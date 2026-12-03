@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { indexRepo } from "../indexer.js";
-import { type GantryPaths, resolvePaths } from "../paths/index.js";
+import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
 import { findDuplicates, rebuildSimilarEdges } from "./index.js";
 
@@ -26,10 +26,10 @@ afterEach(async () => {
 const MAKE_SLUG = "sym:web:src/lib/slug.ts#makeSlug";
 const TO_SLUG = "sym:acme/api:apps/server/src/slug.ts#toSlug";
 
-async function setup(): Promise<{ mr: MaterializedMultirepo; web: GantryPaths }> {
+async function setup(): Promise<{ mr: MaterializedMultirepo; web: CodeplumbPaths }> {
   const mr = await materializeMultirepo();
   cleanups.push(() => mr.cleanup());
-  const data = mkdtempSync(join(tmpdir(), "gantry-dup-mr-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-dup-mr-"));
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
   const web = resolvePaths(mr.repos.web, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   return { mr, web };

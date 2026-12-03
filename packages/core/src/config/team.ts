@@ -1,11 +1,11 @@
-import { GantryError } from "../errors.js";
-import { type GantryConfig, isTeamServerUrl } from "./index.js";
+import { CodeplumbError } from "../errors.js";
+import { type CodeplumbConfig, isTeamServerUrl } from "./index.js";
 
 /** What a command knows about the team server it talks to. Each field is absent when nothing sets it. */
 export interface TeamSettings {
   server?: string;
   org?: string;
-  /** `GANTRY_TOKEN` only; a signed-in user's token is looked up by `resolveToken` in the credentials file. */
+  /** `CODEPLUMB_TOKEN` only; a signed-in user's token is looked up by `resolveToken` in the credentials file. */
   token?: string;
   upload: { descriptions: boolean; working: boolean };
 }
@@ -22,24 +22,24 @@ function envValue(env: NodeJS.ProcessEnv, name: string): string | undefined {
 }
 
 /**
- * The team settings for a command: `team` from the project config file, with `GANTRY_SERVER`, `GANTRY_ORG` and
- * `GANTRY_TOKEN` each overriding the matching value (spec section 5). A pipeline therefore needs no `team` block.
- * Throws a `team_config` error for a `GANTRY_SERVER` that is not an https URL (or http for localhost).
+ * The team settings for a command: `team` from the project config file, with `CODEPLUMB_SERVER`, `CODEPLUMB_ORG` and
+ * `CODEPLUMB_TOKEN` each overriding the matching value (spec section 5). A pipeline therefore needs no `team` block.
+ * Throws a `team_config` error for a `CODEPLUMB_SERVER` that is not an https URL (or http for localhost).
  */
 export function resolveTeamSettings(
-  config: GantryConfig,
+  config: CodeplumbConfig,
   env: NodeJS.ProcessEnv = process.env,
 ): TeamSettings {
-  const fromEnv = envValue(env, "GANTRY_SERVER");
+  const fromEnv = envValue(env, "CODEPLUMB_SERVER");
   if (fromEnv !== undefined && !isTeamServerUrl(fromEnv)) {
-    throw new GantryError(
+    throw new CodeplumbError(
       "team_config",
-      "GANTRY_SERVER must be an https URL (http only for localhost and 127.0.0.1).",
+      "CODEPLUMB_SERVER must be an https URL (http only for localhost and 127.0.0.1).",
     );
   }
   const server = fromEnv ?? config.team?.server;
-  const org = envValue(env, "GANTRY_ORG") ?? config.team?.org;
-  const token = envValue(env, "GANTRY_TOKEN");
+  const org = envValue(env, "CODEPLUMB_ORG") ?? config.team?.org;
+  const token = envValue(env, "CODEPLUMB_TOKEN");
   return {
     ...(server === undefined ? {} : { server: normalizeServer(server) }),
     ...(org === undefined ? {} : { org }),

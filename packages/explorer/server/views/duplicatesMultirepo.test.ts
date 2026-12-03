@@ -2,14 +2,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type GantryConfig,
+  type CodeplumbConfig,
   indexRepo,
   loadConfigForDb,
   openStore,
   rebuildSimilarEdges,
   resolvePaths,
   type Store,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { handleApi } from "../api.js";
 import type { DuplicatesResult } from "./duplicates.js";
@@ -32,13 +32,13 @@ afterEach(async () => {
 async function view(): Promise<DuplicatesResult> {
   const mr = await materializeMultirepo();
   cleanups.push(() => mr.cleanup());
-  const data = mkdtempSync(join(tmpdir(), "gantry-view-mr-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-view-mr-"));
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
   const paths = resolvePaths(mr.repos.web, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });
   const store: Store = openStore(paths.dbPath, { repo: paths.repo });
   cleanups.push(() => store.close());
-  const config: GantryConfig = loadConfigForDb(paths.dbPath, { HOME: data });
+  const config: CodeplumbConfig = loadConfigForDb(paths.dbPath, { HOME: data });
   await rebuildSimilarEdges(store, { config, tiers: ["exact", "near"] });
   const ctx = { store, paths, config };
   return handleApi(ctx, "/api/view/duplicates", new URLSearchParams()) as DuplicatesResult;

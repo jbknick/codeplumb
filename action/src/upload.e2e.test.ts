@@ -1,4 +1,4 @@
-// End to end for the upload step: the script (action/src/upload-main.ts, bundled here) runs the real CLI (plugin/bin/gantry)
+// End to end for the upload step: the script (action/src/upload-main.ts, bundled here) runs the real CLI (plugin/bin/codeplumb)
 // against the fake protocol server, on a copy of fixtures/pnpm-turbo, for fake GitHub event files of a push, a pull
 // request, a closed and merged pull request and a fork. Bundled from source in beforeAll. No network beyond 127.0.0.1.
 import { spawn, spawnSync } from "node:child_process";
@@ -99,12 +99,12 @@ function run(env: Record<string, string>, cwd = fx.dir): Promise<{ code: number;
         PATH: process.env.PATH ?? "",
         HOME: join(work, "home"),
         CLAUDE_PLUGIN_DATA: data,
-        GANTRY_CREDENTIALS_FILE: join(work, "no-credentials.json"),
-        GANTRY_HOME: home,
+        CODEPLUMB_CREDENTIALS_FILE: join(work, "no-credentials.json"),
+        CODEPLUMB_HOME: home,
         GITHUB_REPOSITORY: REPO,
-        GANTRY_SERVER: proxyUrl,
-        GANTRY_ORG: "acme",
-        GANTRY_TOKEN: TOKEN,
+        CODEPLUMB_SERVER: proxyUrl,
+        CODEPLUMB_ORG: "acme",
+        CODEPLUMB_TOKEN: TOKEN,
         ...env,
       },
     });
@@ -136,21 +136,21 @@ function eventEnv(name: string, file: string, ref = "refs/heads/main"): Record<s
   };
   const pr = e.pull_request;
   return {
-    GANTRY_EVENT: name,
-    GANTRY_EVENT_ACTION: e.action ?? "",
+    CODEPLUMB_EVENT: name,
+    CODEPLUMB_EVENT_ACTION: e.action ?? "",
     GITHUB_REF: ref,
-    GANTRY_REF_NAME: ref.replace(/^refs\/heads\//, ""),
-    GANTRY_DEFAULT_BRANCH: e.repository?.default_branch ?? "",
-    GANTRY_PR: pr ? String(pr.number) : "",
-    GANTRY_PR_BASE_SHA: pr?.base.sha ?? "",
-    GANTRY_PR_HEAD_SHA: pr?.head.sha ?? "",
-    GANTRY_PR_OWNER: pr?.user.login ?? "",
-    GANTRY_PR_TITLE: pr?.title ?? "",
-    GANTRY_PR_HEAD_REF: pr?.head.ref ?? "",
-    GANTRY_PR_BASE_BRANCH: pr?.base.ref ?? "",
-    GANTRY_PR_CREATED_AT: pr?.created_at ?? "",
-    GANTRY_PR_MERGED: pr ? String(pr.merged ?? false) : "",
-    GANTRY_HEAD_REPO: pr?.head.repo.full_name ?? "",
+    CODEPLUMB_REF_NAME: ref.replace(/^refs\/heads\//, ""),
+    CODEPLUMB_DEFAULT_BRANCH: e.repository?.default_branch ?? "",
+    CODEPLUMB_PR: pr ? String(pr.number) : "",
+    CODEPLUMB_PR_BASE_SHA: pr?.base.sha ?? "",
+    CODEPLUMB_PR_HEAD_SHA: pr?.head.sha ?? "",
+    CODEPLUMB_PR_OWNER: pr?.user.login ?? "",
+    CODEPLUMB_PR_TITLE: pr?.title ?? "",
+    CODEPLUMB_PR_HEAD_REF: pr?.head.ref ?? "",
+    CODEPLUMB_PR_BASE_BRANCH: pr?.base.ref ?? "",
+    CODEPLUMB_PR_CREATED_AT: pr?.created_at ?? "",
+    CODEPLUMB_PR_MERGED: pr ? String(pr.merged ?? false) : "",
+    CODEPLUMB_HEAD_REPO: pr?.head.repo.full_name ?? "",
   };
 }
 
@@ -178,7 +178,7 @@ beforeAll(async () => {
   bundle = await bundlePlugin(["cli", "upload"]);
   home = bundle.home;
   script = join(home, "dist/upload.js");
-  work = mkdtempSync(join(tmpdir(), "gantry-upload-e2e-"));
+  work = mkdtempSync(join(tmpdir(), "codeplumb-upload-e2e-"));
   mkdirSync(join(work, "home"));
   const dir = join(work, "pnpm-turbo");
   const cp = spawnSync("cp", ["-R", join(root, "fixtures/pnpm-turbo"), dir]);
@@ -253,7 +253,7 @@ afterEach(async () => {
 const warnings = (out: string): string[] => out.split("\n").filter((l) => l.startsWith("::warning"));
 
 describe("upload step, end to end", () => {
-  it("a push to the default branch stores a main snapshot with the counts of `gantry index --dump`", async () => {
+  it("a push to the default branch stores a main snapshot with the counts of `codeplumb index --dump`", async () => {
     const file = writeEvent("push", { repository: { default_branch: "main" } });
     const r = await run(eventEnv("push", file));
     expect(r.code).toBe(0);
@@ -340,7 +340,7 @@ describe("upload step, end to end", () => {
       const r = await run(eventEnv(name, file, ref));
       expect(r.code).toBe(0);
       expect(warnings(r.out)).toHaveLength(1);
-      expect(warnings(r.out)[0]).toMatch(/^::warning title=Gantry::upload failed: \S/);
+      expect(warnings(r.out)[0]).toMatch(/^::warning title=Codeplumb::upload failed: \S/);
       expect(r.out).not.toContain(TOKEN);
     }
     // the afterEach closes the proxy again; give it something to close
@@ -350,21 +350,21 @@ describe("upload step, end to end", () => {
 
 /** The step's environment for a push or delete event of a branch, as action.yml builds it from the event. */
 const branchEnv = (over: Record<string, string>): Record<string, string> => ({
-  GANTRY_BRANCHES: "push",
-  GANTRY_DEFAULT_BRANCH: "main",
+  CODEPLUMB_BRANCHES: "push",
+  CODEPLUMB_DEFAULT_BRANCH: "main",
   GITHUB_ACTOR: "maya",
   ...over,
 });
 const pushOf = (name: string): Record<string, string> => ({
-  GANTRY_EVENT: "push",
-  GANTRY_REF_NAME: name,
+  CODEPLUMB_EVENT: "push",
+  CODEPLUMB_REF_NAME: name,
   GITHUB_REF: `refs/heads/${name}`,
 });
 const deleteOf = (name: string): Record<string, string> => ({
-  GANTRY_EVENT: "delete",
-  GANTRY_REF_TYPE: "branch",
-  GANTRY_EVENT_REF: name,
-  GANTRY_REF_NAME: "main",
+  CODEPLUMB_EVENT: "delete",
+  CODEPLUMB_REF_TYPE: "branch",
+  CODEPLUMB_EVENT_REF: name,
+  CODEPLUMB_REF_NAME: "main",
   GITHUB_REF: "refs/heads/main",
 });
 
@@ -372,7 +372,7 @@ describe("branch change sets, end to end", () => {
   const BRANCH_ID = `cs:branch:${REPO}:feat/x`;
   let cli: string;
 
-  /** Runs `gantry upload ...` as the plugin ships it, with the clock frozen so two runs write the same bytes. */
+  /** Runs `codeplumb upload ...` as the plugin ships it, with the clock frozen so two runs write the same bytes. */
   function runCli(
     args: string[],
     env: Record<string, string> = {},
@@ -398,10 +398,10 @@ describe("branch change sets, end to end", () => {
           HOME: join(work, "home"),
           NODE_OPTIONS: `--import ${freeze}`,
           CLAUDE_PLUGIN_DATA: data,
-          GANTRY_CREDENTIALS_FILE: join(work, "no-credentials.json"),
-          GANTRY_SERVER: fake.url,
-          GANTRY_ORG: "acme",
-          GANTRY_TOKEN: TOKEN,
+          CODEPLUMB_CREDENTIALS_FILE: join(work, "no-credentials.json"),
+          CODEPLUMB_SERVER: fake.url,
+          CODEPLUMB_ORG: "acme",
+          CODEPLUMB_TOKEN: TOKEN,
           GITHUB_ACTOR: "maya",
           ...env,
         },
@@ -484,7 +484,7 @@ describe("branch change sets, end to end", () => {
 
   it("with team-branches off, a push to a branch and a delete event send nothing", async () => {
     for (const env of [pushOf("feat/x"), deleteOf("feat/x")]) {
-      const r = await run(branchEnv({ ...env, GANTRY_BRANCHES: "off" }), branchDir);
+      const r = await run(branchEnv({ ...env, CODEPLUMB_BRANCHES: "off" }), branchDir);
       expect(r.code).toBe(0);
       expect(warnings(r.out)).toEqual([]);
     }
@@ -495,7 +495,7 @@ describe("branch change sets, end to end", () => {
     const r = await run(branchEnv(pushOf("feat/missing")), branchDir);
     expect(r.code).toBe(0);
     expect(warnings(r.out)).toHaveLength(1);
-    expect(warnings(r.out)[0]).toMatch(/^::warning title=Gantry::upload failed: \S/);
+    expect(warnings(r.out)[0]).toMatch(/^::warning title=Codeplumb::upload failed: \S/);
     expect(requests).toBe(0);
   }, 120_000);
 });

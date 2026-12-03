@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { indexRepo } from "../indexer.js";
-import { type GantryPaths, resolvePaths } from "../paths/index.js";
+import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
 import {
   CONSUMER_KINDS,
@@ -40,9 +40,9 @@ afterEach(async () => {
 
 async function indexed(fx: MaterializedFixture) {
   fixtures.push(fx);
-  const data = mkdtempSync(join(tmpdir(), "gantry-reachable-data-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-reachable-data-"));
   dataDirs.push(data);
-  const paths: GantryPaths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
+  const paths: CodeplumbPaths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });
   const store = openStore(paths.dbPath);
   stores.push(store);

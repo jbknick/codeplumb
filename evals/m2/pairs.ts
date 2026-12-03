@@ -21,7 +21,7 @@ import {
   parseSource,
 } from "../../packages/core/src/index.js";
 import { DEFAULT_THRESHOLDS } from "./defaults.js";
-import { gantryRoot, pct, table } from "./lib.js";
+import { codeplumbRoot, pct, table } from "./lib.js";
 
 interface Pair {
   kind: "code" | "description";
@@ -30,7 +30,7 @@ interface Pair {
   a: string;
   b: string;
 }
-const pairs = readFileSync(join(gantryRoot, "docs", "spikes", "embed", "pairs.jsonl"), "utf8")
+const pairs = readFileSync(join(codeplumbRoot, "docs", "spikes", "embed", "pairs.jsonl"), "utf8")
   .split("\n")
   .filter(Boolean)
   .map((l) => JSON.parse(l) as Pair);

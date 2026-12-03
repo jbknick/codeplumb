@@ -1,12 +1,12 @@
 import { rmSync } from "node:fs";
 import {
+  type CodeplumbConfig,
+  type CodeplumbPaths,
   deleteGroup,
-  type GantryConfig,
-  type GantryPaths,
   readOverlay,
   type Store,
   saveGroup,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HttpError, handleApi } from "../api.js";
 import { fixtureStore } from "../testkit.js";
@@ -20,7 +20,7 @@ let dir: string;
 
 beforeAll(() => {
   ({ store, dir } = fixtureStore("pnpm-turbo"));
-  ctx = { store, paths: { root: dir } as GantryPaths, config: {} as GantryConfig };
+  ctx = { store, paths: { root: dir } as CodeplumbPaths, config: {} as CodeplumbConfig };
 });
 afterAll(() => {
   store.close();

@@ -36,8 +36,8 @@ export function registerHook(program: Command): void {
     .allowUnknownOption()
     .action(async (name: string, args: string[]) => {
       process.exitCode = 0;
-      // Worker guard first: no Gantry code runs for a describer's own commits.
-      if (process.env.GANTRY_WORKER === "1") return;
+      // Worker guard first: no Codeplumb code runs for a describer's own commits.
+      if (process.env.CODEPLUMB_WORKER === "1") return;
       try {
         const stdin = name === "post-tool-use" || name === "stop" ? await readStdin(500) : undefined;
         const line = await runHook(name, args, process.cwd(), process.env, undefined, stdin);

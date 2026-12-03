@@ -1,5 +1,5 @@
-// Snapshot of the comment for a real review + duplicates pair (issue #282): `gantry review --json` and
-// `gantry duplicates --since --json` as printed on fixtures/pnpm-turbo with a branch that adds a copy of `slugify`.
+// Snapshot of the comment for a real review + duplicates pair (issue #282): `codeplumb review --json` and
+// `codeplumb duplicates --since --json` as printed on fixtures/pnpm-turbo with a branch that adds a copy of `slugify`.
 // The pair in action/testdata/ is written by `pnpm build && pnpm action:e2e --write-pair action/testdata` (commits with
 // fixed dates, so the same bytes every time). The rendered comment is compared with action/testdata/comment.md byte
 // for byte; after an intended change to the comment run the tests with UPDATE_ACTION_SNAPSHOT=1 and review the diff.

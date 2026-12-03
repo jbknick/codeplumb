@@ -21,7 +21,7 @@ async function probe(page: Page): Promise<Probe> {
   await page.waitForTimeout(150);
   return JSON.parse(
     await canvas(page).evaluate((el) => {
-      el.dispatchEvent(new CustomEvent("gantry:probe"));
+      el.dispatchEvent(new CustomEvent("codeplumb:probe"));
       return (el as HTMLElement).dataset.probe ?? "{}";
     }),
   ) as Probe;

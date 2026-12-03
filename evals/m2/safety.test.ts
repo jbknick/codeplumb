@@ -18,7 +18,7 @@ const git = (cwd: string, ...args: string[]): void => {
   if (r.status !== 0) throw new Error(`git ${args[0]} failed`);
 };
 function makeCopy(): string {
-  const dir = mkdtempSync(join(tmpdir(), "gantry-m2-safety-"));
+  const dir = mkdtempSync(join(tmpdir(), "codeplumb-m2-safety-"));
   dirs.push(dir);
   git(dir, "init", "-q");
   writeFileSync(join(dir, "a.ts"), "export const a = 1;\n");
@@ -53,7 +53,7 @@ describe("assertThrowawayCopy", () => {
     expect(() => assertThrowawayCopy(dir, elsewhere, true)).toThrow(/local changes/);
   });
   it("refuses a directory that is not a git repository", () => {
-    const dir = mkdtempSync(join(tmpdir(), "gantry-m2-nogit-"));
+    const dir = mkdtempSync(join(tmpdir(), "codeplumb-m2-nogit-"));
     dirs.push(dir);
     expect(() => assertThrowawayCopy(dir)).toThrow();
   });

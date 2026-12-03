@@ -11,8 +11,8 @@ let dbPath: string;
 let stderr: string[];
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "gantry-stale-"));
-  dbPath = join(dir, "gantry.db");
+  dir = mkdtempSync(join(tmpdir(), "codeplumb-stale-"));
+  dbPath = join(dir, "codeplumb.db");
   stderr = [];
   vi.spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array) => {
     stderr.push(String(chunk));
@@ -35,7 +35,7 @@ function build(version: number): void {
 
 const sha = (f: string): string => createHash("sha256").update(readFileSync(f)).digest("hex");
 
-describe("a store from another version of Gantry", () => {
+describe("a store from another version of Codeplumb", () => {
   it("is the current version when new", () => {
     expect(SCHEMA_VERSION).toBe(27);
     const s = openStore(dbPath);
@@ -66,11 +66,11 @@ describe("a store from another version of Gantry", () => {
     writeFileSync(join(dir, "parse-cache.db"), "");
     writeFileSync(join(dir, "config.json"), "{}");
     expect(resetStaleStore({ dbPath })).toEqual({ reset: true, found: 6 });
-    for (const f of ["gantry.db", "gantry.db-wal", "gantry.db-shm", "parse-cache.db"])
+    for (const f of ["codeplumb.db", "codeplumb.db-wal", "codeplumb.db-shm", "parse-cache.db"])
       expect(existsSync(join(dir, f))).toBe(false);
     expect(existsSync(join(dir, "config.json"))).toBe(true);
     expect(stderr.join("")).toBe(
-      `gantry: the index was built by an older version of Gantry (schema 6, now ${SCHEMA_VERSION}); rebuilding it\n`,
+      `codeplumb: the index was built by an older version of Codeplumb (schema 6, now ${SCHEMA_VERSION}); rebuilding it\n`,
     );
     openStore(dbPath).close(); // a new store opens
     expect(resetStaleStore({ dbPath })).toEqual({ reset: false });

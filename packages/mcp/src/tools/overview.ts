@@ -1,4 +1,4 @@
-import { getOverview, OVERVIEW_MAX_CHARS, saveOverview } from "@gantry/core";
+import { getOverview, OVERVIEW_MAX_CHARS, saveOverview } from "@codeplumb/core";
 import { z } from "zod";
 import { defineTool } from "../tool.js";
 
@@ -14,7 +14,7 @@ const NOT_FOUND = {
 };
 
 export const getOverviewTool = defineTool({
-  name: "gantry_get_overview",
+  name: "codeplumb_get_overview",
   description:
     "Returns the cached plain-words overview of a workspace or folder: {node_id, cached: true, untrusted_overview, model, created_at, functions} when it is still current, " +
     "or {node_id, cached: false, reason: missing|stale, functions} when there is none or code inside has changed since it was written. " +
@@ -39,7 +39,7 @@ export const getOverviewTool = defineTool({
 });
 
 export const saveOverviewTool = defineTool({
-  name: "gantry_save_overview",
+  name: "codeplumb_save_overview",
   description:
     "Stores an overview you wrote for a workspace or folder (replacing an older one) and returns {saved: true, node_id, functions}. " +
     `The text is plain ASCII prose of at most ${OVERVIEW_MAX_CHARS} characters; it is checked for instructions aimed at agents, secrets, hosts, links and markup, ` +

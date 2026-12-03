@@ -1,14 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
-  type GantryPaths,
+  type CodeplumbPaths,
   heal,
   loadConfig,
   openStore,
   pathOfSymId,
   resolvePaths,
   StaleStoreError,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import {
   POST_TOOL_BUDGET_MS,
   parsePostToolInput,
@@ -43,7 +43,7 @@ function errorLine(err: unknown): string {
   return `error: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`;
 }
 
-export function logHook(paths: GantryPaths, name: string, message: string): void {
+export function logHook(paths: CodeplumbPaths, name: string, message: string): void {
   try {
     fs.mkdirSync(paths.logsDir, { recursive: true, mode: 0o700 });
     fs.appendFileSync(
@@ -56,7 +56,7 @@ export function logHook(paths: GantryPaths, name: string, message: string): void
 }
 
 /** Number of pending/claimed backlog items, restricted to files changed on the way to the upstream when known. */
-function pushBacklog(paths: GantryPaths): number {
+function pushBacklog(paths: CodeplumbPaths): number {
   if (!fs.existsSync(paths.dbPath)) return 0;
   const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
   try {
@@ -90,9 +90,9 @@ export async function runHook(
   errOut: (s: string) => void = (s) => void process.stderr.write(s),
   stdin?: string,
 ): Promise<string | undefined> {
-  if (env.GANTRY_WORKER === "1") return undefined;
+  if (env.CODEPLUMB_WORKER === "1") return undefined;
   const startedAt = Date.now();
-  let paths: GantryPaths;
+  let paths: CodeplumbPaths;
   const toolInput = name === "post-tool-use" ? parsePostToolInput(stdin) : undefined;
   if (name === "post-tool-use" && !toolInput) return undefined;
   const stopInput = name === "stop" ? parseStopInput(stdin) : undefined;
@@ -114,7 +114,7 @@ export async function runHook(
         const n = pushBacklog(paths);
         if (n > 0) {
           errOut(
-            `gantry: ${n} function${n === 1 ? "" : "s"} in this push ${n === 1 ? "has" : "have"} no description yet\n`,
+            `codeplumb: ${n} function${n === 1 ? "" : "s"} in this push ${n === 1 ? "has" : "have"} no description yet\n`,
           );
         }
         return undefined;
@@ -129,7 +129,7 @@ export async function runHook(
           return undefined;
         }
         const r = await describeStaged(paths, { env, startedAt, onFindings: printFindings });
-        if (r && r.undescribed > 0) errOut(`gantry: described ${r.described}, queued ${r.queued}\n`);
+        if (r && r.undescribed > 0) errOut(`codeplumb: described ${r.described}, queued ${r.queued}\n`);
         return undefined;
       }
       case "session-start":
@@ -142,9 +142,9 @@ export async function runHook(
         }
       case "post-tool-use":
       case "stop": {
-        const budget = Number(env.GANTRY_POST_TOOL_BUDGET_MS);
+        const budget = Number(env.CODEPLUMB_POST_TOOL_BUDGET_MS);
         const ms =
-          env.GANTRY_POST_TOOL_BUDGET_MS && Number.isFinite(budget) && budget >= 0
+          env.CODEPLUMB_POST_TOOL_BUDGET_MS && Number.isFinite(budget) && budget >= 0
             ? budget
             : POST_TOOL_BUDGET_MS;
         let timer: NodeJS.Timeout | undefined;

@@ -20,9 +20,9 @@ export const MAX_EMBED_CHARS = 8000;
 /** Tokenizer `max_length` (truncation is always on): one huge input can never exceed this many tokens. */
 export const EMBED_MAX_TOKENS = 512;
 
-/** Shared model cache (spec section 4). `GANTRY_MODELS_DIR` overrides it, mainly for tests. */
+/** Shared model cache (spec section 4). `CODEPLUMB_MODELS_DIR` overrides it, mainly for tests. */
 export function modelCacheDir(): string {
-  return process.env.GANTRY_MODELS_DIR || join(homedir(), ".gantry", "models");
+  return process.env.CODEPLUMB_MODELS_DIR || join(homedir(), ".codeplumb", "models");
 }
 
 /**
@@ -53,7 +53,7 @@ let warned = false;
 function warnOnce(msg: string): void {
   if (warned) return;
   warned = true;
-  process.stderr.write(`gantry: ${msg}\n`);
+  process.stderr.write(`codeplumb: ${msg}\n`);
 }
 
 /** Embedder that returns zero vectors: used when the model cannot be loaded (no cache, no network). */
@@ -119,7 +119,7 @@ export async function loadEmbedder(opts: LoadOptions = {}): Promise<Embedder> {
 
 let singleton: Promise<Embedder> | null = null;
 
-/** Process-wide embedder: loads once on first use; the model cache is `~/.gantry/models`. */
+/** Process-wide embedder: loads once on first use; the model cache is `~/.codeplumb/models`. */
 export function getEmbedder(): Promise<Embedder> {
   singleton ??= loadEmbedder();
   return singleton;

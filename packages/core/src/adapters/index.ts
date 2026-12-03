@@ -22,7 +22,7 @@ export * from "./tanstack-start.js";
  * Hono node registered on the same line. Client-call matching runs last, after every endpoint is known.
  */
 export const ADAPTERS: readonly Adapter<unknown>[] = [
-  // The recipe adapter reads the repo's .gantry/recipe.json (spec section 5). The built-in TanStack Router and Hono
+  // The recipe adapter reads the repo's .codeplumb/recipe.json (spec section 5). The built-in TanStack Router and Hono
   // adapters below are kept and stay registered beside it; a node both produce is stored once.
   recipeAdapter as Adapter<unknown>,
   tanstackRoutesAdapter,

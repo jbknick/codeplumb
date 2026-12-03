@@ -7,7 +7,7 @@ import { workspaceId } from "../ids.js";
 import { langIdByExtension } from "../lang/langs.js";
 import type { ExportsEntry, WorkspaceRecord } from "../types.js";
 
-/** The slice of GantryConfig (spec section 5) that workspace detection reads. */
+/** The slice of CodeplumbConfig (spec section 5) that workspace detection reads. */
 export interface WorkspaceDetectionConfig {
   workspaces: { overrides: Record<string, { kind?: "app" | "package" }> };
 }

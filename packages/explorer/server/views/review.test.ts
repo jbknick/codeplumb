@@ -2,8 +2,8 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  type CodeplumbPaths,
   contentKey,
-  type GantryPaths,
   HUB_THRESHOLD,
   indexRepo,
   loadConfig,
@@ -13,7 +13,7 @@ import {
   reviewDiff,
   reviewImpact,
   type Store,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HttpError, handleApi } from "../api.js";
 import type { ApiContext } from "../types.js";
@@ -60,10 +60,10 @@ afterEach(async () => {
 /** fixtures/pnpm-turbo indexed at main, with a `feature` branch that adds `size` to Button's props; main checked out. */
 async function setup(
   opts: { describe?: boolean } = {},
-): Promise<{ ctx: ApiContext; fx: MaterializedFixture; paths: GantryPaths }> {
+): Promise<{ ctx: ApiContext; fx: MaterializedFixture; paths: CodeplumbPaths }> {
   const fx = await materializeFixture("pnpm-turbo");
   fixtures.push(fx);
-  const data = mkdtempSync(join(tmpdir(), "gantry-review-view-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-review-view-"));
   dataDirs.push(data);
   const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });
@@ -375,7 +375,7 @@ describe("review view", () => {
   it("rings, the reachable tier: one outer ring on deep-radius with one node per hub, none on pnpm-turbo", async () => {
     const fx = await materializeFixture("deep-radius", { feature: true, dirName: "repo" });
     fixtures.push(fx);
-    const data = mkdtempSync(join(tmpdir(), "gantry-review-deep-"));
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-review-deep-"));
     dataDirs.push(data);
     const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
     await indexRepo(paths, { layer: "main" });
@@ -428,7 +428,7 @@ describe("review view", () => {
       "src/users.ts": `import { mid } from "./mid";\n${users}\n`,
     });
     fixtures.push(fx);
-    const data = mkdtempSync(join(tmpdir(), "gantry-review-mid-"));
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-review-mid-"));
     dataDirs.push(data);
     const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
     await indexRepo(paths, { layer: "main" });
@@ -544,7 +544,7 @@ describe("review view", () => {
     const featureSha = fx.git(["rev-parse", "feature"]).trim();
     // As after a clone: the base branch is known as origin/main, so nothing is fetched.
     fx.git(["update-ref", "refs/remotes/origin/main", "main"]);
-    const bin = mkdtempSync(join(tmpdir(), "gantry-fake-gh-"));
+    const bin = mkdtempSync(join(tmpdir(), "codeplumb-fake-gh-"));
     dataDirs.push(bin);
     mkdirSync(bin, { recursive: true });
     const calls = join(bin, "calls.txt");

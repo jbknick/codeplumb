@@ -14,7 +14,7 @@ Caveats, none of which change the verdict:
 
 ## Operator steps (done)
 
-Run on 2026-11-14 with `GANTRY_CLAUDE_BIN=~/.local/bin/claude`. The CLI needed no harness change for 2.1.325. One small harness fix: over-length `behavior` text is now a printed warning (exit 0) instead of a failure, because the host can repair it; schema and missing-key problems still exit 1. `--matrix` and `--effort-env` were run with `--reps 2` instead of the default 3 to keep the call count near 40.
+Run on 2026-11-14 with `CODEPLUMB_CLAUDE_BIN=~/.local/bin/claude`. The CLI needed no harness change for 2.1.325. One small harness fix: over-length `behavior` text is now a printed warning (exit 0) instead of a failure, because the host can repair it; schema and missing-key problems still exit 1. `--matrix` and `--effort-env` were run with `--reps 2` instead of the default 3 to keep the call count near 40.
 
 ```
 pnpm tsx docs/spikes/worker/run.ts --version
@@ -34,14 +34,14 @@ Step 6 (real Claude-made commit) was run by hand in a scratch repo, see below. M
 | `claude --version`   | 2.1.325 (Claude Code). The earlier offline prep used 2.1.321; the results below were re-run on 2.1.325. |
 | `claude auth status` | `loggedIn: true`, `authMethod: claude.ai`, `apiProvider: firstParty`                                    |
 | Node / pnpm          | Node 22+, pnpm 10.31 (repo toolchain)                                                                   |
-| Binary location      | `~/.local/bin/claude`, not on `PATH` in the agent shell; passed via `GANTRY_CLAUDE_BIN`.                |
+| Binary location      | `~/.local/bin/claude`, not on `PATH` in the agent shell; passed via `CODEPLUMB_CLAUDE_BIN`.             |
 
 ## Working command line
 
 Confirmed working end to end (exit 0, `structured_output` present):
 
 ```
-GANTRY_WORKER=1 claude -p --model haiku --effort low --safe-mode --tools '' --disallowedTools 'mcp__*' --strict-mcp-config --system-prompt-file <file> --no-session-persistence --output-format json --json-schema '<inline>'
+CODEPLUMB_WORKER=1 claude -p --model haiku --effort low --safe-mode --tools '' --disallowedTools 'mcp__*' --strict-mcp-config --system-prompt-file <file> --no-session-persistence --output-format json --json-schema '<inline>'
 ```
 
 stdin carries the fact sheets. `CLAUDE_CODE_EFFORT_LEVEL` is removed from the child env. The system prompt is `SYSTEM_PROMPT` in `lib.ts`; the schema is `RESULTS_SCHEMA` (the spec section 8 Description schema wrapped as `{ results: [{ content_key, description }] }`).
@@ -76,23 +76,23 @@ Observed:
 
 ### Simulated (`--recursion`, live worker on 2.1.325)
 
-Scratch git repo with a stub hook that exits at once when `GANTRY_WORKER=1`, otherwise appends to a log. The stub is registered as a Claude Code `SessionStart` hook (project `.claude/settings.json`) and called from a git `pre-commit` hook, which then runs the worker. The commit itself runs without the guard. Counts exclude the outer pre-commit call.
+Scratch git repo with a stub hook that exits at once when `CODEPLUMB_WORKER=1`, otherwise appends to a log. The stub is registered as a Claude Code `SessionStart` hook (project `.claude/settings.json`) and called from a git `pre-commit` hook, which then runs the worker. The commit itself runs without the guard. Counts exclude the outer pre-commit call.
 
 | Worker invocation (inside git pre-commit)     | worker-side hook runs that did work | worker-side guard exits |
 | --------------------------------------------- | ----------------------------------- | ----------------------- |
 | no guard, no `--safe-mode` (positive control) | 1                                   | 0                       |
-| `GANTRY_WORKER=1`, no `--safe-mode`           | 0                                   | 1                       |
-| `GANTRY_WORKER=1`, `--safe-mode`              | 0                                   | 0                       |
+| `CODEPLUMB_WORKER=1`, no `--safe-mode`        | 0                                   | 1                       |
+| `CODEPLUMB_WORKER=1`, `--safe-mode`           | 0                                   | 0                       |
 
 ### Real Claude-made commit
 
-Scratch repo under the temp directory (not inside any real repo), the same stub registered as a `SessionStart` hook, and a `pre-commit` hook that runs the stub and then the full recipe with `GANTRY_WORKER=1`. A headless Claude Code session (`claude -p --model haiku --allowedTools Bash`, `GANTRY_WORKER` unset) was asked to run `git commit`. Result:
+Scratch repo under the temp directory (not inside any real repo), the same stub registered as a `SessionStart` hook, and a `pre-commit` hook that runs the stub and then the full recipe with `CODEPLUMB_WORKER=1`. A headless Claude Code session (`claude -p --model haiku --allowedTools Bash`, `CODEPLUMB_WORKER` unset) was asked to run `git commit`. Result:
 
 - The commit succeeded (the worker exited 0 and returned `structured_output` of `{"results":[]}`).
-- The hook log had exactly two lines: `session-start` (the outer Claude Code session) and `outer-pre-commit`. No third line, so the worker did not fire the Gantry hook.
+- The hook log had exactly two lines: `session-start` (the outer Claude Code session) and `outer-pre-commit`. No third line, so the worker did not fire the Codeplumb hook.
 - The guard-exit log was empty. With the full recipe the worker's `--safe-mode` skips project hooks, so the guard never even runs.
 
-Findings: a `claude -p` worker without `--safe-mode` re-enters project `SessionStart` hooks, and `GANTRY_WORKER=1` stops that (guard exit count 1, work count 0). With `--safe-mode`, project hooks do not run at all. The guard is a second line of defense, and both lines hold for a real Claude-made commit. Not measured: a commit by a Claude Code session that has Gantry's real plugin hooks (as opposed to the stub with the same structure) installed; that belongs to the hook issues.
+Findings: a `claude -p` worker without `--safe-mode` re-enters project `SessionStart` hooks, and `CODEPLUMB_WORKER=1` stops that (guard exit count 1, work count 0). With `--safe-mode`, project hooks do not run at all. The guard is a second line of defense, and both lines hold for a real Claude-made commit. Not measured: a commit by a Claude Code session that has Codeplumb's real plugin hooks (as opposed to the stub with the same structure) installed; that belongs to the hook issues.
 
 ## Timing (step 5)
 
@@ -137,8 +137,8 @@ The env var clearly wins over the flag: output tokens rise about 7x and wall tim
 1. Replace "M0 confirms which flags work together" with the confirmed recipe from this report (CLI 2.1.325). Every flag in the recipe works together unchanged.
 2. `--system-prompt-file` works but does not appear in `claude --help` (only `--system-prompt` is listed). Note to re-check it on each CLI upgrade, or fall back to `--system-prompt "$(cat file)"`.
 3. State that `--json-schema` is mandatory: without it there is no `structured_output` (0/2 live) and no `StructuredOutput` tool. Keep "may be missing, then backlog" for model or schema failures.
-4. State that `--safe-mode` and `--strict-mcp-config` are each sufficient to keep MCP servers out, and that dropping both loads all user plugin and claude.ai connector servers (23 here). Keep both; keep `GANTRY_WORKER=1` as the third line (it stopped the hook in the control without `--safe-mode`). `--disallowedTools 'mcp__*'` and `--no-session-persistence` had no visible effect on loaded sets; keep them as defense in depth.
-5. Say how Gantry finds the `claude` binary. It is not on `PATH` when Claude Code runs from the desktop app or here (`~/.local/bin/claude`). Resolve in this order: config override, `$CLAUDE_CODE_EXECPATH`, `claude` on `PATH`.
+4. State that `--safe-mode` and `--strict-mcp-config` are each sufficient to keep MCP servers out, and that dropping both loads all user plugin and claude.ai connector servers (23 here). Keep both; keep `CODEPLUMB_WORKER=1` as the third line (it stopped the hook in the control without `--safe-mode`). `--disallowedTools 'mcp__*'` and `--no-session-persistence` had no visible effect on loaded sets; keep them as defense in depth.
+5. Say how Codeplumb finds the `claude` binary. It is not on `PATH` when Claude Code runs from the desktop app or here (`~/.local/bin/claude`). Resolve in this order: config override, `$CLAUDE_CODE_EXECPATH`, `claude` on `PATH`.
 6. `claude auth status` prints JSON; gate on `loggedIn === true` (`authMethod: claude.ai` worked). Treat `false` as "no worker, enqueue only", not an error.
 7. Add the measured budget: about 3 s cold start, about 0.4 s per function, about 2000 input tokens fixed per call plus about 140 per fact sheet, about 125 to 165 output tokens per function. Recommend batches of 10 to 40 per call.
 8. Add that the worker must validate and repair output: `behavior` over 25 words occurred in 3 of 10 descriptions in one run, so the host enforces the limit (truncate or re-ask), and schema failures go to the backlog.

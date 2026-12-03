@@ -30,7 +30,7 @@ describe("hooks never use the team client", () => {
       expect(text).not.toMatch(/team\/client/);
       expect(text).not.toMatch(/\bteamClient\b/);
       expect(text).not.toMatch(/\bpullTeamCache\b/); // hooks may import only the cache readers
-      expect(text).not.toMatch(/\b(?:un)?publish(?:View|Group)\b/); // publishing is `gantry team publish` only
+      expect(text).not.toMatch(/\b(?:un)?publish(?:View|Group)\b/); // publishing is `codeplumb team publish` only
       expect(text).not.toMatch(/commands\/upload|team\/resolve|upload\.js|descriptionUpload|descriptionSync/);
       expect(text).not.toMatch(
         /\b(resolveTeamTarget|registerUpload|runUpload|buildUploadParts|serialiseBody|uploadDescriptions|descriptionRecords|syncDescriptions|syncTeamDescriptions|teamSyncDescriptions|lookupDescriptions)\b/,

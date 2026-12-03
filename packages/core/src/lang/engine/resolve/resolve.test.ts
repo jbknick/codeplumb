@@ -128,7 +128,7 @@ function indexed(files: Record<string, string>): {
   ctx: ResolveContext;
   lang: LanguageModule;
 } {
-  const root = mkdtempSync(join(tmpdir(), "gantry-toy-"));
+  const root = mkdtempSync(join(tmpdir(), "codeplumb-toy-"));
   dirs.push(root);
   for (const [rel, text] of Object.entries(files)) {
     mkdirSync(dirname(join(root, rel)), { recursive: true });

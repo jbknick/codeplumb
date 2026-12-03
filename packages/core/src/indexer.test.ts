@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { dumpGraph, indexRepo } from "./indexer.js";
-import { type GantryPaths, resolvePaths } from "./paths/index.js";
+import { type CodeplumbPaths, resolvePaths } from "./paths/index.js";
 import { openStore } from "./store/index.js";
 
 // The helper lives outside tsconfig rootDir (src), so load it dynamically by path.
@@ -44,14 +44,14 @@ afterEach(async () => {
 async function setup(name: Name) {
   const fx = await materializeFixture(name);
   fixtures.push(fx);
-  const data = mkdtempSync(join(tmpdir(), "gantry-data-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-data-"));
   dataDirs.push(data);
   const env = { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data };
-  const paths: GantryPaths = resolvePaths(fx.dir, env);
+  const paths: CodeplumbPaths = resolvePaths(fx.dir, env);
   return { fx, paths };
 }
 
-function dump(paths: GantryPaths) {
+function dump(paths: CodeplumbPaths) {
   const s = openStore(paths.dbPath);
   try {
     return dumpGraph(s);
@@ -276,8 +276,8 @@ describe("working layer", () => {
 
 describe("IndexResult.specifierCounts", () => {
   it("counts each distinct (file, specifier) pair once under its resolution class", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "gantry-spec-"));
-    const data = mkdtempSync(join(tmpdir(), "gantry-data-"));
+    const dir = mkdtempSync(join(tmpdir(), "codeplumb-spec-"));
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-data-"));
     dataDirs.push(dir, data);
     mkdirSync(join(dir, "src"), { recursive: true });
     writeFileSync(

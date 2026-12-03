@@ -897,11 +897,11 @@ export function BowtieCanvas({ nodes, edges, focus, onSelect, onHover, onDrill }
         })),
       });
     };
-    el.addEventListener("gantry:zoom-to", zoom);
-    el.addEventListener("gantry:probe", probe);
+    el.addEventListener("codeplumb:zoom-to", zoom);
+    el.addEventListener("codeplumb:probe", probe);
     return () => {
-      el.removeEventListener("gantry:zoom-to", zoom);
-      el.removeEventListener("gantry:probe", probe);
+      el.removeEventListener("codeplumb:zoom-to", zoom);
+      el.removeEventListener("codeplumb:probe", probe);
     };
   }, [showItem, draw]);
 

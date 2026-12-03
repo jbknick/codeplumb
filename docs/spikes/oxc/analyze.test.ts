@@ -146,7 +146,7 @@ test("median", () => {
 });
 
 test("end to end on a synthetic repo", () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "gantry-oxc-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "codeplumb-oxc-")));
   const write = (p: string, c: string) => {
     mkdirSync(join(root, p, ".."), { recursive: true });
     writeFileSync(join(root, p), c);

@@ -672,7 +672,7 @@ function viewOf(built: Built, skippedMessage: string): ViewData {
 
 const pairKey = (a: string, b: string): string => `${a}\n${b}`;
 
-const EMBED_HINT = "Run gantry embed to also find renamed copies.";
+const EMBED_HINT = "Run codeplumb embed to also find renamed copies.";
 
 /** `/api/view/duplicates` for the mock. `scenario=dups` serves the large dataset. */
 export function duplicatesView(options: Record<string, unknown>): ViewData {

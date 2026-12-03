@@ -12,7 +12,7 @@ test("a workspace shows its cached overview as plain text, a workspace without o
 
   await page.goto("/#/project-map?sel=ws%3A%40acme%2Fapi");
   await expect(overview.getByText("No overview yet.")).toBeVisible();
-  await expect(overview.locator("code")).toHaveText("/gantry:overview ws:@acme/api");
+  await expect(overview.locator("code")).toHaveText("/codeplumb:overview ws:@acme/api");
 });
 
 test("overview text is never parsed as HTML", async ({ page }) => {

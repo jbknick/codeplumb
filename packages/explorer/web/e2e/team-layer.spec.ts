@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolvePaths, seedTeamCache, teamCachePath } from "@gantry/core";
+import { resolvePaths, seedTeamCache, teamCachePath } from "@codeplumb/core";
 import { expect, type Page, test } from "playwright/test";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -14,7 +14,7 @@ const results = join(repoRoot, "test-results/team-layer");
 const PORT = 47822;
 
 // The Team layer on the real server: the pnpm-turbo fixture in a temp git repo (origin fixture/pnpm-turbo, so the
-// ids match the committed change sets), indexed with `gantry init`, a team-cache.db seeded from the fixture file, and
+// ids match the committed change sets), indexed with `codeplumb init`, a team-cache.db seeded from the fixture file, and
 // no team server anywhere. Motion is forced off. Needs `pnpm build` first.
 test.describe.configure({ mode: "serial" });
 test.use({
@@ -32,7 +32,7 @@ let cacheFile = "";
 test.beforeAll(async () => {
   test.setTimeout(120_000);
   if (!existsSync(cliJs)) throw new Error("plugin/dist/cli.js is missing: run `pnpm build` first");
-  tmp = mkdtempSync(join(tmpdir(), "gantry-team-e2e-"));
+  tmp = mkdtempSync(join(tmpdir(), "codeplumb-team-e2e-"));
   const repo = join(tmp, "pnpm-turbo");
   cpSync(join(repoRoot, "fixtures/pnpm-turbo"), repo, { recursive: true });
   const env: NodeJS.ProcessEnv = {
@@ -40,9 +40,9 @@ test.beforeAll(async () => {
     HOME: join(tmp, "home"),
     CLAUDE_PLUGIN_DATA: join(tmp, "data"),
     GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_AUTHOR_NAME: "Gantry Test",
+    GIT_AUTHOR_NAME: "Codeplumb Test",
     GIT_AUTHOR_EMAIL: "test@example.com",
-    GIT_COMMITTER_NAME: "Gantry Test",
+    GIT_COMMITTER_NAME: "Codeplumb Test",
     GIT_COMMITTER_EMAIL: "test@example.com",
   };
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, env, stdio: "ignore" });
@@ -70,7 +70,7 @@ test.beforeAll(async () => {
     server?.stderr?.on("data", (c: Buffer) => {
       err += c.toString();
     });
-    server?.on("exit", (code) => fail(new Error(`gantry map exited with ${code}: ${err}`)));
+    server?.on("exit", (code) => fail(new Error(`codeplumb map exited with ${code}: ${err}`)));
   });
 });
 
@@ -94,7 +94,7 @@ const toggle = (page: Page) => page.getByTestId("team-toggle");
 const map = (page: Page) => page.locator(".gc-sigma[data-ready=true]");
 const probe = (page: Page) =>
   map(page).evaluate((el) => {
-    el.dispatchEvent(new CustomEvent("gantry:probe"));
+    el.dispatchEvent(new CustomEvent("codeplumb:probe"));
     return JSON.parse((el as HTMLElement).dataset.probe ?? "{}") as {
       team: { id: string; count: number; owners: string[] }[];
       review: {
@@ -127,7 +127,7 @@ test("switching the layer on shows every open pull request, area markers with co
   await expect(page.getByTestId("team-entry")).toHaveCount(8);
   await expect(page.getByTestId("team-freshness")).toContainText(/Team data pulled .+ ago/);
   await expect(page.getByTestId("team-freshness").getByRole("button", { name: "Refresh" })).toBeVisible();
-  await expect(panel).toContainText("gantry team status --pull");
+  await expect(panel).toContainText("codeplumb team status --pull");
 
   // Four change sets by ana (two), sam and lee, and ana's two sessions (parseTimestamp), touch @acme/utils; ana's
   // feat/queries and the same two sessions (getPost, createPost) touch @acme/db; one by sam @acme/web.
@@ -252,7 +252,7 @@ test("without a cache there is no toggle and the map is as before", async ({ pag
   await expect(toggle(page)).toHaveCount(0);
   await shot(page, "no-cache");
   const res = await page.request.get(`${new URL(url).origin}/api/team/layer`, {
-    headers: { "x-gantry-token": new URL(url).searchParams.get("t") ?? "" },
+    headers: { "x-codeplumb-token": new URL(url).searchParams.get("t") ?? "" },
   });
   expect(await res.json()).toEqual({
     available: false,

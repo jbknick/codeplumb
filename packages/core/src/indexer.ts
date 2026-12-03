@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Adapter } from "./adapters/framework.js";
 import { type ExternalRepos, runAdapters } from "./adapters/index.js";
-import { type GantryConfig, loadConfig } from "./config/index.js";
+import { type CodeplumbConfig, loadConfig } from "./config/index.js";
 import { discoverFiles, isIndexable } from "./discover/index.js";
 import { hashSymbol } from "./hash/index.js";
 import { fileId as makeFileId, pathOfFileId, repoOfId } from "./ids.js";
@@ -17,7 +17,7 @@ import {
 } from "./lang/index.js";
 import { encodeParsed, LazyParsedMap, ParseCache } from "./parse/cache.js";
 import type { ParsedFile } from "./parse/index.js";
-import { ensureDataDir, type GantryPaths } from "./paths/index.js";
+import { type CodeplumbPaths, ensureDataDir } from "./paths/index.js";
 import { type LoadedRecipe, loadRecipe, recipeNotes } from "./recipe/load.js";
 import { isQueryFile } from "./recipe/query-files.js";
 import type { SpecifierClass } from "./resolve/index.js";
@@ -76,10 +76,10 @@ export interface IndexOptions {
   adapters?: readonly Adapter<unknown>[];
   /** Index the whole tree of only the repo `paths` names, not every repo of the workspace (a per-repo heal). */
   singleRepo?: boolean;
-  /** A recipe to use instead of the one the layer reads (`gantry recipe check --nodes` applies a file it was given). */
+  /** A recipe to use instead of the one the layer reads (`codeplumb recipe check --nodes` applies a file it was given). */
   recipe?: LoadedRecipe;
   /**
-   * A SCIP index of the repo `paths` names, as an absolute path (`gantry index --scip`). It wins over `precise.scip` of
+   * A SCIP index of the repo `paths` names, as an absolute path (`codeplumb index --scip`). It wins over `precise.scip` of
    * the config for this run. Other repos of the workspace read their own `precise.scip`, if any.
    */
   scip?: string;
@@ -234,7 +234,7 @@ function readJsonHash(root: string, rel: string): { hash: string; mtimeMs: numbe
  * symbols changed). `depends_on` edges are stored on a `files` row for each workspace
  * `package.json` (id `file:<dir>/package.json`) in the main layer, so effective views return them.
  */
-export async function indexRepo(paths: GantryPaths, opts: IndexOptions): Promise<IndexResult> {
+export async function indexRepo(paths: CodeplumbPaths, opts: IndexOptions): Promise<IndexResult> {
   const t0 = performance.now();
   const ownStore = !opts.store;
   if (ownStore) ensureDataDir(paths);
@@ -370,14 +370,14 @@ function externalOf(store: Store, known: Map<string, KnownRepo>, repo: string, l
 
 interface KnownRepo {
   root: string;
-  config: GantryConfig;
+  config: CodeplumbConfig;
   workspaces: WorkspaceRecord[];
   /** The repo-relative paths its own index pass keeps, found when first asked for. */
-  discovered(paths: GantryPaths): ReadonlySet<string>;
+  discovered(paths: CodeplumbPaths): ReadonlySet<string>;
 }
 
 /** The config and workspaces of every repo of the workspace (the repo the command runs in included). */
-function discoverRepos(paths: GantryPaths): Map<string, KnownRepo> {
+function discoverRepos(paths: CodeplumbPaths): Map<string, KnownRepo> {
   const repos = paths.workspace.repos.some((r) => r.name === paths.repo)
     ? paths.workspace.repos
     : [...paths.workspace.repos, { name: paths.repo, root: paths.root }];
@@ -401,7 +401,7 @@ function discoverRepos(paths: GantryPaths): Map<string, KnownRepo> {
   return known;
 }
 
-function siblingsOf(paths: GantryPaths, repo: string, known: Map<string, KnownRepo>): SiblingRepo[] {
+function siblingsOf(paths: CodeplumbPaths, repo: string, known: Map<string, KnownRepo>): SiblingRepo[] {
   return [...known]
     .filter(([name]) => name !== repo)
     .map(([name, k]) => ({
@@ -449,7 +449,7 @@ function mergeResults(parts: IndexResult[], ms: number): IndexResult {
 
 /** One repo of the workspace, indexed with its own root, git state, recipe and excludes. `paths.root` and `paths.repo` name it. */
 async function indexOneRepo(
-  paths: GantryPaths,
+  paths: CodeplumbPaths,
   opts: IndexOptions,
   store: Store,
   cache: ParseCache | undefined,
@@ -542,7 +542,7 @@ async function indexOneRepo(
   const scipFile = opts.scip ?? (config.precise?.scip ? path.resolve(root, config.precise.scip) : undefined);
   if (scipFile !== undefined) {
     if (!fs.existsSync(scipFile)) {
-      warnOnce(`gantry: SCIP index ${scipFile} not found; keeping inferred edges`);
+      warnOnce(`codeplumb: SCIP index ${scipFile} not found; keeping inferred edges`);
     } else {
       const byPath = new Map(present.map((e) => [e.path, e]));
       try {
@@ -996,7 +996,7 @@ function writeDependsOn(
 
 type Json = Record<string, unknown>;
 
-/** Sorted, timestamp-free snapshot of the effective graph (used by `gantry index --dump` and snapshot tests). */
+/** Sorted, timestamp-free snapshot of the effective graph (used by `codeplumb index --dump` and snapshot tests). */
 export function dumpGraph(store: Store): {
   repos: { name: string }[];
   workspaces: unknown[];

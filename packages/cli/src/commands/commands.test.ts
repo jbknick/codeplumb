@@ -17,7 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { openStore, resolvePaths, type Store } from "@gantry/core";
+import { openStore, resolvePaths, type Store } from "@codeplumb/core";
 import { build } from "tsup";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -44,8 +44,8 @@ const fixtures: MaterializedFixture[] = [];
 // Bundle the real CLI entry exactly like tsup.config.ts does (native deps external), so these tests
 // prove the bundled artifact works: schema DDL included, native modules resolvable.
 beforeAll(async () => {
-  bundleDir = mkdtempSync(join(tmpdir(), "gantry-cli-bundle-"));
-  dataDir = mkdtempSync(join(tmpdir(), "gantry-cli-data-"));
+  bundleDir = mkdtempSync(join(tmpdir(), "codeplumb-cli-bundle-"));
+  dataDir = mkdtempSync(join(tmpdir(), "codeplumb-cli-data-"));
   mkdirSync(join(bundleDir, ".claude-plugin"));
   copyFileSync(
     join(repoRoot, "plugin/.claude-plugin/plugin.json"),
@@ -67,7 +67,7 @@ beforeAll(async () => {
       "onnxruntime-node",
     ],
     esbuildOptions(o) {
-      o.alias = { "@gantry/core": join(repoRoot, "packages/core/src/index.ts") };
+      o.alias = { "@codeplumb/core": join(repoRoot, "packages/core/src/index.ts") };
     },
     silent: true,
     dts: false,
@@ -84,7 +84,7 @@ afterAll(async () => {
 
 /** The one stderr line a first `init` in a data dir without an index prints. */
 const FRESH_NOTE = (repoDir: string): string =>
-  `gantry: no index for this repository in ${resolvePaths(repoDir, { HOME: join(dataDir, "home"), CLAUDE_PLUGIN_DATA: dataDir }).dataDir}; building a fresh one\n`;
+  `codeplumb: no index for this repository in ${resolvePaths(repoDir, { HOME: join(dataDir, "home"), CLAUDE_PLUGIN_DATA: dataDir }).dataDir}; building a fresh one\n`;
 
 function run(cwd: string, args: string[], extraEnv: Record<string, string> = {}) {
   const r = spawnSync("node", [cli, ...args], {
@@ -107,21 +107,21 @@ const BIG_FN =
   "export function sumPositive(xs: number[]) {\n  let total = 0;\n  for (const x of xs) {\n    if (x > 0) {\n      total += x;\n    }\n  }\n  const avg = total / xs.length;\n  return { total, avg };\n}\n" +
   "export function sumNegative(xs: number[]) {\n  let total = 0;\n  for (const x of xs) {\n    if (x < 0) {\n      total -= x;\n    }\n  }\n  const avg = total / xs.length;\n  return { total, avg };\n}\n";
 
-describe("gantry init: one data directory", () => {
-  it("builds a fresh index in an empty plugin data dir, says so on stderr and leaves ~/.gantry/data untouched", async () => {
+describe("codeplumb init: one data directory", () => {
+  it("builds a fresh index in an empty plugin data dir, says so on stderr and leaves ~/.codeplumb/data untouched", async () => {
     const fx = await fixture("pnpm-turbo");
-    const home = mkdtempSync(join(tmpdir(), "gantry-onedir-home-"));
-    const plugin = mkdtempSync(join(tmpdir(), "gantry-onedir-plugin-"));
+    const home = mkdtempSync(join(tmpdir(), "codeplumb-onedir-home-"));
+    const plugin = mkdtempSync(join(tmpdir(), "codeplumb-onedir-plugin-"));
     try {
       const hash = resolvePaths(fx.dir, { HOME: home }).worktreeHash;
-      const legacyDb = join(home, ".gantry/data/repos", hash, "gantry.db");
+      const legacyDb = join(home, ".codeplumb/data/repos", hash, "codeplumb.db");
       expect(run(fx.dir, ["init"], { HOME: home, CLAUDE_PLUGIN_DATA: "" }).code).toBe(0);
       const sha = () => createHash("sha256").update(readFileSync(legacyDb)).digest("hex");
       const before = sha();
       const r = run(fx.dir, ["init"], { HOME: home, CLAUDE_PLUGIN_DATA: plugin });
       expect(r.code).toBe(0);
       expect(r.err).toContain(`no index for this repository in ${join(plugin, "repos", hash)}`);
-      expect(existsSync(join(plugin, "repos", hash, "gantry.db"))).toBe(true);
+      expect(existsSync(join(plugin, "repos", hash, "codeplumb.db"))).toBe(true);
       expect(sha()).toBe(before);
       expect(run(fx.dir, ["init"], { HOME: home, CLAUDE_PLUGIN_DATA: plugin }).err).toBe("");
     } finally {
@@ -131,7 +131,7 @@ describe("gantry init: one data directory", () => {
   });
 });
 
-describe("gantry init", () => {
+describe("codeplumb init", () => {
   it("indexes fixtures/pnpm-turbo, prints a summary and exits 0 without touching the repo", async () => {
     const fx = await fixture("pnpm-turbo");
     const r = run(fx.dir, ["init"]);
@@ -221,7 +221,7 @@ describe("gantry init", () => {
   });
 
   it("exits 2 outside a git repository", () => {
-    const dir = mkdtempSync(join(tmpdir(), "gantry-nogit-"));
+    const dir = mkdtempSync(join(tmpdir(), "codeplumb-nogit-"));
     try {
       const r = run(dir, ["init"]);
       expect(r.code).toBe(2);
@@ -236,10 +236,10 @@ describe("gantry init", () => {
 function openBundleDb(): Store {
   const repos = join(dataDir, "repos");
   const dbs = readdirSync(repos)
-    .map((d) => join(repos, d, "gantry.db"))
+    .map((d) => join(repos, d, "codeplumb.db"))
     .filter((d) => existsSync(d))
     .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs); // the repo indexed last comes first
-  if (!dbs[0]) throw new Error("no gantry.db written");
+  if (!dbs[0]) throw new Error("no codeplumb.db written");
   return openStore(dbs[0]);
 }
 
@@ -265,7 +265,7 @@ describe("bundled CLI: vector tables and embeddings", () => {
     }
   });
 
-  const modelDir = join(process.env.HOME ?? "", ".gantry", "models");
+  const modelDir = join(process.env.HOME ?? "", ".codeplumb", "models");
   const haveModel = existsSync(
     join(modelDir, "jinaai/jina-embeddings-v2-base-code/onnx/model_quantized.onnx"),
   );
@@ -276,7 +276,7 @@ describe("bundled CLI: vector tables and embeddings", () => {
     fx.git(["commit", "-m", "add embedme"]);
     // A model dir that does not exist: any attempt to load the model would print a warning on stderr.
     const t0 = Date.now();
-    const r = run(fx.dir, ["init"], { GANTRY_MODELS_DIR: join(dataDir, "no-models-here") });
+    const r = run(fx.dir, ["init"], { CODEPLUMB_MODELS_DIR: join(dataDir, "no-models-here") });
     const ms = Date.now() - t0;
     expect(r.err).toBe(FRESH_NOTE(fx.dir));
     expect(r.code).toBe(0);
@@ -302,13 +302,13 @@ describe("bundled CLI: vector tables and embeddings", () => {
     (db.db.prepare("SELECT count(*) AS n FROM vec_code").get() as { n: number }).n;
 
   it.skipIf(!haveModel)(
-    "gantry init --embed and gantry embed use the external transformers/onnxruntime packages and resume",
+    "codeplumb init --embed and codeplumb embed use the external transformers/onnxruntime packages and resume",
     async () => {
       const fx = await fixture("single-pkg");
       writeFileSync(join(fx.dir, "src/embedme.ts"), BIG_FN);
       fx.git(["add", "-A"]);
       fx.git(["commit", "-m", "add embedme"]);
-      const env = { GANTRY_MODELS_DIR: modelDir };
+      const env = { CODEPLUMB_MODELS_DIR: modelDir };
       expect(run(fx.dir, ["init"], env).code).toBe(0);
       let db = openBundleDb();
       const eligible = eligibleCode(db);
@@ -342,16 +342,16 @@ describe("bundled CLI: vector tables and embeddings", () => {
   );
 });
 
-describe("gantry index --scip", () => {
+describe("codeplumb index --scip", () => {
   it("gives byte-identical dumps into two fresh data dirs and prints what it read", async () => {
     const fx = await fixture("pnpm-turbo");
     // The fixture is copied now, so a copy of the index dated an hour ahead stands for one made after the checkout.
-    const scip = join(mkdtempSync(join(tmpdir(), "gantry-scip-index-")), "pnpm-turbo.scip");
+    const scip = join(mkdtempSync(join(tmpdir(), "codeplumb-scip-index-")), "pnpm-turbo.scip");
     copyFileSync(join(repoRoot, "fixtures/scip/pnpm-turbo.scip"), scip);
     const ahead = new Date(Date.now() + 3600 * 1000);
     utimesSync(scip, ahead, ahead);
     const dump = (flags: string[]) => {
-      const data = mkdtempSync(join(tmpdir(), "gantry-scip-data-"));
+      const data = mkdtempSync(join(tmpdir(), "codeplumb-scip-data-"));
       try {
         const r = run(fx.dir, ["index", "--dump", ...flags], { CLAUDE_PLUGIN_DATA: data });
         expect(r.code).toBe(0);
@@ -380,7 +380,7 @@ describe("gantry index --scip", () => {
   });
 });
 
-describe("gantry index --dump", () => {
+describe("codeplumb index --dump", () => {
   it.each(["single-pkg", "pnpm-turbo", "nx"] as const)(
     "%s dump equals the committed snapshot and is byte-identical across runs",
     async (name) => {
@@ -409,7 +409,7 @@ describe("gantry index --dump", () => {
       return dir;
     };
     const dump = (dir: string): string => {
-      const data = mkdtempSync(join(tmpdir(), "gantry-dump-data-"));
+      const data = mkdtempSync(join(tmpdir(), "codeplumb-dump-data-"));
       try {
         const r = run(dir, ["index", "--dump"], { CLAUDE_PLUGIN_DATA: data });
         expect(r.code).toBe(0);
@@ -418,7 +418,7 @@ describe("gantry index --dump", () => {
         rmSync(data, { recursive: true, force: true });
       }
     };
-    const base = mkdtempSync(join(tmpdir(), "gantry-clones-"));
+    const base = mkdtempSync(join(tmpdir(), "codeplumb-clones-"));
     try {
       const url = "https://github.com/example/pnpm-turbo.git";
       const a = clone(join(base, "x"), url);
@@ -445,7 +445,7 @@ describe("gantry index --dump", () => {
   });
 });
 
-describe("gantry heal", () => {
+describe("codeplumb heal", () => {
   it("reports an incremental heal after a commit and a no-op afterwards", async () => {
     const fx = await fixture("pnpm-turbo");
     expect(run(fx.dir, ["init"]).code).toBe(0);
@@ -460,7 +460,7 @@ describe("gantry heal", () => {
   });
 });
 
-describe("gantry review", () => {
+describe("codeplumb review", () => {
   it("on fixtures/deep-radius lists the reachable tier and matches the committed snapshot from two fresh data dirs", async () => {
     // The directory is named `repo`, as in `scripts/fixture-repo.ts deep-radius <tmp>/repo`, so the ids match the snapshot.
     const fx = await materializeFixture("deep-radius", { feature: true, dirName: "repo" });
@@ -637,7 +637,7 @@ describe("gantry review", () => {
     expect(run(fx.dir, ["review", "HEAD~1...HEAD", "--json"], env2).out).toBe(first.out);
   });
 
-  it("--open starts the explorer like gantry_open_view and opens the review view of the range", async () => {
+  it("--open starts the explorer like codeplumb_open_view and opens the review view of the range", async () => {
     const fx = await fixture("pnpm-turbo");
     const data = join(dataDir, "review-open");
     const bin = join(dataDir, "fake-open-bin");
@@ -667,7 +667,7 @@ describe("gantry review", () => {
       const token = u.searchParams.get("t") ?? "";
       const res = await fetch(
         `${u.origin}/api/view/review?filters=${encodeURIComponent(JSON.stringify({ range: "main...feature" }))}`,
-        { headers: { "x-gantry-token": token } },
+        { headers: { "x-codeplumb-token": token } },
       );
       expect(res.status).toBe(200);
       const body = (await res.json()) as { review: { changes: { id: string; kind: string }[] } };
@@ -699,12 +699,12 @@ describe("gantry review", () => {
     const r = run(fx.dir, ["review", "--pr", "7", "--json"], { PATH: `${bin}:${process.env.PATH ?? ""}` });
     expect(r.code).toBe(1);
     expect(r.err).toMatch(/gh pr view 7 failed \(not logged in\)/);
-    expect(r.err).toContain("gantry review <base>...<head>");
+    expect(r.err).toContain("codeplumb review <base>...<head>");
     expect(r.out).toBe("");
   });
 });
 
-describe("gantry search / node", () => {
+describe("codeplumb search / node", () => {
   it("search 'relative date' lists formatRelativeDate first, as a table and as JSON", async () => {
     const fx = await fixture("pnpm-turbo");
     const t = run(fx.dir, ["search", "relative date"]);
@@ -782,7 +782,7 @@ describe("gantry search / node", () => {
   it.each([["search", "x"], ["node", "x"], ["trace", "x"], ["usage"], ["config", "get", "precommit.mode"]])(
     "%s exits 2 outside a git repository",
     (...args) => {
-      const dir = mkdtempSync(join(tmpdir(), "gantry-nogit-"));
+      const dir = mkdtempSync(join(tmpdir(), "codeplumb-nogit-"));
       try {
         const r = run(dir, args);
         expect(r.code).toBe(2);
@@ -794,7 +794,7 @@ describe("gantry search / node", () => {
   );
 });
 
-describe("gantry trace", () => {
+describe("codeplumb trace", () => {
   it("traces a page down to its endpoints and tables, and a table up to its pages, as text and JSON", async () => {
     const fx = await fixture("adapters");
     const down = run(fx.dir, ["trace", "route:@demo/web:/posts/$postId", "--json"]);
@@ -825,7 +825,7 @@ describe("gantry trace", () => {
   });
 });
 
-describe("gantry usage", () => {
+describe("codeplumb usage", () => {
   it("prints an empty table and [] as JSON in M1", async () => {
     const fx = await fixture("single-pkg");
     const t = run(fx.dir, ["usage"]);
@@ -836,7 +836,7 @@ describe("gantry usage", () => {
   });
 });
 
-describe("gantry config", () => {
+describe("codeplumb config", () => {
   it("sets and gets a value, persisting it in the project config", async () => {
     const fx = await fixture("single-pkg");
     expect(run(fx.dir, ["config", "get", "precommit.mode"]).out).toBe("off\n");
@@ -878,7 +878,7 @@ describe("gantry config", () => {
   });
 });
 
-describe("gantry backlog", () => {
+describe("codeplumb backlog", () => {
   it("prints counts by status and priority, as text and as JSON, without writing to the repo", async () => {
     const fx = await fixture("pnpm-turbo");
     expect(run(fx.dir, ["init"]).code).toBe(0);
@@ -917,7 +917,7 @@ describe("gantry backlog", () => {
     );
     const text = run(fx.dir, ["backlog"]);
     expect(text.code).toBe(0);
-    expect(text.out).toContain(`No Gantry index for this repository in ${c.data_dir}`);
+    expect(text.out).toContain(`No Codeplumb index for this repository in ${c.data_dir}`);
     // Neither backlog, usage nor heal creates the data dir of a repository that has no index (#147).
     expect(run(fx.dir, ["usage", "--json"]).out.trim()).toBe("[]");
     const h = run(fx.dir, ["heal"]);
@@ -943,7 +943,7 @@ describe("gantry backlog", () => {
     expect(run(fx.dir, ["init"]).code).toBe(0);
     const dir = JSON.parse(run(fx.dir, ["backlog", "--json"]).out).data_dir as string;
     const MARK = "zqxmarkerzq";
-    const db = openStore(join(dir, "gantry.db"));
+    const db = openStore(join(dir, "codeplumb.db"));
     let keys: string[];
     try {
       keys = (
@@ -986,7 +986,7 @@ describe("gantry backlog", () => {
     const before = JSON.parse(run(fx.dir, ["backlog", "--json"]).out);
     expect(before.fallback).toBe(0);
     expect(run(fx.dir, ["backlog"]).out).not.toContain("Fallback descriptions");
-    const db = openStore(join(before.data_dir as string, "gantry.db"));
+    const db = openStore(join(before.data_dir as string, "codeplumb.db"));
     try {
       db.db
         .prepare(
@@ -1002,7 +1002,7 @@ describe("gantry backlog", () => {
   });
 });
 
-describe("gantry recipe check and the recipe on index", () => {
+describe("codeplumb recipe check and the recipe on index", () => {
   const commit = (fx: MaterializedFixture, msg: string) => {
     fx.git(["add", "-A", "-f"]);
     fx.git(["commit", "-q", "-m", msg]);
@@ -1025,7 +1025,7 @@ describe("gantry recipe check and the recipe on index", () => {
 
   it("a rule that fails its schema is one error naming it, exit 1; the rest of the recipe still runs", async () => {
     const fx = await fixture("adapters");
-    const file = join(fx.dir, ".gantry/recipe.json");
+    const file = join(fx.dir, ".codeplumb/recipe.json");
     const recipe = JSON.parse(readFileSync(file, "utf8"));
     recipe.rules.find((x: { id: string }) => x.id === "hono-mount").rule = { pattern: 42 };
     writeFileSync(file, JSON.stringify(recipe, null, 2));
@@ -1038,13 +1038,13 @@ describe("gantry recipe check and the recipe on index", () => {
     commit(fx, "broken rule");
     const idx = run(fx.dir, ["index", "--dump"]);
     expect(idx.code).toBe(0);
-    expect(idx.err).toContain("Gantry: recipe rule hono-mount skipped:");
+    expect(idx.err).toContain("Codeplumb: recipe rule hono-mount skipped:");
     expect(endpoints(idx.out)).toBeGreaterThan(0);
   });
 
   it("a rule whose example does not match is reported and exits 1; zero matches is only a warning", async () => {
     const fx = await fixture("adapters");
-    const file = join(fx.dir, ".gantry/recipe.json");
+    const file = join(fx.dir, ".codeplumb/recipe.json");
     const recipe = JSON.parse(readFileSync(file, "utf8"));
     const rule = recipe.rules.find((x: { id: string }) => x.id === "hono-app");
     rule.examples.match.push("const nothing = 1;");
@@ -1090,17 +1090,17 @@ describe("gantry recipe check and the recipe on index", () => {
 
   it("an extra path argument gets a usage hint, not a bare 'too many arguments' (#367)", async () => {
     const fx = await fixture("adapters");
-    const r = run(fx.dir, ["recipe", "check", ".gantry/recipe.json", "."]);
+    const r = run(fx.dir, ["recipe", "check", ".codeplumb/recipe.json", "."]);
     expect(r.code).toBe(1);
     expect(r.err).not.toContain("too many arguments");
     expect(r.err).toContain('unexpected extra argument "."');
-    expect(r.err).toContain("gantry recipe check [<file>]");
+    expect(r.err).toContain("codeplumb recipe check [<file>]");
     expect(r.err).toContain("current directory");
   });
 
   it("index prints no recipe line at all when there is no recipe, and exits 0", async () => {
     const fx = await fixture("adapters");
-    fx.git(["rm", "-q", "-r", ".gantry"]);
+    fx.git(["rm", "-q", "-r", ".codeplumb"]);
     fx.git(["commit", "-q", "-m", "norecipe"]);
     const r = run(fx.dir, ["index", "--dump"]);
     expect(r.code).toBe(0);

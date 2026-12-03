@@ -1,7 +1,7 @@
 import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { indexRepo, resolvePaths } from "@gantry/core";
+import { indexRepo, resolvePaths } from "@codeplumb/core";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { postToolUse } from "./postToolUse.js";
 
@@ -40,10 +40,10 @@ describe("PostToolUse with a recipe regex that backtracks catastrophically", () 
       "package.json": JSON.stringify({ name: "app", private: true }),
       "src/a.ts": "export const a = 1;\n",
       "db/big.schema": `${"a".repeat(100_000)}!\n`,
-      ".gantry/recipe.json": JSON.stringify(recipe),
+      ".codeplumb/recipe.json": JSON.stringify(recipe),
     });
     cleanups.push(() => fx.cleanup());
-    const data = mkdtempSync(join(tmpdir(), "gantry-hook-regex-"));
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-hook-regex-"));
     cleanups.push(() => rmSync(data, { recursive: true, force: true }));
     const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
     const lines: string[] = [];
@@ -65,7 +65,7 @@ describe("PostToolUse with a recipe regex that backtracks catastrophically", () 
     expect(out).toBeUndefined();
     expect(ms).toBeLessThan(1500);
     expect(lines.filter((l) => l.includes("recipe rule bad skipped"))).toEqual([
-      "Gantry: recipe rule bad skipped: regex exceeded 100 ms\n",
+      "Codeplumb: recipe rule bad skipped: regex exceeded 100 ms\n",
     ]);
   });
 });

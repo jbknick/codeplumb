@@ -8,7 +8,7 @@ import {
   resetStaleStore,
   resolvePaths,
   type Store,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import type { Command } from "commander";
 import { EXIT_ERROR, EXIT_OK, fail, writeStdout } from "./shared.js";
 
@@ -36,7 +36,7 @@ export interface RunEmbedOptions {
 /**
  * Runs `embedPending` with a throttled progress line on stderr and a SIGINT handler that stops after the
  * batch in flight (every batch is committed, so the store is consistent and the next run resumes). Shared by
- * `gantry embed` and `gantry init --embed`.
+ * `codeplumb embed` and `codeplumb init --embed`.
  */
 export async function runEmbed(
   store: Store,
@@ -46,7 +46,7 @@ export async function runEmbed(
   const ac = new AbortController();
   const onSigint = () => {
     if (ac.signal.aborted) process.exit(EXIT_INTERRUPTED);
-    process.stderr.write("gantry: stopping after the current batch (Ctrl-C again to quit now)...\n");
+    process.stderr.write("codeplumb: stopping after the current batch (Ctrl-C again to quit now)...\n");
     ac.abort();
   };
   process.on("SIGINT", onSigint);
@@ -77,9 +77,10 @@ export function summaryOf(r: EmbedPendingResult & { interrupted?: boolean }): st
     `  remaining:      ${nf.format(r.remainingCode)} code, ${nf.format(r.remainingDescriptions)} descriptions`,
     `  below the floor: ${nf.format(r.belowFloor)} functions with fewer than 3 statements (code not embedded)`,
   ];
-  if (r.stoppedBy === "limit") lines.push("  stopped at --limit; run `gantry embed` again to continue");
-  if (r.stoppedBy === "budget") lines.push("  stopped at --budget-ms; run `gantry embed` again to continue");
-  if (r.stoppedBy === "aborted") lines.push("  interrupted; run `gantry embed` again to continue");
+  if (r.stoppedBy === "limit") lines.push("  stopped at --limit; run `codeplumb embed` again to continue");
+  if (r.stoppedBy === "budget")
+    lines.push("  stopped at --budget-ms; run `codeplumb embed` again to continue");
+  if (r.stoppedBy === "aborted") lines.push("  interrupted; run `codeplumb embed` again to continue");
   if (r.stoppedBy === "unavailable")
     lines.push("  nothing stored: sqlite-vec or the embedding model is unavailable");
   return lines;

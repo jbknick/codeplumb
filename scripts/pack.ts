@@ -1,7 +1,7 @@
-// Release tarballs (issue #281). `packRelease` writes dist/gantry-<version>.tgz and its .sha256 file, byte-identical on
+// Release tarballs (issue #281). `packRelease` writes dist/codeplumb-<version>.tgz and its .sha256 file, byte-identical on
 // every run for the same commit: entries sorted by path, fixed modes, uid/gid 0, mtime = the tagged commit's committer
 // time, gzip header without mtime or file name. ustar and gzip are written with node:zlib only; no network, no npm.
-// `packProtocol` writes dist/gantry-protocol-<version>.tgz and its .sha256 file beside it: the `@gantry/protocol` package
+// `packProtocol` writes dist/codeplumb-protocol-<version>.tgz and its .sha256 file beside it: the `@codeplumb/protocol` package
 // as `npm pack` lays it out (top directory `package/`), by the same writer, for any consumer that pins the protocol by
 // URL and checksum. `pnpm release:pack` runs both for the current version; scripts/version.ts calls them from `release()`.
 import { execFileSync } from "node:child_process";
@@ -22,10 +22,10 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
 
-/** Entries of plugin/ that ship, placed directly under the top directory (gantry/bin/gantry, gantry/dist/cli.js). */
+/** Entries of plugin/ that ship, placed directly under the top directory (codeplumb/bin/codeplumb, codeplumb/dist/cli.js). */
 const PLUGIN_ENTRIES = ["bin", "dist", "agents", "skills", "hooks", ".claude-plugin", ".mcp.json"];
-const TOP = "gantry";
-const EXECUTABLE = `${TOP}/bin/gantry`;
+const TOP = "codeplumb";
+const EXECUTABLE = `${TOP}/bin/codeplumb`;
 const SKIPPED = new Set(["node_modules", ".DS_Store"]);
 
 export interface PackResult {
@@ -168,10 +168,10 @@ function finish(root: string, entries: Entry[], mtime: number, name: string): Pa
   return { tarball, sha256File, sha256 };
 }
 
-/** Build dist/gantry-<version>.tgz and dist/gantry-<version>.tgz.sha256 from `root`. Needs plugin/dist built. */
+/** Build dist/codeplumb-<version>.tgz and dist/codeplumb-<version>.tgz.sha256 from `root`. Needs plugin/dist built. */
 export function packRelease(root: string, version: string): PackResult {
   const entries = collect(root, version);
-  return finish(root, entries, commitTime(root, version), `gantry-${version}.tgz`);
+  return finish(root, entries, commitTime(root, version), `codeplumb-${version}.tgz`);
 }
 
 const PROTOCOL = "packages/protocol";
@@ -247,7 +247,7 @@ function protocolEntries(root: string, version: string, dist: string): Entry[] {
 }
 
 /**
- * Build dist/gantry-protocol-<version>.tgz and its .sha256 file from packages/protocol, compiled fresh from its
+ * Build dist/codeplumb-protocol-<version>.tgz and its .sha256 file from packages/protocol, compiled fresh from its
  * tsconfig.build.json into an empty directory (`build` is replaceable for tests): package.json (with
  * `version` set), LICENSE, the non-test files of dist/ and the example payloads, files only, mtime as for the CLI tarball.
  */
@@ -256,10 +256,10 @@ export function packProtocol(
   version: string,
   build: (root: string, outDir: string) => string = buildProtocol,
 ): PackResult {
-  const scratch = mkdtempSync(join(tmpdir(), "gantry-protocol-build-"));
+  const scratch = mkdtempSync(join(tmpdir(), "codeplumb-protocol-build-"));
   try {
     const entries = protocolEntries(root, version, build(root, join(scratch, "dist")));
-    return finish(root, entries, commitTime(root, version), `gantry-protocol-${version}.tgz`);
+    return finish(root, entries, commitTime(root, version), `codeplumb-protocol-${version}.tgz`);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

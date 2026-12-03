@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { indexRepo, loadConfigForDb, openStore, resolvePaths, type Store } from "@gantry/core";
+import { indexRepo, loadConfigForDb, openStore, resolvePaths, type Store } from "@codeplumb/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { handleApi } from "../api.js";
 
@@ -30,7 +30,7 @@ async function setup(withApiSrc = false) {
     mr.git("api", ["add", "-A", "-f"]);
     mr.git("api", ["commit", "-q", "-m", "extra"]);
   }
-  const data = mkdtempSync(join(tmpdir(), "gantry-map-mr-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-map-mr-"));
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
   const paths = resolvePaths(mr.repos.web, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });

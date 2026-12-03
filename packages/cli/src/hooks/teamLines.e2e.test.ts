@@ -19,7 +19,7 @@ import {
   saveProjectConfig,
   seedTeamCache,
   teamCachePath,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { build } from "tsup";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -69,7 +69,7 @@ let netLog: string;
 
 // The real CLI entry, built from source into a temp folder (as the other command tests do), so it is never stale.
 beforeAll(async () => {
-  bundleDir = mkdtempSync(join(tmpdir(), "gantry-team-lines-bundle-"));
+  bundleDir = mkdtempSync(join(tmpdir(), "codeplumb-team-lines-bundle-"));
   mkdirSync(join(bundleDir, ".claude-plugin"));
   copyFileSync(
     join(repoRoot, "plugin/.claude-plugin/plugin.json"),
@@ -92,8 +92,8 @@ beforeAll(async () => {
     ],
     esbuildOptions(o) {
       o.alias = {
-        "@gantry/core": join(repoRoot, "packages/core/src/index.ts"),
-        "@gantry/protocol": join(repoRoot, "packages/protocol/src/index.ts"),
+        "@codeplumb/core": join(repoRoot, "packages/core/src/index.ts"),
+        "@codeplumb/protocol": join(repoRoot, "packages/protocol/src/index.ts"),
       };
     },
     silent: true,
@@ -105,7 +105,7 @@ beforeAll(async () => {
 afterAll(() => rmSync(bundleDir, { recursive: true, force: true }));
 
 beforeEach(async () => {
-  work = mkdtempSync(join(tmpdir(), "gantry-team-lines-e2e-"));
+  work = mkdtempSync(join(tmpdir(), "codeplumb-team-lines-e2e-"));
   netLog = join(work, "net.log");
   const preload = join(work, "no-network.mjs");
   writeFileSync(preload, PRELOAD);
@@ -192,9 +192,9 @@ describe("the team line in the built Stop hook, with the network off", () => {
     expect((await turn()).note).toBe(NO_TEAM);
   });
 
-  it("with team.hook.lines set to false by `gantry config set`, the note is the one with no team line", async () => {
+  it("with team.hook.lines set to false by `codeplumb config set`, the note is the one with no team line", async () => {
     const paths = resolvePaths(fx.dir, env);
-    saveProjectConfig(paths, { team: { server: "https://gantry.example.com", org: "acme" } });
+    saveProjectConfig(paths, { team: { server: "https://codeplumb.example.com", org: "acme" } });
     const set = spawnSync("node", [cli, "config", "set", "team.hook.lines", "false"], {
       cwd: fx.dir,
       env,

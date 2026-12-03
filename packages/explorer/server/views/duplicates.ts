@@ -10,7 +10,7 @@ import {
   type Tier,
   vecAvailable,
   type WorkspaceRecord,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import type { ApiContext, GraphEdge, GraphNode, ViewModule, ViewParams, ViewResult } from "../types.js";
 import { adviceFor, type MemberAdvice } from "./dupAdvice.js";
 import { shortWorkspaceLabels } from "./labels.js";
@@ -245,14 +245,14 @@ function skippedTiers(store: Store, wanted: ReadonlySet<Tier>): DupSkipInfo[] {
     out.push({
       tier: "code_vector",
       reason: "not_embedded",
-      message: "Run gantry embed to also find renamed copies.",
+      message: "Run codeplumb embed to also find renamed copies.",
     });
   }
   if (wanted.has("semantic") && storedKeys(store, "vec_descriptions").size === 0) {
     out.push({
       tier: "semantic",
       reason: "no_description",
-      message: "Run gantry embed to also find code that does the same thing in different words.",
+      message: "Run codeplumb embed to also find code that does the same thing in different words.",
     });
   }
   return out;

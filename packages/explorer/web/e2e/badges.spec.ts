@@ -11,7 +11,7 @@ const cliJs = join(repoRoot, "plugin/dist/cli.js");
 const shots = join(repoRoot, "docs/milestones/screenshots");
 
 // M2 badges (dup / undescribed / misleading) on the maps, against the REAL server: the pnpm-turbo fixture is copied into a temp git repo,
-// indexed with `gantry init`, and served by `gantry map --no-open`. Needs `pnpm build` first (pnpm e2e does it).
+// indexed with `codeplumb init`, and served by `codeplumb map --no-open`. Needs `pnpm build` first (pnpm e2e does it).
 test.describe.configure({ mode: "serial" });
 // Headless Chromium has no GPU; software GL (SwiftShader) gives the 3D map a WebGL context.
 test.use({
@@ -37,7 +37,7 @@ let url = "";
 test.beforeAll(async () => {
   test.setTimeout(120_000);
   if (!existsSync(cliJs)) throw new Error("plugin/dist/cli.js is missing: run `pnpm build` first");
-  tmp = mkdtempSync(join(tmpdir(), "gantry-e2e-"));
+  tmp = mkdtempSync(join(tmpdir(), "codeplumb-e2e-"));
   const repo = join(tmp, "pnpm-turbo");
   cpSync(join(repoRoot, "fixtures/pnpm-turbo"), repo, { recursive: true });
   const env: NodeJS.ProcessEnv = {
@@ -45,9 +45,9 @@ test.beforeAll(async () => {
     HOME: join(tmp, "home"),
     CLAUDE_PLUGIN_DATA: join(tmp, "data"),
     GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_AUTHOR_NAME: "Gantry Test",
+    GIT_AUTHOR_NAME: "Codeplumb Test",
     GIT_AUTHOR_EMAIL: "test@example.com",
-    GIT_COMMITTER_NAME: "Gantry Test",
+    GIT_COMMITTER_NAME: "Codeplumb Test",
     GIT_COMMITTER_EMAIL: "test@example.com",
   };
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, env, stdio: "ignore" });
@@ -68,7 +68,7 @@ test.beforeAll(async () => {
     server?.stderr?.on("data", (c: Buffer) => {
       err += c.toString();
     });
-    server?.on("exit", (code) => fail(new Error(`gantry map exited with ${code}: ${err}`)));
+    server?.on("exit", (code) => fail(new Error(`codeplumb map exited with ${code}: ${err}`)));
   });
 });
 
@@ -87,7 +87,7 @@ test("project map draws M2 badges on function tiles, with a legend and tooltips"
   const probe = async () =>
     JSON.parse(
       await canvas.locator(".gc-sigma").evaluate((el) => {
-        el.dispatchEvent(new CustomEvent("gantry:probe"));
+        el.dispatchEvent(new CustomEvent("codeplumb:probe"));
         return (el as HTMLElement).dataset.probe ?? "{}";
       }),
     ) as { badged?: { id: string; badges: string[] }[] };
@@ -111,7 +111,7 @@ test("project map draws M2 badges on function tiles, with a legend and tooltips"
 const probeOf = async (canvas: Locator) =>
   JSON.parse(
     await canvas.evaluate((el) => {
-      el.dispatchEvent(new CustomEvent("gantry:probe"));
+      el.dispatchEvent(new CustomEvent("codeplumb:probe"));
       return (el as HTMLElement).dataset.probe ?? "{}";
     }),
   ) as { rects: { id: string; type: string; badges?: string[] }[] };

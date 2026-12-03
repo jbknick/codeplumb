@@ -4,8 +4,8 @@ Thanks for wanting to help. The project is at an early stage and its contracts s
 
 ## Before you start
 
-- Ask questions and float ideas in [Discussions](https://github.com/jbknick/architecture-visualization-cc-plugin/discussions).
-- Report bugs and concrete feature requests in [Issues](https://github.com/jbknick/architecture-visualization-cc-plugin/issues/new/choose), using the templates.
+- Ask questions and float ideas in [Discussions](https://github.com/jbknick/codeplumb/discussions).
+- Report bugs and concrete feature requests in [Issues](https://github.com/jbknick/codeplumb/issues/new/choose), using the templates.
 - For anything larger than a small fix, comment on the issue (or open one) first so we can agree on the approach before you write code. Issues labeled `good first issue` or `help wanted` are good places to start.
 - Report security problems privately as described in [`SECURITY.md`](SECURITY.md), not in a public issue.
 
@@ -18,12 +18,12 @@ If you joined through a guided program, follow the program's steps alongside thi
 You need Node 26 (see `.nvmrc`) and pnpm 10.31.0. The pnpm version is pinned in `package.json`, and `corepack enable` picks it up.
 
 ```sh
-git clone https://github.com/<you>/architecture-visualization-cc-plugin.git
-cd architecture-visualization-cc-plugin
+git clone https://github.com/<you>/codeplumb.git
+cd codeplumb
 pnpm install
 pnpm build    # writes plugin/dist/ (CLI, MCP server, explorer)
 pnpm check    # biome + tsc + vitest
-pnpm build && pnpm --filter @gantry/explorer e2e    # only for explorer changes: the browser tests
+pnpm build && pnpm --filter @codeplumb/explorer e2e    # only for explorer changes: the browser tests
 ```
 
 To try the plugin in Claude Code from your clone, follow [`docs/INSTALL.md`](docs/INSTALL.md). The explorer has its own notes, including how to run it against the mock API, in [`packages/explorer/web/README.md`](packages/explorer/web/README.md).
@@ -33,11 +33,11 @@ To try the plugin in Claude Code from your clone, follow [`docs/INSTALL.md`](doc
 These come from [`CLAUDE.md`](CLAUDE.md), which the coding agents that work on this repo also follow.
 
 1. Follow the spec. [`docs/SPEC.md`](docs/SPEC.md) defines the contracts. If an issue conflicts with it, follow the spec and say so in the PR. To change a contract, edit the spec in the same PR and say so.
-2. Run `pnpm check` before you open or update a PR, and make sure it passes. There is no CI service to run it for you. If the PR touches `packages/explorer` or the mock data it serves, also run `pnpm build && pnpm --filter @gantry/explorer e2e` and make sure it reports 0 failed. `pnpm check` does not run the e2e suite and there is no CI service, so a red e2e test is only noticed if the PR author runs it. Paste the summary line in the PR. Playwright rewrites some tracked images under `docs/milestones/screenshots/`; revert the ones you did not mean to change. `pnpm fmt` applies Biome fixes. Several checkouts or worktrees may run `pnpm check` at the same time, and files that git ignores do not fail it.
+2. Run `pnpm check` before you open or update a PR, and make sure it passes. There is no CI service to run it for you. If the PR touches `packages/explorer` or the mock data it serves, also run `pnpm build && pnpm --filter @codeplumb/explorer e2e` and make sure it reports 0 failed. `pnpm check` does not run the e2e suite and there is no CI service, so a red e2e test is only noticed if the PR author runs it. Paste the summary line in the PR. Playwright rewrites some tracked images under `docs/milestones/screenshots/`; revert the ones you did not mean to change. `pnpm fmt` applies Biome fixes. Several checkouts or worktrees may run `pnpm check` at the same time, and files that git ignores do not fail it.
 3. Keep private code and data out. This repo is public, so never commit code, descriptions, graph dumps or screenshots from a private repository. Tests and screenshots use `fixtures/` and the explorer mock's synthetic scenarios only. Private eval data goes in the git-ignored `evals/private/`.
 4. Add only dependencies listed in section 2 of the spec. If you need another one, propose it in the issue first.
-5. Keep each PR to one issue and put `Closes #<n>` in the description. A branch name like `gantry/<issue-number>-<slug>` is welcome but not required on forks.
-6. Update `README.md` in the same PR when you change user-visible behavior, commands or views. The Commands table, Status table and Quick start must match `main`. If a view's look changed, run `pnpm build && pnpm readme:media` and commit the changed files under `docs/readme/`. That needs Chromium for Playwright: `pnpm --filter @gantry/explorer exec playwright install chromium`.
+5. Keep each PR to one issue and put `Closes #<n>` in the description. A branch name like `codeplumb/<issue-number>-<slug>` is welcome but not required on forks.
+6. Update `README.md` in the same PR when you change user-visible behavior, commands or views. The Commands table, Status table and Quick start must match `main`. If a view's look changed, run `pnpm build && pnpm readme:media` and commit the changed files under `docs/readme/`. That needs Chromium for Playwright: `pnpm --filter @codeplumb/explorer exec playwright install chromium`.
 
 ## Releases
 
@@ -47,11 +47,11 @@ The root `package.json` holds the version. `plugin/.claude-plugin/plugin.json` a
 pnpm release <patch|minor|major|x.y.z>   # clean tree required
 ```
 
-It bumps every version file, adds a dated section to `CHANGELOG.md` from the commit subjects since the last `v*` tag, commits `Release v<version>` and tags `v<version>`. It then runs `pnpm build` and packs `dist/gantry-<version>.tgz` and `dist/gantry-<version>.tgz.sha256` (`pnpm release:pack` runs only that step for the current version). It never pushes or uploads, so review the commit, then push the branch and the tag and create the GitHub release yourself:
+It bumps every version file, adds a dated section to `CHANGELOG.md` from the commit subjects since the last `v*` tag, commits `Release v<version>` and tags `v<version>`. It then runs `pnpm build` and packs `dist/codeplumb-<version>.tgz` and `dist/codeplumb-<version>.tgz.sha256` (`pnpm release:pack` runs only that step for the current version). It never pushes or uploads, so review the commit, then push the branch and the tag and create the GitHub release yourself:
 
 ```sh
 git push && git push origin v<version>
-gh release create v<version> dist/gantry-<version>.tgz dist/gantry-<version>.tgz.sha256 --notes-from-tag
+gh release create v<version> dist/codeplumb-<version>.tgz dist/codeplumb-<version>.tgz.sha256 --notes-from-tag
 ```
 
 Do not bump versions in ordinary PRs.

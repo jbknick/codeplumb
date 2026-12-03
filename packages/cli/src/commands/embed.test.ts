@@ -9,8 +9,8 @@ const spies = vi.hoisted(() => ({
   embedPending: vi.fn(),
   getEmbedder: vi.fn(),
 }));
-vi.mock("@gantry/core", async (orig) => {
-  const m = await orig<typeof import("@gantry/core")>();
+vi.mock("@codeplumb/core", async (orig) => {
+  const m = await orig<typeof import("@codeplumb/core")>();
   return { ...m, embedPending: spies.embedPending, getEmbedder: spies.getEmbedder };
 });
 
@@ -45,7 +45,7 @@ beforeEach(async () => {
   spies.embedPending.mockReset().mockResolvedValue(result);
   spies.getEmbedder.mockReset();
   fx = await materializeFixture("single-pkg");
-  data = mkdtempSync(join(tmpdir(), "gantry-embed-cli-"));
+  data = mkdtempSync(join(tmpdir(), "codeplumb-embed-cli-"));
   process.env.CLAUDE_PLUGIN_DATA = data;
   process.chdir(fx.dir);
   vi.spyOn(process.stdout, "write").mockImplementation(() => true);
@@ -66,10 +66,10 @@ async function run(args: string[]): Promise<void> {
   const program = new Command().exitOverride();
   registerInit(program);
   registerEmbed(program);
-  await program.parseAsync(["node", "gantry", ...args]);
+  await program.parseAsync(["node", "codeplumb", ...args]);
 }
 
-describe("gantry init and embedding", () => {
+describe("codeplumb init and embedding", () => {
   it("init does not load the model or embed anything", async () => {
     await run(["init"]);
     expect(spies.embedPending).not.toHaveBeenCalled();

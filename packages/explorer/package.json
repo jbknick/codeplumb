@@ -1,5 +1,5 @@
 {
-  "name": "@gantry/explorer",
+  "name": "@codeplumb/explorer",
   "version": "0.7.0",
   "private": true,
   "type": "module",
@@ -21,7 +21,7 @@
   "dependencies": {
     "3d-force-graph": "^1.80.2",
     "@base-ui/react": "^1.9.0",
-    "@gantry/core": "workspace:*",
+    "@codeplumb/core": "workspace:*",
     "@hugeicons/core-free-icons": "^4.4.0",
     "@hugeicons/react": "^1.1.10",
     "@tailwindcss/vite": "^4.3.5",
@@ -39,7 +39,7 @@
     "three-spritetext": "^1.10.0"
   },
   "devDependencies": {
-    "@gantry/protocol": "workspace:*",
+    "@codeplumb/protocol": "workspace:*",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.0",

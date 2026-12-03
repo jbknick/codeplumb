@@ -20,7 +20,7 @@ let data: string;
 beforeAll(async () => {
   const fx = await materializeFixture("pnpm-turbo");
   cleanup = fx.cleanup;
-  data = mkdtempSync(join(tmpdir(), "gantry-select-"));
+  data = mkdtempSync(join(tmpdir(), "codeplumb-select-"));
   const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   mkdirSync(paths.dataDir, { recursive: true });
   await indexRepo(paths, { layer: "main" });

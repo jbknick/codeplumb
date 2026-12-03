@@ -5,11 +5,11 @@ import {
   branchTip,
   buildChangeSet,
   buildMainSnapshotOfHead,
+  CodeplumbError,
+  type CodeplumbPaths,
   type DryRunPayload,
   defaultBranch,
   ensureDataDir,
-  GantryError,
-  type GantryPaths,
   loadConfig,
   mergeBase,
   openStore,
@@ -23,7 +23,7 @@ import {
   changeSetRecords as teamChangeSetRecords,
   teamClient,
   uploadDescriptions,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import {
   assertNoSource,
   CloseRequestSchema,
@@ -43,11 +43,11 @@ import {
   UploadRefused,
   type UploadStart,
   UploadStartSchema,
-} from "@gantry/protocol";
+} from "@codeplumb/protocol";
 import type { Command } from "commander";
 import { EXIT_ERROR, EXIT_OK, fail, resolveCliPaths, writeStdout } from "./shared.js";
 
-// `gantry upload` is the only command that sends an index to a team server. It sends what the payload builders
+// `codeplumb upload` is the only command that sends an index to a team server. It sends what the payload builders
 // return (`core/src/team/upload.ts`), cut into parts and serialized by the two functions below, and nothing else.
 // No hook imports this file (a test checks), so no hook ever waits on the network.
 
@@ -154,7 +154,7 @@ function guardUpload(records: readonly PartRecord[], sha?: string): UploadStart 
 
 /** Everything the command needs from outside, so a test runs it against the fake server with no process. */
 export interface UploadContext {
-  paths: GantryPaths;
+  paths: CodeplumbPaths;
   env: NodeJS.ProcessEnv;
   out(text: string): void;
   err(text: string): void;
@@ -236,14 +236,14 @@ function branchArgs(
   try {
     base = defaultBranch(root, opts.baseBranch === "" ? undefined : opts.baseBranch);
   } catch (err) {
-    if (err instanceof GantryError && err.code === "no_default_branch") return err.message;
+    if (err instanceof CodeplumbError && err.code === "no_default_branch") return err.message;
     throw err;
   }
   if (name === base) return "the default branch uploads as the snapshot";
   const actor = pick(undefined, ctx.env, "GITHUB_ACTOR");
   const owner =
     actor ?? (credentialServer === undefined ? undefined : readCredential(credentialServer, ctx.env)?.user);
-  if (owner === undefined || owner === "") return "no owner: run gantry team login or set GITHUB_ACTOR";
+  if (owner === undefined || owner === "") return "no owner: run codeplumb team login or set GITHUB_ACTOR";
   const tip = branchTip(root, name);
   if (tip === undefined) return `unknown branch ${name}: it is neither a local branch nor origin/${name}`;
   if (mergeBase(root, base, tip) === null) {
@@ -313,18 +313,18 @@ export function readCollisionsFile(file: string, changeSetId: string): UploadCol
 
 const seconds = (ms: number): number => Math.round(ms / 100) / 10;
 
-/** The line a failed request prints; it names the `GantryError` code and never holds the token. */
-function describeFailure(err: GantryError): string {
+/** The line a failed request prints; it names the `CodeplumbError` code and never holds the token. */
+function describeFailure(err: CodeplumbError): string {
   if (err.answer?.error === "budget") return "Daily upload budget used; try again later.";
   if (err.code === "team_unauthorized") {
-    return "team_unauthorized: The server did not accept the token. Run gantry team login.";
+    return "team_unauthorized: The server did not accept the token. Run codeplumb team login.";
   }
   return `${err.code}: ${err.message}`;
 }
 
 /** A part answered 5xx, or not at all, is sent again; everything else the server said is final. */
 function retriable(err: unknown): boolean {
-  if (!(err instanceof GantryError)) return false;
+  if (!(err instanceof CodeplumbError)) return false;
   return (
     err.code === "team_unreachable" || (err.code === "team_rejected" && (err.answer?.status ?? 0) >= 500)
   );
@@ -364,9 +364,9 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
   if (!branchMode && opts.close === true && (pr === undefined || (opts.head ?? "") === "")) {
     return usage("--close needs --pr and --head");
   }
-  const owner = pick(opts.owner, ctx.env, "GANTRY_PR_OWNER");
-  const headRef = pick(opts.headRef, ctx.env, "GANTRY_PR_HEAD_REF");
-  const baseBranch = pick(opts.baseBranch, ctx.env, "GANTRY_PR_BASE_BRANCH");
+  const owner = pick(opts.owner, ctx.env, "CODEPLUMB_PR_OWNER");
+  const headRef = pick(opts.headRef, ctx.env, "CODEPLUMB_PR_HEAD_REF");
+  const baseBranch = pick(opts.baseBranch, ctx.env, "CODEPLUMB_PR_BASE_BRANCH");
   const base = opts.base === "" ? undefined : opts.base;
   const head = opts.head === "" ? undefined : opts.head;
   if (opts.close !== true && pr !== undefined) {
@@ -430,7 +430,7 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
   }
   if (opts.descriptions === true) return runDescriptionUpload(ctx, opts, target);
   const token = target.token;
-  if (token === null) return refuse("No token. Set GANTRY_TOKEN, or run gantry team login.");
+  if (token === null) return refuse("No token. Set CODEPLUMB_TOKEN, or run codeplumb team login.");
   secret = token;
 
   try {
@@ -545,7 +545,8 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
     try {
       begun = await begin(records);
     } catch (err) {
-      if (!(err instanceof GantryError) || !carriesCollisions(records) || collisionsKnown(client)) throw err;
+      if (!(err instanceof CodeplumbError) || !carriesCollisions(records) || collisionsKnown(client))
+        throw err;
     }
     if (begun === undefined || (carriesCollisions(records) && !collisionsKnown(client))) {
       records = withoutCollisions(records);
@@ -575,7 +576,7 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
       }
       if (status.status === "failed") {
         result("failed", begun.upload_id, scrub(status.error ?? "the server gave no reason"));
-        ctx.err(`gantry: upload failed: ${scrub(status.error ?? "the server gave no reason")}\n`);
+        ctx.err(`codeplumb: upload failed: ${scrub(status.error ?? "the server gave no reason")}\n`);
         return EXIT_ERROR;
       }
       if (status.status !== last) {
@@ -584,7 +585,7 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
       }
       if (now() - started >= timeoutS * 1000) {
         result("failed", begun.upload_id);
-        ctx.err(`gantry: timed out after ${timeoutS} s; the server had not finished the upload.\n`);
+        ctx.err(`codeplumb: timed out after ${timeoutS} s; the server had not finished the upload.\n`);
         return EXIT_ERROR;
       }
       await sleep(POLL_MS);
@@ -592,10 +593,10 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
   } catch (err) {
     if (err instanceof UploadRefused) return refuse(refusalLine(err));
     const line =
-      err instanceof GantryError
+      err instanceof CodeplumbError
         ? scrub(describeFailure(err))
-        : `gantry: ${scrub(err instanceof Error ? err.message : String(err))}`;
-    result("failed", undefined, line.replace(/^gantry: /, ""));
+        : `codeplumb: ${scrub(err instanceof Error ? err.message : String(err))}`;
+    result("failed", undefined, line.replace(/^codeplumb: /, ""));
     ctx.err(`${line}\n`);
     return EXIT_ERROR;
   }
@@ -692,8 +693,8 @@ async function loadRecords(ctx: UploadContext, opts: UploadOptions, a: PrArgs): 
         announce: `Uploading change set for ${repo} branch ${a.branch.name}...`,
       };
     }
-    const title = pick(opts.title, ctx.env, "GANTRY_PR_TITLE");
-    const createdAt = pick(opts.createdAt, ctx.env, "GANTRY_PR_CREATED_AT");
+    const title = pick(opts.title, ctx.env, "CODEPLUMB_PR_TITLE");
+    const createdAt = pick(opts.createdAt, ctx.env, "CODEPLUMB_PR_CREATED_AT");
     const built = await buildChangeSet(store, ctx.paths, {
       base: a.base as string,
       head: a.head as string,
@@ -721,7 +722,7 @@ async function loadRecords(ctx: UploadContext, opts: UploadOptions, a: PrArgs): 
 const DRY_RUN_LINE = "dry run: nothing was sent\n";
 
 /**
- * `gantry upload --dry-run`: prints what the real command would send and sends nothing. It never reads the team
+ * `codeplumb upload --dry-run`: prints what the real command would send and sends nothing. It never reads the team
  * target, a token or a credentials file and never makes a request; the bodies come from the functions the real upload
  * sends from (`loadRecords`, `buildUploadParts`, `serialiseBody`, `uploadDescriptions`), cut to the protocol's default
  * limits because no server is asked for its own. A dry run behaves as if `--force-main` were given.
@@ -826,15 +827,15 @@ async function runDryRun(ctx: UploadContext, opts: UploadOptions, a: PrArgs): Pr
       ctx.err(`${refusalLine(err)}\n`);
       return EXIT_ERROR;
     }
-    ctx.err(`gantry: ${err instanceof Error ? err.message : String(err)}\n`);
+    ctx.err(`codeplumb: ${err instanceof Error ? err.message : String(err)}\n`);
     return EXIT_ERROR;
   }
 }
 
-const CI_LINE = "Descriptions need a signed-in user. Run gantry team login.";
+const CI_LINE = "Descriptions need a signed-in user. Run codeplumb team login.";
 
 /**
- * `gantry upload --descriptions`: the model-written descriptions of this machine, nothing else. No graph is built, no
+ * `codeplumb upload --descriptions`: the model-written descriptions of this machine, nothing else. No graph is built, no
  * source is read, and the `team.upload.descriptions` switch stops it before any request.
  */
 async function runDescriptionUpload(
@@ -866,7 +867,7 @@ async function runDescriptionUpload(
   if (!enabled) {
     return skipped("switched off", "Description upload is switched off (team.upload.descriptions).");
   }
-  if (token === null) return failed("No token. Set GANTRY_TOKEN, or run gantry team login.");
+  if (token === null) return failed("No token. Set CODEPLUMB_TOKEN, or run codeplumb team login.");
   if (token.startsWith("gct_")) return failed(CI_LINE);
   try {
     const client = teamClient(ctx.paths, target.config, {
@@ -909,12 +910,12 @@ async function runDescriptionUpload(
     }
   } catch (err) {
     if (err instanceof UploadRefused) return failed(refusalLine(err));
-    if (err instanceof GantryError) {
+    if (err instanceof CodeplumbError) {
       if (err.code === "team_forbidden") return failed(CI_LINE);
       if (err.answer?.status === 404) return failed("The server does not accept descriptions.");
       return failed(describeFailure(err));
     }
-    return failed(`gantry: ${err instanceof Error ? err.message : String(err)}`);
+    return failed(`codeplumb: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -974,14 +975,14 @@ export function registerUpload(program: Command): void {
     .option("--pr <n>", "upload the change set of this pull request")
     .option("--base <sha>", "the pull request's base commit")
     .option("--head <sha>", "the pull request's head commit")
-    .option("--owner <login>", "the pull request's author (env GANTRY_PR_OWNER)")
-    .option("--head-ref <name>", "the pull request's head branch (env GANTRY_PR_HEAD_REF)")
+    .option("--owner <login>", "the pull request's author (env CODEPLUMB_PR_OWNER)")
+    .option("--head-ref <name>", "the pull request's head branch (env CODEPLUMB_PR_HEAD_REF)")
     .option(
       "--base-branch <name>",
-      "the branch it targets (env GANTRY_PR_BASE_BRANCH); with --branch, the default branch",
+      "the branch it targets (env CODEPLUMB_PR_BASE_BRANCH); with --branch, the default branch",
     )
-    .option("--title <text>", "the pull request's title (env GANTRY_PR_TITLE)")
-    .option("--created-at <iso>", "when the pull request was opened (env GANTRY_PR_CREATED_AT)")
+    .option("--title <text>", "the pull request's title (env CODEPLUMB_PR_TITLE)")
+    .option("--created-at <iso>", "when the pull request was opened (env CODEPLUMB_PR_CREATED_AT)")
     .option(
       "--close",
       "tell the server the pull request is closed (needs --pr and --head), or with --branch that the branch is deleted",

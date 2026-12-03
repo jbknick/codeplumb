@@ -1,4 +1,4 @@
-import { type FileRecord, isFileId, isSymId, type SymbolRecord } from "@gantry/core";
+import { type FileRecord, isFileId, isSymId, type SymbolRecord } from "@codeplumb/core";
 import { HttpError } from "../errors.js";
 import type { GraphEdge, GraphNode, ViewModule } from "../types.js";
 import { buildBadgeIndex, symbolBadges } from "./badges.js";

@@ -43,7 +43,7 @@ const RUNS = 3;
 const HONO = "honojs/hono";
 const MW = "honojs/middleware";
 
-const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gantry-multirepo-")));
+const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-multirepo-")));
 const wsDir = path.join(work, "ws");
 fs.mkdirSync(wsDir);
 const honoRoot = path.join(wsDir, "hono");
@@ -69,7 +69,7 @@ for (let i = 0; i < RUNS; i++) {
   const load = loadAvg();
   const a = await indexSeparate(pA);
   const b = await indexSeparate(pB);
-  const oneDb = path.join(home, "one", "gantry.db");
+  const oneDb = path.join(home, "one", "codeplumb.db");
   const t0 = performance.now();
   const one = createCombined(oneDb);
   mergeRepo(one, pA.dbPath, pA.repo);
@@ -139,7 +139,7 @@ const totals = {
 const stockHome = path.join(work, "home-stock");
 const spA = pathsFor(honoRoot, stockHome);
 const spB = pathsFor(mwRoot, stockHome);
-const stock = openStore(path.join(stockHome, "stock", "gantry.db"));
+const stock = openStore(path.join(stockHome, "stock", "codeplumb.db"));
 ensureDataDir(spA);
 ensureDataDir(spB);
 const stockCount = (): { files: number; symbols: number; search: number } => ({

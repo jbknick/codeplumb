@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { indexRepo } from "../indexer.js";
-import { type GantryPaths, resolvePaths } from "../paths/index.js";
+import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
 import { parseRange, type ReviewDiff, reviewDiff, reviewWorkingTree, type SymbolChange } from "./diff.js";
 
 interface MaterializedFixture {
@@ -34,8 +34,8 @@ afterEach(async () => {
   for (const f of fixtures.splice(0)) await f.cleanup();
 });
 
-function pathsFor(dir: string): GantryPaths {
-  const data = mkdtempSync(join(tmpdir(), "gantry-review-data-"));
+function pathsFor(dir: string): CodeplumbPaths {
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-review-data-"));
   dataDirs.push(data);
   return resolvePaths(dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
 }
@@ -375,7 +375,7 @@ describe("reviewWorkingTree on fixtures/pnpm-turbo", () => {
 
   it("from a linked worktree reads and leaves alone that worktree's own index", async () => {
     const { fx } = await setup();
-    const parent = mkdtempSync(join(tmpdir(), "gantry-wt-"));
+    const parent = mkdtempSync(join(tmpdir(), "codeplumb-wt-"));
     dataDirs.push(parent);
     const wt = join(parent, "pnpm-turbo");
     fx.git(["worktree", "add", "-q", "-b", "wt-branch", wt]);

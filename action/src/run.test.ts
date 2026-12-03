@@ -10,7 +10,7 @@ import { type FakeGithub, startFakeGithub } from "./testkit.js";
 let dir: string;
 let fake: FakeGithub | undefined;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "gantry-action-test-"));
+  dir = mkdtempSync(join(tmpdir(), "codeplumb-action-test-"));
 });
 afterEach(async () => {
   await fake?.close();
@@ -43,11 +43,11 @@ function stubExec(
     if (args[0] === "team") return over.team ?? { code: 1, stdout: "", stderr: "not linked to a team\n" };
     if (args[0] === "review") {
       return over.reviewFails
-        ? { code: 1, stdout: "", stderr: "gantry: unknown git ref\n" }
+        ? { code: 1, stdout: "", stderr: "codeplumb: unknown git ref\n" }
         : { code: 0, stdout: JSON.stringify(sampleReview()), stderr: "" };
     }
     return over.dupFails
-      ? { code: 1, stdout: "", stderr: "gantry: unknown ref\n" }
+      ? { code: 1, stdout: "", stderr: "codeplumb: unknown ref\n" }
       : { code: 0, stdout: JSON.stringify(sampleDuplicates()), stderr: "" };
   };
   return Object.assign(run, { calls });
@@ -61,8 +61,8 @@ function env(
   const eventPath = join(dir, "event.json");
   writeFileSync(eventPath, JSON.stringify(event));
   return {
-    GANTRY_BIN: "gantry",
-    GANTRY_TOKEN: "test-token",
+    CODEPLUMB_BIN: "codeplumb",
+    CODEPLUMB_TOKEN: "test-token",
     GITHUB_API_URL: api?.url ?? "http://127.0.0.1:1",
     GITHUB_REPOSITORY: "octo/repo",
     GITHUB_EVENT_PATH: eventPath,
@@ -85,8 +85,8 @@ describe("run", () => {
     expect(fake.comments[0]?.body.startsWith(MARKER)).toBe(true);
     expect(fake.comments[0]?.body.length).toBeLessThanOrEqual(MAX_BODY);
     // the CLI is asked for the review of the pull request's range and the duplicates since its base
-    expect(exec.calls[0]).toEqual(["gantry", "review", `${"a".repeat(40)}...${"b".repeat(40)}`, "--json"]);
-    expect(exec.calls[1]).toEqual(["gantry", "duplicates", "--since", "a".repeat(40), "--json"]);
+    expect(exec.calls[0]).toEqual(["codeplumb", "review", `${"a".repeat(40)}...${"b".repeat(40)}`, "--json"]);
+    expect(exec.calls[1]).toEqual(["codeplumb", "duplicates", "--since", "a".repeat(40), "--json"]);
     expect(readFileSync(join(dir, "output.txt"), "utf8")).toContain("comment=updated");
   });
 
@@ -139,7 +139,7 @@ describe("run", () => {
     const body = fake.comments[0]?.body ?? "";
     expect(body.startsWith(`${MARKER}\n`)).toBe(true);
     expect(body).toContain("the analysis failed");
-    expect(body).toContain("gantry review failed (exit 1)");
+    expect(body).toContain("codeplumb review failed (exit 1)");
     expect(body).toContain("unknown git ref");
     expect(logs.some((l) => l.startsWith("::warning"))).toBe(true);
     // the next run, now healthy, updates that same comment in place
@@ -154,22 +154,22 @@ describe("run", () => {
     const exec: Exec = async () => ({ code: 0, stdout: "not json", stderr: "" });
     const r = await run(env(fake, pr()), deps(exec));
     expect(r.comment).toBe("created");
-    expect(fake.comments[0]?.body).toContain("gantry review did not print JSON");
+    expect(fake.comments[0]?.body).toContain("codeplumb review did not print JSON");
   });
 
   it("posts the failure of an earlier step (install, index, embed) without running the CLI", async () => {
     fake = await startFakeGithub();
     const exec = stubExec();
-    const r = await run(env(fake, pr(), { GANTRY_FAILURE: "gantry init failed (exit 3)" }), deps(exec));
+    const r = await run(env(fake, pr(), { CODEPLUMB_FAILURE: "codeplumb init failed (exit 3)" }), deps(exec));
     expect(r.comment).toBe("created");
     expect(exec.calls).toHaveLength(0);
-    expect(fake.comments[0]?.body).toContain("`gantry init failed (exit 3)`");
+    expect(fake.comments[0]?.body).toContain("`codeplumb init failed (exit 3)`");
   });
 
   it("puts the failure notice in the job summary when no comment can be posted", async () => {
     fake = await startFakeGithub({ refuseWrites: 403 });
     const r = await run(
-      env(fake, pr(), { GANTRY_FAILURE: "download of the tarball failed" }),
+      env(fake, pr(), { CODEPLUMB_FAILURE: "download of the tarball failed" }),
       deps(stubExec()),
     );
     expect(r.comment).toBe("summary");
@@ -179,9 +179,9 @@ describe("run", () => {
   it("keeps the reason to one bounded, sanitized line", async () => {
     fake = await startFakeGithub();
     const evil = `boom\n\`\`\` @everyone [x](http://evil) ${"y".repeat(1000)}`;
-    await run(env(fake, pr(), { GANTRY_FAILURE: evil }), deps(stubExec()));
+    await run(env(fake, pr(), { CODEPLUMB_FAILURE: evil }), deps(stubExec()));
     const body = fake.comments[0]?.body ?? "";
-    const line = body.split("\n").find((l) => l.startsWith("Gantry could not analyze")) ?? "";
+    const line = body.split("\n").find((l) => l.startsWith("Codeplumb could not analyze")) ?? "";
     expect(line.length).toBeLessThan(300);
     expect(line).not.toContain("```");
     expect(body.split("\n").filter((l) => l.includes("everyone"))).toHaveLength(1);
@@ -190,7 +190,7 @@ describe("run", () => {
   it("needs a base and a head outside a pull request event, and uses the summary", async () => {
     await expect(run(env(undefined, {}), deps(stubExec()))).rejects.toThrow(/base and head/);
     const r = await run(
-      env(undefined, {}, { GANTRY_BASE: "main", GANTRY_HEAD: "feature" }),
+      env(undefined, {}, { CODEPLUMB_BASE: "main", CODEPLUMB_HEAD: "feature" }),
       deps(stubExec()),
     );
     expect(r.comment).toBe("summary");
@@ -200,16 +200,16 @@ describe("run", () => {
   it("lets the base and head inputs override the event", async () => {
     fake = await startFakeGithub();
     const exec = stubExec();
-    await run(env(fake, pr(), { GANTRY_BASE: "origin/main", GANTRY_HEAD: "HEAD" }), deps(exec));
-    expect(exec.calls[0]).toEqual(["gantry", "review", "origin/main...HEAD", "--json"]);
+    await run(env(fake, pr(), { CODEPLUMB_BASE: "origin/main", CODEPLUMB_HEAD: "HEAD" }), deps(exec));
+    expect(exec.calls[0]).toEqual(["codeplumb", "review", "origin/main...HEAD", "--json"]);
   });
 });
 
 describe("the boundary check", () => {
   const TEAM = {
-    GANTRY_TEAM_SERVER: "https://team.example.test",
-    GANTRY_TEAM_ORG: "acme",
-    GANTRY_TEAM_TOKEN: "gct_team-token-5a1c",
+    CODEPLUMB_TEAM_SERVER: "https://team.example.test",
+    CODEPLUMB_TEAM_ORG: "acme",
+    CODEPLUMB_TEAM_TOKEN: "gct_team-token-5a1c",
   };
   const finding: CrossingFinding = {
     kind: "crossing",
@@ -223,7 +223,7 @@ describe("the boundary check", () => {
     dstGroup: "Catalog",
     team: true,
   };
-  /** What `gantry team boundaries --json` prints; `mode` undefined leaves the key out, as an older release does. */
+  /** What `codeplumb team boundaries --json` prints; `mode` undefined leaves the key out, as an older release does. */
   const answer = (mode: "warn" | "check" | undefined, crossings: CrossingFinding[] = [finding]) => ({
     code: 0,
     stdout: JSON.stringify({
@@ -342,7 +342,7 @@ describe("the boundary check", () => {
   it("(e) the input off with check on the server: exit 0, the comment as for warn", async () => {
     for (const value of ["off", "OFF", " off "]) {
       await fake?.close();
-      const { r, exit, body } = await go("check", { GANTRY_TEAM_BOUNDARY_CHECK: value });
+      const { r, exit, body } = await go("check", { CODEPLUMB_TEAM_BOUNDARY_CHECK: value });
       expect(exit).toBe(0);
       expect(r.boundaryCheck).toBe("off");
       expect(body).toBe(withoutStatus());
@@ -353,7 +353,7 @@ describe("the boundary check", () => {
   it("the input auto, empty or unknown lets the server's mode decide", async () => {
     for (const value of ["auto", "", "true"]) {
       await fake?.close();
-      const { r, exit } = await go("check", { GANTRY_TEAM_BOUNDARY_CHECK: value });
+      const { r, exit } = await go("check", { CODEPLUMB_TEAM_BOUNDARY_CHECK: value });
       expect(r.boundaryCheck).toBe("failed");
       expect(exit).toBe(1);
     }
@@ -406,13 +406,13 @@ describe("the boundary check", () => {
   it("keeps the team token out of every output of the check", async () => {
     const { logs } = await go("check");
     expect(JSON.stringify([logs, summaryOf(), outputOf(), fake?.comments])).not.toContain(
-      TEAM.GANTRY_TEAM_TOKEN,
+      TEAM.CODEPLUMB_TEAM_TOKEN,
     );
   });
 });
 
 // The count line of the comment (collisions with the other open change sets). The CLI is a stand-in here, answering
-// with what `gantry team collisions --json` prints for the Team layer fixture (the pull request whose head branch is
+// with what `codeplumb team collisions --json` prints for the Team layer fixture (the pull request whose head branch is
 // `feat/slug-cache`: two direct collisions, with `feat/slug-rename` and with `feat/slug-docs` (both by the same
 // person, so it is marked own), and one potential with `feat/queries`); the real CLI is in collisionsComment.e2e.test.ts.
 describe("collision count line in the pull request comment run", () => {
@@ -429,9 +429,9 @@ describe("collision count line in the pull request comment run", () => {
   const GITHUB_TOKEN = "ghs_github-token-41b7";
   const TEAM_TOKEN = "gct_team-token-9d2e";
   const TEAM = {
-    GANTRY_TEAM_SERVER: "https://team.example.test",
-    GANTRY_TEAM_ORG: "acme",
-    GANTRY_TEAM_TOKEN: TEAM_TOKEN,
+    CODEPLUMB_TEAM_SERVER: "https://team.example.test",
+    CODEPLUMB_TEAM_ORG: "acme",
+    CODEPLUMB_TEAM_TOKEN: TEAM_TOKEN,
   };
   const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
   const answer = (list: unknown[] = COLLISIONS) => ok(JSON.stringify({ collisions: list }));
@@ -467,13 +467,13 @@ describe("collision count line in the pull request comment run", () => {
   }
   const collisionCalls = (e: { calls: Call[] }): Call[] =>
     e.calls.filter((c) => c.args[1] === "team" && c.args[2] === "collisions");
-  const gh = (): Record<string, string> => ({ GANTRY_TOKEN: GITHUB_TOKEN });
+  const gh = (): Record<string, string> => ({ CODEPLUMB_TOKEN: GITHUB_TOKEN });
   const start = async (): Promise<FakeGithub> => {
     fake = await startFakeGithub({ token: GITHUB_TOKEN });
     return fake;
   };
   const LINE =
-    "2 other open changes touch the same code as this pull request. Run `gantry changes pr:138` or call the `gantry_changes` tool with `pr:138` to see them.";
+    "2 other open changes touch the same code as this pull request. Run `codeplumb changes pr:138` or call the `codeplumb_changes` tool with `pr:138` to see them.";
 
   it("(a) the comment of the pull request for feat/slug-cache holds the plural line (2, one of them its own person's), between Team boundaries and Consumers, and nothing else is changed", async () => {
     const api = await start();
@@ -495,7 +495,7 @@ describe("collision count line in the pull request comment run", () => {
     const calls = collisionCalls(exec);
     expect(calls.map((c) => c.args)).toEqual([
       [
-        "gantry",
+        "codeplumb",
         "team",
         "collisions",
         "--base",
@@ -510,10 +510,10 @@ describe("collision count line in the pull request comment run", () => {
       ],
     ]);
     const child = calls[0]?.env;
-    expect(child?.GANTRY_SERVER).toBe(TEAM.GANTRY_TEAM_SERVER);
-    expect(child?.GANTRY_ORG).toBe("acme");
-    expect(child?.GANTRY_TOKEN).toBe(TEAM_TOKEN);
-    expect(Object.keys(child ?? {}).filter((k) => k.startsWith("GANTRY_TEAM_"))).toEqual([]);
+    expect(child?.CODEPLUMB_SERVER).toBe(TEAM.CODEPLUMB_TEAM_SERVER);
+    expect(child?.CODEPLUMB_ORG).toBe("acme");
+    expect(child?.CODEPLUMB_TOKEN).toBe(TEAM_TOKEN);
+    expect(Object.keys(child ?? {}).filter((k) => k.startsWith("CODEPLUMB_TEAM_"))).toEqual([]);
     expect(JSON.stringify(child)).not.toContain(GITHUB_TOKEN);
   });
 
@@ -523,7 +523,7 @@ describe("collision count line in the pull request comment run", () => {
       const args = collisionCalls(e)[0]?.args ?? [];
       return [args[args.indexOf("--base") + 1] ?? "", args[args.indexOf("--head") + 1] ?? ""];
     };
-    const custom = { GANTRY_BASE: "c".repeat(40), GANTRY_HEAD: "d".repeat(40) };
+    const custom = { CODEPLUMB_BASE: "c".repeat(40), CODEPLUMB_HEAD: "d".repeat(40) };
     const exec = stub(answer());
     await run(env(api, event(), { ...gh(), ...TEAM, ...custom }), deps(exec));
     // The review uses the inputs; the pull request's own change set uses the range the upload step sends.
@@ -626,7 +626,10 @@ describe("collision count line in the pull request comment run", () => {
     expect(api.calls.every((c) => c.status < 400)).toBe(true);
     expect(JSON.stringify([api.calls, api.comments])).not.toContain(TEAM_TOKEN);
     // A run whose only token is the team's is refused by the fake API (401), so it cannot have been passed on.
-    const refused = await run(env(api, event(), { ...TEAM, GANTRY_TOKEN: TEAM_TOKEN }), deps(stub(answer())));
+    const refused = await run(
+      env(api, event(), { ...TEAM, CODEPLUMB_TOKEN: TEAM_TOKEN }),
+      deps(stub(answer())),
+    );
     expect(refused.comment).toBe("summary");
   });
 
@@ -650,7 +653,7 @@ describe("collision count line in the pull request comment run", () => {
     const r = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer())));
     const line = r.body.split("\n").find((l) => l.includes("other open change"));
     expect(line?.match(/pr:138/g)).toHaveLength(2);
-    // The Verify of the command and the tool (`gantry changes pr:138`) records the same number: the entries with
+    // The Verify of the command and the tool (`codeplumb changes pr:138`) records the same number: the entries with
     // `touches: "node"`, which are the direct pairs of the fixture's expected collisions for that pull request.
     const direct = COLLISIONS.filter(
       (c) => c.tier === "direct" && (c.a.endsWith("#138") || c.b.endsWith("#138")),
@@ -685,9 +688,9 @@ describe("collision count line in the pull request comment run", () => {
     expect(r.collisions).toHaveLength(5);
   });
 
-  // The hand-over to the upload step: `$RUNNER_TEMP/gantry/collisions.json`.
+  // The hand-over to the upload step: `$RUNNER_TEMP/codeplumb/collisions.json`.
   describe("the file for the upload step", () => {
-    const FILE = (temp: string): string => join(temp, "gantry", "collisions.json");
+    const FILE = (temp: string): string => join(temp, "codeplumb", "collisions.json");
     const temp = (): string => {
       const t = join(dir, "runner-temp");
       mkdirSync(t, { recursive: true });
@@ -735,7 +738,7 @@ describe("collision count line in the pull request comment run", () => {
     it("(c) is not written when the pull of the open change sets failed, and a file left by an earlier run is removed", async () => {
       const api = await start();
       const t = temp();
-      mkdirSync(join(t, "gantry"), { recursive: true });
+      mkdirSync(join(t, "codeplumb"), { recursive: true });
       writeFileSync(FILE(t), '{"collisions":[],"collisions_total":0}\n');
       const logs: string[] = [];
       for (const bad of [
@@ -788,7 +791,7 @@ describe("collision count line in the pull request comment run", () => {
       expect(existsSync(FILE(t))).toBe(false);
       // a later failure turns the comment into the failure comment: the list is unknown to it, so none is handed over
       const failing: Exec = async (file, args, cwd, e2) => {
-        if (args[0] === "review") return { code: 1, stdout: "", stderr: "gantry: unknown git ref\n" };
+        if (args[0] === "review") return { code: 1, stdout: "", stderr: "codeplumb: unknown git ref\n" };
         return stub(answer())(file, args, cwd, e2);
       };
       await run(env(api, event(), withTemp(t)), deps(failing));
@@ -815,9 +818,9 @@ describe("collision count line in the pull request comment run", () => {
       expect(r.body).toBe(plain.body);
       expect(r.comment).not.toBe("summary");
       expect(logs.filter((l) => l.startsWith("::warning"))).toEqual([]);
-      expect(logs.some((l) => l.startsWith("gantry-action: collisions not handed to the upload step"))).toBe(
-        true,
-      );
+      expect(
+        logs.some((l) => l.startsWith("codeplumb-action: collisions not handed to the upload step")),
+      ).toBe(true);
     });
 
     it("holds no token", async () => {

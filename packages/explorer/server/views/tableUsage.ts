@@ -1,4 +1,4 @@
-import { pathOfFileId, resolveTraceTarget, type TraceStep } from "@gantry/core";
+import { pathOfFileId, resolveTraceTarget, type TraceStep } from "@codeplumb/core";
 import { HttpError } from "../errors.js";
 import type { ViewModule, ViewResult } from "../types.js";
 import {

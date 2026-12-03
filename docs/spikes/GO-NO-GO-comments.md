@@ -36,7 +36,7 @@ M0 decision (#11): **WORKER OK**, so this issue keeps its full scope, all seven 
 
 ## #27 Plugin packaging and describer agent
 
-M0 decision (#11): the shared description rules are `packages/core/src/describe/prompts/p1.md` (prompt p1). Describer-subagent throughput (Path B) is not measured: it is pending the operator, and this issue's operator check is where it first gets measured, so record functions per minute and the `/usage` before and after as the describe report asks. The agent loop must demand one tool call per turn: the headless approximations either claimed two batches back to back without submitting, or never called the tools. Do not quote a subagent speed in `/gantry:init` output until measured; the only measured speed is about 0.96 s per function through the headless worker.
+M0 decision (#11): the shared description rules are `packages/core/src/describe/prompts/p1.md` (prompt p1). Describer-subagent throughput (Path B) is not measured: it is pending the operator, and this issue's operator check is where it first gets measured, so record functions per minute and the `/usage` before and after as the describe report asks. The agent loop must demand one tool call per turn: the headless approximations either claimed two batches back to back without submitting, or never called the tools. Do not quote a subagent speed in `/codeplumb:init` output until measured; the only measured speed is about 0.96 s per function through the headless worker.
 
 ## #31 Claude Code hooks and pre-commit findings
 

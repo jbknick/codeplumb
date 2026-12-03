@@ -87,41 +87,41 @@ describe("action.yml", () => {
     expect([...s.env.keys()].sort()).toEqual(
       [
         "CLAUDE_PLUGIN_DATA",
-        "GANTRY_BRANCHES",
-        "GANTRY_DEFAULT_BRANCH",
-        "GANTRY_EVENT",
-        "GANTRY_EVENT_ACTION",
-        "GANTRY_EVENT_REF",
-        "GANTRY_HEAD_REPO",
-        "GANTRY_HOME",
-        "GANTRY_INDEX_FAILED",
-        "GANTRY_ORG",
-        "GANTRY_PR",
-        "GANTRY_PR_BASE_BRANCH",
-        "GANTRY_PR_BASE_SHA",
-        "GANTRY_PR_CREATED_AT",
-        "GANTRY_PR_HEAD_REF",
-        "GANTRY_PR_HEAD_SHA",
-        "GANTRY_PR_MERGED",
-        "GANTRY_PR_OWNER",
-        "GANTRY_PR_TITLE",
-        "GANTRY_REF_NAME",
-        "GANTRY_REF_TYPE",
-        "GANTRY_SERVER",
-        "GANTRY_TOKEN",
+        "CODEPLUMB_BRANCHES",
+        "CODEPLUMB_DEFAULT_BRANCH",
+        "CODEPLUMB_EVENT",
+        "CODEPLUMB_EVENT_ACTION",
+        "CODEPLUMB_EVENT_REF",
+        "CODEPLUMB_HEAD_REPO",
+        "CODEPLUMB_HOME",
+        "CODEPLUMB_INDEX_FAILED",
+        "CODEPLUMB_ORG",
+        "CODEPLUMB_PR",
+        "CODEPLUMB_PR_BASE_BRANCH",
+        "CODEPLUMB_PR_BASE_SHA",
+        "CODEPLUMB_PR_CREATED_AT",
+        "CODEPLUMB_PR_HEAD_REF",
+        "CODEPLUMB_PR_HEAD_SHA",
+        "CODEPLUMB_PR_MERGED",
+        "CODEPLUMB_PR_OWNER",
+        "CODEPLUMB_PR_TITLE",
+        "CODEPLUMB_REF_NAME",
+        "CODEPLUMB_REF_TYPE",
+        "CODEPLUMB_SERVER",
+        "CODEPLUMB_TOKEN",
         "GITHUB_TOKEN",
       ].sort(),
     );
-    expect(s.env.get("GANTRY_SERVER")).toBe(expr("inputs.team-server"));
-    expect(s.env.get("GANTRY_ORG")).toBe(expr("inputs.team-org"));
-    expect(s.env.get("GANTRY_TOKEN")).toBe(expr("inputs.team-token"));
-    expect(s.env.get("GANTRY_INDEX_FAILED")).toBe(expr("steps.index.outputs.failed"));
-    expect(s.env.get("GANTRY_PR_MERGED")).toBe(expr("github.event.pull_request.merged"));
-    expect(s.env.get("GANTRY_BRANCHES")).toBe(expr("inputs.team-branches"));
+    expect(s.env.get("CODEPLUMB_SERVER")).toBe(expr("inputs.team-server"));
+    expect(s.env.get("CODEPLUMB_ORG")).toBe(expr("inputs.team-org"));
+    expect(s.env.get("CODEPLUMB_TOKEN")).toBe(expr("inputs.team-token"));
+    expect(s.env.get("CODEPLUMB_INDEX_FAILED")).toBe(expr("steps.index.outputs.failed"));
+    expect(s.env.get("CODEPLUMB_PR_MERGED")).toBe(expr("github.event.pull_request.merged"));
+    expect(s.env.get("CODEPLUMB_BRANCHES")).toBe(expr("inputs.team-branches"));
     expect(s.env.get("GITHUB_TOKEN")).toBe(expr("github.token"));
-    expect(s.env.get("GANTRY_REF_TYPE")).toBe(expr("github.event.ref_type"));
-    expect(s.env.get("GANTRY_EVENT_REF")).toBe(expr("github.event.ref"));
-    expect(uploadScript()).toContain('node "$GANTRY_HOME/dist/upload.js"');
+    expect(s.env.get("CODEPLUMB_REF_TYPE")).toBe(expr("github.event.ref_type"));
+    expect(s.env.get("CODEPLUMB_EVENT_REF")).toBe(expr("github.event.ref"));
+    expect(uploadScript()).toContain('node "$CODEPLUMB_HOME/dist/upload.js"');
     expect(uploadScript()).not.toContain(expr("").slice(0, 3));
   });
 
@@ -142,9 +142,9 @@ describe("action.yml", () => {
     expect(step("upload").if).not.toContain("delete");
   });
 
-  it("keeps the GitHub token in the comment step's GANTRY_TOKEN", () => {
-    expect(step("comment").env.get("GANTRY_TOKEN")).toBe(expr("inputs.github-token"));
-    expect(step("comment").env.get("GANTRY_TOKEN")).not.toContain("team-token");
+  it("keeps the GitHub token in the comment step's CODEPLUMB_TOKEN", () => {
+    expect(step("comment").env.get("CODEPLUMB_TOKEN")).toBe(expr("inputs.github-token"));
+    expect(step("comment").env.get("CODEPLUMB_TOKEN")).not.toContain("team-token");
   });
 
   it("skips the index, embed and comment steps on a closed pull request, and the install step stays", () => {
@@ -269,12 +269,12 @@ describe("action.yml", () => {
 
   describe("the upload step's script", () => {
     const run = (withFile: string | null) => {
-      const dir = mkdtempSync(join(tmpdir(), "gantry-upload-step-"));
+      const dir = mkdtempSync(join(tmpdir(), "codeplumb-upload-step-"));
       try {
         mkdirSync(join(dir, "dist"));
         if (withFile !== null) writeFileSync(join(dir, "dist/upload.js"), withFile);
         const r = spawnSync("bash", ["-c", uploadScript()], {
-          env: { PATH: process.env.PATH ?? "", GANTRY_HOME: dir },
+          env: { PATH: process.env.PATH ?? "", CODEPLUMB_HOME: dir },
           encoding: "utf8",
         });
         return { status: r.status, out: r.stdout };
@@ -287,13 +287,15 @@ describe("action.yml", () => {
       const r = run(null);
       expect(r.status).toBe(0);
       expect(r.out.trim().split("\n")).toHaveLength(1);
-      expect(r.out).toContain("::warning title=Gantry::the installed Gantry version has no upload step");
+      expect(r.out).toContain(
+        "::warning title=Codeplumb::the installed Codeplumb version has no upload step",
+      );
     });
 
     it("turns a failing script into one warning and exit 0", () => {
       const r = run("process.exit(3);");
       expect(r.status).toBe(0);
-      expect(r.out).toContain("::warning title=Gantry::upload failed");
+      expect(r.out).toContain("::warning title=Codeplumb::upload failed");
     });
 
     it("runs the script and passes its output through when it works", () => {

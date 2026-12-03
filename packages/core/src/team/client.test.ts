@@ -1,19 +1,19 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { FIELD_SINCE, PROTOCOL_VERSION, supports } from "@gantry/protocol";
-import { type FakeServer, startFakeServer } from "@gantry/protocol/testing";
+import { FIELD_SINCE, PROTOCOL_VERSION, supports } from "@codeplumb/protocol";
+import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { GantryConfig } from "../config/index.js";
-import { GantryError } from "../errors.js";
-import type { GantryPaths } from "../paths/index.js";
+import type { CodeplumbConfig } from "../config/index.js";
+import { CodeplumbError } from "../errors.js";
+import type { CodeplumbPaths } from "../paths/index.js";
 import { resetTeamProtocolCache, teamClient } from "./client.js";
 import { writeCredential } from "./credentials.js";
 
 const USER_TOKEN = "tok-user-9f3a";
-const paths = { repo: "acme/storefront" } as GantryPaths;
-const configFor = (server: string, org = "acme"): GantryConfig =>
-  ({ team: { server, org, upload: { descriptions: true, working: false } } }) as unknown as GantryConfig;
+const paths = { repo: "acme/storefront" } as CodeplumbPaths;
+const configFor = (server: string, org = "acme"): CodeplumbConfig =>
+  ({ team: { server, org, upload: { descriptions: true, working: false } } }) as unknown as CodeplumbConfig;
 
 interface Call {
   url: string;
@@ -45,8 +45,8 @@ let env: NodeJS.ProcessEnv;
 
 beforeEach(async () => {
   resetTeamProtocolCache();
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gantry-team-client-"));
-  env = { GANTRY_CREDENTIALS_FILE: path.join(tmp, "credentials.json") };
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-team-client-"));
+  env = { CODEPLUMB_CREDENTIALS_FILE: path.join(tmp, "credentials.json") };
   fake = await startFakeServer({ tokens: ["gct_fake", USER_TOKEN] });
 });
 afterEach(async () => {
@@ -54,30 +54,30 @@ afterEach(async () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-async function failureOf(p: Promise<unknown>): Promise<GantryError> {
+async function failureOf(p: Promise<unknown>): Promise<CodeplumbError> {
   try {
     await p;
   } catch (err) {
-    expect(err).toBeInstanceOf(GantryError);
-    return err as GantryError;
+    expect(err).toBeInstanceOf(CodeplumbError);
+    return err as CodeplumbError;
   }
-  throw new Error("expected a GantryError");
+  throw new Error("expected a CodeplumbError");
 }
 
 describe("request headers", () => {
-  it("sends the bearer token, the protocol version and X-Gantry-Org for a user token", async () => {
+  it("sends the bearer token, the protocol version and X-Codeplumb-Org for a user token", async () => {
     const rec = recorder();
     const client = teamClient(paths, configFor(fake.url), { env, fetch: rec.fetch, token: USER_TOKEN });
     const who = await client.whoami({ repo: "acme/storefront" });
     expect(who).toMatchObject({ kind: "user", user: "octo-dev", org: "acme" });
     expect(rec.calls[0]?.headers).toMatchObject({
       Authorization: `Bearer ${USER_TOKEN}`,
-      "X-Gantry-Protocol": "1",
-      "X-Gantry-Org": "acme",
+      "X-Codeplumb-Protocol": "1",
+      "X-Codeplumb-Org": "acme",
     });
   });
 
-  it("sends no X-Gantry-Org for a gct_ token, or when org is null", async () => {
+  it("sends no X-Codeplumb-Org for a gct_ token, or when org is null", async () => {
     const rec = recorder();
     const ci = teamClient(paths, configFor(fake.url), { env, fetch: rec.fetch, token: "gct_fake" });
     expect((await ci.whoami()).kind).toBe("ci");
@@ -88,14 +88,14 @@ describe("request headers", () => {
       org: null,
     });
     expect(await bare.whoami()).toMatchObject({ kind: "user", user: "octo-dev", repo_connected: false });
-    for (const c of rec.calls) expect(c.headers["X-Gantry-Org"]).toBeUndefined();
+    for (const c of rec.calls) expect(c.headers["X-Codeplumb-Org"]).toBeUndefined();
   });
 
-  it("takes the token from GANTRY_TOKEN and then does not read the credentials file", async () => {
+  it("takes the token from CODEPLUMB_TOKEN and then does not read the credentials file", async () => {
     writeCredential(fake.url, { token: "tok-from-file", user: "x", expires_at: "2030-01-01T00:00:00Z" }, env);
     const rec = recorder();
     const client = teamClient(paths, configFor(fake.url), {
-      env: { ...env, GANTRY_TOKEN: USER_TOKEN },
+      env: { ...env, CODEPLUMB_TOKEN: USER_TOKEN },
       fetch: rec.fetch,
     });
     await client.whoami();
@@ -120,7 +120,7 @@ describe("request headers", () => {
   });
 
   it("needs a server", () => {
-    expect(() => teamClient(paths, {} as GantryConfig, { env })).toThrow(/No server/);
+    expect(() => teamClient(paths, {} as CodeplumbConfig, { env })).toThrow(/No server/);
   });
 });
 
@@ -270,7 +270,7 @@ describe("protocol version", () => {
         JSON.stringify({ kind: "user", user: "m", repo_connected: false, protocol: Number(max) }),
         {
           status: 200,
-          headers: { "X-Gantry-Protocol-Max": max },
+          headers: { "X-Codeplumb-Protocol-Max": max },
         },
       );
     const client = teamClient(paths, configFor(fake.url), { env, token: USER_TOKEN, fetch: answer });
@@ -287,7 +287,7 @@ describe("protocol version", () => {
     await client.ready();
     await client.whoami();
     // Nothing is known before the first call, so it sends 1; a server at PROTOCOL_VERSION then lets it send its own.
-    expect(rec.calls.map((c) => c.headers["X-Gantry-Protocol"])).toEqual(["1", String(PROTOCOL_VERSION)]);
+    expect(rec.calls.map((c) => c.headers["X-Codeplumb-Protocol"])).toEqual(["1", String(PROTOCOL_VERSION)]);
   });
 
   it("keeps sending 1 to a server whose maximum is 1", async () => {
@@ -297,7 +297,7 @@ describe("protocol version", () => {
       const client = teamClient(paths, configFor(old.url), { env, fetch: rec.fetch, token: USER_TOKEN });
       await client.ready();
       await client.whoami();
-      expect(rec.calls.map((c) => c.headers["X-Gantry-Protocol"])).toEqual(["1", "1"]);
+      expect(rec.calls.map((c) => c.headers["X-Codeplumb-Protocol"])).toEqual(["1", "1"]);
     } finally {
       await old.close();
     }

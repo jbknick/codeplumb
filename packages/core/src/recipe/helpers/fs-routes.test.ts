@@ -126,7 +126,7 @@ describe("routesDirectoryFor", () => {
     exportsMap: null,
   });
   const repo = (files: Record<string, string>): string => {
-    const root = mkdtempSync(join(tmpdir(), "gantry-routes-"));
+    const root = mkdtempSync(join(tmpdir(), "codeplumb-routes-"));
     dirs.push(root);
     for (const [p, c] of Object.entries(files)) {
       mkdirSync(join(root, p, ".."), { recursive: true });

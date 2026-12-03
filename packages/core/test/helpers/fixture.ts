@@ -47,9 +47,9 @@ export interface MaterializedFixture {
 const fixturesRoot = join(dirname(fileURLToPath(import.meta.url)), "../../../../fixtures");
 
 const FIXED_COMMIT_ENV = {
-  GIT_AUTHOR_NAME: "Gantry Fixture",
+  GIT_AUTHOR_NAME: "Codeplumb Fixture",
   GIT_AUTHOR_EMAIL: "fixture@example.invalid",
-  GIT_COMMITTER_NAME: "Gantry Fixture",
+  GIT_COMMITTER_NAME: "Codeplumb Fixture",
   GIT_COMMITTER_EMAIL: "fixture@example.invalid",
   GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z",
   GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z",
@@ -61,7 +61,7 @@ export async function materializeFixture(
   opts: MaterializeOptions = {},
 ): Promise<MaterializedFixture> {
   // The repo name of a fixture (no remote) is the basename of its directory, so every run gets the same ids.
-  const parent = await mkdtemp(join(tmpdir(), `gantry-fixture-${name.replace("/", "-")}-`));
+  const parent = await mkdtemp(join(tmpdir(), `codeplumb-fixture-${name.replace("/", "-")}-`));
   return materializeInto(name, join(parent, opts.dirName ?? name.replace(/^.*\//, "")), opts, () =>
     rm(parent, { recursive: true, force: true }),
   );
@@ -91,7 +91,7 @@ export async function materializeFiles(
   files: Record<string, string>,
   repo = "repo",
 ): Promise<MaterializedFixture> {
-  const parent = await mkdtemp(join(tmpdir(), "gantry-files-"));
+  const parent = await mkdtemp(join(tmpdir(), "codeplumb-files-"));
   const dir = join(parent, repo);
   for (const [p, text] of Object.entries(files)) {
     await mkdir(dirname(join(dir, p)), { recursive: true });
@@ -109,7 +109,7 @@ function commitAll(dir: string, cleanup: () => Promise<void>, fixedDates: boolea
       env: fixedDates ? { ...process.env, ...FIXED_COMMIT_ENV } : process.env,
     });
   git(["init", "-q", "-b", "main"]);
-  git(["config", "user.name", "Gantry Fixture"]);
+  git(["config", "user.name", "Codeplumb Fixture"]);
   git(["config", "user.email", "fixture@example.invalid"]);
   git(["config", "commit.gpgsign", "false"]);
   git(["add", "-A", "-f"]);
@@ -118,7 +118,7 @@ function commitAll(dir: string, cleanup: () => Promise<void>, fixedDates: boolea
 }
 
 export interface MaterializedLinkingRepos {
-  /** The temp directory that holds `gantry-workspace.json` and the three repos (it is not a repo itself). */
+  /** The temp directory that holds `codeplumb-workspace.json` and the three repos (it is not a repo itself). */
   root: string;
   repos: { web: string; "users-api": string; billing: string };
   cleanup(): Promise<void>;
@@ -126,10 +126,10 @@ export interface MaterializedLinkingRepos {
 
 /**
  * Copies `fixtures/linking-repos` to a temp dir, makes `web/`, `users-api/` and `billing/` three separate git repos on
- * `main` (fixed author and dates) and writes the `gantry-workspace.json` that lists them, each named like its directory.
+ * `main` (fixed author and dates) and writes the `codeplumb-workspace.json` that lists them, each named like its directory.
  */
 export async function materializeLinkingRepos(): Promise<MaterializedLinkingRepos> {
-  const root = await mkdtemp(join(tmpdir(), "gantry-fixture-linking-repos-"));
+  const root = await mkdtemp(join(tmpdir(), "codeplumb-fixture-linking-repos-"));
   const names = ["web", "users-api", "billing"] as const;
   const dirs = {
     web: join(root, "web"),
@@ -141,14 +141,14 @@ export async function materializeLinkingRepos(): Promise<MaterializedLinkingRepo
     commitAll(dirs[name], async () => {}, true);
   }
   await writeFile(
-    join(root, "gantry-workspace.json"),
+    join(root, "codeplumb-workspace.json"),
     JSON.stringify({ repos: names.map((name) => ({ path: `./${name}`, repo: name })) }),
   );
   return { root, repos: dirs, cleanup: () => rm(root, { recursive: true, force: true }) };
 }
 
 export interface MaterializedMultirepo {
-  /** The temp directory that holds `gantry-workspace.json` and the two repos (it is not a repo itself). */
+  /** The temp directory that holds `codeplumb-workspace.json` and the two repos (it is not a repo itself). */
   root: string;
   repos: { web: string; api: string };
   /** Runs git in one of the two repos. */
@@ -162,7 +162,7 @@ export interface MaterializedMultirepo {
  * The workspace file at the root lists both: `web` is named `web`, `api` is named `acme/api`.
  */
 export async function materializeMultirepo(): Promise<MaterializedMultirepo> {
-  const root = await mkdtemp(join(tmpdir(), "gantry-fixture-multirepo-"));
+  const root = await mkdtemp(join(tmpdir(), "codeplumb-fixture-multirepo-"));
   await cp(join(fixturesRoot, "multirepo"), root, { recursive: true });
   const dirs = { web: join(root, "web"), api: join(root, "api") };
   const git = (repo: "web" | "api", args: string[]): string =>
@@ -174,7 +174,7 @@ export async function materializeMultirepo(): Promise<MaterializedMultirepo> {
     });
   for (const repo of ["web", "api"] as const) {
     git(repo, ["init", "-q", "-b", "main"]);
-    git(repo, ["config", "user.name", "Gantry Fixture"]);
+    git(repo, ["config", "user.name", "Codeplumb Fixture"]);
     git(repo, ["config", "user.email", "fixture@example.invalid"]);
     git(repo, ["config", "commit.gpgsign", "false"]);
     git(repo, ["add", "-A", "-f"]);

@@ -1,4 +1,4 @@
-import { type AdapterNodeRecord, type EdgeRecord, repoOfId } from "@gantry/core";
+import { type AdapterNodeRecord, type EdgeRecord, repoOfId } from "@codeplumb/core";
 import { HttpError } from "../errors.js";
 import type { ViewModule, ViewResult } from "../types.js";
 import {

@@ -2,5 +2,5 @@ import { expect, test } from "vitest";
 import { name } from "./index.js";
 
 test("placeholder export", () => {
-  expect(name).toBe("@gantry/cli");
+  expect(name).toBe("@codeplumb/cli");
 });

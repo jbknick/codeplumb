@@ -209,7 +209,7 @@ export const CollisionSchema = z.strictObject({
 });
 
 /**
- * The file the Action's comment step hands to `gantry upload --collisions`: the collisions of one pull request and
+ * The file the Action's comment step hands to `codeplumb upload --collisions`: the collisions of one pull request and
  * the number there were before the list was cut. Strict, so a file of another shape is refused whole.
  */
 export const CollisionsFileSchema = z.strictObject({

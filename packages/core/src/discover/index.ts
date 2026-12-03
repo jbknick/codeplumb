@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { BUILTIN_EXCLUDES, type GantryConfig, matchesAny } from "../config/index.js";
+import { BUILTIN_EXCLUDES, type CodeplumbConfig, matchesAny } from "../config/index.js";
 import { languageOfPath } from "../lang/index.js";
-import type { GantryPaths } from "../paths/index.js";
+import type { CodeplumbPaths } from "../paths/index.js";
 import type { WorkspaceRecord } from "../types.js";
 import { workspaceForPath } from "../workspace/index.js";
 
@@ -58,7 +58,7 @@ export function isSensitive(repoRelPath: string): boolean {
  * Path-only indexability: extension, built-in excludes, sensitive files and user excludes.
  * `discoverFiles` additionally applies filesystem rules (nested git dirs, size).
  */
-export function isIndexable(repoRelPath: string, config: GantryConfig): boolean {
+export function isIndexable(repoRelPath: string, config: CodeplumbConfig): boolean {
   const p = safeNormalize(repoRelPath);
   if (p === null) return false;
   const mod = languageOfPath(p); // file rules of the language modules
@@ -82,10 +82,10 @@ function gitCandidates(root: string): string[] {
   return [...new Set(res.stdout.split("\0").filter((s) => s.length > 0))];
 }
 
-/** Files Gantry may parse, sorted by path. Never opens file contents. */
+/** Files Codeplumb may parse, sorted by path. Never opens file contents. */
 export function discoverFiles(
-  paths: GantryPaths,
-  config: GantryConfig,
+  paths: CodeplumbPaths,
+  config: CodeplumbConfig,
   ws: WorkspaceRecord[],
 ): DiscoveredFile[] {
   const root = paths.root;
@@ -152,6 +152,6 @@ export function discoverFiles(
     }
     out.push({ path: rel, workspaceId: workspaceForPath(ws, rel).id, size: st.size, mtimeMs: st.mtimeMs });
   }
-  if (tooLarge > 0) process.stderr.write(`gantry: skipped ${tooLarge} file(s) larger than 1 MB\n`);
+  if (tooLarge > 0) process.stderr.write(`codeplumb: skipped ${tooLarge} file(s) larger than 1 MB\n`);
   return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }

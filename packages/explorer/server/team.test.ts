@@ -3,10 +3,10 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  type CodeplumbConfig,
+  type CodeplumbPaths,
   deleteGroup,
   deleteView,
-  type GantryConfig,
-  type GantryPaths,
   type Group,
   openTeamCache,
   readOverlay,
@@ -16,8 +16,8 @@ import {
   saveView,
   seedTeamCache,
   teamCachePath,
-} from "@gantry/core";
-import { type FakeServer, startFakeServer } from "@gantry/protocol/testing";
+} from "@codeplumb/core";
+import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { HttpError } from "./errors.js";
 import { type ExplorerServer, startExplorerServer } from "./index.js";
@@ -34,9 +34,9 @@ const WS_DB = `ws:${REPO}:@acme/db`;
 let dir: string;
 let store: Store;
 let fixtureDir: string;
-let paths: GantryPaths;
+let paths: CodeplumbPaths;
 
-const ctx = (): ApiContext => ({ store, paths, config: {} as GantryConfig });
+const ctx = (): ApiContext => ({ store, paths, config: {} as CodeplumbConfig });
 const dbFile = () => teamCachePath(paths);
 const seed = () => seedTeamCache(dbFile(), SET_FILE);
 /** Runs `body` against the seeded cache, opened for writing. */
@@ -54,13 +54,13 @@ beforeAll(() => {
   const f = fixtureStore("pnpm-turbo", REPO);
   store = f.store;
   fixtureDir = f.dir;
-  dir = mkdtempSync(join(tmpdir(), "gantry-team-layer-"));
+  dir = mkdtempSync(join(tmpdir(), "codeplumb-team-layer-"));
   paths = {
     root: dir,
     dataDir: join(dir, "data"),
-    dbPath: join(fixtureDir, "gantry.db"),
+    dbPath: join(fixtureDir, "codeplumb.db"),
     repo: REPO,
-  } as GantryPaths;
+  } as CodeplumbPaths;
 });
 afterAll(() => {
   store.close();
@@ -271,14 +271,14 @@ describe("the route", () => {
   let srv: ExplorerServer;
   beforeAll(async () => {
     seed();
-    srv = await startExplorerServer({ paths, store, config: {} as GantryConfig, writeStateFile: false });
+    srv = await startExplorerServer({ paths, store, config: {} as CodeplumbConfig, writeStateFile: false });
   });
   afterAll(async () => {
     await srv.close();
   });
   it("answers JSON for the token holder and 404 for other team paths", async () => {
     const get = (p: string) =>
-      fetch(`http://127.0.0.1:${srv.port}${p}`, { headers: { "x-gantry-token": srv.token } });
+      fetch(`http://127.0.0.1:${srv.port}${p}`, { headers: { "x-codeplumb-token": srv.token } });
     const ok = await get("/api/team/layer");
     expect(ok.status).toBe(200);
     const body = (await ok.json()) as TeamLayerResponse;
@@ -306,8 +306,8 @@ describe("views and groups", () => {
   let vStore: Store;
   let vDir: string;
   let vFixture: string;
-  let vPaths: GantryPaths;
-  const vctx = (config: GantryConfig = {} as GantryConfig): ApiContext => ({
+  let vPaths: CodeplumbPaths;
+  const vctx = (config: CodeplumbConfig = {} as CodeplumbConfig): ApiContext => ({
     store: vStore,
     paths: vPaths,
     config,
@@ -345,13 +345,13 @@ describe("views and groups", () => {
     const f = fixtureStore("overlay-groups", "fixture/pnpm-turbo");
     vStore = f.store;
     vFixture = f.dir;
-    vDir = mkdtempSync(join(tmpdir(), "gantry-team-views-"));
+    vDir = mkdtempSync(join(tmpdir(), "codeplumb-team-views-"));
     vPaths = {
       root: vDir,
       dataDir: join(vDir, "data"),
-      dbPath: join(vFixture, "gantry.db"),
+      dbPath: join(vFixture, "codeplumb.db"),
       repo: REPO,
-    } as GantryPaths;
+    } as CodeplumbPaths;
   });
   afterAll(() => {
     vStore.close();
@@ -438,21 +438,21 @@ describe("views and groups", () => {
         const srv = await startExplorerServer({
           paths: vPaths,
           store: vStore,
-          config: {} as GantryConfig,
+          config: {} as CodeplumbConfig,
           writeStateFile: false,
         });
         const get = async () =>
           (
             (await (
               await fetch(`http://127.0.0.1:${srv.port}/api/team/views`, {
-                headers: { "x-gantry-token": srv.token },
+                headers: { "x-codeplumb-token": srv.token },
               })
             ).json()) as TeamViewsResponse
           ).last_view;
         const put = (id: unknown) =>
           fetch(`http://127.0.0.1:${srv.port}/api/team/last-view`, {
             method: "PUT",
-            headers: { "x-gantry-token": token ?? srv.token, "content-type": "application/json" },
+            headers: { "x-codeplumb-token": token ?? srv.token, "content-type": "application/json" },
             body: JSON.stringify({ id }),
           });
         return { srv, get, put };
@@ -481,7 +481,7 @@ describe("views and groups", () => {
       const srv = await startExplorerServer({
         paths: vPaths,
         store: vStore,
-        config: {} as GantryConfig,
+        config: {} as CodeplumbConfig,
         writeStateFile: false,
       });
       const file = join(vPaths.dataDir, "last-view.json");
@@ -515,17 +515,17 @@ describe("views and groups", () => {
         });
       try {
         expect((await put({})).status).toBe(403);
-        expect((await put({ "x-gantry-token": "not-the-token" })).status).toBe(403);
-        const origin = await put({ "x-gantry-token": srv.token, origin: "http://evil.example" });
+        expect((await put({ "x-codeplumb-token": "not-the-token" })).status).toBe(403);
+        const origin = await put({ "x-codeplumb-token": srv.token, origin: "http://evil.example" });
         expect(origin.status).toBe(403);
         expect(origin.body).toContain("Bad Origin");
-        const host = await put({ "x-gantry-token": srv.token, host: "evil.example" });
+        const host = await put({ "x-codeplumb-token": srv.token, host: "evil.example" });
         expect(host.status).toBe(403);
         expect(host.body).toContain("Bad Host");
         expect(existsSync(file)).toBe(false);
         // The right token, from the explorer's own origin, is accepted.
         expect(
-          (await put({ "x-gantry-token": srv.token, origin: `http://127.0.0.1:${srv.port}` })).status,
+          (await put({ "x-codeplumb-token": srv.token, origin: `http://127.0.0.1:${srv.port}` })).status,
         ).toBe(200);
         expect(existsSync(file)).toBe(true);
       } finally {
@@ -589,10 +589,10 @@ describe("views and groups", () => {
   describe("the publish routes", () => {
     let fake: FakeServer | undefined;
     let url = "";
-    const config = (url: string): GantryConfig =>
+    const config = (url: string): CodeplumbConfig =>
       ({
         team: { server: url, org: "acme", upload: { descriptions: true, working: false } },
-      }) as unknown as GantryConfig;
+      }) as unknown as CodeplumbConfig;
     const run = (method: "POST" | "DELETE", kind: "views" | "groups", id: string) =>
       teamPublish(vctx(config(url)), method, `/api/team/${kind}/${encodeURIComponent(id)}/publish`);
     const refused = async (p: Promise<unknown>) => {
@@ -606,10 +606,10 @@ describe("views and groups", () => {
     const start = async (role: "owner" | "admin" | "member") => {
       fake = await startFakeServer({ role, repo: REPO });
       url = fake.url;
-      vi.stubEnv("GANTRY_TOKEN", "fake-user");
-      vi.stubEnv("GANTRY_CREDENTIALS_FILE", join(vDir, "credentials.json"));
-      vi.stubEnv("GANTRY_SERVER", "");
-      vi.stubEnv("GANTRY_ORG", "");
+      vi.stubEnv("CODEPLUMB_TOKEN", "fake-user");
+      vi.stubEnv("CODEPLUMB_CREDENTIALS_FILE", join(vDir, "credentials.json"));
+      vi.stubEnv("CODEPLUMB_SERVER", "");
+      vi.stubEnv("CODEPLUMB_ORG", "");
     };
     afterEach(async () => {
       vi.unstubAllEnvs();
@@ -669,7 +669,7 @@ describe("views and groups", () => {
       await fake?.close();
       fake = undefined;
       expect((await refused(run("POST", "views", "my-sketch"))).status).toBe(502);
-      vi.stubEnv("GANTRY_TOKEN", "");
+      vi.stubEnv("CODEPLUMB_TOKEN", "");
       const unlinked = await refused(run("POST", "views", "my-sketch"));
       expect(unlinked.status).toBe(502);
       expect(unlinked.message).toMatch(/not linked/i);
@@ -689,7 +689,7 @@ describe("views and groups", () => {
           fetch(`http://127.0.0.1:${srv.port}${path}`, {
             method,
             headers: {
-              ...(token === null ? {} : { "x-gantry-token": token }),
+              ...(token === null ? {} : { "x-codeplumb-token": token }),
               ...(method === "POST" ? { "content-type": "application/json" } : {}),
             },
             ...(method === "POST" ? { body: "{}" } : {}),
@@ -705,7 +705,7 @@ describe("views and groups", () => {
         expect(await missing.json()).toEqual({ error: "The team has no view my-sketch." });
         expect((await call("PUT", "/api/team/views/my-sketch/publish")).status).toBe(405);
         const list = await fetch(`http://127.0.0.1:${srv.port}/api/team/views`, {
-          headers: { "x-gantry-token": srv.token },
+          headers: { "x-codeplumb-token": srv.token },
         });
         expect(list.status).toBe(200);
       } finally {

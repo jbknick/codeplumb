@@ -1,5 +1,5 @@
 import { rmSync } from "node:fs";
-import { contentKey, type GantryConfig, type Store } from "@gantry/core";
+import { type CodeplumbConfig, contentKey, type Store } from "@codeplumb/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fixtureStore } from "../testkit.js";
 import { adviceFor } from "./dupAdvice.js";
@@ -34,7 +34,7 @@ describe("adviceFor rename suggestions (#118)", () => {
   };
 
   it("puts the suggested name only in untrusted_suggested_name, never in the action text", () => {
-    const config = { renameSuggestions: true } as GantryConfig;
+    const config = { renameSuggestions: true } as CodeplumbConfig;
     const advice = adviceFor(store, config, "packages/utils/src/slug.ts", "pnpm-turbo", keep());
     expect(advice).toMatchObject({ situation: 5, untrusted_suggested_name: MARKER });
     expect(advice?.action).not.toContain(MARKER);
@@ -42,7 +42,7 @@ describe("adviceFor rename suggestions (#118)", () => {
   });
 
   it("says nothing about names while renameSuggestions is off", () => {
-    const config = { renameSuggestions: false } as GantryConfig;
+    const config = { renameSuggestions: false } as CodeplumbConfig;
     expect(
       JSON.stringify(adviceFor(store, config, "packages/utils/src/slug.ts", "pnpm-turbo", keep()) ?? null),
     ).not.toContain(MARKER);

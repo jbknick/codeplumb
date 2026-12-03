@@ -1,11 +1,11 @@
 import {
+  type CodeplumbPaths,
   ensureDataDir,
-  type GantryPaths,
   NotAGitRepoError,
   openStore,
   resetStaleStore,
   resolvePaths,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { cachedEmbedder } from "./embedder.js";
 import { envelope, errorEnvelope, MAX_RESPONSE_CHARS, type ToolResponse } from "./envelope.js";
@@ -16,7 +16,7 @@ import { createTeamPuller, type TeamPuller } from "./team-pull.js";
 import type { Tool, ToolContext } from "./tool.js";
 import { TOOLS } from "./tools/index.js";
 
-export const SERVER_NAME = "gantry";
+export const SERVER_NAME = "codeplumb";
 
 export interface ServerOptions {
   /** Directory the repo is resolved from. Default `process.cwd()`. */
@@ -64,7 +64,7 @@ async function runTool(
   },
 ): Promise<ToolResponse> {
   try {
-    let paths: GantryPaths;
+    let paths: CodeplumbPaths;
     try {
       paths = resolvePaths(o.cwd, o.env);
     } catch (err) {
@@ -98,12 +98,12 @@ async function runTool(
   }
 }
 
-/** The `gantry` MCP server with every registered tool attached. Connect it to a transport to serve. */
+/** The `codeplumb` MCP server with every registered tool attached. Connect it to a transport to serve. */
 export function createServer(opts: ServerOptions = {}): McpServer {
   const cwd = opts.cwd ?? process.cwd();
   const env = opts.env ?? process.env;
   let logsDir: string | undefined;
-  let startPaths: GantryPaths | undefined;
+  let startPaths: CodeplumbPaths | undefined;
   try {
     startPaths = resolvePaths(cwd, env);
     logsDir = startPaths.logsDir;

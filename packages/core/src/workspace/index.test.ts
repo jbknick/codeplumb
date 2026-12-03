@@ -22,7 +22,7 @@ const config = { workspaces: { overrides: {} as Record<string, { kind?: "app" | 
 const dirs: string[] = [];
 
 function repo(files: Record<string, unknown>): string {
-  const root = mkdtempSync(join(tmpdir(), "gantry-ws-"));
+  const root = mkdtempSync(join(tmpdir(), "codeplumb-ws-"));
   dirs.push(root);
   for (const [p, c] of Object.entries(files)) {
     const abs = join(root, p);

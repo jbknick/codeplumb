@@ -1,6 +1,6 @@
 // `pnpm release <patch|minor|major|x.y.z>` (issues #187, #281): bumps every version file, adds a dated CHANGELOG section
 // from the commit subjects since the last v* tag, commits and tags v<version>, then builds and packs
-// dist/gantry-<version>.tgz and dist/gantry-protocol-<version>.tgz, each with its .sha256. It never pushes or uploads: review, then push the branch and the tag and
+// dist/codeplumb-<version>.tgz and dist/codeplumb-protocol-<version>.tgz, each with its .sha256. It never pushes or uploads: review, then push the branch and the tag and
 // create the GitHub release yourself with the printed commands.
 import { release } from "./version.js";
 
@@ -17,7 +17,7 @@ try {
   console.log("Next, when ready:");
   console.log(`  git push && git push origin v${version}`);
   console.log(
-    `  gh release create v${version} dist/gantry-${version}.tgz dist/gantry-${version}.tgz.sha256 dist/gantry-protocol-${version}.tgz dist/gantry-protocol-${version}.tgz.sha256 --notes-from-tag`,
+    `  gh release create v${version} dist/codeplumb-${version}.tgz dist/codeplumb-${version}.tgz.sha256 dist/codeplumb-protocol-${version}.tgz dist/codeplumb-protocol-${version}.tgz.sha256 --notes-from-tag`,
   );
 } catch (e) {
   console.error((e as Error).message);

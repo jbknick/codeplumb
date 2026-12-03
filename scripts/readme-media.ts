@@ -1,5 +1,5 @@
 // Regenerates the README's screenshots and GIF in docs/readme/ from the running app on PUBLIC data only:
-//   - the real server (`gantry map`) on a temp copy of fixtures/pnpm-turbo (plus a `feature` branch for the review
+//   - the real server (`codeplumb map`) on a temp copy of fixtures/pnpm-turbo (plus a `feature` branch for the review
 //     view), and
 //   - the explorer's mock API with its synthetic `scenario=large` / `scenario=hub` / `scenario=dups` /
 //     `scenario=crossstack` data (web/mock).
@@ -112,7 +112,7 @@ async function startMock(port: number): Promise<ChildProcess> {
 
 /** Real server on a temp copy of fixtures/pnpm-turbo. Returns the URL (with its token) and a cleanup. */
 async function startReal(): Promise<{ url: string; stop: () => void }> {
-  const tmp = mkdtempSync(join(tmpdir(), "gantry-readme-"));
+  const tmp = mkdtempSync(join(tmpdir(), "codeplumb-readme-"));
   const repo = join(tmp, "pnpm-turbo");
   cpSync(join(root, "fixtures/pnpm-turbo"), repo, { recursive: true });
   const env: NodeJS.ProcessEnv = {
@@ -169,7 +169,7 @@ async function startReal(): Promise<{ url: string; stop: () => void }> {
       const line = buf.split("\n")[0];
       if (buf.includes("\n") && line) ok(line);
     });
-    server.on("exit", (code) => fail(new Error(`gantry map exited with ${code}`)));
+    server.on("exit", (code) => fail(new Error(`codeplumb map exited with ${code}`)));
   });
   return {
     url,
@@ -335,7 +335,7 @@ async function openMap2d(page: Page, base: string, level: string, extra = "") {
 
 async function zoomTo(page: Page, id: string) {
   await canvas(page).evaluate((el, nodeId) => {
-    el.dispatchEvent(new CustomEvent("gantry:zoom-to", { detail: { id: nodeId } }));
+    el.dispatchEvent(new CustomEvent("codeplumb:zoom-to", { detail: { id: nodeId } }));
   }, id);
   await cameraIdle(page);
   await settle(page);
@@ -371,7 +371,7 @@ async function zoomedFiles(page: Page) {
   await zoomTo(page, "ws:@acme-platform-monorepo/api");
   const probe = JSON.parse(
     await surface(page).evaluate((el) => {
-      el.dispatchEvent(new CustomEvent("gantry:probe"));
+      el.dispatchEvent(new CustomEvent("codeplumb:probe"));
       return (el as HTMLElement).dataset.probe ?? "{}";
     }),
   ) as { regions: { id: string; x: number; y: number }[] };
@@ -635,7 +635,9 @@ async function gif(browser: Browser, mockBase: string) {
   await snap(900);
   // A smooth zoom: a few frames while the camera flies into the biggest workspace.
   await canvas(page).evaluate((el) => {
-    el.dispatchEvent(new CustomEvent("gantry:zoom-to", { detail: { id: "ws:@acme-platform-monorepo/api" } }));
+    el.dispatchEvent(
+      new CustomEvent("codeplumb:zoom-to", { detail: { id: "ws:@acme-platform-monorepo/api" } }),
+    );
   });
   for (let i = 0; i < 4; i++) {
     await sleep(120);

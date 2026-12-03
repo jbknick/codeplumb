@@ -1,11 +1,11 @@
-import { type GantryPaths, type Group, openTeamCache } from "@gantry/core";
+import { type CodeplumbPaths, type Group, openTeamCache } from "@codeplumb/core";
 
 /**
  * For tests: writes a team cache (`team-cache.db` in the data directory) holding `groups`, as a pull would leave it,
  * the groups' JSON in `team_groups`, the repo in `meta` and, when given, `boundary_mode` in `settings`. No server is involved. Not part of any hook.
  */
 export function seedTeamCache(
-  paths: GantryPaths,
+  paths: CodeplumbPaths,
   groups: Group[],
   repo: string = paths.repo,
   boundaryMode?: "warn" | "check",

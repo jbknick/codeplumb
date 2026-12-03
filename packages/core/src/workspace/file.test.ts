@@ -39,7 +39,7 @@ const messageOf = (fn: () => unknown): string => {
 };
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gantry-wsfile-")));
+  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-wsfile-")));
 });
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 

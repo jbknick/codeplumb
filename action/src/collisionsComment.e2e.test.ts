@@ -1,5 +1,5 @@
 // End to end for the collision count line of the comment: the script (action/src/main.ts, bundled here the way tsup
-// builds plugin/dist/action.js) runs the real CLI (plugin/bin/gantry) on a copy of fixtures/pnpm-turbo indexed at a
+// builds plugin/dist/action.js) runs the real CLI (plugin/bin/codeplumb) on a copy of fixtures/pnpm-turbo indexed at a
 // head commit that edits `slugify` (pull request 138, head branch feat/slug-cache), against the fake protocol server
 // holding fixtures/team-changesets (where pull request 142, feat/slug-rename, and the branch feat/slug-docs change the same function) and the fake
 // GitHub API. The comment is compared byte for byte with action/fixtures/comment-collisions.md (UPDATE_ACTION_SNAPSHOT=1
@@ -63,7 +63,7 @@ function childEnv(extra: Record<string, string>): Record<string, string> {
     PATH: process.env.PATH ?? "",
     HOME: join(work, "home"),
     CLAUDE_PLUGIN_DATA: data,
-    GANTRY_CREDENTIALS_FILE: join(work, "no-credentials.json"),
+    CODEPLUMB_CREDENTIALS_FILE: join(work, "no-credentials.json"),
     ...extra,
   };
 }
@@ -87,9 +87,9 @@ function runAction(extra: Record<string, string>): Promise<{ code: number; out: 
     const child = spawn("node", [join(home, "dist/action.js")], {
       cwd: dir,
       env: childEnv({
-        GANTRY_BIN: join(home, "bin/gantry"),
-        GANTRY_HOME: home,
-        GANTRY_TOKEN: GITHUB_TOKEN,
+        CODEPLUMB_BIN: join(home, "bin/codeplumb"),
+        CODEPLUMB_HOME: home,
+        CODEPLUMB_TOKEN: GITHUB_TOKEN,
         GITHUB_API_URL: github.url,
         GITHUB_REPOSITORY: REPO,
         GITHUB_EVENT_PATH: eventPath,
@@ -123,7 +123,7 @@ async function serve(pullStatus?: number): Promise<void> {
 beforeAll(async () => {
   bundle = await bundlePlugin(["cli", "action"]);
   home = bundle.home;
-  work = mkdtempSync(join(tmpdir(), "gantry-collisions-comment-e2e-"));
+  work = mkdtempSync(join(tmpdir(), "codeplumb-collisions-comment-e2e-"));
   mkdirSync(join(work, "home"));
   dir = join(work, "pnpm-turbo");
   if (spawnSync("cp", ["-R", join(root, "fixtures/pnpm-turbo"), dir]).status !== 0) {
@@ -155,12 +155,12 @@ beforeEach(async () => {
   data = mkdtempSync(join(work, "data-"));
   github = await startFakeGithub({ token: GITHUB_TOKEN });
   // The index of the head checkout, as the Action's index step leaves it.
-  const init = spawnSync(join(home, "bin/gantry"), ["init"], {
+  const init = spawnSync(join(home, "bin/codeplumb"), ["init"], {
     cwd: dir,
     encoding: "utf8",
     env: childEnv({}),
   });
-  if (init.status !== 0) throw new Error(`gantry init failed: ${init.stderr}`);
+  if (init.status !== 0) throw new Error(`codeplumb init failed: ${init.stderr}`);
 }, 120_000);
 afterEach(async () => {
   await fake?.close().catch(() => undefined);
@@ -169,9 +169,9 @@ afterEach(async () => {
 
 const warnings = (out: string): string[] => out.split("\n").filter((l) => l.startsWith("::warning"));
 const teamEnv = (): Record<string, string> => ({
-  GANTRY_TEAM_SERVER: fake?.url ?? "http://127.0.0.1:1",
-  GANTRY_TEAM_ORG: "acme",
-  GANTRY_TEAM_TOKEN: TEAM_TOKEN,
+  CODEPLUMB_TEAM_SERVER: fake?.url ?? "http://127.0.0.1:1",
+  CODEPLUMB_TEAM_ORG: "acme",
+  CODEPLUMB_TEAM_TOKEN: TEAM_TOKEN,
 });
 /** Compares `actual` with the committed fixture, or rewrites the fixture when asked to. */
 function expectFixture(name: string, actual: string): void {
@@ -189,7 +189,7 @@ describe("the collision count line, end to end", () => {
     const body = github.comments[0]?.body ?? "";
     expectFixture("comment-collisions.md", body);
     expect(body).toContain(
-      "2 other open changes touch the same code as this pull request. Run `gantry changes pr:138` or call the `gantry_changes` tool with `pr:138` to see them.\n",
+      "2 other open changes touch the same code as this pull request. Run `codeplumb changes pr:138` or call the `codeplumb_changes` tool with `pr:138` to see them.\n",
     );
     // The comment names no change, owner, function or tier from the server.
     for (const cs of CHANGE_SETS.filter((c) => !c.id.endsWith("#138"))) {

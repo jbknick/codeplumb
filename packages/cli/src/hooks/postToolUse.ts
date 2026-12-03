@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  type CodeplumbConfig,
+  type CodeplumbPaths,
   fileId,
-  type GantryConfig,
-  type GantryPaths,
   type Group,
   indexRepo,
   isIndexable,
@@ -21,7 +21,7 @@ import {
   repoOfPath,
   type Store,
   type TeamCache,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { crossingFindings } from "./boundaries.js";
 import {
   type CrossingFinding,
@@ -119,7 +119,7 @@ function repoRelative(root: string, abs: string): string | undefined {
  * Never calls a model.
  */
 export async function postToolUse(
-  workspacePaths: GantryPaths,
+  workspacePaths: CodeplumbPaths,
   input: PostToolInput,
   opts: SettleOptions = {},
 ): Promise<string | undefined> {
@@ -167,12 +167,12 @@ export async function postToolUse(
  * or undefined when there is nothing to say. Files it had no time for stay in the batch for the next Stop.
  */
 export async function settleBatch(
-  paths: GantryPaths,
+  paths: CodeplumbPaths,
   input: StopInput,
   opts: SettleOptions = {},
 ): Promise<string | undefined> {
   if (!fs.existsSync(paths.dbPath)) return undefined;
-  const open = (p: GantryPaths) => openStore(p.dbPath, { overlayPath: p.overlayPath, repo: p.repo });
+  const open = (p: CodeplumbPaths) => openStore(p.dbPath, { overlayPath: p.overlayPath, repo: p.repo });
   // A batch can hold edits of several repos of the workspace; each repo's files are settled against that repo.
   const first = open(paths);
   let repos: string[];
@@ -319,10 +319,10 @@ export interface SettleResult {
  * The crossings of team groups (`teamFindings`) are kept apart, so the caller can print them after everything else.
  */
 export async function settle(
-  paths: GantryPaths,
+  paths: CodeplumbPaths,
   store: Store,
   session: string,
-  config: GantryConfig,
+  config: CodeplumbConfig,
   opts: SettleOptions = {},
 ): Promise<SettleResult> {
   const deadline = opts.deadline ?? Number.POSITIVE_INFINITY;
@@ -473,7 +473,7 @@ export async function settle(
  * true when the cache says the repo's boundary mode is `check` (the team lines then end `Required check in CI.`).
  */
 function boundaryGroups(
-  paths: GantryPaths,
+  paths: CodeplumbPaths,
   store: Store,
 ): { local?: Group[]; team: Group[]; required?: boolean } {
   const none = { team: [] };

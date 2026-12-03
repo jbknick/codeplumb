@@ -1,1 +1,1 @@
-Gantry: 2 other open changes touch packages/utils/src/slug.ts. Run gantry changes packages/utils/src/slug.ts to see them.
+Codeplumb: 2 other open changes touch packages/utils/src/slug.ts. Run codeplumb changes packages/utils/src/slug.ts to see them.

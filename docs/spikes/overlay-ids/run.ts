@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { heal } from "../../../packages/core/src/heal/index.js";
 import { indexRepo } from "../../../packages/core/src/indexer.js";
 import { listUnresolved, readOverlay, setLabel } from "../../../packages/core/src/overlay/index.js";
-import { ensureDataDir, type GantryPaths, resolvePaths } from "../../../packages/core/src/paths/index.js";
+import { type CodeplumbPaths, ensureDataDir, resolvePaths } from "../../../packages/core/src/paths/index.js";
 import { reviewDiff } from "../../../packages/core/src/review/diff.js";
 import { openStore } from "../../../packages/core/src/store/index.js";
 
@@ -105,7 +105,7 @@ const labelText = (id: string): string => createHash("sha1").update(id).digest("
 const pathOf = (id: string): string => id.slice(4, id.indexOf("#"));
 
 /** Reads where each label points and which ids the shipped code reports as ambiguous, from the overlay the heal wrote. */
-function readLabels(paths: GantryPaths): {
+function readLabels(paths: CodeplumbPaths): {
   at: Map<string, string>;
   exists: Set<string>;
   ambiguous: Set<string>;
@@ -131,7 +131,7 @@ function readLabels(paths: GantryPaths): {
 
 function workCopy(repo: RepoPin, commits: number): string {
   const src = join(
-    process.env.GANTRY_OSS_DIR || join(process.env.HOME ?? "", "Dev", "gantry-oss"),
+    process.env.CODEPLUMB_OSS_DIR || join(process.env.HOME ?? "", "Dev", "codeplumb-oss"),
     `${repo.name}@${repo.sha.slice(0, 7)}`,
   );
   if (!existsSync(src) || git(src, "rev-parse", "HEAD") !== repo.sha) {
@@ -139,7 +139,7 @@ function workCopy(repo: RepoPin, commits: number): string {
   }
   // The shared clone is never touched. Its history may be shallow, so replay from a private copy whose history
   // is fetched from the pinned url at the pinned sha, deep enough for the replayed commits plus the base.
-  const dir = join(tmpdir(), "gantry-overlay-ids-work", `${repo.name}-${repo.sha.slice(0, 7)}-${commits}`);
+  const dir = join(tmpdir(), "codeplumb-overlay-ids-work", `${repo.name}-${repo.sha.slice(0, 7)}-${commits}`);
   if (!existsSync(join(dir, ".git"))) {
     mkdirSync(dir, { recursive: true });
     git(dir, "init", "-q");
@@ -175,7 +175,7 @@ async function main(): Promise<void> {
   git(dir, "checkout", "-q", "--force", "--detach", base);
 
   // Index data in a fresh dir under os.tmpdir(), HOME too, so no global config is read.
-  const tmp = mkdtempSync(join(tmpdir(), "gantry-overlay-ids-"));
+  const tmp = mkdtempSync(join(tmpdir(), "codeplumb-overlay-ids-"));
   const paths = resolvePaths(dir, { HOME: join(tmp, "home"), CLAUDE_PLUGIN_DATA: join(tmp, "data") });
   ensureDataDir(paths);
   await indexRepo(paths, { layer: "main" });

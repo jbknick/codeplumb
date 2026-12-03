@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { GantryConfig, TaskName } from "../config/index.js";
+import type { CodeplumbConfig, TaskName } from "../config/index.js";
 import { isSensitive } from "../discover/index.js";
 import { nameOfSymId } from "../ids.js";
 import type { Store } from "../store/index.js";
@@ -34,8 +34,8 @@ export interface WorkerOptions {
   task: TaskName;
   /** Milliseconds from the start of the call after which the child is killed and the rest is queued. `Infinity` = none. */
   deadlineMs: number;
-  config: GantryConfig;
-  /** Environment of the child (default `process.env`); `GANTRY_WORKER=1` is always set and the effort override removed. */
+  config: CodeplumbConfig;
+  /** Environment of the child (default `process.env`); `CODEPLUMB_WORKER=1` is always set and the effort override removed. */
   env?: NodeJS.ProcessEnv;
   /** Fixed batch size (at most 40). Default: sized from the time left (`batchSizeFor`). */
   batchSize?: number;
@@ -59,7 +59,7 @@ export function batchSizeFor(remainingMs: number): number {
 }
 
 /** Binary order (spec section 16): config override, then `$CLAUDE_CODE_EXECPATH`, then `claude` on `PATH`. */
-export function resolveClaudeBinary(config: GantryConfig, env: NodeJS.ProcessEnv = process.env): string {
+export function resolveClaudeBinary(config: CodeplumbConfig, env: NodeJS.ProcessEnv = process.env): string {
   const override = config.worker?.binary;
   if (override !== undefined && override !== "") return override;
   const exec = env.CLAUDE_CODE_EXECPATH;
@@ -67,9 +67,9 @@ export function resolveClaudeBinary(config: GantryConfig, env: NodeJS.ProcessEnv
   return "claude";
 }
 
-/** The child's environment: `GANTRY_WORKER=1` (hooks and recursion guard) and no `CLAUDE_CODE_EFFORT_LEVEL`, which would override `--effort`. */
+/** The child's environment: `CODEPLUMB_WORKER=1` (hooks and recursion guard) and no `CLAUDE_CODE_EFFORT_LEVEL`, which would override `--effort`. */
 export function workerEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...base, GANTRY_WORKER: "1" };
+  const env: NodeJS.ProcessEnv = { ...base, CODEPLUMB_WORKER: "1" };
   delete env.CLAUDE_CODE_EFFORT_LEVEL;
   return env;
 }
@@ -365,7 +365,7 @@ export async function describeWithWorker(
       return finish();
     }
     // The child never runs inside the target repo: a throwaway directory is its working directory.
-    cwd = fs.mkdtempSync(path.join(os.tmpdir(), "gantry-worker-"));
+    cwd = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-worker-"));
     const prompt = promptFile();
     if (!fs.existsSync(prompt)) {
       queueRest(todo);

@@ -259,7 +259,7 @@ describe("java workspaces", () => {
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
   });
   const repo = (files: Record<string, string>): string => {
-    const root = join(mkdtempSync(join(tmpdir(), "gantry-java-")), "proj");
+    const root = join(mkdtempSync(join(tmpdir(), "codeplumb-java-")), "proj");
     dirs.push(root);
     for (const [rel, text] of Object.entries(files)) {
       mkdirSync(dirname(join(root, rel)), { recursive: true });

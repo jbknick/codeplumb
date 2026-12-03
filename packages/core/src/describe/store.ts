@@ -110,7 +110,7 @@ export function storeDescriptions(
 /**
  * Counts one failed attempt for a backlog row: `attempts + 1`, `last_error`, back to `pending` for another try, or
  * `failed` once the row's limit is reached (`describeAttemptLimit`: `MAX_DESCRIBE_ATTEMPTS`, or one more after a
- * `shape`/`identifier` second failure; then nobody retries it until `gantry backlog --retry-failed`).
+ * `shape`/`identifier` second failure; then nobody retries it until `codeplumb backlog --retry-failed`).
  * With `keepClaim` (the describer submit path, #147) a row that still has an attempt left stays `claimed` in its batch,
  * so the describer can resubmit a corrected description under the same `batch_id`, and a `failed` row keeps its
  * `claimed_by` so a late resubmit is answered `attempts_exhausted` instead of `not_in_batch`. Returns the new

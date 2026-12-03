@@ -25,7 +25,7 @@ afterAll(async () => {
 async function withIndex<T>(fn: (store: ReturnType<typeof openStore>) => T): Promise<T> {
   const fx = await materializeFixture("go-recipes/sql");
   cleanups.push(() => fx.cleanup());
-  const data = mkdtempSync(join(tmpdir(), "gantry-query-file-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-query-file-"));
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
   const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });

@@ -1,5 +1,5 @@
 // End to end for the boundary check: the script (action/src/main.ts, bundled here the way tsup builds
-// plugin/dist/action.js) runs the real CLI (plugin/bin/gantry) on a copy of fixtures/overlay-groups indexed at a head
+// plugin/dist/action.js) runs the real CLI (plugin/bin/codeplumb) on a copy of fixtures/overlay-groups indexed at a head
 // commit whose function in src/orders/ now calls one in src/catalog/, against the fake protocol server (holding the
 // fixture's two groups) and the fake GitHub API. Three runs, one for each mode the server can be in: warn; check with
 // a crossing, which fails the job after the comment is up; and check with the server answering 500, which never fails
@@ -62,7 +62,7 @@ function childEnv(extra: Record<string, string>): Record<string, string> {
     PATH: process.env.PATH ?? "",
     HOME: join(work, "home"),
     CLAUDE_PLUGIN_DATA: data,
-    GANTRY_CREDENTIALS_FILE: join(work, "no-credentials.json"),
+    CODEPLUMB_CREDENTIALS_FILE: join(work, "no-credentials.json"),
     ...extra,
   };
 }
@@ -85,9 +85,9 @@ function runAction(extra: Record<string, string>): Promise<{ code: number; out: 
     const child = spawn("node", [join(home, "dist/action.js")], {
       cwd: dir,
       env: childEnv({
-        GANTRY_BIN: join(home, "bin/gantry"),
-        GANTRY_HOME: home,
-        GANTRY_TOKEN: GITHUB_TOKEN,
+        CODEPLUMB_BIN: join(home, "bin/codeplumb"),
+        CODEPLUMB_HOME: home,
+        CODEPLUMB_TOKEN: GITHUB_TOKEN,
         GITHUB_API_URL: github.url,
         GITHUB_REPOSITORY: REPO,
         GITHUB_EVENT_PATH: eventPath,
@@ -122,7 +122,7 @@ async function serve(mode: "warn" | "check", pullStatus?: number): Promise<void>
 beforeAll(async () => {
   bundle = await bundlePlugin(["cli", "action"]);
   home = bundle.home;
-  work = mkdtempSync(join(tmpdir(), "gantry-team-boundaries-e2e-"));
+  work = mkdtempSync(join(tmpdir(), "codeplumb-team-boundaries-e2e-"));
   mkdirSync(join(work, "home"));
   dir = join(work, "overlay-groups");
   if (spawnSync("cp", ["-R", join(root, "fixtures/overlay-groups"), dir]).status !== 0) {
@@ -153,12 +153,12 @@ beforeEach(async () => {
   data = mkdtempSync(join(work, "data-"));
   github = await startFakeGithub({ token: GITHUB_TOKEN });
   // The index of the head checkout, as the Action's index step leaves it.
-  const init = spawnSync(join(home, "bin/gantry"), ["init"], {
+  const init = spawnSync(join(home, "bin/codeplumb"), ["init"], {
     cwd: dir,
     encoding: "utf8",
     env: childEnv({}),
   });
-  if (init.status !== 0) throw new Error(`gantry init failed: ${init.stderr}`);
+  if (init.status !== 0) throw new Error(`codeplumb init failed: ${init.stderr}`);
 }, 120_000);
 afterEach(async () => {
   await fake?.close().catch(() => undefined);
@@ -174,9 +174,9 @@ const read = (path: string): string => {
 };
 const warnings = (out: string): string[] => out.split("\n").filter((l) => l.startsWith("::warning"));
 const teamEnv = (): Record<string, string> => ({
-  GANTRY_TEAM_SERVER: fake?.url ?? "http://127.0.0.1:1",
-  GANTRY_TEAM_ORG: "acme",
-  GANTRY_TEAM_TOKEN: TEAM_TOKEN,
+  CODEPLUMB_TEAM_SERVER: fake?.url ?? "http://127.0.0.1:1",
+  CODEPLUMB_TEAM_ORG: "acme",
+  CODEPLUMB_TEAM_TOKEN: TEAM_TOKEN,
 });
 /** Compares `actual` with the committed fixture, or rewrites the fixture when asked to. */
 function expectFixture(name: string, actual: string): void {
@@ -217,7 +217,7 @@ describe("the boundary check, end to end", () => {
     expect(outputOf()).toContain("boundary-check=failed\n");
     // The failure is a result: no `::error` line from the failure path, and the log says why in one plain line.
     expect(r.out).not.toContain("::error");
-    expect(r.out).toContain("gantry-action: boundary check failed");
+    expect(r.out).toContain("codeplumb-action: boundary check failed");
     expect(warnings(r.out)).toEqual([]);
     expect(r.out).not.toContain(TEAM_TOKEN);
     expect(body + summaryOf()).not.toContain(TEAM_TOKEN);
@@ -228,12 +228,12 @@ describe("the boundary check, end to end", () => {
     const r = await runAction(teamEnv());
     expect(r.code).toBe(0);
     const body = github.comments[0]?.body ?? "";
-    expect(body).toContain("## Gantry: what this pull request changes");
+    expect(body).toContain("## Codeplumb: what this pull request changes");
     expect(body).not.toContain("Team boundaries");
     expect(body).not.toContain("Boundary check");
     expect(body).not.toContain("the analysis failed");
     expect(warnings(r.out)).toHaveLength(1);
-    expect(warnings(r.out)[0]).toMatch(/^::warning title=Gantry::team boundaries unavailable: /);
+    expect(warnings(r.out)[0]).toMatch(/^::warning title=Codeplumb::team boundaries unavailable: /);
     expect(summaryOf()).toBe("");
     expect(outputOf()).not.toContain("boundary-check");
     expect(r.out).not.toContain("::error");
@@ -241,7 +241,7 @@ describe("the boundary check, end to end", () => {
 
   it("server mode check with the input off: exit 0, as for warn", async () => {
     await serve("check");
-    const r = await runAction({ ...teamEnv(), GANTRY_TEAM_BOUNDARY_CHECK: "off" });
+    const r = await runAction({ ...teamEnv(), CODEPLUMB_TEAM_BOUNDARY_CHECK: "off" });
     expect(r.code).toBe(0);
     expectFixture("comment-warn.md", github.comments[0]?.body ?? "");
     expect(summaryOf()).toBe("");

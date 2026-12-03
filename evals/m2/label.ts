@@ -2,14 +2,14 @@
  * Labels the alerts of the replay (issue #32, step 2) with the headless worker on Sonnet and a fixed rubric, then
  * picks 20 for the operator to spot-check. Every distinct alert at the LOOSE thresholds of the replay is labelled
  * once, so the sweep can score any threshold pair. The prompt carries private code to the model (approved for this
- * issue); results go only to `$GANTRY_PRIVATE_DIR/m2/`: `labels.json` (key to true/false), `label-detail.jsonl`
+ * issue); results go only to `$CODEPLUMB_PRIVATE_DIR/m2/`: `labels.json` (key to true/false), `label-detail.jsonl`
  * (key, verdict, one-line reason), Prints aggregate counts. The operator's spot-check sample is drawn by `spotcheck.ts`.
  *
  * Since #131 the labeller judges the post-batch state, as the replay's checks do: the existing function as it is at
  * the alert's commit (its parent's version only when the commit has none) and the nearest package.json at the commit.
  * Alerts the double-check dropped are not shown to anyone and are not labelled.
  *
- * Usage: GANTRY_PRIVATE_DIR=... CLAUDE_PLUGIN_DATA=<data dir> pnpm tsx evals/m2/label.ts <clone>
+ * Usage: CODEPLUMB_PRIVATE_DIR=... CLAUDE_PLUGIN_DATA=<data dir> pnpm tsx evals/m2/label.ts <clone>
  * <clone> only supplies git history (`git show <commit>^:<path>`); it is not modified.
  */
 import { spawn } from "node:child_process";
@@ -131,7 +131,7 @@ function call(
 ): Promise<{ results: { id: string; verdict: boolean; reason: string }[]; inTok: number; outTok: number }> {
   const input = batch.map((b, j) => `=== ITEM ${j} ===\n${b.prompt}`).join("\n\n");
   return new Promise((res) => {
-    const env: NodeJS.ProcessEnv = { ...process.env, GANTRY_WORKER: "1" };
+    const env: NodeJS.ProcessEnv = { ...process.env, CODEPLUMB_WORKER: "1" };
     delete env.CLAUDE_CODE_EFFORT_LEVEL;
     const p = spawn(
       claudeBin,

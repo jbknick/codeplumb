@@ -4,12 +4,12 @@ import path from "node:path";
 import {
   backlogPriority,
   buildFactSheet,
+  type CodeplumbPaths,
   contentKey,
   describeWithRetry,
   type FactSheet,
   FUNCTION_LIKE_KINDS,
   fileId,
-  type GantryPaths,
   indexRepo,
   isIndexable,
   isSensitive,
@@ -21,7 +21,7 @@ import {
   type SymbolRecord,
   syncBacklog,
   writeCatalogDebounced,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { crossingFindings } from "./boundaries.js";
 import { changedSymbols, duplicateFindings, type Finding, formatLines, importFindings } from "./findings.js";
 
@@ -58,7 +58,7 @@ interface StagedContext {
  * rows) and hands both stores to `fn`. Returns undefined when there is nothing to do.
  */
 async function withStaged<T>(
-  paths: GantryPaths,
+  paths: CodeplumbPaths,
   fn: (c: StagedContext) => Promise<T>,
   onFindings?: (lines: string[]) => void,
 ): Promise<T | undefined> {
@@ -102,7 +102,7 @@ async function withStaged<T>(
  * Duplicate, import and group-boundary findings for the staged function-like symbols that are new or changed against the
  * index (spec sections 11 and 14), as printable lines (same formatter as the PostToolUse hook, at most 10).
  */
-async function stagedFindings(paths: GantryPaths, c: StagedContext): Promise<string[]> {
+async function stagedFindings(paths: CodeplumbPaths, c: StagedContext): Promise<string[]> {
   const config = loadConfig(paths);
   // Against the main layer (what the last commit indexed), not the effective view: PostToolUse already put an
   // edited-but-uncommitted file into the working layer, and a copy it flagged there must be flagged again here.
@@ -131,7 +131,10 @@ async function stagedFindings(paths: GantryPaths, c: StagedContext): Promise<str
 }
 
 /** Pre-commit with `precommit.mode` off: index the staged blobs on a scratch copy of the store and enqueue undescribed functions. */
-export async function preCommit(paths: GantryPaths, onFindings?: (lines: string[]) => void): Promise<number> {
+export async function preCommit(
+  paths: CodeplumbPaths,
+  onFindings?: (lines: string[]) => void,
+): Promise<number> {
   const r = await withStaged(
     paths,
     async ({ real, sources, staged }) => syncBacklog(real, { root: paths.root, sources, symbols: staged }),
@@ -162,18 +165,18 @@ export interface StagedDescribeOptions {
 }
 
 /**
- * `gantry describe --staged` (spec sections 10 and 11): enqueue what the commit adds, then describe the staged
+ * `codeplumb describe --staged` (spec sections 10 and 11): enqueue what the commit adds, then describe the staged
  * undescribed functions (priority order, at most `precommit.maxFunctions`) with the headless worker.
  * `timeboxed` kills the worker when `precommit.budgetMs` is used up (counted from `startedAt`); `strict` has no
  * deadline. Whatever is not described stays in the backlog. Returns undefined when nothing is staged.
  */
 export async function describeStaged(
-  paths: GantryPaths,
+  paths: CodeplumbPaths,
   opts: StagedDescribeOptions = {},
 ): Promise<StagedDescribeResult | undefined> {
   const env = opts.env ?? process.env;
   const startedAt = opts.startedAt ?? Date.now();
-  if (env.GANTRY_WORKER === "1") return undefined; // a describer's own commit: never recurse
+  if (env.CODEPLUMB_WORKER === "1") return undefined; // a describer's own commit: never recurse
   const config = loadConfig(paths);
   return withStaged(
     paths,

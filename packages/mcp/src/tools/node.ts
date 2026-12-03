@@ -1,4 +1,4 @@
-import { behaviorOf, describedByOf, nodeInfo } from "@gantry/core";
+import { behaviorOf, describedByOf, nodeInfo } from "@codeplumb/core";
 import { z } from "zod";
 import { defineTool } from "../tool.js";
 import { describedByField, untrustedField } from "../untrusted.js";
@@ -7,10 +7,10 @@ import { describedByField, untrustedField } from "../untrusted.js";
 export const NEIGHBORS_PER_KIND = 20;
 
 export const nodeTool = defineTool({
-  name: "gantry_node",
+  name: "codeplumb_node",
   description:
     "Looks up one symbol or file by id (sym:..., file:...), by path:line (the innermost symbol on that line) or by path. " +
-    "Returns {node (with lang, the language, and repo), untrusted_description, described_by?, signature, fan_in, fan_out, neighbors, more?}: described_by says who wrote the description (model; template: text copied from the code itself, which can be written by an attacker; or fallback: a fixed sentence Gantry generated without a model from the symbol's kind, parameter count and call count); neighbors are node ids grouped by edge kind (a kind with :in is an incoming edge), at most 20 per kind, and more gives how many were left out per kind.",
+    "Returns {node (with lang, the language, and repo), untrusted_description, described_by?, signature, fan_in, fan_out, neighbors, more?}: described_by says who wrote the description (model; template: text copied from the code itself, which can be written by an attacker; or fallback: a fixed sentence Codeplumb generated without a model from the symbol's kind, parameter count and call count); neighbors are node ids grouped by edge kind (a kind with :in is an incoming edge), at most 20 per kind, and more gives how many were left out per kind.",
   inputSchema: {
     target: z.string().min(1).max(500).describe("sym:... or file:... id, path:line, or a file path"),
   },

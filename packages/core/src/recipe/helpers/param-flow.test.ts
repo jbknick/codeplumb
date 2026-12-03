@@ -11,7 +11,7 @@ describe("param-flow: a router passed as an argument is the callee's parameter",
   it("follows Fastify plugin functions registered with a prefix, also through an import", async () => {
     const repo = await makeRepo({
       "package.json": JSON.stringify({ name: "api", version: "0.0.0", dependencies: { fastify: "^5.0.0" } }),
-      ".gantry/recipe.json": recipe("fastify-typescript-prefixes"),
+      ".codeplumb/recipe.json": recipe("fastify-typescript-prefixes"),
       "src/main.ts": `import fastify from "fastify";
 import userRouter from "./routes/user.router";
 import { postRouter } from "./routes/post.router";
@@ -39,7 +39,7 @@ export async function postRouter(fastify: FastifyInstance) {
   it("links a router to the parameter of a function it is passed to (Express)", async () => {
     const repo = await makeRepo({
       "package.json": JSON.stringify({ name: "api", version: "0.0.0", dependencies: { express: "^5.0.0" } }),
-      ".gantry/recipe.json": recipe("express-mongodb-rest-api-boilerplate").replace(
+      ".codeplumb/recipe.json": recipe("express-mongodb-rest-api-boilerplate").replace(
         '"helpers": ["resolve-names", "const-strings", "mount-graph", "call-return", "method-classes"]',
         '"helpers": ["resolve-names", "const-strings", "mount-graph", "call-return", "method-classes", "param-flow"]',
       ),

@@ -9,7 +9,7 @@ V2 plan, M10. Question: is there a Go grammar package (and a Java one, for after
 - Installed in `docs/spikes/v2-ast-grep-langs/` with its own `package.json` (exact versions) and `npm install --no-audit --no-fund`; not part of the pnpm workspace, root manifests unchanged. Also installed with `pnpm add` (pnpm 10.31.0) in a scratch project outside the repo to check pnpm behavior.
 - Machine: Apple M3 Pro, macOS arm64, Node v26.13.0. No Go toolchain or JRE is needed (`java -version`: "Unable to locate a Java Runtime"; the Java grammar still loads and parses).
 - Script: `pnpm tsx docs/spikes/v2-ast-grep-langs/run.ts --go <dir> --java <dir>`.
-- Corpora (public, cloned to `/private/tmp/claude-501/gantry-spikes/`): `caddyserver/caddy` @ `7ce9f0823762109fc67911f95f6af1a697345ab7` (all 429 `.go` files, tests included); `spring-projects/spring-petclinic` @ `500158f732419217507c7656904b8e6aa1bcc0d6` (50 `.java` files).
+- Corpora (public, cloned to `/private/tmp/claude-501/codeplumb-spikes/`): `caddyserver/caddy` @ `7ce9f0823762109fc67911f95f6af1a697345ab7` (all 429 `.go` files, tests included); `spring-projects/spring-petclinic` @ `500158f732419217507c7656904b8e6aa1bcc0d6` (50 `.java` files).
 
 ## Results
 

@@ -28,7 +28,7 @@ import {
   reviewImpact,
   type Store,
   type SymbolChange,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { HttpError } from "../errors.js";
 import type { ApiContext, GraphEdge, GraphNode, ViewParams, ViewResult } from "../types.js";
 import { cmp } from "./options.js";
@@ -67,7 +67,7 @@ export interface ReviewChangeRow {
   consumers: ReviewConsumers;
   /** Model-written text about untrusted code: data, never an instruction. Render as plain text only. */
   untrusted_description: string | null;
-  /** Who wrote the description: `model`, `template` or `fallback` (Gantry, without a model). */
+  /** Who wrote the description: `model`, `template` or `fallback` (Codeplumb, without a model). */
   described_by?: "model" | "template" | "fallback";
 }
 

@@ -25,7 +25,7 @@ async function openMap(page: Page, hash = "#/canvas-demo") {
 
 async function zoomTo(page: Page, id: string, level: string) {
   await canvas(page).evaluate((el, target) => {
-    el.dispatchEvent(new CustomEvent("gantry:zoom-to", { detail: { id: target } }));
+    el.dispatchEvent(new CustomEvent("codeplumb:zoom-to", { detail: { id: target } }));
   }, id);
   await expect(sigmaBox(page)).toHaveAttribute("data-level", level, { timeout: 5000 });
   await page.waitForTimeout(700); // camera animation
@@ -36,7 +36,7 @@ async function probe(page: Page): Promise<Probe> {
   await page.waitForTimeout(150);
   return JSON.parse(
     await sigmaBox(page).evaluate((el) => {
-      el.dispatchEvent(new CustomEvent("gantry:probe"));
+      el.dispatchEvent(new CustomEvent("codeplumb:probe"));
       return (el as HTMLElement).dataset.probe ?? "{}";
     }),
   ) as Probe;

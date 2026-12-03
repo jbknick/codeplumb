@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { rebuildIndex } from "../heal/index.js";
-import { type GantryPaths, resolvePaths } from "../paths/index.js";
+import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
 import { restrictScipEdges, type ScipResult } from "../scip/index.js";
 import { openStore } from "../store/index.js";
 import type { EdgeRecord } from "../types.js";
@@ -39,11 +39,11 @@ afterEach(async () => {
   for (const c of cleanups.splice(0)) await c();
 });
 const dataDir = (): { dir: string; env: NodeJS.ProcessEnv } => {
-  const dir = mkdtempSync(join(tmpdir(), "gantry-data-head-"));
+  const dir = mkdtempSync(join(tmpdir(), "codeplumb-data-head-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   return { dir, env: { HOME: join(dir, "home"), CLAUDE_PLUGIN_DATA: dir } };
 };
-const upload = async (): Promise<{ fx: Fixture; paths: GantryPaths }> => {
+const upload = async (): Promise<{ fx: Fixture; paths: CodeplumbPaths }> => {
   const fx = await materializeUploadFixture("pnpm-turbo", {
     dirName: "pnpm-turbo",
     origin: "https://github.com/fixture/pnpm-turbo.git",
@@ -51,7 +51,7 @@ const upload = async (): Promise<{ fx: Fixture; paths: GantryPaths }> => {
   cleanups.push(() => fx.cleanup());
   return { fx, paths: resolvePaths(fx.dir, dataDir().env) };
 };
-const body = async (paths: GantryPaths): Promise<string> =>
+const body = async (paths: CodeplumbPaths): Promise<string> =>
   JSON.stringify((await buildMainSnapshotOfHead(paths)).snapshot);
 
 describe("a main snapshot of a multi-repo workspace", () => {
@@ -59,7 +59,7 @@ describe("a main snapshot of a multi-repo workspace", () => {
     const mr = await materializeMultirepo();
     cleanups.push(() => mr.cleanup());
     writeFileSync(
-      join(mr.root, "gantry-workspace.json"),
+      join(mr.root, "codeplumb-workspace.json"),
       JSON.stringify({
         repos: [
           { path: "./web", repo: "acme/web" },
@@ -164,7 +164,7 @@ describe("the temporary checkout", () => {
 describe("the sweep of leftovers", () => {
   it("removes stale registered worktrees and temp dirs of an upload that was killed, and keeps young ones", async () => {
     const { fx } = await upload();
-    const scratch = mkdtempSync(join(tmpdir(), "gantry-sweep-"));
+    const scratch = mkdtempSync(join(tmpdir(), "codeplumb-sweep-"));
     cleanups.push(() => rmSync(scratch, { recursive: true, force: true }));
     const saved = process.env.TMPDIR;
     process.env.TMPDIR = scratch;
@@ -174,14 +174,14 @@ describe("the sweep of leftovers", () => {
     });
     const made = (name: string): string => join(scratch, name);
     const add = (dir: string) => fx.git(["worktree", "add", "--detach", "-q", dir, "HEAD"]);
-    const stale = made("gantry-upload-head-stale");
-    const young = made("gantry-upload-head-young");
-    const gone = made("gantry-upload-head-gone");
+    const stale = made("codeplumb-upload-head-stale");
+    const young = made("codeplumb-upload-head-young");
+    const gone = made("codeplumb-upload-head-gone");
     const other = made("someone-elses");
     for (const d of [stale, young, gone]) add(d);
     rmSync(gone, { recursive: true, force: true }); // registered, directory gone
     mkdirSync(other);
-    const plain = made("gantry-upload-head-plain-old");
+    const plain = made("codeplumb-upload-head-plain-old");
     mkdirSync(plain);
     const hours = (n: number) => new Date(Date.now() - n * 3600 * 1000);
     for (const d of [stale, plain, other]) utimesSync(d, hours(2), hours(2));
@@ -196,8 +196,8 @@ describe("the sweep of leftovers", () => {
       cwd: fx.dir,
       encoding: "utf8",
     });
-    expect(listed).toContain("gantry-upload-head-young");
-    expect(listed).not.toContain("gantry-upload-head-stale");
-    expect(listed).not.toContain("gantry-upload-head-gone");
+    expect(listed).toContain("codeplumb-upload-head-young");
+    expect(listed).not.toContain("codeplumb-upload-head-stale");
+    expect(listed).not.toContain("codeplumb-upload-head-gone");
   });
 });

@@ -22,7 +22,7 @@ for (const f of [cli, action]) {
 }
 
 const FIXED_DATE = "2026-01-01T00:00:00Z";
-const work = mkdtempSync(join(tmpdir(), "gantry-action-e2e-"));
+const work = mkdtempSync(join(tmpdir(), "codeplumb-action-e2e-"));
 const repo = join(work, "pnpm-turbo");
 const git = (...args: string[]): string =>
   execFileSync("git", args, {
@@ -54,7 +54,7 @@ const fake = await startFakeGithub({ pageSize: 2 });
 try {
   cpSync(join(root, "fixtures/pnpm-turbo"), repo, { recursive: true });
   git("init", "-b", "main");
-  git("config", "user.name", "Gantry E2E");
+  git("config", "user.name", "Codeplumb E2E");
   git("config", "user.email", "e2e@example.invalid");
   git("config", "commit.gpgsign", "false");
   git("add", "-A", "-f");
@@ -70,7 +70,7 @@ try {
   mkdirSync(dataDir);
   const env = { ...process.env, CLAUDE_PLUGIN_DATA: dataDir };
   const init = spawnSync("node", [cli, "init"], { cwd: repo, env, encoding: "utf8" });
-  if (init.status !== 0) throw new Error(`gantry init failed: ${init.stderr}`);
+  if (init.status !== 0) throw new Error(`codeplumb init failed: ${init.stderr}`);
 
   const pairFlag = process.argv.indexOf("--write-pair");
   if (pairFlag !== -1) {
@@ -79,7 +79,7 @@ try {
     mkdirSync(outDir, { recursive: true });
     const json = (args: string[]): string => {
       const r = spawnSync("node", [cli, ...args], { cwd: repo, env, encoding: "utf8", maxBuffer: 1 << 28 });
-      if (r.status !== 0) throw new Error(`gantry ${args[0]} failed: ${r.stderr}`);
+      if (r.status !== 0) throw new Error(`codeplumb ${args[0]} failed: ${r.stderr}`);
       return r.stdout;
     };
     writeFileSync(join(outDir, "review.json"), json(["review", `${base}...${head}`, "--json"]));
@@ -99,8 +99,8 @@ try {
   const summaryPath = join(work, "summary.md");
   const actionEnv = {
     ...env,
-    GANTRY_BIN: join(root, "plugin/bin/gantry"),
-    GANTRY_TOKEN: "test-token",
+    CODEPLUMB_BIN: join(root, "plugin/bin/codeplumb"),
+    CODEPLUMB_TOKEN: "test-token",
     GITHUB_API_URL: fake.url,
     GITHUB_REPOSITORY: "octo/fixture",
     GITHUB_EVENT_PATH: eventPath,
@@ -111,7 +111,7 @@ try {
     // Asynchronous: the fake API answers from this process, so a blocking spawn would deadlock it.
     const r = await runAction(repo, actionEnv);
     if (r.status !== 0) throw new Error(`action.js failed (${r.status}): ${r.stdout}${r.stderr}`);
-    const word = /^gantry-action: (created|updated|summary)$/m.exec(r.stdout)?.[1];
+    const word = /^codeplumb-action: (created|updated|summary)$/m.exec(r.stdout)?.[1];
     results.push(word ?? "unknown");
   }
   for (const word of results) console.log(word);

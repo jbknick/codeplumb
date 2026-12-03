@@ -10,7 +10,7 @@ import {
   reviewDiff,
   reviewImpact,
   type Store,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { z } from "zod";
 import { defineTool } from "../tool.js";
 import { describedByField, untrustedField } from "../untrusted.js";
@@ -113,7 +113,7 @@ export function shape(impact: Impact, store: Store) {
 }
 
 export const impactTool = defineTool({
-  name: "gantry_impact",
+  name: "codeplumb_impact",
   description:
     "Blast radius of a change: who calls, renders, extends, references or imports the changed code at each hop (up to 3, plus a reachable total for hops 4 and beyond), its consumers per changed symbol (direct: directly affected, hop 1, with how each uses it; potential: potentially affected, hops 2-3, with the direct consumer it goes through; reachable_total and reachable_by_workspace for hops 4 and beyond; hubs: nodes that many others use, whose consumers are one entry with a total and a count per workspace), where the change crosses a package, app or client/server boundary, and an explainable risk score. " +
     "Give range (<base>...<head>, a symbol-level diff of the branch against its merge base) or paths (files) or symbol (an id such as sym:..., or path:line), the last two treated as modified in the working tree. " +

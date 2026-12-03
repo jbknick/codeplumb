@@ -1,2 +1,2 @@
 export * from "../server/index.js";
-export const name = "@gantry/explorer";
+export const name = "@codeplumb/explorer";

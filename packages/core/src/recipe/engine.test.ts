@@ -114,7 +114,7 @@ describe("file routes from the routes directory the project configures", () => {
         version: "0.0.0",
         dependencies: { "@tanstack/react-router": "^1.0.0" },
       }),
-      ".gantry/recipe.json": adaptersRecipeText(),
+      ".codeplumb/recipe.json": adaptersRecipeText(),
       "tsr.config.json": JSON.stringify({ routesDirectory: "./app/pages" }),
       "app/pages/__root.tsx": `export const Route = createRootRoute({ component: Root });\nfunction Root() { return null; }\n`,
       "app/pages/posts.$id.tsx": `export const Route = createFileRoute("/posts/$id")({ component: Post });\nfunction Post() { return null; }\n`,

@@ -93,7 +93,7 @@ Four Clojure workspaces, no TypeScript, no JVM needed. Used by the `clojure-basi
 - All edges are level 1: an alias (`run` to `circle`), a refer (`run` to `clamp`), the file's namespace (`-main` to `run`), `:refer :all` (`run` to `print-report`, low confidence), a protocol method (`run` to `Shape.area`), a record constructor (`circle` to `->Circle`), a `defmethod` to its multimethod, a form to the repo macro that defines it (`on-ping` to `defhandler`), ClojureScript to `.cljc` (`label` to `round-to`). `round-to` has no edge: its `clamp` is a local.
 
 ## go-recipes
-Four small Go modules (#368), each a repo of its own with a committed `.gantry/recipe.json` of Go rules. Used by `packages/core/src/recipe/go-recipes.test.ts`, which asserts the exact endpoints (method, full path, handler), tables, reads and writes of each and that `recipe check --nodes` lists the nodes the index stores.
+Four small Go modules (#368), each a repo of its own with a committed `.codeplumb/recipe.json` of Go rules. Used by `packages/core/src/recipe/go-recipes.test.ts`, which asserts the exact endpoints (method, full path, handler), tables, reads and writes of each and that `recipe check --nodes` lists the nodes the index stores.
 - `nethttp`: a `ServeMux` app. Patterns with a method (`"GET /health"`) and without (`"/"`, which is `ALL`); a host pattern (`shop.example.com/`) that the rule's constraint leaves out; `registerUsers(mux)` called from `main`; a method value (`h.get`) and an inline handler; `registerLegacy`, which no call names; the rules set `uncalled`, so its route keeps the path it writes.
 - `chi`: `chi.NewRouter()`, `Use`, `Mount("/api", apiRouter())` (a function that returns a router), `Mount("/users", users.Routes())` (a method that returns one), `Route` inside `Route`, `Group` with its own middleware, and `Handle` (method `ALL`).
 - `gin`: `gin.Default()`, `Group` chains (`r.Group("/api")`, then `v1.Group("/users")` passed to `users.Register` in another package, whose parameter is the router), an inline handler.
@@ -102,12 +102,12 @@ Four small Go modules (#368), each a repo of its own with a committed `.gantry/r
 ## overlay-groups
 One package, `@demo/shop`, for the group boundary warnings (#289).
 - `src/orders/invoice.ts` (`totalDue`), `src/catalog/price.ts` (`formatPrice`) and `src/catalog/cart.ts` (`cartTotal`, which imports and calls `totalDue`).
-- `groups.json` is test data, not read by Gantry: group `orders` (`src/orders/**`, `mayUse: []`) and group `catalog` (`src/catalog/**`, `mayUse: ["orders"]`). `cart.ts` uses orders, which catalog lists, so it is not a crossing.
+- `groups.json` is test data, not read by Codeplumb: group `orders` (`src/orders/**`, `mayUse: []`) and group `catalog` (`src/catalog/**`, `mayUse: ["orders"]`). `cart.ts` uses orders, which catalog lists, so it is not a crossing.
 - `invoice.edited.txt` is the edit the tests apply to `src/orders/invoice.ts`: it imports and calls `formatPrice`, which Orders does not list.
 
 ## deep-radius
 Since #294 the 610 users of `hub` are one hub entry (`hubs` of the `base` change, `consumersTotal` 610, 305 per app workspace) and not rows of `reachable`; `reachableTotal` still counts them.
-Workspace (`apps/*`, `packages/*`) for the reachable tier of the blast radius (#293), with a feature overlay in `fixtures/deep-radius.feature/` (files copied over the tree on branch `feature`). `fixtures/deep-radius.review.json` is `gantry review main...feature --json` on it, indexed at `main`, in a directory named `repo`. Build the repo with `pnpm exec tsx scripts/fixture-repo.ts deep-radius <dest>`.
+Workspace (`apps/*`, `packages/*`) for the reachable tier of the blast radius (#293), with a feature overlay in `fixtures/deep-radius.feature/` (files copied over the tree on branch `feature`). `fixtures/deep-radius.review.json` is `codeplumb review main...feature --json` on it, indexed at `main`, in a directory named `repo`. Build the repo with `pnpm exec tsx scripts/fixture-repo.ts deep-radius <dest>`.
 - Workspaces: `packages/core` (`@deep/core`, a package), `apps/web` and `apps/api` (apps).
 - The feature branch changes the body of `packages/core/src/base.ts#base` and nothing else. Every edge in the chain below is `high` except `Runner.alphaLow` to `Runner.helper` (a `this.helper()` call), which is `low`.
 
@@ -122,7 +122,7 @@ Workspace (`apps/*`, `packages/*`) for the reachable tier of the blast radius (#
 | 6 | `apps/web/src/routes/page.tsx#Page` (a component) | calls `zetaHigh` |
 
 ## multirepo
-Two separate repos under one directory, for the multirepo workspace (#214); the multirepo issues that follow reuse it. Unlike the other fixtures it is not one repo: `gantry-workspace.json` is `{ "repos": [{ "path": "./web" }, { "path": "./api", "repo": "acme/api" }] }`, and `web/` and `api/` each become their own git repo (`materializeMultirepo()` in `packages/core/test/helpers/fixture.ts`; the directory that holds the file is not a repo).
+Two separate repos under one directory, for the multirepo workspace (#214); the multirepo issues that follow reuse it. Unlike the other fixtures it is not one repo: `codeplumb-workspace.json` is `{ "repos": [{ "path": "./web" }, { "path": "./api", "repo": "acme/api" }] }`, and `web/` and `api/` each become their own git repo (`materializeMultirepo()` in `packages/core/test/helpers/fixture.ts`; the directory that holds the file is not a repo).
 - `web/` (repo name `web`; package `mr-web`, depending on `@mr/contracts` ^1.0.0 and `react`): `src/pages/posts.tsx` (a component that calls `fetch("/api/posts")` and renders with `formatDate` from `@mr/contracts`), `src/lib/slug.ts` (`makeSlug`, six statements, a near-copy of the api repo's `toSlug`), `src/lib/only-in-web.ts` (`debounceInput`).
 - `api/` (repo name `acme/api`; a pnpm workspace: `pnpm-workspace.yaml` with `apps/*` and `packages/*`, and a private root package): `apps/server` (`mr-server`, depending on `hono` and `@mr/contracts`) with `src/index.ts` (a Hono app, `app.get("/api/posts", listPosts)`), `src/posts.ts` (`listPosts`), `src/slug.ts` (`toSlug`, six statements), `src/retry.ts` (`computeRetryDelay`, exists only here); `packages/contracts` (`@mr/contracts`, `"exports": { ".": "./src/index.ts" }`) with `formatDate` and `parseCursor`.
 - `@mr/contracts` is declared by `web` but its source is in the other repo; sibling-package resolution resolves the import to `api/packages/contracts/src/index.ts` (`packages/core/src/resolve/sibling.test.ts`).
@@ -133,10 +133,10 @@ A pnpm workspace (`apps/*`, `packages/*`) with no `node_modules` and no tsconfig
 - `apps/vite-array/vite.config.mts`: array form `[{ find: "#lib", replacement: "/src/lib" }]` inside `defineConfig(() => ({ ... }))`; the leading `/` is relative to the app.
 - `apps/webpack-app/webpack.config.js`: `module.exports` with `"@app"` (`path.resolve(__dirname, "src/")`) and `components$` (`path.join(__dirname, "src/components/index.ts")`, an exact alias).
 - `apps/dynamic/vite.config.ts`: `alias: makeAliases()`, a computed value that cannot be read statically. Its two imports (`@dyn/one`, `@dyn/two`) are unresolved with reason `alias_not_static`.
-- Counts: the three readable apps hold 10 import edges (`imports` edges whose source is in `apps/vite-app`, `apps/vite-array` or `apps/webpack-app`): 4 + 1 in `vite-app`, 2 + 1 in `vite-array`, 2 in `webpack-app`; the `+ 1` is each Vite config's import of `vite`. Imports of `node:` modules make no edge and are not counted. `gantry init` prints `unresolved:    2`, the two imports of `apps/dynamic/src/main.ts`.
+- Counts: the three readable apps hold 10 import edges (`imports` edges whose source is in `apps/vite-app`, `apps/vite-array` or `apps/webpack-app`): 4 + 1 in `vite-app`, 2 + 1 in `vite-array`, 2 in `webpack-app`; the `+ 1` is each Vite config's import of `vite`. Imports of `node:` modules make no edge and are not counted. `codeplumb init` prints `unresolved:    2`, the two imports of `apps/dynamic/src/main.ts`.
 
 ## linking
-Workspace (`apps/*`) for client calls through axios and ky instances (spec section 9, rules 4b and 4c), with a Hono recipe in `.gantry/recipe.json`.
+Workspace (`apps/*`) for client calls through axios and ky instances (spec section 9, rules 4b and 4c), with a Hono recipe in `.codeplumb/recipe.json`.
 
 - `apps/users-api` (`@fx/users-api`) mounts its `users` app at `/api`; `apps/billing` (`@fx/billing`) has `/health` and `/invoices`.
 - `apps/web` (`@fx/web`): `src/features/users.ts` calls through instances and `fetch` with bases from the environment, constants and wrappers (a call whose URL starts with an environment member stays a `dynamic_url` gap; `relativeProxy` links); `src/lib/same-origin-http.ts` declares `rel`, `kyRel` and `kyRelAuth` with the base `/api`; `src/lib/index.ts` re-exports them; `src/features/same-origin.ts` and `src/features/reexport.ts` call them and link; `relFetch`, `relRequest` and `useRelFetch` in the same file are client wrappers (their bodies are `wrapper_body`), `getUser` is not; `src/lib/opaque.ts` holds `send`, listed in the recipe's `clientWrappers`; `src/features/same-origin-wrappers.ts` calls them and links.
@@ -159,7 +159,7 @@ A repo with several `package.json` files and no pnpm, npm, yarn, bun or Nx works
 - Counts: five workspaces (`.` and the four packages), two `imports` edges into `shared/src/index.ts`, two `depends_on` edges.
 
 ## scip
-`pnpm-turbo.scip`, a SCIP index of `fixtures/pnpm-turbo` made once with scip-typescript, and a README with the command and the tool version. It is read by the precise-mode tests (`gantry index --scip`) and is not a repo of its own.
+`pnpm-turbo.scip`, a SCIP index of `fixtures/pnpm-turbo` made once with scip-typescript, and a README with the command and the tool version. It is read by the precise-mode tests (`codeplumb index --scip`) and is not a repo of its own.
 
 ## hooks
 Recorded hook input and expected notes for the Stop hook's team line (`packages/cli/src/hooks/teamLines.e2e.test.ts`); the test runs them against a copy of `pnpm-turbo`. `__CWD__` in a payload is replaced by the copy's path.

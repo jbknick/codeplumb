@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { indexRepo, loadConfigForDb, openStore, resolvePaths, type Store } from "@gantry/core";
+import { indexRepo, loadConfigForDb, openStore, resolvePaths, type Store } from "@codeplumb/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { handleApi } from "../api.js";
 import type { ViewResult } from "../types.js";
@@ -24,7 +24,7 @@ afterEach(async () => {
 
 async function view(m: Materialized, root: string, id: string, query: Record<string, string>) {
   cleanups.push(() => m.cleanup());
-  const data = mkdtempSync(join(tmpdir(), "gantry-featurepath-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-featurepath-"));
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
   const paths = resolvePaths(root, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });

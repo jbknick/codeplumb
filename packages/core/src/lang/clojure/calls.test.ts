@@ -37,7 +37,7 @@ interface Edge {
 
 /** Indexes a repo directory; its `calls` and `depends_on` edges with the repo prefix cut off. */
 async function graphOf(dir: string): Promise<{ edges: Edge[]; workspaces: WorkspaceRecord[] }> {
-  const data = mkdtempSync(join(tmpdir(), "gantry-data-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-data-"));
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
   const paths = resolvePaths(dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });
@@ -238,7 +238,7 @@ describe("clojure deep nesting", () => {
     const deep = `(ns a.deep)(defn f [] ${"[".repeat(4000)}${"]".repeat(4000)})\n(defn g [] (f))`;
     const fx = await materializeFiles({ "deps.edn": "{}", "src/a/deep.clj": deep });
     cleanups.push(() => fx.cleanup());
-    const data = mkdtempSync(join(tmpdir(), "gantry-data-"));
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-data-"));
     cleanups.push(() => rmSync(data, { recursive: true, force: true }));
     const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
     await indexRepo(paths, { layer: "main" });

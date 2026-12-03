@@ -66,8 +66,8 @@ describe("dupModel", () => {
   it("banner prefers the vector message", () => {
     expect(skippedBanner([])).toBeNull();
     expect(
-      skippedBanner([{ tier: "code_vector", reason: "not_embedded", message: "Run gantry embed." }]),
-    ).toBe("Only identical and nearly identical code was checked. Run gantry embed.");
+      skippedBanner([{ tier: "code_vector", reason: "not_embedded", message: "Run codeplumb embed." }]),
+    ).toBe("Only identical and nearly identical code was checked. Run codeplumb embed.");
   });
 
   it("dismisses the direct pair, or every link of a member that only hangs on another copy", () => {
@@ -114,7 +114,9 @@ describe("duplicates view", () => {
     expect(document.body.textContent).not.toMatch(/code_vector|exact\b/);
     expect(within(list()).getByText("2 copies · 22 lines")).toBeTruthy();
     // The banner says what was not checked.
-    expect(screen.getByRole("note").textContent).toContain("Run gantry embed to also find renamed copies.");
+    expect(screen.getByRole("note").textContent).toContain(
+      "Run codeplumb embed to also find renamed copies.",
+    );
   });
 
   it("shows one card per copy with the keep candidate marked, and a side-by-side comparison", async () => {

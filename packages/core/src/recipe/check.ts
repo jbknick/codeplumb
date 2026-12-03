@@ -6,7 +6,7 @@ import { discoverFiles } from "../discover/index.js";
 import { grammarAvailable } from "../lang/engine/grammar.js";
 import { detectAllWorkspaces } from "../lang/index.js";
 import { goPack } from "../lang/packs/index.js";
-import type { GantryPaths } from "../paths/index.js";
+import type { CodeplumbPaths } from "../paths/index.js";
 import { listTextFiles } from "./data-access.js";
 import { astLang, findRule, rulesFor, runExamples } from "./engine.js";
 import { goRulesFor, isGoPath, runGoExamples } from "./go.js";
@@ -15,7 +15,7 @@ import { matchText, runFailure, runTextExamples } from "./helpers/text-rules.js"
 import { parseRecipe, RECIPE_PATH } from "./load.js";
 import { isGoRule, isTextRule } from "./schema.js";
 
-/** What `gantry recipe check` reports for one rule. */
+/** What `codeplumb recipe check` reports for one rule. */
 export interface RuleCheck {
   id: string;
   /** The rule passed its schema and ast-grep accepts it. */
@@ -36,7 +36,7 @@ export const recipeCheckOk = (c: RecipeCheck): boolean =>
   c.errors.length === 0 && c.rules.every((r) => r.valid && r.examples.failed.length === 0);
 
 /** Validates a recipe text: schema, every rule's examples, and how many matches each rule has in the repo. */
-export function checkRecipeText(paths: GantryPaths, text: string): RecipeCheck {
+export function checkRecipeText(paths: CodeplumbPaths, text: string): RecipeCheck {
   const loaded = parseRecipe(text);
   const out: RecipeCheck = { rules: [], errors: [...loaded.errors] };
   for (const id of loaded.skipped ?? []) {
@@ -138,8 +138,8 @@ export function checkRecipeText(paths: GantryPaths, text: string): RecipeCheck {
   return out;
 }
 
-/** The text of `file` (default `.gantry/recipe.json` under the repo root), or null when it cannot be read. */
-export function readRecipeFile(paths: GantryPaths, file?: string): string | null {
+/** The text of `file` (default `.codeplumb/recipe.json` under the repo root), or null when it cannot be read. */
+export function readRecipeFile(paths: CodeplumbPaths, file?: string): string | null {
   try {
     return readFileSync(join(file ? process.cwd() : paths.root, file ?? RECIPE_PATH), "utf8");
   } catch {
@@ -147,8 +147,8 @@ export function readRecipeFile(paths: GantryPaths, file?: string): string | null
   }
 }
 
-/** Reads `file` (default `.gantry/recipe.json` under the repo root) and checks it. */
-export function checkRecipeFile(paths: GantryPaths, file?: string): RecipeCheck {
+/** Reads `file` (default `.codeplumb/recipe.json` under the repo root) and checks it. */
+export function checkRecipeFile(paths: CodeplumbPaths, file?: string): RecipeCheck {
   const text = readRecipeFile(paths, file);
   if (text === null) return { rules: [], errors: [`cannot read ${file ?? RECIPE_PATH}`] };
   return checkRecipeText(paths, text);

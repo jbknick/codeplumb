@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { type Group, indexRepo, resolvePaths } from "@gantry/core";
+import { type Group, indexRepo, resolvePaths } from "@codeplumb/core";
 import { build } from "tsup";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { seedTeamCache } from "../testing/teamCacheSeed.js";
@@ -34,7 +34,7 @@ const fixtureDir = join(repoRoot, "fixtures/overlay-groups");
 const EDIT = readFileSync(join(fixtureDir, "invoice.edited.txt"), "utf8");
 const TEAM = JSON.parse(readFileSync(join(fixtureDir, "groups.json"), "utf8")) as Group[];
 const TEAM_LINE =
-  "Gantry: totalDue (src/orders/invoice.ts:3) in team group `Orders` uses formatPrice (src/catalog/price.ts:1) in team group `Catalog`, which `Orders` does not list. Warn only.";
+  "Codeplumb: totalDue (src/orders/invoice.ts:3) in team group `Orders` uses formatPrice (src/catalog/price.ts:1) in team group `Catalog`, which `Orders` does not list. Warn only.";
 const BUDGET_MS = 1500;
 
 /** Loaded before the hook: `fetch` and every way to open a socket throw, and leave a note in `NET_LOG`. */
@@ -59,7 +59,7 @@ let netLog: string;
 
 // The real CLI entry, built from source into a temp folder (as the other command tests do), so it is never stale.
 beforeAll(async () => {
-  bundleDir = mkdtempSync(join(tmpdir(), "gantry-boundaries-bundle-"));
+  bundleDir = mkdtempSync(join(tmpdir(), "codeplumb-boundaries-bundle-"));
   mkdirSync(join(bundleDir, ".claude-plugin"));
   copyFileSync(
     join(repoRoot, "plugin/.claude-plugin/plugin.json"),
@@ -82,8 +82,8 @@ beforeAll(async () => {
     ],
     esbuildOptions(o) {
       o.alias = {
-        "@gantry/core": join(repoRoot, "packages/core/src/index.ts"),
-        "@gantry/protocol": join(repoRoot, "packages/protocol/src/index.ts"),
+        "@codeplumb/core": join(repoRoot, "packages/core/src/index.ts"),
+        "@codeplumb/protocol": join(repoRoot, "packages/protocol/src/index.ts"),
       };
     },
     silent: true,
@@ -94,7 +94,7 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => rmSync(bundleDir, { recursive: true, force: true }));
 beforeEach(async () => {
-  work = mkdtempSync(join(tmpdir(), "gantry-team-boundaries-e2e-"));
+  work = mkdtempSync(join(tmpdir(), "codeplumb-team-boundaries-e2e-"));
   preload = join(work, "no-network.mjs");
   netLog = join(work, "net.log");
   writeFileSync(preload, PRELOAD);

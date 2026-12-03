@@ -45,13 +45,13 @@ import {
 export interface FakeServerOptions {
   /** Accepted bearer tokens. A token that starts with `gct_` is a CI token, any other is a user token. */
   tokens?: string[];
-  /** The organization slug (default `acme`). A user token must send it as `X-Gantry-Org`. */
+  /** The organization slug (default `acme`). A user token must send it as `X-Codeplumb-Org`. */
   org?: string;
   /** The repo a CI token is for (default `fixture/pnpm-turbo`). */
   repo?: string;
   /** The role of the signed-in user (default `owner`). */
   role?: "owner" | "admin" | "member";
-  /** The value of `X-Gantry-Protocol-Max` (default `PROTOCOL_VERSION`). */
+  /** The value of `X-Codeplumb-Protocol-Max` (default `PROTOCOL_VERSION`). */
   protocolMax?: number;
   /** Answer 409 `budget` for a `main` part. */
   budgetExhausted?: boolean;

@@ -7,7 +7,7 @@ import {
   type Lang,
   langLabel,
   type SymbolKind,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import type { Command } from "commander";
 import { openFresh, table } from "./lookup.js";
 import { EXIT_OK, fail, writeStdout } from "./shared.js";

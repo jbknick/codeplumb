@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { recipeAdapter } from "../adapters/recipe.js";
 import { indexRepo } from "../indexer.js";
-import type { GantryPaths } from "../paths/index.js";
+import type { CodeplumbPaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
 import { parseRecipe } from "./load.js";
 
@@ -57,7 +57,7 @@ const byPlace = (a: RecipeNodeEntry, b: RecipeNodeEntry): number =>
  * the index; the parse cache goes to a temporary directory that is removed after.
  */
 export async function listRecipeNodes(
-  paths: GantryPaths,
+  paths: CodeplumbPaths,
   text: string,
   opts: { limit?: number } = {},
 ): Promise<RecipeNodes> {
@@ -66,7 +66,7 @@ export async function listRecipeNodes(
   const loaded = parseRecipe(text);
   if (!loaded.recipe) return { totals, entries: [], limit };
 
-  const tmp = mkdtempSync(join(tmpdir(), "gantry-recipe-check-"));
+  const tmp = mkdtempSync(join(tmpdir(), "codeplumb-recipe-check-"));
   const store = openStore(":memory:");
   const all: RecipeNodeEntry[] = [];
   try {

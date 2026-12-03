@@ -1,8 +1,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolvePaths, seedTeamCache } from "@gantry/core";
-import type { ChangeSet } from "@gantry/protocol";
+import { resolvePaths, seedTeamCache } from "@codeplumb/core";
+import type { ChangeSet } from "@codeplumb/protocol";
 import { Command } from "commander";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ChangesContext, NO_TEAM_CACHE, registerChanges, runChanges } from "./changes.js";
@@ -29,7 +29,7 @@ const tmp: string[] = [];
 beforeAll(async () => {
   fx = await materializeFixture("pnpm-turbo");
   fx.git(["remote", "add", "origin", `https://github.com/${R}.git`]);
-  data = mkdtempSync(join(tmpdir(), "gantry-changes-data-"));
+  data = mkdtempSync(join(tmpdir(), "codeplumb-changes-data-"));
   vi.stubEnv("CLAUDE_PLUGIN_DATA", data);
   vi.stubEnv("HOME", join(data, "home"));
   cacheFile = join(resolvePaths(fx.dir).dataDir, "team-cache.db");
@@ -73,7 +73,7 @@ async function run(target: string | undefined, opts: { json?: boolean } = {}): P
   return { code: await runChanges(ctx, target, opts), out, err };
 }
 
-describe("gantry changes --json", () => {
+describe("codeplumb changes --json", () => {
   it("prints the tool's object for a file, with the three slug changes by node and their three direct collisions", async () => {
     seed();
     const r = await run(SLUG, { json: true });
@@ -119,7 +119,7 @@ describe("gantry changes --json", () => {
       updated_at: "2026-11-20T09:15:00.000Z",
       links: [],
     }));
-    const dir = mkdtempSync(join(tmpdir(), "gantry-changes-many-"));
+    const dir = mkdtempSync(join(tmpdir(), "codeplumb-changes-many-"));
     tmp.push(dir);
     writeFileSync(join(dir, "sets.json"), JSON.stringify(sets));
     seed(join(dir, "sets.json"));
@@ -150,13 +150,13 @@ describe("gantry changes --json", () => {
   });
 });
 
-describe("gantry changes without a cache or with an unknown target", () => {
+describe("codeplumb changes without a cache or with an unknown target", () => {
   it("exits 1 with the no-cache line, whatever the target", async () => {
     for (const target of [undefined, SLUG, "pr:138"]) {
       const r = await run(target);
       expect(r.code).toBe(1);
       expect(r.err).toBe(`${NO_TEAM_CACHE}\n`);
-      expect(r.err).toBe("No team cache. Run gantry team status --pull.\n");
+      expect(r.err).toBe("No team cache. Run codeplumb team status --pull.\n");
       expect(r.out).toBe("");
     }
     const json = await run(SLUG, { json: true });
@@ -183,7 +183,7 @@ describe("gantry changes without a cache or with an unknown target", () => {
   });
 });
 
-describe("gantry changes, printed", () => {
+describe("codeplumb changes, printed", () => {
   it("prints a table and a line per collision for a file, with no mark for an own pair", async () => {
     seed();
     const r = await run(SLUG);
@@ -234,7 +234,7 @@ describe("gantry changes, printed", () => {
     seed();
     const r = await run(undefined);
     expect(r.code).toBe(0);
-    expect(r.out).toBe("No open change for this branch. Run gantry changes <path> to ask about a file.\n");
+    expect(r.out).toBe("No open change for this branch. Run codeplumb changes <path> to ask about a file.\n");
     const json = await run(undefined, { json: true });
     expect(JSON.parse(json.out)).toMatchObject({
       target: null,
@@ -273,7 +273,7 @@ describe("gantry changes, printed", () => {
 
 describe("registration", () => {
   it("is a command with an optional target and --json", () => {
-    const program = new Command().name("gantry");
+    const program = new Command().name("codeplumb");
     registerChanges(program);
     const cmd = program.commands.find((c) => c.name() === "changes");
     expect(cmd?.registeredArguments.map((a) => [a.name(), a.required])).toEqual([["target", false]]);

@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { contentKey } from "../describe/factsheet.js";
 import { storeDescriptions } from "../describe/store.js";
 import { indexRepo } from "../indexer.js";
-import { type GantryPaths, resolvePaths } from "../paths/index.js";
+import { type CodeplumbPaths, resolvePaths } from "../paths/index.js";
 import { ftsSearch } from "../search/fts.js";
 import { openStore } from "../store/index.js";
 import { heal, refreshWorking, staleFiles } from "./index.js";
@@ -26,8 +26,10 @@ afterEach(() => {
 });
 
 /** A git repo of `n` files with two functions each, indexed (main layer at HEAD). */
-async function repoOf(n: number): Promise<{ root: string; paths: GantryPaths; file: (k: number) => string }> {
-  const tmp = mkdtempSync(join(tmpdir(), "gantry-fts-"));
+async function repoOf(
+  n: number,
+): Promise<{ root: string; paths: CodeplumbPaths; file: (k: number) => string }> {
+  const tmp = mkdtempSync(join(tmpdir(), "codeplumb-fts-"));
   dirs.push(tmp);
   const root = join(tmp, "repo");
   mkdirSync(join(root, "src"), { recursive: true });
@@ -41,7 +43,7 @@ async function repoOf(n: number): Promise<{ root: string; paths: GantryPaths; fi
   }
   const git = (...a: string[]) => execFileSync("git", a, { cwd: root, stdio: "ignore" });
   git("init", "-q", "-b", "main");
-  git("config", "user.name", "Gantry Test");
+  git("config", "user.name", "Codeplumb Test");
   git("config", "user.email", "test@example.invalid");
   git("config", "commit.gpgsign", "false");
   git("add", "-A");
@@ -58,7 +60,7 @@ interface FtsRow {
   path: string;
 }
 
-function ftsState(paths: GantryPaths) {
+function ftsState(paths: CodeplumbPaths) {
   const s = openStore(paths.dbPath);
   try {
     const rows = s.db
@@ -140,7 +142,7 @@ describe("targeted re-index keeps fts_symbols exact (rowid deletes, more than on
 });
 
 describe("a revert restores the search rows of main-layer symbols (#165)", () => {
-  const found = (paths: GantryPaths, q: string): string[] => {
+  const found = (paths: CodeplumbPaths, q: string): string[] => {
     const s = openStore(paths.dbPath);
     try {
       return ftsSearch(s, q, { descriptions: true }).map((h) => h.id);
@@ -148,7 +150,7 @@ describe("a revert restores the search rows of main-layer symbols (#165)", () =>
       s.close();
     }
   };
-  const describeEffective = (paths: GantryPaths, id: string, behavior: string, term: string): void => {
+  const describeEffective = (paths: CodeplumbPaths, id: string, behavior: string, term: string): void => {
     const s = openStore(paths.dbPath);
     try {
       const sym = s.effectiveSymbols().find((x) => x.id === id);
@@ -164,7 +166,7 @@ describe("a revert restores the search rows of main-layer symbols (#165)", () =>
       s.close();
     }
   };
-  const revert = async (root: string, paths: GantryPaths): Promise<void> => {
+  const revert = async (root: string, paths: CodeplumbPaths): Promise<void> => {
     execFileSync("git", ["checkout", "--", "."], { cwd: root, stdio: "ignore" });
     await refreshWorking(paths);
   };
@@ -240,7 +242,7 @@ describe("the stale check takes no optional git locks", () => {
   it("passes --no-optional-locks to every git call and leaves no index.lock", async () => {
     const { root, paths, file } = await repoOf(3);
     writeFileSync(join(root, file(0)), "export const changed = 1;\n");
-    const bin = mkdtempSync(join(tmpdir(), "gantry-gitlog-"));
+    const bin = mkdtempSync(join(tmpdir(), "codeplumb-gitlog-"));
     dirs.push(bin);
     const log = join(bin, "calls.log");
     const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();

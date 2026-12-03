@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Thanks for the report. Please do not paste code, file names, graph dumps or screenshots from a private repository: this issue is public. If you can, reproduce the problem on one of the repo's `fixtures/` instead.
-        Security problems go through [SECURITY.md](https://github.com/jbknick/architecture-visualization-cc-plugin/blob/main/SECURITY.md), not here.
+        Security problems go through [SECURITY.md](https://github.com/jbknick/codeplumb/blob/main/SECURITY.md), not here.
   - type: dropdown
     id: area
     attributes:

@@ -1,4 +1,4 @@
-import type { EdgeRecord } from "@gantry/core";
+import type { EdgeRecord } from "@codeplumb/core";
 import type { GraphEdge } from "../types.js";
 import { getOrInit } from "./options.js";
 

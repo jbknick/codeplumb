@@ -4,7 +4,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type GantryPaths, heal, resolvePaths } from "@gantry/core";
+import { type CodeplumbPaths, heal, resolvePaths } from "@codeplumb/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type ExplorerServer, startExplorerServer } from "./index.js";
 import { singleFlight } from "./refresh.js";
@@ -40,7 +40,7 @@ function call(
 describe("explorer refresh (spec section 11 (c))", () => {
   let tmp = "";
   let repo = "";
-  let paths: GantryPaths;
+  let paths: CodeplumbPaths;
   let srv: ExplorerServer;
   let auth: Record<string, string>;
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "ignore" });
@@ -48,11 +48,11 @@ describe("explorer refresh (spec section 11 (c))", () => {
     call(srv.port, "POST", "/api/refresh", { ...auth, "content-type": "application/json", ...headers }, "{}");
 
   beforeAll(async () => {
-    tmp = mkdtempSync(join(tmpdir(), "gantry-refresh-"));
+    tmp = mkdtempSync(join(tmpdir(), "codeplumb-refresh-"));
     repo = join(tmp, "repo");
     cpSync(join(fixtures, "pnpm-turbo"), repo, { recursive: true });
     git("init", "-q", "-b", "main");
-    git("config", "user.name", "Gantry Test");
+    git("config", "user.name", "Codeplumb Test");
     git("config", "user.email", "test@example.invalid");
     git("config", "commit.gpgsign", "false");
     git("add", "-A");
@@ -60,7 +60,7 @@ describe("explorer refresh (spec section 11 (c))", () => {
     paths = resolvePaths(repo, { HOME: join(tmp, "home"), CLAUDE_PLUGIN_DATA: join(tmp, "data") });
     await heal(paths); // no head_sha yet: a full index
     srv = await startExplorerServer({ paths, writeStateFile: false, getEmbedder: async () => undefined });
-    auth = { "x-gantry-token": srv.token };
+    auth = { "x-codeplumb-token": srv.token };
   }, 60_000);
   afterAll(async () => {
     await srv?.close();
@@ -123,7 +123,7 @@ describe("explorer refresh (spec section 11 (c))", () => {
   it("is protected like the rest of the API", async () => {
     expect((await post({ origin: "http://evil.example" })).status).toBe(403);
     expect((await post({ origin: `http://localhost:${srv.port}` })).status).toBe(403);
-    expect((await post({ "x-gantry-token": "nope" })).status).toBe(403);
+    expect((await post({ "x-codeplumb-token": "nope" })).status).toBe(403);
     expect(
       (await call(srv.port, "POST", "/api/refresh", { "content-type": "application/json" }, "{}")).status,
     ).toBe(403);

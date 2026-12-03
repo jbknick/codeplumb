@@ -2,13 +2,13 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type GantryConfig,
-  type GantryPaths,
+  type CodeplumbConfig,
+  type CodeplumbPaths,
   openTeamCache,
   type Store,
   seedTeamCache,
   teamCachePath,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { teamLayer } from "./team.js";
 import { fixtureStore } from "./testkit.js";
@@ -20,20 +20,20 @@ const FIXTURES = join(import.meta.dirname, "../../../fixtures/team-changesets");
 let dir: string;
 let fixtureDir: string;
 let store: Store;
-let paths: GantryPaths;
-const ctx = (): ApiContext => ({ store, paths, config: {} as GantryConfig });
+let paths: CodeplumbPaths;
+const ctx = (): ApiContext => ({ store, paths, config: {} as CodeplumbConfig });
 
 beforeAll(() => {
   const f = fixtureStore("pnpm-turbo", REPO);
   store = f.store;
   fixtureDir = f.dir;
-  dir = mkdtempSync(join(tmpdir(), "gantry-team-collisions-"));
+  dir = mkdtempSync(join(tmpdir(), "codeplumb-team-collisions-"));
   paths = {
     root: dir,
     dataDir: join(dir, "data"),
-    dbPath: join(fixtureDir, "gantry.db"),
+    dbPath: join(fixtureDir, "codeplumb.db"),
     repo: REPO,
-  } as GantryPaths;
+  } as CodeplumbPaths;
 });
 afterAll(() => {
   store.close();

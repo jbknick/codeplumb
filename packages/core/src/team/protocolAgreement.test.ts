@@ -6,7 +6,7 @@ import {
   SavedViewSchema,
   SelectorSchema,
   SymbolSchema,
-} from "@gantry/protocol";
+} from "@codeplumb/protocol";
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 import * as core from "../index.js";

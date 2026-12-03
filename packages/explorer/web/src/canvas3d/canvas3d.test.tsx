@@ -96,14 +96,14 @@ describe("MapPanel (islands style)", () => {
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(document.querySelector(".map3d-howto ul")).toBeNull();
-    expect(window.localStorage.getItem("gantry.map3d.howto")).toBe("collapsed");
+    expect(window.localStorage.getItem("codeplumb.map3d.howto")).toBe("collapsed");
     cleanup();
     setup(); // remembered
     expect(screen.getByRole("button", { name: /How to read it/ }).getAttribute("aria-expanded")).toBe(
       "false",
     );
     fireEvent.click(screen.getByRole("button", { name: /How to read it/ }));
-    expect(window.localStorage.getItem("gantry.map3d.howto")).toBe("open");
+    expect(window.localStorage.getItem("codeplumb.map3d.howto")).toBe("open");
     cleanup();
     setup();
     expect(screen.getByRole("button", { name: /How to read it/ }).getAttribute("aria-expanded")).toBe("true");
@@ -111,7 +111,7 @@ describe("MapPanel (islands style)", () => {
 
   it("starts collapsed on a second visit, with no saved choice", () => {
     setup(); // first view marks the visit as seen
-    expect(window.localStorage.getItem("gantry.map3d.howto-seen")).toBe("1");
+    expect(window.localStorage.getItem("codeplumb.map3d.howto-seen")).toBe("1");
     cleanup();
     setup();
     expect(screen.getByRole("button", { name: /How to read it/ }).getAttribute("aria-expanded")).toBe(
@@ -214,7 +214,7 @@ describe("style and camera controls (settlements are the default)", () => {
     expect(readStyle({ style: "city" })).toBe("city");
     // A choice saved under the key used before the settlements existed does not hide them.
     window.localStorage.clear();
-    window.localStorage.setItem("gantry.map3d.style", "city");
+    window.localStorage.setItem("codeplumb.map3d.style", "city");
     expect(readStyle({})).toBe("settlements");
   });
 

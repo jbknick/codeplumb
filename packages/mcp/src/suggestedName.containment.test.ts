@@ -2,8 +2,8 @@
 // `renameSuggestions` on, the marker below may leave the store only as the value of `untrusted_suggested_name`.
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { contentKey, loadConfig, openStore, refreshDescriptionFts, writeCatalog } from "@gantry/core";
-import { HttpError, handleApi, listViews } from "@gantry/explorer";
+import { contentKey, loadConfig, openStore, refreshDescriptionFts, writeCatalog } from "@codeplumb/core";
+import { HttpError, handleApi, listViews } from "@codeplumb/explorer";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Connected, call, connect, fn, indexAndSync, makeRepo, type Repo } from "./testkit.js";
 
@@ -77,23 +77,23 @@ describe("suggestedName containment (#118)", () => {
     const ids = repo.withStore((s) => s.effectiveSymbols().map((x) => x.id));
     const files = repo.withStore((s) => s.effectiveFiles().map((x) => x.path));
     const calls: [string, Record<string, unknown>][] = [
-      ["gantry_find_similar", { query: "clean text", caller_path: "src/a/clean.ts" }],
-      ["gantry_find_similar", { code: fn("cleanText"), caller_path: "src/a/clean.ts" }],
-      ["gantry_find_similar", { code: fn("cleanText"), caller_path: "src/other.ts" }],
-      ["gantry_search", { query: "clean text" }],
-      ["gantry_search", { query: NAME_MARKER }],
-      ["gantry_find_similar", { query: NAME_MARKER }],
-      ...files.map((f): [string, Record<string, unknown>] => ["gantry_browse", { target: f }]),
-      ["gantry_browse", { target: "src" }],
-      ...ids.map((id): [string, Record<string, unknown>] => ["gantry_node", { target: id }]),
-      ...ids.map((id): [string, Record<string, unknown>] => ["gantry_trace", { target: id }]),
+      ["codeplumb_find_similar", { query: "clean text", caller_path: "src/a/clean.ts" }],
+      ["codeplumb_find_similar", { code: fn("cleanText"), caller_path: "src/a/clean.ts" }],
+      ["codeplumb_find_similar", { code: fn("cleanText"), caller_path: "src/other.ts" }],
+      ["codeplumb_search", { query: "clean text" }],
+      ["codeplumb_search", { query: NAME_MARKER }],
+      ["codeplumb_find_similar", { query: NAME_MARKER }],
+      ...files.map((f): [string, Record<string, unknown>] => ["codeplumb_browse", { target: f }]),
+      ["codeplumb_browse", { target: "src" }],
+      ...ids.map((id): [string, Record<string, unknown>] => ["codeplumb_node", { target: id }]),
+      ...ids.map((id): [string, Record<string, unknown>] => ["codeplumb_trace", { target: id }]),
       ...ids.map((id): [string, Record<string, unknown>] => [
-        "gantry_trace",
+        "codeplumb_trace",
         { target: id, direction: "up" },
       ]),
       // These never start the explorer: an unknown view and a reserved filter key are refused before it would.
-      ["gantry_open_view", { view: "nope" }],
-      ["gantry_open_view", { view: "duplicates", filters: { view: "x" } }],
+      ["codeplumb_open_view", { view: "nope" }],
+      ["codeplumb_open_view", { view: "duplicates", filters: { view: "x" } }],
     ];
     let surfaced = 0;
     for (const [name, args] of calls) {
@@ -104,16 +104,16 @@ describe("suggestedName containment (#118)", () => {
     expect(surfaced).toBeGreaterThan(0);
 
     // A submit whose wording the validator rejects: the reply names the item, never a stored suggested name.
-    const claim = await call(client, "gantry_claim_batch", { worker_id: "w1", size: 10 });
-    assertContained("gantry_claim_batch", claim.json, claim.text);
+    const claim = await call(client, "codeplumb_claim_batch", { worker_id: "w1", size: 10 });
+    assertContained("codeplumb_claim_batch", claim.json, claim.text);
     const items = (claim.json.items ?? []) as { content_key: string }[];
     expect(items.length).toBeGreaterThan(0);
     const bad = { behavior: "The clean text of an input.", searchTerms: ["clean text"], nameFits: true };
-    const sub = await call(client, "gantry_submit_descriptions", {
+    const sub = await call(client, "codeplumb_submit_descriptions", {
       batch_id: claim.json.batch_id,
       results: items.map((i) => ({ content_key: i.content_key, description: bad })),
     });
-    assertContained("gantry_submit_descriptions", sub.json, sub.text);
+    assertContained("codeplumb_submit_descriptions", sub.json, sub.text);
     expect(sub.isError).toBe(false);
     // The rejected submit left the stored values alone.
     const left = repo.withStore(
@@ -131,7 +131,7 @@ describe("suggestedName containment (#118)", () => {
 
   it("never writes it into the catalog files on disk", async () => {
     const { client, repo } = await setup();
-    await call(client, "gantry_browse", { target: "src" });
+    await call(client, "codeplumb_browse", { target: "src" });
     repo.withStore((s) => writeCatalog(s, repo.paths));
     const files: string[] = [];
     const walk = (dir: string): void => {

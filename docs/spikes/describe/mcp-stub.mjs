@@ -1,4 +1,4 @@
-// Temporary stdio MCP stub for the issue #6 Path B spike. Not product code: it stands in for the Gantry MCP server
+// Temporary stdio MCP stub for the issue #6 Path B spike. Not product code: it stands in for the Codeplumb MCP server
 // so a describer-style subagent can claim fact sheets from the labeled JSONL and submit descriptions.
 // Env: STUB_DATA (labeled jsonl, required), STUB_OUT (output dir, required), STUB_BATCH (default 40).
 // Tools: claim_batch {} -> up to STUB_BATCH fact sheets; submit { results: [{ content_key, description }] }.
@@ -123,7 +123,7 @@ readline.createInterface({ input: process.stdin }).on("line", (l) => {
       result: {
         protocolVersion: m.params?.protocolVersion ?? "2024-11-05",
         capabilities: { tools: {} },
-        serverInfo: { name: "gantrystub", version: "0.0.1" },
+        serverInfo: { name: "codeplumbstub", version: "0.0.1" },
       },
     });
   else if (m.method === "tools/list") send({ jsonrpc: "2.0", id: m.id, result: { tools } });

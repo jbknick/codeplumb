@@ -3,10 +3,10 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  type CodeplumbPaths,
   changesFor,
   changesFromCache,
   fileId,
-  type GantryPaths,
   indexRepo,
   openStore,
   openTeamCache,
@@ -19,8 +19,8 @@ import {
   storeResolver,
   type TeamCache,
   teamCachePath,
-} from "@gantry/core";
-import type { ChangeSet } from "@gantry/protocol";
+} from "@codeplumb/core";
+import type { ChangeSet } from "@codeplumb/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runHook } from "./entry.js";
 import { formatTeamLine, teamLineForRepo, teamLines } from "./teamLines.js";
@@ -36,8 +36,8 @@ const { materializeFixture } = (await import(/* @vite-ignore */ helperPath)) as 
 };
 
 // The real `openTeamCache`, counted, so a test can tell that a lookup never touched the cache file.
-vi.mock("@gantry/core", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@gantry/core")>();
+vi.mock("@codeplumb/core", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@codeplumb/core")>();
   return { ...real, openTeamCache: vi.fn(real.openTeamCache) };
 });
 
@@ -74,12 +74,12 @@ function cs(patch: Partial<ChangeSet> & { nodes: string[] }, key = ++n): ChangeS
 let fx: MaterializedFixture;
 let data: string;
 let env: NodeJS.ProcessEnv;
-let paths: GantryPaths;
+let paths: CodeplumbPaths;
 let store: Store;
 let cache: TeamCache | undefined;
 
 beforeEach(async () => {
-  data = mkdtempSync(join(tmpdir(), "gantry-team-lines-"));
+  data = mkdtempSync(join(tmpdir(), "codeplumb-team-lines-"));
   env = { ...process.env, HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data };
   fx = await materializeFixture("pnpm-turbo");
   fx.git(["remote", "add", "origin", `https://github.com/${REPO}.git`]);
@@ -125,19 +125,19 @@ describe("the count and the copy", () => {
   it("(a) two change sets with a symbol of the edited file: the plural copy", () => {
     seed([cs({ nodes: [slugify()] }), cs({ nodes: [sym(SLUG, "SLUG_VERSION")] })]);
     expect(lineOf([SLUG])).toBe(
-      `Gantry: 2 other open changes touch ${SLUG}. Run gantry changes ${SLUG} to see them.`,
+      `Codeplumb: 2 other open changes touch ${SLUG}. Run codeplumb changes ${SLUG} to see them.`,
     );
   });
 
   it("(a) the file's own node counts too", () => {
     seed([cs({ nodes: [file(SLUG)] }), cs({ nodes: [file(SLUG)] })]);
-    expect(lineOf([SLUG])).toContain("Gantry: 2 other open changes touch ");
+    expect(lineOf([SLUG])).toContain("Codeplumb: 2 other open changes touch ");
   });
 
   it("(b) one change set: the singular copy", () => {
     seed([cs({ nodes: [slugify()] })]);
     expect(lineOf([SLUG])).toBe(
-      `Gantry: 1 other open change touches ${SLUG}. Run gantry changes ${SLUG} to see it.`,
+      `Codeplumb: 1 other open change touches ${SLUG}. Run codeplumb changes ${SLUG} to see it.`,
     );
   });
 
@@ -178,7 +178,7 @@ describe("the count and the copy", () => {
     const r = teamLines(input([SLUG, DATE]), cache, store);
     expect(r).toMatchObject({ path: SLUG, n: 3 });
     expect(r.line).toBe(
-      `Gantry: 3 other open changes touch ${SLUG}. Run gantry changes ${SLUG} to see them.`,
+      `Codeplumb: 3 other open changes touch ${SLUG}. Run codeplumb changes ${SLUG} to see them.`,
     );
   });
 
@@ -244,7 +244,7 @@ describe("the count and the copy", () => {
     seed([cs({ nodes: [file(padded)] })]);
     const line = lineOf([padded]) as string;
     expect(line).toBe(
-      `Gantry: 1 other open change touches ...${padded.slice(-60)}. Run gantry changes ${padded} to see it.`,
+      `Codeplumb: 1 other open change touches ...${padded.slice(-60)}. Run codeplumb changes ${padded} to see it.`,
     );
     expect(formatTeamLine("x".repeat(60), 1, 0)).toContain(`touches ${"x".repeat(60)}.`);
     expect(formatTeamLine("x".repeat(61), 1, 0)).toContain(`touches ...${"x".repeat(60)}.`);
@@ -264,7 +264,7 @@ describe("(i) staleness", () => {
   it("a cache pulled 30 hours ago: the line ends ` (team data 30h old)`", () => {
     seed([cs({ nodes: [slugify()] })], 30);
     expect(lineOf([SLUG])).toBe(
-      `Gantry: 1 other open change touches ${SLUG}. Run gantry changes ${SLUG} to see it. (team data 30h old)`,
+      `Codeplumb: 1 other open change touches ${SLUG}. Run codeplumb changes ${SLUG} to see it. (team data 30h old)`,
     );
   });
 
@@ -323,7 +323,7 @@ describe("(j) a missing or corrupt cache", () => {
   });
 });
 
-describe("(k) the count is the number of `touches: node` entries of gantry changes <path>", () => {
+describe("(k) the count is the number of `touches: node` entries of codeplumb changes <path>", () => {
   it("equals changesFor over the same cache and filters", () => {
     const sets = [
       cs({ nodes: [slugify()] }),
@@ -361,7 +361,7 @@ describe("(k) the count is the number of `touches: node` entries of gantry chang
   });
 });
 
-describe("(k) the base branch is chosen the same way as gantry changes", () => {
+describe("(k) the base branch is chosen the same way as codeplumb changes", () => {
   it("with two non-pull-request change sets of this branch on different bases, the hook and changesFromCache agree", () => {
     fx.git(["checkout", "-q", "-b", "feat/mine"]);
     const own = (key: string, base: string, updated: string) =>
@@ -411,7 +411,9 @@ describe("(l) no network", () => {
     seed([cs({ nodes: [slugify()] })]);
     const config = { team: { hook: { lines: true } } } as never;
     const r = teamLineForRepo(paths, config, store, [SLUG]);
-    expect(r.line).toBe(`Gantry: 1 other open change touches ${SLUG}. Run gantry changes ${SLUG} to see it.`);
+    expect(r.line).toBe(
+      `Codeplumb: 1 other open change touches ${SLUG}. Run codeplumb changes ${SLUG} to see it.`,
+    );
     expect(refuse).not.toHaveBeenCalled();
   });
 });
@@ -522,7 +524,7 @@ describe("the Stop note", () => {
       .additionalContext;
     expect(text.split("\n")).toHaveLength(2);
     expect(text.split("\n")[1]).toBe(
-      `Gantry: 2 other open changes touch ${NEW}. Run gantry changes ${NEW} to see them.`,
+      `Codeplumb: 2 other open changes touch ${NEW}. Run codeplumb changes ${NEW} to see them.`,
     );
     await expect(out).toMatchFileSnapshot("__snapshots__/stop-note-team-line.txt");
   });
@@ -532,7 +534,9 @@ describe("the Stop note", () => {
     cache = undefined;
     await edit("src/only.ts", "export const only = 1;\n");
     expect(await stop()).toBe(
-      STOP("Gantry: 1 other open change touches src/only.ts. Run gantry changes src/only.ts to see it."),
+      STOP(
+        "Codeplumb: 1 other open change touches src/only.ts. Run codeplumb changes src/only.ts to see it.",
+      ),
     );
     expect(await stop()).toBeUndefined();
   });
@@ -557,7 +561,7 @@ describe("the Stop note", () => {
 
   it("team.hook.lines false: the note is the one without the line", async () => {
     saveProjectConfig(paths, {
-      team: { server: "https://gantry.example.com", org: "acme", hook: { lines: false } },
+      team: { server: "https://codeplumb.example.com", org: "acme", hook: { lines: false } },
     });
     seed([cs({ nodes: [file(NEW)] })]).close();
     cache = undefined;

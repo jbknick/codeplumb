@@ -32,7 +32,7 @@ interface Edge {
 
 /** Indexes a repo directory and returns the `calls`, `extends` and `implements` edges with the repo prefix cut off. */
 async function edgesOf(dir: string): Promise<Edge[]> {
-  const data = mkdtempSync(join(tmpdir(), "gantry-data-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-data-"));
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
   const paths = resolvePaths(dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });

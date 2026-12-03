@@ -6,7 +6,7 @@ import { loadConfig } from "../config/index.js";
 import { isIndexable, MAX_FILE_BYTES } from "../discover/index.js";
 import { hashSymbol } from "../hash/index.js";
 import { parseFile } from "../lang/index.js";
-import type { GantryPaths } from "../paths/index.js";
+import type { CodeplumbPaths } from "../paths/index.js";
 import type { SymbolKind } from "../types.js";
 
 /** One side of a changed symbol. */
@@ -196,7 +196,7 @@ function change(kind: SymbolChange["kind"], before?: Sym, after?: Sym): SymbolCh
  * only the changed files' blobs with `git show`, parses them in memory, and writes nothing: not the store, not the
  * working tree. The result is sorted and deterministic: no timing and no machine-specific value.
  */
-export async function reviewDiff(paths: GantryPaths, base: string, head: string): Promise<ReviewDiff> {
+export async function reviewDiff(paths: CodeplumbPaths, base: string, head: string): Promise<ReviewDiff> {
   const root = paths.root;
   const baseSha = resolveCommit(root, base);
   const headSha = resolveCommit(root, head);
@@ -222,14 +222,14 @@ export async function reviewDiff(paths: GantryPaths, base: string, head: string)
  * result carries `head: "working-tree"`. A file the index would not index (a sensitive one, a binary, one too large)
  * is left out, as it is for a commit.
  */
-export async function reviewWorkingTree(paths: GantryPaths, base: string): Promise<ReviewDiff> {
+export async function reviewWorkingTree(paths: CodeplumbPaths, base: string): Promise<ReviewDiff> {
   const root = paths.root;
   const baseSha = resolveCommit(root, base);
   const headSha = resolveCommit(root, "HEAD");
   const mb = git(root, ["merge-base", baseSha, headSha]);
   const mergeBase = mb.out.toString("utf8").trim();
   if (!mb.ok || mergeBase === "") throw new Error(`no merge base between ${base} and HEAD`);
-  const scratch = mkdtempSync(join(tmpdir(), "gantry-index-"));
+  const scratch = mkdtempSync(join(tmpdir(), "codeplumb-index-"));
   try {
     const env = { ...process.env, GIT_INDEX_FILE: copyIndex(root, scratch) };
     const others = git(root, ["ls-files", "--others", "--exclude-standard", "-z"], env);
@@ -290,7 +290,7 @@ interface SideSource {
   env?: NodeJS.ProcessEnv;
 }
 
-async function compareSides(paths: GantryPaths, src: SideSource): Promise<ReviewDiff> {
+async function compareSides(paths: CodeplumbPaths, src: SideSource): Promise<ReviewDiff> {
   const root = paths.root;
   const { base, head, mergeBase, readHead } = src;
   const config = loadConfig(paths);
@@ -384,7 +384,7 @@ async function compareSides(paths: GantryPaths, src: SideSource): Promise<Review
  * `rev-parse` calls and one `merge-base`), so a caller can key a cache on it before running `reviewDiff`.
  */
 export function reviewCommits(
-  paths: GantryPaths,
+  paths: CodeplumbPaths,
   base: string,
   head: string,
 ): { mergeBase: string; head: string } {
@@ -407,7 +407,7 @@ export function parseRange(range: string): { base: string; head: string } {
  * Resolves `--pr <n>` to refs with `gh pr view <n> --json baseRefName,headRefOid`, fetching either one from
  * `origin` when the repository does not have it yet (a fetch writes into `.git`, never into the working tree).
  */
-export function resolvePullRequest(paths: GantryPaths, n: number): { base: string; head: string } {
+export function resolvePullRequest(paths: CodeplumbPaths, n: number): { base: string; head: string } {
   if (!Number.isInteger(n) || n <= 0) throw new Error(`invalid pull request number: ${n}`);
   const root = paths.root;
   const r = spawnSync("gh", ["pr", "view", String(n), "--json", "baseRefName,headRefOid"], {
@@ -415,7 +415,7 @@ export function resolvePullRequest(paths: GantryPaths, n: number): { base: strin
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   });
-  const range = "use the range form instead: gantry review <base>...<head>";
+  const range = "use the range form instead: codeplumb review <base>...<head>";
   if (r.error) throw new Error(`cannot run gh (${r.error.message}); ${range}`);
   if (r.status !== 0)
     throw new Error(`gh pr view ${n} failed (${r.stderr.trim() || `exit ${r.status}`}); ${range}`);

@@ -59,10 +59,10 @@ describe("recipeNotes", () => {
   it("says nothing when there is no recipe file, and prints each load error of a recipe that is present", () => {
     expect(recipeNotes({ recipe: null, errors: [] })).toEqual([]);
     expect(recipeNotes(parseRecipe("{ not json"))).toEqual([
-      expect.stringMatching(/^Gantry: recipe .*not JSON/),
+      expect.stringMatching(/^Codeplumb: recipe .*not JSON/),
     ]);
     expect(recipeNotes(parseRecipe(text([rule("bad", { rule: {} })])))).toEqual([
-      expect.stringMatching(/^Gantry: recipe rule bad skipped: /),
+      expect.stringMatching(/^Codeplumb: recipe rule bad skipped: /),
     ]);
     expect(recipeNotes(parseRecipe(text([rule("ok")])))).toEqual([]);
   });
@@ -77,11 +77,11 @@ describe("loadRecipe reads the copy it is asked for", () => {
   it("main reads HEAD, working reads the disk, a ref reads that commit", async () => {
     const repo = await makeRepo({
       "package.json": "{}",
-      ".gantry/recipe.json": text([rule("committed")]),
+      ".codeplumb/recipe.json": text([rule("committed")]),
     });
     const base = repo.git(["rev-parse", "HEAD"]).trim();
     // The disk now differs from HEAD (uncommitted edit).
-    writeFileSync(join(repo.dir, ".gantry/recipe.json"), text([rule("on-disk")]));
+    writeFileSync(join(repo.dir, ".codeplumb/recipe.json"), text([rule("on-disk")]));
     expect(loadRecipe(repo.dir, { layer: "main" }).recipe?.rules.map((r) => r.id)).toEqual(["committed"]);
     expect(loadRecipe(repo.dir, { layer: "working" }).recipe?.rules.map((r) => r.id)).toEqual(["on-disk"]);
     // A new commit changes HEAD; the old ref still reads the old recipe.
@@ -96,10 +96,10 @@ describe("loadRecipe reads the copy it is asked for", () => {
     expect(loadRecipe(repo.dir, { layer: "main" })).toEqual({ recipe: null, errors: [] });
     expect(loadRecipe(repo.dir, { layer: "working" })).toEqual({ recipe: null, errors: [] });
     expect(loadRecipe(repo.dir, { ref: "no-such-ref" })).toEqual({ recipe: null, errors: [] });
-    const bare = mkdtempSync(join(tmpdir(), "gantry-bare-"));
+    const bare = mkdtempSync(join(tmpdir(), "codeplumb-bare-"));
     dirs.push(bare);
-    mkdirSync(join(bare, ".gantry"));
-    writeFileSync(join(bare, ".gantry/recipe.json"), text([rule("x")]));
+    mkdirSync(join(bare, ".codeplumb"));
+    writeFileSync(join(bare, ".codeplumb/recipe.json"), text([rule("x")]));
     expect(loadRecipe(bare, { layer: "working" }).recipe?.rules).toHaveLength(1);
     expect(loadRecipe(bare, { layer: "main" })).toEqual({ recipe: null, errors: [] });
   });

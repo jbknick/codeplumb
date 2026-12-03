@@ -2,27 +2,27 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { GantryPaths } from "../paths/index.js";
-import { BUILTIN_EXCLUDES, GantryConfigSchema, loadConfig, saveProjectConfig } from "./index.js";
+import type { CodeplumbPaths } from "../paths/index.js";
+import { BUILTIN_EXCLUDES, CodeplumbConfigSchema, loadConfig, saveProjectConfig } from "./index.js";
 
 let tmp: string;
-let p: GantryPaths;
+let p: CodeplumbPaths;
 
 beforeEach(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gantry-config-"));
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-config-"));
   p = {
     root: tmp,
     repo: "repo",
     workspace: { file: null, repos: [{ name: "repo", root: tmp }] },
     worktreeHash: "0".repeat(16),
     dataDir: path.join(tmp, "data"),
-    dbPath: path.join(tmp, "data", "gantry.db"),
+    dbPath: path.join(tmp, "data", "codeplumb.db"),
     overlayPath: path.join(tmp, "data", "overlay.db"),
     configPath: path.join(tmp, "data", "config.json"),
     catalogDir: path.join(tmp, "data", "catalog"),
     logsDir: path.join(tmp, "data", "logs"),
     globalConfigPath: path.join(tmp, "global.json"),
-    shimPath: path.join(tmp, "gantry"),
+    shimPath: path.join(tmp, "codeplumb"),
   };
   fs.mkdirSync(p.dataDir);
 });
@@ -84,7 +84,7 @@ test("defaults match spec section 5", () => {
       },
     }
   `);
-  expect(GantryConfigSchema.safeParse(loadConfig(p)).success).toBe(true);
+  expect(CodeplumbConfigSchema.safeParse(loadConfig(p)).success).toBe(true);
 });
 
 test("layers merge: objects merge, arrays replace", () => {

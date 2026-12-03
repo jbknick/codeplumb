@@ -16,7 +16,7 @@ import {
   resolvePaths,
   type Store,
   type SymbolRecord,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { handleApi } from "../api.js";
 import type { ApiContext, ViewResult } from "../types.js";
@@ -102,7 +102,7 @@ function indexFixture(root: string, extra: Record<string, string> = {}): void {
 }
 
 beforeAll(() => {
-  tmp = mkdtempSync(join(tmpdir(), "gantry-map3d-"));
+  tmp = mkdtempSync(join(tmpdir(), "codeplumb-map3d-"));
   execFileSync("git", ["init", "-q", tmp]);
   const paths = resolvePaths(tmp, { HOME: join(tmp, "home"), CLAUDE_PLUGIN_DATA: join(tmp, "data") });
   store = openStore(paths.dbPath);

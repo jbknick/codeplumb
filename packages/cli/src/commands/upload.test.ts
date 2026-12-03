@@ -15,8 +15,8 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import {
   buildMainSnapshot,
+  type CodeplumbPaths,
   dumpGraph,
-  type GantryPaths,
   indexRepo,
   openStore,
   resetTeamProtocolCache,
@@ -26,9 +26,9 @@ import {
   storeDescriptions,
   summarisePayload,
   writeCredential,
-} from "@gantry/core";
-import { assertNoSource, decodePart, splitIntoParts } from "@gantry/protocol";
-import { type FakeServer, startFakeServer } from "@gantry/protocol/testing";
+} from "@codeplumb/core";
+import { assertNoSource, decodePart, splitIntoParts } from "@codeplumb/protocol";
+import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { build } from "tsup";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildUploadParts, runUpload, serialiseBody, type UploadOptions } from "./upload.js";
@@ -59,7 +59,7 @@ const repoRoot = join(here, "../../../..");
 
 let fx: UploadFixture;
 let data: string;
-let paths: GantryPaths;
+let paths: CodeplumbPaths;
 let store: Store;
 let headSha: string;
 let prHeadSha: string;
@@ -77,7 +77,7 @@ beforeAll(async () => {
       to: 'dashed.replace(/[^a-z0-9_-]/g, "")',
     },
   });
-  data = mkdtempSync(join(tmpdir(), "gantry-upload-data-"));
+  data = mkdtempSync(join(tmpdir(), "codeplumb-upload-data-"));
   paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });
   store = openStore(paths.dbPath);
@@ -121,7 +121,7 @@ type Intercept = (call: Call, clock: { t: number }) => Response | undefined;
 const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { "content-type": "application/json", "x-gantry-protocol-max": "1" },
+    headers: { "content-type": "application/json", "x-codeplumb-protocol-max": "1" },
   });
 const statusBody = (status: string, error?: string) => ({
   status,
@@ -137,7 +137,7 @@ async function upload(
     intercept?: Intercept;
     statusMs?: number;
     buildMs?: number;
-    paths?: GantryPaths;
+    paths?: CodeplumbPaths;
     /** Where the clock starts, in ms since the epoch; it sets `updated_at` of a branch change set. */
     clockStart?: number;
   } = {},
@@ -147,10 +147,10 @@ async function upload(
   let out = "";
   let err = "";
   const env: NodeJS.ProcessEnv = {
-    GANTRY_CREDENTIALS_FILE: join(data, "no-credentials.json"),
-    GANTRY_SERVER: fake.url,
-    GANTRY_ORG: "acme",
-    GANTRY_TOKEN: CI_TOKEN,
+    CODEPLUMB_CREDENTIALS_FILE: join(data, "no-credentials.json"),
+    CODEPLUMB_SERVER: fake.url,
+    CODEPLUMB_ORG: "acme",
+    CODEPLUMB_TOKEN: CI_TOKEN,
     ...o.env,
   };
   const code = await runUpload(
@@ -199,7 +199,7 @@ const PR: UploadOptions = {
   title: "Allow underscores in slugs",
 };
 
-describe("gantry upload: the main snapshot", () => {
+describe("codeplumb upload: the main snapshot", () => {
   it("sends the graph of main and prints the UI guide's two lines", async () => {
     const run = await upload({}, { statusMs: 4100 });
     expect(run).toMatchObject({ code: 0, err: "" });
@@ -223,7 +223,7 @@ describe("gantry upload: the main snapshot", () => {
     const run = await upload({});
     const begin = run.calls.find((c) => c.method === "POST");
     expect(begin?.url).toBe(`${fake.url}/v1/repos/fixture%2Fpnpm-turbo/uploads`);
-    expect(begin?.headers["X-Gantry-Target"]).toBe("main");
+    expect(begin?.headers["X-Codeplumb-Target"]).toBe("main");
     expect(begin?.body).toBe(
       serialiseBody("main", {
         kind: "main",
@@ -237,18 +237,18 @@ describe("gantry upload: the main snapshot", () => {
         },
       }),
     );
-    expect(run.calls.every((c) => c.headers["X-Gantry-Org"] === undefined)).toBe(true);
+    expect(run.calls.every((c) => c.headers["X-Codeplumb-Org"] === undefined)).toBe(true);
     expect(run.calls.every((c) => c.headers.Authorization === `Bearer ${CI_TOKEN}`)).toBe(true);
     expect(run.calls.filter((c) => c.method === "PUT").length).toBeGreaterThan(0);
   });
 
   it("sends the organization with a user token", async () => {
-    const run = await upload({}, { env: { GANTRY_TOKEN: USER_TOKEN } });
+    const run = await upload({}, { env: { CODEPLUMB_TOKEN: USER_TOKEN } });
     // the fake server takes uploads from CI tokens only, so this ends at the first refusal; the header is what counts
     expect(run.code).toBe(1);
     expect(run.err).toMatch(/^team_forbidden: /);
     expect(run.calls.length).toBeGreaterThan(0);
-    expect(run.calls.every((c) => c.headers["X-Gantry-Org"] === "acme")).toBe(true);
+    expect(run.calls.every((c) => c.headers["X-Codeplumb-Org"] === "acme")).toBe(true);
   });
 
   it("splits the records into several parts when the server's limits are small", async () => {
@@ -262,7 +262,7 @@ describe("gantry upload: the main snapshot", () => {
     expect(run.code).toBe(0);
     const puts = run.calls.filter((c) => c.method === "PUT");
     expect(puts.length).toBeGreaterThan(3);
-    expect(new Set(puts.map((c) => c.headers["X-Gantry-Part-Count"])).size).toBe(1);
+    expect(new Set(puts.map((c) => c.headers["X-Codeplumb-Part-Count"])).size).toBe(1);
     expect(puts.every((c) => c.headers["Content-Encoding"] === "gzip")).toBe(true);
     expect(puts.every((c) => c.headers["Content-Type"] === "application/x-ndjson")).toBe(true);
   });
@@ -292,7 +292,7 @@ describe("gantry upload: the main snapshot", () => {
       },
     );
     expect(run.code).toBe(1);
-    expect(run.err).toBe("gantry: upload failed: counts differ\n");
+    expect(run.err).toBe("codeplumb: upload failed: counts differ\n");
   });
 
   it("polls every 2 s, prints each state change once, and times out with exit 1", async () => {
@@ -305,7 +305,7 @@ describe("gantry upload: the main snapshot", () => {
     );
     expect(run.code).toBe(1);
     expect(run.out).toBe(`Uploading main snapshot for ${REPO} (${headSha.slice(0, 7)})...\nloading\n`);
-    expect(run.err).toBe("gantry: timed out after 5 s; the server had not finished the upload.\n");
+    expect(run.err).toBe("codeplumb: timed out after 5 s; the server had not finished the upload.\n");
     expect(run.calls.filter((c) => c.method === "GET" && c.url.includes("/v1/uploads/"))).toHaveLength(4);
   });
 
@@ -357,7 +357,7 @@ describe("gantry upload: the main snapshot", () => {
   });
 });
 
-describe("gantry upload --json on a failed request", () => {
+describe("codeplumb upload --json on a failed request", () => {
   it("prints one failed object on a budget 409", async () => {
     await fake.close();
     fake = await startFakeServer({ tokens: [CI_TOKEN], repo: REPO, budgetExhausted: true });
@@ -389,25 +389,28 @@ describe("gantry upload --json on a failed request", () => {
   });
 });
 
-describe("gantry upload --json: every non-usage exit prints exactly one object", () => {
+describe("codeplumb upload --json: every non-usage exit prints exactly one object", () => {
   const only = (out: string): Record<string, unknown> => {
     expect(out.trim().split("\n")).toHaveLength(1);
     return JSON.parse(out) as Record<string, unknown>;
   };
 
   it("skipped, with exit 0, when no team is configured", async () => {
-    const run = await upload({ json: true, forceMain: true }, { env: { GANTRY_SERVER: "", GANTRY_ORG: "" } });
+    const run = await upload(
+      { json: true, forceMain: true },
+      { env: { CODEPLUMB_SERVER: "", CODEPLUMB_ORG: "" } },
+    );
     expect(run).toMatchObject({ code: 0, err: "", calls: [] });
     expect(only(run.out)).toEqual({ kind: "main", status: "skipped", seconds: 0 });
   });
 
   it("failed, with the reason, when there is no token", async () => {
-    const run = await upload({ json: true, forceMain: true }, { env: { GANTRY_TOKEN: "" } });
+    const run = await upload({ json: true, forceMain: true }, { env: { CODEPLUMB_TOKEN: "" } });
     expect(run.code).toBe(1);
     expect(only(run.out)).toMatchObject({
       kind: "main",
       status: "failed",
-      error: "No token. Set GANTRY_TOKEN, or run gantry team login.",
+      error: "No token. Set CODEPLUMB_TOKEN, or run codeplumb team login.",
     });
   });
 
@@ -463,7 +466,7 @@ describe("gantry upload --json: every non-usage exit prints exactly one object",
   });
 });
 
-describe("gantry upload: the default branch", () => {
+describe("codeplumb upload: the default branch", () => {
   const clean = (): void => {
     fx.git(["checkout", "-q", "main"]);
     fx.git(["branch", "-q", "-D", "elsewhere"]);
@@ -515,12 +518,12 @@ describe("gantry upload: the default branch", () => {
   });
 });
 
-describe("gantry upload: no team, no token", () => {
+describe("codeplumb upload: no team, no token", () => {
   it("sends nothing and exits 0 with no server and organization", async () => {
     for (const env of [
-      { GANTRY_SERVER: "", GANTRY_ORG: "", GANTRY_TOKEN: "" },
-      { GANTRY_ORG: "" },
-      { GANTRY_SERVER: "" },
+      { CODEPLUMB_SERVER: "", CODEPLUMB_ORG: "", CODEPLUMB_TOKEN: "" },
+      { CODEPLUMB_ORG: "" },
+      { CODEPLUMB_SERVER: "" },
     ]) {
       const run = await upload({ forceMain: true }, { env });
       expect(run).toEqual({ code: 0, out: "No team configured; nothing uploaded.\n", err: "", calls: [] });
@@ -528,17 +531,17 @@ describe("gantry upload: no team, no token", () => {
   });
 
   it("asks for a token when there is a server and organization but none", async () => {
-    const run = await upload({ forceMain: true }, { env: { GANTRY_TOKEN: "" } });
+    const run = await upload({ forceMain: true }, { env: { CODEPLUMB_TOKEN: "" } });
     expect(run).toEqual({
       code: 1,
       out: "",
-      err: "No token. Set GANTRY_TOKEN, or run gantry team login.\n",
+      err: "No token. Set CODEPLUMB_TOKEN, or run codeplumb team login.\n",
       calls: [],
     });
   });
 });
 
-describe("gantry upload --pr", () => {
+describe("codeplumb upload --pr", () => {
   it("sends the change set of a pull request", async () => {
     const run = await upload(PR, { statusMs: 1800 });
     expect(run).toMatchObject({ code: 0, err: "" });
@@ -555,18 +558,18 @@ describe("gantry upload --pr", () => {
     });
     expect(stored?.nodes.length).toBeGreaterThan(0);
     const begin = run.calls.find((c) => c.method === "POST");
-    expect(begin?.headers["X-Gantry-Target"]).toBe("cs%3Apr%3Afixture%2Fpnpm-turbo%231");
+    expect(begin?.headers["X-Codeplumb-Target"]).toBe("cs%3Apr%3Afixture%2Fpnpm-turbo%231");
   });
 
   it("reads the owner, branches, title and creation time from the environment", async () => {
     const { owner: _o, headRef: _h, baseBranch: _b, title: _t, ...bare } = PR;
     const run = await upload(bare, {
       env: {
-        GANTRY_PR_OWNER: "env-maya",
-        GANTRY_PR_HEAD_REF: "feat/from-env",
-        GANTRY_PR_BASE_BRANCH: "develop",
-        GANTRY_PR_TITLE: "From the environment",
-        GANTRY_PR_CREATED_AT: "2026-02-03T04:05:06.000Z",
+        CODEPLUMB_PR_OWNER: "env-maya",
+        CODEPLUMB_PR_HEAD_REF: "feat/from-env",
+        CODEPLUMB_PR_BASE_BRANCH: "develop",
+        CODEPLUMB_PR_TITLE: "From the environment",
+        CODEPLUMB_PR_CREATED_AT: "2026-02-03T04:05:06.000Z",
       },
     });
     expect(run.code).toBe(0);
@@ -595,7 +598,7 @@ describe("gantry upload --pr", () => {
   });
 });
 
-describe("gantry upload --pr --collisions", () => {
+describe("codeplumb upload --pr --collisions", () => {
   const PR_ID = `cs:pr:${REPO}#1`;
   const other = (n: number) => `cs:pr:${REPO}#${n}`;
   const collision = (n: number, over: Record<string, unknown> = {}) => ({
@@ -752,7 +755,7 @@ describe("gantry upload --pr --collisions", () => {
               part_max_bytes: 1048576,
               max_parts: 1000,
             }),
-            { status: 202, headers: { "content-type": "application/json", "x-gantry-protocol-max": "3" } },
+            { status: 202, headers: { "content-type": "application/json", "x-codeplumb-protocol-max": "3" } },
           );
         },
       },
@@ -780,7 +783,7 @@ describe("gantry upload --pr --collisions", () => {
           if (c.method !== "POST" || !c.url.endsWith("/uploads") || ++begins > 1) return undefined;
           return new Response(
             JSON.stringify({ error: "invalid", message: "counts: unrecognized key collisions" }),
-            { status: 400, headers: { "content-type": "application/json", "x-gantry-protocol-max": "3" } },
+            { status: 400, headers: { "content-type": "application/json", "x-codeplumb-protocol-max": "3" } },
           );
         },
       },
@@ -799,7 +802,7 @@ describe("gantry upload --pr --collisions", () => {
           c.method === "POST" && c.url.endsWith("/uploads")
             ? new Response(JSON.stringify({ error: "forbidden", message: "no" }), {
                 status: 403,
-                headers: { "content-type": "application/json", "x-gantry-protocol-max": "4" },
+                headers: { "content-type": "application/json", "x-codeplumb-protocol-max": "4" },
               })
             : undefined,
       },
@@ -914,7 +917,7 @@ describe("gantry upload --pr --collisions", () => {
   });
 });
 
-describe("gantry upload --close", () => {
+describe("codeplumb upload --close", () => {
   const CLOSED_ID = `cs%3Apr%3Afixture%2Fpnpm-turbo%231`;
 
   it("closes a merged change set with the exact body and an encoded path", async () => {
@@ -958,7 +961,7 @@ describe("gantry upload --close", () => {
   });
 });
 
-describe("gantry upload --branch", () => {
+describe("codeplumb upload --branch", () => {
   const BRANCH = "feat/slug-edit";
   const BRANCH_ID = `cs:branch:${REPO}:${BRANCH}`;
   const FIXTURE = join(repoRoot, "fixtures/team-changesets/branch-upload.json");
@@ -1003,7 +1006,7 @@ describe("gantry upload --branch", () => {
     });
     expect(stored?.nodes.length).toBeGreaterThan(0);
     const begin = run.calls.find((c) => c.method === "POST");
-    expect(begin?.headers["X-Gantry-Target"]).toBe(encodeURIComponent(BRANCH_ID));
+    expect(begin?.headers["X-Codeplumb-Target"]).toBe(encodeURIComponent(BRANCH_ID));
   });
 
   it("never carries a pr or a title", async () => {
@@ -1075,9 +1078,9 @@ describe("gantry upload --branch", () => {
     writeCredential(
       fake.url,
       { token: USER_TOKEN, user: "dev-user", expires_at: "2099-01-01T00:00:00Z" },
-      { GANTRY_CREDENTIALS_FILE: file },
+      { CODEPLUMB_CREDENTIALS_FILE: file },
     );
-    const run = await upload(asBranch, { env: { GANTRY_CREDENTIALS_FILE: file } });
+    const run = await upload(asBranch, { env: { CODEPLUMB_CREDENTIALS_FILE: file } });
     expect(run).toMatchObject({ code: 0, err: "" });
     expect(fake.state.changeSets.get(BRANCH_ID)?.owner).toBe("dev-user");
   });
@@ -1087,7 +1090,7 @@ describe("gantry upload --branch", () => {
     expect(run).toMatchObject({
       code: 2,
       out: "",
-      err: "no owner: run gantry team login or set GITHUB_ACTOR\n",
+      err: "no owner: run codeplumb team login or set GITHUB_ACTOR\n",
       calls: [],
     });
   });
@@ -1239,14 +1242,14 @@ describe("gantry upload --branch", () => {
       const noOwner = await upload({ ...asBranch, dryRun: true });
       expect(noOwner).toMatchObject({
         code: 2,
-        err: "no owner: run gantry team login or set GITHUB_ACTOR\n",
+        err: "no owner: run codeplumb team login or set GITHUB_ACTOR\n",
         calls: [],
       });
     });
   });
 });
 
-describe("gantry upload: usage errors exit 2 and send nothing", () => {
+describe("codeplumb upload: usage errors exit 2 and send nothing", () => {
   const cases: [string, UploadOptions, string][] = [
     [
       "--pr without --head-ref",
@@ -1297,7 +1300,7 @@ describe("the token is never printed", () => {
       await upload(PR),
       await upload({}, { intercept: echo }),
       await upload({ pr: "1", head: prHeadSha, close: true }),
-      await upload({}, { env: { GANTRY_TOKEN: "gct_wrong" } }),
+      await upload({}, { env: { CODEPLUMB_TOKEN: "gct_wrong" } }),
       await upload({ json: true }),
     ];
     expect(runs[2]?.err).toBe("team_rejected: bad *** here\n");
@@ -1374,7 +1377,7 @@ function printedBySentCalls(calls: Call[]): string {
     .filter((c) => c.method === "PUT" && c.raw !== undefined)
     .map((c) => ({
       n: Number(c.url.split("/").pop()),
-      count: Number(c.headers["X-Gantry-Part-Count"]),
+      count: Number(c.headers["X-Codeplumb-Part-Count"]),
       raw: c.raw,
     }))
     .sort((a, b) => a.n - b.n);
@@ -1384,13 +1387,13 @@ function printedBySentCalls(calls: Call[]): string {
 }
 
 const NO_TEAM = {
-  GANTRY_SERVER: undefined,
-  GANTRY_ORG: undefined,
-  GANTRY_TOKEN: undefined,
-  GANTRY_PR_OWNER: undefined,
+  CODEPLUMB_SERVER: undefined,
+  CODEPLUMB_ORG: undefined,
+  CODEPLUMB_TOKEN: undefined,
+  CODEPLUMB_PR_OWNER: undefined,
 } as const;
 
-describe("gantry upload --dry-run", () => {
+describe("codeplumb upload --dry-run", () => {
   const DRY_LINE = "dry run: nothing was sent\n";
 
   it("a dirty working tree changes nothing in the main body: edits, untracked files and an untracked package", async () => {
@@ -1468,7 +1471,7 @@ describe("gantry upload --dry-run", () => {
     const connect = vi.spyOn(net.Socket.prototype, "connect");
     const run = await upload(
       { dryRun: true },
-      { env: { GANTRY_SERVER: fake.url, GANTRY_ORG: "acme", GANTRY_TOKEN: CI_TOKEN } },
+      { env: { CODEPLUMB_SERVER: fake.url, CODEPLUMB_ORG: "acme", CODEPLUMB_TOKEN: CI_TOKEN } },
     );
     try {
       expect(run.code).toBe(0);
@@ -1492,7 +1495,7 @@ describe("gantry upload --dry-run", () => {
       const code = await runUpload(
         {
           paths,
-          env: { GANTRY_CREDENTIALS_FILE: join(data, "no-credentials.json") },
+          env: { CODEPLUMB_CREDENTIALS_FILE: join(data, "no-credentials.json") },
           out: (t) => {
             out += t;
           },
@@ -1574,7 +1577,7 @@ describe("gantry upload --dry-run", () => {
 
   describe("--descriptions", () => {
     let dataDir: string;
-    let descPaths: GantryPaths;
+    let descPaths: CodeplumbPaths;
     const keyOf = (i: number): string => `${i.toString(16).padStart(32, "0")}:p1`;
     const writeConfig = (descriptions: boolean): void => {
       mkdirSync(dirname(descPaths.configPath), { recursive: true });
@@ -1585,7 +1588,7 @@ describe("gantry upload --dry-run", () => {
     };
 
     beforeAll(() => {
-      dataDir = mkdtempSync(join(tmpdir(), "gantry-upload-dry-desc-"));
+      dataDir = mkdtempSync(join(tmpdir(), "codeplumb-upload-dry-desc-"));
       descPaths = resolvePaths(fx.dir, { HOME: join(dataDir, "home"), CLAUDE_PLUGIN_DATA: dataDir });
       const s = openStore(descPaths.dbPath);
       try {
@@ -1609,7 +1612,7 @@ describe("gantry upload --dry-run", () => {
       writeConfig(true);
       const real = await upload(
         { descriptions: true },
-        { env: { GANTRY_TOKEN: USER_TOKEN }, paths: descPaths },
+        { env: { CODEPLUMB_TOKEN: USER_TOKEN }, paths: descPaths },
       );
       expect(real.code).toBe(0);
       const sent = real.calls.filter((c) => c.url.includes("/v1/descriptions")).map((c) => c.body);
@@ -1674,7 +1677,7 @@ describe("dry run summarisePayload", () => {
 });
 
 // The built CLI, as a CI step runs it: environment variables only, no config file.
-describe("gantry upload, built, against the fake server", () => {
+describe("codeplumb upload, built, against the fake server", () => {
   let bundleDir: string;
   let cli: string;
   let home: string;
@@ -1683,7 +1686,7 @@ describe("gantry upload, built, against the fake server", () => {
   let e2eFake: FakeServer;
 
   beforeAll(async () => {
-    bundleDir = mkdtempSync(join(tmpdir(), "gantry-upload-bundle-"));
+    bundleDir = mkdtempSync(join(tmpdir(), "codeplumb-upload-bundle-"));
     mkdirSync(join(bundleDir, ".claude-plugin"));
     copyFileSync(
       join(repoRoot, "plugin/.claude-plugin/plugin.json"),
@@ -1706,8 +1709,8 @@ describe("gantry upload, built, against the fake server", () => {
       ],
       esbuildOptions(o) {
         o.alias = {
-          "@gantry/core": join(repoRoot, "packages/core/src/index.ts"),
-          "@gantry/protocol": join(repoRoot, "packages/protocol/src/index.ts"),
+          "@codeplumb/core": join(repoRoot, "packages/core/src/index.ts"),
+          "@codeplumb/protocol": join(repoRoot, "packages/protocol/src/index.ts"),
         };
       },
       silent: true,
@@ -1725,8 +1728,8 @@ describe("gantry upload, built, against the fake server", () => {
         to: 'dashed.replace(/[^a-z0-9_-]/g, "")',
       },
     });
-    home = mkdtempSync(join(tmpdir(), "gantry-upload-home-"));
-    pluginData = mkdtempSync(join(tmpdir(), "gantry-upload-plugin-"));
+    home = mkdtempSync(join(tmpdir(), "codeplumb-upload-home-"));
+    pluginData = mkdtempSync(join(tmpdir(), "codeplumb-upload-plugin-"));
     e2eFake = await startFakeServer({ tokens: [CI_TOKEN], repo: REPO });
   }, 90_000);
   afterAll(async () => {
@@ -1737,7 +1740,7 @@ describe("gantry upload, built, against the fake server", () => {
     rmSync(pluginData, { recursive: true, force: true });
   });
 
-  function gantry(
+  function codeplumb(
     args: string[],
     env: Record<string, string> = {},
   ): Promise<{ code: number | null; out: string; err: string }> {
@@ -1748,10 +1751,10 @@ describe("gantry upload, built, against the fake server", () => {
           ...(process.env as Record<string, string>),
           HOME: home,
           CLAUDE_PLUGIN_DATA: pluginData,
-          GANTRY_CREDENTIALS_FILE: join(home, "credentials.json"),
-          GANTRY_SERVER: "",
-          GANTRY_ORG: "",
-          GANTRY_TOKEN: "",
+          CODEPLUMB_CREDENTIALS_FILE: join(home, "credentials.json"),
+          CODEPLUMB_SERVER: "",
+          CODEPLUMB_ORG: "",
+          CODEPLUMB_TOKEN: "",
           ...env,
         },
       });
@@ -1771,33 +1774,37 @@ describe("gantry upload, built, against the fake server", () => {
   }
 
   it("does nothing without a team, asks for a token, and rejects a bad command line", async () => {
-    expect(await gantry(["upload", "--force-main"])).toMatchObject({
+    expect(await codeplumb(["upload", "--force-main"])).toMatchObject({
       code: 0,
       out: "No team configured; nothing uploaded.\n",
     });
     const server = "http://127.0.0.1:9";
     expect(
-      await gantry(["upload", "--force-main"], { GANTRY_SERVER: server, GANTRY_ORG: "acme" }),
+      await codeplumb(["upload", "--force-main"], { CODEPLUMB_SERVER: server, CODEPLUMB_ORG: "acme" }),
     ).toMatchObject({
       code: 1,
-      err: "No token. Set GANTRY_TOKEN, or run gantry team login.\n",
+      err: "No token. Set CODEPLUMB_TOKEN, or run codeplumb team login.\n",
     });
     expect(
-      await gantry(["upload", "--pr", "1"], { GANTRY_SERVER: server, GANTRY_ORG: "acme", GANTRY_TOKEN: "x" }),
+      await codeplumb(["upload", "--pr", "1"], {
+        CODEPLUMB_SERVER: server,
+        CODEPLUMB_ORG: "acme",
+        CODEPLUMB_TOKEN: "x",
+      }),
     ).toMatchObject({
       code: 2,
       err: "--pr needs --base, --head, --owner, --head-ref and --base-branch\n",
     });
-    expect((await gantry(["upload", "--no-such-option"])).code).toBe(2);
+    expect((await codeplumb(["upload", "--no-such-option"])).code).toBe(2);
   }, 60_000);
 
   it("uploads main, a pull request and its close from three environment variables, and writes no file", async () => {
-    const env = { GANTRY_SERVER: e2eFake.url, GANTRY_ORG: "acme", GANTRY_TOKEN: CI_TOKEN };
-    const indexed = await gantry(["index", "--dump"], env);
+    const env = { CODEPLUMB_SERVER: e2eFake.url, CODEPLUMB_ORG: "acme", CODEPLUMB_TOKEN: CI_TOKEN };
+    const indexed = await codeplumb(["index", "--dump"], env);
     expect(indexed.code).toBe(0);
     const dump = JSON.parse(indexed.out) as ReturnType<typeof dumpGraph>;
 
-    const main = await gantry(["upload", "--force-main"], env);
+    const main = await codeplumb(["upload", "--force-main"], env);
     expect(main.code).toBe(0);
     expect(main.out).toMatch(
       /^Uploading main snapshot for fixture\/pnpm-turbo \([0-9a-f]{7}\)\.\.\.\ndone in \d+\.\d s\n$/,
@@ -1808,7 +1815,7 @@ describe("gantry upload, built, against the fake server", () => {
     expect(stored?.symbols).toHaveLength(dump.symbols.length);
     expect(stored?.edges).toHaveLength(dump.edges.length);
 
-    const pr = await gantry(
+    const pr = await codeplumb(
       [
         "upload",
         "--pr",
@@ -1831,7 +1838,7 @@ describe("gantry upload, built, against the fake server", () => {
     expect(e2eFake.state.changeSets.get(`cs:pr:${REPO}#1`)?.owner).toBe("maya");
 
     const sha = e2e.git(["rev-parse", "feat/slug-edit"]).trim();
-    const close = await gantry(["upload", "--pr", "1", "--head", sha, "--close", "--merged"], env);
+    const close = await codeplumb(["upload", "--pr", "1", "--head", sha, "--close", "--merged"], env);
     expect(close).toMatchObject({ code: 0, out: `Closed ${REPO}#1 (merged).\n` });
     expect(e2eFake.state.closed.at(-1)).toMatchObject({ merged: true, head_sha: sha });
 

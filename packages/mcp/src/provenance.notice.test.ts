@@ -19,8 +19,8 @@ describe("provenance wording of the untrusted notices", () => {
 
   it("no tool description says a fallback is written from names", () => {
     for (const t of TOOLS) expect([t.name, /names only/i.test(t.description)]).toEqual([t.name, false]);
-    const node = TOOLS.find((t) => t.name === "gantry_node");
-    expect(node?.description).toMatch(/fallback: a fixed sentence Gantry generated without a model/);
+    const node = TOOLS.find((t) => t.name === "codeplumb_node");
+    expect(node?.description).toMatch(/fallback: a fixed sentence Codeplumb generated without a model/);
     expect(node?.description).toMatch(
       /template: text copied from the code itself, which can be written by an attacker/,
     );

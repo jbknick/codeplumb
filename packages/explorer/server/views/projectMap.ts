@@ -5,7 +5,7 @@ import {
   type Store,
   type SymbolKind,
   type SymbolRecord,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { HttpError } from "../errors.js";
 import type { GraphEdge, GraphNode, ViewLevel, ViewModule, ViewParams, ViewResult } from "../types.js";
 import { addImportEdge, type ImportTally, importGraphEdge, newImportTally } from "./aggregate.js";

@@ -14,7 +14,7 @@ import { readTsconfigChain } from "./tsconfigChain.js";
 
 export interface ResolveContext {
   root: string;
-  /** The repo name in every id (`GantryPaths.repo`). */
+  /** The repo name in every id (`CodeplumbPaths.repo`). */
   repo: string;
   workspaces: WorkspaceRecord[];
   /** Parsed files keyed by file id (`file:<repo>:<repo-relative posix path>`). */

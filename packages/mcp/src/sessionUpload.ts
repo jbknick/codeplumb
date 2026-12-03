@@ -1,25 +1,25 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
   buildChangeSet,
+  type CodeplumbConfig,
+  type CodeplumbPaths,
   changeSetRecords,
   currentBranch,
   defaultBranch,
-  type GantryConfig,
-  type GantryPaths,
   loadConfig,
   readCredential,
   resolveTeamSettings,
   type Store,
   type TeamClient,
   teamClient,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import {
   assertNoSource,
   type PartRecord,
   splitIntoParts,
   supports,
   type UploadStart,
-} from "@gantry/protocol";
+} from "@codeplumb/protocol";
 import type { Logger } from "./log.js";
 
 // What an agent session has changed so far, as a change set (spec section 11, "Session change sets"). It is the one
@@ -51,7 +51,7 @@ const realTimer: SetTimer = (fn, ms) => {
 };
 
 export interface SessionUploaderOptions {
-  paths: GantryPaths;
+  paths: CodeplumbPaths;
   log: Logger;
   /** Default `process.env`. Settings, the credentials file and the data dir come from it. */
   env?: NodeJS.ProcessEnv;
@@ -82,7 +82,7 @@ export interface SessionUploader {
 }
 
 interface Target {
-  config: GantryConfig;
+  config: CodeplumbConfig;
   server: string;
   org: string;
   token: string;

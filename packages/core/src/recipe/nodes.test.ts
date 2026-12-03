@@ -125,7 +125,7 @@ const CASES: {
 
 describe("recipe check lists the nodes the index makes", () => {
   it.each(CASES)("$name: the listed nodes equal the indexed nodes", async ({ recipe, files, expected }) => {
-    const repo = await makeRepo({ ...files, ".gantry/recipe.json": recipe });
+    const repo = await makeRepo({ ...files, ".codeplumb/recipe.json": recipe });
     const fromIndex = await indexed(repo.dir);
     const fromCheck = await listed(repo.dir, recipe);
     expect(fromCheck.keys).toEqual(fromIndex);
@@ -147,7 +147,7 @@ describe("recipe check lists the nodes the index makes", () => {
   it("bounds the entries per kind and keeps the totals", async () => {
     const c = CASES.find((x) => x.name.startsWith("nestjs"));
     if (!c) throw new Error("no case");
-    const repo = await makeRepo({ ...c.files, ".gantry/recipe.json": c.recipe });
+    const repo = await makeRepo({ ...c.files, ".codeplumb/recipe.json": c.recipe });
     const r = await listRecipeNodes(pathsFor(repo.dir), c.recipe, { limit: 1 });
     expect(r.totals.table).toBe(2);
     expect(r.entries.filter((e) => e.kind === "table")).toHaveLength(1);
@@ -174,7 +174,11 @@ describe("a text rule works without the text-rules helper listed (#367)", () => 
   ] as const)("%s: the index makes the tables with no text-rules helper", async (name, files) => {
     const recipe = withoutHelper(recipeOf(name));
     expect(JSON.parse(recipe).helpers).not.toContain("text-rules");
-    const repo = await makeRepo({ "package.json": pkg(["next"]), ...files, ".gantry/recipe.json": recipe });
+    const repo = await makeRepo({
+      "package.json": pkg(["next"]),
+      ...files,
+      ".codeplumb/recipe.json": recipe,
+    });
     const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] });
     const tables = g.nodes.filter((n) => n.kind === "table");
     expect(tables).toHaveLength(1);

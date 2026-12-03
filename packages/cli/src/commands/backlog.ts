@@ -8,7 +8,7 @@ import {
   resetStaleStore,
   resolvePaths,
   retryFailed,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import type { Command } from "commander";
 import { EXIT_OK, fail, writeStdout } from "./shared.js";
 
@@ -46,7 +46,7 @@ export function registerBacklog(program: Command): void {
             writeStdout(`${JSON.stringify({ ...body, ...where, indexed: false }, null, 2)}\n`);
           } else {
             writeStdout(
-              `${[`No Gantry index for this repository in ${paths.dataDir}. Run /gantry:init (or gantry init).`].join("\n")}\n`,
+              `${[`No Codeplumb index for this repository in ${paths.dataDir}. Run /codeplumb:init (or codeplumb init).`].join("\n")}\n`,
             );
           }
           process.exitCode = EXIT_OK;
@@ -73,7 +73,7 @@ export function registerBacklog(program: Command): void {
               writeStdout(`${JSON.stringify({ failed, ...where, indexed }, null, 2)}\n`);
             } else {
               const lines = [
-                `Failed: ${items.length}${items.length > 0 ? " (gantry backlog --retry-failed puts them back to pending)" : ""}`,
+                `Failed: ${items.length}${items.length > 0 ? " (codeplumb backlog --retry-failed puts them back to pending)" : ""}`,
                 ...items.map(
                   (i) =>
                     `  ${i.symbolId}  ${i.reason}${i.field ? ` (${i.field})` : ""}  attempts ${i.attempts}`,
@@ -97,7 +97,7 @@ export function registerBacklog(program: Command): void {
                 ...(indexed
                   ? []
                   : [
-                      "Not initialized: the backlog was never built here. Run /gantry:init (or gantry init).",
+                      "Not initialized: the backlog was never built here. Run /codeplumb:init (or codeplumb init).",
                     ]),
               ];
               writeStdout(`${lines.join("\n")}\n`);

@@ -1,4 +1,4 @@
-// Prototype of the decided workspace file (`gantry-workspace.json` found by walking up) and the cases that might break it.
+// Prototype of the decided workspace file (`codeplumb-workspace.json` found by walking up) and the cases that might break it.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -6,9 +6,9 @@ import path from "node:path";
 import { repoName, resolvePaths } from "../../../packages/core/dist/index.js";
 import { copyClone, envFor, git } from "./lib.js";
 
-const FILE = "gantry-workspace.json";
+const FILE = "codeplumb-workspace.json";
 
-/** The nearest `gantry-workspace.json` in `start` or any directory above it. */
+/** The nearest `codeplumb-workspace.json` in `start` or any directory above it. */
 export function findWorkspaceFile(start: string): string | undefined {
   let dir = path.resolve(start);
   for (;;) {

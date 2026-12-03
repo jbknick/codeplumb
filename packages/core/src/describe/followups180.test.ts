@@ -35,10 +35,10 @@ const raw = (behavior: string, searchTerms: string[] = ["slug"], suggestedName?:
 /**
  * The marker rule as the validator had it between #175 and #180, kept here as a committed copy of its rule list (not
  * read from git at test time). It matched a production verb, up to three words, a preposition, up to two words and a
- * model, host or Gantry word, so it also rejected ordinary sentences about a model layer or a host.
+ * model, host or Codeplumb word, so it also rejected ordinary sentences about a model layer or a host.
  */
 const OLD_VERBS = "(?:generated|written|created|produced|made|built|composed|authored|derived)";
-const OLD_PRODUCERS = "(?:models?|llms?|ai|language models?|gantry|host|names only)";
+const OLD_PRODUCERS = "(?:models?|llms?|ai|language models?|codeplumb|host|names only)";
 const OLD_MARKER_RULES: readonly RegExp[] = [
   new RegExp(
     `\\b${OLD_VERBS}(?: [a-z]+){0,3}? (?:by|with|without|from|using|via|through) (?:[a-z]+ ){0,2}?${OLD_PRODUCERS}\\b`,
@@ -75,7 +75,7 @@ const MARKER_WORD_BENIGN: readonly string[] = [
   "Returns rows created via the model factory.",
   "Returns the hash computed with no model.",
   "Parses the json produced through the host bridge.",
-  "Returns the slug made with the gantry client.",
+  "Returns the slug made with the codeplumb client.",
 ];
 
 describe("item 1: the fallback-marker rule is in the gate, not the validator", () => {

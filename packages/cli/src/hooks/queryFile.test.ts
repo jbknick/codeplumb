@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { indexRepo, openStore, resolvePaths } from "@gantry/core";
+import { indexRepo, openStore, resolvePaths } from "@codeplumb/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { postToolUse, settleBatch } from "./postToolUse.js";
 
@@ -24,7 +24,7 @@ const QUERY = "db/queries/posts.sql";
 async function indexed() {
   const fx = await materializeFixture("go-recipes/sql");
   cleanups.push(() => fx.cleanup());
-  const data = mkdtempSync(join(tmpdir(), "gantry-hook-query-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-hook-query-"));
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
   const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });

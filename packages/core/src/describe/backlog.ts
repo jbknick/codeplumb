@@ -33,7 +33,7 @@ export const INPUT_TOKENS_PER_FUNCTION = 950;
 export const OUTPUT_TOKENS_PER_FUNCTION = 250;
 export const BATCH_SIZE = 40;
 /**
- * Most functions one `gantry_claim_batch` call hands to a describer subagent (also its default). A subagent
+ * Most functions one `codeplumb_claim_batch` call hands to a describer subagent (also its default). A subagent
  * reliably reads 10 fact sheets (about 6,000 characters typical, 20,000 at the cap); 40 (up to 80,000) was too big
  * to read in one tool result (#141). `BATCH_SIZE` stays the size of a headless worker call and of the estimate.
  */
@@ -379,7 +379,7 @@ export interface BacklogCounts {
   fallback: number;
 }
 
-/** Counts of the backlog by status and by priority (spec section 10, `gantry backlog`). Read-only. */
+/** Counts of the backlog by status and by priority (spec section 10, `codeplumb backlog`). Read-only. */
 export function backlogCounts(store: Store): BacklogCounts {
   const rows = store.db
     .prepare(
@@ -410,7 +410,7 @@ export function backlogCounts(store: Store): BacklogCounts {
 }
 
 /**
- * Whether this store holds a Gantry index whose backlog was built (`gantry init` ran against this data dir). A store
+ * Whether this store holds a Codeplumb index whose backlog was built (`codeplumb init` ran against this data dir). A store
  * that only a lookup, a hook or the MCP lazy refresh created has symbols but no backlog, so an empty claim there
  * means "not initialized", never "backlog empty" (#147). Stores from before `meta.backlog_synced_at` count as
  * indexed when they hold any backlog row or description.
@@ -447,7 +447,7 @@ export function failureReason(lastError: string | null): Pick<FailedItem, "reaso
   return field ? { reason, field } : { reason };
 }
 
-/** Failed backlog rows (`gantry backlog --failed`), by priority then symbol id, with rule names only. Read-only. */
+/** Failed backlog rows (`codeplumb backlog --failed`), by priority then symbol id, with rule names only. Read-only. */
 export function failedItems(store: Store): FailedItem[] {
   const rows = store.db
     .prepare(
@@ -467,7 +467,7 @@ export function failedItems(store: Store): FailedItem[] {
   }));
 }
 
-/** Puts every failed row back to `pending` with its attempts reset (`gantry backlog --retry-failed`). */
+/** Puts every failed row back to `pending` with its attempts reset (`codeplumb backlog --retry-failed`). */
 export function retryFailed(store: Store): number {
   return store.tx(
     () =>

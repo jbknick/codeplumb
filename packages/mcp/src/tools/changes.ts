@@ -1,4 +1,4 @@
-import { changesFromCache, openTeamCache, storeResolver } from "@gantry/core";
+import { changesFromCache, openTeamCache, storeResolver } from "@codeplumb/core";
 import { z } from "zod";
 import { MAX_RESPONSE_CHARS } from "../envelope.js";
 import { defineTool } from "../tool.js";
@@ -35,7 +35,7 @@ export function fit<T extends { changes: unknown[]; collisions: unknown[] }>(ans
 }
 
 export const changesTool = defineTool({
-  name: "gantry_changes",
+  name: "codeplumb_changes",
   description:
     "Which open changes of the team touch a function, a file or a pull request, and which of them collide. Call it before editing a file, to see whether someone else has an open change on it. " +
     "Give target: a node id (sym:...), path:line, a repo-relative file path, or pr:<number> (the change set of that pull request, from any checkout); with no target it answers for the checked-out branch's own change set. " +

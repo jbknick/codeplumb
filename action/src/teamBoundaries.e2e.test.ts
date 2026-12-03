@@ -1,5 +1,5 @@
 // End to end for the team boundaries section: the script (action/src/main.ts, bundled here) runs the real CLI
-// (plugin/bin/gantry) on a copy of fixtures/overlay-groups indexed at a head commit whose function in src/orders/ now
+// (plugin/bin/codeplumb) on a copy of fixtures/overlay-groups indexed at a head commit whose function in src/orders/ now
 // calls one in src/catalog/, against the fake protocol server (holding the fixture's two groups) and the fake GitHub
 // API. Bundled from source in beforeAll. No network beyond 127.0.0.1.
 import { spawn, spawnSync } from "node:child_process";
@@ -55,7 +55,7 @@ function childEnv(extra: Record<string, string>): Record<string, string> {
     PATH: process.env.PATH ?? "",
     HOME: join(work, "home"),
     CLAUDE_PLUGIN_DATA: data,
-    GANTRY_CREDENTIALS_FILE: join(work, "no-credentials.json"),
+    CODEPLUMB_CREDENTIALS_FILE: join(work, "no-credentials.json"),
     ...extra,
   };
 }
@@ -77,9 +77,9 @@ function runAction(extra: Record<string, string>): Promise<{ code: number; out: 
     const child = spawn("node", [join(home, "dist/action.js")], {
       cwd: dir,
       env: childEnv({
-        GANTRY_BIN: join(home, "bin/gantry"),
-        GANTRY_HOME: home,
-        GANTRY_TOKEN: GITHUB_TOKEN,
+        CODEPLUMB_BIN: join(home, "bin/codeplumb"),
+        CODEPLUMB_HOME: home,
+        CODEPLUMB_TOKEN: GITHUB_TOKEN,
         GITHUB_API_URL: github.url,
         GITHUB_REPOSITORY: REPO,
         GITHUB_EVENT_PATH: eventPath,
@@ -101,15 +101,15 @@ function runAction(extra: Record<string, string>): Promise<{ code: number; out: 
 
 const warnings = (out: string): string[] => out.split("\n").filter((l) => l.startsWith("::warning"));
 const teamEnv = (): Record<string, string> => ({
-  GANTRY_TEAM_SERVER: fake?.url ?? "http://127.0.0.1:1",
-  GANTRY_TEAM_ORG: "acme",
-  GANTRY_TEAM_TOKEN: TEAM_TOKEN,
+  CODEPLUMB_TEAM_SERVER: fake?.url ?? "http://127.0.0.1:1",
+  CODEPLUMB_TEAM_ORG: "acme",
+  CODEPLUMB_TEAM_TOKEN: TEAM_TOKEN,
 });
 
 beforeAll(async () => {
   bundle = await bundlePlugin(["cli", "action"]);
   home = bundle.home;
-  work = mkdtempSync(join(tmpdir(), "gantry-team-boundaries-e2e-"));
+  work = mkdtempSync(join(tmpdir(), "codeplumb-team-boundaries-e2e-"));
   mkdirSync(join(work, "home"));
   dir = join(work, "overlay-groups");
   if (spawnSync("cp", ["-R", join(root, "fixtures/overlay-groups"), dir]).status !== 0) {
@@ -142,12 +142,12 @@ beforeEach(async () => {
   fake = await startFakeServer({ tokens: [TEAM_TOKEN], repo: REPO, org: "acme" });
   fake.state.groups.set(REPO, new Map(GROUPS.map((g) => [g.id, g])));
   // The index of the head checkout, as the Action's index step leaves it.
-  const init = spawnSync(join(home, "bin/gantry"), ["init"], {
+  const init = spawnSync(join(home, "bin/codeplumb"), ["init"], {
     cwd: dir,
     encoding: "utf8",
     env: childEnv({}),
   });
-  if (init.status !== 0) throw new Error(`gantry init failed: ${init.stderr}`);
+  if (init.status !== 0) throw new Error(`codeplumb init failed: ${init.stderr}`);
 }, 120_000);
 afterEach(async () => {
   await fake?.close().catch(() => undefined);
@@ -172,11 +172,11 @@ describe("team boundaries in the comment, end to end", () => {
     const r = await runAction(env);
     expect(r.code).toBe(0);
     const body = github.comments[0]?.body ?? "";
-    expect(body).toContain("## Gantry: what this pull request changes");
+    expect(body).toContain("## Codeplumb: what this pull request changes");
     expect(body).not.toContain("Team boundaries");
     expect(warnings(r.out)).toHaveLength(1);
     expect(warnings(r.out)[0]).toMatch(
-      /^::warning title=Gantry::team boundaries unavailable: .*team_unreachable/,
+      /^::warning title=Codeplumb::team boundaries unavailable: .*team_unreachable/,
     );
     expect(r.out).not.toContain(TEAM_TOKEN);
   }, 120_000);

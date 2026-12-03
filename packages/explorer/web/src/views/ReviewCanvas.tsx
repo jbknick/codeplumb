@@ -20,7 +20,7 @@ export function ReviewCanvas(props: CanvasProps) {
         <h2>Pick a change to review</h2>
         <p>
           Enter a range such as <code>main...HEAD</code> in the left panel, or run{" "}
-          <code>gantry review main...HEAD --open</code> or <code>/gantry:review</code> in Claude Code.
+          <code>codeplumb review main...HEAD --open</code> or <code>/codeplumb:review</code> in Claude Code.
         </p>
       </div>
     );

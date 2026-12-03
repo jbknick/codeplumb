@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MAX_TEXT_RULES, type Recipe, RecipeShellSchema, ruleSchemaFor, zodMessage } from "./schema.js";
 
-export const RECIPE_PATH = ".gantry/recipe.json";
+export const RECIPE_PATH = ".codeplumb/recipe.json";
 
 /** Which copy of the recipe to read: the one at `HEAD`, the one on disk, or the one at a git ref (review). */
 export type RecipeSource = { layer: "main" } | { layer: "working" } | { ref: string };
@@ -11,7 +11,7 @@ export type RecipeSource = { layer: "main" } | { layer: "working" } | { ref: str
 export interface LoadedRecipe {
   /** Null when the file is absent, is not JSON, or fails the top-level schema. */
   recipe: Recipe | null;
-  /** One entry per problem, without the `Gantry: ` prefix. Empty with `recipe: null` means there is no recipe file. */
+  /** One entry per problem, without the `Codeplumb: ` prefix. Empty with `recipe: null` means there is no recipe file. */
   errors: string[];
   /** Ids of the rules dropped for failing their own schema (a rule with no readable id is `#<position>`). */
   skipped?: string[];
@@ -39,7 +39,7 @@ function readText(root: string, source: RecipeSource): string | null {
 }
 
 /**
- * Reads and validates `.gantry/recipe.json`. A file that is not JSON or fails the top-level schema gives
+ * Reads and validates `.codeplumb/recipe.json`. A file that is not JSON or fails the top-level schema gives
  * `recipe: null` and one error. A rule that fails its own schema is dropped with an error naming its id and the zod
  * message, and the rest runs.
  */
@@ -91,10 +91,10 @@ export function parseRecipe(text: string): LoadedRecipe {
 }
 
 /**
- * The stderr lines `gantry init` and `gantry index` print for a loaded recipe (spec section 5): one per problem
+ * The stderr lines `codeplumb init` and `codeplumb index` print for a loaded recipe (spec section 5): one per problem
  * with a recipe that is present. A repo with no recipe file gets none: it is not an error, and the built-in adapters
  * still map what they know.
  */
 export function recipeNotes(loaded: LoadedRecipe): string[] {
-  return loaded.errors.map((e) => `Gantry: ${e}`);
+  return loaded.errors.map((e) => `Codeplumb: ${e}`);
 }

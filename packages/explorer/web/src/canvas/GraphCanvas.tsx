@@ -398,7 +398,7 @@ function FlatGraphCanvas({
     const onProbe = () => {
       box.dataset.probe = JSON.stringify({ hash: hashPositions(positions), edges: [], regions: [] });
     };
-    box.addEventListener("gantry:probe", onProbe);
+    box.addEventListener("codeplumb:probe", onProbe);
 
     sigma.on("enterNode", ({ node }) => {
       hoveredNode = node;
@@ -452,7 +452,7 @@ function FlatGraphCanvas({
       resizeObserver.disconnect();
       box.removeEventListener("pointermove", onMove);
       box.removeEventListener("pointerleave", onLeave);
-      box.removeEventListener("gantry:probe", onProbe);
+      box.removeEventListener("codeplumb:probe", onProbe);
       api2.current = null;
       sigma.kill();
     };
@@ -498,8 +498,8 @@ function FlatGraphCanvas({
       const index = id ? scene.tree.index.get(id) : undefined;
       if (index !== undefined) api2.current?.zoomTo(index);
     };
-    el.addEventListener("gantry:zoom-to", handler);
-    return () => el.removeEventListener("gantry:zoom-to", handler);
+    el.addEventListener("codeplumb:zoom-to", handler);
+    return () => el.removeEventListener("codeplumb:zoom-to", handler);
   }, [scene]);
 
   const relayout = useCallback(() => {

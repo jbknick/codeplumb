@@ -94,8 +94,8 @@ describe("syntheticFunction (bench generator)", () => {
 
 const cached = existsSync(join(modelCacheDir(), EMBED_MODEL_ID, "onnx", "model_quantized.onnx"));
 
-// Opt-in, about 5 minutes: GANTRY_EMBED_BENCH=1 pnpm vitest run packages/core/src/embed/bench.test.ts
-describe.skipIf(!cached || process.env.GANTRY_EMBED_BENCH !== "1")(
+// Opt-in, about 5 minutes: CODEPLUMB_EMBED_BENCH=1 pnpm vitest run packages/core/src/embed/bench.test.ts
+describe.skipIf(!cached || process.env.CODEPLUMB_EMBED_BENCH !== "1")(
   "embedding cost on realistic bodies",
   () => {
     it("reports ms per function by body size, before and after truncation, at batch sizes 8 and 32", async () => {
@@ -103,8 +103,8 @@ describe.skipIf(!cached || process.env.GANTRY_EMBED_BENCH !== "1")(
       const countFor = (lines: number): number => (lines >= 300 ? 8 : 16);
       const out = (line: string): void => {
         process.stderr.write(`${line}\n`);
-        if (process.env.GANTRY_EMBED_BENCH_OUT)
-          appendFileSync(process.env.GANTRY_EMBED_BENCH_OUT, `${line}\n`);
+        if (process.env.CODEPLUMB_EMBED_BENCH_OUT)
+          appendFileSync(process.env.CODEPLUMB_EMBED_BENCH_OUT, `${line}\n`);
       };
       const t0 = performance.now();
       const sample = normalized("warm", 20, 0);
@@ -112,8 +112,8 @@ describe.skipIf(!cached || process.env.GANTRY_EMBED_BENCH !== "1")(
       process.stderr.write(
         `bench: normalizing one 20-line function took ${norm.toFixed(1)} ms (first call)\n`,
       );
-      // GANTRY_EMBED_BENCH_AFTER=1 skips the slow untruncated runs and adds batch size 16.
-      const afterOnly = process.env.GANTRY_EMBED_BENCH_AFTER === "1";
+      // CODEPLUMB_EMBED_BENCH_AFTER=1 skips the slow untruncated runs and adds batch size 16.
+      const afterOnly = process.env.CODEPLUMB_EMBED_BENCH_AFTER === "1";
       for (const batch of afterOnly ? [8, 16, 32, 8, 16, 32] : [8, 32]) {
         // before: no character cut beyond the old 8,000 safety cap, tokenizer limit 8,192
         const before = await loadEmbedder({ batchSize: batch, maxTokens: 8192 });

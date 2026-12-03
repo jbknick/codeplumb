@@ -1,12 +1,12 @@
 import { rmSync } from "node:fs";
 import {
+  type CodeplumbConfig,
+  type CodeplumbPaths,
   contentKey,
-  type GantryConfig,
-  type GantryPaths,
   rebuildSimilarEdges,
   type Store,
   storeDescriptions,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { handleApi } from "../api.js";
 import { fixtureStore } from "../testkit.js";
@@ -36,7 +36,7 @@ beforeAll(async () => {
         semantic: 0.6,
       },
     },
-  } as unknown as GantryConfig;
+  } as unknown as CodeplumbConfig;
   await rebuildSimilarEdges(store, { config, tiers: ["exact", "near"] });
   // One honest description (Button) and one that says the name is wrong (parseTimestamp).
   const sym = (id: string) => store.effectiveSymbols().find((s) => s.id === id);
@@ -46,7 +46,7 @@ beforeAll(async () => {
     model: "test",
   });
   storeDescriptions(store, [describe_(BUTTON, true), describe_(TIME, false)]);
-  ctx = { store, paths: { root: dir } as GantryPaths, config };
+  ctx = { store, paths: { root: dir } as CodeplumbPaths, config };
 });
 afterAll(() => {
   store.close();

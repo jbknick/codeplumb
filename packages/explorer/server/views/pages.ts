@@ -4,7 +4,7 @@ import {
   type FileRecord,
   kindOfId,
   type SymbolRecord,
-} from "@gantry/core";
+} from "@codeplumb/core";
 import { HttpError } from "../errors.js";
 import type { GraphEdge, GraphNode, ViewModule, ViewResult } from "../types.js";
 import { buildBadgeIndex, symbolBadges } from "./badges.js";

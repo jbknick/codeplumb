@@ -26,7 +26,7 @@ afterAll(async () => {
 });
 
 async function indexDir(dir: string): Promise<Graph> {
-  const data = mkdtempSync(join(tmpdir(), "gantry-clients-"));
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-clients-"));
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
   const paths = resolvePaths(dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });
@@ -41,7 +41,7 @@ async function indexDir(dir: string): Promise<Graph> {
 
 /** A temp git repo from a map of files. */
 function repo(files: Record<string, string>): string {
-  const parent = mkdtempSync(join(tmpdir(), "gantry-clients-repo-"));
+  const parent = mkdtempSync(join(tmpdir(), "codeplumb-clients-repo-"));
   const dir = join(parent, "repo"); // the repo name (no remote) is this basename
   mkdirSync(dir);
   cleanups.push(() => rmSync(parent, { recursive: true, force: true }));
@@ -329,7 +329,7 @@ describe("client wrappers on fixtures/linking", () => {
   it("without the recipe entry the call in send is a dynamic_url gap and wSend links nothing", async () => {
     const fx = await materializeFixture("linking");
     cleanups.push(() => fx.cleanup());
-    const file = join(fx.dir, ".gantry/recipe.json");
+    const file = join(fx.dir, ".codeplumb/recipe.json");
     const recipe = JSON.parse(readFileSync(file, "utf8"));
     delete recipe.clientWrappers;
     writeFileSync(file, `${JSON.stringify(recipe, null, 2)}\n`);
@@ -730,7 +730,7 @@ describe("rule 3 reads Hono endpoints only", () => {
       repo({
         "package.json": JSON.stringify({ name: "root", private: true }),
         "pnpm-workspace.yaml": 'packages:\n  - "apps/*"\n',
-        ".gantry/recipe.json": JSON.stringify(recipe),
+        ".codeplumb/recipe.json": JSON.stringify(recipe),
         "apps/api/package.json": JSON.stringify({ name: "@x/api", dependencies: { express: "^4.0.0" } }),
         "apps/api/src/app.ts": 'const app = express();\napp.get("/api/posts", (req, res) => res.json([]));\n',
         "apps/web/package.json": JSON.stringify({ name: "@x/web", dependencies: { hono: "^4.0.0" } }),

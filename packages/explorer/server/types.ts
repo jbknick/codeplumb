@@ -1,4 +1,4 @@
-import type { Embedder, GantryConfig, GantryPaths, Group, SavedView, Store } from "@gantry/core";
+import type { CodeplumbConfig, CodeplumbPaths, Embedder, Group, SavedView, Store } from "@codeplumb/core";
 
 export interface GraphNode {
   id: string;
@@ -125,8 +125,8 @@ export interface ViewParams {
 
 export interface ApiContext {
   store: Store;
-  paths: GantryPaths;
-  config: GantryConfig;
+  paths: CodeplumbPaths;
+  config: CodeplumbConfig;
   /** The embedding model if it is already cached (never downloads); used by `/api/search`. Absent: keywords only. */
   getEmbedder?: () => Promise<Embedder | undefined>;
 }
@@ -178,7 +178,7 @@ export interface TeamChangeSet {
   direct_uses: { id: string; changed: string[] }[];
 }
 
-/** Two open change sets that collide (`Collision` of `@gantry/protocol`, spec section 7). Warns only. */
+/** Two open change sets that collide (`Collision` of `@codeplumb/protocol`, spec section 7). Warns only. */
 export interface TeamCollision {
   /** Change set ids, `a` below `b`. */
   a: string;
