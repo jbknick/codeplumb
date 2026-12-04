@@ -6,6 +6,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { RankedFile } from "../../rankedFiles/rank.ts";
 import type { Scheme } from "../../theme.ts";
 import { workspaceColorAt } from "../../workspacePalette.ts";
+import { trimArchEnd } from "./arch.ts";
 import {
   convexHull,
   FLAG_R,
@@ -622,21 +623,19 @@ export class CityScene {
     const mat = new THREE.MeshBasicMaterial({ color: hex(color), transparent: true, opacity: 0.92 });
     // Smaller heads where an arch ends on a tiny district, so the several heads there stay apart.
     const toTiny = city.districts.some((x) => x.tiny && x.idx === a.dstIdx);
-    const headR = Math.max(a.radius * 2.8, city.extent * 0.0115) * (toTiny ? 0.7 : 1);
-    const headH = headR * 3.2;
+    const wantR = Math.max(a.radius * 2.8, city.extent * 0.0115) * (toTiny ? 0.7 : 1);
+    // The tube stops at the base of the head; a short arch gets a smaller head (see `trimArchEnd`).
+    const trimmed = trimArchEnd(a.pts, wantR * 3.2);
+    if (!trimmed) {
+      mat.dispose();
+      return;
+    }
+    const headH = trimmed.headH;
+    const headR = headH / 3.2;
     const pts = a.pts.map((p) => new THREE.Vector3(p.x, p.y, p.z));
     const end = pts[pts.length - 1] as THREE.Vector3;
-    const tangent = end
-      .clone()
-      .sub(pts[Math.max(0, pts.length - 3)] as THREE.Vector3)
-      .normalize();
-    // The tube stops at the base of the head.
-    const cut: THREE.Vector3[] = [];
-    for (const p of pts) {
-      if (p.distanceTo(end) >= headH * 0.9) cut.push(p);
-      else break;
-    }
-    cut.push(end.clone().addScaledVector(tangent, -headH * 0.9));
+    const tangent = new THREE.Vector3(trimmed.tangent.x, trimmed.tangent.y, trimmed.tangent.z);
+    const cut = trimmed.cut.map((p) => new THREE.Vector3(p.x, p.y, p.z));
     const curve = new THREE.CatmullRomCurve3(cut, false, "centripetal");
     const segs = Math.max(24, Math.min(200, cut.length * 3));
     const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, segs, a.radius, 8, false), mat);

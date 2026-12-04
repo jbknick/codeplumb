@@ -8,6 +8,7 @@ import { StatusBar } from "./components/StatusBar.tsx";
 import { TeamViewBar } from "./components/TeamViewBar.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { Button } from "./components/ui/button.tsx";
+import { ViewErrorBoundary } from "./components/ViewErrorBoundary.tsx";
 import { useViewData } from "./hooks.ts";
 import { useRefresh } from "./refresh.ts";
 import { focusPromptOnError, getCanvas, getFocusPrompt } from "./slots.ts";
@@ -159,7 +160,15 @@ export function App() {
       />
       <main className="center">
         <TeamViewBar />
-        {center}
+        <ViewErrorBoundary
+          resetKeys={[
+            JSON.stringify([view, route.focus, route.level, route.hops, route.saved, route.filters]),
+            data,
+            error,
+          ]}
+        >
+          {center}
+        </ViewErrorBoundary>
       </main>
       {route.sel && <Inspector nodes={nodes} review={needsFocus ? null : (data?.review ?? null)} />}
       <StatusBar
