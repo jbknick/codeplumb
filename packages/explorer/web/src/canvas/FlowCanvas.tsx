@@ -1,7 +1,9 @@
 import "./canvas.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GraphEdge, GraphNode, LaneInfo } from "../api.ts";
+import { useRegisterCamera } from "../canvasControls.tsx";
 import type { CanvasProps } from "../slots.ts";
+import { useStore } from "../store.tsx";
 import { edgeKindColor, kindColor } from "../theme.ts";
 import {
   type Box,
@@ -38,8 +40,8 @@ interface Tip {
 const MIN_K = 0.08;
 const MAX_K = 3;
 const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-/** The lane titles sit in a strip under the toolbar row (the List / Graph toggle and the zoom buttons). */
-const HEADER_TOP = 46;
+/** The lane titles sit in a strip cleanly below the floating CommandBar (`top: 16px`, `height: 40px`). */
+const HEADER_TOP = 66;
 const HEADER_H = 24;
 const TOP = HEADER_TOP + HEADER_H;
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
@@ -72,6 +74,9 @@ export function FlowCanvas({
   onDrill,
   data,
 }: CanvasProps) {
+  const { state } = useStore();
+  const sideNavOpenRef = useRef(state.sideNavOpen);
+  sideNavOpenRef.current = state.sideNavOpen;
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [positions, setPositions] = useState<{ key: string; pos: Positions; ms: number } | null>(null);
@@ -308,16 +313,22 @@ export function FlowCanvas({
       x1 = Math.max(x1, b.x + b.w);
       y1 = Math.max(y1, b.y + b.h);
     }
-    const pad = 40;
+    const padLeft = sideNavOpenRef.current ? 272 : 40;
+    const padRight = 40;
+    const padBottom = 68;
     const k = clamp(
       Math.min(
-        (el.clientWidth - 2 * pad) / Math.max(1, x1 - x0 + 60),
-        (el.clientHeight - TOP - 2 * pad) / Math.max(1, y1 - y0),
+        (el.clientWidth - padLeft - padRight) / Math.max(1, x1 - x0 + 60),
+        (el.clientHeight - TOP - padBottom - 20) / Math.max(1, y1 - y0),
       ),
       MIN_K,
       1.2,
     );
-    cam.current = { x: (x0 + x1) / 2 + 20, y: (y0 + y1) / 2 - TOP / (2 * k), k };
+    cam.current = {
+      x: (x0 + x1) / 2 + 20 - (padLeft - padRight) / (2 * k),
+      y: (y0 + y1) / 2 - (TOP - padBottom) / (2 * k),
+      k,
+    };
   }, [boxes]);
 
   // Fit when a new picture arrives; redraw on every change.
@@ -483,11 +494,23 @@ export function FlowCanvas({
     };
   }, [pos, boxes, curves, edges, byId, draw, toWorld, lanesX, theme, fitView]);
 
-  const zoom = (f: number) => {
-    autoFit.current = false;
-    cam.current.k = clamp(cam.current.k * f, MIN_K, MAX_K);
-    draw();
-  };
+  const zoom = useCallback(
+    (f: number) => {
+      autoFit.current = false;
+      cam.current.k = clamp(cam.current.k * f, MIN_K, MAX_K);
+      draw();
+    },
+    [draw],
+  );
+  const prevNavOpen = useRef(state.sideNavOpen);
+  useEffect(() => {
+    if (state.sideNavOpen === prevNavOpen.current) return;
+    prevNavOpen.current = state.sideNavOpen;
+    if (autoFit.current && pos) {
+      fitView();
+      draw();
+    }
+  }, [state.sideNavOpen, pos, fitView, draw]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target;
@@ -511,46 +534,9 @@ export function FlowCanvas({
 
   const hasDb = edges.some((e) => e.kind === "reads" || e.kind === "writes");
   const hasLow = edges.some((e) => e.confidence === "low");
-  return (
-    <div className="gc flow" ref={wrapRef} data-testid="flow-canvas">
-      <canvas
-        ref={canvasRef}
-        className="flow-canvas"
-        role="img"
-        aria-label={`Diagram of ${nodes.length} nodes and ${edges.length} edges in ${lanes.length} lanes. Press plus or minus to zoom, 0 to fit.`}
-      />
-      <div className="gc-controls" role="toolbar" aria-label="Diagram controls">
-        <button
-          type="button"
-          className="gc-btn"
-          onClick={() => zoom(1.4)}
-          aria-label="Zoom in"
-          title="Zoom in (+)"
-        >
-          +
-        </button>
-        <button
-          type="button"
-          className="gc-btn"
-          onClick={() => zoom(1 / 1.4)}
-          aria-label="Zoom out"
-          title="Zoom out (−)"
-        >
-          −
-        </button>
-        <button
-          type="button"
-          className="gc-btn wide"
-          onClick={() => {
-            fitView();
-            draw();
-          }}
-          title="Fit to view (0)"
-        >
-          Fit
-        </button>
-      </div>
-      {(hasDb || hasLow) && (
+  const legendNode = useMemo(
+    () =>
+      hasDb || hasLow ? (
         <ul className="flow-key" aria-label="Line key">
           {hasDb && (
             <>
@@ -576,15 +562,38 @@ export function FlowCanvas({
             </li>
           )}
         </ul>
-      )}
+      ) : null,
+    [hasDb, hasLow, theme.scheme],
+  );
+  const statusText = error
+    ? `Layout failed: ${error}`
+    : !ready
+      ? `Laying out ${nodes.length.toLocaleString("en-US")} nodes…`
+      : `${lanes.length} ${lanes.length === 1 ? "lane" : "lanes"} · ${nodes.length.toLocaleString("en-US")} boxes`;
+  const cameraActions = useMemo(
+    () => ({
+      zoomIn: () => zoom(1.4),
+      zoomOut: () => zoom(1 / 1.4),
+      fit: () => {
+        fitView();
+        draw();
+      },
+      legend: legendNode,
+      status: statusText,
+    }),
+    [zoom, fitView, draw, legendNode, statusText],
+  );
+  useRegisterCamera(cameraActions);
+
+  return (
+    <div className="gc flow" ref={wrapRef} data-testid="flow-canvas">
+      <canvas
+        ref={canvasRef}
+        className="flow-canvas"
+        role="img"
+        aria-label={`Diagram of ${nodes.length} nodes and ${edges.length} edges in ${lanes.length} lanes. Press plus or minus to zoom, 0 to fit.`}
+      />
       {nodes.length === 0 && <p className="empty flow-empty">Nothing to draw with these filters.</p>}
-      <div className="gc-status" aria-live="polite" data-ms={ready ? positions?.ms : undefined}>
-        {error
-          ? `Layout failed: ${error}`
-          : !ready
-            ? `Laying out ${nodes.length.toLocaleString("en-US")} nodes…`
-            : `${lanes.length} ${lanes.length === 1 ? "lane" : "lanes"} · ${nodes.length.toLocaleString("en-US")} boxes`}
-      </div>
       {tip && (
         <div className="gc-tooltip" role="tooltip" style={{ left: tip.x + 14, top: tip.y + 14 }}>
           <strong>{tip.title}</strong>

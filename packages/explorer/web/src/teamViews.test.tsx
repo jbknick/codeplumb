@@ -15,40 +15,45 @@ function ownView(id: string, name: string) {
   handleMockOverlayWrite("PUT", `/api/overlay/views/${id}`, { name, spec: SPEC });
 }
 
-const trigger = () => screen.findByRole("button", { name: /^Saved view/ });
-async function openMenu() {
-  fireEvent.click(await trigger());
-  return screen.findByRole("menu", { name: "Saved views" });
-}
-const mineOf = (menu: HTMLElement) => within(menu).getByRole("group", { name: "Your views" });
-const teamGroup = (menu: HTMLElement) => within(menu).getByTestId("team-group");
+const savedSection = () => screen.findByTestId("saved-views");
+const teamList = () => screen.findByTestId("team-views-list");
+const mineOf = (root: HTMLElement) => within(root).getByRole("group", { name: "Your views" });
+const teamGroup = (root: HTMLElement) => within(root).getByTestId("team-group");
 
-describe("the saved-views menu with a team cache", () => {
+async function openCuration() {
+  if (!screen.queryByRole("complementary", { name: "Filters" })) {
+    fireEvent.click(await screen.findByTestId("filters-toggle"));
+  }
+  return screen.findByRole("region", { name: "Curation" });
+}
+
+describe("inline saved views in SideNav with a team cache", () => {
   it("lists your views, then a Team heading with the team's views, the default marked", async () => {
     ownView("api-trace", "Api trace");
     installMockFetch();
     renderApp(TEAM);
-    const menu = await openMenu();
-    const mine = within(menu).getByRole("group", { name: "Your views" });
+    const saved = await savedSection();
+    const list = await teamList();
+    const mine = mineOf(list);
     expect(within(mine).getByText("Api trace")).toBeTruthy();
-    const team = teamGroup(menu);
-    expect(within(team).getByText("Team")).toBeTruthy();
+    const team = teamGroup(list);
+    expect(within(list).getByRole("group", { name: /^Team/ })).toBe(team);
     expect(within(team).getByTestId("views-pulled").textContent).toBe("pulled 12 min ago");
     const names = within(team)
       .getAllByTestId("team-view-item")
       .map((b) => b.textContent);
     expect(names).toHaveLength(3);
     expect(names.join("|")).toContain("Ownership map");
-    // Your views come before the Team heading in the menu.
+    // Your views come before the Team heading.
     expect(mine.compareDocumentPosition(team) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The default carries the badge and is announced as the team default; the others do not.
-    const badges = within(menu).getAllByTestId("default-badge");
+    const badges = within(list).getAllByTestId("default-badge");
     expect(badges).toHaveLength(1);
     const item = badges[0]?.closest("button");
     expect(item?.textContent).toContain("Ownership map");
     expect(item?.textContent).toContain("Team default");
-    // `Save view…` stays at the bottom, as before.
-    expect(within(menu).getByRole("menuitem", { name: "Save view…" })).toBeTruthy();
+    // `Save view` action is present in the section header.
+    expect(within(saved).getByRole("button", { name: "Save view" })).toBeTruthy();
   });
 
   it("marks the Team heading's age in the warning style after 24 hours", async () => {
@@ -57,8 +62,8 @@ describe("the saved-views menu with a team cache", () => {
       url.pathname === "/api/team/views" ? { status: 200, body: stale } : undefined,
     );
     renderApp(TEAM);
-    const menu = await openMenu();
-    const pulled = within(menu).getByTestId("views-pulled");
+    const list = await teamList();
+    const pulled = within(list).getByTestId("views-pulled");
     expect(pulled.textContent).toBe("pulled 25 h ago");
     expect(pulled.className).toContain("views-stale");
   });
@@ -66,12 +71,16 @@ describe("the saved-views menu with a team cache", () => {
   it("opens a team view when it is picked, with the choice remembered", async () => {
     const { calls } = installMockFetch();
     renderApp(TEAM);
-    const menu = await openMenu();
-    fireEvent.click(within(menu).getByRole("menuitemradio", { name: /Data layer/ }));
+    const list = await teamList();
+    fireEvent.click(within(list).getByRole("button", { name: /^Data layer/ }));
     await waitFor(() => expect(window.location.hash).toContain("saved=data-layer"));
     // The pick goes to the explorer's server (a file in its data directory), not to the browser's storage.
     await waitFor(() => expect(calls).toContain('PUT /api/team/last-view {"id":"data-layer"}'));
-    expect(screen.queryByRole("menu")).toBeNull();
+    expect(
+      within(list)
+        .getByRole("button", { name: /^Data layer/ })
+        .getAttribute("aria-current"),
+    ).toBe("true");
   });
 
   it("renders a name as text, never as markup", async () => {
@@ -85,36 +94,9 @@ describe("the saved-views menu with a team cache", () => {
       url.pathname === "/api/team/views" ? { status: 200, body: hostile } : undefined,
     );
     renderApp(TEAM);
-    const menu = await openMenu();
-    expect(within(menu).getByText(evil)).toBeTruthy();
-    expect(menu.querySelector("img")).toBeNull();
-  });
-
-  it("moves with the arrow keys, selects with Enter and closes with Escape, returning focus to the button", async () => {
-    installMockFetch();
-    renderApp(TEAM);
-    const button = await trigger();
-    fireEvent.keyDown(button, { key: "ArrowDown" });
-    const menu = await screen.findByRole("menu", { name: "Saved views" });
-    const items = () => [...menu.querySelectorAll<HTMLElement>("[data-menu-item]")];
-    await waitFor(() => expect(items()).toContain(document.activeElement));
-    const first = document.activeElement as HTMLElement;
-    fireEvent.keyDown(menu, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(items()[1]);
-    fireEvent.keyDown(menu, { key: "ArrowUp" });
-    expect(document.activeElement).toBe(first);
-    fireEvent.keyDown(menu, { key: "End" });
-    expect(document.activeElement).toBe(items().at(-1));
-    fireEvent.keyDown(menu, { key: "Escape" });
-    expect(screen.queryByRole("menu")).toBeNull();
-    expect(document.activeElement).toBe(button);
-    // Enter on a row (a button) picks it.
-    fireEvent.keyDown(button, { key: "ArrowDown" });
-    const again = await screen.findByRole("menu", { name: "Saved views" });
-    const row = within(again).getByRole("menuitemradio", { name: /Public API surface/ });
-    row.focus();
-    fireEvent.click(row); // a browser turns Enter on a focused button into this click
-    await waitFor(() => expect(window.location.hash).toContain("saved=public-api-surface"));
+    const list = await teamList();
+    expect(within(list).getByText(evil)).toBeTruthy();
+    expect(list.querySelector("img")).toBeNull();
   });
 });
 
@@ -130,8 +112,12 @@ describe("opening on the team default", () => {
     withTeam();
     renderApp("");
     await waitFor(() => expect(window.location.hash).toContain("saved=ownership-map"));
-    expect(await screen.findByRole("button", { name: /^Saved view/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^Saved view/ }).textContent).toContain("Ownership map");
+    const list = await teamList();
+    expect(
+      within(list)
+        .getByRole("button", { name: /^Ownership map/ })
+        .getAttribute("aria-current"),
+    ).toBe("true");
   });
 
   it("opens on your own last choice in a later session", async () => {
@@ -149,7 +135,7 @@ describe("opening on the team default", () => {
   it("leaves a link that names a view alone", async () => {
     withTeam();
     renderApp("#/project-map?level=workspaces");
-    await screen.findByRole("button", { name: /^Saved view/ });
+    await teamList();
     expect(window.location.hash).not.toContain("saved=");
   });
 });
@@ -168,13 +154,11 @@ describe("a team view is read-only", () => {
     // The new id, not the team view's, and the bar is gone because the open view is now your own.
     await waitFor(() => expect(window.location.hash).toContain("saved=data-layer-copy"));
     await waitFor(() => expect(screen.queryByRole("region", { name: "Team view" })).toBeNull());
-    const menu = await openMenu();
-    expect(
-      within(within(menu).getByRole("group", { name: "Your views" })).getByText("Data layer copy"),
-    ).toBeTruthy();
+    const list = await teamList();
+    expect(within(mineOf(list)).getByText("Data layer copy")).toBeTruthy();
   });
 
-  it("moves focus to the switcher after Save a personal copy, and the switcher names the copy", async () => {
+  it("moves focus to the opened personal copy in SideNav after Save a personal copy", async () => {
     installMockFetch();
     renderApp(`${TEAM}&saved=data-layer`);
     const bar = await screen.findByRole("region", { name: "Team view" });
@@ -182,24 +166,18 @@ describe("a team view is read-only", () => {
     save.focus();
     fireEvent.click(save);
     await waitFor(() => expect(screen.queryByRole("region", { name: "Team view" })).toBeNull());
-    const button = await trigger();
-    expect(document.activeElement).toBe(button);
-    expect(button.getAttribute("aria-label")).toBe("Saved view: Data layer copy");
-  });
-
-  it("gives the switcher an accessible name that holds the open view's visible name", async () => {
-    installMockFetch();
-    renderApp(`${TEAM}&saved=data-layer`);
-    const button = await screen.findByRole("button", { name: "Saved view: Data layer" });
-    expect(button.textContent).toContain("Data layer");
-    expect(button.getAttribute("aria-label")?.endsWith(button.textContent?.trim() ?? "?")).toBe(true);
+    const list = await teamList();
+    await waitFor(() => {
+      const copy = within(mineOf(list)).getByRole("button", { name: /^Data layer copy/ });
+      expect(document.activeElement).toBe(copy);
+    });
   });
 
   it("shows no bar for a view of your own", async () => {
     ownView("api-trace", "Api trace");
     installMockFetch();
     renderApp(`${TEAM}&saved=api-trace`);
-    await trigger();
+    await teamList();
     expect(screen.queryByRole("region", { name: "Team view" })).toBeNull();
   });
 });
@@ -209,62 +187,58 @@ describe("publishing a view or group", () => {
     ownView("api-trace", "Api trace");
     const { calls } = installMockFetch();
     renderApp(TEAM);
-    let menu = await openMenu();
-    expect(within(menu).queryByTestId("published-marker")).toBeNull();
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "More actions for Api trace" }));
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Publish to team" }));
+    const list = await teamList();
+    expect(within(list).queryByTestId("published-marker")).toBeNull();
+    fireEvent.click(within(list).getByRole("button", { name: "More actions for Api trace" }));
+    fireEvent.click(within(list).getByRole("button", { name: "Publish to team" }));
     await waitFor(() => expect(calls).toContain("POST /api/team/views/api-trace/publish {}"));
     await waitFor(() =>
-      expect(within(menu).getByTestId("views-result").textContent).toBe("Published to team."),
+      expect(within(list).getByTestId("views-result").textContent).toBe("Published to team."),
     );
-    await waitFor(() => expect(within(menu).getByTestId("published-marker")).toBeTruthy());
+    await waitFor(() => expect(within(list).getByTestId("published-marker")).toBeTruthy());
     // It stays under Your views and is not repeated under Team.
-    expect(within(teamGroup(menu)).getAllByTestId("team-view-item")).toHaveLength(3);
-    expect(within(mineOf(menu)).getAllByText("Api trace")).toHaveLength(1);
-    menu = screen.getByRole("menu", { name: "Saved views" });
-    fireEvent.click(within(mineOf(menu)).getByRole("menuitem", { name: "More actions for Api trace" }));
-    expect(within(menu).queryByRole("menuitem", { name: "Publish to team" })).toBeNull();
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Remove from team" }));
+    expect(within(teamGroup(list)).getAllByTestId("team-view-item")).toHaveLength(3);
+    expect(within(mineOf(list)).getAllByText("Api trace")).toHaveLength(1);
+    fireEvent.click(within(mineOf(list)).getByRole("button", { name: "More actions for Api trace" }));
+    expect(within(list).queryByRole("button", { name: "Publish to team" })).toBeNull();
+    fireEvent.click(within(list).getByRole("button", { name: "Remove from team" }));
     await waitFor(() => expect(calls).toContain("DELETE /api/team/views/api-trace/publish"));
-    await waitFor(() => expect(within(menu).queryByTestId("published-marker")).toBeNull());
+    await waitFor(() => expect(within(list).queryByTestId("published-marker")).toBeNull());
   });
 
-  it("brings focus back to the row's … button after an action, so the keys keep working", async () => {
+  it("brings focus back to the row's … button after an action", async () => {
     ownView("api-trace", "Api trace");
     installMockFetch();
     renderApp(TEAM);
-    const menu = await openMenu();
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "More actions for Api trace" }));
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Publish to team" }));
+    const list = await teamList();
+    fireEvent.click(within(list).getByRole("button", { name: "More actions for Api trace" }));
+    fireEvent.click(within(list).getByRole("button", { name: "Publish to team" }));
     expect((document.activeElement as HTMLElement).getAttribute("aria-label")).toBe(
       "More actions for Api trace",
     );
     await waitFor(() =>
-      expect(within(menu).getByTestId("views-result").textContent).toBe("Published to team."),
+      expect(within(list).getByTestId("views-result").textContent).toBe("Published to team."),
     );
-    expect(menu.contains(document.activeElement)).toBe(true);
-    fireEvent.keyDown(menu, { key: "Escape" });
-    expect(screen.queryByRole("menu")).toBeNull();
+    expect(list.contains(document.activeElement)).toBe(true);
   });
 
-  it("opens your published view as your own: checked in your list, no read-only bar", async () => {
+  it("opens your published view as your own: active in your list, no read-only bar", async () => {
     ownView("api-trace", "Api trace");
     installMockFetch();
     renderApp(TEAM);
-    let menu = await openMenu();
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "More actions for Api trace" }));
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Publish to team" }));
-    await waitFor(() => expect(within(menu).getByTestId("published-marker")).toBeTruthy());
-    fireEvent.click(within(mineOf(menu)).getByRole("menuitemradio", { name: /Api trace/ }));
+    const list = await teamList();
+    fireEvent.click(within(list).getByRole("button", { name: "More actions for Api trace" }));
+    fireEvent.click(within(list).getByRole("button", { name: "Publish to team" }));
+    await waitFor(() => expect(within(list).getByTestId("published-marker")).toBeTruthy());
+    fireEvent.click(within(mineOf(list)).getByRole("button", { name: /^Api trace/ }));
     await waitFor(() => expect(window.location.hash).toContain("saved=api-trace"));
     expect(screen.queryByRole("region", { name: "Team view" })).toBeNull();
-    menu = await openMenu();
     expect(
-      within(mineOf(menu))
-        .getByRole("menuitemradio", { name: /Api trace/ })
-        .getAttribute("aria-checked"),
+      within(mineOf(list))
+        .getByRole("button", { name: /^Api trace/ })
+        .getAttribute("aria-current"),
     ).toBe("true");
-    expect(within(teamGroup(menu)).queryByText("Api trace")).toBeNull();
+    expect(within(teamGroup(list)).queryByText("Api trace")).toBeNull();
   });
 
   it("treats a team view with your view's id but other content as someone else's: both listed, the team's read-only", async () => {
@@ -273,29 +247,29 @@ describe("publishing a view or group", () => {
     renderApp(`${TEAM}&saved=data-layer`);
     const bar = await screen.findByRole("region", { name: "Team view" });
     expect(within(bar).getByText("Data layer")).toBeTruthy();
-    const menu = await openMenu();
-    expect(within(mineOf(menu)).getByText("My data layer")).toBeTruthy();
-    expect(within(mineOf(menu)).queryByTestId("published-marker")).toBeNull();
-    expect(within(teamGroup(menu)).getByText("Data layer")).toBeTruthy();
+    const list = await teamList();
+    expect(within(mineOf(list)).getByText("My data layer")).toBeTruthy();
+    expect(within(mineOf(list)).queryByTestId("published-marker")).toBeNull();
+    expect(within(teamGroup(list)).getByText("Data layer")).toBeTruthy();
     expect(
-      within(teamGroup(menu))
-        .getByRole("menuitemradio", { name: /Data layer/ })
-        .getAttribute("aria-checked"),
+      within(teamGroup(list))
+        .getByRole("button", { name: /^Data layer/ })
+        .getAttribute("aria-current"),
     ).toBe("true");
   });
 
   it("keeps the result lines in the page before any result, empty and visible to a screen reader", async () => {
     installMockFetch();
     renderApp(TEAM);
-    const curation = await screen.findByRole("region", { name: "Curation" });
-    const groupLine = within(curation).getByTestId("group-result");
-    expect(groupLine.getAttribute("aria-live")).toBe("polite");
-    expect(groupLine.textContent).toBe("");
-    const menu = await openMenu();
-    const line = within(menu).getByTestId("views-result");
+    const list = await teamList();
+    const line = within(list).getByTestId("views-result");
     expect(line.getAttribute("aria-live")).toBe("polite");
     expect(line.textContent).toBe("");
     expect(line.hasAttribute("hidden")).toBe(false);
+    const curation = await openCuration();
+    const groupLine = within(curation).getByTestId("group-result");
+    expect(groupLine.getAttribute("aria-live")).toBe("polite");
+    expect(groupLine.textContent).toBe("");
   });
 
   it("keeps the item as it was and shows the reason when the server refuses", async () => {
@@ -314,15 +288,15 @@ describe("publishing a view or group", () => {
         : mock(input, init),
     );
     renderApp(TEAM);
-    const menu = await openMenu();
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "More actions for Api trace" }));
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Publish to team" }));
-    const line = within(menu).getByTestId("views-result");
+    const list = await teamList();
+    fireEvent.click(within(list).getByRole("button", { name: "More actions for Api trace" }));
+    fireEvent.click(within(list).getByRole("button", { name: "Publish to team" }));
+    const line = within(list).getByTestId("views-result");
     await waitFor(() => expect(line.textContent).toBe("This team does not take new views."));
     expect(within(line).getByTestId("views-result-line").getAttribute("data-tone")).toBe("error");
     expect(line.getAttribute("aria-live")).toBe("polite");
-    expect(within(menu).queryByTestId("published-marker")).toBeNull();
-    expect(within(menu).getByText("Api trace")).toBeTruthy();
+    expect(within(list).queryByTestId("published-marker")).toBeNull();
+    expect(within(list).getByText("Api trace")).toBeTruthy();
   });
 
   it("publishes a group of yours, and shows a member's refusal when a team group is removed", async () => {
@@ -333,7 +307,7 @@ describe("publishing a view or group", () => {
     });
     const { calls } = installMockFetch();
     renderApp(TEAM);
-    const curation = await screen.findByRole("region", { name: "Curation" });
+    const curation = await openCuration();
     const own = await within(curation).findByRole("list", { name: "Groups" });
     fireEvent.click(within(own).getByRole("button", { name: "Publish to team" }));
     await waitFor(() => expect(calls).toContain("POST /api/team/groups/invoicing/publish {}"));
@@ -374,7 +348,7 @@ describe("publishing a view or group", () => {
       return mock(input, init);
     });
     renderApp(TEAM);
-    const curation = await screen.findByRole("region", { name: "Curation" });
+    const curation = await openCuration();
     const own = await within(curation).findByRole("list", { name: "Groups" });
     const button = within(own).getByRole("button", { name: "Publish to team" });
     button.focus();
@@ -393,7 +367,7 @@ describe("publishing a view or group", () => {
   it("moves focus to the Team groups heading when a removed team group's row goes", async () => {
     installMockFetch();
     renderApp(TEAM);
-    const curation = await screen.findByRole("region", { name: "Curation" });
+    const curation = await openCuration();
     const teamGroups = await within(curation).findByRole("list", { name: "Team groups" });
     const row = within(teamGroups).getByText("Data access").closest("li") as HTMLElement;
     const remove = within(row).getByRole("button", { name: "Remove from team" });
@@ -407,21 +381,19 @@ describe("publishing a view or group", () => {
     expect(curation.contains(document.activeElement)).toBe(true);
   });
 
-  it("keeps focus inside the menu when a team view's row goes after Remove from team", async () => {
+  it("keeps focus inside the saved views list when a team view's row goes after Remove from team", async () => {
     installMockFetch();
     renderApp(TEAM);
-    const menu = await openMenu();
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "More actions for Data layer" }));
-    const remove = within(menu).getByRole("menuitem", { name: "Remove from team" });
+    const list = await teamList();
+    fireEvent.click(within(list).getByRole("button", { name: "More actions for Data layer" }));
+    const remove = within(list).getByRole("button", { name: "Remove from team" });
     remove.focus();
     fireEvent.click(remove);
-    await waitFor(() => expect(within(teamGroup(menu)).queryByText("Data layer")).toBeNull());
+    await waitFor(() => expect(within(teamGroup(list)).queryByText("Data layer")).toBeNull());
     await waitFor(() =>
-      expect(within(menu).getByTestId("views-result").textContent).toBe("Removed from team."),
+      expect(within(list).getByTestId("views-result").textContent).toBe("Removed from team."),
     );
-    expect(menu.contains(document.activeElement)).toBe(true);
-    fireEvent.keyDown(menu, { key: "Escape" });
-    expect(screen.queryByRole("menu")).toBeNull();
+    expect(list.contains(document.activeElement)).toBe(true);
   });
 
   it("notes a local group that a team group with other content shadows", async () => {
@@ -432,7 +404,7 @@ describe("publishing a view or group", () => {
     });
     installMockFetch();
     renderApp(`${TEAM}&sel=${encodeURIComponent("sym:pnpm-turbo:packages/ui/src/button.tsx#Button")}`);
-    const curation = await screen.findByRole("region", { name: "Curation" });
+    const curation = await openCuration();
     const own = await within(curation).findByRole("list", { name: "Groups" });
     expect(within(own).getByTestId("shadowed-note").textContent).toBe("shadowed by the team group");
     expect(within(own).queryByTestId("group-published-marker")).toBeNull();
@@ -441,7 +413,7 @@ describe("publishing a view or group", () => {
   it("saves a personal copy of a team group with a new id", async () => {
     const { calls } = installMockFetch();
     renderApp(TEAM);
-    const curation = await screen.findByRole("region", { name: "Curation" });
+    const curation = await openCuration();
     const teamGroups = await within(curation).findByRole("list", { name: "Team groups" });
     fireEvent.click(
       within(teamGroups).getAllByRole("button", { name: "Save a personal copy" })[0] as HTMLElement,
@@ -455,19 +427,16 @@ describe("publishing a view or group", () => {
 });
 
 describe("without a team cache", () => {
-  it("keeps the saved-view select exactly as it was, with no Team heading and no publish items", async () => {
+  it("lists only local saved views inline, with no Team heading and no publish items", async () => {
     ownView("api-trace", "Api trace");
     const { calls } = installMockFetch();
     renderApp("#/project-map");
-    const select = await screen.findByRole("combobox", { name: "Saved view" });
+    const saved = await savedSection();
     await waitFor(() => expect(calls.some((c) => c.startsWith("/api/team/views"))).toBe(true));
-    expect([...select.querySelectorAll("option")].map((o) => o.textContent)).toEqual([
-      "Saved views",
-      "Api trace",
-      "Save view…",
-      "Reset curation…",
-    ]);
-    expect(screen.queryByRole("button", { name: /^Saved view/ })).toBeNull();
+    expect(within(saved).getByRole("button", { name: /Api trace/ })).toBeTruthy();
+    expect(within(saved).getByRole("button", { name: "Save view" })).toBeTruthy();
+    expect(within(saved).getByRole("button", { name: "Reset curation…" })).toBeTruthy();
+    expect(screen.queryByTestId("team-views-list")).toBeNull();
     expect(screen.queryByText("Team")).toBeNull();
     expect(screen.queryByText("Publish to team")).toBeNull();
     expect(screen.queryByTestId("team-view-bar")).toBeNull();
@@ -476,6 +445,8 @@ describe("without a team cache", () => {
   it("treats a server without the route as no cache", async () => {
     installMockFetch((url) => (url.pathname === "/api/team/views" ? { status: 404, body: {} } : undefined));
     renderApp("#/project-map");
-    expect(await screen.findByRole("combobox", { name: "Saved view" })).toBeTruthy();
+    const saved = await savedSection();
+    expect(within(saved).getByRole("button", { name: "Save view" })).toBeTruthy();
+    expect(screen.queryByTestId("team-views-list")).toBeNull();
   });
 });

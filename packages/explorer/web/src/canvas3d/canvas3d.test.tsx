@@ -35,6 +35,7 @@ describe("WebGL fallback", () => {
     installMockFetch();
     renderApp("#/map-3d");
     expect(await screen.findByText("3D view needs WebGL")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("filters-toggle"));
     expect(screen.getByLabelText("Hide tests")).toBeTruthy();
     expect(screen.getByRole("tab", { name: "3D map" }).getAttribute("aria-selected")).toBe("true");
     // The function-kind legend does not apply to this view; the panel has its own "how to read it" block.

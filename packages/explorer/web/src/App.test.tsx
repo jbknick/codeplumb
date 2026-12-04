@@ -19,15 +19,16 @@ describe("shell", () => {
     expect(await screen.findByText("pnpm-turbo")).toBeTruthy();
     expect(screen.getByText("a1b2c3d")).toBeTruthy();
     // The debug view's tab is hidden unless the page is opened with ?debug=1 (see the next test).
+    // Views are grouped in SideNav: Structure (Project map, 3D map), then Inspection (Function ego graph, Duplicates).
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
       "Project map",
+      "3D map",
       "Function ego graph",
       "Duplicates",
-      "3D map",
     ]);
     expect(await screen.findByText("5 workspaces")).toBeTruthy();
     expect(screen.getByText("9 files")).toBeTruthy();
-    expect(screen.getByText("31 edges indexed")).toBeTruthy();
+    expect(screen.getByText("31 edges")).toBeTruthy();
   });
 
   it("shows the Debug tab only when opted in (localStorage codeplumb.debug=1)", async () => {
@@ -36,10 +37,44 @@ describe("shell", () => {
       installMockFetch();
       renderApp();
       await screen.findByText("pnpm-turbo");
-      expect(screen.getAllByRole("tab")[0]?.textContent).toBe("Debug: workspaces");
+      expect(screen.getByRole("tab", { name: "Debug: workspaces" })).toBeTruthy();
     } finally {
       window.localStorage.removeItem("codeplumb.debug");
     }
+  });
+
+  it("collapses SideNav into a compact top-left bar and expands back, and toggles Filters with Escape handling", async () => {
+    installMockFetch();
+    renderApp(deepLink(BUTTON));
+    await inspectorOf();
+    expect(screen.getByTestId("side-nav")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(screen.queryByTestId("side-nav")).toBeNull();
+    expect(screen.getByTestId("side-nav-bar")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+    expect(screen.getByTestId("side-nav")).toBeTruthy();
+
+    // Open Filters alongside Inspector, then Escape closes Inspector first and Filters second.
+    fireEvent.click(screen.getByTestId("filters-toggle"));
+    expect(screen.getByRole("complementary", { name: "Filters" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull());
+    expect(screen.getByRole("complementary", { name: "Filters" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Filters" })).toBeNull());
+  });
+
+  it("switches views with number shortcuts 1-4 when focus is outside inputs", async () => {
+    installMockFetch();
+    renderApp("#/project-map");
+    await screen.findByText("pnpm-turbo");
+    fireEvent.keyDown(window, { key: "4" });
+    await waitFor(() => expect(window.location.hash).toBe("#/duplicates"));
+    // Typing digits inside the search input must not switch views.
+    const box = screen.getByRole("combobox", { name: "Search symbols" });
+    box.focus();
+    fireEvent.keyDown(box, { key: "1" });
+    expect(window.location.hash).toBe("#/duplicates");
   });
 
   it("keeps the Debug tab while #/debug is the open view, even without the opt-in", async () => {

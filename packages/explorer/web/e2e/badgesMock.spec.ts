@@ -29,10 +29,12 @@ test("map tiles show dup, misleading and undescribed marks; the legend names all
   ]);
   expect(by.get("sym:pnpm-turbo:packages/utils/src/slug.ts#slugify")).toEqual(["dup", "undescribed"]);
   expect([...by.values()].some((b) => b.includes("undescribed"))).toBe(true);
+  await page.getByTestId("key-toggle").click();
   const key = page.getByTestId("badge-key");
   for (const word of ["duplicate", "undescribed", "misleading name"]) {
     await expect(key.getByText(word)).toBeVisible();
   }
+  await page.getByTestId("key-toggle").click();
   await page.mouse.move(2, 2);
   await page.screenshot({ path: resolve(shots, "badges-project-map-mock.png") });
 });

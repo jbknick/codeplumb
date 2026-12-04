@@ -2,6 +2,7 @@ import "./canvas.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GraphNode } from "../api.ts";
 import { badgeTipLines, drawBadgeMarks, m2Of } from "../badges.ts";
+import { useRegisterCamera } from "../canvasControls.tsx";
 import { BadgeKey } from "../components/BadgeKey.tsx";
 import { displayOfId } from "../ids.ts";
 import type { CanvasProps } from "../slots.ts";
@@ -217,6 +218,8 @@ export function BowtieCanvas({ nodes, edges, focus, onSelect, onHover, onDrill }
   filtersRef.current = state.route.filters;
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
+  const sideNavOpenRef = useRef(state.sideNavOpen);
+  sideNavOpenRef.current = state.sideNavOpen;
 
   // Theme: follow the shell's CSS variables and the OS color scheme.
   useEffect(() => {
@@ -650,11 +653,11 @@ export function BowtieCanvas({ nodes, edges, focus, onSelect, onHover, onDrill }
       if (cx < -120 || cx > W + 120) continue;
       const title = columnTitle(sp.side, sp.hop, count);
       const tw = ctx.measureText(title).width + 20;
-      roundRect(ctx, cx - tw / 2, 44, tw, 22, 11);
+      roundRect(ctx, cx - tw / 2, 66, tw, 22, 11);
       ctx.fillStyle = hexToRgba(T.accent, dark ? 0.2 : 0.1);
       ctx.fill();
       ctx.fillStyle = T.text;
-      ctx.fillText(title, cx, 59);
+      ctx.fillText(title, cx, 81);
     }
     ctx.textAlign = "left";
     drawn.current = labels;
@@ -692,19 +695,27 @@ export function BowtieCanvas({ nodes, edges, focus, onSelect, onHover, onDrill }
     [draw, schedule],
   );
 
-  /** The camera that shows a world rectangle, leaving room for the column titles at the top. */
+  /** The camera that shows a world rectangle, leaving room for the column titles and floating chrome. */
   const cameraFor = useCallback(
     (r: { x0: number; y0: number; x1: number; y1: number }, maxK: number): Camera => {
       const { w, h } = size.current;
-      const padX = 28;
-      const top = TOP_MARGIN;
-      const bottom = 24;
+      const padLeft = sideNavOpenRef.current ? 272 : 28;
+      const padRight = 28;
+      const top = Math.max(TOP_MARGIN, 96);
+      const bottom = 68;
       const k = clamp(
-        Math.min((w - 2 * padX) / Math.max(1, r.x1 - r.x0), (h - top - bottom) / Math.max(1, r.y1 - r.y0)),
+        Math.min(
+          (w - padLeft - padRight) / Math.max(1, r.x1 - r.x0),
+          (h - top - bottom) / Math.max(1, r.y1 - r.y0),
+        ),
         MIN_K,
         maxK,
       );
-      return { cx: (r.x0 + r.x1) / 2, cy: (r.y0 + r.y1) / 2 - (top - bottom) / 2 / k, k };
+      return {
+        cx: (r.x0 + r.x1) / 2 - (padLeft - padRight) / 2 / k,
+        cy: (r.y0 + r.y1) / 2 - (top - bottom) / 2 / k,
+        k,
+      };
     },
     [],
   );
@@ -962,6 +973,24 @@ export function BowtieCanvas({ nodes, edges, focus, onSelect, onHover, onDrill }
     );
   };
 
+  const prevNavOpen = useRef(state.sideNavOpen);
+  useEffect(() => {
+    if (state.sideNavOpen === prevNavOpen.current) return;
+    prevNavOpen.current = state.sideNavOpen;
+    if (!moved.current) fitAll(0);
+  }, [state.sideNavOpen, fitAll]);
+
+  const cameraActions = useMemo(
+    () => ({
+      zoomIn: () => zoomBy(1.4),
+      zoomOut: () => zoomBy(1 / 1.4),
+      fit: () => fitAll(300),
+      legend: <BadgeKey />,
+    }),
+    [zoomBy, fitAll],
+  );
+  useRegisterCamera(cameraActions);
+
   return (
     <div className="gc bt" ref={wrapRef} data-testid="graph-canvas">
       <canvas
@@ -1006,32 +1035,6 @@ export function BowtieCanvas({ nodes, edges, focus, onSelect, onHover, onDrill }
           if (p && p.type === "row") callbacks.current.onDrill?.(p.node.id);
         }}
       />
-      <div className="gc-key">
-        <BadgeKey />
-      </div>
-      <div className="gc-controls" role="toolbar" aria-label="Graph controls">
-        <button
-          type="button"
-          className="gc-btn"
-          onClick={() => zoomBy(1.4)}
-          aria-label="Zoom in"
-          title="Zoom in (+)"
-        >
-          +
-        </button>
-        <button
-          type="button"
-          className="gc-btn"
-          onClick={() => zoomBy(1 / 1.4)}
-          aria-label="Zoom out"
-          title="Zoom out (−)"
-        >
-          −
-        </button>
-        <button type="button" className="gc-btn wide" onClick={() => fitAll(300)} title="Fit to view (0)">
-          Fit
-        </button>
-      </div>
       {tip && (
         <div className="gc-tooltip" role="tooltip" style={{ left: tip.x + 14, top: tip.y + 14 }}>
           <strong>{tip.title}</strong>

@@ -99,6 +99,7 @@ describe("ego panel on the hub scenario", () => {
   it("summarizes the sides in plain words and lists the groups with their full labels", async () => {
     installMockFetch();
     renderApp(hub);
+    fireEvent.click(await screen.findByTestId("filters-toggle"));
     expect(await screen.findByText(/^221 callers in 3 workspaces · \d+ files$/)).toBeTruthy();
     expect(screen.getByText("1 callee")).toBeTruthy();
     const groups = screen.getByRole("region", { name: "Groups" });
@@ -125,6 +126,7 @@ describe("ego panel on the hub scenario", () => {
   it("expanding a group puts it in the hash route; collapse all clears it", async () => {
     const { calls } = installMockFetch();
     renderApp(hub);
+    fireEvent.click(await screen.findByTestId("filters-toggle"));
     const groups = await screen.findByRole("region", { name: "Groups" });
     const toggle = firstExpand(groups);
     const label = (toggle.getAttribute("aria-label") ?? "").replace(/^Expand /, "");
@@ -151,6 +153,7 @@ describe("ego panel on the hub scenario", () => {
   it("Expand all opens every group on the side", async () => {
     installMockFetch();
     renderApp(hub);
+    fireEvent.click(await screen.findByTestId("filters-toggle"));
     const groups = await screen.findByRole("region", { name: "Groups" });
     const expandAll = within(groups).getByRole("button", { name: "Expand all" }) as HTMLButtonElement;
     await waitFor(() => expect(expandAll.disabled).toBe(false));

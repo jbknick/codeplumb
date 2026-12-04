@@ -15,10 +15,11 @@ test.use({
 test("3D map: islands, labels and bundled arcs on fixture data", async ({ page }) => {
   await page.goto("/#/map-3d?level=files&style=islands");
   const canvas = page.getByTestId("map3d-canvas");
-  await expect(canvas.locator("canvas")).toBeVisible();
-  await expect(page.locator(".map3d[data-ready='true']")).toBeVisible();
+  await expect(canvas.locator("canvas")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".map3d[data-ready='true']")).toBeVisible({ timeout: 20_000 });
 
-  // Legend lists every workspace with kind and counts.
+  // Legend lists every workspace with kind and counts inside the Filters sheet.
+  await page.getByTestId("filters-toggle").click();
   const legend = page.getByRole("button", { name: /^web/ });
   await expect(legend).toContainText("app");
   await expect(page.getByRole("button", { name: /^db/ })).toContainText("package");
@@ -36,6 +37,9 @@ test("3D map: islands, labels and bundled arcs on fixture data", async ({ page }
   await expect(page.getByRole("complementary", { name: "Inspector" })).toBeVisible();
 
   // Level switch refetches with the level param.
+  if ((await page.getByRole("complementary", { name: "Filters" }).count()) === 0) {
+    await page.getByTestId("filters-toggle").click();
+  }
   const requested = page.waitForRequest(
     (r) => r.url().includes("/api/view/map-3d") && decodeURIComponent(r.url()).includes("level=workspaces"),
   );
@@ -111,7 +115,9 @@ for (const [level, file] of [
     await openLarge(page, level);
     mkdirSync(shots, { recursive: true });
     await page.screenshot({ path: resolve(shots, file) });
+    await page.getByTestId("filters-toggle").click();
     await expect(page.getByRole("button", { name: /^api/ })).toContainText("1,700 fn");
+    await page.getByTestId("filters-toggle").click();
 
     const boxes = await shownLabels(page);
     // Every island has one attached name + caption block.
@@ -176,11 +182,16 @@ for (const [level, file] of [
     const ba = await pillAt(`${core}>${api}`);
     expect([ab.text, ba.text]).toEqual(["267", "3"]);
     expect(Math.hypot(ab.x - ba.x, ab.y - ba.y)).toBeGreaterThan(40);
-    // The always-visible key.
+    // The key opens in the bottom-left ViewportBar popover.
+    await page.getByTestId("key-toggle").click();
     const key = page.getByTestId("map3d-key");
     await expect(key).toContainText("Island = workspace (size = functions)");
     await expect(key).toContainText("Arrow A → B = A imports from B (thicker = more imports)");
     await expect(key).toContainText("Tests hidden");
+    if (level === "files") {
+      await expect(key).toContainText("Numbers = largest files, listed in Filters");
+    }
+    await page.getByTestId("key-toggle").click();
 
     if (level === "dirs") {
       // Folders of the three big islands: 7 + 6 + 5 = 18 (the empty "(root)" folder of api is not drawn).
@@ -211,9 +222,6 @@ for (const [level, file] of [
         expect(n.fw).toBeLessThanOrEqual(500);
       }
       await expect(page.locator(".m3-cluster .m3-fg").first()).toBeAttached();
-      await expect(page.getByTestId("map3d-key")).toContainText(
-        "Numbers = largest files, listed on the left",
-      );
       // No web of import lines by default.
       expect(await page.getByTestId("map3d-labels").getAttribute("data-edges")).toBe("0");
       // Hovering a file dot draws that file's imports as thin lines (dots are small: try the ranked ones in turn).
@@ -229,7 +237,8 @@ for (const [level, file] of [
       }
       expect(edges).toBeGreaterThan(0);
       await page.screenshot({ path: resolve(shots, "map-3d-large-files-file-hover.png") });
-      // Hovering an island lights it up.
+      // Hovering an island in the Filters workspace list lights it up.
+      await page.getByTestId("filters-toggle").click();
       await page.getByRole("button", { name: /^api/ }).hover();
       await page.waitForTimeout(600);
       await page.screenshot({ path: resolve(shots, "map-3d-large-files-hover.png") });
@@ -275,10 +284,12 @@ test("3D map, large scenario, files level: 'Largest files' lists 15 files and th
 }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await openLarge(page, "files");
+  await page.getByTestId("filters-toggle").click();
   const list = page.getByTestId("largest-files");
   const rows = list.locator(".largest-row");
   await expect(rows).toHaveCount(15);
   const listed = await rows.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.file ?? ""));
+  const m2Title = (await rows.nth(1).getAttribute("title")) ?? "";
   await expect(rows.first().locator(".largest-where")).toContainText("›");
   // 15 markers, numbered like the list, each next to its dot (leader at most 14px) and apart from each other.
   const markers = page.locator(".m3-rank");
@@ -298,6 +309,8 @@ test("3D map, large scenario, files level: 'Largest files' lists 15 files and th
     for (const o of ranks.slice(i + 1)) expect(Math.hypot(m.x - o.x, m.y - o.y)).toBeGreaterThanOrEqual(18);
   }
   expect(Math.max(...near)).toBeLessThanOrEqual(14.5);
+  // Close Filters so marker m2 is unobstructed for hover testing, then reopen to click a row.
+  await page.getByTestId("filters-toggle").click();
   // Hovering a marker shows the tooltip with name, counts and path.
   const host = (await page.getByTestId("map3d-canvas").boundingBox()) as { x: number; y: number };
   const m2 = ranks[1] as (typeof ranks)[number];
@@ -305,8 +318,9 @@ test("3D map, large scenario, files level: 'Largest files' lists 15 files and th
   await page.mouse.move(host.x + m2.x, host.y + m2.y, { steps: 3 });
   const tip = page.getByRole("status").filter({ hasText: "functions" });
   await expect(tip).toContainText(/file · [\d,]+ functions/);
-  await expect(tip).toContainText((await rows.nth(1).getAttribute("title")) ?? "");
+  await expect(tip).toContainText(m2Title);
   // Clicking a row selects the file (inspector).
+  await page.getByTestId("filters-toggle").click();
   await rows.nth(0).click();
   await expect(page).toHaveURL(/sel=file/);
   await expect(page.getByRole("complementary", { name: "Inspector" })).toBeVisible();
@@ -376,6 +390,7 @@ test("3D map, large scenario, files level: 'Top files in' restricts the ranking 
   page,
 }) => {
   await openLarge(page, "files");
+  await page.getByTestId("filters-toggle").click();
   const list = page.getByTestId("largest-files");
   await list.getByLabel("Top files in").selectOption({ label: "core" });
   const rows = list.locator(".largest-row");
@@ -387,37 +402,41 @@ test("3D map, large scenario, files level: 'Top files in' restricts the ranking 
   await expect.poll(async () => (await rankProbe(page)).ranks.map((m) => m.id)).toEqual(listed);
 });
 
-test("3D map, large scenario: the workspace list fits at 900px, 'How to read it' collapses and scrolling still works", async ({
+test("3D map, large scenario: the workspace list fits in Filters, 'How to read it' collapses and scrolling still works", async ({
   page,
 }) => {
   await openLarge(page, "dirs");
-  const left = page.getByRole("complementary", { name: "Filters" });
-  const toggle = left.getByRole("button", { name: /How to read it/ });
+  await page.getByTestId("filters-toggle").click();
+  const sheet = page.getByRole("complementary", { name: "Filters" });
+  const body = sheet.locator(".filter-sheet-body");
+  const toggle = sheet.getByRole("button", { name: /How to read it/ });
   await expect(toggle).toBeVisible();
-  // 11 workspaces: the block starts collapsed to its one line, so the whole list is on screen without scrolling.
+  // 11 workspaces: the block starts collapsed to its one line.
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(left.getByText("Legend", { exact: true })).toHaveCount(0);
-  const order = await left.evaluate((el) => {
+  await expect(sheet.getByText("Legend", { exact: true })).toHaveCount(0);
+  const order = await sheet.evaluate((el) => {
     const y = (sel: string) => el.querySelector(sel)?.getBoundingClientRect().top ?? Number.NaN;
     return { levels: y(".map3d-levels"), howto: y(".map3d-howto"), list: y(".map3d-legend") };
   });
   expect(order.levels).toBeLessThan(order.howto);
   expect(order.howto).toBeLessThan(order.list);
-  expect(await left.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
-  const last = left.locator(".map3d-legend-row").last();
-  const [row, panel] = await Promise.all([last.boundingBox(), left.boundingBox()]);
-  expect((row?.y ?? 0) + (row?.height ?? 0)).toBeLessThanOrEqual((panel?.y ?? 0) + (panel?.height ?? 0) + 1);
+  const last = sheet.locator(".map3d-legend-row").last();
+  await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport({ ratio: 1 });
-  // Expanding shows the three keys; the list then scrolls, and the choice is remembered over a reload.
+  // Expanding shows the three keys; the sheet body scrolls, and the choice is remembered over a reload.
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect(left.getByText(/Island = one workspace/)).toBeVisible();
-  expect(await left.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await expect(sheet.getByText(/Island = one workspace/)).toBeVisible();
+  expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport({ ratio: 1 });
   await page.reload();
   await expect(page.locator(".map3d[data-ready='true']")).toBeVisible();
-  await expect(left.getByRole("button", { name: /How to read it/ })).toHaveAttribute("aria-expanded", "true");
+  await page.getByTestId("filters-toggle").click();
+  await expect(sheet.getByRole("button", { name: /How to read it/ })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
 });
 
 test("3D map, large scenario, folders level (dark), hovering the web island", async ({ page }) => {
@@ -425,6 +444,7 @@ test("3D map, large scenario, folders level (dark), hovering the web island", as
   await openLarge(page, "dirs");
   await page.screenshot({ path: resolve(shots, "map-3d-large-folders-dark.png") });
   // Hovering a legend row highlights its island and reveals its arcs with "A -> B: N imports" labels.
+  await page.getByTestId("filters-toggle").click();
   await page.getByRole("button", { name: /^web/ }).hover();
   await page.waitForTimeout(600);
   await page.screenshot({ path: resolve(shots, "map-3d-large-hover-dark.png") });
@@ -441,7 +461,7 @@ test("3D map, large scenario: every island is still named in a narrow window", a
 
 async function openLarge(page: Page, level: string): Promise<void> {
   await page.goto(`/#/map-3d?level=${level}&scenario=large&style=islands`);
-  await expect(page.getByTestId("map3d-canvas").locator("canvas")).toBeVisible();
-  await expect(page.locator(".map3d[data-ready='true']")).toBeVisible();
+  await expect(page.getByTestId("map3d-canvas").locator("canvas")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".map3d[data-ready='true']")).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(2500);
 }

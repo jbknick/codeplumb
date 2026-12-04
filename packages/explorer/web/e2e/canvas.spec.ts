@@ -51,13 +51,13 @@ async function origin(page: Page) {
 test("far zoom shows labeled workspace regions with weighted arrows", async ({ page }) => {
   await openMap(page);
   await expect(sigmaBox(page)).toHaveAttribute("data-level", "far");
-  // The key starts collapsed in the strip above the diagram, so it never covers the fitted picture.
+  // The key starts closed in the bottom-left ViewportBar so it never covers the fitted picture.
+  await expect(page.getByTestId("key-popover")).toHaveCount(0);
+  await page.getByTestId("key-toggle").click();
   const legend = page.getByRole("complementary", { name: "Legend" });
-  await expect(legend).toContainText("Legend");
-  await expect(legend).not.toContainText("@acme/web");
-  await legend.getByRole("button").click();
   await expect(legend).toContainText("@acme/web");
-  await legend.getByRole("button").click();
+  await page.getByTestId("key-toggle").click();
+  await expect(page.getByTestId("key-popover")).toHaveCount(0);
   await page.waitForTimeout(300);
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: resolve(shots, "canvas-far.png") });
@@ -179,7 +179,7 @@ test("List and Graph toggle swaps renderers", async ({ page }) => {
 
 test("a flat graph (no parents) uses the hinted force layout", async ({ page }) => {
   await openMap(page, "#/flat");
-  await expect(canvas(page).locator(".gc-status")).toContainText("force");
+  await expect(page.getByTestId("viewport-bar")).toContainText("force");
   await expect(sigmaBox(page)).toHaveAttribute("data-level", "near");
   await page.waitForTimeout(300);
   await page.screenshot({ path: resolve(shots, "canvas-flat.png") });

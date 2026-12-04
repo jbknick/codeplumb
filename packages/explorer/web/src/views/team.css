@@ -2,8 +2,8 @@
    explorer's theme tokens (styles.css) and the review's palette (review.css). */
 
 :root {
-  --team-panel-w: 364px;
-  --team-panel-gap: 12px;
+  --team-panel-w: 356px;
+  --team-panel-gap: 16px;
 }
 
 /* ---- toolbar switch ---- */
@@ -12,33 +12,25 @@
   align-items: center;
   gap: 6px;
 }
-.team-toggle[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
-  background: var(--accent-soft);
-  color: var(--text);
-}
-.team-toggle-gap {
-  align-self: stretch;
-  width: 1px;
-  margin-inline: 2px;
-  background: var(--border);
-}
 
 /* ---- the map makes room for the panel ---- */
 .gc-map.team-on .gc-under,
 .gc-map.team-on .gc-sigma {
-  width: calc(100% - var(--team-panel-w) - 2 * var(--team-panel-gap));
+  width: calc(100% - var(--team-panel-w) - var(--team-panel-gap) - 12px);
 }
 .gc-map.team-on .gc-status,
 .gc-map.team-on .gc-key {
-  max-width: calc(100% - var(--team-panel-w) - 4 * var(--team-panel-gap));
+  max-width: calc(100% - var(--team-panel-w) - 3 * var(--team-panel-gap));
 }
 
-/* ---- panel ---- */
+/* ---- panel (reuses .glass.glass--panel material from styles.css) ---- */
 .team-panel {
-  position: absolute;
-  inset: 58px var(--team-panel-gap) var(--team-panel-gap) auto;
-  z-index: 6;
+  position: fixed;
+  top: calc(var(--shell-edge) + var(--shell-bar-h) + var(--shell-gap));
+  right: var(--shell-edge);
+  bottom: calc(var(--shell-edge) + var(--shell-bar-h) + var(--shell-gap));
+  left: auto;
+  z-index: 22;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -46,11 +38,13 @@
   padding: 14px 16px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.12);
   outline: none;
+  scrollbar-width: thin;
+}
+@media (min-width: 1400px) {
+  .app.has-inspector .team-panel {
+    right: calc(var(--shell-edge) + var(--shell-inspector-w) + var(--shell-gap));
+  }
 }
 .team-panel:focus-visible {
   box-shadow: 0 0 0 2px var(--accent);

@@ -84,13 +84,15 @@ for (const scheme of ["light", "dark"] as const) {
     );
     expect(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(true);
 
-    const topbar = page.locator("header.topbar");
-    const left = page.getByRole("complementary", { name: "Filters" });
+    const sideNav = page.getByTestId("side-nav");
+    const commandBar = page.getByTestId("command-bar");
+    const viewportBar = page.getByTestId("viewport-bar");
+    const filtersToggle = page.getByTestId("filters-toggle");
+    const filters = page.getByRole("complementary", { name: "Filters" });
     const inspector = page.getByRole("complementary", { name: "Inspector" });
-    const status = page.locator("footer.statusbar");
     const search = page.getByRole("combobox", { name: "Search symbols" });
 
-    // The tabs are the server's view list; the debug view's tab is a developer aid and not shown by default.
+    // The tabs are the server's view list grouped vertically in SideNav; Debug is hidden unless opted in.
     const names = (await page.getByRole("tab").allTextContents()).map((t) => t.trim()).filter(Boolean);
     expect(names).toEqual(
       expect.arrayContaining([
@@ -110,45 +112,101 @@ for (const scheme of ["light", "dark"] as const) {
         await page.goto(`${url.split("#")[0]}#/review?range=HEAD~0...HEAD`);
         await page.reload();
       } else {
-        // The strip scrolls sideways: a tab off the end is brought into sight by the scroll buttons or its own focus.
         const t = page.getByRole("tab", { name: tab, exact: true });
         await t.scrollIntoViewIfNeeded();
         await t.click();
         await expect(t).toHaveAttribute("aria-selected", "true");
       }
-      await expect(topbar).toBeVisible();
-      await expect(left).toBeVisible();
-      await expect(status).toBeVisible();
-      // At least one svg drawn by HugeiconsIcon sits in the top bar (the refresh and search icons).
-      expect(await topbar.locator("svg").count()).toBeGreaterThan(0);
+      await expect(sideNav).toBeVisible();
+      await expect(commandBar).toBeVisible();
+      await expect(viewportBar).toBeVisible();
+      // Hugeicons SVGs sit in the floating CommandBar and SideNav.
+      expect(await commandBar.locator("svg").count()).toBeGreaterThan(0);
+      expect(await sideNav.locator("svg").count()).toBeGreaterThan(0);
     };
 
     for (const tab of names) {
       if (tab.startsWith("Debug")) continue;
       await open(tab);
+      if (tab !== "Review") {
+        // Map/canvas views open with Filters collapsed; clicking Filters opens the floating Filters sheet.
+        await filtersToggle.click();
+        await expect(filters).toBeVisible();
+        await filtersToggle.click();
+        await expect(filters).toHaveCount(0);
+      }
       // Select a node through search (it works the same in every view) and check the inspector shows its name.
       await search.fill("Button");
       await expect(page.getByRole("option", { name: /Button/ }).first()).toBeVisible();
       await page.keyboard.press("Enter");
       await expect(inspector).toBeVisible();
       await expect(inspector.getByRole("heading", { name: "Button" }).first()).toBeVisible();
-      await expect(topbar).toBeVisible();
-      await expect(status).toBeVisible();
+      await expect(commandBar).toBeVisible();
+      await expect(viewportBar).toBeVisible();
       await inspector.getByRole("button", { name: "Close inspector" }).click();
       await expect(inspector).toHaveCount(0);
     }
 
-    // The review view with a range, opened by link as the review spec does.
+    // The review view with a range opens its Filters/Review sheet automatically.
     await open("Review");
+    await expect(filters).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Range to review" })).toHaveValue("HEAD~0...HEAD");
     await search.fill("Button");
     await expect(page.getByRole("option", { name: /Button/ }).first()).toBeVisible();
     await page.keyboard.press("Enter");
     await expect(inspector.getByRole("heading", { name: "Button" }).first()).toBeVisible();
-    await expect(topbar).toBeVisible();
-    await expect(left).toBeVisible();
-    await expect(status).toBeVisible();
+    await expect(sideNav).toBeVisible();
+    await expect(commandBar).toBeVisible();
+    await expect(filters).toBeVisible();
+    await expect(viewportBar).toBeVisible();
 
     expect(problems, "console errors / CSP violations / page errors").toEqual([]);
   });
 }
+
+test("prefers-reduced-transparency: reduce disables backdrop blur and falls back to opaque glass surfaces in light and dark", async ({
+  page,
+  context,
+}) => {
+  const problems: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "error" || /content security policy|violat/i.test(m.text())) problems.push(m.text());
+  });
+  page.on("pageerror", (e) => problems.push(String(e)));
+
+  const cdp = await context.newCDPSession(page);
+  for (const scheme of ["light", "dark"] as const) {
+    await cdp.send("Emulation.setEmulatedMedia", {
+      features: [
+        { name: "prefers-color-scheme", value: scheme },
+        { name: "prefers-reduced-motion", value: "reduce" },
+        { name: "prefers-reduced-transparency", value: "reduce" },
+      ],
+    });
+    await page.goto(url);
+    await expect(page.getByTestId("side-nav")).toBeVisible();
+    expect(await page.evaluate(() => matchMedia("(prefers-reduced-transparency: reduce)").matches)).toBe(
+      true,
+    );
+
+    const styles = await page.evaluate(() =>
+      ["side-nav", "command-bar", "viewport-bar"].map((id) => {
+        const el = document.querySelector(`[data-testid="${id}"]`);
+        if (!el) return null;
+        const cs = getComputedStyle(el);
+        return {
+          id,
+          backdropFilter: cs.backdropFilter || cs.getPropertyValue("-webkit-backdrop-filter"),
+          backgroundColor: cs.backgroundColor,
+        };
+      }),
+    );
+    for (const s of styles) {
+      expect(s).not.toBeNull();
+      expect(s?.backdropFilter, `${scheme} ${s?.id} backdropFilter`).toBe("none");
+      // Opaque solid surface fallback: rgb(r, g, b) with no fractional alpha.
+      expect(s?.backgroundColor, `${scheme} ${s?.id} opaque background`).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+    }
+  }
+  expect(problems, "console errors / CSP violations / page errors").toEqual([]);
+});

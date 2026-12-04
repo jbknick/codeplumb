@@ -234,6 +234,7 @@ describe("duplicates view", () => {
     const { calls } = installMockFetch();
     renderApp("#/duplicates");
     await screen.findByRole("list", { name: /Duplicate groups/ });
+    fireEvent.click(screen.getByTestId("filters-toggle"));
     fireEvent.click(screen.getByRole("checkbox", { name: "Nearly identical" }));
     await waitFor(() =>
       expect(window.location.hash).toContain(`tiers=${encodeURIComponent("exact|code_vector|semantic")}`),

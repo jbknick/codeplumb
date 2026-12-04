@@ -1,5 +1,6 @@
 import { UserGroupIcon } from "@hugeicons/core-free-icons";
 import { useEffect } from "react";
+import { GlassButton, GlassDivider } from "../components/GlassSurface.tsx";
 import { useRefresh } from "../refresh.ts";
 import { useStore } from "../store.tsx";
 import { Icon } from "./TeamBits.tsx";
@@ -27,10 +28,10 @@ export function TeamLayerToggle() {
   if (!team.data?.available) return null;
   return (
     <>
-      <button
-        type="button"
+      <GlassButton
         id={TEAM_TOGGLE_ID}
-        className="gc-btn team-toggle"
+        state={on ? "applied" : "default"}
+        className="team-toggle"
         aria-pressed={on}
         title="Show every open pull request of the team on the map"
         data-testid="team-toggle"
@@ -38,8 +39,8 @@ export function TeamLayerToggle() {
       >
         <Icon icon={UserGroupIcon} size={14} />
         Team
-      </button>
-      <span className="team-toggle-gap" aria-hidden="true" />
+      </GlassButton>
+      <GlassDivider />
     </>
   );
 }

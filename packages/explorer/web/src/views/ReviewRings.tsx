@@ -1,5 +1,13 @@
-import { type PointerEvent as ReactPointerEvent, useMemo, useRef, useState, type WheelEvent } from "react";
+import {
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type WheelEvent,
+} from "react";
 import type { GraphNode } from "../api.ts";
+import { useRegisterCamera } from "../canvasControls.tsx";
 import type { CanvasProps } from "../slots.ts";
 import { useReviewFocus } from "./reviewFocus.ts";
 import {
@@ -62,9 +70,14 @@ function useViewBox(bounds: { x: number; y: number; w: number; h: number }) {
     }, 0);
   };
   const dragged = () => drag.current?.moved ?? false;
-  const zoom = (f: number) =>
-    setCam((c) => ({ ...c, scale: Math.min(MAX_SCALE, Math.max(MIN_SCALE, c.scale * f)) }));
-  const fit = () => setCam({ cx: bounds.x + bounds.w / 2, cy: bounds.y + bounds.h / 2, scale: 1 });
+  const zoom = useCallback(
+    (f: number) => setCam((c) => ({ ...c, scale: Math.min(MAX_SCALE, Math.max(MIN_SCALE, c.scale * f)) })),
+    [],
+  );
+  const fit = useCallback(
+    () => setCam({ cx: bounds.x + bounds.w / 2, cy: bounds.y + bounds.h / 2, scale: 1 }),
+    [bounds.x, bounds.y, bounds.w, bounds.h],
+  );
   return { viewBox, handlers: { onWheel, onPointerDown, onPointerMove, onPointerUp }, dragged, zoom, fit };
 }
 
@@ -149,6 +162,16 @@ export function ReviewRings({
     if (n && e && box) setTip({ x: e.clientX - box.left, y: e.clientY - box.top, node: n });
     else setTip(null);
   };
+
+  const cameraActions = useMemo(
+    () => ({
+      zoomIn: () => zoom(1.25),
+      zoomOut: () => zoom(0.8),
+      fit,
+    }),
+    [zoom, fit],
+  );
+  useRegisterCamera(cameraActions);
 
   return (
     <div
@@ -373,17 +396,6 @@ export function ReviewRings({
           <div>{roleOf(tip.node)}</div>
         </div>
       )}
-      <div className="rv-zoom">
-        <button type="button" className="icon-btn" aria-label="Zoom in" onClick={() => zoom(1.25)}>
-          +
-        </button>
-        <button type="button" className="icon-btn" aria-label="Zoom out" onClick={() => zoom(0.8)}>
-          −
-        </button>
-        <button type="button" className="btn rv-fit" onClick={fit}>
-          Fit
-        </button>
-      </div>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useSearchHits } from "../hooks.ts";
 import { useStore } from "../store.tsx";
+import { GlassSurface } from "./GlassSurface.tsx";
 import { KindBadge } from "./KindBadge.tsx";
 import { Input } from "./ui/input.tsx";
 
@@ -48,53 +49,58 @@ export function SearchBox() {
 
   return (
     <div className="search">
-      <HugeiconsIcon
-        icon={Search01Icon}
-        size={16}
-        aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground"
-      />
-      <Input
-        ref={inputRef}
-        className="h-9 bg-background pr-14 pl-8"
-        type="search"
-        role="combobox"
-        aria-label="Search symbols"
-        aria-expanded={showList}
-        aria-controls={listId}
-        aria-activedescendant={showList && results[active] ? `${listId}-${active}` : undefined}
-        aria-autocomplete="list"
-        autoComplete="off"
-        spellCheck={false}
-        placeholder="Search functions, files, routes"
-        value={query}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setOpen(true);
-        }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 120)}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown") {
-            e.preventDefault();
-            setActive((a) => Math.min(a + 1, Math.max(results.length - 1, 0)));
-          } else if (e.key === "ArrowUp") {
-            e.preventDefault();
-            setActive((a) => Math.max(a - 1, 0));
-          } else if (e.key === "Enter") {
-            e.preventDefault();
-            choose(active);
-          } else if (e.key === "Escape") {
-            if (showList) setOpen(false);
-            else inputRef.current?.blur();
-          }
-        }}
-      />
-      <span className="search-hint" aria-hidden="true">
-        {isMac ? "⌘K" : "Ctrl K"}
-      </span>
+      <div className="search-input-wrap">
+        <HugeiconsIcon icon={Search01Icon} size={14} aria-hidden="true" className="search-icon" />
+        <Input
+          ref={inputRef}
+          className="search-input well"
+          type="search"
+          role="combobox"
+          aria-label="Search symbols"
+          aria-expanded={showList}
+          aria-controls={listId}
+          aria-activedescendant={showList && results[active] ? `${listId}-${active}` : undefined}
+          aria-autocomplete="list"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="Search"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 120)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setActive((a) => Math.min(a + 1, Math.max(results.length - 1, 0)));
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setActive((a) => Math.max(a - 1, 0));
+            } else if (e.key === "Enter") {
+              e.preventDefault();
+              choose(active);
+            } else if (e.key === "Escape") {
+              e.stopPropagation();
+              if (showList) setOpen(false);
+              else inputRef.current?.blur();
+            }
+          }}
+        />
+        <span className="search-hint" aria-hidden="true">
+          {isMac ? "⌘K" : "Ctrl K"}
+        </span>
+      </div>
       {showList && (
-        <div className="search-results" id={listId} role="listbox" aria-label="Search results" tabIndex={-1}>
+        <GlassSurface
+          variant="panel"
+          className="search-results"
+          id={listId}
+          role="listbox"
+          aria-label="Search results"
+          tabIndex={-1}
+        >
           {results.map((hit, i) => (
             <div
               key={hit.id}
@@ -125,7 +131,7 @@ export function SearchBox() {
               {error ? "Search failed. Is the server running?" : loading ? "Searching…" : "No matches"}
             </div>
           )}
-        </div>
+        </GlassSurface>
       )}
     </div>
   );

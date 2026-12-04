@@ -11,6 +11,12 @@ import { breadcrumbTrail } from "./ProjectMapPanel.tsx";
 /** The kit's checkbox is a `role="checkbox"` element, not an `<input>`: its state is `aria-checked`. */
 const isChecked = (el: HTMLElement) => el.getAttribute("aria-checked") === "true";
 
+async function openFilters() {
+  if (!screen.queryByRole("complementary", { name: "Filters" })) {
+    fireEvent.click(await screen.findByTestId("filters-toggle"));
+  }
+}
+
 /** The `/api/view/<id>` requests made so far, with their query parsed. */
 function viewCalls(calls: string[], view: string) {
   return calls
@@ -73,6 +79,7 @@ describe("project map filter panel", () => {
   it("marks the current level and changes it from the segmented switch", async () => {
     installMockFetch();
     renderApp("#/project-map");
+    await openFilters();
     const group = await screen.findByRole("radiogroup", { name: "Detail level" });
     expect(
       within(group)
@@ -97,6 +104,7 @@ describe("project map filter panel", () => {
   it("lists every workspace with a color dot and file count, and keeps unticked ones in the list", async () => {
     installMockFetch();
     renderApp("#/project-map");
+    await openFilters();
     const section = await screen.findByRole("region", { name: "Workspaces" });
     // Rows show the short name (the server strips the shared `@acme/` scope) and the workspace's own counts.
     const web = await within(section).findByRole("checkbox", { name: /^web/ });
@@ -125,6 +133,7 @@ describe("project map filter panel", () => {
     installMockFetch();
     // The kind colors matter only once functions are drawn, so the checkboxes appear at that level.
     renderApp("#/project-map?level=symbols");
+    await openFilters();
     const hideTests = await screen.findByRole("checkbox", { name: "Hide tests" });
     expect(isChecked(hideTests)).toBe(true);
     expect(isChecked(screen.getByRole("checkbox", { name: "Exported only" }))).toBe(false);
@@ -153,6 +162,7 @@ describe("project map filter panel", () => {
     renderApp("#/project-map");
     await screen.findByRole("option", { name: /^button\.tsx/ });
     expect(screen.queryByRole("option", { name: /button\.test\.tsx/ })).toBeNull();
+    await openFilters();
     fireEvent.click(screen.getByRole("checkbox", { name: "Hide tests" }));
     expect(await screen.findByRole("option", { name: /button\.test\.tsx/ })).toBeTruthy();
   });
@@ -166,6 +176,7 @@ describe("going into a node", () => {
     await waitFor(() => expect(hashParams().get("focus")).toBe(ids.uiWs));
     await waitFor(() => expect(lastMain(calls, "project-map")?.get("focus")).toBe(ids.uiWs));
 
+    await openFilters();
     const trail = await screen.findByRole("navigation", { name: "Breadcrumb" });
     expect(within(trail).getByText("@acme/ui").closest("[aria-current]")?.getAttribute("aria-current")).toBe(
       "location",
@@ -177,6 +188,8 @@ describe("going into a node", () => {
     // Go one level deeper into the folder.
     fireEvent.doubleClick(await screen.findByRole("option", { name: /^src/ }));
     await waitFor(() => expect(hashParams().get("focus")).toBe(ids.uiSrcDir));
+    await waitFor(() => expect(lastMain(calls, "project-map")?.get("focus")).toBe(ids.uiSrcDir));
+    await openFilters();
     const deeper = await screen.findByRole("navigation", { name: "Breadcrumb" });
     await waitFor(() =>
       expect(within(deeper).getByText("src").closest("[aria-current]")?.getAttribute("aria-current")).toBe(
@@ -188,6 +201,7 @@ describe("going into a node", () => {
     fireEvent.click(within(deeper).getByRole("button", { name: "@acme/ui" }));
     await waitFor(() => expect(hashParams().get("focus")).toBe(ids.uiWs));
 
+    await openFilters();
     fireEvent.click(screen.getByRole("button", { name: "Show whole repo" }));
     await waitFor(() => expect(hashParams().has("focus")).toBe(false));
     expect(await screen.findByRole("option", { name: /@acme\/web/ })).toBeTruthy();
@@ -240,6 +254,7 @@ describe("ego view", () => {
     const { calls } = installMockFetch();
     renderApp("#/ego");
     expect(await screen.findByText("Pick a function to see its callers and callees")).toBeTruthy();
+    await openFilters();
     expect(screen.getByText(/Search for a different function|Nothing chosen yet/i)).toBeTruthy();
     expect(viewCalls(calls, "ego")).toHaveLength(0);
 
@@ -266,6 +281,7 @@ describe("ego view", () => {
   it("slider, connection types and 'High confidence only' change the request", async () => {
     const { calls } = installMockFetch();
     renderApp(`#/ego?focus=${encodeURIComponent(ids.postList)}`);
+    await openFilters();
     const slider = (await screen.findByRole("slider")) as HTMLInputElement;
     expect(slider.min).toBe("1");
     expect(slider.max).toBe("4");
@@ -298,6 +314,7 @@ describe("ego view", () => {
   it("never lets the last connection type be switched off", async () => {
     installMockFetch();
     renderApp(`#/ego?focus=${encodeURIComponent(ids.postList)}&edgeKinds=calls`);
+    await openFilters();
     const calls = await screen.findByRole("checkbox", { name: "Calls" });
     expect(calls.getAttribute("aria-disabled") === "true").toBe(true);
   });
@@ -305,6 +322,7 @@ describe("ego view", () => {
   it("says so when nothing is connected", async () => {
     installMockFetch();
     renderApp(`#/ego?focus=${encodeURIComponent(ids.listPosts)}&edgeKinds=renders`);
+    await openFilters();
     expect(await screen.findByText(/Nothing is connected within 2 steps/)).toBeTruthy();
   });
 

@@ -190,7 +190,6 @@ test("the mock's team scenario: reachable entries get a dashed outline and a thr
 }) => {
   await page.goto("/#/project-map?level=files&scenario=team");
   await expect(map(page)).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("button", { name: "Collapse filters" }).click();
   await toggle(page).click();
   await expect.poll(async () => (await probe(page)).team.length).toBeGreaterThan(0);
   // Each person has their own color on the markers and in the filter.

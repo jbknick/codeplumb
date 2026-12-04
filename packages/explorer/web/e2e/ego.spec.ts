@@ -97,8 +97,10 @@ test("hub, grouped (light)", async ({ page }) => {
   // Callers are on the left of the focus, the callee on the right.
   const focusX = p.labels.find((l) => l.id === hubFocus)?.x ?? Number.NaN;
   expect(groups.every((g) => g.x < focusX)).toBe(true);
+  await page.getByTestId("filters-toggle").click();
   await expect(page.getByText(/221 callers in 3 workspaces · \d+ files/)).toBeVisible();
   await expect(page.getByText("1 callee", { exact: true })).toBeVisible();
+  await page.getByTestId("filters-toggle").click();
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: resolve(shots, "ego-hub-grouped.png") });
 });
@@ -123,7 +125,9 @@ test("hub-thin: 221 thinly spread callers stay within the row budget and readabl
   // One column, rows at least 26px at the fit zoom.
   expect(new Set(rows.map((r) => r.x)).size).toBe(1);
   expect(rows.every((r) => r.h >= 26)).toBe(true);
+  await page.getByTestId("filters-toggle").click();
   await expect(page.getByText(/221 callers in 2 workspaces · \d+ files/)).toBeVisible();
+  await page.getByTestId("filters-toggle").click();
   await page.screenshot({ path: resolve(shots, "ego-hub-thin-grouped.png") });
 });
 
@@ -193,6 +197,7 @@ test("hub, one group expanded by clicking it (light)", async ({ page }) => {
   // Reloading keeps it open; Collapse all closes it.
   await page.reload();
   await expect(canvas(page).locator("canvas[data-ready=true]")).toBeVisible();
+  await page.getByTestId("filters-toggle").click();
   await page.getByRole("button", { name: "Collapse all" }).click();
   await expect(page).not.toHaveURL(/expand=/);
 });

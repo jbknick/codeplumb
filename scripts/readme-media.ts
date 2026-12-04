@@ -278,13 +278,8 @@ async function samePicture(page: Page, current: Buffer, next: Buffer): Promise<b
 async function save(page: Page, name: string) {
   mkdirSync(out, { recursive: true });
   const file = join(out, `${name}.png`);
-  // The curation overlay loads after the first paint: the top bar's `Saved view` control (and the inspector's
-  // Rename / Hide / Group row) appear with it, so a shot waits for it.
-  // With a team cache (the mock's `team` scenario) the control is a menu button instead of a select.
-  await page
-    .getByRole("combobox", { name: "Saved view" })
-    .or(page.getByRole("button", { name: "Saved view" }))
-    .waitFor({ timeout: 30_000 });
+  // The curation overlay loads after the first paint: SideNav's `Saved views` section appears with it.
+  await page.getByTestId("saved-views").waitFor({ timeout: 30_000 });
   let png = await page.screenshot({ animations: "disabled" });
   let note = "";
   if (png.length > 400 * 1024) {
@@ -354,8 +349,17 @@ async function openSettlements(page: Page, url: string, view?: "Street level" | 
   await page.getByTestId("map3d-canvas").locator("canvas").waitFor();
   await page.locator(".map3d[data-ready='true'][data-style='settlements']").waitFor({ timeout: 30_000 });
   await page.locator("[data-testid=map3d-canvas][data-frames]").waitFor();
-  if (view === "Street level") await page.getByRole("button", { name: "Street level" }).click();
-  else if (view) await page.locator(".map3d-legend-row").filter({ hasText: view }).first().click();
+  if (view === "Street level") {
+    await page.getByTestId("filters-toggle").click();
+    await page.getByRole("button", { name: "Street level" }).click();
+    await page.getByTestId("filters-toggle").click();
+  } else if (view) {
+    await page.getByTestId("filters-toggle").click();
+    await page.locator(".map3d-legend-row").filter({ hasText: view }).first().click();
+    if ((await page.getByRole("complementary", { name: "Filters" }).count()) > 0) {
+      await page.getByTestId("filters-toggle").click();
+    }
+  }
   await sleep(view ? 900 : 300);
   await settle(page);
 }
@@ -409,10 +413,9 @@ async function stills(browser: Browser, mockBase: string) {
   }
   if (want("team-layer")) {
     // The mock's `team` scenario: three open pull requests by two made-up people on the synthetic pnpm-turbo-like map.
-    // The filters panel is folded so every area is wide enough to show its files, and one change set is picked.
+    // Filters starts collapsed so every area is wide enough to show its files, and one change set is picked.
     const p = await newPage(browser, "light", true);
     await openMap2d(p, mockBase, "files", "&scenario=team");
-    await p.getByRole("button", { name: "Collapse filters" }).click();
     await p.getByTestId("team-toggle").click();
     await p.getByTestId("team-entry").filter({ hasText: "#214" }).locator(".team-entry-btn").click();
     await p.getByTestId("team-rings").waitFor();
@@ -421,14 +424,14 @@ async function stills(browser: Browser, mockBase: string) {
     await p.context().close();
   }
   if (want("team-views")) {
-    // The mock's `team` scenario again: the saved-view menu with one view of your own and the team's views under the
-    // `Team` heading, the default marked. The own view is saved in the mock's memory for the shot and taken out after.
+    // The mock's `team` scenario again: SideNav's inline Saved views section shows one view of your own and the team's
+    // views under `Team` with the Default badge, alongside the floating read-only TeamViewBar.
     const p = await newPage(browser, "light", true);
     const spec = { view: "project-map", level: "files", hidden: [], groups: [], filters: {} };
     await p.request.put(`${mockBase}/api/overlay/views/api-trace`, { data: { name: "Api trace", spec } });
     await openMap2d(p, mockBase, "files", "&scenario=team&saved=ownership-map");
-    await p.getByRole("button", { name: "Saved view" }).click();
-    await p.getByRole("menu", { name: "Saved views" }).waitFor();
+    await p.getByTestId("team-views-list").waitFor();
+    await p.getByTestId("team-views-list").scrollIntoViewIfNeeded();
     await settle(p);
     await save(p, "team-views");
     await p.request.delete(`${mockBase}/api/overlay/views/api-trace`);
@@ -461,7 +464,7 @@ async function stills(browser: Browser, mockBase: string) {
   if (want("caller-graph")) {
     // The mock's `hub` scenario: one shared component with 221 callers, grouped by folder.
     const { hubFocus } = await import("../packages/explorer/web/mock/hubEgo.ts");
-    await openEgo(page, `${mockBase}/#/ego?focus=${encodeURIComponent(hubFocus)}&scenario=hub`);
+    await openEgo(page, `${mockBase}/#/ego?focus=${encodeURIComponent(hubFocus)}&sel=&scenario=hub`);
     await save(page, "caller-graph");
   }
   // The cross-stack views (#48) on the mock's synthetic shop app (`scenario=crossstack`), filters panel collapsed.
@@ -531,10 +534,12 @@ async function fixtureStills(browser: Browser) {
     if (want("fixture-project-map")) {
       await page.goto(real.url);
       await page.locator(".gc-sigma[data-ready=true]").waitFor({ timeout: 30_000 });
+      await page.getByTestId("filters-toggle").click();
       await page
         .getByRole("radiogroup", { name: "Detail level" })
         .getByRole("radio", { name: "Files" })
         .click();
+      await page.getByTestId("filters-toggle").click();
       await page.locator(".gc-sigma[data-ready=true]").waitFor();
       await cameraIdle(page);
       await settle(page);
@@ -622,6 +627,7 @@ async function gif(browser: Browser, mockBase: string) {
   // 2D: workspaces -> folders -> files -> zoom into the biggest workspace.
   await openMap2d(page, mockBase, "workspaces", "&scenario=large");
   await snap(1100);
+  await page.getByTestId("filters-toggle").click();
   const levels = page.getByRole("radiogroup", { name: "Detail level" });
   await levels.getByRole("radio", { name: "Folders" }).click();
   await page.locator(".gc-sigma[data-mosaic=true]").waitFor({ timeout: 30_000 });
@@ -629,6 +635,7 @@ async function gif(browser: Browser, mockBase: string) {
   await sleep(900);
   await snap(1100);
   await levels.getByRole("radio", { name: "Files" }).click();
+  await page.getByTestId("filters-toggle").click();
   await page.locator(".gc-sigma[data-ready=true]").waitFor();
   await page.mouse.move(2, 2);
   await sleep(900);
@@ -680,7 +687,11 @@ async function trafficGif(browser: Browser, mockBase: string) {
   const frames: Frame[] = [];
   await page.goto(`${mockBase}/#/map-3d?scenario=large`);
   await page.locator(".map3d[data-ready='true'][data-style='settlements']").waitFor({ timeout: 30_000 });
+  await page.getByTestId("filters-toggle").click();
   await page.locator(".map3d-legend-row").filter({ hasText: "core" }).first().click();
+  if ((await page.getByRole("complementary", { name: "Filters" }).count()) > 0) {
+    await page.getByTestId("filters-toggle").click();
+  }
   await page.mouse.move(2, 2);
   await sleep(1500);
   for (let i = 0; i < 36; i++) {

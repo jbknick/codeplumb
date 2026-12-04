@@ -13,8 +13,19 @@ const MAX_WORKSPACES = 14;
  * their own legend in the left panel, or none) start with it collapsed, tucked in the strip above the diagram,
  * so it never covers the fitted picture.
  */
-export function Legend({ scene, scheme, level }: { scene: Scene; scheme: Scheme; level: Level }) {
-  const [open, setOpen] = useState(!scene.hierarchical);
+export function Legend({
+  scene,
+  scheme,
+  level,
+  embedded = false,
+}: {
+  scene: Scene;
+  scheme: Scheme;
+  level: Level;
+  /** When rendered inside ViewportBar's Key popover, show the body directly without a second collapse button. */
+  embedded?: boolean;
+}) {
+  const [open, setOpen] = useState(embedded || !scene.hierarchical);
   const workspaces = useMemo(
     () =>
       scene.hierarchical
@@ -36,16 +47,18 @@ export function Legend({ scene, scheme, level }: { scene: Scene; scheme: Scheme;
   }, [scene]);
 
   return (
-    <aside className={`gc-legend ${scene.hierarchical ? "is-top" : ""}`} aria-label="Legend">
-      <button
-        type="button"
-        className="gc-legend-toggle"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        Legend {open ? "−" : "+"}
-      </button>
-      {open && (
+    <aside className={`gc-legend ${scene.hierarchical && !embedded ? "is-top" : ""}`} aria-label="Legend">
+      {!embedded && (
+        <button
+          type="button"
+          className="gc-legend-toggle"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          Legend {open ? "−" : "+"}
+        </button>
+      )}
+      {(embedded || open) && (
         <div className="gc-legend-body">
           {workspaces.length > 0 && (
             <section aria-label="Workspace colors">

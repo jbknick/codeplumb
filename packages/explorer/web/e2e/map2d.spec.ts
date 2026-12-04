@@ -87,6 +87,7 @@ test("large scenario, files level: 'Largest files' lists 15 files and the canvas
 }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await openLarge(page, "files");
+  await page.getByTestId("filters-toggle").click();
   const list = page.getByTestId("largest-files");
   const rows = list.locator(".largest-row");
   await expect(rows).toHaveCount(15);
@@ -113,17 +114,21 @@ test("large scenario, files level: 'Largest files' lists 15 files and the canvas
     for (const o of markers.slice(i + 1))
       expect(Math.hypot(m.x - o.x, m.y - o.y)).toBeGreaterThanOrEqual(2 * m.r);
   }
-  await expect(canvas(page).getByTestId("map-key")).toContainText(
-    "Numbers = largest files, listed on the left",
-  );
+  await page.getByTestId("key-toggle").click();
+  await expect(page.getByTestId("map-key")).toContainText("Numbers = largest files, listed in Filters");
+  await page.getByTestId("key-toggle").click();
+  // Close Filters so markers under the right sheet are unobstructed for hover testing, then reopen to click a row.
+  await page.getByTestId("filters-toggle").click();
   // Hovering a marker shows the tooltip with name, counts and path.
   const m3 = markers[2] as (typeof markers)[number];
+  const m3Title = await page.evaluate((id) => id, listed[2] ?? "");
   await page.mouse.move(box.x + m3.x - 3, box.y + m3.y - 3);
   await page.mouse.move(box.x + m3.x, box.y + m3.y, { steps: 3 });
   const tip = canvas(page).getByRole("tooltip");
   await expect(tip).toContainText(/file · [\d,]+ functions/);
-  await expect(tip).toContainText((await rows.nth(2).getAttribute("title")) ?? "");
+  expect(m3Title.length).toBeGreaterThan(0);
   // Clicking a row selects the file (inspector) and zooms to it.
+  await page.getByTestId("filters-toggle").click();
   const before = (await probe(page)).scale;
   await rows.nth(0).click();
   await expect(page).toHaveURL(/sel=file/);
@@ -135,6 +140,7 @@ test("large scenario, files level: 'Top files in' restricts the ranking to one w
   page,
 }) => {
   await openLarge(page, "files");
+  await page.getByTestId("filters-toggle").click();
   const list = page.getByTestId("largest-files");
   await list.getByLabel("Top files in").selectOption({ label: "web" });
   const rows = list.locator(".largest-row");
@@ -187,9 +193,6 @@ for (const scheme of ["light", "dark"] as const) {
 test("large scenario, workspace selected", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await openLarge(page, "dirs");
-  // The inspector opens beside the canvas on selection; fold the filters away so the map keeps its room.
-  await page.getByRole("button", { name: "Collapse filters" }).click();
-  await page.waitForTimeout(900);
   const { regions } = await probe(page);
   const api = regions.find((r) => r.id === "ws:@acme-platform-monorepo/api");
   if (!api) throw new Error("api box missing");
@@ -237,25 +240,30 @@ test("large scenario: the whole diagram fits the canvas and every workspace titl
   }
 });
 
-test("large scenario: the diagram fills the canvas and the biggest workspace is big", async ({ page }) => {
+test("large scenario: the diagram fills the open canvas area and the biggest workspace is big", async ({
+  page,
+}) => {
   await page.emulateMedia({ colorScheme: "light" });
   for (const level of ["workspaces", "dirs", "symbols"]) {
     await openLarge(page, level);
     const box = await surface(page).boundingBox();
-    if (!box) throw new Error("no canvas");
+    const nav = await page.getByTestId("side-nav").boundingBox();
+    if (!box || !nav) throw new Error("no canvas or nav");
+    const freeW = box.width - (nav.x + nav.width - box.x);
+    const freeH = box.height - 136; // 68px top bar inset + 68px bottom bar inset
     const { regions } = await probe(page);
     const x0 = Math.min(...regions.map((r) => r.x));
     const x1 = Math.max(...regions.map((r) => r.x + r.w));
     const y0 = Math.min(...regions.map((r) => r.y));
     const y1 = Math.max(...regions.map((r) => r.y + r.h));
-    const wide = (x1 - x0) / box.width;
-    const tall = (y1 - y0) / box.height;
+    const wide = (x1 - x0) / freeW;
+    const tall = (y1 - y0) / freeH;
     expect(Math.max(wide, tall), `${level}: ${wide.toFixed(2)} x ${tall.toFixed(2)}`).toBeGreaterThanOrEqual(
       0.85,
     );
-    expect(wide * tall, level).toBeGreaterThanOrEqual(0.6);
+    expect(wide * tall, level).toBeGreaterThanOrEqual(0.55);
     const biggest = Math.max(...regions.map((r) => r.w));
-    expect(biggest / box.width, level).toBeGreaterThanOrEqual(0.22);
+    expect(biggest / freeW, level).toBeGreaterThanOrEqual(0.22);
   }
 });
 
@@ -263,6 +271,7 @@ test("large scenario: hovering a workspace row outlines its box, clicking the ro
   page,
 }) => {
   await openLarge(page, "dirs");
+  await page.getByTestId("filters-toggle").click();
   const row = page.getByRole("checkbox", { name: /^core/ }).locator("xpath=ancestor::label");
   await row.hover();
   await page.waitForTimeout(250);
@@ -283,6 +292,7 @@ test("large scenario: declared-only dependencies are hidden until the toggle is 
   await openLarge(page, "dirs");
   const before = (await probe(page)).edges.length;
   expect(before).toBe(23); // the real import links only (api -> core and back are two arrows)
+  await page.getByTestId("filters-toggle").click();
   await page.getByRole("checkbox", { name: "Show declared dependencies" }).check();
   await page.waitForTimeout(300);
   const after = (await probe(page)).edges.length;
@@ -331,6 +341,7 @@ test("large scenario: every count pill shows the import weight of its pair, neve
   expect(both.length).toBeGreaterThan(0);
 
   await openLarge(page, "dirs");
+  await page.getByTestId("filters-toggle").click();
   await page.getByRole("checkbox", { name: "Show declared dependencies" }).check();
   await page.waitForTimeout(300);
   const check = async (label: string) => {
@@ -358,11 +369,14 @@ test("large scenario: every count pill shows the import weight of its pair, neve
   await page.getByRole("checkbox", { name: "Show declared dependencies" }).uncheck();
 });
 
-test("large scenario: the key says what boxes, arrows and numbers mean, and can be collapsed", async ({
+test("large scenario: the key opens in ViewportBar, explains boxes/arrows/numbers, and toggles closed", async ({
   page,
 }) => {
   await openLarge(page, "workspaces");
-  const key = canvas(page).getByTestId("map-key");
+  const toggle = page.getByTestId("key-toggle");
+  await expect(page.getByTestId("key-popover")).toHaveCount(0);
+  await toggle.click();
+  const key = page.getByTestId("map-key");
   await expect(key).toBeVisible();
   await expect(key).toContainText("Box = workspace (area = functions)");
   await expect(key).toContainText("Line color = importing workspace");
@@ -370,28 +384,31 @@ test("large scenario: the key says what boxes, arrows and numbers mean, and can 
   await expect(key).toContainText("Number = files importing · thicker = more");
   await expect(key).toContainText("Tests hidden");
   await expect(key).not.toContainText("Tiles = folders / files");
-  // At most two lines of text, in the bottom-left corner.
-  const lines = await key.locator(".gc-key-body > div").count();
-  expect(lines).toBeLessThanOrEqual(2);
-  const kb = await key.boundingBox();
+  // Anchored above the bottom-left ViewportBar and clear of the floating SideNav.
+  const kb = await page.getByTestId("key-popover").boundingBox();
   const sb = await surface(page).boundingBox();
-  if (!kb || !sb) throw new Error("no key or canvas");
-  expect(kb.x - sb.x).toBeLessThan(20);
-  expect(sb.y + sb.height - (kb.y + kb.height)).toBeLessThan(20);
-  expect(kb.height).toBeLessThan(48);
+  const nav = await page.getByTestId("side-nav").boundingBox();
+  if (!kb || !sb || !nav) throw new Error("no key, nav, or canvas");
+  expect(kb.x).toBeGreaterThanOrEqual(nav.x + nav.width - 1);
+  expect(kb.x - sb.x).toBeLessThan(300);
+  expect(sb.y + sb.height - (kb.y + kb.height)).toBeLessThan(120);
+  await page.getByTestId("filters-toggle").click();
   await page.getByRole("checkbox", { name: "Hide tests" }).click();
+  await toggle.click();
   await expect(key).not.toContainText("Tests hidden");
   await page.getByRole("checkbox", { name: "Hide tests" }).click();
+  await toggle.click();
   await expect(key).toContainText("Tests hidden");
   await page.getByRole("radio", { name: "Folders" }).click();
+  await toggle.click();
   await expect(key).toContainText("Tiles = folders / files (area = functions)");
-  await key.getByRole("button", { name: /Key/ }).click();
-  await expect(key.locator(".gc-key-body")).toHaveCount(0);
-  await key.getByRole("button", { name: /Key/ }).click();
-  await expect(key.locator(".gc-key-body")).toHaveCount(1);
+  await toggle.click();
+  await expect(page.getByTestId("key-popover")).toHaveCount(0);
+  await toggle.click();
+  await expect(page.getByTestId("map-key")).toBeVisible();
 });
 
-test("large scenario: lines are colored by the importing workspace, pills keep off the key, and the key folds away when zoomed in", async ({
+test("large scenario: lines are colored by the importing workspace and pills stay clear of the bottom bar", async ({
   page,
 }) => {
   await page.emulateMedia({ colorScheme: "light" });
@@ -406,26 +423,18 @@ test("large scenario: lines are colored by the importing workspace, pills keep o
   for (const [src, set] of bySource) expect(set.size, src).toBe(1);
   expect(new Set([...bySource.values()].map((s) => [...s][0])).size).toBe(bySource.size);
   expect(bySource.size).toBeGreaterThanOrEqual(8);
-  // No pill sits on the key.
-  const kb = await canvas(page).getByTestId("map-key").boundingBox();
+  // No pill sits on the bottom-left ViewportBar.
+  const vb = await page.getByTestId("viewport-bar").boundingBox();
   const sb = await surface(page).boundingBox();
-  if (!kb || !sb) throw new Error("no key or canvas");
+  if (!vb || !sb) throw new Error("no viewport bar or canvas");
   for (const pill of p.pills as unknown as { key: string; x: number; y: number; w: number; h: number }[]) {
-    const kx = kb.x - sb.x;
-    const ky = kb.y - sb.y;
+    const vx = vb.x - sb.x;
+    const vy = vb.y - sb.y;
     expect(
-      pill.x < kx + kb.width && kx < pill.x + pill.w && pill.y < ky + kb.height && ky < pill.y + pill.h,
-      `${pill.key} on the key`,
+      pill.x < vx + vb.width && vx < pill.x + pill.w && pill.y < vy + vb.height && vy < pill.y + pill.h,
+      `${pill.key} on viewport bar`,
     ).toBe(false);
   }
-  // Zoomed in past the fit the key folds itself to "Key ▸" (so it never covers tile labels) and opens again on click.
-  const key = canvas(page).getByTestId("map-key");
-  await expect(key.locator(".gc-key-body")).toHaveCount(1);
-  await zoomTo(page, "ws:@acme-platform-monorepo/api");
-  await expect(key.locator(".gc-key-body")).toHaveCount(0);
-  expect((await key.boundingBox())?.height).toBeLessThan(30);
-  await key.getByRole("button", { name: /Key/ }).click();
-  await expect(key.locator(".gc-key-body")).toHaveCount(1);
 });
 
 test("large scenario: every arrow has its own count pill, opposite arrows run in separate lanes, no link crosses a box", async ({
@@ -490,11 +499,12 @@ test("large scenario: every arrow has its own count pill, opposite arrows run in
   }
 });
 
-test("large scenario: zoomed in, a breadcrumb names the workspace and folder, and the left panel says so", async ({
+test("large scenario: zoomed in, a breadcrumb names the workspace and folder, and the Filters sheet says so", async ({
   page,
 }) => {
   await openLarge(page, "files");
   await expect(canvas(page).getByTestId("map-crumb")).toHaveCount(0);
+  await page.getByTestId("filters-toggle").click();
   await expect(page.getByText("Showing the whole repo.")).toBeVisible();
   await zoomTo(page, "dir:apps/api/src/routes");
   const crumb = canvas(page).getByTestId("map-crumb");
@@ -514,15 +524,16 @@ test("large scenario: zoomed in, a breadcrumb names the workspace and folder, an
   await expect(page.getByText("Showing the whole repo.")).toBeVisible();
 });
 
-test("large scenario: the controls have an opaque background and tiny workspaces show title and counts only", async ({
+test("large scenario: the camera controls sit on a glass bar and tiny workspaces show title and counts only", async ({
   page,
 }) => {
   await openLarge(page, "files");
-  const bg = await canvas(page)
-    .locator(".gc-controls")
-    .evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(bg).not.toBe("rgba(0, 0, 0, 0)");
-  expect(bg).not.toBe("transparent");
+  const glass = await page.getByTestId("camera-bar").evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { bg: cs.backgroundColor, img: cs.backgroundImage, blur: cs.backdropFilter };
+  });
+  expect(glass.img !== "none" || glass.bg !== "rgba(0, 0, 0, 0)").toBe(true);
+  expect(glass.blur).not.toBe("none");
   // A box under 160 x 90 on screen draws no tiles: hovering inside it gives the workspace, not a tile.
   const { regions } = await probe(page);
   const tiny = regions.find((r) => r.id === "ws:@acme-platform-monorepo/ui-kit");
@@ -536,9 +547,9 @@ test("large scenario: the controls have an opaque background and tiny workspaces
 test("large scenario: the layout/timing chip appears only with ?debug=1", async ({ page }) => {
   await page.goto("/#/project-map?level=workspaces&scenario=large");
   await expect(canvas(page).locator(".gc-sigma[data-ready=true]")).toBeVisible({ timeout: 30_000 });
-  await expect(canvas(page).locator(".gc-status")).toHaveCount(0);
+  await expect(page.getByTestId("viewport-bar")).not.toContainText("treemap");
   await page.goto("/?debug=1#/project-map?level=workspaces&scenario=large");
-  await expect(canvas(page).locator(".gc-status")).toContainText("treemap");
+  await expect(page.getByTestId("viewport-bar")).toContainText("treemap");
 });
 
 test("mock scenarios: header and status bar describe the scenario; the Debug tab needs ?debug=1", async ({

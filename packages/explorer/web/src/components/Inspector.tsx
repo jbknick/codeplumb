@@ -24,6 +24,7 @@ import { ConsumerTiers } from "../views/ReviewConsumers.tsx";
 import { reviewFocus } from "../views/reviewFocus.ts";
 import { CHANGE_WORDS, markKindOf } from "../views/reviewModel.ts";
 import { CurationActions } from "./CurationActions.tsx";
+import { GlassSurface } from "./GlassSurface.tsx";
 import { KindBadge } from "./KindBadge.tsx";
 import { SourcePreview } from "./SourcePreview.tsx";
 import { Button } from "./ui/button.tsx";
@@ -151,7 +152,7 @@ function GraphNodeFacts({ node, view }: { node: GraphNode; view: string | null }
       {node.kind === "dir" && (
         <p>
           {view === "map-3d"
-            ? "A folder. Switch the level to Files in the left panel to see the files inside it."
+            ? "A folder. Switch the level to Files in Filters to see the files inside it."
             : "A folder. Double-click it in the map to look inside."}
         </p>
       )}
@@ -450,7 +451,7 @@ export function Inspector({ nodes, review = null }: { nodes: GraphNode[]; review
       : null;
 
   return (
-    <aside className="inspector" aria-label="Inspector">
+    <GlassSurface as="aside" variant="panel" className="inspector" aria-label="Inspector">
       <div className="inspector-head">
         <div className="inspector-title">
           <h2 title={id}>{name}</h2>
@@ -543,129 +544,131 @@ export function Inspector({ nodes, review = null }: { nodes: GraphNode[]; review
         <CurationActions id={id} />
       </div>
 
-      {error && !current && known && !reviewChange && (
-        <p className="notice">
-          Could not load the full details for this node ({error}). Showing what the view already knows.
-        </p>
-      )}
-      {known && !current && loading && <p className="muted">Loading…</p>}
+      <div className="inspector-scroll">
+        {error && !current && known && !reviewChange && (
+          <p className="notice">
+            Could not load the full details for this node ({error}). Showing what the view already knows.
+          </p>
+        )}
+        {known && !current && loading && <p className="muted">Loading…</p>}
 
-      <div className="inspector-body">
-        {reviewChange && <ReviewChangeSection change={reviewChange} />}
-        {usedBy && <UsedBySection id={id} consumers={usedBy} />}
-        {hasOverview && <OverviewSection id={id} />}
-        {graphNode && !current && !reviewChange && <GraphNodeFacts node={graphNode} view={view} />}
+        <div className="inspector-body">
+          {reviewChange && <ReviewChangeSection change={reviewChange} />}
+          {usedBy && <UsedBySection id={id} consumers={usedBy} />}
+          {hasOverview && <OverviewSection id={id} />}
+          {graphNode && !current && !reviewChange && <GraphNodeFacts node={graphNode} view={view} />}
 
-        {current && (
-          <>
-            {body?.endpoint && <EndpointSection facts={body.endpoint} />}
-            {body?.table && <TableSection facts={body.table} />}
-            {body?.middlewareRef && <MiddlewareRefSection facts={body.middlewareRef} />}
-            {current.signature && (
+          {current && (
+            <>
+              {body?.endpoint && <EndpointSection facts={body.endpoint} />}
+              {body?.table && <TableSection facts={body.table} />}
+              {body?.middlewareRef && <MiddlewareRefSection facts={body.middlewareRef} />}
+              {current.signature && (
+                <section>
+                  <h3>Signature</h3>
+                  <pre className="signature">{current.signature}</pre>
+                </section>
+              )}
+
+              {!isAdapter && (
+                <section>
+                  <h3>Description</h3>
+                  {current.untrusted_description ? (
+                    <div className="description">
+                      <p className="description-label">{descriptionLabel(current.described_by)}</p>
+                      {/* Plain text only. The string is untrusted and is never parsed as HTML. */}
+                      <p className="description-text">{current.untrusted_description}</p>
+                    </div>
+                  ) : (
+                    <p className="muted">Not yet described</p>
+                  )}
+                </section>
+              )}
+
+              {(isSymbol || (isFile && body?.langLabel !== undefined)) && (
+                <section>
+                  <h3>Details</h3>
+                  <dl className="fan">
+                    {body?.langLabel !== undefined && (
+                      <div>
+                        <dt>Language</dt>
+                        <dd>{body.langLabel}</dd>
+                      </div>
+                    )}
+                    {body?.exported !== undefined && (
+                      <div>
+                        <dt>Exported</dt>
+                        <dd>{body.exported ? "Yes" : "No"}</dd>
+                      </div>
+                    )}
+                    {body?.loc !== undefined && (
+                      <div>
+                        <dt>Lines</dt>
+                        <dd>{body.loc}</dd>
+                      </div>
+                    )}
+                    {body?.complexity !== undefined && (
+                      <div>
+                        <dt>Complexity</dt>
+                        <dd>{body.complexity}</dd>
+                      </div>
+                    )}
+                  </dl>
+                </section>
+              )}
+
               <section>
-                <h3>Signature</h3>
-                <pre className="signature">{current.signature}</pre>
-              </section>
-            )}
-
-            {!isAdapter && (
-              <section>
-                <h3>Description</h3>
-                {current.untrusted_description ? (
-                  <div className="description">
-                    <p className="description-label">{descriptionLabel(current.described_by)}</p>
-                    {/* Plain text only. The string is untrusted and is never parsed as HTML. */}
-                    <p className="description-text">{current.untrusted_description}</p>
-                  </div>
-                ) : (
-                  <p className="muted">Not yet described</p>
-                )}
-              </section>
-            )}
-
-            {(isSymbol || (isFile && body?.langLabel !== undefined)) && (
-              <section>
-                <h3>Details</h3>
+                <h3>Connections</h3>
                 <dl className="fan">
-                  {body?.langLabel !== undefined && (
-                    <div>
-                      <dt>Language</dt>
-                      <dd>{body.langLabel}</dd>
-                    </div>
-                  )}
-                  {body?.exported !== undefined && (
-                    <div>
-                      <dt>Exported</dt>
-                      <dd>{body.exported ? "Yes" : "No"}</dd>
-                    </div>
-                  )}
-                  {body?.loc !== undefined && (
-                    <div>
-                      <dt>Lines</dt>
-                      <dd>{body.loc}</dd>
-                    </div>
-                  )}
-                  {body?.complexity !== undefined && (
-                    <div>
-                      <dt>Complexity</dt>
-                      <dd>{body.complexity}</dd>
-                    </div>
-                  )}
+                  <div>
+                    <dt>Used by</dt>
+                    <dd>{current.fan_in}</dd>
+                  </div>
+                  <div>
+                    <dt>Uses</dt>
+                    <dd>{current.fan_out}</dd>
+                  </div>
                 </dl>
+                {groups.length === 0 && <p className="muted">Nothing is connected to this node.</p>}
+                {groups.map((g) => (
+                  <div className="neighbor-group" key={g.key}>
+                    <h4>
+                      {g.title} <span className="count">{g.refs.length}</span>
+                    </h4>
+                    <ul>
+                      {g.refs.map((ref) => (
+                        <li key={`${ref.direction}:${ref.id}`}>
+                          <button
+                            type="button"
+                            className="link-btn"
+                            title={ref.id}
+                            onClick={() => selectNode(ref.id)}
+                          >
+                            {ref.label}
+                          </button>
+                          {ref.count > 1 && <span className="count"> ×{ref.count}</span>}
+                          {ref.confidence === "low" && <span className="tag-low"> uncertain</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
               </section>
-            )}
+            </>
+          )}
 
+          {!graphNode && !current && !loading && !known && (
+            <p className="muted">This node is not part of the current view, so there is little to show.</p>
+          )}
+
+          {sourceRange && path && (
             <section>
-              <h3>Connections</h3>
-              <dl className="fan">
-                <div>
-                  <dt>Used by</dt>
-                  <dd>{current.fan_in}</dd>
-                </div>
-                <div>
-                  <dt>Uses</dt>
-                  <dd>{current.fan_out}</dd>
-                </div>
-              </dl>
-              {groups.length === 0 && <p className="muted">Nothing is connected to this node.</p>}
-              {groups.map((g) => (
-                <div className="neighbor-group" key={g.key}>
-                  <h4>
-                    {g.title} <span className="count">{g.refs.length}</span>
-                  </h4>
-                  <ul>
-                    {g.refs.map((ref) => (
-                      <li key={`${ref.direction}:${ref.id}`}>
-                        <button
-                          type="button"
-                          className="link-btn"
-                          title={ref.id}
-                          onClick={() => selectNode(ref.id)}
-                        >
-                          {ref.label}
-                        </button>
-                        {ref.count > 1 && <span className="count"> ×{ref.count}</span>}
-                        {ref.confidence === "low" && <span className="tag-low"> uncertain</span>}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
+              <h3>Source</h3>
+              <SourcePreview path={path} start={sourceRange[0]} end={sourceRange[1]} />
             </section>
-          </>
-        )}
-
-        {!graphNode && !current && !loading && !known && (
-          <p className="muted">This node is not part of the current view, so there is little to show.</p>
-        )}
-
-        {sourceRange && path && (
-          <section>
-            <h3>Source</h3>
-            <SourcePreview path={path} start={sourceRange[0]} end={sourceRange[1]} />
-          </section>
-        )}
+          )}
+        </div>
       </div>
-    </aside>
+    </GlassSurface>
   );
 }

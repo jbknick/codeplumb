@@ -7,7 +7,7 @@
   flex-direction: column;
 }
 .gc-host > .list-canvas {
-  padding-top: 44px;
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
 }
 .gc-mode {
   margin: 0;
@@ -42,7 +42,7 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  background: var(--bg);
+  background: transparent;
 }
 .gc-under,
 .gc-sigma {
@@ -171,16 +171,16 @@
 }
 .gc-tooltip {
   position: absolute;
-  z-index: 6;
+  z-index: 35;
   pointer-events: none;
   max-width: 360px;
   background: var(--surface);
-  color: var(--text);
+  color: var(--ink);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 6px 10px;
+  border-radius: 12px;
+  padding: 7px 11px;
   font-size: 12px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--g-shadow);
   overflow-wrap: anywhere;
 }
 .gc-tooltip div {
@@ -233,37 +233,89 @@
   color: var(--muted);
 }
 .gc-crumb {
-  position: absolute;
-  top: 44px;
-  left: 12px;
-  z-index: 5;
+  position: fixed;
+  top: var(--shell-edge);
+  left: var(--safe-left);
+  z-index: 18;
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  max-width: calc(100% - 200px);
-  padding: 2px 6px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  height: var(--shell-bar-h);
+  max-width: min(560px, calc(100vw - var(--safe-left) - 510px));
+  padding: 0 12px;
   font-size: 12px;
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.12);
+  overflow: hidden;
+}
+.app.nav-collapsed .gc-crumb {
+  top: calc(var(--shell-edge) + var(--shell-bar-h) + 8px);
+  max-width: min(560px, calc(100vw - 32px));
+}
+@media (max-width: 1180px) {
+  .gc-crumb {
+    top: calc(var(--shell-edge) + var(--shell-bar-h) + 8px);
+    max-width: min(560px, calc(100vw - var(--safe-left) - var(--shell-edge)));
+  }
+}
+.center.team-open .gc-crumb {
+  top: calc(var(--shell-edge) + var(--shell-bar-h) + 8px);
+}
+.gc-crumb nav {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.gc-crumb ol {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+}
+.gc-crumb ol > li {
+  min-width: 0;
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.gc-crumb ol > li:last-child {
+  flex: 0 0 auto;
+}
+.gc-crumb ol > li > span {
+  min-width: 0;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+}
+.gc-crumb ol > li > span[role="presentation"] {
+  flex: none;
+  margin-right: 0;
 }
 .gc-crumb button {
+  display: block;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   border: 0;
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   font: inherit;
   font-weight: 600;
-  padding: 1px 4px;
-  border-radius: 6px;
+  padding: 3px 6px;
+  border-radius: 10px;
   cursor: pointer;
   white-space: nowrap;
 }
 .gc-crumb button:hover {
-  background: var(--surface-2);
+  background: var(--fill);
 }
 .gc-crumb-sep {
-  color: var(--muted);
+  color: var(--ink-3);
 }
 
 /* Ego bow-tie (BowtieCanvas): one 2D canvas filling the slot. */

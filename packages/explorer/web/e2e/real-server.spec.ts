@@ -91,6 +91,7 @@ test("project map: switch levels, drill into @acme/ui, then see Button's callers
   await expect(page).toHaveURL(/#\/project-map/);
 
   // Levels.
+  await page.getByTestId("filters-toggle").click();
   const levels = page.getByRole("radiogroup", { name: "Detail level" });
   await levels.getByRole("radio", { name: "Workspaces" }).click();
   await expect(page).toHaveURL(/level=workspaces/);
@@ -113,6 +114,9 @@ test("project map: switch levels, drill into @acme/ui, then see Button's callers
   await levels.getByRole("radio", { name: "Workspaces" }).click();
   await rows.filter({ hasText: "@acme/ui" }).dblclick();
   await expect(page).toHaveURL(/focus=ws%3Apnpm-turbo%3A%40acme%2Fui/);
+  if ((await page.getByRole("complementary", { name: "Filters" }).count()) === 0) {
+    await page.getByTestId("filters-toggle").click();
+  }
   const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
   await expect(crumbs).toContainText("@acme/ui");
   await expect(rows.filter({ hasText: "@acme/web" })).toHaveCount(0);
@@ -133,6 +137,9 @@ test("project map: switch levels, drill into @acme/ui, then see Button's callers
   await expect(description.locator("*")).toHaveCount(0);
   await expect(inspector.getByText("Generated without a model from the kind")).toHaveCount(0);
   await expect(inspector.getByRole("button", { name: "Open in project map" })).toBeEnabled();
+  if ((await page.getByRole("complementary", { name: "Filters" }).count()) === 0) {
+    await page.getByTestId("filters-toggle").click();
+  }
   await page.getByRole("button", { name: "Show whole repo" }).click();
   await expect(page).not.toHaveURL(/focus=/);
 
@@ -149,6 +156,9 @@ test("project map: switch levels, drill into @acme/ui, then see Button's callers
   await expect(rows.filter({ hasText: "center" })).toHaveCount(1);
   // The pages that render Button are its callers.
   await expect(rows.filter({ hasText: "caller" }).first()).toBeVisible();
+  if ((await page.getByRole("complementary", { name: "Filters" }).count()) === 0) {
+    await page.getByTestId("filters-toggle").click();
+  }
   await expect(page.getByText(/^\d+ callers?\b/)).toBeVisible();
   await expect(page.getByText(/^\d+ callees?\b/)).toBeVisible();
   // The graph shows the same thing as a bow-tie: callers left of the center, callees right.
@@ -160,10 +170,16 @@ test("project map: switch levels, drill into @acme/ui, then see Button's callers
   await page.getByRole("button", { name: "List", exact: true }).click();
 
   // Hops and the link back to the project map.
+  if ((await page.getByRole("complementary", { name: "Filters" }).count()) === 0) {
+    await page.getByTestId("filters-toggle").click();
+  }
   await page.getByRole("slider").fill("1");
   await expect(page).toHaveURL(/hops=1/);
   await inspector.getByRole("button", { name: "Open in project map" }).click();
   await expect(page).toHaveURL(/#\/project-map\?.*focus=file/);
+  if ((await page.getByRole("complementary", { name: "Filters" }).count()) === 0) {
+    await page.getByTestId("filters-toggle").click();
+  }
   await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("button.tsx");
 });
 
@@ -177,6 +193,7 @@ test("3D map: opens from the view switcher and draws the fixture's workspaces as
   await page.goto(`${url.replace(/#.*$/, "")}#/map-3d`);
   await expect(page.getByTestId("map3d-canvas").locator("canvas")).toBeVisible();
   await expect(page.locator(".map3d[data-ready='true']")).toBeVisible();
+  await page.getByTestId("filters-toggle").click();
   const legend = page.getByRole("list").filter({ has: page.getByRole("button", { name: /^ui/ }) });
   await expect(legend.getByRole("button")).toHaveCount(5);
   await page.getByLabel(/Auto-rotate/).uncheck();
@@ -206,6 +223,9 @@ test("3D map: opens from the view switcher and draws the fixture's workspaces as
   // The city draws one district per workspace with a visible name; the island style stays one click away.
   await expect(page.locator(".map3d[data-style='city']")).toBeVisible();
   await expect(page.locator(".c3-title .c3-name")).toHaveCount(5);
+  if ((await page.getByRole("complementary", { name: "Filters" }).count()) === 0) {
+    await page.getByTestId("filters-toggle").click();
+  }
   await page.getByLabel("Islands").click();
   await expect(page).toHaveURL(/style=islands/);
   await expect(page.locator(".map3d[data-ready='true']:not([data-style])")).toBeVisible();
@@ -305,6 +325,7 @@ test("pages: the fixture's three routes show their components and the shared But
   }
   // Button is one node, drawn once, with two incoming edges (home and profile pages).
   await expect(rows.filter({ hasText: /^Button/ })).toHaveCount(1);
+  await page.getByTestId("filters-toggle").click();
   await expect(page.getByRole("list", { name: "Shared components" })).toContainText("shared by 2");
   // One step shows what the page components use directly; the hook below PostList needs two (the default).
   await expect(rows.filter({ hasText: /^useDebounce/ })).toHaveCount(1);
@@ -351,6 +372,7 @@ test("slices: cross-slice imports with their counts, the shared-by list, and imp
       rows.filter({ hasText: new RegExp(`^${label.replace(/\//g, "\\/")}`) }).first(),
     ).toBeVisible();
   }
+  await page.getByTestId("filters-toggle").click();
   await expect(page.getByText(/6 slices; 4 links between them/)).toBeVisible();
   await expect(page.getByText(/first-level route segments/)).toBeVisible();
   const shared = page.getByRole("region", { name: "Shared by" });

@@ -7,25 +7,25 @@ import { emptyRoute } from "../route.ts";
 import { useStore } from "../store.tsx";
 import { rememberView, useTeamViews } from "../teamViewsStore.ts";
 import { ageWords, currentAge, STALE_AFTER_S } from "../views/teamModel.ts";
-import { Button } from "./ui/button.tsx";
+import { GlassButton, GlassSurface } from "./GlassSurface.tsx";
 
 /**
- * The bar over the map while a team view is open. A team view is read-only: the bar names it, says so in text (with a
- * lock, never by color alone) and offers `Save a personal copy` where an edit control would be. The copy is a view of
- * your own with a new id, and it opens at once. The name is text from a teammate and is rendered as text.
+ * Compact 40px top-center floating Liquid Glass bar shown while a read-only team view is open.
+ * Names the view, states read-only status in text (with a lock, never by color alone), shows pull age,
+ * and offers `Save a personal copy`, which creates a personal copy with a new id and opens it immediately.
  */
 export function TeamViewBar() {
   const { state, navigate, writeOverlay } = useStore();
   const { data: team, loadedAt } = useTeamViews();
   const [error, setError] = useState<string | null>(null);
-  const bar = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLElement>(null);
   // Only someone else's item is read-only: your own published view (`own`) opens as the view of yours it is.
   const picked = team?.views.find((v) => v.origin === "team" && !v.own && v.id === state.route.saved);
 
   // The map crossfades in when a team view opens (see `.center.team-open` in styles.css).
   const open = picked !== undefined;
   useEffect(() => {
-    const main = bar.current?.closest("main");
+    const main = document.querySelector("main.center");
     if (!open || !main) return;
     main.classList.add("team-open");
     return () => main.classList.remove("team-open");
@@ -47,32 +47,46 @@ export function TeamViewBar() {
       await writeOverlay(() => api.putView({ id, name, spec: picked.spec }));
       rememberView(id);
       navigate({ ...emptyRoute, view: picked.spec.view, saved: id });
-      // The bar goes away with the team view: focus moves to the switcher, which now names the copy.
-      document.querySelector<HTMLElement>("button.views-trigger")?.focus();
+      // The bar goes away with the team view: move focus to the saved-views control in SideNav.
+      requestAnimationFrame(() => {
+        (
+          document.querySelector<HTMLElement>(`[data-saved-view-id="${CSS.escape(id)}"]`) ??
+          document.querySelector<HTMLElement>("[data-saved-views-focus]")
+        )?.focus();
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
   };
 
   return (
-    <section ref={bar} className="team-view-bar" aria-label="Team view" data-testid="team-view-bar">
-      <HugeiconsIcon icon={UserGroupIcon} size={16} aria-hidden="true" />
-      <strong className="team-view-name">{picked.name}</strong>
+    <GlassSurface
+      as="section"
+      variant="bar"
+      ref={bar}
+      className="team-view-bar"
+      aria-label="Team view"
+      data-testid="team-view-bar"
+    >
+      <HugeiconsIcon icon={UserGroupIcon} size={15} aria-hidden="true" />
+      <strong className="team-view-name" title={picked.name}>
+        {picked.name}
+      </strong>
       <span className="team-view-note" data-testid="team-view-note">
-        <HugeiconsIcon icon={LockIcon} size={14} aria-hidden="true" />
+        <HugeiconsIcon icon={LockIcon} size={13} aria-hidden="true" />
         Team view: read-only
       </span>
       {age !== null && (
         <span className={`team-view-pulled${stale ? " views-stale" : ""}`}>pulled {ageWords(age)} ago</span>
       )}
-      <Button type="button" variant="outline" size="sm" onClick={() => void copy()}>
+      <GlassButton state="applied" onClick={() => void copy()}>
         Save a personal copy
-      </Button>
+      </GlassButton>
       {error && (
         <span className="notice" role="alert">
           {error}
         </span>
       )}
-    </section>
+    </GlassSurface>
   );
 }

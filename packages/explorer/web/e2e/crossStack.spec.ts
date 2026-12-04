@@ -75,7 +75,8 @@ test("the five tabs are enabled when adapters found nodes; endpoints are grouped
   );
   for (const n of p.nodes.filter((x) => x.id.startsWith("ep:"))) expect(n.lane).toBe(0);
   // Filters: only the server function.
-  const panel = page.getByRole("complementary", { name: /filters/i }).or(page.locator(".filter-panel"));
+  await page.getByTestId("filters-toggle").click();
+  const panel = page.getByRole("complementary", { name: "Filters" });
   // Controlled boxes follow the URL a moment later, so click and then wait for the state.
   await panel.getByRole("checkbox", { name: /rpc/ }).click();
   await expect(panel.getByRole("checkbox", { name: /rpc/ })).not.toBeChecked();
@@ -122,8 +123,11 @@ test("API -> tables: reads are blue, writes orange; services expand on request",
       (e) => e.id === "sym:pnpm-turbo:packages/db/src/cart.ts#addItem|reads|table:pnpm-turbo:orders",
     )?.dashed,
   ).toBe(true);
+  await page.getByTestId("key-toggle").click();
   await expect(page.locator(".flow-key")).toContainText("writes");
+  await page.getByTestId("key-toggle").click();
   expect(p.edges.some((e) => e.kind === "handles")).toBe(false);
+  await page.getByTestId("filters-toggle").click();
   await page.getByRole("checkbox", { name: "Every service function on the way" }).click();
   await expect(page).toHaveURL(/services/);
   await expect.poll(async () => (await probe(page)).edges.some((e) => e.kind === "handles")).toBe(true);
@@ -144,6 +148,7 @@ test("feature path: asks for a focus, then lays the feature out in five swimlane
   expect(lane("sym:pnpm-turbo:apps/web/src/hooks/useCart.ts#useCart")).toBe(1);
   expect(lane("ep:pnpm-turbo:@shop/api:rpc orders.cancel")).toBe(2);
   expect(lane("table:pnpm-turbo:orders")).toBe(4);
+  await page.getByTestId("filters-toggle").click();
   await expect(page.locator(".filter-panel")).toContainText("unmatched client call");
 });
 
@@ -187,27 +192,21 @@ test("table usage: writers above readers, and the inspector of a table and an en
   await expect(page.locator("canvas.flow-canvas[data-ready=true]")).toBeVisible({ timeout: 20_000 });
 });
 
-test("a deep link to a tab off the strip scrolls it into sight, and hidden tabs have a scroll button", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1000, height: 800 });
+test("a deep link to a view in SideNav stays reachable inside the scrollable nav rail", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 640 });
   await open(page, "table-usage?focus=table%3Apnpm-turbo%3Aorders&sel=");
-  const strip = page.locator(".tab-strip > nav");
-  const nav = await strip.boundingBox();
-  const active = await page.getByRole("tab", { name: "Table usage" }).boundingBox();
-  if (!nav || !active) throw new Error("no tab strip");
-  expect(active.x).toBeGreaterThanOrEqual(nav.x - 1);
-  expect(active.x + active.width).toBeLessThanOrEqual(nav.x + nav.width + 1);
-  // The first tabs are scrolled away: a button brings them back.
-  const back = page.getByRole("button", { name: "Show earlier views" });
-  await expect(back).toBeVisible();
-  for (let i = 0; i < 8 && (await back.count()) > 0; i++) {
-    await back.click();
-    await page.waitForTimeout(100);
-  }
-  await expect(page.getByRole("button", { name: "Show earlier views" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Show more views" })).toBeVisible();
-  const first = await page.getByRole("tab", { name: "Project map" }).boundingBox();
-  const navNow = await strip.boundingBox();
-  expect(first?.x ?? 0).toBeGreaterThanOrEqual((navNow?.x ?? 0) - 1);
+  const sideNav = page.getByTestId("side-nav");
+  await expect(sideNav).toBeVisible();
+  const active = page.getByRole("tab", { name: "Table usage" });
+  await active.scrollIntoViewIfNeeded();
+  await expect(active).toHaveAttribute("aria-selected", "true");
+  const navBox = await sideNav.boundingBox();
+  const activeBox = await active.boundingBox();
+  if (!navBox || !activeBox) throw new Error("no side nav");
+  expect(activeBox.y).toBeGreaterThanOrEqual(navBox.y - 1);
+  expect(activeBox.y + activeBox.height).toBeLessThanOrEqual(navBox.y + navBox.height + 1);
+  // First tab stays reachable by scrolling back up in the rail.
+  const first = page.getByRole("tab", { name: "Project map" });
+  await first.scrollIntoViewIfNeeded();
+  await expect(first).toBeVisible();
 });

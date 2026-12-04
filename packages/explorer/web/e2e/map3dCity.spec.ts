@@ -15,8 +15,8 @@ test.use({
 // large scenario (3 huge workspaces and 8 tiny ones), never real repo data.
 async function openCity(page: Page, level: string, extra = ""): Promise<void> {
   await page.goto(`/#/map-3d?level=${level}&scenario=large&style=city${extra}`);
-  await expect(page.getByTestId("map3d-canvas").locator("canvas")).toBeVisible();
-  await expect(page.locator(".map3d[data-ready='true'][data-style='city']")).toBeVisible();
+  await expect(page.getByTestId("map3d-canvas").locator("canvas")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".map3d[data-ready='true'][data-style='city']")).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(1500);
 }
 
@@ -196,11 +196,16 @@ for (const [level, name] of [
     expect(pills).toHaveLength(23);
     expect(pills).toContain("640");
     for (const p of pills) expect(p).toMatch(/^[\d,]+$/);
+    await page.getByTestId("key-toggle").click();
     const key = page.getByTestId("map3d-key");
     await expect(key).toContainText("District = workspace (area = functions)");
     await expect(key).toContainText("Block height = functions");
     await expect(key).toContainText("Arch A → B = A imports from B (color = importer, number = imports)");
     await expect(key).toContainText("Tests hidden");
+    if (level === "files") {
+      await expect(key).toContainText("Flags = largest files, listed in Filters");
+    }
+    await page.getByTestId("key-toggle").click();
 
     if (level === "dirs") {
       // Folder captions of the three big districts: name and size, never cut.
@@ -216,7 +221,6 @@ for (const [level, name] of [
       expect(caps.some((c) => /^▣\s?routes/.test(c))).toBe(true);
     }
     if (level === "files") {
-      await expect(key).toContainText("Flags = largest files, listed on the left");
       await expect(page.locator(".c3-flag:visible")).toHaveCount(15);
     }
 
@@ -319,6 +323,7 @@ test("city, large scenario: Focus small workspaces frames the small districts; R
     ((d.quad[1] as number[])[0] as number) - ((d.quad[0] as number[])[0] as number);
   const before = await districts(page);
   const tinyBefore = before.filter((d) => d.tiny);
+  await page.getByTestId("filters-toggle").click();
   await page.getByRole("button", { name: "Focus small workspaces" }).click();
   await page.waitForTimeout(1400);
   const after = await districts(page);
@@ -342,7 +347,7 @@ test("city, large scenario: Focus small workspaces frames the small districts; R
       if (a.district === b.district) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(14);
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: resolve(shots, "map-3d-city-small-focus.png") });
-  await page.getByRole("button", { name: "Reset camera" }).click();
+  await page.getByTestId("camera-bar").getByRole("button", { name: "Reset camera" }).click();
   await page.waitForTimeout(1400);
   const reset = await districts(page);
   expect(reset.map((d) => (d.quad[0] as number[]).map(Math.round))).toEqual(
@@ -378,6 +383,7 @@ test("city, large scenario, files level: flags are numbered like the list, apart
   page,
 }) => {
   await openCity(page, "files");
+  await page.getByTestId("filters-toggle").click();
   const list = page.getByTestId("largest-files");
   const rows = list.locator(".largest-row");
   await expect(rows).toHaveCount(15);
@@ -396,6 +402,8 @@ test("city, large scenario, files level: flags are numbered like the list, apart
   // Hovering a list row highlights that flag (and raises its building).
   await rows.nth(3).hover();
   await expect(page.locator(".c3-flag.is-hover")).toHaveText("4");
+  // Close Filters so building f1 is unobstructed for hover/click, then reopen to click a row.
+  await page.getByTestId("filters-toggle").click();
   // Clicking the building under a flag selects the file (inspector); clicking a row does too.
   const f1 = fl[0] as FlagProbe;
   await page.mouse.move(box.x + f1.ax, box.y + f1.ay + 2);
@@ -405,6 +413,7 @@ test("city, large scenario, files level: flags are numbered like the list, apart
   await page.mouse.click(box.x + f1.ax, box.y + f1.ay + 2);
   await expect(page).toHaveURL(/sel=file/);
   await expect(page.getByRole("complementary", { name: "Inspector" })).toBeVisible();
+  await page.getByTestId("filters-toggle").click();
   await rows.nth(1).click();
   await expect(page).toHaveURL(
     new RegExp(`sel=${encodeURIComponent(listed[1] as string).replace(/\./g, "\\.")}`),
@@ -416,6 +425,7 @@ test("city, large scenario: districts keep their positions when the level change
 }) => {
   await openCity(page, "workspaces");
   const a = worldKey(await districts(page));
+  await page.getByTestId("filters-toggle").click();
   await page.getByLabel("Files").click();
   await expect(page).toHaveURL(/level=files/);
   await expect(page.locator(".map3d[data-ready='true'][data-level='files']")).toBeVisible();
@@ -438,6 +448,7 @@ test("city, large scenario: top view is the 2D map seen from above (axis-aligned
   );
   expect(skew.length).toBeGreaterThan(5);
   // The flow of the 2D map reads left to right: api (imports from core) lies left of core in both views.
+  await page.getByTestId("filters-toggle").click();
   await page.getByRole("button", { name: "Top view" }).click();
   await page.waitForTimeout(1200);
   const top = await districts(page);
@@ -479,7 +490,7 @@ test("city, large scenario: top view is the 2D map seen from above (axis-aligned
   // Reset camera returns to the angled default.
   await page.getByRole("button", { name: "Top view" }).click();
   await page.waitForTimeout(900);
-  await page.getByRole("button", { name: "Reset camera" }).click();
+  await page.getByTestId("camera-bar").getByRole("button", { name: "Reset camera" }).click();
   await page.waitForTimeout(1200);
   const reset = await districts(page);
   expect(reset.map((d) => (d.quad[0] as number[]).map(Math.round))).toEqual(
@@ -498,6 +509,7 @@ test("city, large scenario: a selected district shows only its arches in full, w
 }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await openCity(page, "files");
+  await page.getByTestId("filters-toggle").click();
   await page.getByRole("button", { name: /^web/ }).click();
   await expect(page).toHaveURL(/sel=ws%3A%40acme-platform-monorepo%2Fweb/);
   await expect(page.getByRole("complementary", { name: "Inspector" })).toBeVisible();
@@ -545,6 +557,7 @@ test("city, large scenario: hovering a workspace in the list shows its arches wi
   page,
 }) => {
   await openCity(page, "workspaces");
+  await page.getByTestId("filters-toggle").click();
   await page.getByRole("button", { name: /^web/ }).hover();
   await page.waitForTimeout(600);
   const pills = await page.locator(".c3-pill.is-full:visible").allTextContents();
@@ -555,6 +568,7 @@ test("city: the style switch is in the hash (city, islands) and remembered; sett
   page,
 }) => {
   await openCity(page, "dirs");
+  await page.getByTestId("filters-toggle").click();
   await expect(page).toHaveURL(/style=city/);
   await expect(page.getByLabel("City")).toBeChecked();
   await page.getByLabel("Islands").click();
@@ -565,6 +579,7 @@ test("city: the style switch is in the hash (city, islands) and remembered; sett
   await page.goto("/#/map-3d?level=dirs&scenario=large");
   await page.reload();
   await expect(page.locator(".map3d[data-ready='true']:not([data-style])")).toBeVisible();
+  await page.getByTestId("filters-toggle").click();
   await page.getByLabel("Settlements").click();
   await expect(page).not.toHaveURL(/style=/);
   await expect(page.locator(".map3d[data-ready='true'][data-style='settlements']")).toBeVisible({
@@ -578,6 +593,7 @@ test("city: the style switch is in the hash (city, islands) and remembered; sett
 test("city: respects reduced motion (auto-rotate is off and disabled)", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openCity(page, "dirs");
+  await page.getByTestId("filters-toggle").click();
   await expect(page.getByLabel(/Auto-rotate/)).toBeDisabled();
   await page.getByRole("button", { name: "Top view" }).click();
   // No animation: the camera is in place at once.

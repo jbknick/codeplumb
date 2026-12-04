@@ -8,16 +8,12 @@ import { rememberView, useTeamViews } from "../teamViewsStore.ts";
 import { NameDialog } from "./NameDialog.tsx";
 import Dialog from "./smoothui/dialog/index.tsx";
 import { TeamViewsMenu } from "./TeamViewsMenu.tsx";
+import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
-import { NativeSelect } from "./ui/native-select.tsx";
-
-const SAVE = "\u0000save";
-const RESET = "\u0000reset";
 
 /**
- * The saved-view switcher of the top bar: the saved views by name, then `Save view…` (the current picture under a
- * name) and `Reset curation…` (drops every label, hidden part, group and saved view after a confirmation). With a team
- * cache for the repo the select becomes a menu with a `Team` heading (`TeamViewsMenu`); without one it is this select.
+ * Inline Saved views footer of the floating SideNav: lists personal views with `Local` tags (or merged personal +
+ * team views when a team cache is present), a plum `Save` action, and `Reset curation…` when curated.
  */
 export function SavedViews() {
   const { state, view, navigate, writeOverlay } = useStore();
@@ -29,17 +25,16 @@ export function SavedViews() {
   if (!overlay) return null;
 
   const route = state.route;
-  const onPick = (value: string) => {
-    if (value === SAVE) setSaving(true);
-    else if (value === RESET) {
-      setResetError(null);
-      setResetting(true);
-    } else {
-      const picked = overlay.views.find((v) => v.id === value);
-      if (picked) navigate({ ...emptyRoute, view: picked.spec.view, saved: picked.id });
-    }
+  const hasCuration =
+    overlay.labels.length > 0 ||
+    overlay.hidden.length > 0 ||
+    overlay.groups.length > 0 ||
+    overlay.views.length > 0;
+
+  const onPickLocal = (id: string) => {
+    const picked = overlay.views.find((v) => v.id === id);
+    if (picked) navigate({ ...emptyRoute, view: picked.spec.view, saved: picked.id });
   };
-  /** A pick in the team menu: the views are the merged list (the team's and the person's own). */
   const onPickMerged = (id: string) => {
     const picked = team?.views.find((v) => v.id === id);
     if (!picked) return;
@@ -68,34 +63,71 @@ export function SavedViews() {
   };
 
   return (
-    <>
+    <section className="side-nav-saved" aria-label="Saved views" data-testid="saved-views">
+      <div className="side-nav-section-head">
+        <span>Saved views</span>
+        <span className="side-nav-section-actions">
+          {hasCuration && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="side-nav-action side-nav-action--muted"
+              aria-label="Reset curation…"
+              title="Remove all names, hidden items, groups, and saved views"
+              onClick={() => {
+                setResetError(null);
+                setResetting(true);
+              }}
+            >
+              Reset
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="side-nav-action"
+            aria-label="Save view"
+            title="Save the current level, focus, and filters"
+            data-saved-views-focus={route.saved ? undefined : "true"}
+            onClick={() => setSaving(true)}
+          >
+            Save
+          </Button>
+        </span>
+      </div>
+
       {team ? (
-        <TeamViewsMenu
-          team={team}
-          loadedAt={loadedAt}
-          current={route.saved}
-          onPick={onPickMerged}
-          onSave={() => onPick(SAVE)}
-          onReset={() => onPick(RESET)}
-        />
+        <TeamViewsMenu team={team} loadedAt={loadedAt} current={route.saved} onPick={onPickMerged} />
+      ) : overlay.views.length > 0 ? (
+        <ul className="saved-inline-list" aria-label="Personal saved views">
+          {overlay.views.map((v) => {
+            const active = route.saved === v.id;
+            return (
+              <li key={v.id} className="saved-inline-row">
+                <button
+                  type="button"
+                  className="saved-inline-item"
+                  aria-current={active ? "true" : undefined}
+                  data-saved-view-id={v.id}
+                  data-saved-views-focus={active ? "true" : undefined}
+                  title={v.name}
+                  onClick={() => onPickLocal(v.id)}
+                >
+                  <span className="saved-inline-name">{v.name}</span>
+                  <Badge variant="secondary" className="saved-tag" aria-hidden="true">
+                    Local
+                  </Badge>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       ) : (
-        <NativeSelect
-          size="sm"
-          className="saved-views"
-          aria-label="Saved view"
-          value={route.saved && overlay.views.some((v) => v.id === route.saved) ? route.saved : ""}
-          onChange={(e) => onPick(e.target.value)}
-        >
-          <option value="">Saved views</option>
-          {overlay.views.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.name}
-            </option>
-          ))}
-          <option value={SAVE}>Save view…</option>
-          <option value={RESET}>Reset curation…</option>
-        </NativeSelect>
+        <p className="saved-inline-empty">No saved views yet</p>
       )}
+
       <NameDialog
         open={saving}
         title="Save view"
@@ -129,6 +161,6 @@ export function SavedViews() {
           </p>
         )}
       </Dialog>
-    </>
+    </section>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useRegisterCamera } from "../canvasControls.tsx";
 import { useRankView } from "../rankedFiles/store.ts";
 import { useRanked } from "../rankedFiles/useRanked.ts";
 import type { CanvasProps } from "../slots.ts";
@@ -115,17 +116,8 @@ function IslandsCanvas({ nodes, edges, focus, onSelect, onHover }: CanvasProps) 
     s.flyToIsland(ui.island);
   }, [ui.flyNonce]);
 
-  return (
-    <div className="map3d" data-ready={ready ? "true" : "false"}>
-      <div ref={host} className="map3d-host" data-testid="map3d-canvas" />
-      {tip && (
-        <div className="map3d-tip" style={{ left: tip.x + 14, top: tip.y + 14 }} role="status">
-          <strong>{tip.title}</strong>
-          {tip.lines.map((l) => (
-            <div key={l}>{l}</div>
-          ))}
-        </div>
-      )}
+  const legendNode = useMemo(
+    () => (
       <p className="map3d-key" data-testid="map3d-key">
         <span>
           <strong>Island</strong> = workspace (size = functions)
@@ -142,7 +134,7 @@ function IslandsCanvas({ nodes, edges, focus, onSelect, onHover }: CanvasProps) 
           <>
             {" · "}
             <span>
-              <strong>Numbers</strong> = largest files, listed on the left
+              <strong>Numbers</strong> = largest files, listed in Filters
             </span>
           </>
         )}
@@ -153,6 +145,30 @@ function IslandsCanvas({ nodes, edges, focus, onSelect, onHover }: CanvasProps) 
           </>
         )}
       </p>
+    ),
+    [filesLevel, ranked.files.length, hideTests],
+  );
+  const cameraActions = useMemo(
+    () => ({
+      fit: () => mapUi.resetCamera(),
+      fitLabel: "Reset camera",
+      legend: legendNode,
+    }),
+    [legendNode],
+  );
+  useRegisterCamera(cameraActions);
+
+  return (
+    <div className="map3d" data-ready={ready ? "true" : "false"}>
+      <div ref={host} className="map3d-host" data-testid="map3d-canvas" />
+      {tip && (
+        <div className="map3d-tip" style={{ left: tip.x + 14, top: tip.y + 14 }} role="status">
+          <strong>{tip.title}</strong>
+          {tip.lines.map((l) => (
+            <div key={l}>{l}</div>
+          ))}
+        </div>
+      )}
       {nodes.length === 0 && <p className="empty map3d-empty">Nothing to draw at this level.</p>}
     </div>
   );

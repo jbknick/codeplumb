@@ -180,25 +180,19 @@ async function shots(page: Page, name: string) {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
 }
 
-const trigger = (page: Page) => page.getByRole("button", { name: "Saved view" });
-const menu = (page: Page) => page.getByRole("menu", { name: "Saved views" });
-const teamGroup = (page: Page) => menu(page).getByTestId("team-group");
+const savedSection = (page: Page) => page.getByTestId("saved-views");
+const teamList = (page: Page) => page.getByTestId("team-views-list");
+const teamGroup = (page: Page) => teamList(page).getByTestId("team-group");
 const teamItems = (page: Page) => teamGroup(page).getByTestId("team-view-item");
 const map = (page: Page) => page.locator(".gc-sigma[data-ready=true]");
 
-async function openMenu(page: Page) {
-  await trigger(page).click();
-  await expect(menu(page)).toBeVisible();
-}
-
-test("a fresh session opens on the team default, and the menu lists it under Team with the Default badge", async ({
+test("a fresh session opens on the team default, and SideNav lists it under Team with the Default badge", async ({
   page,
 }) => {
   await page.goto(url);
   await expect(map(page)).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => page.evaluate(() => window.location.hash)).toContain(`saved=${DEFAULT_VIEW}`);
-  await expect(trigger(page)).toContainText("Layers overview");
-  await openMenu(page);
+  await expect(teamList(page)).toBeVisible();
   await expect(teamGroup(page)).toContainText("Team");
   await expect(teamGroup(page).getByTestId("views-pulled")).toHaveText("pulled 12 min ago");
   await expect(teamItems(page)).toHaveCount(3);
@@ -207,9 +201,9 @@ test("a fresh session opens on the team default, and the menu lists it under Tea
   const defaultItem = teamItems(page).filter({ has: page.getByTestId("default-badge") });
   await expect(defaultItem).toContainText("Layers overview");
   await expect(defaultItem).toContainText("Team default");
-  await expect(defaultItem).toHaveAttribute("aria-checked", "true");
-  // Reduced motion: the menu appears without an animation.
-  expect(await menu(page).evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
+  await expect(defaultItem).toHaveAttribute("aria-current", "true");
+  // Reduced motion: the badge appears without an animation.
+  expect(await badge.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
   await shots(page, "views-menu");
 });
 
@@ -226,11 +220,10 @@ test("a team view is read-only; Save a personal copy makes a personal view above
   await bar.getByRole("button", { name: "Save a personal copy" }).click();
   await expect.poll(() => page.evaluate(() => window.location.hash)).toContain("saved=order-flow-copy");
   await expect(bar).toHaveCount(0);
-  await openMenu(page);
-  const mine = menu(page).getByRole("group", { name: "Your views" });
+  const mine = teamList(page).getByRole("group", { name: "Your views" });
   await expect(mine).toContainText("Order flow copy");
   // The copy is above the Team heading.
-  const order = await menu(page).evaluate((el) => {
+  const order = await teamList(page).evaluate((el) => {
     const copy = [...el.querySelectorAll("[data-testid=own-view-item]")].find((n) =>
       n.textContent?.includes("Order flow copy"),
     );
@@ -247,28 +240,28 @@ test("publish a personal view: the fake server gets it and the line says so; rem
 }) => {
   await page.goto(`${url}#/project-map?level=files&saved=order-flow-copy`);
   await expect(map(page)).toBeVisible({ timeout: 30_000 });
-  await openMenu(page);
-  const mine = menu(page).getByRole("group", { name: "Your views" });
-  await mine.getByRole("menuitem", { name: "More actions for Order flow copy" }).click();
-  await expect(menu(page).getByRole("menuitem", { name: "Remove from team" })).toHaveCount(0);
+  const list = teamList(page);
+  const mine = list.getByRole("group", { name: "Your views" });
+  await mine.getByRole("button", { name: "More actions for Order flow copy" }).click();
+  await expect(list.getByRole("button", { name: "Remove from team" })).toHaveCount(0);
   await shots(page, "publish-menu");
-  await menu(page).getByRole("menuitem", { name: "Publish to team" }).click();
-  const line = menu(page).getByTestId("views-result");
+  await list.getByRole("button", { name: "Publish to team" }).click();
+  const line = list.getByTestId("views-result");
   await expect(line).toHaveText("Published to team.");
   await expect(line).toHaveAttribute("aria-live", "polite");
   expect(fake?.state.views.get(REPO)?.has("order-flow-copy")).toBe(true);
-  // It stays under Your views with the Published marker and the check, and is not repeated under Team.
+  // It stays under Your views with the Published marker and aria-current, and is not repeated under Team.
   await expect(teamItems(page).filter({ hasText: "Order flow copy" })).toHaveCount(0);
   await expect(mine.getByTestId("published-marker")).toBeVisible();
-  await expect(mine.getByRole("menuitemradio", { name: /Order flow copy/ })).toHaveAttribute(
-    "aria-checked",
+  await expect(mine.getByRole("button", { name: /^Order flow copy/ })).toHaveAttribute(
+    "aria-current",
     "true",
   );
   // Opening it is not opening someone else's view: there is no read-only bar.
   await expect(page.getByTestId("team-view-bar")).toHaveCount(0);
   await shots(page, "published");
-  await mine.getByRole("menuitem", { name: "More actions for Order flow copy" }).click();
-  await menu(page).getByRole("menuitem", { name: "Remove from team" }).click();
+  await mine.getByRole("button", { name: "More actions for Order flow copy" }).click();
+  await list.getByRole("button", { name: "Remove from team" }).click();
   await expect(line).toHaveText("Removed from team.");
   expect(fake?.state.views.get(REPO)?.has("order-flow-copy")).toBe(false);
   await expect(teamItems(page).filter({ hasText: "Order flow copy" })).toHaveCount(0);
@@ -280,6 +273,7 @@ test("a refusal from the server (403) shows its reason inline and leaves the ite
 }) => {
   await page.goto(`${url}#/project-map?level=files`);
   await expect(map(page)).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId("filters-toggle").click();
   const curation = page.getByRole("region", { name: "Curation" });
   const groups = curation.getByRole("list", { name: "Team groups" });
   await expect(groups.getByText("Team group: read-only")).toHaveCount(2);
@@ -295,80 +289,42 @@ test("a refusal from the server (403) shows its reason inline and leaves the ite
   await shots(page, "refused");
 });
 
-test("keyboard only: open the menu, move with the arrow keys, select with Enter, close with Escape", async ({
+test("keyboard only: select a team view with Enter and publish a personal view with keyboard", async ({
   page,
 }) => {
   await page.goto(`${url}#/project-map?level=files`);
   await expect(map(page)).toBeVisible({ timeout: 30_000 });
-  await trigger(page).focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(menu(page)).toBeVisible();
-  const focused = () => page.evaluate(() => document.activeElement?.textContent ?? "");
-  const first = await focused();
-  await page.keyboard.press("ArrowDown");
-  expect(await focused()).not.toBe(first);
-  await page.keyboard.press("ArrowUp");
-  expect(await focused()).toBe(first);
-  await page.keyboard.press("Escape");
-  await expect(menu(page)).toHaveCount(0);
-  await expect(trigger(page)).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await expect(menu(page)).toBeVisible();
-  // Walk to the team view "Catalog edges" and pick it.
-  for (let i = 0; i < 30; i++) {
-    if ((await focused()).includes("Catalog edges")) break;
-    await page.keyboard.press("ArrowDown");
-  }
-  expect(await focused()).toContain("Catalog edges");
+  const list = teamList(page);
+  const catalog = list.getByRole("button", { name: /^Catalog edges/ });
+  await catalog.focus();
   await page.keyboard.press("Enter");
-  await expect(menu(page)).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => window.location.hash)).toContain("saved=catalog-edges");
-  await expect(trigger(page)).toContainText("Catalog edges");
-  await expect(trigger(page)).toBeFocused();
-});
+  await expect(catalog).toHaveAttribute("aria-current", "true");
 
-test("keyboard only: publish a view from the menu, then Escape still closes it and returns focus to the button", async ({
-  page,
-}) => {
-  await page.goto(`${url}#/project-map?level=files`);
-  await expect(map(page)).toBeVisible({ timeout: 30_000 });
-  await trigger(page).focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(menu(page)).toBeVisible();
-  const label = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
-  const MORE = "More actions for Order flow copy";
-  for (let i = 0; i < 30 && (await label()) !== MORE; i++) await page.keyboard.press("ArrowDown");
-  expect(await label()).toBe(MORE);
+  const more = list.getByRole("button", { name: "More actions for Order flow copy" });
+  await more.focus();
   await page.keyboard.press("Enter");
-  await page.keyboard.press("ArrowDown");
-  expect(await page.evaluate(() => document.activeElement?.textContent ?? "")).toContain("Publish to team");
+  const publish = list.getByRole("button", { name: "Publish to team" });
+  await publish.focus();
   await page.keyboard.press("Enter");
-  await expect(menu(page).getByTestId("views-result")).toHaveText("Published to team.");
+  await expect(list.getByTestId("views-result")).toHaveText("Published to team.");
   expect(fake?.state.views.get(REPO)?.has("order-flow-copy")).toBe(true);
-  // Focus is back on the row's … button, inside the menu, so the keys still work.
-  expect(await label()).toBe(MORE);
-  await page.keyboard.press("Escape");
-  await expect(menu(page)).toHaveCount(0);
-  await expect(trigger(page)).toBeFocused();
+  // Focus returns to the row's … button so keyboard navigation stays anchored.
+  await expect(more).toBeFocused();
 });
 
-test("without a team cache there is no Team heading and no publish items, and the select is as it was", async ({
-  page,
-}) => {
+test("without a team cache there is no Team heading and no publish items", async ({ page }) => {
   await page.goto(`${plainUrl}#/project-map?level=files`);
   await expect(map(page)).toBeVisible({ timeout: 30_000 });
-  const select = page.getByRole("combobox", { name: "Saved view" });
-  await expect(select).toBeVisible();
-  await expect(trigger(page)).toHaveCount(0);
+  const saved = savedSection(page);
+  await expect(saved).toBeVisible();
+  await expect(saved.getByRole("button", { name: "Save view" })).toBeVisible();
+  await expect(page.getByTestId("team-views-list")).toHaveCount(0);
   await expect(page.getByText("Publish to team")).toHaveCount(0);
   await expect(page.getByText("Team group: read-only")).toHaveCount(0);
   await expect(page.getByTestId("team-view-bar")).toHaveCount(0);
-  expect(await select.locator("option").allTextContents()).toEqual([
-    "Saved views",
-    "Save view…",
-    "Reset curation…",
-  ]);
-  // Nothing about the team shows in the page text at all.
-  expect(await page.locator("header.topbar").textContent()).not.toMatch(/team/i);
+  // Nothing about the team shows in the navigation or command bar text at all.
+  expect(await page.getByTestId("side-nav").textContent()).not.toMatch(/team/i);
+  expect(await page.getByTestId("command-bar").textContent()).not.toMatch(/team/i);
   await shots(page, "no-cache");
 });

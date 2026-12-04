@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Sigma from "sigma";
 import { extremityArrow } from "sigma/rendering";
 import { api } from "../api.ts";
+import { useRegisterCamera } from "../canvasControls.tsx";
 import { useRefresh } from "../refresh.ts";
 import type { CanvasProps } from "../slots.ts";
 import { getFilterPanel } from "../slots.ts";
@@ -510,6 +511,28 @@ function FlatGraphCanvas({
 
   const busy = !layout || layout.key !== sceneKey;
   const scheme = theme.scheme ?? currentScheme();
+  const legendNode = useMemo(
+    () => <Legend scene={scene} scheme={scheme} level="near" embedded />,
+    [scene, scheme],
+  );
+  const statusText = error
+    ? `Layout failed: ${error}`
+    : busy
+      ? `Laying out ${nodes.length.toLocaleString("en-US")} nodes…`
+      : `${layout.strategy} · ${layout.ms} ms`;
+  const cameraActions = useMemo(
+    () => ({
+      zoomIn: () => api2.current?.zoom(1.6),
+      zoomOut: () => api2.current?.zoom(1 / 1.6),
+      fit: () => api2.current?.fit(),
+      relayout,
+      relayoutTitle: "Recompute the layout and save it",
+      legend: legendNode,
+      status: statusText,
+    }),
+    [relayout, legendNode, statusText],
+  );
+  useRegisterCamera(cameraActions);
 
   return (
     <div className="gc" ref={wrapRef} data-testid="graph-canvas">
@@ -520,50 +543,6 @@ function FlatGraphCanvas({
         role="img"
         aria-label={`Graph of ${nodes.length} nodes and ${edges.length} edges. Press plus or minus to zoom, 0 to fit, Escape to clear.`}
       />
-      <div className="gc-controls" role="toolbar" aria-label="Graph controls">
-        <button
-          type="button"
-          className="gc-btn"
-          onClick={() => api2.current?.zoom(1.6)}
-          aria-label="Zoom in"
-          title="Zoom in (+)"
-        >
-          +
-        </button>
-        <button
-          type="button"
-          className="gc-btn"
-          onClick={() => api2.current?.zoom(1 / 1.6)}
-          aria-label="Zoom out"
-          title="Zoom out (−)"
-        >
-          −
-        </button>
-        <button
-          type="button"
-          className="gc-btn wide"
-          onClick={() => api2.current?.fit()}
-          title="Fit to view (0)"
-        >
-          Fit
-        </button>
-        <button
-          type="button"
-          className="gc-btn wide"
-          onClick={relayout}
-          title="Recompute the layout and save it"
-        >
-          Re-layout
-        </button>
-      </div>
-      <Legend scene={scene} scheme={scheme} level="near" />
-      <div className="gc-status" aria-live="polite">
-        {error
-          ? `Layout failed: ${error}`
-          : busy
-            ? `Laying out ${nodes.length.toLocaleString("en-US")} nodes…`
-            : `${layout.strategy} · ${layout.ms} ms`}
-      </div>
       {tooltip && (
         <div className="gc-tooltip" role="tooltip" style={{ left: tooltip.x + 14, top: tooltip.y + 14 }}>
           <strong>{tooltip.title}</strong>

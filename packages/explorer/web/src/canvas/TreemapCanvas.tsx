@@ -4,6 +4,9 @@ import { AnimatePresence } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Filters, type GraphNode } from "../api.ts";
 import { badgeTipLines } from "../badges.ts";
+import { useRegisterCamera } from "../canvasControls.tsx";
+import { GlassSurface } from "../components/GlassSurface.tsx";
+import Breadcrumb from "../components/smoothui/breadcrumb/index.tsx";
 import { debugEnabled } from "../debug.ts";
 import { useRankView } from "../rankedFiles/store.ts";
 import { useRanked } from "../rankedFiles/useRanked.ts";
@@ -30,7 +33,7 @@ import { type CollisionPinsEnv, useCollisionPins } from "./collisionPins.ts";
 import { GROUP_KIND, kindTier, type TreeNode } from "./hierarchy.ts";
 import { Legend } from "./Legend.tsx";
 import { runLayout } from "./layoutClient.ts";
-import { MapKey } from "./MapKey.tsx";
+import { MapKeyBody } from "./MapKey.tsx";
 import {
   type Camera,
   type CellLink,
@@ -213,6 +216,8 @@ export function TreemapCanvas({
     filesLevel && !baseScene.mosaic && !data?.review && !teamOn,
   );
   const debug = useMemo(debugEnabled, []);
+  const sideNavOpenRef = useRef(state.sideNavOpen);
+  sideNavOpenRef.current = state.sideNavOpen;
   const callbacks = useRef({ onSelect, onHover, onDrill });
   callbacks.current = { onSelect, onHover, onDrill };
   const internalSelect = useRef(false);
@@ -273,7 +278,10 @@ export function TreemapCanvas({
         requestAnimationFrame(start);
         return;
       }
-      const viewport = sized ? { w: box.clientWidth, h: box.clientHeight } : DEFAULT_VIEWPORT;
+      const insetW = sideNavOpenRef.current ? 280 : 32;
+      const viewport = sized
+        ? { w: Math.max(400, box.clientWidth - insetW), h: Math.max(300, box.clientHeight - 88) }
+        : DEFAULT_VIEWPORT;
       layoutViewport.current = viewport;
       // After a refresh, the same picture keeps its layout: boxes and the weights of every node that was there.
       const last = lastLayout.current;
@@ -611,9 +619,10 @@ export function TreemapCanvas({
         zoomedPast = pastFit;
         setZoomedIn(pastFit);
       }
-      // "You are here": the workspace and folders at the center of the canvas, while zoomed in or when the
-      // workspace title has scrolled out of view.
-      const path = locatePath(scene, geo, cam, w / 2, h / 2);
+      // "You are here": the workspace and folders at the center of the open canvas area, while zoomed in or when
+      // the workspace title has scrolled out of view.
+      const padLeft = sideNavOpenRef.current ? 272 : FIT_INSETS.left;
+      const path = locatePath(scene, geo, cam, (padLeft + (w - FIT_INSETS.right)) / 2, h / 2);
       let shown: Crumb[] | null = null;
       if (path.length > 0) {
         const ws = rootRect(geo, path[0] as number, cam);
@@ -686,8 +695,14 @@ export function TreemapCanvas({
       anim = requestAnimationFrame(step);
     };
 
+    const fitPad = (): FitPad => ({
+      top: 68,
+      right: FIT_INSETS.right,
+      bottom: 68,
+      left: sideNavOpenRef.current ? 272 : FIT_INSETS.left,
+    });
     const doFit = (animate: boolean) => {
-      const target = fitTarget(bounds(), FIT_INSETS);
+      const target = fitTarget(bounds(), fitPad());
       fitScale = target.scale;
       userMoved = false;
       if (animate) animateTo(target, 300);
@@ -719,7 +734,7 @@ export function TreemapCanvas({
         zoomAbout(w / 2, h / 2, factor, true);
       },
       zoomTo: (index) => {
-        const pad = { top: 70, right: 60, bottom: 60, left: 60 };
+        const pad = { top: 80, right: 60, bottom: 76, left: sideNavOpenRef.current ? 280 : 60 };
         // Headers keep their size on screen, so the cell's rectangle depends on the zoom: fit, then fit again to
         // the rectangle it has at that zoom.
         let t = fitTarget(worldRectOf(scene, geo, index, fitScale), pad);
@@ -729,7 +744,7 @@ export function TreemapCanvas({
       },
       zoomToGroup: (indices) => {
         // Review (#171): the change's node and its direct consumers, padded.
-        const pad = { top: 70, right: 60, bottom: 60, left: 60 };
+        const pad = { top: 80, right: 60, bottom: 76, left: sideNavOpenRef.current ? 280 : 60 };
         const t = fitGroupCamera(
           (at) => indices.map((i) => worldRectOf(scene, geo, i, at)),
           pad,
@@ -988,11 +1003,13 @@ export function TreemapCanvas({
     const resizeObserver = new ResizeObserver(() => {
       setTooltip(null);
       const { w, h } = size();
+      const fw = Math.max(400, w - (sideNavOpenRef.current ? 280 : 32));
+      const fh = Math.max(300, h - 88);
       const made = layoutViewport.current;
       const changed =
         w > 0 &&
         h > 0 &&
-        (!made || Math.abs(w - made.w) / made.w > 0.12 || Math.abs(h - made.h) / made.h > 0.12);
+        (!made || Math.abs(fw - made.w) / made.w > 0.12 || Math.abs(fh - made.h) / made.h > 0.12);
       if (!userMoved) doFit(false);
       else requestDraw();
       if (changed && !userMoved) {
@@ -1133,9 +1150,52 @@ export function TreemapCanvas({
     setTick((t) => t + 1);
   }, []);
 
-  const redrawNow = useCallback(() => engine.current?.redraw(), []);
+  // Refit when SideNav opens or collapses (unless the user has manually panned/zoomed).
+  const prevNavOpen = useRef(state.sideNavOpen);
+  useEffect(() => {
+    if (state.sideNavOpen === prevNavOpen.current) return;
+    prevNavOpen.current = state.sideNavOpen;
+    if (!lastLayout.current?.userMoved) engine.current?.fit(false);
+  }, [state.sideNavOpen]);
+
   const busy = !layout || layout.key !== sceneKey;
   const scheme = theme.scheme ?? currentScheme();
+  const hideTests = getBool(route.filters, "hideTests", true);
+  const hasRanked = rankIndex.length > 0;
+  const legendNode = useMemo(
+    () => (
+      <>
+        <MapKeyBody level={route.level} hideTests={hideTests} ranked={hasRanked} />
+        {!panelLegend && <Legend scene={scene} scheme={scheme} level={level} embedded />}
+      </>
+    ),
+    [route.level, hideTests, hasRanked, panelLegend, scene, scheme, level],
+  );
+  const statusText = error
+    ? `Layout failed: ${error}`
+    : busy
+      ? `Laying out ${nodes.length.toLocaleString("en-US")} nodes…`
+      : debug
+        ? `${layout.strategy} · ${layout.ms} ms · ${level} zoom`
+        : null;
+  const extraControl = useMemo(
+    () => (view === "project-map" && !data?.review ? <TeamLayerToggle /> : null),
+    [view, data?.review],
+  );
+  const cameraActions = useMemo(
+    () => ({
+      zoomIn: () => engine.current?.zoom(1.6),
+      zoomOut: () => engine.current?.zoom(1 / 1.6),
+      fit: () => engine.current?.fit(true),
+      relayout,
+      extra: extraControl,
+      legend: legendNode,
+      foldKey: zoomedIn,
+      status: statusText,
+    }),
+    [relayout, extraControl, legendNode, zoomedIn, statusText],
+  );
+  useRegisterCamera(cameraActions);
 
   return (
     <div className={teamOn ? "gc gc-map team-on" : "gc gc-map"} ref={wrapRef} data-testid="graph-canvas">
@@ -1146,76 +1206,25 @@ export function TreemapCanvas({
         role="img"
         aria-label={`Map of ${nodes.length} nodes and ${edges.length} links. Press plus or minus to zoom, 0 to fit, Escape to clear.`}
       />
-      <div className="gc-controls" role="toolbar" aria-label="Graph controls">
-        {view === "project-map" && !data?.review && <TeamLayerToggle />}
-        <button
-          type="button"
-          className="gc-btn"
-          onClick={() => engine.current?.zoom(1.6)}
-          aria-label="Zoom in"
-          title="Zoom in (+)"
-        >
-          +
-        </button>
-        <button
-          type="button"
-          className="gc-btn"
-          onClick={() => engine.current?.zoom(1 / 1.6)}
-          aria-label="Zoom out"
-          title="Zoom out (−)"
-        >
-          −
-        </button>
-        <button
-          type="button"
-          className="gc-btn wide"
-          onClick={() => engine.current?.fit(true)}
-          title="Fit to view (0)"
-        >
-          Fit
-        </button>
-        <button type="button" className="gc-btn wide" onClick={relayout} title="Recompute the layout">
-          Re-layout
-        </button>
-      </div>
       {crumbs && (
-        <nav className="gc-crumb" aria-label="You are here" data-testid="map-crumb">
-          {crumbs.map((c, k) => (
-            <span key={c.index} style={{ display: "inline-flex", alignItems: "center" }}>
-              {k > 0 && (
-                <span className="gc-crumb-sep" aria-hidden="true">
-                  ›
-                </span>
-              )}
-              <button
-                type="button"
-                title={`Zoom to ${c.label}`}
-                onClick={() => engine.current?.zoomTo(c.index)}
-              >
-                {c.label}
-              </button>
-            </span>
-          ))}
-        </nav>
+        <GlassSurface variant="bar" className="gc-crumb" data-testid="map-crumb">
+          <Breadcrumb
+            items={crumbs.map((c) => ({
+              label: (
+                <button
+                  type="button"
+                  title={`Zoom to ${c.label}`}
+                  onClick={() => engine.current?.zoomTo(c.index)}
+                >
+                  {c.label}
+                </button>
+              ),
+              current: "location",
+            }))}
+          />
+        </GlassSurface>
       )}
-      <MapKey
-        level={route.level}
-        hideTests={getBool(route.filters, "hideTests", true)}
-        ranked={rankIndex.length > 0}
-        zoomed={zoomedIn}
-        onToggle={redrawNow}
-      />
       <AnimatePresence>{teamOn && <TeamLayerPanel key="team-panel" />}</AnimatePresence>
-      {!panelLegend && <Legend scene={scene} scheme={scheme} level={level} />}
-      {(error || busy || debug) && (
-        <div className="gc-status" aria-live="polite">
-          {error
-            ? `Layout failed: ${error}`
-            : busy
-              ? `Laying out ${nodes.length.toLocaleString("en-US")} nodes…`
-              : `${layout.strategy} · ${layout.ms} ms · ${level} zoom`}
-        </div>
-      )}
       {tooltip && (
         <div className="gc-tooltip" role="tooltip" style={{ left: tooltip.x + 14, top: tooltip.y + 14 }}>
           <strong>{tooltip.title}</strong>

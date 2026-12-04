@@ -14,7 +14,14 @@ Set `MOCK_PORT` if 4173 is taken. The mock's `scenario=large|hub|hub-thin|dups` 
 
 ## Layout
 
-Top bar (repo, short sha, view tabs, search, Cmd/Ctrl+K), left slot (filters, collapsible), center slot (canvas), right inspector (opens when `focus` is set), status bar.
+Full-bleed canvas edge-to-edge under floating Liquid Glass chrome:
+- **Left `SideNav`** (`240px` glass panel, collapsible to a `40px` top-left bar): brand, repo + short SHA, Scope row, vertical grouped view tabs (`1–9, 0` shortcuts), inline `Saved views` (plus Team views when a team cache is present), and `Index` totals footer.
+- **Top-right `CommandBar`** (`40px` glass bar): symbol search (`Cmd/Ctrl+K`), Refresh button + stale marker, and `Filters` toggle.
+- **Right floating sheets**: `FilterSheet` (closed by default on map views, auto-open on `review`, slides left of `Inspector` on viewports `>= 1400px` and auto-collapses on `< 1400px` when a node is selected) and `Inspector` (opens when `sel` is set).
+- **Bottom-left `ViewportBar`** (`40px` glass bar): `Graph | List` renderer switch, `Key` popover, live shown counts/status, and stale marker.
+- **Bottom-right `CameraBar`** (`40px` glass bar): view-specific actions (e.g., `Team` layer toggle, `Pause life`), zoom `-`/`+`, `Fit`, and `Re-layout`, registered by canvases via `src/canvasControls.tsx`.
+
+Non-panning views (`duplicates`, `list`, focus prompts) pad inside safe-area insets (`.center--padded`) so content clears all floating chrome. Both `prefers-reduced-motion: reduce` and `prefers-reduced-transparency: reduce` are honored.
 
 ## UI kit
 
@@ -25,7 +32,7 @@ The chrome is built from SmoothUI components (`src/components/smoothui/`, listed
 - `src/api.ts`: the only module that calls the server. Types for `GraphNode`, `GraphEdge`, `Meta`, `NodeDetail`, `SearchHit`.
 - `src/route.ts`: hash routes `#/<view>?focus=<id>&level=<level>&hops=<n>&sel=<id>&<filters>`. `focus`, `level` (`workspaces|dirs|files|symbols`) and `hops` (1-4) are sent to `/api/view/:id` as query params of the same name. `sel` is the node open in the inspector and never reaches the server. Every other key is a filter (`hideTests=false`, `workspaces=ws:a|ws:b`, `edgeKinds=calls|renders`); filters are sent as one `filters` param holding a JSON object, which the server's `parseOptions` reads. List values are `|` separated.
 - `src/views/`: the project-map and ego filter panels (the project map's lists workspaces by short name with their counts and holds the `Show declared dependencies` toggle), the ego "pick a function" prompt, and double-click ("go into") rules in `drill.ts`. Registered from `views/index.ts`.
-- `src/curation.ts`, `components/CurationActions.tsx`, `CurationPanel.tsx`, `SavedViews.tsx`, `NameDialog.tsx`: the curation controls (rename, hide, group in the inspector; the `Curation` section of the left panel; the top bar's `Saved view` switcher). The store holds the overlay (`state.overlay`) and `writeOverlay(write)` runs a write, loads the overlay again and reloads the open view. The route key `saved` is the saved view id. `mock/overlay.ts` keeps the overlay in memory for the mock server and the component tests.
+- `src/curation.ts`, `components/CurationActions.tsx`, `CurationPanel.tsx`, `SavedViews.tsx`, `NameDialog.tsx`: the curation controls (rename, hide, group in the inspector; the `Curation` section of the floating `FilterSheet`; `SideNav`'s inline `Saved views` section). The store holds the overlay (`state.overlay`) and `writeOverlay(write)` runs a write, loads the overlay again and reloads the open view. The route key `saved` is the saved view id. `mock/overlay.ts` keeps the overlay in memory for the mock server and the component tests.
 - `src/store.tsx`: React context + reducer. The hash is the source of truth for view, focus, depth and filters, so back/forward works.
 - `src/theme.ts`: fixed kind colors (light and dark). Written as `--kind-<name>` CSS variables; canvases import `kindColor(kind, scheme)`.
 - `mock/`: fixture graph and a small `node:http` server. Its responses mirror the real server's shapes (including `level`, `focus`, `hops` and filter handling for `project-map` and `ego`), so change it together with `server/api.ts` and `server/views/*`. Used by component tests and the smoke test; not shipped.

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type GraphEdge, type GraphNode, type ReviewData, type ReviewLayer } from "../../api.ts";
 import { buildScene } from "../../canvas/scene.ts";
+import { useRegisterCamera } from "../../canvasControls.tsx";
+import { GlassButton, GlassDivider } from "../../components/GlassSurface.tsx";
 import type { CanvasProps } from "../../slots.ts";
 import { useStore } from "../../store.tsx";
 import { currentScheme } from "../../theme.ts";
@@ -189,29 +191,8 @@ export default function SettlementCanvas({ focus, onSelect, onHover, data: viewD
   }, [ui.flyNonce]);
 
   const ready = land !== null;
-  return (
-    <div className="map3d" data-ready={ready ? "true" : "false"} data-style="settlements">
-      <div ref={host} className="map3d-host" data-testid="map3d-canvas" />
-      <div className="s3-controls">
-        <button
-          type="button"
-          className="s3-play"
-          data-testid="map3d-pause"
-          aria-pressed={!playing}
-          title={playing ? "Stop the traffic and other motion" : "Start the traffic and other motion"}
-          onClick={() => scene.current?.setPlaying(!playing)}
-        >
-          <span aria-hidden="true">{playing ? "❚❚" : "▶"}</span> {playing ? "Pause life" : "Play life"}
-        </button>
-      </div>
-      {tip && (
-        <div className="map3d-tip" style={{ left: tip.x + 14, top: tip.y + 14 }} role="status">
-          <strong>{tip.title}</strong>
-          {tip.lines.map((l) => (
-            <div key={l}>{l}</div>
-          ))}
-        </div>
-      )}
+  const legendNode = useMemo(
+    () => (
       <p className="map3d-key" data-testid="map3d-key">
         <span>
           <strong>Settlement</strong> = workspace (village → town → city → metropolis by functions)
@@ -233,6 +214,49 @@ export default function SettlementCanvas({ focus, onSelect, onHover, data: viewD
           </>
         )}
       </p>
+    ),
+    [hideTests],
+  );
+  const pauseControl = useMemo(
+    () => (
+      <>
+        <GlassButton
+          state={!playing ? "applied" : "default"}
+          data-testid="map3d-pause"
+          aria-pressed={!playing}
+          title={playing ? "Stop the traffic and other motion" : "Start the traffic and other motion"}
+          onClick={() => scene.current?.setPlaying(!playing)}
+        >
+          <span aria-hidden="true">{playing ? "❚❚" : "▶"}</span>
+          <span>{playing ? "Pause life" : "Play life"}</span>
+        </GlassButton>
+        <GlassDivider />
+      </>
+    ),
+    [playing],
+  );
+  const cameraActions = useMemo(
+    () => ({
+      fit: () => mapUi.resetCamera(),
+      fitLabel: "Reset camera",
+      extra: pauseControl,
+      legend: legendNode,
+    }),
+    [pauseControl, legendNode],
+  );
+  useRegisterCamera(cameraActions);
+
+  return (
+    <div className="map3d" data-ready={ready ? "true" : "false"} data-style="settlements">
+      <div ref={host} className="map3d-host" data-testid="map3d-canvas" />
+      {tip && (
+        <div className="map3d-tip" style={{ left: tip.x + 14, top: tip.y + 14 }} role="status">
+          <strong>{tip.title}</strong>
+          {tip.lines.map((l) => (
+            <div key={l}>{l}</div>
+          ))}
+        </div>
+      )}
       {error && <p className="empty map3d-empty">{error}</p>}
       {!error && !ready && <p className="empty map3d-empty">Founding the settlements…</p>}
     </div>

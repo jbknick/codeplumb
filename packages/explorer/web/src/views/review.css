@@ -100,15 +100,13 @@
   border-bottom: 4px solid transparent;
 }
 .rv-banner {
-  position: absolute;
-  top: 52px;
+  position: fixed;
+  top: var(--safe-top);
   left: 50%;
   transform: translateX(-50%);
-  z-index: 6;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
+  z-index: 18;
+  height: auto;
+  padding: 6px 14px;
   font-size: 12px;
 }
 .rv-mark-added {
@@ -166,14 +164,13 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--surface);
+  background: transparent;
 }
 .rv-caption {
-  margin: 0;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
-  font-size: 13px;
-  color: var(--muted);
+  margin: var(--safe-top) var(--safe-right) 0 var(--safe-left);
+  padding: 6px 12px;
+  font-size: 12.5px;
+  color: var(--ink-2);
 }
 .rv-svg {
   flex: 1;

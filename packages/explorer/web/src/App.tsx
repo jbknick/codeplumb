@@ -1,13 +1,16 @@
 import { Loading03Icon, RefreshIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "./api.ts";
+import { CanvasControlsProvider } from "./canvasControls.tsx";
+import { CameraBar } from "./components/CameraBar.tsx";
+import { CommandBar } from "./components/CommandBar.tsx";
+import { FilterSheet } from "./components/FilterSheet.tsx";
 import { Inspector } from "./components/Inspector.tsx";
-import { LeftPanel } from "./components/LeftPanel.tsx";
-import { StatusBar } from "./components/StatusBar.tsx";
+import { SideNav } from "./components/SideNav.tsx";
 import { TeamViewBar } from "./components/TeamViewBar.tsx";
-import { TopBar } from "./components/TopBar.tsx";
 import { Button } from "./components/ui/button.tsx";
+import { ViewportBar } from "./components/ViewportBar.tsx";
 import { useViewData } from "./hooks.ts";
 import { useRefresh } from "./refresh.ts";
 import { focusPromptOnError, getCanvas, getFocusPrompt } from "./slots.ts";
@@ -18,7 +21,7 @@ import "./views/index.ts";
 
 /** Rows one side of the ego view may have, from the room the canvas leaves (see canvas/bowtieLayout.ts): about 30px a row. */
 export function egoMaxRows(innerHeight: number): number {
-  const canvasHeight = innerHeight - 56 - 32; // top bar and status bar
+  const canvasHeight = innerHeight - 40 - 40; // floating 40px corner bars
   return Math.max(8, Math.min(24, Math.floor((canvasHeight - 96) / 30)));
 }
 
@@ -39,10 +42,20 @@ function useEgoMaxRows(): number {
   return egoMaxRows(h);
 }
 
+function isInputFocused(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return (
+    target.tagName === "INPUT" ||
+    target.tagName === "TEXTAREA" ||
+    target.tagName === "SELECT" ||
+    target.isContentEditable
+  );
+}
+
 export function App() {
   const store = useStore();
-  const { state, view, navigate, selectNode, toggleLeft, setHover, setView } = store;
-  const { route, meta, metaError, leftOpen } = state;
+  const { state, view, navigate, selectNode, setFiltersOpen, setHover, setView } = store;
+  const { route, metaError, sideNavOpen, filtersOpen } = state;
   const FocusPrompt = view ? getFocusPrompt(view) : null;
   const needsFocus = FocusPrompt !== null && !route.focus;
   const maxRows = useEgoMaxRows();
@@ -75,17 +88,30 @@ export function App() {
     return () => controller.abort();
   }, [generation]);
 
+  // Escape closes the Inspector first, else the Filters sheet (unless an input/select has focus).
+  // Kept in a ref so the window listener stays stably registered across selection/filter toggles and is never
+  // removed mid-dispatch when a canvas Escape handler triggers a synchronous React flush.
+  const escapeRef = useRef({ sel: route.sel, filtersOpen, selectNode, setFiltersOpen });
+  escapeRef.current = { sel: route.sel, filtersOpen, selectNode, setFiltersOpen };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && route.sel && !(e.target instanceof HTMLInputElement)) selectNode(null);
+      if (e.key !== "Escape" || isInputFocused(e.target)) return;
+      const cur = escapeRef.current;
+      if (cur.sel) {
+        e.preventDefault();
+        cur.selectNode(null);
+      } else if (cur.filtersOpen) {
+        e.preventDefault();
+        cur.setFiltersOpen(false);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [route.sel, selectNode]);
+  }, []);
 
   if (metaError) {
     return (
-      <div className="fatal" role="alert">
+      <div className="fatal glass glass--panel" role="alert">
         <h1>Cannot reach the CodePlumb server</h1>
         <p>{metaError}. Start it again with `codeplumb map`, or open the link from `codeplumb_open_view`.</p>
       </div>
@@ -100,10 +126,14 @@ export function App() {
   };
 
   let center: ReactNode;
-  if (needsFocus && FocusPrompt && view) center = <FocusPrompt viewId={view} />;
-  else if (error && FocusPrompt && view && route.focus && focusPromptOnError(view))
+  let padded = false;
+  if (needsFocus && FocusPrompt && view) {
+    center = <FocusPrompt viewId={view} />;
+    padded = true;
+  } else if (error && FocusPrompt && view && route.focus && focusPromptOnError(view)) {
     center = <FocusPrompt viewId={view} notice={`Cannot show ${route.focus}: ${error}`} />;
-  else if (error)
+    padded = true;
+  } else if (error) {
     center = (
       <div className="empty-state" role="alert">
         <h2>This view could not be loaded</h2>
@@ -116,7 +146,8 @@ export function App() {
         )}
       </div>
     );
-  else if (!data)
+    padded = true;
+  } else if (!data) {
     center = (
       <p className="empty inline-flex items-center gap-2 p-4 text-muted-foreground">
         <HugeiconsIcon
@@ -128,7 +159,12 @@ export function App() {
         Loading view…
       </p>
     );
-  else
+    padded = true;
+  } else {
+    padded =
+      data.layoutHint === "clusters" ||
+      data.layoutHint === "list" ||
+      (data.layoutHint === "review" && !data.review);
     center = (
       <Canvas
         nodes={nodes}
@@ -141,34 +177,45 @@ export function App() {
         onDrill={onDrill}
       />
     );
+  }
+
+  const appClasses = [
+    "app",
+    route.sel ? "has-inspector" : "",
+    sideNavOpen ? "" : "nav-collapsed",
+    filtersOpen ? "filters-open" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
-    <div className={`app ${route.sel ? "has-inspector" : ""} ${leftOpen ? "" : "left-collapsed"}`}>
-      <TopBar />
-      <LeftPanel
-        open={leftOpen}
-        onToggle={toggleLeft}
-        viewId={view}
-        nodes={nodes}
-        edges={edges}
-        data={needsFocus ? null : data}
-        filters={route.filters}
-        onFiltersChange={(filters) => navigate({ filters })}
-        route={route}
-        onRouteChange={navigate}
-      />
-      <main className="center">
+    <CanvasControlsProvider>
+      <div className={appClasses}>
+        <main className={padded ? "center center--padded" : "center"}>{center}</main>
+        <SideNav nodes={nodes} />
         <TeamViewBar />
-        {center}
-      </main>
-      {route.sel && <Inspector nodes={nodes} review={needsFocus ? null : (data?.review ?? null)} />}
-      <StatusBar
-        meta={meta}
-        shownNodes={nodes.length}
-        shownEdges={edges.length}
-        loading={loading && !needsFocus}
-        error={needsFocus ? null : error}
-      />
-    </div>
+        <CommandBar nodes={nodes} data={needsFocus ? null : data} />
+        <FilterSheet
+          open={filtersOpen}
+          onClose={() => setFiltersOpen(false)}
+          viewId={view}
+          nodes={nodes}
+          edges={edges}
+          data={needsFocus ? null : data}
+          filters={route.filters}
+          onFiltersChange={(f) => navigate({ filters: f })}
+          route={route}
+          onRouteChange={navigate}
+        />
+        {route.sel && <Inspector nodes={nodes} review={needsFocus ? null : (data?.review ?? null)} />}
+        <ViewportBar
+          shownNodes={nodes.length}
+          shownEdges={edges.length}
+          loading={loading && !needsFocus}
+          error={needsFocus ? null : error}
+        />
+        <CameraBar />
+      </div>
+    </CanvasControlsProvider>
   );
 }

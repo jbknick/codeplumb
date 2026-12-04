@@ -3,6 +3,7 @@ import { api, type GraphEdge, type GraphNode } from "../../api.ts";
 import { runLayout } from "../../canvas/layoutClient.ts";
 import { buildScene, layoutInputFor, type Scene } from "../../canvas/scene.ts";
 import type { MapGeometry } from "../../canvas/types.ts";
+import { useRegisterCamera } from "../../canvasControls.tsx";
 import { useRankView } from "../../rankedFiles/store.ts";
 import { useRanked } from "../../rankedFiles/useRanked.ts";
 import type { CanvasProps } from "../../slots.ts";
@@ -179,17 +180,8 @@ export default function CityCanvas({ focus, onSelect, onHover }: CanvasProps) {
   }, [ui.flyNonce]);
 
   const ready = laid !== null && laid.level === level && city !== null;
-  return (
-    <div className="map3d" data-ready={ready ? "true" : "false"} data-style="city" data-level={level}>
-      <div ref={host} className="map3d-host" data-testid="map3d-canvas" />
-      {tip && (
-        <div className="map3d-tip" style={{ left: tip.x + 14, top: tip.y + 14 }} role="status">
-          <strong>{tip.title}</strong>
-          {tip.lines.map((l) => (
-            <div key={l}>{l}</div>
-          ))}
-        </div>
-      )}
+  const legendNode = useMemo(
+    () => (
       <p className="map3d-key" data-testid="map3d-key">
         <span>
           <strong>District</strong> = workspace (area = functions)
@@ -206,7 +198,7 @@ export default function CityCanvas({ focus, onSelect, onHover }: CanvasProps) {
           <>
             {" · "}
             <span>
-              <strong>Flags</strong> = largest files, listed on the left
+              <strong>Flags</strong> = largest files, listed in Filters
             </span>
           </>
         )}
@@ -217,6 +209,30 @@ export default function CityCanvas({ focus, onSelect, onHover }: CanvasProps) {
           </>
         )}
       </p>
+    ),
+    [level, ranked.files.length, hideTests],
+  );
+  const cameraActions = useMemo(
+    () => ({
+      fit: () => mapUi.resetCamera(),
+      fitLabel: "Reset camera",
+      legend: legendNode,
+    }),
+    [legendNode],
+  );
+  useRegisterCamera(cameraActions);
+
+  return (
+    <div className="map3d" data-ready={ready ? "true" : "false"} data-style="city" data-level={level}>
+      <div ref={host} className="map3d-host" data-testid="map3d-canvas" />
+      {tip && (
+        <div className="map3d-tip" style={{ left: tip.x + 14, top: tip.y + 14 }} role="status">
+          <strong>{tip.title}</strong>
+          {tip.lines.map((l) => (
+            <div key={l}>{l}</div>
+          ))}
+        </div>
+      )}
       {error && <p className="empty map3d-empty">{error}</p>}
       {!error && !ready && <p className="empty map3d-empty">Laying out the city…</p>}
     </div>

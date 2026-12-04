@@ -146,42 +146,32 @@ async function probe2d(page: Page): Promise<ReviewProbe> {
   ) as ReviewProbe;
 }
 
-/** The left panel's rows and the legend stay inside their boxes. */
+/** The floating chrome, review panel rows, and ring labels stay inside their bounds. */
 async function expectTidy(page: Page) {
   const out = await page.evaluate(() => {
     const bad: string[] = [];
-    for (const el of document.querySelectorAll(".topbar .tab-strip, .topbar .search, .topbar .repo-name")) {
+    for (const sel of [
+      "[data-testid=side-nav]",
+      "[data-testid=command-bar]",
+      "[data-testid=viewport-bar]",
+      "[data-testid=camera-bar]",
+    ]) {
+      const el = document.querySelector(sel);
+      if (!el) continue;
       const r = el.getBoundingClientRect();
-      if (r.right > window.innerWidth + 1) bad.push(`top bar item runs off the edge: ${el.className}`);
-    }
-    // The tabs scroll sideways inside their strip (#48: a dozen views). Every tab is visible, or the strip shows a
-    // scroll button on the side it is hidden; the open view's tab is always fully visible.
-    const nav = document.querySelector(".topbar .tab-strip > nav")?.getBoundingClientRect();
-    const hasLeft = document.querySelector(".tab-scroll.left") !== null;
-    const hasRight = document.querySelector(".tab-scroll.right") !== null;
-    for (const tab of document.querySelectorAll(".topbar .tab")) {
-      const r = tab.getBoundingClientRect();
-      if (!nav) break;
-      const hiddenLeft = r.left < nav.left - 1;
-      const hiddenRight = r.right > nav.right + 1;
-      if (tab.getAttribute("aria-selected") === "true" && (hiddenLeft || hiddenRight))
-        bad.push(`the open view's tab is out of sight: ${tab.textContent}`);
-      if ((hiddenLeft && !hasLeft) || (hiddenRight && !hasRight))
-        bad.push(`a tab is hidden with no way to reach it: ${tab.textContent}`);
+      if (r.right > window.innerWidth + 1 || r.left < -1) bad.push(`chrome runs off horizontal edge: ${sel}`);
+      if (r.bottom > window.innerHeight + 1 || r.top < -1) bad.push(`chrome runs off vertical edge: ${sel}`);
     }
     const canvas = document.querySelector("[data-testid=review-canvas]")?.getBoundingClientRect();
-    const legend = document.querySelector(".rv-legend")?.getBoundingClientRect();
-    if (canvas && legend && (legend.right > canvas.right + 1 || legend.bottom > canvas.bottom + 1))
-      bad.push("legend leaves the canvas");
     for (const t of document.querySelectorAll(".rv-ring-label")) {
       const r = t.getBoundingClientRect();
       if (canvas && (r.left < canvas.left - 1 || r.right > canvas.right + 1))
         bad.push(`ring label leaves the canvas: ${t.textContent}`);
     }
-    const left = document.querySelector("aside.left")?.getBoundingClientRect();
+    const panel = document.querySelector("#filters-sheet")?.getBoundingClientRect();
     for (const row of document.querySelectorAll(".rv-item")) {
       const r = row.getBoundingClientRect();
-      if (left && r.right > left.right + 1) bad.push(`row leaves the panel: ${row.textContent}`);
+      if (panel && r.right > panel.right + 1) bad.push(`row leaves the panel: ${row.textContent}`);
     }
     return bad;
   });
@@ -210,7 +200,9 @@ test("2D map: Button's file colored by its change, caller files tinted, file-to-
   for (const l of drawn?.links ?? [])
     if (!l.soft) expect([BUTTON_FILE, "file:pnpm-turbo:packages/utils/src/slug.ts"]).toContain(l.dst);
 
+  await page.getByTestId("key-toggle").click();
   await expect(page.getByRole("complementary", { name: "Review legend" })).toContainText("Signature changed");
+  await page.getByTestId("key-toggle").click();
   const risk = page.getByRole("region", { name: "Risk" });
   await expect(risk.getByText("Medium risk")).toBeVisible();
   await expect(risk.getByText("+30 signature changed on an exported symbol")).toBeVisible();
@@ -248,9 +240,11 @@ test("secondary chain (#173): nothing selected, hop-2 consumers tinted with dash
   await expect(page.getByTestId("review-totals")).toHaveText(
     /^Directly affected 2 · Potentially affected [3-9]$/,
   );
+  await page.getByTestId("key-toggle").click();
   const legend = page.getByRole("complementary", { name: "Review legend" });
   await expect(legend).toContainText("Potentially affected");
   await expect(legend).toContainText("Dashed: one step nearer");
+  await page.getByTestId("key-toggle").click();
 
   // Hover: the name, the hop and the path to the change.
   const r = p.reviewRects.find((x) => x.id === POST_ROUTE) as { x: number; y: number; w: number; h: number };

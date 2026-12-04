@@ -91,7 +91,14 @@ test.afterAll(() => {
 const sel = (p: string) => `#/project-map?level=files&sel=${encodeURIComponent(fileIds[p] as string)}`;
 const inspector = (page: Page) => page.getByRole("complementary", { name: "Inspector" });
 const curation = (page: Page) => page.getByRole("region", { name: "Curation" });
-const savedView = (page: Page) => page.getByRole("combobox", { name: "Saved view" });
+const savedSection = (page: Page) => page.getByTestId("saved-views");
+
+async function openFilters(page: Page) {
+  if ((await page.getByRole("complementary", { name: "Filters" }).count()) === 0) {
+    await page.getByTestId("filters-toggle").click();
+  }
+  await expect(page.getByRole("complementary", { name: "Filters" })).toBeVisible();
+}
 
 /** The paths of the files in the project map's files level, as the server sends them now. */
 async function viewPaths(page: Page): Promise<string[]> {
@@ -104,17 +111,17 @@ async function viewPaths(page: Page): Promise<string[]> {
 
 async function open(page: Page, hash: string) {
   await page.goto(`${base}${hash}`);
-  await expect(page.getByRole("combobox", { name: "Saved view" })).toBeVisible({ timeout: 30_000 });
+  await expect(savedSection(page)).toBeVisible({ timeout: 30_000 });
 }
 
-/** The top bar, the left panel and the inspector must fit: nothing wider than the window, no control off screen. */
+/** The floating bars, SideNav, Filters sheet, and Inspector must fit inside the viewport with zero horizontal scroll. */
 async function expectFits(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow, "page scrolls sideways").toBeLessThanOrEqual(0);
-  for (const name of ["Saved view", "Refresh"]) {
-    const box = await page.getByRole(name === "Refresh" ? "button" : "combobox", { name }).boundingBox();
-    expect(box, name).not.toBeNull();
-    expect((box?.x ?? 0) + (box?.width ?? 0), `${name} inside the window`).toBeLessThanOrEqual(
+  for (const id of ["side-nav", "command-bar", "viewport-bar"]) {
+    const box = await page.getByTestId(id).boundingBox();
+    expect(box, id).not.toBeNull();
+    expect((box?.x ?? 0) + (box?.width ?? 0), `${id} inside the window`).toBeLessThanOrEqual(
       (page.viewportSize()?.width ?? 0) + 0.5,
     );
   }
@@ -132,6 +139,7 @@ test("rename, hide, group, save a view, reload, switch and reset", async ({ page
 
   // 1. Rename
   await open(page, sel(WEB_SLUG));
+  await openFilters(page);
   await inspector(page).getByRole("button", { name: "Rename", exact: true }).click();
   const label = inspector(page).getByRole("textbox", { name: "Label" });
   await label.fill("Web slug helper");
@@ -144,6 +152,7 @@ test("rename, hide, group, save a view, reload, switch and reset", async ({ page
   // 2. Hide
   await page.goto(`${base}${sel(INTERNAL)}`);
   await expect(inspector(page).getByRole("button", { name: "Hide", exact: true })).toBeVisible();
+  await openFilters(page);
   expect(await viewPaths(page)).toContain(INTERNAL);
   await inspector(page).getByRole("button", { name: "Hide", exact: true }).click();
   await expect(curation(page).getByRole("button", { name: "Show again" })).toBeVisible();
@@ -162,33 +171,37 @@ test("rename, hide, group, save a view, reload, switch and reset", async ({ page
   await page.goto(`${base}${sel(TIME)}`);
   await expect(inspector(page).getByRole("combobox", { name: "Group" })).toBeVisible();
   await inspector(page).getByRole("combobox", { name: "Group" }).selectOption({ label: "Dates" });
+  await openFilters(page);
   const groups = curation(page).getByRole("list", { name: "Groups" });
   await expect(groups.getByText("Dates", { exact: true })).toBeVisible();
   await expect(groups.getByText("2 members")).toBeVisible();
 
   // 4. Save view
-  await savedView(page).selectOption({ label: "Save view…" });
+  await savedSection(page).getByRole("button", { name: "Save view" }).click();
   const save = page.getByRole("dialog", { name: "Save view" });
   await shoot(page, "overlay-save-view-light");
   await save.getByRole("textbox", { name: "Name" }).fill("Curated");
   await save.getByRole("button", { name: "Save", exact: true }).click();
   await expect(save).toBeHidden();
-  await expect(savedView(page).locator("option", { hasText: "Curated" })).toHaveCount(1);
+  await expect(savedSection(page).getByRole("button", { name: /^Curated/ })).toHaveCount(1);
 
   // 5. Reload
   await page.reload();
-  await expect(savedView(page)).toBeVisible({ timeout: 30_000 });
+  await expect(savedSection(page)).toBeVisible({ timeout: 30_000 });
+  await openFilters(page);
 
   // 6. All four are still there
   await expect(curation(page).getByText("Web slug helper")).toBeVisible();
   expect(await viewPaths(page)).not.toContain(INTERNAL);
   await expect(groups.getByText("Dates", { exact: true })).toBeVisible();
   await expect(groups.getByText("2 members")).toBeVisible();
-  await expect(savedView(page).locator("option", { hasText: "Curated" })).toHaveCount(1);
+  await expect(savedSection(page).getByRole("button", { name: /^Curated/ })).toHaveCount(1);
   await page.evaluate(() => {
     window.location.hash = "#/project-map?level=files";
   });
-  await savedView(page).selectOption({ label: "Curated" });
+  await savedSection(page)
+    .getByRole("button", { name: /^Curated/ })
+    .click();
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("#/project-map?saved=curated");
 
   // Screenshots of the new and changed controls, light and dark, at 1440 and 1024 px.
@@ -196,6 +209,7 @@ test("rename, hide, group, save a view, reload, switch and reset", async ({ page
   await expect(inspector(page).getByText(/Original name/)).toBeVisible();
   for (const width of [1440, 1024]) {
     await page.setViewportSize({ width, height: 900 });
+    await openFilters(page);
     for (const scheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       await expectFits(page);
@@ -215,22 +229,23 @@ test("rename, hide, group, save a view, reload, switch and reset", async ({ page
   await inspector(page).getByRole("combobox", { name: "Group" }).selectOption({ label: "New group…" });
   await shoot(page, "overlay-new-group-dark");
   await page.getByRole("dialog", { name: "New group" }).getByRole("button", { name: "Cancel" }).click();
-  await savedView(page).selectOption({ label: "Save view…" });
+  await savedSection(page).getByRole("button", { name: "Save view" }).click();
   await shoot(page, "overlay-save-view-dark");
   await page.getByRole("dialog", { name: "Save view" }).getByRole("button", { name: "Cancel" }).click();
-  await savedView(page).selectOption({ label: "Reset curation…" });
+  await savedSection(page).getByRole("button", { name: "Reset curation…" }).click();
   await shoot(page, "overlay-reset-dark");
   await page.getByRole("dialog", { name: "Reset curation" }).getByRole("button", { name: "Cancel" }).click();
   await page.emulateMedia({ colorScheme: "light" });
 
   // 7. Reset
-  await savedView(page).selectOption({ label: "Reset curation…" });
+  await openFilters(page);
+  await savedSection(page).getByRole("button", { name: "Reset curation…" }).click();
   await shoot(page, "overlay-reset-light");
   await page
     .getByRole("dialog", { name: "Reset curation" })
     .getByRole("button", { name: "Reset", exact: true })
     .click();
   await expect(curation(page).getByText(/Nothing renamed, hidden or grouped/)).toBeVisible();
-  await expect(savedView(page).locator("option", { hasText: "Curated" })).toHaveCount(0);
+  await expect(savedSection(page).getByRole("button", { name: /^Curated/ })).toHaveCount(0);
   expect(await viewPaths(page)).toContain(INTERNAL);
 });

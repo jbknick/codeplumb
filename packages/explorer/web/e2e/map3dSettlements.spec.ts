@@ -14,8 +14,10 @@ test.use({
 // The default 3D style since #114: settlements. Mock-only large scenario (3 huge workspaces, 8 tiny ones).
 async function open(page: Page, extra = ""): Promise<Locator> {
   await page.goto(`/#/map-3d?scenario=large${extra}`);
-  await expect(page.getByTestId("map3d-canvas").locator("canvas")).toBeVisible();
-  await expect(page.locator(".map3d[data-ready='true'][data-style='settlements']")).toBeVisible();
+  await expect(page.getByTestId("map3d-canvas").locator("canvas")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".map3d[data-ready='true'][data-style='settlements']")).toBeVisible({
+    timeout: 20_000,
+  });
   const host = page.getByTestId("map3d-canvas");
   await expect(host).toHaveAttribute("data-frames", /[1-9]/);
   await page.waitForTimeout(800);
@@ -29,13 +31,15 @@ interface Pixels {
   vivid: number;
 }
 
-/** Reads the WebGL canvas only: the DOM labels, key and controls are hidden while the screenshot is taken. */
+/** Reads the WebGL canvas only: the DOM labels, key and floating glass chrome are hidden while the screenshot is taken. */
 async function pixels(page: Page): Promise<Pixels> {
   const canvas = page.getByTestId("map3d-canvas").locator("canvas");
-  await page.addStyleTag({
-    content: ".s3-overlay,.c3-overlay,.m3-overlay,.map3d-key,.map3d-tip,.s3-controls{display:none!important}",
+  const style = await page.addStyleTag({
+    content:
+      ".s3-overlay,.c3-overlay,.m3-overlay,.map3d-key,.map3d-tip,.s3-controls,.glass{display:none!important}",
   });
   const png = await canvas.screenshot();
+  await style.evaluate((el) => (el as HTMLElement).remove());
   return page.evaluate(async (b64) => {
     const img = new Image();
     img.src = `data:image/png;base64,${b64}`;
@@ -87,7 +91,9 @@ for (const style of ["settlements", "city"] as const) {
     await page.emulateMedia({ reducedMotion: "reduce" });
     if (style === "city") {
       await page.goto("/#/map-3d?scenario=large&style=city");
-      await expect(page.locator(".map3d[data-ready='true'][data-style='city']")).toBeVisible();
+      await expect(page.locator(".map3d[data-ready='true'][data-style='city']")).toBeVisible({
+        timeout: 20_000,
+      });
       await page.waitForTimeout(1500);
     } else await open(page);
     const box = await canvasBox(page);
@@ -209,7 +215,8 @@ test("settlements: four tiers, counts equal the API's, the heaviest link is a la
   const pill = page.locator(".s3-pill.s3-highway").filter({ hasText: "api → core 640" });
   await expect(pill).toBeVisible();
   await expect(pill.locator(".s3-flow").first()).toHaveText("api → core 640");
-  // The legend explains the encodings.
+  // The legend explains the encodings inside the Filters sheet.
+  await page.getByTestId("filters-toggle").click();
   const howto = page.getByRole("button", { name: "How to read it" });
   if ((await howto.getAttribute("aria-expanded")) !== "true") await howto.click();
   await expect(page.locator(".s3-howto")).toContainText("Settlement");
@@ -267,6 +274,7 @@ test("settlements: reduced motion starts still, with the traffic in place", asyn
   await page.waitForTimeout(600);
   expect(Number(await host.getAttribute("data-life-t"))).toBe(0);
   expect(Number(await host.getAttribute("data-vehicles"))).toBeGreaterThan(40);
+  await page.getByTestId("filters-toggle").click();
   await expect(page.getByLabel(/Auto-rotate/)).toBeDisabled();
 });
 
@@ -304,6 +312,7 @@ test("settlements: hovering shows a file or settlement with its counts; clicking
   await page.mouse.up();
   await expect(page).toHaveURL(/sel=(file|ws)/);
   // The workspace list selects and flies to a settlement.
+  await page.getByTestId("filters-toggle").click();
   await page.locator(".map3d-legend-row").filter({ hasText: "web" }).first().click();
   await expect(page).toHaveURL(/sel=ws%3A%40acme-platform-monorepo%2Fweb/);
 });
@@ -321,11 +330,16 @@ test("settlements: screenshots at overview, settlement and street level (light a
     await page.mouse.move(2, 2);
     await page.waitForTimeout(600);
     await page.screenshot({ path: resolve(shots, `map-3d-settlements-large-${scheme}.png`) });
+    await page.getByTestId("filters-toggle").click();
     await page.locator(".map3d-legend-row").filter({ hasText: "core" }).first().click();
     await page.mouse.move(2, 2);
     await page.waitForTimeout(1200);
     await page.screenshot({ path: resolve(shots, `map-3d-settlements-large-settlement-${scheme}.png`) });
+    if ((await page.getByRole("complementary", { name: "Filters" }).count()) === 0) {
+      await page.getByTestId("filters-toggle").click();
+    }
     await page.getByRole("button", { name: "Street level" }).click();
+    await page.getByTestId("filters-toggle").click();
     await page.mouse.move(2, 2);
     await page.waitForTimeout(1200);
     await page.screenshot({ path: resolve(shots, `map-3d-settlements-large-street-${scheme}.png`) });

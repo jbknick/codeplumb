@@ -1,6 +1,8 @@
 import "./review.css";
+import { useMemo } from "react";
 import { CanvasHost } from "../canvas/CanvasHost.tsx";
 import { Canvas3D } from "../canvas3d/index.tsx";
+import { useRegisterOverlayLegend } from "../canvasControls.tsx";
 import type { CanvasProps } from "../slots.ts";
 import { type LegendMode, ReviewLegend } from "./ReviewLegend.tsx";
 import { ReviewRings } from "./ReviewRings.tsx";
@@ -14,19 +16,22 @@ export { ReviewLegend };
  */
 export function ReviewCanvas(props: CanvasProps) {
   const review = props.data?.review ?? null;
+  const rings = review?.mode === "rings";
+  const mode: LegendMode | null = review ? (rings ? "rings" : review.map) : null;
+  const legendNode = useMemo(() => (mode ? <ReviewLegend mode={mode} /> : null), [mode]);
+  useRegisterOverlayLegend(legendNode);
+
   if (!review) {
     return (
       <div className="empty-state" data-testid="review-canvas">
         <h2>Pick a change to review</h2>
         <p>
-          Enter a range such as <code>main...HEAD</code> in the left panel, or run{" "}
+          Enter a range such as <code>main...HEAD</code> in the Filters sheet, or run{" "}
           <code>codeplumb review main...HEAD --open</code> or <code>/codeplumb:review</code> in Claude Code.
         </p>
       </div>
     );
   }
-  const rings = review.mode === "rings";
-  const mode: LegendMode = rings ? "rings" : review.map;
   return (
     <div
       className="rv-canvas"
@@ -43,15 +48,14 @@ export function ReviewCanvas(props: CanvasProps) {
         <CanvasHost {...props} layoutHint="nested-elk" />
       )}
       {review.changes.length === 0 && review.files.length === 0 ? (
-        <p className="rv-banner" role="status">
+        <p className="glass glass--bar rv-banner" role="status">
           This range changes no indexable TypeScript file.
         </p>
       ) : review.changes.length === 0 ? (
-        <p className="rv-banner" role="status">
+        <p className="glass glass--bar rv-banner" role="status">
           The changed files hold no changed functions, types or constants.
         </p>
       ) : null}
-      <ReviewLegend mode={mode} />
     </div>
   );
 }

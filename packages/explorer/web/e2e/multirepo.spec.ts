@@ -124,6 +124,7 @@ test("the project map groups the workspaces by repo and draws the dependency bet
   await expect(page.getByTestId("graph-canvas").locator(".gc-sigma[data-ready=true]")).toBeVisible({
     timeout: 30_000,
   });
+  await page.getByTestId("filters-toggle").click();
   const levels = page.getByRole("radiogroup", { name: "Detail level" });
 
   // Repos level: two boxes, one edge between them.

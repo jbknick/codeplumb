@@ -248,7 +248,7 @@ export function MapPanel({
                 {level === "files" && (
                   <>
                     <strong>Building</strong> = file, height = functions. <strong>Flags</strong> = largest
-                    files, listed on the left.
+                    files, listed in Filters.
                   </>
                 )}
               </span>
@@ -286,7 +286,7 @@ export function MapPanel({
                 {level === "files" && (
                   <>
                     <strong>Ring</strong> = folder; <strong>dot</strong> = file (size = functions).{" "}
-                    <strong>Numbers</strong> = largest files, listed on the left.
+                    <strong>Numbers</strong> = largest files, listed in Filters.
                   </>
                 )}
               </span>

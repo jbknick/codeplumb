@@ -4,7 +4,11 @@ CodePlumb indexes your repository into a graph of workspaces, files, functions a
 
 It works with Claude Code, Antigravity, Grok Build, Gemini CLI, Codex CLI, Cursor, Windsurf, GitHub Copilot and OpenCode. It reads TypeScript, Go, Java, Python, C#, Rust and Clojure.
 
-![The project map: boxes are workspaces, arrows are imports between them](docs/readme/project-map-workspaces.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/project-map-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/readme/project-map-workspaces.png" />
+  <img alt="The project map: boxes are workspaces, arrows are imports between them" src="docs/readme/project-map-workspaces.png" />
+</picture>
 
 CodePlumb is in early development.
 
@@ -210,12 +214,23 @@ The MCP server gives the agent tools to search, browse, trace a page to its data
 
 Run `/codeplumb:map`, or `codeplumb map` in a terminal. It serves on `127.0.0.1` with a per-run token.
 
-|                                                                                                                             |                                                                                                         |
-| --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| ![Project map](docs/readme/project-map-folders.png) **Project map.** Workspaces, folders and files sized by function count. | ![Caller graph](docs/readme/caller-graph.png) **Caller graph.** Who calls a function and what it calls. |
-| ![Duplicates](docs/readme/duplicates.png) **Duplicates.** Copied functions, biggest first, with the copy to keep.           | ![Review](docs/readme/fixture-review.png) **Review.** What a branch changed and what uses it.           |
+|                                                                                                                                      |                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ![Project map](docs/readme/project-map-folders.png) **Project map.** Workspaces, folders and files sized by function count.          | ![Caller graph](docs/readme/caller-graph.png) **Caller graph.** Who calls a function and what it calls.                                                                                                                                                            |
+| ![Duplicates](docs/readme/duplicates.png) **Duplicates.** Copied functions, biggest first, with the copy to keep.                    | ![Review](docs/readme/fixture-review.png) **Review.** What a branch changed and what uses it.                                                                                                                                                                      |
+| ![Feature path](docs/readme/feature-path.png) **Feature path.** Trace a page through its client hooks, endpoints, services and data. | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/settlements-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/readme/settlements.png" /><img alt="3D map" src="docs/readme/settlements.png" /></picture> **3D map.** Workspaces as settlements joined by import roads. |
 
-There are also views that follow a feature from page to API to database table (TanStack Router, oRPC, Hono, Drizzle, or any stack described by a [recipe](docs/SPEC.md)), a team layer, and a 3D map that's there for fun. You can rename, hide and group nodes and save views.
+There are also views for endpoints, page-to-API, API-to-tables and table usage (TanStack Router, oRPC, Hono, Drizzle, or any stack described by a [recipe](docs/SPEC.md)), plus a team layer. You can rename, hide and group nodes and save views.
+
+<details>
+<summary><b>More screenshots</b> (dark mode, zoomed files, team layer, animated tour)</summary>
+
+|                                                                                                                       |                                                                                                                               |
+| --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| ![Project map in dark mode](docs/readme/project-map-dark.png) **Dark mode.** Follows your system color scheme.        | ![Zoomed project map](docs/readme/project-map-files-zoomed.png) **Zoomed files.** Drill into any workspace, folder or file.   |
+| ![Team layer](docs/readme/team-layer.png) **Team layer.** Open pull requests, branches, sessions and collision paths. | ![Explorer tour](docs/readme/explorer-tour.gif) **Tour.** Switching detail levels, zooming in and orbiting the 3D settlement. |
+
+</details>
 
 ## Command line
 

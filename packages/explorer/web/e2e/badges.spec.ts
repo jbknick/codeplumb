@@ -98,12 +98,14 @@ test("project map draws M2 badges on function tiles, with a legend and tooltips"
   expect(badgesById.get("sym:pnpm-turbo:packages/utils/src/slug.ts#slugify")).toEqual(["dup", "undescribed"]);
   expect(badgesById.get("sym:pnpm-turbo:packages/utils/src/date.ts#formatRelativeDate")).toContain("dup");
   expect(badgesById.get("sym:pnpm-turbo:packages/utils/src/time.ts#parseTimestamp")).toContain("dup");
+  await page.getByTestId("key-toggle").click();
   const key = page.getByTestId("badge-key");
   await expect(key).toBeVisible();
   await expect(key.getByText("duplicate")).toBeVisible();
   await expect(key.getByText("undescribed")).toBeVisible();
   await expect(key.getByText("misleading name")).toBeVisible();
   await expect(key.locator("li", { hasText: "undescribed" })).toHaveAttribute("title", /No description yet/);
+  await page.getByTestId("key-toggle").click();
   await page.mouse.move(2, 2);
   await page.screenshot({ path: join(shots, "badges-project-map-fixture.png") });
 });
@@ -126,7 +128,9 @@ test("ego view draws badges on the focus card and on caller rows", async ({ page
   await expect(canvas.locator("canvas[data-ready=true]")).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(600);
   expect((await probeOf(canvas)).rects.find((r) => r.id === tsId)?.badges).toEqual(["dup", "undescribed"]);
+  await page.getByTestId("key-toggle").click();
   await expect(page.getByTestId("badge-key")).toBeVisible();
+  await page.getByTestId("key-toggle").click();
 
   // formatRelativeDate is used by PostPage: an undescribed caller, not a duplicate.
   const dateId = "sym:pnpm-turbo:packages/utils/src/date.ts#formatRelativeDate";

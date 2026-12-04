@@ -515,8 +515,8 @@ export function DuplicatesCanvas({ data }: CanvasProps) {
         <div className="dup-empty">
           <h2>No duplicates found</h2>
           <p>
-            Nothing here looks like a copy of something else. If you expected results, check the filters on
-            the left: tests are hidden by default, and each tier can be switched off.
+            Nothing here looks like a copy of something else. If you expected results, check Filters: tests
+            are hidden by default, and each tier can be switched off.
           </p>
           {banner && <p className="muted">Only identical and nearly identical code was checked.</p>}
         </div>

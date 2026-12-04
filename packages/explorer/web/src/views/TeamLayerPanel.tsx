@@ -317,7 +317,7 @@ export function TeamLayerPanel() {
       <motion.aside
         ref={panel}
         tabIndex={-1}
-        className="team-panel"
+        className="glass glass--panel team-panel"
         aria-label="Team layer panel"
         data-testid="team-panel"
         initial={calm ? { opacity: 0 } : SLID_OUT}

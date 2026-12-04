@@ -11,8 +11,29 @@ export function keyLines(level: string | null, hideTests: boolean, ranked = fals
   if (level !== "workspaces") second.push("Tiles = folders / files (area = functions)");
   if (hideTests) second.push("Tests hidden");
   lines.push(second.join(" · "));
-  if (ranked) lines.push("Numbers = largest files, listed on the left");
+  if (ranked) lines.push("Numbers = largest files, listed in Filters");
   return lines;
+}
+
+/** Reusable body of the project map key (used inside the ViewportBar Key popover and standalone MapKey). */
+export function MapKeyBody({
+  level,
+  hideTests,
+  ranked = false,
+}: {
+  level: string | null;
+  hideTests: boolean;
+  ranked?: boolean;
+}) {
+  const lines = keyLines(level, hideTests, ranked);
+  return (
+    <div className="gc-key-body" data-testid="map-key">
+      {lines.map((l) => (
+        <div key={l}>{l}</div>
+      ))}
+      {level === "symbols" && <BadgeKey />}
+    </div>
+  );
 }
 
 /**
@@ -43,7 +64,6 @@ export function MapKey({
   // The canvas redraws after every change of the key's size.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `open` is the trigger
   useEffect(() => onToggle?.(), [open, onToggle]);
-  const lines = keyLines(level, hideTests, ranked);
   return (
     <div className="gc-key" data-testid="map-key" data-open={open}>
       <button
@@ -55,14 +75,7 @@ export function MapKey({
       >
         Key {open ? "▾" : "▸"}
       </button>
-      {open && (
-        <div className="gc-key-body">
-          {lines.map((l) => (
-            <div key={l}>{l}</div>
-          ))}
-          {level === "symbols" && <BadgeKey />}
-        </div>
-      )}
+      {open && <MapKeyBody level={level} hideTests={hideTests} ranked={ranked} />}
     </div>
   );
 }

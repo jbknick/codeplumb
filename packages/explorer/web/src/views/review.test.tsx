@@ -292,7 +292,8 @@ describe("review view", () => {
     const tip = within(canvas).getByRole("tooltip");
     expect(tip.textContent).toContain("apps/web/src/components/PostList.tsx");
     expect(tip.textContent).toContain("calls the changed code directly");
-    expect(within(canvas).getByRole("complementary", { name: "Review legend" }).textContent).toContain(
+    fireEvent.click(screen.getByTestId("key-toggle"));
+    expect(screen.getByRole("complementary", { name: "Review legend" }).textContent).toContain(
       "Caller (fainter = farther)",
     );
   });
@@ -308,7 +309,8 @@ describe("review view", () => {
     renderApp("#/review?range=main...feature");
     const canvas = await screen.findByTestId("review-canvas");
     await waitFor(() => expect(canvas.getAttribute("data-map")).toBe("2d"));
-    const legend = within(canvas).getByRole("complementary", { name: "Review legend" });
+    fireEvent.click(screen.getByTestId("key-toggle"));
+    const legend = screen.getByRole("complementary", { name: "Review legend" });
     expect(within(legend).getByText("Signature changed")).toBeTruthy();
     expect(within(legend).getByText("Directly affected")).toBeTruthy();
     expect(within(legend).getByText("Potentially affected")).toBeTruthy();

@@ -19,7 +19,8 @@ export interface State {
   route: Route;
   meta: Meta | null;
   metaError: string | null;
-  leftOpen: boolean;
+  sideNavOpen: boolean;
+  filtersOpen: boolean;
   hoverId: string | null;
   /** Last search hit the user picked; gives the inspector a path:line before /api/node answers. */
   pickedHit: SearchHit | null;
@@ -29,7 +30,9 @@ type Action =
   | { type: "route"; route: Route }
   | { type: "meta"; meta: Meta }
   | { type: "metaError"; message: string }
-  | { type: "toggleLeft" }
+  | { type: "toggleSideNav" }
+  | { type: "toggleFilters" }
+  | { type: "setFiltersOpen"; open: boolean }
   | { type: "hover"; id: string | null }
   | { type: "pick"; hit: SearchHit | null };
 
@@ -41,12 +44,16 @@ export function reducer(state: State, action: Action): State {
       return { ...state, meta: action.meta, metaError: null };
     case "metaError":
       return { ...state, metaError: action.message };
-    case "toggleLeft":
-      return { ...state, leftOpen: !state.leftOpen };
+    case "toggleSideNav":
+      return { ...state, sideNavOpen: !state.sideNavOpen };
+    case "toggleFilters":
+      return { ...state, filtersOpen: !state.filtersOpen };
+    case "setFiltersOpen":
+      return state.filtersOpen === action.open ? state : { ...state, filtersOpen: action.open };
     case "hover":
-      return { ...state, hoverId: action.id };
+      return state.hoverId === action.id ? state : { ...state, hoverId: action.id };
     case "pick":
-      return { ...state, pickedHit: action.hit };
+      return state.pickedHit === action.hit ? state : { ...state, pickedHit: action.hit };
   }
 }
 
@@ -64,7 +71,9 @@ export interface Store {
   focusOn: (id: string, hit?: SearchHit | null) => void;
   /** Switch to `view` centered on `id`, with that view's default options. `selectId` is shown in the inspector. */
   openInView: (view: string, id: string, selectId?: string | null) => void;
-  toggleLeft: () => void;
+  toggleSideNav: () => void;
+  toggleFilters: () => void;
+  setFiltersOpen: (open: boolean) => void;
   setHover: (id: string | null) => void;
   /**
    * Runs an overlay write, then loads the overlay again and asks the open view to fetch itself again (labels,
@@ -90,14 +99,18 @@ function readInitialRoute(): Route {
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, undefined, () => ({
-    route: readInitialRoute(),
-    meta: null,
-    metaError: null,
-    leftOpen: true,
-    hoverId: null,
-    pickedHit: null,
-  }));
+  const [state, dispatch] = useReducer(reducer, undefined, () => {
+    const route = readInitialRoute();
+    return {
+      route,
+      meta: null,
+      metaError: null,
+      sideNavOpen: true,
+      filtersOpen: route.view === "review",
+      hoverId: null,
+      pickedHit: null,
+    };
+  });
 
   useEffect(() => {
     const onHash = () => dispatch({ type: "route", route: readRoute() });
@@ -210,6 +223,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => unsubscribe();
   }, [state.meta?.repo]);
 
+  // Review view opens the Filters/Review sheet automatically; switching away returns map views to a clean canvas.
+  const prevView = useRef<string | null>(state.route.view);
+  useEffect(() => {
+    if (view === prevView.current) return;
+    const wasReview = prevView.current === "review";
+    prevView.current = view;
+    if (view === "review") dispatch({ type: "setFiltersOpen", open: true });
+    else if (wasReview) dispatch({ type: "setFiltersOpen", open: false });
+  }, [view]);
+
+  // When Inspector opens on a narrow viewport, auto-collapse Filters so the two sheets never overlap.
+  // Review view keeps its findings sheet alongside Inspector down to 980px because selecting a change expands its
+  // consumer tiers right inside the Review sheet.
+  const prevSel = useRef<string | null>(state.route.sel);
+  useEffect(() => {
+    const sel = state.route.sel;
+    const opened = sel !== null && sel !== prevSel.current;
+    prevSel.current = sel;
+    const threshold = view === "review" ? 980 : 1400;
+    if (opened && typeof window !== "undefined" && window.innerWidth < threshold) {
+      dispatch({ type: "setFiltersOpen", open: false });
+    }
+  }, [state.route.sel, view]);
+
   const navigate = useCallback(
     (patch: Partial<Route>) => {
       const next: Route = { ...state.route, view, ...patch };
@@ -237,7 +274,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       openInView: (id, nodeId, selectId = nodeId) =>
         navigate({ ...emptyRoute, view: id, focus: nodeId, sel: selectId }),
-      toggleLeft: () => dispatch({ type: "toggleLeft" }),
+      toggleSideNav: () => dispatch({ type: "toggleSideNav" }),
+      toggleFilters: () => dispatch({ type: "toggleFilters" }),
+      setFiltersOpen: (open) => dispatch({ type: "setFiltersOpen", open }),
       setHover: (id) => dispatch({ type: "hover", id }),
       writeOverlay,
     }),
