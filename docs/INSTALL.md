@@ -1,6 +1,6 @@
-# Installing and developing the plugin
+# Running the plugin from a clone
 
-Users install the plugin from the public marketplace (`/plugin marketplace add jbknick/codeplumb`, then `/plugin install codeplumb@codeplumb`; see the README's Quick start). The marketplace file at `.claude-plugin/marketplace.json` points at the plugin zip of a release, pinned by its SHA-256 (`pnpm release:marketplace`, see `CONTRIBUTING.md`). This page covers running the plugin from a clone while you work on it, and where its data lives. The plugin lives in `plugin/`. You need Node 26, pnpm 10.31.0 and Claude Code.
+This page is for working on CodePlumb. To install it, see the [README](../README.md#installation).
 
 ## Install
 
@@ -8,163 +8,50 @@ Users install the plugin from the public marketplace (`/plugin marketplace add j
 git clone https://github.com/jbknick/codeplumb.git
 cd codeplumb
 pnpm install && pnpm build
-```
-
-`pnpm build` writes `plugin/dist/` (the CLI, the MCP server and the explorer) and `plugin/deps/` (the lockfiles of the native dependencies). The plugin does not work without them. Then, in a Claude Code session:
-
-```sh
 claude --plugin-dir /absolute/path/to/codeplumb/plugin
 ```
 
-`--plugin-dir` loads `plugin/` in place for that session, so a rebuild (`pnpm build`) shows after `/reload-plugins`. A run from the clone uses the workspace `node_modules`; it installs nothing.
+`pnpm build` writes `plugin/dist/` (CLI, MCP server, explorer) and `plugin/deps/` (native dependency lockfiles). `--plugin-dir` loads `plugin/` in place, so after a rebuild run `/reload-plugins`. A run from the clone uses the workspace `node_modules` and installs nothing.
 
-The plugin adds the `codeplumb` MCP server, the `describer` agent and the read-only `explainer` agent and six skills that only you can start: `/codeplumb:init`, `/codeplumb:sync`, `/codeplumb:explain`, `/codeplumb:overview`, `/codeplumb:map` and `/codeplumb:review`. You can check the files without a session: `claude plugin validate plugin` and `claude plugin validate .claude-plugin/marketplace.json`.
+Check the manifests without a session: `claude plugin validate plugin` and `claude plugin validate .claude-plugin/marketplace.json`.
 
-### Installing in Antigravity
+Standalone MCP harnesses (Codex, Cursor and the rest) store data under `~/.codeplumb/data`. Set `CODEPLUMB_DATA_DIR` to change it. In Antigravity, the hooks keep data under `PLUGIN_DATA`, as they use `CLAUDE_PLUGIN_DATA` in Claude Code. Antigravity can't add a note to the agent's context, so at the end of a turn with findings the `Stop` hook asks the agent for one more step with the note as the reason.
 
-`plugin/` also ships native Antigravity plugin files (`plugin.json`, `mcp_config.json`, `hooks.json`, and `rules/AGENTS.md`). After running `pnpm install && pnpm build`, register the clone root in your workspace (`.agents/plugins.json`) or globally (`~/.gemini/config/plugins.json`); Antigravity scans each `entries[].path` one level deep for plugin directories, so `include_only` selects `plugin/`:
+## First run
 
-```json
-{
-  "entries": [{ "path": "/absolute/path/to/codeplumb", "include_only": ["plugin"] }]
-}
-```
+An installed plugin has no `node_modules`, so it installs SQLite and the parsers once with your Node's `npm`. Any Node other than 26 stops `bin/codeplumb` with one line saying so.
 
-Or copy/symlink `plugin/` into `.agents/plugins/codeplumb/` (workspace) or `~/.gemini/config/plugins/codeplumb/` (global). Antigravity automatically loads the `codeplumb` MCP server, the reuse-guard hooks (`SessionStart`, `PostToolUse` on `write_file|edit_file`, `Stop`), the `rules/AGENTS.md` guidance, and `skills/`. Antigravity sets `PLUGIN_ROOT` and `PLUGIN_DATA`; the MCP server starts from `PLUGIN_ROOT`, and the CLI, MCP server and hooks keep their data under `PLUGIN_DATA`, as they do under `CLAUDE_PLUGIN_DATA` in Claude Code. At the end of a turn with findings, the `Stop` hook asks the agent to take one more step with the note as its reason (Claude Code adds the note as context instead).
+The first session prints `CodePlumb: installing dependencies (first run)`. Hooks stay quiet until the install finishes, and the MCP server waits up to 120 s. The packages go under `deps/` in the plugin data directory and survive updates. The embedding runtime installs the first time something is embedded. If an install fails, the error names `logs/deps.log`, and the next command tries again.
 
-### Installing in Grok Build (`grok-cli`)
+## Protocol package
 
-Grok Build supports Claude-Code-compatible marketplaces and standalone MCP servers:
-
-```sh
-# Via marketplace (from GitHub or a local clone):
-grok plugin marketplace add jbknick/codeplumb
-# Or register the built stdio MCP server directly:
-grok mcp add codeplumb -- node /absolute/path/to/codeplumb/plugin/dist/mcp.js
-```
-
-Or add to `config.toml`:
-
-```toml
-[[mcpServers]]
-name = "codeplumb"
-command = "node"
-args = ["/absolute/path/to/codeplumb/plugin/dist/mcp.js"]
-```
-
-Trust the plugin or MCP server when prompted so its tools activate.
-
-### Installing in OpenAI Codex CLI
-
-Register the stdio MCP server (after `pnpm install && pnpm build`):
-
-```sh
-codex mcp add codeplumb -- node /absolute/path/to/codeplumb/plugin/dist/mcp.js
-```
-
-Or add to `~/.codex/config.toml` (or `.codex/config.toml`):
-
-```toml
-[mcp_servers.codeplumb]
-command = "node"
-args = ["/absolute/path/to/codeplumb/plugin/dist/mcp.js"]
-```
-
-For the git-hook reuse checks, run `/absolute/path/to/codeplumb/plugin/bin/codeplumb init` and then `/absolute/path/to/codeplumb/plugin/bin/codeplumb hooks install` in your repository.
-
-### Installing in Gemini CLI
-
-`plugin/gemini-extension.json` packages the MCP server (`${extensionPath}/dist/mcp.js`) and `rules/AGENTS.md` as a native Gemini CLI extension. You can also configure the stdio MCP server directly in `.gemini/settings.json` (or `~/.gemini/settings.json`):
+Each release carries `codeplumb-protocol-<version>.tgz` (wire schemas, routes, limits, a test double) and its `.sha256`. It isn't on a registry. Depend on it by URL and check the checksum:
 
 ```json
-{
-  "mcpServers": {
-    "codeplumb": {
-      "command": "node",
-      "args": ["/absolute/path/to/codeplumb/plugin/dist/mcp.js"]
-    }
-  }
-}
+"@codeplumb/protocol": "https://github.com/jbknick/codeplumb/releases/download/v<version>/codeplumb-protocol-<version>.tgz"
 ```
 
-### Installing in Cursor, Windsurf, VS Code (Copilot), and OpenCode
-
-Each of these starts the built stdio server, `node /absolute/path/to/codeplumb/plugin/dist/mcp.js`. Cursor (`.cursor/mcp.json` or `~/.cursor/mcp.json`) and Windsurf (`~/.codeium/windsurf/mcp_config.json`) use the `mcpServers` shape:
-
-```json
-{
-  "mcpServers": {
-    "codeplumb": {
-      "command": "node",
-      "args": ["/absolute/path/to/codeplumb/plugin/dist/mcp.js"]
-    }
-  }
-}
-```
-
-VS Code with GitHub Copilot reads `servers` from `.vscode/mcp.json`:
-
-```json
-{
-  "servers": {
-    "codeplumb": {
-      "type": "stdio",
-      "command": "node",
-      "args": ["/absolute/path/to/codeplumb/plugin/dist/mcp.js"]
-    }
-  }
-}
-```
-
-OpenCode takes a local server under `mcp` in `opencode.json`, with the command and its arguments in one array:
-
-```json
-{
-  "mcp": {
-    "codeplumb": {
-      "type": "local",
-      "command": ["node", "/absolute/path/to/codeplumb/plugin/dist/mcp.js"]
-    }
-  }
-}
-```
-
-For standalone MCP harnesses, the CLI and MCP server both store data under `~/.codeplumb/data` by default (set `CODEPLUMB_DATA_DIR` to override). Run `<clone>/plugin/bin/codeplumb init` and `<clone>/plugin/bin/codeplumb hooks install` in your repository to enable git-hook duplicate, undeclared-import, and boundary checks.
-
-### First run
-
-Claude Code copies `plugin/` into its plugin cache without `node_modules`, so the installed plugin installs its native dependencies (SQLite, the parsers) itself, once, with the `npm` that comes with your Node. It needs Node 26: any other version stops `bin/codeplumb` with one line saying so (the hooks then do nothing). The first session prints `CodePlumb: installing dependencies (first run)` and installs in the background; the hooks stay quiet until it is done, and the MCP server waits for it (up to 120 s). A first `bin/codeplumb` command from a terminal installs them before it runs and says so on stderr. They go under `deps/` in the plugin data directory and survive plugin updates; a new release with other versions installs a fresh copy and removes the old one. The embedding runtime is installed the same way, the first time something is embedded (`codeplumb embed`, or `embed: true`). If an install fails, the error names its log, `logs/deps.log` in the plugin data directory, and the next command tries again. A run from your clone (`--plugin-dir`, or `<clone>/plugin/bin/codeplumb`) uses the clone's `node_modules` and installs nothing.
-
-## Using the protocol package
-
-Every release also carries `codeplumb-protocol-<version>.tgz`, the `@codeplumb/protocol` package (the wire schemas, route table, limits and a test double), with its checksum in `codeplumb-protocol-<version>.tgz.sha256` (one line, `<sha256>  codeplumb-protocol-<version>.tgz`). Any consumer that must speak the wire format without installing the CLI pins it by URL and checksum: put `"@codeplumb/protocol": "https://github.com/jbknick/codeplumb/releases/download/v<version>/codeplumb-protocol-<version>.tgz"` in its `package.json` dependencies, and check the downloaded file against the checksum the `.sha256` file holds (`sha256sum -c codeplumb-protocol-<version>.tgz.sha256`). The package exports `.` and `./testing`, and its only dependency is `zod`, at an exact version. It is not published to a package registry.
+It exports `.` and `./testing`, and depends only on `zod`.
 
 ## Where the data lives
 
-The MCP server, the hooks and the skills all use one data directory per repo: the plugin data dir Claude Code gives the plugin (`~/.claude/plugins/data/codeplumb-codeplumb/` for the `codeplumb` marketplace), under `repos/<hash>/` (repos that a `codeplumb-workspace.json` lists share one, under `workspaces/<hash>/`). Commands that Claude runs through the Bash tool do not receive `CLAUDE_PLUGIN_DATA`, so the skills pass it in explicitly and `bin/codeplumb` derives it from its own install path when it is missing. Running `bin/codeplumb` from a terminal at the installed path (`~/.claude/plugins/cache/codeplumb/codeplumb/<version>/bin/codeplumb`) gives the same directory. Running it from your clone (`<clone>/plugin/bin/codeplumb`) does not, so for terminal checks set `CLAUDE_PLUGIN_DATA` to the `data:` directory that `/codeplumb:init` printed first.
+Each repo gets one data directory, under the plugin data dir Claude Code assigns (`~/.claude/plugins/data/codeplumb-codeplumb/`), in `repos/<hash>/`. Repos listed in one `codeplumb-workspace.json` share `workspaces/<hash>/`. A terminal run from a clone has no plugin data dir and uses `~/.codeplumb/data` instead.
 
-`codeplumb init` prints the data dir it used (`data:`), and `codeplumb backlog` prints it too (`Data:`, or `data_dir` with `--json`), so you can check that the CLI and the MCP server read the same store. A describer that finds no index in its data dir reports `NOT INDEXED` with that dir instead of an empty backlog.
+`codeplumb init` prints the directory as `data:` and `codeplumb backlog` as `Data:`, so you can confirm the CLI and the MCP server share a store. To check from a clone's terminal, set `CLAUDE_PLUGIN_DATA` to the `data:` path `/codeplumb:init` printed.
 
-The index lives only in that directory. With a plugin data dir in effect, nothing under `~/.codeplumb/data` is read or written, even if an index exists there; when the plugin data dir has no index for the repo, `codeplumb init` builds a fresh one and prints `codeplumb: no index for this repository in <dir>; building a fresh one`. Only a terminal run from a clone, which has no plugin data dir, uses `~/.codeplumb/data`. Commands that only read (`backlog`, `usage`, `heal`), the session-start hook and the git hooks never create a data dir for a repo without an index.
-
-Uninstalling the plugin deletes its data directory, and the indexes with it. Update in place instead (see README, "Updating the plugin").
+Read-only commands (`backlog`, `usage`, `heal`) and the hooks never create a data directory. Uninstalling the plugin deletes the directory and every index in it.
 
 ### After an upgrade
 
-When an update changes the index store (its schema, or what indexing writes for unchanged files), the first non-hook command after the update deletes the old index and builds it again from scratch, and says why in one line (`codeplumb: the index was built by an older version of CodePlumb (schema 6, now 7); rebuilding it`). Non-hook means `codeplumb init`, `index`, `heal`, `map`, `search`, `node`, `trace`, `review`, the MCP server's first tool call and the explorer; hooks leave a stale index alone and exit quietly, and the session-start hook then reminds you to run `/codeplumb:init`. Descriptions and embeddings are not kept, so run `/codeplumb:sync` afterwards to describe the functions again.
+When an update changes the store schema, the first non-hook command rebuilds the index and says why in one line. Hooks leave a stale index alone, and the session-start hook reminds you to run `/codeplumb:init`. Descriptions and embeddings are lost, so run `/codeplumb:sync` afterwards.
 
-To start over with a fresh index instead, delete `~/.codeplumb/data/repos/<hash>/` (or run `codeplumb uninstall` in the repo) and re-run `/codeplumb:init`.
+To start over, run `codeplumb uninstall` in the repo and then `/codeplumb:init`.
 
-## Use
+## Describing a large repo
 
-- `/codeplumb:init` in a TypeScript git repo: indexes it, shows the estimate (functions to describe, tokens, batches), asks whether to describe everything, exported functions only, or later, then starts 4 background `describer` agents. You can keep working. It offers to install the git hooks.
-- `/codeplumb:sync`: shows the backlog (`codeplumb backlog --json`) and starts describers for what is left. Run it again after an interruption: a claim that was not submitted expires after 10 minutes and returns to the queue.
-- Large backlogs: a describer's run ends after 15 claims (about 150 functions), with a `MORE WORK` report, well before the subagent's `maxTurns` of 60. While work is left, `/codeplumb:init` and `/codeplumb:sync` start a fresh describer with the same worker id; they do not resume the old one, which would carry its whole history. The server hands the new run any batch the old one left unsubmitted. No env vars, worker ids or size overrides are needed.
-- `/codeplumb:explain <target>`: a function, `path:line`, file, workspace or folder explained in at most 200 words with `path:line` references. Reads only.
-- `/codeplumb:overview <workspace|dir>`: the cached overview if code inside has not changed, else the `explainer` writes and saves one. Overviews are never written unless you ask. They show in the explorer inspector for workspaces and folders.
-- `/codeplumb:map [view] [focus]`: opens the explorer and prints its URL.
-- `/codeplumb:review <base>...<head>` or `/codeplumb:review --pr <n>`: reviews a branch or pull request from its blast radius (`codeplumb review --json`): risk first, then changed signatures with their direct callers, crossings and notes, and ends with a short list of findings and a link to the review view. Reads only; it never posts to GitHub. `--pr` needs a logged-in `gh`.
-- `"<plugin>/bin/codeplumb" backlog [--json]` shows pending, claimed and failed counts, the split by priority (0 exported and entry files, 1 other exported, 2 local) and the data dir. `backlog --failed [--json]` lists each failed function with the rule name of its last rejection (for example `identifier` or `shape`; the description text is never shown), and `backlog --retry-failed` puts them back to pending for the next `/codeplumb:sync`.
+`/codeplumb:init` starts 4 background `describer` agents. Each run ends after 15 claims (about 150 functions) and reports `MORE WORK`. The skill then starts a fresh describer with the same worker id, and the server hands it any batch the last run left unsubmitted. An unsubmitted claim expires after 10 minutes, so `/codeplumb:sync` picks up after an interruption.
+
+`codeplumb backlog --failed` lists failed functions with the rule that rejected them. `--retry-failed` queues them again.
 
 ## Operator check (an interactive session is required)
 
