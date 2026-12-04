@@ -113,10 +113,12 @@ export function depsLayout(set: DepsSet, opts: DepsOptions): DepsLayout {
   };
 }
 
-/** The plugin data dir: `CLAUDE_PLUGIN_DATA`, else derived from the root, else `~/.codeplumb/data` (spec section 4). */
+/** The plugin data dir: `CLAUDE_PLUGIN_DATA`, `PLUGIN_DATA`, or `CODEPLUMB_DATA_DIR`, else derived from the root, else `~/.codeplumb/data` (spec section 4). */
 export function depsDataBase(pluginRoot: string, env: NodeJS.ProcessEnv = process.env): string {
   return (
     env.CLAUDE_PLUGIN_DATA ||
+    env.PLUGIN_DATA ||
+    env.CODEPLUMB_DATA_DIR ||
     pluginDataFromRoot(pluginRoot) ||
     path.join(env.HOME || os.homedir(), ".codeplumb", "data")
   );

@@ -1,0 +1,30 @@
+{
+  "codeplumb-reuse-guard": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "./bin/codeplumb hook session-start --host antigravity",
+        "timeout": 30
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./bin/codeplumb hook post-tool-use --host antigravity",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "./bin/codeplumb hook stop --host antigravity",
+        "timeout": 5
+      }
+    ]
+  }
+}

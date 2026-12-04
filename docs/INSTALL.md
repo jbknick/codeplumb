@@ -20,6 +20,117 @@ claude --plugin-dir /absolute/path/to/codeplumb/plugin
 
 The plugin adds the `codeplumb` MCP server, the `describer` agent and the read-only `explainer` agent and six skills that only you can start: `/codeplumb:init`, `/codeplumb:sync`, `/codeplumb:explain`, `/codeplumb:overview`, `/codeplumb:map` and `/codeplumb:review`. You can check the files without a session: `claude plugin validate plugin` and `claude plugin validate .claude-plugin/marketplace.json`.
 
+### Installing in Antigravity
+
+`plugin/` also ships native Antigravity plugin files (`plugin.json`, `mcp_config.json`, `hooks.json`, and `rules/AGENTS.md`). After running `pnpm install && pnpm build`, register the clone root in your workspace (`.agents/plugins.json`) or globally (`~/.gemini/config/plugins.json`); Antigravity scans each `entries[].path` one level deep for plugin directories, so `include_only` selects `plugin/`:
+
+```json
+{
+  "entries": [{ "path": "/absolute/path/to/codeplumb", "include_only": ["plugin"] }]
+}
+```
+
+Or copy/symlink `plugin/` into `.agents/plugins/codeplumb/` (workspace) or `~/.gemini/config/plugins/codeplumb/` (global). Antigravity automatically loads the `codeplumb` MCP server, the reuse-guard hooks (`SessionStart`, `PostToolUse` on `write_file|edit_file`, `Stop`), the `rules/AGENTS.md` guidance, and `skills/`. Antigravity sets `PLUGIN_ROOT` and `PLUGIN_DATA`; the MCP server starts from `PLUGIN_ROOT`, and the CLI, MCP server and hooks keep their data under `PLUGIN_DATA`, as they do under `CLAUDE_PLUGIN_DATA` in Claude Code. At the end of a turn with findings, the `Stop` hook asks the agent to take one more step with the note as its reason (Claude Code adds the note as context instead).
+
+### Installing in Grok Build (`grok-cli`)
+
+Grok Build supports Claude-Code-compatible marketplaces and standalone MCP servers:
+
+```sh
+# Via marketplace (from GitHub or a local clone):
+grok plugin marketplace add jbknick/codeplumb
+# Or register the built stdio MCP server directly:
+grok mcp add codeplumb -- node /absolute/path/to/codeplumb/plugin/dist/mcp.js
+```
+
+Or add to `config.toml`:
+
+```toml
+[[mcpServers]]
+name = "codeplumb"
+command = "node"
+args = ["/absolute/path/to/codeplumb/plugin/dist/mcp.js"]
+```
+
+Trust the plugin or MCP server when prompted so its tools activate.
+
+### Installing in OpenAI Codex CLI
+
+Register the stdio MCP server (after `pnpm install && pnpm build`):
+
+```sh
+codex mcp add codeplumb -- node /absolute/path/to/codeplumb/plugin/dist/mcp.js
+```
+
+Or add to `~/.codex/config.toml` (or `.codex/config.toml`):
+
+```toml
+[mcp_servers.codeplumb]
+command = "node"
+args = ["/absolute/path/to/codeplumb/plugin/dist/mcp.js"]
+```
+
+For the git-hook reuse checks, run `/absolute/path/to/codeplumb/plugin/bin/codeplumb init` and then `/absolute/path/to/codeplumb/plugin/bin/codeplumb hooks install` in your repository.
+
+### Installing in Gemini CLI
+
+`plugin/gemini-extension.json` packages the MCP server (`${extensionPath}/dist/mcp.js`) and `rules/AGENTS.md` as a native Gemini CLI extension. You can also configure the stdio MCP server directly in `.gemini/settings.json` (or `~/.gemini/settings.json`):
+
+```json
+{
+  "mcpServers": {
+    "codeplumb": {
+      "command": "node",
+      "args": ["/absolute/path/to/codeplumb/plugin/dist/mcp.js"]
+    }
+  }
+}
+```
+
+### Installing in Cursor, Windsurf, VS Code (Copilot), and OpenCode
+
+Each of these starts the built stdio server, `node /absolute/path/to/codeplumb/plugin/dist/mcp.js`. Cursor (`.cursor/mcp.json` or `~/.cursor/mcp.json`) and Windsurf (`~/.codeium/windsurf/mcp_config.json`) use the `mcpServers` shape:
+
+```json
+{
+  "mcpServers": {
+    "codeplumb": {
+      "command": "node",
+      "args": ["/absolute/path/to/codeplumb/plugin/dist/mcp.js"]
+    }
+  }
+}
+```
+
+VS Code with GitHub Copilot reads `servers` from `.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "codeplumb": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["/absolute/path/to/codeplumb/plugin/dist/mcp.js"]
+    }
+  }
+}
+```
+
+OpenCode takes a local server under `mcp` in `opencode.json`, with the command and its arguments in one array:
+
+```json
+{
+  "mcp": {
+    "codeplumb": {
+      "type": "local",
+      "command": ["node", "/absolute/path/to/codeplumb/plugin/dist/mcp.js"]
+    }
+  }
+}
+```
+
+For standalone MCP harnesses, the CLI and MCP server both store data under `~/.codeplumb/data` by default (set `CODEPLUMB_DATA_DIR` to override). Run `<clone>/plugin/bin/codeplumb init` and `<clone>/plugin/bin/codeplumb hooks install` in your repository to enable git-hook duplicate, undeclared-import, and boundary checks.
+
 ### First run
 
 Claude Code copies `plugin/` into its plugin cache without `node_modules`, so the installed plugin installs its native dependencies (SQLite, the parsers) itself, once, with the `npm` that comes with your Node. It needs Node 26: any other version stops `bin/codeplumb` with one line saying so (the hooks then do nothing). The first session prints `CodePlumb: installing dependencies (first run)` and installs in the background; the hooks stay quiet until it is done, and the MCP server waits for it (up to 120 s). A first `bin/codeplumb` command from a terminal installs them before it runs and says so on stderr. They go under `deps/` in the plugin data directory and survive plugin updates; a new release with other versions installs a fresh copy and removes the old one. The embedding runtime is installed the same way, the first time something is embedded (`codeplumb embed`, or `embed: true`). If an install fails, the error names its log, `logs/deps.log` in the plugin data directory, and the next command tries again. A run from your clone (`--plugin-dir`, or `<clone>/plugin/bin/codeplumb`) uses the clone's `node_modules` and installs nothing.

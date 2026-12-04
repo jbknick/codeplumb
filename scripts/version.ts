@@ -10,6 +10,8 @@ import { buildProtocol, type PackResult, packPlugin, packProtocol, packRelease }
 export const VERSION_FILES = [
   "package.json",
   "plugin/.claude-plugin/plugin.json",
+  "plugin/plugin.json",
+  "plugin/gemini-extension.json",
   ".claude-plugin/marketplace.json",
   "packages/core/package.json",
   "packages/cli/package.json",

@@ -94,6 +94,8 @@ export function resolvePaths(
   const terminalBase = path.join(codeplumbHome, "data");
   const pluginBase =
     env.CLAUDE_PLUGIN_DATA ||
+    env.PLUGIN_DATA ||
+    env.CODEPLUMB_DATA_DIR ||
     (env.CLAUDE_PLUGIN_ROOT ? pluginDataFromRoot(env.CLAUDE_PLUGIN_ROOT) : undefined);
   const base = pluginBase ?? terminalBase;
 

@@ -10,8 +10,10 @@ import {
   StaleStoreError,
 } from "@codeplumb/core";
 import {
+  type HookHost,
   POST_TOOL_BUDGET_MS,
   parsePostToolInput,
+  parseSessionStartInput,
   parseStopInput,
   postToolUse,
   settleBatch,
@@ -77,10 +79,17 @@ function pushBacklog(paths: CodePlumbPaths): number {
   }
 }
 
+function formatSessionStart(line: string | undefined, host: HookHost): string | undefined {
+  if (host === "antigravity") {
+    return line ? JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: line } }] }) : "{}";
+  }
+  return line;
+}
+
 /**
  * Runs one hook. Never throws and never writes to stdout except where the spec says so (session-start's
- * single line, post-tool-use's and stop's JSON); the caller exits 0 regardless. Returns the stdout line, if any.
- * `stdin` is the hook's input text (post-tool-use and stop only).
+ * single line or Antigravity JSON, post-tool-use's and stop's JSON); the caller exits 0 regardless. Returns
+ * the stdout line, if any. `stdin` is the hook's input text (post-tool-use, stop, and Antigravity session-start).
  */
 export async function runHook(
   name: string,
@@ -89,18 +98,25 @@ export async function runHook(
   env: NodeJS.ProcessEnv = process.env,
   errOut: (s: string) => void = (s) => void process.stderr.write(s),
   stdin?: string,
+  host?: HookHost,
 ): Promise<string | undefined> {
-  if (env.CODEPLUMB_WORKER === "1") return undefined;
+  const sessionInput = name === "session-start" ? parseSessionStartInput(stdin) : undefined;
+  const toolInput = name === "post-tool-use" ? parsePostToolInput(stdin) : undefined;
+  const stopInput = name === "stop" ? parseStopInput(stdin) : undefined;
+  const effectiveHost: HookHost =
+    host ?? sessionInput?.host ?? toolInput?.host ?? stopInput?.host ?? "claude";
+  const emptyForHost = effectiveHost === "antigravity" ? "{}" : undefined;
+  if (env.CODEPLUMB_WORKER === "1") return emptyForHost;
   const startedAt = Date.now();
   let paths: CodePlumbPaths;
-  const toolInput = name === "post-tool-use" ? parsePostToolInput(stdin) : undefined;
-  if (name === "post-tool-use" && !toolInput) return undefined;
-  const stopInput = name === "stop" ? parseStopInput(stdin) : undefined;
-  if (name === "stop" && !stopInput) return undefined;
+  if (name === "post-tool-use" && !toolInput) return emptyForHost;
+  if (name === "stop" && !stopInput) return emptyForHost;
+  if (toolInput && !toolInput.host && effectiveHost === "antigravity") toolInput.host = "antigravity";
+  if (stopInput && !stopInput.host && effectiveHost === "antigravity") stopInput.host = "antigravity";
   try {
-    paths = resolvePaths(toolInput?.cwd ?? stopInput?.cwd ?? cwd, env);
+    paths = resolvePaths(sessionInput?.cwd ?? toolInput?.cwd ?? stopInput?.cwd ?? cwd, env);
   } catch {
-    return undefined; // not a repo: nowhere to log, nothing to do
+    return emptyForHost; // not a repo: nowhere to log, nothing to do
   }
   try {
     switch (name as HookName) {
@@ -134,11 +150,11 @@ export async function runHook(
       }
       case "session-start":
         try {
-          return await sessionStart(paths);
+          return formatSessionStart(await sessionStart(paths), effectiveHost);
         } catch (err) {
           if (!(err instanceof StaleStoreError)) throw err;
           logHook(paths, name, errorLine(err));
-          return INIT_REMINDER;
+          return formatSessionStart(INIT_REMINDER, effectiveHost);
         }
       case "post-tool-use":
       case "stop": {
@@ -165,14 +181,14 @@ export async function runHook(
         clearTimeout(timer);
         if (r === undefined && Date.now() - startedAt >= ms)
           logHook(paths, name, `budget of ${ms} ms exceeded`);
-        return r;
+        return r ?? emptyForHost;
       }
       default:
         logHook(paths, name, "unknown hook name");
-        return undefined;
+        return emptyForHost;
     }
   } catch (err) {
     logHook(paths, name, errorLine(err));
-    return undefined;
+    return emptyForHost;
   }
 }

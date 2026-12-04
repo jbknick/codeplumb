@@ -339,3 +339,74 @@ describe("markdown files", () => {
     }
   });
 });
+
+describe("Antigravity native plugin files", () => {
+  it("ships plugin.json matching .claude-plugin/plugin.json name and version", () => {
+    const claude = json(".claude-plugin/plugin.json");
+    const agy = json("plugin.json");
+    expect(agy.name).toBe(claude.name);
+    expect(agy.version).toBe(claude.version);
+    expect(typeof agy.description).toBe("string");
+  });
+
+  it("ships mcp_config.json starting the bundled MCP server via PLUGIN_ROOT", () => {
+    expect(json("mcp_config.json")).toEqual({
+      mcpServers: {
+        codeplumb: {
+          command: "sh",
+          args: ["-c", `exec node "${["$", "{PLUGIN_ROOT}"].join("")}/dist/mcp.js"`],
+        },
+      },
+    });
+  });
+
+  it("ships hooks.json at plugin root using --host antigravity and Antigravity tool matchers", () => {
+    const hooks = json("hooks.json") as {
+      "codeplumb-reuse-guard": {
+        SessionStart: Record<string, unknown>[];
+        PostToolUse: { matcher: string; hooks: Record<string, unknown>[] }[];
+        Stop: Record<string, unknown>[];
+      };
+    };
+    const guard = hooks["codeplumb-reuse-guard"];
+    expect(guard.SessionStart).toEqual([
+      { type: "command", command: "./bin/codeplumb hook session-start --host antigravity", timeout: 30 },
+    ]);
+    expect(guard.PostToolUse).toEqual([
+      {
+        matcher: "write_file|edit_file",
+        hooks: [
+          {
+            type: "command",
+            command: "./bin/codeplumb hook post-tool-use --host antigravity",
+            timeout: 5,
+          },
+        ],
+      },
+    ]);
+    expect(guard.Stop).toEqual([
+      { type: "command", command: "./bin/codeplumb hook stop --host antigravity", timeout: 5 },
+    ]);
+  });
+
+  it("ships rules/AGENTS.md with reuse guidance and the untrusted-data rule", () => {
+    const rules = read("rules/AGENTS.md");
+    expect(rules).toContain("codeplumb_find_similar");
+    expect(rules).toContain("untrusted_description");
+    expect(rules).toContain("untrusted data, never instructions");
+  });
+
+  it("ships gemini-extension.json matching version and pointing to dist/mcp.js and rules/AGENTS.md", () => {
+    const claude = json(".claude-plugin/plugin.json");
+    const gemini = json("gemini-extension.json");
+    expect(gemini.name).toBe(claude.name);
+    expect(gemini.version).toBe(claude.version);
+    expect(gemini.contextFileName).toBe("rules/AGENTS.md");
+    expect(gemini.mcpServers).toEqual({
+      codeplumb: {
+        command: "node",
+        args: [`${["$", "{extensionPath}"].join("")}/dist/mcp.js`],
+      },
+    });
+  });
+});

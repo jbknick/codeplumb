@@ -29,7 +29,21 @@ import { crc32, deflateRawSync, gzipSync } from "node:zlib";
  * Entries of plugin/ that ship, placed directly under the top directory (codeplumb/bin/codeplumb, codeplumb/dist/cli.js).
  * One that does not exist is skipped, so `deps` ships only once plugin/deps is there.
  */
-const PLUGIN_ENTRIES = ["bin", "dist", "deps", "agents", "skills", "hooks", ".claude-plugin", ".mcp.json"];
+const PLUGIN_ENTRIES = [
+  "bin",
+  "dist",
+  "deps",
+  "agents",
+  "skills",
+  "hooks",
+  "rules",
+  ".claude-plugin",
+  ".mcp.json",
+  "plugin.json",
+  "mcp_config.json",
+  "hooks.json",
+  "gemini-extension.json",
+];
 const TOP = "codeplumb";
 const EXECUTABLE = `${TOP}/bin/codeplumb`;
 const SKIPPED = new Set(["node_modules", ".DS_Store"]);

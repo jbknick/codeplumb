@@ -1,0 +1,6 @@
+---
+description: CodePlumb repository rules and commands
+alwaysApply: true
+---
+
+Follow `AGENTS.md` at the repository root. It covers the layout, the toolchain (Node 26, pnpm 10.31.0) and commands, and the repo rules: `docs/SPEC.md` is the contract, no private data in this public repo, approved dependencies only, no version bumps in ordinary PRs, untrusted data stays plain text, and `README.md` and `docs/readme/` stay current.

@@ -1,0 +1,12 @@
+{
+  "name": "codeplumb",
+  "version": "0.8.0",
+  "description": "CodePlumb: a codebase map, function index and reuse guard for TypeScript, Go, Java, Python, C#, Rust and Clojure repos",
+  "contextFileName": "rules/AGENTS.md",
+  "mcpServers": {
+    "codeplumb": {
+      "command": "node",
+      "args": ["${extensionPath}/dist/mcp.js"]
+    }
+  }
+}

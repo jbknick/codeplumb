@@ -1,0 +1,12 @@
+---
+description: Explorer package UI kit, canvas, security, and Playwright e2e rules
+globs: packages/explorer/**
+alwaysApply: false
+---
+
+Follow `packages/explorer/AGENTS.md` and `packages/explorer/web/README.md`:
+- Use SmoothUI, shadcn/Base UI, and Hugeicons only; respect `prefers-reduced-motion`.
+- Keep `web/mock/` in sync with `server/api.ts` and `server/views/*`.
+- Keep layouts deterministic (no `Math.random`); never add sigma `nodeReducer` or `edgeReducer`.
+- Render descriptions, signatures, group names, and source as plain React text nodes only (never `dangerouslySetInnerHTML`).
+- Verify explorer changes with `pnpm build && pnpm --filter @codeplumb/explorer e2e` (0 failed) and revert unintended diffs under `docs/milestones/screenshots/`.

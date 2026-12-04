@@ -50,29 +50,84 @@ const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
  */
 export const MANIFEST_RE = /(^|\/)(package\.json|tsconfig[^/]*\.json|pnpm-workspace\.yaml)$/;
 
+export type HookHost = "claude" | "antigravity";
+
 export interface PostToolInput {
   toolName: string;
   filePath: string;
   cwd?: string;
-  /** Claude Code's session id, the key of the batch. Without it the edit is a batch of one, checked at once. */
+  /** Session or conversation id, the key of the batch. Without it the edit is a batch of one, checked at once. */
   sessionId?: string;
+  host?: HookHost;
 }
 
 export interface StopInput {
   sessionId: string;
   cwd?: string;
+  host?: HookHost;
+  /** Antigravity: true when a Stop hook already asked the agent to continue this turn. */
+  continuationActive?: boolean;
 }
 
-/** Parses the hook's stdin JSON; undefined when it is not the shape Claude Code sends for an edit tool. */
+function firstAbsoluteDir(cwd: unknown, workspacePaths: unknown): string | undefined {
+  if (typeof cwd === "string" && path.isAbsolute(cwd)) return cwd;
+  if (Array.isArray(workspacePaths)) {
+    const first = workspacePaths[0];
+    if (typeof first === "string" && path.isAbsolute(first)) return first;
+  }
+  return undefined;
+}
+
+/** Parses SessionStart stdin JSON (Antigravity sends cwd/workspacePaths); undefined if not JSON. */
+export function parseSessionStartInput(
+  text: string | undefined,
+): { cwd?: string; host?: HookHost } | undefined {
+  if (!text || text.length > MAX_STDIN) return undefined;
+  try {
+    const j = JSON.parse(text) as {
+      cwd?: unknown;
+      workspacePaths?: unknown;
+      conversationId?: unknown;
+      hookEventName?: unknown;
+    };
+    const out: { cwd?: string; host?: HookHost } = {};
+    const dir = firstAbsoluteDir(j.cwd, j.workspacePaths);
+    if (dir) out.cwd = dir;
+    if (typeof j.conversationId === "string" || typeof j.hookEventName === "string") out.host = "antigravity";
+    return out;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Parses the hook's stdin JSON; accepts both Claude Code (snake_case) and Antigravity (camelCase) shapes. */
 export function parsePostToolInput(text: string | undefined): PostToolInput | undefined {
   if (!text || text.length > MAX_STDIN) return undefined;
   try {
     const j = JSON.parse(text) as {
       tool_name?: unknown;
       tool_input?: { file_path?: unknown };
+      toolCall?: { name?: unknown; args?: { Path?: unknown; TargetFile?: unknown; file_path?: unknown } };
       cwd?: unknown;
+      workspacePaths?: unknown;
       session_id?: unknown;
+      conversationId?: unknown;
+      hookEventName?: unknown;
     };
+    if (j.toolCall && typeof j.toolCall === "object") {
+      const args = j.toolCall.args;
+      const filePath = args?.Path ?? args?.TargetFile ?? args?.file_path;
+      if (typeof filePath !== "string" || filePath === "") return undefined;
+      const out: PostToolInput = {
+        toolName: typeof j.toolCall.name === "string" ? j.toolCall.name : "",
+        filePath,
+        host: "antigravity",
+      };
+      const dir = firstAbsoluteDir(j.cwd, j.workspacePaths);
+      if (dir) out.cwd = dir;
+      if (typeof j.conversationId === "string" && j.conversationId !== "") out.sessionId = j.conversationId;
+      return out;
+    }
     const filePath = j.tool_input?.file_path;
     if (typeof filePath !== "string" || filePath === "") return undefined;
     const out: PostToolInput = { toolName: typeof j.tool_name === "string" ? j.tool_name : "", filePath };
@@ -84,11 +139,27 @@ export function parsePostToolInput(text: string | undefined): PostToolInput | un
   }
 }
 
-/** Parses the Stop hook's stdin JSON; undefined without a session id (there is no batch to settle). */
+/** Parses the Stop hook's stdin JSON; accepts both Claude Code (`session_id`) and Antigravity (`conversationId`). */
 export function parseStopInput(text: string | undefined): StopInput | undefined {
   if (!text || text.length > MAX_STDIN) return undefined;
   try {
-    const j = JSON.parse(text) as { session_id?: unknown; cwd?: unknown };
+    const j = JSON.parse(text) as {
+      session_id?: unknown;
+      conversationId?: unknown;
+      cwd?: unknown;
+      workspacePaths?: unknown;
+      continuationActive?: unknown;
+    };
+    if (typeof j.conversationId === "string" && j.conversationId !== "") {
+      const out: StopInput = {
+        sessionId: j.conversationId,
+        host: "antigravity",
+        continuationActive: j.continuationActive === true,
+      };
+      const dir = firstAbsoluteDir(j.cwd, j.workspacePaths);
+      if (dir) out.cwd = dir;
+      return out;
+    }
     if (typeof j.session_id !== "string" || j.session_id === "") return undefined;
     const out: StopInput = { sessionId: j.session_id };
     if (typeof j.cwd === "string" && path.isAbsolute(j.cwd)) out.cwd = j.cwd;
@@ -148,10 +219,12 @@ export async function postToolUse(
         )
         .run(session, paths.repo, rel, recorded);
     }
-    if (input.sessionId !== undefined) return undefined;
+    if (input.sessionId !== undefined) return input.host === "antigravity" ? "{}" : undefined;
     const r = await settle(paths, store, session, config, opts);
     // A batch of one that could not finish is not left behind under its throwaway key.
     store.db.prepare("DELETE FROM pending_files WHERE session_id = ?").run(session);
+    // Antigravity's PostToolUse output carries no context, so a batch of one is settled and only cleared.
+    if (input.host === "antigravity") return "{}";
     const text = formatCapped([...r.findings, ...r.teamFindings], 600);
     if (text === "") return undefined;
     return JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: text } });
@@ -171,7 +244,9 @@ export async function settleBatch(
   input: StopInput,
   opts: SettleOptions = {},
 ): Promise<string | undefined> {
-  if (!fs.existsSync(paths.dbPath)) return undefined;
+  const agy = input.host === "antigravity";
+  if (agy && input.continuationActive) return "{}";
+  if (!fs.existsSync(paths.dbPath)) return agy ? "{}" : undefined;
   const open = (p: CodePlumbPaths) => openStore(p.dbPath, { overlayPath: p.overlayPath, repo: p.repo });
   // A batch can hold edits of several repos of the workspace; each repo's files are settled against that repo.
   const first = open(paths);
@@ -235,6 +310,7 @@ export async function settleBatch(
   }
   // Team findings come after every other finding, so the cap drops them first; the team line comes last of all.
   const text = formatCappedWithNote([...findings, ...teamFindings], teamLine?.line, 600);
+  if (agy) return text === "" ? "{}" : JSON.stringify({ decision: "continue", reason: text });
   if (text === "") return undefined;
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "Stop", additionalContext: text } });
 }

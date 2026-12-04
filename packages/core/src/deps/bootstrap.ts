@@ -40,8 +40,15 @@ export function startDetachedInstall(bootstrapPath: string, set: DepsSet): void 
   child.unref();
 }
 
+function isAntigravityHost(argv: string[]): boolean {
+  const i = argv.indexOf("--host");
+  if (i !== -1 && argv[i + 1] === "antigravity") return true;
+  return argv.includes("--host=antigravity");
+}
+
 /** The hook path: never waits on npm. Returns true when the CLI may run. */
 function hookDepsReady(argv: string[], opts: DepsOptions, bootstrapPath: string): boolean {
+  const agy = isAntigravityHost(argv);
   try {
     const layout = depsLayout("core", opts);
     const state = depsState(layout);
@@ -51,10 +58,19 @@ function hookDepsReady(argv: string[], opts: DepsOptions, bootstrapPath: string)
     }
     if (argv[1] === "session-start") {
       if (state === "missing") startDetachedInstall(bootstrapPath, "core");
-      process.stdout.write(`${INSTALLING_LINE}\n`);
+      if (agy) {
+        process.stdout.write(
+          `${JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: INSTALLING_LINE } }] })}\n`,
+        );
+      } else {
+        process.stdout.write(`${INSTALLING_LINE}\n`);
+      }
+    } else if (agy) {
+      process.stdout.write("{}\n");
     }
   } catch (e) {
     logLine(opts, `hook ${argv[1] ?? ""}: ${(e as Error).message}`);
+    if (agy) process.stdout.write("{}\n");
   }
   return false;
 }
@@ -68,7 +84,10 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
 
   const problem = nodeVersionProblem();
   if (problem) {
-    if (isHook) return; // fail open
+    if (isHook) {
+      if (isAntigravityHost(argv)) process.stdout.write("{}\n");
+      return; // fail open
+    }
     process.stderr.write(`${problem}\n`);
     process.exitCode = 1;
     return;

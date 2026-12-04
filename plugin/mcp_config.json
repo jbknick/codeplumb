@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "codeplumb": {
+      "command": "sh",
+      "args": ["-c", "exec node \"${PLUGIN_ROOT}/dist/mcp.js\""]
+    }
+  }
+}

@@ -11,6 +11,8 @@
       "!**/dist",
       "!plugin/agents",
       "!plugin/skills",
+      "!.agents/skills",
+      "!.cursor/rules",
       "!**/__snapshots__",
       "!**/wordlist.data.ts",
       "!**/node_modules",

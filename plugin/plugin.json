@@ -1,0 +1,7 @@
+{
+  "name": "codeplumb",
+  "version": "0.8.0",
+  "description": "CodePlumb: a codebase map, function index and reuse guard for TypeScript, Go, Java, Python, C#, Rust and Clojure repos",
+  "author": { "name": "jbknick" },
+  "repository": "https://github.com/jbknick/codeplumb"
+}
