@@ -30,38 +30,38 @@ Define one shared token set in `packages/explorer/web/src/styles.css` (and map s
 
 Every inner corner radius equals `outer radius - padding` so controls nest cleanly inside their parent glass surface:
 
-| Token | Value | Usage |
-| :--- | :--- | :--- |
-| `--shell-edge` | `16px` | Inset of all floating surfaces from the viewport edge |
-| `--shell-gap` | `12px` | Gap between the floating side nav and bottom-left bar (and between stacked floating sheets) |
-| `--shell-pad` | `4px` | Inner padding of all `40px` floating bars |
-| `--shell-bar-h` | `40px` | Height of Top-Right, Bottom-Left, and Bottom-Right floating bars |
-| `--shell-cell-h` | `32px` | Height of bar cells and side-nav rows |
-| `--shell-nav-w` | `240px` | Width of the expanded floating side nav |
-| `--r-panel` | `24px` | Corner radius of multi-section floating panels (`SideNav`, `Filters` sheet, `Inspector` sheet) |
-| `--r-bar` | `20px` | Corner radius of single-row `40px` floating bars |
-| `--r-cell` | `16px` | Corner radius of `32px` cells, nav rows, and segmented thumbs (`20 - 4`) |
+| Token            | Value   | Usage                                                                                          |
+| :--------------- | :------ | :--------------------------------------------------------------------------------------------- |
+| `--shell-edge`   | `16px`  | Inset of all floating surfaces from the viewport edge                                          |
+| `--shell-gap`    | `12px`  | Gap between the floating side nav and bottom-left bar (and between stacked floating sheets)    |
+| `--shell-pad`    | `4px`   | Inner padding of all `40px` floating bars                                                      |
+| `--shell-bar-h`  | `40px`  | Height of Top-Right, Bottom-Left, and Bottom-Right floating bars                               |
+| `--shell-cell-h` | `32px`  | Height of bar cells and side-nav rows                                                          |
+| `--shell-nav-w`  | `240px` | Width of the expanded floating side nav                                                        |
+| `--r-panel`      | `24px`  | Corner radius of multi-section floating panels (`SideNav`, `Filters` sheet, `Inspector` sheet) |
+| `--r-bar`        | `20px`  | Corner radius of single-row `40px` floating bars                                               |
+| `--r-cell`       | `16px`  | Corner radius of `32px` cells, nav rows, and segmented thumbs (`20 - 4`)                       |
 
 ### Color & Glass Tokens (Light & Dark)
 
-| Token | Light (`:root`) | Dark (`prefers-color-scheme: dark`) |
-| :--- | :--- | :--- |
-| `--bg` (canvas) | `#F1EEED` | `#111015` |
-| `--grid-line` | `rgba(60, 30, 48, 0.05)` | `rgba(255, 240, 250, 0.045)` |
-| `--ink` | `#1C1519` | `#F4EFF3` |
-| `--ink-2` | `#5B4E57` | `#BFB2BC` |
-| `--ink-3` | `#8C7F88` | `#8E828B` |
-| `--divider` | `rgba(60, 30, 48, 0.10)` | `rgba(255, 240, 250, 0.10)` |
-| `--accent` (Plum) | `#7A2E5C` | `#D98DBA` |
-| `--sel-ink` | `#6B2750` | `#F3C4DF` |
-| `--plum-tint` | `rgba(122, 46, 92, 0.11)` | `rgba(217, 141, 186, 0.16)` |
-| `--plum-line` | `rgba(122, 46, 92, 0.24)` | `rgba(217, 141, 186, 0.32)` |
-| `--g-tint` | `linear-gradient(180deg, rgba(255,255,255,0.66) 0%, rgba(250,246,248,0.58) 100%)` | `linear-gradient(180deg, rgba(40,34,44,0.76) 0%, rgba(22,19,26,0.74) 100%)` |
-| `--g-rim` | `linear-gradient(150deg, rgba(255,255,255,1) 0%, rgba(255,255,255,0.40) 28%, rgba(255,255,255,0.10) 58%, rgba(255,255,255,0.65) 100%)` | `linear-gradient(150deg, rgba(255,255,255,0.46) 0%, rgba(255,255,255,0.12) 28%, rgba(255,255,255,0.04) 58%, rgba(255,255,255,0.20) 100%)` |
-| `--g-shadow` | `0 0 0 0.5px rgba(40,20,32,0.16), 0 10px 30px rgba(40,20,32,0.11), 0 2px 6px rgba(40,20,32,0.06)` | `0 0 0 0.5px rgba(0,0,0,0.60), 0 14px 34px rgba(0,0,0,0.50), 0 2px 8px rgba(0,0,0,0.34)` |
-| `--thumb` (Selected) | `rgba(255, 255, 255, 0.86)` | `rgba(255, 255, 255, 0.13)` |
-| `--well` (Input) | `rgba(60, 30, 48, 0.055)` | `rgba(0, 0, 0, 0.28)` |
-| `--fill` (Quiet tags/buttons) | `rgba(60, 30, 48, 0.06)` | `rgba(255, 255, 255, 0.09)` |
+| Token                         | Light (`:root`)                                                                                                                        | Dark (`prefers-color-scheme: dark`)                                                                                                       |
+| :---------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------- |
+| `--bg` (canvas)               | `#F1EEED`                                                                                                                              | `#111015`                                                                                                                                 |
+| `--grid-line`                 | `rgba(60, 30, 48, 0.05)`                                                                                                               | `rgba(255, 240, 250, 0.045)`                                                                                                              |
+| `--ink`                       | `#1C1519`                                                                                                                              | `#F4EFF3`                                                                                                                                 |
+| `--ink-2`                     | `#5B4E57`                                                                                                                              | `#BFB2BC`                                                                                                                                 |
+| `--ink-3`                     | `#8C7F88`                                                                                                                              | `#8E828B`                                                                                                                                 |
+| `--divider`                   | `rgba(60, 30, 48, 0.10)`                                                                                                               | `rgba(255, 240, 250, 0.10)`                                                                                                               |
+| `--accent` (Plum)             | `#7A2E5C`                                                                                                                              | `#D98DBA`                                                                                                                                 |
+| `--sel-ink`                   | `#6B2750`                                                                                                                              | `#F3C4DF`                                                                                                                                 |
+| `--plum-tint`                 | `rgba(122, 46, 92, 0.11)`                                                                                                              | `rgba(217, 141, 186, 0.16)`                                                                                                               |
+| `--plum-line`                 | `rgba(122, 46, 92, 0.24)`                                                                                                              | `rgba(217, 141, 186, 0.32)`                                                                                                               |
+| `--g-tint`                    | `linear-gradient(180deg, rgba(255,255,255,0.66) 0%, rgba(250,246,248,0.58) 100%)`                                                      | `linear-gradient(180deg, rgba(40,34,44,0.76) 0%, rgba(22,19,26,0.74) 100%)`                                                               |
+| `--g-rim`                     | `linear-gradient(150deg, rgba(255,255,255,1) 0%, rgba(255,255,255,0.40) 28%, rgba(255,255,255,0.10) 58%, rgba(255,255,255,0.65) 100%)` | `linear-gradient(150deg, rgba(255,255,255,0.46) 0%, rgba(255,255,255,0.12) 28%, rgba(255,255,255,0.04) 58%, rgba(255,255,255,0.20) 100%)` |
+| `--g-shadow`                  | `0 0 0 0.5px rgba(40,20,32,0.16), 0 10px 30px rgba(40,20,32,0.11), 0 2px 6px rgba(40,20,32,0.06)`                                      | `0 0 0 0.5px rgba(0,0,0,0.60), 0 14px 34px rgba(0,0,0,0.50), 0 2px 8px rgba(0,0,0,0.34)`                                                  |
+| `--thumb` (Selected)          | `rgba(255, 255, 255, 0.86)`                                                                                                            | `rgba(255, 255, 255, 0.13)`                                                                                                               |
+| `--well` (Input)              | `rgba(60, 30, 48, 0.055)`                                                                                                              | `rgba(0, 0, 0, 0.28)`                                                                                                                     |
+| `--fill` (Quiet tags/buttons) | `rgba(60, 30, 48, 0.06)`                                                                                                               | `rgba(255, 255, 255, 0.09)`                                                                                                               |
 
 ### One Glass Material & Two Interactive States
 
@@ -122,7 +122,7 @@ Every inner corner radius equals `outer radius - padding` so controls nest clean
 
 2. **Floating Side Navigation (`components/SideNav.tsx`, replaces `TabStrip` + `SavedViews` + `StatusBar` index totals):**
    - Renders as `<nav aria-label="Views">` inside `<GlassSurface variant="panel" className="side-nav">`.
-   - **View grouping:** Group `meta.views` into *Structure* (`project-map`, `map-3d`, `slices`, `pages`), *Inspection* (`ego`, `duplicates`, `review`), and *Data flow* (`endpoints`, `page-api`, `api-tables`, `feature-path`, `table-usage`), plus a *Debug* item when `?debug=1` or active. Any unknown future view id falls into *Other* so server additions never disappear.
+   - **View grouping:** Group `meta.views` into _Structure_ (`project-map`, `map-3d`, `slices`, `pages`), _Inspection_ (`ego`, `duplicates`, `review`), and _Data flow_ (`endpoints`, `page-api`, `api-tables`, `feature-path`, `table-usage`), plus a _Debug_ item when `?debug=1` or active. Any unknown future view id falls into _Other_ so server additions never disappear.
    - **Accessibility & tests:** Keep `role="tablist"` (`aria-orientation="vertical"`) and `role="tab"` with `aria-selected`, `aria-disabled`, and `title` for disabled reasons so existing keyboard navigation and e2e `getByRole("tab", { name })` selectors continue to work.
    - **Keyboard shortcuts:** `1–9, 0` switch enabled views when focus is not in an input/textarea/select.
    - **Collapsible:** Round `28px` sidebar toggle button collapses `SideNav` into a compact `40px` floating top-left glass bar (`CodePlumb` + expand button + active view title).
@@ -160,27 +160,32 @@ Every inner corner radius equals `outer radius - padding` so controls nest clean
 ## Phased Implementation
 
 ### Phase 1 — Tokens & Glass Primitives
+
 - Add the v2 light/dark tokens, layout variables, `.glass` / `.panel` / `.bar` / `.cell` / `.is-selected` / `.is-applied` / `.well` rules, and `@media (prefers-reduced-transparency: reduce)` fallback to `packages/explorer/web/src/styles.css`.
 - Create `packages/explorer/web/src/components/GlassSurface.tsx`.
 - Update shadcn variable mappings in `styles.css` so all Base UI / SmoothUI primitives inherit the Plum accent and ink hierarchy automatically.
 
 ### Phase 2 — Floating Shell Chrome & Canvas Controls Bridge
+
 - Add `packages/explorer/web/src/canvasControls.tsx` (context for `mode`, `setMode`, `canGraph`, camera actions, and legend node).
 - Build `SideNav.tsx`, `CommandBar.tsx`, `ViewportBar.tsx`, and `CameraBar.tsx` using Hugeicons and existing store/API hooks.
 - Wire `App.tsx`, `CanvasHost.tsx`, `TreemapCanvas.tsx`, `GraphCanvas.tsx`, `BowtieCanvas.tsx`, `FlowCanvas.tsx`, and `canvas3d` to `CanvasControlsContext`, removing old duplicate canvas HUD buttons and `TopBar.tsx` / `StatusBar.tsx` (or keeping clean re-exports for `RefreshButton` / `StaleMarker`).
 
 ### Phase 3 — Floating Filters Sheet, Inspector, TeamViewBar & Non-Panning Views
+
 - Refactor `LeftPanel.tsx` into the floating right-anchored glass `Filters` sheet (`aria-label="Filters"`).
 - Restyle `Inspector.tsx` and `TeamViewBar.tsx` with `GlassSurface`.
 - Apply safe-area insets to `DuplicatesCanvas`, `ListCanvas`, `EgoPrompt`, `FlowFocusPrompt`, and error/loading states so no content is obscured by floating chrome.
 - Ensure `SearchBox` dropdown, `Key` popover, and `SavedViews` dialogs render above glass surfaces with matching `24px`/`16px` radii and clean keyboard focus management.
 
 ### Phase 4 — Spec & Tests
+
 - Update `docs/SPEC.md` (Explorer UI kit `#252` paragraph) to document the floating glass shell, Plum accent tokens, vertical grouped view tabs, floating Filters/Inspector sheets, and `prefers-reduced-transparency: reduce` fallback.
 - Update unit tests (`App.test.tsx`, `CanvasHost.test.tsx`, `Curation.test.tsx`, `teamViews.test.tsx`, etc.) and Playwright e2e specs (`web/e2e/ui-kit.spec.ts`, `smoke.spec.ts`, `map2d.spec.ts`, `map3d.spec.ts`, `overlay.spec.ts`, `team-views.spec.ts`, `refresh.spec.ts`, `review.spec.ts`, `duplicates.spec.ts`, `ego.spec.ts`, `crossStack.spec.ts`) for any changed landmark/open-by-default assumptions (e.g. clicking `Filters` before interacting with filter checkboxes if Filters defaults closed on map views, or deciding whether Filters defaults open on `review`/`duplicates`/`ego`).
 - Add a dedicated light + dark + `prefers-reduced-transparency` check in `web/e2e/ui-kit.spec.ts`.
 
 ### Phase 5 — Verification & Media
+
 - Run all verification commands below.
 - Revert any unintended tracked diffs under `docs/milestones/screenshots/`.
 - Regenerate README screenshots (`pnpm build && pnpm readme:media`) and inspect `docs/readme/*.png` visually to confirm crisp light-mode rendering and zero layout overlap.
@@ -190,18 +195,22 @@ Every inner corner radius equals `outer radius - padding` so controls nest clean
 ## Verification Checklist
 
 1. **Lint & Format:**
+
    ```sh
    pnpm exec biome check <changed files>
    ```
 2. **TypeScript Build:**
+
    ```sh
    pnpm exec tsc -b
    ```
 3. **Unit Tests (explorer):**
+
    ```sh
    pnpm --filter @codeplumb/explorer test
    ```
 4. **Full Build & Playwright E2E (0 failed):**
+
    ```sh
    pnpm build && pnpm --filter @codeplumb/explorer e2e
    ```

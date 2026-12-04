@@ -15,6 +15,7 @@ Set `MOCK_PORT` if 4173 is taken. The mock's `scenario=large|hub|hub-thin|dups` 
 ## Layout
 
 Full-bleed canvas edge-to-edge under floating Liquid Glass chrome:
+
 - **Left `SideNav`** (`240px` glass panel, collapsible to a `40px` top-left bar): brand, repo + short SHA, Scope row, vertical grouped view tabs (`1–9, 0` shortcuts), inline `Saved views` (plus Team views when a team cache is present), and `Index` totals footer.
 - **Top-right `CommandBar`** (`40px` glass bar): symbol search (`Cmd/Ctrl+K`), Refresh button + stale marker, and `Filters` toggle.
 - **Right floating sheets**: `FilterSheet` (closed by default on map views, auto-open on `review`, slides left of `Inspector` on viewports `>= 1400px` and auto-collapses on `< 1400px` when a node is selected) and `Inspector` (opens when `sel` is set).
