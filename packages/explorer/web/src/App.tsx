@@ -10,6 +10,7 @@ import { Inspector } from "./components/Inspector.tsx";
 import { SideNav } from "./components/SideNav.tsx";
 import { TeamViewBar } from "./components/TeamViewBar.tsx";
 import { Button } from "./components/ui/button.tsx";
+import { ViewErrorBoundary } from "./components/ViewErrorBoundary.tsx";
 import { ViewportBar } from "./components/ViewportBar.tsx";
 import { useViewData } from "./hooks.ts";
 import { useRefresh } from "./refresh.ts";
@@ -191,7 +192,17 @@ export function App() {
   return (
     <CanvasControlsProvider>
       <div className={appClasses}>
-        <main className={padded ? "center center--padded" : "center"}>{center}</main>
+        <main className={padded ? "center center--padded" : "center"}>
+          <ViewErrorBoundary
+            resetKeys={[
+              JSON.stringify([view, route.focus, route.level, route.hops, route.saved, route.filters]),
+              data,
+              error,
+            ]}
+          >
+            {center}
+          </ViewErrorBoundary>
+        </main>
         <SideNav nodes={nodes} />
         <TeamViewBar />
         <CommandBar nodes={nodes} data={needsFocus ? null : data} />

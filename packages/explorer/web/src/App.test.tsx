@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
-import { ids, nodeDetails } from "../mock/fixture.ts";
+import { describe, expect, it, vi } from "vitest";
+import { handleMockApi, ids, nodeDetails } from "../mock/fixture.ts";
 import { ListCanvas } from "./components/ListCanvas.tsx";
 import "./canvases.ts";
 import type { GraphNode } from "./api.ts";
@@ -139,6 +139,45 @@ describe("shell", () => {
     expect(within(alert).getByText("This view could not be loaded")).toBeTruthy();
     expect(within(alert).getByText("Unknown focus: file:pnpm-turbo:gone.ts")).toBeTruthy();
     expect(within(alert).getByRole("button", { name: "Reset this view" })).toBeTruthy();
+  });
+
+  it("keeps the shell usable when a view's canvas crashes, and resets on retry or a view switch", async () => {
+    let crash = true;
+    registerCanvas("crash-test", () => {
+      if (crash) throw new Error("Cannot read properties of undefined (reading 'x')");
+      return <p>recovered canvas</p>;
+    });
+    installMockFetch((url) => {
+      if (!url.pathname.startsWith("/api/view/project-map")) return undefined;
+      const res = handleMockApi(url);
+      return res ? { ...res, body: { ...(res.body as object), layoutHint: "crash-test" } } : undefined;
+    });
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      renderApp("#/project-map");
+      const alert = await screen.findByRole("alert");
+      expect(within(alert).getByText("This view crashed")).toBeTruthy();
+      expect(within(alert).getByText("Cannot read properties of undefined (reading 'x')")).toBeTruthy();
+      // The header and view tabs are still there.
+      expect(screen.getByText("pnpm-turbo")).toBeTruthy();
+      expect(screen.getAllByRole("tab").length).toBeGreaterThan(1);
+
+      crash = false;
+      fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText("recovered canvas")).toBeTruthy();
+      expect(screen.queryByText("This view crashed")).toBeNull();
+
+      // A crash again, then switching views clears it.
+      crash = true;
+      await act(async () => {
+        window.location.hash = "#/project-map?level=file";
+      });
+      expect(await screen.findByText("This view crashed")).toBeTruthy();
+      fireEvent.click(screen.getByRole("tab", { name: "Duplicates" }));
+      await waitFor(() => expect(screen.queryByText("This view crashed")).toBeNull());
+    } finally {
+      quiet.mockRestore();
+    }
   });
 });
 
