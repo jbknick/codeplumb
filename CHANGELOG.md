@@ -2,6 +2,16 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.9.0 - 2026-12-05
+
+- Add the plan_required error code (402) to the protocol
+- [T4-05] README, install guide and Status table describe joining a team (#4)
+- Docs: format three markdown files (#491)
+- Explorer Liquid Glass app shell and updated README media (#490)
+- Make README and public docs concise (#488)
+- Add Antigravity, Grok Build, Codex, and multi-harness support (#487)
+- Marketplace: codeplumb points at the v0.8.0 plugin zip (#486)
+
 ## 0.8.0 - 2026-12-03
 
 - Public marketplace codeplumb: install from GitHub, pinned to the release zip (#484)
