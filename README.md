@@ -33,7 +33,7 @@ CodePlumb is in early development.
 - A local browser app shows a project map, caller graphs, duplicated code, and a review of any branch or pull request.
 - A GitHub Action posts each pull request's blast radius and the duplicates it adds.
 
-Everything runs on your machine. Indexing makes no model calls and needs no API key.
+Everything is local unless you join a team; see [`docs/TEAM.md`](docs/TEAM.md) for exactly what is uploaded. Indexing makes no model calls and needs no API key.
 
 ## Installation
 
@@ -236,22 +236,24 @@ There are also views for endpoints, page-to-API, API-to-tables and table usage (
 
 From a clone, run `node <clone>/plugin/dist/cli.js <command>`. Each command has `--help`.
 
-| Command                         | What it does                                              |
-| ------------------------------- | --------------------------------------------------------- |
-| `init`                          | Index the repo                                            |
-| `index`, `heal`                 | Re-index, or catch up to `HEAD`                           |
-| `embed`                         | Compute local embeddings for finding rewritten copies     |
-| `search <q>`                    | Search by name or meaning                                 |
-| `node <target>`                 | Show a function or file and its neighbors                 |
-| `trace <target>`                | Follow a page to its endpoints and tables, or the reverse |
-| `review <base>...<head>`        | Show what a branch changed and its blast radius           |
-| `duplicates`                    | List duplicated code                                      |
-| `map`                           | Start the explorer                                        |
-| `recipe check`                  | Validate `.codeplumb/recipe.json`                         |
-| `describe`, `backlog`, `usage`  | Function descriptions and model usage                     |
-| `hooks install`, `uninstall`    | Add or remove git hooks; remove the index                 |
-| `team ...`, `upload`, `changes` | Team server commands (see [Teams](#teams))                |
-| `config get`, `config set`      | Read or change settings                                   |
+| Command                        | What it does                                              |
+| ------------------------------ | --------------------------------------------------------- |
+| `init`                         | Index the repo                                            |
+| `index`, `heal`                | Re-index, or catch up to `HEAD`                           |
+| `embed`                        | Compute local embeddings for finding rewritten copies     |
+| `search <q>`                   | Search by name or meaning                                 |
+| `node <target>`                | Show a function or file and its neighbors                 |
+| `trace <target>`               | Follow a page to its endpoints and tables, or the reverse |
+| `review <base>...<head>`       | Show what a branch changed and its blast radius           |
+| `duplicates`                   | List duplicated code                                      |
+| `map`                          | Start the explorer                                        |
+| `recipe check`                 | Validate `.codeplumb/recipe.json`                         |
+| `describe`, `backlog`, `usage` | Function descriptions and model usage                     |
+| `hooks install`, `uninstall`   | Add or remove git hooks; remove the index                 |
+| `upload`                       | Send the main graph or a change set to a team server      |
+| `team login`, `link`, `status` | Sign in to a team server, link a checkout, check the link |
+| `changes`                      | List open team changes that touch code (needs a team)     |
+| `config get`, `config set`     | Read or change settings                                   |
 
 The index is stored outside your repo. CodePlumb writes nothing into your working tree except git hooks, and only when you run `hooks install`.
 
@@ -318,15 +320,23 @@ The Action never fails your build because of a CodePlumb error. See [`action/REA
 
 ## Teams
 
-If your team runs a CodePlumb server, connect a checkout with `codeplumb team login` and `codeplumb team link`. Teammates then share function descriptions, saved views and group boundaries, and the explorer shows everyone's open pull requests and where they collide. Nothing is uploaded until you run `codeplumb upload` or configure the Action to do it.
+CodePlumb works alone. If your team runs a team server, you can connect a checkout to it:
+
+```sh
+codeplumb team login --server https://team.example.com
+codeplumb team link --server https://team.example.com --org acme
+codeplumb team status
+```
+
+Teammates then share function descriptions, saved views and group boundaries, and the explorer shows everyone's open pull requests, branches and agent sessions and where they collide. Nothing is uploaded until you run `codeplumb upload` or configure the Action to do it. [`docs/TEAM.md`](docs/TEAM.md) explains how to connect and CI, lists every uploaded field, and shows how to leave.
 
 ## Privacy
 
-- Indexing and the explorer run locally and make no model calls.
+- Everything is local unless you join a team. Indexing and the explorer run locally and make no model calls.
 - Files like `.env*`, `*.pem`, `*.key` and `credentials*` are never read.
 - The explorer listens only on `127.0.0.1` and needs its per-run token.
-- Hooks fail open and never block an edit, commit or push.
-- Uploads to a team server carry names, paths, hashes and edges. Function bodies, signatures, comments and file contents are never sent. Model-written descriptions go only with `upload --descriptions`. `codeplumb upload --dry-run` prints exactly what would go.
+- Hooks fail open and never block an edit, commit or push. No hook sends anything to a team server or waits on the network for one.
+- If you join a team, an upload carries names, paths, line numbers, edges, hashes and who owns each change. Function bodies, signatures, comments and file contents are never sent, and neither is anything from a fork's pull request. Model-written descriptions go only with `upload --descriptions`, and `team.upload.descriptions` turns them off. `codeplumb upload --dry-run` prints exactly what would go. The full list is in [`docs/TEAM.md`](docs/TEAM.md#what-is-uploaded).
 
 ## Status
 
@@ -338,7 +348,11 @@ If your team runs a CodePlumb server, connect a checkout with `codeplumb team lo
 | Recipes for other stacks                                 | In progress                           |
 | Multi-repo workspaces                                    | Done                                  |
 | Go, Java, Python, C#, Rust, Clojure                      | Done; Java and Python below some bars |
-| Pull request comment, team server features               | Done                                  |
+| Pull request comment                                     | Done                                  |
+| Shared map of open changes (needs a team server)         | Done                                  |
+| Team views and boundaries (needs a team server)          | Done                                  |
+| Collisions between open changes (needs a team server)    | Done                                  |
+| `codeplumb_changes` tool (needs a team server)           | Done                                  |
 | V2 release                                               | In progress                           |
 
 Details are on the [milestones page](https://github.com/jbknick/codeplumb/milestones).

@@ -17,6 +17,10 @@ Check the manifests without a session: `claude plugin validate plugin` and `clau
 
 Standalone MCP harnesses (Codex, Cursor and the rest) store data under `~/.codeplumb/data`. Set `CODEPLUMB_DATA_DIR` to change it. In Antigravity, the hooks keep data under `PLUGIN_DATA`, as they use `CLAUDE_PLUGIN_DATA` in Claude Code. Antigravity can't add a note to the agent's context, so at the end of a turn with findings the `Stop` hook asks the agent for one more step with the note as the reason.
 
+## With a team
+
+CodePlumb works alone. To share a map of open changes, views and boundaries with a team, connect a checkout to a team server with `codeplumb team login` and `codeplumb team link`. [`docs/TEAM.md`](TEAM.md) covers connecting, CI, what is uploaded and what never leaves the machine, and leaving a team.
+
 ## First run
 
 An installed plugin has no `node_modules`, so it installs SQLite and the parsers once with your Node's `npm`. Any Node other than 26 stops `bin/codeplumb` with one line saying so.
