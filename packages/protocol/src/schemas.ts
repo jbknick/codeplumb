@@ -434,7 +434,11 @@ export const WhoamiResponseSchema = z.object({
   protocol: z.number().int().min(1),
 });
 
-/** `budget` (409): the server's daily upload capacity is used. The client stops and tries again later. */
+/**
+ * `budget` (409): the server's daily upload capacity is used. The client stops and tries again later.
+ * `plan_required` (402): the organization's plan does not include this request. The body may carry more keys
+ * (`need`, `reason`); `ErrorSchema` drops them, and the client prints `message`.
+ */
 export const ERROR_CODES = [
   "unauthorized",
   "forbidden",
@@ -444,6 +448,7 @@ export const ERROR_CODES = [
   "conflict",
   "budget",
   "protocol_version",
+  "plan_required",
 ] as const;
 export const ErrorSchema = z.object({
   error: z.enum(ERROR_CODES),

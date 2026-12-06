@@ -320,7 +320,7 @@ describe("response schemas are tolerant", () => {
     expect(JSON.stringify(parsed)).not.toContain("extra");
   });
 
-  it("ErrorSchema knows the eight codes", () => {
+  it("ErrorSchema knows the nine codes", () => {
     for (const error of [
       "unauthorized",
       "forbidden",
@@ -330,10 +330,25 @@ describe("response schemas are tolerant", () => {
       "conflict",
       "budget",
       "protocol_version",
+      "plan_required",
     ]) {
       expect(ErrorSchema.safeParse({ error, message: "m" }).success).toBe(true);
     }
     expect(ErrorSchema.safeParse({ error: "teapot", message: "m" }).success).toBe(false);
+  });
+
+  it("ErrorSchema parses a 402 plan_required body and drops its extra keys", () => {
+    const parsed = ErrorSchema.safeParse({
+      error: "plan_required",
+      need: "solo",
+      reason: "plan",
+      message: "This repository is private. Uploads for private repositories need a paid plan.",
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).toEqual({
+      error: "plan_required",
+      message: "This repository is private. Uploads for private repositories need a paid plan.",
+    });
   });
 });
 

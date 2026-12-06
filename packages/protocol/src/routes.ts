@@ -90,7 +90,7 @@ export const ROUTES = {
     query: null,
     request: UploadStartSchema,
     response: UploadBegunSchema,
-    errors: ["invalid", "unauthorized", "forbidden"],
+    errors: ["invalid", "unauthorized", "forbidden", "plan_required"],
   },
   putPart: {
     method: "PUT",

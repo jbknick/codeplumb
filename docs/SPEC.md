@@ -858,6 +858,7 @@ The contract between a CodePlumb client (CLI, MCP server) and a team server. Bot
 | `conflict`         | 409    | The request is valid but the state forbids it: a part for an upload that is superseded, failed or finished.                                               |
 | `budget`           | 409    | The server's daily upload capacity is used. The client stops and tries again later. A change set part is not refused for this reason.                     |
 | `protocol_version` | 400    | `X-CodePlumb-Protocol` is missing, not an integer, below 1 or above the server's maximum.                                                                 |
+| `plan_required`    | 402    | The organization's plan does not include this request. The body may carry more keys (`need`, `reason`); a client ignores them and prints `message`.       |
 
 **Routes** (`ROUTES` holds each one's method, path, accepted token kinds, query, request schema and response schema).
 

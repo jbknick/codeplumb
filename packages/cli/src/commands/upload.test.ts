@@ -332,6 +332,21 @@ describe("codeplumb upload: the main snapshot", () => {
     expect(run.calls.filter((c) => c.method === "PUT")).toHaveLength(1);
   });
 
+  it("prints the server's message for a 402 plan_required answer", async () => {
+    const message = "This repository is private. Uploads for private repositories need a paid plan.";
+    const run = await upload(
+      {},
+      {
+        intercept: (c) =>
+          c.method === "POST" && c.url.includes("/uploads")
+            ? json(402, { error: "plan_required", need: "solo", reason: "plan", message })
+            : undefined,
+      },
+    );
+    expect(run.code).toBe(1);
+    expect(run.err).toBe(`team_rejected: ${message}\n`);
+  });
+
   it("sends a part again after a 5xx or a dropped connection, up to 3 times", async () => {
     let failures = 0;
     const run = await upload(
