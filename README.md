@@ -368,4 +368,4 @@ pnpm check
 
 ## License
 
-[MIT](LICENSE)
+[GNU AGPLv3](LICENSE)
