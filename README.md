@@ -1,39 +1,64 @@
 # CodePlumb
 
-CodePlumb indexes your repository into a graph of workspaces, files, functions and the calls between them. Your coding agent uses it to find code that already exists before writing a new copy, and you can browse it in a local web app.
+Find duplicated code, see what a change breaks, and catch boundary violations while you and your agents write code.
 
-It works with Claude Code, Antigravity, Grok Build, Gemini CLI, Codex CLI, Cursor, Windsurf, GitHub Copilot and OpenCode. It reads TypeScript, Go, Java, Python, C#, Rust and Clojure.
+CodePlumb is a local tool for monorepos and multi-repo projects. It finds code that was rewritten instead of reused and suggests which copy to keep. It traces what a change affects across multiple hops, from UI pages through services and APIs to database tables. It flags imports that cross architectural boundaries before they merge.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/project-map-dark.png" />
-  <source media="(prefers-color-scheme: light)" srcset="docs/readme/project-map-workspaces.png" />
-  <img alt="The project map: boxes are workspaces, arrows are imports between them" src="docs/readme/project-map-workspaces.png" />
-</picture>
+Indexing runs locally, with no model calls and no API key. Optional function descriptions are written by your coding agent. Works with Claude Code, Antigravity, Grok Build, Gemini CLI, Codex CLI, Cursor, Windsurf, GitHub Copilot, and OpenCode. Reads TypeScript, Go, Java, Python, C#, Rust, and Clojure.
+
+![Blast radius overlaid on the codemap: changed files, directly and potentially affected hops, boundary crossings, and risk score](docs/readme/fixture-review.png)
 
 CodePlumb is in early development.
 
 ## Contents
 
-- [What it does](#what-it-does)
+- [Similar code & refactoring](#similar-code--refactoring)
+- [Multi-generation blast radius](#multi-generation-blast-radius)
+- [Architecture adherence](#architecture-adherence)
 - [Installation](#installation)
-- [Skills](#skills)
-- [Explorer](#explorer)
+- [Agent skills & MCP](#agent-skills--mcp)
 - [Command line](#command-line)
-- [Languages](#languages)
+- [Explorer](#explorer)
 - [Pull request comment](#pull-request-comment)
-- [Teams](#teams)
+- [Languages](#languages)
 - [Privacy](#privacy)
+- [Teams](#teams)
 - [Status](#status)
 - [Contributing](#contributing)
 
-## What it does
+## Similar code & refactoring
 
-- When the agent finishes a turn, CodePlumb checks the new code. If a function copies one that already exists, or an import isn't declared in `package.json`, the agent gets a short note saying what to import instead.
-- The agent can search the code by name or by what it does, and look up callers, callees and the blast radius of a change.
-- A local browser app shows a project map, caller graphs, duplicated code, and a review of any branch or pull request.
-- A GitHub Action posts each pull request's blast radius and the duplicates it adds.
+Exact copies are easy to find. Coding agents more often write code that does the same thing with different variable names, slightly different constants, or a rewritten body.
 
-Everything is local unless you join a team; see [`docs/TEAM.md`](docs/TEAM.md) for exactly what is uploaded. Indexing makes no model calls and needs no API key.
+CodePlumb checks four levels:
+
+1. Exact and renamed copies (same logic, different function name)
+2. Structural near-duplicates (same shape, minor edits or different literals)
+3. Normalized code embeddings (rewritten implementations with similar behavior)
+4. Semantic matches (matching descriptions and compatible signatures)
+
+It ranks groups by impact, shows which copies span workspaces or repos, and recommends which copy to keep and why (for example, the exported one in a shared package with the most callers), with a side-by-side diff.
+
+In Claude Code and Antigravity, a reuse-guard hook checks new code at the end of each turn and tells the agent what existing function to import instead.
+
+![Duplicates view showing nearly identical functions across workspaces, which copy to keep, and a side-by-side diff](docs/readme/duplicates.png)
+
+## Multi-generation blast radius
+
+A change to a helper or schema usually reaches past its direct callers. `codeplumb review` (and `/codeplumb:review` or the GitHub Action) walks the full downstream impact of a branch or pull request:
+
+- **Hop 1 (directly affected):** direct callers, component renders, hook uses, type references, and imports
+- **Hops 2-3 (potentially affected):** callers of callers across packages and repos
+- **Hop 4+ (reachable):** transitive impact further out, collapsing high-fan-in hubs so the output stays readable
+- **Risk score:** weighs exported signature changes, direct callers, boundary crossings, and untested files
+
+When your stack uses a [recipe](docs/SPEC.md) (built-in support for TanStack Router, oRPC, Hono, and Drizzle, or custom recipes for other stacks), CodePlumb also traces vertical slices across monorepos or linked repos: **page -> client hook -> API endpoint -> service -> database table**.
+
+![Feature path tracing a page through client hooks, endpoints, services, and database tables](docs/readme/feature-path.png)
+
+## Architecture adherence
+
+On every edit, commit, or pull request, CodePlumb flags imports that are missing from `package.json` and changes that cross workspace, app, or client/server boundaries. It runs on a single monorepo or across multiple repos linked with `codeplumb-workspace.json`.
 
 ## Installation
 
@@ -196,67 +221,6 @@ The reuse-guard hooks run inside Claude Code and Antigravity. In the other harne
 
 [`docs/INSTALL.md`](docs/INSTALL.md) covers running the plugin from a clone and where the index is stored.
 
-## Skills
-
-| Skill                               | What it does                                                        |
-| ----------------------------------- | ------------------------------------------------------------------- |
-| `/codeplumb:init`                   | Index the repo and start background agents that describe functions  |
-| `/codeplumb:sync`                   | Describe whatever is still undescribed                              |
-| `/codeplumb:explain <target>`       | Explain a function, file or folder in under 200 words               |
-| `/codeplumb:overview <ws\|dir>`     | Write or show a cached overview of a workspace or folder            |
-| `/codeplumb:map [view]`             | Open the explorer                                                   |
-| `/codeplumb:review <base>...<head>` | Review a branch or pull request by its blast radius                 |
-| `reuse-first`                       | Runs on its own: checks for an existing function before writing one |
-
-The MCP server gives the agent tools to search, browse, trace a page to its database tables, and check the impact of a change.
-
-## Explorer
-
-Run `/codeplumb:map`, or `codeplumb map` in a terminal. It serves on `127.0.0.1` with a per-run token.
-
-|                                                                                                                                      |                                                                                                                                                                                                                                                                                                                       |
-| ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ![Project map](docs/readme/project-map-folders.png) **Project map.** Workspaces, folders and files sized by function count.          | ![Caller graph](docs/readme/caller-graph.png) **Caller graph.** Who calls a function and what it calls.                                                                                                                                                                                                               |
-| ![Duplicates](docs/readme/duplicates.png) **Duplicates.** Copied functions, biggest first, with the copy to keep.                    | ![Review](docs/readme/fixture-review.png) **Review.** What a branch changed and what uses it.                                                                                                                                                                                                                         |
-| ![Feature path](docs/readme/feature-path.png) **Feature path.** Trace a page through its client hooks, endpoints, services and data. | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/settlements-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/readme/settlements.png" /><img alt="3D map" src="docs/readme/settlements.png" /></picture> **3D map.** Workspaces as settlements joined by import roads. |
-
-There are also views for endpoints, page-to-API, API-to-tables and table usage (TanStack Router, oRPC, Hono, Drizzle, or any stack described by a [recipe](docs/SPEC.md)), plus a team layer. You can rename, hide and group nodes and save views.
-
-<details>
-<summary><b>More screenshots</b> (dark mode, zoomed files, team layer, animated tour)</summary>
-
-|                                                                                                                       |                                                                                                                               |
-| --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| ![Project map in dark mode](docs/readme/project-map-dark.png) **Dark mode.** Follows your system color scheme.        | ![Zoomed project map](docs/readme/project-map-files-zoomed.png) **Zoomed files.** Drill into any workspace, folder or file.   |
-| ![Team layer](docs/readme/team-layer.png) **Team layer.** Open pull requests, branches, sessions and collision paths. | ![Explorer tour](docs/readme/explorer-tour.gif) **Tour.** Switching detail levels, zooming in and orbiting the 3D settlement. |
-
-</details>
-
-## Command line
-
-From a clone, run `node <clone>/plugin/dist/cli.js <command>`. Each command has `--help`.
-
-| Command                        | What it does                                              |
-| ------------------------------ | --------------------------------------------------------- |
-| `init`                         | Index the repo                                            |
-| `index`, `heal`                | Re-index, or catch up to `HEAD`                           |
-| `embed`                        | Compute local embeddings for finding rewritten copies     |
-| `search <q>`                   | Search by name or meaning                                 |
-| `node <target>`                | Show a function or file and its neighbors                 |
-| `trace <target>`               | Follow a page to its endpoints and tables, or the reverse |
-| `review <base>...<head>`       | Show what a branch changed and its blast radius           |
-| `duplicates`                   | List duplicated code                                      |
-| `map`                          | Start the explorer                                        |
-| `recipe check`                 | Validate `.codeplumb/recipe.json`                         |
-| `describe`, `backlog`, `usage` | Function descriptions and model usage                     |
-| `hooks install`, `uninstall`   | Add or remove git hooks; remove the index                 |
-| `upload`                       | Send the main graph or a change set to a team server      |
-| `team login`, `link`, `status` | Sign in to a team server, link a checkout, check the link |
-| `changes`                      | List open team changes that touch code (needs a team)     |
-| `config get`, `config set`     | Read or change settings                                   |
-
-The index is stored outside your repo. CodePlumb writes nothing into your working tree except git hooks, and only when you run `hooks install`.
-
 <details>
 <summary><b>Several repos in one index</b></summary>
 
@@ -268,7 +232,7 @@ List related repos in a `codeplumb-workspace.json` in a folder above them:
 }
 ```
 
-Run `init` in any of them. Search, duplicates and `trace` then work across repos.
+Run `init` in any of them. Search, duplicates, blast radius, and `trace` then work across repos.
 
 </details>
 
@@ -279,22 +243,69 @@ Run `init` in any of them. Search, duplicates and `trace` then work across repos
 
 </details>
 
-## Languages
+## Agent skills & MCP
 
-Files are read from their syntax, so no compiler or build tool is needed.
+| Skill                               | What it does                                                           |
+| ----------------------------------- | ---------------------------------------------------------------------- |
+| `reuse-first`                       | Check for an existing function before writing one (runs automatically) |
+| `/codeplumb:review <base>...<head>` | Review a branch or pull request by its multi-hop blast radius          |
+| `/codeplumb:init`                   | Index the repo and start background agents that describe functions     |
+| `/codeplumb:sync`                   | Describe whatever is still undescribed                                 |
+| `/codeplumb:explain <target>`       | Explain a function, file or folder in under 200 words                  |
+| `/codeplumb:overview <ws\|dir>`     | Write or show a cached overview of a workspace or folder               |
+| `/codeplumb:map [view]`             | Open the local explorer                                                |
 
-| Language   | Call edges                     | Measured                                                            |
-| ---------- | ------------------------------ | ------------------------------------------------------------------- |
-| TypeScript | Own indexer                    | Imports and parsing                                                 |
-| Go         | Declared types                 | Not yet for the current resolver                                    |
-| Java       | Declared types                 | Recall below bar on one of two repos ([proof](docs/packs-proof.md)) |
-| Python     | Declared types and assignments | Precision met, recall below bar ([proof](docs/packs-proof.md))      |
-| C#, Rust   | Declared types                 | Not measured                                                        |
-| Clojure    | Namespaces and names           | Against clj-kondo ([proof](docs/packs-proof.md#clojure))            |
+The MCP server gives your agent tools to check for similar functions, walk blast radius, trace a page to its database tables, and search by name or meaning.
+
+## Command line
+
+From a clone, run `node <clone>/plugin/dist/cli.js <command>`. Each command has `--help`.
+
+| Command                         | What it does                                                           |
+| ------------------------------- | ---------------------------------------------------------------------- |
+| `duplicates`                    | Rank exact and near-duplicate groups with keep picks                   |
+| `review <base>...<head>`        | Show what a branch changed and its multi-hop blast radius              |
+| `trace <target>`                | Follow a page to its endpoints and tables, or the reverse              |
+| `embed`                         | Compute local embeddings for finding rewritten copies                  |
+| `search <q>`                    | Search by name or meaning                                              |
+| `node <target>`                 | Show a function or file and its neighbors                              |
+| `init`                          | Index the repo                                                         |
+| `index`, `heal`                 | Re-index, or catch up to `HEAD`                                        |
+| `map`                           | Start the local explorer                                               |
+| `recipe check`                  | Validate `.codeplumb/recipe.json`                                      |
+| `describe`, `backlog`, `usage`  | Function descriptions and model usage                                  |
+| `hooks install`, `uninstall`    | `hooks install` adds git hooks; `uninstall` removes them and the index |
+| `config get`, `config set`      | Read or change settings                                                |
+| `team ...`, `upload`, `changes` | Optional [CodePlumb Teams](#teams) commands                            |
+
+The index is stored outside your repo. CodePlumb writes nothing into your working tree except git hooks, and only when you run `hooks install`.
+
+## Explorer
+
+Run `/codeplumb:map` or `codeplumb map` to open the explorer. It serves locally on `127.0.0.1` with a per-run token.
+
+Alongside the Blast Radius, Duplicates, and Feature Path views above, it includes caller graphs, endpoint/table views, and workspace maps:
+
+|                                                                                                                                      |                                                                                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ![Caller graph](docs/readme/caller-graph.png) **Caller graph.** Who calls a function and what it calls.                              | ![Project map](docs/readme/project-map-folders.png) **Project map.** Workspaces, folders, and files sized by function count.                                                                                                                                                                                          |
+| ![Review rings](docs/readme/fixture-review-rings.png) **Blast radius rings.** Changed symbols at the center, downstream hops around. | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/settlements-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/readme/settlements.png" /><img alt="3D map" src="docs/readme/settlements.png" /></picture> **3D map.** Workspaces as settlements joined by import roads. |
+
+There are also views for endpoints, page-to-API, API-to-tables, and table usage. You can rename, hide, and group nodes and save custom views.
+
+<details>
+<summary><b>More screenshots</b> (dark mode, zoomed files, animated tour)</summary>
+
+|                                                                                                                          |                                                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| ![Project map in dark mode](docs/readme/project-map-dark.png) **Dark mode.** Follows your system color scheme.           | ![Zoomed project map](docs/readme/project-map-files-zoomed.png) **Zoomed files.** Drill into any workspace, folder, or file. |
+| ![Explorer tour](docs/readme/explorer-tour.gif) **Tour.** Switching detail levels, zooming in, and orbiting the 3D view. |                                                                                                                              |
+
+</details>
 
 ## Pull request comment
 
-Add the GitHub Action to your repo and every pull request gets one comment with its risk, the code it changes, what uses that code, and the duplicates it adds. The comment updates in place on each push.
+Add the GitHub Action to your repo and every pull request gets one comment with its risk score, changed symbols, multi-hop blast radius, boundary crossings, and newly added duplicates. The comment updates in place on each push.
 
 ```yaml
 name: codeplumb
@@ -318,42 +329,46 @@ jobs:
 
 The Action never fails your build because of a CodePlumb error. See [`action/README.md`](action/README.md) for inputs and options.
 
-## Teams
+## Languages
 
-CodePlumb works alone. If your team runs a team server, you can connect a checkout to it:
+CodePlumb parses source files directly, so you don't need a compiler or build tool.
 
-```sh
-codeplumb team login --server https://team.example.com
-codeplumb team link --server https://team.example.com --org acme
-codeplumb team status
-```
-
-Teammates then share function descriptions, saved views and group boundaries, and the explorer shows everyone's open pull requests, branches and agent sessions and where they collide. Nothing is uploaded until you run `codeplumb upload` or configure the Action to do it. [`docs/TEAM.md`](docs/TEAM.md) explains how to connect and CI, lists every uploaded field, and shows how to leave.
+| Language   | Call edges                     | Measured                                                                    |
+| ---------- | ------------------------------ | --------------------------------------------------------------------------- |
+| TypeScript | Own indexer                    | Imports and parsing                                                         |
+| Go         | Declared types                 | Not yet measured                                                            |
+| Java       | Declared types                 | Call recall below target on one of two repos ([proof](docs/packs-proof.md)) |
+| Python     | Declared types and assignments | Precision met, recall below target ([proof](docs/packs-proof.md))           |
+| C#, Rust   | Declared types                 | Not measured                                                                |
+| Clojure    | Namespaces and names           | Against clj-kondo ([proof](docs/packs-proof.md#clojure))                    |
 
 ## Privacy
 
-- Everything is local unless you join a team. Indexing and the explorer run locally and make no model calls.
-- Files like `.env*`, `*.pem`, `*.key` and `credentials*` are never read.
+- Indexing and the explorer run locally and make no model calls.
+- Files like `.env*`, `*.pem`, `*.key`, and `credentials*` are never read.
 - The explorer listens only on `127.0.0.1` and needs its per-run token.
-- Hooks fail open and never block an edit, commit or push. No hook sends anything to a team server or waits on the network for one.
-- If you join a team, an upload carries names, paths, line numbers, edges, hashes and who owns each change. Function bodies, signatures, comments and file contents are never sent, and neither is anything from a fork's pull request. Model-written descriptions go only with `upload --descriptions`, and `team.upload.descriptions` turns them off. `codeplumb upload --dry-run` prints exactly what would go. The full list is in [`docs/TEAM.md`](docs/TEAM.md#what-is-uploaded).
+- Hooks fail open and never block an edit, commit, or push.
+
+## Teams
+
+Everything above is open source and runs locally. [CodePlumb Teams](https://codeplumb.dev) is a hosted service for organizations. It can:
+
+- fail CI when a pull request crosses a boundary between groups or layers you define
+- show when open pull requests, branches, or agent sessions touch the same blast-radius paths
+- share function descriptions, saved views, and groupings across teammates
 
 ## Status
 
-| Area                                                     | State                                 |
-| -------------------------------------------------------- | ------------------------------------- |
-| Index, search, reuse guard, MCP server                   | Done                                  |
-| Explorer (project map, caller graph, duplicates, review) | Done                                  |
-| Page to API to table (TanStack, Hono, oRPC, Drizzle)     | Done                                  |
-| Recipes for other stacks                                 | In progress                           |
-| Multi-repo workspaces                                    | Done                                  |
-| Go, Java, Python, C#, Rust, Clojure                      | Done; Java and Python below some bars |
-| Pull request comment                                     | Done                                  |
-| Shared map of open changes (needs a team server)         | Done                                  |
-| Team views and boundaries (needs a team server)          | Done                                  |
-| Collisions between open changes (needs a team server)    | Done                                  |
-| `codeplumb_changes` tool (needs a team server)           | Done                                  |
-| V2 release                                               | In progress                           |
+| Area                                                    | State                                     |
+| ------------------------------------------------------- | ----------------------------------------- |
+| Index, search, reuse guard, MCP server                  | Done                                      |
+| Explorer (blast radius, duplicates, caller graph, maps) | Done                                      |
+| Page to API to table (TanStack, Hono, oRPC, Drizzle)    | Done                                      |
+| Recipes for other stacks                                | In progress                               |
+| Multi-repo workspaces                                   | Done                                      |
+| Go, Java, Python, C#, Rust, Clojure                     | Done; Java and Python recall below target |
+| Pull request comment                                    | Done                                      |
+| V2 release                                              | In progress                               |
 
 Details are on the [milestones page](https://github.com/jbknick/codeplumb/milestones).
 
