@@ -4,8 +4,8 @@
 # calls. It fails open: a CodePlumb error never fails the job, the comment says the analysis failed and why. The one
 # exception is a repo whose team set the boundary mode to check: a pull request that crosses a team boundary then fails
 # the comment step, after the comment is posted, so branch protection can require the job. The script
-# that builds the comment is bundled into the tarball (dist/action.js); no JavaScript is committed here. This is not CI
-# for the CodePlumb repository, which has no workflow of its own.
+# that builds the comment is bundled into the tarball (dist/action.js); no JavaScript is committed here. This is not a CI
+# test gate for the CodePlumb repository (which runs the published Action on PRs for informational comments only).
 name: CodePlumb pull request comment
 description: Comment on each pull request with the symbols it changes, what consumes them and the duplicates it adds.
 
