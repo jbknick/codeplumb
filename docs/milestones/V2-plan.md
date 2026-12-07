@@ -213,4 +213,5 @@ Other order that the milestone order does not show:
 - The data-access helpers on repos they were not designed on (#246 measured its tuning repos only).
 - A 10,000-file cold index (extrapolated).
 - Go `vendor/`, `go.work`, duplicate thresholds and descriptions were re-measured in #21 (`docs/milestones/M12.md`, "Re-measure for #14"): `vendor/` and `go.work` verified by tests; the TypeScript duplicate thresholds hold for Go (10 of 10 seeded cases, 0 false alerts on 3 negatives, three runs); descriptions failed 0 of 22 in all three haiku runs, top-5 8, 7, 8. Still open for Go: a real repository's duplicate false-alert rate and description quality (the sets are small fixtures).
-- Windows arm64 (no ast-grep prebuild) and Linux musl.
+- Windows arm64: verified by registry metadata only, never run. `@ast-grep/napi`, `oxc-parser`, `oxc-resolver` and `better-sqlite3` have win32-arm64 prebuilds; the five `@ast-grep/lang-*` grammars and `sqlite-vec` do not, so Go, Java, Python, C# and Rust are skipped there (`docs/milestones/platforms.md`).
+- Linux musl: verified in `node:26-alpine` on arm64 and amd64 (all seven fixtures index, search works, no language skipped). `sqlite-vec` does not load on musl (vector tiers off). First run needs python3, make and a C++ compiler because `better-sqlite3` is rebuilt by npm at install (`docs/milestones/platforms.md`).
