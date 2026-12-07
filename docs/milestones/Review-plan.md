@@ -1,6 +1,6 @@
 # Review plan
 
-Status: draft plan, not yet contracts. Each milestone starts with a spike, and its issues start only when that spike meets its bar ("Spike first"). Each issue edits `docs/SPEC.md` in its own PR where it changes a contract; "Contract changes by spec section" says where. How every issue is verified is in "Verification". Read with `docs/milestones/V2-plan.md`.
+Status: draft plan, not yet contracts. Each milestone starts with a spike, and its issues start only when that spike meets its bar ("Spike first"). Each issue edits `docs/SPEC.md` in its own PR where it changes a contract; "Contract changes by spec section" says where. How every issue is verified is in "Verification". Read with `docs/milestones/V2-plan.md`. Remaining work and verification moved to #14 (2026-12-08); issues #1 and #2 were closed as not planned.
 
 ## Goals
 

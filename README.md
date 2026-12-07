@@ -363,19 +363,23 @@ Everything above is open source and runs locally. [CodePlumb Teams](https://code
 
 ## Status
 
-| Area                                                    | State                                     |
-| ------------------------------------------------------- | ----------------------------------------- |
-| Index, search, reuse guard, MCP server                  | Done                                      |
-| Explorer (blast radius, duplicates, caller graph, maps) | Done                                      |
-| Page to API to table (TanStack, Hono, oRPC, Drizzle)    | Done                                      |
-| Recipes for other stacks                                | In progress                               |
-| Multi-repo workspaces                                   | Done                                      |
-| Go, Java, Python, C#, Rust, Clojure                     | Done; Java and Python recall below target |
-| Pull request comment                                    | Done                                      |
-| npm package (`npx codeplumb`)                           | Done                                      |
-| V2 release                                              | In progress                               |
+| Area                                                    | State                                                                      |
+| ------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Index, search, reuse guard, MCP server                  | Done                                                                       |
+| Explorer (blast radius, duplicates, caller graph, maps) | Done                                                                       |
+| Page to API to table (TanStack, Hono, oRPC, Drizzle)    | Done                                                                       |
+| Recipes for other stacks                                | In progress (#14)                                                          |
+| Deeper blast radius (reachable tier, hubs)              | Done; measured report in progress (#14)                                    |
+| Multi-repo workspaces                                   | Done                                                                       |
+| Go, Java, Python, C#, Rust, Clojure                     | Done; precise mode (SCIP) becomes the default and the only benchmark (#14) |
+| Go frameworks and data access (M14)                     | Cut                                                                        |
+| Gate-aware blast radius (M19)                           | Cut                                                                        |
+| Plan to actual (M20)                                    | Cut                                                                        |
+| Pull request comment                                    | Done                                                                       |
+| npm package (`npx codeplumb`)                           | Done                                                                       |
+| V2 release                                              | Replaced by #14                                                            |
 
-Details are on the [milestones page](https://github.com/jbknick/codeplumb/milestones).
+Reports are in [`docs/milestones/`](docs/milestones/); open work is tracked in [#14](https://github.com/jbknick/codeplumb/issues/14).
 
 ## Contributing
 
