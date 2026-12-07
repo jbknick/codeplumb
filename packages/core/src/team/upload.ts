@@ -266,7 +266,7 @@ export async function buildMainSnapshotOfHead(
     await indexRepo(tmpPaths, {
       layer: "main",
       scipIgnoreMtime: true,
-      ...(precise === undefined ? {} : { scip: path.resolve(paths.root, precise) }),
+      ...(precise === undefined ? {} : { scip: [precise].flat().map((f) => path.resolve(paths.root, f)) }),
     });
     const store = openStore(tmpPaths.dbPath, { overlayPath: tmpPaths.overlayPath, repo: tmpPaths.repo });
     try {

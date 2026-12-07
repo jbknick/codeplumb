@@ -38,12 +38,40 @@ export interface ScipStats {
   stale: number;
   /** References to a symbol of the repo that are no call, construction, render or type reference (a read of a value, an import): no edge. */
   otherRefs: number;
+  /** Edges of a later index that were ignored because an earlier index already covers their file (several indexes). */
+  overlap: number;
 }
 
 export interface ScipResult {
   /** For every file the index covers (a document that is not stale), the edges written from it, sorted. */
   edges: Map<string, EdgeRecord[]>;
   stats: ScipStats;
+}
+
+/**
+ * Merges the results of several indexes read in list order. For a file already covered by an earlier index the later
+ * index's edges are ignored and counted in `overlap` (and not in `edges`); the other stats are summed.
+ */
+export function mergeScipResults(results: readonly ScipResult[]): ScipResult {
+  const edges = new Map<string, EdgeRecord[]>();
+  const stats: ScipStats = { documents: 0, edges: 0, unmapped: 0, stale: 0, otherRefs: 0, overlap: 0 };
+  for (const r of results) {
+    stats.documents += r.stats.documents;
+    stats.edges += r.stats.edges;
+    stats.unmapped += r.stats.unmapped;
+    stats.stale += r.stats.stale;
+    stats.otherRefs += r.stats.otherRefs;
+    stats.overlap += r.stats.overlap;
+    for (const [id, list] of r.edges) {
+      if (edges.has(id)) {
+        stats.overlap += list.length;
+        stats.edges -= list.length;
+      } else {
+        edges.set(id, list);
+      }
+    }
+  }
+  return { edges, stats };
 }
 
 /**
@@ -315,7 +343,7 @@ export async function mapScip(
   lookup: (relativePath: string) => ScipSourceFile | undefined,
   opts: { ignoreMtime?: boolean } = {},
 ): Promise<ScipResult> {
-  const stats: ScipStats = { documents: 0, edges: 0, unmapped: 0, stale: 0, otherRefs: 0 };
+  const stats: ScipStats = { documents: 0, edges: 0, unmapped: 0, stale: 0, otherRefs: 0, overlap: 0 };
   const indexMtimeMs = (await fs.promises.stat(indexFile)).mtimeMs;
   const definitions = new Map<string, { id: string; kind: SymbolKind }>();
   const pending: Pending[] = [];

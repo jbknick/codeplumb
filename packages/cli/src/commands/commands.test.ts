@@ -373,6 +373,13 @@ describe("codeplumb index --scip", () => {
         ["calls", "renders", "uses_hook", "references_type"].includes(e.kind) && /\.tsx?$/.test(e.fileId),
     );
     expect(code.every((e) => e.source === "scip")).toBe(true);
+    // A variadic flag with two files: the second covers nothing new, so the dump is unchanged.
+    const scip2 = join(dirname(scip), "second.scip");
+    copyFileSync(scip, scip2);
+    utimesSync(scip2, ahead, ahead);
+    const c = dump(["--scip", scip, scip2]);
+    expect(c.out).toBe(a.out);
+    expect(c.err).toContain("0 stale, 12 overlapping");
     // Without the flag nothing changes: no source field, no scip line.
     const plain = dump([]);
     expect(plain.out).not.toContain('"source"');

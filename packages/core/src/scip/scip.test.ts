@@ -16,7 +16,7 @@ import { dumpGraph, indexRepo } from "../indexer.js";
 import { type CodePlumbPaths, ensureDataDir, resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
 import type { EdgeRecord } from "../types.js";
-import { SCIP_EDGE_KINDS } from "./index.js";
+import { mergeScipResults, SCIP_EDGE_KINDS, type ScipResult } from "./index.js";
 
 interface MaterializedFixture {
   dir: string;
@@ -96,7 +96,7 @@ describe("precise mode on the pnpm-turbo fixture", () => {
     const { paths, scip } = await setup();
     const r = await indexRepo(paths, { layer: "main", scip });
     // 23 documents in the index, one of them (routeTree.gen.ts) a file CodePlumb does not index.
-    expect(r.scip).toEqual({ documents: 22, edges: 12, unmapped: 262, otherRefs: 29, stale: 0 });
+    expect(r.scip).toEqual({ documents: 22, edges: 12, unmapped: 262, otherRefs: 29, stale: 0, overlap: 0 });
     // Every edge of the index: a call needs a `(` after the name, a render a `<` before it; a read of a value
     // (the table `posts`, the `Route` const) and an import make none, and a call at the top of a file comes from the file.
     expect(scipTriples(paths)).toEqual(
@@ -152,6 +152,47 @@ describe("precise mode on the pnpm-turbo fixture", () => {
     await indexRepo(a, { layer: "main", scip });
     await indexRepo(b, { layer: "main", scip });
     expect(JSON.stringify(dump(a), null, 2)).toBe(JSON.stringify(dump(b), null, 2));
+  });
+
+  it("reads several indexes: the first covers a file, a later one's edges for it are ignored and counted", async () => {
+    const { paths, scip, fresh } = await setup();
+    const single = await indexRepo(paths, { layer: "main", scip });
+    const two = fresh();
+    const r = await indexRepo(two, { layer: "main", scip: [scip, scip] });
+    expect(r.scip).toEqual({ documents: 44, edges: 12, unmapped: 524, otherRefs: 58, stale: 0, overlap: 12 });
+    expect(single.scip?.overlap).toBe(0);
+    expect(JSON.stringify(dump(two), null, 2)).toBe(JSON.stringify(dump(paths), null, 2));
+  });
+
+  it("reads several indexes from precise.scip as a list", async () => {
+    const { fx, paths, scip } = await setup();
+    copyFileSync(scip, join(fx.dir, "a.scip"));
+    copyFileSync(scip, join(fx.dir, "b.scip"));
+    touch(join(fx.dir, "a.scip"), HOUR);
+    touch(join(fx.dir, "b.scip"), HOUR);
+    saveProjectConfig(paths, { precise: { scip: ["a.scip", "b.scip"] } });
+    expect(loadConfig(paths).precise).toEqual({ scip: ["a.scip", "b.scip"] });
+    const r = await indexRepo(paths, { layer: "main" });
+    expect(r.scip).toMatchObject({ edges: 12, overlap: 12 });
+  });
+
+  it("merges disjoint indexes and sums the stats", () => {
+    const e = (src: string): EdgeRecord => ({ src, dst: "d", kind: "calls" }) as EdgeRecord;
+    const result = (files: Record<string, number>, n: number): ScipResult => ({
+      edges: new Map(Object.entries(files).map(([id, c]) => [id, Array.from({ length: c }, () => e(id))])),
+      stats: {
+        documents: Object.keys(files).length,
+        edges: Object.values(files).reduce((a, b) => a + b, 0),
+        unmapped: n,
+        stale: n,
+        otherRefs: n,
+        overlap: 0,
+      },
+    });
+    const m = mergeScipResults([result({ a: 2, b: 1 }, 1), result({ b: 3, c: 4 }, 2)]);
+    expect([...m.edges.keys()]).toEqual(["a", "b", "c"]);
+    expect(m.edges.get("b")).toHaveLength(1);
+    expect(m.stats).toEqual({ documents: 4, edges: 7, unmapped: 3, stale: 3, otherRefs: 3, overlap: 3 });
   });
 
   it("ignores and counts a document whose definitions moved, and keeps that file's inferred edges", async () => {
