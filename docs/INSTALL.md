@@ -25,11 +25,13 @@ CodePlumb works alone. To share a map of open changes, views and boundaries with
 
 An installed plugin has no `node_modules`, so it installs SQLite and the parsers once with your Node's `npm`. Any Node other than 26 stops `bin/codeplumb` with one line saying so.
 
+The npm package (`npx codeplumb`) works the same way: it has no dependencies of its own, copies itself once per release to `~/.codeplumb/data/npm/`, and installs the native packages from there on first use.
+
 The first session prints `CodePlumb: installing dependencies (first run)`. Hooks stay quiet until the install finishes, and the MCP server waits up to 120 s. The packages go under `deps/` in the plugin data directory and survive updates. The embedding runtime installs the first time something is embedded. If an install fails, the error names `logs/deps.log`, and the next command tries again.
 
 ## Protocol package
 
-Each release carries `codeplumb-protocol-<version>.tgz` (wire schemas, routes, limits, a test double) and its `.sha256`. It isn't on a registry. Depend on it by URL and check the checksum:
+Each release carries `codeplumb-protocol-<version>.tgz` (wire schemas, routes, limits, a test double) and its `.sha256`. It isn't on a registry (only the `codeplumb` CLI and MCP server are on npm). Depend on it by URL and check the checksum:
 
 ```json
 "@codeplumb/protocol": "https://github.com/jbknick/codeplumb/releases/download/v<version>/codeplumb-protocol-<version>.tgz"

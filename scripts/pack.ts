@@ -5,8 +5,9 @@
 // as `npm pack` lays it out (top directory `package/`), by the same writer, for any consumer that pins the protocol by
 // URL and checksum. `packPlugin` writes dist/codeplumb-plugin-<version>.zip and its .sha256 file: the plugin alone (top
 // directory `codeplumb/`, no package.json or lockfile) for a marketplace `archive` source pinned by sha256, written with
-// node:zlib only and byte-identical on every run as well. `pnpm release:pack` runs all three for the current version;
-// scripts/version.ts calls them from `release()`.
+// node:zlib only and byte-identical on every run as well. `packNpm` writes dist/codeplumb-npm-<version>.tgz and its
+// .sha256 file: the `codeplumb` npm package (top directory `package/`), which `npm publish` takes as it is.
+// `pnpm release:pack` runs all four for the current version; scripts/version.ts calls them from `release()`.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -45,7 +46,8 @@ const PLUGIN_ENTRIES = [
   "gemini-extension.json",
 ];
 const TOP = "codeplumb";
-const EXECUTABLE = `${TOP}/bin/codeplumb`;
+/** The shell entry point of the plugin, the one file of plugin/ packed with mode 0755. */
+const EXECUTABLE = "/bin/codeplumb";
 const SKIPPED = new Set(["node_modules", ".DS_Store"]);
 
 export interface PackResult {
@@ -71,24 +73,26 @@ function walk(dir: string, rel: string, out: Entry[]): void {
       out.push({ path: `${path}/`, data: null, mode: 0o755 });
       walk(abs, path, out);
     } else if (st.isFile()) {
-      out.push({ path, data: readFileSync(abs), mode: path === EXECUTABLE ? 0o755 : 0o644 });
+      out.push({ path, data: readFileSync(abs), mode: path === `${top(path)}${EXECUTABLE}` ? 0o755 : 0o644 });
     } else {
       throw new Error(`${abs}: only files and directories can be packed`);
     }
   }
 }
 
+const top = (path: string): string => path.slice(0, path.indexOf("/"));
+
 const byPath = (a: Entry, b: Entry): number => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path));
 
-/** The plugin's entries: PLUGIN_ENTRIES and LICENSE under the top directory, unsorted. Needs plugin/dist built. */
-function pluginEntries(root: string): Entry[] {
+/** The plugin's entries: PLUGIN_ENTRIES and LICENSE under the top directory `dir`, unsorted. Needs plugin/dist built. */
+function pluginEntries(root: string, dir: string = TOP): Entry[] {
   const plugin = join(root, "plugin");
   if (!existsSync(join(plugin, "dist"))) throw new Error("plugin/dist is missing: run pnpm build");
-  const entries: Entry[] = [{ path: `${TOP}/`, data: null, mode: 0o755 }];
+  const entries: Entry[] = [{ path: `${dir}/`, data: null, mode: 0o755 }];
   for (const name of PLUGIN_ENTRIES) {
     const abs = join(plugin, name);
     if (!existsSync(abs)) continue;
-    const path = `${TOP}/${name}`;
+    const path = `${dir}/${name}`;
     if (lstatSync(abs).isDirectory()) {
       entries.push({ path: `${path}/`, data: null, mode: 0o755 });
       walk(abs, path, entries);
@@ -96,7 +100,7 @@ function pluginEntries(root: string): Entry[] {
       entries.push({ path, data: readFileSync(abs), mode: 0o644 });
     }
   }
-  entries.push({ path: `${TOP}/LICENSE`, data: readFileSync(join(root, "LICENSE")), mode: 0o644 });
+  entries.push({ path: `${dir}/LICENSE`, data: readFileSync(join(root, "LICENSE")), mode: 0o644 });
   return entries;
 }
 
@@ -385,12 +389,48 @@ export function packPlugin(root: string, version: string): PackResult {
   return write(root, zip(entries, commitTime(root, version)), `codeplumb-plugin-${version}.zip`);
 }
 
+const NPM_TOP = "package";
+
+/**
+ * The npm package's manifest: scripts/npm/package.json with `version` set. It has no dependencies: like an installed
+ * plugin, the package installs the native sets from deps/<set>/ into the data dir on first use (spec section 4,
+ * "deps/"), where their own package.json is the npm project root and its `allowScripts` lets their install scripts run.
+ */
+export function npmManifest(root: string, version: string): Record<string, unknown> {
+  const { name, ...rest } = JSON.parse(
+    readFileSync(join(root, "scripts", "npm", "package.json"), "utf8"),
+  ) as Record<string, unknown>;
+  return { name, version, ...rest };
+}
+
+/**
+ * Build dist/codeplumb-npm-<version>.tgz and its .sha256 file: the `codeplumb` npm package, top directory `package/`,
+ * holding the plugin entries, LICENSE, README.md, bin/codeplumb.js (scripts/npm/codeplumb.js, mode 0755) and the
+ * manifest of `npmManifest`; no lockfile, sorted by path, at the version's commit time. Needs plugin/dist built.
+ */
+export function packNpm(root: string, version: string): PackResult {
+  const entries = pluginEntries(root, NPM_TOP);
+  const add = (path: string, data: Buffer, mode = 0o644) =>
+    entries.push({ path: `${NPM_TOP}/${path}`, data, mode });
+  add("bin/codeplumb.js", readFileSync(join(root, "scripts", "npm", "codeplumb.js")), 0o755);
+  add("package.json", Buffer.from(`${JSON.stringify(npmManifest(root, version), null, 2)}\n`));
+  if (existsSync(join(root, "README.md"))) add("README.md", readFileSync(join(root, "README.md")));
+  if (!entries.some((e) => e.path === `${NPM_TOP}/bin/`))
+    entries.push({ path: `${NPM_TOP}/bin/`, data: null, mode: 0o755 });
+  return finish(root, entries.sort(byPath), commitTime(root, version), `codeplumb-npm-${version}.tgz`);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const root = process.cwd();
     const version = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string })
       .version;
-    const results = [packRelease(root, version), packProtocol(root, version), packPlugin(root, version)];
+    const results = [
+      packRelease(root, version),
+      packProtocol(root, version),
+      packPlugin(root, version),
+      packNpm(root, version),
+    ];
     for (const { tarball, sha256File, sha256 } of results)
       console.log(`${tarball}\n${sha256File}\nsha256 ${sha256}`);
   } catch (e) {

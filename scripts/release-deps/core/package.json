@@ -12,5 +12,13 @@
     "oxc-parser": "0.158.0",
     "oxc-resolver": "11.24.2",
     "sqlite-vec": "0.1.9"
+  },
+  "allowScripts": {
+    "@ast-grep/lang-csharp": true,
+    "@ast-grep/lang-go": true,
+    "@ast-grep/lang-java": true,
+    "@ast-grep/lang-python": true,
+    "@ast-grep/lang-rust": true,
+    "better-sqlite3": true
   }
 }

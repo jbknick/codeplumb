@@ -4,5 +4,9 @@
   "dependencies": {
     "@huggingface/transformers": "4.3.2",
     "onnxruntime-node": "1.30.0"
+  },
+  "allowScripts": {
+    "onnxruntime-node": true,
+    "protobufjs": true
   }
 }

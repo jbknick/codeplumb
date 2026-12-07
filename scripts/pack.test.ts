@@ -1,10 +1,19 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { packPlugin, packProtocol, packRelease } from "./pack.js";
+import { npmManifest, packNpm, packPlugin, packProtocol, packRelease } from "./pack.js";
 import { checkSync } from "./version.js";
 
 const dirs: string[] = [];
@@ -46,6 +55,13 @@ function fake(): string {
     `${JSON.stringify({ name: "codeplumb-cli", private: true, type: "module", bin: { codeplumb: "bin/codeplumb" }, dependencies: { zod: "1.0.0" } }, null, 2)}\n`,
   );
   put(root, "scripts/release-deps/package-lock.json", '{"lockfileVersion":3}\n');
+  put(
+    root,
+    "scripts/npm/package.json",
+    '{"name":"codeplumb","license":"AGPL-3.0-only","type":"module","bin":{"codeplumb":"bin/codeplumb.js"}}\n',
+  );
+  put(root, "scripts/npm/codeplumb.js", "#!/usr/bin/env node\n");
+  put(root, "README.md", "# CodePlumb\n");
   git(root, "init", "-q", "-b", "main");
   git(root, "config", "user.email", "t@example.com");
   git(root, "config", "user.name", "t");
@@ -468,5 +484,124 @@ describe("packProtocol build", () => {
       "package/package.json",
     ]);
     expect(files.filter((f) => f.includes("samples"))).toEqual([]);
+  });
+});
+
+describe("packNpm", () => {
+  it("lists the npm package under package/, sorted, with README, the JS bin and no lockfile", () => {
+    const root = fake();
+    const a = packNpm(root, "1.2.3");
+    expect(readFileSync(a.sha256File, "utf8")).toBe(`${a.sha256}  codeplumb-npm-1.2.3.tgz\n`);
+    expect(packNpm(root, "1.2.3").sha256).toBe(a.sha256);
+    expect(listing(a.tarball)).toEqual([
+      "package/",
+      "package/.claude-plugin/",
+      "package/.claude-plugin/plugin.json",
+      "package/.mcp.json",
+      "package/LICENSE",
+      "package/README.md",
+      "package/agents/",
+      "package/agents/describer.md",
+      "package/bin/",
+      "package/bin/codeplumb",
+      "package/bin/codeplumb.js",
+      "package/dist/",
+      "package/dist/cli.js",
+      "package/dist/mcp.js",
+      "package/dist/prompts/",
+      "package/dist/prompts/describe.md",
+      "package/hooks/",
+      "package/hooks/hooks.json",
+      "package/package.json",
+      "package/skills/",
+      "package/skills/map/",
+      "package/skills/map/SKILL.md",
+    ]);
+  });
+
+  it("writes the manifest with the version and no dependencies, and both bins executable", () => {
+    const root = fake();
+    const { tarball } = packNpm(root, "1.2.3");
+    const out = tmp();
+    execFileSync("tar", ["-xzf", tarball, "-C", out]);
+    expect(JSON.parse(readFileSync(join(out, "package/package.json"), "utf8"))).toEqual({
+      name: "codeplumb",
+      version: "1.2.3",
+      license: "AGPL-3.0-only",
+      type: "module",
+      bin: { codeplumb: "bin/codeplumb.js" },
+    });
+    expect(statSync(join(out, "package/bin/codeplumb.js")).mode & 0o777).toBe(0o755);
+    expect(statSync(join(out, "package/bin/codeplumb")).mode & 0o777).toBe(0o755);
+    expect(statSync(join(out, "package/dist/cli.js")).mode & 0o777).toBe(0o644);
+  });
+
+  it("builds the real manifest: public, Node 26, the JS bin, and no dependencies", () => {
+    const manifest = npmManifest(join(import.meta.dirname, ".."), "9.9.9");
+    expect(manifest).toMatchObject({ name: "codeplumb", version: "9.9.9", type: "module" });
+    expect(manifest.engines).toEqual({ node: ">=26 <27" });
+    expect(manifest.bin).toEqual({ codeplumb: "bin/codeplumb.js" });
+    for (const field of ["private", "dependencies", "optionalDependencies", "scripts"])
+      expect(manifest[field]).toBeUndefined();
+  });
+
+  it("lets every native set's install scripts run under npm's allowScripts policy", () => {
+    // npm 12 (Node 26) skips a dependency's install scripts unless the project's allowScripts names it; better-sqlite3
+    // and the @ast-grep grammars need theirs. These manifests are the project root of each install (deps/<set>/).
+    const dir = join(import.meta.dirname, "release-deps");
+    const manifest = (file: string) =>
+      JSON.parse(readFileSync(join(dir, file), "utf8")) as { allowScripts?: Record<string, boolean> };
+    expect(manifest("core/package.json").allowScripts).toEqual({
+      "@ast-grep/lang-csharp": true,
+      "@ast-grep/lang-go": true,
+      "@ast-grep/lang-java": true,
+      "@ast-grep/lang-python": true,
+      "@ast-grep/lang-rust": true,
+      "better-sqlite3": true,
+    });
+    expect(manifest("embed/package.json").allowScripts).toEqual({
+      "onnxruntime-node": true,
+      protobufjs: true,
+    });
+    expect(manifest("package.json").allowScripts).toEqual({
+      ...manifest("core/package.json").allowScripts,
+      ...manifest("embed/package.json").allowScripts,
+    });
+  });
+
+  it("runs from a copy in the data dir: the MCP server for `codeplumb mcp`, the CLI otherwise", () => {
+    const pkg = tmp();
+    const data = tmp();
+    const probe = (name: string) =>
+      `console.log(JSON.stringify({ entry: "${name}", argv: process.argv.slice(2), root: process.env.CLAUDE_PLUGIN_ROOT, url: import.meta.url }));\n`;
+    put(pkg, "dist/mcp.js", probe("mcp"));
+    put(pkg, "dist/bootstrap.js", probe("bootstrap"));
+    put(pkg, "bin/codeplumb", "#!/bin/sh\n", 0o755);
+    put(pkg, "package.json", '{"type":"module","version":"1.2.3"}\n');
+    put(pkg, "bin/codeplumb.js", readFileSync(join(import.meta.dirname, "npm/codeplumb.js"), "utf8"), 0o755);
+    const env = {
+      ...process.env,
+      CLAUDE_PLUGIN_ROOT: "",
+      CLAUDE_PLUGIN_DATA: "",
+      PLUGIN_DATA: "",
+      CODEPLUMB_DATA_DIR: data,
+    };
+    const run = (...args: string[]) =>
+      JSON.parse(
+        execFileSync(process.execPath, [join(pkg, "bin/codeplumb.js"), ...args], { encoding: "utf8", env }),
+      );
+    const mcp = run("mcp");
+    const copies = readdirSync(join(data, "npm"));
+    expect(copies).toEqual([expect.stringMatching(/^1\.2\.3-[0-9a-f]{12}$/)]);
+    const root = join(data, "npm", copies[0] as string);
+    const real = realpathSync(root); // tmpdir() is a symlink on macOS
+    expect(mcp).toEqual({ entry: "mcp", argv: [], root, url: `file://${join(real, "dist/mcp.js")}` });
+    expect(run("search", "x")).toMatchObject({ entry: "bootstrap", argv: ["search", "x"], root });
+    expect(readdirSync(join(data, "npm"))).toEqual(copies); // reused, not copied again
+    expect(statSync(join(root, "bin/codeplumb")).mode & 0o777).toBe(0o755);
+    expect(readdirSync(pkg).sort()).toEqual(["bin", "dist", "package.json"]); // nothing written beside npm's copy
+    put(pkg, "dist/cli.js", "// a new build\n");
+    run("search", "x");
+    expect(readdirSync(join(data, "npm"))).toHaveLength(2);
   });
 });

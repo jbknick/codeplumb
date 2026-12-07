@@ -1,0 +1,31 @@
+{
+  "name": "codeplumb",
+  "description": "Codebase map, function index and reuse guard for coding agents: an MCP server and CLI for Claude Code, Cursor, Windsurf, GitHub Copilot, Codex, Gemini CLI and OpenCode.",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "code-search",
+    "codebase-map",
+    "duplicate-detection",
+    "claude-code",
+    "cursor"
+  ],
+  "license": "AGPL-3.0-only",
+  "homepage": "https://github.com/jbknick/codeplumb#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jbknick/codeplumb.git"
+  },
+  "bugs": "https://github.com/jbknick/codeplumb/issues",
+  "type": "module",
+  "bin": {
+    "codeplumb": "bin/codeplumb.js"
+  },
+  "engines": {
+    "node": ">=26 <27"
+  },
+  "os": [
+    "darwin",
+    "linux"
+  ]
+}
