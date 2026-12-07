@@ -363,8 +363,6 @@ Everything above is open source and runs locally. [CodePlumb Teams](https://code
 
 ## Status
 
-<<<<<<< HEAD
-
 | Area                                                    | State                                                                      |
 | ------------------------------------------------------- | -------------------------------------------------------------------------- |
 | Index, search, reuse guard, MCP server                  | Done                                                                       |
@@ -380,19 +378,6 @@ Everything above is open source and runs locally. [CodePlumb Teams](https://code
 | Pull request comment                                    | Done                                                                       |
 | npm package (`npx codeplumb`)                           | Done                                                                       |
 | V2 release                                              | Replaced by #14                                                            |
-| =======                                                 |
-| Area                                                    | State                                                                      |
-| ------------------------------------------------------- | ----------------------------------------------------                       |
-| Index, search, reuse guard, MCP server                  | Done                                                                       |
-| Explorer (blast radius, duplicates, caller graph, maps) | Done                                                                       |
-| Page to API to table (TanStack, Hono, oRPC, Drizzle)    | Done                                                                       |
-| Recipes for other stacks                                | Four held-out repos measured; two endpoint gaps open                       |
-| Multi-repo workspaces                                   | Done                                                                       |
-| Go, Java, Python, C#, Rust, Clojure                     | Done; Java and Python recall below target                                  |
-| Pull request comment                                    | Done                                                                       |
-| npm package (`npx codeplumb`)                           | Done                                                                       |
-| V2 release                                              | In progress                                                                |
-> > > > > > > e51f88aa (Format M9 report and README with Biome (#24))
 
 Reports are in [`docs/milestones/`](docs/milestones/); open work is tracked in [#14](https://github.com/jbknick/codeplumb/issues/14).
 
