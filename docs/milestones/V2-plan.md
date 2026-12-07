@@ -212,5 +212,5 @@ Other order that the milestone order does not show:
 
 - The data-access helpers on repos they were not designed on (#246 measured its tuning repos only).
 - A 10,000-file cold index (extrapolated).
-- Go `vendor/` and `go.work`; Go duplicate thresholds; Go descriptions.
+- Go `vendor/`, `go.work`, duplicate thresholds and descriptions were re-measured in #21 (`docs/milestones/M12.md`, "Re-measure for #14"): `vendor/` and `go.work` verified by tests; the TypeScript duplicate thresholds hold for Go (10 of 10 seeded cases, 0 false alerts on 3 negatives, three runs); descriptions failed 0 of 22 in all three haiku runs, top-5 8, 7, 8. Still open for Go: a real repository's duplicate false-alert rate and description quality (the sets are small fixtures).
 - Windows arm64 (no ast-grep prebuild) and Linux musl.
