@@ -25,6 +25,24 @@ const input = (over: Partial<CommentInput> = {}): CommentInput => ({
   ...over,
 });
 
+/**
+ * The largest size limit at which the comment no longer holds `mark`, or -1 when it holds it at every limit.
+ * A section that is present at a limit is present at every larger one, so a binary search finds the edge.
+ */
+function largestLimitWithout(base: CommentInput, fullLength: number, mark: string): number {
+  const has = (limit: number): boolean => buildComment(base, limit).includes(mark);
+  if (!has(fullLength)) return fullLength;
+  if (has(0)) return -1;
+  let absent = 0;
+  let present = fullLength;
+  while (present - absent > 1) {
+    const mid = Math.floor((absent + present) / 2);
+    if (has(mid)) present = mid;
+    else absent = mid;
+  }
+  return absent;
+}
+
 describe("comment body", () => {
   it("starts with the hidden marker and shows risk, duplicates, changed symbols, crossings and consumers", () => {
     const body = buildComment(input());
@@ -300,11 +318,8 @@ describe("team boundaries section", () => {
     const full = buildComment(base);
     // The size at which each heading first disappears, as the limit falls from the full length.
     const goneAt = new Map<string, number>();
-    for (let limit = full.length; limit >= 0 && goneAt.size < 4; limit--) {
-      const body = buildComment(base, limit);
-      for (const h of ["### Consumers", "### Notes", "### Team boundaries", "### Crossings"]) {
-        if (!goneAt.has(h) && !body.includes(h)) goneAt.set(h, limit);
-      }
+    for (const h of ["### Consumers", "### Notes", "### Team boundaries", "### Crossings"]) {
+      goneAt.set(h, largestLimitWithout(base, full.length, h));
     }
     const at = (h: string): number => goneAt.get(h) ?? -1;
     expect(at("### Consumers")).toBeGreaterThan(at("### Notes"));
@@ -538,14 +553,10 @@ describe("the collision count line", () => {
     const full = buildComment(base);
     const marks = ["### Consumers", "### Notes", "to see them.", "### Team boundaries", "### Crossings"];
     const goneAt = new Map<string, number>();
-    for (let limit = full.length; limit >= 0 && goneAt.size < marks.length; limit--) {
-      const body = buildComment(base, limit);
-      for (const h of marks) if (!goneAt.has(h) && !body.includes(h)) goneAt.set(h, limit);
-      if (goneAt.has("to see them.")) {
-        expect(body).toContain("left out to stay under GitHub's comment size limit");
-        break;
-      }
-    }
+    for (const h of marks) goneAt.set(h, largestLimitWithout(base, full.length, h));
+    expect(buildComment(base, goneAt.get("to see them.") ?? -1)).toContain(
+      "left out to stay under GitHub's comment size limit",
+    );
     const at = (h: string): number => goneAt.get(h) ?? -1;
     expect(at("### Consumers")).toBeGreaterThan(at("### Notes"));
     expect(at("### Notes")).toBeGreaterThan(at("to see them."));
