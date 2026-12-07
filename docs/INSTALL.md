@@ -17,6 +17,18 @@ Check the manifests without a session: `claude plugin validate plugin` and `clau
 
 Standalone MCP harnesses (Codex, Cursor and the rest) store data under `~/.codeplumb/data`. Set `CODEPLUMB_DATA_DIR` to change it. In Antigravity, the hooks keep data under `PLUGIN_DATA`, as they use `CLAUDE_PLUGIN_DATA` in Claude Code. Antigravity can't add a note to the agent's context, so at the end of a turn with findings the `Stop` hook asks the agent for one more step with the note as the reason.
 
+## Platforms
+
+| Platform | Status | Notes |
+| --- | --- | --- |
+| macOS arm64 and x64 | supported | All languages (not part of this check). |
+| Linux arm64 and x64, glibc | supported | All languages (not part of this check). |
+| Linux arm64 and x64, musl (Alpine) | run in Docker (`node:26-alpine`) | All languages index and search works. `sqlite-vec` has no musl build, so vector search and the vector duplicate tiers are off. The first-run install runs `node-gyp rebuild` for `better-sqlite3`, so a bare image needs `apk add python3 make g++` (and `git`). |
+| Windows x64 | supported by registry metadata | Prebuilds exist for every native package; not run for this check. `npx codeplumb` is refused on Windows (the npm package lists `os` darwin and linux); use the plugin bundle. |
+| Windows arm64 | registry metadata only, never run | TypeScript and Clojure index. Go, Java, Python, C# and Rust files are skipped with one `no tree-sitter <Lang> prebuild for <platform>; <Lang> files skipped` line per language, because the `@ast-grep/lang-*` grammars have no Windows arm64 prebuild. No `sqlite-vec` there either, so vector search is off. |
+
+The evidence, commands and image digests are in [`docs/milestones/platforms.md`](milestones/platforms.md); `scripts/platform-musl.sh` repeats the Linux musl run. The musl `sqlite-vec` result and the Windows arm64 package list are what `npm view` and the installed packages show at the pinned versions.
+
 ## With a team
 
 CodePlumb works alone. To share a map of open changes, views and boundaries with a team, connect a checkout to a team server with `codeplumb team login` and `codeplumb team link`. [`docs/TEAM.md`](TEAM.md) covers connecting, CI, what is uploaded and what never leaves the machine, and leaving a team.
