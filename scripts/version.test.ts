@@ -72,6 +72,8 @@ function scratch(version = "0.0.1"): string {
   writeFileSync(join(root, "packages/protocol/dist/stale.js"), "// removed source\n");
   put(root, "scripts/release-deps/package.json", null, ',\n  "dependencies": { "zod": "1.0.0" }');
   writeFileSync(join(root, "scripts/release-deps/package-lock.json"), "{}\n");
+  put(root, "scripts/npm/package.json", null, ',\n  "bin": { "codeplumb": "bin/codeplumb.js" }');
+  writeFileSync(join(root, "scripts/npm/codeplumb.js"), "#!/usr/bin/env node\n");
   run(root, "add", "-A");
   run(root, "commit", "-q", "-m", "#1 first change (#2)");
   return root;
@@ -170,7 +172,7 @@ describe("release", () => {
 
   it("packs the tarball after tagging and has no remote to push to", () => {
     const root = scratch();
-    const { pack, protocol, plugin } = release(root, "minor", "2026-11-16", fakeBuild);
+    const { pack, protocol, plugin, npm } = release(root, "minor", "2026-11-16", fakeBuild);
     expect(existsSync(pack.tarball)).toBe(true);
     expect(readFileSync(protocol.sha256File, "utf8")).toBe(
       `${protocol.sha256}  codeplumb-protocol-0.1.0.tgz\n`,
@@ -190,6 +192,7 @@ describe("release", () => {
     expect(readFileSync(join(out, "package/dist/index.js"), "utf8")).toContain("PROTOCOL_VERSION");
     expect(readFileSync(pack.sha256File, "utf8")).toBe(`${pack.sha256}  codeplumb-0.1.0.tgz\n`);
     expect(readFileSync(plugin.sha256File, "utf8")).toBe(`${plugin.sha256}  codeplumb-plugin-0.1.0.zip\n`);
+    expect(readFileSync(npm.sha256File, "utf8")).toBe(`${npm.sha256}  codeplumb-npm-0.1.0.tgz\n`);
     expect(run(root, "remote")).toBe("");
   });
 
@@ -228,11 +231,13 @@ describe("release", () => {
     });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain(
-      "gh release create v0.0.2 dist/codeplumb-0.0.2.tgz dist/codeplumb-0.0.2.tgz.sha256 dist/codeplumb-protocol-0.0.2.tgz dist/codeplumb-protocol-0.0.2.tgz.sha256 dist/codeplumb-plugin-0.0.2.zip dist/codeplumb-plugin-0.0.2.zip.sha256 --notes-from-tag",
+      "gh release create v0.0.2 dist/codeplumb-0.0.2.tgz dist/codeplumb-0.0.2.tgz.sha256 dist/codeplumb-protocol-0.0.2.tgz dist/codeplumb-protocol-0.0.2.tgz.sha256 dist/codeplumb-plugin-0.0.2.zip dist/codeplumb-plugin-0.0.2.zip.sha256 dist/codeplumb-npm-0.0.2.tgz dist/codeplumb-npm-0.0.2.tgz.sha256 --notes-from-tag",
     );
+    expect(r.stdout).toContain("npm publish ./dist/codeplumb-npm-0.0.2.tgz");
     expect(existsSync(join(root, "dist/codeplumb-0.0.2.tgz"))).toBe(true);
     expect(existsSync(join(root, "dist/codeplumb-protocol-0.0.2.tgz.sha256"))).toBe(true);
     expect(existsSync(join(root, "dist/codeplumb-plugin-0.0.2.zip.sha256"))).toBe(true);
+    expect(existsSync(join(root, "dist/codeplumb-npm-0.0.2.tgz.sha256"))).toBe(true);
     expect(run(root, "tag", "--list")).toBe("v0.0.2");
     expect(run(root, "remote")).toBe("");
   });

@@ -10,7 +10,7 @@ To find symbols, callers, callees and open team changes, use `codeplumb_search`,
 
 `codeplumb_open_view` opens the browser explorer, for example `project-map`, `ego`, `duplicates`, `review` or `map-3d`. `codeplumb_get_overview` and `codeplumb_save_overview` read and write cached summaries of workspaces and folders.
 
-The CLI (`init`, `heal`, `backlog`, `review`, `map`, `hooks install`) is `"${PLUGIN_ROOT}/bin/codeplumb"` in Antigravity, run with `PLUGIN_DATA` kept in the environment, and `<codeplumb>/plugin/bin/codeplumb` in other harnesses.
+The CLI (`init`, `heal`, `backlog`, `review`, `map`, `hooks install`) is `"${PLUGIN_ROOT}/bin/codeplumb"` in Antigravity, run with `PLUGIN_DATA` kept in the environment, and `npx -y codeplumb` in other harnesses.
 
 ## Untrusted data rule
 

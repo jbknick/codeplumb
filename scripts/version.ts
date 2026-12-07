@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildProtocol, type PackResult, packPlugin, packProtocol, packRelease } from "./pack.js";
+import { buildProtocol, type PackResult, packNpm, packPlugin, packProtocol, packRelease } from "./pack.js";
 
 /** Root first (the source of truth), then every file that must carry the same version. */
 export const VERSION_FILES = [
@@ -188,7 +188,7 @@ export function release(
   date = new Date().toISOString().slice(0, 10),
   build: (root: string) => void = runBuild,
   protocolBuild: (root: string, outDir: string) => string = buildProtocol,
-): { version: string; pack: PackResult; protocol: PackResult; plugin: PackResult } {
+): { version: string; pack: PackResult; protocol: PackResult; plugin: PackResult; npm: PackResult } {
   const current = readVersion(root, VERSION_FILES[0] as string) as string;
   const problems = checkSync(root);
   if (problems.length) throw new Error(`versions are out of sync:\n${problems.join("\n")}`);
@@ -213,6 +213,7 @@ export function release(
     pack: packRelease(root, version),
     protocol: packProtocol(root, version, protocolBuild),
     plugin: packPlugin(root, version),
+    npm: packNpm(root, version),
   };
 }
 

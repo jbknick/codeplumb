@@ -62,7 +62,7 @@ On every edit, commit, or pull request, CodePlumb flags imports that are missing
 
 ## Installation
 
-You need Node 26. Install CodePlumb once for each harness you use.
+You need Node 26. Install CodePlumb once for each harness you use. Any MCP client can run the server from npm with `npx -y codeplumb mcp`; the first run installs SQLite and the parsers into `~/.codeplumb/data` (about a minute).
 
 <details>
 <summary><b>Claude Code</b></summary>
@@ -108,10 +108,10 @@ You can also copy or symlink `plugin/` into `.agents/plugins/codeplumb/` or `~/.
 grok plugin marketplace add jbknick/codeplumb
 ```
 
-Or [build from a clone](#build-from-a-clone) and add only the MCP server:
+Or add only the MCP server:
 
 ```sh
-grok mcp add codeplumb -- node /absolute/path/to/codeplumb/plugin/dist/mcp.js
+grok mcp add codeplumb -- npx -y codeplumb mcp
 ```
 
 Trust the plugin when prompted so its tools load.
@@ -121,14 +121,14 @@ Trust the plugin when prompted so its tools load.
 <details>
 <summary><b>Gemini CLI</b></summary>
 
-[Build from a clone](#build-from-a-clone). `plugin/gemini-extension.json` packages the MCP server and `rules/AGENTS.md` as an extension. Or add the server to `.gemini/settings.json`:
+Add the server to `.gemini/settings.json`:
 
 ```json
 {
   "mcpServers": {
     "codeplumb": {
-      "command": "node",
-      "args": ["/absolute/path/to/codeplumb/plugin/dist/mcp.js"]
+      "command": "npx",
+      "args": ["-y", "codeplumb", "mcp"]
     }
   }
 }
@@ -139,10 +139,8 @@ Trust the plugin when prompted so its tools load.
 <details>
 <summary><b>Codex CLI</b></summary>
 
-[Build from a clone](#build-from-a-clone), then:
-
 ```sh
-codex mcp add codeplumb -- node /absolute/path/to/codeplumb/plugin/dist/mcp.js
+codex mcp add codeplumb -- npx -y codeplumb mcp
 ```
 
 </details>
@@ -150,14 +148,14 @@ codex mcp add codeplumb -- node /absolute/path/to/codeplumb/plugin/dist/mcp.js
 <details>
 <summary><b>Cursor and Windsurf</b></summary>
 
-[Build from a clone](#build-from-a-clone), then add this to `.cursor/mcp.json` (Cursor) or `~/.codeium/windsurf/mcp_config.json` (Windsurf):
+Add this to `.cursor/mcp.json` (Cursor) or `~/.codeium/windsurf/mcp_config.json` (Windsurf):
 
 ```json
 {
   "mcpServers": {
     "codeplumb": {
-      "command": "node",
-      "args": ["/absolute/path/to/codeplumb/plugin/dist/mcp.js"]
+      "command": "npx",
+      "args": ["-y", "codeplumb", "mcp"]
     }
   }
 }
@@ -168,15 +166,15 @@ codex mcp add codeplumb -- node /absolute/path/to/codeplumb/plugin/dist/mcp.js
 <details>
 <summary><b>GitHub Copilot (VS Code)</b></summary>
 
-[Build from a clone](#build-from-a-clone), then add this to `.vscode/mcp.json`:
+Add this to `.vscode/mcp.json`:
 
 ```json
 {
   "servers": {
     "codeplumb": {
       "type": "stdio",
-      "command": "node",
-      "args": ["/absolute/path/to/codeplumb/plugin/dist/mcp.js"]
+      "command": "npx",
+      "args": ["-y", "codeplumb", "mcp"]
     }
   }
 }
@@ -187,14 +185,14 @@ codex mcp add codeplumb -- node /absolute/path/to/codeplumb/plugin/dist/mcp.js
 <details>
 <summary><b>OpenCode</b></summary>
 
-[Build from a clone](#build-from-a-clone), then add this to `opencode.json`:
+Add this to `opencode.json`:
 
 ```json
 {
   "mcp": {
     "codeplumb": {
       "type": "local",
-      "command": ["node", "/absolute/path/to/codeplumb/plugin/dist/mcp.js"]
+      "command": ["npx", "-y", "codeplumb", "mcp"]
     }
   }
 }
@@ -215,9 +213,11 @@ pnpm install && pnpm build
 The reuse-guard hooks run inside Claude Code and Antigravity. In the other harnesses, install the git hooks to get the same checks at commit time:
 
 ```sh
-<clone>/plugin/bin/codeplumb init
-<clone>/plugin/bin/codeplumb hooks install
+npx -y codeplumb init
+npx -y codeplumb hooks install
 ```
+
+A clone works the same way with `<clone>/plugin/bin/codeplumb` in place of `npx -y codeplumb`.
 
 [`docs/INSTALL.md`](docs/INSTALL.md) covers running the plugin from a clone and where the index is stored.
 
@@ -259,7 +259,7 @@ The MCP server gives your agent tools to check for similar functions, walk blast
 
 ## Command line
 
-From a clone, run `node <clone>/plugin/dist/cli.js <command>`. Each command has `--help`.
+Run `npx -y codeplumb <command>`, or `npm install -g codeplumb` once and then `codeplumb <command>`. Each command has `--help`. From a clone, use `<clone>/plugin/bin/codeplumb` instead.
 
 | Command                         | What it does                                                           |
 | ------------------------------- | ---------------------------------------------------------------------- |
@@ -368,6 +368,7 @@ Everything above is open source and runs locally. [CodePlumb Teams](https://code
 | Multi-repo workspaces                                   | Done                                      |
 | Go, Java, Python, C#, Rust, Clojure                     | Done; Java and Python recall below target |
 | Pull request comment                                    | Done                                      |
+| npm package (`npx codeplumb`)                           | Done                                      |
 | V2 release                                              | In progress                               |
 
 Details are on the [milestones page](https://github.com/jbknick/codeplumb/milestones).
