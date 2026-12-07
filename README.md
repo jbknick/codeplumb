@@ -259,7 +259,7 @@ The MCP server gives your agent tools to check for similar functions, walk blast
 
 ## Command line
 
-From a clone, run `node <clone>/plugin/dist/cli.js <command>`. Each command has `--help`.
+Run `npx -y codeplumb <command>`, or `npm install -g codeplumb` once and then `codeplumb <command>`. Each command has `--help`. From a clone, use `<clone>/plugin/bin/codeplumb` instead.
 
 | Command                         | What it does                                                           |
 | ------------------------------- | ---------------------------------------------------------------------- |
@@ -368,6 +368,7 @@ Everything above is open source and runs locally. [CodePlumb Teams](https://code
 | Multi-repo workspaces                                   | Done                                      |
 | Go, Java, Python, C#, Rust, Clojure                     | Done; Java and Python recall below target |
 | Pull request comment                                    | Done                                      |
+| npm package (`npx codeplumb`)                           | Done                                      |
 | V2 release                                              | In progress                               |
 
 Details are on the [milestones page](https://github.com/jbknick/codeplumb/milestones).
