@@ -2,6 +2,8 @@ import { Home01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { GraphNode, ViewLevel } from "../api.ts";
 import { mapView, useMapView } from "../canvas/mapView.ts";
+import { wantsSubsystems } from "../canvas/subsystemInput.ts";
+import { affectedWorkspaces, planSubsystems } from "../canvas/subsystems.ts";
 import { LargestFiles } from "../components/LargestFiles.tsx";
 import { Segment } from "../components/Segment.tsx";
 import Breadcrumb from "../components/smoothui/breadcrumb/index.tsx";
@@ -22,6 +24,16 @@ const LEVELS: { id: ViewLevel; label: string; hint: string }[] = [
   { id: "dirs", label: "Folders", hint: "Workspaces and the folders inside them" },
   { id: "files", label: "Files", hint: "Folders and the files inside them" },
   { id: "symbols", label: "Functions", hint: "Files and the functions inside them" },
+];
+
+const HOPS: { hops: number; label: string; hint: string }[] = [
+  { hops: 1, label: "Direct", hint: "Workspaces that import the selection's workspace" },
+  { hops: 2, label: "2 hops", hint: "Also the workspaces that import those" },
+  {
+    hops: 0,
+    label: "All",
+    hint: "Every workspace that depends on it through any chain (import cycles can make this most of the repo)",
+  },
 ];
 
 const KIND_OPTIONS: { id: string; label: string }[] = [
@@ -111,7 +123,14 @@ export function workspaceCounts(w: GraphNode): string | undefined {
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
-export function ProjectMapPanel({ nodes, filters, onFiltersChange, route, onRouteChange }: FilterPanelProps) {
+export function ProjectMapPanel({
+  nodes,
+  edges,
+  filters,
+  onFiltersChange,
+  route,
+  onRouteChange,
+}: FilterPanelProps) {
   // The workspace list always comes from an unfiltered request, so unticked workspaces stay in the list.
   // The mock-only `scenario` flag is the one filter that travels along, so the mock serves the same dataset.
   const all = useViewData("project-map", {
@@ -133,11 +152,19 @@ export function ProjectMapPanel({ nodes, filters, onFiltersChange, route, onRout
   const workspaces = [...(all.data?.nodes ?? nodes)]
     .filter((n) => n.kind === "workspace")
     .sort((a, b) => (b.stats?.functions ?? 0) - (a.stats?.functions ?? 0) || (a.id < b.id ? -1 : 1));
-  // The same color as the canvas: the workspace's position among all workspaces sorted by id.
+  // The same color as the canvas: the subsystem's color on a big map, else the workspace's position among all
+  // workspaces sorted by id.
   const scheme = currentScheme();
-  const colourRank = new Map(
-    [...workspaces].sort((a, b) => (a.id < b.id ? -1 : 1)).map((w, i) => [w.id, i] as const),
-  );
+  const allNodes = all.data?.nodes ?? nodes;
+  const bigMap = wantsSubsystems(allNodes);
+  const colourRank: ReadonlyMap<string, number> =
+    bigMap && ui.subsystems
+      ? planSubsystems(allNodes).colorRank
+      : new Map([...workspaces].sort((a, b) => (a.id < b.id ? -1 : 1)).map((w, i) => [w.id, i] as const));
+  // Blast radius of the selected node, at workspace granularity (the canvas uses the same rule).
+  const sel = route?.sel ?? (ui.affectedOnly ? ui.affectedTarget : null);
+  const selNode = sel ? nodes.find((n) => n.id === sel) : undefined;
+  const affected = sel ? affectedWorkspaces(nodes, edges, sel, ui.showDeclared, ui.affectedHops) : null;
   const picked = getList(filters, "workspaces");
   const isOn = (id: string) => (picked ? picked.includes(id) : true);
   const setWorkspace = (id: string, on: boolean) => {
@@ -257,6 +284,35 @@ export function ProjectMapPanel({ nodes, filters, onFiltersChange, route, onRout
         </>
       )}
 
+      <section className="filter-group" aria-label="Blast radius">
+        <h3>Blast radius</h3>
+        <Check
+          label="Affected only"
+          title="Show only the selected code's workspace and the workspaces that depend on it"
+          checked={ui.affectedOnly}
+          onChange={(on) => mapView.setAffectedOnly(on)}
+        />
+        <div className="segmented" role="radiogroup" aria-label="Blast radius reach">
+          {HOPS.map((h) => (
+            <Segment
+              key={h.hops}
+              checked={ui.affectedHops === h.hops}
+              title={h.hint}
+              onClick={() => mapView.setAffectedHops(h.hops)}
+            >
+              {h.label}
+            </Segment>
+          ))}
+        </div>
+        <p className="muted" data-testid="blast-radius-note">
+          {!sel
+            ? "Select a workspace, folder, file or function to see what a change to it affects."
+            : affected
+              ? `${selNode?.shortLabel ?? selNode?.label ?? "The selection"}: ${affected.size} of ${workspaces.length} workspaces affected${ui.affectedOnly ? "; the rest are hidden" : ""}.`
+              : "The selection is not on the map."}
+        </p>
+      </section>
+
       {multiRepo && (
         <section className="filter-group" aria-label="Repos">
           <h3>Repos</h3>
@@ -342,6 +398,27 @@ export function ProjectMapPanel({ nodes, filters, onFiltersChange, route, onRout
           checked={getBool(filters, "hideTests", true)}
           onChange={(on) => onFiltersChange(setBool(filters, "hideTests", on, true))}
         />
+        {bigMap && (
+          <Check
+            label="Group into subsystems"
+            title="One container per folder of workspaces; families of similar workspaces and small ones drawn as one box (click a box to open it)"
+            checked={ui.subsystems}
+            onChange={(on) => mapView.setSubsystems(on)}
+          />
+        )}
+        {bigMap && (
+          <Check
+            label="Show every link"
+            title="Draw every link between boxes; off, each box shows only its heaviest links"
+            checked={ui.allLinks}
+            onChange={(on) => mapView.setAllLinks(on)}
+          />
+        )}
+        {bigMap && ui.subsystems && ui.expanded.size > 0 && (
+          <button type="button" className="link-btn" onClick={() => mapView.collapseAll()}>
+            Close {ui.expanded.size === 1 ? "the open group" : `all ${ui.expanded.size} open groups`}
+          </button>
+        )}
         <Check
           label="Show declared dependencies"
           title="Also draw links that only come from package.json dependencies, with no imports"

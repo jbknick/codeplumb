@@ -295,6 +295,8 @@ Alongside the Blast Radius, Duplicates, and Feature Path views above, it include
 
 There are also views for endpoints, page-to-API, API-to-tables, and table usage. You can rename, hide, and group nodes and save custom views.
 
+On big monorepos and multi-repo workspaces, the project map groups workspaces into subsystems (one container per folder, families of similar packages as one box), keeps only the heaviest links between boxes, and lays everything out left to right. Select any node and tick **Affected only** to see just the workspaces that depend on it (direct, 2 hops, or all).
+
 <details>
 <summary><b>More screenshots</b> (dark mode, zoomed files, animated tour)</summary>
 

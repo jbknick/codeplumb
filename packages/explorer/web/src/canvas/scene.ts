@@ -433,7 +433,7 @@ export function layoutInputFor(
     focus,
     saved,
     viewport,
-    ...(scene.repos.length > 0 ? { groups: scene.repos } : {}),
+    ...(scene.repos.length > 0 ? { groups: scene.repos, flowRight: true } : {}),
     ...(stableTitles ? { stableBoxes: true, tinyBoxes: true } : {}),
   };
 }

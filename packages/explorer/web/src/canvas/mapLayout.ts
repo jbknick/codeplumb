@@ -497,6 +497,7 @@ export async function layoutMap(
     let solved = await solve(VARIANTS[0] as Variant);
     if (roots.length <= 40 && pairs.length > 0) {
       for (const v of VARIANTS.slice(1)) {
+        if (input.flowRight && v.direction !== "RIGHT") continue;
         const cand = await solve(v);
         if (cand.score > solved.score * 1.02) solved = cand;
       }
