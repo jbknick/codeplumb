@@ -1,6 +1,6 @@
 # V2 plan
 
-Status: reviewed plan, not yet contracts. Each issue edits `docs/SPEC.md` in its own PR where it changes a contract; the "Spec sections touched" lines say where. The evidence behind it is in the `docs/spikes/v2-*.md` reports. Recipes are written by hand. How every issue is verified is in "Verification"; the order issues are built in is in "Build order".
+Status: reviewed plan, not yet contracts. Each issue edits `docs/SPEC.md` in its own PR where it changes a contract; the "Spec sections touched" lines say where. The evidence behind it is in the `docs/spikes/v2-*.md` reports. Recipes are written by hand. How every issue is verified is in "Verification"; the order issues are built in is in "Build order". Remaining work and verification moved to #14 (2026-12-08); issues #1 and #2 were closed as not planned.
 
 ## Goals
 
