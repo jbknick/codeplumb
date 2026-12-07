@@ -233,7 +233,7 @@ describe("release", () => {
     expect(r.stdout).toContain(
       "gh release create v0.0.2 dist/codeplumb-0.0.2.tgz dist/codeplumb-0.0.2.tgz.sha256 dist/codeplumb-protocol-0.0.2.tgz dist/codeplumb-protocol-0.0.2.tgz.sha256 dist/codeplumb-plugin-0.0.2.zip dist/codeplumb-plugin-0.0.2.zip.sha256 dist/codeplumb-npm-0.0.2.tgz dist/codeplumb-npm-0.0.2.tgz.sha256 --notes-from-tag",
     );
-    expect(r.stdout).toContain("npm publish dist/codeplumb-npm-0.0.2.tgz");
+    expect(r.stdout).toContain("npm publish ./dist/codeplumb-npm-0.0.2.tgz");
     expect(existsSync(join(root, "dist/codeplumb-0.0.2.tgz"))).toBe(true);
     expect(existsSync(join(root, "dist/codeplumb-protocol-0.0.2.tgz.sha256"))).toBe(true);
     expect(existsSync(join(root, "dist/codeplumb-plugin-0.0.2.zip.sha256"))).toBe(true);

@@ -31,7 +31,7 @@ try {
   );
   console.log("  pnpm build && pnpm release:pack");
   console.log(`  gh release create v${version} ${assets.join(" ")} --notes-from-tag`);
-  console.log(`  npm publish dist/codeplumb-npm-${version}.tgz`);
+  console.log(`  npm publish ./dist/codeplumb-npm-${version}.tgz`);
   console.log(
     `  pnpm release:marketplace ${version}   # commit it in its own PR once the assets are uploaded`,
   );
