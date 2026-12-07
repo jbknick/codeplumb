@@ -2,6 +2,19 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.10.0 - 2026-12-07
+
+- Draw big monorepos as subsystems and add a blast-radius filter to the project map (#12)
+- Clarify AGPLv3 license scope and npx CLI note in README (#11)
+- Distribute CodePlumb on npm (npx codeplumb) (#8)
+- Add CodePlumb PR comment GitHub Action workflow (#7)
+- Fix City-mode crash on short arches and add a per-view error boundary (#3)
+- Rewrite README around codebase health and architecture adherence
+- Update license reference to GNU AGPLv3 in CONTRIBUTING.md
+- Update license reference to GNU AGPLv3 in README.md
+- Change license to GNU AGPLv3
+- Marketplace: codeplumb points at the v0.9.0 plugin zip (#6)
+
 ## 0.9.0 - 2026-12-05
 
 - Add the plan_required error code (402) to the protocol
