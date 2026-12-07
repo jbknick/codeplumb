@@ -1,13 +1,13 @@
 {
   "repo": "formbricks",
   "sha": "b52ebf833e92c1205d95492dc43567760ef56706",
-  "labelledBy": "one agent: every Prisma model of packages/database/schema/*.prisma; call sites listed with rg over the scope below (calls of the form <receiver>.<model>.<method>(, any receiver) and every $queryRaw / $executeRaw / Prisma.sql site read by hand), spot-checked; not independent of the recipe author",
+  "labeledBy": "one agent: every Prisma model of packages/database/schema/*.prisma; call sites listed with rg over the scope below (calls of the form <receiver>.<model>.<method>(, any receiver) and every $queryRaw / $executeRaw / Prisma.sql site read by hand), spot-checked; not independent of the recipe author",
   "scope": {
     "endpoints": ["apps/web/app/api/v1/"],
     "reads": ["apps/web/app/", "apps/web/modules/api/", "apps/web/modules/survey/"],
     "writes": ["apps/web/app/", "apps/web/modules/api/", "apps/web/modules/survey/"]
   },
-  "sampling": "The repository has 79 models (all labelled), about 246 exported route methods, 477 distinct (file, table) reads and 313 writes. Past the cap of 150 per kind, endpoints are labelled for every route file under apps/web/app/api/v1/ (52) and reads and writes for every file under apps/web/app/, apps/web/modules/api/ and apps/web/modules/survey/ (non-test files). The scorer ignores predictions outside the scope.",
+  "sampling": "The repository has 79 models (all labeled), about 246 exported route methods, 477 distinct (file, table) reads and 313 writes. Past the cap of 150 per kind, endpoints are labeled for every route file under apps/web/app/api/v1/ (52) and reads and writes for every file under apps/web/app/, apps/web/modules/api/ and apps/web/modules/survey/ (non-test files). The scorer ignores predictions outside the scope.",
   "notes": [
     "Tables are the Prisma models, named by the model name (no @@map).",
     "Endpoint paths are those of the Next.js app router: the folder of each route.ts, [x] written :x. Exports of OPTIONS count as endpoints.",

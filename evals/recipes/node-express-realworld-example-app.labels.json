@@ -1,10 +1,10 @@
 {
   "repo": "node-express-realworld-example-app",
   "sha": "30b68e1e881462b2f4164ea09ab4c4f5699c7b0b",
-  "labelledBy": "one agent reading every route and every prisma call of src/ (tests and seed excluded) call site by call site; not independent of the recipe author",
+  "labeledBy": "one agent reading every route and every prisma call of src/ (tests and seed excluded) call site by call site; not independent of the recipe author",
   "notes": [
     "Tables are the four Prisma models, named by the model name (no @@map).",
-    "A write through a nested relation field (connect, connectOrCreate, disconnect inside an article update) is not labelled for the related table, as in the V2 data-access spike."
+    "A write through a nested relation field (connect, connectOrCreate, disconnect inside an article update) is not labeled for the related table, as in the V2 data-access spike."
   ],
   "exclude": ["**/tests/**", "**/*.test.*", "src/prisma/seed.ts"],
   "endpoints": [

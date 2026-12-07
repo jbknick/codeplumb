@@ -11,7 +11,7 @@ import {
 const labels: Labels = {
   repo: "demo",
   sha: "0".repeat(40),
-  labelledBy: "test",
+  labeledBy: "test",
   exclude: ["**/*.test.*"],
   notes: [],
   scope: { reads: ["src/"] },

@@ -38,7 +38,7 @@ const prefixes = z.array(z.string());
 export const labelsSchema = z.strictObject({
   repo: z.string(),
   sha: z.string().regex(/^[0-9a-f]{40}$/),
-  labelledBy: z.string(),
+  labeledBy: z.string(),
   sampling: z.string().optional(),
   scope: z.strictObject({ endpoints: prefixes, reads: prefixes, writes: prefixes }).partial().optional(),
   exclude: z.array(z.string()).default([]),
@@ -53,13 +53,13 @@ export type Labels = z.infer<typeof labelsSchema>;
 export const BAR = { recall: 90, precision: 95 } as const;
 
 export interface KindScore {
-  labelled: number;
+  labeled: number;
   predicted: number;
   recall: Frac;
   precision: Frac;
-  /** Predicted and not labelled, sorted. */
+  /** Predicted and not labeled, sorted. */
   extra: string[];
-  /** Labelled and not predicted, sorted. */
+  /** Labeled and not predicted, sorted. */
   missed: string[];
   /** Endpoints only: recall when a prediction that is the tail of the label's path counts. */
   looseRecall?: Frac;
@@ -89,15 +89,15 @@ export function globToRegExp(glob: string): RegExp {
   return new RegExp(`^${re}$`);
 }
 
-const scoreSet = (labelled: Set<string>, predicted: Set<string>): KindScore => {
-  const hit = [...labelled].filter((k) => predicted.has(k)).length;
+const scoreSet = (labeled: Set<string>, predicted: Set<string>): KindScore => {
+  const hit = [...labeled].filter((k) => predicted.has(k)).length;
   return {
-    labelled: labelled.size,
+    labeled: labeled.size,
     predicted: predicted.size,
-    recall: frac(hit, labelled.size),
+    recall: frac(hit, labeled.size),
     precision: frac(hit, predicted.size),
-    extra: [...predicted].filter((k) => !labelled.has(k)).sort(),
-    missed: [...labelled].filter((k) => !predicted.has(k)).sort(),
+    extra: [...predicted].filter((k) => !labeled.has(k)).sort(),
+    missed: [...labeled].filter((k) => !predicted.has(k)).sort(),
   };
 };
 
@@ -113,14 +113,14 @@ export function scoreRecipe(labels: Labels, entries: readonly RecipeNodeEntry[])
     const sp = e.label.indexOf(" ");
     return { method: e.label.slice(0, sp), path: e.label.slice(sp + 1), file: e.file };
   });
-  const labelledEndpoints = labels.endpoints.map((e) => ({
+  const labeledEndpoints = labels.endpoints.map((e) => ({
     ...e,
     key: endpointKey(e.method, e.path, e.file),
   }));
   const predictedKeys = new Set(predictedEndpoints.map((e) => endpointKey(e.method, e.path, e.file)));
-  const endpoints = scoreSet(new Set(labelledEndpoints.map((e) => e.key)), predictedKeys);
+  const endpoints = scoreSet(new Set(labeledEndpoints.map((e) => e.key)), predictedKeys);
   const loose = new Set(
-    labelledEndpoints
+    labeledEndpoints
       .filter((l) =>
         predictedEndpoints.some((p) => {
           const lp = trimSlash(l.path);
@@ -130,7 +130,7 @@ export function scoreRecipe(labels: Labels, entries: readonly RecipeNodeEntry[])
       )
       .map((l) => l.key),
   );
-  endpoints.looseRecall = frac(loose.size, endpoints.labelled);
+  endpoints.looseRecall = frac(loose.size, endpoints.labeled);
 
   const table = scoreSet(
     new Set(labels.tables.map((t) => t.name)),
@@ -151,7 +151,7 @@ export function scoreRecipe(labels: Labels, entries: readonly RecipeNodeEntry[])
 
 /** Recall and precision meet the Bar. A kind with no label has no recall; its predictions still count against precision. */
 export const kindMeetsBar = (s: KindScore): boolean =>
-  (s.labelled === 0 || atLeast(s.recall, BAR.recall)) &&
+  (s.labeled === 0 || atLeast(s.recall, BAR.recall)) &&
   (s.predicted === 0 || atLeast(s.precision, BAR.precision));
 
 /** The Bar is judged on tables, reads and writes; endpoints are reported. */
@@ -166,7 +166,7 @@ export function renderRepo(name: string, s: RepoScore, runs: number, identical: 
     const x = s[k];
     const loose = x.looseRecall && x.missed.length > 0 ? `, loose recall ${show(x.looseRecall)}` : "";
     lines.push(
-      `  ${k.padEnd(8)} labels ${x.labelled}, predicted ${x.predicted}: recall ${show(x.recall)}, precision ${show(x.precision)}${loose}`,
+      `  ${k.padEnd(8)} labels ${x.labeled}, predicted ${x.predicted}: recall ${show(x.recall)}, precision ${show(x.precision)}${loose}`,
     );
   }
   return lines.join("\n");

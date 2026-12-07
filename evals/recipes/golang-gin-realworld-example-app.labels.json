@@ -1,11 +1,11 @@
 {
   "repo": "golang-gin-realworld-example-app",
   "sha": "de2be2ab883217c609a22b3872f200d9fad9cfb9",
-  "labelledBy": "one agent reading every .go file outside tests, call site by call site",
+  "labeledBy": "one agent reading every .go file outside tests, call site by call site",
   "notes": [
     "Tables are the seven structs passed to AutoMigrate, named by the struct name; a table is scored by name, whichever file declares it.",
-    "Endpoint paths are labelled as gin joins them, so a route registered with \"\" and another with \"/\" are two labels; the scorer compares paths without a trailing slash (see scripts/eval-recipes.ts).",
-    "Not labelled: the two generic Save(data interface{}) wrappers (articles/models.go, users/models.go), whose call names no table; Association(...).Replace, which writes the article_tags join table that has no model."
+    "Endpoint paths are labeled as gin joins them, so a route registered with \"\" and another with \"/\" are two labels; the scorer compares paths without a trailing slash (see scripts/eval-recipes.ts).",
+    "Not labeled: the two generic Save(data interface{}) wrappers (articles/models.go, users/models.go), whose call names no table; Association(...).Replace, which writes the article_tags join table that has no model."
   ],
   "exclude": ["**/*_test.go", "common/test_helpers.go"],
   "endpoints": [
