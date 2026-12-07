@@ -217,12 +217,111 @@ describe("computeHealth: duplication", () => {
     expect(scope(scopes, "group", "area-b")).toMatchObject({ dup_groups: 1, dup_functions: 1 });
   });
 
-  it("ignores a dismissed pair", () => {
+  it("ignores a dismissed pair that was removed from the links", () => {
     const store = dupStore();
     dismiss(store, sid("a/x.ts", "p"), sid("b/y.ts", "p2"), "test");
     const repo = scope(computeHealth(store, [], opts).scopes, "repo", REPO);
     // q-p2 still link, p is left out
     expect(repo).toMatchObject({ dup_groups: 1, dup_functions: 2 });
+  });
+
+  it("ignores a dismissed pair whose link is still stored", () => {
+    const store = dupStore();
+    const [lo, hi] = [sid("a/x.ts", "p"), sid("b/y.ts", "p2")].sort() as [string, string];
+    store.db.prepare("INSERT INTO overlay.dismissals(a, b, reason) VALUES (?, ?, ?)").run(lo, hi, "test");
+    expect(store.effectiveEdges({ kind: ["similar_to"] }).length).toBeGreaterThan(2);
+    const repo = scope(computeHealth(store, [], opts).scopes, "repo", REPO);
+    expect(repo).toMatchObject({ dup_groups: 1, dup_functions: 2 });
+  });
+
+  /** A function of another repo of the index, with the links stored on its file. */
+  function addOther(store: Store, links: Link[]): string {
+    const file: FileRecord = {
+      id: "file:other:z.ts",
+      path: "z.ts",
+      lang: "typescript",
+      workspaceId: null,
+      contentHash: "z",
+      mtimeMs: 0,
+      deleted: false,
+    };
+    const symbol: SymbolRecord = {
+      id: "sym:other:z.ts#z",
+      fileId: file.id,
+      name: "z",
+      kind: "function",
+      lang: "typescript",
+      exported: true,
+      signature: "()",
+      startLine: 1,
+      endLine: 2,
+      loc: 2,
+      complexity: 1,
+      stmtCount: 1,
+      exactHash: "z",
+      shapeHash: "s",
+      minhash: new Uint32Array(64),
+    };
+    store.upsertRepo("other");
+    store.replaceFile(
+      "main",
+      file,
+      [symbol],
+      links.map((l) => ({
+        src: l.src,
+        dst: l.dst,
+        kind: "similar_to" as const,
+        confidence: "high" as const,
+        count: 1,
+        evidence: l.evidence ?? [],
+        fileId: file.id,
+      })),
+    );
+    return symbol.id;
+  }
+
+  it("counts a group whose only other copy is in another repo, in the scope of the member", () => {
+    const store = tmpStore();
+    setWorkspaces(store, ["a", "b"]);
+    addFile(store, "a/x.ts", ws("a"), [{ name: "p" }, { name: "n" }]);
+    addFile(store, "b/y.ts", ws("b"), [{ name: "m" }]);
+    addOther(store, [{ src: sid("a/x.ts", "p"), dst: "sym:other:z.ts#z", evidence: ["exact"] }]);
+    const { scopes } = computeHealth(store, [G_A, G_B], opts);
+    for (const [kind, id] of [
+      ["repo", REPO],
+      ["workspace", ws("a")],
+      ["group", "area-a"],
+    ] as const) {
+      expect(scope(scopes, kind, id)).toMatchObject({ dup_groups: 1, dup_functions: 1 });
+    }
+    expect(scope(scopes, "repo", REPO).dup_rate).toBe(0.3333);
+    for (const [kind, id] of [
+      ["workspace", ws("b")],
+      ["group", "area-b"],
+    ] as const) {
+      expect(scope(scopes, kind, id)).toMatchObject({ dup_groups: 0, dup_functions: 0 });
+    }
+  });
+
+  it("keeps a chain through another repo together", () => {
+    const store = tmpStore();
+    setWorkspaces(store, ["a", "b"]);
+    addFile(store, "a/x.ts", ws("a"), [{ name: "p" }]);
+    addFile(store, "b/y.ts", ws("b"), [{ name: "m" }]);
+    addOther(store, [
+      { src: sid("a/x.ts", "p"), dst: "sym:other:z.ts#z", evidence: ["near"] },
+      { src: sid("b/y.ts", "m"), dst: "sym:other:z.ts#z", evidence: ["exact"] },
+    ]);
+    const { scopes } = computeHealth(store, [G_A, G_B], opts);
+    expect(scope(scopes, "repo", REPO)).toMatchObject({ dup_groups: 1, dup_functions: 2, dup_rate: 1 });
+    for (const [kind, id] of [
+      ["workspace", ws("a")],
+      ["workspace", ws("b")],
+      ["group", "area-a"],
+      ["group", "area-b"],
+    ] as const) {
+      expect(scope(scopes, kind, id)).toMatchObject({ dup_groups: 1, dup_functions: 1 });
+    }
   });
 });
 

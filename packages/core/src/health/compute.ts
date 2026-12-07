@@ -3,12 +3,9 @@ import { parseWorkspaceId, repoOfId } from "../ids.js";
 import type { Group } from "../overlay/types.js";
 import { CONSUMER_KINDS } from "../review/consumers.js";
 import type { Store } from "../store/index.js";
-import { HUB_FAN_IN } from "./constants.js";
+import { DUP_TIERS, HUB_FAN_IN } from "./constants.js";
 import { groupOfFileOrdered, matchOrder } from "./group-of-file.js";
 import type { HealthMetrics, HealthScope, HealthSnapshot } from "./types.js";
-
-/** The duplicate tiers a health snapshot counts. */
-const DUP_TIERS: readonly string[] = ["exact", "near"];
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const round4 = (n: number): number => Math.round(n * 10_000) / 10_000;
@@ -81,10 +78,14 @@ export function computeHealth(
 
   // The functions of the repo: function-like, outside excluded paths.
   const fns = new Map<string, Fn>();
+  // Function-like symbols of any repo outside excluded paths: duplicate links may cross repos.
+  const knownFns = new Set<string>();
   for (const s of store.effectiveSymbols()) {
-    if (kindFamily(s.kind) === null || repoOfId(s.id) !== opts.repo) continue;
+    if (kindFamily(s.kind) === null) continue;
     const f = files.get(s.fileId);
     if (!f || isExcludedPath(f.path)) continue;
+    knownFns.add(s.id);
+    if (repoOfId(s.id) !== opts.repo) continue;
     const ws = f.workspaceId !== null && repoWorkspaces.has(f.workspaceId) ? f.workspaceId : null;
     const key = `${f.id}\n${ws ?? ""}`;
     let group = groupOfPath.get(key);
@@ -152,7 +153,8 @@ export function computeHealth(
     }
   }
 
-  // Duplication: connected components of the stored exact and near links between functions of the repo.
+  // Duplication: connected components of the stored exact and near links between known functions (any repo of the
+  // index), so a copy in another repo still makes a group; each scope then counts only its own members.
   const dismissed = new Set(
     (store.db.prepare("SELECT a, b FROM overlay.dismissals").all() as { a: string; b: string }[]).map(
       (r) => `${r.a}\n${r.b}`,
@@ -162,7 +164,7 @@ export function computeHealth(
   for (const e of store.effectiveEdges({ kind: ["similar_to"] })) {
     if (!DUP_TIERS.includes(e.evidence[0] ?? "")) continue;
     const [lo, hi] = e.src < e.dst ? [e.src, e.dst] : [e.dst, e.src];
-    if (!fns.has(lo) || !fns.has(hi) || dismissed.has(`${lo}\n${hi}`)) continue;
+    if (!knownFns.has(lo) || !knownFns.has(hi) || dismissed.has(`${lo}\n${hi}`)) continue;
     links.push([lo, hi]);
   }
   for (const members of components(links).values()) {
@@ -172,7 +174,8 @@ export function computeHealth(
       if (acc) inScope.set(acc, (inScope.get(acc) ?? 0) + 1);
     };
     for (const id of members) {
-      const f = fns.get(id) as Fn;
+      const f = fns.get(id);
+      if (!f) continue;
       bump(repoScope);
       if (f.workspace !== null) bump(wsScopes.get(f.workspace));
       if (f.group !== null) bump(groupScopes.get(f.group));

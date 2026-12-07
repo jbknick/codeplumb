@@ -11,3 +11,6 @@ export const REPO_COUPLING = "between_workspaces";
 
 /** A function is a hub when its fan-in is above this. */
 export const HUB_FAN_IN = 100;
+
+/** The duplicate tiers a health snapshot counts. */
+export const DUP_TIERS: readonly string[] = ["exact", "near"];
