@@ -1,13 +1,13 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { dumpGraph, indexRepo } from "../indexer.js";
 import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
-import { heal, refreshWorking, staleFiles } from "./index.js";
+import { heal, rebuildIndex, refreshWorking, staleFiles } from "./index.js";
 
 // The helper lives outside tsconfig rootDir (src), so load it dynamically by path.
 interface MaterializedFixture {
@@ -23,6 +23,7 @@ const { materializeFixture } = (await import(/* @vite-ignore */ helperPath)) as 
 const fixtures: MaterializedFixture[] = [];
 const dataDirs: string[] = [];
 afterEach(async () => {
+  vi.unstubAllEnvs();
   for (const d of dataDirs.splice(0)) rmSync(d, { recursive: true, force: true });
   for (const f of fixtures.splice(0)) await f.cleanup();
 });
@@ -503,4 +504,24 @@ describe("concurrent heals", () => {
     },
     30_000,
   );
+});
+
+describe("heal and precise mode", () => {
+  it("never starts a SCIP indexer, even on a full re-index", async () => {
+    const fx = await materializeFixture("pnpm-turbo");
+    fixtures.push(fx);
+    const dir = mkdtempSync(join(tmpdir(), "codeplumb-heal-tripwire-"));
+    dataDirs.push(dir);
+    const marker = join(dir, "ran");
+    const bin = join(dir, "scip-typescript");
+    writeFileSync(bin, `#!/bin/sh\ntouch "${marker}"\nexit 9\n`);
+    chmodSync(bin, 0o755);
+    vi.stubEnv("CODEPLUMB_SCIP_TS", bin);
+    const paths = pathsFor(fx.dir);
+    // No index yet: heal indexes the whole tree on the main layer.
+    await heal(paths);
+    expect(existsSync(paths.dbPath)).toBe(true);
+    await rebuildIndex(pathsFor(fx.dir));
+    expect(existsSync(marker)).toBe(false);
+  });
 });

@@ -265,6 +265,7 @@ export async function buildMainSnapshotOfHead(
     const precise = loadConfig(tmpPaths).precise?.scip;
     await indexRepo(tmpPaths, {
       layer: "main",
+      runIndexers: false,
       scipIgnoreMtime: true,
       ...(precise === undefined ? {} : { scip: [precise].flat().map((f) => path.resolve(paths.root, f)) }),
     });

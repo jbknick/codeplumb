@@ -17,3 +17,14 @@ export {
   type ScipMetadata,
   type ScipOccurrence,
 } from "./read.js";
+export {
+  DEFAULT_INDEXER_TIMEOUT_MS,
+  existingScipFiles,
+  INDEXER_LANGS,
+  INDEXERS,
+  type IndexerLang,
+  indexerLangOf,
+  type PreciseRun,
+  runIndexers,
+  scipDirOf,
+} from "./run.js";

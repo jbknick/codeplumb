@@ -38,6 +38,7 @@ export function summaryLines(r: IndexResult, dataDir: string): string[] {
           `  scip:          ${r.scip.documents} documents, ${r.scip.edges} edges, ${r.scip.unmapped} unmapped, ${r.scip.otherRefs} other references, ${r.scip.stale} stale${r.scip.overlap > 0 ? `, ${r.scip.overlap} overlapping` : ""}`,
         ]
       : []),
+    ...(r.precise ?? []).map((p) => `  precise:       ${p.lang} ${p.status} (${p.ms} ms)`),
     `  data:          ${dataDir}`,
   ];
 }

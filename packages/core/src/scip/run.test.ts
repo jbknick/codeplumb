@@ -1,0 +1,280 @@
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { saveProjectConfig } from "../config/index.js";
+import { dumpGraph, indexRepo } from "../indexer.js";
+import { type CodePlumbPaths, ensureDataDir, resolvePaths } from "../paths/index.js";
+import { openStore } from "../store/index.js";
+import type { EdgeRecord } from "../types.js";
+import { existingScipFiles, INDEXERS, indexerLangOf, runIndexers } from "./index.js";
+
+interface MaterializedFixture {
+  dir: string;
+  cleanup(): Promise<void>;
+}
+const helperPath = "../../test/helpers/fixture.js";
+const { materializeFixture } = (await import(/* @vite-ignore */ helperPath)) as {
+  materializeFixture: (name: string) => Promise<MaterializedFixture>;
+};
+
+const scipFixture = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../../fixtures/scip/pnpm-turbo.scip",
+);
+
+const temps: string[] = [];
+const fixtures: MaterializedFixture[] = [];
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true });
+  for (const f of fixtures.splice(0)) await f.cleanup();
+});
+
+const tmp = (prefix: string): string => {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  temps.push(d);
+  return d;
+};
+
+/** A script that stands for an indexer: it finds `--output <file>` in its arguments and runs `body`. */
+function fake(name: string, body: string): string {
+  const file = join(tmp("codeplumb-fake-indexer-"), name);
+  writeFileSync(
+    file,
+    `#!/bin/sh\nout=""\nwhile [ $# -gt 0 ]; do if [ "$1" = "--output" ]; then out="$2"; fi; shift; done\n${body}\n`,
+  );
+  chmodSync(file, 0o755);
+  return file;
+}
+const copying = (name: string): string => fake(name, `cp "${scipFixture}" "$out"`);
+/** An indexer that must never run: it records a marker file, which a test then expects to be absent. */
+const tripwire = (): { bin: string; marker: string } => {
+  const marker = join(tmp("codeplumb-tripwire-"), "ran");
+  return { bin: fake("scip-typescript", `touch "${marker}"\nexit 9`), marker };
+};
+
+async function setup(): Promise<{ fx: MaterializedFixture; paths: CodePlumbPaths }> {
+  const fx = await materializeFixture("pnpm-turbo");
+  fixtures.push(fx);
+  const d = tmp("codeplumb-data-");
+  return { fx, paths: resolvePaths(fx.dir, { HOME: join(d, "home"), CLAUDE_PLUGIN_DATA: d }) };
+}
+
+const dump = (paths: CodePlumbPaths): ReturnType<typeof dumpGraph> => {
+  const s = openStore(paths.dbPath);
+  try {
+    return dumpGraph(s);
+  } finally {
+    s.close();
+  }
+};
+const scipEdges = (paths: CodePlumbPaths): number =>
+  (dump(paths).edges as EdgeRecord[]).filter((e) => e.source === "scip").length;
+
+describe("the indexer table", () => {
+  it("maps language ids and builds each command line", () => {
+    expect(indexerLangOf("typescript")).toBe("ts");
+    expect(indexerLangOf("go")).toBe("go");
+    expect(indexerLangOf("clojure")).toBeUndefined();
+    const dir = tmp("codeplumb-table-");
+    const c = { root: dir, repo: "r", out: "/o.scip" };
+    expect(INDEXERS.ts.args(c)).toEqual(["index", "--infer-tsconfig", "--output", "/o.scip"]);
+    writeFileSync(join(dir, "tsconfig.json"), "{}");
+    expect(INDEXERS.ts.args(c)).toEqual(["index", "--output", "/o.scip"]);
+    expect(INDEXERS.go.args(c)).toEqual(["index", "--output", "/o.scip"]);
+    expect(INDEXERS.java.args(c)).toEqual(["index", "--output", "/o.scip"]);
+    expect(INDEXERS.python.args(c)).toEqual(["index", ".", "--project-name", "r", "--output", "/o.scip"]);
+    expect(INDEXERS.rust.args(c)).toEqual(["scip", ".", "--output", "/o.scip"]);
+    expect(INDEXERS.csharp.args(c)).toEqual(["index", "--output", "/o.scip"]);
+  });
+});
+
+describe("runIndexers", () => {
+  const base = () => ({ root: tmp("codeplumb-root-"), repo: "demo", dataDir: tmp("codeplumb-out-") });
+
+  it("runs the present languages in order and renames the output on success", async () => {
+    const warn = vi.fn();
+    const o = base();
+    const env = { CODEPLUMB_SCIP_TS: copying("ts"), CODEPLUMB_SCIP_GO: copying("go") };
+    const r = await runIndexers({ ...o, langs: new Set(["go", "ts"]), env, warn });
+    expect(r.runs.map((x) => [x.lang, x.status])).toEqual([
+      ["go", "ok"],
+      ["ts", "ok"],
+    ]);
+    expect(r.files.map((f) => f.slice(o.dataDir.length))).toEqual([
+      "/scip/demo/ts.scip",
+      "/scip/demo/go.scip",
+    ]);
+    expect(readdirSync(join(o.dataDir, "scip", "demo")).sort()).toEqual(["go.scip", "ts.scip"]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("reports a missing binary without throwing", async () => {
+    const warn = vi.fn();
+    const r = await runIndexers({
+      ...base(),
+      langs: new Set(["rust"]),
+      env: { CODEPLUMB_SCIP_RUST: "/no/such/rust-analyzer" },
+      warn,
+    });
+    expect(r.runs).toMatchObject([{ lang: "rust", status: "missing" }]);
+    expect(r.files).toEqual([]);
+    expect(warn).toHaveBeenCalledWith("codeplumb: rust-analyzer not found; rust keeps inferred edges");
+  });
+
+  it("reports a non-zero exit and leaves nothing behind", async () => {
+    const warn = vi.fn();
+    const o = base();
+    const r = await runIndexers({
+      ...o,
+      langs: new Set(["go"]),
+      env: { CODEPLUMB_SCIP_GO: fake("scip-go", 'echo partial > "$out"\nexit 3') },
+      warn,
+    });
+    expect(r.runs).toMatchObject([{ lang: "go", status: "failed" }]);
+    expect(warn).toHaveBeenCalledWith("codeplumb: scip-go failed (exit 3); go keeps inferred edges");
+    expect(existsSync(join(o.dataDir, "scip", "demo", "go.scip"))).toBe(false);
+    expect(readdirSync(join(o.dataDir, "scip", "demo"))).toEqual([]);
+  });
+
+  it("fails a run that exits 0 without writing an index", async () => {
+    const warn = vi.fn();
+    const r = await runIndexers({
+      ...base(),
+      langs: new Set(["go"]),
+      env: { CODEPLUMB_SCIP_GO: fake("scip-go", "exit 0") },
+      warn,
+    });
+    expect(r.runs).toMatchObject([{ status: "failed" }]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("wrote no index"));
+  });
+
+  it("kills an indexer that outlives timeoutMs", async () => {
+    const warn = vi.fn();
+    const r = await runIndexers({
+      ...base(),
+      langs: new Set(["go"]),
+      timeoutMs: 100,
+      env: { CODEPLUMB_SCIP_GO: fake("scip-go", "sleep 30") },
+      warn,
+    });
+    expect(r.runs).toMatchObject([{ lang: "go", status: "failed" }]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("timeout after 100 ms"));
+  });
+
+  it("removes the tsconfig.json that --infer-tsconfig created, and only that one", async () => {
+    const writer = fake("scip-typescript", 'echo "{}" > tsconfig.json\ncp "' + scipFixture + '" "$out"');
+    const env = { CODEPLUMB_SCIP_TS: writer };
+    const o = base();
+    const r = await runIndexers({ ...o, langs: new Set(["ts"]), env, warn: vi.fn() });
+    expect(r.runs).toMatchObject([{ lang: "ts", status: "ok" }]);
+    expect(existsSync(join(o.root, "tsconfig.json"))).toBe(false);
+    // A tsconfig.json the user already had is never touched.
+    const p = base();
+    writeFileSync(join(p.root, "tsconfig.json"), '{"mine":true}');
+    const keep = fake("scip-typescript", 'cp "' + scipFixture + '" "$out"');
+    await runIndexers({ ...p, langs: new Set(["ts"]), env: { CODEPLUMB_SCIP_TS: keep }, warn: vi.fn() });
+    expect(readFileSync(join(p.root, "tsconfig.json"), "utf8")).toBe('{"mine":true}');
+  });
+
+  it("lists the indexes already in the data directory", () => {
+    const o = base();
+    expect(existingScipFiles(o.dataDir, "demo")).toEqual([]);
+    mkdirSync(join(o.dataDir, "scip", "demo"), { recursive: true });
+    writeFileSync(join(o.dataDir, "scip", "demo", "ts.scip"), "");
+    writeFileSync(join(o.dataDir, "scip", "demo", ".go.scip.tmp"), "");
+    expect(existingScipFiles(o.dataDir, "demo").map((f) => f.slice(o.dataDir.length))).toEqual([
+      "/scip/demo/ts.scip",
+    ]);
+  });
+});
+
+describe("precise mode by default", () => {
+  it("runs the ts indexer on a full main run and reads its index", async () => {
+    const { paths } = await setup();
+    vi.stubEnv("CODEPLUMB_SCIP_TS", copying("scip-typescript"));
+    const r = await indexRepo(paths, { layer: "main" });
+    expect(r.precise?.map((p) => [p.lang, p.status])).toEqual([["ts", "ok"]]);
+    expect(existsSync(join(paths.dataDir, "scip", paths.repo, "ts.scip"))).toBe(true);
+    expect(r.scip?.edges).toBe(12);
+    expect(scipEdges(paths)).toBe(12);
+  });
+
+  it("falls back to inferred edges when the indexer is missing or fails", async () => {
+    const { paths } = await setup();
+    vi.stubEnv("CODEPLUMB_SCIP_TS", "/no/such/scip-typescript");
+    const missing = await indexRepo(paths, { layer: "main" });
+    expect(missing.precise).toMatchObject([{ lang: "ts", status: "missing" }]);
+    expect(missing.scip).toBeUndefined();
+    expect(scipEdges(paths)).toBe(0);
+    vi.stubEnv("CODEPLUMB_SCIP_TS", fake("scip-typescript", "exit 1"));
+    const failed = await indexRepo(paths, { layer: "main" });
+    expect(failed.precise).toMatchObject([{ lang: "ts", status: "failed" }]);
+    expect(scipEdges(paths)).toBe(0);
+  });
+
+  it("honors precise.timeoutMs from the config", async () => {
+    const { paths } = await setup();
+    ensureDataDir(paths);
+    saveProjectConfig(paths, { precise: { timeoutMs: 100 } });
+    vi.stubEnv("CODEPLUMB_SCIP_TS", fake("scip-typescript", "sleep 30"));
+    const r = await indexRepo(paths, { layer: "main" });
+    expect(r.precise).toMatchObject([{ lang: "ts", status: "failed" }]);
+  });
+
+  it.each([
+    ["mode off in the config", true, undefined],
+    ["precise: false (--no-precise)", false, false],
+  ])("runs nothing with %s", async (_n, viaConfig, flag) => {
+    const { paths } = await setup();
+    ensureDataDir(paths);
+    if (viaConfig) saveProjectConfig(paths, { precise: { mode: "off" } });
+    const t = tripwire();
+    vi.stubEnv("CODEPLUMB_SCIP_TS", t.bin);
+    const r = await indexRepo(paths, { layer: "main", ...(flag === false ? { precise: false } : {}) });
+    expect(r.precise).toBeUndefined();
+    expect(existsSync(t.marker)).toBe(false);
+  });
+
+  it("runs nothing when an index is given explicitly", async () => {
+    const { paths } = await setup();
+    const t = tripwire();
+    vi.stubEnv("CODEPLUMB_SCIP_TS", t.bin);
+    const r = await indexRepo(paths, { layer: "main", scip: scipFixture, scipIgnoreMtime: true });
+    expect(r.precise).toBeUndefined();
+    expect(r.scip?.edges).toBe(12);
+    expect(existsSync(t.marker)).toBe(false);
+  });
+
+  it("never runs an indexer on the working layer or a targeted run, but reads the indexes already there", async () => {
+    const { paths } = await setup();
+    vi.stubEnv("CODEPLUMB_SCIP_TS", copying("scip-typescript"));
+    await indexRepo(paths, { layer: "main" });
+    const t = tripwire();
+    vi.stubEnv("CODEPLUMB_SCIP_TS", t.bin);
+    const working = await indexRepo(paths, { layer: "working" });
+    expect(working.precise).toBeUndefined();
+    expect(working.scip).toBeDefined();
+    const targeted = await indexRepo(paths, { layer: "main", files: ["apps/web/src/lib/slug.ts"] });
+    expect(targeted.precise).toBeUndefined();
+    expect(targeted.scip).toBeDefined();
+    const staged = await indexRepo(paths, {
+      layer: "main",
+      sources: new Map([["apps/web/src/lib/slug.ts", "export const x = 1;\n"]]),
+    });
+    expect(staged.precise).toBeUndefined();
+    expect(existsSync(t.marker)).toBe(false);
+  });
+});

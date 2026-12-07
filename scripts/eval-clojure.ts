@@ -324,7 +324,7 @@ function indexRun(clone: string): { dump: ClojureDump; wallMs: number; rssBytes:
     const t0 = process.hrtime.bigint();
     const res = spawnSync(
       "/usr/bin/time",
-      [darwin ? "-l" : "-v", process.execPath, cliPath(), "index", "--dump"],
+      [darwin ? "-l" : "-v", process.execPath, cliPath(), "index", "--dump", "--no-precise"],
       {
         cwd: clone,
         env: { ...process.env, CLAUDE_PLUGIN_DATA: join(data, "plugin-data") },

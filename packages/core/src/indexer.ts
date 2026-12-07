@@ -15,6 +15,7 @@ import {
   languageModule,
   parseFile,
 } from "./lang/index.js";
+import { langIdByExtension } from "./lang/langs.js";
 import { encodeParsed, LazyParsedMap, ParseCache } from "./parse/cache.js";
 import type { ParsedFile } from "./parse/index.js";
 import { type CodePlumbPaths, ensureDataDir } from "./paths/index.js";
@@ -23,10 +24,15 @@ import { isQueryFile } from "./recipe/query-files.js";
 import type { SpecifierClass } from "./resolve/index.js";
 import { SiblingFiles, type SiblingRepo } from "./resolve/sibling.js";
 import {
+  existingScipFiles,
+  type IndexerLang,
+  indexerLangOf,
   mapScip,
   mergeScipResults,
+  type PreciseRun,
   ProtoError,
   restrictScipEdges,
+  runIndexers,
   type ScipResult,
   type ScipStats,
   withScipEdges,
@@ -64,6 +70,8 @@ export interface IndexResult {
   recipeNotes: string[];
   /** Precise mode (spec section 11): present when a SCIP index was read. Counts of the index, summed over the repos that read one. */
   scip?: ScipStats;
+  /** Precise mode: the indexers this run started, one per language, sorted by language (empty when none ran). */
+  precise?: PreciseRun[];
   ms: number;
 }
 
@@ -96,6 +104,13 @@ export interface IndexOptions {
    * file would be). The text check still applies: a document whose names are not in the file is ignored.
    */
   scipIgnoreMtime?: boolean;
+  /** `false` turns precise mode off for this run (`--no-precise`): no indexer runs and no index in the data directory is read. */
+  precise?: boolean;
+  /**
+   * `false` keeps a full main-layer run from starting any indexer (git hooks, `heal`, the upload's temporary checkout): it
+   * still reads the indexes already in the data directory. Default: a full main-layer run starts them (spec section 11).
+   */
+  runIndexers?: boolean;
 }
 
 const READ_CONCURRENCY = 16;
@@ -431,7 +446,9 @@ function mergeResults(parts: IndexResult[], ms: number): IndexResult {
   out.specifierCounts = { ...first.specifierCounts };
   for (const k of Object.keys(out.specifierCounts) as SpecifierClass[]) out.specifierCounts[k] = 0;
   delete out.scip;
+  delete out.precise;
   for (const r of parts) {
+    if (r.precise) out.precise = [...(out.precise ?? []), ...r.precise];
     if (r.scip) {
       const s: ScipStats = out.scip ?? {
         documents: 0,
@@ -460,6 +477,7 @@ function mergeResults(parts: IndexResult[], ms: number): IndexResult {
       out.specifierCounts[k] += r.specifierCounts[k];
     }
   }
+  if (out.precise) out.precise.sort((a, b) => cmp(a.lang, b.lang));
   return out;
 }
 
@@ -556,9 +574,33 @@ async function indexOneRepo(
   let scipStats: ScipStats | undefined;
   let scipEdges: Map<string, EdgeRecord[]> | undefined;
   const scipRaw = opts.scip ?? config.precise?.scip;
-  const scipFiles = (scipRaw === undefined ? [] : Array.isArray(scipRaw) ? scipRaw : [scipRaw]).map((f) =>
+  let scipFiles = (scipRaw === undefined ? [] : Array.isArray(scipRaw) ? scipRaw : [scipRaw]).map((f) =>
     path.resolve(root, f),
   );
+  let preciseRuns: PreciseRun[] | undefined;
+  if (scipRaw === undefined && opts.precise !== false && config.precise?.mode !== "off") {
+    if (layer === "main" && !opts.files && !sources && opts.runIndexers !== false) {
+      // A full main-layer run starts the indexer of each language present and reads what they wrote.
+      const langs = new Set<IndexerLang>();
+      for (const e of present) {
+        const l = indexerLangOf(langIdByExtension(e.path));
+        if (l) langs.add(l);
+      }
+      const ran = await runIndexers({
+        root,
+        repo,
+        dataDir: paths.dataDir,
+        langs,
+        timeoutMs: config.precise?.timeoutMs,
+        warn: warnOnce,
+      });
+      preciseRuns = ran.runs;
+      scipFiles = ran.files;
+    } else {
+      // Working-layer, hook and targeted runs never start an indexer: they read the indexes already there.
+      scipFiles = existingScipFiles(paths.dataDir, repo);
+    }
+  }
   if (scipFiles.length > 0) {
     const byPath = new Map(present.map((e) => [e.path, e]));
     const known = new Set<string>(present.map((e) => e.id));
@@ -714,6 +756,7 @@ async function indexOneRepo(
     parseErrors: [],
     recipeNotes: recipeNotes(recipe),
     ...(scipStats ? { scip: scipStats } : {}),
+    ...(preciseRuns && preciseRuns.length > 0 ? { precise: preciseRuns } : {}),
     ms: 0,
   };
   // fts_symbols has no index on symbol_id (UNINDEXED column), so a per-symbol delete scans the whole

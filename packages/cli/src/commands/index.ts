@@ -33,6 +33,7 @@ export function registerIndex(program: Command): void {
       "--scip <file...>",
       "read call and type edges from these SCIP indexes (one per language) for the files they cover",
     )
+    .option("--no-precise", "do not run the SCIP indexers or read their indexes for this run")
     .option(...WORKSPACE_FLAG)
     .action(
       async (opts: {
@@ -40,6 +41,7 @@ export function registerIndex(program: Command): void {
         layer: string;
         dump?: boolean;
         scip?: string[];
+        precise?: boolean;
         workspace?: string;
       }) => {
         try {
@@ -58,6 +60,7 @@ export function registerIndex(program: Command): void {
               layer: opts.layer as Layer,
               files: opts.files,
               store,
+              ...(opts.precise === false ? { precise: false } : {}),
               ...(opts.scip?.length ? { scip: opts.scip.map((f) => path.resolve(f)) } : {}),
             });
             reattachOverlay(store);

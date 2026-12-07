@@ -74,7 +74,11 @@ export const CodePlumbConfigSchema = z.object({
   renameSuggestions: z.boolean(),
   worker: z.object({ binary: z.string().min(1).optional() }).optional(),
   precise: z
-    .object({ scip: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).optional() })
+    .object({
+      mode: z.enum(["auto", "off"]).optional(),
+      scip: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).optional(),
+      timeoutMs: z.number().int().positive().optional(),
+    })
     .optional(),
   /** Absent means no team: every command behaves as it did before teams (spec section 5). */
   team: TeamSchema.optional(),

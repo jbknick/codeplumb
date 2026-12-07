@@ -244,7 +244,7 @@ async function healRepo(
 
     let changed: number;
     if (full) {
-      const r = await indexRepo(paths, { layer: "main", store, singleRepo: true });
+      const r = await indexRepo(paths, { layer: "main", store, singleRepo: true, runIndexers: false });
       changed = r.files;
       store.setHeadSha(paths.repo, newSha);
       pruneWorking(store, root, paths.repo, layerRows(store, "working", paths.repo).keys());
@@ -423,7 +423,7 @@ function hasMainIndex(paths: CodePlumbPaths): boolean {
  */
 export async function rebuildIndex(paths: CodePlumbPaths): Promise<void> {
   await heal(paths, { reattach: true });
-  if (!hasMainIndex(paths)) await indexRepo(paths, { layer: "main" });
+  if (!hasMainIndex(paths)) await indexRepo(paths, { layer: "main", runIndexers: false });
 }
 
 /** True when `HEAD` of any repo of the workspace is not the commit its main layer was built for, so a heal is due. One `git rev-parse` per repo. */

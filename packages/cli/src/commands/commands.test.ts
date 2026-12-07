@@ -87,11 +87,19 @@ const FRESH_NOTE = (repoDir: string): string =>
   `codeplumb: no index for this repository in ${resolvePaths(repoDir, { HOME: join(dataDir, "home"), CLAUDE_PLUGIN_DATA: dataDir }).dataDir}; building a fresh one\n`;
 
 function run(cwd: string, args: string[], extraEnv: Record<string, string> = {}) {
+  const env = { ...process.env, HOME: join(dataDir, "home"), CLAUDE_PLUGIN_DATA: dataDir, ...extraEnv };
+  // Precise mode is on by default and would print "indexer not found" lines on machines without the SCIP indexers, so
+  // a run turns it off in its home's global config unless the test brings its own indexer (CODEPLUMB_SCIP_TS).
+  const globalConfig = join(env.HOME, ".codeplumb", "config.json");
+  if (!extraEnv.CODEPLUMB_SCIP_TS && !existsSync(globalConfig)) {
+    mkdirSync(dirname(globalConfig), { recursive: true });
+    writeFileSync(globalConfig, `${JSON.stringify({ precise: { mode: "off" } })}\n`);
+  }
   const r = spawnSync("node", [cli, ...args], {
     cwd,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, HOME: join(dataDir, "home"), CLAUDE_PLUGIN_DATA: dataDir, ...extraEnv },
+    env,
   });
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
@@ -384,6 +392,42 @@ describe("codeplumb index --scip", () => {
     const plain = dump([]);
     expect(plain.out).not.toContain('"source"');
     expect(plain.err).not.toContain("scip:");
+  });
+});
+
+describe("codeplumb index: precise mode by default", () => {
+  it("runs the ts indexer, reads its index, prints one line, and --no-precise runs nothing", async () => {
+    const fx = await fixture("pnpm-turbo");
+    const bin = join(mkdtempSync(join(tmpdir(), "codeplumb-fake-indexer-")), "scip-typescript");
+    const marker = `${bin}.ran`;
+    writeFileSync(
+      bin,
+      `#!/bin/sh\ntouch "${marker}"\nwhile [ $# -gt 0 ]; do if [ "$1" = "--output" ]; then out="$2"; fi; shift; done\ncp "${join(repoRoot, "fixtures/scip/pnpm-turbo.scip")}" "$out"\n`,
+      { mode: 0o755 },
+    );
+    // A home of its own: the shared one may already hold the global config that turns precise mode off.
+    const env = { CODEPLUMB_SCIP_TS: bin, HOME: mkdtempSync(join(tmpdir(), "codeplumb-precise-home-")) };
+    const data = (n: string) => ({
+      ...env,
+      CLAUDE_PLUGIN_DATA: mkdtempSync(join(tmpdir(), `codeplumb-${n}-`)),
+    });
+    const on = data("precise-on");
+    const r = run(fx.dir, ["index", "--dump"], on);
+    expect(r.code).toBe(0);
+    expect(r.err).toMatch(/\n {2}precise: {7}ts ok \(\d+ ms\)\n/);
+    const edges = (JSON.parse(r.out) as { edges: { source?: string }[] }).edges;
+    expect(edges.filter((e) => e.source === "scip").length).toBeGreaterThan(0);
+    expect(existsSync(marker)).toBe(true);
+    expect(readdirSync(join(on.CLAUDE_PLUGIN_DATA, "repos")).length).toBe(1);
+    rmSync(marker);
+    const off = run(fx.dir, ["index", "--dump", "--no-precise"], data("precise-off"));
+    expect(off.code).toBe(0);
+    expect(off.err).not.toContain("precise:");
+    expect(off.out).not.toContain('"source"');
+    expect(existsSync(marker)).toBe(false);
+    const init = run(fx.dir, ["init", "--no-precise"], data("precise-init"));
+    expect(init.code).toBe(0);
+    expect(existsSync(marker)).toBe(false);
   });
 });
 
