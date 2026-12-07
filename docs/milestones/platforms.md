@@ -13,14 +13,14 @@ Closes the two bullets "Windows arm64 (no ast-grep prebuild)" and "Linux musl" o
 
 The pinned versions of `deps/core/package.json` are installed with `npm install --ignore-scripts` (so nothing compiles) and each one is loaded and used once.
 
-| Package (pinned) | linux/arm64 musl | linux/amd64 musl | What loaded |
-| --- | --- | --- | --- |
-| `better-sqlite3` 13.1.1 | loads | loads | its own `prebuilds/linuxmusl-<arch>.node` (SQLite 3.54.1) |
-| `sqlite-vec` 0.1.9 | does not load | does not load | `sqlite-vec-linux-<arch>/vec0.so` is a glibc build (`ldd`: needs `ld-linux-aarch64.so.1` / `__memcpy_chk`, `__fread_chk`); the package has no musl variant |
-| `@ast-grep/napi` 0.51.3 | loads | loads | `@ast-grep/napi-linux-<arch>-musl` |
-| `@ast-grep/lang-go` 0.0.6, `lang-java` 0.0.7, `lang-python` 0.0.6, `lang-csharp` 0.0.6, `lang-rust` 0.0.7 | load, parse | load, parse | `parser.so` from `prebuild-Linux-<ARM64\|X64>`; the packages ship no musl-named directory, and the glibc-named parser loads on musl |
-| `oxc-parser` 0.158.0 | loads | loads | `@oxc-parser/binding-linux-<arch>-musl` |
-| `oxc-resolver` 11.24.2 | loads | loads | `@oxc-resolver/binding-linux-<arch>-musl` |
+| Package (pinned)                                                                                          | linux/arm64 musl | linux/amd64 musl | What loaded                                                                                                                                                |
+| --------------------------------------------------------------------------------------------------------- | ---------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `better-sqlite3` 13.1.1                                                                                   | loads            | loads            | its own `prebuilds/linuxmusl-<arch>.node` (SQLite 3.54.1)                                                                                                  |
+| `sqlite-vec` 0.1.9                                                                                        | does not load    | does not load    | `sqlite-vec-linux-<arch>/vec0.so` is a glibc build (`ldd`: needs `ld-linux-aarch64.so.1` / `__memcpy_chk`, `__fread_chk`); the package has no musl variant |
+| `@ast-grep/napi` 0.51.3                                                                                   | loads            | loads            | `@ast-grep/napi-linux-<arch>-musl`                                                                                                                         |
+| `@ast-grep/lang-go` 0.0.6, `lang-java` 0.0.7, `lang-python` 0.0.6, `lang-csharp` 0.0.6, `lang-rust` 0.0.7 | load, parse      | load, parse      | `parser.so` from `prebuild-Linux-<ARM64\|X64>`; the packages ship no musl-named directory, and the glibc-named parser loads on musl                        |
+| `oxc-parser` 0.158.0                                                                                      | loads            | loads            | `@oxc-parser/binding-linux-<arch>-musl`                                                                                                                    |
+| `oxc-resolver` 11.24.2                                                                                    | loads            | loads            | `@oxc-resolver/binding-linux-<arch>-musl`                                                                                                                  |
 
 `sqlite-vec` failing is not fatal: `loadVec` (`core/src/embed/vec.ts`) returns false, `meta.vec_available` is not set, and the vector tiers of duplicate detection and semantic search are unavailable (SPEC section 2). Keyword search, the graph and the structural duplicate tiers work.
 
@@ -28,19 +28,19 @@ The pinned versions of `deps/core/package.json` are installed with `npm install 
 
 Step 3 uses the same image after `apk add python3 make g++ git`. Each fixture is copied to `/r/<name>` and made a git repo, as `materializeFixture` does, then `codeplumb init` runs there. The first row is the exception: the bare image.
 
-| Case | linux/arm64 | linux/amd64 |
-| --- | --- | --- |
-| Bare `node:26-alpine` (no python, make or compiler), `codeplumb init` | exit 1: `installing dependencies failed (npm ci exited with code 1)`; `deps.log`: `node-gyp rebuild` of `better-sqlite3`, `Could not find any Python installation to use` | same |
-| `fixtures/pnpm-turbo` (TypeScript) | exit 0, 24 files, 26 symbols, 142 edges | exit 0, same counts |
-| `fixtures/go-basic` | exit 0, 12 files, 36 symbols, 69 edges | exit 0, same counts |
-| `fixtures/java-basic` | exit 0, 11 files, 30 symbols, 55 edges | exit 0, same counts |
-| `fixtures/python-basic` | exit 0, 9 files, 24 symbols, 53 edges | exit 0, same counts |
-| `fixtures/csharp-basic` | exit 0, 10 files, 20 symbols, 40 edges | exit 0, same counts |
-| `fixtures/rust-basic` | exit 0, 9 files, 14 symbols, 38 edges | exit 0, same counts |
-| `fixtures/clojure-basic` | exit 0, 10 files, 25 symbols, 57 edges | exit 0, same counts |
-| Languages skipped (`no tree-sitter <Lang> prebuild for <platform>` lines) | none | none |
-| `codeplumb search slugify` in `pnpm-turbo` | exit 0, two `slugify` rows (`apps/web/src/lib/slug.ts:1`, `packages/utils/src/slug.ts:2`) | same |
-| `codeplumb search main` in `go-basic` | exit 0, `tools/main.go:5`, `cmd/server/main.go:10` | same |
+| Case                                                                      | linux/arm64                                                                                                                                                               | linux/amd64         |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| Bare `node:26-alpine` (no python, make or compiler), `codeplumb init`     | exit 1: `installing dependencies failed (npm ci exited with code 1)`; `deps.log`: `node-gyp rebuild` of `better-sqlite3`, `Could not find any Python installation to use` | same                |
+| `fixtures/pnpm-turbo` (TypeScript)                                        | exit 0, 24 files, 26 symbols, 142 edges                                                                                                                                   | exit 0, same counts |
+| `fixtures/go-basic`                                                       | exit 0, 12 files, 36 symbols, 69 edges                                                                                                                                    | exit 0, same counts |
+| `fixtures/java-basic`                                                     | exit 0, 11 files, 30 symbols, 55 edges                                                                                                                                    | exit 0, same counts |
+| `fixtures/python-basic`                                                   | exit 0, 9 files, 24 symbols, 53 edges                                                                                                                                     | exit 0, same counts |
+| `fixtures/csharp-basic`                                                   | exit 0, 10 files, 20 symbols, 40 edges                                                                                                                                    | exit 0, same counts |
+| `fixtures/rust-basic`                                                     | exit 0, 9 files, 14 symbols, 38 edges                                                                                                                                     | exit 0, same counts |
+| `fixtures/clojure-basic`                                                  | exit 0, 10 files, 25 symbols, 57 edges                                                                                                                                    | exit 0, same counts |
+| Languages skipped (`no tree-sitter <Lang> prebuild for <platform>` lines) | none                                                                                                                                                                      | none                |
+| `codeplumb search slugify` in `pnpm-turbo`                                | exit 0, two `slugify` rows (`apps/web/src/lib/slug.ts:1`, `packages/utils/src/slug.ts:2`)                                                                                 | same                |
+| `codeplumb search main` in `go-basic`                                     | exit 0, `tools/main.go:5`, `cmd/server/main.go:10`                                                                                                                        | same                |
 
 Notes on the install step:
 
@@ -58,14 +58,14 @@ Notes on the install step:
 
 No test was run on Windows arm64. The data below is from `npm view` and the published tarballs at the pinned versions (checked 2026-12-08), and from the lockfile `plugin/deps/core/package-lock.json`.
 
-| Package (pinned) | win32-arm64 | Evidence |
-| --- | --- | --- |
-| `@ast-grep/napi` 0.51.3 | prebuild exists | optional dependency `@ast-grep/napi-win32-arm64-msvc@0.51.3` (`os: win32`, `cpu: arm64`); in the lockfile |
-| `oxc-parser` 0.158.0 | prebuild exists | `@oxc-parser/binding-win32-arm64-msvc@0.158.0`; in the lockfile |
-| `oxc-resolver` 11.24.2 | prebuild exists | `@oxc-resolver/binding-win32-arm64-msvc@11.24.2`; in the lockfile |
-| `better-sqlite3` 13.1.1 | prebuild exists | `prebuilds/win32-arm64.node` in the tarball (1,966,592 bytes) |
-| `sqlite-vec` 0.1.9 | none | optional dependencies are `linux-x64`, `linux-arm64`, `darwin-x64`, `darwin-arm64`, `windows-x64`; `sqlite-vec-windows-arm64` is a 404 |
-| `@ast-grep/lang-go` 0.0.6, `lang-java` 0.0.7, `lang-python` 0.0.6, `lang-csharp` 0.0.6, `lang-rust` 0.0.7 | none | each tarball ships `parser.so` for Linux ARM64, Linux X64, macOS ARM64, macOS X64 and Windows X64 only; the `postinstall` logs `no prebuild for Windows ARM64` and tries `tree-sitter build`, which is not installed |
+| Package (pinned)                                                                                          | win32-arm64     | Evidence                                                                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@ast-grep/napi` 0.51.3                                                                                   | prebuild exists | optional dependency `@ast-grep/napi-win32-arm64-msvc@0.51.3` (`os: win32`, `cpu: arm64`); in the lockfile                                                                                                            |
+| `oxc-parser` 0.158.0                                                                                      | prebuild exists | `@oxc-parser/binding-win32-arm64-msvc@0.158.0`; in the lockfile                                                                                                                                                      |
+| `oxc-resolver` 11.24.2                                                                                    | prebuild exists | `@oxc-resolver/binding-win32-arm64-msvc@11.24.2`; in the lockfile                                                                                                                                                    |
+| `better-sqlite3` 13.1.1                                                                                   | prebuild exists | `prebuilds/win32-arm64.node` in the tarball (1,966,592 bytes)                                                                                                                                                        |
+| `sqlite-vec` 0.1.9                                                                                        | none            | optional dependencies are `linux-x64`, `linux-arm64`, `darwin-x64`, `darwin-arm64`, `windows-x64`; `sqlite-vec-windows-arm64` is a 404                                                                               |
+| `@ast-grep/lang-go` 0.0.6, `lang-java` 0.0.7, `lang-python` 0.0.6, `lang-csharp` 0.0.6, `lang-rust` 0.0.7 | none            | each tarball ships `parser.so` for Linux ARM64, Linux X64, macOS ARM64, macOS X64 and Windows X64 only; the `postinstall` logs `no prebuild for Windows ARM64` and tries `tree-sitter build`, which is not installed |
 
 What a user sees on Windows arm64, from SPEC section 2 and the table:
 
