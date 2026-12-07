@@ -1,0 +1,242 @@
+{
+  "repo": "golang-gin-realworld-example-app",
+  "sha": "de2be2ab883217c609a22b3872f200d9fad9cfb9",
+  "labelledBy": "one agent reading every .go file outside tests, call site by call site",
+  "notes": [
+    "Tables are the seven structs passed to AutoMigrate, named by the struct name; a table is scored by name, whichever file declares it.",
+    "Endpoint paths are labelled as gin joins them, so a route registered with \"\" and another with \"/\" are two labels; the scorer compares paths without a trailing slash (see scripts/eval-recipes.ts).",
+    "Not labelled: the two generic Save(data interface{}) wrappers (articles/models.go, users/models.go), whose call names no table; Association(...).Replace, which writes the article_tags join table that has no model."
+  ],
+  "exclude": ["**/*_test.go", "common/test_helpers.go"],
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/api/ping/",
+      "file": "hello.go"
+    },
+    {
+      "method": "POST",
+      "path": "/api/users",
+      "file": "users/routers.go"
+    },
+    {
+      "method": "POST",
+      "path": "/api/users/",
+      "file": "users/routers.go"
+    },
+    {
+      "method": "POST",
+      "path": "/api/users/login",
+      "file": "users/routers.go"
+    },
+    {
+      "method": "GET",
+      "path": "/api/user",
+      "file": "users/routers.go"
+    },
+    {
+      "method": "GET",
+      "path": "/api/user/",
+      "file": "users/routers.go"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/user",
+      "file": "users/routers.go"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/user/",
+      "file": "users/routers.go"
+    },
+    {
+      "method": "GET",
+      "path": "/api/profiles/:username",
+      "file": "users/routers.go"
+    },
+    {
+      "method": "POST",
+      "path": "/api/profiles/:username/follow",
+      "file": "users/routers.go"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/profiles/:username/follow",
+      "file": "users/routers.go"
+    },
+    {
+      "method": "GET",
+      "path": "/api/articles/feed",
+      "file": "articles/routers.go"
+    },
+    {
+      "method": "POST",
+      "path": "/api/articles",
+      "file": "articles/routers.go"
+    },
+    {
+      "method": "POST",
+      "path": "/api/articles/",
+      "file": "articles/routers.go"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/articles/:slug",
+      "file": "articles/routers.go"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/articles/:slug/",
+      "file": "articles/routers.go"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/articles/:slug",
+      "file": "articles/routers.go"
+    },
+    {
+      "method": "POST",
+      "path": "/api/articles/:slug/favorite",
+      "file": "articles/routers.go"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/articles/:slug/favorite",
+      "file": "articles/routers.go"
+    },
+    {
+      "method": "POST",
+      "path": "/api/articles/:slug/comments",
+      "file": "articles/routers.go"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/articles/:slug/comments/:id",
+      "file": "articles/routers.go"
+    },
+    {
+      "method": "GET",
+      "path": "/api/articles",
+      "file": "articles/routers.go"
+    },
+    {
+      "method": "GET",
+      "path": "/api/articles/",
+      "file": "articles/routers.go"
+    },
+    {
+      "method": "GET",
+      "path": "/api/articles/:slug",
+      "file": "articles/routers.go"
+    },
+    {
+      "method": "GET",
+      "path": "/api/articles/:slug/comments",
+      "file": "articles/routers.go"
+    },
+    {
+      "method": "GET",
+      "path": "/api/tags",
+      "file": "articles/routers.go"
+    },
+    {
+      "method": "GET",
+      "path": "/api/tags/",
+      "file": "articles/routers.go"
+    }
+  ],
+  "tables": [
+    {
+      "name": "ArticleModel",
+      "file": "articles/models.go"
+    },
+    {
+      "name": "ArticleUserModel",
+      "file": "articles/models.go"
+    },
+    {
+      "name": "FavoriteModel",
+      "file": "articles/models.go"
+    },
+    {
+      "name": "TagModel",
+      "file": "articles/models.go"
+    },
+    {
+      "name": "CommentModel",
+      "file": "articles/models.go"
+    },
+    {
+      "name": "UserModel",
+      "file": "users/models.go"
+    },
+    {
+      "name": "FollowModel",
+      "file": "users/models.go"
+    }
+  ],
+  "reads": [
+    {
+      "file": "articles/models.go",
+      "table": "FavoriteModel"
+    },
+    {
+      "file": "articles/models.go",
+      "table": "ArticleModel"
+    },
+    {
+      "file": "articles/models.go",
+      "table": "CommentModel"
+    },
+    {
+      "file": "articles/models.go",
+      "table": "TagModel"
+    },
+    {
+      "file": "articles/models.go",
+      "table": "UserModel"
+    },
+    {
+      "file": "articles/models.go",
+      "table": "ArticleUserModel"
+    },
+    {
+      "file": "users/models.go",
+      "table": "UserModel"
+    },
+    {
+      "file": "users/models.go",
+      "table": "FollowModel"
+    },
+    {
+      "file": "users/middlewares.go",
+      "table": "UserModel"
+    }
+  ],
+  "writes": [
+    {
+      "file": "articles/models.go",
+      "table": "ArticleUserModel"
+    },
+    {
+      "file": "articles/models.go",
+      "table": "FavoriteModel"
+    },
+    {
+      "file": "articles/models.go",
+      "table": "TagModel"
+    },
+    {
+      "file": "articles/models.go",
+      "table": "ArticleModel"
+    },
+    {
+      "file": "articles/models.go",
+      "table": "CommentModel"
+    },
+    {
+      "file": "users/models.go",
+      "table": "FollowModel"
+    }
+  ]
+}

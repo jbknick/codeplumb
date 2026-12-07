@@ -1,0 +1,1401 @@
+{
+  "repo": "formbricks",
+  "sha": "b52ebf833e92c1205d95492dc43567760ef56706",
+  "labelledBy": "one agent: every Prisma model of packages/database/schema/*.prisma; call sites listed with rg over the scope below (calls of the form <receiver>.<model>.<method>(, any receiver) and every $queryRaw / $executeRaw / Prisma.sql site read by hand), spot-checked; not independent of the recipe author",
+  "scope": {
+    "endpoints": ["apps/web/app/api/v1/"],
+    "reads": ["apps/web/app/", "apps/web/modules/api/", "apps/web/modules/survey/"],
+    "writes": ["apps/web/app/", "apps/web/modules/api/", "apps/web/modules/survey/"]
+  },
+  "sampling": "The repository has 79 models (all labelled), about 246 exported route methods, 477 distinct (file, table) reads and 313 writes. Past the cap of 150 per kind, endpoints are labelled for every route file under apps/web/app/api/v1/ (52) and reads and writes for every file under apps/web/app/, apps/web/modules/api/ and apps/web/modules/survey/ (non-test files). The scorer ignores predictions outside the scope.",
+  "notes": [
+    "Tables are the Prisma models, named by the model name (no @@map).",
+    "Endpoint paths are those of the Next.js app router: the folder of each route.ts, [x] written :x. Exports of OPTIONS count as endpoints.",
+    "SQL read or written through $queryRaw, $executeRaw or Prisma.sql counts like a client call; SELECT without a table (pg_advisory_xact_lock, pg_index) names no table."
+  ],
+  "exclude": ["**/*.test.*", "**/__mocks__/**", "**/mocks/**", "**/tests/**"],
+  "endpoints": [
+    {
+      "method": "OPTIONS",
+      "path": "/api/v1/client/:workspaceId/displays/:displayId/response",
+      "file": "apps/web/app/api/v1/client/[workspaceId]/displays/[displayId]/response/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/client/:workspaceId/displays/:displayId/response",
+      "file": "apps/web/app/api/v1/client/[workspaceId]/displays/[displayId]/response/route.ts"
+    },
+    {
+      "method": "OPTIONS",
+      "path": "/api/v1/client/:workspaceId/displays",
+      "file": "apps/web/app/api/v1/client/[workspaceId]/displays/route.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/client/:workspaceId/displays",
+      "file": "apps/web/app/api/v1/client/[workspaceId]/displays/route.ts"
+    },
+    {
+      "method": "OPTIONS",
+      "path": "/api/v1/client/:workspaceId/environment",
+      "file": "apps/web/app/api/v1/client/[workspaceId]/environment/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/client/:workspaceId/environment",
+      "file": "apps/web/app/api/v1/client/[workspaceId]/environment/route.ts"
+    },
+    {
+      "method": "OPTIONS",
+      "path": "/api/v1/client/:workspaceId/responses/:responseId",
+      "file": "apps/web/app/api/v1/client/[workspaceId]/responses/[responseId]/route.ts"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/client/:workspaceId/responses/:responseId",
+      "file": "apps/web/app/api/v1/client/[workspaceId]/responses/[responseId]/route.ts"
+    },
+    {
+      "method": "OPTIONS",
+      "path": "/api/v1/client/:workspaceId/responses",
+      "file": "apps/web/app/api/v1/client/[workspaceId]/responses/route.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/client/:workspaceId/responses",
+      "file": "apps/web/app/api/v1/client/[workspaceId]/responses/route.ts"
+    },
+    {
+      "method": "OPTIONS",
+      "path": "/api/v1/client/:workspaceId/storage",
+      "file": "apps/web/app/api/v1/client/[workspaceId]/storage/route.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/client/:workspaceId/storage",
+      "file": "apps/web/app/api/v1/client/[workspaceId]/storage/route.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/client/:workspaceId/user",
+      "file": "apps/web/app/api/v1/client/[workspaceId]/user/route.ts"
+    },
+    {
+      "method": "OPTIONS",
+      "path": "/api/v1/client/:workspaceId/user",
+      "file": "apps/web/app/api/v1/client/[workspaceId]/user/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/integrations/airtable/callback",
+      "file": "apps/web/app/api/v1/integrations/airtable/callback/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/integrations/airtable",
+      "file": "apps/web/app/api/v1/integrations/airtable/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/integrations/airtable/tables",
+      "file": "apps/web/app/api/v1/integrations/airtable/tables/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/integrations/notion/callback",
+      "file": "apps/web/app/api/v1/integrations/notion/callback/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/integrations/notion",
+      "file": "apps/web/app/api/v1/integrations/notion/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/integrations/slack/callback",
+      "file": "apps/web/app/api/v1/integrations/slack/callback/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/integrations/slack",
+      "file": "apps/web/app/api/v1/integrations/slack/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/management/action-classes/:actionClassId",
+      "file": "apps/web/app/api/v1/management/action-classes/[actionClassId]/route.ts"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/management/action-classes/:actionClassId",
+      "file": "apps/web/app/api/v1/management/action-classes/[actionClassId]/route.ts"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/management/action-classes/:actionClassId",
+      "file": "apps/web/app/api/v1/management/action-classes/[actionClassId]/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/management/action-classes",
+      "file": "apps/web/app/api/v1/management/action-classes/route.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/management/action-classes",
+      "file": "apps/web/app/api/v1/management/action-classes/route.ts"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/management/contact-attribute-keys/:contactAttributeKeyId",
+      "file": "apps/web/app/api/v1/management/contact-attribute-keys/[contactAttributeKeyId]/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/management/contact-attribute-keys/:contactAttributeKeyId",
+      "file": "apps/web/app/api/v1/management/contact-attribute-keys/[contactAttributeKeyId]/route.ts"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/management/contact-attribute-keys/:contactAttributeKeyId",
+      "file": "apps/web/app/api/v1/management/contact-attribute-keys/[contactAttributeKeyId]/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/management/contact-attribute-keys",
+      "file": "apps/web/app/api/v1/management/contact-attribute-keys/route.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/management/contact-attribute-keys",
+      "file": "apps/web/app/api/v1/management/contact-attribute-keys/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/management/contact-attributes",
+      "file": "apps/web/app/api/v1/management/contact-attributes/route.ts"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/management/contacts/:contactId",
+      "file": "apps/web/app/api/v1/management/contacts/[contactId]/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/management/contacts/:contactId",
+      "file": "apps/web/app/api/v1/management/contacts/[contactId]/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/management/contacts",
+      "file": "apps/web/app/api/v1/management/contacts/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/management/me",
+      "file": "apps/web/app/api/v1/management/me/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/management/responses/:responseId",
+      "file": "apps/web/app/api/v1/management/responses/[responseId]/route.ts"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/management/responses/:responseId",
+      "file": "apps/web/app/api/v1/management/responses/[responseId]/route.ts"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/management/responses/:responseId",
+      "file": "apps/web/app/api/v1/management/responses/[responseId]/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/management/responses",
+      "file": "apps/web/app/api/v1/management/responses/route.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/management/responses",
+      "file": "apps/web/app/api/v1/management/responses/route.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/management/storage",
+      "file": "apps/web/app/api/v1/management/storage/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/management/surveys/:surveyId",
+      "file": "apps/web/app/api/v1/management/surveys/[surveyId]/route.ts"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/management/surveys/:surveyId",
+      "file": "apps/web/app/api/v1/management/surveys/[surveyId]/route.ts"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/management/surveys/:surveyId",
+      "file": "apps/web/app/api/v1/management/surveys/[surveyId]/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/management/surveys/:surveyId/singleUseIds",
+      "file": "apps/web/app/api/v1/management/surveys/[surveyId]/singleUseIds/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/management/surveys",
+      "file": "apps/web/app/api/v1/management/surveys/route.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/management/surveys",
+      "file": "apps/web/app/api/v1/management/surveys/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/webhooks/:webhookId",
+      "file": "apps/web/app/api/v1/webhooks/[webhookId]/route.ts"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/webhooks/:webhookId",
+      "file": "apps/web/app/api/v1/webhooks/[webhookId]/route.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/webhooks",
+      "file": "apps/web/app/api/v1/webhooks/route.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/webhooks",
+      "file": "apps/web/app/api/v1/webhooks/route.ts"
+    }
+  ],
+  "tables": [
+    {
+      "name": "Creative",
+      "file": "packages/database/schema/creatives.prisma"
+    },
+    {
+      "name": "CreativeDailyStat",
+      "file": "packages/database/schema/creatives.prisma"
+    },
+    {
+      "name": "CreativeDailyPageStat",
+      "file": "packages/database/schema/creatives.prisma"
+    },
+    {
+      "name": "CreativeTrigger",
+      "file": "packages/database/schema/creatives.prisma"
+    },
+    {
+      "name": "CreativeLanguage",
+      "file": "packages/database/schema/creatives.prisma"
+    },
+    {
+      "name": "OutboundEmailAudit",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "OutboundEmailAuditErasureIntent",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "Webhook",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "ContactAttribute",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "ContactAttributeKey",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "Contact",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "Response",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "Tag",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "TagsOnResponses",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "Display",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "SurveyTrigger",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "SurveyAttributeFilter",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "Survey",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "SurveyQuota",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "ResponseQuotaLink",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "SurveyFollowUp",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "ActionClass",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "Integration",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "DataMigration",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "Workspace",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "Organization",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "OrganizationBilling",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "Membership",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "Invite",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "ApiKey",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "ApiKeyWorkspace",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "Account",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "Session",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "VerificationToken",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "TwoFactor",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "jwks",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "oauthClient",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "oauthAccessToken",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "oauthRefreshToken",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "oauthConsent",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "McpGrant",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "McpGrantOrganization",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "McpGrantWorkspace",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "oauthResource",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "oauthClientResource",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "oauthClientAssertion",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "PasswordResetToken",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "User",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "Segment",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "Language",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "SurveyLanguage",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "EmbeddedData",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "SurveyEmbeddedData",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "Team",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "TeamUser",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "WorkspaceTeam",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "Chart",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "Dashboard",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "DashboardWidget",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "DeletionCleanup",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "AttachmentExport",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "FeedbackSource",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "FeedbackSourceFormbricksMapping",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "FeedbackSourceFieldMapping",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "FeedbackDirectory",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "FeedbackDirectoryWorkspace",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "AuthzedProjectionScopeState",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "AuthzedProjectionOutbox",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "OnlineUpgradeState",
+      "file": "packages/database/schema/main.prisma"
+    },
+    {
+      "name": "RetentionPolicy",
+      "file": "packages/database/schema/retention.prisma"
+    },
+    {
+      "name": "RetentionExemption",
+      "file": "packages/database/schema/retention.prisma"
+    },
+    {
+      "name": "RetentionRun",
+      "file": "packages/database/schema/retention.prisma"
+    },
+    {
+      "name": "RetentionRunItem",
+      "file": "packages/database/schema/retention.prisma"
+    },
+    {
+      "name": "RetentionNotice",
+      "file": "packages/database/schema/retention.prisma"
+    },
+    {
+      "name": "RetentionSurveyRestore",
+      "file": "packages/database/schema/retention.prisma"
+    },
+    {
+      "name": "Workflow",
+      "file": "packages/database/schema/workflows.prisma"
+    },
+    {
+      "name": "WorkflowVersion",
+      "file": "packages/database/schema/workflows.prisma"
+    },
+    {
+      "name": "WorkflowRun",
+      "file": "packages/database/schema/workflows.prisma"
+    },
+    {
+      "name": "WorkflowRunLog",
+      "file": "packages/database/schema/workflows.prisma"
+    }
+  ],
+  "reads": [
+    {
+      "file": "apps/web/app/(app)/account/settings/notifications/page.tsx",
+      "table": "Membership"
+    },
+    {
+      "file": "apps/web/app/(app)/workspaces/[workspaceId]/lib/organization.ts",
+      "table": "Organization"
+    },
+    {
+      "file": "apps/web/app/(app)/workspaces/[workspaceId]/lib/workspace.ts",
+      "table": "Workspace"
+    },
+    {
+      "file": "apps/web/app/(app)/workspaces/[workspaceId]/settings/account/profile/lib/user.ts",
+      "table": "User"
+    },
+    {
+      "file": "apps/web/app/(app)/workspaces/[workspaceId]/settings/workspace/integrations/lib/surveys.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/app/(app)/workspaces/[workspaceId]/settings/workspace/integrations/lib/webhook.ts",
+      "table": "Webhook"
+    },
+    {
+      "file": "apps/web/app/(app)/workspaces/[workspaceId]/surveys/[surveyId]/(analysis)/summary/lib/survey.ts",
+      "table": "SurveyQuota"
+    },
+    {
+      "file": "apps/web/app/(app)/workspaces/[workspaceId]/surveys/[surveyId]/(analysis)/summary/lib/surveySummary.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/app/api/(internal)/surveys/[surveyId]/export/lib/export-response.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/app/api/client/[workspaceId]/responses/lib/duplicate-response.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/app/api/client/[workspaceId]/responses/lib/mark-low-quality.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/app/api/v1/client/[workspaceId]/displays/[displayId]/response/lib/response.ts",
+      "table": "Display"
+    },
+    {
+      "file": "apps/web/app/api/v1/client/[workspaceId]/displays/lib/contact.ts",
+      "table": "Contact"
+    },
+    {
+      "file": "apps/web/app/api/v1/client/[workspaceId]/displays/lib/display.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/app/api/v1/client/[workspaceId]/environment/lib/data.ts",
+      "table": "Creative"
+    },
+    {
+      "file": "apps/web/app/api/v1/client/[workspaceId]/environment/lib/data.ts",
+      "table": "Segment"
+    },
+    {
+      "file": "apps/web/app/api/v1/client/[workspaceId]/environment/lib/data.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/app/api/v1/client/[workspaceId]/environment/lib/data.ts",
+      "table": "Workspace"
+    },
+    {
+      "file": "apps/web/app/api/v1/client/[workspaceId]/responses/[responseId]/lib/response.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/app/api/v1/client/[workspaceId]/responses/lib/contact.ts",
+      "table": "Contact"
+    },
+    {
+      "file": "apps/web/app/api/v1/management/action-classes/lib/action-classes.ts",
+      "table": "ActionClass"
+    },
+    {
+      "file": "apps/web/app/api/v1/management/me/route.ts",
+      "table": "ApiKey"
+    },
+    {
+      "file": "apps/web/app/api/v1/management/me/route.ts",
+      "table": "User"
+    },
+    {
+      "file": "apps/web/app/api/v1/management/responses/lib/contact.ts",
+      "table": "Contact"
+    },
+    {
+      "file": "apps/web/app/api/v1/management/responses/lib/response.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/app/api/v1/management/responses/lib/response.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/app/api/v1/management/surveys/lib/surveys.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/app/api/v1/webhooks/[webhookId]/lib/webhook.ts",
+      "table": "Webhook"
+    },
+    {
+      "file": "apps/web/app/api/v1/webhooks/lib/webhook.ts",
+      "table": "Webhook"
+    },
+    {
+      "file": "apps/web/app/api/v2/client/[workspaceId]/displays/lib/contact.ts",
+      "table": "Contact"
+    },
+    {
+      "file": "apps/web/app/api/v2/client/[workspaceId]/displays/lib/display.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/app/api/v2/client/[workspaceId]/responses/lib/contact.ts",
+      "table": "Contact"
+    },
+    {
+      "file": "apps/web/app/api/v2/client/[workspaceId]/responses/lib/organization.ts",
+      "table": "Organization"
+    },
+    {
+      "file": "apps/web/app/api/v3/charts/lib/duplicate-service.ts",
+      "table": "Chart"
+    },
+    {
+      "file": "apps/web/app/api/v3/charts/lib/service.ts",
+      "table": "Chart"
+    },
+    {
+      "file": "apps/web/app/api/v3/charts/lib/service.ts",
+      "table": "DashboardWidget"
+    },
+    {
+      "file": "apps/web/app/api/v3/contacts/attribute-values/lib/operations.ts",
+      "table": "ContactAttribute"
+    },
+    {
+      "file": "apps/web/app/api/v3/contacts/attribute-values/lib/operations.ts",
+      "table": "ContactAttributeKey"
+    },
+    {
+      "file": "apps/web/app/api/v3/contacts/lib/operations.ts",
+      "table": "Contact"
+    },
+    {
+      "file": "apps/web/app/api/v3/contacts/lib/operations.ts",
+      "table": "ContactAttributeKey"
+    },
+    {
+      "file": "apps/web/app/api/v3/dashboards/lib/dashboard-lock.ts",
+      "table": "Dashboard"
+    },
+    {
+      "file": "apps/web/app/api/v3/dashboards/lib/embedded-filter-fields.ts",
+      "table": "Dashboard"
+    },
+    {
+      "file": "apps/web/app/api/v3/dashboards/lib/service.ts",
+      "table": "Dashboard"
+    },
+    {
+      "file": "apps/web/app/api/v3/dashboards/lib/service.ts",
+      "table": "DashboardWidget"
+    },
+    {
+      "file": "apps/web/app/api/v3/dashboards/lib/widget-service.ts",
+      "table": "Chart"
+    },
+    {
+      "file": "apps/web/app/api/v3/dashboards/lib/widget-service.ts",
+      "table": "Dashboard"
+    },
+    {
+      "file": "apps/web/app/api/v3/dashboards/lib/widget-service.ts",
+      "table": "DashboardWidget"
+    },
+    {
+      "file": "apps/web/app/api/v3/responses/lib/outcome-write.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/app/api/v3/responses/lib/outcome-write.ts",
+      "table": "Workspace"
+    },
+    {
+      "file": "apps/web/app/api/v3/responses/lib/service.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/app/api/v3/responses/lib/service.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/app/api/v3/responses/lib/service.ts",
+      "table": "Workspace"
+    },
+    {
+      "file": "apps/web/app/api/v3/responses/lib/validate-effects.ts",
+      "table": "ResponseQuotaLink"
+    },
+    {
+      "file": "apps/web/app/api/v3/responses/lib/write-service.ts",
+      "table": "Contact"
+    },
+    {
+      "file": "apps/web/app/api/v3/responses/lib/write-service.ts",
+      "table": "Display"
+    },
+    {
+      "file": "apps/web/app/api/v3/responses/lib/write-service.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/app/api/v3/responses/lib/write-service.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/app/api/v3/responses/lib/write-service.ts",
+      "table": "Tag"
+    },
+    {
+      "file": "apps/web/app/api/v3/segments/lib/operations.ts",
+      "table": "Segment"
+    },
+    {
+      "file": "apps/web/app/api/v3/segments/lib/operations.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/app/api/v3/surveys/create.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/app/api/v3/surveys/embedded-fields-library.ts",
+      "table": "EmbeddedData"
+    },
+    {
+      "file": "apps/web/app/api/v3/surveys/patch.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/app/api/v3/surveys/targeting.ts",
+      "table": "ContactAttributeKey"
+    },
+    {
+      "file": "apps/web/app/api/v3/surveys/visibility-context.ts",
+      "table": "User"
+    },
+    {
+      "file": "apps/web/app/api/v3/surveys/visibility/blockers.ts",
+      "table": "FeedbackSource"
+    },
+    {
+      "file": "apps/web/app/api/v3/surveys/visibility/blockers.ts",
+      "table": "Integration"
+    },
+    {
+      "file": "apps/web/app/api/v3/surveys/visibility/blockers.ts",
+      "table": "Webhook"
+    },
+    {
+      "file": "apps/web/app/api/v3/surveys/visibility/blockers.ts",
+      "table": "Workflow"
+    },
+    {
+      "file": "apps/web/app/api/v3/surveys/visibility/impact.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/app/api/v3/surveys/visibility/impact.ts",
+      "table": "User"
+    },
+    {
+      "file": "apps/web/app/api/v3/surveys/visibility/operations.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/app/api/v3/surveys/visibility/operations.ts",
+      "table": "User"
+    },
+    {
+      "file": "apps/web/app/api/v3/surveys/write-confirmation.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/app/api/v3/workflows/lib/context.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/app/health/ready/route.ts",
+      "table": "OnlineUpgradeState"
+    },
+    {
+      "file": "apps/web/app/lib/api/legacy-environment-id.ts",
+      "table": "Workspace"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/contact-attribute-keys/[contactAttributeKeyId]/lib/contact-attribute-key.ts",
+      "table": "ContactAttribute"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/contact-attribute-keys/[contactAttributeKeyId]/lib/contact-attribute-key.ts",
+      "table": "ContactAttributeKey"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/contact-attribute-keys/lib/contact-attribute-key.ts",
+      "table": "ContactAttributeKey"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/lib/services.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/responses/[responseId]/lib/response.ts",
+      "table": "Contact"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/responses/[responseId]/lib/response.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/responses/[responseId]/lib/survey.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/responses/lib/contact.ts",
+      "table": "Contact"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/responses/lib/organization.ts",
+      "table": "Organization"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/responses/lib/response.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/surveys/[surveyId]/contact-links/contacts/[contactId]/lib/contacts.ts",
+      "table": "Contact"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/surveys/[surveyId]/contact-links/contacts/[contactId]/lib/response.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/surveys/[surveyId]/contact-links/contacts/[contactId]/lib/surveys.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/surveys/[surveyId]/contact-links/segments/[segmentId]/lib/contact-attribute-key.ts",
+      "table": "ContactAttributeKey"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/surveys/[surveyId]/contact-links/segments/[segmentId]/lib/contact.ts",
+      "table": "Contact"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/surveys/[surveyId]/contact-links/segments/[segmentId]/lib/segment.ts",
+      "table": "Segment"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/surveys/[surveyId]/contact-links/segments/[segmentId]/lib/surveys.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/webhooks/[webhookId]/lib/webhook.ts",
+      "table": "Webhook"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/webhooks/lib/webhook.ts",
+      "table": "Webhook"
+    },
+    {
+      "file": "apps/web/modules/api/v2/me/route.ts",
+      "table": "Workspace"
+    },
+    {
+      "file": "apps/web/modules/api/v2/organizations/[organizationId]/teams/[teamId]/lib/teams.ts",
+      "table": "Team"
+    },
+    {
+      "file": "apps/web/modules/api/v2/organizations/[organizationId]/teams/lib/teams.ts",
+      "table": "Team"
+    },
+    {
+      "file": "apps/web/modules/api/v2/organizations/[organizationId]/users/lib/users.ts",
+      "table": "Team"
+    },
+    {
+      "file": "apps/web/modules/api/v2/organizations/[organizationId]/users/lib/users.ts",
+      "table": "User"
+    },
+    {
+      "file": "apps/web/modules/api/v2/organizations/[organizationId]/users/lib/utils.ts",
+      "table": "ApiKey"
+    },
+    {
+      "file": "apps/web/modules/api/v2/organizations/[organizationId]/users/lib/utils.ts",
+      "table": "Membership"
+    },
+    {
+      "file": "apps/web/modules/api/v2/organizations/[organizationId]/workspace-teams/lib/utils.ts",
+      "table": "Organization"
+    },
+    {
+      "file": "apps/web/modules/api/v2/organizations/[organizationId]/workspace-teams/lib/workspace-teams.ts",
+      "table": "WorkspaceTeam"
+    },
+    {
+      "file": "apps/web/modules/survey/archive/lib/process-survey-archive-purge-job.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/modules/survey/archive/lib/retention-purge-history.ts",
+      "table": "RetentionRun"
+    },
+    {
+      "file": "apps/web/modules/survey/archive/lib/retention-purge-history.ts",
+      "table": "RetentionRunItem"
+    },
+    {
+      "file": "apps/web/modules/survey/archive/lib/retention-restart.ts",
+      "table": "RetentionPolicy"
+    },
+    {
+      "file": "apps/web/modules/survey/archive/lib/retention-restart.ts",
+      "table": "RetentionRun"
+    },
+    {
+      "file": "apps/web/modules/survey/archive/lib/retention-restart.ts",
+      "table": "RetentionRunItem"
+    },
+    {
+      "file": "apps/web/modules/survey/archive/lib/retention-restart.ts",
+      "table": "RetentionSurveyRestore"
+    },
+    {
+      "file": "apps/web/modules/survey/editor/lib/team.ts",
+      "table": "TeamUser"
+    },
+    {
+      "file": "apps/web/modules/survey/editor/lib/team.ts",
+      "table": "User"
+    },
+    {
+      "file": "apps/web/modules/survey/editor/lib/user.ts",
+      "table": "User"
+    },
+    {
+      "file": "apps/web/modules/survey/editor/lib/workspace.ts",
+      "table": "Workspace"
+    },
+    {
+      "file": "apps/web/modules/survey/formbricks-file/export.ts",
+      "table": "ContactAttributeKey"
+    },
+    {
+      "file": "apps/web/modules/survey/formbricks-file/resolve.ts",
+      "table": "ActionClass"
+    },
+    {
+      "file": "apps/web/modules/survey/formbricks-file/resolve.ts",
+      "table": "ContactAttributeKey"
+    },
+    {
+      "file": "apps/web/modules/survey/formbricks-file/resolve.ts",
+      "table": "EmbeddedData"
+    },
+    {
+      "file": "apps/web/modules/survey/formbricks-file/resolve.ts",
+      "table": "Language"
+    },
+    {
+      "file": "apps/web/modules/survey/formbricks-file/update.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/modules/survey/import/core/imported-survey-name.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/modules/survey/lib/action-class.ts",
+      "table": "ActionClass"
+    },
+    {
+      "file": "apps/web/modules/survey/lib/organization.ts",
+      "table": "Organization"
+    },
+    {
+      "file": "apps/web/modules/survey/lib/organization.ts",
+      "table": "Workspace"
+    },
+    {
+      "file": "apps/web/modules/survey/lib/response.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/modules/survey/lib/slug.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/modules/survey/lib/survey-auth.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/modules/survey/lib/survey.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/modules/survey/lib/surveys.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/modules/survey/lib/surveys.ts",
+      "table": "Workspace"
+    },
+    {
+      "file": "apps/web/modules/survey/lib/workspace.ts",
+      "table": "Workspace"
+    },
+    {
+      "file": "apps/web/modules/survey/link/lib/data.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/modules/survey/link/lib/data.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/modules/survey/link/lib/workspace.ts",
+      "table": "Workspace"
+    },
+    {
+      "file": "apps/web/modules/survey/list/lib/survey-page.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/modules/survey/list/lib/survey-record.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/modules/survey/list/lib/survey.ts",
+      "table": "ActionClass"
+    },
+    {
+      "file": "apps/web/modules/survey/list/lib/survey.ts",
+      "table": "EmbeddedData"
+    },
+    {
+      "file": "apps/web/modules/survey/list/lib/survey.ts",
+      "table": "Segment"
+    },
+    {
+      "file": "apps/web/modules/survey/list/lib/survey.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/modules/survey/list/lib/workspace.ts",
+      "table": "Workspace"
+    },
+    {
+      "file": "apps/web/modules/survey/scheduling/lib/survey-scheduling.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/modules/survey/visibility/lib/gate.ts",
+      "table": "User"
+    }
+  ],
+  "writes": [
+    {
+      "file": "apps/web/app/(app)/workspaces/[workspaceId]/surveys/[surveyId]/(analysis)/summary/lib/example-responses-persistence.ts",
+      "table": "Display"
+    },
+    {
+      "file": "apps/web/app/(app)/workspaces/[workspaceId]/surveys/[surveyId]/(analysis)/summary/lib/example-responses-persistence.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/app/(app)/workspaces/[workspaceId]/surveys/[surveyId]/(analysis)/summary/lib/example-responses-persistence.ts",
+      "table": "Tag"
+    },
+    {
+      "file": "apps/web/app/(app)/workspaces/[workspaceId]/surveys/[surveyId]/(analysis)/summary/lib/example-responses-persistence.ts",
+      "table": "TagsOnResponses"
+    },
+    {
+      "file": "apps/web/app/(app)/workspaces/[workspaceId]/surveys/[surveyId]/(analysis)/summary/lib/survey.ts",
+      "table": "Display"
+    },
+    {
+      "file": "apps/web/app/(app)/workspaces/[workspaceId]/surveys/[surveyId]/(analysis)/summary/lib/survey.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/app/api/v1/client/[workspaceId]/displays/lib/display.ts",
+      "table": "Contact"
+    },
+    {
+      "file": "apps/web/app/api/v1/client/[workspaceId]/displays/lib/display.ts",
+      "table": "Display"
+    },
+    {
+      "file": "apps/web/app/api/v1/client/[workspaceId]/environment/lib/environmentState.ts",
+      "table": "Workspace"
+    },
+    {
+      "file": "apps/web/app/api/v1/client/[workspaceId]/responses/lib/response.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/app/api/v1/management/me/route.ts",
+      "table": "ApiKey"
+    },
+    {
+      "file": "apps/web/app/api/v1/management/responses/lib/response.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/app/api/v1/webhooks/[webhookId]/lib/webhook.ts",
+      "table": "Webhook"
+    },
+    {
+      "file": "apps/web/app/api/v1/webhooks/lib/webhook.ts",
+      "table": "Webhook"
+    },
+    {
+      "file": "apps/web/app/api/v2/client/[workspaceId]/displays/lib/display.ts",
+      "table": "Display"
+    },
+    {
+      "file": "apps/web/app/api/v2/client/[workspaceId]/responses/lib/response.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/app/api/v3/charts/lib/duplicate-service.ts",
+      "table": "Chart"
+    },
+    {
+      "file": "apps/web/app/api/v3/charts/lib/duplicate-service.ts",
+      "table": "DashboardWidget"
+    },
+    {
+      "file": "apps/web/app/api/v3/charts/lib/service.ts",
+      "table": "Chart"
+    },
+    {
+      "file": "apps/web/app/api/v3/dashboards/lib/service.ts",
+      "table": "Dashboard"
+    },
+    {
+      "file": "apps/web/app/api/v3/dashboards/lib/widget-service.ts",
+      "table": "Dashboard"
+    },
+    {
+      "file": "apps/web/app/api/v3/dashboards/lib/widget-service.ts",
+      "table": "DashboardWidget"
+    },
+    {
+      "file": "apps/web/app/api/v3/responses/lib/outcome-write.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/app/api/v3/responses/lib/service.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/app/api/v3/responses/lib/write-service.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/app/api/v3/surveys/languages.ts",
+      "table": "Language"
+    },
+    {
+      "file": "apps/web/app/api/v3/surveys/patch.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/app/api/v3/surveys/targeting.ts",
+      "table": "Segment"
+    },
+    {
+      "file": "apps/web/app/api/v3/surveys/visibility/operations.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/contact-attribute-keys/[contactAttributeKeyId]/lib/contact-attribute-key.ts",
+      "table": "ContactAttributeKey"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/contact-attribute-keys/lib/contact-attribute-key.ts",
+      "table": "ContactAttributeKey"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/responses/[responseId]/lib/display.ts",
+      "table": "Display"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/responses/[responseId]/lib/response.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/responses/lib/response.ts",
+      "table": "Response"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/webhooks/[webhookId]/lib/webhook.ts",
+      "table": "Webhook"
+    },
+    {
+      "file": "apps/web/modules/api/v2/management/webhooks/lib/webhook.ts",
+      "table": "Webhook"
+    },
+    {
+      "file": "apps/web/modules/api/v2/organizations/[organizationId]/teams/[teamId]/lib/teams.ts",
+      "table": "Team"
+    },
+    {
+      "file": "apps/web/modules/api/v2/organizations/[organizationId]/teams/lib/teams.ts",
+      "table": "Team"
+    },
+    {
+      "file": "apps/web/modules/api/v2/organizations/[organizationId]/users/lib/users.ts",
+      "table": "TeamUser"
+    },
+    {
+      "file": "apps/web/modules/api/v2/organizations/[organizationId]/users/lib/users.ts",
+      "table": "User"
+    },
+    {
+      "file": "apps/web/modules/api/v2/organizations/[organizationId]/workspace-teams/lib/workspace-teams.ts",
+      "table": "WorkspaceTeam"
+    },
+    {
+      "file": "apps/web/modules/survey/archive/lib/retention-purge-history.ts",
+      "table": "RetentionRun"
+    },
+    {
+      "file": "apps/web/modules/survey/archive/lib/retention-purge-history.ts",
+      "table": "RetentionRunItem"
+    },
+    {
+      "file": "apps/web/modules/survey/archive/lib/retention-restart.ts",
+      "table": "RetentionExemption"
+    },
+    {
+      "file": "apps/web/modules/survey/archive/lib/retention-restart.ts",
+      "table": "RetentionSurveyRestore"
+    },
+    {
+      "file": "apps/web/modules/survey/components/template-list/lib/user.ts",
+      "table": "User"
+    },
+    {
+      "file": "apps/web/modules/survey/editor/lib/action-class.ts",
+      "table": "ActionClass"
+    },
+    {
+      "file": "apps/web/modules/survey/formbricks-file/resolve.ts",
+      "table": "ActionClass"
+    },
+    {
+      "file": "apps/web/modules/survey/formbricks-file/resolve.ts",
+      "table": "ContactAttributeKey"
+    },
+    {
+      "file": "apps/web/modules/survey/formbricks-file/resolve.ts",
+      "table": "Language"
+    },
+    {
+      "file": "apps/web/modules/survey/lib/slug.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/modules/survey/lib/surveys.ts",
+      "table": "Segment"
+    },
+    {
+      "file": "apps/web/modules/survey/lib/surveys.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/modules/survey/list/lib/survey.ts",
+      "table": "Survey"
+    },
+    {
+      "file": "apps/web/modules/survey/scheduling/lib/survey-scheduling.ts",
+      "table": "Survey"
+    }
+  ]
+}

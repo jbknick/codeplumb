@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "helpers": ["resolve-names", "text-rules", "model-naming", "method-classes", "sql-text"],
+  "sql": {
+    "tags": ["$queryRaw", "$executeRaw", "Prisma.sql"],
+    "exclude": ["**/*.test.*", "**/integration/**", "**/playwright/**"]
+  },
+  "methods": {
+    "read": [
+      "findUnique",
+      "findFirst",
+      "findMany",
+      "count",
+      "findUniqueOrThrow",
+      "findFirstOrThrow",
+      "aggregate",
+      "groupBy"
+    ],
+    "write": [
+      "create",
+      "createMany",
+      "createManyAndReturn",
+      "update",
+      "updateMany",
+      "delete",
+      "deleteMany",
+      "upsert"
+    ]
+  },
+  "rules": [
+    {
+      "id": "prisma-model",
+      "language": "text",
+      "files": ["**/*.prisma"],
+      "rule": {
+        "regex": "^model (\\w+) \\{"
+      },
+      "emit": {
+        "kind": "table",
+        "name": "$1",
+        "model": "$1"
+      },
+      "examples": {
+        "match": ["model Tag {\n  id Int\n}"],
+        "noMatch": ["enum Role {\n  A\n}"]
+      }
+    },
+    {
+      "id": "prisma-read",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@prisma/client"]
+      },
+      "rule": {
+        "pattern": "$C.$MODEL.$METHOD($$$A)"
+      },
+      "emit": {
+        "kind": "read",
+        "model": "$MODEL",
+        "method": "$METHOD"
+      },
+      "examples": {
+        "match": ["prisma.user.findUnique({})", "tx.user.count({})", "this.db.user.findMany()"],
+        "noMatch": ["a.b()"]
+      },
+      "constraints": {
+        "C": {
+          "any": [
+            {
+              "kind": "identifier"
+            },
+            {
+              "kind": "member_expression"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prisma-write",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@prisma/client"]
+      },
+      "rule": {
+        "pattern": "$C.$MODEL.$METHOD($$$A)"
+      },
+      "emit": {
+        "kind": "write",
+        "model": "$MODEL",
+        "method": "$METHOD"
+      },
+      "examples": {
+        "match": ["prisma.post.create({})", "tx.post.deleteMany({})"],
+        "noMatch": ["a.b()"]
+      },
+      "constraints": {
+        "C": {
+          "any": [
+            {
+              "kind": "identifier"
+            },
+            {
+              "kind": "member_expression"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

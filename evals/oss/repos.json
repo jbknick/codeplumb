@@ -81,6 +81,14 @@
       "role": "held-out"
     },
     {
+      "name": "golang-gin-realworld-example-app",
+      "url": "https://github.com/gothinkster/golang-gin-realworld-example-app.git",
+      "sha": "de2be2ab883217c609a22b3872f200d9fad9cfb9",
+      "stack": ["gin", "gorm"],
+      "lang": ["go"],
+      "role": "held-out"
+    },
+    {
       "name": "grafana",
       "url": "https://github.com/grafana/grafana.git",
       "sha": "42c9c62eb2dd6b6f1f01265ef946b0eeef9c9c6d",

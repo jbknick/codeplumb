@@ -1,0 +1,296 @@
+{
+  "version": 1,
+  "helpers": [
+    "resolve-names",
+    "const-strings",
+    "mount-graph",
+    "param-flow",
+    "model-naming",
+    "method-classes"
+  ],
+  "methods": {
+    "read": ["First", "Find", "Take", "Last", "Count", "Scan", "Pluck"],
+    "write": [
+      "Create",
+      "CreateInBatches",
+      "Save",
+      "Update",
+      "Updates",
+      "UpdateColumn",
+      "UpdateColumns",
+      "Delete",
+      "FirstOrCreate",
+      "FirstOrInit"
+    ]
+  },
+  "rules": [
+    {
+      "id": "gin-engine",
+      "language": "go",
+      "when": {
+        "dependency": ["github.com/gin-gonic/gin"]
+      },
+      "rule": {
+        "any": [
+          {
+            "pattern": "gin.Default()"
+          },
+          {
+            "pattern": "gin.New()"
+          }
+        ]
+      },
+      "emit": {
+        "kind": "router"
+      },
+      "examples": {
+        "match": ["r := gin.Default()", "r := gin.New()"],
+        "noMatch": ["r := echo.New()"]
+      }
+    },
+    {
+      "id": "gin-group",
+      "language": "go",
+      "when": {
+        "dependency": ["github.com/gin-gonic/gin"]
+      },
+      "rule": {
+        "pattern": {
+          "context": "func _() { $P.Group($PATH) }",
+          "selector": "call_expression"
+        }
+      },
+      "constraints": {
+        "PATH": {
+          "kind": "interpreted_string_literal"
+        }
+      },
+      "emit": {
+        "kind": "mount",
+        "parent": "$P",
+        "prefix": "$PATH"
+      },
+      "examples": {
+        "match": ["v1 := r.Group(\"/api\")"],
+        "noMatch": ["r.Group(prefix)", "r.GET(\"/api\", h)"]
+      }
+    },
+    {
+      "id": "gin-verb",
+      "language": "go",
+      "when": {
+        "dependency": ["github.com/gin-gonic/gin"]
+      },
+      "rule": {
+        "pattern": "$R.$M($P, $$$H)"
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$R",
+        "method": "$M",
+        "path": "$P",
+        "handler": "$$$H"
+      },
+      "examples": {
+        "match": ["r.GET(\"/ping\", ping)", "g.POST(\"/\", auth, create)"],
+        "noMatch": ["r.Get(\"/ping\", ping)"]
+      }
+    },
+    {
+      "id": "gin-use",
+      "language": "go",
+      "when": {
+        "dependency": ["github.com/gin-gonic/gin"]
+      },
+      "rule": {
+        "pattern": {
+          "context": "func _() { $R.Use($$$H) }",
+          "selector": "call_expression"
+        }
+      },
+      "emit": {
+        "kind": "middleware",
+        "receiver": "$R",
+        "handler": "$$$H"
+      },
+      "examples": {
+        "match": ["v1.Use(requireToken)"],
+        "noMatch": ["v1.Used(requireToken)"]
+      }
+    },
+    {
+      "id": "gorm-table",
+      "language": "go",
+      "when": {
+        "dependency": ["gorm.io/gorm"]
+      },
+      "rule": {
+        "pattern": {
+          "context": "func _() { $DB.AutoMigrate($M) }",
+          "selector": "call_expression"
+        }
+      },
+      "emit": {
+        "kind": "table",
+        "name": "$M"
+      },
+      "examples": {
+        "match": ["db.AutoMigrate(&Row{})"],
+        "noMatch": ["db.Migrator()"]
+      }
+    },
+    {
+      "id": "gorm-read-arg",
+      "language": "go",
+      "when": {
+        "dependency": ["gorm.io/gorm"]
+      },
+      "rule": {
+        "any": [
+          {
+            "pattern": {
+              "context": "func _() { $R.$METHOD($M) }",
+              "selector": "call_expression"
+            }
+          },
+          {
+            "pattern": "$R.$METHOD($M, $$$A)"
+          }
+        ]
+      },
+      "constraints": {
+        "METHOD": {
+          "regex": "^(First|Find|Take|Last|Count|Scan|Pluck)$"
+        }
+      },
+      "emit": {
+        "kind": "read",
+        "model": "$M",
+        "method": "$METHOD"
+      },
+      "examples": {
+        "match": ["db.Where(x).First(&m)", "db.Find(&rows, 3)"],
+        "noMatch": ["db.Where(x).Order(y)", "m.Get(k)"]
+      }
+    },
+    {
+      "id": "gorm-write-arg",
+      "language": "go",
+      "when": {
+        "dependency": ["gorm.io/gorm"]
+      },
+      "rule": {
+        "any": [
+          {
+            "pattern": {
+              "context": "func _() { $R.$METHOD($M) }",
+              "selector": "call_expression"
+            }
+          },
+          {
+            "pattern": "$R.$METHOD($M, $$$A)"
+          }
+        ]
+      },
+      "constraints": {
+        "METHOD": {
+          "regex": "^(Create|CreateInBatches|Save|Update|Updates|UpdateColumn|UpdateColumns|Delete|FirstOrCreate|FirstOrInit)$"
+        }
+      },
+      "emit": {
+        "kind": "write",
+        "model": "$M",
+        "method": "$METHOD"
+      },
+      "examples": {
+        "match": ["db.Create(&row)", "db.Delete(&Row{}, 1)"],
+        "noMatch": ["db.Where(x).Order(y)", "m.Get(k)"]
+      }
+    },
+    {
+      "id": "gorm-read-model",
+      "language": "go",
+      "when": {
+        "dependency": ["gorm.io/gorm"]
+      },
+      "rule": {
+        "all": [
+          {
+            "pattern": {
+              "context": "func _() { $R.$METHOD($$$A) }",
+              "selector": "call_expression"
+            }
+          },
+          {
+            "has": {
+              "stopBy": "end",
+              "pattern": {
+                "context": "func _() { $Z.Model($M) }",
+                "selector": "call_expression"
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "METHOD": {
+          "regex": "^(First|Find|Take|Last|Count|Scan|Pluck)$"
+        }
+      },
+      "emit": {
+        "kind": "read",
+        "model": "$M",
+        "method": "$METHOD"
+      },
+      "examples": {
+        "match": ["db.Model(&Row{}).Where(x).Count(&n)"],
+        "noMatch": ["db.Where(x).Count(&n)"]
+      }
+    },
+    {
+      "id": "gorm-write-model",
+      "language": "go",
+      "when": {
+        "dependency": ["gorm.io/gorm"]
+      },
+      "rule": {
+        "all": [
+          {
+            "pattern": {
+              "context": "func _() { $R.$METHOD($$$A) }",
+              "selector": "call_expression"
+            }
+          },
+          {
+            "has": {
+              "stopBy": "end",
+              "pattern": {
+                "context": "func _() { $Z.Model($M) }",
+                "selector": "call_expression"
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "METHOD": {
+          "regex": "^(Create|CreateInBatches|Save|Update|Updates|UpdateColumn|UpdateColumns|Delete|FirstOrCreate|FirstOrInit)$"
+        }
+      },
+      "emit": {
+        "kind": "write",
+        "model": "$M",
+        "method": "$METHOD"
+      },
+      "examples": {
+        "match": ["db.Model(&Row{}).Updates(d)"],
+        "noMatch": ["db.Where(x).Count(&n)"]
+      }
+    }
+  ]
+}

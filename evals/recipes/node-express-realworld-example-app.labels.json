@@ -1,0 +1,170 @@
+{
+  "repo": "node-express-realworld-example-app",
+  "sha": "30b68e1e881462b2f4164ea09ab4c4f5699c7b0b",
+  "labelledBy": "one agent reading every route and every prisma call of src/ (tests and seed excluded) call site by call site; not independent of the recipe author",
+  "notes": [
+    "Tables are the four Prisma models, named by the model name (no @@map).",
+    "A write through a nested relation field (connect, connectOrCreate, disconnect inside an article update) is not labelled for the related table, as in the V2 data-access spike."
+  ],
+  "exclude": ["**/tests/**", "**/*.test.*", "src/prisma/seed.ts"],
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/",
+      "file": "src/main.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/articles",
+      "file": "src/app/routes/article/article.controller.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/articles/feed",
+      "file": "src/app/routes/article/article.controller.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/articles",
+      "file": "src/app/routes/article/article.controller.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/articles/:slug",
+      "file": "src/app/routes/article/article.controller.ts"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/articles/:slug",
+      "file": "src/app/routes/article/article.controller.ts"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/articles/:slug",
+      "file": "src/app/routes/article/article.controller.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/articles/:slug/comments",
+      "file": "src/app/routes/article/article.controller.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/articles/:slug/comments",
+      "file": "src/app/routes/article/article.controller.ts"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/articles/:slug/comments/:id",
+      "file": "src/app/routes/article/article.controller.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/articles/:slug/favorite",
+      "file": "src/app/routes/article/article.controller.ts"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/articles/:slug/favorite",
+      "file": "src/app/routes/article/article.controller.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/users",
+      "file": "src/app/routes/auth/auth.controller.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/users/login",
+      "file": "src/app/routes/auth/auth.controller.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/user",
+      "file": "src/app/routes/auth/auth.controller.ts"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/user",
+      "file": "src/app/routes/auth/auth.controller.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/profiles/:username",
+      "file": "src/app/routes/profile/profile.controller.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/profiles/:username/follow",
+      "file": "src/app/routes/profile/profile.controller.ts"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/profiles/:username/follow",
+      "file": "src/app/routes/profile/profile.controller.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/tags",
+      "file": "src/app/routes/tag/tag.controller.ts"
+    }
+  ],
+  "tables": [
+    {
+      "name": "Article",
+      "file": "src/prisma/schema.prisma"
+    },
+    {
+      "name": "Comment",
+      "file": "src/prisma/schema.prisma"
+    },
+    {
+      "name": "Tag",
+      "file": "src/prisma/schema.prisma"
+    },
+    {
+      "name": "User",
+      "file": "src/prisma/schema.prisma"
+    }
+  ],
+  "reads": [
+    {
+      "file": "src/app/routes/article/article.service.ts",
+      "table": "Article"
+    },
+    {
+      "file": "src/app/routes/article/article.service.ts",
+      "table": "Comment"
+    },
+    {
+      "file": "src/app/routes/auth/auth.service.ts",
+      "table": "User"
+    },
+    {
+      "file": "src/app/routes/profile/profile.service.ts",
+      "table": "User"
+    },
+    {
+      "file": "src/app/routes/tag/tag.service.ts",
+      "table": "Tag"
+    }
+  ],
+  "writes": [
+    {
+      "file": "src/app/routes/article/article.service.ts",
+      "table": "Article"
+    },
+    {
+      "file": "src/app/routes/article/article.service.ts",
+      "table": "Comment"
+    },
+    {
+      "file": "src/app/routes/auth/auth.service.ts",
+      "table": "User"
+    },
+    {
+      "file": "src/app/routes/profile/profile.service.ts",
+      "table": "User"
+    }
+  ]
+}

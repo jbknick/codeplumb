@@ -1,0 +1,42 @@
+{
+  "repo": "react-tanstarter",
+  "sha": "7faa622c492fc3f699dc959afc69a76205bb1774",
+  "labelledBy": "one agent reading every file under src/",
+  "notes": [
+    "Endpoints are the HTTP method handlers of server routes (createFileRoute server.handlers). Server functions (createServerFn) are RPC with generated URLs and are not labelled.",
+    "The app makes no drizzle query of its own (the better-auth adapter does it from node_modules), so there are 0 labelled reads and writes: their recall and precision are undefined (n/a) and any predicted read or write is a false positive."
+  ],
+  "exclude": ["e2e/**", "**/*.test.*"],
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/api/auth/$",
+      "file": "src/routes/api/auth/$.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/$",
+      "file": "src/routes/api/auth/$.ts"
+    }
+  ],
+  "tables": [
+    {
+      "name": "user",
+      "file": "src/lib/db/schema/auth.schema.ts"
+    },
+    {
+      "name": "session",
+      "file": "src/lib/db/schema/auth.schema.ts"
+    },
+    {
+      "name": "account",
+      "file": "src/lib/db/schema/auth.schema.ts"
+    },
+    {
+      "name": "verification",
+      "file": "src/lib/db/schema/auth.schema.ts"
+    }
+  ],
+  "reads": [],
+  "writes": []
+}
