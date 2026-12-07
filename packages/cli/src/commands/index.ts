@@ -29,14 +29,17 @@ export function registerIndex(program: Command): void {
     .option("--files <paths...>", "re-index only these repo-relative files")
     .option("--layer <layer>", "main or working", "main")
     .option("--dump", "print the sorted graph JSON on stdout (summary goes to stderr)")
-    .option("--scip <file>", "read call and type edges from this SCIP index for the files it covers")
+    .option(
+      "--scip <file...>",
+      "read call and type edges from these SCIP indexes (one per language) for the files they cover",
+    )
     .option(...WORKSPACE_FLAG)
     .action(
       async (opts: {
         files?: string[];
         layer: string;
         dump?: boolean;
-        scip?: string;
+        scip?: string[];
         workspace?: string;
       }) => {
         try {
@@ -55,7 +58,7 @@ export function registerIndex(program: Command): void {
               layer: opts.layer as Layer,
               files: opts.files,
               store,
-              ...(opts.scip ? { scip: path.resolve(opts.scip) } : {}),
+              ...(opts.scip?.length ? { scip: opts.scip.map((f) => path.resolve(f)) } : {}),
             });
             reattachOverlay(store);
             // Re-indexing a file deletes its main-layer edges, similar_to included; rebuild them as init does

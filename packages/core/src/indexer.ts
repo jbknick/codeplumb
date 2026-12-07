@@ -22,7 +22,15 @@ import { type LoadedRecipe, loadRecipe, recipeNotes } from "./recipe/load.js";
 import { isQueryFile } from "./recipe/query-files.js";
 import type { SpecifierClass } from "./resolve/index.js";
 import { SiblingFiles, type SiblingRepo } from "./resolve/sibling.js";
-import { mapScip, ProtoError, restrictScipEdges, type ScipStats, withScipEdges } from "./scip/index.js";
+import {
+  mapScip,
+  mergeScipResults,
+  ProtoError,
+  restrictScipEdges,
+  type ScipResult,
+  type ScipStats,
+  withScipEdges,
+} from "./scip/index.js";
 import { refreshDescriptionFts } from "./search/descfts.js";
 import { openStore, type Store, splitIdentifier } from "./store/index.js";
 import type {
@@ -82,7 +90,7 @@ export interface IndexOptions {
    * A SCIP index of the repo `paths` names, as an absolute path (`codeplumb index --scip`). It wins over `precise.scip` of
    * the config for this run. Other repos of the workspace read their own `precise.scip`, if any.
    */
-  scip?: string;
+  scip?: string | string[];
   /**
    * Do not treat a SCIP document as stale because its file is newer than the index (the checkout is fresh, so every
    * file would be). The text check still applies: a document whose names are not in the file is ignored.
@@ -425,12 +433,20 @@ function mergeResults(parts: IndexResult[], ms: number): IndexResult {
   delete out.scip;
   for (const r of parts) {
     if (r.scip) {
-      const s: ScipStats = out.scip ?? { documents: 0, edges: 0, unmapped: 0, stale: 0, otherRefs: 0 };
+      const s: ScipStats = out.scip ?? {
+        documents: 0,
+        edges: 0,
+        unmapped: 0,
+        stale: 0,
+        otherRefs: 0,
+        overlap: 0,
+      };
       s.otherRefs += r.scip.otherRefs;
       s.documents += r.scip.documents;
       s.edges += r.scip.edges;
       s.unmapped += r.scip.unmapped;
       s.stale += r.scip.stale;
+      s.overlap += r.scip.overlap;
       out.scip = s;
     }
     out.files += r.files;
@@ -539,39 +555,46 @@ async function indexOneRepo(
   // keeps the edges the index gave it.
   let scipStats: ScipStats | undefined;
   let scipEdges: Map<string, EdgeRecord[]> | undefined;
-  const scipFile = opts.scip ?? (config.precise?.scip ? path.resolve(root, config.precise.scip) : undefined);
-  if (scipFile !== undefined) {
-    if (!fs.existsSync(scipFile)) {
-      warnOnce(`codeplumb: SCIP index ${scipFile} not found; keeping inferred edges`);
-    } else {
-      const byPath = new Map(present.map((e) => [e.path, e]));
+  const scipRaw = opts.scip ?? config.precise?.scip;
+  const scipFiles = (scipRaw === undefined ? [] : Array.isArray(scipRaw) ? scipRaw : [scipRaw]).map((f) =>
+    path.resolve(root, f),
+  );
+  if (scipFiles.length > 0) {
+    const byPath = new Map(present.map((e) => [e.path, e]));
+    const known = new Set<string>(present.map((e) => e.id));
+    const lookup = (p: string) => {
+      const e = byPath.get(p);
+      const pf = e ? parsed.get(e.id) : undefined;
+      if (!e || !pf) return undefined;
+      for (const sym of pf.symbols) known.add(sym.id);
+      return {
+        id: e.id,
+        source: e.source as string,
+        contentHash: e.contentHash as string,
+        mtimeMs: e.mtimeMs,
+        symbols: pf.symbols,
+      };
+    };
+    const results: ScipResult[] = [];
+    for (const scipFile of scipFiles) {
+      if (!fs.existsSync(scipFile)) {
+        warnOnce(`codeplumb: SCIP index ${scipFile} not found; keeping inferred edges`);
+        continue;
+      }
       try {
-        const known = new Set<string>(present.map((e) => e.id));
-        const r = await mapScip(
-          scipFile,
-          (p) => {
-            const e = byPath.get(p);
-            const pf = e ? parsed.get(e.id) : undefined;
-            if (!e || !pf) return undefined;
-            for (const sym of pf.symbols) known.add(sym.id);
-            return {
-              id: e.id,
-              source: e.source as string,
-              contentHash: e.contentHash as string,
-              mtimeMs: e.mtimeMs,
-              symbols: pf.symbols,
-            };
-          },
-          { ignoreMtime: opts.scipIgnoreMtime === true },
-        );
+        const r = await mapScip(scipFile, lookup, { ignoreMtime: opts.scipIgnoreMtime === true });
         // Only edges between nodes of this index: a SCIP file made from another state of the tree adds no other names.
         restrictScipEdges(r, known);
-        scipEdges = r.edges;
-        scipStats = r.stats;
+        results.push(r);
       } catch (err) {
         if (!(err instanceof ProtoError)) throw err;
         throw new Error(`${scipFile} is not a readable SCIP index: ${err.message}`);
       }
+    }
+    if (results.length > 0) {
+      const merged = mergeScipResults(results);
+      scipEdges = merged.edges;
+      scipStats = merged.stats;
     }
   }
   const edgesOf = (id: string): EdgeRecord[] => {
