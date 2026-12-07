@@ -106,6 +106,11 @@ export interface IndexOptions {
   scipIgnoreMtime?: boolean;
   /** `false` turns precise mode off for this run (`--no-precise`): no indexer runs and no index in the data directory is read. */
   precise?: boolean;
+  /**
+   * `false` keeps a full main-layer run from starting any indexer (git hooks, `heal`, the upload's temporary checkout): it
+   * still reads the indexes already in the data directory. Default: a full main-layer run starts them (spec section 11).
+   */
+  runIndexers?: boolean;
 }
 
 const READ_CONCURRENCY = 16;
@@ -574,7 +579,7 @@ async function indexOneRepo(
   );
   let preciseRuns: PreciseRun[] | undefined;
   if (scipRaw === undefined && opts.precise !== false && config.precise?.mode !== "off") {
-    if (layer === "main" && !opts.files && !sources) {
+    if (layer === "main" && !opts.files && !sources && opts.runIndexers !== false) {
       // A full main-layer run starts the indexer of each language present and reads what they wrote.
       const langs = new Set<IndexerLang>();
       for (const e of present) {

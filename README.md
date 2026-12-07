@@ -256,7 +256,7 @@ CodePlumb does not install the indexers. Put the ones you want on your `PATH`:
 
 Clojure has no SCIP indexer and keeps its own resolver. A missing or failing indexer prints one line on stderr and that language keeps inferred edges; `init` still succeeds. To use a binary outside `PATH`, set `CODEPLUMB_SCIP_<LANG>` (for example `CODEPLUMB_SCIP_TS`) to its absolute path.
 
-The indexers run with your repo as their working directory and may write there: `scip-typescript` adds a `tsconfig.json` when the repo has none, `scip-dotnet` restores packages (`obj/`), and `scip-java` runs your Maven or Gradle build. CodePlumb itself writes nothing into your tree and deletes nothing.
+The indexers run with your repo as their working directory and may write there: `scip-typescript` adds a `tsconfig.json` when the repo has none (CodePlumb removes that one after the run, and never a `tsconfig.json` that was already there), `scip-dotnet` restores packages (`obj/`), and `scip-java` runs your Maven or Gradle build. CodePlumb itself writes nothing into your tree and deletes nothing else.
 
 Skip it with `--no-precise` (on `init` and `index`) or `"precise": { "mode": "off" }` in the config. `precise.timeoutMs` bounds each indexer (default 600000). `codeplumb index --scip <file...>` or `precise.scip` reads the indexes you built yourself and runs nothing.
 

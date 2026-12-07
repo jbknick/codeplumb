@@ -159,6 +159,9 @@ export async function runIndexers(
     const target = path.join(dir, `${lang}.scip`);
     const tmp = path.join(dir, `.${lang}.scip.tmp`);
     const t0 = performance.now();
+    // `--infer-tsconfig` makes scip-typescript write a root tsconfig.json; one this run created is removed after it.
+    const tsconfig = path.join(opts.root, "tsconfig.json");
+    const createdTsconfig = lang === "ts" && !fs.existsSync(tsconfig);
     let outcome: Outcome;
     try {
       fs.mkdirSync(dir, { recursive: true });
@@ -176,6 +179,7 @@ export async function runIndexers(
     }
     try {
       fs.rmSync(tmp, { force: true });
+      if (createdTsconfig) fs.rmSync(tsconfig, { force: true });
     } catch {
       // best effort
     }

@@ -1,4 +1,13 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -165,6 +174,21 @@ describe("runIndexers", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("timeout after 100 ms"));
   });
 
+  it("removes the tsconfig.json that --infer-tsconfig created, and only that one", async () => {
+    const writer = fake("scip-typescript", 'echo "{}" > tsconfig.json\ncp "' + scipFixture + '" "$out"');
+    const env = { CODEPLUMB_SCIP_TS: writer };
+    const o = base();
+    const r = await runIndexers({ ...o, langs: new Set(["ts"]), env, warn: vi.fn() });
+    expect(r.runs).toMatchObject([{ lang: "ts", status: "ok" }]);
+    expect(existsSync(join(o.root, "tsconfig.json"))).toBe(false);
+    // A tsconfig.json the user already had is never touched.
+    const p = base();
+    writeFileSync(join(p.root, "tsconfig.json"), '{"mine":true}');
+    const keep = fake("scip-typescript", 'cp "' + scipFixture + '" "$out"');
+    await runIndexers({ ...p, langs: new Set(["ts"]), env: { CODEPLUMB_SCIP_TS: keep }, warn: vi.fn() });
+    expect(readFileSync(join(p.root, "tsconfig.json"), "utf8")).toBe('{"mine":true}');
+  });
+
   it("lists the indexes already in the data directory", () => {
     const o = base();
     expect(existingScipFiles(o.dataDir, "demo")).toEqual([]);
@@ -201,7 +225,7 @@ describe("precise mode by default", () => {
     expect(scipEdges(paths)).toBe(0);
   });
 
-  it("honours precise.timeoutMs from the config", async () => {
+  it("honors precise.timeoutMs from the config", async () => {
     const { paths } = await setup();
     ensureDataDir(paths);
     saveProjectConfig(paths, { precise: { timeoutMs: 100 } });
