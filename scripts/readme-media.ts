@@ -156,7 +156,7 @@ async function startReal(): Promise<{ url: string; stop: () => void }> {
   sh("git", ["add", "-A"], { cwd: repo, env });
   sh("git", ["commit", "-q", "-m", "feature"], { cwd: repo, env });
   sh("git", ["checkout", "-q", "main"], { cwd: repo, env });
-  sh("node", [cliJs, "init"], { cwd: repo, env });
+  sh("node", [cliJs, "init", "--no-precise"], { cwd: repo, env });
   const server = spawn("node", [cliJs, "map", "--no-open"], {
     cwd: repo,
     env,

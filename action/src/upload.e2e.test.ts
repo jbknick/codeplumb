@@ -180,6 +180,9 @@ beforeAll(async () => {
   script = join(home, "dist/upload.js");
   work = mkdtempSync(join(tmpdir(), "codeplumb-upload-e2e-"));
   mkdirSync(join(work, "home"));
+  // The SCIP indexers are not installed everywhere; precise mode off keeps stderr to what these tests are about.
+  mkdirSync(join(work, "home", ".codeplumb"));
+  writeFileSync(join(work, "home", ".codeplumb", "config.json"), '{"precise":{"mode":"off"}}\n');
   const dir = join(work, "pnpm-turbo");
   const cp = spawnSync("cp", ["-R", join(root, "fixtures/pnpm-turbo"), dir]);
   if (cp.status !== 0) throw new Error("cannot copy the fixture");

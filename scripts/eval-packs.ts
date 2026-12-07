@@ -194,7 +194,7 @@ function indexRun(clone: string, scip: string | null): { dump: Dump; measured: M
         cliPath(),
         "index",
         "--dump",
-        ...(scip ? ["--scip", scip] : []),
+        ...(scip ? ["--scip", scip] : ["--no-precise"]),
       ],
       {
         cwd: clone,

@@ -79,12 +79,12 @@ export async function syncTeamDescriptionsBeforeBacklog(
 /** `codeplumb init` after the paths are known: index, heal, team descriptions, backlog, catalog. */
 export async function initRepo(
   paths: CodePlumbPaths,
-  opts: { estimate?: boolean; exportsFirst?: boolean; embed?: boolean },
+  opts: { estimate?: boolean; exportsFirst?: boolean; embed?: boolean; precise?: boolean },
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   resetStaleStore(paths);
   noteFreshIndex(paths);
-  const r = await indexRepo(paths, { layer: "main" });
+  const r = await indexRepo(paths, { layer: "main", ...(opts.precise === false ? { precise: false } : {}) });
   for (const line of recipeLines(r)) process.stderr.write(`${line}\n`);
   await heal(paths);
   await syncTeamDescriptionsBeforeBacklog(paths, env);
@@ -130,9 +130,16 @@ export function registerInit(program: Command): void {
       "--embed",
       "after indexing, also embed code and descriptions (slow on a large repo; see `codeplumb embed`)",
     )
+    .option("--no-precise", "do not run the SCIP indexers (inferred edges only)")
     .option(...WORKSPACE_FLAG)
     .action(
-      async (opts: { estimate?: boolean; exportsFirst?: boolean; embed?: boolean; workspace?: string }) => {
+      async (opts: {
+        estimate?: boolean;
+        exportsFirst?: boolean;
+        embed?: boolean;
+        precise?: boolean;
+        workspace?: string;
+      }) => {
         try {
           await initRepo(resolveCliPaths(opts), opts);
           process.exitCode = EXIT_OK;

@@ -1,0 +1,196 @@
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+
+/** The languages with a SCIP indexer, in the order they run: TypeScript first, then the packs in `PACKS` order. */
+export const INDEXER_LANGS = ["ts", "go", "java", "python", "csharp", "rust"] as const;
+export type IndexerLang = (typeof INDEXER_LANGS)[number];
+
+/** Default time one indexer may run (spec section 11). */
+export const DEFAULT_INDEXER_TIMEOUT_MS = 600_000;
+
+export interface PreciseRun {
+  lang: string;
+  status: "ok" | "missing" | "failed";
+  ms: number;
+}
+
+interface IndexerContext {
+  root: string;
+  repo: string;
+  out: string;
+}
+
+interface IndexerSpec {
+  binary: string;
+  args: (c: IndexerContext) => string[];
+}
+
+/** The indexer of each language, run with the repo root as cwd (spec section 11). Clojure has none. */
+export const INDEXERS: Record<IndexerLang, IndexerSpec> = {
+  ts: {
+    binary: "scip-typescript",
+    args: (c) => [
+      "index",
+      ...(fs.existsSync(path.join(c.root, "tsconfig.json")) ? [] : ["--infer-tsconfig"]),
+      "--output",
+      c.out,
+    ],
+  },
+  go: { binary: "scip-go", args: (c) => ["index", "--output", c.out] },
+  java: { binary: "scip-java", args: (c) => ["index", "--output", c.out] },
+  python: {
+    binary: "scip-python",
+    args: (c) => ["index", ".", "--project-name", c.repo, "--output", c.out],
+  },
+  rust: { binary: "rust-analyzer", args: (c) => ["scip", ".", "--output", c.out] },
+  csharp: { binary: "scip-dotnet", args: (c) => ["index", "--output", c.out] },
+};
+
+/** The indexer language of a language id of the index (`typescript` is `ts`), or undefined when there is none (Clojure). */
+export function indexerLangOf(lang: string): IndexerLang | undefined {
+  const key = lang === "typescript" ? "ts" : lang;
+  return (INDEXER_LANGS as readonly string[]).includes(key) ? (key as IndexerLang) : undefined;
+}
+
+/** Where the indexes of a repo live: `<dataDir>/scip/<repo>/<lang>.scip`. */
+export function scipDirOf(dataDir: string, repo: string): string {
+  return path.join(dataDir, "scip", repo);
+}
+
+/** The indexes already in the data directory of a repo (what a working-layer or targeted run reads), sorted. */
+export function existingScipFiles(dataDir: string, repo: string): string[] {
+  const dir = scipDirOf(dataDir, repo);
+  try {
+    return fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith(".scip"))
+      .sort()
+      .map((f) => path.join(dir, f));
+  } catch {
+    return [];
+  }
+}
+
+type Outcome = { kind: "ok" } | { kind: "missing" } | { kind: "failed"; reason: string };
+
+function runOne(
+  binary: string,
+  args: string[],
+  cwd: string,
+  timeoutMs: number,
+  output: string,
+): Promise<Outcome> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (o: Outcome): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(o);
+    };
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(binary, args, {
+        cwd,
+        stdio: ["ignore", "ignore", "ignore"],
+        shell: false,
+        detached: true,
+      });
+    } catch (err) {
+      done((err as NodeJS.ErrnoException).code === "ENOENT" ? { kind: "missing" } : failed(err));
+      return;
+    }
+    const timer = setTimeout(() => {
+      try {
+        // The indexer's own children (a build tool) go with it.
+        if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
+      } catch {
+        child.kill("SIGKILL");
+      }
+      done({ kind: "failed", reason: `timeout after ${timeoutMs} ms` });
+    }, timeoutMs);
+    child.on("error", (err) => {
+      done((err as NodeJS.ErrnoException).code === "ENOENT" ? { kind: "missing" } : failed(err));
+    });
+    child.on("close", (code, signal) => {
+      if (code === 0) {
+        done(fs.existsSync(output) ? { kind: "ok" } : { kind: "failed", reason: "wrote no index" });
+      } else {
+        done({ kind: "failed", reason: signal ? `signal ${signal}` : `exit ${code}` });
+      }
+    });
+  });
+}
+
+const failed = (err: unknown): Outcome => ({
+  kind: "failed",
+  reason: err instanceof Error ? err.message : String(err),
+});
+
+export interface RunIndexersOptions {
+  root: string;
+  repo: string;
+  dataDir: string;
+  /** Indexer languages that have at least one indexed file. */
+  langs: ReadonlySet<IndexerLang>;
+  timeoutMs?: number;
+  env?: NodeJS.ProcessEnv;
+  /** One line per problem, once per process (the caller prints it). */
+  warn: (line: string) => void;
+}
+
+/**
+ * Runs the SCIP indexer of every language present, one at a time (spec section 11), with the repo as cwd and the output
+ * in the data directory (written under a temporary name and renamed on success). Never throws: a missing, failing or
+ * timed-out indexer is a line through `warn` and a status, and its language keeps inferred edges.
+ */
+export async function runIndexers(
+  opts: RunIndexersOptions,
+): Promise<{ runs: PreciseRun[]; files: string[] }> {
+  const env = opts.env ?? process.env;
+  const dir = scipDirOf(opts.dataDir, opts.repo);
+  const runs: PreciseRun[] = [];
+  const files: string[] = [];
+  for (const lang of INDEXER_LANGS) {
+    if (!opts.langs.has(lang)) continue;
+    const spec = INDEXERS[lang];
+    const binary = env[`CODEPLUMB_SCIP_${lang.toUpperCase()}`] || spec.binary;
+    const target = path.join(dir, `${lang}.scip`);
+    const tmp = path.join(dir, `.${lang}.scip.tmp`);
+    const t0 = performance.now();
+    let outcome: Outcome;
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.rmSync(tmp, { force: true });
+      outcome = await runOne(
+        binary,
+        spec.args({ root: opts.root, repo: opts.repo, out: tmp }),
+        opts.root,
+        opts.timeoutMs ?? DEFAULT_INDEXER_TIMEOUT_MS,
+        tmp,
+      );
+      if (outcome.kind === "ok") fs.renameSync(tmp, target);
+    } catch (err) {
+      outcome = failed(err);
+    }
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      // best effort
+    }
+    const ms = Math.round(performance.now() - t0);
+    if (outcome.kind === "ok") {
+      runs.push({ lang, status: "ok", ms });
+      files.push(target);
+    } else if (outcome.kind === "missing") {
+      runs.push({ lang, status: "missing", ms });
+      opts.warn(`codeplumb: ${spec.binary} not found; ${lang} keeps inferred edges`);
+    } else {
+      runs.push({ lang, status: "failed", ms });
+      opts.warn(`codeplumb: ${spec.binary} failed (${outcome.reason}); ${lang} keeps inferred edges`);
+    }
+  }
+  runs.sort((a, b) => (a.lang < b.lang ? -1 : a.lang > b.lang ? 1 : 0));
+  return { runs, files };
+}

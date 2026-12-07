@@ -83,7 +83,7 @@ function codeplumb(
 const sha256 = (s: string): string => createHash("sha256").update(s).digest("hex");
 
 function initRun(path: string): InitRun {
-  const r = codeplumb(["init"], path, freshDataDir());
+  const r = codeplumb(["init", "--no-precise"], path, freshDataDir());
   if (r.code !== 0) throw new Error(`codeplumb init failed (exit ${r.code}): ${r.err.trim().slice(0, 300)}`);
   return { ...parseSummary(r.out), wallMs: r.ms };
 }
@@ -125,8 +125,8 @@ async function main(): Promise<number> {
   // Step 2: determinism, two cold `index --dump` runs.
   process.stderr.write("determinism\n");
   const dirA = freshDataDir();
-  const a = codeplumb(["index", "--dump"], repo, dirA);
-  const b = codeplumb(["index", "--dump"], repo, freshDataDir());
+  const a = codeplumb(["index", "--dump", "--no-precise"], repo, dirA);
+  const b = codeplumb(["index", "--dump", "--no-precise"], repo, freshDataDir());
   if (a.code !== 0 || b.code !== 0) throw new Error("codeplumb index --dump failed");
   const shaA = sha256(a.out);
   const shaB = sha256(b.out);
