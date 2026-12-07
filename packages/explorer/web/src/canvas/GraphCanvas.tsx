@@ -14,10 +14,12 @@ import { currentScheme } from "../theme.ts";
 import type { TreeNode } from "./hierarchy.ts";
 import { Legend } from "./Legend.tsx";
 import { runLayout } from "./layoutClient.ts";
+import { mapView, useMapView } from "./mapView.ts";
 import { hashPositions } from "./prng.ts";
 import { brightSet, buildScene, layoutInputFor, relatedSet, type Scene, stickyOf } from "./scene.ts";
 import { makeSigmaStyles } from "./sigmaStyles.ts";
 import { type CanvasTheme, kindColor, readTheme } from "./style.ts";
+import { subsystemInput } from "./subsystemInput.ts";
 import { TreemapCanvas } from "./TreemapCanvas.tsx";
 import type { LayoutResult, Positions } from "./types.ts";
 
@@ -59,10 +61,53 @@ function plain(id: string): string {
  */
 export function GraphCanvas(props: GraphCanvasProps) {
   const { viewId } = props;
-  const scene = useStickyScene(props);
+  const { view, state } = useStore();
+  const ui = useMapView();
+  // The project map of a big repo or workspace of repos: subsystems, clusters and the blast-radius filter.
+  const input = useMemo(
+    () =>
+      subsystemInput(props.nodes, props.edges, {
+        on: view === "project-map" && props.layoutHint === "nested-elk" && !props.data?.review,
+        subsystems: ui.subsystems,
+        expanded: ui.expanded,
+        affectedOf: ui.affectedOnly ? (state.route.sel ?? ui.affectedTarget) : null,
+        declared: ui.showDeclared,
+        allLinks: ui.allLinks,
+        hops: ui.affectedHops,
+      }),
+    [
+      props.nodes,
+      props.edges,
+      props.layoutHint,
+      props.data?.review,
+      view,
+      ui.subsystems,
+      ui.expanded,
+      ui.affectedOnly,
+      ui.showDeclared,
+      ui.allLinks,
+      ui.affectedHops,
+      ui.affectedTarget,
+      state.route.sel,
+    ],
+  );
+  // The blast radius stays on the last selected node when the inspector closes.
+  const sel = state.route.sel;
+  useEffect(() => {
+    if (sel) mapView.setAffectedTarget(sel);
+  }, [sel]);
+  const inner = { ...props, nodes: input.nodes, edges: input.edges };
+  const scene = useStickyScene(inner, input.colorRank, input.key);
   if (scene.hierarchical) {
     const panelLegend = Boolean(viewId) && getFilterPanel(viewId ?? "") !== null;
-    return <TreemapCanvas {...props} scene={scene} panelLegend={panelLegend} />;
+    return (
+      <TreemapCanvas
+        {...inner}
+        onSelect={input.wrapSelect(props.onSelect)}
+        scene={scene}
+        panelLegend={panelLegend}
+      />
+    );
   }
   return <FlatGraphCanvas {...props} scene={scene} />;
 }
@@ -72,11 +117,15 @@ export function GraphCanvas(props: GraphCanvasProps) {
  * filters) keeps the structure decisions of the scene before it, so grouping and lifted folders do not change
  * because a function was added; any other change of the picture starts afresh.
  */
-function useStickyScene({ nodes, edges, layoutHint }: GraphCanvasProps): Scene {
+function useStickyScene(
+  { nodes, edges, layoutHint }: GraphCanvasProps,
+  colorRank: ReadonlyMap<string, number> | null,
+  inputKey: string,
+): Scene {
   const { generation } = useRefresh();
   const { view, state } = useStore();
   const { route } = state;
-  const routeKey = JSON.stringify([view, route.focus, route.level, route.filters, layoutHint]);
+  const routeKey = JSON.stringify([view, route.focus, route.level, route.filters, layoutHint, inputKey]);
   const last = useRef<{ routeKey: string; generation: number; scene: Scene } | null>(null);
   return useMemo(() => {
     const prev = last.current;
@@ -85,9 +134,16 @@ function useStickyScene({ nodes, edges, layoutHint }: GraphCanvasProps): Scene {
       prev.routeKey === routeKey &&
       (prev.generation < generation || prev.scene.sticky !== undefined);
     const scene = buildScene(nodes, edges, layoutHint, keep ? { sticky: stickyOf(prev.scene) } : {});
+    // Subsystems: every box of a subsystem takes the subsystem's color.
+    if (colorRank) {
+      for (const r of scene.roots) {
+        const rank = colorRank.get((scene.tree.nodes[r] as TreeNode).id);
+        if (rank !== undefined) scene.rootRank.set(r, rank);
+      }
+    }
     last.current = { routeKey, generation, scene };
     return scene;
-  }, [nodes, edges, layoutHint, routeKey, generation]);
+  }, [nodes, edges, layoutHint, routeKey, generation, colorRank]);
 }
 
 function FlatGraphCanvas({

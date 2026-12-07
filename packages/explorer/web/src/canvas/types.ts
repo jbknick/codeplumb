@@ -66,6 +66,11 @@ export interface LayoutInput {
    * rectangle in the geometry is the slab. The 3D city sets it; the 2D map never does.
    */
   tinyBoxes?: boolean;
+  /**
+   * Only left-to-right placements: entry points on the left, the code everything uses on the right. Set for maps
+   * drawn with containers (subsystems, several repos), where a top-to-bottom variant scatters the containers.
+   */
+  flowRight?: boolean;
 }
 
 /** What a refresh keeps of the previous map layout, by node id. */

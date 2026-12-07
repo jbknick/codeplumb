@@ -1463,10 +1463,33 @@ function drawWsEdges(
 ): void {
   const { ctx, scene, geo, theme, cam } = env;
   const tree = scene.tree;
-  const visible = new Set(result.boxes.map((b) => b.index));
-  const shown = scene.wsEdges.filter(
-    (e) => (!e.declaredOnly || env.showDeclared) && visible.has(e.src) && visible.has(e.dst),
-  );
+  // A link is drawn while any part of its route is on screen, even when one or both of its boxes are not: culling by
+  // the boxes made links vanish and come back while panning and zooming.
+  const onScreen = (e: { src: number; dst: number }): boolean => {
+    const raw = geo.routes[`${(tree.nodes[e.src] as TreeNode).id}>${(tree.nodes[e.dst] as TreeNode).id}`];
+    const pts =
+      raw && raw.length >= 2
+        ? raw
+        : [rectOf(geo, e.src), rectOf(geo, e.dst)].flatMap((r) => [
+            [r.x, r.y],
+            [r.x + r.w, r.y + r.h],
+          ]);
+    let x0 = Number.POSITIVE_INFINITY;
+    let y0 = Number.POSITIVE_INFINITY;
+    let x1 = Number.NEGATIVE_INFINITY;
+    let y1 = Number.NEGATIVE_INFINITY;
+    for (const p of pts) {
+      const x = (p[0] as number) * cam.scale + cam.tx;
+      const y = (p[1] as number) * cam.scale + cam.ty;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+    const pad = 24; // arrowheads and pills reach a little past the route
+    return x1 >= -pad && y1 >= -pad && x0 <= env.w + pad && y0 <= env.h + pad;
+  };
+  const shown = scene.wsEdges.filter((e) => (!e.declaredOnly || env.showDeclared) && onScreen(e));
   if (shown.length === 0) return;
   const hl = env.highlightWs;
   const real = shown.filter((e) => !e.declaredOnly).sort((a, b) => a.weight - b.weight);
