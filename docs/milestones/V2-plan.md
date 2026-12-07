@@ -210,7 +210,7 @@ Other order that the milestone order does not show:
 
 ## Still unverified
 
-- The data-access helpers on repos they were not designed on (#246 measured its tuning repos only).
+- ~~The data-access helpers on repos they were not designed on~~ Measured in #24 (`docs/milestones/M9.md`): tables, reads and writes meet the Bar (90% recall, 95% precision) on four held-out repos (Express and Prisma, TanStack Start and Drizzle, Next.js and Prisma, Gin and GORM). Endpoints do not on two of them (#28, #29).
 - A 10,000-file cold index (extrapolated).
 - Go `vendor/`, `go.work`, duplicate thresholds and descriptions were re-measured in #21 (`docs/milestones/M12.md`, "Re-measure for #14"): `vendor/` and `go.work` verified by tests; the TypeScript duplicate thresholds hold for Go (10 of 10 seeded cases, 0 false alerts on 3 negatives, three runs); descriptions failed 0 of 22 in all three haiku runs, top-5 8, 7, 8. Still open for Go: a real repository's duplicate false-alert rate and description quality (the sets are small fixtures).
 - Windows arm64: verified by registry metadata only, never run. `@ast-grep/napi`, `oxc-parser`, `oxc-resolver` and `better-sqlite3` have win32-arm64 prebuilds; the five `@ast-grep/lang-*` grammars and `sqlite-vec` do not, so Go, Java, Python, C# and Rust are skipped there (`docs/milestones/platforms.md`).

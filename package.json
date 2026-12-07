@@ -14,6 +14,7 @@
     "check": "biome check . && tsx scripts/check-toolchain.ts && tsx scripts/check-version.ts && tsc -b && tsc -p evals/tsconfig.json && vitest run && tsx scripts/describe-mutations.ts",
     "eval:clone": "tsx scripts/eval-clone.ts",
     "eval:packs": "tsx scripts/eval-packs.ts",
+    "eval:recipes": "tsx scripts/eval-recipes.ts",
     "fmt": "biome check --write .",
     "protocol:examples": "tsx scripts/protocol-examples.ts",
     "perf": "CODEPLUMB_PERF=1 vitest run -t performance packages/core/src/dup/engine.test.ts",

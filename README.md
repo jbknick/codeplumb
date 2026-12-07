@@ -52,7 +52,7 @@ A change to a helper or schema usually reaches past its direct callers. `codeplu
 - **Hop 4+ (reachable):** transitive impact further out, collapsing high-fan-in hubs so the output stays readable
 - **Risk score:** weighs exported signature changes, direct callers, boundary crossings, and untested files
 
-When your stack uses a [recipe](docs/SPEC.md) (built-in support for TanStack Router, oRPC, Hono, and Drizzle, or custom recipes for other stacks), CodePlumb also traces vertical slices across monorepos or linked repos: **page -> client hook -> API endpoint -> service -> database table**.
+When your stack uses a [recipe](docs/SPEC.md) (built-in support for TanStack Router, oRPC, Hono, and Drizzle, or custom recipes for other stacks; [examples for Express and Prisma, TanStack Start and Drizzle, Next.js and Prisma, and Gin and GORM](docs/recipes/) with their [measured results](docs/milestones/M9.md)), CodePlumb also traces vertical slices across monorepos or linked repos: **page -> client hook -> API endpoint -> service -> database table**.
 
 ![Feature path tracing a page through client hooks, endpoints, services, and database tables](docs/readme/feature-path.png)
 
@@ -368,7 +368,7 @@ Everything above is open source and runs locally. [CodePlumb Teams](https://code
 | Index, search, reuse guard, MCP server                  | Done                                                                       |
 | Explorer (blast radius, duplicates, caller graph, maps) | Done                                                                       |
 | Page to API to table (TanStack, Hono, oRPC, Drizzle)    | Done                                                                       |
-| Recipes for other stacks                                | In progress (#14)                                                          |
+| Recipes for other stacks                                | Four held-out repos measured; two endpoint gaps open (#14)                 |
 | Deeper blast radius (reachable tier, hubs)              | Done; measured report in progress (#14)                                    |
 | Multi-repo workspaces                                   | Done                                                                       |
 | Go, Java, Python, C#, Rust, Clojure                     | Done; precise mode (SCIP) becomes the default and the only benchmark (#14) |
