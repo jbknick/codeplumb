@@ -200,21 +200,23 @@ Add this to `opencode.json`:
 
 </details>
 
-### Build from a clone
-
-Needs Node 26 and pnpm 10.31.0.
-
-```sh
-git clone https://github.com/jbknick/codeplumb.git
-cd codeplumb
-pnpm install && pnpm build
-```
-
 The reuse-guard hooks run inside Claude Code and Antigravity. In the other harnesses, install the git hooks to get the same checks at commit time:
 
 ```sh
 npx -y codeplumb init
 npx -y codeplumb hooks install
+```
+
+CLI commands can also be run directly via `npx codeplumb <command>` (see [Command line](#command-line)).
+
+### Build from a clone
+
+For contributors or local development (needs Node 26 and pnpm 10.31.0):
+
+```sh
+git clone https://github.com/jbknick/codeplumb.git
+cd codeplumb
+pnpm install && pnpm build
 ```
 
 A clone works the same way with `<clone>/plugin/bin/codeplumb` in place of `npx -y codeplumb`.
@@ -385,3 +387,5 @@ pnpm check
 ## License
 
 [GNU AGPLv3](LICENSE)
+
+> Running CodePlumb locally or in CI does not affect your codebase's license. AGPLv3 only applies if you modify and host CodePlumb itself as a network service.
