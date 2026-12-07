@@ -283,6 +283,7 @@ Run `npx -y codeplumb <command>`, or `npm install -g codeplumb` once and then `c
 | Command                         | What it does                                                           |
 | ------------------------------- | ---------------------------------------------------------------------- |
 | `duplicates`                    | Rank exact and near-duplicate groups with keep picks                   |
+| `health`                        | Print duplication, coupling and hub numbers per repo and area          |
 | `review <base>...<head>`        | Show what a branch changed and its multi-hop blast radius              |
 | `trace <target>`                | Follow a page to its endpoints and tables, or the reverse              |
 | `embed`                         | Compute local embeddings for finding rewritten copies                  |
@@ -391,6 +392,7 @@ Everything above is open source and runs locally. [CodePlumb Teams](https://code
 | Recipes for other stacks                                | Done; measured on four held-out repos ([M9](docs/milestones/M9.md)); two endpoint gaps open (#28, #29)                                                                                    |
 | Deeper blast radius (reachable tier, hubs)              | Done; measured ([M18](docs/milestones/M18.md)); two bars missed (#43, #44); formbricks and n8n measured with inferred edges (#41, #42)                                                    |
 | Multi-repo workspaces                                   | Done                                                                                                                                                                                      |
+| Health numbers (`codeplumb health`)                     | Done                                                                                                                                                                                      |
 | Precise mode (SCIP) on by default                       | Done ([proof](docs/precise-proof.md)); the 97% coverage bar is missed by every language and awaits the maintainer's confirmation (#51); the five non-TypeScript indexers end to end (#37) |
 | Go, Java, Python, C#, Rust, Clojure                     | Done ([proof](docs/precise-proof.md)); Go `vendor/` and `go.work` verified ([M12](docs/milestones/M12.md))                                                                                |
 | Cold index at 10,000+ files                             | Open (#48); measured, bar missed ([V2-verify](docs/milestones/V2-verify.md))                                                                                                              |

@@ -1,0 +1,67 @@
+{
+  "repo": "overlay-groups",
+  "sha": "b7abcf72492314e3c8cb773f9dabe05529d881f2",
+  "committed_at": "2026-01-01T00:00:00Z",
+  "scopes": [
+    {
+      "kind": "repo",
+      "id": "overlay-groups",
+      "metrics": {
+        "functions": 3,
+        "dup_groups": 0,
+        "dup_functions": 0,
+        "dup_rate": 0,
+        "cross_out": 0,
+        "cross_in": 0,
+        "hubs": 0,
+        "max_fan_in": 1,
+        "avg_direct_consumers": 0.3333
+      }
+    },
+    {
+      "kind": "workspace",
+      "id": "ws:overlay-groups:.",
+      "metrics": {
+        "functions": 3,
+        "dup_groups": 0,
+        "dup_functions": 0,
+        "dup_rate": 0,
+        "cross_out": 0,
+        "cross_in": 0,
+        "hubs": 0,
+        "max_fan_in": 1,
+        "avg_direct_consumers": 0.3333
+      }
+    },
+    {
+      "kind": "group",
+      "id": "catalog",
+      "metrics": {
+        "functions": 2,
+        "dup_groups": 0,
+        "dup_functions": 0,
+        "dup_rate": 0,
+        "cross_out": 1,
+        "cross_in": 0,
+        "hubs": 0,
+        "max_fan_in": 0,
+        "avg_direct_consumers": 0
+      }
+    },
+    {
+      "kind": "group",
+      "id": "orders",
+      "metrics": {
+        "functions": 1,
+        "dup_groups": 0,
+        "dup_functions": 0,
+        "dup_rate": 0,
+        "cross_out": 0,
+        "cross_in": 1,
+        "hubs": 0,
+        "max_fan_in": 1,
+        "avg_direct_consumers": 1
+      }
+    }
+  ]
+}
