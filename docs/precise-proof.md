@@ -8,11 +8,11 @@ How completely the SCIP index that CodePlumb itself generates (precise mode, on 
 - Machine: Apple M3 Pro, 11 cores, 18 GB, Darwin 27.2.0 arm64
 - Node: v26.13.0. The machine was shared with other jobs: the 1-minute load average at the start of a run was between 0.98 and 75.87 (each run lists its own).
 - Indexers:
-  - scip-typescript: not available on this machine
-  - scip-go: not available on this machine
-  - scip-java: not available on this machine
-  - scip-python: not available on this machine
-  - scip-dotnet: not available on this machine
+  - scip-typescript: installed in a scratch folder for this run
+  - scip-go: installed in a scratch folder for this run
+  - scip-java: installed in a scratch folder for this run
+  - scip-python: installed in a scratch folder for this run
+  - scip-dotnet: installed in a scratch folder for this run
   - rust-analyzer: rust-analyzer 0.0.0 (ab4c80c6aa 2026-12-05)
 - Commands, per repo and run (3 runs, each on a fresh copy of the clone, in a fresh `CLAUDE_PLUGIN_DATA`):
   - `codeplumb init` (default precise mode: CodePlumb starts the indexer), under `/usr/bin/time`
@@ -402,10 +402,10 @@ Only caddy and hugo (Go) come near the bar on recall and precision; caddy meets 
 
 ### Repos that were not scored
 
-- **cleanarchitecture-ardalis, axum, ripgrep, formbricks**: the indexer ran and reported ok, but the scorer found no `<lang>.scip` file. When a language runs in several shards, `run.ts` writes `<lang>.<shard id>.scip`, and `scripts/eval-precise.ts` looks only for a file named exactly `<lang>.scip`. This is the likely cause (read from the code, not confirmed by a run); the fix is in the eval script and was out of scope for this slice. The old report scored axum at 52.9% file coverage on a differently named single index, so a run did produce documents there.
+- **cleanarchitecture-ardalis, axum, ripgrep, formbricks**: the indexer ran and reported ok, but the scorer found no `<lang>.scip` file. When a language runs in several shards, `run.ts` writes `<lang>.<shard id>.scip`, and `scripts/eval-precise.ts` looks only for a file named exactly `<lang>.scip`. This is the likely cause (read from the code, not confirmed by a run); the fix is in the eval script and was out of scope for this slice. The old report shows axum with documents for 103 of 368 files (28.0%) on a differently named single index, so a run did produce documents there.
 - **n8n**: the setup step `pnpm install --frozen-lockfile --ignore-scripts` failed with exit 1 on both attempts, so n8n produced no result.
 - **C# measured with scip-dotnet 0.2.16**: only cleanarchitecture-jasontaylordev has numbers. Its unmapped references are members (471) and parameters (351), whose graph symbols have other names; symbols map at 100%.
-- **formbricks** also ran a second time with `--drop-dangling-symlinks`; it is listed above under the name with that suffix.
+- **formbricks** was only run with `--drop-dangling-symlinks`; there is no plain formbricks row, only the one with that suffix.
 
 ### Repos with file coverage under 95%
 

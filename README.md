@@ -370,15 +370,15 @@ The Action never fails your build because of a CodePlumb error. See [`action/REA
 
 CodePlumb parses source files directly, so it needs no compiler or build tool. Precise mode optionally runs a SCIP indexer per language (see Precise mode above; versions in [`docs/INSTALL.md`](docs/INSTALL.md#scip-indexers-precise-mode)).
 
-| Language   | Call edges                                           | Measured                                                                                                                                 |
-| ---------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| TypeScript | SCIP index (`scip-typescript`), inferred fallback    | Edge recall 42% to 63%, precision 72% to 100% on 2 of 3 repos (formbricks not scored); bar (97%) missed ([proof](docs/precise-proof.md)) |
-| Go         | SCIP index (`scip-go`), inferred fallback            | Edge recall 96.7% to 97.6%, precision 94.9% to 98.1% on 2 repos; bar missed ([proof](docs/precise-proof.md))                             |
-| Java       | SCIP index (`scip-java`), inferred fallback          | Edge recall 18% to 29%, precision 17% to 25% on 2 repos; bar missed ([proof](docs/precise-proof.md))                                     |
-| Python     | SCIP index (`scip-python`), inferred fallback        | Edge recall 73% to 81%, precision 70% to 84% on 2 repos; bar missed ([proof](docs/precise-proof.md))                                     |
-| C#         | SCIP index (`scip-dotnet`), inferred fallback        | Edge recall 78%, precision 48% on 1 of 2 repos (ardalis not scored); bar missed ([proof](docs/precise-proof.md))                         |
-| Rust       | SCIP index (`rust-analyzer scip`), inferred fallback | Unmeasured: no index was scored on 2 repos ([proof](docs/precise-proof.md))                                                              |
-| Clojure    | Namespaces and names                                 | Against clj-kondo ([proof](docs/packs-proof.md#clojure))                                                                                 |
+| Language   | Call edges                                           | Measured                                                                                                                                                                    |
+| ---------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TypeScript | SCIP index (`scip-typescript`), inferred fallback    | Edge recall 42% to 63%, precision 72% to 100% on 2 of 4 repos (n8n: setup failed; formbricks: sharded output not scored); bar (97%) missed ([proof](docs/precise-proof.md)) |
+| Go         | SCIP index (`scip-go`), inferred fallback            | Edge recall 96.7% to 97.6%, precision 94.9% to 98.1% on 2 repos; bar missed ([proof](docs/precise-proof.md))                                                                |
+| Java       | SCIP index (`scip-java`), inferred fallback          | Edge recall 18% to 29%, precision 17% to 25% on 2 repos; bar missed ([proof](docs/precise-proof.md))                                                                        |
+| Python     | SCIP index (`scip-python`), inferred fallback        | Edge recall 73% to 81%, precision 70% to 84% on 2 repos; bar missed ([proof](docs/precise-proof.md))                                                                        |
+| C#         | SCIP index (`scip-dotnet`), inferred fallback        | Edge recall 78%, precision 48% on 1 of 2 repos (ardalis not scored); bar missed ([proof](docs/precise-proof.md))                                                            |
+| Rust       | SCIP index (`rust-analyzer scip`), inferred fallback | Unmeasured: no index was scored on 2 repos ([proof](docs/precise-proof.md))                                                                                                 |
+| Clojure    | Namespaces and names                                 | Against clj-kondo ([proof](docs/packs-proof.md#clojure))                                                                                                                    |
 
 Measured is the edge metric (decision D1): edge recall and precision of the SCIP index CodePlumb generates against the graph, worst run on pinned public repos, bar 97% (and file coverage 95%). The bar is missed in every language that was scored; Rust and some repos were not scored because the eval script does not find sharded index files. The older inferred-resolver results are informational ([packs proof](docs/packs-proof.md)).
 
