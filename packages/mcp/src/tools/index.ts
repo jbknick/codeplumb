@@ -2,6 +2,7 @@ import type { Tool } from "../tool.js";
 import { browseTool } from "./browse.js";
 import { changesTool } from "./changes.js";
 import { claimTool } from "./claim.js";
+import { conventionsTool } from "./conventions.js";
 import { findSimilarTool } from "./findSimilar.js";
 import { impactTool } from "./impact.js";
 import { nodeTool } from "./node.js";
@@ -36,4 +37,5 @@ export const TOOLS: Tool[] = [
   recipeClaimTool,
   recipeSubmitTool,
   recipeReviewTool,
+  conventionsTool,
 ];
