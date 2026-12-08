@@ -963,7 +963,8 @@ export class Reader {
       const fn = owner === null ? n.function.find((r) => r.kind === kind) : undefined;
       const bodied = bodiedRule(this.pack, kind);
       if (rule && fn) {
-        const name = d.field(fn.name)?.text();
+        const declared = d.field(fn.name)?.text();
+        const name = declared === undefined ? undefined : `${declared}${fn.nameSuffix ?? ""}`;
         if (name && !t.unnamed.includes(name))
           out.funcs.push({
             name,

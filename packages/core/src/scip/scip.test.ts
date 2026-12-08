@@ -17,7 +17,7 @@ import { type CodePlumbPaths, ensureDataDir, resolvePaths } from "../paths/index
 import { openStore } from "../store/index.js";
 import type { EdgeRecord } from "../types.js";
 import { mapScip, mergeScipResults, SCIP_EDGE_KINDS, type ScipResult, type ScipSourceFile } from "./index.js";
-import { useAt } from "./map.js";
+import { matchDefinition, scipDescriptor, useAt } from "./map.js";
 import { fields, WIRE_LEN } from "./proto.js";
 
 interface MaterializedFixture {
@@ -443,7 +443,8 @@ describe("precise mode on the precise_shapes file of go, rust and python", () =>
         `calls ${f}#build -> ${f}#Widget.new`,
         `calls ${f}#build -> ${f}#apply`,
         `calls ${f}#build -> ${f}#identity`,
-        // `twice!(total)` is read as a call, but `macro_rules! twice` has no node of its own: no edge.
+        // `twice!(total)` is a call of the macro `twice!`.
+        `calls ${f}#build -> ${f}#twice!`,
         // wrong today: b10 (missing) a reference to double, passed as a value to apply: no call, so no edge.
         `calls ${f}#main -> ${f}#build`,
         `calls ${f}#main -> ${f}#outer`,
@@ -939,5 +940,25 @@ describe("call detection by language", () => {
     expect(at("python", "x = f(1)").constructed).toBe(true);
     expect(at("python", "x = f").constructed).toBe(false);
     expect(at("rust", "let x = f(1);").constructed).toBe(false);
+  });
+});
+
+describe("a macro definition and its call", () => {
+  const symbols = [
+    { name: "twice", kind: "function" as const, startLine: 1, endLine: 3 },
+    { name: "twice!", kind: "function" as const, startLine: 5, endLine: 9 },
+  ];
+
+  it("matches a definition with the macro suffix to the symbol named `<name>!`", () => {
+    const d = scipDescriptor("rust-analyzer cargo acme 0.1.0 twice!");
+    expect(d).toEqual({ name: "twice", suffix: "macro" });
+    expect(matchDefinition(symbols, 6, "twice", "macro")).toBe(symbols[1]);
+    expect(matchDefinition(symbols, 2, "twice")).toBe(symbols[0]);
+    expect(matchDefinition(symbols, 2, "twice", "macro")).toBeUndefined();
+  });
+
+  it("reads `name!` followed by an opener as a call", () => {
+    expect(useAt(["twice!(total)"], 0, 0, 5, "rust").called).toBe(true);
+    expect(useAt(["twice!{ total }"], 0, 0, 5, "rust").called).toBe(true);
   });
 });

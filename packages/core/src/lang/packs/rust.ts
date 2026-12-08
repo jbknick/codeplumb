@@ -26,6 +26,14 @@ export const rustPack = {
         body: "body",
         generics: "type_parameters",
       },
+      // `macro_rules! name` is a function named `name!`; it has no signature.
+      {
+        kind: "macro_definition",
+        name: "name",
+        parameters: "parameters",
+        result: "return_type",
+        nameSuffix: "!",
+      },
     ],
     // A method is a function in a trait or in an `impl` block; a trait also declares methods that have no body.
     method: [
@@ -58,6 +66,8 @@ export const rustPack = {
         { kind: "struct_item", as: "class", name: "name", body: "body" },
         { kind: "enum_item", as: "enum", name: "name", body: "body" },
         { kind: "trait_item", as: "interface", name: "name", body: "body" },
+        // `type A = B;` is a `type` symbol; it has no body, so no member is read from it.
+        { kind: "type_item", as: "type", name: "name", body: "body" },
       ],
       bodies: [],
       // A module written in place (`mod a { ... }`): its declarations are symbols named `a.<name>`.

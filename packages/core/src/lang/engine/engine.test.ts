@@ -26,6 +26,7 @@ const declaration = z.object({
   body: field.optional(),
   receiver: field.optional(),
   generics: field.optional(),
+  nameSuffix: field.optional(),
 });
 const specGroup = { declarations: strings, specs: strings, groups: strings };
 const from = z.enum(["start", "end"]);

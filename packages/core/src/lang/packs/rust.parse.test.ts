@@ -43,6 +43,7 @@ mod inline { pub fn inner() {} }
 #[cfg(test)]
 mod tests { fn check() {} }
 const LIMIT: u32 = 3;
+pub type Sizes = Vec<Circle<i32>>;
 macro_rules! shout { ($x:expr) => { $x }; }
 fn main() { fn nested() {} nested(); }
 `;
@@ -65,6 +66,8 @@ fn main() { fn nested() {} nested(); }
       "later",
       "inline.inner",
       "tests.check",
+      "Sizes",
+      "shout!",
       "main",
     ]);
   });
@@ -80,9 +83,18 @@ fn main() { fn nested() {} nested(); }
     expect(m.get("Circle.new")?.kind).toBe("method");
     expect(m.get("free")?.kind).toBe("function");
     expect(m.get("later")?.kind).toBe("function");
+    expect(m.get("Sizes")?.kind).toBe("type");
+    expect(m.get("shout!")?.kind).toBe("function");
   });
 
-  it("does not read modules themselves, items in a block, constants or macros as symbols", () => {
+  it("reads a type alias and a macro_rules! definition, the macro without a signature", () => {
+    const m = byName(src);
+    expect(m.get("Sizes")?.exported).toBe(true);
+    expect(m.get("shout!")?.signature).toBe("");
+    expect(m.has("shout")).toBe(false);
+  });
+
+  it("does not read modules themselves, items in a block or constants as symbols", () => {
     const names = [...byName(src).keys()];
     for (const n of ["inline", "inner", "tests", "check", "nested", "LIMIT", "shout"]) {
       expect(names).not.toContain(n);

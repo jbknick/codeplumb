@@ -24,6 +24,8 @@ export interface DeclarationRule {
   receiver?: string;
   /** Field holding the declaration's own type parameters (`<T> T pick()`), or, when the grammar has none, the kind of the child that does. */
   generics?: string;
+  /** Text appended to the declared name (`!` for a macro definition); a declaration with one has no signature. */
+  nameSuffix?: string;
 }
 
 /**

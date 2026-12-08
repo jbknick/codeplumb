@@ -249,7 +249,8 @@ function edgeKindOf(
     if (use.constructed) return "calls";
     return fileLevel ? undefined : "references_type";
   }
-  const isFunction = suffix === "method" || (suffix === "term" && FUNCTION_LIKE.has(target));
+  const isFunction =
+    suffix === "method" || ((suffix === "term" || suffix === "macro") && FUNCTION_LIKE.has(target));
   if (isFunction && (use.called || use.constructed)) return target === "hook" ? "uses_hook" : "calls";
   return undefined;
 }
@@ -475,11 +476,13 @@ const STATIC_INIT_NAMES: ReadonlySet<string> = new Set(["<clinit>", ".cctor"]);
  * symbols whose lines contain the line: (a) the innermost whose last name segment is `name`; for a constructor
  * (`<constructor>`, `<init>`, `.ctor`) (b) the innermost named `constructor` or spelled like its owner (`Foo.Foo`),
  * else the innermost class-like one; for a static initializer (`<clinit>`, `.cctor`) (c) the innermost class-like one;
- * for an accessor `<get>x` or `<set>x` (d) the innermost whose last segment is `x`.
+ * for an accessor `<get>x` or `<set>x` (d) the innermost whose last segment is `x`. A definition with the descriptor
+ * suffix `macro` (a Rust `macro_rules!`) is matched as the name `<name>!`, the name of its symbol.
  */
 export function matchDefinition<
   S extends { name: string; kind: SymbolKind; startLine: number; endLine: number },
->(symbols: readonly S[], line: number, name: string): S | undefined {
+>(symbols: readonly S[], line: number, descriptorName: string, suffix?: ScipSuffix): S | undefined {
+  const name = suffix === "macro" ? `${descriptorName}!` : descriptorName;
   const pick = (accept: (s: S) => boolean): S | undefined => innermost(symbols, line, accept);
   const exact = pick((s) => lastSegment(s.name) === name);
   if (exact) return exact;
@@ -594,8 +597,11 @@ export async function mapScipFiles(
     const line = o.line + 1;
     if ((o.roles & SYMBOL_ROLE_DEFINITION) !== 0) {
       if (o.line === o.endLine && o.startCharacter === o.endCharacter) return; // the file's own module symbol
-      const name = scipDescriptor(o.symbol)?.name;
-      const sym = name === undefined ? undefined : matchDefinition(file.symbols, line, name);
+      const descriptor = scipDescriptor(o.symbol);
+      const sym =
+        descriptor === undefined
+          ? undefined
+          : matchDefinition(file.symbols, line, descriptor.name, descriptor.suffix);
       if (sym) {
         if (!definitions.has(o.symbol))
           definitions.set(o.symbol, { id: sym.id, kind: sym.kind, member: false });

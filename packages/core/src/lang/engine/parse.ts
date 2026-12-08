@@ -118,8 +118,9 @@ function draftsOf(pack: LanguagePack, root: SyntaxNode): Draft[] {
       const bodied = bodiedRule(pack, kind);
       if (fn || method) {
         const rule = (fn ?? method) as DeclarationRule;
-        const name = d.field(rule.name)?.text();
-        if (!name) return;
+        const declared = d.field(rule.name)?.text();
+        if (!declared) return;
+        const name = `${declared}${rule.nameSuffix ?? ""}`;
         const body = rule.body ? d.field(rule.body) : null;
         if (fn) {
           out.push({
@@ -127,7 +128,7 @@ function draftsOf(pack: LanguagePack, root: SyntaxNode): Draft[] {
             kind: "function",
             exported: isExportedName(pack, name, d, container),
             node: d,
-            signature: signatureOf(pack, rule, d),
+            signature: rule.nameSuffix ? "" : signatureOf(pack, rule, d),
             body,
           });
           return;
