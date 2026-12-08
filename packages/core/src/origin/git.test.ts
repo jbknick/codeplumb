@@ -1,7 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
-import { assertFullHistory, OriginError, OriginGitError, runGit } from "./git.js";
+import {
+  assertFullHistory,
+  assertGitVersion,
+  checkGitVersion,
+  OriginError,
+  OriginGitError,
+  parseGitVersion,
+  runGit,
+} from "./git.js";
 import { buildHistory, type History } from "./testkit.js";
 
 const made: History[] = [];
@@ -38,6 +46,49 @@ describe("runGit", () => {
     const err = await runGit(h.dir, ["hash-object", "--stdin"], { timeoutMs: 1 }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(OriginGitError);
     expect((err as OriginGitError).code).toBe("git_timeout");
+  });
+});
+
+describe("runGit output limit", () => {
+  it("names the limit when the output is larger than the buffer", async () => {
+    const h = history([{ label: "a", message: "first", files: { "a.txt": "x".repeat(5000) } }]);
+    const err = await runGit(h.dir, ["cat-file", "-p", "HEAD:a.txt"], { maxBufferBytes: 1024 }).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(OriginError);
+    expect(err).not.toBeInstanceOf(OriginGitError);
+    expect(err).toMatchObject({ code: "git_output_too_large" });
+    expect((err as OriginError).message).toBe("git cat-file printed more than 1024 bytes");
+  });
+});
+
+describe("git version", () => {
+  it("reads major and minor from the usual spellings", () => {
+    expect(parseGitVersion("git version 2.43.0\n")).toEqual([2, 43]);
+    expect(parseGitVersion("git version 2.39.3 (Apple Git-146)")).toEqual([2, 39]);
+    expect(parseGitVersion("git version 2.47.1.windows.1")).toEqual([2, 47]);
+    expect(parseGitVersion("nothing")).toBeUndefined();
+    expect(parseGitVersion("a 2.3")).toBeUndefined();
+  });
+
+  it("reads a long run of digits in bounded time", () => {
+    const t0 = performance.now();
+    expect(parseGitVersion(`git version ${"1".repeat(200_000)}x`)).toBeUndefined();
+    expect(parseGitVersion(`${"1".repeat(200_000)}.`)).toBeUndefined();
+    expect(performance.now() - t0).toBeLessThan(200);
+  });
+
+  it("accepts 2.30 and newer and refuses older or unreadable output with git_too_old", () => {
+    expect(() => checkGitVersion("git version 2.30.0")).not.toThrow();
+    expect(() => checkGitVersion("git version 3.0.1")).not.toThrow();
+    for (const text of ["git version 2.29.9", "git version 1.9.5", "garbage"])
+      expect(() => checkGitVersion(text)).toThrow(expect.objectContaining({ code: "git_too_old" }));
+  });
+
+  it("passes on the installed git, once", async () => {
+    const h = history([{ label: "a", message: "first", files: { "a.txt": "x\n" } }]);
+    await expect(assertGitVersion(h.dir)).resolves.toBeUndefined();
+    expect(assertGitVersion(h.dir)).toBe(assertGitVersion(h.dir));
   });
 });
 

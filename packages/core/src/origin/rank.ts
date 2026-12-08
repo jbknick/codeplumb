@@ -97,19 +97,32 @@ export function rankCandidates(candidates: readonly Candidate[]): RankResult {
 const byteLength = (report: BugOriginReport): number =>
   new TextEncoder().encode(canonicalReportJson(report)).length;
 
+type Trim = (r: BugOriginReport) => BugOriginReport | null;
+
+/** One cut each, in the order they are tried: possible causes, target files, then targets. */
+const TRIMS: readonly Trim[] = [
+  (r) => (r.possible.length > 0 ? { ...r, possible: r.possible.slice(0, -1) } : null),
+  (r) => (r.target_files.length > 0 ? { ...r, target_files: r.target_files.slice(0, -1) } : null),
+  (r) => (r.targets.length > 0 ? { ...r, targets: r.targets.slice(0, -1) } : null),
+];
 /**
- * Drops possible causes from the end, one at a time, until the canonical JSON of the report is at most 32768 UTF-8
- * bytes, and sets `truncated` when it dropped any. A report that already fits is returned as it is. Likely causes are
- * never dropped. Throws for an invalid report, like `canonicalReportJson`.
+ * Cuts the report, one piece at a time, until its canonical JSON is at most 32768 UTF-8 bytes, and sets `truncated`
+ * when it cut anything. The cuts, in order: possible causes from the end; then `target_files` from the end; then
+ * `targets` from the end (`targets_total` keeps the full count). Likely causes are never cut: what is left (two
+ * candidates and the fixed fields) is bounded by the schema at about 8 KB, far below the cap, so the cap always holds. A report that already fits is
+ * returned as it is. Throws for an invalid report, like `canonicalReportJson`.
  */
 export function capReport(report: BugOriginReport): BugOriginReport {
   if (byteLength(report) <= MAX_REPORT_BYTES) return report;
-  const possible = [...report.possible];
-  let capped: BugOriginReport = report;
-  while (possible.length > 0) {
-    possible.pop();
-    capped = { ...report, possible: [...possible], truncated: true };
-    if (byteLength(capped) <= MAX_REPORT_BYTES) break;
+  let capped: BugOriginReport = { ...report, truncated: true };
+  while (byteLength(capped) > MAX_REPORT_BYTES) {
+    let next: BugOriginReport | null = null;
+    for (const trim of TRIMS) {
+      next = trim(capped);
+      if (next !== null) break;
+    }
+    if (next === null) throw new Error("report cannot be cut to the size cap");
+    capped = next;
   }
   return capped;
 }

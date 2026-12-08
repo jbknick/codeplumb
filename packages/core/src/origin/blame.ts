@@ -190,7 +190,8 @@ const NEIGHBORS = 3;
  * Counts, per earlier commit, the lines of the fix's old side it last wrote. The base is the one `fixedFiles` resolved,
  * carried in `set`. When the changed ranges give no blamed line (a fix that only adds lines),
  * the 3 nearest code lines above and below each insertion are blamed instead (`mode: "adjacent"`). A line whose
- * blame is uncommitted never counts; a boundary or root commit counts like any other.
+ * blame is uncommitted never counts; a boundary or root commit counts like any other. The caller runs
+ * `assertFullHistory(cwd)` first: on a shallow clone every line blames to the boundary commit.
  */
 export async function blameFix(cwd: string, set: FixedSet): Promise<BlameCounts> {
   const { base } = set;

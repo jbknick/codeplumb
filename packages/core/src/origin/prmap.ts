@@ -56,7 +56,8 @@ const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
  * Maps commits to the pull requests that brought them in, from the local history only. The number comes from the
  * commit's own subject (`... (#N)` or `Merge pull request #N ...`); failing that, from the first-parent commit that
  * brought the commit into `base`; failing that, the commit stands alone as `sha:<sha>`. Commits of the fix's own
- * pull request (`fixPr`) are dropped. Groups come back sorted by key.
+ * pull request (`fixPr`) are dropped. Groups come back sorted by key. The caller runs `assertFullHistory(cwd)` first:
+ * on a shallow clone the first-parent lookup would key commits by sha for lack of history.
  */
 export async function mapCommitsToChanges(
   cwd: string,
