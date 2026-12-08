@@ -93,3 +93,9 @@ Run with the real `claude` binary through `--run-lifecycle` on `lms-server`, `no
 Attempts per approved rule: n/a (no rule was approved). Run-to-run agreement: not measured (one run per repo; 3 runs were not started). `formbricks`, `golang-gin-realworld-example-app` and `react-tanstarter`: full lifecycle not measured (needs a model run by hand; the permission to start those model runs was denied in this session). Totals of the model runs: 15 work items and 211,198 tokens of the caps of 150 and 1,500,000.
 
 Verdict: the Bar (90% recall, 95% precision) is not met by the generated recipes on the repos measured; the lifecycle produced no approved rule on any of them.
+
+## Lifecycle trace on tuning repos
+
+pending: model run awaiting approval
+
+Not measured in this run: `pnpm eval:recipe-gen --role tuning --run-lifecycle --trace <file>` (two tuning repos, one run each, at most 20 items and 250,000 tokens per repo) calls a model and was not started. The orchestrator fills this section in after approval; no number is given here.
