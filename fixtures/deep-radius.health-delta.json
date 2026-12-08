@@ -1,0 +1,9 @@
+{
+  "dup_added": 0,
+  "dup_removed": 0,
+  "crossings_added": 0,
+  "radius_direct": 1,
+  "radius_potential": 3,
+  "radius_reachable": 615,
+  "areas": ["default:packages/core"]
+}

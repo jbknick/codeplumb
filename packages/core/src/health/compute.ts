@@ -57,6 +57,41 @@ function components(links: [string, string][]): Map<string, string[]> {
 }
 
 /**
+ * The duplicate groups of the index: the connected components, of two members or more, of the stored exact and near
+ * `similar_to` links between `knownFns` (dismissed pairs left out). Each group lists its member ids.
+ */
+export function duplicateGroups(store: Store, knownFns: ReadonlySet<string>): string[][] {
+  const dismissed = new Set(
+    (store.db.prepare("SELECT a, b FROM overlay.dismissals").all() as { a: string; b: string }[]).map(
+      (r) => `${r.a}\n${r.b}`,
+    ),
+  );
+  const links: [string, string][] = [];
+  for (const e of store.effectiveEdges({ kind: ["similar_to"] })) {
+    if (!DUP_TIERS.includes(e.evidence[0] ?? "")) continue;
+    const [lo, hi] = e.src < e.dst ? [e.src, e.dst] : [e.dst, e.src];
+    if (!knownFns.has(lo) || !knownFns.has(hi) || dismissed.has(`${lo}\n${hi}`)) continue;
+    links.push([lo, hi]);
+  }
+  return [...components(links).values()].filter((members) => members.length >= 2);
+}
+
+/**
+ * The ids of the function-like symbols outside excluded paths (tests, fixtures, generated code), of any repo of the
+ * index: the only ends a duplicate link can have.
+ */
+export function knownFunctionIds(store: Store): Set<string> {
+  const files = new Map(store.effectiveFiles().map((f) => [f.id, f]));
+  const out = new Set<string>();
+  for (const s of store.effectiveSymbols()) {
+    if (kindFamily(s.kind) === null) continue;
+    const f = files.get(s.fileId);
+    if (f && !isExcludedPath(f.path)) out.add(s.id);
+  }
+  return out;
+}
+
+/**
  * The health snapshot of `opts.repo` in the index: duplication, coupling and hubs for the repo, each of its
  * workspaces and each group of `groups`. Reads the store once and writes nothing; the same index gives the same
  * snapshot. Tests, fixtures and generated files never count (`isExcludedPath`).
@@ -155,20 +190,7 @@ export function computeHealth(
 
   // Duplication: connected components of the stored exact and near links between known functions (any repo of the
   // index), so a copy in another repo still makes a group; each scope then counts only its own members.
-  const dismissed = new Set(
-    (store.db.prepare("SELECT a, b FROM overlay.dismissals").all() as { a: string; b: string }[]).map(
-      (r) => `${r.a}\n${r.b}`,
-    ),
-  );
-  const links: [string, string][] = [];
-  for (const e of store.effectiveEdges({ kind: ["similar_to"] })) {
-    if (!DUP_TIERS.includes(e.evidence[0] ?? "")) continue;
-    const [lo, hi] = e.src < e.dst ? [e.src, e.dst] : [e.dst, e.src];
-    if (!knownFns.has(lo) || !knownFns.has(hi) || dismissed.has(`${lo}\n${hi}`)) continue;
-    links.push([lo, hi]);
-  }
-  for (const members of components(links).values()) {
-    if (members.length < 2) continue;
+  for (const members of duplicateGroups(store, knownFns)) {
     const inScope = new Map<Acc, number>();
     const bump = (acc: Acc | undefined): void => {
       if (acc) inScope.set(acc, (inScope.get(acc) ?? 0) + 1);
