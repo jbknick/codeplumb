@@ -17,7 +17,13 @@ import {
 const EVIDENCE_CAP = 20;
 
 /** The edge kinds that precise mode writes for a file the index covers; the inferred edges of these kinds are dropped. */
-export const SCIP_EDGE_KINDS: readonly EdgeKind[] = ["calls", "renders", "uses_hook", "references_type"];
+export const SCIP_EDGE_KINDS: readonly EdgeKind[] = [
+  "calls",
+  "renders",
+  "uses_hook",
+  "references_type",
+  "references",
+];
 
 /** What the mapping needs to know of a file of the repo. */
 export interface ScipSourceFile {
@@ -252,6 +258,8 @@ function edgeKindOf(
   const isFunction =
     suffix === "method" || ((suffix === "term" || suffix === "macro") && FUNCTION_LIKE.has(target));
   if (isFunction && (use.called || use.constructed)) return target === "hook" ? "uses_hook" : "calls";
+  // A function, method, component or hook that is passed along or read, not called (b10).
+  if (isFunction) return fileLevel ? undefined : "references";
   return undefined;
 }
 
