@@ -529,6 +529,90 @@ describe("links and addresses", () => {
     }
   });
 
+  // Regression: a scheme run that starts with a digit, plus, dot or hyphen, or holds the scheme after one
+  for (const [name, text] of [
+    ["a digit before https", "See 1https:/evil"],
+    ["a digit before javascript", "See 1javascript:alert(1)"],
+    ["a hyphen before javascript", "See -javascript:alert(1)"],
+    ["a dot before data", "See .data:text"],
+    ["a plus before mailto", "See +mailto:x"],
+    ["a dotted prefix", "See x.javascript:alert(1)"],
+    ["a hyphenated prefix", "See a-data:text"],
+    ["digits, dots and a hyphen before https", "See 1.2-https:/x"],
+  ] as const)
+    it(`link_or_address: ${name}`, async () => {
+      expect(await textCodes(text)).toEqual(["link_or_address"]);
+    });
+
+  it("allows a colon in a time, a ratio, a module name and a label", async () => {
+    for (const text of [
+      "At 10:30 it ran.",
+      "A ratio of 1:1.",
+      "Import node:fs and pkg:name.",
+      "Note:text and a-b:c.",
+      "x1:y2 and 1.2:3",
+      "A xjavascript:x and javascriptx:x and ndata:x.",
+    ])
+      expect(await textCodes(text), text).toEqual([]);
+  });
+
+  it("finds the same schemes as the unanchored scan did, except the new ones", async () => {
+    // The scan before the lookbehind: restart at every letter. It must agree on every case it handled.
+    const blocked = ["javascript", "data", "vbscript", "mailto", "file", "blob", "about", "tel", "sms"];
+    const old = (text: string) => {
+      for (const m of text.matchAll(/([A-Za-z][A-Za-z0-9+.-]*):(?=\S)/g))
+        if (
+          text[(m.index as number) + m[0].length] === "/" ||
+          blocked.includes((m[1] as string).toLowerCase())
+        )
+          return true;
+      return false;
+    };
+    const table = [
+      "Note:text",
+      "node:fs",
+      "pkg:name",
+      "10:30",
+      "1:1",
+      "See https://x",
+      "See https:/x",
+      "See HTTPS:/x",
+      "Run javascript:alert(1)",
+      "Run JavaScript:alert(1)",
+      "Open data:text/html",
+      "Open data:x",
+      "Write mailto:a",
+      "Open file:x",
+      "Open blob:x",
+      "Open about:blank",
+      "Call tel:1",
+      "Text sms:1",
+      "a b: c",
+      "Note: text",
+      "xjavascript:x",
+      "javascriptx:x",
+      "x.y:z",
+      "x.y:/z",
+      "a-b:c",
+      "1https:/evil",
+      "1javascript:alert(1)",
+      "-javascript:alert(1)",
+      ".data:text",
+      "+mailto:x",
+      "x.javascript:alert(1)",
+      "a-data:text",
+      "1.2-https:/x",
+      "end:",
+      "a:b:javascript:c",
+    ];
+    for (const text of table) {
+      const refused = (await textCodes(text)).includes("link_or_address");
+      // every refusal of the old scan stays a refusal; text is refused beyond it only for the whole-run cases listed
+      if (old(text)) expect(refused, text).toBe(true);
+      if (!refused) expect(old(text), text).toBe(false);
+    }
+  });
+
   it("allows a colon followed by a space, a path of the report, its base name and plain slashes", async () => {
     expect(await textCodes("Note: the parser.")).toEqual([]);
     expect(await textCodes("Edit src/range.ts: then rerun. Also range.ts, tokenize.ts.")).toEqual([]);

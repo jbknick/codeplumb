@@ -287,19 +287,42 @@ function trimEnd(s: string): string {
   return s.slice(0, end);
 }
 
+/**
+ * A whole run of scheme characters followed by `:` and a non-space. The lookbehind makes a match start only at the
+ * beginning of a run, so the scan is linear; `badScheme` then looks inside the run.
+ */
+const SCHEME_RUN = /(?<![A-Za-z0-9+.-])([A-Za-z0-9+.-]+):(?=\S)/g;
+const LONGEST_BLOCKED_SCHEME = Math.max(...BLOCKED_SCHEMES.map((x) => x.length));
+
+/**
+ * The refused scheme inside `run` (the text before a `:`), or `null`. A run with a letter that is followed by `/` is
+ * refused whole. Otherwise the scheme is the part from the first letter on, or the part after any `.`, `+` or `-` in the
+ * run (`1javascript`, `-javascript`, `x.javascript`, `a-data`), compared with `BLOCKED_SCHEMES` without case. Only a tail
+ * short enough to be a blocked scheme is compared, so the check costs one pass over the run.
+ */
+function badScheme(run: string, slashFollows: boolean): string | null {
+  const first = run.search(/[A-Za-z]/);
+  if (first < 0) return null;
+  if (slashFollows) return run.slice(first);
+  for (let i = first; i < run.length; i++) {
+    if (i !== first && !".+-".includes(run[i - 1] as string)) continue;
+    if (run.length - i > LONGEST_BLOCKED_SCHEME) continue;
+    const tail = run.slice(i);
+    if (BLOCKED_SCHEMES.includes(tail.toLowerCase())) return tail;
+  }
+  return null;
+}
+
 const IPV4 = /^[0-9]{1,3}(?:\.[0-9]{1,3}){3}$/;
 
 /** Why `text` holds a link or an address, or `null`. Runs on text that passed the character check. */
 function linkOrAddress(text: string, k: Known): string | null {
   if (text.includes("//")) return "// is not allowed";
   if (text.includes("](") || text.includes("][")) return "a markdown link or reference is not allowed";
-  // The lookbehind keeps the scan linear: a match can only start at the beginning of a run of scheme characters.
-  for (const m of text.matchAll(/(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]*):(?=\S)/g))
-    if (
-      text[(m.index as number) + m[0].length] === "/" ||
-      BLOCKED_SCHEMES.includes((m[1] as string).toLowerCase())
-    )
-      return `${m[0]} is a scheme that is not allowed`;
+  for (const m of text.matchAll(SCHEME_RUN)) {
+    const bad = badScheme(m[1] as string, text[(m.index as number) + m[0].length] === "/");
+    if (bad) return `${bad}: is a scheme that is not allowed`;
+  }
   if (/www\./i.test(text)) return "www. is not allowed";
   for (const raw of text.split(ADDRESS_SPLIT)) {
     const word = trimEnd(raw);
