@@ -16,14 +16,14 @@ Readability sign-off: pending maintainer.
 
 ### (a) Stop hook with a team cache (`evals/bench/stop-hook-team.ts --json`, 20 runs per invocation, 5 edited files, 200 open change sets)
 
-| Invocation | Load at start (1, 5, 15 min) | Median (ms) | p95 (ms) | Under 1,500 ms |
-| --- | --- | --- | --- | --- |
-| 1 (quietest) | 23.21, 30.30, 26.76 | 569 | 751 | yes |
-| 2 | 25.68, 30.29, 26.86 | 866 | 1,815 | no |
-| 3 | 27.16, 30.03, 26.92 | 1,334 | 1,567 | no |
-| earlier set, 1 | 18.83, 10.76, 6.57 | 277 | 355 | yes |
-| earlier set, 2 | 18.35, 11.07, 6.76 | 451 | 590 | yes |
-| earlier set, 3 | 21.52, 12.23, 7.27 | 324 | 459 | yes |
+| Invocation     | Load at start (1, 5, 15 min) | Median (ms) | p95 (ms) | Under 1,500 ms |
+| -------------- | ---------------------------- | ----------- | -------- | -------------- |
+| 1 (quietest)   | 23.21, 30.30, 26.76          | 569         | 751      | yes            |
+| 2              | 25.68, 30.29, 26.86          | 866         | 1,815    | no             |
+| 3              | 27.16, 30.03, 26.92          | 1,334       | 1,567    | no             |
+| earlier set, 1 | 18.83, 10.76, 6.57           | 277         | 355      | yes            |
+| earlier set, 2 | 18.35, 11.07, 6.76           | 451         | 590      | yes            |
+| earlier set, 3 | 21.52, 12.23, 7.27           | 324         | 459      | yes            |
 
 Verdict: not conclusive. The quietest set (load 18 to 22, earlier set) passes with p95 355 to 590 ms; at load 25 and above the same bench goes over the bar (p95 1,815 and 1,567 ms). The `--baseline` run (no team cache) was not made, so the cost of the team line is not separated from the load.
 
@@ -31,18 +31,18 @@ Verdict: not conclusive. The quietest set (load 18 to 22, earlier set) passes wi
 
 20 runs each. The PostToolUse row is per call (one call for the one-file turn, five calls for the five-file turn, so 100 calls). Run first with the hook's own 1,500 ms budget (`POST_TOOL_BUDGET_MS`) and then with it lifted (`CODEPLUMB_POST_TOOL_BUDGET_MS=60000`) to see what the work costs.
 
-| Run | Load at start (1 min) | Hook | Wall median / p95 (ms) | CPU median / p95 (ms) |
-| --- | --- | --- | --- | --- |
-| default budget, 1 file | 6.9 | PostToolUse | 3,075 / 5,553 | not measured |
-| default budget, 1 file | 6.9 | Stop | 3,323 / 6,551 | not measured |
-| default budget, 5 files | 86 | PostToolUse | 2,850 / 3,756 | not measured |
-| default budget, 5 files | 86 | Stop | 2,918 / 3,612 | not measured |
-| budget lifted, 1 file | 112 | PostToolUse | 7,975 / 32,516 | 6,240 / 6,650 |
-| budget lifted, 1 file | 112 | Stop | 737 / 2,308 | 510 / 570 |
-| budget lifted, 5 files | 146 | PostToolUse | 4,732 / 36,606 | 5,400 / 6,460 |
-| budget lifted, 5 files | 146 | Stop | 530 / 2,521 | 550 / 610 |
-| budget lifted, 1 file (probe, 2 runs) | 38 | PostToolUse | 5,154 / 6,212 | 5,800 / 6,180 |
-| budget lifted, 1 file (probe, 2 runs) | 38 | Stop | 381 / 465 | 480 / 510 |
+| Run                                   | Load at start (1 min) | Hook        | Wall median / p95 (ms) | CPU median / p95 (ms) |
+| ------------------------------------- | --------------------- | ----------- | ---------------------- | --------------------- |
+| default budget, 1 file                | 6.9                   | PostToolUse | 3,075 / 5,553          | not measured          |
+| default budget, 1 file                | 6.9                   | Stop        | 3,323 / 6,551          | not measured          |
+| default budget, 5 files               | 86                    | PostToolUse | 2,850 / 3,756          | not measured          |
+| default budget, 5 files               | 86                    | Stop        | 2,918 / 3,612          | not measured          |
+| budget lifted, 1 file                 | 112                   | PostToolUse | 7,975 / 32,516         | 6,240 / 6,650         |
+| budget lifted, 1 file                 | 112                   | Stop        | 737 / 2,308            | 510 / 570             |
+| budget lifted, 5 files                | 146                   | PostToolUse | 4,732 / 36,606         | 5,400 / 6,460         |
+| budget lifted, 5 files                | 146                   | Stop        | 530 / 2,521            | 550 / 610             |
+| budget lifted, 1 file (probe, 2 runs) | 38                    | PostToolUse | 5,154 / 6,212          | 5,800 / 6,180         |
+| budget lifted, 1 file (probe, 2 runs) | 38                    | Stop        | 381 / 465              | 480 / 510             |
 
 What the numbers say:
 
@@ -57,12 +57,12 @@ Verdict: PostToolUse p95 under 1,500 ms: not shown (the work is cut by its own 1
 
 `action/src/comment.test.ts` renders the comment for `fixtures/deep-radius.review.json` with two hubs and four duplicate groups and snapshots it to `action/src/__snapshots__/deep-radius-comment.md`.
 
-| Case | Characters | Lines | `<details>` blocks | Against 65,536 |
-| --- | --- | --- | --- | --- |
-| deep-radius, 2 hubs, 4 duplicate groups (the sample below) | 2,127 | 63 | 2 | 3% of the limit |
-| 30 changed symbols, 10 consumers each, 15 duplicate groups (caps reached) | 30,923 | 566 | 15 | 47% |
-| 60 changed symbols, 200 consumers each, 40 duplicate groups | 31,592 | 599 | 15 | 48% |
-| the same with 120-character names | 10,550 | 102 | 0 | 16% (sections left out, footer says so) |
+| Case                                                                      | Characters | Lines | `<details>` blocks | Against 65,536                          |
+| ------------------------------------------------------------------------- | ---------- | ----- | ------------------ | --------------------------------------- |
+| deep-radius, 2 hubs, 4 duplicate groups (the sample below)                | 2,127      | 63    | 2                  | 3% of the limit                         |
+| 30 changed symbols, 10 consumers each, 15 duplicate groups (caps reached) | 30,923     | 566   | 15                 | 47%                                     |
+| 60 changed symbols, 200 consumers each, 40 duplicate groups               | 31,592     | 599   | 15                 | 48%                                     |
+| the same with 120-character names                                         | 10,550     | 102   | 0                  | 16% (sections left out, footer says so) |
 
 Caps (`CAPS` in `action/src/comment.ts`): 15 duplicate groups with 6 members each, 30 changed rows, 10 crossings, 10 team pairs, 10 notes, 3 hubs, 15 consumer blocks of 10 direct and 10 potential lines each. The body is cut to `MAX_BODY` (60,000) by dropping the least important sections, so it stays under GitHub's limit in every case tried.
 
@@ -70,11 +70,12 @@ Collapsing: only the Consumers section collapses (`<details>`, one block per cha
 
 ### Rendered sample (deep-radius, two hubs, four duplicate groups)
 
-`````markdown
+```markdown
 <!-- codeplumb:pr-comment -->
 ## CodePlumb: what this pull request changes
 
 **Risk: low (12/100)** · 1 file · 1 symbol change (1 modified) · `main...feature`
+
 - `+2 1 direct callers`
 - `+10 changed function in a file no test imports`
 
@@ -93,9 +94,9 @@ Collapsing: only the Consumers section collapses (`<details>`, one block per cha
 
 ### Changed symbols (1)
 
-| Change | Symbol | Where | Direct | Potential |
-| --- | --- | --- | ---: | ---: |
-| modified | `base` | `packages/core/src/base.ts:1` | 1 | 3 |
+| Change   | Symbol | Where                         | Direct | Potential |
+| -------- | ------ | ----------------------------- | -----: | --------: |
+| modified | `base` | `packages/core/src/base.ts:1` |      1 |         3 |
 
 ### Consumers
 
@@ -134,6 +135,6 @@ Potentially affected (3):
 </details>
 
 <sub>CodePlumb · duplicate tiers: exact and near · no model calls · updated for feature</sub>
-`````
+```
 
 Readability sign-off: pending maintainer.
