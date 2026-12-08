@@ -47,10 +47,16 @@ describe("planCsharp", () => {
     ]);
   });
 
-  it("is a single shard for no solution and one project", () => {
-    const { shards } = plan({ "src/A/A.csproj": "", "src/A/X.cs": "" });
-    expect(shards).toHaveLength(1);
-    expect(shards[0]?.args[0]).toBe("index");
+  it("is a single path-named shard for no solution and one project outside the repo root", () => {
+    const { c, shards } = plan({ "src/A/A.csproj": "", "src/A/X.cs": "" });
+    expect(shards).toEqual([
+      {
+        id: "src-a-a",
+        cwd: c.root,
+        args: ["index", "src/A/A.csproj", "--output", c.out("src-a-a")],
+        files: 1,
+      },
+    ]);
   });
 
   it("is a single shard when no solution or project exists", () => {

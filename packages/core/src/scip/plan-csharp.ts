@@ -42,8 +42,9 @@ function listed(root: string, sln: string): string[] {
 
 /**
  * The shards of scip-dotnet (spec section 11): one per `.sln` or `.slnx` above an indexed `.cs` file, and one per
- * `.csproj` that no such solution lists. One solution at the repo root (or no solution and at most one project) keeps
- * the plain `index --output <out>`.
+ * `.csproj` that no such solution lists. One solution at the repo root, or no solution and no project, keeps the
+ * plain `index --output <out>`; so does a lone project at the repo root. A lone project elsewhere gets
+ * `index <path>.csproj --output <out>` with an id derived from its path.
  */
 export function planCsharp(c: PlanContext): Shard[] {
   const dirs = new Set<string>();
