@@ -21,6 +21,7 @@ import {
   type ScopeCount,
   scopeOf,
   scoreCoverage,
+  withAuditSection,
 } from "./eval-precise.js";
 
 const tsxLoader = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
@@ -360,5 +361,28 @@ describe("pnpm eval:precise", () => {
       encoding: "utf8",
     });
     expect(r.status).toBe(2);
+  });
+});
+
+describe("adding the human audit to a report", () => {
+  const section = "## Human audit\n\n### truth edges (typescript)\n\n1 checked\n";
+  it("keeps the existing report and adds the section once, however often it runs", () => {
+    const report = "# Precise proof\n\n## Results\n\nsome numbers\n";
+    const once = withAuditSection(report, section);
+    expect(once).toContain("# Precise proof");
+    expect(once).toContain("some numbers");
+    expect(once.match(/^## Human audit$/gm)).toHaveLength(1);
+    expect(withAuditSection(once, section)).toBe(once);
+  });
+  it("replaces an old section and keeps what follows it", () => {
+    const old = "# R\n\n## Human audit\n\nold\n\n## Notes\n\nkept\n";
+    const next = withAuditSection(old, section);
+    expect(next).not.toContain("old");
+    expect(next).toContain("1 checked");
+    expect(next).toContain("## Notes\n\nkept");
+    expect(next.match(/^## Human audit$/gm)).toHaveLength(1);
+  });
+  it("writes the section alone when there is no report yet", () => {
+    expect(withAuditSection("", section)).toBe(section);
   });
 });

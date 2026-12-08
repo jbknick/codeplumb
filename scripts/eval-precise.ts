@@ -1,6 +1,9 @@
 // pnpm eval:precise [--only <name>...] [--repos <file>] [--runs <n>] [--report <file>] [--json <file>]
 // `--drop-dangling-symlinks` deletes the dangling symlinks of the copy before `init` (scip-typescript 0.6.2 crashes on one
 // with `--infer-tsconfig`); such a repo is reported under the name `<name> (dangling symlinks removed)`.
+// `--audit <n> [--seed <int>]` also writes `<report>.audit.md` (needs `--report`): per repo, n truth edges and n graph edges
+// drawn with a seeded generator, to be checked by hand; `--audit-result <file>` reads the checked file back and adds the
+// error counts and 95% Wilson intervals to the report (with `--combine`, or alone).
 // pnpm eval:precise --combine <results.json>... [--report <file>]   (one report from the `--json` files of several runs)
 // The proof of precise mode (spec section 13): for each repo of evals/precise/repos.json, cloned at its SHA
 // (`pnpm eval:clone --repos evals/precise/repos.json`), `codeplumb init` runs in a fresh CLAUDE_PLUGIN_DATA with the
@@ -57,7 +60,15 @@ import {
 } from "../packages/core/src/scip/index.js";
 import { InputError, type Repo, readRepos, repoRoot, targetDir } from "./eval-lib.js";
 import { atLeast, type Dump, type Frac, frac, pct, show } from "./eval-packs-score.js";
-import { type EdgeScore, scoreEdges } from "./eval-precise-score.js";
+import {
+  type AuditSample,
+  buildAuditSample,
+  type EdgeScore,
+  formatAudit,
+  formatAuditResult,
+  parseAuditResult,
+  scoreEdges,
+} from "./eval-precise-score.js";
 
 export const preciseReposPath = join(repoRoot, "evals/precise/repos.json");
 
@@ -332,6 +343,8 @@ export interface RunResult {
   coverage: Coverage | null;
   /** The edge scores of the run; absent in result files made before the edge scorer was wired in. */
   edges?: EdgeScores | null;
+  /** The audit sample of the repo, drawn on the first run when `--audit` is given. */
+  audit?: AuditSample;
 }
 /** The four scores of the new bar, each a fraction. */
 export interface EdgeScores {
@@ -383,13 +396,24 @@ function parseArgs(argv: string[]) {
     json: undefined as string | undefined,
     combine: [] as string[],
     dropDanglingSymlinks: false,
+    audit: 0,
+    seed: 1,
+    auditResult: undefined as string | undefined,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--repos") out.repos = argv[++i];
     else if (a === "--report") out.report = argv[++i];
     else if (a === "--json") out.json = argv[++i];
-    else if (a === "--drop-dangling-symlinks") out.dropDanglingSymlinks = true;
+    else if (a === "--audit-result") out.auditResult = argv[++i];
+    else if (a === "--audit") {
+      out.audit = Number(argv[++i]);
+      if (!Number.isInteger(out.audit) || out.audit < 1)
+        throw new InputError("--audit needs a positive integer");
+    } else if (a === "--seed") {
+      out.seed = Number(argv[++i]);
+      if (!Number.isInteger(out.seed)) throw new InputError("--seed needs an integer");
+    } else if (a === "--drop-dangling-symlinks") out.dropDanglingSymlinks = true;
     else if (a === "--combine") {
       while (argv[i + 1] && !argv[i + 1]?.startsWith("--")) out.combine.push(argv[++i] as string);
     } else if (a === "--runs") {
@@ -402,6 +426,9 @@ function parseArgs(argv: string[]) {
   }
   return out;
 }
+
+/** `<report>.audit.md`: a report named `x.md` gets `x.audit.md`. */
+export const auditPath = (report: string): string => resolve(report).replace(/(\.md)?$/, ".audit.md");
 
 const workDir = () =>
   resolve(process.env.CODEPLUMB_PRECISE_WORK_DIR || join(tmpdir(), "codeplumb-precise-work"));
@@ -509,6 +536,7 @@ async function runOnce(
   clone: string,
   run: number,
   dropLinks: boolean,
+  audit?: { n: number; seed: number },
 ): Promise<RunResult> {
   mkdirSync(workDir(), { recursive: true });
   const copy = join(workDir(), `${r.name}-run${run}`);
@@ -585,8 +613,28 @@ async function runOnce(
       },
     };
     const coverage = await scoreCoverage(graph, documentsOf(scipFile), lang, sources);
-    const score = await scoreEdges(graph, documentsOf(scipFile), lang, (path) => sources.read(path)?.text);
-    return { ...base, coverage, edges: edgeScoresOf(score, coverage, base.scip?.stale ?? 0) };
+    const sample = audit !== undefined && run === 1;
+    const score = await scoreEdges(
+      graph,
+      documentsOf(scipFile),
+      lang,
+      (path) => sources.read(path)?.text,
+      sample,
+    );
+    const result = { ...base, coverage, edges: edgeScoresOf(score, coverage, base.scip?.stale ?? 0) };
+    if (sample && score.sites)
+      return {
+        ...result,
+        audit: buildAuditSample(
+          r.name,
+          lang,
+          score.sites,
+          audit.n,
+          audit.seed,
+          (path) => sources.read(path)?.text,
+        ),
+      };
+    return result;
   } finally {
     rmSync(data, { recursive: true, force: true });
     rmSync(copy, { recursive: true, force: true });
@@ -728,7 +776,12 @@ export interface Environment {
   date: string;
 }
 
-export function formatReport(results: RepoResult[], env: Environment, runs: number): string {
+export function formatReport(
+  results: RepoResult[],
+  env: Environment,
+  runs: number,
+  auditResult = "",
+): string {
   const out: string[] = [];
   out.push("# Precise proof", "");
   out.push(
@@ -833,6 +886,7 @@ export function formatReport(results: RepoResult[], env: Environment, runs: numb
     }
     out.push("");
   }
+  if (auditResult) out.push(auditResult);
   return `${out.join("\n").trimEnd()}\n`;
 }
 
@@ -854,16 +908,47 @@ const environment = (): Environment => ({
   date: new Date().toLocaleDateString("sv"),
 });
 
+/** Adds the "Human audit" section to a report, or replaces the one it has; the rest of the report stays as it is. */
+export function withAuditSection(report: string, section: string): string {
+  const lines = report.split("\n");
+  const start = lines.findIndex((l) => /^## Human audit\s*$/.test(l));
+  if (start < 0) return `${report.trimEnd()}${report.trim() ? "\n\n" : ""}${section.trimEnd()}\n`;
+  let end = lines.findIndex((l, i) => i > start && /^## /.test(l));
+  if (end < 0) end = lines.length;
+  const before = lines.slice(0, start).join("\n").trimEnd();
+  const after = lines.slice(end).join("\n").trim();
+  return `${before}${before ? "\n\n" : ""}${section.trimEnd()}\n${after ? `\n${after}\n` : ""}`;
+}
+
 async function main(): Promise<number> {
   try {
     const args = parseArgs(process.argv.slice(2));
+    const auditSection = args.auditResult
+      ? formatAuditResult(parseAuditResult(readFileSync(resolve(args.auditResult), "utf8")))
+      : "";
+    if (args.auditResult && args.combine.length === 0) {
+      if (args.report) {
+        const file = resolve(args.report);
+        const existing = existsSync(file) ? readFileSync(file, "utf8") : "";
+        writeFileSync(file, withAuditSection(existing, auditSection));
+      } else process.stdout.write(auditSection);
+      return 0;
+    }
+    if (args.audit > 0 && !args.report) throw new InputError("--audit needs --report");
+    if (args.audit > 0 && args.combine.length > 0)
+      throw new InputError("--audit does not work with --combine");
     if (args.combine.length > 0) {
       const results = args.combine.flatMap(
         (f) => JSON.parse(readFileSync(resolve(f), "utf8")) as RepoResult[],
       );
       const order = (r: RepoResult) => INDEXER_LANGS.indexOf(r.lang) * 1000;
       results.sort((a, b) => order(a) - order(b) || (a.name < b.name ? -1 : 1));
-      const text = formatReport(results, environment(), Math.max(...results.map((r) => r.runs.length)));
+      const text = formatReport(
+        results,
+        environment(),
+        Math.max(...results.map((r) => r.runs.length)),
+        auditSection,
+      );
       if (args.report) writeFileSync(resolve(args.report), text);
       else process.stdout.write(text);
       return 0;
@@ -881,7 +966,14 @@ async function main(): Promise<number> {
       const runs: RunResult[] = [];
       for (let i = 1; i <= args.runs; i++) {
         process.stderr.write(`${r.name}: run ${i} of ${args.runs}\n`);
-        const x = await runOnce(r, lang, clone, i, args.dropDanglingSymlinks);
+        const x = await runOnce(
+          r,
+          lang,
+          clone,
+          i,
+          args.dropDanglingSymlinks,
+          args.audit > 0 ? { n: args.audit, seed: args.seed } : undefined,
+        );
         runs.push(x);
         // No index of the language: another run would fail the same way.
         if (x.coverage === null) break;
@@ -893,9 +985,13 @@ async function main(): Promise<number> {
         runs,
       });
     }
-    const text = formatReport(results, env, args.runs);
+    const text = formatReport(results, env, args.runs, auditSection);
     if (args.report) writeFileSync(resolve(args.report), text);
     else process.stdout.write(text);
+    if (args.audit > 0 && args.report) {
+      const samples = results.flatMap((x) => x.runs.flatMap((y) => (y.audit ? [y.audit] : [])));
+      writeFileSync(auditPath(args.report), formatAudit(samples));
+    }
     if (args.json) writeFileSync(resolve(args.json), `${JSON.stringify(results, null, 2)}\n`);
     return 0;
   } catch (err) {
