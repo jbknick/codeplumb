@@ -219,7 +219,9 @@ export function useAt(
   } else {
     called = openers.includes(tail[0] as string);
   }
-  if (rules.decorator && /^\s*@(?:[\w$]+\.)*$/.test(before)) called = true;
+  // Only the last name of the decorator expression is applied: `@size.setter` does not call `size`.
+  if (rules.decorator && /^\s*@(?:[\w$]+\.)*$/.test(before) && (after === "" || after.startsWith("(")))
+    called = true;
   const newBefore = rules.newKeyword === true && /(?:^|[^\w$])new\s+$/.test(before);
   return {
     tag: /<\/?$/.test(before),

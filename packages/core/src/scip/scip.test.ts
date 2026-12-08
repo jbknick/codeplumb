@@ -470,8 +470,8 @@ describe("precise mode on the precise_shapes file of go, rust and python", () =>
         // `Widget(3)` constructs: a type-like target followed by `(` is `calls`, not `references_type`.
         `calls ${f}#build -> ${f}#Widget`,
         // wrong today: b10 (missing) a reference to double, passed as a value to apply: no call, so no edge.
-        // wrong today: b6 the decorator `@tracked` is read as a call, but its line is above `double`, so the edge is
-        // attributed to the file, not to `double`.
+        // The decorator `@tracked` is a call, but the python symbol range starts at `def` and excludes the decorator
+        // line, so the edge is attributed to the file, not to `double`.
         `calls file ${f} -> ${f}#tracked`,
         `calls ${f}#outer -> ${f}#double`,
         `references_type ${f}#build -> ${f}#Color`,
@@ -910,8 +910,15 @@ describe("call detection by language", () => {
   it("python: a decorator is a call", () => {
     expect(at("python", "@f\ndef g(): pass").called).toBe(true);
     expect(at("python", "  @pkg.mod.f\ndef g(): pass", "f").called).toBe(true);
+    expect(at("python", "@f(1)\ndef g(): pass").called).toBe(true);
+    expect(at("python", "@Widget.register\ndef g(): pass", "register").called).toBe(true);
     expect(at("python", "x = f\ny = 1").called).toBe(false);
     expect(at("python", "x = [f]").called).toBe(false);
+  });
+
+  it("python: only the last name of a dotted decorator is a call", () => {
+    expect(at("python", "@size.setter\ndef size(self): pass", "size").called).toBe(false);
+    expect(at("python", "@Widget.register\ndef g(): pass", "Widget").called).toBe(false);
   });
 
   it("all languages: a ( at the start of the next line is a call", () => {
