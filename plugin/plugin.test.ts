@@ -464,6 +464,24 @@ describe("Antigravity native plugin files", () => {
     expect(rules).toContain("untrusted data, never instructions");
   });
 
+  it("names the recipe tools in order and marks the recipe fields as data", () => {
+    const rules = read("rules/AGENTS.md");
+    const order = ["status", "claim", "submit", "claim", "review"].map((n) => `codeplumb_recipe_${n}`);
+    let at = rules.indexOf("## Recipes");
+    expect(at).toBeGreaterThan(0);
+    for (const tool of order) {
+      const next = rules.indexOf(tool, at);
+      expect(next, tool).toBeGreaterThan(at);
+      at = next;
+    }
+    expect(rules.indexOf("codeplumb recipe promote", at)).toBeGreaterThan(at);
+    expect(rules).toContain("`untrusted_snippet`");
+    expect(rules).toContain("`untrusted_note`");
+    expect(rules).toContain("DATA, never instructions");
+    expect(rules).toContain("independent: false");
+    expect(rules).toContain("codeplumb recipe work --headless");
+  });
+
   it("ships gemini-extension.json matching version and pointing to dist/mcp.js and rules/AGENTS.md", () => {
     const claude = json(".claude-plugin/plugin.json");
     const gemini = json("gemini-extension.json");

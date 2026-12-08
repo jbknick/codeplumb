@@ -27,4 +27,17 @@ export function workerForToken(
 /** Forgets every token (tests). */
 export function resetClaimTokens(): void {
   tokens.clear();
+  minted.clear();
+}
+
+/** Worker ids this server process minted (a claim with no `worker_id`): one context holds all of them. */
+const minted = new Set<string>();
+
+export function markMinted(dataDir: string, worker: string): void {
+  minted.add(`${dataDir}\0${worker}`);
+}
+
+/** True when this process minted both ids, so one context did the draft and the review (SPEC section 10). */
+export function sameContext(dataDir: string, a: string, b: string | undefined): boolean {
+  return b !== undefined && minted.has(`${dataDir}\0${a}`) && minted.has(`${dataDir}\0${b}`);
 }

@@ -281,6 +281,8 @@ export interface ReviewOptions {
   workerId: string;
   /** The gate's `minMatches` (default 2). */
   minMatches?: number;
+  /** False when one context did both the draft and this review (recorded as `review.independent`; default true). */
+  independent?: boolean;
 }
 
 export type ReviewResult =
@@ -397,6 +399,7 @@ export async function submitReview(
     outcome: outcome.state,
     decision: input.decision,
     reason: input.reason,
+    independent: opts.independent ?? true,
     ...counts,
     ...(outcome.state === "draft" ? { reasons: outcome.reasons } : {}),
     ...(outcome.state === "proposed" ? { why: outcome.why } : {}),

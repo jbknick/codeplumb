@@ -83,6 +83,14 @@ test("defaults match spec section 5", () => {
           "effort": "low",
           "model": "sonnet",
         },
+        "recipe.draft": {
+          "effort": "medium",
+          "model": "sonnet",
+        },
+        "recipe.review": {
+          "effort": "medium",
+          "model": "sonnet",
+        },
       },
       "workspaces": {
         "overrides": {},

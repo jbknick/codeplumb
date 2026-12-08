@@ -1076,6 +1076,30 @@ describe("codeplumb backlog", () => {
   });
 });
 
+describe("codeplumb recipe work --headless", () => {
+  it("prints no worker and leaves the queue alone when claude is not signed in; refuses without --headless", async () => {
+    const fx = await fixture("recipe-probes");
+    expect(run(fx.dir, ["init", "--estimate"]).code).toBe(0);
+    const bin = mkdtempSync(join(tmpdir(), "codeplumb-cli-fake-claude-"));
+    try {
+      const claude = join(bin, "claude");
+      writeFileSync(claude, "#!/bin/sh\necho '{\"loggedIn\":false}'\n", { mode: 0o755 });
+      expect(run(fx.dir, ["config", "set", "worker.binary", claude]).code).toBe(0);
+      const before = JSON.parse(run(fx.dir, ["recipe", "status", "--json"]).out).work;
+      expect(before.pending).toBeGreaterThan(0);
+      const r = run(fx.dir, ["recipe", "work", "--headless"]);
+      expect(r.code).toBe(0);
+      expect(r.out).toBe("no worker\n");
+      expect(JSON.parse(run(fx.dir, ["recipe", "status", "--json"]).out).work).toEqual(before);
+      expect(run(fx.dir, ["recipe", "work"]).code).toBe(1);
+      expect(run(fx.dir, ["recipe", "work", "--headless", "--role", "boss"]).code).toBe(1);
+      expect(run(fx.dir, ["recipe", "work", "--headless", "--limit", "0"]).code).toBe(1);
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("codeplumb recipe check and the recipe on index", () => {
   const commit = (fx: MaterializedFixture, msg: string) => {
     fx.git(["add", "-A", "-f"]);
