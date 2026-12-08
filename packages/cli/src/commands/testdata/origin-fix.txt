@@ -1,0 +1,15 @@
+Bug origin for PR #4 (fd73bc1..0f046bb)
+Fixed 1 function in 1 file; blame covers 1 of 1 changed line.
+
+Likely causes (leads to check, not verdicts)
+  1. #2 Skip empty words when joining
+     last wrote 100% of the fixed lines; edited the fixed function slugify
+     merged 2026-01-03, 2 days before the fix
+  2. #1 Initial project
+     edited the fixed function slugify
+     merged 2026-01-02, 3 days before the fix
+
+Possible causes
+  3. #3 Underscore for runs   edited code strip depends on (3 steps away)
+
+Potentially affected by this fix: 0 direct consumers, 0 more within three steps (context, not causes).

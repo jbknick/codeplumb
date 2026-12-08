@@ -32,6 +32,7 @@ export * from "./indexer.js";
 export * from "./lang/index.js";
 export { buildOriginReport, type OriginDeps, type OriginInput } from "./origin/gather.js";
 export { OriginError, type OriginErrorCode, OriginGitError } from "./origin/git.js";
+export { plainText, renderOriginJson, renderOriginText } from "./origin/render.js";
 export * from "./overlay/index.js";
 export * from "./overview/index.js";
 export * from "./parse/index.js";

@@ -18,6 +18,7 @@ CodePlumb is in early development.
 
 - [Similar code & refactoring](#similar-code--refactoring)
 - [Multi-generation blast radius](#multi-generation-blast-radius)
+- [Where did this bug come from?](#where-did-this-bug-come-from)
 - [Architecture adherence](#architecture-adherence)
 - [Installation](#installation)
 - [Agent skills & MCP](#agent-skills--mcp)
@@ -59,6 +60,29 @@ A change to a helper or schema usually reaches past its direct callers. `codeplu
 When your stack uses a [recipe](docs/SPEC.md) (built-in support for TanStack Router, oRPC, Hono, and Drizzle, or custom recipes for other stacks; [examples for Express and Prisma, TanStack Start and Drizzle, Next.js and Prisma, and Gin and GORM](docs/recipes/) with their [measured results](docs/milestones/M9.md)), CodePlumb also traces vertical slices across monorepos or linked repos: **page -> client hook -> API endpoint -> service -> database table**.
 
 ![Feature path tracing a page through client hooks, endpoints, services, and database tables](docs/readme/feature-path.png)
+
+## Where did this bug come from?
+
+After you fix a bug, `codeplumb origin` lists the earlier changes that most likely put it there. It reads git history and the index on your machine: no model, no network, and the same bytes on every run. Give it a pull request (`--pr <n>`, found in your clone's history), a range (`<base>...<head>`) or your uncommitted work (`--working`); `--json` prints the full report. It needs the full history (not a shallow clone) and git 2.30 or newer. The result is a list of leads to check, not verdicts. This is the output for a real fix in this repository:
+
+```
+$ codeplumb origin --pr 111
+Bug origin for PR #111 (bd102b3..5ff8768)
+Fixed 1 function in 1 file; blame covers 21 of 21 changed lines.
+
+Likely causes (leads to check, not verdicts)
+  1. #36 Precise mode is on by default: CodePlumb runs the SCIP indexers
+     last wrote 91% of the fixed lines; edited the fixed function runIndexers
+     merged 2026-12-07, on the day of the fix
+  2. #45 Measure precise-mode coverage per language and retire the packs bars
+     last wrote 5% of the fixed lines; edited the fixed function runIndexers
+     merged 2026-12-08, on the day of the fix
+
+Possible causes
+  3. #110 Add the recipe lock: schema, canonical hashing, loading, rule states, seriali...   last wrote 5% of the fixed lines
+
+Potentially affected by this fix: 6 direct consumers, 296 more within three steps (context, not causes).
+```
 
 ## Architecture adherence
 
@@ -293,6 +317,7 @@ Run `npx -y codeplumb <command>`, or `npm install -g codeplumb` once and then `c
 | `duplicates`                    | Rank exact and near-duplicate groups with keep picks                   |
 | `health`                        | Print duplication, coupling and hub numbers per repo and area          |
 | `review <base>...<head>`        | Show what a branch changed and its multi-hop blast radius              |
+| `origin --pr <n>`               | List the likely and possible earlier changes behind a bug fix          |
 | `trace <target>`                | Follow a page to its endpoints and tables, or the reverse              |
 | `embed`                         | Compute local embeddings for finding rewritten copies                  |
 | `search <q>`                    | Search by name or meaning                                              |

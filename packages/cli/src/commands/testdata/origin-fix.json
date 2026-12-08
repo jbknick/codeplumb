@@ -1,0 +1,100 @@
+{
+  "v": 1,
+  "fix": {
+    "kind": "pr",
+    "pr": 4,
+    "base": "fd73bc11d97673d33adb8b92d50d02b0b6aae969",
+    "head": "0f046bb9593916b6bf32c66b662ad1cf3c7a2580",
+    "date": "2026-01-05T00:00:00Z",
+    "untrusted_title": "Fix slugify keeping empty words out"
+  },
+  "targets": [
+    {
+      "id": "sym:REPO:src/slug.ts#slugify",
+      "name": "slugify",
+      "path": "src/slug.ts",
+      "line": 2
+    }
+  ],
+  "targets_total": 1,
+  "target_files": [],
+  "blame": {
+    "mode": "changed",
+    "fixed_lines": 1,
+    "blamed_lines": 1
+  },
+  "likely": [
+    {
+      "key": "pr:2",
+      "pr": 2,
+      "sha": "a9c23baa81623ca853fcc2607836018aa7334848",
+      "untrusted_title": "Skip empty words when joining",
+      "merged_at": "2026-01-03T00:00:00Z",
+      "age_days": 2,
+      "blame": {
+        "lines": 1,
+        "share": 1,
+        "adjacent_lines": 0
+      },
+      "match": "changed",
+      "hop": 0,
+      "via": [
+        {
+          "name": "slugify",
+          "path": "src/slug.ts"
+        }
+      ]
+    },
+    {
+      "key": "pr:1",
+      "pr": 1,
+      "sha": "695420c1835cb47b0b8719f99052f4f338a9c98a",
+      "untrusted_title": "Initial project",
+      "merged_at": "2026-01-02T00:00:00Z",
+      "age_days": 3,
+      "blame": null,
+      "match": "changed",
+      "hop": 0,
+      "via": [
+        {
+          "name": "slugify",
+          "path": "src/slug.ts"
+        }
+      ]
+    }
+  ],
+  "possible": [
+    {
+      "key": "pr:3",
+      "pr": 3,
+      "sha": "fd73bc11d97673d33adb8b92d50d02b0b6aae969",
+      "untrusted_title": "Underscore for runs",
+      "merged_at": "2026-01-04T00:00:00Z",
+      "age_days": 1,
+      "blame": null,
+      "match": "potential",
+      "hop": 3,
+      "via": [
+        {
+          "name": "strip",
+          "path": "src/strip.ts"
+        }
+      ]
+    }
+  ],
+  "candidates_total": 3,
+  "truncated": false,
+  "no_likely_reason": null,
+  "context": {
+    "direct": 0,
+    "potential": 0
+  },
+  "limits": {
+    "history_skipped": 0
+  },
+  "computed": {
+    "cli_version": "VERSION",
+    "graph": "deterministic",
+    "order": "blame-history-v1"
+  }
+}
