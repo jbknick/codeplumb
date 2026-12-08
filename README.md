@@ -63,7 +63,7 @@ When your stack uses a [recipe](docs/SPEC.md) (built-in support for TanStack Rou
 
 ## Where did this bug come from?
 
-After you fix a bug, `codeplumb origin` lists the earlier changes that most likely put it there. It reads git history and the index on your machine: no model, no network, and the same bytes on every run. Give it a pull request (`--pr <n>`, found in your clone's history), a range (`<base>...<head>`) or your uncommitted work (`--working`); `--json` prints the full report. It needs the full history (not a shallow clone) and git 2.30 or newer. The result is a list of leads to check, not verdicts. This is the output for a real fix in this repository:
+After you fix a bug, `codeplumb origin` lists the earlier changes worth checking first, ranked by how much of the fixed code each last wrote and how close it is to that code. It reads git history and the index on your machine: no model, no network, and the same bytes on every run. Give it a pull request (`--pr <n>`, found in your clone's history), a range (`<base>...<head>`) or your uncommitted work (`--working`); `--json` prints the full report. It needs the full history (not a shallow clone) and git 2.30 or newer. The result is a list of leads to check, not verdicts. It cannot see a cause outside the fixed lines and the three-step dependency closure of the fixed functions, it lists bare commits instead of pull requests where the history has no pull request numbers in its subjects (rebase merges), and a fix that only touches tests or generated files has no code to trace. This is the output for a real fix in this repository:
 
 ```
 $ codeplumb origin --pr 111
@@ -73,10 +73,10 @@ Fixed 1 function in 1 file; blame covers 21 of 21 changed lines.
 Likely causes (leads to check, not verdicts)
   1. #36 Precise mode is on by default: CodePlumb runs the SCIP indexers
      last wrote 91% of the fixed lines; edited the fixed function runIndexers
-     merged 2026-12-07, on the day of the fix
+     merged 2026-12-07, 1 day before the fix
   2. #45 Measure precise-mode coverage per language and retire the packs bars
      last wrote 5% of the fixed lines; edited the fixed function runIndexers
-     merged 2026-12-08, on the day of the fix
+     merged 2026-12-08, the same day as the fix
 
 Possible causes
   3. #110 Add the recipe lock: schema, canonical hashing, loading, rule states, seriali...   last wrote 5% of the fixed lines

@@ -119,6 +119,33 @@ describe("renderOriginText", () => {
     `);
   });
 
+  it("counts days between UTC dates, so a change merged the evening before is one day before", () => {
+    const r = withLists(
+      [
+        cand({ merged_at: "2026-11-19T23:59:59Z", age_days: 0, match: "changed", hop: 0 }),
+        cand({ merged_at: "2026-11-20T00:00:01Z", age_days: 0, match: "changed", hop: 0 }),
+      ],
+      [],
+    );
+    const text = renderOriginText(r, { all: false });
+    expect(text).toContain("merged 2026-11-19, 1 day before the fix");
+    expect(text).toContain("merged 2026-11-20, the same day as the fix");
+  });
+
+  it("says a fix with no code in it changed only tests or generated files", () => {
+    const none = withLists([], [], {
+      targets: [],
+      targets_total: 0,
+      target_files: [],
+      blame: { mode: "none", fixed_lines: 0, blamed_lines: 0 },
+    });
+    expect(renderOriginText(none, { all: false })).toContain(
+      "No likely cause found.\nThe fix changed only tests or generated files, so there is no code to trace.\n",
+    );
+    const code = withLists([], [], { blame: { mode: "none", fixed_lines: 2, blamed_lines: 0 } });
+    expect(renderOriginText(code, { all: false })).toContain("No earlier change touched the fixed code.\n");
+  });
+
   it("prints a commit when there is no pull request number", () => {
     const sha = "ab".repeat(20);
     const c = cand({ key: `sha:${sha}`, pr: null, sha, match: "direct", hop: 1 });
@@ -141,13 +168,13 @@ describe("renderOriginText", () => {
       Fixed 1 function in 1 file; the fix only adds code, so blame covers 6 lines around it.
 
       Likely causes (leads to check, not verdicts)
-        1. #218 Change number 18
+        1. #220 Change number 20
            last wrote 50% of the lines around the fix; edited code slugify calls (1 step away)
-           merged 2026-10-02, 12 days before the fix
+           merged 2026-10-02, 49 days before the fix
 
       Possible causes
-        2. #219 Change number 19   edited the fixed function slugify
-        3. #220 Change number 20   last wrote <1% of the lines around the fix; edited a file the fix changed
+        2. #221 Change number 21   edited the fixed function slugify
+        3. #222 Change number 22   last wrote <1% of the lines around the fix; edited a file the fix changed
       "
     `);
   });
@@ -159,7 +186,7 @@ describe("renderOriginText", () => {
     });
     const text = renderOriginText(r, { all: false });
     expect(text).toContain(
-      "Note: history was skipped for 3 functions (time limit); the list may be incomplete.\n",
+      "Note: 3 history lookups were skipped (time limit or a git error); the list may be incomplete.\n",
     );
     expect(text).toContain(
       "Note: more candidates or evidence exist than are shown (the report is capped).\n",

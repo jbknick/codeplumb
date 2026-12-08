@@ -282,6 +282,64 @@ describe("codeplumb origin", () => {
   });
 });
 
+describe("codeplumb origin: more cases", () => {
+  it("a fix that changed only tests says there is no code to trace", () => {
+    const s = steps();
+    s[s.length - 1] = {
+      label: "fix",
+      message: "Test slugify (#4)",
+      files: { "src/slug.test.ts": "export const t = 1;\n" },
+    };
+    const { h, data } = project(s);
+    const r = run(h.dir, data, ["origin", "--pr", "4"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(
+      "No likely cause found.\nThe fix changed only tests or generated files, so there is no code to trace.\n",
+    );
+  });
+
+  it("with several commits that carry the number it picks the newest on HEAD's first-parent line and says so", () => {
+    const backport: Step = {
+      label: "backport",
+      message: "Backport of the slug change (#4)",
+      files: { "src/other.ts": "export const o = 1;\n" },
+    };
+    const { h, data } = project(steps([backport]));
+    const r = run(h.dir, data, ["origin", "--pr", "4", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.err).toBe(
+      `codeplumb: 2 commits carry #4; using ${h.shas.fix?.slice(0, 7)} (the newest on the first-parent line of HEAD); pass --base and --head to pick another\n`,
+    );
+    expect(JSON.parse(r.out).fix.head).toBe(h.shas.fix);
+  });
+
+  it("finds the merge when the git config asks for signatures in logs", () => {
+    const { h, data } = project();
+    const plain = run(h.dir, data, ["origin", "--pr", "4"]).out;
+    h.git(["config", "log.showSignature", "true"]);
+    const r = run(h.dir, data, ["origin", "--pr", "4"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toBe(plain);
+  });
+
+  it("says on stderr that it is indexing when there is no index, and keeps stdout clean", () => {
+    const h = buildHistory(steps());
+    histories.push(h);
+    const r = run(h.dir, freshData(), ["origin", "--pr", "4", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.err).toContain("codeplumb: indexing the repository...\n");
+    expect(BugOriginReportSchema.safeParse(JSON.parse(r.out)).success).toBe(true);
+  });
+
+  it("prints an unknown option as plain text", () => {
+    const { h, data } = project();
+    const r = run(h.dir, data, ["origin", "--working", "--bad\u001b[31m\u202e"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("unknown option '--bad");
+    expect(r.err.includes("\u001b") || r.err.includes("\u202e")).toBe(false);
+  });
+});
+
 describe("codeplumb origin: refusals", () => {
   it("no argument, two forms and bad values are usage errors with exit 2", () => {
     const { h, data } = project();

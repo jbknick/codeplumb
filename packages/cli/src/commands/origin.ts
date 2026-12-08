@@ -1,12 +1,15 @@
-import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import {
   buildOriginReport,
+  findPullRequestMerge,
+  isShallowClone,
   type OriginDeps,
   OriginError,
   parseRange,
   plainText,
   renderOriginJson,
   renderOriginText,
+  resolvePaths,
   reviewDiff,
   reviewImpact,
   reviewWorkingTree,
@@ -60,50 +63,6 @@ export function originErrorMessage(err: OriginError): string {
   }
 }
 
-function git(cwd: string, args: string[]): string {
-  return execFileSync("git", args, {
-    cwd,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    maxBuffer: 16 * 1024 * 1024,
-  });
-}
-
-/** True when the clone lacks the full history (checked before the index is touched). */
-function isShallow(cwd: string): boolean {
-  try {
-    return git(cwd, ["rev-parse", "--is-shallow-repository"]).trim() === "true";
-  } catch {
-    return false;
-  }
-}
-
-/** The commit of the current history that merged pull request `n`: `... (#n)` as a subject, or `Merge pull request #n`. */
-function findMerge(cwd: string, n: number): { sha: string; title: string } | undefined {
-  const out = git(cwd, [
-    "log",
-    "-E",
-    `--grep=\\(#${n}\\)$`,
-    `--grep=^Merge pull request #${n}( |$)`,
-    "-n",
-    "200",
-    "--format=%H%x1f%s%x1f%b%x1e",
-    "HEAD",
-    "--",
-  ]);
-  for (const rec of out.split("\x1e")) {
-    const [sha, subject, body] = rec.replace(/^\n/, "").split("\x1f");
-    if (sha === undefined || subject === undefined) continue;
-    const suffix = ` (#${n})`;
-    if (subject.endsWith(suffix)) return { sha, title: subject.slice(0, -suffix.length) };
-    if (subject.startsWith(`Merge pull request #${n} `) || subject === `Merge pull request #${n}`) {
-      const first = (body ?? "").split("\n").find((l) => l.trim() !== "");
-      return { sha, title: first ?? subject };
-    }
-  }
-  return undefined;
-}
-
 function usage(message: string): number {
   process.stderr.write(`codeplumb: ${message}\n`);
   return EXIT_USAGE;
@@ -120,6 +79,7 @@ export function registerOrigin(program: Command): void {
   program
     .command("origin [range]")
     // A command line commander cannot parse (unknown option, missing value) is a usage error here: exit 2, not 1.
+    .configureOutput({ writeErr: (text) => process.stderr.write(`${plainText(text)}\n`) })
     .exitOverride((e) => process.exit(e.exitCode === 0 ? EXIT_OK : EXIT_USAGE))
     .description(
       "Print the likely and possible causes of a bug fix (<base>...<head>, --pr <n> or --working) from git history and the index, with no model and no network; --json prints the report as JSON",
@@ -186,11 +146,13 @@ export function registerOrigin(program: Command): void {
         }
 
         const cwd = process.cwd();
-        if (isShallow(cwd)) {
+        if (await isShallowClone(cwd)) {
           process.stderr.write(`codeplumb: ${originErrorMessage(new OriginError("shallow_clone", ""))}\n`);
           process.exitCode = EXIT_ERROR;
           return;
         }
+        if (!existsSync(resolvePaths(cwd).dbPath))
+          process.stderr.write("codeplumb: indexing the repository...\n");
         const { paths, store } = await openFresh(cwd);
         try {
           let fix: { kind: "pr" | "range" | "working"; pr: number | null; untrusted_title: string | null };
@@ -206,7 +168,7 @@ export function registerOrigin(program: Command): void {
                 untrusted_title: opts.title === undefined ? null : opts.title.slice(0, TITLE_MAX),
               };
             } else {
-              const found = findMerge(paths.root, n);
+              const found = await findPullRequestMerge(paths.root, n);
               if (found === undefined) {
                 process.stderr.write(
                   `codeplumb: pull request ${n} is not in this clone's history; pass a range or --base and --head\n`,
@@ -214,6 +176,10 @@ export function registerOrigin(program: Command): void {
                 process.exitCode = EXIT_ERROR;
                 return;
               }
+              if (found.matches > 1)
+                process.stderr.write(
+                  `codeplumb: ${found.matches} commits carry #${n}; using ${found.sha.slice(0, 7)} (the newest on the first-parent line of HEAD); pass --base and --head to pick another\n`,
+                );
               refs = { base: `${found.sha}^1`, head: found.sha };
               fix = {
                 kind: "pr",

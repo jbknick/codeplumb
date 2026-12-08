@@ -87,9 +87,15 @@ function label(c: Candidate): string {
   return title === "" ? id : `${id} ${title}`;
 }
 
-function merged(c: Candidate): string {
-  const when =
-    c.age_days === 0 ? "on the day of the fix" : `${plural(c.age_days, "day", "days")} before the fix`;
+/** Whole UTC calendar days from the date of `from` to the date of `to`. */
+function calendarDays(from: string, to: string): number {
+  return Math.round((Date.parse(`${day(to)}T00:00:00Z`) - Date.parse(`${day(from)}T00:00:00Z`)) / 86_400_000);
+}
+
+function merged(c: Candidate, fixDate: string): string {
+  const days = calendarDays(c.merged_at, fixDate);
+  if (days < 0) return `merged ${day(c.merged_at)}`;
+  const when = days === 0 ? "the same day as the fix" : `${plural(days, "day", "days")} before the fix`;
   return `merged ${day(c.merged_at)}, ${when}`;
 }
 
@@ -104,10 +110,16 @@ export function renderOriginText(report: BugOriginReport, opts: { all: boolean }
   let n = 0;
   if (report.no_likely_reason !== null) {
     out.push("No likely cause found.");
+    // The report has no separate reason for a fix with no code in it: no function, no file and no changed line left
+    // after tests and generated files are set aside.
+    const noCode =
+      report.targets_total === 0 && report.target_files.length === 0 && report.blame.fixed_lines === 0;
     out.push(
-      report.no_likely_reason === "no_candidates"
-        ? "No earlier change touched the fixed code."
-        : "Only weak evidence was found; the list below is context.",
+      report.no_likely_reason === "weak_evidence"
+        ? "Only weak evidence was found; the list below is context."
+        : noCode
+          ? "The fix changed only tests or generated files, so there is no code to trace."
+          : "No earlier change touched the fixed code.",
     );
   } else {
     out.push("Likely causes (leads to check, not verdicts)");
@@ -115,7 +127,7 @@ export function renderOriginText(report: BugOriginReport, opts: { all: boolean }
       n += 1;
       out.push(`  ${n}. ${label(c)}`);
       out.push(`     ${evidence(c, adjacent)}`);
-      out.push(`     ${merged(c)}`);
+      out.push(`     ${merged(c, report.fix.date)}`);
     }
   }
   if (report.possible.length > 0) {
@@ -132,7 +144,7 @@ export function renderOriginText(report: BugOriginReport, opts: { all: boolean }
   const notes: string[] = [];
   if (report.limits.history_skipped > 0)
     notes.push(
-      `Note: history was skipped for ${plural(report.limits.history_skipped, "function", "functions")} (time limit); the list may be incomplete.`,
+      `Note: ${plural(report.limits.history_skipped, "history lookup was", "history lookups were")} skipped (time limit or a git error); the list may be incomplete.`,
     );
   if (report.truncated)
     notes.push("Note: more candidates or evidence exist than are shown (the report is capped).");
