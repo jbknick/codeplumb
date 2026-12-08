@@ -57,7 +57,7 @@ const K = {
   PureVirtualMethod: 69,
   Setter: 45,
   Struct: 49,
-  StaticMethod: 81,
+  StaticMethod: 80,
   Trait: 53,
   TraitMethod: 70,
   TypeAlias: 55,

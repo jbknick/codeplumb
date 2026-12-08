@@ -182,6 +182,43 @@ describe("scoreEdges on a hand-built dump", () => {
   });
 });
 
+describe("scoreEdges definition kinds", () => {
+  it("counts a StaticMethod (80) definition as callable and a StaticProperty (81) one as not", async () => {
+    const src = ["class A {", "  static run() {}", "  static flag = 1;", "}"].join("\n");
+    const run = sym("src/s.ts", "A#run().");
+    const flag = sym("src/s.ts", "A#flag.");
+    const docs: ScipDocument[] = [
+      {
+        path: "src/s.ts",
+        language: "TypeScript",
+        positionEncoding: 2,
+        symbols: [
+          { symbol: run, kind: 80, displayName: "run" },
+          { symbol: flag, kind: 81, displayName: "flag" },
+        ],
+        occurrences: [occ(1, 9, 12, run, 1), occ(2, 9, 13, flag, 1)],
+      },
+    ];
+    const node = (name: string, startLine: number) => ({
+      id: name,
+      fileId: "fs",
+      name,
+      kind: "method",
+      lang: "typescript",
+      startLine,
+      endLine: startLine,
+    });
+    const d: Dump = {
+      files: [{ id: "fs", path: "src/s.ts", lang: "typescript" }],
+      symbols: [node("run", 2), node("flag", 3)],
+      edges: [],
+    };
+    const s = await scoreEdges(d, from(docs), "ts", () => src);
+    // Only the StaticMethod is an S1 definition; the StaticProperty is not counted.
+    expect(s.symbolRecall).toEqual({ n: 1, d: 1 });
+  });
+});
+
 describe("isInvocation", () => {
   const call = (
     line: string,
