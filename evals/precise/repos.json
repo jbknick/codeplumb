@@ -121,7 +121,7 @@
       "stack": ["pnpm-workspace", "vue"],
       "lang": ["ts"],
       "role": "held-out",
-      "setup": [["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"]]
+      "setup": [["npx", "--yes", "pnpm@12.4.2", "install", "--frozen-lockfile", "--ignore-scripts"]]
     },
     {
       "name": "node-express-realworld-example-app",
