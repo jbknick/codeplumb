@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { promoteRecipe, RECIPE_LOCK_PATH } from "@codeplumb/core";
 import { describe, expect, it } from "vitest";
 import { conns, type Json, registerCleanup, repos, setup } from "./recipeTestkit.js";
 import { call, connect, makeRepo } from "./testkit.js";
@@ -203,6 +206,38 @@ describe("recipe tools", () => {
           },
       );
       expect(JSON.parse(row.review).independent).toBe(named);
+      resetRecipeRuns();
+      for (const c of conns.splice(0)) await c.close();
+      for (const r of repos.splice(0)) r.cleanup();
+    }
+  });
+
+  it("carries review.independent from the MCP review into the promoted lock entry", async () => {
+    for (const named of [false, true]) {
+      const { client, hono, repo } = await setup();
+      const id = (w: string) => (named ? { worker_id: w } : {});
+      const claim = await call(client, "codeplumb_recipe_claim", { ...id("author-1"), role: "author" });
+      await call(client, "codeplumb_recipe_submit", {
+        work_id: claim.json.work_id,
+        claim_token: claim.json.claim_token,
+        rules: [{ ...hono, id: "drafted-route" }],
+      });
+      const review = await call(client, "codeplumb_recipe_claim", { ...id("reviewer-1"), role: "reviewer" });
+      const sites = review.json.sites as { site_id: string }[];
+      const unmatched = (review.json.unmatched ?? []) as { site_id: string }[];
+      const done = await call(client, "codeplumb_recipe_review", {
+        work_id: review.json.work_id,
+        claim_token: review.json.claim_token,
+        verdicts: sites.map((s) => ({ site_id: s.site_id, verdict: "correct" })),
+        unmatched: unmatched.map((s) => ({ site_id: s.site_id, verdict: "correctly_unmatched" })),
+        decision: "approve",
+        reason: "none",
+      });
+      expect(done.json.state).toBe("approved");
+      const r = promoteRecipe(repo.paths);
+      expect(r.errors).toEqual([]);
+      const lock = JSON.parse(readFileSync(join(repo.dir, RECIPE_LOCK_PATH), "utf8"));
+      expect(lock.rules["drafted-route"].review.independent).toBe(named);
       resetRecipeRuns();
       for (const c of conns.splice(0)) await c.close();
       for (const r of repos.splice(0)) r.cleanup();
