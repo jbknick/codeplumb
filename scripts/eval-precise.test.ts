@@ -522,13 +522,16 @@ describe("repo setup field", () => {
     expect(reposSchema.safeParse(oneRepo({ setup: [["pnpm", 1]] })).success).toBe(false);
     expect(reposSchema.safeParse(oneRepo({ setup: [[""]] })).success).toBe(false);
   });
-  it("evals/precise/repos.json gives n8n and formbricks the same install setup", () => {
+  it("evals/precise/repos.json pins n8n's install to the pnpm its package.json asks for", () => {
     const repos = readRepos(join(here, "../evals/precise/repos.json"));
     const n8n = repos.find((r) => r.name === "n8n");
     const fb = repos.find((r) => r.name === "formbricks");
     expect(n8n?.sha).toBe("bac26db0ff582aa01916e4d1467cf4632b2440e4");
-    expect(n8n?.setup).toEqual([["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"]]);
-    expect(fb?.setup).toEqual(n8n?.setup);
+    // `packageManager: pnpm@12.4.2`: pnpm 10 switches to it by itself and the downloaded binary is not executable.
+    expect(n8n?.setup).toEqual([
+      ["npx", "--yes", "pnpm@12.4.2", "install", "--frozen-lockfile", "--ignore-scripts"],
+    ]);
+    expect(fb?.setup).toEqual([["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"]]);
   });
 });
 
