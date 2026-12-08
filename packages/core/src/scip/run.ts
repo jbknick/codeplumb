@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { planRust } from "./plan-rust.js";
 import { planTypescript } from "./plan-ts.js";
 
 /** The languages with a SCIP indexer, in the order they run: TypeScript first, then the packs in `PACKS` order. */
@@ -84,7 +85,7 @@ export const INDEXERS: Record<IndexerLang, IndexerSpec> = {
     binary: "scip-python",
     plan: (c) => [one(c, ["index", ".", "--project-name", c.repo, "--output", c.out("main")])],
   },
-  rust: { binary: "rust-analyzer", plan: (c) => [one(c, ["scip", ".", "--output", c.out("main")])] },
+  rust: { binary: "rust-analyzer", plan: planRust },
   csharp: { binary: "scip-dotnet", plan: (c) => [one(c, ["index", "--output", c.out("main")])] },
 };
 
