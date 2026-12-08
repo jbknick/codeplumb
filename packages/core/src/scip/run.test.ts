@@ -155,9 +155,67 @@ describe("runIndexers", () => {
       warn,
     });
     expect(r.runs).toMatchObject([{ lang: "go", status: "failed" }]);
-    expect(warn).toHaveBeenCalledWith("codeplumb: scip-go failed (exit 3); go keeps inferred edges");
+    const log = join(o.dataDir, "scip", "demo", "go.log");
+    expect(warn).toHaveBeenCalledWith(
+      `codeplumb: scip-go failed (exit 3); go keeps inferred edges (log: ${log})`,
+    );
     expect(existsSync(join(o.dataDir, "scip", "demo", "go.scip"))).toBe(false);
-    expect(readdirSync(join(o.dataDir, "scip", "demo"))).toEqual([]);
+    expect(readdirSync(join(o.dataDir, "scip", "demo"))).toEqual(["go.log"]);
+  });
+
+  it("keeps only the last 4096 bytes of stderr in the log and never prints them", async () => {
+    const warn = vi.fn();
+    const o = base();
+    await runIndexers({
+      ...o,
+      langs: new Set(["go"]),
+      env: {
+        CODEPLUMB_SCIP_GO: fake(
+          "scip-go",
+          'head -c 10000 /dev/zero | tr "\\0" "a" >&2\necho SECRET-TAIL >&2\nexit 1',
+        ),
+      },
+      warn,
+    });
+    const text = readFileSync(join(o.dataDir, "scip", "demo", "go.log"), "utf8");
+    expect(Buffer.byteLength(text)).toBe(4096);
+    expect(text.endsWith("SECRET-TAIL\n")).toBe(true);
+    expect(warn.mock.calls.join("")).not.toContain("SECRET-TAIL");
+  });
+
+  it("classifies a heap or JVM out-of-memory tail and hints at precise.maxHeapMb for ts", async () => {
+    const warn = vi.fn();
+    const o = base();
+    await runIndexers({
+      ...o,
+      langs: new Set(["ts", "java"]),
+      env: {
+        CODEPLUMB_SCIP_TS: fake("scip-typescript", 'echo "FATAL ERROR: heap out of memory" >&2\nexit 134'),
+        CODEPLUMB_SCIP_JAVA: fake("scip-java", 'echo "java.lang.OutOfMemoryError" >&2\nexit 1'),
+      },
+      warn,
+    });
+    const dir = join(o.dataDir, "scip", "demo");
+    expect(warn).toHaveBeenCalledWith(
+      `codeplumb: scip-typescript failed (out of memory); ts keeps inferred edges (log: ${join(dir, "ts.log")}) Set precise.maxHeapMb to raise the limit.`,
+    );
+    expect(warn).toHaveBeenCalledWith(
+      `codeplumb: scip-java failed (out of memory); java keeps inferred edges (log: ${join(dir, "java.log")})`,
+    );
+  });
+
+  it("reports a signal and removes the log of an earlier failure on success", async () => {
+    const warn = vi.fn();
+    const o = base();
+    const run = (bin: string) =>
+      runIndexers({ ...o, langs: new Set(["go"]), env: { CODEPLUMB_SCIP_GO: bin }, warn });
+    await run(fake("scip-go", "kill -TERM $$"));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("failed (signal SIGTERM)"));
+    const log = join(o.dataDir, "scip", "demo", "go.log");
+    expect(existsSync(log)).toBe(true);
+    await run(copying("scip-go"));
+    expect(existsSync(log)).toBe(false);
+    expect(existsSync(join(o.dataDir, "scip", "demo", "go.scip"))).toBe(true);
   });
 
   it("fails a run that exits 0 without writing an index", async () => {
