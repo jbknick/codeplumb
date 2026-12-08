@@ -493,6 +493,27 @@ describe("precise mode by default", () => {
     expect(scipEdges(paths)).toBe(12);
   });
 
+  it("hands the workspace package dirs to the plan", async () => {
+    const { paths } = await setup();
+    vi.stubEnv("CODEPLUMB_SCIP_TS", copying("scip-typescript"));
+    const original = INDEXERS.ts.plan;
+    let seen: readonly string[] | undefined;
+    INDEXERS.ts.plan = (c) => {
+      seen = c.packages;
+      return original(c);
+    };
+    try {
+      await indexRepo(paths, { layer: "main" });
+    } finally {
+      INDEXERS.ts.plan = original;
+    }
+    const s = openStore(paths.dbPath);
+    const dirs = s.listWorkspaces().map((w) => w.dir);
+    s.close();
+    expect(dirs.length).toBeGreaterThan(0);
+    expect([...(seen ?? [])].sort()).toEqual([...dirs].sort());
+  });
+
   it("falls back to inferred edges when the indexer is missing or fails", async () => {
     const { paths } = await setup();
     vi.stubEnv("CODEPLUMB_SCIP_TS", "/no/such/scip-typescript");

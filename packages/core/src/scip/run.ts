@@ -338,22 +338,27 @@ export async function runIndexers(
     } else {
       const oks = results.filter((r) => r.outcome.kind === "ok");
       const several = results.length > 1;
+      const renameFailed = new Set<string>();
       const nameOf = (r: ShardResult): string => (several ? `${lang}.${r.shard.id}` : lang);
       try {
         // The earlier indexes of the language go only when this run produced at least one.
         if (oks.length > 0) removeStale(dir, lang);
-        for (const r of results) {
-          const logPath = path.join(dir, `${nameOf(r)}.log`);
+      } catch {
+        // best effort
+      }
+      for (const r of results) {
+        // Each shard on its own: one that cannot be renamed is failed, the others still land.
+        try {
           if (r.outcome.kind === "ok") {
             const target = path.join(dir, `${nameOf(r)}.scip`);
             fs.renameSync(r.out, target);
             files.push(target);
           } else if (r.outcome.kind === "failed") {
-            fs.writeFileSync(logPath, r.outcome.tail ?? "");
+            fs.writeFileSync(path.join(dir, `${nameOf(r)}.log`), r.outcome.tail ?? "");
           }
+        } catch {
+          if (r.outcome.kind === "ok") renameFailed.add(r.shard.id);
         }
-      } catch {
-        // best effort; a shard whose file could not be renamed is dropped below
       }
       try {
         fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -365,9 +370,14 @@ export async function runIndexers(
         runs.push({ lang, status: "missing", ms: ms() });
         opts.warn(`codeplumb: ${spec.binary} not found; ${lang} keeps inferred edges`);
       } else {
-        const failedCount = results.length - oks.length;
-        const status = failedCount === 0 ? "ok" : oks.length > 0 ? "partial" : "failed";
-        runs.push({ lang, status, ms: ms(), shards: { ok: oks.length, failed: failedCount } });
+        const failedCount = results.length - oks.length + renameFailed.size;
+        const status = failedCount === 0 ? "ok" : oks.length > renameFailed.size ? "partial" : "failed";
+        runs.push({
+          lang,
+          status,
+          ms: ms(),
+          shards: { ok: oks.length - renameFailed.size, failed: failedCount },
+        });
         for (const r of results) {
           if (r.outcome.kind === "ok") continue;
           const what = several ? `${lang} shard ${r.shard.id}` : lang;

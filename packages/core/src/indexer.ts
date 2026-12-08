@@ -605,6 +605,7 @@ async function indexOneRepo(
         maxHeapMb: config.precise?.maxHeapMb,
         concurrency: config.precise?.concurrency,
         files: filesByLang,
+        packages: workspaces.map((w) => w.dir),
         warn: warnOnce,
       });
       preciseRuns = ran.runs;
