@@ -454,12 +454,8 @@ describe("precise mode on the precise_shapes file of go, rust and python", () =>
         `references_type ${f}#Widget.new -> ${f}#Widget`,
         `references_type ${f}#build -> ${f}#Color`,
         `references_type ${f}#build -> ${f}#Widget`,
-        // wrong today: b2 `Vec<Widget>` in the return type of widgets reads `<Widget` as a JSX tag: `renders`, where
-        // `references_type widgets -> Widget` is right.
-        `renders ${f}#widgets -> ${f}#Widget`,
-        // wrong today: b2 and b6 `type Sizes = Vec<Widget>`: the alias has no node of its own, so the edge comes from
-        // the file, and it is `renders` where `references_type` is right.
-        `renders file ${f} -> ${f}#Widget`,
+        // `Vec<Widget>` in the return type of widgets is a type argument, not a JSX tag.
+        `references_type ${f}#widgets -> ${f}#Widget`,
       ].sort(),
     );
   });
@@ -506,9 +502,8 @@ describe("precise mode on the shapes files of java, c# and typescript", () => {
         `references_type ${f}#PreciseShapes.build -> ${f}#Widget`,
         // The constructor assigns the field `size`, which has no node: the edge goes to its owner.
         `references_type ${f}#Widget.Widget -> ${f}#Widget`,
-        // wrong today: b2 `List<Widget>` in the return type of widgets reads `<Widget` as a JSX tag: `renders`, where
-        // `references_type widgets -> Widget` is right.
-        `renders ${f}#PreciseShapes.widgets -> ${f}#Widget`,
+        // `List<Widget>` in the return type of widgets is a type argument, not a JSX tag.
+        `references_type ${f}#PreciseShapes.widgets -> ${f}#Widget`,
       ].sort(),
     );
   });
@@ -516,7 +511,7 @@ describe("precise mode on the shapes files of java, c# and typescript", () => {
   // scip-dotnet 0.2.16 is not installed on the machine that made the other indexes, so there is no
   // `fixtures/scip/csharp-basic.scip` and C# is unmeasured. The source is `fixtures/csharp-basic/src/Core/PreciseShapes.cs`;
   // once the index exists, replace this with an `it` that calls `shapeEdges("csharp-basic", "src/Core/PreciseShapes.cs")`.
-  // Expected to show (`.ctor` of the primary constructor and of `Gadget`, now matched), b2 (`List<Widget>`), b4 (a `.ctor` at the
+  // Expected to show (`.ctor` of the primary constructor and of `Gadget`, now matched), b4 (a `.ctor` at the
   // class name) and b10 (the method group `Twice`).
   it.todo("csharp: writes these edges (unmeasured: no scip-dotnet index)");
 
@@ -538,9 +533,8 @@ describe("precise mode on the shapes files of java, c# and typescript", () => {
         `references_type ${f}#Widget.constructor -> ${f}#Widget`,
         `references_type ${f}#Widget.size -> ${f}#Widget`,
         `references_type ${f}#Widget.size~2 -> ${f}#Widget`,
-        // wrong today: b2 `Promise<Widget>` in the return type of load reads `<Widget` as a JSX tag: `renders`, where
-        // `references_type load -> Widget` is right.
-        `renders ${f}#load -> ${f}#Widget`,
+        // `Promise<Widget>` in the return type of load is a type argument, not a JSX tag.
+        `references_type ${f}#load -> ${f}#Widget`,
       ].sort(),
     );
   });
@@ -553,8 +547,8 @@ describe("precise mode on the shapes files of java, c# and typescript", () => {
         `calls ${f}#Page -> ${shapes}#Widget.constructor`,
         `calls ${f}#Page -> ${shapes}#load`,
         `references_type ${f}#Panel -> ${shapes}#Widget`,
-        // wrong today: b2 `Promise<Widget>` in a `.tsx` file is a `renders` edge to Widget, where `references_type` is right.
-        `renders ${f}#Page -> ${shapes}#Widget`,
+        // `Promise<Widget>` in a `.tsx` file has a type target: `references_type`, not `renders`.
+        `references_type ${f}#Page -> ${shapes}#Widget`,
         `renders ${f}#Page -> ${f}#Panel`,
       ].sort(),
     );
