@@ -16,7 +16,7 @@ import { dumpGraph, indexRepo } from "../indexer.js";
 import { type CodePlumbPaths, ensureDataDir, resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
 import type { EdgeRecord } from "../types.js";
-import { mergeScipResults, SCIP_EDGE_KINDS, type ScipResult } from "./index.js";
+import { mapScip, mergeScipResults, SCIP_EDGE_KINDS, type ScipResult, type ScipSourceFile } from "./index.js";
 import { fields, WIRE_LEN } from "./proto.js";
 
 interface MaterializedFixture {
@@ -516,9 +516,123 @@ describe("precise mode on the shapes files of java, c# and typescript", () => {
     );
   });
 
-  it("typescript: drops labels.ts as stale because of the quoted property name", async () => {
-    // wrong today: b3 the descriptor name of `"aria-label"` carries the quotes while the file text does not, so the
-    // whole document is ignored (stale: 1) and `references_type label -> Labels` is missing.
-    expect(await shapeEdges("ts-precise", "src/labels.ts")).toEqual([]);
+  it("typescript: keeps labels.ts despite the quoted property name", async () => {
+    // The descriptor name of `"aria-label"` carries the quotes while the file text does not: compared unquoted, the
+    // document is not stale and `references_type label -> Labels` is written.
+    expect(await shapeEdges("ts-precise", "src/labels.ts")).toEqual([
+      "references_type src/labels.ts#label -> src/labels.ts#Labels",
+    ]);
+  });
+});
+
+describe("staleness of a document whose text is not in the index", () => {
+  const SCHEME = "scip-test npm pkg 1.0.0";
+  const varint = (n: number): number[] => {
+    const out: number[] = [];
+    let v = n;
+    while (v >= 128) {
+      out.push((v % 128) | 128);
+      v = Math.floor(v / 128);
+    }
+    out.push(v);
+    return out;
+  };
+  const str = (no: number, s: string): number[] => enc(no, 2, Buffer.from(s, "utf8"));
+  const occurrence = (line: number, start: number, end: number, symbol: string, roles: number): number[] =>
+    enc(
+      2,
+      2,
+      Uint8Array.from([
+        ...enc(1, 2, Uint8Array.from([...varint(line), ...varint(start), ...varint(end)])),
+        ...str(2, symbol),
+        ...(roles ? enc(3, 0, roles) : []),
+      ]),
+    );
+
+  /** One document `src/a.ts` in an index file, with `ref` as the project root metadata. */
+  function writeIndex(occurrences: number[][]): string {
+    const dir = mkdtempSync(join(tmpdir(), "codeplumb-scip-stale-"));
+    dataDirs.push(dir);
+    const file = join(dir, "a.scip");
+    const doc = [...str(1, "src/a.ts"), ...occurrences.flat()];
+    writeFileSync(
+      file,
+      Buffer.from([...enc(1, 2, Uint8Array.from(str(3, "file:///x"))), ...enc(2, 2, Uint8Array.from(doc))]),
+    );
+    return file;
+  }
+
+  const sourceFile = (
+    source: string,
+    symbols: ScipSourceFile["symbols"],
+  ): ((p: string) => ScipSourceFile | undefined) => {
+    return (p) =>
+      p === "src/a.ts" ? { id: "file:a", source, contentHash: "", mtimeMs: 0, symbols } : undefined;
+  };
+
+  it("does not drop a document for a quoted property name", async () => {
+    const source = 'class Labels {\n  "aria-label": string;\n}\n';
+    const index = writeIndex([
+      occurrence(0, 6, 12, `${SCHEME} src/a.ts/Labels#`, 1),
+      occurrence(1, 3, 13, `${SCHEME} src/a.ts/Labels#\`"aria-label"\`.`, 1),
+    ]);
+    const r = await mapScip(
+      index,
+      sourceFile(source, [{ id: "sym:Labels", name: "Labels", kind: "class", startLine: 1, endLine: 3 }]),
+    );
+    expect(r.stats).toMatchObject({ documents: 1, stale: 0 });
+  });
+
+  it("does not drop a document for a constructor defined at the class name", async () => {
+    const source = "class Widget {\n  Widget() {}\n}\n";
+    const index = writeIndex([
+      occurrence(0, 6, 12, `${SCHEME} src/a.ts/Widget#`, 1),
+      occurrence(0, 6, 12, `${SCHEME} src/a.ts/Widget#\`.ctor\`().`, 1),
+      occurrence(1, 2, 8, `${SCHEME} src/a.ts/Widget#\`<init>\`().`, 1),
+    ]);
+    const r = await mapScip(
+      index,
+      sourceFile(source, [{ id: "sym:Widget", name: "Widget", kind: "class", startLine: 1, endLine: 3 }]),
+    );
+    expect(r.stats.stale).toBe(0);
+  });
+
+  // 30 functions `function f<i>() {}`, one per line, then `main` calling f0 and f1.
+  const names = Array.from({ length: 30 }, (_, i) => `f${i}`);
+  const lines = [...names.map((n) => `function ${n}() {}`), "function main() { f0(); f1(); }"];
+  const symbols: ScipSourceFile["symbols"] = [
+    ...names.map((n, i) => ({
+      id: `sym:${n}`,
+      name: n,
+      kind: "function" as const,
+      startLine: i + 1,
+      endLine: i + 1,
+    })),
+    { id: "sym:main", name: "main", kind: "function", startLine: 31, endLine: 31 },
+  ];
+  const fn = (n: string): string => `${SCHEME} src/a.ts/${n}().`;
+  const definitions = (shiftFirst: number): number[][] => [
+    ...names.map((n, i) =>
+      occurrence(i, 9 + (i === 0 ? shiftFirst : 0), 9 + n.length + (i === 0 ? shiftFirst : 0), fn(n), 1),
+    ),
+    occurrence(30, 9, 13, fn("main"), 1),
+    occurrence(30, 18, 20, fn("f0"), 0),
+    occurrence(30, 24, 26, fn("f1"), 0),
+  ];
+
+  it("tolerates one moved definition among 30 and leaves its symbol unmapped", async () => {
+    const index = writeIndex(definitions(1));
+    const r = await mapScip(index, sourceFile(lines.join("\n"), symbols));
+    expect(r.stats).toMatchObject({ documents: 1, stale: 0 });
+    const edges = [...r.edges.values()].flat().map((e) => `${e.src} -> ${e.dst}`);
+    // f0's definition does not spell its name, so the call of f0 has no definition; the call of f1 does.
+    expect(edges).toEqual(["sym:main -> sym:f1"]);
+  });
+
+  it("drops a document when a line was inserted near the top of the file", async () => {
+    const index = writeIndex(definitions(0));
+    const r = await mapScip(index, sourceFile(["// inserted", ...lines].join("\n"), symbols));
+    expect(r.stats).toMatchObject({ documents: 1, stale: 1 });
+    expect(r.edges.size).toBe(0);
   });
 });
