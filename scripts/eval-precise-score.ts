@@ -4,7 +4,9 @@
 // the call rules, the descriptor reading and the source/target choice are written again here, so that a defect of
 // `mapScip` cannot also be a defect of the yardstick.
 //
-// Scope S1 only (symbols: callables and types). Members (S2) are counted and left out until a later slice.
+// Scope S1 (symbols: callables and types) and S2 (members: fields, properties, enum members, associated types and static
+// fields). A reference to an S2 member is a truth edge to the type that owns it, of class `type`. Other members, constants
+// and variables (S3) are counted and left out.
 import type { IndexerLang, ScipDocument, ScipOccurrence } from "../packages/core/src/scip/index.js";
 import type { Dump, Frac } from "./eval-packs-score.js";
 import { frac } from "./eval-packs-score.js";
@@ -52,10 +54,13 @@ export interface AuditSite {
 // `SymbolInformation.Kind` numbers of scip.proto.
 const K = {
   Accessor: 72,
+  AssociatedType: 3,
   Class: 7,
   Constant: 8,
   Constructor: 9,
   Enum: 11,
+  EnumMember: 12,
+  Field: 15,
   Function: 17,
   Getter: 18,
   Interface: 21,
@@ -64,12 +69,15 @@ const K = {
   Module: 29,
   Namespace: 30,
   Package: 35,
+  Property: 41,
   Protocol: 42,
   ProtocolMethod: 68,
   PureVirtualMethod: 69,
   Setter: 45,
   Struct: 49,
+  StaticField: 79,
   StaticMethod: 80,
+  StaticProperty: 81,
   Trait: 53,
   TraitMethod: 70,
   TypeAlias: 55,
@@ -98,6 +106,15 @@ const TYPE_LIKE = new Set<number>([
   K.Trait,
   K.TypeAlias,
   K.Type,
+]);
+/** The S2 definitions: a reference to one is a reference to the type that owns it. */
+const MEMBER_KINDS = new Set<number>([
+  K.AssociatedType,
+  K.EnumMember,
+  K.Field,
+  K.Property,
+  K.StaticField,
+  K.StaticProperty,
 ]);
 const NAMESPACE_KINDS = new Set<number>([K.Module, K.Namespace, K.Package]);
 
@@ -329,6 +346,18 @@ export async function scoreEdges(
     defsByDoc.set(doc.path, list);
   }
 
+  // The type definition of every descriptor path, to find the owner of a member (the descriptors minus the last).
+  const pathKey = (ds: Descriptor[]): string => ds.map((d) => `${d.name}\0${d.suffix}`).join("\u0001");
+  const typeByPath = new Map<string, Def & { path: string; fileId: string }>();
+  for (const [symbol, d] of defs) {
+    const ds = descriptors(symbol);
+    if (ds && TYPE_LIKE.has(d.kind)) typeByPath.set(pathKey(ds), d);
+  }
+  const ownerOf = (symbol: string): (Def & { path: string; fileId: string }) | undefined => {
+    const ds = descriptors(symbol);
+    return ds && ds.length > 1 ? typeByPath.get(pathKey(ds.slice(0, -1))) : undefined;
+  };
+
   const s1 = (symbol: string, path: string, line: number): boolean => {
     const k = kindFor(symbol);
     if (CALLABLE.has(k) || TYPE_LIKE.has(k)) return true;
@@ -399,10 +428,18 @@ export async function scoreEdges(
         outOfScope["intra-symbol"]++;
         continue;
       }
+      // S2: a member stands for its owning type.
+      let target: (Def & { path: string; fileId: string }) | undefined = def;
+      let memberOwner = false;
       if (!s1(o.symbol, def.path, def.occ.line)) {
         const k = kindFor(o.symbol);
-        outOfScope[k === 0 || k === K.Constant || k === K.Variable ? "S3" : "S2"]++;
-        continue;
+        const owner = MEMBER_KINDS.has(k) ? ownerOf(o.symbol) : undefined;
+        if (!owner) {
+          outOfScope[k === 0 || k === K.Constant || k === K.Variable ? "S3" : "S2"]++;
+          continue;
+        }
+        target = owner;
+        memberOwner = true;
       }
       // The source.
       let src: string;
@@ -425,7 +462,7 @@ export async function scoreEdges(
         }
         src = best?.id ?? file.id;
       }
-      const dst = def.node?.id ?? `scip:${o.symbol}`;
+      const dst = target.node?.id ?? `scip:${target.symbol}`;
       if (src === dst) {
         outOfScope.self++;
         continue;
@@ -437,7 +474,8 @@ export async function scoreEdges(
       const start = unitOffset(text, o.startCharacter, enc);
       const end = o.endLine === o.line ? unitOffset(text, o.endCharacter, enc) : text.length;
       let cls: EdgeClass;
-      if (isInvocation(ls, o.line, start, end, lang, doc.path)) cls = "invoke";
+      if (memberOwner) cls = "type";
+      else if (isInvocation(ls, o.line, start, end, lang, doc.path)) cls = "invoke";
       else if (TYPE_LIKE.has(kindFor(o.symbol))) cls = "type";
       else cls = "value";
       const key = `${src}\0${dst}\0${cls}`;

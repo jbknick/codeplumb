@@ -229,6 +229,56 @@ describe("scoreEdges definition kinds", () => {
   });
 });
 
+describe("scoreEdges members (S2)", () => {
+  const src = ["class A {", "  size: number;", "}", "function use(a: A) {", "  return a.size;", "}"].join(
+    "\n",
+  );
+  const owner = sym("src/s.ts", "A#");
+  const field = sym("src/s.ts", "A#size.");
+  const docs = (): ScipDocument[] => [
+    {
+      path: "src/s.ts",
+      language: "TypeScript",
+      positionEncoding: 2,
+      symbols: [
+        { symbol: owner, kind: 7, displayName: "A" },
+        { symbol: field, kind: 15, displayName: "size" },
+      ],
+      occurrences: [occ(0, 6, 7, owner, 1), occ(1, 2, 6, field, 1), occ(4, 11, 15, field, 0)],
+    },
+  ];
+  const node = (name: string, kind: string, startLine: number, endLine: number) => ({
+    id: name,
+    fileId: "fs",
+    name,
+    kind,
+    lang: "typescript",
+    startLine,
+    endLine,
+  });
+  const dump = (edges: Dump["edges"]): Dump => ({
+    files: [{ id: "fs", path: "src/s.ts", lang: "typescript" }],
+    symbols: [node("A", "class", 1, 3), node("use", "function", 4, 6)],
+    edges,
+  });
+
+  it("takes a read of a field as a type edge to the owning type", async () => {
+    const s = await scoreEdges(dump([edge("use", "A", "references_type")]), from(docs()), "ts", () => src);
+    expect(s.truth).toBe(1);
+    expect(s.byClass.type).toEqual({ truth: 1, graph: 1, matched: 1 });
+    expect(s.outOfScope.S2).toBe(0);
+    expect(s.recall).toEqual({ n: 1, d: 1 });
+  });
+
+  it("leaves a field with no owning type definition out of scope", async () => {
+    const d = docs();
+    (d[0] as ScipDocument).occurrences = (d[0] as ScipDocument).occurrences.filter((o) => o.symbol !== owner);
+    const s = await scoreEdges(dump([]), from(d), "ts", () => src);
+    expect(s.truth).toBe(0);
+    expect(s.outOfScope.S2).toBe(1);
+  });
+});
+
 describe("isInvocation", () => {
   const call = (
     line: string,

@@ -230,7 +230,7 @@ describe("parsers", () => {
 
   it("reads the precise and scip lines of init", () => {
     const text = [
-      "  scip:          23 documents, 12 edges, 262 unmapped, 29 other references, 1 stale",
+      "  scip:          23 documents, 12 edges, 262 unmapped, 29 other references, 1 stale, 20 member references, 210 external, 52 unmodeled",
       "  precise:       ts ok (4210 ms)",
       "  precise:       go failed (88 ms)",
     ].join("\n");
@@ -238,7 +238,20 @@ describe("parsers", () => {
       { lang: "ts", status: "ok", ms: 4210 },
       { lang: "go", status: "failed", ms: 88 },
     ]);
-    expect(parseScipLine(text)).toEqual({ documents: 23, edges: 12, unmapped: 262, otherRefs: 29, stale: 1 });
+    expect(parseScipLine(text)).toEqual({
+      documents: 23,
+      edges: 12,
+      unmapped: 262,
+      otherRefs: 29,
+      stale: 1,
+      memberRefs: 20,
+      external: 210,
+      unmodeled: 52,
+    });
+    // An older line has none of the new fields.
+    expect(
+      parseScipLine("  scip:          23 documents, 12 edges, 262 unmapped, 29 other references, 1 stale"),
+    ).toEqual({ documents: 23, edges: 12, unmapped: 262, otherRefs: 29, stale: 1 });
     expect(parseScipLine("nothing")).toBeNull();
   });
 });

@@ -137,7 +137,17 @@ describe("precise mode in a main upload", () => {
           [edge("sym:r:a.ts#f", "sym:r:b.ts#g"), edge("sym:r:a.ts#f", "sym:r:b.ts#uncommitted")],
         ],
       ]),
-      stats: { documents: 1, edges: 2, unmapped: 0, stale: 0, otherRefs: 0, overlap: 0 },
+      stats: {
+        documents: 1,
+        edges: 2,
+        unmapped: 0,
+        external: 0,
+        unmodeled: 0,
+        memberRefs: 0,
+        stale: 0,
+        otherRefs: 0,
+        overlap: 0,
+      },
     };
     restrictScipEdges(result, new Set(["file:r:a.ts", "sym:r:a.ts#f", "sym:r:b.ts#g"]));
     expect(result.edges.get("file:r:a.ts")?.map((e) => e.dst)).toEqual(["sym:r:b.ts#g"]);

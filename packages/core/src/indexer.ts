@@ -24,6 +24,7 @@ import { isQueryFile } from "./recipe/query-files.js";
 import type { SpecifierClass } from "./resolve/index.js";
 import { SiblingFiles, type SiblingRepo } from "./resolve/sibling.js";
 import {
+  emptyStats,
   existingScipFiles,
   type IndexerLang,
   indexerLangOf,
@@ -448,18 +449,14 @@ function mergeResults(parts: IndexResult[], ms: number): IndexResult {
   for (const r of parts) {
     if (r.precise) out.precise = [...(out.precise ?? []), ...r.precise];
     if (r.scip) {
-      const s: ScipStats = out.scip ?? {
-        documents: 0,
-        edges: 0,
-        unmapped: 0,
-        stale: 0,
-        otherRefs: 0,
-        overlap: 0,
-      };
+      const s: ScipStats = out.scip ?? emptyStats();
       s.otherRefs += r.scip.otherRefs;
       s.documents += r.scip.documents;
       s.edges += r.scip.edges;
       s.unmapped += r.scip.unmapped;
+      s.external += r.scip.external;
+      s.unmodeled += r.scip.unmodeled;
+      s.memberRefs += r.scip.memberRefs;
       s.stale += r.scip.stale;
       s.overlap += r.scip.overlap;
       out.scip = s;
