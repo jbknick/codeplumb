@@ -1,6 +1,7 @@
 export * from "./check.js";
 export { applyDataAccess, type DataAccessArgs, hasDataAccess, listTextFiles } from "./data-access.js";
 export * from "./detect.js";
+export * from "./draft.js";
 export {
   applyRecipe,
   type ExampleResult,
@@ -17,3 +18,4 @@ export * from "./nodes.js";
 export * from "./promote.js";
 export { isQueryFile } from "./query-files.js";
 export * from "./schema.js";
+export * from "./work.js";
