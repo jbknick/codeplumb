@@ -176,7 +176,7 @@ function useAt(line: string, start: number, end: number): Use {
 
 /**
  * The edge kind a reference makes, or undefined when it is none of them (a read of a value, a name passed along, an
- * import). `renders` is a reference right after `<` or `</`. A type target is `references_type`, except when it is
+ * import). `renders` is a non-type reference right after `<` or `</` in a `.tsx` or `.jsx` document (elsewhere `<Name` opens a type-argument list). A type target is `references_type`, except when it is
  * constructed (`new X`), which calls it. A call or construction (`calls`, `uses_hook` for a hook) needs a target that
  * is a function: the descriptor is a method (`name().`), or a term that maps to a function-like symbol. At a file level
  * (no enclosing symbol) a type reference makes no edge.
@@ -186,8 +186,9 @@ function edgeKindOf(
   suffix: ScipSuffix | undefined,
   target: SymbolKind,
   fileLevel: boolean,
+  jsx: boolean,
 ): EdgeKind | undefined {
-  if (use.tag) return "renders";
+  if (use.tag && jsx && !TYPE_LIKE.has(target)) return "renders";
   if (TYPE_LIKE.has(target)) {
     if (use.constructed) return "calls";
     return fileLevel ? undefined : "references_type";
@@ -362,6 +363,8 @@ interface Pending {
   /** Index of the referenced symbol in the shared string table (a string per reference would cost too much on a large index). */
   sym: number;
   use: Use;
+  /** The document path ends in `.tsx` or `.jsx`, the only places `<Name` is a JSX tag. */
+  jsx: boolean;
 }
 
 /** The innermost of the symbols whose lines contain `line` (1-based) and that `accept` allows. */
@@ -490,7 +493,7 @@ export async function mapScipFiles(
           unmodeledSymbols.add(o.symbol);
           continue;
         }
-        readOccurrence(o, file, lines, doc.positionEncoding);
+        readOccurrence(o, file, lines, doc.positionEncoding, /\.[jt]sx$/.test(path));
       }
     }
   }
@@ -500,6 +503,7 @@ export async function mapScipFiles(
     file: ScipSourceFile,
     lines: string[],
     encoding: PositionEncoding,
+    jsx: boolean,
   ): void {
     if (o.symbol === "" || o.symbol.startsWith("local ")) return;
     if ((o.roles & SYMBOL_ROLE_IMPORT) !== 0) return;
@@ -543,6 +547,7 @@ export async function mapScipFiles(
       line,
       sym,
       use: useAt(text, start, end),
+      jsx,
     });
   }
 
@@ -569,7 +574,7 @@ export async function mapScipFiles(
     if (target.member) {
       kind = p.fileLevel ? undefined : "references_type";
     } else {
-      kind = edgeKindOf(p.use, scipDescriptor(symbol)?.suffix, target.kind, p.fileLevel);
+      kind = edgeKindOf(p.use, scipDescriptor(symbol)?.suffix, target.kind, p.fileLevel, p.jsx);
     }
     if (!kind) {
       stats.otherRefs++;
