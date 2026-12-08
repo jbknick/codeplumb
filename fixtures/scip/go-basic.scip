@@ -1,6 +1,6 @@
 
-òo
-scip-go0.2.10--outputR/Users/joseph/Dev/codeplumb/.claude/worktrees/issue-64/fixtures/scip/go-basic.scip#file:///tmp/codeplumb-scip/go-basic £
+g>
+scip-go0.2.10--output!/tmp/codeplumb-scip/go-basic.scip#file:///tmp/codeplumb-scip/go-basic £
 cmd/server/main.goOEscip-go gomod example.com/gobasic . `example.com/gobasic/cmd/server`/B>2scip-go gomod github.com/golang/go/src go1.22 fmt/BUIscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/B$THscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/BTHscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/B'`Lscip-go gomod example.com/gobasic . `example.com/gobasic/cmd/server`/main().B		Z	 local 0B
 UIscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/B
 [Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/New().B
@@ -8,9 +8,9 @@
 aUscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#Get().Blocal 2B>2scip-go gomod github.com/golang/go/src go1.22 fmt/BH<scip-go gomod github.com/golang/go/src go1.22 fmt/Println().B>2scip-go gomod github.com/golang/go/src go1.22 fmt/BH<scip-go gomod github.com/golang/go/src go1.22 fmt/Println().BTHscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/B^Rscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/Slugify().Blocal 1Bi
 Lscip-go gomod example.com/gobasic . `example.com/gobasic/cmd/server`/main().(2main:"go*func main()c
 Escip-go gomod example.com/gobasic . `example.com/gobasic/cmd/server`/(#2main:"go*package main"
+local 2(=2ok:"go*var ok bool"
 local 0(=2s:"go*var s *Store"
-local 1(=2v:"go*var v string"
-local 2(=2ok:"go*var ok bool"go0Ó#
+local 1(=2v:"go*var v string"go0Ó#
 internal/app/app.goSGscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/BUIscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/B$THscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/B#`Lscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/Deps#B		Z fRscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/Deps#Store.B
 R
 UIscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/B
@@ -19,21 +19,21 @@ Escip-go gomod example.com/gobasic . `example.com/gobasic/cmd/server`/(#2main:
 XLscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/Deps#B
 aMscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/New().BZ WKscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/App#BWKscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/App#B	\Pscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/App#deps.BXLscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/Deps#B^Rscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/Deps#Store.BUIscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/B$[Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/New().B%(local 0BWKscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/App#B	eQscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/App#Run().BZ local 1Blocal 0B\Pscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/App#deps.B^Rscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/Deps#Store.BaUscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#Put().BTHscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/B^Rscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/Slugify().B&local 1B',local 2Blocal 0B	
 \Pscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/App#deps.B^Rscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/Deps#Store.BaUscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#Get().B[Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/clean().Blocal 2BcOscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/clean().B
-Z  local 3BTHscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/B^Rscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/Slugify().Blocal 3B†
-Gscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/;Package app wires the store and the text helpers together.
-(#2app:"go*package app´
-Lscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/Deps#%Deps are the collaborators of an App.(12Deps:,"go*&type Deps struct{ Store *store.Store }Ñ
+Z  local 3BTHscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/B^Rscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/Slugify().Blocal 3BÑ
 Rscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/Deps#Store.(2Store:%"go*struct field Store *store.Storeú
 Kscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/App#"App is a small application object.(12App:""go*type App struct{ deps Deps }x
 Pscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/App#deps.(2deps:"go*struct field deps Depsñ
 Mscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/New().'New builds an App around a fresh Store.(2New:"go*func New() *App¬
 Qscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/App#Run().:Run stores a slug and reads it back through a field chain.(2Run:*"go*$func (*App).Run(title string) string}
-Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/clean().(2clean:!"go*func clean(s string) string"
-local 2(=2v:"go*var v string"
-local 3(=2s:"go*var s string 
+Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/clean().(2clean:!"go*func clean(s string) string†
+Gscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/;Package app wires the store and the text helpers together.
+(#2app:"go*package app´
+Lscip-go gomod example.com/gobasic . `example.com/gobasic/internal/app`/Deps#%Deps are the collaborators of an App.(12Deps:,"go*&type Deps struct{ Store *store.Store } 
 local 0(=2a:"go*
 var a *App*
-local 1(=2title:"go*var title string"go0∏
+local 1(=2title:"go*var title string"
+local 2(=2v:"go*var v string"
+local 3(=2s:"go*var s string"go0∏
 internal/gen/zz_generated.goSGscip-go gomod example.com/gobasic . `example.com/gobasic/internal/gen`/BcOscip-go gomod example.com/gobasic . `example.com/gobasic/internal/gen`/Version.BZ fRscip-go gomod example.com/gobasic . `example.com/gobasic/internal/gen`/Describe().BZ	 [Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/gen`/Version.B≠
 Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/gen`/Version.!Version is the generator version.(2Version:,"go*&const Version untyped string = "1.0.0"~
 Rscip-go gomod example.com/gobasic . `example.com/gobasic/internal/gen`/Describe().(2Describe:"go*func Describe() stringc
@@ -54,32 +54,32 @@ Z(0 local 6B)cWscip-go gomod example.com/gobasic . `example.co
 local 9B,_Sscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/Apply().B,
 local 7B,`Tscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/double().B,local 9B-local 8B-local 9B.bVscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/Identity().B.
 local 9B.local 9B/gSscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/Outer().B3
-Z38 local 10B4`Tscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/double().B5	local 10B7°
-Sscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/Apply().Apply calls f on v.(2Apply:,"go*&func Apply(v int, f func(int) int) intë
-Tscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/double().double doubles n.(2double:"go*func double(n int) intÆ
-Sscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/Widgets.0Widgets holds a type used as a generic argument.(=2Widgets:"go*var Widgets []Widgets
-Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/Red.(2Red:"go*const Red Color = 0¶
-Vscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/Identity().Identity returns v unchanged.(2Identity:!"go*func Identity[T any](v T) T¶
-Sscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/Build().≠Build uses every shape: it constructs a Widget, reads its field, uses an enum member, passes a function as a
-value and calls a generic function with explicit type arguments.(2Build:"go*func Build() int§
-Sscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/Outer().,Outer holds a function nested in a function.(2Outer:"go*func Outer() into
+Z38 local 10B4`Tscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/double().B5	local 10B7o
 Kscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/(#2precise:"go*package precise∂
 Rscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/Widget#0Widget is a type with a constructor and a field.(12Widget:$"go*type Widget struct{ Size int }~
 Wscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/Widget#Size.(2Size:"go*struct field Size intì
 Qscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/Color#Color is an enum with a member.(62Color:"go*type Color int™
-Wscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/NewWidget().NewWidget builds a Widget.(2	NewWidget:&"go* func NewWidget(size int) *Widgetv
-Pscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/Blue.(2Blue:"go*const Blue Color = 1
-local 2(=2v:"go*var v T'
-local 9(=2total:"go*var total int/
-local 10(=2inner:"go*var inner func() int%
-local 0(=2size:"go*var size int*
-local 1(2T:"go*type parameter T any
-local 3(=2v:"go*	var v int)
-local 4(=2f:"go*var f func(int) int
-local 5(=2n:"go*	var n int#
-local 6(=2w:"go*var w *Widget%
+Wscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/NewWidget().NewWidget builds a Widget.(2	NewWidget:&"go* func NewWidget(size int) *Widget¶
+Vscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/Identity().Identity returns v unchanged.(2Identity:!"go*func Identity[T any](v T) Të
+Tscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/double().double doubles n.(2double:"go*func double(n int) intÆ
+Sscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/Widgets.0Widgets holds a type used as a generic argument.(=2Widgets:"go*var Widgets []Widget¶
+Sscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/Build().≠Build uses every shape: it constructs a Widget, reads its field, uses an enum member, passes a function as a
+value and calls a generic function with explicit type arguments.(2Build:"go*func Build() ints
+Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/Red.(2Red:"go*const Red Color = 0v
+Pscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/Blue.(2Blue:"go*const Blue Color = 1°
+Sscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/Apply().Apply calls f on v.(2Apply:,"go*&func Apply(v int, f func(int) int) int§
+Sscip-go gomod example.com/gobasic . `example.com/gobasic/internal/precise`/Outer().,Outer holds a function nested in a function.(2Outer:"go*func Outer() int%
+local 0(=2size:"go*var size int)
+local 4(=2f:"go*var f func(int) int%
 local 7(=2size:"go*var size int!
-local 8(=2c:"go*var c Color"go0»I
+local 8(=2c:"go*var c Color/
+local 10(=2inner:"go*var inner func() int*
+local 1(2T:"go*type parameter T any
+local 2(=2v:"go*var v T
+local 3(=2v:"go*	var v int
+local 5(=2n:"go*	var n int#
+local 6(=2w:"go*var w *Widget'
+local 9(=2total:"go*var total int"go0»I
 internal/store/store.goUIscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/B?3scip-go gomod github.com/golang/go/src go1.22 sync/BdPscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Reader#BZ hTscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Reader#Get.BRlocal 0BcOscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#B
 Z
  fRscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#mu.BR?3scip-go gomod github.com/golang/go/src go1.22 sync/BE9scip-go gomod github.com/golang/go/src go1.22 sync/Mutex#BiUscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#items.BRcOscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/New().BZ [Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#B[Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#B	aUscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#items.Blocal 1B[Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#B	iUscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#Get().BZ local 2Blocal 1B^Rscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#mu.BL@scip-go gomod github.com/golang/go/src go1.22 sync/Mutex#Lock().B
@@ -91,58 +91,58 @@ Z.2 iUscip-go gomod example.com/gobasic . `example.com/gobasic/internal/st
 [Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Cache#B5local 10B6aUscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#Put().B6fRscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Lookup().B:Z:= local 11B:\Pscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Reader#B:local 12B:local 13B;local 11B;	
 `Tscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Reader#Get.B;local 12B;local 13B<	dPscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Dump().B@	Z@H local 14B@
 [Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#B@local 15B@local 16BAlocal 17BB	local 14BBlocal 18BC
-local 17BCaUscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#Get().BClocal 15BClocal 18BClocal 16BDlocal 16BG	å
-Uscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#items.(2items:*"go*$struct field items map[string]string£
-Pscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Mirror#DMirror is a second Reader: it answers every key with its own prefix."T
-Pscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Reader#(12Mirror:)"go*#type Mirror struct{ prefix string }Ö
-Wscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Mirror#prefix.(2prefix: "go*struct field prefix stringÄ
-Uscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Cache#Store.(2Store:"go*struct field Store Storeé
-Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/New().New returns an empty Store.(2New:"go*func New() *Store¶
-Pscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Warm()./Warm stores a value through the embedded Store.(2Warm:"go*func Warm(c *Cache)±
-Rscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Lookup().!Lookup reads key from any Reader.(2Lookup:."go*(func Lookup(r Reader, key string) string¿
-Pscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Dump().2Dump counts the stores in the slice that hold key.(2Dump:0"go**func Dump(stores []*Store, key string) intë
-Tscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Reader#Get.(C2Get:2"go*,func (Reader).Get(key string) (string, bool)Æ
-Uscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#Put().Put stores value under key.(2Put:1"go*+func (*Store).Put(key string, value string)ñ
-Vscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Mirror#Get().&Get returns the prefix and key joined."X
-Tscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Reader#Get.(2Get:3"go*-func (*Mirror).Get(key string) (string, bool)¨
+local 17BCaUscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#Get().BClocal 15BClocal 18BClocal 16BDlocal 16BG	¨
 Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#,Store is a small concurrent key-value store."T
 Pscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Reader#(12Store:L"go*Ftype Store struct {
     mu    sync.Mutex
     items map[string]string
-}{
-Tscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Cache#hits.(2hits:"go*struct field hits intï
-Uscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#Get().'Get returns the value stored under key."X
-Tscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Reader#Get.(2Get:2"go*,func (*Store).Get(key string) (string, bool)≈
+}Ä
+Uscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Cache#Store.(2Store:"go*struct field Store Store¶
+Pscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Warm()./Warm stores a value through the embedded Store.(2Warm:"go*func Warm(c *Cache)ë
+Iscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/&Package store keeps values in memory.
+(#2store:"go*package storeë
+Tscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Reader#Get.(C2Get:2"go*,func (Reader).Get(key string) (string, bool){
+Tscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Cache#hits.(2hits:"go*struct field hits intñ
+Vscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Mirror#Get().&Get returns the prefix and key joined."X
+Tscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Reader#Get.(2Get:3"go*-func (*Mirror).Get(key string) (string, bool)±
+Rscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Lookup().!Lookup reads key from any Reader.(2Lookup:."go*(func Lookup(r Reader, key string) string≈
 Pscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Reader##Reader is the read side of a Store.(2Reader:B"go*<type Reader interface {
     Get(key string) (string, bool)
 }|
-Rscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#mu.(2mu: "go*struct field mu sync.Mutexå
+Rscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#mu.(2mu: "go*struct field mu sync.MutexÖ
+Wscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Mirror#prefix.(2prefix: "go*struct field prefix stringå
 Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Cache#&Cache embeds a Store and counts reads."T
 Pscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Reader#(12Cache:2"go*,type Cache struct {
     Store
     hits int
-}ë
-Iscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/&Package store keeps values in memory.
-(#2store:"go*package store&
+}é
+Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/New().New returns an empty Store.(2New:"go*func New() *StoreÆ
+Uscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#Put().Put stores value under key.(2Put:1"go*+func (*Store).Put(key string, value string)å
+Uscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#items.(2items:*"go*$struct field items map[string]string£
+Pscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Mirror#DMirror is a second Reader: it answers every key with its own prefix."T
+Pscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Reader#(12Mirror:)"go*#type Mirror struct{ prefix string }ï
+Uscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#Get().'Get returns the value stored under key."X
+Tscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Reader#Get.(2Get:2"go*,func (*Store).Get(key string) (string, bool)¿
+Pscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Dump().2Dump counts the stores in the slice that hold key.(2Dump:0"go**func Dump(stores []*Store, key string) int#
+local 11(=2r:"go*var r Reader&
+local 0(=2key:"go*var key string&
 local 2(=2key:"go*var key string&
-local 6(=2key:"go*var key string#
-local 8(=2m:"go*var m *Mirror&
 local 9(=2key:"go*var key string#
-local 11(=2r:"go*var r Reader#
+local 17(=2s:"go*var s *Store#
+local 8(=2m:"go*var m *Mirror#
+local 10(=2c:"go*var c *Cache#
 local 13(=2v:"go*var v string"
-local 4(=2ok:"go*var ok bool"
-local 5(=2s:"go*var s *Store*
+local 1(=2s:"go*var s *Store"
+local 3(=2v:"go*var v string"
+local 5(=2s:"go*var s *Store&
+local 6(=2key:"go*var key string*
 local 7(=2value:"go*var value string/
-local 14(=2stores:"go*var stores []*Store 
+local 14(=2stores:"go*var stores []*Store'
+local 15(=2key:"go*var key string"
+local 4(=2ok:"go*var ok bool'
+local 12(=2key:"go*var key string 
 local 16(=2n:"go*	var n int#
-local 18(=2ok:"go*var ok bool"
-local 1(=2s:"go*var s *Store'
-local 15(=2key:"go*var key string#
-local 17(=2s:"go*var s *Store&
-local 0(=2key:"go*var key string"
-local 3(=2v:"go*var v string#
-local 10(=2c:"go*var c *Cache'
-local 12(=2key:"go*var key string"go0´
+local 18(=2ok:"go*var ok bool"go0´
 
 internal/store/store_test.goSIscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/BB6scip-go gomod github.com/golang/go/src go1.22 testing/BjVscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/TestPutGet().BZ
  local 0BB6scip-go gomod github.com/golang/go/src go1.22 testing/BD8scip-go gomod github.com/golang/go/src go1.22 testing/T#Blocal 1B[Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/New().B	local 1BaUscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#Put().Blocal 2Blocal 3B	local 1BaUscip-go gomod example.com/gobasic . `example.com/gobasic/internal/store`/Store#Get().Blocal 3Blocal 2B !local 0BRFscip-go gomod github.com/golang/go/src go1.22 testing/common#Fatalf().B
@@ -156,32 +156,32 @@ TestPutGet:#"go*func TestPutGet(t *testing.T)
 internal/text/format.goRHscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/BeQscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/MinWidth.B	ReQscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/MaxWidth.BReQscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/tabWidth.B	RkYscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/defaultSeparator.BRbNscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/Label#B
 Z
  aMscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/Kind#B	Z local 0BYMscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/Kind#BjVscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/Kind#String().BZ local 0Bó
-Nscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/Label#!Label is another name for string.(72Label:"go*type Label = string©
-Qscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/MinWidth."Width limits for formatted output.(2MinWidth:$"go*const MinWidth untyped int = 8™
-Qscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/MaxWidth."Width limits for formatted output.(2MaxWidth:%"go*const MaxWidth untyped int = 80í
+Nscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/Label#!Label is another name for string.(72Label:"go*type Label = string–
+Mscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/Kind#!Kind says how a value is printed."?
+;scip-go gomod github.com/golang/go/src go1.22 fmt/Stringer#(62Kind:"go*type Kind int™
+Qscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/MaxWidth."Width limits for formatted output.(2MaxWidth:%"go*const MaxWidth untyped int = 80©
+Qscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/tabWidth."Width limits for formatted output.(2tabWidth:$"go*const tabWidth untyped int = 4©
+Qscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/MinWidth."Width limits for formatted output.(2MinWidth:$"go*const MinWidth untyped int = 8í
 Yscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/defaultSeparator.(=2defaultSeparator:!"go*var defaultSeparator stringÕ
 Vscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/Kind#String()."F
-Bscip-go gomod github.com/golang/go/src go1.22 fmt/Stringer#String.(2String:!"go*func (Kind).String() string–
-Mscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/Kind#!Kind says how a value is printed."?
-;scip-go gomod github.com/golang/go/src go1.22 fmt/Stringer#(62Kind:"go*type Kind int©
-Qscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/tabWidth."Width limits for formatted output.(2tabWidth:$"go*const tabWidth untyped int = 4f
+Bscip-go gomod github.com/golang/go/src go1.22 fmt/Stringer#String.(2String:!"go*func (Kind).String() stringf
 Hscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/(#2text:"go*package text 
 local 0(=2k:"go*
 var k Kind"go0ø
 internal/text/init.goRHscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/BcQscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/registry.BRcOscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/init().B	Z ]Qscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/registry.B	cOscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/init().B	Z
- ]Qscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/registry.B		l
-Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/init().(2init:"go*func init()Ç
+ ]Qscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/registry.B		Ç
 Qscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/registry.(=2registry:!"go*var registry map[string]intl
+Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/init().(2init:"go*func init()l
 Oscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/init().(2init:"go*func init()"go0•
 internal/text/slug.goRHscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/BB6scip-go gomod github.com/golang/go/src go1.22 strings/BfRscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/Slugify().BZ local 0Blocal 1BB6scip-go gomod github.com/golang/go/src go1.22 strings/BJ>scip-go gomod github.com/golang/go/src go1.22 strings/Builder#Blocal 2B	B6scip-go gomod github.com/golang/go/src go1.22 strings/BL@scip-go gomod github.com/golang/go/src go1.22 strings/ToLower().B"local 0B#$local 2B	local 2B	local 2B	local 2B	)*local 1B
 VJscip-go gomod github.com/golang/go/src go1.22 strings/Builder#WriteRune().B
 local 2B
-local 1BVJscip-go gomod github.com/golang/go/src go1.22 strings/Builder#WriteByte().BaUscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/trimDashes().Blocal 1BSGscip-go gomod github.com/golang/go/src go1.22 strings/Builder#String().BiUscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/trimDashes().BZ local 3BB6scip-go gomod github.com/golang/go/src go1.22 strings/BI=scip-go gomod github.com/golang/go/src go1.22 strings/Trim().Blocal 3Bº
-Rscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/Slugify().6Slugify lower-cases s and joins its words with dashes.(2Slugify:#"go*func Slugify(s string) stringç
+local 1BVJscip-go gomod github.com/golang/go/src go1.22 strings/Builder#WriteByte().BaUscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/trimDashes().Blocal 1BSGscip-go gomod github.com/golang/go/src go1.22 strings/Builder#String().BiUscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/trimDashes().BZ local 3BB6scip-go gomod github.com/golang/go/src go1.22 strings/BI=scip-go gomod github.com/golang/go/src go1.22 strings/Trim().Blocal 3Bç
 Uscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/trimDashes().(2
-trimDashes:&"go* func trimDashes(s string) string"
-local 3(=2s:"go*var s string"
-local 0(=2s:"go*var s string#
+trimDashes:&"go* func trimDashes(s string) stringº
+Rscip-go gomod example.com/gobasic . `example.com/gobasic/internal/text`/Slugify().6Slugify lower-cases s and joins its words with dashes.(2Slugify:#"go*func Slugify(s string) string#
 local 1(=2b:"go*var b Builder 
 local 2(=2r:"go*
-var r rune"go0
+var r rune"
+local 3(=2s:"go*var s string"
+local 0(=2s:"go*var s string"go0
