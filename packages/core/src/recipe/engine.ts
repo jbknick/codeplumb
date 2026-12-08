@@ -284,12 +284,25 @@ function chainTop(env: Env, node: SgNode): SgNode {
   return n;
 }
 
+/** The name a file exports as its default: `export default r` or `export { r as default }`. */
+function defaultExportedName(source: string): string | undefined {
+  const direct = /(?:^|[\n;])\s*export\s+default\s+([A-Za-z_$][\w$]*)\s*;?\s*(?:$|\n)/.exec(source);
+  if (direct) return direct[1];
+  const list = /export\s*\{([^}]*)\}/g;
+  for (let m = list.exec(source); m; m = list.exec(source)) {
+    const hit = /([A-Za-z_$][\w$]*)\s+as\s+default\b/.exec(m[1] ?? "");
+    if (hit) return hit[1];
+  }
+  return undefined;
+}
+
 function analysis(env: Env, model: FileFacts): Analysis {
   const hit = env.analyses.get(model.file.fileId);
   if (hit) return hit;
   const an: Analysis = { sites: new Map(), declared: new Map() };
   env.analyses.set(model.file.fileId, an);
   const path = model.file.path;
+  const defaultName = defaultExportedName(model.file.source);
   for (const m of model.matches) {
     if (m.rule.emit.kind !== "router") continue;
     const top = chainTop(env, m.node);
@@ -299,7 +312,8 @@ function analysis(env: Env, model: FileFacts): Analysis {
       const v = parent.field("value");
       const id = parent.field("name");
       if (v && id && kindOf(id) === "identifier" && rk(unparen(v)) === rk(top)) {
-        key = symKey(path, id.text());
+        // A router that is also the default export is keyed `#default`, which is what an importer asks for.
+        key = symKey(path, id.text() === defaultName ? "default" : id.text());
         an.declared.set(id.text(), key);
       }
     }
