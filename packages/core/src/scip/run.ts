@@ -93,7 +93,17 @@ export function existingScipFiles(dataDir: string, repo: string): string[] {
   }
 }
 
-type Outcome = { kind: "ok" } | { kind: "missing" } | { kind: "failed"; reason: string };
+type Outcome = { kind: "ok" } | { kind: "missing" } | { kind: "failed"; reason: string; tail?: Buffer };
+
+/** How much of the end of an indexer's stderr is kept (spec section 11). */
+export const STDERR_TAIL_BYTES = 4096;
+
+const OUT_OF_MEMORY = /heap out of memory|OutOfMemoryError|Killed/;
+
+/** The reason of a failed run: `out of memory` when the stderr tail says so, else the plain reason. */
+function classify(reason: string, tail: Buffer): string {
+  return OUT_OF_MEMORY.test(tail.toString("utf8")) ? "out of memory" : reason;
+}
 
 function runOne(
   binary: string,
@@ -105,6 +115,10 @@ function runOne(
 ): Promise<Outcome> {
   return new Promise((resolve) => {
     let settled = false;
+    let tail: Buffer = Buffer.alloc(0);
+    const fail = (reason: string): void => {
+      done({ kind: "failed", reason: classify(reason, tail), tail });
+    };
     const done = (o: Outcome): void => {
       if (settled) return;
       settled = true;
@@ -116,7 +130,7 @@ function runOne(
       child = spawn(binary, args, {
         cwd,
         env,
-        stdio: ["ignore", "ignore", "ignore"],
+        stdio: ["ignore", "ignore", "pipe"],
         shell: false,
         detached: true,
       });
@@ -124,6 +138,12 @@ function runOne(
       done((err as NodeJS.ErrnoException).code === "ENOENT" ? { kind: "missing" } : failed(err));
       return;
     }
+    child.stderr?.on("data", (chunk: Buffer) => {
+      tail = Buffer.concat([tail, chunk]).subarray(-STDERR_TAIL_BYTES);
+    });
+    child.stderr?.on("error", () => {
+      // best effort
+    });
     const timer = setTimeout(() => {
       try {
         // The indexer's own children (a build tool) go with it.
@@ -131,7 +151,7 @@ function runOne(
       } catch {
         child.kill("SIGKILL");
       }
-      done({ kind: "failed", reason: `timeout after ${timeoutMs} ms` });
+      fail(`timeout after ${timeoutMs} ms`);
     }, timeoutMs);
     child.on("error", (err) => {
       done((err as NodeJS.ErrnoException).code === "ENOENT" ? { kind: "missing" } : failed(err));
@@ -140,7 +160,7 @@ function runOne(
       if (code === 0) {
         done(fs.existsSync(output) ? { kind: "ok" } : { kind: "failed", reason: "wrote no index" });
       } else {
-        done({ kind: "failed", reason: signal ? `signal ${signal}` : `exit ${code}` });
+        fail(signal ? `signal ${signal}` : `exit ${code}`);
       }
     });
   });
@@ -182,6 +202,7 @@ export async function runIndexers(
     const spec = INDEXERS[lang];
     const binary = env[`CODEPLUMB_SCIP_${lang.toUpperCase()}`] || spec.binary;
     const target = path.join(dir, `${lang}.scip`);
+    const logPath = path.join(dir, `${lang}.log`);
     // scip-java refuses an output name that does not end in `.scip`, so the temporary file has that name in a folder of its own.
     const tmpDir = path.join(dir, `.${lang}.tmp`);
     const tmp = path.join(tmpDir, `${lang}.scip`);
@@ -204,6 +225,8 @@ export async function runIndexers(
           : process.env,
       );
       if (outcome.kind === "ok") fs.renameSync(tmp, target);
+      if (outcome.kind === "ok") fs.rmSync(logPath, { force: true });
+      else if (outcome.kind === "failed") fs.writeFileSync(logPath, outcome.tail ?? "");
     } catch (err) {
       outcome = failed(err);
     }
@@ -221,7 +244,13 @@ export async function runIndexers(
       opts.warn(`codeplumb: ${spec.binary} not found; ${lang} keeps inferred edges`);
     } else {
       runs.push({ lang, status: "failed", ms });
-      opts.warn(`codeplumb: ${spec.binary} failed (${outcome.reason}); ${lang} keeps inferred edges`);
+      const hint =
+        outcome.reason === "out of memory" && lang === "ts"
+          ? " Set precise.maxHeapMb to raise the limit."
+          : "";
+      opts.warn(
+        `codeplumb: ${spec.binary} failed (${outcome.reason}); ${lang} keeps inferred edges (log: ${logPath})${hint}`,
+      );
     }
   }
   runs.sort((a, b) => (a.lang < b.lang ? -1 : a.lang > b.lang ? 1 : 0));
