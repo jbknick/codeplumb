@@ -18,5 +18,5 @@ export * from "./nodes.js";
 export * from "./promote.js";
 export { isQueryFile } from "./query-files.js";
 export * from "./schema.js";
-export * from "./work.js";
 export * from "./templates.js";
+export * from "./work.js";
