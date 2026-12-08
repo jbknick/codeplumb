@@ -370,17 +370,17 @@ The Action never fails your build because of a CodePlumb error. See [`action/REA
 
 CodePlumb parses source files directly, so it needs no compiler or build tool. Precise mode optionally runs a SCIP indexer per language (see Precise mode above; versions in [`docs/INSTALL.md`](docs/INSTALL.md#scip-indexers-precise-mode)).
 
-| Language   | Call edges                                           | Measured                                                                                                             |
-| ---------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| TypeScript | SCIP index (`scip-typescript`), inferred fallback    | Precise-mode coverage 49% to 65% of in-repo references on 3 repos; bar (97%) missed ([proof](docs/precise-proof.md)) |
-| Go         | SCIP index (`scip-go`), inferred fallback            | Coverage 52% to 55% on 2 repos; bar missed ([proof](docs/precise-proof.md))                                          |
-| Java       | SCIP index (`scip-java`), inferred fallback          | Coverage 64% to 67% on 2 repos; bar missed ([proof](docs/precise-proof.md))                                          |
-| Python     | SCIP index (`scip-python`), inferred fallback        | Coverage 37% to 40% on 2 repos; bar missed ([proof](docs/precise-proof.md))                                          |
-| C#         | SCIP index (`scip-dotnet`), inferred fallback        | Coverage 41% to 46% on 2 repos; bar missed ([proof](docs/precise-proof.md))                                          |
-| Rust       | SCIP index (`rust-analyzer scip`), inferred fallback | Coverage 56% to 58% on 2 repos; bar missed ([proof](docs/precise-proof.md))                                          |
-| Clojure    | Namespaces and names                                 | Against clj-kondo ([proof](docs/packs-proof.md#clojure))                                                             |
+| Language   | Call edges                                           | Measured                                                                                                                                 |
+| ---------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| TypeScript | SCIP index (`scip-typescript`), inferred fallback    | Edge recall 42% to 63%, precision 72% to 100% on 2 of 3 repos (formbricks not scored); bar (97%) missed ([proof](docs/precise-proof.md)) |
+| Go         | SCIP index (`scip-go`), inferred fallback            | Edge recall 96.7% to 97.6%, precision 94.9% to 98.1% on 2 repos; bar missed ([proof](docs/precise-proof.md))                             |
+| Java       | SCIP index (`scip-java`), inferred fallback          | Edge recall 18% to 29%, precision 17% to 25% on 2 repos; bar missed ([proof](docs/precise-proof.md))                                     |
+| Python     | SCIP index (`scip-python`), inferred fallback        | Edge recall 73% to 81%, precision 70% to 84% on 2 repos; bar missed ([proof](docs/precise-proof.md))                                     |
+| C#         | SCIP index (`scip-dotnet`), inferred fallback        | Edge recall 78%, precision 48% on 1 of 2 repos (ardalis not scored); bar missed ([proof](docs/precise-proof.md))                         |
+| Rust       | SCIP index (`rust-analyzer scip`), inferred fallback | Unmeasured: no index was scored on 2 repos ([proof](docs/precise-proof.md))                                                              |
+| Clojure    | Namespaces and names                                 | Against clj-kondo ([proof](docs/packs-proof.md#clojure))                                                                                 |
 
-Measured is precise-mode coverage: the share of references to a definition in the repo that the SCIP index CodePlumb generates maps onto its graph, worst of three runs on pinned public repos. The bar is not met for any language; most of the gap is references to fields, parameters and packages, which have no symbol in the graph. The older inferred-resolver results are informational ([packs proof](docs/packs-proof.md)).
+Measured is the edge metric (decision D1): edge recall and precision of the SCIP index CodePlumb generates against the graph, worst run on pinned public repos, bar 97% (and file coverage 95%). The bar is missed in every language that was scored; Rust and some repos were not scored because the eval script does not find sharded index files. The older inferred-resolver results are informational ([packs proof](docs/packs-proof.md)).
 
 ## Privacy
 
@@ -400,28 +400,28 @@ Everything above is open source and runs locally. [CodePlumb Teams](https://code
 
 ## Status
 
-| Area                                                    | State                                                                                                                                                                                     |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Index, search, reuse guard, MCP server                  | Done                                                                                                                                                                                      |
-| Explorer (blast radius, duplicates, caller graph, maps) | Done                                                                                                                                                                                      |
-| Page to API to table (TanStack, Hono, oRPC, Drizzle)    | Done                                                                                                                                                                                      |
-| Recipes for other stacks                                | Done; measured on four held-out repos ([M9](docs/milestones/M9.md)); the Express (#29) and Next.js app-router (#28) endpoint gaps are closed                                              |
-| Recipe generation eval (`pnpm eval:recipe-gen`)         | Measured on six held-out repos: template-only and probe recall done; full lifecycle partly measured ([results](docs/milestones/Recipes-core.md#generation))                               |
-| Deeper blast radius (reachable tier, hubs)              | Done; measured ([M18](docs/milestones/M18.md)); two bars missed (#43, #44); formbricks and n8n measured with inferred edges (#41, #42)                                                    |
-| Multi-repo workspaces                                   | Done                                                                                                                                                                                      |
-| Health numbers (`codeplumb health`)                     | Done                                                                                                                                                                                      |
-| Precise mode (SCIP) on by default                       | Done ([proof](docs/precise-proof.md)); the 97% coverage bar is missed by every language and awaits the maintainer's confirmation (#51); the five non-TypeScript indexers end to end (#37) |
-| Go, Java, Python, C#, Rust, Clojure                     | Done ([proof](docs/precise-proof.md)); Go `vendor/` and `go.work` verified ([M12](docs/milestones/M12.md))                                                                                |
-| Cold index at 10,000+ files                             | Open (#48); measured, bar missed ([V2-verify](docs/milestones/V2-verify.md))                                                                                                              |
-| Platforms (musl, Windows arm64)                         | Done ([platforms](docs/milestones/platforms.md)); `better-sqlite3` install compile open (#34)                                                                                             |
-| Hooks under 1,500 ms                                    | Open (#40); not shown on a loaded machine ([review-verify](docs/milestones/review-verify.md))                                                                                             |
-| Go frameworks and data access (M14)                     | Cut                                                                                                                                                                                       |
-| Gate-aware blast radius (M19)                           | Cut                                                                                                                                                                                       |
-| Plan to actual (M20)                                    | Cut                                                                                                                                                                                       |
-| Pull request comment                                    | Done ([review-verify](docs/milestones/review-verify.md)); readability sign-off pending the maintainer (#51)                                                                               |
-| M5 blast-radius and M6 views 7 to 11 hand-checks        | Pending the maintainer (#51) ([M5](docs/milestones/M5.md), [M6](docs/milestones/M6.md))                                                                                                   |
-| npm package (`npx codeplumb`)                           | Done                                                                                                                                                                                      |
-| V2 release                                              | Cut (#2 closed as not planned); closeout in #14 ([V2-plan](docs/milestones/V2-plan.md))                                                                                                   |
+| Area                                                    | State                                                                                                                                                       |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Index, search, reuse guard, MCP server                  | Done                                                                                                                                                        |
+| Explorer (blast radius, duplicates, caller graph, maps) | Done                                                                                                                                                        |
+| Page to API to table (TanStack, Hono, oRPC, Drizzle)    | Done                                                                                                                                                        |
+| Recipes for other stacks                                | Done; measured on four held-out repos ([M9](docs/milestones/M9.md)); the Express (#29) and Next.js app-router (#28) endpoint gaps are closed                |
+| Recipe generation eval (`pnpm eval:recipe-gen`)         | Measured on six held-out repos: template-only and probe recall done; full lifecycle partly measured ([results](docs/milestones/Recipes-core.md#generation)) |
+| Deeper blast radius (reachable tier, hubs)              | Done; measured ([M18](docs/milestones/M18.md)); two bars missed (#43, #44); formbricks and n8n measured with inferred edges (#41, #42)                      |
+| Multi-repo workspaces                                   | Done                                                                                                                                                        |
+| Health numbers (`codeplumb health`)                     | Done                                                                                                                                                        |
+| Precise mode (SCIP) on by default                       | Done ([proof](docs/precise-proof.md)); the 97% edge bar is missed in every scored language and Rust is unmeasured (#51, #37)                                |
+| Go, Java, Python, C#, Rust, Clojure                     | Done ([proof](docs/precise-proof.md)); Go `vendor/` and `go.work` verified ([M12](docs/milestones/M12.md))                                                  |
+| Cold index at 10,000+ files                             | Open (#48); measured, bar missed ([V2-verify](docs/milestones/V2-verify.md))                                                                                |
+| Platforms (musl, Windows arm64)                         | Done ([platforms](docs/milestones/platforms.md)); `better-sqlite3` install compile open (#34)                                                               |
+| Hooks under 1,500 ms                                    | Open (#40); not shown on a loaded machine ([review-verify](docs/milestones/review-verify.md))                                                               |
+| Go frameworks and data access (M14)                     | Cut                                                                                                                                                         |
+| Gate-aware blast radius (M19)                           | Cut                                                                                                                                                         |
+| Plan to actual (M20)                                    | Cut                                                                                                                                                         |
+| Pull request comment                                    | Done ([review-verify](docs/milestones/review-verify.md)); readability sign-off pending the maintainer (#51)                                                 |
+| M5 blast-radius and M6 views 7 to 11 hand-checks        | Pending the maintainer (#51) ([M5](docs/milestones/M5.md), [M6](docs/milestones/M6.md))                                                                     |
+| npm package (`npx codeplumb`)                           | Done                                                                                                                                                        |
+| V2 release                                              | Cut (#2 closed as not planned); closeout in #14 ([V2-plan](docs/milestones/V2-plan.md))                                                                     |
 
 Reports are in [`docs/milestones/`](docs/milestones/); open follow-ups are in the [issue tracker](https://github.com/jbknick/codeplumb/issues), and maintainer sign-offs are in [#51](https://github.com/jbknick/codeplumb/issues/51).
 
