@@ -311,13 +311,15 @@ function tally(input: ReviewInput, sample: Sampled[]) {
   let wrong = 0;
   let unsure = 0;
   let missed = 0;
+  let correct = 0;
   for (const [id] of groupOf) {
     const v = given.get(id) ?? "unsure";
     if (v === "wrong") wrong++;
     else if (v === "unsure") unsure++;
     else if (v === "should_match") missed++;
+    else correct++;
   }
-  return { wrong, unsure, missed };
+  return { wrong, unsure, missed, sampled: groupOf.size, correct };
 }
 
 /**
@@ -384,7 +386,9 @@ export async function submitReview(
   const outcome = decideReview({
     decision: input.decision,
     reason: input.reason,
-    ...counts,
+    wrong: counts.wrong,
+    unsure: counts.unsure,
+    missed: counts.missed,
     gatePassed,
     revisions,
   });
