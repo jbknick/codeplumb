@@ -21,6 +21,7 @@ import type { CodePlumbConfig } from "../config/index.js";
 import { normalizeServer, resolveTeamSettings } from "../config/team.js";
 import { CodePlumbError } from "../errors.js";
 import type { CodePlumbPaths } from "../paths/index.js";
+import { clientUserAgent } from "./clientVersion.js";
 import { readCredential } from "./credentials.js";
 
 // This module is the only place that calls `fetch` for a team server. Nothing under `packages/cli/src/hooks/`
@@ -211,6 +212,7 @@ export function teamClient(paths: CodePlumbPaths, config: CodePlumbConfig, opts:
       if (qs !== "") url += `?${qs}`;
     }
     const headers: Record<string, string> = {
+      "User-Agent": clientUserAgent(),
       [HEADER_PROTOCOL]: String(Math.min(PROTOCOL_VERSION, serverProtocol())),
       ...o.headers,
     };
@@ -265,7 +267,11 @@ export function teamClient(paths: CodePlumbPaths, config: CodePlumbConfig, opts:
     return exchange(
       doFetch,
       `${server}${path}`,
-      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+      {
+        method: "POST",
+        headers: { "User-Agent": clientUserAgent(), "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
       timeoutMs,
     );
   }
