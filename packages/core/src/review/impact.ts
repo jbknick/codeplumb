@@ -307,6 +307,7 @@ export function modifiedChanges(store: Store, ids: string[]): SymbolChange[] {
       id: s.id,
       path: pathOfFileId(s.fileId),
       line: s.startLine,
+      endLine: s.endLine,
       signature: s.signature,
       exactHash: s.exactHash,
       kind: s.kind,

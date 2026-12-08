@@ -252,6 +252,7 @@ describe("impact on fixtures/pnpm-turbo", () => {
         id: "sym:pnpm-turbo:nowhere.ts#gone",
         path: "nowhere.ts",
         line: 1,
+        endLine: 1,
         signature: "gone()",
         exactHash: "x",
         kind: "function",

@@ -131,6 +131,9 @@ describe("reviewDiff on fixtures/pnpm-turbo branches", () => {
     expect(body.signatureChanged).toBe(false);
     expect(body.exportedChanged).toBe(false);
     expect(body.before?.exactHash).not.toBe(body.after?.exactHash);
+    // every side carries the last line of its range, in the same 1-based line base as `line`
+    for (const side of [body.before, body.after])
+      expect(side?.endLine).toBeGreaterThan(side?.line ?? Number.POSITIVE_INFINITY);
 
     const sig = byId(d, "sym:pnpm-turbo:packages/utils/src/time.ts#parseTimestamp");
     expect(sig.kind).toBe("modified");

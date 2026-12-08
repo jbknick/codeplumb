@@ -88,6 +88,7 @@ describe("imports of a package a sibling repo publishes", () => {
       id: FORMAT_DATE,
       path: "packages/contracts/src/index.ts",
       line: 1,
+      endLine: 3,
       signature: "formatDate(iso: string): string",
       exactHash: "x",
       kind: "function" as const,
