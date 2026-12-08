@@ -8,8 +8,8 @@ import { idsByHash, renamedCandidates } from "../overlay/reattach.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import type { Store } from "../store/index.js";
 import type { WorkspaceRecord } from "../types.js";
-import { listTextFiles } from "./data-access.js";
-import { detectRecipe, syncRecipeWork } from "./detect.js";
+import { anyPathMatches, listRepoPaths } from "./data-access.js";
+import { detectRecipe, type RecipeDetection, syncRecipeWork } from "./detect.js";
 import { dismissedMetaKey, gapsMetaKey, readRecipeList } from "./draft.js";
 import { runExamples, whenApplies } from "./engine.js";
 import { runGoExamples } from "./go.js";
@@ -68,6 +68,8 @@ export type DriftSource = "main" | "working" | { ref: string };
 export interface DriftOptions {
   /** Only `uncovered_sites` candidates with a site in one of these repo-relative files are reported. */
   files?: ReadonlySet<string>;
+  /** A detection already computed for this store and lock; saves a second scan of every site. */
+  detection?: RecipeDetection;
 }
 
 const REASON_ORDER = new Map<string, number>(DRIFT_REASONS.map((r, i) => [r, i]));
@@ -182,9 +184,14 @@ function dependencyDeclared(rule: AnyRecipeRule, workspaces: readonly WorkspaceR
   return workspaces.some((w) => whenApplies(rule.when, w, workspaces));
 }
 
-function globsMatchNothing(rule: AnyRecipeRule, paths: CodePlumbPaths, files: readonly string[]): boolean {
+/** By path only, no file is read: text rules match the repo's listed files, the others the indexed ones. */
+function globsMatchNothing(
+  rule: AnyRecipeRule,
+  repoPaths: () => readonly string[],
+  files: readonly string[],
+): boolean {
   if (!rule.files || rule.files.length === 0) return false;
-  if (isTextRule(rule)) return listTextFiles(paths.root, rule.files).length === 0;
+  if (isTextRule(rule)) return !anyPathMatches(repoPaths(), rule.files);
   const globs = rule.files;
   return !files.some((f) => matchesAny(globs, f));
 }
@@ -279,6 +286,8 @@ export function recipeDrift(
   // dangling_ref
   const workspaces = store.listWorkspaces();
   const files = store.mainFiles().map((f) => f.path);
+  let listed: string[] | undefined;
+  const repoPaths = (): readonly string[] => (listed ??= listRepoPaths(paths.root));
   for (const w of recipe.clientWrappers ?? []) {
     if (store.getSymbol(w.symbol) !== undefined) continue;
     const fix = wrapperFix(store, w.symbol);
@@ -314,7 +323,7 @@ export function recipeDrift(
         untrusted_ref: (rule.when?.dependency ?? []).join(", "),
       });
     }
-    if (files.length > 0 && globsMatchNothing(rule, paths, files)) {
+    if (files.length > 0 && globsMatchNothing(rule, repoPaths, files)) {
       out.push({
         rule_id: rule.id,
         reason: "dangling_ref",
@@ -327,7 +336,7 @@ export function recipeDrift(
   // uncovered_sites: a candidate, owned by an approved rule (then that rule is stale) or not (then a draft).
   const skipped = skippedKeys(store, lock);
   const owners = ownersOf(store, new Set(approved.map((a) => a.rule.id)));
-  for (const c of detectRecipe(store, lock).candidates) {
+  for (const c of (opts.detection ?? detectRecipe(store, lock)).candidates) {
     if (skipped.has(c.shapeKey)) continue;
     const at = siteExamples(store, c.shapeKey, EXAMPLES);
     if (opts.files && !at.paths.some((p) => opts.files?.has(p))) continue;
@@ -436,13 +445,13 @@ export function syncDriftWork(
   recordWrapperAnchors(store, recipe);
   // The first index of a store has nothing to drift from; its candidates are `init`'s and `recipe detect`'s to queue.
   if (opts.baseline) return { drift: [], added: 0, done: 0 };
-  const drift = recipeDrift(store, paths, source);
   const lock = loadRecipeLock(paths.root, src).lock;
+  const detection = detectRecipe(store, lock);
+  const drift = recipeDrift(store, paths, source, { detection });
   const repo = store.repo();
   const owned = new Set(
     drift.filter((d) => d.reason === "uncovered_sites" && d.rule_id !== "").map((d) => d.shape_key),
   );
-  const detection = detectRecipe(store, lock);
   const draft = syncRecipeWork(store, {
     ...detection,
     candidates: detection.candidates.filter((c) => !owned.has(c.shapeKey)),

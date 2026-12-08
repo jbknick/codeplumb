@@ -10,7 +10,7 @@ import { fileId } from "../ids.js";
 import { indexRepo } from "../indexer.js";
 import { reattachOverlay } from "../overlay/reattach.js";
 import { type CodePlumbPaths, pathsForRepo } from "../paths/index.js";
-import { syncDriftWork } from "../recipe/drift.js";
+import { recordWrapperAnchors, syncDriftWork } from "../recipe/drift.js";
 import { loadRecipe, RECIPE_PATH } from "../recipe/load.js";
 import { RECIPE_LOCK_PATH } from "../recipe/lock.js";
 import { isQueryFile } from "../recipe/query-files.js";
@@ -231,6 +231,13 @@ async function healRepo(
       // Nothing to heal, but a hook may have healed this commit without re-attaching (hooks never do).
       if (opts?.reattach) reattachOverlay(store);
       return done(0, false);
+    }
+
+    // Wrapper anchors are taken while the old symbols still exist, so a rename in this diff can be resolved afterwards.
+    try {
+      recordWrapperAnchors(store, loadRecipe(root, { layer: "main" }, { requireApproval: false }).recipe);
+    } catch {
+      // drift is advisory
     }
 
     const reachable = oldSha !== undefined && git(root, ["cat-file", "-e", `${oldSha}^{commit}`]).ok;

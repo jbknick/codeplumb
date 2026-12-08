@@ -3,6 +3,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { heal } from "../heal/index.js";
+import { indexRepo } from "../indexer.js";
 import { openStore, type Store } from "../store/index.js";
 import { type DriftEntry, recipeDrift, recipeDriftBetween, staleRuleIds, syncDriftWork } from "./drift.js";
 import { parseRecipe } from "./load.js";
@@ -128,6 +129,24 @@ describe("recipe drift: the scripted-edit table over fixtures/recipe-drift", () 
     });
     const d = drift(env);
     expect(pairs(d)).toEqual(["*:dangling_ref"]);
+    expect(d[0]).toMatchObject({
+      untrusted_ref: "sym:repo:src/client.ts#api",
+      fix: "sym:repo:src/client.ts#request",
+    });
+  });
+
+  it("the wrapper renamed after a plain index (the init path): dangling_ref still carries the fix", async () => {
+    const files = readTree(fixture);
+    const repo = await makeRepo(files);
+    const paths = pathsFor(repo.dir);
+    await indexRepo(paths, { layer: "main" }); // what `codeplumb init` does: sets head_sha, records no anchors
+    const env: Env = { repo, paths, files };
+    await commit(env, {
+      "src/client.ts": text(env, "src/client.ts").replace("function api", "function request"),
+      "src/pages.ts": text(env, "src/pages.ts").replaceAll("api", "request"),
+    });
+    const d = drift(env).filter((e) => e.reason === "dangling_ref");
+    expect(d).toHaveLength(1);
     expect(d[0]).toMatchObject({
       untrusted_ref: "sym:repo:src/client.ts#api",
       fix: "sym:repo:src/client.ts#request",

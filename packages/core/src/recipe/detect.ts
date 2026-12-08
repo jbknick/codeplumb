@@ -104,10 +104,14 @@ function uncoveredSites(store: Store): { sites: SiteInfo[]; all: SiteInfo[] } {
 }
 
 /** Groups the uncovered main-layer sites by shape key; a group below the minimum, or a dismissed key, is no candidate. */
-export function detectCandidates(store: Store, lock: RecipeLock | null): RecipeCandidate[] {
+export function detectCandidates(
+  store: Store,
+  lock: RecipeLock | null,
+  scan: { sites: SiteInfo[]; all: SiteInfo[] } = uncoveredSites(store),
+): RecipeCandidate[] {
   const dismissed = new Set(lock?.dismissed ?? []);
   const groups = new Map<string, SiteInfo[]>();
-  for (const s of uncoveredSites(store).sites) {
+  for (const s of scan.sites) {
     const g = groups.get(s.shapeKey);
     if (g) g.push(s);
     else groups.set(s.shapeKey, [s]);
@@ -129,8 +133,11 @@ export function detectCandidates(store: Store, lock: RecipeLock | null): RecipeC
 }
 
 /** One explore candidate per workspace that has any probe site (covered or not). */
-export function detectExplore(store: Store): ExploreCandidate[] {
-  const { all } = uncoveredSites(store);
+export function detectExplore(
+  store: Store,
+  scan: { sites: SiteInfo[]; all: SiteInfo[] } = uncoveredSites(store),
+): ExploreCandidate[] {
+  const { all } = scan;
   const byWs = new Map<string, Record<string, number>>();
   for (const s of all) {
     const p = byWs.get(s.workspace) ?? {};
@@ -150,7 +157,8 @@ export function detectExplore(store: Store): ExploreCandidate[] {
 }
 
 export function detectRecipe(store: Store, lock: RecipeLock | null): RecipeDetection {
-  return { candidates: detectCandidates(store, lock), explore: detectExplore(store) };
+  const scan = uncoveredSites(store);
+  return { candidates: detectCandidates(store, lock, scan), explore: detectExplore(store, scan) };
 }
 
 /** `recipe_work.target` of a shape candidate, and of an explore item (the table's `task` has no `explore`; it is a `draft`). */
