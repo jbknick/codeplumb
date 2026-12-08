@@ -73,7 +73,7 @@ describe("planRust", () => {
     ]);
   });
 
-  it("makes a stray package under no members glob a root, and honours exclude", () => {
+  it("makes a stray package under no members glob a root, and honors exclude", () => {
     const { shards } = plan({
       "Cargo.toml": '[workspace]\nmembers = ["crates/*"]\nexclude = ["crates/old"]\n',
       "crates/a/Cargo.toml": pkg("a"),
