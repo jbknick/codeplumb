@@ -1,0 +1,91 @@
+{
+  "repo": "water-go",
+  "sha": "bb47dcb92aa38ca36c92647aada916b31cac0b8d",
+  "labeledBy": "one agent reading internal/api/router.go, cmd/, db/migrations/*.sql and the sqlc queries (db/queries/queries.sql against the generated internal/db/queries.sql.go; tests excluded) with grep and the code only; written WITHOUT CodePlumb: no codeplumb command, MCP tool, graph or index, no recipe, probe or template run on the repo, and without reading docs/recipes/ or packages/core/src/recipe/. Tuning repo: not a held-out label set",
+  "scope": {
+    "endpoints": ["internal/api/"],
+    "reads": ["internal/db/"],
+    "writes": ["internal/db/"]
+  },
+  "exclude": ["**/*_test.go", "internal/integration/**"],
+  "notes": [
+    "Tables are the three tables of the SQL migrations, named as the SQL states them: stations and observations (db/migrations/00001_init.sql, observations is also a TimescaleDB hypertable) and anomalies (db/migrations/00002_anomalies.sql).",
+    "Endpoint paths are labeled as chi joins them: the path of r.Route('/stations', ...) in internal/api/router.go then the path of each registration inside it, with chi's {id} parameters; the registration with path '/' inside the /stations route is labeled /stations (a trailing slash is ignored by the scorer). The file is internal/api/router.go for all of them. The r.Handle('/metrics', ...) of router.go and the mux.Handle('/metrics') and mux.HandleFunc('/healthz') of cmd/ingester/main.go register a handler for every method, so they have no method to label and are not labeled.",
+    "Reads and writes are labeled where the SQL statement is: the sqlc-generated internal/db/queries.sql.go (the text of each is the matching statement of db/queries/queries.sql), not the call sites in internal/api, internal/pipeline or internal/store, which call generated methods and contain no SQL; scope limits the scorer to that folder for reads and writes.",
+    "DML only. An INSERT ... ON CONFLICT DO UPDATE (UpsertStation, InsertObservation) or DO NOTHING (InsertAnomaly) is a write only. Every statement is labeled, including RecentValues, which only the analytics stage calls."
+  ],
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/healthz",
+      "file": "internal/api/router.go"
+    },
+    {
+      "method": "GET",
+      "path": "/readyz",
+      "file": "internal/api/router.go"
+    },
+    {
+      "method": "GET",
+      "path": "/stations",
+      "file": "internal/api/router.go"
+    },
+    {
+      "method": "GET",
+      "path": "/stations/{id}/latest",
+      "file": "internal/api/router.go"
+    },
+    {
+      "method": "GET",
+      "path": "/stations/{id}/observations",
+      "file": "internal/api/router.go"
+    },
+    {
+      "method": "GET",
+      "path": "/stations/{id}/anomalies",
+      "file": "internal/api/router.go"
+    }
+  ],
+  "tables": [
+    {
+      "name": "stations",
+      "file": "db/migrations/00001_init.sql"
+    },
+    {
+      "name": "observations",
+      "file": "db/migrations/00001_init.sql"
+    },
+    {
+      "name": "anomalies",
+      "file": "db/migrations/00002_anomalies.sql"
+    }
+  ],
+  "reads": [
+    {
+      "file": "internal/db/queries.sql.go",
+      "table": "stations"
+    },
+    {
+      "file": "internal/db/queries.sql.go",
+      "table": "observations"
+    },
+    {
+      "file": "internal/db/queries.sql.go",
+      "table": "anomalies"
+    }
+  ],
+  "writes": [
+    {
+      "file": "internal/db/queries.sql.go",
+      "table": "stations"
+    },
+    {
+      "file": "internal/db/queries.sql.go",
+      "table": "observations"
+    },
+    {
+      "file": "internal/db/queries.sql.go",
+      "table": "anomalies"
+    }
+  ]
+}

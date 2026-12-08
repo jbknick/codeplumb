@@ -1,0 +1,123 @@
+{
+  "repo": "backend_bm",
+  "sha": "4b19ee16f102d3ece339a778bf22349e2a75f499",
+  "labeledBy": "one agent reading src/app.ts, every file of src/routes/ and every prisma call of src/ (the prisma schema, controllers, services, config and utils) with grep and the code only; written WITHOUT CodePlumb: no codeplumb command, MCP tool, graph or index, no recipe, probe or template run on the repo, and without reading docs/recipes/ or packages/core/src/recipe/. Tuning repo: not a held-out label set",
+  "exclude": ["**/*.test.*", "**/*.spec.*", "**/__tests__/**", "src/types/**"],
+  "notes": [
+    "Tables are the two Prisma models of prisma/schema.prisma, named by the model name (no @@map): User and ChessInfo.",
+    "Endpoint paths are labeled as express joins them: the mount of src/app.ts (app.use('/api/auth', ...) and app.use('/api/chess', ...)) and the path of the router registration; the file is the router file that registers the route. src/routes/chat.ts creates an empty router that app.ts never mounts, so it has no endpoint. The socket.io chat handlers in src/controllers/chatController.ts are not HTTP routes and are not labeled.",
+    "Reads and writes are labeled by file and model, per prisma client call: find*, count and aggregate are reads, create, update and upsert are writes (an upsert is a write only). Each file is labeled with the models its own calls name. A relation read through include or a nested select/where (chessInfo inside a user query) is not labeled for the related model, and the nested connect of the upsert in chessInfoService.ts is not labeled as a write of User, as in the node-express-realworld-example-app notes.",
+    "The services call prisma directly (there is no repository layer), so the same file can hold both a read and a write of one model."
+  ],
+  "endpoints": [
+    {
+      "method": "POST",
+      "path": "/api/auth/chess-verify",
+      "file": "src/routes/auth.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/chess-verify/confirm",
+      "file": "src/routes/auth.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/test",
+      "file": "src/routes/auth.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/google",
+      "file": "src/routes/auth.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/google/callback",
+      "file": "src/routes/auth.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/chess/percentiles/:chessUsername",
+      "file": "src/routes/chess.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/chess/dashboard",
+      "file": "src/routes/chess.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/chess/ratings/:youtubeChannelId",
+      "file": "src/routes/chess.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/chess/ratings/batch",
+      "file": "src/routes/chess.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/chess/registered-users",
+      "file": "src/routes/chess.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/chess/random-player",
+      "file": "src/routes/chess.ts"
+    }
+  ],
+  "tables": [
+    {
+      "name": "User",
+      "file": "prisma/schema.prisma"
+    },
+    {
+      "name": "ChessInfo",
+      "file": "prisma/schema.prisma"
+    }
+  ],
+  "reads": [
+    {
+      "file": "src/config/passport.ts",
+      "table": "User"
+    },
+    {
+      "file": "src/controllers/authController.ts",
+      "table": "User"
+    },
+    {
+      "file": "src/controllers/chessController.ts",
+      "table": "User"
+    },
+    {
+      "file": "src/services/authService.ts",
+      "table": "User"
+    },
+    {
+      "file": "src/services/chessInfoService.ts",
+      "table": "ChessInfo"
+    },
+    {
+      "file": "src/services/chessInfoService.ts",
+      "table": "User"
+    },
+    {
+      "file": "src/utils/scheduler.ts",
+      "table": "User"
+    }
+  ],
+  "writes": [
+    {
+      "file": "src/config/passport.ts",
+      "table": "User"
+    },
+    {
+      "file": "src/controllers/authController.ts",
+      "table": "User"
+    },
+    {
+      "file": "src/services/chessInfoService.ts",
+      "table": "ChessInfo"
+    }
+  ]
+}
