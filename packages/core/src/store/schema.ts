@@ -17,6 +17,18 @@ CREATE INDEX edges_file ON edges(file_id, layer);
 CREATE TABLE adapter_nodes(id TEXT, layer TEXT CHECK(layer IN ('main','working')), kind TEXT, ws TEXT,
   label TEXT, file_id TEXT, data TEXT, PRIMARY KEY(id, layer));
 CREATE INDEX adapter_nodes_file ON adapter_nodes(file_id, layer);
+CREATE TABLE recipe_sites(file_id TEXT, layer TEXT CHECK(layer IN ('main','working')), repo TEXT NOT NULL, probe TEXT,
+  shape_key TEXT, dependency TEXT, start_line INTEGER, end_line INTEGER, PRIMARY KEY(file_id, layer, probe, start_line));
+CREATE INDEX recipe_sites_shape ON recipe_sites(shape_key, layer);
+CREATE TABLE recipe_rule_stats(repo TEXT NOT NULL, layer TEXT, rule_id TEXT, matches INTEGER, nodes INTEGER, unreadable INTEGER,
+  PRIMARY KEY(repo, layer, rule_id));
+CREATE TABLE recipe_rules(repo TEXT NOT NULL, rule_id TEXT, revision INTEGER, rule_hash TEXT, body TEXT, shell TEXT,
+  state TEXT CHECK(state IN ('proposed','approved','rejected')), origin TEXT CHECK(origin IN ('template','model','human')),
+  candidate TEXT, gate TEXT, review TEXT, untrusted_note TEXT, drafted_by TEXT, reviewed_by TEXT, promoted INTEGER DEFAULT 0,
+  PRIMARY KEY(repo, rule_id, revision));
+CREATE TABLE recipe_work(id TEXT PRIMARY KEY, repo TEXT NOT NULL, task TEXT CHECK(task IN ('draft','review','update')),
+  target TEXT, reasons TEXT, priority INTEGER, status TEXT CHECK(status IN ('pending','claimed','failed','done')),
+  claimed_by TEXT, claimed_at TEXT, attempts INTEGER DEFAULT 0, last_error TEXT);
 CREATE TABLE pending_files(session_id TEXT, repo TEXT NOT NULL, path TEXT, baseline TEXT, created_at TEXT,
   reindexed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session_id, repo, path));
 CREATE TABLE descriptions(content_key TEXT PRIMARY KEY, behavior TEXT, search_terms TEXT, name_fits INTEGER,

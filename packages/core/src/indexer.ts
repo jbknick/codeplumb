@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Adapter } from "./adapters/framework.js";
+import { parseProgram } from "./adapters/framework.js";
 import { type ExternalRepos, runAdapters } from "./adapters/index.js";
 import { type CodePlumbConfig, loadConfig } from "./config/index.js";
 import { discoverFiles, isIndexable } from "./discover/index.js";
@@ -13,6 +14,7 @@ import {
   detectAllWorkspaces,
   langOfPath,
   languageModule,
+  languageOfPath,
   parseFile,
 } from "./lang/index.js";
 import { langIdByExtension } from "./lang/langs.js";
@@ -20,6 +22,7 @@ import { encodeParsed, LazyParsedMap, ParseCache } from "./parse/cache.js";
 import type { ParsedFile } from "./parse/index.js";
 import { type CodePlumbPaths, ensureDataDir } from "./paths/index.js";
 import { type LoadedRecipe, loadRecipe, recipeNotes } from "./recipe/load.js";
+import { listProbeTextFiles, probeSourceFile, probeTextFile } from "./recipe/probes.js";
 import { isQueryFile } from "./recipe/query-files.js";
 import type { SpecifierClass } from "./resolve/index.js";
 import { SiblingFiles, type SiblingRepo } from "./resolve/sibling.js";
@@ -839,6 +842,7 @@ async function indexOneRepo(
       }[]
     ).map((r) => r.id);
 
+  const workspaceById = new Map(workspaces.map((w) => [w.id, w]));
   const writeOne = (e: Entry): void => {
     const pf = parsed.get(e.id) as ParsedFile;
     const source = e.source as string;
@@ -871,6 +875,25 @@ async function indexOneRepo(
     // copy is still in the store); one that only the old working row had is gone for good.
     const old = rebuildFts ? [] : oldFtsIds(layer, e.id);
     store.replaceFile(layer, file, symbols, edges, routeNodes.get(e.id) ?? []);
+    // Probe sites (spec section 9) are written for every TypeScript and Go file, recipe or not, and replaced with it.
+    const ws = workspaceById.get(e.workspaceId);
+    store.replaceSites(
+      layer,
+      repo,
+      e.id,
+      ws
+        ? probeSourceFile({
+            fileId: e.id,
+            path: e.path,
+            source,
+            ws,
+            parsed: pf,
+            parsedOf: (id) => parsed.get(id),
+            resolver,
+            program: lang === "typescript" ? parseProgram(e.path, source) : null,
+          })
+        : [],
+    );
     const keep = new Set(symbols.map((s) => s.id));
     if (layer === "working" && old.length > 0) for (const id of oldFtsIds("main", e.id)) keep.add(id);
     for (const id of old) if (!keep.has(id)) ftsRemove(id);
@@ -900,6 +923,19 @@ async function indexOneRepo(
     ftsRowids = null;
     await eventLoopTurn();
   }
+
+  // The text pass of the probes (`.sql` text and schema blocks of non-source files): every file of a full run, and a
+  // targeted run that names a non-source file. Rule statistics are those of this run's recipe adapter.
+  const textTouched = (opts.files ?? []).some((raw) => !languageOfPath(raw.split(path.sep).join("/")));
+  store.tx(() => {
+    if (full || textTouched) {
+      const textSites = listProbeTextFiles(root, (p) => languageOfPath(p) !== undefined).flatMap((f) =>
+        probeTextFile(makeFileId(repo, f.path), workspaceForPath(workspaces, f.path).id, f.path, f.text),
+      );
+      store.replaceTextSites(layer, repo, textSites);
+    }
+    store.replaceRuleStats(layer, repo, routes.ruleStats ?? []);
+  });
 
   store.tx(() => {
     for (const id of clearWorking) store.clearWorking(id);
@@ -1020,6 +1056,7 @@ function removeMainFile(store: Store, fileId: string, removeFts: boolean): void 
   store.db.prepare("DELETE FROM symbols WHERE layer = 'main' AND file_id = ?").run(fileId);
   store.db.prepare("DELETE FROM edges WHERE layer = 'main' AND file_id = ?").run(fileId);
   store.db.prepare("DELETE FROM adapter_nodes WHERE layer = 'main' AND file_id = ?").run(fileId);
+  store.db.prepare("DELETE FROM recipe_sites WHERE layer = 'main' AND file_id = ?").run(fileId);
   store.db.prepare("DELETE FROM files WHERE layer = 'main' AND id = ?").run(fileId);
 }
 

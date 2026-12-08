@@ -92,6 +92,25 @@ export interface AdapterNodeRecord {
   /** In memory only, never stored: the ids of the recipe rules whose emits made this node (the recipe gate reads it). */
   rules?: string[];
 }
+/** A candidate pattern site of one file (`recipe_sites`, spec section 9): not graph content. Lines are 1-based, inclusive. */
+export interface RecipeSiteRecord {
+  fileId: string;
+  probe: string;
+  shapeKey: string;
+  /** The declared dependency the receiver comes from, or `local`. */
+  dependency: string;
+  startLine: number;
+  endLine: number;
+}
+
+/** What one rule of the recipe did on a run (`recipe_rule_stats`). */
+export interface RuleStatRecord {
+  ruleId: string;
+  matches: number;
+  nodes: number;
+  unreadable: number;
+}
+
 export interface FactSheet {
   contentKey: string;
   id: string;

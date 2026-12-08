@@ -11,6 +11,8 @@ import type {
   FtsRow,
   Lang,
   Layer,
+  RecipeSiteRecord,
+  RuleStatRecord,
   SymbolKind,
   SymbolRecord,
   WorkspaceRecord,
@@ -75,6 +77,12 @@ export interface Store {
     edges: EdgeRecord[],
     adapterNodes?: AdapterNodeRecord[],
   ): void;
+  /** Replaces the probe sites of one file in one layer (`recipe_sites`); not part of `replaceFile`, so a re-resolve keeps them. */
+  replaceSites(layer: Layer, repo: string, fileId: string, sites: RecipeSiteRecord[]): void;
+  /** Replaces the sites of the non-source (text) files of a repo in one layer: those whose file id has no `files` row. */
+  replaceTextSites(layer: Layer, repo: string, sites: (RecipeSiteRecord & { fileId: string })[]): void;
+  /** Replaces the rule statistics (`recipe_rule_stats`) of a repo in one layer. */
+  replaceRuleStats(layer: Layer, repo: string, stats: RuleStatRecord[]): void;
   markDeleted(layer: Layer, fileId: string): void;
   clearWorking(fileId?: string): void;
   effectiveFiles(): FileRecord[];
@@ -348,6 +356,15 @@ export function createStore(db: Database, entryRepo?: string): Store {
     );
   };
 
+  const insertSites = (layer: Layer, repo: string, sites: RecipeSiteRecord[]): void => {
+    const ins = stmt(
+      `INSERT OR REPLACE INTO recipe_sites(file_id, layer, repo, probe, shape_key, dependency, start_line, end_line)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const s of sites)
+      ins.run(s.fileId, layer, repo, s.probe, s.shapeKey, s.dependency, s.startLine, s.endLine);
+  };
+
   const deleteFileRows = (layer: Layer, fileId: string): void => {
     stmt("DELETE FROM symbols WHERE layer = ? AND file_id = ?").run(layer, fileId);
     stmt("DELETE FROM edges WHERE layer = ? AND file_id = ?").run(layer, fileId);
@@ -425,6 +442,8 @@ export function createStore(db: Database, entryRepo?: string): Store {
             `DELETE FROM fts_symbols WHERE symbol_id IN (
                SELECT s.id FROM symbols s JOIN files f ON f.id = s.file_id AND f.layer = s.layer WHERE f.repo = ?)`,
           ).run(name);
+          stmt("DELETE FROM recipe_sites WHERE repo = ?").run(name);
+          stmt("DELETE FROM recipe_rule_stats WHERE repo = ?").run(name);
           for (const t of ["symbols", "edges", "adapter_nodes"]) {
             stmt(`DELETE FROM ${t} WHERE file_id IN (SELECT id FROM files WHERE repo = ?)`).run(name);
           }
@@ -543,11 +562,40 @@ export function createStore(db: Database, entryRepo?: string): Store {
         }
       });
     },
+    replaceSites(layer, repo, fileId, sites) {
+      localWrites++;
+      tx(() => {
+        stmt("DELETE FROM recipe_sites WHERE layer = ? AND file_id = ?").run(layer, fileId);
+        insertSites(layer, repo, sites);
+      });
+    },
+    replaceTextSites(layer, repo, sites) {
+      localWrites++;
+      tx(() => {
+        stmt(
+          `DELETE FROM recipe_sites WHERE layer = ? AND repo = ?
+             AND file_id NOT IN (SELECT id FROM files WHERE repo = ?)`,
+        ).run(layer, repo, repo);
+        insertSites(layer, repo, sites);
+      });
+    },
+    replaceRuleStats(layer, repo, stats) {
+      localWrites++;
+      tx(() => {
+        stmt("DELETE FROM recipe_rule_stats WHERE layer = ? AND repo = ?").run(layer, repo);
+        const ins = stmt(
+          `INSERT OR REPLACE INTO recipe_rule_stats(repo, layer, rule_id, matches, nodes, unreadable)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        );
+        for (const r of stats) ins.run(repo, layer, r.ruleId, r.matches, r.nodes, r.unreadable);
+      });
+    },
     markDeleted(layer, fileId) {
       localWrites++;
       tx(() => {
         if (layer === "working") dropWorkingOnlyFts(fileId);
         deleteFileRows(layer, fileId);
+        stmt("DELETE FROM recipe_sites WHERE layer = ? AND file_id = ?").run(layer, fileId);
         const existing = stmt("SELECT * FROM files WHERE id = ? AND layer = ?").get(fileId, layer) as
           | FileRow
           | undefined;
@@ -574,9 +622,12 @@ export function createStore(db: Database, entryRepo?: string): Store {
           stmt("DELETE FROM symbols WHERE layer = 'working'").run();
           stmt("DELETE FROM edges WHERE layer = 'working'").run();
           stmt("DELETE FROM adapter_nodes WHERE layer = 'working'").run();
+          stmt("DELETE FROM recipe_sites WHERE layer = 'working'").run();
+          stmt("DELETE FROM recipe_rule_stats WHERE layer = 'working'").run();
         } else {
           stmt("DELETE FROM files WHERE layer = 'working' AND id = ?").run(fileId);
           deleteFileRows("working", fileId);
+          stmt("DELETE FROM recipe_sites WHERE layer = 'working' AND file_id = ?").run(fileId);
         }
       });
     },

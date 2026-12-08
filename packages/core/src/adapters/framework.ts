@@ -6,7 +6,7 @@ import { isNode, type Node, nodeArray, unwrap } from "../parse/ast.js";
 import type { ParsedFile } from "../parse/index.js";
 import type { LoadedRecipe } from "../recipe/load.js";
 import type { Resolver } from "../resolve/index.js";
-import type { AdapterNodeRecord, EdgeRecord, Lang, WorkspaceRecord } from "../types.js";
+import type { AdapterNodeRecord, EdgeRecord, Lang, RuleStatRecord, WorkspaceRecord } from "../types.js";
 
 /**
  * The adapter framework (spec section 9a): framework patterns become adapter nodes (`adapter_nodes`) and edges.
@@ -36,6 +36,8 @@ export interface AdapterNode extends AdapterNodeRecord {
 export interface AdapterOutput {
   nodes: AdapterNode[];
   edges: EdgeRecord[];
+  /** What each rule of the recipe did on this run (the recipe adapter's `link`); stored as `recipe_rule_stats`. */
+  ruleStats?: RuleStatRecord[];
 }
 
 export interface AdapterFile {
@@ -133,7 +135,7 @@ export function hasDependency(ws: WorkspaceRecord, names: readonly string[]): bo
   return names.some((n) => ws.deps.includes(n) || ws.frameworks.includes(n));
 }
 
-function parseProgram(path: string, source: string): Node[] | null {
+export function parseProgram(path: string, source: string): Node[] | null {
   try {
     const lang = path.endsWith("x") ? "tsx" : "ts";
     const r = parseSync(path, source, { sourceType: "module", lang, preserveParens: false });
@@ -300,6 +302,7 @@ export function runAdapterList(ctx: AdapterRunContext, adapters: readonly Adapte
 
   const nodes: AdapterNode[] = [];
   const edges: EdgeRecord[] = [];
+  const ruleStats: RuleStatRecord[] = [];
   const perAdapter: { adapter: Adapter<unknown>; files: { file: AdapterFileContext; facts: unknown }[] }[] =
     [];
   for (const raw of adapters) {
@@ -347,6 +350,7 @@ export function runAdapterList(ctx: AdapterRunContext, adapters: readonly Adapte
     });
     nodes.push(...(out.nodes ?? []));
     edges.push(...(out.edges ?? []));
+    ruleStats.push(...(out.ruleStats ?? []));
   }
 
   const seenNodes = new Set<string>();
@@ -366,5 +370,5 @@ export function runAdapterList(ctx: AdapterRunContext, adapters: readonly Adapte
     seenEdges.add(k);
     outEdges.push(e);
   }
-  return { nodes: outNodes, edges: outEdges };
+  return { nodes: outNodes, edges: outEdges, ruleStats };
 }

@@ -3,7 +3,31 @@ import { applyRecipe, type FileFacts, matchFile, rulesFor, whenApplies } from ".
 import { type GoFacts, goRulesFor, isGoFacts, isGoPath, matchGoFile } from "../recipe/go.js";
 import { applyGoRoutes } from "../recipe/go-routes.js";
 import { isTextRule } from "../recipe/schema.js";
-import type { Adapter } from "./framework.js";
+import type { RuleStatRecord } from "../types.js";
+import { type Adapter, type AdapterNode, cmp } from "./framework.js";
+
+/**
+ * What each rule did on this run: the matches it made in the files, and the nodes whose emits it made. A rule that
+ * matched nothing is listed with zeros so a dead rule is visible. `unreadable` counts text files a rule could not read
+ * (none are counted here: text rules read through the data-access pass, which skips what it cannot read silently).
+ */
+function ruleStatsOf(
+  files: readonly { facts: FileFacts | GoFacts | undefined }[],
+  nodes: readonly AdapterNode[],
+): RuleStatRecord[] {
+  const stats = new Map<string, RuleStatRecord>();
+  const of = (id: string): RuleStatRecord => {
+    let r = stats.get(id);
+    if (!r) {
+      r = { ruleId: id, matches: 0, nodes: 0, unreadable: 0 };
+      stats.set(id, r);
+    }
+    return r;
+  };
+  for (const f of files) for (const m of f.facts?.matches ?? []) of(m.rule.id).matches++;
+  for (const n of nodes) for (const id of n.rules ?? []) of(id).nodes++;
+  return [...stats.values()].sort((a, b) => cmp(a.ruleId, b.ruleId));
+}
 
 /**
  * The recipe adapter (spec section 9): routes, pages, endpoints, middleware, tables and the reads and writes of
@@ -73,9 +97,11 @@ export const recipeAdapter: Adapter<FileFacts | GoFacts> = {
       resolver: ctx.resolver,
       fileOf: ctx.file,
     });
+    const nodes = [...routes.nodes, ...goRoutes.nodes, ...data.nodes];
     return {
-      nodes: [...routes.nodes, ...goRoutes.nodes, ...data.nodes],
+      nodes,
       edges: [...routes.edges, ...goRoutes.edges, ...data.edges],
+      ruleStats: ruleStatsOf(ctx.files, nodes),
     };
   },
 };

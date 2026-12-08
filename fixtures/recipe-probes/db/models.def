@@ -1,0 +1,11 @@
+model User {
+  id Int
+}
+
+model Post {
+  id Int
+}
+
+model Tag {
+  id Int
+}

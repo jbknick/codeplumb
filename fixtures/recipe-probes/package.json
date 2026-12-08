@@ -1,0 +1,7 @@
+{
+  "name": "recipe-probes",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": { "data-lib": "1.0.0" }
+}

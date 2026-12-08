@@ -80,12 +80,17 @@ describe("openStore", () => {
       "usage_log",
       "overviews",
       "fts_symbols",
+      "recipe_sites",
+      "recipe_rule_stats",
+      "recipe_rules",
+      "recipe_work",
     ]) {
       expect(names).toContain(t);
     }
     expect(names).toContain("vec_descriptions"); // created by openStore when sqlite-vec loads
     expect(names).toContain("vec_code");
     expect(store.getMeta("schema_version")).toBe(String(SCHEMA_VERSION));
+    expect(SCHEMA_VERSION).toBe(28);
     expect(store.db.pragma("journal_mode", { simple: true })).toBe("wal");
     expect(store.db.pragma("busy_timeout", { simple: true })).toBe(5000);
     expect(store.db.pragma("foreign_keys", { simple: true })).toBe(1);
