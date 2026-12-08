@@ -7,8 +7,11 @@ import {
   detectionLines,
   GATE_FIX,
   type GateReport,
+  lineDiff,
   listRecipeNodes,
   openStore,
+  type PromoteResult,
+  promoteRecipe,
   RECIPE_NODE_KINDS,
   type RecipeCheck,
   type RecipeNodes,
@@ -16,6 +19,7 @@ import {
   recipeCheckOk,
   recipeStatus,
   recipeStatusText,
+  rejectRule,
   resolvePaths,
   runGate,
 } from "@codeplumb/core";
@@ -94,6 +98,23 @@ export function recipeAdoptText(r: Awaited<ReturnType<typeof adoptRecipe>>): str
   for (const id of r.alreadyApproved) lines.push(`${id}: already approved`);
   if (r.wrote) lines.push(`adopted ${r.adopted.join(", ")} (wrote .codeplumb/recipe.lock.json)`);
   else lines.push("nothing adopted; the lock was not changed");
+  return `${lines.join("\n")}\n`;
+}
+
+/** The text form of `recipe promote`: what changed (and with --dry-run the diff), or `nothing to promote`. */
+export function recipePromoteText(r: PromoteResult): string {
+  const lines: string[] = [];
+  for (const e of r.errors) lines.push(`error: ${e}`);
+  if (r.errors.length > 0) return `${lines.join("\n")}\n`;
+  if (r.added.length + r.updated.length === 0) return "nothing to promote\n";
+  const verb = r.dryRun ? "would promote" : "promoted";
+  if (r.added.length > 0) lines.push(`${verb} ${r.added.length} new: ${r.added.join(", ")}`);
+  if (r.updated.length > 0) lines.push(`${verb} ${r.updated.length} updated: ${r.updated.join(", ")}`);
+  if (r.dryRun) for (const c of r.changes) lines.push(...lineDiff(c.path, c.before, c.after));
+  else for (const c of r.changes) lines.push(`wrote ${c.path}`);
+  if (r.unlocked.length > 0)
+    lines.push(`not approved yet (run codeplumb recipe adopt): ${r.unlocked.join(", ")}`);
+  if (r.wrote) lines.push("commit .codeplumb/recipe.json and .codeplumb/recipe.lock.json when ready");
   return `${lines.join("\n")}\n`;
 }
 
@@ -207,6 +228,42 @@ export function registerRecipe(program: Command): void {
         writeStdout(opts.json ? `${JSON.stringify(r, null, 2)}\n` : recipeAdoptText(r));
         const gateFailed = r.report.rules.some((x) => !x.passed);
         process.exitCode = r.errors.length > 0 || gateFailed ? EXIT_ERROR : EXIT_OK;
+      } catch (err) {
+        process.exitCode = fail(err);
+      }
+    });
+  recipe
+    .command("promote")
+    .description(
+      "Write the store-approved rules into .codeplumb/recipe.json and their lock entries into .codeplumb/recipe.lock.json (never commits)",
+    )
+    .option("--dry-run", "print the diff of the two files without writing")
+    .option("--json", "print { added, updated, changes, unlocked, wrote, dryRun, errors } as JSON")
+    .action((opts: { dryRun?: boolean; json?: boolean }) => {
+      try {
+        const r = promoteRecipe(resolvePaths(process.cwd()), { dryRun: opts.dryRun });
+        writeStdout(opts.json ? `${JSON.stringify(r, null, 2)}\n` : recipePromoteText(r));
+        process.exitCode = r.errors.length > 0 ? EXIT_ERROR : EXIT_OK;
+      } catch (err) {
+        process.exitCode = fail(err);
+      }
+    });
+  recipe
+    .command("reject")
+    .description(
+      "Mark a proposed rule rejected, or remove an approved rule and its lock entry from the working tree",
+    )
+    .argument("<rule-id>", "the rule to reject")
+    .option("--json", "print { ruleId, rejectedInStore, removed, errors } as JSON")
+    .action((ruleId: string, opts: { json?: boolean }) => {
+      try {
+        const r = rejectRule(resolvePaths(process.cwd()), ruleId);
+        const text =
+          r.errors.length > 0
+            ? `error: ${r.errors.join("; ")}\n`
+            : `rejected ${ruleId}${r.rejectedInStore > 0 ? ` (${r.rejectedInStore} stored)` : ""}${r.removed ? " (removed from recipe.json and recipe.lock.json)" : ""}\n`;
+        writeStdout(opts.json ? `${JSON.stringify(r, null, 2)}\n` : text);
+        process.exitCode = r.errors.length > 0 ? EXIT_ERROR : EXIT_OK;
       } catch (err) {
         process.exitCode = fail(err);
       }

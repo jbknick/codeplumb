@@ -300,6 +300,8 @@ Run `npx -y codeplumb <command>`, or `npm install -g codeplumb` once and then `c
 | `map`                           | Start the local explorer                                               |
 | `recipe check`                  | Validate `.codeplumb/recipe.json`                                      |
 | `recipe adopt`                  | Approve recipe rules after the gate (writes `recipe.lock.json`)        |
+| `recipe promote`                | Write approved rules into `recipe.json` and `recipe.lock.json`         |
+| `recipe reject <rule-id>`       | Reject a proposed rule, or remove an approved one from both files      |
 | `recipe detect`                 | List uncovered probe sites as recipe candidates and queue them         |
 | `recipe status`                 | Rules, work queue and candidate counts (read-only)                     |
 | `describe`, `backlog`, `usage`  | Function descriptions and model usage                                  |

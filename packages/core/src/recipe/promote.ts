@@ -1,11 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { loadConfig } from "../config/index.js";
 import type { CodePlumbPaths } from "../paths/index.js";
+import { openStore, type Store } from "../store/index.js";
 import { type GateDeps, type GateReport, runGate } from "./gate.js";
 import { parseRecipe, RECIPE_PATH } from "./load.js";
 import {
+  canonicalJson,
   parseRecipeLock,
   RECIPE_ENGINE_VERSION,
   RECIPE_LOCK_PATH,
@@ -157,4 +159,348 @@ export async function adoptRecipe(
   const lock = adoptIntoLock(prev, recipe, passed, headSha(paths.root));
   writeFileAtomic(join(paths.root, RECIPE_LOCK_PATH), serializeLock(lock));
   return { report, adopted: passed.map((r) => r.id), unknown: [], alreadyApproved, wrote: true, errors: [] };
+}
+
+// ---- promote / reject (spec section 5, "Recipe lock", and section 10) ----
+
+type Json = Record<string, unknown>;
+const asObj = (v: unknown): Json | undefined =>
+  v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Json) : undefined;
+
+interface StoredRule {
+  rule_id: string;
+  revision: number;
+  body: string;
+  shell: string | null;
+  origin: "template" | "model" | "human";
+  gate: string | null;
+  review: string | null;
+  drafted_by: string | null;
+  reviewed_by: string | null;
+}
+
+const MODELS = ["haiku", "sonnet", "opus"] as const;
+const modelIn = (s: string | null): (typeof MODELS)[number] | undefined =>
+  s === null ? undefined : MODELS.find((m) => s.toLowerCase().includes(m));
+const num = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : 0);
+const parseJson = (s: string | null): unknown => {
+  try {
+    return s === null ? undefined : JSON.parse(s);
+  } catch {
+    return undefined;
+  }
+};
+
+/** The lock entry's provenance for a stored rule: enums, integers and hex only. */
+function lockEntry(
+  row: StoredRule,
+  rule: Parameters<typeof ruleHash>[0],
+  revision: number,
+  sha: string,
+): RecipeLock["rules"][string] {
+  const gate = asObj(parseJson(row.gate));
+  const review = asObj(parseJson(row.review));
+  const nodes: Record<string, number> = {};
+  for (const [k, v] of Object.entries(asObj(gate?.nodes) ?? {})) if (k && num(v) > 0) nodes[k] = num(v);
+  const template = row.drafted_by?.startsWith("template:") ? row.drafted_by.slice("template:".length) : "";
+  const draftedModel = modelIn(row.drafted_by);
+  const reviewModel = modelIn(row.reviewed_by);
+  const drafted: RecipeLock["rules"][string]["drafted"] = {};
+  if (template) drafted.template = template;
+  if (draftedModel && row.origin === "model") drafted.model = draftedModel;
+  const byModel = row.reviewed_by !== null;
+  return {
+    hash: ruleHash(rule),
+    revision,
+    origin: row.origin,
+    drafted,
+    review: {
+      by: byModel ? "model" : "human",
+      ...(reviewModel ? { model: reviewModel } : {}),
+      independent: byModel && row.reviewed_by !== row.drafted_by,
+      sampled: num(review?.sampled),
+      correct: num(review?.correct),
+    },
+    evidence: { sha, matches: num(gate?.matches), nodes },
+  };
+}
+
+export interface FileChange {
+  path: string;
+  /** The text before (null for a file that does not exist) and after. */
+  before: string | null;
+  after: string;
+}
+
+export interface PromoteResult {
+  /** Rule ids written to the recipe as new rules, and rules whose body was replaced. */
+  added: string[];
+  updated: string[];
+  /** Files that change (written when `wrote`, else what `--dry-run` would write). */
+  changes: FileChange[];
+  /** Rules in the recipe that stay unapproved because the lock has no entry for them. */
+  unlocked: string[];
+  wrote: boolean;
+  dryRun: boolean;
+  errors: string[];
+}
+
+const readOpt = (file: string): string | null => {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+};
+
+/** Shell keys in a stable order: `version`, `helpers`, the rest sorted, then `rules`. */
+function recipeText(shell: Json, rules: unknown[]): string {
+  const rest = Object.keys(shell)
+    .filter((k) => k !== "version" && k !== "helpers" && k !== "rules")
+    .sort();
+  const out: Json = { version: 1, helpers: shell.helpers ?? [] };
+  for (const k of rest) out[k] = shell[k];
+  out.rules = rules;
+  return `${JSON.stringify(out, null, 2)}\n`;
+}
+
+const sortedById = (rules: unknown[]): unknown[] =>
+  [...rules].sort((a, b) => {
+    const x = String(asObj(a)?.id ?? "");
+    const y = String(asObj(b)?.id ?? "");
+    return x < y ? -1 : x > y ? 1 : 0;
+  });
+
+function openOf(paths: CodePlumbPaths): Store | null {
+  if (!existsSync(paths.dbPath)) return null;
+  return openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+}
+
+/**
+ * `codeplumb recipe promote`: writes every store-approved, not-yet-promoted rule into `.codeplumb/recipe.json` and its
+ * lock entry into `.codeplumb/recipe.lock.json` (temp file then rename; rules and entries sorted by id), and marks the
+ * stored rules `promoted`. A shell key two rules need with different values stops it with nothing written. Never runs
+ * a git write command.
+ */
+export function promoteRecipe(paths: CodePlumbPaths, opts: { dryRun?: boolean } = {}): PromoteResult {
+  const dryRun = opts.dryRun === true;
+  const result: PromoteResult = {
+    added: [],
+    updated: [],
+    changes: [],
+    unlocked: [],
+    wrote: false,
+    dryRun,
+    errors: [],
+  };
+  const store = openOf(paths);
+  if (!store) return result;
+  try {
+    const repo = store.repo();
+    const approved = store.db
+      .prepare(
+        `SELECT rule_id, revision, body, shell, origin, gate, review, drafted_by, reviewed_by
+         FROM recipe_rules WHERE repo = ? AND state = 'approved' AND promoted = 0 ORDER BY rule_id, revision`,
+      )
+      .all(repo) as StoredRule[];
+    const latest = new Map<string, StoredRule>();
+    for (const r of approved) latest.set(r.rule_id, r);
+    const rows = [...latest.values()];
+    if (rows.length === 0) return result;
+
+    const recipeFile = join(paths.root, RECIPE_PATH);
+    const lockFile = join(paths.root, RECIPE_LOCK_PATH);
+    const beforeRecipe = readOpt(recipeFile);
+    const beforeLock = readOpt(lockFile);
+    const shell: Json = { version: 1, helpers: [] };
+    let rules: unknown[] = [];
+    if (beforeRecipe !== null) {
+      const raw = asObj(parseJson(beforeRecipe));
+      if (!raw || !Array.isArray(raw.rules)) return { ...result, errors: [`cannot read ${RECIPE_PATH}`] };
+      const { rules: r, ...rest } = raw;
+      Object.assign(shell, rest);
+      rules = r;
+    }
+    const owner = new Map<string, string>();
+    for (const k of Object.keys(shell)) owner.set(k, RECIPE_PATH);
+    for (const row of rows) {
+      const theirs = asObj(parseJson(row.shell)) ?? {};
+      for (const [k, v] of Object.entries(theirs)) {
+        if (k === "rules") continue;
+        if (k in shell && canonicalJson(shell[k]) !== canonicalJson(v)) {
+          const other = owner.get(k) === RECIPE_PATH ? RECIPE_PATH : `rule ${owner.get(k)}`;
+          return {
+            ...result,
+            errors: [
+              `shell key "${k}" conflicts: rule ${row.rule_id} needs a different value than ${other}; nothing written`,
+            ],
+          };
+        }
+        if (!(k in shell)) {
+          shell[k] = v;
+          owner.set(k, row.rule_id);
+        }
+      }
+    }
+
+    const prevLock = beforeLock === null ? null : parseRecipeLock(beforeLock).lock;
+    const before = beforeRecipe === null ? null : parseRecipe(beforeRecipe).recipe;
+    const prevOk = prevLock !== null && before !== null && prevLock.shell.hash === shellHash(before);
+
+    const byId = new Map<string, unknown>();
+    for (const r of rules) byId.set(String(asObj(r)?.id ?? ""), r);
+    for (const row of rows) {
+      const body = parseJson(row.body);
+      if (!asObj(body)) return { ...result, errors: [`rule ${row.rule_id}: stored body is not a rule`] };
+      (byId.has(row.rule_id) ? result.updated : result.added).push(row.rule_id);
+      byId.set(row.rule_id, body);
+    }
+    const afterRecipe = recipeText(shell, sortedById([...byId.values()]));
+    const loaded = parseRecipe(afterRecipe);
+    if (!loaded.recipe) return { ...result, errors: loaded.errors };
+    const recipe = loaded.recipe;
+    const parsedRules = new Map(recipe.rules.map((r) => [r.id, r]));
+
+    const sha = headSha(paths.root);
+    const lockRules: RecipeLock["rules"] = {};
+    if (prevOk && prevLock) {
+      // The shell grew by union: rules the old lock approved stay approved under the new shell hash.
+      for (const [id, e] of Object.entries(prevLock.rules)) {
+        const kept = parsedRules.get(id);
+        if (kept && ruleHash(kept) === e.hash) lockRules[id] = e;
+      }
+    }
+    for (const row of rows) {
+      const rule = parsedRules.get(row.rule_id);
+      if (!rule)
+        return {
+          ...result,
+          errors: [`rule ${row.rule_id} does not pass the recipe schema; nothing written`],
+        };
+      lockRules[row.rule_id] = lockEntry(row, rule, (prevLock?.rules[row.rule_id]?.revision ?? 0) + 1, sha);
+    }
+    const hash = shellHash(recipe);
+    const lockOut: RecipeLock = {
+      version: 1,
+      engine: RECIPE_ENGINE_VERSION,
+      shell: {
+        hash,
+        revision:
+          prevLock && prevLock.shell.hash === hash
+            ? prevLock.shell.revision
+            : (prevLock?.shell.revision ?? 0) + 1,
+      },
+      rules: Object.fromEntries(
+        Object.keys(lockRules)
+          .sort()
+          .map((id) => [id, lockRules[id]]),
+      ) as RecipeLock["rules"],
+      dismissed: prevLock?.dismissed ?? [],
+    };
+    const afterLock = serializeLock(lockOut);
+    result.unlocked = recipe.rules.map((r) => r.id).filter((id) => lockOut.rules[id] === undefined);
+    if (beforeRecipe !== afterRecipe)
+      result.changes.push({ path: RECIPE_PATH, before: beforeRecipe, after: afterRecipe });
+    if (beforeLock !== afterLock)
+      result.changes.push({ path: RECIPE_LOCK_PATH, before: beforeLock, after: afterLock });
+    if (dryRun) return result;
+
+    for (const c of result.changes) writeFileAtomic(join(paths.root, c.path), c.after);
+    store.tx(() => {
+      const mark = store.db.prepare(
+        "UPDATE recipe_rules SET promoted = 1 WHERE repo = ? AND rule_id = ? AND state = 'approved' AND revision <= ?",
+      );
+      for (const row of rows) mark.run(repo, row.rule_id, row.revision);
+    });
+    result.wrote = true;
+    return result;
+  } finally {
+    store.close();
+  }
+}
+
+export interface RejectResult {
+  ruleId: string;
+  /** Stored proposed or approved revisions marked rejected. */
+  rejectedInStore: number;
+  /** True when the rule was removed from `.codeplumb/recipe.json` (and its lock entry). */
+  removed: boolean;
+  errors: string[];
+}
+
+/**
+ * `codeplumb recipe reject <rule-id>`: marks the stored proposed (or approved) revisions of a rule rejected and closes
+ * their review items; removes the rule from the recipe file and its entry from the lock. Never runs a git write command.
+ */
+export function rejectRule(paths: CodePlumbPaths, ruleId: string): RejectResult {
+  const out: RejectResult = { ruleId, rejectedInStore: 0, removed: false, errors: [] };
+  const store = openOf(paths);
+  if (store) {
+    try {
+      const repo = store.repo();
+      store.tx(() => {
+        const r = store.db
+          .prepare(
+            "UPDATE recipe_rules SET state = 'rejected' WHERE repo = ? AND rule_id = ? AND state IN ('proposed','approved')",
+          )
+          .run(repo, ruleId);
+        out.rejectedInStore = Number(r.changes);
+        store.db
+          .prepare(
+            "UPDATE recipe_work SET status = 'done', claimed_by = NULL WHERE repo = ? AND task = 'review' AND target LIKE ? ESCAPE '\\' AND status <> 'done'",
+          )
+          .run(repo, `rule:${ruleId.replace(/[\\%_]/g, "\\$&")}@%`);
+      });
+    } finally {
+      store.close();
+    }
+  }
+  const recipeFile = join(paths.root, RECIPE_PATH);
+  const text = readOpt(recipeFile);
+  const raw = text === null ? undefined : asObj(parseJson(text));
+  if (raw && Array.isArray(raw.rules) && raw.rules.some((r) => asObj(r)?.id === ruleId)) {
+    const { rules, ...rest } = raw;
+    const left = (rules as unknown[]).filter((r) => asObj(r)?.id !== ruleId);
+    writeFileAtomic(recipeFile, recipeText({ version: 1, helpers: [], ...rest }, left));
+    const lockFile = join(paths.root, RECIPE_LOCK_PATH);
+    const lockText = readOpt(lockFile);
+    const lock = lockText === null ? null : parseRecipeLock(lockText).lock;
+    if (lock?.rules[ruleId]) {
+      const { [ruleId]: _gone, ...rest2 } = lock.rules;
+      writeFileAtomic(lockFile, serializeLock({ ...lock, rules: rest2 }));
+    }
+    out.removed = true;
+  }
+  if (out.rejectedInStore === 0 && !out.removed) out.errors.push(`no proposed or approved rule ${ruleId}`);
+  return out;
+}
+
+/** A line diff of `before` to `after`: the changed region only, with ` `, `-` and `+` prefixes. */
+export function lineDiff(path: string, before: string | null, after: string): string[] {
+  const a = before === null ? [] : before.split("\n");
+  const b = after.split("\n");
+  let s = 0;
+  while (s < a.length && s < b.length && a[s] === b[s]) s++;
+  let e = 0;
+  while (e < a.length - s && e < b.length - s && a[a.length - 1 - e] === b[b.length - 1 - e]) e++;
+  const x = a.slice(s, a.length - e);
+  const y = b.slice(s, b.length - e);
+  const lines = [`--- ${before === null ? "/dev/null" : path}`, `+++ ${path}`, `@@ line ${s + 1} @@`];
+  if (x.length * y.length > 4_000_000) return [...lines, ...x.map((l) => `-${l}`), ...y.map((l) => `+${l}`)];
+  const t: number[][] = Array.from({ length: x.length + 1 }, () => new Array<number>(y.length + 1).fill(0));
+  const at = (i: number, j: number): number => t[i]?.[j] ?? 0;
+  for (let i = x.length - 1; i >= 0; i--)
+    for (let j = y.length - 1; j >= 0; j--)
+      (t[i] as number[])[j] = x[i] === y[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1));
+  let i = 0;
+  let j = 0;
+  while (i < x.length || j < y.length) {
+    if (i < x.length && j < y.length && x[i] === y[j]) {
+      lines.push(` ${x[i]}`);
+      i++;
+      j++;
+    } else if (j < y.length && (i >= x.length || at(i, j + 1) >= at(i + 1, j))) lines.push(`+${y[j++]}`);
+    else lines.push(`-${x[i++]}`);
+  }
+  return lines;
 }
