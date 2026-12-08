@@ -4,7 +4,17 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { mapScip, readScip, type ScipDocument } from "../packages/core/src/scip/index.js";
 import type { Dump } from "./eval-packs-score.js";
-import { isInvocation, scoreEdges } from "./eval-precise-score.js";
+import {
+  type AuditSite,
+  buildAuditSample,
+  drawSample,
+  formatAudit,
+  formatAuditResult,
+  isInvocation,
+  parseAuditResult,
+  scoreEdges,
+  wilson,
+} from "./eval-precise-score.js";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const fixture = join(here, "../fixtures/scip/pnpm-turbo.scip");
@@ -335,5 +345,59 @@ describe("scoreEdges on the pnpm-turbo fixture index", () => {
     expect(s.byClass.invoke).toEqual({ truth: 12, graph: 12, matched: 12 });
     expect(s.byClass.value).toEqual({ truth: 19, graph: 0, matched: 0 });
     expect(s.srcFromTree).toEqual({ n: 12, d: 31 });
+  });
+});
+
+describe("the human audit", () => {
+  const sites: AuditSite[] = Array.from({ length: 50 }, (_, i) => ({
+    path: "a.ts",
+    line: i + 1,
+    src: `s${i}`,
+    dst: `d${i}`,
+    cls: "invoke" as const,
+  }));
+
+  it("draws the same sample for the same seed, a different one for another, without repeats", () => {
+    const a = drawSample(sites, 10, 7);
+    expect(drawSample(sites, 10, 7)).toEqual(a);
+    expect(drawSample(sites, 10, 8)).not.toEqual(a);
+    expect(new Set(a.map((x) => x.line)).size).toBe(10);
+    expect(drawSample(sites, 100, 7)).toHaveLength(50);
+    expect(sites[0]?.line).toBe(1);
+  });
+
+  it("computes the Wilson interval: 0 of 100 has an upper bound of about 3.7%", () => {
+    const w = wilson(0, 100);
+    expect(w.lower).toBe(0);
+    expect(w.upper).toBeCloseTo(0.037, 3);
+    expect(w.upper).toBeLessThan(0.04);
+    expect(wilson(1, 200).upper).toBeLessThan(0.03);
+    const half = wilson(50, 100);
+    expect(half.lower).toBeCloseTo(0.4038, 3);
+    expect(half.upper).toBeCloseTo(0.5962, 3);
+    expect(wilson(0, 0)).toEqual({ lower: 0, upper: 1 });
+  });
+
+  it("writes a checklist and reads the checked file back", () => {
+    const sample = buildAuditSample("repo", "ts", { truth: sites, graph: sites.slice(0, 5) }, 4, 1, () =>
+      Array.from({ length: 60 }, (_, i) => `  line ${i + 1}`).join("\n"),
+    );
+    expect(sample.truth).toHaveLength(4);
+    expect(sample.graph).toHaveLength(4);
+    const text = formatAudit([sample]);
+    expect(text).toContain("## repo (ts)");
+    expect(text).toContain("### truth edges (4 of 50)");
+    expect(text.match(/^- \[ \] /gm)).toHaveLength(8);
+    expect(text).toMatch(/- \[ \] `a\.ts:\d+` \| line \d+ \| s\d+ -> d\d+ \(invoke\)/);
+    let n = 0;
+    const checked = text.replace(/^- \[ \]/gm, () => (n++ === 2 ? "- [!]" : "- [x]"));
+    const tallies = parseAuditResult(checked);
+    expect(tallies).toEqual([
+      { lang: "ts", kind: "truth", correct: 3, wrong: 1, unchecked: 0 },
+      { lang: "ts", kind: "graph", correct: 4, wrong: 0, unchecked: 0 },
+    ]);
+    const section = formatAuditResult(tallies);
+    expect(section).toContain("| ts | graph edges | 4 | 0 | 0.00% |");
+    expect(section).toContain("| ts | truth edges | 4 | 1 | 25.00% |");
   });
 });

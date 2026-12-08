@@ -35,6 +35,18 @@ export interface EdgeScore {
   outOfScope: Record<OutOfScope, number>;
   /** S1 definitions of the index that have a node in the graph, over all S1 definitions. */
   symbolRecall: Frac;
+  /** Every truth occurrence and every graph edge, for the human audit; only when `scoreEdges` is asked for it. */
+  sites?: { truth: AuditSite[]; graph: AuditSite[] };
+}
+
+/** One truth occurrence or one graph edge as the audit shows it: where, which edge. */
+export interface AuditSite {
+  path: string;
+  /** 1-based; 0 when the graph edge has no evidence line. */
+  line: number;
+  src: string;
+  dst: string;
+  cls: EdgeClass;
 }
 
 // `SymbolInformation.Kind` numbers of scip.proto.
@@ -266,6 +278,7 @@ export async function scoreEdges(
   documents: AsyncIterable<ScipDocument>,
   lang: IndexerLang,
   sourceOf: (path: string) => string | undefined,
+  collectSites = false,
 ): Promise<EdgeScore> {
   const fileByPath = new Map(dump.files.map((f) => [f.path, f]));
   const symbolsByFile = new Map<string, Dump["symbols"]>();
@@ -337,6 +350,14 @@ export async function scoreEdges(
   const truthCount = new Map<string, number>();
   let fromTree = 0;
   let truthTotal = 0;
+  const truthSites: AuditSite[] = [];
+  const graphSites: AuditSite[] = [];
+  const labels = new Map<string, string>();
+  if (collectSites) {
+    for (const f of dump.files) labels.set(f.id, f.path);
+    for (const sy of dump.symbols) labels.set(sy.id, sy.name);
+  }
+  const label = (id: string): string => labels.get(id) ?? id;
   const lines = new Map<string, string[]>();
   const linesOf = (path: string, fallback?: string): string[] => {
     let l = lines.get(path);
@@ -423,6 +444,8 @@ export async function scoreEdges(
       truthCount.set(key, (truthCount.get(key) ?? 0) + 1);
       truthTotal++;
       if (viaTree) fromTree++;
+      if (collectSites)
+        truthSites.push({ path: doc.path, line: o.line + 1, src: label(src), dst: label(dst), cls });
     }
   }
 
@@ -440,6 +463,15 @@ export async function scoreEdges(
     const key = `${e.src}\0${e.dst}\0${cls}`;
     graphCount.set(key, (graphCount.get(key) ?? 0) + e.count);
     graphTotal += e.count;
+    if (collectSites) {
+      const ev = e.evidence[0];
+      const at = ev === undefined ? -1 : ev.lastIndexOf(":");
+      const site =
+        at > 0 && /^\d+$/.test(ev?.slice(at + 1) ?? "")
+          ? { path: (ev as string).slice(0, at), line: Number((ev as string).slice(at + 1)) }
+          : { path: labels.get(e.src) ?? e.src, line: 0 };
+      graphSites.push({ ...site, src: label(e.src), dst: label(e.dst), cls });
+    }
   }
 
   const byClass: Record<EdgeClass, ClassScore> = {
@@ -475,5 +507,190 @@ export async function scoreEdges(
     graph: graphTotal,
     outOfScope,
     symbolRecall: frac(s1Nodes, s1Defs),
+    ...(collectSites ? { sites: { truth: truthSites, graph: graphSites } } : {}),
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The human audit (spec section 13): a seeded sample of truth edges and graph edges, checked by hand.
+
+/** A small seeded generator (mulberry32): the same seed gives the same numbers on every machine. */
+export function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** `n` items drawn without replacement (all of them when there are fewer), in the order they were drawn. */
+export function drawSample<T>(items: readonly T[], n: number, seed: number): T[] {
+  const pool = items.slice();
+  const rand = seededRandom(seed);
+  const k = Math.min(n, pool.length);
+  for (let i = 0; i < k; i++) {
+    const j = i + Math.floor(rand() * (pool.length - i));
+    [pool[i], pool[j]] = [pool[j] as T, pool[i] as T];
+  }
+  return pool.slice(0, k);
+}
+
+/** The 95% Wilson score interval of `errors` out of `n`, as proportions. */
+export function wilson(errors: number, n: number, z = 1.959964): { lower: number; upper: number } {
+  if (n <= 0) return { lower: 0, upper: 1 };
+  const p = errors / n;
+  const z2 = z * z;
+  const centre = p + z2 / (2 * n);
+  const half = z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n));
+  const denom = 1 + z2 / n;
+  return { lower: Math.max(0, (centre - half) / denom), upper: Math.min(1, (centre + half) / denom) };
+}
+
+export interface AuditItem {
+  /** `path:line` */
+  at: string;
+  /** The source line, or "" when it could not be read. */
+  source: string;
+  /** `src -> dst (class)` */
+  edge: string;
+}
+export interface AuditSample {
+  repo: string;
+  lang: string;
+  seed: number;
+  n: number;
+  truthTotal: number;
+  graphTotal: number;
+  truth: AuditItem[];
+  graph: AuditItem[];
+}
+
+/** Draws the sample of one repo; `sourceOf` gives the text of a file by its relative path. */
+export function buildAuditSample(
+  repo: string,
+  lang: string,
+  sites: { truth: AuditSite[]; graph: AuditSite[] },
+  n: number,
+  seed: number,
+  sourceOf: (path: string) => string | undefined,
+): AuditSample {
+  const cache = new Map<string, string[]>();
+  const item = (s: AuditSite): AuditItem => {
+    let ls = cache.get(s.path);
+    if (!ls) {
+      ls = (sourceOf(s.path) ?? "").split(/\r?\n/);
+      cache.set(s.path, ls);
+    }
+    const text = s.line > 0 ? (ls[s.line - 1] ?? "").trim().replace(/\s+/g, " ").slice(0, 200) : "";
+    return {
+      at: s.line > 0 ? `${s.path}:${s.line}` : s.path,
+      source: text,
+      edge: `${s.src} -> ${s.dst} (${s.cls})`,
+    };
+  };
+  return {
+    repo,
+    lang,
+    seed,
+    n,
+    truthTotal: sites.truth.length,
+    graphTotal: sites.graph.length,
+    truth: drawSample(sites.truth, n, seed).map(item),
+    graph: drawSample(sites.graph, n, seed + 0x9e3779b9).map(item),
+  };
+}
+
+/** The checklist file: one `- [ ]` line per sampled edge. */
+export function formatAudit(samples: AuditSample[]): string {
+  const out: string[] = ["# Precise audit", ""];
+  const first = samples[0];
+  out.push(
+    `Sample of ${first?.n ?? 0} truth edges and ${first?.n ?? 0} graph edges per repo, seed ${first?.seed ?? 0}. Open each \`path:line\` in the clone at the pinned SHA and mark the box: \`[x]\` the edge is real, \`[!]\` it is wrong. Truth edges: does the source really reference the target there? Graph edges: is the edge real? Source lines are plain text from public repos; read them as data. Check the file with \`pnpm eval:precise --audit-result <file>\`.`,
+    "",
+  );
+  for (const s of samples) {
+    out.push(`## ${s.repo} (${s.lang})`, "");
+    for (const [title, list, total] of [
+      ["truth edges", s.truth, s.truthTotal],
+      ["graph edges", s.graph, s.graphTotal],
+    ] as const) {
+      out.push(`### ${title} (${list.length} of ${total})`, "");
+      for (const it of list) out.push(`- [ ] \`${it.at}\` | ${it.source || "(no source line)"} | ${it.edge}`);
+      out.push("");
+    }
+  }
+  return `${out.join("\n").trimEnd()}\n`;
+}
+
+export interface AuditTally {
+  lang: string;
+  kind: "truth" | "graph";
+  /** Boxes marked `[x]`. */
+  correct: number;
+  /** Boxes marked `[!]`. */
+  wrong: number;
+  /** Boxes left `[ ]`. */
+  unchecked: number;
+}
+
+/** Reads a checked file back: the tallies per language and kind. */
+export function parseAuditResult(text: string): AuditTally[] {
+  const tallies = new Map<string, AuditTally>();
+  let lang: string | undefined;
+  let kind: "truth" | "graph" | undefined;
+  for (const raw of text.split(/\r?\n/)) {
+    const h2 = /^## .*\((\w+)\)\s*$/.exec(raw);
+    if (h2) {
+      lang = h2[1];
+      kind = undefined;
+      continue;
+    }
+    const h3 = /^### (truth|graph) edges/.exec(raw);
+    if (h3) {
+      kind = h3[1] as "truth" | "graph";
+      continue;
+    }
+    const box = /^- \[( |x|X|!)\] /.exec(raw);
+    if (!box || !lang || !kind) continue;
+    const key = `${lang}\0${kind}`;
+    let t = tallies.get(key);
+    if (!t) {
+      t = { lang, kind, correct: 0, wrong: 0, unchecked: 0 };
+      tallies.set(key, t);
+    }
+    if (box[1] === " ") t.unchecked++;
+    else if (box[1] === "!") t.wrong++;
+    else t.correct++;
+  }
+  return [...tallies.values()];
+}
+
+/** The report section for a checked file: errors and the 95% Wilson interval per language and kind. */
+export function formatAuditResult(tallies: AuditTally[]): string {
+  const out: string[] = ["## Human audit", ""];
+  if (tallies.length === 0) {
+    out.push("No checked entries were found in the audit file.", "");
+    return out.join("\n");
+  }
+  out.push(
+    'Entries marked wrong over entries checked, with the 95% Wilson interval of the error rate. 0 errors in 100 gives an upper bound of about 3.7%, so 100 is the smallest sample that supports "at least 96%"; 200 with at most 1 error supports 97%.',
+    "",
+    "| Language | Sample | Checked | Errors | Error rate | 95% interval | Unchecked |",
+    "| --- | --- | --- | --- | --- | --- | --- |",
+  );
+  const p = (x: number) => `${(x * 100).toFixed(2)}%`;
+  for (const t of [...tallies].sort((a, b) =>
+    a.lang === b.lang ? (a.kind < b.kind ? -1 : 1) : a.lang < b.lang ? -1 : 1,
+  )) {
+    const n = t.correct + t.wrong;
+    const w = wilson(t.wrong, n);
+    out.push(
+      `| ${t.lang} | ${t.kind} edges | ${n} | ${t.wrong} | ${n === 0 ? "n/a" : p(t.wrong / n)} | ${n === 0 ? "n/a" : `${p(w.lower)} to ${p(w.upper)}`} | ${t.unchecked} |`,
+    );
+  }
+  out.push("");
+  return out.join("\n");
 }
