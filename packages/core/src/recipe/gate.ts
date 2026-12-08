@@ -31,7 +31,8 @@ export type GateName = (typeof GATE_NAMES)[number];
 export const GATE_FIX: Record<GateName, string> = {
   schema:
     "Make the rule fit the rule schema: a new id, the fields of its language, and a short lowercase adapter label.",
-  examples: "Give the rule at least 2 match and 2 noMatch examples (1 and 1 for a human rule) that all pass.",
+  examples:
+    "Give the rule at least 2 match and 2 noMatch examples (1 and 1 for a human or template rule) that all pass.",
   engine:
     "Change the rule so ast-grep accepts it and its regular expressions finish inside their time budget.",
   min_matches: "Widen the rule so it matches at least the required number of places in this repository.",
@@ -275,7 +276,7 @@ export async function runGate(
 
     // examples
     const human = opts.origin === "human";
-    const need = human ? 1 : 2;
+    const need = opts.origin === "model" ? 2 : 1;
     const ex = asRecord(raw.examples);
     const nMatch = Array.isArray(ex?.match) ? ex.match.length : 0;
     const nNo = Array.isArray(ex?.noMatch) ? ex.noMatch.length : 0;
@@ -312,7 +313,8 @@ export async function runGate(
       for (const n of nodes) report.nodes[n.kind] = (report.nodes[n.kind] ?? 0) + 1;
       for (const e of edges) report.nodes[e.kind] = (report.nodes[e.kind] ?? 0) + 1;
       report.unreadable = nodes.length > 0 ? nodes.filter((n) => n.unreadable).length / nodes.length : 0;
-      if (report.emits < report.matches * YIELD_MIN) failed.add("yield");
+      // A router is a fact the mount graph reads (`basePath` adds a prefix to one), not a node of its own.
+      if (kind !== "router" && report.emits < report.matches * YIELD_MIN) failed.add("yield");
       if (report.unreadable > UNREADABLE_MAX) failed.add("unreadable");
       for (const n of nodes) {
         const other = others.get(n.id);

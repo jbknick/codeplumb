@@ -18,4 +18,8 @@ export * from "./nodes.js";
 export * from "./promote.js";
 export { isQueryFile } from "./query-files.js";
 export * from "./schema.js";
+<<<<<<< HEAD
 export * from "./work.js";
+=======
+export * from "./templates.js";
+>>>>>>> c5983360 (R08: Rule templates: init proposes gated rules for known dependencies (#81))

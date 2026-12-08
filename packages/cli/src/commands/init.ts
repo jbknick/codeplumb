@@ -12,12 +12,14 @@ import {
   indexRepo,
   loadConfig,
   openStore,
+  proposeFromTemplates,
   reattachOverlay,
   rebuildSimilarEdges,
   resetStaleStore,
   SECONDS_PER_FUNCTION_SEQUENTIAL,
   syncBacklog,
   syncTeamDescriptions,
+  templateLines,
   writeCatalog,
 } from "@codeplumb/core";
 import type { Command } from "commander";
@@ -101,6 +103,8 @@ export async function initRepo(
     for (const line of summaryLines(totals, paths.dataDir)) process.stdout.write(`${line}\n`);
     const detected = detectAndSync(store, paths);
     for (const line of detectionLines(detected)) process.stdout.write(`${line}\n`);
+    for (const line of templateLines(await proposeFromTemplates(store, paths)))
+      process.stdout.write(`${line}\n`);
     if (opts.estimate) {
       const exportsFirst = opts.exportsFirst === true;
       for (const line of estimateLines(estimate(store, { exportsFirst }), exportsFirst)) {
