@@ -34,8 +34,14 @@ export interface ScipStats {
   documents: number;
   /** Edges written from the index. */
   edges: number;
-  /** Occurrences of non-local symbols that map to no CodePlumb symbol or to no edge. */
+  /** Occurrences of non-local symbols that map to no CodePlumb symbol and have no owner: `external` + `unmodeled` (kept for one release). */
   unmapped: number;
+  /** References to a symbol with no definition in any index (a package that is not in the repo, a built-in). */
+  external: number;
+  /** Definitions in the repo with no node of their own and no containing symbol, and the references to such symbols. */
+  unmodeled: number;
+  /** References to a member (a definition attributed to its owner) whose owner is function-like: no edge. */
+  memberRefs: number;
   /** Documents that were ignored because their file is not the file that was indexed. */
   stale: number;
   /** References to a symbol of the repo that are no call, construction, render or type reference (a read of a value, an import): no edge. */
@@ -50,17 +56,34 @@ export interface ScipResult {
   stats: ScipStats;
 }
 
+export function emptyStats(): ScipStats {
+  return {
+    documents: 0,
+    edges: 0,
+    unmapped: 0,
+    external: 0,
+    unmodeled: 0,
+    memberRefs: 0,
+    stale: 0,
+    otherRefs: 0,
+    overlap: 0,
+  };
+}
+
 /**
  * Merges the results of several indexes read in list order. For a file already covered by an earlier index the later
  * index's edges are ignored and counted in `overlap` (and not in `edges`); the other stats are summed.
  */
 export function mergeScipResults(results: readonly ScipResult[]): ScipResult {
   const edges = new Map<string, EdgeRecord[]>();
-  const stats: ScipStats = { documents: 0, edges: 0, unmapped: 0, stale: 0, otherRefs: 0, overlap: 0 };
+  const stats = emptyStats();
   for (const r of results) {
     stats.documents += r.stats.documents;
     stats.edges += r.stats.edges;
     stats.unmapped += r.stats.unmapped;
+    stats.external += r.stats.external;
+    stats.unmodeled += r.stats.unmodeled;
+    stats.memberRefs += r.stats.memberRefs;
     stats.stale += r.stats.stale;
     stats.otherRefs += r.stats.otherRefs;
     stats.overlap += r.stats.overlap;
@@ -408,23 +431,28 @@ export function mapScip(
  *   indexed file is skipped; the first document of a path wins and a later one is ignored and counted in `overlap`.
  *   One that is stale (see `isStale`) is counted and ignored. A definition occurrence of a non-local symbol maps to the
  *   symbol of that file chosen by `matchDefinition` (the innermost one named like the descriptor, with rules for
- *   constructors, static initializers and accessors); the first definition of a symbol wins, in any index. A reference
+ *   constructors, static initializers and accessors); one it leaves unmatched is a member of the innermost symbol that
+ *   contains it (its owner), and with no owner it is `unmodeled`; the first definition of a symbol wins, in any index. A reference
  *   occurrence is kept with the innermost function, method, component, hook or const that contains it as its source, or
  *   the file when there is none. Occurrences with the `Import` role and of local symbols are not read.
  * - Pass 2, after the last document of the last file, resolves each pending reference against the one table of
  *   definitions: a reference whose symbol has a definition becomes an edge from its source to the definition's symbol
  *   when `edgeKindOf` gives it a kind (`high`, `source: "scip"`); a symbol's reference to itself makes none. A reference
- *   that is none of a call, construction, render or type reference is counted in `otherRefs`. Occurrences of non-local
- *   symbols that map to nothing are `unmapped`; references to symbols with no definition in any index (packages that
- *   are not in the repo, the language's built-ins) are among them.
+ *   that is none of a call, construction, render or type reference is counted in `otherRefs`. A reference to a member is
+ *   a `references_type` edge to its owner when the owner is a class, interface, type or enum (not at file level), and
+ *   no edge, counted in `memberRefs`, otherwise. References to symbols with no definition in any index (packages that
+ *   are not in the repo, the language's built-ins) are `external`; those to symbols defined in the repo with no node and
+ *   no owner are `unmodeled`; `unmapped` is their sum.
  */
 export async function mapScipFiles(
   indexFiles: readonly string[],
   lookup: (relativePath: string) => ScipSourceFile | undefined,
   opts: { ignoreMtime?: boolean; root?: string } = {},
 ): Promise<ScipResult> {
-  const stats: ScipStats = { documents: 0, edges: 0, unmapped: 0, stale: 0, otherRefs: 0, overlap: 0 };
-  const definitions = new Map<string, { id: string; kind: SymbolKind }>();
+  const stats = emptyStats();
+  const definitions = new Map<string, { id: string; kind: SymbolKind; member: boolean }>();
+  /** Symbols defined in the repo that got no node and no owner: a reference to one is `unmodeled`, not `external`. */
+  const unmodeledSymbols = new Set<string>();
   const symbolIndex = new Map<string, number>();
   const symbolNames: string[] = [];
   const pending: Pending[] = [];
@@ -458,7 +486,8 @@ export async function mapScipFiles(
       covered.set(file.id, path);
       for (const o of doc.occurrences) {
         if (check.mismatched.has(o)) {
-          stats.unmapped++;
+          stats.unmodeled++;
+          unmodeledSymbols.add(o.symbol);
           continue;
         }
         readOccurrence(o, file, lines, doc.positionEncoding);
@@ -480,9 +509,19 @@ export async function mapScipFiles(
       const name = scipDescriptor(o.symbol)?.name;
       const sym = name === undefined ? undefined : matchDefinition(file.symbols, line, name);
       if (sym) {
-        if (!definitions.has(o.symbol)) definitions.set(o.symbol, { id: sym.id, kind: sym.kind });
+        if (!definitions.has(o.symbol))
+          definitions.set(o.symbol, { id: sym.id, kind: sym.kind, member: false });
+        return;
+      }
+      // A definition with no node of its own (a field, an enum member, a nested function, a local class) belongs to the
+      // innermost symbol that contains it.
+      const owner = innermost(file.symbols, line, () => true);
+      if (owner) {
+        if (!definitions.has(o.symbol))
+          definitions.set(o.symbol, { id: owner.id, kind: owner.kind, member: true });
       } else {
-        stats.unmapped++;
+        stats.unmodeled++;
+        unmodeledSymbols.add(o.symbol);
       }
       return;
     }
@@ -513,11 +552,25 @@ export async function mapScipFiles(
     const symbol = symbolNames[p.sym] as string;
     const target = definitions.get(symbol);
     if (!target) {
-      stats.unmapped++;
+      if (unmodeledSymbols.has(symbol)) stats.unmodeled++;
+      else stats.external++;
+      continue;
+    }
+    // A reference to a member is a reference to its owner when that is a type; a function's nested definition makes none.
+    // A parameter or type parameter makes no edge whatever its owner is, so a method's use of `T` is not a use of its class.
+    const suffix = scipDescriptor(symbol)?.suffix;
+    const isParam = suffix === "parameter" || suffix === "typeParameter";
+    if (target.member && (isParam || !TYPE_LIKE.has(target.kind))) {
+      stats.memberRefs++;
       continue;
     }
     if (target.id === p.from) continue;
-    const kind = edgeKindOf(p.use, scipDescriptor(symbol)?.suffix, target.kind, p.fileLevel);
+    let kind: EdgeKind | undefined;
+    if (target.member) {
+      kind = p.fileLevel ? undefined : "references_type";
+    } else {
+      kind = edgeKindOf(p.use, scipDescriptor(symbol)?.suffix, target.kind, p.fileLevel);
+    }
     if (!kind) {
       stats.otherRefs++;
       continue;
@@ -552,5 +605,6 @@ export async function mapScipFiles(
     out.set(id, list);
     stats.edges += list.length;
   }
+  stats.unmapped = stats.external + stats.unmodeled;
   return { edges: out, stats };
 }

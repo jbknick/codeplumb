@@ -356,6 +356,10 @@ interface ScipLine {
   unmapped: number;
   otherRefs: number;
   stale: number;
+  /** Absent in output of a build from before owner attribution. */
+  memberRefs?: number;
+  external?: number;
+  unmodeled?: number;
 }
 export interface RunResult {
   run: number;
@@ -411,6 +415,8 @@ export function parseScipLine(text: string): ScipLine | null {
   const m = /scip:\s+(\d+) documents, (\d+) edges, (\d+) unmapped, (\d+) other references, (\d+) stale/.exec(
     text,
   );
+  const t = /scip:[^\n]*?(\d+) member references, (\d+) external, (\d+) unmodeled/.exec(text);
+  const tail = t ? { memberRefs: Number(t[1]), external: Number(t[2]), unmodeled: Number(t[3]) } : {};
   return m
     ? {
         documents: Number(m[1]),
@@ -418,6 +424,7 @@ export function parseScipLine(text: string): ScipLine | null {
         unmapped: Number(m[3]),
         otherRefs: Number(m[4]),
         stale: Number(m[5]),
+        ...tail,
       }
     : null;
 }

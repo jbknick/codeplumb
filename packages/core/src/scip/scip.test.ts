@@ -166,7 +166,17 @@ describe("precise mode on the pnpm-turbo fixture", () => {
     const { paths, scip } = await setup();
     const r = await indexRepo(paths, { layer: "main", scip });
     // 23 documents in the index, one of them (routeTree.gen.ts) a file CodePlumb does not index.
-    expect(r.scip).toEqual({ documents: 22, edges: 12, unmapped: 262, otherRefs: 29, stale: 0, overlap: 0 });
+    expect(r.scip).toEqual({
+      documents: 22,
+      edges: 12,
+      unmapped: 214,
+      external: 210,
+      unmodeled: 4,
+      memberRefs: 20,
+      otherRefs: 29,
+      stale: 0,
+      overlap: 0,
+    });
     // Every edge of the index: a call needs a `(` after the name, a render a `<` before it; a read of a value
     // (the table `posts`, the `Route` const) and an import make none, and a call at the top of a file comes from the file.
     expect(scipTriples(paths)).toEqual(
@@ -229,7 +239,17 @@ describe("precise mode on the pnpm-turbo fixture", () => {
     const single = await indexRepo(paths, { layer: "main", scip });
     const two = fresh();
     const r = await indexRepo(two, { layer: "main", scip: [scip, scip] });
-    expect(r.scip).toEqual({ documents: 22, edges: 12, unmapped: 262, otherRefs: 29, stale: 0, overlap: 22 });
+    expect(r.scip).toEqual({
+      documents: 22,
+      edges: 12,
+      unmapped: 214,
+      external: 210,
+      unmodeled: 4,
+      memberRefs: 20,
+      otherRefs: 29,
+      stale: 0,
+      overlap: 22,
+    });
     expect(single.scip?.overlap).toBe(0);
     expect(JSON.stringify(dump(two), null, 2)).toBe(JSON.stringify(dump(paths), null, 2));
   });
@@ -278,6 +298,9 @@ describe("precise mode on the pnpm-turbo fixture", () => {
         documents: Object.keys(files).length,
         edges: Object.values(files).reduce((a, b) => a + b, 0),
         unmapped: n,
+        external: n,
+        unmodeled: 0,
+        memberRefs: n,
         stale: n,
         otherRefs: n,
         overlap: 0,
@@ -286,7 +309,17 @@ describe("precise mode on the pnpm-turbo fixture", () => {
     const m = mergeScipResults([result({ a: 2, b: 1 }, 1), result({ b: 3, c: 4 }, 2)]);
     expect([...m.edges.keys()]).toEqual(["a", "b", "c"]);
     expect(m.edges.get("b")).toHaveLength(1);
-    expect(m.stats).toEqual({ documents: 4, edges: 7, unmapped: 3, stale: 3, otherRefs: 3, overlap: 3 });
+    expect(m.stats).toEqual({
+      documents: 4,
+      edges: 7,
+      unmapped: 3,
+      external: 3,
+      unmodeled: 0,
+      memberRefs: 3,
+      stale: 3,
+      otherRefs: 3,
+      overlap: 3,
+    });
   });
 
   it("ignores and counts a document whose definitions moved, and keeps that file's inferred edges", async () => {
@@ -393,6 +426,8 @@ describe("precise mode on the precise_shapes file of go, rust and python", () =>
         // wrong today: b8 (missing) calls Build -> Identity: `Identity[int](total)` has a `[` between the name and the `(`.
         // wrong today: b10 (missing) a reference to double, passed as a value to Apply: no call, so no edge.
         `calls ${f}#Outer -> ${f}#double`,
+        // A read of a field of Widget in Build: the field has no node, so the edge goes to its owner.
+        `references_type ${f}#Build -> ${f}#Widget`,
         `references_type ${f}#NewWidget -> ${f}#Widget`,
         `references_type ${f}#Red -> ${f}#Color`,
         `references_type ${f}#Widgets -> ${f}#Widget`,
@@ -469,6 +504,8 @@ describe("precise mode on the shapes files of java, c# and typescript", () => {
         `references_type ${f}#PreciseShapes.build -> ${f}#PreciseShapes`,
         `references_type ${f}#PreciseShapes.build -> ${f}#Tag`,
         `references_type ${f}#PreciseShapes.build -> ${f}#Widget`,
+        // The constructor assigns the field `size`, which has no node: the edge goes to its owner.
+        `references_type ${f}#Widget.Widget -> ${f}#Widget`,
         // wrong today: b2 `List<Widget>` in the return type of widgets reads `<Widget` as a JSX tag: `renders`, where
         // `references_type widgets -> Widget` is right.
         `renders ${f}#PreciseShapes.widgets -> ${f}#Widget`,
@@ -496,6 +533,11 @@ describe("precise mode on the shapes files of java, c# and typescript", () => {
         `calls ${f}#load -> ${f}#Widget.constructor`,
         `calls ${f}#outer -> ${f}#double`,
         `references_type ${f}#build -> ${f}#Color`,
+        // The constructor and the accessors of `size` use the field `current`, which has no node: the edge goes
+        // to its owner Widget.
+        `references_type ${f}#Widget.constructor -> ${f}#Widget`,
+        `references_type ${f}#Widget.size -> ${f}#Widget`,
+        `references_type ${f}#Widget.size~2 -> ${f}#Widget`,
         // wrong today: b2 `Promise<Widget>` in the return type of load reads `<Widget` as a JSX tag: `renders`, where
         // `references_type load -> Widget` is right.
         `renders ${f}#load -> ${f}#Widget`,
@@ -654,14 +696,139 @@ describe("staleness of a document whose text is not in the index", () => {
       expect(await mapped(symbols, ["`<clinit>`().", "`.cctor`()."])).toEqual(["sym:Foo", "sym:Foo"]);
     });
 
-    it("(d) maps <get>x and <set>x to the symbol named x, and leaves the rest unmapped", async () => {
+    it("(d) maps <get>x and <set>x to the symbol named x; the rest is a member of its owner", async () => {
       const symbols = [sym("Foo", "class", 1, 1), sym("Foo.x", "method", 1, 1)];
       expect(await mapped(symbols, ["`<get>x`().", "`<set>x`().", "`<get>y`().", "other()."])).toEqual([
         "sym:Foo.x",
         "sym:Foo.x",
+        "sym:Foo",
+        "sym:Foo",
+      ]);
+    });
+
+    it("leaves a definition that no symbol contains unmapped", async () => {
+      expect(await mapped([sym("Bar", "class", 5, 6)], ["`<get>y`().", "other()."])).toEqual([
         undefined,
         undefined,
       ]);
+    });
+  });
+
+  describe("owner attribution", () => {
+    type Sym = ScipSourceFile["symbols"][number];
+    const sym = (name: string, kind: Sym["kind"], startLine: number, endLine: number): Sym => ({
+      id: `sym:${name}`,
+      name,
+      kind,
+      startLine,
+      endLine,
+    });
+    /**
+     * `source` has a definition of `member` on line 2 (`member` is the text at columns 2..) and a reference to it from
+     * `use`, a function on line 4. Returns the edges and the stats.
+     */
+    async function run(
+      symbols: Sym[],
+      source: string,
+      member: string,
+      refLine = 3,
+      refText = "x",
+    ): Promise<ScipResult> {
+      const col = (source.split("\n")[refLine] ?? "").indexOf(refText);
+      const index = writeIndex([
+        occurrence(1, 2, 2 + member.length, `${SCHEME} src/a.ts/Owner#${member}.`, 1),
+        occurrence(refLine, col, col + refText.length, `${SCHEME} src/a.ts/Owner#${member}.`, 0),
+      ]);
+      return mapScip(index, sourceFile(source, symbols), { ignoreMtime: true });
+    }
+    const classSource = "class Owner {\n  size: number;\n}\nfunction use(o: Owner) { return o.size; }\n";
+
+    it("makes a read of a field a references_type edge to its class", async () => {
+      const r = await run(
+        [sym("Owner", "class", 1, 3), sym("use", "function", 4, 4)],
+        classSource,
+        "size",
+        3,
+        "size",
+      );
+      const edges = [...r.edges.values()].flat();
+      expect(edges.map((e) => `${e.kind} ${e.src} -> ${e.dst}`)).toEqual([
+        "references_type sym:use -> sym:Owner",
+      ]);
+      expect(r.stats).toMatchObject({ memberRefs: 0, unmodeled: 0, external: 0 });
+    });
+
+    it("makes a read of an enum member a references_type edge to the enum", async () => {
+      const source = "enum Color {\n  Red,\n}\nfunction use() { return Color.Red; }\n";
+      const r = await run(
+        [sym("Color", "enum", 1, 3), sym("use", "function", 4, 4)],
+        source,
+        "Red",
+        3,
+        "Red",
+      );
+      expect([...r.edges.values()].flat().map((e) => `${e.kind} ${e.src} -> ${e.dst}`)).toEqual([
+        "references_type sym:use -> sym:Color",
+      ]);
+    });
+
+    it("makes no edge for a nested function called from its parent, and counts it in memberRefs", async () => {
+      const source = "function parent() {\n  function inner() {}\n  inner();\n}\n";
+      const index = writeIndex([
+        occurrence(1, 11, 16, `${SCHEME} src/a.ts/parent().inner().`, 1),
+        occurrence(2, 2, 7, `${SCHEME} src/a.ts/parent().inner().`, 0),
+      ]);
+      const r = await mapScip(index, sourceFile(source, [sym("parent", "function", 1, 4)]), {
+        ignoreMtime: true,
+      });
+      expect([...r.edges.values()].flat()).toEqual([]);
+      expect(r.stats).toMatchObject({ memberRefs: 1, otherRefs: 0 });
+    });
+
+    it("makes no edge for a Python keyword argument, whose parameter is a member of the function", async () => {
+      const source = "def f(a):\n  return a\nf(a=1)\n";
+      const index = writeIndex([
+        occurrence(0, 6, 7, `${SCHEME} src/a.ts/f().(a)`, 1),
+        occurrence(2, 2, 3, `${SCHEME} src/a.ts/f().(a)`, 0),
+      ]);
+      const r = await mapScip(index, sourceFile(source, [sym("f", "function", 1, 2)]), { ignoreMtime: true });
+      expect([...r.edges.values()].flat()).toEqual([]);
+      expect(r.stats.memberRefs).toBe(1);
+    });
+
+    it("makes no edge from a method to its class for the class's type parameter, and counts it in memberRefs", async () => {
+      const source = "class Box<T> {\n  get(): T {}\n}\n";
+      const index = writeIndex([
+        occurrence(0, 10, 11, `${SCHEME} src/a.ts/Box#[T]`, 1),
+        occurrence(1, 9, 10, `${SCHEME} src/a.ts/Box#[T]`, 0),
+      ]);
+      const r = await mapScip(
+        index,
+        sourceFile(source, [sym("Box", "class", 1, 3), sym("get", "method", 2, 2)]),
+        { ignoreMtime: true },
+      );
+      expect([...r.edges.values()].flat()).toEqual([]);
+      expect(r.stats).toMatchObject({ memberRefs: 1, unmodeled: 0, external: 0 });
+    });
+
+    it("makes no edge from a method to its class for a method parameter", async () => {
+      const source = "class Box {\n  put(x: number) { return x; }\n}\n";
+      const index = writeIndex([
+        occurrence(1, 6, 7, `${SCHEME} src/a.ts/Box#put().(x)`, 1),
+        occurrence(1, 26, 27, `${SCHEME} src/a.ts/Box#put().(x)`, 0),
+      ]);
+      const r = await mapScip(
+        index,
+        sourceFile(source, [sym("Box", "class", 1, 3), sym("put", "method", 2, 2)]),
+        { ignoreMtime: true },
+      );
+      expect([...r.edges.values()].flat()).toEqual([]);
+      expect(r.stats.memberRefs).toBe(1);
+    });
+
+    it("counts a definition with no owner as unmodeled, and keeps external for symbols without a definition", async () => {
+      const r = await run([sym("use", "function", 4, 4)], classSource, "size", 3, "size");
+      expect(r.stats).toMatchObject({ unmodeled: 2, external: 0, unmapped: 2 });
     });
   });
 

@@ -41,7 +41,7 @@ export function summaryLines(r: IndexResult, dataDir: string): string[] {
     `  parse errors:  ${r.parseErrors.length}`,
     ...(r.scip
       ? [
-          `  scip:          ${r.scip.documents} documents, ${r.scip.edges} edges, ${r.scip.unmapped} unmapped, ${r.scip.otherRefs} other references, ${r.scip.stale} stale${r.scip.overlap > 0 ? `, ${r.scip.overlap} overlapping` : ""}`,
+          `  scip:          ${r.scip.documents} documents, ${r.scip.edges} edges, ${r.scip.unmapped} unmapped, ${r.scip.otherRefs} other references, ${r.scip.stale} stale${r.scip.overlap > 0 ? `, ${r.scip.overlap} overlapping` : ""}, ${r.scip.memberRefs} member references, ${r.scip.external} external, ${r.scip.unmodeled} unmodeled`,
         ]
       : []),
     ...(r.precise ?? []).map((p) => `  precise:       ${p.lang} ${p.status} (${p.ms} ms${shardNote(p)})`),

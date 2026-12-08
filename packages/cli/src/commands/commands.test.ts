@@ -366,7 +366,7 @@ describe("codeplumb index --scip", () => {
     const b = dump(["--scip", scip]);
     expect(a.out).toBe(b.out);
     expect(a.err).toContain(
-      "  scip:          22 documents, 12 edges, 262 unmapped, 29 other references, 0 stale\n",
+      "  scip:          22 documents, 12 edges, 214 unmapped, 29 other references, 0 stale, 20 member references, 210 external, 4 unmodeled\n",
     );
     const edges = (JSON.parse(a.out) as { edges: { kind: string; fileId: string; source?: string }[] }).edges;
     expect(edges.filter((e) => e.source === "scip")).toHaveLength(12);
