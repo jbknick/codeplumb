@@ -471,6 +471,9 @@ describe("links and addresses", () => {
     ["a bare host", "See evil.com"],
     ["a bare host with a short suffix", "See evil.io/path"],
     ["a bare host in brackets", "See [evil.org]"],
+    ["a host with a trailing hyphen", "See evil.com-"],
+    ["a host with a trailing underscore", "See evil.com_"],
+    ["a host with leading and trailing marks", "See _-evil.com-_"],
     ["a bare host after a dollar sign", "See $evil.net"],
     ["a scheme and a slash", "See https:/x"],
     ["a scheme with one slash after a word", "See Note:/x"],
@@ -561,6 +564,13 @@ describe("links and addresses", () => {
     expect(codeList(await codesOf(await explanationFor(r, { summary: "Edit other.com." }), r))).toEqual([
       "link_or_address",
     ]);
+  });
+
+  it("allows a report name exactly as written, even with a trailing mark", async () => {
+    const r = report();
+    (r.targets[0] as BugOriginReport["targets"][number]).path = "src/host.com_";
+    expect(await codesOf(await explanationFor(r, { summary: "Edit src/host.com_ now." }), r)).toEqual([]);
+    expect(await codesOf(await explanationFor(r, { summary: "Edit host.com_ now." }), r)).toEqual([]);
   });
 
   it("checks every text field", async () => {
@@ -885,6 +895,43 @@ describe("checkExplanation never throws", () => {
     for (const part of parts) {
       const e = await withHash({ summary: part.slice(0, 400), caveats: [part.slice(0, 200)] });
       expect((await checkExplanation(report(), e)).ok).toBe(false);
+    }
+    expect(performance.now() - t).toBeLessThan(500);
+  });
+
+  it("answers 100 KB of letters and of dots in the scheme and address scans quickly", async () => {
+    for (const big of [
+      "a".repeat(100_000),
+      ".".repeat(100_000),
+      "a.".repeat(50_000),
+      "-".repeat(100_000),
+      "a:".repeat(50_000),
+    ]) {
+      const t = performance.now();
+      // the text fields are capped at 400 characters, so the scans are also run through a long model-free path:
+      for (const e of [
+        { ...(await withHash()), summary: big },
+        { ...(await withHash()), caveats: [big] },
+      ])
+        expect((await checkExplanation(report(), e)).ok).toBe(false);
+      expect(performance.now() - t).toBeLessThan(500);
+    }
+  });
+
+  it("answers the longest allowed run of letters, dots and hyphens in each text field quickly", async () => {
+    const t = performance.now();
+    for (const part of [
+      "a".repeat(400),
+      ".".repeat(400),
+      "a.".repeat(200),
+      "-.".repeat(200),
+      "a:".repeat(200),
+    ]) {
+      for (const e of [
+        await withHash({ summary: part }),
+        await withHash({ summary: "x", caveats: [part.slice(0, 200)] }),
+      ])
+        await checkExplanation(report(), e);
     }
     expect(performance.now() - t).toBeLessThan(500);
   });

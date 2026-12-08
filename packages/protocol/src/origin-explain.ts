@@ -280,13 +280,21 @@ function foreignReference(text: string, k: Known): string | null {
 /** Words of a text that may hold a dot or a slash, ends at whitespace and punctuation other than `. / - _`. */
 const ADDRESS_SPLIT = /[\s,;:!?'"()*`=%+#$[\]]+/u;
 const DOT_BETWEEN = /[\p{L}\p{Nd}]\.[\p{L}\p{Nd}]/u;
+/** `s` without trailing `.`, `-` and `_` (a loop, so a long run costs one pass). */
+function trimEnd(s: string): string {
+  let end = s.length;
+  while (end > 0 && (s[end - 1] === "." || s[end - 1] === "-" || s[end - 1] === "_")) end--;
+  return s.slice(0, end);
+}
+
 const IPV4 = /^[0-9]{1,3}(?:\.[0-9]{1,3}){3}$/;
 
 /** Why `text` holds a link or an address, or `null`. Runs on text that passed the character check. */
 function linkOrAddress(text: string, k: Known): string | null {
   if (text.includes("//")) return "// is not allowed";
   if (text.includes("](") || text.includes("][")) return "a markdown link or reference is not allowed";
-  for (const m of text.matchAll(/([A-Za-z][A-Za-z0-9+.-]*):(?=\S)/g))
+  // The lookbehind keeps the scan linear: a match can only start at the beginning of a run of scheme characters.
+  for (const m of text.matchAll(/(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]*):(?=\S)/g))
     if (
       text[(m.index as number) + m[0].length] === "/" ||
       BLOCKED_SCHEMES.includes((m[1] as string).toLowerCase())
@@ -294,8 +302,8 @@ function linkOrAddress(text: string, k: Known): string | null {
       return `${m[0]} is a scheme that is not allowed`;
   if (/www\./i.test(text)) return "www. is not allowed";
   for (const raw of text.split(ADDRESS_SPLIT)) {
-    const word = raw.replace(/^[.]+|[.]+$/g, "");
-    if (word === "" || k.names.has(word) || !DOT_BETWEEN.test(word)) continue;
+    const word = trimEnd(raw);
+    if (word === "" || k.names.has(raw) || k.names.has(word) || !DOT_BETWEEN.test(word)) continue;
     const last = (word.slice(word.lastIndexOf(".") + 1) || "").toLowerCase();
     if (word.includes("/") || IPV4.test(word) || /xn--/i.test(word) || HOST_SUFFIXES.includes(last))
       return `${word} reads as an address`;
