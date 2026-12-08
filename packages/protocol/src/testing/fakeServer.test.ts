@@ -1151,3 +1151,151 @@ describe("changeSetRecords with collisions", () => {
     expect(changeSetRecords(cs, { list: sixty, total: 3 })[0]).toMatchObject({ collisions_total: 50 });
   });
 });
+
+describe("health in an upload", () => {
+  const metrics = {
+    functions: 3,
+    dup_groups: 0,
+    dup_functions: 0,
+    dup_rate: 0,
+    cross_out: 1,
+    cross_in: 1,
+    hubs: 0,
+    max_fan_in: 2,
+    avg_direct_consumers: 0.5,
+  };
+  const scopes = [
+    { kind: "repo" as const, id: REPO, metrics },
+    { kind: "workspace" as const, id: `ws:${REPO}:@acme/utils`, metrics },
+    { kind: "group" as const, id: "default:packages/utils", metrics },
+  ];
+  const committedAt = "2026-01-01T00:00:00Z";
+  const health = { repo: REPO, sha: SHA, committed_at: committedAt, scopes };
+  const delta = {
+    dup_added: 1,
+    dup_removed: 0,
+    crossings_added: 0,
+    radius_direct: 2,
+    radius_potential: 0,
+    radius_reachable: 0,
+    areas: ["default:packages/utils"],
+  };
+  const cs = changeSet(12);
+
+  async function sendMain(
+    records: PartRecord[],
+    start: Partial<UploadStart> & { counts?: object } = {},
+    c: Call = {},
+  ) {
+    const snap = snapshot();
+    const started = await begin(
+      {
+        kind: "main",
+        sha: SHA,
+        committed_at: committedAt,
+        counts: { ...countsOf(snap), health_scopes: scopes.length },
+        ...start,
+      } as UploadStart,
+      "main",
+      c,
+    );
+    if (started.status !== 202) return { started, id: "" };
+    const id = (started.json as { upload_id: string }).upload_id;
+    const parts = splitIntoParts(records, LIMITS);
+    for (const [i, part] of parts.entries()) await putPart(id, i + 1, parts.length, part, c);
+    return { started, id };
+  }
+
+  it("keeps the h records as the snapshot's health, with the upload's repo and sha", async () => {
+    const sent = await sendMain(mainSnapshotRecords({ ...snapshot(), health }));
+    expect((await status(sent.id)).status).toBe("done");
+    expect(server.state.snapshots.get(REPO)?.health).toEqual(health);
+  });
+
+  it("stores no health for an upload without committed_at, and takes counts.health_scopes of 0", async () => {
+    const plain = await begin({ kind: "main", sha: SHA, counts: countsOf(snapshot()) });
+    const id = (plain.json as { upload_id: string }).upload_id;
+    const parts = splitIntoParts(mainSnapshotRecords(snapshot()), LIMITS);
+    for (const [i, part] of parts.entries()) await putPart(id, i + 1, parts.length, part);
+    expect((await status(id)).status).toBe("done");
+    expect(server.state.snapshots.get(REPO)?.health).toBeUndefined();
+    const zero = await sendMain(mainSnapshotRecords(snapshot()), {
+      counts: { ...countsOf(snapshot()), health_scopes: 0 },
+    });
+    expect((await status(zero.id)).status).toBe("done");
+    expect(server.state.snapshots.get(REPO)?.health).toEqual({ ...health, scopes: [] });
+  });
+
+  it("fails an upload whose h records differ from counts.health_scopes, or that has only one of the pair", async () => {
+    const records = mainSnapshotRecords({ ...snapshot(), health });
+    const counts = { ...countsOf(snapshot()), health_scopes: 2 };
+    expect((await status((await sendMain(records, { counts })).id)).error).toBe("counts differ");
+    const noTime = await sendMain(records, { committed_at: undefined });
+    expect((await status(noTime.id)).error).toMatch(/go together/);
+    expect(server.state.snapshots.size).toBe(0);
+  });
+
+  it("fails an upload whose scopes are not sorted by kind, then id", async () => {
+    const shuffled = mainSnapshotRecords({ ...snapshot(), health }).reverse();
+    // the reverse puts the h records first; they are still sorted wrongly among themselves
+    const sent = await sendMain([
+      ...shuffled.filter((r) => r.t !== "h"),
+      ...shuffled.filter((r) => r.t === "h"),
+    ]);
+    const done = await status(sent.id);
+    expect(done.status).toBe("failed");
+  });
+
+  it("stores the d record as the change set's health_delta, and none without one", async () => {
+    const started = await begin(
+      { kind: "change_set", counts: { nodes: cs.nodes.length, radius: cs.radius.length, health_delta: 1 } },
+      cs.id,
+    );
+    const id = (started.json as { upload_id: string }).upload_id;
+    const parts = splitIntoParts(changeSetRecords({ ...cs, health_delta: delta }), LIMITS);
+    for (const [i, part] of parts.entries()) await putPart(id, i + 1, parts.length, part);
+    expect((await status(id)).status).toBe("done");
+    expect(server.state.changeSets.get(cs.id)?.health_delta).toEqual(delta);
+    const wrong = await begin(
+      { kind: "change_set", counts: { nodes: cs.nodes.length, radius: cs.radius.length } },
+      cs.id,
+    );
+    const wid = (wrong.json as { upload_id: string }).upload_id;
+    for (const [i, part] of parts.entries()) await putPart(wid, i + 1, parts.length, part);
+    expect((await status(wid)).error).toBe("counts differ");
+  });
+
+  it("refuses committed_at, the counts and the h and d records when it advertises the earlier version", async () => {
+    await server.close();
+    await start({ protocolMax: PROTOCOL_VERSION - 1 });
+    const early: Call = { protocol: String(PROTOCOL_VERSION - 1) };
+    expect((await sendMain(mainSnapshotRecords({ ...snapshot(), health }), {}, early)).started.status).toBe(
+      400,
+    );
+    const bare = await sendMain(
+      mainSnapshotRecords({ ...snapshot(), health }),
+      {
+        committed_at: undefined,
+        counts: countsOf(snapshot()),
+      },
+      early,
+    );
+    expect(bare.started.status).toBe(202);
+    const part = splitIntoParts(mainSnapshotRecords({ ...snapshot(), health }), LIMITS)[0] as Uint8Array;
+    expect((await putPart(bare.id, 1, 1, part, early)).status).toBe(400);
+    const deltaStart = await begin(
+      { kind: "change_set", counts: { nodes: cs.nodes.length, radius: cs.radius.length, health_delta: 1 } },
+      cs.id,
+      early,
+    );
+    expect(deltaStart.status).toBe(400);
+    const plain = await begin(
+      { kind: "change_set", counts: { nodes: cs.nodes.length, radius: cs.radius.length } },
+      cs.id,
+      early,
+    );
+    const pid = (plain.json as { upload_id: string }).upload_id;
+    const dpart = splitIntoParts(changeSetRecords({ ...cs, health_delta: delta }), LIMITS)[0] as Uint8Array;
+    expect((await putPart(pid, 1, 1, dpart, early)).status).toBe(400);
+  });
+});

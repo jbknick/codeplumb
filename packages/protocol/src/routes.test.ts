@@ -8,18 +8,27 @@ describe("supports", () => {
     Object.assign(FIELD_SINCE, shipped);
   });
 
-  it("is at version 4, lists the lookup route as introduced by 2, session change sets by 3 and collisions by 4", () => {
-    expect(PROTOCOL_VERSION).toBe(4);
+  it("is at version 5, lists the lookup route as introduced by 2, session change sets by 3, collisions by 4 and health by 5", () => {
+    expect(PROTOCOL_VERSION).toBe(5);
     expect(HEADER_PROTOCOL).toBe("X-CodePlumb-Protocol");
     expect(FIELD_SINCE).toEqual({
       "POST /v1/descriptions/lookup": 2,
       session_change_sets: 3,
       collisions: 4,
+      health: 5,
+      health_delta: 5,
     });
-    expect(FIELD_SINCE.collisions).toBe(PROTOCOL_VERSION);
+    expect(FIELD_SINCE.collisions).toBe(4);
     expect(supports(3, "collisions")).toBe(false);
     expect(supports(undefined, "collisions")).toBe(false);
     expect(supports(4, "collisions")).toBe(true);
+    expect(FIELD_SINCE.health).toBe(PROTOCOL_VERSION);
+    expect(FIELD_SINCE.health_delta).toBe(PROTOCOL_VERSION);
+    expect(supports(4, "health")).toBe(false);
+    expect(supports(undefined, "health")).toBe(false);
+    expect(supports(5, "health")).toBe(true);
+    expect(supports(4, "health_delta")).toBe(false);
+    expect(supports(5, "health_delta")).toBe(true);
     expect(supports(3, "session_change_sets")).toBe(true);
     expect(supports(2, "session_change_sets")).toBe(false);
     expect(supports(undefined, "session_change_sets")).toBe(false);

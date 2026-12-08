@@ -24,6 +24,7 @@ import {
   type Description,
   type ErrorCode,
   type Group,
+  type HealthScope,
   LIMITS,
   type MainSnapshot,
   MainSnapshotSchema,
@@ -123,6 +124,8 @@ const UPLOAD_ROUTES: ReadonlySet<string> = new Set([
 ]);
 /** The login a user token stands for (`whoami` answers it). */
 const USER_LOGIN = "octo-dev";
+/** The order of health scopes in a main upload: the repo, its workspaces, then its groups. */
+const HEALTH_KIND_ORDER = { repo: 0, workspace: 1, group: 2 } as const;
 const MAIN_TAGS = { w: "workspaces", f: "files", s: "symbols", e: "edges", a: "adapter_nodes" } as const;
 
 class HttpError extends Error {
@@ -197,7 +200,13 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
         edges: [],
         adapter_nodes: [],
       };
+      const scopes: HealthScope[] = [];
       for (const record of records) {
+        if (record.t === "h") {
+          const { t: _h, ...scope } = record;
+          scopes.push(scope);
+          continue;
+        }
         const section = MAIN_TAGS[record.t as keyof typeof MAIN_TAGS];
         if (section === undefined) return `record ${record.t} does not belong in a main upload`;
         const { t: _t, ...rest } = record;
@@ -207,7 +216,36 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
       const expected = upload.start.counts;
       if ((Object.keys(counts) as (keyof typeof counts)[]).some((k) => counts[k] !== expected[k]))
         return "counts differ";
-      const parsed = MainSnapshotSchema.safeParse({ repo: upload.repo, sha: upload.start.sha, ...snapshot });
+      // `committed_at` and `counts.health_scopes` go together; the `h` records are what the count counts.
+      if ((upload.start.committed_at === undefined) !== (expected.health_scopes === undefined)) {
+        return "invalid: committed_at and counts.health_scopes go together";
+      }
+      if (scopes.length !== (expected.health_scopes ?? 0)) return "counts differ";
+      const ordered = scopes.every(
+        (s, i) =>
+          i === 0 ||
+          HEALTH_KIND_ORDER[(scopes[i - 1] as HealthScope).kind] < HEALTH_KIND_ORDER[s.kind] ||
+          (HEALTH_KIND_ORDER[(scopes[i - 1] as HealthScope).kind] === HEALTH_KIND_ORDER[s.kind] &&
+            (scopes[i - 1] as HealthScope).id < s.id),
+      );
+      if (!ordered) return "invalid: health scopes must be distinct and sorted by kind, then id";
+      const health =
+        upload.start.committed_at === undefined
+          ? {}
+          : {
+              health: {
+                repo: upload.repo,
+                sha: upload.start.sha,
+                committed_at: upload.start.committed_at,
+                scopes,
+              },
+            };
+      const parsed = MainSnapshotSchema.safeParse({
+        repo: upload.repo,
+        sha: upload.start.sha,
+        ...snapshot,
+        ...health,
+      });
       if (!parsed.success) return `invalid: ${parsed.error.issues[0]?.message ?? "snapshot"}`;
       state.snapshots.set(upload.repo, parsed.data);
     } else {
@@ -238,7 +276,20 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
       if (found.some((k) => k.a !== upload.target && k.b !== upload.target)) {
         return "invalid: a collision does not involve the change set";
       }
-      const parsed = ChangeSetSchema.safeParse({ ...rest, repo: upload.repo, nodes, radius });
+      const deltas = records.flatMap((r) => {
+        if (r.t !== "d") return [];
+        const { t: _d, ...delta } = r;
+        return [delta];
+      });
+      if (deltas.length > 1) return "invalid: more than one health delta";
+      if (deltas.length !== (upload.start.counts.health_delta ?? 0)) return "counts differ";
+      const parsed = ChangeSetSchema.safeParse({
+        ...rest,
+        repo: upload.repo,
+        nodes,
+        radius,
+        ...(deltas[0] === undefined ? {} : { health_delta: deltas[0] }),
+      });
       if (!parsed.success) return `invalid: ${parsed.error.issues[0]?.message ?? "change set"}`;
       state.changeSets.set(parsed.data.id, parsed.data);
       if (expected !== undefined) state.collisions.set(parsed.data.id, { records: found, total });
@@ -269,6 +320,9 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
     if (records.length > limits.part_max_records) refuse("too many records");
     records.forEach((record, i) => {
       // A server below the version that introduced `collisions` validates strictly: it knows no such record or key.
+      if (!supports(protocolMax, "health") && (record.t === "h" || record.t === "d")) {
+        refuse(`unrecognized record tag ${record.t}`);
+      }
       if (!supports(protocolMax, "collisions")) {
         if (record.t === "k") refuse("unrecognized record tag k");
         if (record.t === "c" && record.collisions_total !== undefined)
@@ -494,6 +548,14 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
           !supports(protocolMax, "collisions")
         ) {
           throw new HttpError(400, "invalid", "counts: unrecognized key collisions");
+        }
+        if (!supports(protocolMax, "health")) {
+          if (start.kind === "main" && start.committed_at !== undefined)
+            throw new HttpError(400, "invalid", "unrecognized key committed_at");
+          if (start.kind === "main" && start.counts.health_scopes !== undefined)
+            throw new HttpError(400, "invalid", "counts: unrecognized key health_scopes");
+          if (start.kind === "change_set" && start.counts.health_delta !== undefined)
+            throw new HttpError(400, "invalid", "counts: unrecognized key health_delta");
         }
         const header = req.headers[HEADER_TARGET.toLowerCase()];
         if (typeof header !== "string") throw new HttpError(400, "invalid", `${HEADER_TARGET} is required`);
