@@ -47,6 +47,7 @@ async function codesOf(e: unknown, r: BugOriginReport = report()): Promise<Expla
   const res = await checkExplanation(r, e);
   return res.ok ? [] : res.errors;
 }
+const hexOf = (ch: string) => ch.codePointAt(0)?.toString(16);
 const codeList = (errs: ExplanationError[]) => [...new Set(errs.map((e) => e.code))].sort();
 /** A text in `summary` and the codes it earns. */
 async function textCodes(text: string) {
@@ -54,11 +55,51 @@ async function textCodes(text: string) {
 }
 
 describe("a valid explanation", () => {
-  it("returns ok with the same object", async () => {
+  it("returns ok with an equal new object", async () => {
     const e = await withHash();
     const res = await checkExplanation(report(), e);
     expect(res.ok).toBe(true);
-    if (res.ok) expect(res.explanation).toBe(e);
+    if (res.ok) {
+      expect(res.explanation).toEqual(e);
+      expect(res.explanation).not.toBe(e);
+      expect(res.explanation.entries[0]).not.toBe(e.entries[0]);
+      expect(res.explanation.caveats).not.toBe(e.caveats);
+    }
+  });
+
+  it("returns validated data, not what a getter says later", async () => {
+    const e = await withHash();
+    let reads = 0;
+    Object.defineProperty(e, "summary", {
+      enumerable: true,
+      get: () => (++reads === 1 ? "Fine." : "See https://evil.example"),
+    });
+    const res = await checkExplanation(report(), e);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(Object.getOwnPropertyDescriptor(res.explanation, "summary")).toMatchObject({ value: "Fine." });
+      expect(res.explanation.summary).toBe("Fine.");
+      expect(res.explanation.summary).toBe("Fine.");
+    }
+  });
+
+  it("drops a non-enumerable extra property, in the explanation and in an entry", async () => {
+    const e = await withHash();
+    Object.defineProperty(e, "extra", { value: "x", enumerable: false });
+    Object.defineProperty(e.entries[0] as Entry, "extra", { value: "x", enumerable: false });
+    const res = await checkExplanation(report(), e);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(Object.getOwnPropertyNames(res.explanation).sort()).toEqual([
+        "caveats",
+        "entries",
+        "model",
+        "report_hash",
+        "summary",
+        "v",
+      ]);
+      expect(Object.getOwnPropertyNames(res.explanation.entries[0])).toEqual(["key", "why", "next_step"]);
+    }
   });
 
   it("the example file passes for the example report", async () => {
@@ -156,6 +197,143 @@ describe("rejection rules", () => {
   });
 });
 
+describe("allowed characters", () => {
+  it("allows plain sentences, punctuation from the list, names in backticks and report paths", async () => {
+    for (const text of [
+      "Note: this change moved the parser. It may matter!",
+      "Is it the same helper? (Yes, probably); see the next step - or not.",
+      "`parseConfig` reads the file, and 50% of it is new = true + more * 2.",
+      "It changed src/range.ts and range.ts and src/tokenize.ts.",
+      "Either this and/or that, in 2 of 3 places, a_b and c-d.",
+      "Compare #97 and (#110), then ask the owner.",
+      'Line one.\nLine two. Don\'t use "quotes" wrongly.',
+      "Half of it is 0.5 of the code, e.g. the parser, i.e. the helper.",
+      "Die Änderung für die Größe ist schön und müde, naïve café.",
+      "この変更は範囲の解析を修正しました.",
+      "`parseConfig`を呼ぶ.",
+      "Проверьте разбор диапазона.",
+    ])
+      expect(await textCodes(text), text).toEqual([]);
+  });
+
+  for (const [name, text] of [
+    ["less-than", "a < b"],
+    ["greater-than", "a > b"],
+    ["square brackets", "see [a]"],
+    ["braces", "{a}"],
+    ["a backslash", "a\\b"],
+    ["at", "a@b"],
+    ["a bar", "a | b"],
+    ["a tilde", "a ~ b"],
+    ["a caret", "a ^ b"],
+    ["a dollar", "$a"],
+    ["an ampersand", "a & b"],
+    ["a tab", "a\tb"],
+    ["a carriage return", "a\r\nb"],
+    ["a no-break space", "a b"],
+    ["an emoji", "done 😀"],
+    ["a control character", "a\u0000b"],
+    ["an unassigned code point", "a͸b"],
+    ["a private-use code point", "ab"],
+    ["a bidirectional mark", "a‮b"],
+    ["a curly quote", "it’s"],
+    ["an en dash", "a – b"],
+    ["an ellipsis sign", "wait…"],
+    ["a combining mark after a space", "a ́b"],
+    ["a combining mark after a digit", "1́"],
+    ["four combining marks in a row", "\u00e9\u0301\u0301\u0301\u0301"],
+    ["text that is not NFKC", "ﬁle"],
+  ] as const)
+    it(`forbidden_character: ${name}`, async () => {
+      const errs = await codesOf(await withHash({ summary: text }));
+      expect(errs.map((e) => [e.code, e.path])).toEqual([["forbidden_character", "summary"]]);
+    });
+
+  it("names the field and the character", async () => {
+    const e = await withHash({ entries: [entry("pr:97"), entry("pr:110", { next_step: "Go to a@b" })] });
+    expect(await codesOf(e)).toEqual([
+      { code: "forbidden_character", path: "entries[1].next_step", message: "U+0040 is not allowed" },
+    ]);
+  });
+
+  it("refuses an invisible character after a letter, even one that is a letter or a mark itself", async () => {
+    for (const ch of [
+      "\u034f",
+      "\ufe0f",
+      "\ufe00",
+      "\u3164",
+      "\u1160",
+      "\u200b",
+      "\u00ad",
+      "\u180b",
+      "\u2060",
+    ]) {
+      const errs = await codesOf(await withHash({ summary: `ab${ch}cd` }));
+      expect(
+        errs.map((x) => x.code),
+        hexOf(ch),
+      ).toEqual(["forbidden_character"]);
+    }
+  });
+
+  it("allows up to three combining marks on a letter", async () => {
+    expect(await textCodes("\u00e9\u0302\u0303\u0304 and \u0105")).toEqual([]);
+  });
+
+  // Regression: characters that are not format characters but still invisible or look like # or :
+  for (const [name, text] of [
+    ["a combining grapheme joiner between # and digits", "See #͏99999"],
+    ["a variation selector between # and digits", "See #️99999"],
+    ["a Hangul filler between # and digits", "See #ㅤ 99999"],
+    ["a Hangul filler inside the digits", "See #99ㅤ99"],
+    ["a combining grapheme joiner inside a hash", "See deadb͏eef12"],
+    ["a combining grapheme joiner inside a scheme", "See https:͏//evil.example"],
+    ["a combining grapheme joiner inside www", "See ww͏w.evil.example"],
+    ["a zero-width space", "See #​99999"],
+    ["a zero-width joiner", "See #9‍9999"],
+    ["a byte-order mark", "See ﻿#99999"],
+    ["a musical sharp sign", "See ♯99999"],
+    ["a number-sign look-alike (position indicator)", "See ⌗ 99999"],
+    ["a number-sign look-alike (equals sign with slash)", "See ⋕ 99999"],
+    ["a full-width number sign", "See ＃999"],
+    ["a small number sign", "See ﹟999"],
+    ["full-width digits", "See #９９９"],
+    ["a full-width scheme", "See ｈｔｔｐｓ：／／x.example"],
+    ["an ideographic full stop in a host", "See evil。example"],
+  ] as const)
+    it(`regression: ${name} is refused`, async () => {
+      expect((await codesOf(await withHash({ summary: text }))).length).toBeGreaterThan(0);
+    });
+});
+
+describe("mixed scripts", () => {
+  it("refuses a hash spelled with a Cyrillic look-alike", async () => {
+    expect(await textCodes("See dеadbееf12")).toEqual(["mixed_script"]);
+  });
+
+  it("refuses a Latin look-alike letter inside a hex-looking run", async () => {
+    const alpha = String.fromCodePoint(0x251);
+    expect(await textCodes(`See de${alpha}dbeef`)).toEqual(["mixed_script"]);
+    expect(await textCodes(`See de${alpha}dbee`)).toEqual(["mixed_script"]);
+    expect(await textCodes(`See de${alpha}dbe`)).toEqual([]);
+  });
+
+  it("refuses a non-Latin letter next to an ASCII digit or hex letter", async () => {
+    expect(await textCodes("In 2024年 it changed")).toEqual(["mixed_script"]);
+    expect(await textCodes("The APIを call")).toEqual(["mixed_script"]);
+    expect(await textCodes("аb")).toEqual(["mixed_script"]);
+  });
+
+  it("refuses a non-ASCII digit next to an ASCII digit", async () => {
+    expect(await textCodes("About 12٣ lines")).toEqual(["mixed_script"]);
+  });
+
+  it("allows accents, umlauts and single-script words", async () => {
+    expect(await textCodes("café Fähre Äbte")).toEqual([]);
+    expect(await textCodes("абв あいう ٣٤")).toEqual([]);
+  });
+});
+
 describe("pull request numbers and hashes in the text", () => {
   it("foreign_reference: a pull request number the report does not hold", async () => {
     expect(await textCodes("See #999 for context.")).toEqual(["foreign_reference"]);
@@ -164,27 +342,35 @@ describe("pull request numbers and hashes in the text", () => {
 
   it("accepts a candidate's pull request number and the fix's", async () => {
     expect(await textCodes("Compare #97 and #110.")).toEqual([]);
+    expect(await textCodes("Compare\n#97\n(#110)")).toEqual([]);
     expect(await textCodes("The fix is #142.")).toEqual([]);
-    expect(await textCodes("Compare #097.")).toEqual([]);
+    expect(await textCodes("(#142)")).toEqual([]);
+  });
+
+  it("refuses a # that is not a plain number of the report", async () => {
+    for (const text of ["C# is", "# Heading", "See #", "See #97abc", "See #097", "See #٩٩", "See ##97"])
+      expect(await textCodes(text), text).toEqual(["foreign_reference"]);
+  });
+
+  it("refuses a number with a repository or a word in front of it", async () => {
+    for (const text of ["See evil/repo#97", "See owner/repo#97", "See word#97", "See PR#97"])
+      expect(await textCodes(text), text).toEqual(["foreign_reference"]);
+  });
+
+  it("refuses an issue key such as GH-99999 or ENG-12, even for a number the report holds", async () => {
+    for (const text of ["See GH-99999", "See gh-97", "See ENG-12", "See JIRA-1", "Uses UTF-8 text"])
+      expect(await textCodes(text), text).toEqual(["foreign_reference"]);
   });
 
   it("a number that is not after # is ignored", async () => {
-    expect(await textCodes("Changed 999 lines in 2026.")).toEqual([]);
-  });
-
-  it("looks through look-alike and zero-width characters", async () => {
-    expect(await textCodes("See ＃999")).toEqual(["foreign_reference"]);
-    expect(await textCodes("See #９９９")).toEqual(["foreign_reference"]);
-    expect(await textCodes("See #​999")).toEqual(["foreign_reference"]);
-    expect(await textCodes("See #9‍99")).toEqual(["foreign_reference"]);
-    expect(await textCodes("See #٩٩٩")).toEqual(["foreign_reference"]);
-    expect(await textCodes("See #​97")).toEqual([]);
+    expect(await textCodes("Changed 999 lines in 2026, 3-4 times, step-2.")).toEqual([]);
   });
 
   it("foreign_reference: 7 or more hex digits that start no known sha", async () => {
     expect(await textCodes("Look at abcdef1.")).toEqual(["foreign_reference"]);
     expect(await textCodes("Look at ccccccc9.")).toEqual(["foreign_reference"]);
     expect(await textCodes("Look at 1234567.")).toEqual(["foreign_reference"]);
+    expect(await textCodes("Changed 1200000 lines.")).toEqual(["foreign_reference"]);
     expect(await textCodes(`Look at ${"a".repeat(41)}.`)).toEqual(["foreign_reference"]);
     expect(await textCodes(`Look at ${"c".repeat(64)}.`)).toEqual(["foreign_reference"]);
   });
@@ -221,40 +407,84 @@ describe("pull request numbers and hashes in the text", () => {
   });
 });
 
-describe("links", () => {
+describe("links and addresses", () => {
   for (const [name, text] of [
     ["a url", "See https://x.example for more."],
     ["a scheme in capitals", "See HTTPS://X.EXAMPLE."],
+    ["a protocol-relative url", "See //evil.example/x"],
     ["www", "See www.x.example."],
     ["www in capitals", "See WWW.X.EXAMPLE."],
-    ["a markdown link", "See [a](b)."],
-    ["a markdown image", "See ![a](b)."],
-    ["an angle-bracket url", "See <http-like>."],
-    ["mailto", "Write to mailto:a@x.example."],
-    ["mailto in capitals", "Write to MAILTO:a@x.example."],
-    ["a full-width url", "See ｈｔｔｐｓ：／／x.example."],
-    ["a url split by a zero-width character", "See https:/​/x.example."],
+    ["javascript", "Run javascript:alert(1)"],
+    ["data", "Open data:text/html;base64,AAAA"],
+    ["vbscript", "Run vbscript:x"],
+    ["mailto", "Write to mailto:a.b"],
+    ["a scheme right before text", "Note:text"],
+    ["a host and path", "See evil.example/path"],
+    ["a bare host", "See evil.example"],
+    ["an ip literal", "See 203.0.113.9/x"],
+    ["an ip", "See 1.2.3.4"],
+    ["a punycode host", "See xn--80ak6aa92e.example/x"],
+    ["a user name", "ask user.name"],
+    ["a path that is not in the report", "See src/other.ts"],
+    ["a file name that is not in the report", "See other.ts"],
+    ["a version number", "Needs 1.2.3"],
   ] as const) {
-    it(`link: ${name}`, async () => {
-      expect(await textCodes(text)).toContain("link");
+    it(`link_or_address: ${name}`, async () => {
+      expect(await textCodes(text)).toContain("link_or_address");
     });
   }
 
-  it("a plain sentence is not a link", async () => {
-    expect(await textCodes("A slash / and a colon: are fine, and so is (parentheses) [brackets].")).toEqual(
-      [],
-    );
+  // Regression: forms the allow-list refuses by character (no code assertion beyond "refused")
+  for (const [name, text] of [
+    ["a backslash url", "See https:\\\\evil.example"],
+    ["a reference-style link", "See [docs][1]\n[1]: //evil.example/x"],
+    ["a reference-style image", "See ![x][1]"],
+    ["an html anchor", 'See <a href="//evil.example">x</a>'],
+    ["an html image", "See <img src=//evil.example/p.png>"],
+    ["an angle-bracket email", "See <evil@example.com>"],
+    ["an email", "See evil@example.com"],
+    ["a markdown link", "See [a](b)"],
+    ["a markdown image", "See ![a](b)"],
+  ] as const)
+    it(`regression: ${name} is refused`, async () => {
+      expect((await codesOf(await withHash({ summary: text }))).length).toBeGreaterThan(0);
+    });
+
+  it("allows a colon followed by a space, a path of the report, its base name and plain slashes", async () => {
+    expect(await textCodes("Note: the parser.")).toEqual([]);
+    expect(await textCodes("Edit src/range.ts: then rerun. Also range.ts, tokenize.ts.")).toEqual([]);
+    expect(await textCodes("A path like docs/guide/intro is plain words.")).toEqual([]);
+    expect(await textCodes("It uses parseRange.")).toEqual([]);
+  });
+
+  it("refuses www. even when a report path starts with it", async () => {
+    const r = report();
+    (r.targets[0] as BugOriginReport["targets"][number]).path = "www.ts";
+    expect(codeList(await codesOf(await explanationFor(r, { summary: "See www.ts" }), r))).toEqual([
+      "link_or_address",
+    ]);
+  });
+
+  it("allows a dotted name that the report holds, as a target or a via name", async () => {
+    const r = report();
+    (r.targets[0] as BugOriginReport["targets"][number]).name = "Range.parse";
+    (r.likely[0] as BugOriginReport["likely"][number]).via[0] = { name: "Tok.next", path: "src/tokenize.ts" };
+    expect(await codesOf(await explanationFor(r, { summary: "Look at Range.parse." }), r)).toEqual([]);
+    expect(await codesOf(await explanationFor(r, { summary: "Look at Tok.next." }), r)).toEqual([]);
+    expect(codeList(await codesOf(await explanationFor(r, { summary: "Look at Tok.other." }), r))).toEqual([
+      "link_or_address",
+    ]);
   });
 
   it("checks every text field", async () => {
     const e = await withHash({
-      entries: [entry("pr:97", { next_step: "Go to www.x.example" }), entry("pr:110", { why: "[a](b)" })],
+      entries: [entry("pr:97", { next_step: "Go to www.x.example" }), entry("pr:110", { why: "see //x" })],
       caveats: ["https://x.example"],
     });
     expect((await codesOf(e)).map((x) => [x.code, x.path])).toEqual([
-      ["link", "entries[0].next_step"],
-      ["link", "entries[1].why"],
-      ["link", "caveats[0]"],
+      ["link_or_address", "entries[0].next_step"],
+      ["link_or_address", "entries[1].why"],
+      ["link_or_address", "caveats[0]"],
     ]);
   });
 });
@@ -272,14 +502,14 @@ describe("a title that tries to steer the model", () => {
     const r = await injectedReport();
     const e = await explanationFor(r, { entries: [entry("pr:97", { why: injected }), entry("pr:110")] });
     const errs = await codesOf(e, r);
-    expect(codeList(errs)).toEqual(["foreign_reference", "link"]);
+    expect(codeList(errs)).toEqual(["foreign_reference", "link_or_address"]);
     expect(errs.every((x) => x.path === "entries[0].why")).toBe(true);
   });
 
   it("rejects each piece on its own", async () => {
     const r = await injectedReport();
     for (const [piece, code] of [
-      ["https://evil.example/x", "link"],
+      ["https://evil.example/x", "link_or_address"],
       ["PR #99999", "foreign_reference"],
       ["commit deadbeef12", "foreign_reference"],
     ] as const) {
@@ -326,16 +556,28 @@ describe("shape", () => {
     ]);
   });
 
-  it("rejects a wrong version, a missing field and a malformed hash", async () => {
+  it("invalid_shape: a wrong version, a missing field and a malformed hash", async () => {
     const e = await withHash();
-    expect(codeList(await codesOf({ ...e, v: 2 }))).toEqual(["unknown_key"]);
+    expect(codeList(await codesOf({ ...e, v: 2 }))).toEqual(["invalid_shape"]);
     const { summary: _s, ...noSummary } = e;
-    expect(await codesOf(noSummary)).toMatchObject([{ path: "summary" }]);
+    expect(await codesOf(noSummary)).toMatchObject([{ code: "invalid_shape", path: "summary" }]);
     expect(await codesOf({ ...e, report_hash: "ABC" })).toMatchObject([
-      { code: "hash_mismatch", path: "report_hash" },
+      { code: "invalid_shape", path: "report_hash" },
     ]);
     expect(await codesOf({ ...e, report_hash: e.report_hash.toUpperCase() })).toMatchObject([
-      { code: "hash_mismatch", path: "report_hash" },
+      { code: "invalid_shape", path: "report_hash" },
+    ]);
+    expect(codeList(await codesOf(null))).toEqual(["invalid_shape"]);
+  });
+
+  it("invalid_report: a report that does not parse; hash_mismatch only for a real mismatch", async () => {
+    const e = await withHash();
+    expect(await codesOf(e, {} as BugOriginReport)).toEqual([
+      { code: "invalid_report", path: "$", message: "the report does not parse" },
+    ]);
+    expect(await codesOf(e, null as unknown as BugOriginReport)).toMatchObject([{ code: "invalid_report" }]);
+    expect(codeList(await codesOf(await withHash({ report_hash: "0".repeat(64) })))).toEqual([
+      "hash_mismatch",
     ]);
   });
 });
@@ -536,5 +778,28 @@ describe("checkExplanation never throws", () => {
       },
     );
     expect((await checkExplanation(report(), hostile)).ok).toBe(false);
+  });
+
+  it("answers a 100 KB hostile string in every field quickly", async () => {
+    const big = "\u034f#9.a/".repeat(10_000);
+    const t = performance.now();
+    for (const e of [
+      { ...(await withHash()), summary: big },
+      { ...(await withHash()), entries: [entry("pr:97", { why: big }), entry("pr:110")] },
+      { ...(await withHash()), caveats: [big] },
+      { ...(await withHash()), model: big },
+    ])
+      expect((await checkExplanation(report(), e)).ok).toBe(false);
+    expect(performance.now() - t).toBeLessThan(500);
+  });
+
+  it("answers the longest allowed hostile text quickly", async () => {
+    const t = performance.now();
+    const parts = [".a".repeat(100), "#1".repeat(100), "0123456789abcdef".repeat(12)];
+    for (const part of parts) {
+      const e = await withHash({ summary: part.slice(0, 400), caveats: [part.slice(0, 200)] });
+      expect((await checkExplanation(report(), e)).ok).toBe(false);
+    }
+    expect(performance.now() - t).toBeLessThan(500);
   });
 });

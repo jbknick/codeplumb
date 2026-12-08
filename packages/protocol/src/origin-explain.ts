@@ -1,10 +1,11 @@
 import { z } from "zod";
-import { type BugOriginReport, reportHash } from "./origin.js";
+import { type BugOriginReport, BugOriginReportSchema, reportHash } from "./origin.js";
 
 /**
  * The explanation of a bug-origin report: wording only. It carries no rank, section, share or order field, so it cannot
- * move or add a candidate; `checkExplanation` refuses one that does not belong to exactly this report or that carries a
- * link, or a pull request number or commit hash the report does not hold. Every string and array is bounded.
+ * move or add a candidate; `checkExplanation` refuses one that does not belong to exactly this report. Its text fields
+ * are checked against an allow-list (see `ALLOWED_PUNCTUATION` and `checkExplanation`), not a list of bad patterns.
+ * Every string and array is bounded.
  */
 
 /** Characters allowed across `summary`, every `why`, every `next_step` and every caveat. */
@@ -30,15 +31,22 @@ export const BugOriginExplanationSchema = z.strictObject({
 
 export type BugOriginExplanation = z.infer<typeof BugOriginExplanationSchema>;
 
+/** The only non-letter, non-digit characters a text field may hold besides a space and a newline. */
+export const ALLOWED_PUNCTUATION = ".,;:!?'\"()-_/#%+=*`";
+
 export type ExplanationErrorCode =
+  | "invalid_report"
+  | "invalid_shape"
   | "hash_mismatch"
   | "unknown_key"
   | "duplicate_key"
   | "likely_missing"
   | "likely_order"
   | "possible_order"
+  | "forbidden_character"
+  | "mixed_script"
   | "foreign_reference"
-  | "link"
+  | "link_or_address"
   | "too_long";
 
 export type ExplanationError = { code: ExplanationErrorCode; path: string; message: string };
@@ -72,59 +80,141 @@ function schemaErrors(error: z.ZodError): ExplanationError[] {
         message: `must have at most ${String(issue.maximum)} ${issue.origin === "array" ? "items" : "characters"}`,
       });
     } else {
-      // A wrong type, a missing field or a malformed hash: the closest code for where it is.
-      const code = path === "report_hash" ? "hash_mismatch" : "unknown_key";
-      out.push({ code, path: path === "" ? "$" : path, message: issue.message });
+      out.push({ code: "invalid_shape", path: path === "" ? "$" : path, message: issue.message });
     }
   }
   return out;
 }
 
-/** NFKC (full-width `＃` and digits become `#` and `0-9`), then every format character (zero-width, bidi) removed. */
-const normalize = (s: string): string => s.normalize("NFKC").replace(/\p{Cf}/gu, "");
-
-const HEX_RUN = /[0-9a-fA-F]+/g;
-const PR_REF = /#(\p{Nd}+)/gu;
-const LINK = ["://", "www.", "](", "<http", "mailto:"];
-
 interface Known {
   prs: Set<string>;
   shas: string[];
+  /** Paths (and their base names) and symbol names of the report: the only dotted words a text may use. */
+  names: Set<string>;
 }
 
 function known(report: BugOriginReport): Known {
   const prs = new Set<string>();
-  const shas: string[] = [];
+  const shas: string[] = [report.fix.base];
+  const names = new Set<string>();
+  const addPath = (p: string) => {
+    names.add(p);
+    names.add(p.slice(p.lastIndexOf("/") + 1));
+  };
   if (report.fix.pr !== null) prs.add(String(report.fix.pr));
-  shas.push(report.fix.base);
   if (report.fix.head !== null) shas.push(report.fix.head);
+  for (const t of report.targets) {
+    addPath(t.path);
+    names.add(t.name);
+  }
+  for (const f of report.target_files) addPath(f);
   for (const c of [...report.likely, ...report.possible]) {
     if (c.pr !== null) prs.add(String(c.pr));
     shas.push(c.sha);
+    for (const v of c.via) {
+      addPath(v.path);
+      names.add(v.name);
+    }
   }
-  return { prs, shas };
+  return { prs, shas, names };
 }
 
-/** A reference in `raw` that is not the report's own, or `null`. */
-function foreignReference(raw: string, k: Known): string | null {
-  const text = normalize(raw);
-  for (const m of text.matchAll(PR_REF)) {
-    const digits = m[1] as string;
-    const n = digits.replace(/^0+(?=.)/, "");
-    if (!/^[0-9]+$/.test(digits) || !k.prs.has(n)) return `#${digits}`;
-  }
-  for (const m of text.matchAll(HEX_RUN)) {
-    const run = m[0].toLowerCase();
-    if (run.length < 7) continue;
-    if (!k.shas.some((s) => s.startsWith(run))) return m[0];
+const DEFAULT_IGNORABLE = /^\p{Default_Ignorable_Code_Point}$/u;
+const LETTER = /^\p{L}$/u;
+const DIGIT = /^\p{Nd}$/u;
+const MARK = /^\p{M}$/u;
+/** Most combining marks in a row. */
+const MAX_MARKS = 3;
+
+const hex = (ch: string): string =>
+  `U+${(ch.codePointAt(0) as number).toString(16).toUpperCase().padStart(4, "0")}`;
+
+/**
+ * `null` when every character is allowed: a letter or a digit of any script, a combining mark that follows a letter
+ * (at most 3 in a row), an ASCII space, a newline, or one of `ALLOWED_PUNCTUATION`, in a text that is its own NFKC form.
+ * Otherwise the reason. Default-ignorable characters (zero-width, variation selectors, fillers) are refused even when
+ * they are letters or marks.
+ */
+function forbiddenCharacter(text: string): string | null {
+  if (text !== text.normalize("NFKC")) return "text is not in NFKC form";
+  let afterLetter = false;
+  let marks = 0;
+  for (const ch of text) {
+    if (ch === " " || ch === "\n" || ALLOWED_PUNCTUATION.includes(ch)) {
+      afterLetter = false;
+      marks = 0;
+    } else if (DEFAULT_IGNORABLE.test(ch)) {
+      return `${hex(ch)} is invisible`;
+    } else if (LETTER.test(ch)) {
+      afterLetter = true;
+      marks = 0;
+    } else if (DIGIT.test(ch)) {
+      afterLetter = false;
+      marks = 0;
+    } else if (MARK.test(ch) && afterLetter && ++marks <= MAX_MARKS) {
+      // attached to a letter
+    } else {
+      return `${hex(ch)} is not allowed`;
+    }
   }
   return null;
 }
 
-const hasLink = (raw: string): boolean => {
-  const text = normalize(raw).toLowerCase();
-  return LINK.some((l) => text.includes(l));
-};
+/** Words end at whitespace and at any allowed punctuation. */
+const WORD_SPLIT = /[\s.,;:!?'"()\-_/#%+=*`]+/u;
+const HEX_OR_NON_ASCII_RUN = /[0-9a-fA-F\u{80}-\u{10FFFF}]{7,}/gu;
+
+/** A word that mixes non-ASCII letters or digits with ASCII ones that could spell a number or a hash. */
+function mixedScript(text: string): boolean {
+  for (const word of text.split(WORD_SPLIT)) {
+    if (!/\P{ASCII}/u.test(word)) continue;
+    if (/[^\p{ASCII}\p{Script_Extensions=Latin}]/u.test(word) && /[0-9a-fA-F]/.test(word)) return true;
+    for (const run of word.match(HEX_OR_NON_ASCII_RUN) ?? [])
+      if (/[0-9a-fA-F]/.test(run) && /\P{ASCII}/u.test(run)) return true;
+  }
+  return false;
+}
+
+/** A reference that is not the report's own: `message`, or `null`. Runs on text that passed the character check. */
+function foreignReference(text: string, k: Known): string | null {
+  for (const m of text.matchAll(/#/g)) {
+    const at = m.index as number;
+    const before = at === 0 ? " " : (text[at - 1] as string);
+    const digits = /^(?:[0-9]+)(?![\p{L}\p{Nd}])/u.exec(text.slice(at + 1))?.[0];
+    if (digits === undefined || !k.prs.has(digits))
+      return "a # that is not followed by a pull request number of this report";
+    if (!(before === " " || before === "\n" || before === "(")) return "a # attached to a word";
+  }
+  const ticket = /(?<![A-Za-z0-9])(?:gh|GH|Gh|gH|[A-Z][A-Z0-9]{1,9})-[0-9]+(?![A-Za-z0-9])/.exec(text);
+  if (ticket) return `${ticket[0]} names an issue or pull request`;
+  for (const m of text.matchAll(/[0-9a-fA-F]+/g)) {
+    const run = m[0].toLowerCase();
+    if (run.length >= 7 && !k.shas.some((s) => s.startsWith(run)))
+      return `${m[0]} is a hash or number that is not a commit of this report`;
+  }
+  return null;
+}
+
+/** Words of a text that may hold a dot or a slash, ends at whitespace and punctuation other than `. / - _`. */
+const ADDRESS_SPLIT = /[\s,;:!?'"()*`=%+#]+/u;
+const DOT_BETWEEN = /[\p{L}\p{Nd}]\.[\p{L}\p{Nd}]/u;
+/** Plain wording that has a dot in it and is not a name. */
+const DOTTED_WORDS = new Set(["e.g", "i.e"]);
+
+/** Why `text` holds a link or an address, or `null`. Runs on text that passed the character check. */
+function linkOrAddress(text: string, k: Known): string | null {
+  if (text.includes("//")) return "// is not allowed";
+  if (/[A-Za-z][A-Za-z0-9+.-]*:[^\s]/.test(text))
+    return "a scheme such as https: or javascript: is not allowed";
+  if (/www\./i.test(text)) return "www. is not allowed";
+  for (const raw of text.split(ADDRESS_SPLIT)) {
+    const word = raw.replace(/^[.]+|[.]+$/g, "");
+    if (word === "" || k.names.has(word)) continue;
+    if (DOT_BETWEEN.test(word) && !DOTTED_WORDS.has(word.toLowerCase()) && !/^[0-9]+\.[0-9]+$/.test(word))
+      return `${word} reads as an address`;
+  }
+  return null;
+}
 
 /** Every text field of an explanation that passed the schema, with its path. */
 function textFields(e: BugOriginExplanation): { path: string; text: string }[] {
@@ -139,33 +229,45 @@ function textFields(e: BugOriginExplanation): { path: string; text: string }[] {
 }
 
 /**
- * Checks `explanation` against `report` and collects every problem. It never edits the explanation and never throws.
- * A value that does not fit the schema gives the schema's errors alone; otherwise all of these are checked:
- * the hash, entry keys (unknown, repeated), the likely keys (all present, first, in report order), the possible keys
- * (at most 7, after the likely ones, in report order), any `#<number>` or run of 7 or more hex digits that is not the
- * fix's or a candidate's (text is normalized with NFKC and its format characters removed first), any link, and a total
- * of more than 2000 characters. An ordinary word of 7 or more letters from `a` to `f` reads as a hash and is refused.
+ * Checks `explanation` against `report` and collects every problem. It never throws and never hands back the caller's
+ * object: `ok: true` carries a new object built from the parsed data, with plain data properties only.
+ *
+ * A report that does not parse gives `invalid_report`. A value that does not fit the schema gives only the schema's
+ * errors (`too_long`, `unknown_key`, `invalid_shape`). Otherwise it checks the hash, the entry keys, the order, and every
+ * text field (the summary, each `why` and `next_step`, each caveat) against an allow-list: the text must be its own NFKC
+ * form and hold only letters, digits and attached combining marks of any script, a space, a newline and
+ * `ALLOWED_PUNCTUATION` (`forbidden_character`); no word may mix a non-ASCII letter with ASCII digits or hex letters
+ * (`mixed_script`); every `#` must be a pull request number of this report, and every run of 7 or more hex digits a
+ * prefix of a commit of this report (`foreign_reference`); and there is no `//`, scheme, `www.` or dotted address that is
+ * not a path or name of the report (`link_or_address`).
  */
 export async function checkExplanation(
   report: BugOriginReport,
   explanation: unknown,
 ): Promise<ExplanationCheck> {
   try {
+    const parsedReport = BugOriginReportSchema.safeParse(report);
+    if (!parsedReport.success)
+      return {
+        ok: false,
+        errors: [{ code: "invalid_report", path: "$", message: "the report does not parse" }],
+      };
+    const rep = parsedReport.data;
     const parsed = BugOriginExplanationSchema.safeParse(explanation);
     if (!parsed.success) return { ok: false, errors: schemaErrors(parsed.error) };
     const e = parsed.data;
     const errors: ExplanationError[] = [];
 
-    if (e.report_hash !== (await reportHash(report)))
+    if (e.report_hash !== (await reportHash(rep)))
       errors.push({
         code: "hash_mismatch",
         path: "report_hash",
         message: "the explanation is for another report",
       });
 
-    const likely = report.likely.map((c) => c.key);
-    const possible = report.possible.map((c) => c.key);
-    const position = new Map<string, number>([...likely, ...possible].map((k, i) => [k, i]));
+    const likely = rep.likely.map((c) => c.key);
+    const possible = rep.possible.map((c) => c.key);
+    const position = new Map<string, number>([...likely, ...possible].map((key, i) => [key, i]));
     const seen = new Set<string>();
     const kept: { key: string; index: number }[] = [];
     e.entries.forEach((x, i) => {
@@ -193,10 +295,10 @@ export async function checkExplanation(
 
     const inLikely = kept.filter((x) => likely.includes(x.key));
     const inPossible = kept.filter((x) => possible.includes(x.key));
-    const likelyOrder = (a: string, b: string) => (position.get(a) as number) - (position.get(b) as number);
+    const before = (a: string, b: string) => (position.get(a) as number) < (position.get(b) as number);
     const likelyFirst = kept.slice(0, inLikely.length).every((x) => likely.includes(x.key));
     const likelySorted = inLikely.every(
-      (x, i) => i === 0 || likelyOrder((inLikely[i - 1] as typeof x).key, x.key) < 0,
+      (x, i) => i === 0 || before((inLikely[i - 1] as typeof x).key, x.key),
     );
     if (!likelyFirst || !likelySorted)
       errors.push({
@@ -204,7 +306,7 @@ export async function checkExplanation(
         path: "entries",
         message: "entries for the likely causes must come first, in the report's order",
       });
-    if (!inPossible.every((x, i) => i === 0 || likelyOrder((inPossible[i - 1] as typeof x).key, x.key) < 0))
+    if (!inPossible.every((x, i) => i === 0 || before((inPossible[i - 1] as typeof x).key, x.key)))
       errors.push({
         code: "possible_order",
         path: "entries",
@@ -217,17 +319,24 @@ export async function checkExplanation(
         message: `at most ${EXPLANATION_MAX_POSSIBLE_ENTRIES} entries for possible causes`,
       });
 
-    const k = known(report);
+    const k = known(rep);
     const fields = textFields(e);
     for (const f of fields) {
-      const bad = foreignReference(f.text, k);
-      if (bad !== null)
+      const bad = forbiddenCharacter(f.text);
+      if (bad !== null) {
+        errors.push({ code: "forbidden_character", path: f.path, message: bad });
+        continue;
+      }
+      if (mixedScript(f.text))
         errors.push({
-          code: "foreign_reference",
+          code: "mixed_script",
           path: f.path,
-          message: `${bad} is not a cause or the fix of this report`,
+          message: "a word mixes scripts with digits or hex letters",
         });
-      if (hasLink(f.text)) errors.push({ code: "link", path: f.path, message: "a link is not allowed" });
+      const ref = foreignReference(f.text, k);
+      if (ref !== null) errors.push({ code: "foreign_reference", path: f.path, message: ref });
+      const link = linkOrAddress(f.text, k);
+      if (link !== null) errors.push({ code: "link_or_address", path: f.path, message: link });
     }
     const total = fields.reduce((n, f) => n + f.text.length, 0);
     if (total > EXPLANATION_MAX_TEXT)
@@ -237,15 +346,20 @@ export async function checkExplanation(
         message: `the text fields hold ${total} characters; at most ${EXPLANATION_MAX_TEXT}`,
       });
 
-    return errors.length === 0
-      ? { ok: true, explanation: explanation as BugOriginExplanation }
-      : { ok: false, errors };
+    if (errors.length > 0) return { ok: false, errors };
+    const clean: BugOriginExplanation = {
+      v: 1,
+      report_hash: e.report_hash,
+      model: e.model,
+      summary: e.summary,
+      entries: e.entries.map((x) => ({ key: x.key, why: x.why, next_step: x.next_step })),
+      caveats: [...e.caveats],
+    };
+    return { ok: true, explanation: clean };
   } catch {
     return {
       ok: false,
-      errors: [
-        { code: "hash_mismatch", path: "$", message: "the report or the explanation could not be checked" },
-      ],
+      errors: [{ code: "invalid_shape", path: "$", message: "the explanation could not be read" }],
     };
   }
 }
