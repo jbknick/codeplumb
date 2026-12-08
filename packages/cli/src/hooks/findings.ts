@@ -6,14 +6,17 @@ import {
   type CodePlumbConfig,
   checkImports,
   cleanUntrustedText,
+  coveredSites,
   declaredOnDisk,
   FUNCTION_LIKE_KINDS,
+  fileId,
   findDuplicates,
   hashSymbol,
   nearScore,
   type ParsedFile,
   parseFile,
   pathOfFileId,
+  type RecipeSite,
   repoOfId,
   type Store,
   type SymbolRecord,
@@ -321,14 +324,110 @@ export function formatCapped(findings: Finding[], max = 600): string {
 }
 
 /**
- * `formatCapped` plus one closing `note` line (the Stop note's team line). The note is printed only when every
- * finding fit whole and the note fits too, so it is the first thing dropped and no finding is ever cut for it.
+ * `formatCapped` plus closing `note` lines (the Stop note's recipe line, then its team line). Notes are printed only
+ * when every finding fit whole and each note fits too, in order, so the last is the first thing dropped and no
+ * finding is ever cut for them. An empty note is skipped.
  */
-export function formatCappedWithNote(findings: Finding[], note: string | undefined, max = 600): string {
+export function formatCappedWithNote(
+  findings: Finding[],
+  note: string | readonly (string | undefined)[] | undefined,
+  max = 600,
+): string {
   const { text, whole } = capLines(findings, max);
-  if (note === undefined || note === "" || whole < findings.length) return text;
-  const next = text === "" ? note : `${text}\n${note}`;
-  return next.length <= max ? next : text;
+  if (whole < findings.length) return text;
+  const notes = (typeof note === "string" || note === undefined ? [note] : note).filter(
+    (n): n is string => n !== undefined && n !== "",
+  );
+  let out = text;
+  for (const n of notes) {
+    const next = out === "" ? n : `${out}\n${n}`;
+    if (next.length > max) break;
+    out = next;
+  }
+  return out;
+}
+
+// The recipe line (spec section 14): an edited file gained an HTTP probe site that no approved rule covers.
+const HTTP_PROBES = new Set<string>(["http-call", "http-decorator", "http-export"]);
+// A path with a control character or a line separator could not be run and could add a line to the note.
+const UNSAFE_LINE_PATH = /[\p{C}\u2028\u2029]/u;
+
+export interface UncoveredSite {
+  path: string;
+  line: number;
+}
+
+/** `CodePlumb: <path>:<line> registers an endpoint ...`: paths and numbers only, never repo-written text. */
+export function formatRecipeLine(site: UncoveredSite): string {
+  return `CodePlumb: ${site.path}:${site.line} registers an endpoint in a way no approved recipe rule covers. Run /codeplumb:sync.`;
+}
+
+/** Probe kinds an approved rule of the repo belongs to: the probe of the sites of its candidate shape (`recipe_rules`). */
+function approvedProbes(store: Store): Set<string> {
+  const out = new Set<string>();
+  const rows = store.db
+    .prepare(
+      `SELECT DISTINCT s.probe AS probe FROM recipe_rules r JOIN recipe_sites s ON s.shape_key = substr(r.candidate, 7)
+       WHERE r.repo = ? AND r.state = 'approved' AND r.candidate LIKE 'shape:%'`,
+    )
+    .all(store.repo()) as { probe: string }[];
+  for (const r of rows) out.add(r.probe);
+  return out;
+}
+
+/**
+ * The first HTTP probe site of `rel` (repo-relative) that this edit gained and no approved rule covers, or undefined.
+ * Reads the stored sites only: the file's working-layer sites that no adapter node or read/write edge covers, of a
+ * shape the main layer has fewer of in that file, and only when an approved rule of the same probe kind exists (a repo
+ * with no recipe gets none). Never throws, never calls a model or the network.
+ */
+export function uncoveredSiteGained(store: Store, rel: string): UncoveredSite | undefined {
+  try {
+    if (UNSAFE_LINE_PATH.test(rel)) return undefined;
+    const id = fileId(store.repo(), rel);
+    const rows = (layer: string) =>
+      store.db
+        .prepare(
+          `SELECT probe, shape_key, dependency, start_line, end_line FROM recipe_sites
+           WHERE repo = ? AND layer = ? AND file_id = ? ORDER BY start_line, probe`,
+        )
+        .all(store.repo(), layer, id) as {
+        probe: RecipeSite["probe"];
+        shape_key: string;
+        dependency: string;
+        start_line: number;
+        end_line: number;
+      }[];
+    const working = rows("working").filter((r) => HTTP_PROBES.has(r.probe));
+    if (working.length === 0) return undefined;
+    const kinds = approvedProbes(store);
+    const sites: RecipeSite[] = working
+      .filter((r) => kinds.has(r.probe))
+      .map((r) => ({
+        fileId: id,
+        probe: r.probe,
+        shapeKey: r.shape_key,
+        dependency: r.dependency,
+        startLine: r.start_line,
+        endLine: r.end_line,
+      }));
+    if (sites.length === 0) return undefined;
+    const covered = coveredSites(
+      sites,
+      store.effectiveAdapterNodesOfFiles([id]),
+      store.effectiveEdgesOfFiles([id]).filter((e) => e.kind === "reads" || e.kind === "writes"),
+    );
+    const before = new Map<string, number>();
+    for (const r of rows("main")) before.set(r.shape_key, (before.get(r.shape_key) ?? 0) + 1);
+    const total = new Map<string, number>();
+    for (const s of sites) total.set(s.shapeKey, (total.get(s.shapeKey) ?? 0) + 1);
+    const hit = sites.find(
+      (s) => !covered.has(s) && (total.get(s.shapeKey) ?? 0) > (before.get(s.shapeKey) ?? 0),
+    );
+    return hit === undefined ? undefined : { path: rel, line: hit.startLine };
+  } catch {
+    return undefined;
+  }
 }
 
 /** Pre-commit: no character cap, at most `maxLines` lines. */

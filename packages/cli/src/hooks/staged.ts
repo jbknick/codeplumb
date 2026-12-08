@@ -23,7 +23,15 @@ import {
   writeCatalogDebounced,
 } from "@codeplumb/core";
 import { crossingFindings } from "./boundaries.js";
-import { changedSymbols, duplicateFindings, type Finding, formatLines, importFindings } from "./findings.js";
+import {
+  changedSymbols,
+  duplicateFindings,
+  type Finding,
+  formatLines,
+  formatRecipeLine,
+  importFindings,
+  uncoveredSiteGained,
+} from "./findings.js";
 
 const GIT_MAX_BUFFER = 512 * 1024 * 1024;
 
@@ -127,7 +135,16 @@ async function stagedFindings(paths: CodePlumbPaths, c: StagedContext): Promise<
       ),
     );
   }
-  return formatLines(findings, 10);
+  const lines = formatLines(findings, 10);
+  // The recipe line (spec section 14): stored sites only, no model call (D8), once per commit, after the findings.
+  for (const p of [...c.sources.keys()].sort()) {
+    const site = uncoveredSiteGained(c.scratch, p);
+    if (site !== undefined) {
+      lines.push(formatRecipeLine(site));
+      break;
+    }
+  }
+  return lines;
 }
 
 /** Pre-commit with `precommit.mode` off: index the staged blobs on a scratch copy of the store and enqueue undescribed functions. */

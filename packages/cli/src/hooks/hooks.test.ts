@@ -470,6 +470,23 @@ describe("fail open and worker guard", () => {
   });
 });
 
+/** Adds one recipe work item per given status to the repo's store. */
+function seedRecipeWork(p: CodePlumbPaths, statuses: string[]): void {
+  const s = openStore(p.dbPath);
+  try {
+    s.db.prepare("DELETE FROM recipe_work").run(); // init already queued drafts
+    statuses.forEach((status, i) => {
+      s.db
+        .prepare(
+          "INSERT INTO recipe_work(id, repo, task, target, reasons, priority, status) VALUES (?, ?, 'review', ?, '{}', 0, ?)",
+        )
+        .run(`work-${i}`, s.repo(), `rule:r${i}@1`, status);
+    });
+  } finally {
+    s.close();
+  }
+}
+
 describe("entry points", () => {
   async function indexed() {
     const fx = await fixture("pnpm-turbo");
@@ -756,6 +773,7 @@ describe("entry points", () => {
     const p = pathsOf(fx.dir);
     const n = backlog(p).filter((b) => b.status !== "failed").length;
     expect(n).toBeGreaterThan(0);
+    seedRecipeWork(p, []); // init queued recipe drafts; this test is about the backlog line alone
     mkdirSync(dirname(p.configPath), { recursive: true });
     writeFileSync(p.configPath, JSON.stringify({ backlogReminderThreshold: n + 1 }));
     expect(codeplumb(fx.dir, ["hook", "session-start"])).toEqual({ code: 0, out: "", err: "" });
@@ -763,6 +781,28 @@ describe("entry points", () => {
     expect(codeplumb(fx.dir, ["hook", "session-start"])).toEqual({
       code: 0,
       out: `CodePlumb: ${n} functions await descriptions \u2014 run /codeplumb:sync when convenient\n`,
+      err: "",
+    });
+  });
+
+  it("session-start counts recipe work: its own line, and one combined line with the backlog reminder", async () => {
+    const fx = await indexed();
+    const p = pathsOf(fx.dir);
+    const n = backlog(p).filter((b) => b.status !== "failed").length;
+    expect(n).toBeGreaterThan(0);
+    mkdirSync(dirname(p.configPath), { recursive: true });
+    writeFileSync(p.configPath, JSON.stringify({ backlogReminderThreshold: n + 1 }));
+    seedRecipeWork(p, ["pending", "claimed", "failed", "done"]);
+    // Failed and done items are not counted; no backlog reminder applies.
+    expect(codeplumb(fx.dir, ["hook", "session-start"])).toEqual({
+      code: 0,
+      out: "CodePlumb: 2 recipe items await review, run /codeplumb:sync when convenient\n",
+      err: "",
+    });
+    writeFileSync(p.configPath, JSON.stringify({ backlogReminderThreshold: n }));
+    expect(codeplumb(fx.dir, ["hook", "session-start"])).toEqual({
+      code: 0,
+      out: `CodePlumb: ${n} functions await descriptions and 2 recipe items await review, run /codeplumb:sync when convenient\n`,
       err: "",
     });
   });
@@ -1318,6 +1358,83 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     })();
     expect(lines.length).toBeGreaterThan(0);
     expect(lines.join("\n")).not.toContain(MARKER);
+  });
+
+  const GET_ROUTE = "export function GET() {\n  return 1;\n}\n";
+  const recipeLine = (rel: string, line: number) =>
+    `CodePlumb: ${rel}:${line} registers an endpoint in a way no approved recipe rule covers. Run /codeplumb:sync.`;
+  /**
+   * Indexes one route file, then approves a rule whose candidate shape is that route's shape (probe `http-export`), or,
+   * for `sql`, one whose shape belongs to a `sql-text` site only.
+   */
+  function approveRouteShape(fx: MaterializedFixture, kind: "http" | "sql" = "http"): void {
+    expect(edit(fx, "apps/web/src/lib/first.ts", GET_ROUTE).out).toBe("");
+    const s = openStore(pathsOf(fx.dir).dbPath);
+    try {
+      let shape = (
+        s.db.prepare("SELECT shape_key FROM recipe_sites WHERE probe = 'http-export' LIMIT 1").get() as {
+          shape_key: string;
+        }
+      ).shape_key;
+      if (kind === "sql") {
+        shape = "b".repeat(64);
+        s.db
+          .prepare(
+            "INSERT INTO recipe_sites(file_id, layer, repo, probe, shape_key, dependency, start_line, end_line) VALUES ('file:repo:db/x.sql', 'main', ?, 'sql-text', ?, 'local', 1, 1)",
+          )
+          .run(s.repo(), shape);
+      }
+      s.db
+        .prepare(
+          "INSERT INTO recipe_rules(repo, rule_id, revision, state, origin, candidate) VALUES (?, 'routes', 1, 'approved', 'model', ?)",
+        )
+        .run(s.repo(), `shape:${shape}`);
+    } finally {
+      s.close();
+    }
+  }
+
+  it("Stop names a new uncovered endpoint site once per turn, after the findings and before the team line", async () => {
+    const fx = await indexedFx();
+    approveRouteShape(fx);
+    const r = edit(fx, "apps/web/src/lib/second.ts", `${GET_ROUTE}${SLUG}`);
+    expect(r.code).toBe(0);
+    const text = contextOf(r.out);
+    expect(text.length).toBeLessThanOrEqual(600);
+    expect(text.split("\n")).toEqual([
+      "CodePlumb: slugify (apps/web/src/lib/second.ts:4) looks like slugify in apps/web/src/lib/slug.ts:1 [exact 1.00]. Import it: import { slugify } from './slug'",
+      recipeLine("apps/web/src/lib/second.ts", 1),
+    ]);
+    // Two files in one turn still give one line.
+    touch(fx, "apps/web/src/lib/third.ts", GET_ROUTE);
+    touch(fx, "apps/web/src/lib/fourth.ts", GET_ROUTE);
+    expect(contextOf(stop(fx).out)).toBe(recipeLine("apps/web/src/lib/fourth.ts", 1));
+  });
+
+  it("Stop prints no recipe line without a recipe, without an approved rule of that probe kind, or with no route site", async () => {
+    const none = await indexedFx();
+    expect(edit(none, "apps/web/src/lib/a.ts", GET_ROUTE).out).toBe("");
+    expect(edit(none, "apps/web/src/lib/b.ts", GET_ROUTE).out).toBe("");
+    const other = await indexedFx();
+    approveRouteShape(other, "sql");
+    expect(edit(other, "apps/web/src/lib/b.ts", GET_ROUTE).out).toBe("");
+    const ok = await indexedFx();
+    approveRouteShape(ok);
+    expect(edit(ok, "apps/web/src/lib/plain.ts", "export const x = 1;\n").out).toBe("");
+  });
+
+  it("pre-commit prints the recipe line on stderr for a staged file and exits 0", async () => {
+    const fx = await indexedFx();
+    approveRouteShape(fx);
+    install(fx.dir);
+    writeFileSync(join(fx.dir, "apps/web/src/lib/routed.ts"), GET_ROUTE);
+    git(fx.dir, ["add", "apps/web/src/lib/routed.ts"]);
+    const r = git(fx.dir, ["commit", "-m", "route"]);
+    expect(r.code).toBe(0);
+    expect(r.err.split("\n")).toContain(recipeLine("apps/web/src/lib/routed.ts", 1));
+    writeFileSync(join(fx.dir, "apps/web/src/lib/plain.ts"), "export const y = 2;\n");
+    git(fx.dir, ["add", "apps/web/src/lib/plain.ts"]);
+    expect(git(fx.dir, ["commit", "-m", "plain"]).err).not.toContain("registers an endpoint");
   });
 
   it("pre-commit prints the same findings to stderr (at most 10 lines), exits 0 and commits", async () => {

@@ -31,7 +31,10 @@ import {
   type Finding,
   formatCapped,
   formatCappedWithNote,
+  formatRecipeLine,
   importFindings,
+  type UncoveredSite,
+  uncoveredSiteGained,
 } from "./findings.js";
 import { git } from "./staged.js";
 import { TEAM_LINE_BUDGET_MS, teamLineForRepo } from "./teamLines.js";
@@ -271,6 +274,7 @@ export async function settleBatch(
   const findings: Finding[] = [];
   const teamFindings: Finding[] = [];
   let teamLine: { line: string; n: number; path: string } | undefined;
+  let recipeSite: UncoveredSite | undefined;
   let settled = 0;
   let teamSpentMs = 0;
   for (const repo of repos) {
@@ -284,6 +288,7 @@ export async function settleBatch(
       });
       findings.push(...r.findings);
       teamFindings.push(...r.teamFindings);
+      recipeSite ??= r.recipeSite;
       settled += r.settled;
       // The team line (spec section 14): from the files this Stop settled. One 300 ms budget serves every repo of the
       // workspace, and no lookup starts when the hook's deadline has passed or the budget is spent.
@@ -314,8 +319,13 @@ export async function settleBatch(
       store.close();
     }
   }
-  // Team findings come after every other finding, so the cap drops them first; the team line comes last of all.
-  const text = formatCappedWithNote([...findings, ...teamFindings], teamLine?.line, 600);
+  // Team findings come after every other finding, so the cap drops them first; the recipe line (once per turn) and
+  // then the team line come last of all.
+  const text = formatCappedWithNote(
+    [...findings, ...teamFindings],
+    [recipeSite === undefined ? undefined : formatRecipeLine(recipeSite), teamLine?.line],
+    600,
+  );
   if (agy) return text === "" ? "{}" : JSON.stringify({ decision: "continue", reason: text });
   if (text === "") return undefined;
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "Stop", additionalContext: text } });
@@ -382,6 +392,8 @@ export interface SettleResult {
   settled: number;
   /** The source files among them, in path order: what the turn edited, for the team line. */
   files: string[];
+  /** The first file of the batch (path order) that gained a probe site no approved rule covers (spec section 14). */
+  recipeSite?: UncoveredSite;
   /** Files left in the batch: out of time, or the write lock was busy. */
   remaining: number;
 }
@@ -545,6 +557,10 @@ export async function settle(
     out.findings.push(...found);
     out.teamFindings.push(...foundTeam);
     out.files.push(r.path);
+    if (out.recipeSite === undefined && !late()) {
+      const site = uncoveredSiteGained(store, r.path);
+      if (site !== undefined) out.recipeSite = site;
+    }
     out.settled++;
     out.remaining--;
   }
