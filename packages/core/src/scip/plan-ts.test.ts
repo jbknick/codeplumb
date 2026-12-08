@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { extendsResolves, planTypescript } from "./plan-ts.js";
 import type { PlanContext } from "./run.js";
@@ -50,6 +51,25 @@ describe("planTypescript", () => {
     const shards = planTypescript(c);
     expect(shards).toHaveLength(1);
     expect(shards[0]).toMatchObject({ id: "main", cwd: root, args: ["index", "--output", c.out("main")] });
+  });
+
+  it("is one generated main shard for the pnpm-turbo fixture (no root tsconfig.json)", () => {
+    const root = fileURLToPath(new URL("../../../../fixtures/pnpm-turbo", import.meta.url));
+    const walk = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+        if (e.name === "node_modules" || e.name.startsWith(".")) return [];
+        const p = join(dir, e.name);
+        return e.isDirectory() ? walk(p) : e.name.endsWith(".ts") ? [relative(root, p)] : [];
+      });
+    const files = walk(root).sort();
+    expect(files.length).toBeGreaterThan(0);
+    const c = ctx(root, files, ["apps/web", "apps/api", "packages/ui", "packages/utils", "packages/db"]);
+    const shards = planTypescript(c);
+    const file = join(c.tmpDir, "tsconfig.json");
+    expect(shards).toEqual([
+      { id: "main", cwd: root, args: ["index", file, "--output", c.out("main")], files: files.length },
+    ]);
+    expect(JSON.parse(readFileSync(file, "utf8")).include).toEqual([`${root}/**/*`]);
   });
 
   it("shards a tree over the threshold: projects as arguments, the rest generated, every file once", () => {
