@@ -106,6 +106,110 @@
           ]
         }
       }
+    },
+    {
+      "id": "next-route-async-fn",
+      "language": "typescript",
+      "files": ["**/app/**/route.ts"],
+      "rule": {
+        "pattern": "export async function $M($$$A) { $$$B }"
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-app-router",
+        "method": "$M",
+        "data": {
+          "adapter": "next-app-router"
+        }
+      },
+      "examples": {
+        "match": ["export async function GET(request) { return 1; }"],
+        "noMatch": ["export async function helper(request) { return 1; }"]
+      }
+    },
+    {
+      "id": "next-route-fn",
+      "language": "typescript",
+      "files": ["**/app/**/route.ts"],
+      "rule": {
+        "pattern": "export function $M($$$A) { $$$B }"
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-app-router",
+        "method": "$M",
+        "data": {
+          "adapter": "next-app-router"
+        }
+      },
+      "examples": {
+        "match": ["export function POST() { return 1; }"],
+        "noMatch": ["export function helper() { return 1; }"]
+      }
+    },
+    {
+      "id": "next-route-const",
+      "language": "typescript",
+      "files": ["**/app/**/route.ts"],
+      "rule": {
+        "pattern": "export const $M = $$$V"
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-app-router",
+        "method": "$M",
+        "data": {
+          "adapter": "next-app-router"
+        }
+      },
+      "examples": {
+        "match": ["export const DELETE = withAuth(handler);"],
+        "noMatch": ["export const dynamic = \"force-dynamic\";"]
+      }
+    },
+    {
+      "id": "next-route-reexport",
+      "language": "typescript",
+      "files": ["**/app/**/route.ts"],
+      "rule": {
+        "pattern": "$M",
+        "kind": "identifier",
+        "inside": {
+          "kind": "export_specifier"
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-app-router",
+        "method": "$M",
+        "data": {
+          "adapter": "next-app-router"
+        }
+      },
+      "examples": {
+        "match": ["export { GET };", "export { POST, OPTIONS };"],
+        "noMatch": ["export { helper };", "import { GET } from \"./x\";"]
+      }
     }
   ]
 }

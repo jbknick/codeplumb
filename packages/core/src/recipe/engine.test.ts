@@ -5,7 +5,7 @@ import { checkRecipeText, recipeCheckOk } from "./check.js";
 import { rulesFor, runExamples } from "./engine.js";
 import { parseRecipe } from "./load.js";
 import type { RecipeRule } from "./schema.js";
-import { adaptersRecipeText, indexGraph, makeRepo, pathsFor } from "./testkit.js";
+import { adaptersRecipeText, endpointLabels, indexGraph, makeRepo, pathsFor } from "./testkit.js";
 
 const rule = (over: Partial<RecipeRule> = {}): RecipeRule => ({
   id: "get-route",
@@ -126,5 +126,57 @@ describe("file routes from the routes directory the project configures", () => {
     expect(routes.map((n) => n.data.routeId).sort()).toEqual(["/posts/$id", "__root__"]);
     expect(routes.find((n) => n.data.routeId === "/posts/$id")?.data.urlPath).toBe("/posts/$id");
     expect(g.edges.filter((e) => e.kind === "contains" && e.src.startsWith("route:"))).toHaveLength(1);
+  });
+});
+
+describe("file endpoints from a Next.js app router", () => {
+  it("makes one endpoint per exported method, with the path from the folder and the export as handler", async () => {
+    const methods = "GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS";
+    const mk = (id: string, pattern: string) => ({
+      id,
+      language: "typescript",
+      files: ["**/app/**/route.ts"],
+      rule: { pattern },
+      constraints: { M: { regex: `^(${methods})$` } },
+      emit: { kind: "fileEndpoint", convention: "next-app-router", method: "$M" },
+      examples: { match: [], noMatch: [] },
+    });
+    const recipe = {
+      version: 1,
+      helpers: [],
+      rules: [
+        {
+          ...mk("a", "export async function $M($$$A) { $$$B }"),
+          examples: {
+            match: ["export async function GET(r) { return 1; }"],
+            noMatch: ["export async function get(r) { return 1; }"],
+          },
+        },
+        mk("b", "export function $M($$$A) { $$$B }"),
+        mk("c", "export const $M = $$$V"),
+        {
+          ...mk("d", "$M"),
+          rule: { pattern: "$M", kind: "identifier", inside: { kind: "export_specifier" } },
+        },
+      ],
+    };
+    const repo = await makeRepo({
+      "package.json": JSON.stringify({ name: "web", version: "0.0.0" }),
+      ".codeplumb/recipe.json": JSON.stringify(recipe),
+      "app/api/a/(g)/[id]/[...rest]/[[...opt]]/route.ts": `export async function GET(r: Request) { return 1; }\nexport function POST() { return 2; }\nexport const DELETE = async () => 3;\nfunction put() {}\nexport { put as PUT };\nexport function helper() {}\n`,
+      "app/api/b/route.ts": `async function PATCH() {}\nasync function TRACE() {}\nexport { PATCH, TRACE };\n`,
+      "app/page.ts": `export function GET() {}\n`,
+    });
+    const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] });
+    expect(g.recipeNotes).toEqual([]);
+    const labels = endpointLabels(g);
+    expect(labels).toContain("GET /api/a/:id/*rest/*opt?");
+    expect(labels).toContain("POST /api/a/:id/*rest/*opt?");
+    expect(labels).toContain("DELETE /api/a/:id/*rest/*opt?");
+    expect(labels).toContain("PATCH /api/b");
+    expect(labels.some((l) => l.includes("helper") || l === "GET /")).toBe(false);
+    const get = g.nodes.find((n) => n.label === "GET /api/a/:id/*rest/*opt?");
+    expect(get?.data).toMatchObject({ method: "GET", path: "/api/a/:id/*rest/*opt?", handler: "GET" });
+    expect(g.edges.filter((e) => e.kind === "handles" && e.src === get?.id)).toHaveLength(1);
   });
 });

@@ -22,7 +22,7 @@ export const HELPER_NAMES = [
 export type HelperName = (typeof HELPER_NAMES)[number];
 
 /** File-system routing conventions `fs-routes` knows. */
-export const FS_CONVENTIONS = ["tanstack-router"] as const;
+export const FS_CONVENTIONS = ["tanstack-router", "next-app-router"] as const;
 export type FsConvention = (typeof FS_CONVENTIONS)[number];
 
 /**
@@ -180,6 +180,16 @@ export const EmitSchema = z.discriminatedUnion("kind", [
     id: capture.optional(),
     options: capture.optional(),
     root: z.boolean().optional(),
+    data: emitData,
+  }),
+  /**
+   * An endpoint whose URL comes from the file's place in the routes folder, named by `convention`. `method` is the
+   * capture of the exported handler's name; the handler is that export.
+   */
+  z.strictObject({
+    kind: z.literal("fileEndpoint"),
+    convention: z.enum(FS_CONVENTIONS),
+    method: capture,
     data: emitData,
   }),
   /**

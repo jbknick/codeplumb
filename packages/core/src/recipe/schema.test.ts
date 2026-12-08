@@ -38,6 +38,7 @@ describe("RecipeSchema", () => {
       { kind: "middleware", receiver: "$R", path: "$P", handler: "$$$H" },
       { kind: "route", id: "$ID", options: "$O", root: false },
       { kind: "fileRoute", convention: "tanstack-router", id: "$ID", options: "$O" },
+      { kind: "fileEndpoint", convention: "next-app-router", method: "$M" },
     ];
     for (const emit of emits) expect(RuleSchema.safeParse({ ...rule, emit }).success).toBe(true);
   });
@@ -166,6 +167,7 @@ describe("Go rules", () => {
     const bad = [
       { kind: "route", id: "$ID" },
       { kind: "fileRoute", convention: "tanstack-router" },
+      { kind: "fileEndpoint", convention: "next-app-router", method: "$M" },
       // an endpoint needs a method, or a method read from its path
       { kind: "endpoint", receiver: "$R", path: "$P", handler: "$H" },
       { kind: "endpoint", receiver: "$R", method: "$M", path: "$P", handler: "$H", pathFromChain: true },

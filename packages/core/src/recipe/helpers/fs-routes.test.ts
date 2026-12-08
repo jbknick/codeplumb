@@ -3,7 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { WorkspaceRecord } from "../../types.js";
-import { mapRouteFile, parentRouteId, routesDirectoryFor, urlPathOfRouteId } from "./fs-routes.js";
+import {
+  mapNextAppRoute,
+  mapRouteFile,
+  parentRouteId,
+  routesDirectoryFor,
+  urlPathOfRouteId,
+} from "./fs-routes.js";
 
 // [file relative to the routes directory, route id, URL path]
 const TABLE: [string, string, string][] = [
@@ -155,5 +161,28 @@ describe("routesDirectoryFor", () => {
       "vite.config.ts": 'x({ routesDirectory: "src/b" })',
     });
     expect(routesDirectoryFor(root, ws("."))).toBe("src/a");
+  });
+});
+
+describe("mapNextAppRoute (app-router route.ts -> endpoint path)", () => {
+  it.each([
+    ["app/route.ts", "/"],
+    ["app/api/v1/me/route.ts", "/api/v1/me"],
+    ["src/app/api/health/route.ts", "/api/health"],
+    ["app/(group)/a/route.ts", "/a"],
+    ["app/a/(group)/[id]/route.ts", "/a/:id"],
+    ["app/@modal/a/route.ts", "/a"],
+    ["app/a/[id]/[...rest]/route.js", "/a/:id/*rest"],
+    ["app/a/(group)/[id]/[...rest]/[[...opt]]/route.ts", "/a/:id/*rest/*opt?"],
+  ])("%s", (file, url) => {
+    expect(mapNextAppRoute(file)).toBe(url);
+  });
+
+  it("is no route for a page, a file outside app/, a private folder or an intercepting folder", () => {
+    expect(mapNextAppRoute("app/a/page.tsx")).toBeNull();
+    expect(mapNextAppRoute("pages/api/route.ts")).toBeNull();
+    expect(mapNextAppRoute("lib/app/route.ts")).toBeNull();
+    expect(mapNextAppRoute("app/_lib/route.ts")).toBeNull();
+    expect(mapNextAppRoute("app/(.)photo/route.ts")).toBeNull();
   });
 });

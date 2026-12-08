@@ -127,6 +127,39 @@ export function parentRouteId(routeId: string, ids: ReadonlySet<string>): string
 }
 
 // ---------------------------------------------------------------------------------------------------------
+// Next.js app router
+
+const NEXT_ROUTE_FILE_RE = /^route\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
+
+/**
+ * URL of a Next.js app-router route handler, in the endpoint path form the engine writes for other stacks (`:id`
+ * for a param, `*rest` for a catch-all, `*opt?` for an optional catch-all). `rel` is the file path relative to the
+ * workspace (posix). The app directory is `app/` or `src/app/`. Route groups `(x)` and `@slot` folders leave the
+ * URL; a `_private` folder and an intercepting folder (`(.)x`) make the file no route. Null when the file is not a
+ * `route.<ext>` file under an app directory.
+ */
+export function mapNextAppRoute(rel: string): string | null {
+  const parts = rel.split("/");
+  const file = parts.pop();
+  if (!file || !NEXT_ROUTE_FILE_RE.test(file)) return null;
+  if (parts[0] === "src") parts.shift();
+  if (parts[0] !== "app") return null;
+  const url: string[] = [];
+  for (const seg of parts.slice(1)) {
+    if (seg.startsWith("_") || /^\(\.+\)/.test(seg)) return null;
+    if (/^\(.*\)$/.test(seg) || seg.startsWith("@")) continue;
+    const opt = /^\[\[\.\.\.([^\]]+)\]\]$/.exec(seg);
+    const rest = /^\[\.\.\.([^\]]+)\]$/.exec(seg);
+    const param = /^\[([^\]]+)\]$/.exec(seg);
+    if (opt) url.push(`*${opt[1]}?`);
+    else if (rest) url.push(`*${rest[1]}`);
+    else if (param) url.push(`:${param[1]}`);
+    else url.push(seg);
+  }
+  return `/${url.join("/")}`;
+}
+
+// ---------------------------------------------------------------------------------------------------------
 // Routes directory
 
 const CONFIG_FILES = [
