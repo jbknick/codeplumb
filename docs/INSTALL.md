@@ -45,22 +45,74 @@ The first session prints `CodePlumb: installing dependencies (first run)`. Hooks
 
 Precise mode is on by default: `init` and a full `index` run the SCIP indexer of each language in the repo and read its output. CodePlumb installs none of them. Put the ones you want on `PATH`; the install commands are in the [README](../README.md) under Precise mode. These are the versions the [precise proof](precise-proof.md) ran, so use them or newer, and check `--help` if a command line changes.
 
-| Language   | Binary            | Version in the proof                       | Override                |
-| ---------- | ----------------- | ------------------------------------------ | ----------------------- |
-| TypeScript | `scip-typescript` | 0.6.2                                      | `CODEPLUMB_SCIP_TS`     |
-| Go         | `scip-go`         | 0.2.10                                     | `CODEPLUMB_SCIP_GO`     |
-| Java       | `scip-java`       | 0.12.3 (needs a JDK)                       | `CODEPLUMB_SCIP_JAVA`   |
-| Python     | `scip-python`     | 0.6.8                                      | `CODEPLUMB_SCIP_PYTHON` |
-| C#         | `scip-dotnet`     | 0.2.16 (built for .NET 10)                 | `CODEPLUMB_SCIP_CSHARP` |
-| Rust       | `rust-analyzer`   | build of 2026-12-05 (`rust-analyzer scip`) | `CODEPLUMB_SCIP_RUST`   |
+Each language below lists the indexer, what it needs at run time, and the failures seen so far with the fix. Versions are those of the proof. Measured numbers are in the [precise proof](precise-proof.md) and `docs/SPEC.md` section 11; anything not measured is marked so.
 
-C# runs one `scip-dotnet` per solution (`.sln`, `.slnx`) and per project no solution lists, and sets `DOTNET_ROLL_FORWARD=Major` for the child when it is unset, so the .NET 10 build runs on a newer runtime. CodePlumb does not run `dotnet restore`; restore the solutions first.
+When an indexer fails, CodePlumb prints one line on stderr ending in `(log: <path>)`. The last 4 KB of the indexer's stderr are in `<dataDir>/scip/<repo>/<lang>.log` (`<lang>.<id>.log` for one shard of several; deleted when the run succeeds). The log may quote source code, so CodePlumb never prints it. There is no retry.
+
+### TypeScript
+
+| Item               | Detail                                                                                                                                                                                                                                                                                               |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Indexer            | `scip-typescript` 0.6.2; override `CODEPLUMB_SCIP_TS`                                                                                                                                                                                                                                                |
+| Install            | `npm i -g @sourcegraph/scip-typescript`                                                                                                                                                                                                                                                              |
+| Run time needs     | Dependencies installed (`npm install`, `pnpm install`): workspace packages and `extends` chains resolve only from `node_modules`. Enough heap: CodePlumb sets `--max-old-space-size` from `precise.maxHeapMb`.                                                                                       |
+| Known failure      | The stderr line and the log give the reason `out of memory`: raise `precise.maxHeapMb` (1024 to 65536; default half the machine's memory, 4 to 16 GB).                                                                                                                                               |
+| Sharding           | A large repo (over `precise.shardFiles`, default 4,000 files) is indexed in several shards by workspace package. A package whose `extends` target is not installed gets a generated tsconfig keeping only `baseUrl` and `paths`; nothing fails, but install dependencies for fuller type resolution. |
+| Generated tsconfig | With no root `tsconfig.json`, CodePlumb writes a generated one under its data folder, because `--infer-tsconfig` crashes on a dangling symlink (#41). Nothing is written into your tree.                                                                                                             |
+
+### Go
+
+| Item           | Detail                                                                                                                                                                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Indexer        | `scip-go` 0.2.10; override `CODEPLUMB_SCIP_GO`                                                                                                                                                                                             |
+| Install        | `go install github.com/scip-code/scip-go/cmd/scip-go@latest`                                                                                                                                                                               |
+| Run time needs | The Go toolchain and downloadable modules. One run per `go.mod` folder.                                                                                                                                                                    |
+| Known failure  | Files behind build constraints (`*_windows.go`) get no document, because scip-go indexes the host `GOOS`. Set `precise.goos` (for example `["linux", "windows"]`; default none) to add one pass per module per value, at the cost of time. |
+| Measured       | caddy: 26 of 429 files without a document with the host pass alone, 9 with `linux` and `windows` added; scip-go time rose from 11.7 s to 66.9 s.                                                                                           |
+
+### Java
+
+| Item           | Detail                                                                                                                                                            |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Indexer        | `scip-java` 0.12.3; override `CODEPLUMB_SCIP_JAVA`                                                                                                                |
+| Install        | coursier bootstrap of `com.sourcegraph:scip-java_2.13` (see the [README](../README.md))                                                                           |
+| Run time needs | A JDK that the repo's build supports; scip-java runs your Maven or Gradle build. JDK 21 worked.                                                                   |
+| Known failure  | JDK 27 broke the OpenRewrite plugin in the mybatis-3 Maven build (`Unable to construct Java25Parser`). Point `JAVA_HOME` at a JDK the build supports (21 worked). |
+
+### Python
+
+| Item           | Detail                                                           |
+| -------------- | ---------------------------------------------------------------- |
+| Indexer        | `scip-python` 0.6.8; override `CODEPLUMB_SCIP_PYTHON`            |
+| Install        | `npm i -g @sourcegraph/scip-python`                              |
+| Run time needs | Node. No Python-specific failure has been recorded in the proof. |
+
+### C#
+
+| Item           | Detail                                                                                                                                                                                                                                                                                                                                 |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Indexer        | `scip-dotnet` 0.2.16 (built for .NET 10); override `CODEPLUMB_SCIP_CSHARP`                                                                                                                                                                                                                                                             |
+| Install        | `dotnet tool install -g scip-dotnet`                                                                                                                                                                                                                                                                                                   |
+| Run time needs | A .NET runtime that matches scip-dotnet. CodePlumb sets `DOTNET_ROLL_FORWARD=Major` for the child when it is unset, so the .NET 10 build runs on a newer runtime (the proof used .NET 11). The proof also set `DOTNET_ROOT`; set it if the runtime is not found. CodePlumb does not run `dotnet restore`; restore the solutions first. |
+| Shards         | One run per solution (`.sln`, `.slnx`), plus one per project no solution lists.                                                                                                                                                                                                                                                        |
+| Known failure  | Many files without a document (98 of 386 files had one in cleanarchitecture-ardalis); not diagnosed. The shard plan is not measured: scip-dotnet was not installed where it was written (follow-up #153).                                                                                                                              |
+
+### Rust
+
+| Item           | Detail                                                                                                                                |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Indexer        | `rust-analyzer scip` (build of 2026-12-05); override `CODEPLUMB_SCIP_RUST`                                                            |
+| Install        | `rustup component add rust-analyzer`, or your package manager                                                                         |
+| Run time needs | `cargo` on `PATH`: rust-analyzer loads the workspace through it.                                                                      |
+| Shards         | One run per Cargo workspace (and per package no workspace holds), because one run loads one workspace.                                |
+| Known failure  | Files rust-analyzer does not compile (trybuild fixtures, modules behind a disabled feature) have no document and keep inferred edges. |
+| Measured       | axum: 164 of 310 files (52.9%) have a document with the workspace plan, against 103 (33.2%) with one run.                             |
 
 Clojure has no SCIP indexer. `CODEPLUMB_SCIP_<LANG>` is the absolute path of a binary that is not on `PATH`.
 
 - **Skip it.** `--no-precise` on `init` or `index` skips it for that run. `CODEPLUMB_PRECISE=off` (or `"precise": { "mode": "off" }` in the config) skips it for every run of the process. An explicit `--scip` or `precise.scip` is still read.
 - **Fallback.** A missing indexer, a non-zero exit, a timeout (`precise.timeoutMs`, 600000 ms) or no output prints one line on stderr, and that language keeps inferred edges. `init` still succeeds. Git hooks, the working layer and `--files` runs never start an indexer; they read the indexes already in `<data dir>/scip/<repo>/`.
-- **Side effects, timing and known failures.** See the README and [`docs/milestones/V2-verify.md`](milestones/V2-verify.md); open problems are #37, #41 and #42.
+- **Side effects, timing and known failures.** See the README and [`docs/milestones/V2-verify.md`](milestones/V2-verify.md); the toolchain and failures are in the tables above.
 
 ## Protocol package
 
