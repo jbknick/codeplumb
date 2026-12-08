@@ -1,0 +1,70 @@
+{
+  "id": "tanstack-router",
+  "dependency": ["@tanstack/react-router", "@tanstack/react-start"],
+  "shell": {
+    "version": 1,
+    "helpers": ["resolve-names", "const-strings", "mount-graph", "fs-routes"]
+  },
+  "rules": [
+    {
+      "id": "tanstack-file-route",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@tanstack/react-router", "@tanstack/react-start"]
+      },
+      "rule": {
+        "pattern": "createFileRoute($ID)($OPTS)"
+      },
+      "emit": {
+        "kind": "fileRoute",
+        "convention": "tanstack-router",
+        "id": "$ID",
+        "options": "$OPTS"
+      },
+      "examples": {
+        "match": ["export const Route = createFileRoute(\"/posts/$postId\")({ component: PostPage });"],
+        "noMatch": ["const r = createRootRoute({ component: Root });"]
+      }
+    },
+    {
+      "id": "tanstack-root-route",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@tanstack/react-router", "@tanstack/react-start"]
+      },
+      "rule": {
+        "pattern": "createRootRoute($OPTS)"
+      },
+      "emit": {
+        "kind": "fileRoute",
+        "convention": "tanstack-router",
+        "options": "$OPTS",
+        "root": true
+      },
+      "examples": {
+        "match": ["export const Route = createRootRoute({ component: RootLayout });"],
+        "noMatch": ["export const Route = createFileRoute(\"/\")({});"]
+      }
+    },
+    {
+      "id": "tanstack-root-route-with-context",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@tanstack/react-router", "@tanstack/react-start"]
+      },
+      "rule": {
+        "pattern": "createRootRouteWithContext<$T>()($OPTS)"
+      },
+      "emit": {
+        "kind": "fileRoute",
+        "convention": "tanstack-router",
+        "options": "$OPTS",
+        "root": true
+      },
+      "examples": {
+        "match": ["export const Route = createRootRouteWithContext<Ctx>()({ component: RootLayout });"],
+        "noMatch": ["export const Route = createRootRoute({ component: RootLayout });"]
+      }
+    }
+  ]
+}
