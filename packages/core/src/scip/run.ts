@@ -111,6 +111,13 @@ export function scipDirOf(dataDir: string, repo: string): string {
   return path.join(dataDir, "scip", repo);
 }
 
+/** Orders by name without `.scip`, so `go.main.scip` precedes `go.main-windows.scip` (plain sorting puts `-` before `.`) and the host pass stays authoritative. */
+function byStem(a: string, b: string): number {
+  const x = a.slice(0, -".scip".length);
+  const y = b.slice(0, -".scip".length);
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
 /** The indexes already in the data directory of a repo (what a working-layer or targeted run reads), sorted. */
 export function existingScipFiles(dataDir: string, repo: string): string[] {
   const dir = scipDirOf(dataDir, repo);
@@ -118,7 +125,7 @@ export function existingScipFiles(dataDir: string, repo: string): string[] {
     return fs
       .readdirSync(dir)
       .filter((f) => f.endsWith(".scip"))
-      .sort()
+      .sort(byStem)
       .map((f) => path.join(dir, f));
   } catch {
     return [];
