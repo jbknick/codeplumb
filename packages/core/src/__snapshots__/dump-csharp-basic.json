@@ -70,6 +70,14 @@
       "contentHash": "f19a91746afca090033729c20d748ab20dd3f258016f5dc1348e8106cff425c5"
     },
     {
+      "id": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "repo": "csharp-basic",
+      "path": "src/Core/PreciseShapes.cs",
+      "lang": "csharp",
+      "workspaceId": "ws:csharp-basic:Acme.Core",
+      "contentHash": "5f63ae2af0a36dc494f70136c8825136939e47a0da484309a68f011de012be5d"
+    },
+    {
       "id": "file:csharp-basic:src/Core/Report.Totals.cs",
       "repo": "csharp-basic",
       "path": "src/Core/Report.Totals.cs",
@@ -257,6 +265,182 @@
       "stmtCount": 0,
       "exactHash": "c52d5cfbf24c30c3cd11c60d11d47c8c",
       "shapeHash": "9d41cdc2bc746f12b645455b9c21ce86"
+    },
+    {
+      "id": "sym:csharp-basic:src/Core/PreciseShapes.cs#Color",
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "name": "Color",
+      "kind": "enum",
+      "lang": "csharp",
+      "exported": true,
+      "signature": "",
+      "startLine": 4,
+      "endLine": 8,
+      "loc": 5,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "6453c0574ac43f191b79e1287b42b1a3",
+      "shapeHash": "82ee9cdef0eaabf5f9cc328de1ade06e"
+    },
+    {
+      "id": "sym:csharp-basic:src/Core/PreciseShapes.cs#Gadget",
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "name": "Gadget",
+      "kind": "class",
+      "lang": "csharp",
+      "exported": true,
+      "signature": "",
+      "startLine": 17,
+      "endLine": 25,
+      "loc": 9,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "595a493661f596b27d07c4d4f64cf7e5",
+      "shapeHash": "dbd215d0132aabbe03f04b6b8c13dcef"
+    },
+    {
+      "id": "sym:csharp-basic:src/Core/PreciseShapes.cs#Gadget.Gadget",
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "name": "Gadget.Gadget",
+      "kind": "method",
+      "lang": "csharp",
+      "exported": true,
+      "signature": "(int weight)",
+      "startLine": 21,
+      "endLine": 24,
+      "loc": 4,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "c4758801f19aea96378830bdbe70e73c",
+      "shapeHash": "e3795520c0294bd553186f3bda6fcc0e"
+    },
+    {
+      "id": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes",
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "name": "PreciseShapes",
+      "kind": "class",
+      "lang": "csharp",
+      "exported": true,
+      "signature": "",
+      "startLine": 28,
+      "endLine": 61,
+      "loc": 34,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "4f76d44a435a88b648db6db2dae6a96d",
+      "shapeHash": "475d091aa0e99a513a0be829ae4c08da"
+    },
+    {
+      "id": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes.Apply",
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "name": "PreciseShapes.Apply",
+      "kind": "method",
+      "lang": "csharp",
+      "exported": true,
+      "signature": "(int v, Func<int, int> f) int",
+      "startLine": 35,
+      "endLine": 35,
+      "loc": 1,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "84ea59a6136eaefdbc2dae818f1f1820",
+      "shapeHash": "bc842101224bb1e326a135756a44a36c"
+    },
+    {
+      "id": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes.Build",
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "name": "PreciseShapes.Build",
+      "kind": "method",
+      "lang": "csharp",
+      "exported": true,
+      "signature": "() int",
+      "startLine": 40,
+      "endLine": 50,
+      "loc": 11,
+      "complexity": 1,
+      "stmtCount": 8,
+      "exactHash": "57854deed1b7de1a7d8825d289f76f89",
+      "shapeHash": "b51c55197800487fa66cb99582a17eb8"
+    },
+    {
+      "id": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes.Identity",
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "name": "PreciseShapes.Identity",
+      "kind": "method",
+      "lang": "csharp",
+      "exported": true,
+      "signature": "(T v) T",
+      "startLine": 33,
+      "endLine": 33,
+      "loc": 1,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "756b4647de6394e4bd3af563a688fb15",
+      "shapeHash": "5219e932516359d1d63c65539581bb89"
+    },
+    {
+      "id": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes.Outer",
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "name": "PreciseShapes.Outer",
+      "kind": "method",
+      "lang": "csharp",
+      "exported": true,
+      "signature": "() int",
+      "startLine": 53,
+      "endLine": 60,
+      "loc": 8,
+      "complexity": 1,
+      "stmtCount": 3,
+      "exactHash": "d4df5df667e89bec360bb65847d02095",
+      "shapeHash": "579e4a1b1c4d90278b4fda39279506b4"
+    },
+    {
+      "id": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes.Twice",
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "name": "PreciseShapes.Twice",
+      "kind": "method",
+      "lang": "csharp",
+      "exported": true,
+      "signature": "(int n) int",
+      "startLine": 37,
+      "endLine": 37,
+      "loc": 1,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "045ad36bf48ce38030f759570f7f5c74",
+      "shapeHash": "67dc5b4d374c72c84213e016446257a4"
+    },
+    {
+      "id": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes.Widgets",
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "name": "PreciseShapes.Widgets",
+      "kind": "method",
+      "lang": "csharp",
+      "exported": true,
+      "signature": "() List<Widget>",
+      "startLine": 31,
+      "endLine": 31,
+      "loc": 1,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "e1ee2aee2b9bba286ce4b33bd541b15d",
+      "shapeHash": "02c8dc25002f2db2771cc94461db5c42"
+    },
+    {
+      "id": "sym:csharp-basic:src/Core/PreciseShapes.cs#Widget",
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "name": "Widget",
+      "kind": "class",
+      "lang": "csharp",
+      "exported": true,
+      "signature": "",
+      "startLine": 11,
+      "endLine": 14,
+      "loc": 4,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "d244540e15150822cba24924b7608e90",
+      "shapeHash": "a50f6ecfc75eee59878cc25d7f4480e4"
     },
     {
       "id": "sym:csharp-basic:src/Core/Report.Totals.cs#Report",
@@ -518,6 +702,105 @@
       "fileId": "file:csharp-basic:src/Core/PoliteGreeter.cs"
     },
     {
+      "src": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "dst": "sym:csharp-basic:src/Core/PreciseShapes.cs#Color",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs"
+    },
+    {
+      "src": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "dst": "sym:csharp-basic:src/Core/PreciseShapes.cs#Gadget",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs"
+    },
+    {
+      "src": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "dst": "sym:csharp-basic:src/Core/PreciseShapes.cs#Gadget.Gadget",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs"
+    },
+    {
+      "src": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "dst": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs"
+    },
+    {
+      "src": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "dst": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes.Apply",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs"
+    },
+    {
+      "src": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "dst": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes.Build",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs"
+    },
+    {
+      "src": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "dst": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes.Identity",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs"
+    },
+    {
+      "src": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "dst": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes.Outer",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs"
+    },
+    {
+      "src": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "dst": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes.Twice",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs"
+    },
+    {
+      "src": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "dst": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes.Widgets",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs"
+    },
+    {
+      "src": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "dst": "sym:csharp-basic:src/Core/PreciseShapes.cs#Widget",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs"
+    },
+    {
       "src": "file:csharp-basic:src/Core/Report.Totals.cs",
       "dst": "sym:csharp-basic:src/Core/Report.Totals.cs#Report",
       "kind": "contains",
@@ -712,6 +995,54 @@
       "fileId": "file:csharp-basic:src/Core/PoliteGreeter.cs"
     },
     {
+      "src": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes.Build",
+      "dst": "sym:csharp-basic:src/Core/PreciseShapes.cs#Gadget.Gadget",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/Core/PreciseShapes.cs:43"
+      ],
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "level": 2
+    },
+    {
+      "src": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes.Build",
+      "dst": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes.Apply",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/Core/PreciseShapes.cs:46"
+      ],
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "level": 2
+    },
+    {
+      "src": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes.Build",
+      "dst": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes.Identity",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/Core/PreciseShapes.cs:48"
+      ],
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "level": 2
+    },
+    {
+      "src": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes.Outer",
+      "dst": "sym:csharp-basic:src/Core/PreciseShapes.cs#PreciseShapes.Twice",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/Core/PreciseShapes.cs:57"
+      ],
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "level": 2
+    },
+    {
       "src": "sym:csharp-basic:src/Core/Report.cs#Report.Render",
       "dst": "sym:csharp-basic:src/Core/IGreeter.cs#IGreeter.Greet",
       "kind": "calls",
@@ -779,6 +1110,15 @@
       "count": 1,
       "evidence": [],
       "fileId": "file:csharp-basic:src/Core/PoliteGreeter.cs"
+    },
+    {
+      "src": "ws:csharp-basic:Acme.Core",
+      "dst": "file:csharp-basic:src/Core/PreciseShapes.cs",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:csharp-basic:src/Core/PreciseShapes.cs"
     },
     {
       "src": "ws:csharp-basic:Acme.Core",

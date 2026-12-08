@@ -117,6 +117,14 @@
       "contentHash": "7bf75461b45735496850568dd216d71a1e5d435f86781891b57a2a917df60e6f"
     },
     {
+      "id": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "repo": "java-basic",
+      "path": "core/src/main/java/com/acme/core/PreciseShapes.java",
+      "lang": "java",
+      "workspaceId": "ws:java-basic:core",
+      "contentHash": "58c56ce8bc08bfc04502c4da5b2d9001246fbd07dc06a2850fabb35bd40144be"
+    },
+    {
       "id": "file:java-basic:core/src/main/java/com/acme/core/Strings.java",
       "repo": "java-basic",
       "path": "core/src/main/java/com/acme/core/Strings.java",
@@ -535,6 +543,214 @@
       "shapeHash": "182079003be432b8b6a98fc71392f134"
     },
     {
+      "id": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#Color",
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "name": "Color",
+      "kind": "enum",
+      "lang": "java",
+      "exported": false,
+      "signature": "",
+      "startLine": 13,
+      "endLine": 16,
+      "loc": 4,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "d7ffca0fe9d17ae766b258cb8737841a",
+      "shapeHash": "e75199c9f01b929465175ed3f510c603"
+    },
+    {
+      "id": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#Plain",
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "name": "Plain",
+      "kind": "class",
+      "lang": "java",
+      "exported": false,
+      "signature": "",
+      "startLine": 28,
+      "endLine": 28,
+      "loc": 1,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "f6987f103d8e9930099d4459ad87b45c",
+      "shapeHash": "79a176492ec8c7ba54ba3126f6d036ee"
+    },
+    {
+      "id": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes",
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "name": "PreciseShapes",
+      "kind": "class",
+      "lang": "java",
+      "exported": true,
+      "signature": "",
+      "startLine": 31,
+      "endLine": 73,
+      "loc": 43,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "dd36f36950b1ae339285513e2649b944",
+      "shapeHash": "6340227c85a446707c5ec303dfd295dc"
+    },
+    {
+      "id": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.PreciseShapes",
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "name": "PreciseShapes.PreciseShapes",
+      "kind": "method",
+      "lang": "java",
+      "exported": false,
+      "signature": "()",
+      "startLine": 32,
+      "endLine": 32,
+      "loc": 1,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "1a5a9fc207832576a1b94979aaa02e6c",
+      "shapeHash": "680a146a9c734e6beab7fa8fefdbeca7"
+    },
+    {
+      "id": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.apply",
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "name": "PreciseShapes.apply",
+      "kind": "method",
+      "lang": "java",
+      "exported": false,
+      "signature": "(int v, IntUnaryOperator f) int",
+      "startLine": 43,
+      "endLine": 45,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "cf8a5aa3c7b0b097187e50c8c724bab7",
+      "shapeHash": "05f61ac19d07b82a6dd7917dabda2d3c"
+    },
+    {
+      "id": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.build",
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "name": "PreciseShapes.build",
+      "kind": "method",
+      "lang": "java",
+      "exported": false,
+      "signature": "() int",
+      "startLine": 52,
+      "endLine": 62,
+      "loc": 11,
+      "complexity": 2,
+      "stmtCount": 8,
+      "exactHash": "554cb7ed536be615efa3ddd077502888",
+      "shapeHash": "d40ab29ac622df9fc239d7d75c44c141"
+    },
+    {
+      "id": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.identity",
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "name": "PreciseShapes.identity",
+      "kind": "method",
+      "lang": "java",
+      "exported": false,
+      "signature": "(T v) T",
+      "startLine": 39,
+      "endLine": 41,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "0fb0bf2a880ddd0e4ad667f519d93b46",
+      "shapeHash": "8ae3d53ea0f147e924393f6cd7fac391"
+    },
+    {
+      "id": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.outer",
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "name": "PreciseShapes.outer",
+      "kind": "method",
+      "lang": "java",
+      "exported": false,
+      "signature": "() int",
+      "startLine": 65,
+      "endLine": 72,
+      "loc": 8,
+      "complexity": 1,
+      "stmtCount": 2,
+      "exactHash": "8696e2500b47fe2d65816b883c20ce31",
+      "shapeHash": "df9c93c30940fe84a615ec5d1c0a9bdc"
+    },
+    {
+      "id": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.twice",
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "name": "PreciseShapes.twice",
+      "kind": "method",
+      "lang": "java",
+      "exported": false,
+      "signature": "(int n) int",
+      "startLine": 47,
+      "endLine": 49,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "2ff33cfb0dcff09f1e8e5608f1b05014",
+      "shapeHash": "96746f9fc40802b3bc9889eaffc6a590"
+    },
+    {
+      "id": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.widgets",
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "name": "PreciseShapes.widgets",
+      "kind": "method",
+      "lang": "java",
+      "exported": false,
+      "signature": "() List<Widget>",
+      "startLine": 35,
+      "endLine": 37,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "2f25906687bf6499229fc5df268d5f4d",
+      "shapeHash": "ab9bb9401bdbdcfc1db99b8db939189e"
+    },
+    {
+      "id": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#Tag",
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "name": "Tag",
+      "kind": "interface",
+      "lang": "java",
+      "exported": false,
+      "signature": "",
+      "startLine": 8,
+      "endLine": 10,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "1b27990f43759fc959ca783b6cb06e50",
+      "shapeHash": "08b110a18c57cb8b54137fd7b1ca3ce2"
+    },
+    {
+      "id": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#Widget",
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "name": "Widget",
+      "kind": "class",
+      "lang": "java",
+      "exported": false,
+      "signature": "",
+      "startLine": 19,
+      "endLine": 25,
+      "loc": 7,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "fcd001d358095f3bb1835824030acd43",
+      "shapeHash": "c2732fe33e40cfeef1983495809a6d8b"
+    },
+    {
+      "id": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#Widget.Widget",
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "name": "Widget.Widget",
+      "kind": "method",
+      "lang": "java",
+      "exported": false,
+      "signature": "(int size)",
+      "startLine": 22,
+      "endLine": 24,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "052fbf2fb9f9ce55dd280abe50a66a19",
+      "shapeHash": "aff2a0c9a63a28007bdafe18ae267a95"
+    },
+    {
       "id": "sym:java-basic:core/src/main/java/com/acme/core/Strings.java#Strings",
       "fileId": "file:java-basic:core/src/main/java/com/acme/core/Strings.java",
       "name": "Strings",
@@ -842,6 +1058,123 @@
       "fileId": "file:java-basic:core/src/main/java/com/acme/core/PoliteGreeter.java"
     },
     {
+      "src": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#Color",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java"
+    },
+    {
+      "src": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#Plain",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java"
+    },
+    {
+      "src": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java"
+    },
+    {
+      "src": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.PreciseShapes",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java"
+    },
+    {
+      "src": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.apply",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java"
+    },
+    {
+      "src": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.build",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java"
+    },
+    {
+      "src": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.identity",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java"
+    },
+    {
+      "src": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.outer",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java"
+    },
+    {
+      "src": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.twice",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java"
+    },
+    {
+      "src": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.widgets",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java"
+    },
+    {
+      "src": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#Tag",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java"
+    },
+    {
+      "src": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#Widget",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java"
+    },
+    {
+      "src": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#Widget.Widget",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java"
+    },
+    {
       "src": "file:java-basic:core/src/main/java/com/acme/core/Strings.java",
       "dst": "sym:java-basic:core/src/main/java/com/acme/core/Strings.java#Strings",
       "kind": "contains",
@@ -1041,6 +1374,54 @@
       "fileId": "file:java-basic:core/src/main/java/com/acme/core/PoliteGreeter.java"
     },
     {
+      "src": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.build",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.apply",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "core/src/main/java/com/acme/core/PreciseShapes.java:58"
+      ],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "level": 2
+    },
+    {
+      "src": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.build",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.identity",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "core/src/main/java/com/acme/core/PreciseShapes.java:60"
+      ],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "level": 2
+    },
+    {
+      "src": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.build",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#Widget.Widget",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "core/src/main/java/com/acme/core/PreciseShapes.java:54"
+      ],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "level": 2
+    },
+    {
+      "src": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.outer",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#PreciseShapes.twice",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "core/src/main/java/com/acme/core/PreciseShapes.java:68"
+      ],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "level": 2
+    },
+    {
       "src": "sym:java-basic:core/src/test/java/com/acme/core/StringsTest.java#StringsTest.shoutsInUpperCase",
       "dst": "sym:java-basic:core/src/main/java/com/acme/core/Strings.java#Strings.shout",
       "kind": "calls",
@@ -1132,6 +1513,15 @@
       "count": 1,
       "evidence": [],
       "fileId": "file:java-basic:core/src/main/java/com/acme/core/PoliteGreeter.java"
+    },
+    {
+      "src": "ws:java-basic:core",
+      "dst": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java"
     },
     {
       "src": "ws:java-basic:core",

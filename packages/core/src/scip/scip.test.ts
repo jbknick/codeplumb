@@ -351,3 +351,80 @@ describe("precise mode on the precise_shapes file of go, rust and python", () =>
     );
   });
 });
+
+describe("precise mode on the shapes files of java, c# and typescript", () => {
+  // Same convention as above: the exact scip edges as map.ts writes them today, `wrong today: <bug id>` on a wrong or
+  // missing edge.
+  it("java: writes these edges", async () => {
+    const f = "core/src/main/java/com/acme/core/PreciseShapes.java";
+    expect(await shapeEdges("java-basic", f)).toEqual(
+      [
+        `calls ${f}#PreciseShapes.build -> ${f}#PreciseShapes.apply`,
+        `calls ${f}#PreciseShapes.build -> ${f}#PreciseShapes.identity`,
+        // wrong today: b1 (missing) calls build -> Widget.<init> and build -> Plain.<init>: `new Widget(3)` and the
+        // implicit constructor of `new Plain()`; `<init>` never matches a symbol, so only the type is referenced.
+        // wrong today: b10 (missing) a reference to twice, passed as the method reference `PreciseShapes::twice`: no
+        // call, so no edge.
+        `calls ${f}#PreciseShapes.outer -> ${f}#PreciseShapes.twice`,
+        // The local class `Local` has no node of its own: its call of twice is attributed to outer, and `new Local()`
+        // makes no edge.
+        `references_type ${f}#PreciseShapes.build -> ${f}#Color`,
+        `references_type ${f}#PreciseShapes.build -> ${f}#Plain`,
+        `references_type ${f}#PreciseShapes.build -> ${f}#PreciseShapes`,
+        `references_type ${f}#PreciseShapes.build -> ${f}#Tag`,
+        `references_type ${f}#PreciseShapes.build -> ${f}#Widget`,
+        // wrong today: b2 `List<Widget>` in the return type of widgets reads `<Widget` as a JSX tag: `renders`, where
+        // `references_type widgets -> Widget` is right.
+        `renders ${f}#PreciseShapes.widgets -> ${f}#Widget`,
+      ].sort(),
+    );
+  });
+
+  // scip-dotnet 0.2.16 is not installed on the machine that made the other indexes, so there is no
+  // `fixtures/scip/csharp-basic.scip` and C# is unmeasured. The source is `fixtures/csharp-basic/src/Core/PreciseShapes.cs`;
+  // once the index exists, replace this with an `it` that calls `shapeEdges("csharp-basic", "src/Core/PreciseShapes.cs")`.
+  // Expected to show b1 (`.ctor` of the primary constructor and of `Gadget`), b2 (`List<Widget>`), b4 (a `.ctor` at the
+  // class name) and b10 (the method group `Twice`).
+  it.todo("csharp: writes these edges (unmeasured: no scip-dotnet index)");
+
+  it("typescript: writes these edges for shapes.ts", async () => {
+    const f = "src/shapes.ts";
+    expect(await shapeEdges("ts-precise", f)).toEqual(
+      [
+        `calls ${f}#build -> ${f}#Widget.constructor`,
+        `calls ${f}#build -> ${f}#apply`,
+        `calls ${f}#build -> ${f}#identity`,
+        // wrong today: b10 (missing) calls build -> double: `double` is passed by name to apply, which is no call.
+        // wrong today: b8 (missing) calls build -> double: in `double\n  (total)` the `(` is on the next line.
+        // The getter and the setter of `size` have no node of their own: reading and writing `w.size` make no edge.
+        `calls ${f}#load -> ${f}#Widget.constructor`,
+        `calls ${f}#outer -> ${f}#double`,
+        `references_type ${f}#build -> ${f}#Color`,
+        // wrong today: b2 `Promise<Widget>` in the return type of load reads `<Widget` as a JSX tag: `renders`, where
+        // `references_type load -> Widget` is right.
+        `renders ${f}#load -> ${f}#Widget`,
+      ].sort(),
+    );
+  });
+
+  it("typescript: writes these edges for view.tsx", async () => {
+    const f = "src/view.tsx";
+    const shapes = "src/shapes.ts";
+    expect(await shapeEdges("ts-precise", f)).toEqual(
+      [
+        `calls ${f}#Page -> ${shapes}#Widget.constructor`,
+        `calls ${f}#Page -> ${shapes}#load`,
+        `references_type ${f}#Panel -> ${shapes}#Widget`,
+        // wrong today: b2 `Promise<Widget>` in a `.tsx` file is a `renders` edge to Widget, where `references_type` is right.
+        `renders ${f}#Page -> ${shapes}#Widget`,
+        `renders ${f}#Page -> ${f}#Panel`,
+      ].sort(),
+    );
+  });
+
+  it("typescript: drops labels.ts as stale because of the quoted property name", async () => {
+    // wrong today: b3 the descriptor name of `"aria-label"` carries the quotes while the file text does not, so the
+    // whole document is ignored (stale: 1) and `references_type label -> Labels` is missing.
+    expect(await shapeEdges("ts-precise", "src/labels.ts")).toEqual([]);
+  });
+});
