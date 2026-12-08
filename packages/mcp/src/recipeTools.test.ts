@@ -34,6 +34,7 @@ describe("recipe tools", () => {
 
     const sub = await call(client, "codeplumb_recipe_submit", {
       work_id: workId,
+      claim_token: claim.json.claim_token,
       rules: [{ ...hono, id: "drafted-route" }],
     });
     expect(sub.json.rejected).toEqual([]);
@@ -57,9 +58,11 @@ describe("recipe tools", () => {
     // The same worker is handed the same item again until it submits.
     const again = await call(client, "codeplumb_recipe_claim", { worker_id: "reviewer-1", role: "reviewer" });
     expect(again.json.work_id).toBe(review.json.work_id);
+    expect(again.json.claim_token).not.toBe(review.json.claim_token);
 
     const done = await call(client, "codeplumb_recipe_review", {
       work_id: review.json.work_id,
+      claim_token: again.json.claim_token,
       verdicts: sites.map((s) => ({ site_id: s.site_id, verdict: "correct" })),
       unmatched: unmatched.map((s) => ({ site_id: s.site_id, verdict: "correctly_unmatched" })),
       decision: "approve",
@@ -79,21 +82,29 @@ describe("recipe tools", () => {
     const { client } = await setup();
     const claim = await call(client, "codeplumb_recipe_claim", { worker_id: "author-1", role: "author" });
     const workId = claim.json.work_id as string;
+    const tok = claim.json.claim_token as string;
     expect(
       (await call(client, "codeplumb_recipe_submit", { work_id: "nope", skip: "not_a_pattern" })).json.error,
     ).toBe("unknown_item");
-    expect((await call(client, "codeplumb_recipe_submit", { work_id: workId })).json.error).toBe("bad_input");
+    expect(
+      (await call(client, "codeplumb_recipe_submit", { work_id: workId, claim_token: tok })).json.error,
+    ).toBe("bad_input");
     expect(
       (
         await call(client, "codeplumb_recipe_review", {
           work_id: workId,
+          claim_token: tok,
           verdicts: [],
           decision: "approve",
           reason: "none",
         })
       ).json.error,
     ).toBe("not_review");
-    const skip = await call(client, "codeplumb_recipe_submit", { work_id: workId, skip: "cannot_express" });
+    const skip = await call(client, "codeplumb_recipe_submit", {
+      work_id: workId,
+      claim_token: tok,
+      skip: "cannot_express",
+    });
     expect(skip.json).toMatchObject({ status: "done", skipped: "cannot_express" });
   });
 
@@ -108,7 +119,11 @@ describe("recipe tools", () => {
     for (let i = 0; i < 8; i++) {
       const c = await call(client, "codeplumb_recipe_claim", { worker_id: "a1", role: "author" });
       expect(c.json.work_id).toBeDefined();
-      await call(client, "codeplumb_recipe_submit", { work_id: c.json.work_id, skip: "not_a_pattern" });
+      await call(client, "codeplumb_recipe_submit", {
+        work_id: c.json.work_id,
+        claim_token: c.json.claim_token,
+        skip: "not_a_pattern",
+      });
     }
     const stop = await call(client, "codeplumb_recipe_claim", { worker_id: "a1", role: "author" });
     expect(stop.json).toMatchObject({ items: 0, stop: "run_limit" });
@@ -123,5 +138,41 @@ describe("recipe tools", () => {
     const r = await call(conn.client, "codeplumb_recipe_claim", { worker_id: "a1", role: "author" });
     expect(r.json).toMatchObject({ items: 0 });
     expect(r.json.stop).toBe("not_indexed");
+  });
+
+  it("rejects a missing or wrong claim token, and an author cannot review its own rule through another claim", async () => {
+    const { client, hono } = await setup();
+    const claim = await call(client, "codeplumb_recipe_claim", { worker_id: "author-1", role: "author" });
+    expect(typeof claim.json.claim_token).toBe("string");
+    const workId = claim.json.work_id as string;
+    const skip = { skip: "not_a_pattern" };
+    expect((await call(client, "codeplumb_recipe_submit", { work_id: workId, ...skip })).json.error).toBe(
+      "not_claimed",
+    );
+    expect(
+      (await call(client, "codeplumb_recipe_submit", { work_id: workId, claim_token: "guess", ...skip })).json
+        .error,
+    ).toBe("not_claimed");
+    const sub = await call(client, "codeplumb_recipe_submit", {
+      work_id: workId,
+      claim_token: claim.json.claim_token,
+      rules: [{ ...hono, id: "drafted-route" }],
+    });
+    expect(sub.json.accepted).toEqual([{ rule_id: "drafted-route", state: "proposed" }]);
+
+    const review = await call(client, "codeplumb_recipe_claim", {
+      worker_id: "reviewer-1",
+      role: "reviewer",
+    });
+    const reviewId = review.json.work_id as string;
+    const approve = { work_id: reviewId, verdicts: [], decision: "approve", reason: "none" };
+    // The author guesses the review id (it is derivable) but holds no token for it.
+    expect((await call(client, "codeplumb_recipe_review", approve)).json).toEqual({ error: "not_claimed" });
+    expect(
+      (await call(client, "codeplumb_recipe_review", { ...approve, claim_token: claim.json.claim_token }))
+        .json,
+    ).toEqual({ error: "not_claimed" });
+    const status = await call(client, "codeplumb_recipe_status");
+    expect((status.json.rules as Json).proposed).toBe(1);
   });
 });
