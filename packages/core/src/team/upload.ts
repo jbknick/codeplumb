@@ -382,7 +382,7 @@ export function buildMainSnapshotChecked(
     symbols,
     edges,
     adapter_nodes: adapterNodes,
-    ...(opts.health === true ? { health: healthOfCheckout(store, paths.root) } : {}),
+    ...(opts.health === true ? { health: healthOfCheckout(store, paths.root, { shared: true }) } : {}),
   });
   return { snapshot, warnings };
 }

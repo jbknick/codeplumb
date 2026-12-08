@@ -1,5 +1,5 @@
 import { isExcludedPath, kindFamily } from "../dup/filters.js";
-import { effectiveGroups } from "../overlay/repo.js";
+import { defaultGroups } from "../overlay/defaults.js";
 import type { ReviewDiff } from "../review/diff.js";
 import type { Impact } from "../review/impact.js";
 import type { Store } from "../store/index.js";
@@ -15,7 +15,7 @@ import type { HealthDelta } from "./types.js";
  */
 export function headDuplicates(store: Store): Pick<HealthDeltaInput, "dupsHead" | "headExactHashes"> {
   const dupsHead = new Set<string>();
-  for (const members of duplicateGroups(store, knownFunctionIds(store))) {
+  for (const members of duplicateGroups(store, knownFunctionIds(store), { ignoreDismissals: true })) {
     for (const id of members) dupsHead.add(id);
   }
   const files = new Map(store.mainFiles().map((f) => [f.id, f]));
@@ -28,9 +28,9 @@ export function headDuplicates(store: Store): Pick<HealthDeltaInput, "dupsHead" 
   return { dupsHead, headExactHashes };
 }
 
-/** `groupOfFile` for the groups the index reads (user groups, then the default directories), by repo-relative path. */
+/** `groupOfFile` for the default groups only, by repo-relative path: the user's own groups are never uploaded. */
 export function groupResolver(store: Store): (path: string) => string | null {
-  const ordered = matchOrder(effectiveGroups(store));
+  const ordered = matchOrder(defaultGroups(store.effectiveFiles()));
   const byPath = new Map(store.effectiveFiles().map((f) => [f.path, f]));
   return (path) => {
     const file = byPath.get(path);

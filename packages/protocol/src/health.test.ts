@@ -80,6 +80,9 @@ describe("HealthScopeSchema and HealthSnapshotSchema", () => {
       "2026-01-01T00:00:00.000Z",
       "2026-01-01T00:00:00",
       "2026-01-01 00:00:00Z",
+      "2026-13-45T00:00:00Z",
+      "2026-02-30T10:00:00Z",
+      "2026-01-01T24:00:00Z",
     ]) {
       expect(HealthSnapshotSchema.safeParse({ ...health, committed_at }).success).toBe(false);
     }

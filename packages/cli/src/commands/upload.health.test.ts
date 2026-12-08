@@ -11,6 +11,7 @@ import {
   resetTeamProtocolCache,
   resolvePaths,
   type Store,
+  saveGroup,
 } from "@codeplumb/core";
 import {
   ChangeSetRecordSchema,
@@ -162,6 +163,26 @@ const recordsOf = (run: Run): Record<string, unknown>[] =>
   );
 const keysOf = (shape: { shape: Record<string, unknown> }): string[] => Object.keys(shape.shape);
 
+/** Saves a group of the user's own overlay that selects every file: it must never reach a server. */
+function savePrivateGroup(r: Repo): void {
+  const store = openStore(r.paths.dbPath, { overlayPath: r.paths.overlayPath, repo: r.repo });
+  try {
+    saveGroup(store, {
+      id: "private-secret-group",
+      name: "Private",
+      selectors: [{ type: "glob", glob: "**" }],
+      mayUse: null,
+    });
+  } finally {
+    store.close();
+  }
+}
+const wireText = (run: Run): string =>
+  run.calls.map((c) => c.body ?? "").join("\n") +
+  recordsOf(run)
+    .map((x) => JSON.stringify(x))
+    .join("\n");
+
 // ---- main: fixtures/pnpm-turbo
 
 describe("codeplumb upload carries the health snapshot of main", () => {
@@ -184,7 +205,7 @@ describe("codeplumb upload carries the health snapshot of main", () => {
     const run = await r.upload({});
     expect(run).toMatchObject({ code: 0, err: "" });
     const stored = r.fake.state.snapshots.get("fixture/pnpm-turbo");
-    const local = healthOfCheckout(r.store, r.fx.dir);
+    const local = healthOfCheckout(r.store, r.fx.dir, { shared: true });
     expect(stored?.health).toEqual(local);
     // the same scopes, in the same order, with the same keys: what `codeplumb health --json` prints
     expect(JSON.stringify(stored?.health)).toBe(JSON.stringify(local));
@@ -199,7 +220,7 @@ describe("codeplumb upload carries the health snapshot of main", () => {
       committed_at: string;
       counts: Record<string, number>;
     };
-    const local = healthOfCheckout(r.store, r.fx.dir);
+    const local = healthOfCheckout(r.store, r.fx.dir, { shared: true });
     expect(begin.committed_at).toBe(local.committed_at);
     expect(begin.counts.health_scopes).toBe(local.scopes.length);
     const records = recordsOf(run);
@@ -263,9 +284,20 @@ describe("codeplumb upload carries the health snapshot of main", () => {
     expect(Object.keys(JSON.parse(beginOf(blind)?.body ?? "{}"))).not.toContain("committed_at");
   });
 
+  it("never sends a group of the user's own overlay, on main or in a dry run", async () => {
+    savePrivateGroup(r);
+    const run = await r.upload({});
+    expect(run.code).toBe(0);
+    expect(wireText(run)).not.toContain("private-secret-group");
+    const dry = await r.upload({ dryRun: true });
+    expect(dry.out + dry.err).not.toContain("private-secret-group");
+    const summary = await r.upload({ dryRun: true, summary: true });
+    expect(summary.out + summary.err).not.toContain("private-secret-group");
+  });
+
   it("the dry run says the health on stderr and keeps stdout to what would be sent", async () => {
     const run = await r.upload({ dryRun: true });
-    const local = healthOfCheckout(r.store, r.fx.dir);
+    const local = healthOfCheckout(r.store, r.fx.dir, { shared: true });
     const count = (k: string) => local.scopes.filter((s) => s.kind === k).length;
     expect(run.code).toBe(0);
     expect(run.err).toBe(
@@ -470,6 +502,17 @@ describe("codeplumb upload carries the health delta of a pull request", () => {
     );
     expect(run.code).toBe(1);
     expect(run.err).toBe(`${RADIUS_CUT}team_rejected: ${message}\n`);
+  });
+
+  it("never sends a group of the user's own overlay in areas, for --pr or --dry-run", async () => {
+    savePrivateGroup(r);
+    const run = await r.upload(PR);
+    expect(run.code).toBe(0);
+    expect(wireText(run)).not.toContain("private-secret-group");
+    expect(r.fake.state.changeSets.get(PR_ID)?.health_delta?.areas).toEqual(["default:packages/core"]);
+    const dry = await r.upload({ ...PR, dryRun: true });
+    expect(dry.out + dry.err).not.toContain("private-secret-group");
+    expect(dry.out).toContain('"areas":["default:packages/core"]');
   });
 
   it("the dry run says the delta on stderr, with the six numbers and the area count", async () => {

@@ -229,9 +229,9 @@ describe("codeplumb upload: the main snapshot", () => {
       serialiseBody("main", {
         kind: "main",
         sha: headSha,
-        committed_at: healthOfCheckout(store, fx.dir).committed_at,
+        committed_at: healthOfCheckout(store, fx.dir, { shared: true }).committed_at,
         counts: {
-          health_scopes: healthOfCheckout(store, fx.dir).scopes.length,
+          health_scopes: healthOfCheckout(store, fx.dir, { shared: true }).scopes.length,
           workspaces: dumpGraph(store).workspaces.length,
           files: dumpGraph(store).files.length,
           symbols: dumpGraph(store).symbols.length,

@@ -60,11 +60,17 @@ function components(links: [string, string][]): Map<string, string[]> {
  * The duplicate groups of the index: the connected components, of two members or more, of the stored exact and near
  * `similar_to` links between `knownFns` (dismissed pairs left out). Each group lists its member ids.
  */
-export function duplicateGroups(store: Store, knownFns: ReadonlySet<string>): string[][] {
+export function duplicateGroups(
+  store: Store,
+  knownFns: ReadonlySet<string>,
+  opts: { ignoreDismissals?: boolean } = {},
+): string[][] {
   const dismissed = new Set(
-    (store.db.prepare("SELECT a, b FROM overlay.dismissals").all() as { a: string; b: string }[]).map(
-      (r) => `${r.a}\n${r.b}`,
-    ),
+    opts.ignoreDismissals === true
+      ? []
+      : (store.db.prepare("SELECT a, b FROM overlay.dismissals").all() as { a: string; b: string }[]).map(
+          (r) => `${r.a}\n${r.b}`,
+        ),
   );
   const links: [string, string][] = [];
   for (const e of store.effectiveEdges({ kind: ["similar_to"] })) {
@@ -99,7 +105,7 @@ export function knownFunctionIds(store: Store): Set<string> {
 export function computeHealth(
   store: Store,
   groups: Group[],
-  opts: { repo: string; sha: string; committedAt: string },
+  opts: { repo: string; sha: string; committedAt: string; ignoreDismissals?: boolean },
 ): HealthSnapshot {
   const files = new Map(store.effectiveFiles().map((f) => [f.id, f]));
   const repoWorkspaces = new Set(
@@ -190,7 +196,9 @@ export function computeHealth(
 
   // Duplication: connected components of the stored exact and near links between known functions (any repo of the
   // index), so a copy in another repo still makes a group; each scope then counts only its own members.
-  for (const members of duplicateGroups(store, knownFns)) {
+  for (const members of duplicateGroups(store, knownFns, {
+    ignoreDismissals: opts.ignoreDismissals === true,
+  })) {
     const inScope = new Map<Acc, number>();
     const bump = (acc: Acc | undefined): void => {
       if (acc) inScope.set(acc, (inScope.get(acc) ?? 0) + 1);

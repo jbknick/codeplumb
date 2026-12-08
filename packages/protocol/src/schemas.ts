@@ -96,7 +96,13 @@ export const HealthMetricsSchema = z.strictObject({
 });
 
 /** What `committed_at` looks like: UTC to the second, `YYYY-MM-DDTHH:MM:SSZ`, no offset and no fraction. */
-export const CommittedAtSchema = z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+export const CommittedAtSchema = z
+  .string()
+  .regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/)
+  .refine((s) => {
+    const t = new Date(s);
+    return !Number.isNaN(t.getTime()) && `${t.toISOString().slice(0, 19)}Z` === s;
+  }, "committed_at must be a real UTC time");
 
 /** One scope of a health snapshot: the repo, one of its workspaces or one group. */
 export const HealthScopeSchema = z.strictObject({
