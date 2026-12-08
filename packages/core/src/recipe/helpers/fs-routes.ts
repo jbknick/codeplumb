@@ -226,6 +226,8 @@ export interface RouteFact {
   options: OptionRead;
   /** The `data.adapter` label of the rule, if it has one. */
   adapter?: string;
+  /** The id of the rule that made the fact. */
+  rule?: string;
 }
 
 /** The component symbol a route names: a symbol of the route file, or an imported one followed through the resolver. */

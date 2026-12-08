@@ -1,11 +1,12 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Adapter } from "../adapters/framework.js";
 import { recipeAdapter } from "../adapters/recipe.js";
 import { indexRepo } from "../indexer.js";
 import type { CodePlumbPaths } from "../paths/index.js";
-import { openStore } from "../store/index.js";
-import { parseRecipe } from "./load.js";
+import { openStore, type Store } from "../store/index.js";
+import { type LoadedRecipe, parseRecipe } from "./load.js";
 
 /** What the check can list: the kinds of node a recipe makes, and the reads and writes between code and tables. */
 export const RECIPE_NODE_KINDS = ["route", "endpoint", "middleware", "table", "read", "write"] as const;
@@ -51,6 +52,30 @@ const byPlace = (a: RecipeNodeEntry, b: RecipeNodeEntry): number =>
       : (a.line ?? 0) - (b.line ?? 0) || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0);
 
 /**
+ * Runs `fn` over a store in memory that holds what an index run makes from `loaded` over the working tree (the recipe
+ * adapter only; the parse cache goes to a temporary directory that is removed after). Nothing is written to the repo.
+ */
+export async function withRecipeStore<T>(
+  paths: CodePlumbPaths,
+  loaded: LoadedRecipe,
+  fn: (store: Store) => T,
+  adapter: Adapter<never> = recipeAdapter as Adapter<never>,
+): Promise<T> {
+  const tmp = mkdtempSync(join(tmpdir(), "codeplumb-recipe-check-"));
+  const store = openStore(":memory:");
+  try {
+    await indexRepo(
+      { ...paths, dataDir: tmp },
+      { layer: "working", adapters: [adapter as Adapter<unknown>], recipe: loaded, store },
+    );
+    return fn(store);
+  } finally {
+    store.close();
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/**
  * The nodes a recipe text produces in this repository, from the index itself: the recipe adapter runs over the
  * working tree through `indexRepo` into a store in memory, with the recipe given here in place of the one on disk, so
  * what is listed is what an index run with this recipe stores (spec section 10). Nothing is written to the repo or to
@@ -66,14 +91,8 @@ export async function listRecipeNodes(
   const loaded = parseRecipe(text);
   if (!loaded.recipe) return { totals, entries: [], limit };
 
-  const tmp = mkdtempSync(join(tmpdir(), "codeplumb-recipe-check-"));
-  const store = openStore(":memory:");
   const all: RecipeNodeEntry[] = [];
-  try {
-    await indexRepo(
-      { ...paths, dataDir: tmp },
-      { layer: "working", adapters: [recipeAdapter], recipe: loaded, store },
-    );
+  await withRecipeStore(paths, loaded, (store) => {
     const pathOf = new Map(store.effectiveFiles().map((f) => [f.id, f.path]));
     const nodes = store.effectiveAdapterNodes();
     const labelOf = new Map(nodes.map((n) => [n.id, n.label]));
@@ -104,10 +123,7 @@ export async function listRecipeNodes(
         });
       }
     }
-  } finally {
-    store.close();
-    rmSync(tmp, { recursive: true, force: true });
-  }
+  });
 
   all.sort((a, b) => byPlace(a, b));
   const entries: RecipeNodeEntry[] = [];

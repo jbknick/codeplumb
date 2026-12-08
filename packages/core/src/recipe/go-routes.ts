@@ -52,6 +52,7 @@ interface Site {
   key: string;
   base?: PathExpr;
   adapter?: string;
+  rule: string;
 }
 
 interface ScopeUse {
@@ -371,12 +372,18 @@ class GoRoutes {
             : undefined;
         const site: Site = {
           key: symKey(facts.file.path, `@${m.node.range().start.index}`),
+          rule: m.rule.id,
           ...(base ? { base } : prev?.base ? { base: prev.base } : {}),
           ...(emit.data?.adapter ? { adapter: emit.data.adapter } : {}),
         };
         this.sites.set(key, site);
         if (emit.kind === "router" && !this.apps.has(site.key)) {
-          this.apps.set(site.key, { key: site.key, base: site.base ? [site.base] : [], file: facts.file });
+          this.apps.set(site.key, {
+            key: site.key,
+            base: site.base ? [site.base] : [],
+            file: facts.file,
+            rule: site.rule,
+          });
         }
       }
     }
@@ -450,6 +457,7 @@ class GoRoutes {
               pieces: [...p.bases, ...(prefix ? [prefix] : [])],
               line,
               file,
+              rule: m.rule.id,
             });
           }
         } else if (emit.kind === "endpoint") {
@@ -484,6 +492,7 @@ class GoRoutes {
             middleware: handlers.slice(0, -1).map((x) => this.handlerInfo(file, x).handler),
             line,
             file,
+            rule: m.rule.id,
             ...(emit.data?.adapter ? { adapter: emit.data.adapter } : {}),
           });
         } else if (emit.kind === "middleware") {
@@ -505,6 +514,7 @@ class GoRoutes {
               label: this.handlerInfo(file, hn).handler,
               line,
               file,
+              rule: m.rule.id,
               ...(emit.data?.adapter ? { adapter: emit.data.adapter } : {}),
             });
           }

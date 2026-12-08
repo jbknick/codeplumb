@@ -23,6 +23,8 @@ export interface AppDecl {
   file: AdapterFileContext;
   /** A function parameter used as a router: it counts only when something mounts it or passes a router into it. */
   scope?: boolean;
+  /** The id of the rule that declared the router. */
+  rule?: string;
 }
 
 interface Site {
@@ -35,6 +37,8 @@ interface Site {
   file: AdapterFileContext;
   /** The label written into `data.adapter`. */
   adapter?: string;
+  /** The id of the rule whose match made this site. */
+  rule?: string;
 }
 
 export interface Registration extends Site {
@@ -85,6 +89,10 @@ export interface MountGraphInput {
   read: (pieces: readonly PathExpr[]) => { values: string[]; reason?: string };
 }
 
+const ruleList = (xs: readonly (string | undefined)[]): string[] => [
+  ...new Set(xs.filter((x): x is string => x !== undefined)),
+];
+
 export function composeMountGraph(input: MountGraphInput): { nodes: AdapterNode[]; edges: EdgeRecord[] } {
   const { repo, apps, read } = input;
   const parents = new Map<string, Mount[]>();
@@ -100,6 +108,8 @@ export function composeMountGraph(input: MountGraphInput): { nodes: AdapterNode[
     prefix: string[];
     chain: string[];
     reason?: string;
+    /** The rules on the way: the router's declaration and every mount. */
+    rules: string[];
   }
   const memo = new Map<string, Reach[]>();
   const reach = (key: string, stack: string[]): Reach[] => {
@@ -107,7 +117,10 @@ export function composeMountGraph(input: MountGraphInput): { nodes: AdapterNode[
     if (hit) return hit;
     const ups = (parents.get(key) ?? []).filter((m) => apps.has(m.app) && !stack.includes(m.app));
     let out: Reach[];
-    if (ups.length === 0) out = apps.get(key)?.scope ? [] : [{ root: key, prefix: [], chain: [key] }];
+    if (ups.length === 0)
+      out = apps.get(key)?.scope
+        ? []
+        : [{ root: key, prefix: [], chain: [key], rules: ruleList([apps.get(key)?.rule]) }];
     else {
       out = [];
       for (const m of ups) {
@@ -118,6 +131,7 @@ export function composeMountGraph(input: MountGraphInput): { nodes: AdapterNode[
             root: r.root,
             prefix: [...r.prefix, ...o.values],
             chain: [...r.chain, key],
+            rules: ruleList([...r.rules, m.rule, apps.get(key)?.rule]),
             ...(reason ? { reason } : {}),
           });
         }
@@ -164,6 +178,7 @@ export function composeMountGraph(input: MountGraphInput): { nodes: AdapterNode[
           ws,
           label: `${method} ${full}`,
           fileId: file.fileId,
+          rules: ruleList([r.rule, ...rc.rules]),
           data: {
             ...(r.adapter ? { adapter: r.adapter } : {}),
             method,
@@ -188,6 +203,7 @@ export function composeMountGraph(input: MountGraphInput): { nodes: AdapterNode[
             count: 1,
             evidence: [`${file.path}:${r.line}`],
             fileId: file.fileId,
+            rules: ruleList([r.rule, ...rc.rules]),
           });
         }
       }
@@ -209,6 +225,7 @@ export function composeMountGraph(input: MountGraphInput): { nodes: AdapterNode[
         ws,
         label: `${m.label} ${pattern}`,
         fileId: file.fileId,
+        rules: ruleList([m.rule, ...rc.rules]),
         data: {
           ...(m.adapter ? { adapter: m.adapter } : {}),
           path: pattern,
@@ -232,6 +249,7 @@ export function composeMountGraph(input: MountGraphInput): { nodes: AdapterNode[
           count: 1,
           evidence: [`${file.path}:${m.line}`],
           fileId: file.fileId,
+          rules: ruleList([m.rule, ...rc.rules]),
         });
       }
     }

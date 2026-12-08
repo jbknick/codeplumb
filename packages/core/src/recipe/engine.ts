@@ -209,6 +209,7 @@ interface RouterSite {
   base?: PathExpr;
   node: SgNode;
   adapter?: string;
+  rule: string;
 }
 
 interface Analysis {
@@ -342,6 +343,7 @@ function analysis(env: Env, model: FileFacts): Analysis {
     an.sites.set(rk(m.node), {
       key,
       node: m.node,
+      rule: m.rule.id,
       ...(base ? { base } : prev?.base ? { base: prev.base } : {}),
       ...(emit.data?.adapter ? { adapter: emit.data.adapter } : {}),
     });
@@ -492,9 +494,9 @@ export function applyRecipe(args: {
   const declared = new Set<string>();
   for (const model of ordered) {
     const an = analysis(env, model);
-    const mine = new Map<string, { base: [number, PathExpr][] }>();
+    const mine = new Map<string, { base: [number, PathExpr][]; rule: string }>();
     for (const s of an.sites.values()) {
-      const e = mine.get(s.key) ?? { base: [] };
+      const e = mine.get(s.key) ?? { base: [], rule: s.rule };
       if (s.base) e.base.push([s.node.range().end.index, s.base]);
       mine.set(s.key, e);
     }
@@ -505,6 +507,7 @@ export function applyRecipe(args: {
         key,
         base: e.base.sort((a, b) => a[0] - b[0]).map((b) => b[1]),
         file: model.file,
+        rule: e.rule,
       });
     }
   }
@@ -571,6 +574,7 @@ export function applyRecipe(args: {
             pieces: [...p.bases, ...(prefix ? [prefix] : [])],
             line,
             file: model.file,
+            rule: m.rule.id,
           });
         }
       } else if (emit.kind === "endpoint") {
@@ -612,6 +616,7 @@ export function applyRecipe(args: {
             middleware: mws,
             line,
             file: model.file,
+            rule: m.rule.id,
             ...(emit.data?.adapter ? { adapter: emit.data.adapter } : {}),
           });
         }
@@ -634,6 +639,7 @@ export function applyRecipe(args: {
             label: handlerLabel(parseExpr(hn.text())),
             line,
             file: model.file,
+            rule: m.rule.id,
             ...(emit.data?.adapter ? { adapter: emit.data.adapter } : {}),
           });
         }
@@ -645,6 +651,7 @@ export function applyRecipe(args: {
         const fact: RouteFact = {
           file: model.file,
           ...(idArg !== undefined ? { idArg } : {}),
+          rule: m.rule.id,
           root: emit.root === true,
           options: readOptions(optNode ? parseExpr(optNode.text()) : null),
           ...(emit.data?.adapter ? { adapter: emit.data.adapter } : {}),
@@ -694,7 +701,11 @@ export function applyRecipe(args: {
       parsed: args.parsed,
       resolver: args.resolver,
     });
-    nodes.push(...r.nodes);
+    const ruleOfFile = new Map(routeFacts.map((f) => [f.file.fileId, f.rule]));
+    for (const n of r.nodes) {
+      const rule = ruleOfFile.get(n.fileId);
+      nodes.push(rule ? { ...n, rules: [rule] } : n);
+    }
     edges.push(...r.edges);
   }
   for (const { fact, routeId } of genericRoutes) {
@@ -702,6 +713,7 @@ export function applyRecipe(args: {
     nodes.push({
       id: makeRouteId(args.repo, wsn, routeId),
       kind: "route",
+      ...(fact.rule ? { rules: [fact.rule] } : {}),
       ws: fact.file.ws.id,
       label: routeId,
       fileId: fact.file.fileId,

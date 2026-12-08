@@ -144,6 +144,8 @@ interface TableNode {
   reason?: string;
   file: AdapterFileContext;
   data: Record<string, unknown>;
+  /** The rules that declared or used the table. */
+  rules: Set<string>;
 }
 
 interface Hit {
@@ -160,6 +162,7 @@ interface Access {
   at?: string;
   table: TableNode;
   conf: "high" | "low";
+  rule?: string | undefined;
 }
 
 export interface DataAccessArgs {
@@ -213,6 +216,8 @@ class DataAccess {
   private readonly skipped = new Set<string>();
   private readonly naming: ModelNaming | undefined;
   private readonly passthrough: ReadonlySet<string>;
+  /** The rule whose match is being handled: what it makes carries its id. */
+  private cur: string | undefined;
 
   constructor(
     private readonly a: DataAccessArgs,
@@ -264,10 +269,12 @@ class DataAccess {
         runtime: false,
         file,
         data,
+        rules: new Set(),
       };
       this.nodes.push(t);
       if (!this.byName.has(key)) this.byName.set(key, t);
     }
+    if (this.cur) t.rules.add(this.cur);
     if (opts.sym) this.bySym.set(opts.sym, t);
     if (opts.exportName) push(this.byExport, opts.exportName, t);
     for (const m of [opts.model, opts.exportName]) if (m) push(this.byModel, normalizeModel(m), t);
@@ -277,7 +284,10 @@ class DataAccess {
   private runtimeTable(expr: string, reason: string, file: AdapterFileContext, line: number): TableNode {
     const name = `{${expr}}`;
     const hit = this.byName.get(name.toLowerCase());
-    if (hit) return hit;
+    if (hit) {
+      if (this.cur) hit.rules.add(this.cur);
+      return hit;
+    }
     const t: TableNode = {
       id: this.alloc.take(tableId(this.a.repo, name)),
       name,
@@ -285,6 +295,7 @@ class DataAccess {
       reason,
       file,
       data: { name, reason, file: file.path, line },
+      rules: new Set(this.cur ? [this.cur] : []),
     };
     this.nodes.push(t);
     this.byName.set(name.toLowerCase(), t);
@@ -304,7 +315,9 @@ class DataAccess {
         );
       for (const m of ms) {
         if (m.rule.emit.kind !== "table") continue;
+        this.cur = m.rule.id;
         this.tableFromMatch(file, m, m.rule.emit);
+        this.cur = undefined;
       }
     }
   }
@@ -383,7 +396,9 @@ class DataAccess {
 
   private tablesFromText(): void {
     for (const { rule, anchor, path, match } of this.textMatches("table")) {
+      this.cur = rule.id;
       this.tableFromText(anchor, rule, path, match);
+      this.cur = undefined;
     }
   }
 
@@ -396,6 +411,7 @@ class DataAccess {
   private queriesFromText(): void {
     for (const { rule, path, match } of this.textMatches("query")) {
       if (rule.emit.kind !== "query") continue;
+      this.cur = rule.id;
       const fn = groupValue(rule.emit.fn, match);
       const sql = groupValue(rule.emit.sql, match);
       if (!fn || !sql) continue;
@@ -419,10 +435,12 @@ class DataAccess {
             at: path,
             table,
             conf: "high",
+            rule: rule.id,
           });
         }
       }
     }
+    this.cur = undefined;
   }
 
   /** The functions and methods of the workspace's Go files that are called `name` (a method without its type). */
@@ -697,7 +715,11 @@ class DataAccess {
             x.node.range().start.index - y.node.range().start.index ||
             (order.get(x.rule.id) ?? 0) - (order.get(y.rule.id) ?? 0),
         );
-      for (const m of ms) this.accessFromMatch(file, m);
+      for (const m of ms) {
+        this.cur = m.rule.id;
+        this.accessFromMatch(file, m);
+        this.cur = undefined;
+      }
     }
   }
 
@@ -748,6 +770,7 @@ class DataAccess {
         line,
         table: h.table,
         conf: h.conf,
+        rule: this.cur,
       });
   }
 
@@ -872,7 +895,12 @@ class DataAccess {
             x.node.range().start.index - y.node.range().start.index ||
             (order.get(x.rule.id) ?? 0) - (order.get(y.rule.id) ?? 0),
         );
-      for (const m of ms) if (m.rule.emit.kind === "table") this.tableFromGoMatch(file, m, m.rule.emit);
+      for (const m of ms) {
+        if (m.rule.emit.kind !== "table") continue;
+        this.cur = m.rule.id;
+        this.tableFromGoMatch(file, m, m.rule.emit);
+        this.cur = undefined;
+      }
     }
   }
 
@@ -925,7 +953,11 @@ class DataAccess {
             x.node.range().start.index - y.node.range().start.index ||
             (order.get(x.rule.id) ?? 0) - (order.get(y.rule.id) ?? 0),
         );
-      for (const m of ms) this.accessFromGoMatch(file, m);
+      for (const m of ms) {
+        this.cur = m.rule.id;
+        this.accessFromGoMatch(file, m);
+        this.cur = undefined;
+      }
     }
   }
 
@@ -958,6 +990,7 @@ class DataAccess {
         line,
         table: h.table,
         conf: h.conf,
+        rule: this.cur,
       });
   }
 
@@ -1150,6 +1183,7 @@ class DataAccess {
         label: t.name,
         fileId: t.file.fileId,
         data: t.data,
+        ...(t.rules.size > 0 ? { rules: [...t.rules].sort() } : {}),
       }))
       .sort((x, y) => cmp(x.id, y.id));
   }
@@ -1169,10 +1203,12 @@ class DataAccess {
           evidence: [],
           fileId: u.file.fileId,
           lines: new Map(),
+          rules: [],
         };
         acc.set(k, e);
       }
       if (u.conf === "high") e.confidence = "high";
+      if (u.rule && !e.rules?.includes(u.rule)) e.rules = [...(e.rules ?? []), u.rule].sort();
       const path = u.at ?? u.file.path;
       e.lines.set(`${path}:${u.line}`, { path, line: u.line });
       // The text file whose statement it is: the one whose path sorts first.
