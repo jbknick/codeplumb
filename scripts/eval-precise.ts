@@ -908,6 +908,18 @@ const environment = (): Environment => ({
   date: new Date().toLocaleDateString("sv"),
 });
 
+/** Adds the "Human audit" section to a report, or replaces the one it has; the rest of the report stays as it is. */
+export function withAuditSection(report: string, section: string): string {
+  const lines = report.split("\n");
+  const start = lines.findIndex((l) => /^## Human audit\s*$/.test(l));
+  if (start < 0) return `${report.trimEnd()}${report.trim() ? "\n\n" : ""}${section.trimEnd()}\n`;
+  let end = lines.findIndex((l, i) => i > start && /^## /.test(l));
+  if (end < 0) end = lines.length;
+  const before = lines.slice(0, start).join("\n").trimEnd();
+  const after = lines.slice(end).join("\n").trim();
+  return `${before}${before ? "\n\n" : ""}${section.trimEnd()}\n${after ? `\n${after}\n` : ""}`;
+}
+
 async function main(): Promise<number> {
   try {
     const args = parseArgs(process.argv.slice(2));
@@ -915,8 +927,11 @@ async function main(): Promise<number> {
       ? formatAuditResult(parseAuditResult(readFileSync(resolve(args.auditResult), "utf8")))
       : "";
     if (args.auditResult && args.combine.length === 0) {
-      if (args.report) writeFileSync(resolve(args.report), auditSection);
-      else process.stdout.write(auditSection);
+      if (args.report) {
+        const file = resolve(args.report);
+        const existing = existsSync(file) ? readFileSync(file, "utf8") : "";
+        writeFileSync(file, withAuditSection(existing, auditSection));
+      } else process.stdout.write(auditSection);
       return 0;
     }
     if (args.audit > 0 && !args.report) throw new InputError("--audit needs --report");
