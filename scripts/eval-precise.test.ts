@@ -6,9 +6,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { readScip, type ScipDocument } from "../packages/core/src/scip/index.js";
 import { reposSchema } from "./eval-lib.js";
-import type { Dump } from "./eval-packs-score.js";
+import { type Dump, frac } from "./eval-packs-score.js";
 import {
   coverageOf,
+  type EdgeScores,
   formatReport,
   langVerdict,
   parsePrecise,
@@ -258,10 +259,78 @@ describe("verdicts", () => {
   });
   const repo = (name: string, runs: RunResult[]): RepoResult => ({ name, lang: "go", sha: "x", runs });
 
-  it("meets the bar at 97% with no stale document, on the worst run", () => {
-    expect(langVerdict("go", [repo("a", [run(cov(100, 97))])]).met).toBe(true);
-    expect(langVerdict("go", [repo("a", [run(cov(100, 97)), run(cov(100, 96))])]).met).toBe(false);
-    expect(langVerdict("go", [repo("a", [run(cov(100, 100), 1)])]).met).toBe(false);
+  const edges = (recall = 100, precision = 100, file = 100): EdgeScores => ({
+    edgeRecall: frac(recall, 100),
+    edgePrecision: frac(precision, 100),
+    symbolRecall: frac(100, 100),
+    fileCoverage: frac(file, 100),
+  });
+  const good = (e: EdgeScores | undefined, stale = 0): RunResult => ({
+    ...run(cov(100, 100), stale),
+    ...(e ? { edges: e } : {}),
+  });
+
+  it("meets the legacy bar at 97% with no stale document, on the worst run", () => {
+    expect(langVerdict("go", [repo("a", [run(cov(100, 97))])]).legacyMet).toBe(true);
+    expect(langVerdict("go", [repo("a", [run(cov(100, 97)), run(cov(100, 96))])]).legacyMet).toBe(false);
+    expect(langVerdict("go", [repo("a", [run(cov(100, 100), 1)])]).legacyMet).toBe(false);
+  });
+
+  it("meets the new bar, and prints the legacy verdict beside it", () => {
+    const v = langVerdict("go", [repo("a", [good(edges(97, 97, 95))])]);
+    expect(v.met).toBe(true);
+    expect(v.line).toContain("go: MET (recall 97.00% (a), bar 97%; precision 97.00% (a), bar 97%;");
+    expect(v.line).toContain("file coverage 95.00% (a), bar 95%; stale 0, bar 0)");
+    expect(v.line).toContain("| legacy coverage 100.00%, bar 97%: MET");
+  });
+
+  it("misses on each of the four criteria", () => {
+    const missed = (e: EdgeScores, stale = 0, extra: RunResult[] = []) =>
+      langVerdict("go", [repo("a", [good(e, stale), ...extra])]);
+    for (const [label, v] of [
+      ["recall", missed(edges(96, 100, 100))],
+      ["precision", missed(edges(100, 96, 100))],
+      ["file coverage", missed(edges(100, 100, 94))],
+      ["stale", missed(edges(), 1)],
+    ] as const) {
+      expect(v.met, label).toBe(false);
+      expect(v.line, label).toContain("go: MISSED (");
+    }
+    expect(missed(edges(96, 100, 100)).line).toContain("recall 96.00% (a)");
+    // the worst run decides
+    expect(missed(edges(), 0, [good(edges(90))]).met).toBe(false);
+  });
+
+  it("names the worst repo of each score", () => {
+    const v = langVerdict("go", [
+      repo("a", [good(edges(99, 98, 100))]),
+      repo("b", [good(edges(91, 99, 96))]),
+    ]);
+    expect(v.line).toContain("recall 91.00% (b)");
+    expect(v.line).toContain("precision 98.00% (a)");
+    expect(v.line).toContain("file coverage 96.00% (b)");
+  });
+
+  it("scores a repo whose indexer failed as not met", () => {
+    const v = langVerdict("go", [repo("a", [good(edges())]), repo("b", [run(null)])]);
+    expect(v.met).toBe(false);
+    expect(v.line).toContain("b not run");
+  });
+
+  it("reads old result files without the new fields as n/a, not met", () => {
+    const old = langVerdict("go", [repo("a", [run(cov(100, 100))])]);
+    expect(old.met).toBe(false);
+    expect(old.legacyMet).toBe(true);
+    expect(old.line).toContain(
+      "go: NOT MEASURED (recall n/a, bar 97%; precision n/a, bar 97%; file coverage n/a, bar 95%;",
+    );
+    expect(old.line).toContain("| legacy coverage 100.00%, bar 97%: MET");
+    const text = formatReport(
+      [repo("a", [run(cov(100, 100))])],
+      { machine: "m", node: "n", tools: {}, date: "d" },
+      1,
+    );
+    expect(text).toContain("edge recall n/a; edge precision n/a");
   });
 
   it("is not met when a repo of the language did not run, and says so", () => {

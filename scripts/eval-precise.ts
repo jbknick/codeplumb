@@ -57,12 +57,16 @@ import {
 } from "../packages/core/src/scip/index.js";
 import { InputError, type Repo, readRepos, repoRoot, targetDir } from "./eval-lib.js";
 import { atLeast, type Dump, type Frac, frac, pct, show } from "./eval-packs-score.js";
+import { type EdgeScore, scoreEdges } from "./eval-precise-score.js";
 
 export const preciseReposPath = join(repoRoot, "evals/precise/repos.json");
 
 /** The bar of a language (proposed on the issue; the maintainer confirms it). */
 export const BAR_COVERAGE_PERCENT = 97;
 export const BAR_STALE = 0;
+export const BAR_RECALL_PERCENT = 97;
+export const BAR_PRECISION_PERCENT = 97;
+export const BAR_FILE_COVERAGE_PERCENT = 95;
 
 const SYMBOL_ROLE_DEFINITION = 0x1;
 const SYMBOL_ROLE_IMPORT = 0x2;
@@ -326,6 +330,16 @@ export interface RunResult {
   /** Dangling symlinks deleted from the copy before `init` (`--drop-dangling-symlinks`). */
   droppedSymlinks?: number;
   coverage: Coverage | null;
+  /** The edge scores of the run; absent in result files made before the edge scorer was wired in. */
+  edges?: EdgeScores | null;
+}
+/** The four scores of the new bar, each a fraction. */
+export interface EdgeScores {
+  edgeRecall: Frac;
+  edgePrecision: Frac;
+  symbolRecall: Frac;
+  /** Files of the language with a document that is not stale, over the files of the language in the graph. */
+  fileCoverage: Frac;
 }
 export interface RepoResult {
   name: string;
@@ -478,6 +492,17 @@ function dropDanglingSymlinks(dir: string): number {
   return n;
 }
 
+/** The four scores of a run: the scorer's, and the files of the language that have a document that is not stale. */
+export function edgeScoresOf(score: EdgeScore, coverage: Coverage, stale: number): EdgeScores {
+  const withDocument = Math.max(0, coverage.filesOfLang - coverage.filesWithoutDocument - stale);
+  return {
+    edgeRecall: score.recall,
+    edgePrecision: score.precision,
+    symbolRecall: score.symbolRecall,
+    fileCoverage: frac(withDocument, coverage.filesOfLang),
+  };
+}
+
 async function runOnce(
   r: Repo,
   lang: IndexerLang,
@@ -531,7 +556,7 @@ async function runOnce(
       droppedSymlinks,
     };
     const scipFile = findScipFiles(data).find((f) => f.endsWith(`/${lang}.scip`));
-    if (!scipFile) return { ...base, coverage: null };
+    if (!scipFile) return { ...base, coverage: null, edges: null };
     const out = join(data, "dump.json");
     const fd = openSync(out, "w");
     try {
@@ -559,7 +584,9 @@ async function runOnce(
         }
       },
     };
-    return { ...base, coverage: await scoreCoverage(graph, documentsOf(scipFile), lang, sources) };
+    const coverage = await scoreCoverage(graph, documentsOf(scipFile), lang, sources);
+    const score = await scoreEdges(graph, documentsOf(scipFile), lang, (path) => sources.read(path)?.text);
+    return { ...base, coverage, edges: edgeScoresOf(score, coverage, base.scip?.stale ?? 0) };
   } finally {
     rmSync(data, { recursive: true, force: true });
     rmSync(copy, { recursive: true, force: true });
@@ -572,10 +599,25 @@ async function runOnce(
 export interface RepoVerdict {
   name: string;
   ran: boolean;
+  /** The legacy number: all references, whatever the scope. */
   worstCoverage: Frac | null;
   worstStale: number;
+  /** The worst run of each score of the new bar; null when no run has it (a result file of before the scorer). */
+  worstRecall: Frac | null;
+  worstPrecision: Frac | null;
+  worstFileCoverage: Frac | null;
+  /** The new bar. */
   met: boolean;
+  /** The legacy bar: legacy coverage and no stale document. */
+  legacyMet: boolean;
   reason: string;
+}
+
+/** The smallest fraction of the list, null for none. */
+function worstOf(list: Frac[]): Frac | null {
+  let worst: Frac | null = null;
+  for (const f of list) if (!worst || f.n * worst.d < worst.n * f.d) worst = f;
+  return worst;
 }
 
 export function repoVerdict(r: RepoResult): RepoVerdict {
@@ -587,26 +629,63 @@ export function repoVerdict(r: RepoResult): RepoVerdict {
       ran: false,
       worstCoverage: null,
       worstStale: 0,
+      worstRecall: null,
+      worstPrecision: null,
+      worstFileCoverage: null,
       met: false,
+      legacyMet: false,
       reason: `no index: the ${r.lang} indexer ${first?.indexerStatus ?? "did not run"}`,
     };
   }
-  let worst: Frac | null = null;
-  let worstStale = 0;
-  for (const x of scored) {
-    const c = coverageOf(x.coverage as Coverage);
-    if (!worst || c.n * worst.d < worst.n * c.d) worst = c;
-    worstStale = Math.max(worstStale, x.scip?.stale ?? 0);
-  }
-  const met = worst !== null && atLeast(worst, BAR_COVERAGE_PERCENT) && worstStale <= BAR_STALE;
-  return { name: r.name, ran: true, worstCoverage: worst, worstStale, met, reason: "" };
+  const worst = worstOf(scored.map((x) => coverageOf(x.coverage as Coverage)));
+  const worstStale = Math.max(0, ...scored.map((x) => x.scip?.stale ?? 0));
+  const legacyMet = worst !== null && atLeast(worst, BAR_COVERAGE_PERCENT) && worstStale <= BAR_STALE;
+  // A score that one run lacks is unmeasured for the repo.
+  const withEdges = scored.every((x) => x.edges);
+  const of = (pick: (e: EdgeScores) => Frac) =>
+    withEdges ? worstOf(scored.map((x) => pick(x.edges as EdgeScores))) : null;
+  const worstRecall = of((e) => e.edgeRecall);
+  const worstPrecision = of((e) => e.edgePrecision);
+  const worstFileCoverage = of((e) => e.fileCoverage);
+  const met =
+    worstRecall !== null &&
+    worstPrecision !== null &&
+    worstFileCoverage !== null &&
+    atLeast(worstRecall, BAR_RECALL_PERCENT) &&
+    atLeast(worstPrecision, BAR_PRECISION_PERCENT) &&
+    atLeast(worstFileCoverage, BAR_FILE_COVERAGE_PERCENT) &&
+    worstStale <= BAR_STALE;
+  return {
+    name: r.name,
+    ran: true,
+    worstCoverage: worst,
+    worstStale,
+    worstRecall,
+    worstPrecision,
+    worstFileCoverage,
+    met,
+    legacyMet,
+    reason: "",
+  };
 }
 
 export interface LangVerdict {
   lang: IndexerLang;
   line: string;
+  /** The new bar. */
   met: boolean;
+  legacyMet: boolean;
   ran: boolean;
+}
+
+/** The repo of the list with the smallest value of the score, null when none has it. */
+function worstRepo(list: RepoVerdict[], pick: (v: RepoVerdict) => Frac | null): [Frac, string] | null {
+  let worst: [Frac, string] | null = null;
+  for (const v of list) {
+    const f = pick(v);
+    if (f && (!worst || f.n * worst[0].d < worst[0].n * f.d)) worst = [f, v.name];
+  }
+  return worst;
 }
 
 export function langVerdict(lang: IndexerLang, repos: RepoResult[]): LangVerdict {
@@ -617,23 +696,29 @@ export function langVerdict(lang: IndexerLang, repos: RepoResult[]): LangVerdict
       lang,
       ran: false,
       met: false,
+      legacyMet: false,
       line: `${lang}: NOT RUN (${vs.map((v) => `${v.name}: ${v.reason}`).join("; ")})`,
     };
-  const worst = ran.reduce((a, b) =>
-    (a.worstCoverage as Frac).n * (b.worstCoverage as Frac).d <=
-    (b.worstCoverage as Frac).n * (a.worstCoverage as Frac).d
-      ? a
-      : b,
-  );
   const stale = Math.max(...ran.map((v) => v.worstStale));
   const unrun = vs.filter((v) => !v.ran);
   const met = ran.every((v) => v.met) && unrun.length === 0;
+  const legacyMet = ran.every((v) => v.legacyMet) && unrun.length === 0;
+  const measured = ran.every((v) => v.worstRecall !== null);
+  const score = (label: string, pick: (v: RepoVerdict) => Frac | null, bar: number): string => {
+    const w = worstRepo(ran, pick);
+    return `${label} ${w && measured ? `${pct(w[0])} (${w[1]})` : "n/a"}, bar ${bar}%`;
+  };
+  const worstLegacy = worstRepo(ran, (v) => v.worstCoverage) as [Frac, string];
   const parts = [
-    `worst legacy coverage ${pct(worst.worstCoverage as Frac)} (${worst.name}), bar ${BAR_COVERAGE_PERCENT}%`,
-    `stale documents ${stale}, bar ${BAR_STALE}`,
+    score("recall", (v) => v.worstRecall, BAR_RECALL_PERCENT),
+    score("precision", (v) => v.worstPrecision, BAR_PRECISION_PERCENT),
+    score("file coverage", (v) => v.worstFileCoverage, BAR_FILE_COVERAGE_PERCENT),
+    `stale ${stale}, bar ${BAR_STALE}`,
     ...unrun.map((v) => `${v.name} not run: ${v.reason}`),
   ];
-  return { lang, ran: true, met, line: `${lang}: ${met ? "MET" : "MISSED"} (${parts.join("; ")})` };
+  const verdict = met ? "MET" : measured ? "MISSED" : "NOT MEASURED";
+  const legacy = `legacy coverage ${pct(worstLegacy[0])}, bar ${BAR_COVERAGE_PERCENT}%: ${legacyMet ? "MET" : "MISSED"}`;
+  return { lang, ran: true, met, legacyMet, line: `${lang}: ${verdict} (${parts.join("; ")}) | ${legacy}` };
 }
 
 export interface Environment {
@@ -664,7 +749,7 @@ export function formatReport(results: RepoResult[], env: Environment, runs: numb
     "  - `codeplumb init` (default precise mode: CodePlumb starts the indexer), under `/usr/bin/time`",
     "  - `codeplumb index --dump --scip <data dir>/scip/<repo>/<lang>.scip`, the graph that is scored",
     "- Metrics: in-repo references are reference occurrences (no definition, import or local symbol) whose symbol has a definition in a document that is a file of the repo; mapped ones are those whose definition becomes one of CodePlumb's symbols (an edge, an `otherRefs` count, or a symbol's own reference); legacy coverage = mapped / in-repo (all references, whatever the scope of the symbol); the scope table breaks the same references down by what they refer to, and `stale lost` counts those in or into documents that the product skips as stale.",
-    `- Bar (proposed; the maintainer confirms it): legacy coverage at least ${BAR_COVERAGE_PERCENT}% in the worst run of every repo of the language, and ${BAR_STALE} stale documents. The worst run is reported.`,
+    `- Bar (proposed; the maintainer confirms it), per language on its worst repo and worst run: edge recall at least ${BAR_RECALL_PERCENT}%, edge precision at least ${BAR_PRECISION_PERCENT}%, file coverage at least ${BAR_FILE_COVERAGE_PERCENT}%, ${BAR_STALE} falsely stale documents, and no repo whose indexer failed (it scores 0). The legacy bar (legacy coverage at least ${BAR_COVERAGE_PERCENT}% and ${BAR_STALE} stale documents) is printed beside it.`,
     "",
   );
   out.push("## Verdicts", "");
@@ -680,13 +765,14 @@ export function formatReport(results: RepoResult[], env: Environment, runs: numb
     );
   out.push("", "## Per repo", "");
   out.push(
-    "| Repo | Language | Worst legacy coverage | In-repo refs | Documents (stale) | Files without a document | Indexer, worst | Total init, worst | Peak RSS, worst | Verdict |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| Repo | Language | Worst edge recall | Worst edge precision | Worst file coverage | Worst legacy coverage | In-repo refs | Documents (stale) | Files without a document | Indexer, worst | Total init, worst | Peak RSS, worst | Verdict |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   );
+  const na = (f: Frac | null) => (f ? show(f) : "n/a");
   for (const r of results) {
     const v = repoVerdict(r);
     if (!v.ran) {
-      out.push(`| ${r.name} | ${r.lang} | not run | | | | | | | ${v.reason} |`);
+      out.push(`| ${r.name} | ${r.lang} | not run | | | | | | | | | | ${v.reason} |`);
       continue;
     }
     const scored = r.runs.filter((x) => x.coverage);
@@ -698,7 +784,7 @@ export function formatReport(results: RepoResult[], env: Environment, runs: numb
     );
     const c = worstRun.coverage as Coverage;
     out.push(
-      `| ${r.name} | ${r.lang} | ${show(v.worstCoverage as Frac)} | ${c.inRepo} | ${c.documents} (${v.worstStale}) | ${c.filesWithoutDocument} of ${c.filesOfLang} | ${sec(Math.max(...r.runs.map((x) => x.indexerMs ?? 0)))} | ${sec(Math.max(...r.runs.map((x) => x.initWallMs)))} | ${mb(Math.max(...r.runs.map((x) => x.initRssBytes)))} | ${v.met ? "met" : "missed"} |`,
+      `| ${r.name} | ${r.lang} | ${na(v.worstRecall)} | ${na(v.worstPrecision)} | ${na(v.worstFileCoverage)} | ${show(v.worstCoverage as Frac)} | ${c.inRepo} | ${c.documents} (${v.worstStale}) | ${c.filesWithoutDocument} of ${c.filesOfLang} | ${sec(Math.max(...r.runs.map((x) => x.indexerMs ?? 0)))} | ${sec(Math.max(...r.runs.map((x) => x.initWallMs)))} | ${mb(Math.max(...r.runs.map((x) => x.initRssBytes)))} | ${v.met ? "met" : "missed"} (legacy ${v.legacyMet ? "met" : "missed"}) |`,
     );
   }
   out.push("", "## Runs", "");
@@ -708,6 +794,10 @@ export function formatReport(results: RepoResult[], env: Environment, runs: numb
       const c = x.coverage;
       out.push(
         `- run ${x.run}: indexer ${x.indexerStatus}${x.indexerMs === null ? "" : ` in ${sec(x.indexerMs)}`}; init ${sec(x.initWallMs)}, peak ${mb(x.initRssBytes)}; load average ${x.loadAvg.join(", ")}`,
+      );
+      const e = x.edges;
+      out.push(
+        `  - edge recall ${na(e?.edgeRecall ?? null)}; edge precision ${na(e?.edgePrecision ?? null)}; symbol recall ${na(e?.symbolRecall ?? null)}; file coverage ${na(e?.fileCoverage ?? null)}`,
       );
       if (c)
         out.push(
