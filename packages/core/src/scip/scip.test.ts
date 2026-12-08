@@ -17,6 +17,7 @@ import { type CodePlumbPaths, ensureDataDir, resolvePaths } from "../paths/index
 import { openStore } from "../store/index.js";
 import type { EdgeRecord } from "../types.js";
 import { mergeScipResults, SCIP_EDGE_KINDS, type ScipResult } from "./index.js";
+import { fields, WIRE_LEN } from "./proto.js";
 
 interface MaterializedFixture {
   dir: string;
@@ -91,6 +92,75 @@ const scipTriples = (paths: CodePlumbPaths): string[] =>
     .map(triple)
     .sort();
 
+const enc = (no: number, wire: number, bytes: Uint8Array | number): number[] => {
+  const varint = (n: number): number[] => {
+    const out: number[] = [];
+    let v = n;
+    while (v >= 128) {
+      out.push((v % 128) | 128);
+      v = Math.floor(v / 128);
+    }
+    out.push(v);
+    return out;
+  };
+  return typeof bytes === "number"
+    ? [...varint(no * 8 + wire), ...varint(bytes)]
+    : [...varint(no * 8 + wire), ...varint(bytes.length), ...bytes];
+};
+
+/**
+ * Writes the index `scip` again as `parts` index files in the same folder, each with the metadata and every
+ * `parts`-th document, rewritten field by field with a small protobuf writer. `strip` is cut off the front of each
+ * document's path (documents without it are dropped) and `projectRoot` replaces the metadata's `project_root`.
+ */
+function splitIndex(
+  scip: string,
+  parts: number,
+  opts: { projectRoot?: string; strip?: string } = {},
+): string[] {
+  const metadata: number[][] = [];
+  const documents: number[][] = [];
+  for (const f of fields(readFileSync(scip))) {
+    if (f.wire !== WIRE_LEN) continue;
+    if (f.no === 1) {
+      const meta: number[] = [];
+      for (const m of fields(f.bytes)) {
+        if (m.no === 3 && opts.projectRoot !== undefined) continue;
+        meta.push(...(m.wire === WIRE_LEN ? enc(m.no, 2, m.bytes) : enc(m.no, 0, m.num)));
+      }
+      if (opts.projectRoot !== undefined) {
+        meta.push(...enc(3, 2, Buffer.from(`file://${opts.projectRoot}`, "utf8")));
+      }
+      metadata.push(meta);
+    } else if (f.no === 2) {
+      const doc: number[] = [];
+      let keep = true;
+      for (const d of fields(f.bytes)) {
+        if (d.no === 1 && opts.strip !== undefined) {
+          const path = Buffer.from(d.bytes).toString("utf8");
+          if (!path.startsWith(opts.strip)) keep = false;
+          doc.push(...enc(1, 2, Buffer.from(path.slice(opts.strip.length), "utf8")));
+        } else {
+          doc.push(...(d.wire === WIRE_LEN ? enc(d.no, 2, d.bytes) : enc(d.no, 0, d.num)));
+        }
+      }
+      if (keep) documents.push(doc);
+    }
+  }
+  const dir = mkdtempSync(join(tmpdir(), "codeplumb-scip-split-"));
+  dataDirs.push(dir);
+  return Array.from({ length: parts }, (_, k) => {
+    const file = join(dir, `part${k}.scip`);
+    const body = [
+      ...metadata.flatMap((m) => enc(1, 2, Uint8Array.from(m))),
+      ...documents.filter((_d, i) => i % parts === k).flatMap((d) => enc(2, 2, Uint8Array.from(d))),
+    ];
+    writeFileSync(file, Buffer.from(body));
+    touch(file, HOUR);
+    return file;
+  });
+}
+
 describe("precise mode on the pnpm-turbo fixture", () => {
   it("reports what it read and writes exactly these edges, with source scip", async () => {
     const { paths, scip } = await setup();
@@ -154,12 +224,12 @@ describe("precise mode on the pnpm-turbo fixture", () => {
     expect(JSON.stringify(dump(a), null, 2)).toBe(JSON.stringify(dump(b), null, 2));
   });
 
-  it("reads several indexes: the first covers a file, a later one's edges for it are ignored and counted", async () => {
+  it("reads several indexes: the first has a document for a path, a later one's is ignored and counted", async () => {
     const { paths, scip, fresh } = await setup();
     const single = await indexRepo(paths, { layer: "main", scip });
     const two = fresh();
     const r = await indexRepo(two, { layer: "main", scip: [scip, scip] });
-    expect(r.scip).toEqual({ documents: 44, edges: 12, unmapped: 524, otherRefs: 58, stale: 0, overlap: 12 });
+    expect(r.scip).toEqual({ documents: 22, edges: 12, unmapped: 262, otherRefs: 29, stale: 0, overlap: 22 });
     expect(single.scip?.overlap).toBe(0);
     expect(JSON.stringify(dump(two), null, 2)).toBe(JSON.stringify(dump(paths), null, 2));
   });
@@ -173,7 +243,31 @@ describe("precise mode on the pnpm-turbo fixture", () => {
     saveProjectConfig(paths, { precise: { scip: ["a.scip", "b.scip"] } });
     expect(loadConfig(paths).precise).toEqual({ scip: ["a.scip", "b.scip"] });
     const r = await indexRepo(paths, { layer: "main" });
-    expect(r.scip).toMatchObject({ edges: 12, overlap: 12 });
+    expect(r.scip).toMatchObject({ edges: 12, overlap: 22 });
+  });
+
+  it("resolves a reference in one index to a definition in another: two halves give the edges of the whole", async () => {
+    const { paths, scip, fresh } = await setup();
+    await indexRepo(paths, { layer: "main", scip });
+    const whole = scipTriples(paths);
+    const [a, b] = splitIndex(scip, 2);
+    const two = fresh();
+    const r = await indexRepo(two, { layer: "main", scip: [a as string, b as string] });
+    expect(r.scip).toMatchObject({ documents: 22, edges: 12, overlap: 0 });
+    expect(scipTriples(two)).toEqual(whole);
+  });
+
+  it("rebases document paths by the project root of the index", async () => {
+    const { fx, paths, scip } = await setup();
+    // The same index with the documents' paths cut by a folder and project_root set to that folder.
+    const [rebased] = splitIndex(scip, 1, { projectRoot: join(fx.dir, "apps"), strip: "apps/" });
+    const r = await indexRepo(paths, { layer: "main", scip: rebased as string });
+    // Only the documents under apps/ keep a path that is a file of the repo once rebased; none of the others do.
+    expect(r.scip?.documents).toBeGreaterThan(0);
+    expect(scipTriples(paths).every((t) => t.includes("apps/"))).toBe(true);
+    expect(scipTriples(paths)).toContain(
+      "renders apps/web/src/routes/index.tsx#HomePage -> apps/web/src/components/PostList.tsx#PostList",
+    );
   });
 
   it("merges disjoint indexes and sums the stats", () => {

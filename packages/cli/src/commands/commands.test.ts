@@ -381,7 +381,7 @@ describe("codeplumb index --scip", () => {
     utimesSync(scip2, ahead, ahead);
     const c = dump(["--scip", scip, scip2]);
     expect(c.out).toBe(a.out);
-    expect(c.err).toContain("0 stale, 12 overlapping");
+    expect(c.err).toContain("0 stale, 22 overlapping");
     // Without the flag nothing changes: no source field, no scip line.
     const plain = dump([]);
     expect(plain.out).not.toContain('"source"');
