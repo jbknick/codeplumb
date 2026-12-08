@@ -79,7 +79,7 @@ Today `computeImpact` stops at 3 hops or 500 callers (section 11, #43 and #169),
 - **Where it shows.** `codeplumb review` prints the reachable tier's total and its top entries; `--json` has it in full, capped like the other tiers. `codeplumb_impact` adds totals per workspace and the collapsed hubs, inside its 4,000 characters. The review view gains an outer ring. The M16 comment shows the reachable total and the hubs.
 - **Risk is unchanged** until the spike shows that a rule on the reachable tier predicts something.
 - **Issues:** #292 (spike), #293 to #296.
-- **Unverified:** whether the walk to the end stays fast on a 10,000-file repo; where the hub threshold sits; whether the ranking puts the consumers that mattered near the top.
+- **Measured (`docs/milestones/M18.md`):** the walk to the end takes about 1.3 s per review on n8n (25,056 files, cap hit on 5 of 10 seeds), but `review --json` misses 5 s on PRs that change hundreds of symbols (#43); the hub threshold 608 still sits at the 99.99th percentile (fan-in 593 there) and collapsed no hub on the corpus; the first consumer a follow-up fix edited is in the top 10 for 4% of pairs and the top 25 for 6%, because only the reachable tier is ranked (#44). formbricks and n8n ran without SCIP TypeScript edges (#41, #42).
 
 ## Spike first
 
