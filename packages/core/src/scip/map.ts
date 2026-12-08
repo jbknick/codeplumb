@@ -289,10 +289,12 @@ const unquote = (s: string): string =>
   s.length >= 2 && /^['"`]/.test(s) && s.endsWith(s[0] as string) ? s.slice(1, -1) : s;
 
 /**
- * Whether a document is no longer the file that was indexed. When the document carries its text (most indexers do not)
- * the hashes of the two texts are compared. Otherwise the index holds no hash, so the file is stale when it was
- * modified after the index file was written (`indexMtimeMs`), when a range lies outside it, or when at the range of a
- * definition of a non-local symbol it does not spell the symbol's name (a quoted name without its quotes).
+ * Whether a document is no longer the file that was indexed, and which of its definitions do not match the file. When
+ * the document carries its text (most indexers do not) the hashes of the two texts are compared. Otherwise the index
+ * holds no hash, so the file is stale when it was modified after the index file was written (`indexMtimeMs`), when a
+ * range lies outside it, or when more than max(1, ceil(5%)) of the checked definitions of non-local symbols do not
+ * spell the symbol's name at their range (a quoted name is compared without its quotes; `<...>` and `.ctor` names are
+ * not checked). The mismatching definitions of a document that is not stale are returned, to be left unmapped.
  */
 function isStale(
   doc: ScipDocument,
@@ -300,26 +302,31 @@ function isStale(
   lines: string[],
   indexMtimeMs: number,
   ignoreMtime = false,
-): boolean {
+): { stale: boolean; mismatched: Set<ScipOccurrence> } {
+  const mismatched = new Set<ScipOccurrence>();
   if (doc.text !== undefined) {
-    return createHash("sha256").update(Buffer.from(doc.text, "utf8")).digest("hex") !== file.contentHash;
+    const stale =
+      createHash("sha256").update(Buffer.from(doc.text, "utf8")).digest("hex") !== file.contentHash;
+    return { stale, mismatched };
   }
-  if (!ignoreMtime && file.mtimeMs > indexMtimeMs) return true;
+  if (!ignoreMtime && file.mtimeMs > indexMtimeMs) return { stale: true, mismatched };
   const encoding = doc.positionEncoding;
+  let checked = 0;
   for (const o of doc.occurrences) {
     if (o.symbol.startsWith("local ")) continue;
-    if (o.line < 0 || o.line >= lines.length || o.endLine >= lines.length) return true;
+    if (o.line < 0 || o.line >= lines.length || o.endLine >= lines.length) return { stale: true, mismatched };
     if (o.endLine !== o.line || o.startCharacter === o.endCharacter) continue;
     const text = sliceLine(lines[o.line] as string, o.startCharacter, o.endCharacter, encoding);
-    if (text === undefined) return true;
+    if (text === undefined) return { stale: true, mismatched };
     if ((o.roles & SYMBOL_ROLE_DEFINITION) === 0) continue;
     // Only a declared name is checked: a meta descriptor (`posts0:`) is made up by the indexer.
     const d = scipDescriptor(o.symbol);
     if (!d || (d.suffix !== "type" && d.suffix !== "term" && d.suffix !== "method")) continue;
-    if (d.name.startsWith("<") || d.name === "default") continue;
-    if (unquote(text) !== d.name) return true;
+    if (d.name.startsWith("<") || d.name.startsWith(".") || d.name === "default") continue;
+    checked++;
+    if (unquote(text) !== unquote(d.name)) mismatched.add(o);
   }
-  return false;
+  return { stale: mismatched.size > Math.max(1, Math.ceil(0.05 * checked)), mismatched };
 }
 
 interface Pending {
@@ -411,12 +418,19 @@ export async function mapScipFiles(
       seenPaths.add(path);
       stats.documents++;
       const lines = file.source.split(/\r?\n/);
-      if (isStale(doc, file, lines, indexMtimeMs, opts.ignoreMtime === true)) {
+      const check = isStale(doc, file, lines, indexMtimeMs, opts.ignoreMtime === true);
+      if (check.stale) {
         stats.stale++;
         continue;
       }
       covered.set(file.id, path);
-      for (const o of doc.occurrences) readOccurrence(o, file, lines, doc.positionEncoding);
+      for (const o of doc.occurrences) {
+        if (check.mismatched.has(o)) {
+          stats.unmapped++;
+          continue;
+        }
+        readOccurrence(o, file, lines, doc.positionEncoding);
+      }
     }
   }
 
