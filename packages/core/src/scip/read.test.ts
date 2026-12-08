@@ -27,6 +27,7 @@ const occurrence = (opts: {
   unpacked?: number[];
   single?: [number, number, number];
   multi?: [number, number, number, number];
+  enclosing?: number[];
   symbol: string;
   roles?: number;
 }): number[] => [
@@ -44,6 +45,7 @@ const occurrence = (opts: {
       ])
     : []),
   ...str(2, opts.symbol),
+  ...(opts.enclosing ? len(7, opts.enclosing.flatMap(varint)) : []),
   ...(opts.roles ? int(3, opts.roles) : []),
 ];
 
@@ -83,6 +85,23 @@ async function read(bytes: Buffer, name: string) {
 }
 
 describe("readScip", () => {
+  it("reads enclosing_range of three or four integers, and leaves it unset when absent", async () => {
+    const { documents } = await read(
+      index([
+        document("a.ts", [
+          occurrence({ legacy: [1, 2, 3], enclosing: [1, 0, 9, 1], symbol: "s1", roles: 1 }),
+          occurrence({ legacy: [3, 2, 3], enclosing: [3, 0, 5], symbol: "s2", roles: 1 }),
+          occurrence({ legacy: [4, 2, 3], symbol: "s3" }),
+        ]),
+      ]),
+      "enclosing.scip",
+    );
+    const o = (documents[0] as ScipDocument).occurrences;
+    expect(o[0]?.enclosing).toEqual([1, 0, 9, 1]);
+    expect(o[1]?.enclosing).toEqual([3, 0, 3, 5]);
+    expect(o[2]?.enclosing).toBeUndefined();
+  });
+
   it("reads the metadata, the documents and what they hold, and skips external symbols", async () => {
     const { documents, metadata } = await read(
       index([document("src/a.ts", [occurrence({ legacy: [1, 2, 3], symbol: "pkg . . . f().", roles: 1 })])]),

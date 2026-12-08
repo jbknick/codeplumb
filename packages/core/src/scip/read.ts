@@ -16,7 +16,7 @@ import {
  *   Index { metadata = 1, documents = 2, external_symbols = 3 }
  *   Metadata { tool_info = 2 { name = 1, version = 2 }, project_root = 3 }
  *   Document { relative_path = 1, occurrences = 2, symbols = 3, language = 4, text = 5, position_encoding = 6 }
- *   Occurrence { range = 1 (3 or 4 int32), symbol = 2, symbol_roles = 3, single_line_range = 8, multi_line_range = 9 }
+ *   Occurrence { range = 1 (3 or 4 int32), symbol = 2, symbol_roles = 3, enclosing_range = 7 (3 or 4 int32), single_line_range = 8, multi_line_range = 9 }
  *   SingleLineRange { line = 1, start_character = 2, end_character = 3 }
  *   MultiLineRange { start_line = 1, start_character = 2, end_line = 3, end_character = 4 }
  *   SymbolInformation { symbol = 1, kind = 5, display_name = 6 }
@@ -46,6 +46,8 @@ export interface ScipOccurrence {
   symbol: string;
   /** The `SymbolRole` bit set. */
   roles: number;
+  /** `enclosing_range` (field 7): the whole definition this occurrence names, as start line, start, end line, end. Rarely written. */
+  enclosing?: [number, number, number, number];
 }
 
 export interface ScipSymbolInformation {
@@ -73,6 +75,7 @@ export type ScipItem =
 /** The occurrence range, from `typed_range` when set (it wins) or the deprecated `range` list of 3 or 4 integers. */
 function parseOccurrence(buf: Uint8Array): ScipOccurrence | null {
   let legacy: number[] | undefined;
+  let enclosing: number[] | undefined;
   let typed: [number, number, number, number] | undefined;
   let symbol = "";
   let roles = 0;
@@ -80,6 +83,7 @@ function parseOccurrence(buf: Uint8Array): ScipOccurrence | null {
     if (f.no === 1) legacy = [...(legacy ?? []), ...packedInt32(f)];
     else if (f.no === 2 && f.wire === WIRE_LEN) symbol = text(f.bytes);
     else if (f.no === 3 && f.wire === WIRE_VARINT) roles = f.num | 0;
+    else if (f.no === 7) enclosing = [...(enclosing ?? []), ...packedInt32(f)];
     else if (f.no === 8 && f.wire === WIRE_LEN) {
       const r = parseRange(f.bytes, false);
       if (r) typed = r;
@@ -96,7 +100,29 @@ function parseOccurrence(buf: Uint8Array): ScipOccurrence | null {
       r = [legacy[0] as number, legacy[1] as number, legacy[2] as number, legacy[3] as number];
   }
   if (!r) return null;
-  return { line: r[0], startCharacter: r[1], endLine: r[2], endCharacter: r[3], symbol, roles };
+  const out: ScipOccurrence = {
+    line: r[0],
+    startCharacter: r[1],
+    endLine: r[2],
+    endCharacter: r[3],
+    symbol,
+    roles,
+  };
+  if (enclosing?.length === 3)
+    out.enclosing = [
+      enclosing[0] as number,
+      enclosing[1] as number,
+      enclosing[0] as number,
+      enclosing[2] as number,
+    ];
+  else if (enclosing?.length === 4)
+    out.enclosing = [
+      enclosing[0] as number,
+      enclosing[1] as number,
+      enclosing[2] as number,
+      enclosing[3] as number,
+    ];
+  return out;
 }
 
 /** A `SingleLineRange` (line, start, end) or a `MultiLineRange` (start line, start, end line, end), as start line, start, end line, end. */
