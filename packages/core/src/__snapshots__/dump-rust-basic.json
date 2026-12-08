@@ -22,7 +22,7 @@
       "repo": "rust-basic",
       "name": "acme-core",
       "dir": "crates/core",
-      "kind": "package",
+      "kind": "app",
       "frameworks": [],
       "deps": [],
       "exportsMap": null
@@ -60,6 +60,14 @@
       "lang": "rust",
       "workspaceId": "ws:rust-basic:acme-app",
       "contentHash": "ed6ce30d91572185939c0ef883c32718ba94f97a13ff288ad580342de74fd723"
+    },
+    {
+      "id": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "repo": "rust-basic",
+      "path": "crates/core/src/bin/precise_shapes.rs",
+      "lang": "rust",
+      "workspaceId": "ws:rust-basic:acme-core",
+      "contentHash": "c03481953c49f3c7d3db892483bf2d41245bd7ebcf38eaba804924d0e1e657d4"
     },
     {
       "id": "file:rust-basic:crates/core/src/generated.rs",
@@ -153,6 +161,166 @@
       "stmtCount": 2,
       "exactHash": "836a9ffdc22fee62fb058cd87b43d298",
       "shapeHash": "cf99b22831b966f4376d4c639c1dbcf5"
+    },
+    {
+      "id": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#Color",
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "name": "Color",
+      "kind": "enum",
+      "lang": "rust",
+      "exported": true,
+      "signature": "",
+      "startLine": 15,
+      "endLine": 18,
+      "loc": 4,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "6c8d6525a14509a90b1a219aecebed22",
+      "shapeHash": "b53102145a21e167a030655deb487a00"
+    },
+    {
+      "id": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#Widget",
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "name": "Widget",
+      "kind": "class",
+      "lang": "rust",
+      "exported": true,
+      "signature": "",
+      "startLine": 4,
+      "endLine": 6,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "b911c85506749606945d985e26d4415f",
+      "shapeHash": "cc33922fc537657b5a8ffe86d4e9fa94"
+    },
+    {
+      "id": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#Widget.new",
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "name": "Widget.new",
+      "kind": "method",
+      "lang": "rust",
+      "exported": true,
+      "signature": "(size: i32) Widget",
+      "startLine": 9,
+      "endLine": 11,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "1b10af85a77f4f4755550fb70c5e7f8e",
+      "shapeHash": "f41a5b293f2dbc4a1e6cd9deea3ecaaa"
+    },
+    {
+      "id": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#apply",
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "name": "apply",
+      "kind": "function",
+      "lang": "rust",
+      "exported": true,
+      "signature": "(v: i32, f: fn(i32) -> i32) i32",
+      "startLine": 32,
+      "endLine": 34,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "36c2424dcc4da943db733691c9cd63c1",
+      "shapeHash": "3e934b72c2de1253665d7c8819f57ebc"
+    },
+    {
+      "id": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#build",
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "name": "build",
+      "kind": "function",
+      "lang": "rust",
+      "exported": true,
+      "signature": "() i32",
+      "startLine": 44,
+      "endLine": 54,
+      "loc": 11,
+      "complexity": 2,
+      "stmtCount": 7,
+      "exactHash": "ae9014beb8432c011c333a98cb1f4264",
+      "shapeHash": "2b021d361409668dc998aaa4bf537b3c"
+    },
+    {
+      "id": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#double",
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "name": "double",
+      "kind": "function",
+      "lang": "rust",
+      "exported": true,
+      "signature": "(n: i32) i32",
+      "startLine": 36,
+      "endLine": 38,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "8cb884cf424778f98a6cc3b439541e46",
+      "shapeHash": "e6bbfdc7de0de30c76d851ce2f2c9f8b"
+    },
+    {
+      "id": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#identity",
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "name": "identity",
+      "kind": "function",
+      "lang": "rust",
+      "exported": true,
+      "signature": "(v: T) T",
+      "startLine": 28,
+      "endLine": 30,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "fab50a06d0e647584861c0f28f6e7ab9",
+      "shapeHash": "d37ef8ea770786f94f670b22bbd68cfb"
+    },
+    {
+      "id": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#main",
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "name": "main",
+      "kind": "function",
+      "lang": "rust",
+      "exported": false,
+      "signature": "()",
+      "startLine": 72,
+      "endLine": 75,
+      "loc": 4,
+      "complexity": 1,
+      "stmtCount": 2,
+      "exactHash": "f4de65e964cb7c73069bb0ef07865750",
+      "shapeHash": "29b3aa4ed847194757f454eaf6d3a738"
+    },
+    {
+      "id": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#outer",
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "name": "outer",
+      "kind": "function",
+      "lang": "rust",
+      "exported": true,
+      "signature": "() i32",
+      "startLine": 56,
+      "endLine": 61,
+      "loc": 6,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "68e308e6dd0e052c5fd34224e96f1d51",
+      "shapeHash": "c8bd4325e4174b5bb0a566a4e6692d9f"
+    },
+    {
+      "id": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#widgets",
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "name": "widgets",
+      "kind": "function",
+      "lang": "rust",
+      "exported": true,
+      "signature": "() Vec<Widget>",
+      "startLine": 40,
+      "endLine": 42,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "9afcf14258fb9db3833241ab569f510b",
+      "shapeHash": "82abbd02a1e918772aed4a4c9c35be06"
     },
     {
       "id": "sym:rust-basic:crates/core/src/generated.rs#table",
@@ -358,6 +526,96 @@
       "count": 1,
       "evidence": [],
       "fileId": "file:rust-basic:crates/app/tests/report_test.rs"
+    },
+    {
+      "src": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "dst": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#Color",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs"
+    },
+    {
+      "src": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "dst": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#Widget",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs"
+    },
+    {
+      "src": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "dst": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#Widget.new",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs"
+    },
+    {
+      "src": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "dst": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#apply",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs"
+    },
+    {
+      "src": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "dst": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#build",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs"
+    },
+    {
+      "src": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "dst": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#double",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs"
+    },
+    {
+      "src": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "dst": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#identity",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs"
+    },
+    {
+      "src": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "dst": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#main",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs"
+    },
+    {
+      "src": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "dst": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#outer",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs"
+    },
+    {
+      "src": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "dst": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#widgets",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs"
     },
     {
       "src": "file:rust-basic:crates/core/src/generated.rs",
@@ -568,6 +826,78 @@
       "level": 2
     },
     {
+      "src": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#build",
+      "dst": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#Widget.new",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "crates/core/src/bin/precise_shapes.rs:45"
+      ],
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "level": 2
+    },
+    {
+      "src": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#build",
+      "dst": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#apply",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "crates/core/src/bin/precise_shapes.rs:48"
+      ],
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "level": 2
+    },
+    {
+      "src": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#main",
+      "dst": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#build",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "crates/core/src/bin/precise_shapes.rs:73"
+      ],
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "level": 2
+    },
+    {
+      "src": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#main",
+      "dst": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#outer",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "crates/core/src/bin/precise_shapes.rs:73"
+      ],
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "level": 2
+    },
+    {
+      "src": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#main",
+      "dst": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#widgets",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "crates/core/src/bin/precise_shapes.rs:74"
+      ],
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "level": 2
+    },
+    {
+      "src": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#outer",
+      "dst": "sym:rust-basic:crates/core/src/bin/precise_shapes.rs#double",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "crates/core/src/bin/precise_shapes.rs:58"
+      ],
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "level": 2
+    },
+    {
       "src": "sym:rust-basic:crates/core/src/shapes/circle.rs#Circle",
       "dst": "sym:rust-basic:crates/core/src/shapes/mod.rs#Shape",
       "kind": "implements",
@@ -673,6 +1003,15 @@
       "count": 1,
       "evidence": [],
       "fileId": "file:rust-basic:crates/app/Cargo.toml"
+    },
+    {
+      "src": "ws:rust-basic:acme-core",
+      "dst": "file:rust-basic:crates/core/src/bin/precise_shapes.rs",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:rust-basic:crates/core/src/bin/precise_shapes.rs"
     },
     {
       "src": "ws:rust-basic:acme-core",

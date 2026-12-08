@@ -75,6 +75,14 @@
       "contentHash": "9d88ed1e87e926ec065c8cc1211bc088279c9966bf339c650e353bbeb24f7f84"
     },
     {
+      "id": "file:go-basic:internal/precise/precise_shapes.go",
+      "repo": "go-basic",
+      "path": "internal/precise/precise_shapes.go",
+      "lang": "go",
+      "workspaceId": "ws:go-basic:example.com/gobasic",
+      "contentHash": "d83c12d95205fcca04e5be2f1a279079a5498d5d443ec13418a13c8335058fd2"
+    },
+    {
       "id": "file:go-basic:internal/store/store.go",
       "repo": "go-basic",
       "path": "internal/store/store.go",
@@ -291,6 +299,182 @@
       "stmtCount": 1,
       "exactHash": "a032057b7bcabada4ac08851be25eaf9",
       "shapeHash": "7c5235091071599a08a23c553b42d355"
+    },
+    {
+      "id": "sym:go-basic:internal/precise/precise_shapes.go#Apply",
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go",
+      "name": "Apply",
+      "kind": "function",
+      "lang": "go",
+      "exported": true,
+      "signature": "(v int, f func(int) int) int",
+      "startLine": 27,
+      "endLine": 29,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "e90d109f7d56fb41251b972437d1b808",
+      "shapeHash": "acac9dbd9bf529eae708fcca0133127d"
+    },
+    {
+      "id": "sym:go-basic:internal/precise/precise_shapes.go#Blue",
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go",
+      "name": "Blue",
+      "kind": "const",
+      "lang": "go",
+      "exported": true,
+      "signature": "",
+      "startLine": 18,
+      "endLine": 18,
+      "loc": 1,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "bf3461cb4f1668da7ee326b8bb6f58ef",
+      "shapeHash": "11b86a61165c1c0c91c33e90fa4737ea"
+    },
+    {
+      "id": "sym:go-basic:internal/precise/precise_shapes.go#Build",
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go",
+      "name": "Build",
+      "kind": "function",
+      "lang": "go",
+      "exported": true,
+      "signature": "() int",
+      "startLine": 41,
+      "endLine": 49,
+      "loc": 9,
+      "complexity": 1,
+      "stmtCount": 7,
+      "exactHash": "9f9c78034600a4f7b32fc0fe118a4f14",
+      "shapeHash": "37c7dc45bea89266f7013708133d23fb"
+    },
+    {
+      "id": "sym:go-basic:internal/precise/precise_shapes.go#Color",
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go",
+      "name": "Color",
+      "kind": "type",
+      "lang": "go",
+      "exported": true,
+      "signature": "",
+      "startLine": 14,
+      "endLine": 14,
+      "loc": 1,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "e54599307c8cdffddb12512b469d73a8",
+      "shapeHash": "665b0efd52415ae5e2d0e783de11294b"
+    },
+    {
+      "id": "sym:go-basic:internal/precise/precise_shapes.go#Identity",
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go",
+      "name": "Identity",
+      "kind": "function",
+      "lang": "go",
+      "exported": true,
+      "signature": "(v T) T",
+      "startLine": 22,
+      "endLine": 24,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "5b32f9d6797e5c393f89e91551084c94",
+      "shapeHash": "03ef313b6cf75849791070c2f3b20ace"
+    },
+    {
+      "id": "sym:go-basic:internal/precise/precise_shapes.go#NewWidget",
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go",
+      "name": "NewWidget",
+      "kind": "function",
+      "lang": "go",
+      "exported": true,
+      "signature": "(size int) *Widget",
+      "startLine": 9,
+      "endLine": 11,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "d3a8e7f6cc37fd33f7b9abd8b063f6bd",
+      "shapeHash": "f582cfee8e1961c16dc29ac8c1963e24"
+    },
+    {
+      "id": "sym:go-basic:internal/precise/precise_shapes.go#Outer",
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go",
+      "name": "Outer",
+      "kind": "function",
+      "lang": "go",
+      "exported": true,
+      "signature": "() int",
+      "startLine": 52,
+      "endLine": 57,
+      "loc": 6,
+      "complexity": 1,
+      "stmtCount": 3,
+      "exactHash": "109b85f740678914eb8111fb38943172",
+      "shapeHash": "b05d3ccd07f47c6849e3ccf6a4ca76ce"
+    },
+    {
+      "id": "sym:go-basic:internal/precise/precise_shapes.go#Red",
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go",
+      "name": "Red",
+      "kind": "const",
+      "lang": "go",
+      "exported": true,
+      "signature": "",
+      "startLine": 17,
+      "endLine": 17,
+      "loc": 1,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "55703db7efe1ff45c69d02ca14e5acd8",
+      "shapeHash": "908a64b0d53a212b79a01a812bc4ebf5"
+    },
+    {
+      "id": "sym:go-basic:internal/precise/precise_shapes.go#Widget",
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go",
+      "name": "Widget",
+      "kind": "class",
+      "lang": "go",
+      "exported": true,
+      "signature": "",
+      "startLine": 4,
+      "endLine": 6,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "6c2cebb827f1fb9089a85ab02365d512",
+      "shapeHash": "daa4c8673057ccdfcdb33c4ce0dc9c29"
+    },
+    {
+      "id": "sym:go-basic:internal/precise/precise_shapes.go#Widgets",
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go",
+      "name": "Widgets",
+      "kind": "const",
+      "lang": "go",
+      "exported": true,
+      "signature": "",
+      "startLine": 37,
+      "endLine": 37,
+      "loc": 1,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "c559d1b4f0394d00c6536ec7e6686cb1",
+      "shapeHash": "0111397d6d455bab5bb07d91ded626e3"
+    },
+    {
+      "id": "sym:go-basic:internal/precise/precise_shapes.go#double",
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go",
+      "name": "double",
+      "kind": "function",
+      "lang": "go",
+      "exported": false,
+      "signature": "(n int) int",
+      "startLine": 32,
+      "endLine": 34,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "3946d9240c6bec90ae599606feef48bb",
+      "shapeHash": "1602d1a2f97797c765c42dcfbd4db574"
     },
     {
       "id": "sym:go-basic:internal/store/store.go#Cache",
@@ -801,6 +985,105 @@
       "fileId": "file:go-basic:internal/net/listen_unix.go"
     },
     {
+      "src": "file:go-basic:internal/precise/precise_shapes.go",
+      "dst": "sym:go-basic:internal/precise/precise_shapes.go#Apply",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go"
+    },
+    {
+      "src": "file:go-basic:internal/precise/precise_shapes.go",
+      "dst": "sym:go-basic:internal/precise/precise_shapes.go#Blue",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go"
+    },
+    {
+      "src": "file:go-basic:internal/precise/precise_shapes.go",
+      "dst": "sym:go-basic:internal/precise/precise_shapes.go#Build",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go"
+    },
+    {
+      "src": "file:go-basic:internal/precise/precise_shapes.go",
+      "dst": "sym:go-basic:internal/precise/precise_shapes.go#Color",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go"
+    },
+    {
+      "src": "file:go-basic:internal/precise/precise_shapes.go",
+      "dst": "sym:go-basic:internal/precise/precise_shapes.go#Identity",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go"
+    },
+    {
+      "src": "file:go-basic:internal/precise/precise_shapes.go",
+      "dst": "sym:go-basic:internal/precise/precise_shapes.go#NewWidget",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go"
+    },
+    {
+      "src": "file:go-basic:internal/precise/precise_shapes.go",
+      "dst": "sym:go-basic:internal/precise/precise_shapes.go#Outer",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go"
+    },
+    {
+      "src": "file:go-basic:internal/precise/precise_shapes.go",
+      "dst": "sym:go-basic:internal/precise/precise_shapes.go#Red",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go"
+    },
+    {
+      "src": "file:go-basic:internal/precise/precise_shapes.go",
+      "dst": "sym:go-basic:internal/precise/precise_shapes.go#Widget",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go"
+    },
+    {
+      "src": "file:go-basic:internal/precise/precise_shapes.go",
+      "dst": "sym:go-basic:internal/precise/precise_shapes.go#Widgets",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go"
+    },
+    {
+      "src": "file:go-basic:internal/precise/precise_shapes.go",
+      "dst": "sym:go-basic:internal/precise/precise_shapes.go#double",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go"
+    },
+    {
       "src": "file:go-basic:internal/store/store.go",
       "dst": "sym:go-basic:internal/store/store.go#Cache",
       "kind": "contains",
@@ -1155,6 +1438,54 @@
       "level": 2
     },
     {
+      "src": "sym:go-basic:internal/precise/precise_shapes.go#Build",
+      "dst": "sym:go-basic:internal/precise/precise_shapes.go#Apply",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "internal/precise/precise_shapes.go:45"
+      ],
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go",
+      "level": 2
+    },
+    {
+      "src": "sym:go-basic:internal/precise/precise_shapes.go#Build",
+      "dst": "sym:go-basic:internal/precise/precise_shapes.go#Identity",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "internal/precise/precise_shapes.go:47"
+      ],
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go",
+      "level": 2
+    },
+    {
+      "src": "sym:go-basic:internal/precise/precise_shapes.go#Build",
+      "dst": "sym:go-basic:internal/precise/precise_shapes.go#NewWidget",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "internal/precise/precise_shapes.go:42"
+      ],
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go",
+      "level": 2
+    },
+    {
+      "src": "sym:go-basic:internal/precise/precise_shapes.go#Outer",
+      "dst": "sym:go-basic:internal/precise/precise_shapes.go#double",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "internal/precise/precise_shapes.go:54"
+      ],
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go",
+      "level": 2
+    },
+    {
       "src": "sym:go-basic:internal/store/store.go#Cache",
       "dst": "sym:go-basic:internal/store/store.go#Reader",
       "kind": "implements",
@@ -1326,6 +1657,15 @@
       "count": 1,
       "evidence": [],
       "fileId": "file:go-basic:internal/net/listen_unix.go"
+    },
+    {
+      "src": "ws:go-basic:example.com/gobasic",
+      "dst": "file:go-basic:internal/precise/precise_shapes.go",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:go-basic:internal/precise/precise_shapes.go"
     },
     {
       "src": "ws:go-basic:example.com/gobasic",

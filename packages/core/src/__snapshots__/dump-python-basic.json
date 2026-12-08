@@ -52,6 +52,14 @@
       "contentHash": "3decda79c1ece22b52e00f3430dd0634fceb68b822783944b54a97e7afb0ff5c"
     },
     {
+      "id": "file:python-basic:src/acme/precise_shapes.py",
+      "repo": "python-basic",
+      "path": "src/acme/precise_shapes.py",
+      "lang": "python",
+      "workspaceId": "ws:python-basic:python-basic",
+      "contentHash": "ef924685f303c85d997a77f0ef2934a4a7a2f15ccb0d081ed3efbfa2efe85cce"
+    },
+    {
       "id": "file:python-basic:src/acme/proto_pb2.py",
       "repo": "python-basic",
       "path": "src/acme/proto_pb2.py",
@@ -271,6 +279,166 @@
       "stmtCount": 1,
       "exactHash": "8d72bd83cf2cb03cc2739b97a67ad638",
       "shapeHash": "9d095b27b8961101ba31434a46690622"
+    },
+    {
+      "id": "sym:python-basic:src/acme/precise_shapes.py#Color",
+      "fileId": "file:python-basic:src/acme/precise_shapes.py",
+      "name": "Color",
+      "kind": "class",
+      "lang": "python",
+      "exported": true,
+      "signature": "",
+      "startLine": 16,
+      "endLine": 20,
+      "loc": 5,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "42e2f6ce08c2e39487c4d4913dacb9c5",
+      "shapeHash": "3ed55d48ea72e621fa9355edebd5a570"
+    },
+    {
+      "id": "sym:python-basic:src/acme/precise_shapes.py#Widget",
+      "fileId": "file:python-basic:src/acme/precise_shapes.py",
+      "name": "Widget",
+      "kind": "class",
+      "lang": "python",
+      "exported": true,
+      "signature": "",
+      "startLine": 9,
+      "endLine": 13,
+      "loc": 5,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "a9a51145194b810ac10d6a77c012017a",
+      "shapeHash": "6be9a312b1f4182bbcd73edb1f08ccac"
+    },
+    {
+      "id": "sym:python-basic:src/acme/precise_shapes.py#Widget.__init__",
+      "fileId": "file:python-basic:src/acme/precise_shapes.py",
+      "name": "Widget.__init__",
+      "kind": "method",
+      "lang": "python",
+      "exported": false,
+      "signature": "(self, size: int) None",
+      "startLine": 12,
+      "endLine": 13,
+      "loc": 2,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "319c448009ffc27fb9caa61f29988ecc",
+      "shapeHash": "1f3d39af40bff4020b802f4132a41976"
+    },
+    {
+      "id": "sym:python-basic:src/acme/precise_shapes.py#apply",
+      "fileId": "file:python-basic:src/acme/precise_shapes.py",
+      "name": "apply",
+      "kind": "function",
+      "lang": "python",
+      "exported": true,
+      "signature": "(v: int, f) int",
+      "startLine": 32,
+      "endLine": 33,
+      "loc": 2,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "7ba799c1f5fdc06e0a4523f990e16a96",
+      "shapeHash": "83a89790fc70d95066894901605b5355"
+    },
+    {
+      "id": "sym:python-basic:src/acme/precise_shapes.py#build",
+      "fileId": "file:python-basic:src/acme/precise_shapes.py",
+      "name": "build",
+      "kind": "function",
+      "lang": "python",
+      "exported": true,
+      "signature": "() int",
+      "startLine": 45,
+      "endLine": 52,
+      "loc": 8,
+      "complexity": 1,
+      "stmtCount": 7,
+      "exactHash": "870f5b36f12c9e13a046544c7861429b",
+      "shapeHash": "fd9390b095a18f55dcd95a9a24c8cbc0"
+    },
+    {
+      "id": "sym:python-basic:src/acme/precise_shapes.py#double",
+      "fileId": "file:python-basic:src/acme/precise_shapes.py",
+      "name": "double",
+      "kind": "function",
+      "lang": "python",
+      "exported": true,
+      "signature": "(n: int) int",
+      "startLine": 37,
+      "endLine": 38,
+      "loc": 2,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "06467c2c1a20eaea588f7025df3eb65d",
+      "shapeHash": "e029199e6f707cbcd64bd01806ba5020"
+    },
+    {
+      "id": "sym:python-basic:src/acme/precise_shapes.py#identity",
+      "fileId": "file:python-basic:src/acme/precise_shapes.py",
+      "name": "identity",
+      "kind": "function",
+      "lang": "python",
+      "exported": true,
+      "signature": "(v: T) T",
+      "startLine": 28,
+      "endLine": 29,
+      "loc": 2,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "71781ee3f51c575aedeff655bc8f0cdc",
+      "shapeHash": "aa6db041b95680b675209294a2c159b7"
+    },
+    {
+      "id": "sym:python-basic:src/acme/precise_shapes.py#outer",
+      "fileId": "file:python-basic:src/acme/precise_shapes.py",
+      "name": "outer",
+      "kind": "function",
+      "lang": "python",
+      "exported": true,
+      "signature": "() int",
+      "startLine": 55,
+      "endLine": 59,
+      "loc": 5,
+      "complexity": 1,
+      "stmtCount": 2,
+      "exactHash": "04d18a8aa5f0ba956025df8ef7b24afb",
+      "shapeHash": "326e21d5dd6e1fca4b003cddedba12d6"
+    },
+    {
+      "id": "sym:python-basic:src/acme/precise_shapes.py#tracked",
+      "fileId": "file:python-basic:src/acme/precise_shapes.py",
+      "name": "tracked",
+      "kind": "function",
+      "lang": "python",
+      "exported": true,
+      "signature": "(fn)",
+      "startLine": 23,
+      "endLine": 25,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 2,
+      "exactHash": "a5eb5377b6561f6e9e8a6de2df1b6437",
+      "shapeHash": "3961bc132aa77374f45f9d304486f42e"
+    },
+    {
+      "id": "sym:python-basic:src/acme/precise_shapes.py#widgets",
+      "fileId": "file:python-basic:src/acme/precise_shapes.py",
+      "name": "widgets",
+      "kind": "function",
+      "lang": "python",
+      "exported": true,
+      "signature": "() list[Widget]",
+      "startLine": 41,
+      "endLine": 42,
+      "loc": 2,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "63a50e77cda3c11e98ac2eb655743026",
+      "shapeHash": "366444551643638c1999bae41dd91db4"
     },
     {
       "id": "sym:python-basic:src/acme/proto_pb2.py#Envelope",
@@ -582,6 +750,96 @@
       "fileId": "file:python-basic:src/acme/models.py"
     },
     {
+      "src": "file:python-basic:src/acme/precise_shapes.py",
+      "dst": "sym:python-basic:src/acme/precise_shapes.py#Color",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:python-basic:src/acme/precise_shapes.py"
+    },
+    {
+      "src": "file:python-basic:src/acme/precise_shapes.py",
+      "dst": "sym:python-basic:src/acme/precise_shapes.py#Widget",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:python-basic:src/acme/precise_shapes.py"
+    },
+    {
+      "src": "file:python-basic:src/acme/precise_shapes.py",
+      "dst": "sym:python-basic:src/acme/precise_shapes.py#Widget.__init__",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:python-basic:src/acme/precise_shapes.py"
+    },
+    {
+      "src": "file:python-basic:src/acme/precise_shapes.py",
+      "dst": "sym:python-basic:src/acme/precise_shapes.py#apply",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:python-basic:src/acme/precise_shapes.py"
+    },
+    {
+      "src": "file:python-basic:src/acme/precise_shapes.py",
+      "dst": "sym:python-basic:src/acme/precise_shapes.py#build",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:python-basic:src/acme/precise_shapes.py"
+    },
+    {
+      "src": "file:python-basic:src/acme/precise_shapes.py",
+      "dst": "sym:python-basic:src/acme/precise_shapes.py#double",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:python-basic:src/acme/precise_shapes.py"
+    },
+    {
+      "src": "file:python-basic:src/acme/precise_shapes.py",
+      "dst": "sym:python-basic:src/acme/precise_shapes.py#identity",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:python-basic:src/acme/precise_shapes.py"
+    },
+    {
+      "src": "file:python-basic:src/acme/precise_shapes.py",
+      "dst": "sym:python-basic:src/acme/precise_shapes.py#outer",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:python-basic:src/acme/precise_shapes.py"
+    },
+    {
+      "src": "file:python-basic:src/acme/precise_shapes.py",
+      "dst": "sym:python-basic:src/acme/precise_shapes.py#tracked",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:python-basic:src/acme/precise_shapes.py"
+    },
+    {
+      "src": "file:python-basic:src/acme/precise_shapes.py",
+      "dst": "sym:python-basic:src/acme/precise_shapes.py#widgets",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:python-basic:src/acme/precise_shapes.py"
+    },
+    {
       "src": "file:python-basic:src/acme/proto_pb2.py",
       "dst": "sym:python-basic:src/acme/proto_pb2.py#Envelope",
       "kind": "contains",
@@ -794,6 +1052,54 @@
       "level": 2
     },
     {
+      "src": "sym:python-basic:src/acme/precise_shapes.py#build",
+      "dst": "sym:python-basic:src/acme/precise_shapes.py#Widget.__init__",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/acme/precise_shapes.py:46"
+      ],
+      "fileId": "file:python-basic:src/acme/precise_shapes.py",
+      "level": 2
+    },
+    {
+      "src": "sym:python-basic:src/acme/precise_shapes.py#build",
+      "dst": "sym:python-basic:src/acme/precise_shapes.py#apply",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/acme/precise_shapes.py:49"
+      ],
+      "fileId": "file:python-basic:src/acme/precise_shapes.py",
+      "level": 2
+    },
+    {
+      "src": "sym:python-basic:src/acme/precise_shapes.py#build",
+      "dst": "sym:python-basic:src/acme/precise_shapes.py#identity",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/acme/precise_shapes.py:51"
+      ],
+      "fileId": "file:python-basic:src/acme/precise_shapes.py",
+      "level": 2
+    },
+    {
+      "src": "sym:python-basic:src/acme/precise_shapes.py#outer",
+      "dst": "sym:python-basic:src/acme/precise_shapes.py#double",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/acme/precise_shapes.py:57"
+      ],
+      "fileId": "file:python-basic:src/acme/precise_shapes.py",
+      "level": 2
+    },
+    {
       "src": "sym:python-basic:src/acme/service.py#Service",
       "dst": "sym:python-basic:src/acme/base.py#Base",
       "kind": "extends",
@@ -971,6 +1277,15 @@
       "count": 1,
       "evidence": [],
       "fileId": "file:python-basic:src/acme/models.py"
+    },
+    {
+      "src": "ws:python-basic:python-basic",
+      "dst": "file:python-basic:src/acme/precise_shapes.py",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:python-basic:src/acme/precise_shapes.py"
     },
     {
       "src": "ws:python-basic:python-basic",
