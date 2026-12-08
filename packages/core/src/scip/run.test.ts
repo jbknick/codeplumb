@@ -194,12 +194,31 @@ describe("runIndexers", () => {
     expect(readFileSync(join(p.root, "tsconfig.json"), "utf8")).toBe('{"mine":true}');
   });
 
+  it("gives the indexer an output name that ends in .scip, as scip-java requires, and leaves no temporary folder", async () => {
+    const p = base();
+    const strict = fake(
+      "scip-java",
+      `case "$out" in *.scip) cp "${scipFixture}" "$out" ;; *) echo "unknown output format" >&2; exit 1 ;; esac`,
+    );
+    const warn = vi.fn();
+    const r = await runIndexers({
+      ...p,
+      langs: new Set(["java"]),
+      env: { CODEPLUMB_SCIP_JAVA: strict },
+      warn,
+    });
+    expect(r.runs.map((x) => [x.lang, x.status])).toEqual([["java", "ok"]]);
+    expect(warn).not.toHaveBeenCalled();
+    expect(readdirSync(join(p.dataDir, "scip", "demo"))).toEqual(["java.scip"]);
+  });
+
   it("lists the indexes already in the data directory", () => {
     const o = base();
     expect(existingScipFiles(o.dataDir, "demo")).toEqual([]);
     mkdirSync(join(o.dataDir, "scip", "demo"), { recursive: true });
     writeFileSync(join(o.dataDir, "scip", "demo", "ts.scip"), "");
-    writeFileSync(join(o.dataDir, "scip", "demo", ".go.scip.tmp"), "");
+    mkdirSync(join(o.dataDir, "scip", "demo", ".go.tmp"), { recursive: true });
+    writeFileSync(join(o.dataDir, "scip", "demo", ".go.tmp", "go.scip"), "");
     expect(existingScipFiles(o.dataDir, "demo").map((f) => f.slice(o.dataDir.length))).toEqual([
       "/scip/demo/ts.scip",
     ]);

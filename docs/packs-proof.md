@@ -1,3 +1,7 @@
+> **Informational since 2026-12-08.** The bars on this page are retired. Precise mode is on by default, so the language
+> benchmark is the [precise proof](precise-proof.md), which measures the SCIP index CodePlumb generates itself. The
+> numbers below are kept as measurements of the inferred resolvers and are not bars to meet.
+
 # Java and Python packs measured against SCIP truth, and Clojure against clj-kondo
 
 The Java and Python sections measure the packs against SCIP indexes. The [Clojure](#clojure) section at the end

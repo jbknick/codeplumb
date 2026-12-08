@@ -354,14 +354,17 @@ The Action never fails your build because of a CodePlumb error. See [`action/REA
 
 CodePlumb parses source files directly, so you don't need a compiler or build tool.
 
-| Language   | Call edges                     | Measured                                                                    |
-| ---------- | ------------------------------ | --------------------------------------------------------------------------- |
-| TypeScript | Own indexer                    | Imports and parsing                                                         |
-| Go         | Declared types                 | Not yet measured                                                            |
-| Java       | Declared types                 | Call recall below target on one of two repos ([proof](docs/packs-proof.md)) |
-| Python     | Declared types and assignments | Precision met, recall below target ([proof](docs/packs-proof.md))           |
-| C#, Rust   | Declared types                 | Not measured                                                                |
-| Clojure    | Namespaces and names           | Against clj-kondo ([proof](docs/packs-proof.md#clojure))                    |
+| Language   | Call edges                                           | Measured                                                                                                             |
+| ---------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| TypeScript | SCIP index (`scip-typescript`), inferred fallback    | Precise-mode coverage 49% to 65% of in-repo references on 3 repos; bar (97%) missed ([proof](docs/precise-proof.md)) |
+| Go         | SCIP index (`scip-go`), inferred fallback            | Coverage 52% to 55% on 2 repos; bar missed ([proof](docs/precise-proof.md))                                          |
+| Java       | SCIP index (`scip-java`), inferred fallback          | Coverage 64% to 67% on 2 repos; bar missed ([proof](docs/precise-proof.md))                                          |
+| Python     | SCIP index (`scip-python`), inferred fallback        | Coverage 37% to 40% on 2 repos; bar missed ([proof](docs/precise-proof.md))                                          |
+| C#         | SCIP index (`scip-dotnet`), inferred fallback        | Coverage 41% to 46% on 2 repos; bar missed ([proof](docs/precise-proof.md))                                          |
+| Rust       | SCIP index (`rust-analyzer scip`), inferred fallback | Coverage 56% to 58% on 2 repos; bar missed ([proof](docs/precise-proof.md))                                          |
+| Clojure    | Namespaces and names                                 | Against clj-kondo ([proof](docs/packs-proof.md#clojure))                                                             |
+
+Measured is precise-mode coverage: the share of references to a definition in the repo that the SCIP index CodePlumb generates maps onto its graph, worst of three runs on pinned public repos. The bar is not met for any language; most of the gap is references to fields, parameters and packages, which have no symbol in the graph. The older inferred-resolver results are informational ([packs proof](docs/packs-proof.md)).
 
 ## Privacy
 
