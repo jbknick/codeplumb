@@ -614,6 +614,18 @@ fn u(q: Q) { q.p(); q.only(); }
     expect(show(edges)).toEqual(["src/lib.rs#u -> src/lib.rs#Q.only high"]);
   });
 
+  it("no call edge goes to a declaration of a module written in place, whose symbols the resolver does not read", async () => {
+    const edges = await repo({
+      "src/lib.rs": `
+pub struct S;
+mod inner { impl super::S { pub fn solo(&self) {} } pub fn free() {} }
+fn t(s: S) { s.solo(); }
+fn u() { inner::free(); }
+`,
+    });
+    expect(show(edges)).toEqual([]);
+  });
+
   it("with a library and a binary, `crate::` is the binary's own root in `main.rs` and unknown in its other files", async () => {
     const edges = await repo({
       "src/lib.rs": "pub fn setup() {}",
