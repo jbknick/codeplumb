@@ -7,6 +7,7 @@ import {
   type Collision,
   type Edge,
   type FileNode,
+  type HealthMetrics,
   LIMITS,
   type MainRecord,
   MainRecordSchema,
@@ -35,12 +36,30 @@ const byId = <T extends { id: string }>(a: T, b: T): number => (a.id < b.id ? -1
 
 function describe(record: PartRecord): string {
   if (record.t === "k") return `k ${record.a} ${record.b}`;
+  if (record.t === "d") return "d health delta";
   return "id" in record ? `${record.t} ${record.id}` : `${record.t} ${record.from} -> ${record.to}`;
 }
 
+/** The order health scopes are sent and shown in: the repo, then its workspaces, then its groups. */
+const SCOPE_ORDER = { repo: 0, workspace: 1, group: 2 } as const;
+
+/** The keys of `HealthMetrics` in the order a record writes them, so the same numbers are always the same bytes. */
+const METRIC_KEYS: readonly (keyof HealthMetrics)[] = [
+  "functions",
+  "dup_groups",
+  "dup_functions",
+  "dup_rate",
+  "cross_out",
+  "cross_in",
+  "hubs",
+  "max_fan_in",
+  "avg_direct_consumers",
+];
+
 /**
  * The records of a main snapshot in the order an upload sends them: workspaces, files, symbols, edges, adapter
- * nodes, each sorted by id (edges by `from`, `to`, `kind`), so a resend of the same cut is byte-identical.
+ * nodes, each sorted by id (edges by `from`, `to`, `kind`), then, when `snapshot.health` is set, one `h` record per
+ * health scope (by kind: repo, workspace, group; then by id), so a resend of the same cut is byte-identical.
  */
 export function mainSnapshotRecords(snapshot: MainSnapshot): MainRecord[] {
   const edges = [...snapshot.edges].sort(
@@ -55,6 +74,14 @@ export function mainSnapshotRecords(snapshot: MainSnapshot): MainRecord[] {
     ...[...snapshot.symbols].sort(byId).map((r: SymbolNode) => ({ t: "s" as const, ...r })),
     ...edges.map((r) => ({ t: "e" as const, ...r })),
     ...[...snapshot.adapter_nodes].sort(byId).map((r: AdapterNode) => ({ t: "a" as const, ...r })),
+    ...[...(snapshot.health?.scopes ?? [])]
+      .sort((a, b) => SCOPE_ORDER[a.kind] - SCOPE_ORDER[b.kind] || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .map((r) => ({
+        t: "h" as const,
+        kind: r.kind,
+        id: r.id,
+        metrics: Object.fromEntries(METRIC_KEYS.map((k) => [k, r.metrics[k]])) as HealthMetrics,
+      })),
   ];
 }
 
@@ -69,10 +96,12 @@ export interface UploadCollisions {
  * (sorted), then the radius entries (sorted by `hop`, then `id`). With `collisions` (only for a server that
  * `supports` the key `collisions`), the `c` record also carries `collisions_total` (at least the number of entries
  * sent) and a `k` record follows the radius for each of the first 50 entries, in the order given (the engine's order:
- * tier, then ids). Without it the records are exactly what they were before collisions existed.
+ * tier, then ids). Without it the records are exactly what they were before collisions existed. When
+ * `changeSet.health_delta` is set, one `d` record follows the others (only for a server that `supports` the key
+ * `health`; a caller that must not send it leaves the field out). The `c` record never carries it.
  */
 export function changeSetRecords(changeSet: ChangeSet, collisions?: UploadCollisions): PartRecord[] {
-  const { nodes, radius, repo: _repo, ...header } = changeSet;
+  const { nodes, radius, repo: _repo, health_delta: delta, ...header } = changeSet;
   const sortedRadius = [...radius].sort(
     (a: RadiusEntry, b: RadiusEntry) => a.hop - b.hop || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
@@ -86,6 +115,20 @@ export function changeSetRecords(changeSet: ChangeSet, collisions?: UploadCollis
     ...[...nodes].sort().map((id) => ({ t: "n" as const, id })),
     ...sortedRadius.map((r) => ({ t: "r" as const, ...r })),
     ...sent.map((k) => ({ t: "k" as const, ...k })),
+    ...(delta === undefined
+      ? []
+      : [
+          {
+            t: "d" as const,
+            dup_added: delta.dup_added,
+            dup_removed: delta.dup_removed,
+            crossings_added: delta.crossings_added,
+            radius_direct: delta.radius_direct,
+            radius_potential: delta.radius_potential,
+            radius_reachable: delta.radius_reachable,
+            areas: [...delta.areas],
+          },
+        ]),
   ];
 }
 

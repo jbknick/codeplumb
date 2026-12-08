@@ -381,6 +381,7 @@ Everything above is open source and runs locally. [CodePlumb Teams](https://code
 - fail CI when a pull request crosses a boundary between groups or layers you define
 - show when open pull requests, branches, or agent sessions touch the same blast-radius paths
 - share function descriptions, saved views, and groupings across teammates
+- keep your repo's health numbers (duplication, coupling, hubs) over time: `codeplumb upload` sends them with the main snapshot and sends a pull request's change with its change set, as counts computed on your machine
 
 ## Status
 

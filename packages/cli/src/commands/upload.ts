@@ -96,8 +96,12 @@ export function serialiseBody(kind: BodyKind, payload: unknown): string {
 /** The one line printed when the guard refuses; the same text on every path (upload, dry run, descriptions). */
 const refusalLine = (err: UploadRefused): string => `upload refused: field ${err.path} may carry source`;
 
-/** The begin request for a list of records: the counts per kind, and the commit for a main snapshot. */
-export function uploadStart(records: readonly PartRecord[], sha?: string): UploadStart {
+/**
+ * The begin request for a list of records: the counts per kind, and the commit for a main snapshot. `committedAt` is
+ * the commit's time for a main snapshot that carries health: it is sent, with `counts.health_scopes` (also as 0), exactly
+ * then. A change set has `counts.health_delta` exactly when it has a `d` record.
+ */
+export function uploadStart(records: readonly PartRecord[], sha?: string, committedAt?: string): UploadStart {
   const header = records[0];
   if (header?.t === "c") {
     return {
@@ -109,6 +113,7 @@ export function uploadStart(records: readonly PartRecord[], sha?: string): Uploa
         ...(header.collisions_total === undefined
           ? {}
           : { collisions: records.filter((r) => r.t === "k").length }),
+        ...(records.some((r) => r.t === "d") ? { health_delta: 1 } : {}),
       },
     };
   }
@@ -123,7 +128,9 @@ export function uploadStart(records: readonly PartRecord[], sha?: string): Uploa
       symbols: count("s"),
       edges: count("e"),
       adapter_nodes: count("a"),
+      ...(committedAt === undefined ? {} : { health_scopes: count("h") }),
     },
+    ...(committedAt === undefined ? {} : { committed_at: committedAt }),
   };
 }
 
@@ -135,8 +142,9 @@ export function buildUploadParts(
   records: readonly PartRecord[],
   limits: PartLimits,
   sha?: string,
+  committedAt?: string,
 ): { start: UploadStart; parts: Uint8Array[] } {
-  const start = guardUpload(records, sha);
+  const start = guardUpload(records, sha, committedAt);
   // `splitIntoParts` checks every record again before it compresses anything.
   return { start, parts: splitIntoParts(records, limits) };
 }
@@ -145,8 +153,8 @@ export function buildUploadParts(
  * The guard of an upload: `assertNoSource` on the begin request and on every record. It runs before the begin request
  * is sent, so a refused upload makes no request at all, and again inside `buildUploadParts` before any part is gzipped.
  */
-function guardUpload(records: readonly PartRecord[], sha?: string): UploadStart {
-  const start = uploadStart(records, sha);
+function guardUpload(records: readonly PartRecord[], sha?: string, committedAt?: string): UploadStart {
+  const start = uploadStart(records, sha, committedAt);
   assertNoSource(start);
   for (const record of records) assertNoSource(record);
   return start;
@@ -529,30 +537,52 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
     });
     const { warnings, sha, targetId, announce } = loaded;
     let records = loaded.records;
+    let committedAt = loaded.committedAt;
     for (const w of new Set(warnings)) ctx.err(`${w}\n`);
 
     // 6. Begin, send the parts, poll.
-    guardUpload(records, sha); // refuses before the begin request, so a refused upload sends nothing
+    guardUpload(records, sha, committedAt); // refuses before the begin request, so a refused upload sends nothing
     progress(announce);
+    // The health numbers go only to a server that speaks protocol 5; an older one gets what it always got. The
+    // version is read after the guard, so a refused upload still makes no request.
+    if (carriesHealth(records, committedAt)) {
+      try {
+        await client.ready();
+      } catch {
+        // the begin request asks again and reports the failure
+      }
+      if (!healthKnown(client)) {
+        records = withoutHealth(records);
+        committedAt = undefined;
+        progress(`health: not sent (server protocol ${client.serverProtocol()})`);
+      }
+    }
     started = now();
     const begin = (recs: readonly PartRecord[]) =>
-      client.beginUpload(repo, serialiseBody(kind, uploadStart(recs, sha)), targetId);
+      client.beginUpload(repo, serialiseBody(kind, uploadStart(recs, sha, committedAt)), targetId);
     // The version was learned before the records were built, and the server may have changed since (a rolling
     // deploy). Every response says its server's version, so the answer to the begin request, or the refusal of it, shows
     // it. The begin request fixes the counts, so records built for a server with collisions cannot be sent to one
-    // without: they are rebuilt without them and begun again (a new begin supersedes the first), once.
+    // without: they are rebuilt without them and begun again (a new begin supersedes the first), once. The same holds
+    // for the health records and `committed_at`.
+    const outdated = (): boolean =>
+      (carriesCollisions(records) && !collisionsKnown(client)) ||
+      (carriesHealth(records, committedAt) && !healthKnown(client));
     let begun: Awaited<ReturnType<typeof begin>> | undefined;
     try {
       begun = await begin(records);
     } catch (err) {
-      if (!(err instanceof CodePlumbError) || !carriesCollisions(records) || collisionsKnown(client))
-        throw err;
+      if (!(err instanceof CodePlumbError) || !outdated()) throw err;
     }
-    if (begun === undefined || (carriesCollisions(records) && !collisionsKnown(client))) {
-      records = withoutCollisions(records);
+    if (begun === undefined || outdated()) {
+      if (!collisionsKnown(client)) records = withoutCollisions(records);
+      if (!healthKnown(client)) {
+        records = withoutHealth(records);
+        committedAt = undefined;
+      }
       begun = await begin(records);
     }
-    const { parts } = buildUploadParts(records, begun, sha);
+    const { parts } = buildUploadParts(records, begun, sha, committedAt);
     if (parts.length === 0) {
       return refuse("Nothing to upload.");
     }
@@ -636,6 +666,18 @@ function withoutCollisions(records: readonly PartRecord[]): PartRecord[] {
 const collisionsKnown = (client: { serverProtocol(): number }): boolean =>
   supports(client.serverProtocol(), "collisions");
 
+/** Whether the records carry health: `h` or `d` records, or the `committed_at` of a main snapshot. */
+const carriesHealth = (records: readonly PartRecord[], committedAt: string | undefined): boolean =>
+  committedAt !== undefined || records.some((r) => r.t === "h" || r.t === "d");
+
+/** The records of an upload that was built with health, as they would have been built without. */
+const withoutHealth = (records: readonly PartRecord[]): PartRecord[] =>
+  records.filter((r) => r.t !== "h" && r.t !== "d");
+
+/** Whether the server's latest answer says it takes health records. */
+const healthKnown = (client: { serverProtocol(): number }): boolean =>
+  supports(client.serverProtocol(), "health");
+
 /** The list `--collisions` names for this change set; an unusable file is one stderr line and no collisions. */
 function collisionsOf(ctx: UploadContext, opts: UploadOptions, id: string): UploadCollisions | undefined {
   if (opts.collisions === undefined) return undefined;
@@ -653,6 +695,8 @@ interface LoadedRecords {
   sha: string | undefined;
   targetId: string;
   announce: string;
+  /** The commit's time, when a main snapshot carries health. */
+  committedAt?: string | undefined;
 }
 
 /** The records of a main snapshot or a change set, from the index by the payload builders. The one place they are built. */
@@ -660,9 +704,11 @@ async function loadRecords(ctx: UploadContext, opts: UploadOptions, a: PrArgs): 
   const repo = ctx.paths.repo;
   if (a.pr === undefined && a.branch === undefined) {
     // The main snapshot never comes from the user's own index: it is built from a fresh index of HEAD.
-    const built = await buildMainSnapshotOfHead(ctx.paths);
+    // Health is always built; the sender drops it for a server that does not speak protocol 5 (`runUpload`).
+    const built = await buildMainSnapshotOfHead(ctx.paths, { health: true });
     const sha = built.snapshot.sha;
     return {
+      committedAt: built.snapshot.health?.committed_at,
       records: snapshotRecords(built.snapshot),
       warnings: built.warnings,
       sha,
@@ -716,6 +762,29 @@ async function loadRecords(ctx: UploadContext, opts: UploadOptions, a: PrArgs): 
   } finally {
     store.close();
   }
+}
+
+/**
+ * The lines a dry run says about health, from the records it is about to print: `health: <n> scopes (<r> repo, <w>
+ * workspaces, <g> groups)` for a main snapshot and `health_delta: <name> <n>, ...` for a pull request. None when the
+ * records carry no health.
+ */
+export function healthLines(records: readonly PartRecord[], committedAt: string | undefined): string[] {
+  const lines: string[] = [];
+  const scopes = records.flatMap((r) => (r.t === "h" ? [r] : []));
+  if (committedAt !== undefined || scopes.length > 0) {
+    const n = (kind: string): number => scopes.filter((s) => s.kind === kind).length;
+    lines.push(
+      `health: ${scopes.length} scopes (${n("repo")} repo, ${n("workspace")} workspaces, ${n("group")} groups)`,
+    );
+  }
+  for (const r of records) {
+    if (r.t !== "d") continue;
+    lines.push(
+      `health_delta: dup_added ${r.dup_added}, dup_removed ${r.dup_removed}, crossings_added ${r.crossings_added}, radius_direct ${r.radius_direct}, radius_potential ${r.radius_potential}, radius_reachable ${r.radius_reachable}, areas ${r.areas.length}`,
+    );
+  }
+  return lines;
 }
 
 /** The one line a dry run ends with on stderr. */
@@ -802,13 +871,15 @@ async function runDryRun(ctx: UploadContext, opts: UploadOptions, a: PrArgs): Pr
       args = { ...a, branch: checked };
     }
     // A dry run asks no server which version it speaks, so it shows the collisions a current server would get.
-    const { records, warnings, sha } = await loadRecords(ctx, opts, {
+    const { records, warnings, sha, committedAt } = await loadRecords(ctx, opts, {
       ...args,
       collisions: async (id) => collisionsOf(ctx, opts, id),
     });
     for (const w of new Set(warnings)) ctx.err(`${w}\n`);
     const kind = a.pr === undefined && opts.branch === undefined ? "main" : "change_set";
-    const { start, parts } = buildUploadParts(records, DEFAULT_PART_LIMITS, sha);
+    const { start, parts } = buildUploadParts(records, DEFAULT_PART_LIMITS, sha, committedAt);
+    // The health lines are for the person reading the terminal; stdout stays exactly what would be sent.
+    for (const line of healthLines(records, committedAt)) ctx.err(`${line}\n`);
     if (parts.length === 0) {
       ctx.err("Nothing to upload.\n");
       return EXIT_ERROR;

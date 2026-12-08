@@ -19,6 +19,7 @@ import {
 } from "@codeplumb/protocol";
 import { loadConfig } from "../config/index.js";
 import { contentKey, FUNCTION_LIKE_KINDS } from "../describe/factsheet.js";
+import { healthDeltaOfStore, healthOfCheckout } from "../health/index.js";
 import { fileId as makeFileId, parseId, parseWorkspaceId, workspaceId } from "../ids.js";
 import { indexRepo } from "../indexer.js";
 import { type CodePlumbPaths, ensureDataDir } from "../paths/index.js";
@@ -93,10 +94,16 @@ function inRepo(id: string, repo: string): boolean {
 /**
  * The graph of `main` as the index holds it, as a `MainSnapshot`: workspaces, files, symbols, edges and adapter nodes
  * of `paths.repo`, each array sorted by id (edges by `from`, `to`, `kind`). A symbol has no `shape_hash` and no
- * signature; `content_key` is set for function-like kinds only. Byte-stable for one index.
+ * signature; `content_key` is set for function-like kinds only. Byte-stable for one index. With `opts.health` the
+ * snapshot also carries `health`, what `codeplumb health --json` prints for this index (only for a server that
+ * `supports` the key `health`).
  */
-export function buildMainSnapshot(store: Store, paths: CodePlumbPaths): MainSnapshot {
-  return buildMainSnapshotChecked(store, paths).snapshot;
+export function buildMainSnapshot(
+  store: Store,
+  paths: CodePlumbPaths,
+  opts: { health?: boolean } = {},
+): MainSnapshot {
+  return buildMainSnapshotChecked(store, paths, opts).snapshot;
 }
 
 const TEMP_PREFIX = "codeplumb-upload-head-";
@@ -192,6 +199,7 @@ function filterNames(root: string): string[] {
  */
 export async function buildMainSnapshotOfHead(
   paths: CodePlumbPaths,
+  opts: { health?: boolean } = {},
 ): Promise<{ snapshot: MainSnapshot; warnings: string[] }> {
   headSha(paths); // a clear error when there is no commit
   sweepUploadLeftovers(paths.root);
@@ -271,7 +279,7 @@ export async function buildMainSnapshotOfHead(
     });
     const store = openStore(tmpPaths.dbPath, { overlayPath: tmpPaths.overlayPath, repo: tmpPaths.repo });
     try {
-      return buildMainSnapshotChecked(store, tmpPaths);
+      return buildMainSnapshotChecked(store, tmpPaths, opts);
     } finally {
       store.close();
     }
@@ -307,6 +315,7 @@ function hasControl(s: string): boolean {
 export function buildMainSnapshotChecked(
   store: Store,
   paths: CodePlumbPaths,
+  opts: { health?: boolean } = {},
 ): { snapshot: MainSnapshot; warnings: string[] } {
   const warnings: string[] = [];
   const repo = paths.repo;
@@ -373,6 +382,7 @@ export function buildMainSnapshotChecked(
     symbols,
     edges,
     adapter_nodes: adapterNodes,
+    ...(opts.health === true ? { health: healthOfCheckout(store, paths.root, { shared: true }) } : {}),
   });
   return { snapshot, warnings };
 }
@@ -629,6 +639,8 @@ export async function buildChangeSet(
   if (cut.warning !== undefined) warnings.push(cut.warning);
 
   const now = input.now ?? new Date().toISOString();
+  // Only a pull request carries a health delta; the caller drops it for a server that does not `support` `health`.
+  const healthDelta = identity.source === "pr" ? healthDeltaOfStore(store, diff, impact) : undefined;
   const changeSet = parseOrThrow("change set", ChangeSetSchema, {
     id: identity.id,
     repo: paths.repo,
@@ -648,6 +660,7 @@ export async function buildChangeSet(
     created_at: identity.created_at ?? now,
     updated_at: now,
     links: [],
+    ...(healthDelta === undefined ? {} : { health_delta: healthDelta }),
   });
   return { changeSet, warnings };
 }
@@ -706,6 +719,8 @@ const SECTION_OF_TAG: Record<string, string> = {
   n: "nodes",
   r: "radius",
   k: "collisions",
+  h: "health",
+  d: "health_delta",
 };
 
 const utf8 = (text: string): number => Buffer.byteLength(text, "utf8");

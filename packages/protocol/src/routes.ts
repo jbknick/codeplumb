@@ -20,7 +20,7 @@ import {
 } from "./schemas.js";
 
 /** The wire protocol version this package speaks. Sent as `X-CodePlumb-Protocol`. */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 export const HEADER_PROTOCOL = "X-CodePlumb-Protocol";
 /** On every response: the highest protocol version the server supports. */
@@ -43,6 +43,8 @@ export const FIELD_SINCE: Record<string, number> = {
   "POST /v1/descriptions/lookup": 2,
   session_change_sets: 3,
   collisions: 4,
+  health: 5,
+  health_delta: 5,
 };
 
 /**

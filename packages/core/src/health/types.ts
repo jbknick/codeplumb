@@ -34,3 +34,6 @@ export interface HealthSnapshot {
   committed_at: string;
   scopes: HealthScope[];
 }
+
+/** What a pull request changes in health terms; the wire form is `HealthDelta` of `@codeplumb/protocol`. */
+export type { HealthDelta } from "@codeplumb/protocol";

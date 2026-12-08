@@ -17,6 +17,7 @@ import {
   buildMainSnapshot,
   type CodePlumbPaths,
   dumpGraph,
+  healthOfCheckout,
   indexRepo,
   openStore,
   resetTeamProtocolCache,
@@ -27,7 +28,7 @@ import {
   summarisePayload,
   writeCredential,
 } from "@codeplumb/core";
-import { assertNoSource, decodePart, splitIntoParts } from "@codeplumb/protocol";
+import { assertNoSource, decodePart, PROTOCOL_VERSION, splitIntoParts } from "@codeplumb/protocol";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { build } from "tsup";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -228,7 +229,9 @@ describe("codeplumb upload: the main snapshot", () => {
       serialiseBody("main", {
         kind: "main",
         sha: headSha,
+        committed_at: healthOfCheckout(store, fx.dir, { shared: true }).committed_at,
         counts: {
+          health_scopes: healthOfCheckout(store, fx.dir, { shared: true }).scopes.length,
           workspaces: dumpGraph(store).workspaces.length,
           files: dumpGraph(store).files.length,
           symbols: dumpGraph(store).symbols.length,
@@ -715,7 +718,7 @@ describe("codeplumb upload --pr --collisions", () => {
       const plain = await upload(PR);
       expect(plain.code).toBe(0);
       const begin = beginBody(plain);
-      expect(Object.keys(begin.counts).sort()).toEqual(["nodes", "radius"]);
+      expect(Object.keys(begin.counts).sort()).toEqual(["health_delta", "nodes", "radius"]);
       expect(plain.calls.find((c) => c.method === "POST")?.body).not.toContain("collisions");
       for (const r of sentRecords(plain)) expect(r.t).not.toBe("k");
       expect(printedBySentCalls(plain.calls)).not.toContain("collisions");
@@ -817,7 +820,10 @@ describe("codeplumb upload --pr --collisions", () => {
           c.method === "POST" && c.url.endsWith("/uploads")
             ? new Response(JSON.stringify({ error: "forbidden", message: "no" }), {
                 status: 403,
-                headers: { "content-type": "application/json", "x-codeplumb-protocol-max": "4" },
+                headers: {
+                  "content-type": "application/json",
+                  "x-codeplumb-protocol-max": String(PROTOCOL_VERSION),
+                },
               })
             : undefined,
       },
@@ -1410,6 +1416,8 @@ const NO_TEAM = {
 
 describe("codeplumb upload --dry-run", () => {
   const DRY_LINE = "dry run: nothing was sent\n";
+  /** The health line a dry run of `main` of the fixture says on stderr, before the closing line. */
+  const HEALTH_LINE = "health: 10 scopes (1 repo, 6 workspaces, 3 groups)\n";
 
   it("a dirty working tree changes nothing in the main body: edits, untracked files and an untracked package", async () => {
     const clean = await upload({ dryRun: true, forceMain: true }, { env: NO_TEAM });
@@ -1436,9 +1444,9 @@ describe("codeplumb upload --dry-run", () => {
     const real = await upload({});
     expect(real.code).toBe(0);
     const dry = await upload({ dryRun: true }, { env: NO_TEAM });
-    expect(dry).toMatchObject({ code: 0, err: DRY_LINE, calls: [] });
+    expect(dry).toMatchObject({ code: 0, err: `${HEALTH_LINE}${DRY_LINE}`, calls: [] });
     expect(dry.out).toBe(printedBySentCalls(real.calls));
-    expect(dry.out.startsWith(`{"counts":`)).toBe(true);
+    expect(dry.out.startsWith(`{"committed_at":`)).toBe(true);
     expect(dry.out).toContain(`{"of":1,"part":1}\n{"t":"w",`);
     // the same holds for a pull request's change set
     // a change set carries the time it was built (`updated_at`); a frozen clock makes two builds byte-equal
@@ -1447,7 +1455,10 @@ describe("codeplumb upload --dry-run", () => {
       const realPr = await upload(PR);
       expect(realPr.code).toBe(0);
       const dryPr = await upload({ ...PR, dryRun: true }, { env: NO_TEAM });
-      expect(dryPr).toMatchObject({ code: 0, err: DRY_LINE });
+      expect(dryPr).toMatchObject({
+        code: 0,
+        err: expect.stringMatching(/^health_delta: .*\n.*dry run: nothing was sent\n$/s),
+      });
       expect(dryPr.out).toBe(printedBySentCalls(realPr.calls));
     } finally {
       vi.useRealTimers();
@@ -1468,7 +1479,7 @@ describe("codeplumb upload --dry-run", () => {
   });
 
   it("dry run cuts the parts to the default limits: 2,000 records each", async () => {
-    const records = snapshotRecords(buildMainSnapshot(store, paths));
+    const records = snapshotRecords(buildMainSnapshot(store, paths, { health: true }));
     const dry = await upload({ dryRun: true }, { env: NO_TEAM });
     const markers = dry.out.split("\n").filter((l) => l.startsWith('{"of":'));
     expect(markers).toHaveLength(Math.ceil(records.length / 2000));
@@ -1522,7 +1533,7 @@ describe("codeplumb upload --dry-run", () => {
         { dryRun: true },
       );
       expect(code).toBe(0);
-      expect(err).toBe(DRY_LINE);
+      expect(err).toBe(`${HEALTH_LINE}${DRY_LINE}`);
       expect(out).not.toBe("");
       expect(connect).not.toHaveBeenCalled();
     } finally {
@@ -1535,8 +1546,8 @@ describe("codeplumb upload --dry-run", () => {
     fx.git(["checkout", "-q", "-b", "elsewhere-dry"]);
     try {
       const run = await upload({ dryRun: true }, { env: NO_TEAM });
-      expect(run).toMatchObject({ code: 0, err: DRY_LINE });
-      expect(run.out).toMatch(/^\{"counts":/);
+      expect(run).toMatchObject({ code: 0, err: `${HEALTH_LINE}${DRY_LINE}` });
+      expect(run.out).toMatch(/^\{"committed_at":/);
     } finally {
       fx.git(["checkout", "-q", "main"]);
       fx.git(["branch", "-q", "-D", "elsewhere-dry"]);
@@ -1546,7 +1557,7 @@ describe("codeplumb upload --dry-run", () => {
   it("dry run --summary matches the committed snapshot and is byte-stable", async () => {
     const a = await upload({ dryRun: true, summary: true }, { env: NO_TEAM });
     const b = await upload({ dryRun: true, summary: true }, { env: NO_TEAM });
-    expect(a).toMatchObject({ code: 0, err: DRY_LINE });
+    expect(a).toMatchObject({ code: 0, err: `${HEALTH_LINE}${DRY_LINE}` });
     expect(a.out).toBe(b.out);
     const summary = JSON.parse(a.out) as { bytes: number; gzip_bytes: number; kind: string; parts: number };
     expect(summary).toMatchObject({ kind: "main", parts: 1 });

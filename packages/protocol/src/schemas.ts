@@ -26,6 +26,10 @@ export const LIMITS = {
   radius: 3_000,
   /** Collisions of one change set that an upload carries (the highest by the engine's order). */
   collisions: 50,
+  /** Health scopes of one main snapshot (`h` records). */
+  health_scopes: 5_000,
+  /** Areas (group ids) a change set's health delta names. */
+  health_areas: 500,
   links: 50,
   link_length: 300,
   descriptions: 500,
@@ -76,6 +80,62 @@ export const ChangeSetIdSchema = z
     message: "not a change set id",
   });
 
+// ---- health (computed on the client; an upload carries it as `h` and `d` records, since version 5)
+
+/** The numbers of one scope. Counts are integers; `dup_rate` is a share from 0 to 1. */
+export const HealthMetricsSchema = z.strictObject({
+  functions: nonNegInt,
+  dup_groups: nonNegInt,
+  dup_functions: nonNegInt,
+  dup_rate: z.number().min(0).max(1),
+  cross_out: nonNegInt,
+  cross_in: nonNegInt,
+  hubs: nonNegInt,
+  max_fan_in: nonNegInt,
+  avg_direct_consumers: z.number().min(0),
+});
+
+/** What `committed_at` looks like: UTC to the second, `YYYY-MM-DDTHH:MM:SSZ`, no offset and no fraction. */
+export const CommittedAtSchema = z
+  .string()
+  .regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/)
+  .refine((s) => {
+    const t = new Date(s);
+    return !Number.isNaN(t.getTime()) && `${t.toISOString().slice(0, 19)}Z` === s;
+  }, "committed_at must be a real UTC time");
+
+/** One scope of a health snapshot: the repo, one of its workspaces or one group. */
+export const HealthScopeSchema = z.strictObject({
+  kind: z.enum(["repo", "workspace", "group"]),
+  id: IdSchema,
+  metrics: HealthMetricsSchema,
+});
+
+/** The health numbers of one commit of `main`. `repo` and `sha` are the upload's own (the `h` records repeat neither). */
+export const HealthSnapshotSchema = z.strictObject({
+  repo: RepoSchema,
+  sha: ShaSchema,
+  committed_at: CommittedAtSchema,
+  scopes: z.array(HealthScopeSchema).max(LIMITS.health_scopes),
+});
+
+/** The health numbers of one pull request's change set, computed at its head. */
+export const HealthDeltaSchema = z.strictObject({
+  dup_added: nonNegInt,
+  dup_removed: nonNegInt,
+  crossings_added: nonNegInt,
+  radius_direct: nonNegInt,
+  radius_potential: nonNegInt,
+  radius_reachable: nonNegInt,
+  /** Group ids the change touches: distinct, sorted ascending, at most 500. */
+  areas: z
+    .array(IdSchema)
+    .max(LIMITS.health_areas)
+    .refine((a) => a.every((x, i) => i === 0 || (a[i - 1] as string) < x), {
+      message: "areas must be distinct and sorted",
+    }),
+});
+
 // ---- main snapshot
 
 export const WorkspaceSchema = z.strictObject({
@@ -115,15 +175,21 @@ export const AdapterNodeSchema = z.strictObject({
 });
 export const EdgeSchema = z.strictObject({ from: IdSchema, to: IdSchema, kind: KindSchema });
 
-export const MainSnapshotSchema = z.strictObject({
-  repo: RepoSchema,
-  sha: ShaSchema,
-  workspaces: z.array(WorkspaceSchema).max(LIMITS.workspaces),
-  files: z.array(FileSchema).max(LIMITS.files),
-  symbols: z.array(SymbolSchema).max(LIMITS.symbols),
-  edges: z.array(EdgeSchema).max(LIMITS.edges),
-  adapter_nodes: z.array(AdapterNodeSchema).max(LIMITS.adapter_nodes),
-});
+export const MainSnapshotSchema = z
+  .strictObject({
+    repo: RepoSchema,
+    sha: ShaSchema,
+    workspaces: z.array(WorkspaceSchema).max(LIMITS.workspaces),
+    files: z.array(FileSchema).max(LIMITS.files),
+    symbols: z.array(SymbolSchema).max(LIMITS.symbols),
+    edges: z.array(EdgeSchema).max(LIMITS.edges),
+    adapter_nodes: z.array(AdapterNodeSchema).max(LIMITS.adapter_nodes),
+    /** The in-memory form of the `h` records and `committed_at`; its `repo` and `sha` are the snapshot's own. */
+    health: HealthSnapshotSchema.optional(),
+  })
+  .refine((m) => m.health === undefined || (m.health.repo === m.repo && m.health.sha === m.sha), {
+    message: "health must name the snapshot's repo and sha",
+  });
 
 // ---- change set
 
@@ -164,18 +230,24 @@ const changeSetShape = {
 };
 
 /** A change set. The id must name the same repo, and for a pull request the same number as `pr`. */
-export const ChangeSetSchema = z.strictObject(changeSetShape).refine(
-  (cs) => {
-    const pr = PR_ID.exec(cs.id);
-    const branch = BRANCH_ID.exec(cs.id);
-    const session = SESSION_ID.exec(cs.id);
-    if (cs.source === "pr")
-      return pr !== null && pr[1] === cs.repo && (cs.pr === undefined || Number(pr[2]) === cs.pr);
-    if (cs.source === "session") return session !== null && session[1] === cs.repo && session[2] === cs.ref;
-    return branch !== null && branch[1] === cs.repo;
-  },
-  { message: "the id must match source, repo and pr" },
-);
+export const ChangeSetSchema = z
+  .strictObject({
+    ...changeSetShape,
+    /** The in-memory form of the `d` record (not a field of the `c` record). */
+    health_delta: HealthDeltaSchema.optional(),
+  })
+  .refine(
+    (cs) => {
+      const pr = PR_ID.exec(cs.id);
+      const branch = BRANCH_ID.exec(cs.id);
+      const session = SESSION_ID.exec(cs.id);
+      if (cs.source === "pr")
+        return pr !== null && pr[1] === cs.repo && (cs.pr === undefined || Number(pr[2]) === cs.pr);
+      if (cs.source === "session") return session !== null && session[1] === cs.repo && session[2] === cs.ref;
+      return branch !== null && branch[1] === cs.repo;
+    },
+    { message: "the id must match source, repo and pr" },
+  );
 /** The tolerant form, for what a server returns. */
 export const ChangeSetReadSchema = z.object({
   ...changeSetShape,
@@ -301,6 +373,11 @@ export const MainCountsSchema = z.strictObject({
   symbols: z.number().int().min(0).max(LIMITS.symbols),
   edges: z.number().int().min(0).max(LIMITS.edges),
   adapter_nodes: z.number().int().min(0).max(LIMITS.adapter_nodes),
+  /**
+   * The number of `h` records. Present, also as 0, exactly when `committed_at` is sent. Sent only when
+   * `supports(serverMax, "health")`.
+   */
+  health_scopes: z.number().int().min(0).max(LIMITS.health_scopes).optional(),
 });
 export const ChangeSetCountsSchema = z.strictObject({
   nodes: z.number().int().min(0).max(LIMITS.nodes),
@@ -310,6 +387,8 @@ export const ChangeSetCountsSchema = z.strictObject({
    * means "collisions unknown", never "none". Sent only when `supports(serverMax, "collisions")`.
    */
   collisions: z.number().int().min(0).max(LIMITS.collisions).optional(),
+  /** The number of `d` records, 0 or 1. Sent only when `supports(serverMax, "health")`. */
+  health_delta: z.number().int().min(0).max(1).optional(),
 });
 
 /**
@@ -318,7 +397,13 @@ export const ChangeSetCountsSchema = z.strictObject({
  * of parts is not sent; the client sends it with every part.
  */
 export const UploadStartSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("main"), sha: ShaSchema, counts: MainCountsSchema }),
+  z.strictObject({
+    kind: z.literal("main"),
+    sha: ShaSchema,
+    counts: MainCountsSchema,
+    /** The commit's own time, sent with the health records (and only then); see `FIELD_SINCE.health`. */
+    committed_at: CommittedAtSchema.optional(),
+  }),
   z.strictObject({
     kind: z.literal("change_set"),
     counts: ChangeSetCountsSchema,
@@ -335,6 +420,8 @@ export const MainRecordSchema = z.discriminatedUnion("t", [
   z.strictObject({ t: z.literal("s"), ...SymbolSchema.shape }),
   z.strictObject({ t: z.literal("e"), ...EdgeSchema.shape }),
   z.strictObject({ t: z.literal("a"), ...AdapterNodeSchema.shape }),
+  // one health scope of the snapshot, at most 5,000, after the adapter nodes
+  z.strictObject({ t: z.literal("h"), ...HealthScopeSchema.shape }),
 ]);
 export const ChangeSetRecordSchema = z.discriminatedUnion("t", [
   // exactly one, the first line of part 1; its id is the upload's target
@@ -344,6 +431,8 @@ export const ChangeSetRecordSchema = z.discriminatedUnion("t", [
   z.strictObject({ t: z.literal("r"), ...radiusShape }),
   // one collision of this change set with another open one, at most 50 per upload, after the radius entries
   z.strictObject({ t: z.literal("k"), ...CollisionSchema.shape }),
+  // the change set's health delta, at most one, last
+  z.strictObject({ t: z.literal("d"), ...HealthDeltaSchema.shape }),
 ]);
 export const PartRecordSchema = z.discriminatedUnion("t", [
   ...MainRecordSchema.options,
@@ -481,6 +570,10 @@ export type RadiusEntry = z.infer<typeof RadiusEntrySchema>;
 export type ChangeSet = z.infer<typeof ChangeSetSchema>;
 export type ChangeSetRead = z.infer<typeof ChangeSetReadSchema>;
 export type CollisionTier = z.infer<typeof CollisionTierSchema>;
+export type HealthMetrics = z.infer<typeof HealthMetricsSchema>;
+export type HealthScope = z.infer<typeof HealthScopeSchema>;
+export type HealthSnapshot = z.infer<typeof HealthSnapshotSchema>;
+export type HealthDelta = z.infer<typeof HealthDeltaSchema>;
 export type Collision = z.infer<typeof CollisionSchema>;
 export type CollisionsFile = z.infer<typeof CollisionsFileSchema>;
 export type Description = z.infer<typeof DescriptionSchema>;

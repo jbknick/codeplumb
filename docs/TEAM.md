@@ -62,16 +62,17 @@ Most ids hold a repo name and a path, for example `sym:acme/api:src/app.ts#creat
 
 Every upload starts with a request that holds counts only, then sends the data below in gzipped parts. `codeplumb upload --dry-run` also prints the framing of each part.
 
-| Field    | Example                        | Why it is needed                                                                      |
-| -------- | ------------------------------ | ------------------------------------------------------------------------------------- |
-| `kind`   | `main`                         | Says whether this is the main snapshot or a change set                                |
-| `sha`    | `3f2a...` (40 hex characters)  | The commit the main snapshot was built from                                           |
-| `counts` | `{"files": 24, "symbols": 26}` | Lets the server check it received every record                                        |
-| `source` | `session`                      | Names the origin of an agent session's change set before its parts arrive             |
-| `owner`  | `octocat`                      | The GitHub login that owns a session change set, so the server can check who sends it |
-| `part`   | `1`                            | The number of this part                                                               |
-| `of`     | `3`                            | How many parts the upload has                                                         |
-| `t`      | `s`                            | The record type on each line of a part (workspace, file, symbol, edge and so on)      |
+| Field          | Example                        | Why it is needed                                                                          |
+| -------------- | ------------------------------ | ----------------------------------------------------------------------------------------- |
+| `kind`         | `main`                         | Says whether this is the main snapshot or a change set                                    |
+| `sha`          | `3f2a...` (40 hex characters)  | The commit the main snapshot was built from                                               |
+| `committed_at` | `2026-12-05T10:00:00Z`         | The commit's own time, sent with the health numbers so a chart puts them at the right day |
+| `counts`       | `{"files": 24, "symbols": 26}` | Lets the server check it received every record                                            |
+| `source`       | `session`                      | Names the origin of an agent session's change set before its parts arrive                 |
+| `owner`        | `octocat`                      | The GitHub login that owns a session change set, so the server can check who sends it     |
+| `part`         | `1`                            | The number of this part                                                                   |
+| `of`           | `3`                            | How many parts the upload has                                                             |
+| `t`            | `s`                            | The record type on each line of a part (workspace, file, symbol, edge and so on)          |
 
 ### Main snapshot (the default branch)
 
@@ -105,34 +106,36 @@ Every upload starts with a request that holds counts only, then sends the data b
 | `adapter_nodes[].workspace` | `ws:acme/api:@acme/api`                      | Says which workspace holds it                                                        |
 | `adapter_nodes[].label`     | `GET /posts/:id`                             | Shows it by name, on one line of at most 200 characters                              |
 | `adapter_nodes[].file_id`   | `file:acme/api:apps/api/src/app.ts`          | Links it to the file that defines it; null when none                                 |
+| `health`                    | `{"scopes": [...]}`                          | The health numbers of the commit, one record per scope (see "Health numbers" below)  |
 
 ### Change set (a pull request, a pushed branch or an agent session)
 
-| Field              | Example                       | Why it is needed                                                    |
-| ------------------ | ----------------------------- | ------------------------------------------------------------------- |
-| `id`               | `cs:pr:acme/api#42`           | Identifies the change set                                           |
-| `repo`             | `acme/api`                    | Names the project (sent in the request address)                     |
-| `source`           | `pr`                          | Says whether it is a pull request, a branch or a session            |
-| `state`            | `in_review`                   | Says how far along the change is                                    |
-| `ref`              | `#42`                         | The pull request number, branch name or session id                  |
-| `head_ref`         | `feat/search`                 | The branch the change is on                                         |
-| `base_branch`      | `main`                        | The branch it targets                                               |
-| `nodes`            | `["file:acme/api:src/a.ts"]`  | The ids of the files and symbols the change edits                   |
-| `nodes_total`      | `6000`                        | How many there were, when the list was cut                          |
-| `radius[].id`      | `file:acme/api:src/b.ts`      | A file or symbol the change can affect                              |
-| `radius[].hop`     | `2`                           | How many calls or imports away it is                                |
-| `radius[].tier`    | `potential`                   | How strongly it is affected: direct, potential or reachable         |
-| `radius[].via_hub` | `false`                       | Marks an entry found only through a widely used file                |
-| `reachable_total`  | `4000`                        | How many far entries there were, when the list was cut              |
-| `estimated`        | `false`                       | Says whether the radius is an estimate                              |
-| `confidence`       | `0.8`                         | How sure an estimate is; the client leaves it out today             |
-| `owner`            | `octocat`                     | The GitHub login of the author, so teammates know who to ask        |
-| `title`            | `Add search`                  | The pull request title (the text you wrote; only for pull requests) |
-| `pr`               | `42`                          | The pull request number                                             |
-| `head_sha`         | `3f2a...` (40 hex characters) | The commit the change set was built from                            |
-| `created_at`       | `2026-12-05T10:00:00.000Z`    | When the change was opened                                          |
-| `updated_at`       | `2026-12-05T11:30:00.000Z`    | When the change set was last built                                  |
-| `links`            | `[]`                          | Links to related items; the client sends an empty list today        |
+| Field              | Example                       | Why it is needed                                                         |
+| ------------------ | ----------------------------- | ------------------------------------------------------------------------ |
+| `id`               | `cs:pr:acme/api#42`           | Identifies the change set                                                |
+| `repo`             | `acme/api`                    | Names the project (sent in the request address)                          |
+| `source`           | `pr`                          | Says whether it is a pull request, a branch or a session                 |
+| `state`            | `in_review`                   | Says how far along the change is                                         |
+| `ref`              | `#42`                         | The pull request number, branch name or session id                       |
+| `head_ref`         | `feat/search`                 | The branch the change is on                                              |
+| `base_branch`      | `main`                        | The branch it targets                                                    |
+| `nodes`            | `["file:acme/api:src/a.ts"]`  | The ids of the files and symbols the change edits                        |
+| `nodes_total`      | `6000`                        | How many there were, when the list was cut                               |
+| `radius[].id`      | `file:acme/api:src/b.ts`      | A file or symbol the change can affect                                   |
+| `radius[].hop`     | `2`                           | How many calls or imports away it is                                     |
+| `radius[].tier`    | `potential`                   | How strongly it is affected: direct, potential or reachable              |
+| `radius[].via_hub` | `false`                       | Marks an entry found only through a widely used file                     |
+| `reachable_total`  | `4000`                        | How many far entries there were, when the list was cut                   |
+| `estimated`        | `false`                       | Says whether the radius is an estimate                                   |
+| `confidence`       | `0.8`                         | How sure an estimate is; the client leaves it out today                  |
+| `owner`            | `octocat`                     | The GitHub login of the author, so teammates know who to ask             |
+| `title`            | `Add search`                  | The pull request title (the text you wrote; only for pull requests)      |
+| `pr`               | `42`                          | The pull request number                                                  |
+| `head_sha`         | `3f2a...` (40 hex characters) | The commit the change set was built from                                 |
+| `created_at`       | `2026-12-05T10:00:00.000Z`    | When the change was opened                                               |
+| `updated_at`       | `2026-12-05T11:30:00.000Z`    | When the change set was last built                                       |
+| `links`            | `[]`                          | Links to related items; the client sends an empty list today             |
+| `health_delta`     | `{"dup_added": 1, ...}`       | What a pull request changes in health terms (see "Health numbers" below) |
 
 ### Collisions (sent with a pull request when the server accepts them)
 
@@ -148,6 +151,38 @@ Every upload starts with a request that holds counts only, then sends the data b
 | `land_first`        | `cs:pr:acme/api#42`           | Advice on which change should merge first          |
 | `land_first_reason` | `upstream`                    | Why: upstream, smaller_radius or older             |
 | `collisions_total`  | `63`                          | How many there were, when the list was cut to 50   |
+
+### Health numbers (sent when the server accepts them)
+
+The numbers are computed on your machine, from the index, with the same code as `codeplumb health`. The server stores them and computes nothing. Each is a count or a share; there is no name, text or person in them. A server that does not take them is sent the upload without them, and `codeplumb upload` says `health: not sent (server protocol <n>)`.
+
+A main snapshot sends one record per scope (the repo, each of its workspaces and each group), after the other records:
+
+| Field                          | Example                 | Why it is needed                                                       |
+| ------------------------------ | ----------------------- | ---------------------------------------------------------------------- |
+| `kind`                         | `workspace`             | Says whether the scope is the repo, a workspace or a group             |
+| `id`                           | `ws:acme/api:@acme/web` | Names the scope; the id is the one the map already shows               |
+| `metrics.functions`            | `120`                   | How many functions the scope holds (tests and generated code left out) |
+| `metrics.dup_groups`           | `4`                     | How many groups of exact or near copies reach into the scope           |
+| `metrics.dup_functions`        | `9`                     | How many functions of the scope are in such a group                    |
+| `metrics.dup_rate`             | `0.075`                 | `dup_functions` divided by `functions`, from 0 to 1                    |
+| `metrics.cross_out`            | `31`                    | Uses that leave the scope                                              |
+| `metrics.cross_in`             | `18`                    | Uses that enter the scope                                              |
+| `metrics.hubs`                 | `1`                     | Functions that very many others use                                    |
+| `metrics.max_fan_in`           | `140`                   | The most callers any one function of the scope has                     |
+| `metrics.avg_direct_consumers` | `2.4`                   | The mean number of callers per function                                |
+
+A pull request sends one record with six counts and the areas it touches:
+
+| Field              | Example                | Why it is needed                                      |
+| ------------------ | ---------------------- | ----------------------------------------------------- |
+| `dup_added`        | `2`                    | Duplicate members the change adds or edits            |
+| `dup_removed`      | `0`                    | Exact copies the change removes or rewrites           |
+| `crossings_added`  | `1`                    | Boundary crossings in the change's blast radius       |
+| `radius_direct`    | `3`                    | Functions that call a changed one directly            |
+| `radius_potential` | `9`                    | Functions two or three steps away                     |
+| `radius_reachable` | `21`                   | Functions further away that can still be reached      |
+| `areas`            | `["default:apps/web"]` | The group ids the change touches, sorted, at most 500 |
 
 ### Descriptions (only with `codeplumb upload --descriptions`)
 
@@ -194,7 +229,7 @@ Set `team.upload.working` to `true` (`codeplumb config set team.upload.working t
 - Anything from a pull request that comes from a fork. The Action sends nothing for one.
 - Your overlay of local names, hidden nodes and private groups, unless you publish one with `codeplumb team publish`.
 
-To check it yourself, run `codeplumb upload --dry-run`. It prints exactly what would be sent, sends nothing and needs no server or token. Add `--summary` for counts and sizes per field. Add `--branch` or `--pr <n>` to see a change set.
+To check it yourself, run `codeplumb upload --dry-run`. It prints exactly what would be sent, sends nothing and needs no server or token. On stderr it adds a `health:` line (a main snapshot) or a `health_delta:` line (a pull request) with the counts that go with it. Add `--summary` for counts and sizes per field. Add `--branch` or `--pr <n>` to see a change set.
 
 ## Where state lives
 
