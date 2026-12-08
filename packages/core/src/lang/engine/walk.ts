@@ -71,6 +71,8 @@ export interface Found {
   body?: HangingBody;
   /** True for a member of a block of members of a type declared elsewhere (`types.impls`): the owner is that type's name, which no body of this file holds. */
   impl?: true;
+  /** True for a declaration directly in a module written in place (`types.modules`): the owner is the dotted name of the module. */
+  module?: true;
 }
 
 /** The rule of a bodied type declaration of this kind. */
@@ -171,23 +173,38 @@ function memberName(pack: LanguagePack, member: SyntaxNode, creator: SyntaxNode)
  * before its members, in source order), with the dotted name of the type around it. A body kind the pack lists is walked
  * through: its children are members of the same type (or declarations of the top of the file). A hanging body (`types.anonymous`, `types.constants`) is visited
  * right after the member it hangs from: first the node that makes it (with `body` set), then its members, whose owner is
- * the name of the body. The body of an element of an enumeration is named `<type>.<element>`. The body of a creating
+ * the name of the body. With `options.modules`, the declarations in a module written in place (`types.modules`) are
+ * visited too, with the dotted name of the module as owner and `module` set, and the types and blocks of members in it
+ * are named after it. The body of an element of an enumeration is named `<type>.<element>`. The body of a creating
  * expression is named after the member that holds the expression, `<type>.<member>.<prefix><n>`, with `n` counting from 1
  * in source order within that member; a method that shares its name with an earlier one of the type is `<member>~2`,
  * `~3`, as its symbol is, and a member without a name gives `<type>.<prefix><n>`, counted over such members of the type.
  */
-export function walkDeclarations(pack: LanguagePack, root: SyntaxNode, visit: (f: Found) => void): void {
+export function walkDeclarations(
+  pack: LanguagePack,
+  root: SyntaxNode,
+  visit: (f: Found) => void,
+  options: { modules?: boolean } = {},
+): void {
+  const moduleRule = options.modules ? pack.nodes.types.modules : undefined;
   const through = new Set(pack.nodes.types.bodies);
   const { anonymous, constants } = pack.nodes.types;
   /** How many bodies each name has given so far. */
   const counts = new Map<string, number>();
   /** How many declarations (methods, types) each dotted name has had so far, as the symbol ids count them. */
   const seen = new Map<string, number>();
-  const descend = (node: SyntaxNode, owner: string | null, inBody: boolean): void => {
+  const descend = (node: SyntaxNode, owner: string | null, inBody: boolean, inModule = false): void => {
+    if (moduleRule && node.kind() === moduleRule.kind) {
+      const mod = node.field(moduleRule.name)?.text();
+      const block = node.field(moduleRule.body);
+      if (mod && block) moduleMembers(block, owner ? `${owner}.${mod}` : mod, inBody);
+      return;
+    }
     const impl = implRule(pack, node);
     if (impl) {
       const block = node.field(impl.body);
-      if (block) members(block, implOwner(pack, node), block.kind(), inBody, true);
+      const type = implOwner(pack, node);
+      if (block) members(block, inModule && owner ? `${owner}.${type}` : type, block.kind(), inBody, true);
       return;
     }
     const rule = bodiedRule(pack, node.kind());
@@ -255,6 +272,18 @@ export function walkDeclarations(pack: LanguagePack, root: SyntaxNode, visit: (f
       visit({ node: c, owner, container, anonymous: inBody, ...(viaImpl ? { impl: true as const } : {}) });
       if (bodiedRule(pack, c.kind()) || implRule(pack, c)) descend(c, owner, inBody);
       else hang(c, owner, container, suffix, inBody);
+    }
+  };
+  /** The declarations of a module written in place, whose dotted name is `path`. */
+  const moduleMembers = (body: SyntaxNode, path: string, inBody: boolean): void => {
+    for (const c of body.namedChildren()) {
+      if (through.has(c.kind())) {
+        moduleMembers(c, path, inBody);
+        continue;
+      }
+      repeat(c, path);
+      visit({ node: c, owner: path, container: body.kind(), anonymous: inBody, module: true });
+      descend(c, path, inBody, true);
     }
   };
   // A body kind the pack walks through is walked through at the top of the file too (a decorated declaration).

@@ -1,5 +1,6 @@
 import type { ResolveContext } from "../../../resolve/index.js";
 import type { EdgeRecord, WorkspaceRecord } from "../../../types.js";
+import type { SyntaxNode } from "../grammar.js";
 import type { LanguagePack, TypingRules } from "../pack.js";
 import { defaultImportName, importBinding } from "../parse.js";
 import { dependsOn, nameKey } from "../workspace.js";
@@ -201,10 +202,14 @@ export class TypeIndex {
     }
     for (const entry of imports.files) {
       const starts = new Map<number, string>();
+      // The declarations of a module written in place are symbols, but no edge goes to them: the resolver does not read them.
+      const inline = this.inlineModules(pack, ctx.root, entry.rel);
       for (const s of entry.parsed.symbols) {
         this.symbolIds.add(s.id);
         const r = entry.parsed.bodies.get(s.id);
-        if (r && !starts.has(r.start)) starts.set(r.start, s.id);
+        if (r && !inline.some((m) => r.start >= m.start && r.start < m.end)) {
+          if (!starts.has(r.start)) starts.set(r.start, s.id);
+        }
       }
       this.idAt.set(entry.fileId, starts);
       if (!entry.workspace) continue;
@@ -433,6 +438,28 @@ export class TypeIndex {
       if (target) return { module: target };
     }
     return { named: n };
+  }
+
+  /** The body ranges of the modules written in place (`types.modules`) of a file, at any depth. */
+  private inlineModules(pack: LanguagePack, root: string, rel: string): { start: number; end: number }[] {
+    const rule = pack.nodes.types.modules;
+    if (!rule) return [];
+    return (
+      withTree(pack, root, rel, (tree) => {
+        const out: { start: number; end: number }[] = [];
+        const visit = (node: SyntaxNode): void => {
+          for (const c of node.namedChildren()) {
+            if (c.kind() === rule.kind) {
+              const body = c.field(rule.body);
+              if (body) out.push({ start: body.range().start.index, end: body.range().end.index });
+            }
+            visit(c);
+          }
+        };
+        visit(tree);
+        return out;
+      }) ?? []
+    );
   }
 
   /** The symbol id of the declaration at an offset of a file; null when the file has no symbol there. */
