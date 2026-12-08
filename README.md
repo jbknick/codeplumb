@@ -352,7 +352,7 @@ The Action never fails your build because of a CodePlumb error. See [`action/REA
 
 ## Languages
 
-CodePlumb parses source files directly, so you don't need a compiler or build tool.
+CodePlumb parses source files directly, so it needs no compiler or build tool. Precise mode optionally runs a SCIP indexer per language (see Precise mode above; versions in [`docs/INSTALL.md`](docs/INSTALL.md#scip-indexers-precise-mode)).
 
 | Language   | Call edges                                           | Measured                                                                                                             |
 | ---------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
@@ -383,23 +383,28 @@ Everything above is open source and runs locally. [CodePlumb Teams](https://code
 
 ## Status
 
-| Area                                                    | State                                                                                                                           |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Index, search, reuse guard, MCP server                  | Done                                                                                                                            |
-| Explorer (blast radius, duplicates, caller graph, maps) | Done                                                                                                                            |
-| Page to API to table (TanStack, Hono, oRPC, Drizzle)    | Done                                                                                                                            |
-| Recipes for other stacks                                | Four held-out repos measured; two endpoint gaps open (#14)                                                                      |
-| Deeper blast radius (reachable tier, hubs)              | Done; measured (docs/milestones/M18.md), two bars missed (#43, #44); formbricks and n8n measured with inferred edges (#41, #42) |
-| Multi-repo workspaces                                   | Done                                                                                                                            |
-| Go, Java, Python, C#, Rust, Clojure                     | Done; precise mode (SCIP) becomes the default and the only benchmark (#14)                                                      |
-| Go frameworks and data access (M14)                     | Cut                                                                                                                             |
-| Gate-aware blast radius (M19)                           | Cut                                                                                                                             |
-| Plan to actual (M20)                                    | Cut                                                                                                                             |
-| Pull request comment                                    | Done                                                                                                                            |
-| npm package (`npx codeplumb`)                           | Done                                                                                                                            |
-| V2 release                                              | Replaced by #14                                                                                                                 |
+| Area                                                    | State                                                                                                                                                                                     |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Index, search, reuse guard, MCP server                  | Done                                                                                                                                                                                      |
+| Explorer (blast radius, duplicates, caller graph, maps) | Done                                                                                                                                                                                      |
+| Page to API to table (TanStack, Hono, oRPC, Drizzle)    | Done                                                                                                                                                                                      |
+| Recipes for other stacks                                | Done; measured on four held-out repos ([M9](docs/milestones/M9.md)); two endpoint gaps open (#28, #29)                                                                                    |
+| Deeper blast radius (reachable tier, hubs)              | Done; measured ([M18](docs/milestones/M18.md)); two bars missed (#43, #44); formbricks and n8n measured with inferred edges (#41, #42)                                                    |
+| Multi-repo workspaces                                   | Done                                                                                                                                                                                      |
+| Precise mode (SCIP) on by default                       | Done ([proof](docs/precise-proof.md)); the 97% coverage bar is missed by every language and awaits the maintainer's confirmation (#51); the five non-TypeScript indexers end to end (#37) |
+| Go, Java, Python, C#, Rust, Clojure                     | Done ([proof](docs/precise-proof.md)); Go `vendor/` and `go.work` verified ([M12](docs/milestones/M12.md))                                                                                |
+| Cold index at 10,000+ files                             | Open (#48); measured, bar missed ([V2-verify](docs/milestones/V2-verify.md))                                                                                                              |
+| Platforms (musl, Windows arm64)                         | Done ([platforms](docs/milestones/platforms.md)); `better-sqlite3` install compile open (#34)                                                                                             |
+| Hooks under 1,500 ms                                    | Open (#40); not shown on a loaded machine ([review-verify](docs/milestones/review-verify.md))                                                                                             |
+| Go frameworks and data access (M14)                     | Cut                                                                                                                                                                                       |
+| Gate-aware blast radius (M19)                           | Cut                                                                                                                                                                                       |
+| Plan to actual (M20)                                    | Cut                                                                                                                                                                                       |
+| Pull request comment                                    | Done ([review-verify](docs/milestones/review-verify.md)); readability sign-off pending the maintainer (#51)                                                                               |
+| M5 blast-radius and M6 views 7 to 11 hand-checks        | Pending the maintainer (#51) ([M5](docs/milestones/M5.md), [M6](docs/milestones/M6.md))                                                                                                   |
+| npm package (`npx codeplumb`)                           | Done                                                                                                                                                                                      |
+| V2 release                                              | Cut (#2 closed as not planned); closeout in #14 ([V2-plan](docs/milestones/V2-plan.md))                                                                                                   |
 
-Reports are in [`docs/milestones/`](docs/milestones/); open work is tracked in [#14](https://github.com/jbknick/codeplumb/issues/14).
+Reports are in [`docs/milestones/`](docs/milestones/); open follow-ups are in the [issue tracker](https://github.com/jbknick/codeplumb/issues), and maintainer sign-offs are in [#51](https://github.com/jbknick/codeplumb/issues/51).
 
 ## Contributing
 

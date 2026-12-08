@@ -41,6 +41,25 @@ The npm package (`npx codeplumb`) works the same way: it has no dependencies of 
 
 The first session prints `CodePlumb: installing dependencies (first run)`. Hooks stay quiet until the install finishes, and the MCP server waits up to 120 s. The packages go under `deps/` in the plugin data directory and survive updates. The embedding runtime installs the first time something is embedded. If an install fails, the error names `logs/deps.log`, and the next command tries again.
 
+## SCIP indexers (precise mode)
+
+Precise mode is on by default: `init` and a full `index` run the SCIP indexer of each language in the repo and read its output. CodePlumb installs none of them. Put the ones you want on `PATH`; the install commands are in the [README](../README.md) under Precise mode. These are the versions the [precise proof](precise-proof.md) ran, so use them or newer, and check `--help` if a command line changes.
+
+| Language   | Binary            | Version in the proof                       | Override                |
+| ---------- | ----------------- | ------------------------------------------ | ----------------------- |
+| TypeScript | `scip-typescript` | 0.6.2                                      | `CODEPLUMB_SCIP_TS`     |
+| Go         | `scip-go`         | 0.2.10                                     | `CODEPLUMB_SCIP_GO`     |
+| Java       | `scip-java`       | 0.12.3 (needs a JDK)                       | `CODEPLUMB_SCIP_JAVA`   |
+| Python     | `scip-python`     | 0.6.8                                      | `CODEPLUMB_SCIP_PYTHON` |
+| C#         | `scip-dotnet`     | 0.2.16 (built for .NET 10)                 | `CODEPLUMB_SCIP_CSHARP` |
+| Rust       | `rust-analyzer`   | build of 2026-12-05 (`rust-analyzer scip`) | `CODEPLUMB_SCIP_RUST`   |
+
+Clojure has no SCIP indexer. `CODEPLUMB_SCIP_<LANG>` is the absolute path of a binary that is not on `PATH`.
+
+- **Skip it.** `--no-precise` on `init` or `index` skips it for that run. `CODEPLUMB_PRECISE=off` (or `"precise": { "mode": "off" }` in the config) skips it for every run of the process. An explicit `--scip` or `precise.scip` is still read.
+- **Fallback.** A missing indexer, a non-zero exit, a timeout (`precise.timeoutMs`, 600000 ms) or no output prints one line on stderr, and that language keeps inferred edges. `init` still succeeds. Git hooks, the working layer and `--files` runs never start an indexer; they read the indexes already in `<data dir>/scip/<repo>/`.
+- **Side effects, timing and known failures.** See the README and [`docs/milestones/V2-verify.md`](milestones/V2-verify.md); open problems are #37, #41 and #42.
+
 ## Protocol package
 
 Each release carries `codeplumb-protocol-<version>.tgz` (wire schemas, routes, limits, a test double) and its `.sha256`. It isn't on a registry (only the `codeplumb` CLI and MCP server are on npm). Depend on it by URL and check the checksum:
