@@ -54,13 +54,26 @@ export interface CollisionFinding {
   own?: boolean;
 }
 
+/** What the comment says about the recipe: ids, paths and counts only (all untrusted text, shown in code spans). */
+export interface RecipeState {
+  state: "none" | "approved" | "stale" | "unapproved";
+  approved: number;
+  stale: number;
+  unapproved: number;
+  /** Whether the head lock verifies (drift has no changed rule and no failed example); null: could not be checked. */
+  verifies: boolean | null;
+  /** Rules whose lock hash differs between the base and the head. */
+  changed: { rule_id: string; from: string; to: string }[];
+  uncovered: { path: string; line: number; probe: string }[];
+}
+
 export interface CommentInput {
   review: ReviewJson;
   /** Null when the duplicate check could not run; `duplicatesError` then says why. */
   duplicates: DuplicatesJson | null;
   duplicatesError?: string;
-  /** Whether the head commit holds `.codeplumb/recipe.json`. Without it the radius is structural only. */
-  hasRecipe: boolean;
+  /** The recipe of the head commit (see `recipe.ts`). State `none`, or no approved rule: the radius is structural only. */
+  recipe: RecipeState;
   /** Whether the workflow embedded code vectors (`embed: true`), which adds the code-vector tier. */
   embed: boolean;
   version?: string;
@@ -94,6 +107,7 @@ export const CAPS = {
   membersPerCluster: 6,
   notes: 10,
   hubs: 3,
+  recipeList: 5,
 } as const;
 const LINE_MAX = 200;
 const CELL_MAX = 80;
@@ -165,10 +179,15 @@ function headerSection(input: CommentInput): string {
     if (risk.reasons.length > CAPS.riskReasons)
       lines.push(`- and ${risk.reasons.length - CAPS.riskReasons} more`);
   }
-  if (!input.hasRecipe) {
+  if (input.recipe.state === "none") {
     lines.push(
       "",
       "> **Structural radius only.** This repository has no committed `.codeplumb/recipe.json`, so the radius follows imports, calls and renders, and routes, endpoints and tables are not linked. A recipe lets this comment show what developers see locally.",
+    );
+  } else if (input.recipe.approved === 0) {
+    lines.push(
+      "",
+      "> **Structural radius only.** No rule of `.codeplumb/recipe.json` is approved, so the radius follows imports, calls and renders, and routes, endpoints and tables are not linked. Approving the rules (`codeplumb recipe adopt`) lets this comment show what developers see locally.",
     );
   }
   return `${lines.join("\n")}\n`;
@@ -373,6 +392,36 @@ function consumersSection(review: ReviewJson): string {
   return `${lines.join("\n").trimEnd()}\n`;
 }
 
+/** `### Recipe`: only when a rule is not approved, a rule changed or a site is uncovered. Ids, paths and counts only. */
+function recipeSection(input: CommentInput): string {
+  const r = input.recipe;
+  if (r.state === "none" || (r.state === "approved" && r.changed.length === 0)) return "";
+  const lines = ["### Recipe", ""];
+  const verify =
+    r.verifies === null
+      ? "the lock could not be checked"
+      : r.verifies
+        ? "the head lock verifies"
+        : "the head lock does not verify";
+  lines.push(
+    `${r.state} · ${r.approved} approved · ${r.stale} stale · ${r.unapproved} unapproved · ${verify}`,
+  );
+  if (r.changed.length > 0) {
+    lines.push("", `Rules changed (${r.changed.length}):`, "");
+    for (const c of r.changed.slice(0, CAPS.recipeList))
+      lines.push(`- ${code(c.rule_id, CELL_MAX)}: ${code(c.from, 12)} to ${code(c.to, 12)}`);
+    if (r.changed.length > CAPS.recipeList) lines.push(`- and ${r.changed.length - CAPS.recipeList} more`);
+  }
+  if (r.uncovered.length > 0) {
+    lines.push("", `Sites no rule covers (${r.uncovered.length}):`, "");
+    for (const u of r.uncovered.slice(0, CAPS.recipeList))
+      lines.push(`- ${code(`${u.path}:${u.line}`)}${u.probe === "" ? "" : ` (${code(u.probe, 40)})`}`);
+    if (r.uncovered.length > CAPS.recipeList)
+      lines.push(`- and ${r.uncovered.length - CAPS.recipeList} more`);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
 const isDuplicateNote = (n: string): boolean => /^New function .* duplicates /.test(n);
 
 function notesSection(input: CommentInput): string {
@@ -423,6 +472,7 @@ export function buildComment(input: CommentInput, limit = MAX_BODY): string {
   const sections = {
     header: headerSection(input),
     duplicates: duplicatesSection(input),
+    recipe: recipeSection(input),
     changed: changedSection(input.review),
     crossings: crossingsSection(input.review),
     teamBoundaries: teamBoundariesSection(input),
@@ -434,6 +484,7 @@ export function buildComment(input: CommentInput, limit = MAX_BODY): string {
   const order = [
     "header",
     "duplicates",
+    "recipe",
     "changed",
     "crossings",
     "teamBoundaries",

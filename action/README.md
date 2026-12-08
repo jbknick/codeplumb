@@ -63,7 +63,9 @@ Outputs: `comment` (`created`, `updated` or `summary`), `comment-url`, and `boun
 3. Runs `codeplumb review` and `codeplumb duplicates` and builds a summary under GitHub's comment size limit.
 4. Updates its earlier comment, found by the marker `<!-- codeplumb:pr-comment -->`, or creates one.
 
-Without a committed `.codeplumb/recipe.json`, the comment says the blast radius is structural only: it follows imports, calls and renders, but not routes, endpoints or tables.
+Without a committed `.codeplumb/recipe.json`, the comment says the blast radius is structural only: it follows imports, calls and renders, but not routes, endpoints or tables. The note also shows when no rule of the recipe is approved.
+
+With a recipe, the Action runs `codeplumb recipe drift --base <base> --head <head> --json` and reads the recipe and lock of both commits with `git show`. A `### Recipe` section appears when a rule is unapproved or stale, a site is not covered by any rule, or a rule changed between the commits. It shows the state (`approved`, `stale` or `unapproved`), the counts, whether the head lock verifies (the same deterministic drift check, never a model), and at most 5 rule ids or `path:line` sites per list with the total. Only ids, paths and counts appear, all inside code spans. The section never fails the job; if the drift command cannot run, the section is built from the files alone and says the lock could not be checked.
 
 The Action fails open. If the install, index or review fails, the step logs a warning, exits 0, and the comment says what went wrong. A checksum mismatch logs an error and the tarball is never run.
 

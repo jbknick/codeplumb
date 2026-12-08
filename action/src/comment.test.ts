@@ -13,14 +13,16 @@ import {
   MARKER,
   MAX_BODY,
   nameOfId,
+  type RecipeState,
   type ReviewJson,
 } from "./comment.js";
+import { APPROVED, NO_RECIPE } from "./recipe.js";
 import { sampleDuplicates, sampleReview } from "./sample.js";
 
 const input = (over: Partial<CommentInput> = {}): CommentInput => ({
   review: sampleReview(),
   duplicates: sampleDuplicates(),
-  hasRecipe: true,
+  recipe: APPROVED,
   embed: false,
   ...over,
 });
@@ -60,9 +62,81 @@ describe("comment body", () => {
   });
 
   it("says when the radius is structural only, and when code vectors are on", () => {
-    const body = buildComment(input({ hasRecipe: false, embed: true }));
+    const body = buildComment(input({ recipe: NO_RECIPE, embed: true }));
     expect(body).toContain("Structural radius only");
     expect(body).toContain("exact, near and code-vector");
+  });
+
+  describe("recipe section", () => {
+    const rs = (over: Partial<RecipeState>): RecipeState => ({ ...APPROVED, ...over });
+
+    it("state none: structural radius only, no Recipe section", () => {
+      const body = buildComment(input({ recipe: NO_RECIPE }));
+      expect(body).toContain("Structural radius only");
+      expect(body).not.toContain("### Recipe");
+    });
+
+    it("state approved with nothing changed: no Recipe section and no structural note", () => {
+      const body = buildComment(input({ recipe: rs({ approved: 3 }) }));
+      expect(body).not.toContain("### Recipe");
+      expect(body).not.toContain("Structural radius only");
+    });
+
+    it("state approved with a changed rule: shows the section with from and to", () => {
+      const body = buildComment(
+        input({
+          recipe: rs({ approved: 3, changed: [{ rule_id: "hono-route", from: "aaaaaaaa", to: "bbbbbbbb" }] }),
+        }),
+      );
+      expect(body).toContain("### Recipe");
+      expect(body).toContain("approved · 3 approved · 0 stale · 0 unapproved · the head lock verifies");
+      expect(body).toContain("- `hono-route`: `aaaaaaaa` to `bbbbbbbb`");
+    });
+
+    it("state stale: counts, uncovered sites capped at 5 with the total", () => {
+      const uncovered = Array.from({ length: 7 }, (_, i) => ({
+        path: `src/f${i}.ts`,
+        line: i + 1,
+        probe: "shape:ab",
+      }));
+      const body = buildComment(input({ recipe: rs({ state: "stale", approved: 2, stale: 1, uncovered }) }));
+      expect(body).toContain("stale · 2 approved · 1 stale · 0 unapproved");
+      expect(body).toContain("Sites no rule covers (7):");
+      expect(body).toContain("- `src/f4.ts:5` (`shape:ab`)");
+      expect(body).not.toContain("src/f5.ts");
+      expect(body).toContain("- and 2 more");
+    });
+
+    it("state unapproved: says the lock does not verify, and a lock that could not be checked", () => {
+      const bad = buildComment(
+        input({ recipe: rs({ state: "unapproved", approved: 0, unapproved: 2, verifies: false }) }),
+      );
+      expect(bad).toContain(
+        "unapproved · 0 approved · 0 stale · 2 unapproved · the head lock does not verify",
+      );
+      expect(bad).toContain("Structural radius only");
+      const unknown = buildComment(
+        input({ recipe: rs({ state: "unapproved", unapproved: 1, verifies: null }) }),
+      );
+      expect(unknown).toContain("the lock could not be checked");
+    });
+
+    it("shows ids and paths from the repository as code spans only", () => {
+      const evil = "x`\n[click](http://evil.example) <img src=x>";
+      const body = buildComment(
+        input({
+          recipe: rs({
+            state: "stale",
+            changed: [{ rule_id: evil, from: "a", to: "b" }],
+            uncovered: [{ path: evil, line: 1, probe: evil }],
+          }),
+        }),
+      );
+      const section = body.split("### Recipe")[1]?.split("###")[0] ?? "";
+      for (const l of section.split("\n").filter((x) => x.startsWith("- "))) {
+        expect(l.replace(/`[^`]*`/g, "")).not.toMatch(/[<>[\]]/);
+      }
+    });
   });
 
   it("lists the top 10 direct and top 10 potential consumers of a change, with path:line, and counts the rest", () => {

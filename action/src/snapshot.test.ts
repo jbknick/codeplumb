@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildComment, type DuplicatesJson, MARKER, type ReviewJson } from "./comment.js";
+import { NO_RECIPE } from "./recipe.js";
 
 const dir = join(import.meta.dirname, "../testdata");
 const read = (name: string): string => readFileSync(join(dir, name), "utf8");
@@ -15,7 +16,7 @@ const render = (): string =>
   buildComment({
     review: JSON.parse(read("review.json")) as ReviewJson,
     duplicates: JSON.parse(read("duplicates.json")) as DuplicatesJson,
-    hasRecipe: false,
+    recipe: NO_RECIPE,
     embed: false,
     version: "0.1.0",
   });

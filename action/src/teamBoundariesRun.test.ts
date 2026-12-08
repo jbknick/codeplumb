@@ -119,7 +119,7 @@ describe("team boundaries in the pull request comment run", () => {
     expect(JSON.stringify(child)).not.toContain(GITHUB_TOKEN);
     // The other children (review, duplicates, git) get the step's environment without any team value.
     const others = exec.calls.filter((x) => x.args[0] !== "team");
-    expect(others.map((c) => c.args[0])).toEqual(["review", "duplicates", "cat-file"]);
+    expect(others.map((c) => c.args[0])).toEqual(["review", "duplicates", "show"]);
     for (const c of others) {
       expect(Object.keys(c.env ?? {}).filter((k) => k.startsWith("CODEPLUMB_TEAM_"))).toEqual([]);
       expect(JSON.stringify(c.env)).not.toContain(TEAM_TOKEN);

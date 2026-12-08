@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildComment, type CrossingFinding, MARKER, MAX_BODY } from "./comment.js";
+import { APPROVED } from "./recipe.js";
 import { type Exec, finishRun, isForkPullRequest, run } from "./run.js";
 import { sampleDuplicates, sampleReview } from "./sample.js";
 import { type FakeGithub, startFakeGithub } from "./testkit.js";
@@ -27,19 +28,40 @@ const pr = (headRepo: string | null = "octo/repo") => ({
   },
 });
 
-/** A stand-in for the installed CLI: canned JSON for review and duplicates, and `git cat-file` for the recipe. */
+const LOCK = JSON.stringify({ rules: { r1: { hash: "a".repeat(64) } } });
+
+/** A stand-in for the installed CLI: canned JSON for review, duplicates and recipe drift, and `git show` for the recipe. */
 function stubExec(
   over: {
     dupFails?: boolean;
     reviewFails?: boolean;
     recipe?: boolean;
+    drift?: { code: number; stdout: string; stderr: string };
+    lock?: string;
     team?: { code: number; stdout: string; stderr: string };
   } = {},
 ): Exec & { calls: string[][] } {
   const calls: string[][] = [];
   const run: Exec = async (file, args) => {
     calls.push([file, ...args]);
-    if (file === "git") return { code: over.recipe === false ? 128 : 0, stdout: "", stderr: "" };
+    if (file === "git") {
+      const spec = args[1] ?? "";
+      if (spec.endsWith(":.codeplumb/recipe.json")) {
+        return over.recipe === false
+          ? { code: 128, stdout: "", stderr: "" }
+          : { code: 0, stdout: JSON.stringify({ rules: [{ id: "r1" }] }), stderr: "" };
+      }
+      return { code: 0, stdout: over.lock ?? LOCK, stderr: "" };
+    }
+    if (args[0] === "recipe") {
+      return (
+        over.drift ?? {
+          code: 0,
+          stdout: JSON.stringify({ base: [], head: [], introduced: [], resolved: [] }),
+          stderr: "",
+        }
+      );
+    }
     if (args[0] === "team") return over.team ?? { code: 1, stdout: "", stderr: "not linked to a team\n" };
     if (args[0] === "review") {
       return over.reviewFails
@@ -126,6 +148,48 @@ describe("run", () => {
     fake = await startFakeGithub();
     await run(env(fake, pr()), deps(stubExec({ recipe: false })));
     expect(fake.comments[0]?.body).toContain("Structural radius only");
+  });
+
+  it("shows no Recipe section when the head recipe is approved and nothing changed", async () => {
+    fake = await startFakeGithub();
+    const exec = stubExec();
+    await run(env(fake, pr()), deps(exec));
+    expect(exec.calls.some((c) => c[1] === "recipe" && c[2] === "drift" && c.includes("--json"))).toBe(true);
+    const body = fake.comments[0]?.body ?? "";
+    expect(body).not.toContain("### Recipe");
+    expect(body).not.toContain("Structural radius only");
+  });
+
+  it("reports an unapproved rule from the drift JSON and the lock, and never fails the job", async () => {
+    fake = await startFakeGithub();
+    const drift = {
+      base: [],
+      head: [{ rule_id: "r1", reason: "rule_changed", sites: 1 }],
+      introduced: [{ rule_id: "r1", reason: "rule_changed", sites: 1 }],
+      resolved: [],
+    };
+    const r = await run(
+      env(fake, pr()),
+      deps(stubExec({ drift: { code: 0, stdout: JSON.stringify(drift), stderr: "" } })),
+    );
+    expect(r.comment).toBe("created");
+    const body = fake.comments[0]?.body ?? "";
+    expect(body).toContain("### Recipe");
+    expect(body).toContain(
+      "unapproved · 0 approved · 0 stale · 1 unapproved · the head lock does not verify",
+    );
+  });
+
+  it("falls back to the files when recipe drift fails, and logs it", async () => {
+    fake = await startFakeGithub();
+    const logs: string[] = [];
+    const r = await run(env(fake, pr()), {
+      ...deps(stubExec({ drift: { code: 1, stdout: "", stderr: "boom" }, lock: "not json" })),
+      log: (l) => logs.push(l),
+    });
+    expect(r.comment).toBe("created");
+    expect(logs.join("\n")).toContain("recipe drift unavailable");
+    expect(fake.comments[0]?.body).toContain("the lock could not be checked");
   });
 
   it("fails open when the review cannot be produced: the comment says the analysis failed and why", async () => {
@@ -268,7 +332,7 @@ describe("the boundary check", () => {
     buildComment({
       review: sampleReview(),
       duplicates: sampleDuplicates(),
-      hasRecipe: true,
+      recipe: APPROVED,
       embed: false,
       teamBoundaries: { crossings: [finding], total: 1 },
     });
