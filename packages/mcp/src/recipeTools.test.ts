@@ -1,0 +1,127 @@
+import { describe, expect, it } from "vitest";
+import { conns, type Json, registerCleanup, repos, setup } from "./recipeTestkit.js";
+import { call, connect, makeRepo } from "./testkit.js";
+import { TOOLS } from "./tools/index.js";
+
+registerCleanup();
+
+describe("recipe tools", () => {
+  it("registers the four tools with the untrusted notice and the claim cap", () => {
+    const names = ["status", "claim", "submit", "review"].map((n) => `codeplumb_recipe_${n}`);
+    for (const n of names) {
+      const t = TOOLS.find((x) => x.name === n);
+      expect(t?.description).toContain("untrusted_snippet");
+    }
+    expect(TOOLS.find((t) => t.name === "codeplumb_recipe_claim")?.maxResponseChars).toBe(20_000);
+  });
+
+  it("drives a draft to approved with two workers, and hands a reviewer its own draft never", async () => {
+    const { client, hono } = await setup();
+
+    const before = await call(client, "codeplumb_recipe_status");
+    expect((before.json.work as Json).draft).toBe(1);
+    expect(before.text.length).toBeLessThanOrEqual(4000);
+
+    const claim = await call(client, "codeplumb_recipe_claim", { worker_id: "author-1", role: "author" });
+    expect(claim.text.length).toBeLessThanOrEqual(20_000);
+    expect(claim.json.task).toBe("draft");
+    const workId = claim.json.work_id as string;
+    expect(typeof claim.json.rule_help).toBe("string");
+
+    // A reviewer does not get a draft item.
+    const none = await call(client, "codeplumb_recipe_claim", { worker_id: "reviewer-1", role: "reviewer" });
+    expect(none.json).toMatchObject({ items: 0, stop: "queue_empty" });
+
+    const sub = await call(client, "codeplumb_recipe_submit", {
+      work_id: workId,
+      rules: [{ ...hono, id: "drafted-route" }],
+    });
+    expect(sub.json.rejected).toEqual([]);
+    expect(sub.json.accepted).toEqual([{ rule_id: "drafted-route", state: "proposed" }]);
+
+    // The author's id gets no review item; another worker does.
+    const own = await call(client, "codeplumb_recipe_claim", { worker_id: "author-1", role: "reviewer" });
+    expect(own.json).toMatchObject({ items: 0, stop: "queue_empty" });
+    const review = await call(client, "codeplumb_recipe_claim", {
+      worker_id: "reviewer-1",
+      role: "reviewer",
+    });
+    expect(review.text.length).toBeLessThanOrEqual(20_000);
+    expect(review.json.task).toBe("review");
+    expect((review.json.rule as Json).id).toBe("drafted-route");
+    const sites = review.json.sites as { site_id: string; untrusted_snippet: string }[];
+    const unmatched = (review.json.unmatched ?? []) as { site_id: string }[];
+    expect(sites.length + unmatched.length).toBeGreaterThan(0);
+    expect(sites.every((s) => s.untrusted_snippet.length <= 600)).toBe(true);
+
+    // The same worker is handed the same item again until it submits.
+    const again = await call(client, "codeplumb_recipe_claim", { worker_id: "reviewer-1", role: "reviewer" });
+    expect(again.json.work_id).toBe(review.json.work_id);
+
+    const done = await call(client, "codeplumb_recipe_review", {
+      work_id: review.json.work_id,
+      verdicts: sites.map((s) => ({ site_id: s.site_id, verdict: "correct" })),
+      unmatched: unmatched.map((s) => ({ site_id: s.site_id, verdict: "correctly_unmatched" })),
+      decision: "approve",
+      reason: "none",
+      note: "Looks right.",
+    });
+    expect(done.json).toEqual({ rule_id: "drafted-route", state: "approved", why: "approved" });
+
+    const after = await call(client, "codeplumb_recipe_status");
+    expect((after.json.rules as Json).proposed).toBe(0);
+    expect((after.json.work as Json).review).toBe(0);
+    expect(after.json.promoted_pending).toBe(1);
+    expect(after.text.length).toBeLessThanOrEqual(4000);
+  });
+
+  it("refuses a submit without the claim, a reviewer on a draft item, and a bad input", async () => {
+    const { client } = await setup();
+    const claim = await call(client, "codeplumb_recipe_claim", { worker_id: "author-1", role: "author" });
+    const workId = claim.json.work_id as string;
+    expect(
+      (await call(client, "codeplumb_recipe_submit", { work_id: "nope", skip: "not_a_pattern" })).json.error,
+    ).toBe("unknown_item");
+    expect((await call(client, "codeplumb_recipe_submit", { work_id: workId })).json.error).toBe("bad_input");
+    expect(
+      (
+        await call(client, "codeplumb_recipe_review", {
+          work_id: workId,
+          verdicts: [],
+          decision: "approve",
+          reason: "none",
+        })
+      ).json.error,
+    ).toBe("not_review");
+    const skip = await call(client, "codeplumb_recipe_submit", { work_id: workId, skip: "cannot_express" });
+    expect(skip.json).toMatchObject({ status: "done", skipped: "cannot_express" });
+  });
+
+  it("ends a run after 8 claims with run_limit", async () => {
+    const { client, repo } = await setup();
+    repo.withStore((s) => {
+      const ins = s.db.prepare(
+        "INSERT INTO recipe_work(id, repo, task, target, reasons, priority, status) VALUES (?, ?, 'draft', ?, '{}', 1, 'pending')",
+      );
+      for (let i = 0; i < 10; i++) ins.run(`draft:${s.repo()}:explore:x${i}`, s.repo(), `explore:x${i}`);
+    });
+    for (let i = 0; i < 8; i++) {
+      const c = await call(client, "codeplumb_recipe_claim", { worker_id: "a1", role: "author" });
+      expect(c.json.work_id).toBeDefined();
+      await call(client, "codeplumb_recipe_submit", { work_id: c.json.work_id, skip: "not_a_pattern" });
+    }
+    const stop = await call(client, "codeplumb_recipe_claim", { worker_id: "a1", role: "author" });
+    expect(stop.json).toMatchObject({ items: 0, stop: "run_limit" });
+    expect(typeof stop.json.remaining).toBe("number");
+  });
+
+  it("reports not_indexed on an empty data dir", async () => {
+    const repo = makeRepo();
+    repos.push(repo);
+    const conn = await connect(repo, { getEmbedder: async () => undefined });
+    conns.push(conn);
+    const r = await call(conn.client, "codeplumb_recipe_claim", { worker_id: "a1", role: "author" });
+    expect(r.json).toMatchObject({ items: 0 });
+    expect(r.json.stop).toBe("not_indexed");
+  });
+});
