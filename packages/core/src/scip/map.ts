@@ -342,12 +342,12 @@ interface Pending {
 }
 
 /** The innermost of the symbols whose lines contain `line` (1-based) and that `accept` allows. */
-function innermost(
-  symbols: ScipSourceFile["symbols"],
+function innermost<S extends { startLine: number; endLine: number }>(
+  symbols: readonly S[],
   line: number,
-  accept: (s: ScipSourceFile["symbols"][number]) => boolean,
-): ScipSourceFile["symbols"][number] | undefined {
-  let best: ScipSourceFile["symbols"][number] | undefined;
+  accept: (s: S) => boolean,
+): S | undefined {
+  let best: S | undefined;
   for (const s of symbols) {
     if (s.startLine > line || s.endLine < line || !accept(s)) continue;
     if (!best || s.endLine - s.startLine < best.endLine - best.startLine) best = s;
@@ -356,6 +356,38 @@ function innermost(
 }
 
 const lastSegment = (name: string): string => name.slice(name.lastIndexOf(".") + 1);
+
+const CLASS_LIKE: ReadonlySet<SymbolKind> = new Set(["class", "type", "interface", "enum"]);
+const CONSTRUCTOR_NAMES: ReadonlySet<string> = new Set(["<constructor>", "<init>", ".ctor"]);
+const STATIC_INIT_NAMES: ReadonlySet<string> = new Set(["<clinit>", ".cctor"]);
+
+/**
+ * The symbol of a file that a definition of descriptor name `name` on `line` (1-based) maps to, or undefined. Among the
+ * symbols whose lines contain the line: (a) the innermost whose last name segment is `name`; for a constructor
+ * (`<constructor>`, `<init>`, `.ctor`) (b) the innermost named `constructor` or spelled like its owner (`Foo.Foo`),
+ * else the innermost class-like one; for a static initializer (`<clinit>`, `.cctor`) (c) the innermost class-like one;
+ * for an accessor `<get>x` or `<set>x` (d) the innermost whose last segment is `x`.
+ */
+export function matchDefinition<
+  S extends { name: string; kind: SymbolKind; startLine: number; endLine: number },
+>(symbols: readonly S[], line: number, name: string): S | undefined {
+  const pick = (accept: (s: S) => boolean): S | undefined => innermost(symbols, line, accept);
+  const exact = pick((s) => lastSegment(s.name) === name);
+  if (exact) return exact;
+  if (CONSTRUCTOR_NAMES.has(name)) {
+    return (
+      pick((s) => {
+        const parts = s.name.split(".");
+        const last = parts[parts.length - 1];
+        return last === "constructor" || (parts.length > 1 && last === parts[parts.length - 2]);
+      }) ?? pick((s) => CLASS_LIKE.has(s.kind))
+    );
+  }
+  if (STATIC_INIT_NAMES.has(name)) return pick((s) => CLASS_LIKE.has(s.kind));
+  const accessor = /^<(?:get|set)>(.+)$/.exec(name);
+  if (accessor) return pick((s) => lastSegment(s.name) === accessor[1]);
+  return undefined;
+}
 
 /**
  * Reads a SCIP index and maps it onto the files and symbols of the repo (spec section 11, precise mode); the one-file
@@ -375,8 +407,8 @@ export function mapScip(
  * - Pass 1 reads every file in list order, one document at a time. A document whose path (see `documentPath`) is not an
  *   indexed file is skipped; the first document of a path wins and a later one is ignored and counted in `overlap`.
  *   One that is stale (see `isStale`) is counted and ignored. A definition occurrence of a non-local symbol maps to the
- *   symbol of that file whose lines contain it, the innermost one, when the name the index gives the symbol is the
- *   symbol's name (the part after the last dot); the first definition of a symbol wins, in any index. A reference
+ *   symbol of that file chosen by `matchDefinition` (the innermost one named like the descriptor, with rules for
+ *   constructors, static initializers and accessors); the first definition of a symbol wins, in any index. A reference
  *   occurrence is kept with the innermost function, method, component, hook or const that contains it as its source, or
  *   the file when there is none. Occurrences with the `Import` role and of local symbols are not read.
  * - Pass 2, after the last document of the last file, resolves each pending reference against the one table of
@@ -446,13 +478,8 @@ export async function mapScipFiles(
     if ((o.roles & SYMBOL_ROLE_DEFINITION) !== 0) {
       if (o.line === o.endLine && o.startCharacter === o.endCharacter) return; // the file's own module symbol
       const name = scipDescriptor(o.symbol)?.name;
-      const sym = name === undefined ? undefined : innermost(file.symbols, line, () => true);
-      const spelled = sym === undefined ? undefined : lastSegment(sym.name);
-      if (
-        sym &&
-        name !== undefined &&
-        (spelled === name || (name === "<constructor>" && spelled === "constructor"))
-      ) {
+      const sym = name === undefined ? undefined : matchDefinition(file.symbols, line, name);
+      if (sym) {
         if (!definitions.has(o.symbol)) definitions.set(o.symbol, { id: sym.id, kind: sym.kind });
       } else {
         stats.unmapped++;

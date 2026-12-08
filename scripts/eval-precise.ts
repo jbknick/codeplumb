@@ -204,11 +204,42 @@ function isStaleDocument(
 
 const lastSegment = (name: string): string => name.slice(name.lastIndexOf(".") + 1);
 
+type DumpSymbol = Dump["symbols"][number];
+const CLASS_LIKE = new Set(["class", "type", "interface", "enum"]);
+
+/** The rule of `mapScip` for a definition (its own copy, so the scorer shares no code with the mapper). */
+function matchDefinition(symbols: readonly DumpSymbol[], line: number, name: string): DumpSymbol | undefined {
+  const pick = (accept: (s: DumpSymbol) => boolean): DumpSymbol | undefined => {
+    let best: DumpSymbol | undefined;
+    for (const s of symbols) {
+      if (s.startLine > line || s.endLine < line || !accept(s)) continue;
+      if (!best || s.endLine - s.startLine < best.endLine - best.startLine) best = s;
+    }
+    return best;
+  };
+  const exact = pick((s) => lastSegment(s.name) === name);
+  if (exact) return exact;
+  if (name === "<constructor>" || name === "<init>" || name === ".ctor") {
+    return (
+      pick((s) => {
+        const parts = s.name.split(".");
+        const last = parts[parts.length - 1];
+        return last === "constructor" || (parts.length > 1 && last === parts[parts.length - 2]);
+      }) ?? pick((s) => CLASS_LIKE.has(s.kind))
+    );
+  }
+  if (name === "<clinit>" || name === ".cctor") return pick((s) => CLASS_LIKE.has(s.kind));
+  const accessor = /^<(?:get|set)>(.+)$/.exec(name);
+  return accessor ? pick((s) => lastSegment(s.name) === accessor[1]) : undefined;
+}
+
 /**
  * Scores one index against the graph of a dump, by reading the documents once. A definition maps the way `mapScip`
  * maps it: onto the innermost symbol of its file whose lines contain it, when the name of the descriptor is the end of
  * the symbol's name. Stale documents are not told apart here (the index's own `stale` count is reported beside the
- * result); their references count as in-repo, so a stale file lowers coverage.
+ * result); their references count as in-repo, so a stale file lowers coverage. A symbol's scope (`scopeOf`) is read
+ * from whether any symbol of the graph holds the definition's line, mapped or not, so an unmapped term inside a
+ * symbol is a member, not module data.
  */
 export async function scoreCoverage(
   dump: Dump,
@@ -228,7 +259,7 @@ export async function scoreCoverage(
   const staleRefs = new Map<string, number>(); // references located in a stale document
   const staleDefs = new Set<string>(); // symbols defined in a stale document
   const kinds = new Map<string, number>();
-  const insideSymbol = new Map<string, boolean>(); // the definition lies inside a symbol of the graph
+  const insideSymbol = new Map<string, boolean>(); // a symbol of the graph holds the definition's line
   const withDocument = new Set<string>();
   let docs = 0;
   for await (const doc of documents) {
@@ -252,22 +283,17 @@ export async function scoreCoverage(
       if (defined.get(o.symbol) === "") continue;
       if (stale) staleDefs.add(o.symbol);
       const name = scipDescriptor(o.symbol)?.name;
-      let best: Dump["symbols"][number] | undefined;
       const line = o.line + 1;
-      for (const s of symbols) {
-        if (s.startLine > line || s.endLine < line) continue;
-        if (!best || s.endLine - s.startLine < best.endLine - best.startLine) best = s;
-      }
+      const best = name === undefined ? undefined : matchDefinition(symbols, line, name);
+      const contained = symbols.some((s) => s.startLine <= line && s.endLine >= line);
       let why = "";
       if (name === undefined) why = "descriptor not readable";
-      else if (!best) why = "no symbol of the graph holds the line";
-      else {
-        const spelled = lastSegment(best.name);
-        if (spelled !== name && !(name === "<constructor>" && spelled === "constructor"))
-          why = "the symbol of the graph has another name";
-      }
+      else if (!best)
+        why = contained
+          ? "the symbol of the graph has another name"
+          : "no symbol of the graph holds the line";
       defined.set(o.symbol, why);
-      insideSymbol.set(o.symbol, best !== undefined);
+      insideSymbol.set(o.symbol, contained);
     }
   }
   const scopes = Object.fromEntries(SCOPES.map((sc) => [sc, { inRepo: 0, mapped: 0 }])) as Record<
