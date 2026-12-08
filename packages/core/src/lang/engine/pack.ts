@@ -24,6 +24,8 @@ export interface DeclarationRule {
   receiver?: string;
   /** Field holding the declaration's own type parameters (`<T> T pick()`), or, when the grammar has none, the kind of the child that does. */
   generics?: string;
+  /** Text appended to the declared name (`!` for a macro definition); a declaration with one has no signature. */
+  nameSuffix?: string;
 }
 
 /**
@@ -106,6 +108,8 @@ export interface BodiedTypeRule {
   name: string;
   /** Field holding the body that holds its members. */
   body: string;
+  /** True when the declaration is a symbol only at the top of the file or in a module written in place, not in a type body (an associated type is no symbol). */
+  topLevelOnly?: true;
 }
 
 /**

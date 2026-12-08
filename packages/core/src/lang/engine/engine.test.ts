@@ -26,6 +26,7 @@ const declaration = z.object({
   body: field.optional(),
   receiver: field.optional(),
   generics: field.optional(),
+  nameSuffix: field.optional(),
 });
 const specGroup = { declarations: strings, specs: strings, groups: strings };
 const from = z.enum(["start", "end"]);
@@ -263,6 +264,7 @@ const PackSchema = z.strictObject({
           as: z.enum(["class", "interface", "enum", "type"]),
           name: field,
           body: field,
+          topLevelOnly: z.literal(true).optional(),
         }),
       ),
       partial: z.strictObject({ node: field, keyword: field }).optional(),
