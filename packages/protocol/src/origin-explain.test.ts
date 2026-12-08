@@ -47,6 +47,7 @@ async function codesOf(e: unknown, r: BugOriginReport = report()): Promise<Expla
   const res = await checkExplanation(r, e);
   return res.ok ? [] : res.errors;
 }
+const parse = (e: unknown) => BugOriginExplanationSchema.safeParse(e).success;
 const hexOf = (ch: string) => ch.codePointAt(0)?.toString(16);
 const codeList = (errs: ExplanationError[]) => [...new Set(errs.map((e) => e.code))].sort();
 /** A text in `summary` and the codes it earns. */
@@ -115,6 +116,26 @@ describe("a valid explanation", () => {
   it("allows no entries when the report has no likely cause", async () => {
     const r = BugOriginReportSchema.parse(load("bug-origin-report-no-likely.json"));
     expect((await checkExplanation(r, await explanationFor(r, { entries: [] }))).ok).toBe(true);
+  });
+
+  it("model: a plain model name only", async () => {
+    for (const model of ["claude-3.5-sonnet", "gpt_4:mini", "a", "M".repeat(64)])
+      expect(parse(await withHash({ model })), model).toBe(true);
+    for (const model of [
+      "https://evil.example",
+      "a//b",
+      "evil/x",
+      "m\u202eodel",
+      "-lead",
+      ".lead",
+      "has space",
+      "m\u200bx",
+      "a@b",
+      "",
+    ])
+      expect(await codesOf(await withHash({ model })), model).toMatchObject([
+        { code: "invalid_shape", path: "model" },
+      ]);
   });
 
   it("keeps the protocol version", () => {
@@ -219,14 +240,12 @@ describe("allowed characters", () => {
   for (const [name, text] of [
     ["less-than", "a < b"],
     ["greater-than", "a > b"],
-    ["square brackets", "see [a]"],
     ["braces", "{a}"],
     ["a backslash", "a\\b"],
     ["at", "a@b"],
     ["a bar", "a | b"],
     ["a tilde", "a ~ b"],
     ["a caret", "a ^ b"],
-    ["a dollar", "$a"],
     ["an ampersand", "a & b"],
     ["a tab", "a\tb"],
     ["a carriage return", "a\r\nb"],
@@ -324,6 +343,22 @@ describe("mixed scripts", () => {
     expect(await textCodes("аb")).toEqual(["mixed_script"]);
   });
 
+  it("refuses a look-alike for a dot, colon or slash between ASCII letters", async () => {
+    for (const ch of [0xa4f8, 0x2d0, 0x30ce]) {
+      const c = String.fromCodePoint(ch);
+      expect((await textCodes(`See spy${c}io now`)).sort(), ch.toString(16)).toContain("mixed_script");
+    }
+    expect(await textCodes("See spy\u02d0io now")).toContain("mixed_script");
+  });
+
+  it("allows words of one script and accented Latin words", async () => {
+    expect(
+      await textCodes(
+        "Stra\u00dfe \u00dcbung gr\u00f6\u00dfer na\u00efve \u043f\u0440\u0438\u0432\u0435\u0442 \u03b1\u03b2\u03b3 \u3053\u3093\u306b\u3061\u306f",
+      ),
+    ).toEqual([]);
+  });
+
   it("refuses a non-ASCII digit next to an ASCII digit", async () => {
     expect(await textCodes("About 12٣ lines")).toEqual(["mixed_script"]);
   });
@@ -389,8 +424,22 @@ describe("pull request numbers and hashes in the text", () => {
     expect(await textCodes("Look at deadbe.")).toEqual([]);
   });
 
-  it("reads an ordinary word of 7 or more letters from a to f as a hash (a known false positive)", async () => {
+  it("reads a whole word of 7 or more letters from a to f as a hash (a known false positive)", async () => {
     expect(await textCodes("The bug was effaced.")).toEqual(["foreign_reference"]);
+    expect(await textCodes("It was defaced.")).toEqual(["foreign_reference"]);
+    expect(await textCodes("Look at deadbee.")).toEqual(["foreign_reference"]);
+    expect(await textCodes("Look at DEADBEEF.")).toEqual(["foreign_reference"]);
+  });
+
+  it("does not read a longer word that only contains a hex run as a hash", async () => {
+    expect(await textCodes("Read the feedback and the feedbacks.")).toEqual([]);
+    expect(await textCodes("It was efface-able and accedes.")).toEqual([]);
+  });
+
+  it("reads a hex run with a digit inside a longer word as a hash", async () => {
+    expect(await textCodes("See commitdeadbeef12 now")).toEqual(["foreign_reference"]);
+    expect(await textCodes("See xdeadbeef1")).toEqual(["foreign_reference"]);
+    expect(await textCodes("See feedbacks1234567")).toEqual(["foreign_reference"]);
   });
 
   it("scans every text field, with its path", async () => {
@@ -418,16 +467,27 @@ describe("links and addresses", () => {
     ["data", "Open data:text/html;base64,AAAA"],
     ["vbscript", "Run vbscript:x"],
     ["mailto", "Write to mailto:a.b"],
-    ["a scheme right before text", "Note:text"],
     ["a host and path", "See evil.example/path"],
-    ["a bare host", "See evil.example"],
+    ["a bare host", "See evil.com"],
+    ["a bare host with a short suffix", "See evil.io/path"],
+    ["a bare host in brackets", "See [evil.org]"],
+    ["a bare host after a dollar sign", "See $evil.net"],
+    ["a scheme and a slash", "See https:/x"],
+    ["a scheme with one slash after a word", "See Note:/x"],
+    ["file", "Open file:x"],
+    ["blob", "Open blob:x"],
+    ["about", "Open about:blank"],
+    ["tel", "Call tel:123"],
+    ["sms", "Text sms:123"],
+    ["javascript in capitals", "Run JavaScript:alert(1)"],
+    ["a markdown link with brackets", "See [text](x)"],
+    ["a markdown reference", "See [a][b]"],
+    ["an escaped host suffix in capitals", "See Evil.COM"],
     ["an ip literal", "See 203.0.113.9/x"],
     ["an ip", "See 1.2.3.4"],
     ["a punycode host", "See xn--80ak6aa92e.example/x"],
-    ["a user name", "ask user.name"],
+    ["a punycode host without a path", "See xn--80ak6aa92e.example"],
     ["a path that is not in the report", "See src/other.ts"],
-    ["a file name that is not in the report", "See other.ts"],
-    ["a version number", "Needs 1.2.3"],
   ] as const) {
     it(`link_or_address: ${name}`, async () => {
       expect(await textCodes(text)).toContain("link_or_address");
@@ -450,6 +510,22 @@ describe("links and addresses", () => {
       expect((await codesOf(await withHash({ summary: text }))).length).toBeGreaterThan(0);
     });
 
+  it("allows ordinary technical prose", async () => {
+    for (const text of [
+      "It builds $url() and reads c.header, then package.json and index.js.",
+      "It reads import.meta.url and obj.method() and a.b.c.",
+      "The label [ci] and the list [a, b] are fine.",
+      "Import node:fs and pkg:name and Note:text are fine.",
+      "See version 1.2.3 and 0.5 and e.g. this.",
+      "Mentions other.ts and user.name.",
+      "A file.example and a config.test and .env.example.",
+      "Needs a [label] and a $variable and a trailing colon:",
+    ]) {
+      const got = await textCodes(text);
+      expect(got, text).toEqual([]);
+    }
+  });
+
   it("allows a colon followed by a space, a path of the report, its base name and plain slashes", async () => {
     expect(await textCodes("Note: the parser.")).toEqual([]);
     expect(await textCodes("Edit src/range.ts: then rerun. Also range.ts, tokenize.ts.")).toEqual([]);
@@ -467,11 +543,22 @@ describe("links and addresses", () => {
 
   it("allows a dotted name that the report holds, as a target or a via name", async () => {
     const r = report();
-    (r.targets[0] as BugOriginReport["targets"][number]).name = "Range.parse";
-    (r.likely[0] as BugOriginReport["likely"][number]).via[0] = { name: "Tok.next", path: "src/tokenize.ts" };
-    expect(await codesOf(await explanationFor(r, { summary: "Look at Range.parse." }), r)).toEqual([]);
-    expect(await codesOf(await explanationFor(r, { summary: "Look at Tok.next." }), r)).toEqual([]);
-    expect(codeList(await codesOf(await explanationFor(r, { summary: "Look at Tok.other." }), r))).toEqual([
+    (r.targets[0] as BugOriginReport["targets"][number]).name = "Range.io";
+    (r.likely[0] as BugOriginReport["likely"][number]).via[0] = { name: "Tok.com", path: "src/tokenize.ts" };
+    expect(await codesOf(await explanationFor(r, { summary: "Look at Range.io." }), r)).toEqual([]);
+    expect(await codesOf(await explanationFor(r, { summary: "Look at Tok.com." }), r)).toEqual([]);
+    expect(codeList(await codesOf(await explanationFor(r, { summary: "Look at Tok.org." }), r))).toEqual([
+      "link_or_address",
+    ]);
+  });
+
+  it("allows a file named like a host when the report holds it, by path or base name", async () => {
+    const r = report();
+    (r.targets[0] as BugOriginReport["targets"][number]).path = "src/host.com";
+    expect(await codesOf(await explanationFor(r, { summary: "Edit src/host.com and host.com." }), r)).toEqual(
+      [],
+    );
+    expect(codeList(await codesOf(await explanationFor(r, { summary: "Edit other.com." }), r))).toEqual([
       "link_or_address",
     ]);
   });
@@ -584,7 +671,6 @@ describe("shape", () => {
 
 describe("length limits", () => {
   const z = (n: number) => "z".repeat(n);
-  const parse = (e: unknown) => BugOriginExplanationSchema.safeParse(e).success;
   const base = () => withHash();
 
   it("summary: 400 characters", async () => {
@@ -795,7 +881,7 @@ describe("checkExplanation never throws", () => {
 
   it("answers the longest allowed hostile text quickly", async () => {
     const t = performance.now();
-    const parts = [".a".repeat(100), "#1".repeat(100), "0123456789abcdef".repeat(12)];
+    const parts = [".com".repeat(50), "#1".repeat(100), "0123456789abcdef".repeat(12)];
     for (const part of parts) {
       const e = await withHash({ summary: part.slice(0, 400), caveats: [part.slice(0, 200)] });
       expect((await checkExplanation(report(), e)).ok).toBe(false);

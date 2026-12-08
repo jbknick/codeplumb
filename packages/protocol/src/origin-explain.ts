@@ -23,7 +23,11 @@ export const BugOriginExplanationSchema = z.strictObject({
   v: z.literal(1),
   /** `reportHash` of the report this explains. */
   report_hash: z.string().regex(/^[0-9a-f]{64}$/, "must be 64 lowercase hex digits"),
-  model: z.string().min(1).max(64),
+  /** A model name: letters, digits and `. _ : -`, never a link or an invisible character. */
+  model: z
+    .string()
+    .max(64)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/, "must be a plain model name"),
   summary: z.string().max(400),
   entries: z.array(Entry).max(9),
   caveats: z.array(z.string().max(200)).max(3),
@@ -32,7 +36,81 @@ export const BugOriginExplanationSchema = z.strictObject({
 export type BugOriginExplanation = z.infer<typeof BugOriginExplanationSchema>;
 
 /** The only non-letter, non-digit characters a text field may hold besides a space and a newline. */
-export const ALLOWED_PUNCTUATION = ".,;:!?'\"()-_/#%+=*`";
+export const ALLOWED_PUNCTUATION = ".,;:!?'\"()-_/#%+=*`$[]";
+
+/** The last part of a dotted word that makes it read as a host name (`evil.com`). A report's own names are exempt. */
+export const HOST_SUFFIXES: readonly string[] = [
+  ...[
+    "com",
+    "net",
+    "org",
+    "io",
+    "dev",
+    "app",
+    "co",
+    "ai",
+    "xyz",
+    "info",
+    "biz",
+    "me",
+    "sh",
+    "to",
+    "ly",
+    "gg",
+    "cc",
+    "tv",
+  ],
+  ...[
+    "us",
+    "uk",
+    "de",
+    "fr",
+    "ru",
+    "cn",
+    "jp",
+    "in",
+    "br",
+    "au",
+    "ca",
+    "eu",
+    "nl",
+    "es",
+    "it",
+    "ch",
+    "se",
+    "no",
+    "pl",
+  ],
+  ...[
+    "site",
+    "online",
+    "top",
+    "shop",
+    "link",
+    "click",
+    "page",
+    "cloud",
+    "tech",
+    "zip",
+    "mov",
+    "tk",
+    "local",
+    "onion",
+  ],
+];
+
+/** A scheme that is refused even when no `/` follows it (`javascript:alert(1)`). Any scheme followed by `/` is refused too. */
+export const BLOCKED_SCHEMES: readonly string[] = [
+  "javascript",
+  "data",
+  "vbscript",
+  "mailto",
+  "file",
+  "blob",
+  "about",
+  "tel",
+  "sms",
+];
 
 export type ExplanationErrorCode =
   | "invalid_report"
@@ -161,14 +239,14 @@ function forbiddenCharacter(text: string): string | null {
 }
 
 /** Words end at whitespace and at any allowed punctuation. */
-const WORD_SPLIT = /[\s.,;:!?'"()\-_/#%+=*`]+/u;
+const WORD_SPLIT = /[\s.,;:!?'"()\-_/#%+=*`$[\]]+/u;
 const HEX_OR_NON_ASCII_RUN = /[0-9a-fA-F\u{80}-\u{10FFFF}]{7,}/gu;
 
 /** A word that mixes non-ASCII letters or digits with ASCII ones that could spell a number or a hash. */
 function mixedScript(text: string): boolean {
   for (const word of text.split(WORD_SPLIT)) {
     if (!/\P{ASCII}/u.test(word)) continue;
-    if (/[^\p{ASCII}\p{Script_Extensions=Latin}]/u.test(word) && /[0-9a-fA-F]/.test(word)) return true;
+    if (/[^\p{ASCII}\p{Script_Extensions=Latin}]/u.test(word) && /[A-Za-z0-9]/.test(word)) return true;
     for (const run of word.match(HEX_OR_NON_ASCII_RUN) ?? [])
       if (/[0-9a-fA-F]/.test(run) && /\P{ASCII}/u.test(run)) return true;
   }
@@ -187,30 +265,39 @@ function foreignReference(text: string, k: Known): string | null {
   }
   const ticket = /(?<![A-Za-z0-9])(?:gh|GH|Gh|gH|[A-Z][A-Z0-9]{1,9})-[0-9]+(?![A-Za-z0-9])/.exec(text);
   if (ticket) return `${ticket[0]} names an issue or pull request`;
-  for (const m of text.matchAll(/[0-9a-fA-F]+/g)) {
-    const run = m[0].toLowerCase();
-    if (run.length >= 7 && !k.shas.some((s) => s.startsWith(run)))
-      return `${m[0]} is a hash or number that is not a commit of this report`;
+  // A run of 7 or more hex digits is a hash when it is a whole word or holds a digit: `deadbeef12`, `abcdef1`, `deadbee`
+  // are, `feedback` is not. A decimal number of 7 or more digits holds a digit, so it is one.
+  for (const m of text.matchAll(/[A-Za-z0-9]+/g)) {
+    for (const r of m[0].matchAll(/[0-9a-fA-F]{7,}/g)) {
+      const run = r[0].toLowerCase();
+      if ((r[0] === m[0] || /[0-9]/.test(run)) && !k.shas.some((sha) => sha.startsWith(run)))
+        return `${r[0]} is a hash or number that is not a commit of this report`;
+    }
   }
   return null;
 }
 
 /** Words of a text that may hold a dot or a slash, ends at whitespace and punctuation other than `. / - _`. */
-const ADDRESS_SPLIT = /[\s,;:!?'"()*`=%+#]+/u;
+const ADDRESS_SPLIT = /[\s,;:!?'"()*`=%+#$[\]]+/u;
 const DOT_BETWEEN = /[\p{L}\p{Nd}]\.[\p{L}\p{Nd}]/u;
-/** Plain wording that has a dot in it and is not a name. */
-const DOTTED_WORDS = new Set(["e.g", "i.e"]);
+const IPV4 = /^[0-9]{1,3}(?:\.[0-9]{1,3}){3}$/;
 
 /** Why `text` holds a link or an address, or `null`. Runs on text that passed the character check. */
 function linkOrAddress(text: string, k: Known): string | null {
   if (text.includes("//")) return "// is not allowed";
-  if (/[A-Za-z][A-Za-z0-9+.-]*:[^\s]/.test(text))
-    return "a scheme such as https: or javascript: is not allowed";
+  if (text.includes("](") || text.includes("][")) return "a markdown link or reference is not allowed";
+  for (const m of text.matchAll(/([A-Za-z][A-Za-z0-9+.-]*):(?=\S)/g))
+    if (
+      text[(m.index as number) + m[0].length] === "/" ||
+      BLOCKED_SCHEMES.includes((m[1] as string).toLowerCase())
+    )
+      return `${m[0]} is a scheme that is not allowed`;
   if (/www\./i.test(text)) return "www. is not allowed";
   for (const raw of text.split(ADDRESS_SPLIT)) {
     const word = raw.replace(/^[.]+|[.]+$/g, "");
-    if (word === "" || k.names.has(word)) continue;
-    if (DOT_BETWEEN.test(word) && !DOTTED_WORDS.has(word.toLowerCase()) && !/^[0-9]+\.[0-9]+$/.test(word))
+    if (word === "" || k.names.has(word) || !DOT_BETWEEN.test(word)) continue;
+    const last = (word.slice(word.lastIndexOf(".") + 1) || "").toLowerCase();
+    if (word.includes("/") || IPV4.test(word) || /xn--/i.test(word) || HOST_SUFFIXES.includes(last))
       return `${word} reads as an address`;
   }
   return null;
