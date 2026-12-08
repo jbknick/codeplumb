@@ -1,0 +1,36 @@
+/** Numbers for one scope (the repo, a workspace or a group). Counts are integers; rates and means have 4 decimals. */
+export interface HealthMetrics {
+  /** Function-like symbols in the scope, outside tests, fixtures and generated code. */
+  functions: number;
+  /** Duplicate groups (exact and near tiers) with at least one member in the scope. */
+  dup_groups: number;
+  /** Members of those groups that are functions of the scope. */
+  dup_functions: number;
+  /** `dup_functions / functions`; 0 when the scope has no function. */
+  dup_rate: number;
+  /** Uses that leave the scope. */
+  cross_out: number;
+  /** Uses that enter the scope. */
+  cross_in: number;
+  /** Functions of the scope with a fan-in above the hub cutoff. */
+  hubs: number;
+  /** The largest fan-in of a function of the scope. */
+  max_fan_in: number;
+  /** Mean fan-in over the functions of the scope. */
+  avg_direct_consumers: number;
+}
+
+export interface HealthScope {
+  kind: "repo" | "workspace" | "group";
+  id: string;
+  metrics: HealthMetrics;
+}
+
+export interface HealthSnapshot {
+  repo: string;
+  /** The commit the index was taken at. */
+  sha: string;
+  /** The committer date of `sha` in UTC, `YYYY-MM-DDTHH:MM:SSZ`. */
+  committed_at: string;
+  scopes: HealthScope[];
+}

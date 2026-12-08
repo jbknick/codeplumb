@@ -34,6 +34,8 @@ export interface MaterializeOptions {
    * machine.
    */
   feature?: boolean;
+  /** Give the commit a fixed author, committer and date even without `feature`, so its SHA is the same on every machine. */
+  fixedDates?: boolean;
   /** Name of the directory the repo is created in, which is the repo name in ids (default: the fixture's name). */
   dirName?: string;
 }
@@ -75,7 +77,7 @@ export async function materializeInto(
   cleanup: () => Promise<void> = async () => {},
 ): Promise<MaterializedFixture> {
   await cp(join(fixturesRoot, name), dir, { recursive: true });
-  const fx = commitAll(dir, cleanup, opts.feature === true);
+  const fx = commitAll(dir, cleanup, opts.feature === true || opts.fixedDates === true);
   if (opts.feature) {
     fx.git(["checkout", "-q", "-b", "feature"]);
     await cp(join(fixturesRoot, `${name}.feature`), dir, { recursive: true });

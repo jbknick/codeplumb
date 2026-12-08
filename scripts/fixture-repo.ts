@@ -26,7 +26,10 @@ async function main(): Promise<void> {
     return;
   }
   const fixture = name as FixtureName;
-  await materializeInto(fixture, target, { feature: FIXTURES_WITH_FEATURE.has(fixture) });
+  await materializeInto(fixture, target, {
+    feature: FIXTURES_WITH_FEATURE.has(fixture),
+    fixedDates: true,
+  });
   process.stdout.write(`${target}\n`);
 }
 

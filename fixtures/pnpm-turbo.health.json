@@ -1,0 +1,157 @@
+{
+  "repo": "pnpm-turbo",
+  "sha": "890e09eab7a0a734daf679d214f27c6ea83a9e9e",
+  "committed_at": "2026-01-01T00:00:00Z",
+  "scopes": [
+    {
+      "kind": "repo",
+      "id": "pnpm-turbo",
+      "metrics": {
+        "functions": 16,
+        "dup_groups": 2,
+        "dup_functions": 4,
+        "dup_rate": 0.25,
+        "cross_out": 4,
+        "cross_in": 4,
+        "hubs": 0,
+        "max_fan_in": 2,
+        "avg_direct_consumers": 0.4375
+      }
+    },
+    {
+      "kind": "workspace",
+      "id": "ws:pnpm-turbo:.",
+      "metrics": {
+        "functions": 0,
+        "dup_groups": 0,
+        "dup_functions": 0,
+        "dup_rate": 0,
+        "cross_out": 0,
+        "cross_in": 0,
+        "hubs": 0,
+        "max_fan_in": 0,
+        "avg_direct_consumers": 0
+      }
+    },
+    {
+      "kind": "workspace",
+      "id": "ws:pnpm-turbo:@acme/api",
+      "metrics": {
+        "functions": 0,
+        "dup_groups": 0,
+        "dup_functions": 0,
+        "dup_rate": 0,
+        "cross_out": 0,
+        "cross_in": 0,
+        "hubs": 0,
+        "max_fan_in": 0,
+        "avg_direct_consumers": 0
+      }
+    },
+    {
+      "kind": "workspace",
+      "id": "ws:pnpm-turbo:@acme/db",
+      "metrics": {
+        "functions": 3,
+        "dup_groups": 0,
+        "dup_functions": 0,
+        "dup_rate": 0,
+        "cross_out": 0,
+        "cross_in": 0,
+        "hubs": 0,
+        "max_fan_in": 0,
+        "avg_direct_consumers": 0
+      }
+    },
+    {
+      "kind": "workspace",
+      "id": "ws:pnpm-turbo:@acme/ui",
+      "metrics": {
+        "functions": 2,
+        "dup_groups": 0,
+        "dup_functions": 0,
+        "dup_rate": 0,
+        "cross_out": 0,
+        "cross_in": 3,
+        "hubs": 0,
+        "max_fan_in": 2,
+        "avg_direct_consumers": 1.5
+      }
+    },
+    {
+      "kind": "workspace",
+      "id": "ws:pnpm-turbo:@acme/utils",
+      "metrics": {
+        "functions": 3,
+        "dup_groups": 2,
+        "dup_functions": 3,
+        "dup_rate": 1,
+        "cross_out": 0,
+        "cross_in": 1,
+        "hubs": 0,
+        "max_fan_in": 1,
+        "avg_direct_consumers": 0.3333
+      }
+    },
+    {
+      "kind": "workspace",
+      "id": "ws:pnpm-turbo:@acme/web",
+      "metrics": {
+        "functions": 8,
+        "dup_groups": 1,
+        "dup_functions": 1,
+        "dup_rate": 0.125,
+        "cross_out": 4,
+        "cross_in": 0,
+        "hubs": 0,
+        "max_fan_in": 1,
+        "avg_direct_consumers": 0.375
+      }
+    },
+    {
+      "kind": "group",
+      "id": "default:packages/db",
+      "metrics": {
+        "functions": 3,
+        "dup_groups": 0,
+        "dup_functions": 0,
+        "dup_rate": 0,
+        "cross_out": 0,
+        "cross_in": 0,
+        "hubs": 0,
+        "max_fan_in": 0,
+        "avg_direct_consumers": 0
+      }
+    },
+    {
+      "kind": "group",
+      "id": "default:packages/ui",
+      "metrics": {
+        "functions": 2,
+        "dup_groups": 0,
+        "dup_functions": 0,
+        "dup_rate": 0,
+        "cross_out": 0,
+        "cross_in": 3,
+        "hubs": 0,
+        "max_fan_in": 2,
+        "avg_direct_consumers": 1.5
+      }
+    },
+    {
+      "kind": "group",
+      "id": "default:packages/utils",
+      "metrics": {
+        "functions": 3,
+        "dup_groups": 2,
+        "dup_functions": 3,
+        "dup_rate": 1,
+        "cross_out": 0,
+        "cross_in": 1,
+        "hubs": 0,
+        "max_fan_in": 1,
+        "avg_direct_consumers": 0.3333
+      }
+    }
+  ]
+}

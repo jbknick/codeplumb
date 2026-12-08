@@ -26,6 +26,7 @@ export * from "./embed/index.js";
 export * from "./errors.js";
 export * from "./hash/index.js";
 export * from "./heal/index.js";
+export * from "./health/index.js";
 export * from "./ids.js";
 export * from "./indexer.js";
 export * from "./lang/index.js";
