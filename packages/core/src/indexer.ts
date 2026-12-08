@@ -602,6 +602,7 @@ async function indexOneRepo(
         maxHeapMb: config.precise?.maxHeapMb,
         concurrency: config.precise?.concurrency,
         shardFiles: config.precise?.shardFiles,
+        goos: config.precise?.goos,
         files: filesByLang,
         packages: workspaces.map((w) => w.dir),
         warn: warnOnce,
