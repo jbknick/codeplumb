@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import { isAbsolute, posix, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { EdgeKind, EdgeRecord, SymbolKind } from "../types.js";
 import {
   type PositionEncoding,
@@ -38,7 +40,7 @@ export interface ScipStats {
   stale: number;
   /** References to a symbol of the repo that are no call, construction, render or type reference (a read of a value, an import): no edge. */
   otherRefs: number;
-  /** Edges of a later index that were ignored because an earlier index already covers their file (several indexes). */
+  /** Documents of a later index that were ignored because an earlier index already has a document for their path (several indexes). */
   overlap: number;
 }
 
@@ -94,6 +96,31 @@ export function withScipEdges(inferred: EdgeRecord[], scip: EdgeRecord[]): EdgeR
   return [...inferred.filter((e) => !SCIP_EDGE_KINDS.includes(e.kind)), ...scip].sort(
     (a, b) => cmp(a.src, b.src) || cmp(a.dst, b.dst) || cmp(a.kind, b.kind),
   );
+}
+
+/**
+ * The folder, relative to `root` and with `/` separators ("" for the root itself), that an index's document paths are
+ * relative to: its `metadata.project_root` (a `file://` URL). Undefined when `root` is not given, the URL is not a
+ * local folder, or that folder is not inside `root` (an index made elsewhere): the paths are then used as written.
+ */
+function projectPrefix(projectRoot: string, root: string | undefined): string | undefined {
+  if (root === undefined || !projectRoot.startsWith("file:")) return undefined;
+  // A symlinked temp or home folder (macOS /var -> /private/var) makes one directory two spellings.
+  const real = (d: string): string => {
+    try {
+      return fs.realpathSync(d);
+    } catch {
+      return d;
+    }
+  };
+  let dir: string;
+  try {
+    dir = fileURLToPath(projectRoot);
+  } catch {
+    return undefined;
+  }
+  const rel = relative(real(root), real(dir));
+  return rel.startsWith("..") || isAbsolute(rel) ? undefined : rel.split(sep).join("/");
 }
 
 /** The symbols whose lines hold code that runs: a reference inside one of them belongs to it. */
@@ -300,9 +327,10 @@ interface Pending {
   from: string;
   fileLevel: boolean;
   fileId: string;
-  path: string;
+  /** The line of the reference (1-based). */
   line: number;
-  symbol: string;
+  /** Index of the referenced symbol in the shared string table (a string per reference would cost too much on a large index). */
+  sym: number;
   use: Use;
 }
 
@@ -323,50 +351,77 @@ function innermost(
 const lastSegment = (name: string): string => name.slice(name.lastIndexOf(".") + 1);
 
 /**
- * Reads a SCIP index and maps it onto the files and symbols of the repo (spec section 11, precise mode). One pass over
- * the stream, one document at a time:
- *
- * - A document whose path is not an indexed file is skipped. One that is stale (see `isStale`) is counted and ignored.
- * - A definition occurrence of a non-local symbol maps to the symbol of that file whose lines contain it, the
- *   innermost one, when the name the index gives the symbol is the symbol's name (the part after the last dot).
- * - A reference occurrence is kept with the innermost function, method, component, hook or const that contains it as
- *   its source, or the file when there is none. After the last document, each reference whose symbol has a definition
- *   becomes an edge from that source to the definition's symbol when `edgeKindOf` gives it a kind (`high`,
- *   `source: "scip"`); a symbol's reference to itself makes none. A reference that is none of a call, construction,
- *   render or type reference is counted in `otherRefs`.
- * - Occurrences of non-local symbols that map to nothing are `unmapped`; references to symbols with no definition in
- *   the index (packages that are not in the repo, the language's built-ins) are among them.
- * - Occurrences with the `Import` role and occurrences of local symbols are not read.
+ * Reads a SCIP index and maps it onto the files and symbols of the repo (spec section 11, precise mode); the one-file
+ * form of `mapScipFiles`.
  */
-export async function mapScip(
+export function mapScip(
   indexFile: string,
   lookup: (relativePath: string) => ScipSourceFile | undefined,
-  opts: { ignoreMtime?: boolean } = {},
+  opts: { ignoreMtime?: boolean; root?: string } = {},
+): Promise<ScipResult> {
+  return mapScipFiles([indexFile], lookup, opts);
+}
+
+/**
+ * Reads SCIP indexes and maps them onto the files and symbols of the repo (spec section 11, precise mode). Two passes:
+ *
+ * - Pass 1 reads every file in list order, one document at a time. A document whose path (see `documentPath`) is not an
+ *   indexed file is skipped; the first document of a path wins and a later one is ignored and counted in `overlap`.
+ *   One that is stale (see `isStale`) is counted and ignored. A definition occurrence of a non-local symbol maps to the
+ *   symbol of that file whose lines contain it, the innermost one, when the name the index gives the symbol is the
+ *   symbol's name (the part after the last dot); the first definition of a symbol wins, in any index. A reference
+ *   occurrence is kept with the innermost function, method, component, hook or const that contains it as its source, or
+ *   the file when there is none. Occurrences with the `Import` role and of local symbols are not read.
+ * - Pass 2, after the last document of the last file, resolves each pending reference against the one table of
+ *   definitions: a reference whose symbol has a definition becomes an edge from its source to the definition's symbol
+ *   when `edgeKindOf` gives it a kind (`high`, `source: "scip"`); a symbol's reference to itself makes none. A reference
+ *   that is none of a call, construction, render or type reference is counted in `otherRefs`. Occurrences of non-local
+ *   symbols that map to nothing are `unmapped`; references to symbols with no definition in any index (packages that
+ *   are not in the repo, the language's built-ins) are among them.
+ */
+export async function mapScipFiles(
+  indexFiles: readonly string[],
+  lookup: (relativePath: string) => ScipSourceFile | undefined,
+  opts: { ignoreMtime?: boolean; root?: string } = {},
 ): Promise<ScipResult> {
   const stats: ScipStats = { documents: 0, edges: 0, unmapped: 0, stale: 0, otherRefs: 0, overlap: 0 };
-  const indexMtimeMs = (await fs.promises.stat(indexFile)).mtimeMs;
   const definitions = new Map<string, { id: string; kind: SymbolKind }>();
+  const symbolIndex = new Map<string, number>();
+  const symbolNames: string[] = [];
   const pending: Pending[] = [];
   const covered = new Map<string, string>();
+  const seenPaths = new Set<string>();
 
-  for await (const item of readScip(indexFile)) {
-    if (item.kind !== "document") continue;
-    const doc = item.document;
-    const file = lookup(doc.path);
-    if (!file) continue;
-    stats.documents++;
-    const lines = file.source.split(/\r?\n/);
-    if (isStale(doc, file, lines, indexMtimeMs, opts.ignoreMtime === true)) {
-      stats.stale++;
-      continue;
+  for (const indexFile of indexFiles) {
+    const indexMtimeMs = (await fs.promises.stat(indexFile)).mtimeMs;
+    let prefix: string | undefined;
+    for await (const item of readScip(indexFile)) {
+      if (item.kind === "metadata") {
+        prefix = projectPrefix(item.metadata.projectRoot, opts.root);
+        continue;
+      }
+      const doc = item.document;
+      const path = prefix ? posix.join(prefix, doc.path) : doc.path;
+      const file = lookup(path);
+      if (!file) continue;
+      if (seenPaths.has(path)) {
+        stats.overlap++;
+        continue;
+      }
+      seenPaths.add(path);
+      stats.documents++;
+      const lines = file.source.split(/\r?\n/);
+      if (isStale(doc, file, lines, indexMtimeMs, opts.ignoreMtime === true)) {
+        stats.stale++;
+        continue;
+      }
+      covered.set(file.id, path);
+      for (const o of doc.occurrences) readOccurrence(o, file, lines, doc.positionEncoding);
     }
-    covered.set(file.id, doc.path);
-    for (const o of doc.occurrences) readOccurrence(o, doc.path, file, lines, doc.positionEncoding);
   }
 
   function readOccurrence(
     o: ScipOccurrence,
-    path: string,
     file: ScipSourceFile,
     lines: string[],
     encoding: PositionEncoding,
@@ -395,13 +450,18 @@ export async function mapScip(
     const text = lines[o.line] ?? "";
     const start = unitOffset(text, o.startCharacter, encoding);
     const end = o.endLine === o.line ? unitOffset(text, o.endCharacter, encoding) : text.length;
+    let sym = symbolIndex.get(o.symbol);
+    if (sym === undefined) {
+      sym = symbolNames.length;
+      symbolNames.push(o.symbol);
+      symbolIndex.set(o.symbol, sym);
+    }
     pending.push({
       from: from?.id ?? file.id,
       fileLevel: from === undefined,
       fileId: file.id,
-      path,
       line,
-      symbol: o.symbol,
+      sym,
       use: useAt(text, start, end),
     });
   }
@@ -409,13 +469,14 @@ export async function mapScip(
   const byFile = new Map<string, Map<string, EdgeRecord>>();
   for (const id of covered.keys()) byFile.set(id, new Map());
   for (const p of pending) {
-    const target = definitions.get(p.symbol);
+    const symbol = symbolNames[p.sym] as string;
+    const target = definitions.get(symbol);
     if (!target) {
       stats.unmapped++;
       continue;
     }
     if (target.id === p.from) continue;
-    const kind = edgeKindOf(p.use, scipDescriptor(p.symbol)?.suffix, target.kind, p.fileLevel);
+    const kind = edgeKindOf(p.use, scipDescriptor(symbol)?.suffix, target.kind, p.fileLevel);
     if (!kind) {
       stats.otherRefs++;
       continue;

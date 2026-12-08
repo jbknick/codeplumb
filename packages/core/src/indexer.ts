@@ -27,13 +27,11 @@ import {
   existingScipFiles,
   type IndexerLang,
   indexerLangOf,
-  mapScip,
-  mergeScipResults,
+  mapScipFiles,
   type PreciseRun,
   ProtoError,
   restrictScipEdges,
   runIndexers,
-  type ScipResult,
   type ScipStats,
   withScipEdges,
 } from "./scip/index.js";
@@ -624,26 +622,22 @@ async function indexOneRepo(
         symbols: pf.symbols,
       };
     };
-    const results: ScipResult[] = [];
-    for (const scipFile of scipFiles) {
-      if (!fs.existsSync(scipFile)) {
-        warnOnce(`codeplumb: SCIP index ${scipFile} not found; keeping inferred edges`);
-        continue;
-      }
+    const existing = scipFiles.filter((f) => {
+      if (fs.existsSync(f)) return true;
+      warnOnce(`codeplumb: SCIP index ${f} not found; keeping inferred edges`);
+      return false;
+    });
+    if (existing.length > 0) {
       try {
-        const r = await mapScip(scipFile, lookup, { ignoreMtime: opts.scipIgnoreMtime === true });
+        const r = await mapScipFiles(existing, lookup, { ignoreMtime: opts.scipIgnoreMtime === true, root });
         // Only edges between nodes of this index: a SCIP file made from another state of the tree adds no other names.
         restrictScipEdges(r, known);
-        results.push(r);
+        scipEdges = r.edges;
+        scipStats = r.stats;
       } catch (err) {
         if (!(err instanceof ProtoError)) throw err;
-        throw new Error(`${scipFile} is not a readable SCIP index: ${err.message}`);
+        throw new Error(`${existing.join(", ")} is not a readable SCIP index: ${err.message}`);
       }
-    }
-    if (results.length > 0) {
-      const merged = mergeScipResults(results);
-      scipEdges = merged.edges;
-      scipStats = merged.stats;
     }
   }
   const edgesOf = (id: string): EdgeRecord[] => {

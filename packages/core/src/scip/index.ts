@@ -1,5 +1,6 @@
 export {
   mapScip,
+  mapScipFiles,
   mergeScipResults,
   restrictScipEdges,
   SCIP_EDGE_KINDS,
