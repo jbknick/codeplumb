@@ -1,0 +1,7 @@
+model Only {
+  id Int
+}
+
+model Two {
+  id Int
+}
