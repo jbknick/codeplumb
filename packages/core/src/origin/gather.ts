@@ -10,6 +10,7 @@ import type { Store } from "../store/index.js";
 import { blameFix, fixedFiles, isGeneratedFile, isTestFile } from "./blame.js";
 import { assertFullHistory, OriginError, resolveCommit, runGit } from "./git.js";
 import {
+  allFailed,
   type BudgetOptions,
   DEFAULT_MAX_SECONDS,
   dependencyClosure,
@@ -80,6 +81,21 @@ interface Hit {
   path: string;
 }
 
+/** Throws `git_failed` with git's own message when every history call that was made failed. */
+function failAll(results: readonly { commits: unknown; failure?: string }[]): void {
+  const stderr = allFailed(results as Parameters<typeof allFailed>[0]);
+  if (stderr !== undefined)
+    throw new OriginError("git_failed", `git log failed${stderr === "" ? "" : `: ${stderr}`}`);
+}
+
+/** Files with uncommitted edits, staged or not, and untracked files (repo-relative, forward slashes). */
+async function dirtyPaths(cwd: string): Promise<Set<string>> {
+  const raw = await runGit(cwd, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"]);
+  const out = new Set<string>();
+  for (const entry of raw.split("\0")) if (entry.length > 3) out.add(entry.slice(3));
+  return out;
+}
+
 async function committerTime(cwd: string, sha: string): Promise<number> {
   const out = (await runGit(cwd, ["log", "-1", "--format=%ct", sha, "--"])).trim();
   const at = Number(out);
@@ -98,8 +114,17 @@ async function committerTime(cwd: string, sha: string): Promise<number> {
  * The result validates against `BugOriginReportSchema` and fits `MAX_REPORT_BYTES`. It holds no clock reading and no
  * timing, every set is sorted and every key has its place, so the same repository and range give the same bytes
  * unless a limit was hit (`limits.history_skipped` says so). A history call that timed out, was not started before the
- * deadline or failed is skipped and counted; a failure of the blame or the pull request mapping propagates. Reads git
- * only: no network, no model, nothing written.
+ * deadline or failed is skipped and counted (when every call that was made failed with a git error, the run throws
+ * `git_failed` instead); a failure of the blame or the pull request mapping propagates. Reads git only: no network, no
+ * model, nothing written.
+ *
+ * The index must be at `HEAD` (`stale_index` otherwise). Targets, closure nodes or files that the report cannot
+ * hold (a path or id over 500 characters) and, on a pull request or range run, closure nodes in files with
+ * uncommitted edits are left out; the report then has `truncated: true`.
+ *
+ * `untrusted_title` of the fix and of every candidate is text from git history and may hold control characters
+ * (escape sequences, newlines) and markup: every renderer, the command's text output included, must strip or escape
+ * them before it prints.
  */
 export async function buildOriginReport(input: OriginInput, deps: OriginDeps = {}): Promise<BugOriginReport> {
   const cwd = input.paths.root;
@@ -122,7 +147,13 @@ export async function buildOriginReport(input: OriginInput, deps: OriginDeps = {
   if (input.fix.kind === "pr" && input.fix.pr === null)
     throw new OriginError("bad_ref", "a pull request fix needs its number");
 
-  const indexed = await resolveCommit(cwd, "HEAD");
+  const head0 = await resolveCommit(cwd, "HEAD");
+  const indexed = input.store.headSha(input.paths.repo);
+  if (indexed === undefined || indexed !== head0)
+    throw new OriginError(
+      "stale_index",
+      `the index is at ${indexed === undefined ? "no commit" : indexed.slice(0, 7)}, not HEAD (${head0.slice(0, 7)}): sync the index first`,
+    );
   const headSha = input.head === null ? null : await resolveCommit(cwd, input.head);
   if (headSha !== null && headSha !== indexed && input.headIsCheckout !== true)
     throw new OriginError(
@@ -132,18 +163,23 @@ export async function buildOriginReport(input: OriginInput, deps: OriginDeps = {
   const fixTime = await committerTime(cwd, headSha ?? indexed);
 
   // Targets: the functions the fix changed or removed, seen from the base side.
-  const { set, targets, targetsTotal } = await timed("targets", async () => {
+  const { set, targets, targetsTotal, droppedTargets } = await timed("targets", async () => {
     const set = await fixedFiles(cwd, input.base, input.head);
     const diff =
       input.head === null
         ? await reviewWorkingTree(input.paths, input.base)
         : await reviewDiff(input.paths, input.base, input.head);
     const byId = new Map<string, HistoryNode>();
+    let droppedTargets = 0;
     for (const c of diff.changes) {
       const b = c.before;
       if (c.kind === "added" || b === undefined || !FUNCTION_KINDS.has(b.kind)) continue;
       if (isTestFile(b.path) || isGeneratedFile(b.path)) continue;
-      if (b.id.length > 500 || b.path.length > 500 || byId.has(b.id)) continue;
+      if (byId.has(b.id)) continue;
+      if (b.id.length > 500 || b.path.length > 500) {
+        droppedTargets += 1;
+        continue;
+      }
       byId.set(b.id, {
         id: b.id,
         name: clip(b.id.slice(b.id.lastIndexOf("#") + 1), 200),
@@ -156,7 +192,7 @@ export async function buildOriginReport(input: OriginInput, deps: OriginDeps = {
     const all = [...byId.values()].sort(
       (a, b) => cmp(a.path, b.path) || a.start - b.start || cmp(a.id, b.id),
     );
-    return { set, targets: all.slice(0, MAX_TARGETS), targetsTotal: all.length };
+    return { set, targets: all.slice(0, MAX_TARGETS), targetsTotal: all.length, droppedTargets };
   });
 
   const blame = await timed("blame", () => blameFix(cwd, set));
@@ -177,11 +213,15 @@ export async function buildOriginReport(input: OriginInput, deps: OriginDeps = {
     }
   };
   let skipped = 0;
+  let dropped = droppedTargets;
   let graph: BugOriginReport["computed"]["graph"] = "none";
   let targetFiles: string[] = [];
   await timed("history", async () => {
     if (targets.length > 0) {
-      const closure = dependencyClosure(input.store, targets);
+      // Ranges come from the index, which also holds uncommitted edits; on a pull request or range run those files are left out.
+      const dirty = input.head === null ? new Set<string>() : await dirtyPaths(cwd);
+      const closure = dependencyClosure(input.store, targets, dirty);
+      dropped += closure.dropped;
       if (closure.edgesUsed === 0) graph = "deterministic";
       else
         graph =
@@ -197,6 +237,7 @@ export async function buildOriginReport(input: OriginInput, deps: OriginDeps = {
         targets,
         closure: closure.nodes,
       });
+      failAll(results);
       for (const r of results) {
         if (r.commits === null) skipped += 1;
         else
@@ -219,6 +260,7 @@ export async function buildOriginReport(input: OriginInput, deps: OriginDeps = {
         set.base,
         files.map((f) => f.oldPath),
       );
+      failAll(results);
       results.forEach((r, i) => {
         const path = (files[i] as { path: string }).path;
         if (r.commits === null) skipped += 1;
@@ -287,7 +329,7 @@ export async function buildOriginReport(input: OriginInput, deps: OriginDeps = {
       likely: ranked.likely,
       possible: ranked.possible,
       candidates_total: ranked.candidates_total,
-      truncated: ranked.truncated,
+      truncated: ranked.truncated || dropped > 0,
       no_likely_reason: ranked.no_likely_reason,
       context: input.context ?? null,
       limits: { history_skipped: skipped },

@@ -31,6 +31,14 @@ export interface HistoryCommit {
 export interface HistoryResult<T> {
   item: T;
   commits: HistoryCommit[] | null;
+  /** Set when the call was skipped because git failed (not for a timeout, the deadline or too much output): its stderr. */
+  failure?: string;
+}
+
+/** The stderr of the first history call that failed, when every call that was made failed (none timed out or was cut); else `undefined`. */
+export function allFailed(results: readonly HistoryResult<unknown>[]): string | undefined {
+  if (results.length === 0 || results.some((r) => r.failure === undefined)) return undefined;
+  return results[0]?.failure;
 }
 
 /** The edge kinds followed from a target to what it depends on. */
@@ -66,6 +74,8 @@ export interface Closure {
   /** How many edges brought a node into the closure, and how many of those came from a compiler-grade index. */
   edgesUsed: number;
   edgesPrecise: number;
+  /** Nodes left out because their id or path is longer than the report allows, or because their file has uncommitted edits. */
+  dropped: number;
 }
 
 /**
@@ -75,7 +85,12 @@ export interface Closure {
  * from several targets, or by several paths, is kept once at its lowest hop; a node that is a target stays a target.
  * Deterministic: the result depends only on the ids and the index. All the edges are read with one store query.
  */
-export function dependencyClosure(store: Store, targets: readonly { id: string }[]): Closure {
+export function dependencyClosure(
+  store: Store,
+  targets: readonly { id: string }[],
+  /** Paths whose nodes are left out (files with uncommitted edits: their ranges are not those of the indexed commit). */
+  skipPaths: ReadonlySet<string> = new Set(),
+): Closure {
   const bySrc = new Map<string, { dst: string; precise: boolean }[]>();
   for (const e of store.effectiveEdges({ kind: [...CLOSURE_EDGE_KINDS] })) {
     if (e.src === e.dst || !isSymId(e.dst)) continue;
@@ -89,6 +104,7 @@ export function dependencyClosure(store: Store, targets: readonly { id: string }
   const nodes: HistoryNode[] = [];
   let edgesUsed = 0;
   let edgesPrecise = 0;
+  let dropped = 0;
   for (let hop = 1; hop <= MAX_CLOSURE_HOP && seen.size < MAX_CLOSURE_NODES; hop++) {
     // The first edge that reaches a node (sources in id order) is the one counted for it.
     const found = new Map<string, boolean>();
@@ -102,15 +118,12 @@ export function dependencyClosure(store: Store, targets: readonly { id: string }
       if (seen.size >= MAX_CLOSURE_NODES) break;
       const sym = store.getSymbol(id);
       const path = pathOfId(id);
-      if (
-        sym === undefined ||
-        path === undefined ||
-        !FUNCTION_LIKE.has(sym.kind) ||
-        isTestFile(path) ||
-        id.length > MAX_ID ||
-        path.length > MAX_PATH
-      )
+      if (sym === undefined || path === undefined || !FUNCTION_LIKE.has(sym.kind) || isTestFile(path))
         continue;
+      if (id.length > MAX_ID || path.length > MAX_PATH || skipPaths.has(path)) {
+        dropped += 1;
+        continue;
+      }
       seen.add(id);
       next.push(id);
       nodes.push({ id, name: sym.name, path, start: sym.startLine, end: sym.endLine, hop });
@@ -119,7 +132,7 @@ export function dependencyClosure(store: Store, targets: readonly { id: string }
     }
     frontier = next;
   }
-  return { nodes, edgesUsed, edgesPrecise };
+  return { nodes, edgesUsed, edgesPrecise, dropped };
 }
 
 /** What the history phase may spend; the defaults are the contract, the rest exist so tests can force each limit. */
@@ -153,10 +166,13 @@ const TIMED_OUT = Symbol("timed out");
 /**
  * One git call under the budget. Resolves with its stdout, or `null` when it is skipped: the deadline had passed
  * before it started, it ran out of time (the shorter of the call timeout and what is left of the deadline), it
- * printed too much, or git failed (for example a line range that does not exist at that commit). Any other error
+ * printed too much, or git failed (for example a line range that does not exist at that commit; the failure is
+ * returned so the caller can tell a run where every call failed). Any other error
  * propagates.
  */
-async function guarded(budget: Budget, cwd: string, args: readonly string[]): Promise<string | null> {
+type Guarded = string | null | { failure: string };
+
+async function guarded(budget: Budget, cwd: string, args: readonly string[]): Promise<Guarded> {
   const left = budget.deadline - performance.now();
   if (left <= 0) return null;
   const timeoutMs = Math.max(1, Math.ceil(Math.min(budget.callTimeoutMs, left)));
@@ -174,6 +190,7 @@ async function guarded(budget: Budget, cwd: string, args: readonly string[]): Pr
     const out = await Promise.race([call, timeout]);
     return out === TIMED_OUT ? null : out;
   } catch (err) {
+    if (err instanceof OriginGitError && err.code === "git_failed") return { failure: err.stderr };
     if (err instanceof OriginGitError || (err instanceof OriginError && err.code === "git_output_too_large"))
       return null;
     if (controller.signal.aborted) return null;
@@ -191,8 +208,8 @@ async function runPool(
   budget: Budget,
   cwd: string,
   work: readonly (readonly string[])[],
-): Promise<(string | null)[]> {
-  const out: (string | null)[] = new Array(work.length).fill(null);
+): Promise<Guarded[]> {
+  const out: Guarded[] = new Array(work.length).fill(null);
   let next = 0;
   const worker = async (): Promise<void> => {
     for (;;) {
@@ -263,7 +280,8 @@ export async function functionHistory(
     input.closure.length > 0 ? commitsAfter(input.cwd, input.base, input.indexed) : new Set<string>(),
   ]);
   return items.map((item, i) => {
-    const raw = outputs[i] as string | null;
+    const raw = outputs[i] as Guarded;
+    if (typeof raw === "object" && raw !== null) return { item, commits: null, failure: raw.failure };
     if (raw === null) return { item, commits: null };
     const commits = parseLog(raw);
     return { item, commits: item.hop === 0 ? commits : commits.filter((c) => !drop.has(c.sha)) };
@@ -293,7 +311,8 @@ export async function fileHistory(
   ]);
   const outputs = await runPool(budget, cwd, work);
   return files.map((item, i) => {
-    const raw = outputs[i] as string | null;
+    const raw = outputs[i] as Guarded;
+    if (typeof raw === "object" && raw !== null) return { item, commits: null, failure: raw.failure };
     return { item, commits: raw === null ? null : parseLog(raw) };
   });
 }

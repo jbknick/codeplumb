@@ -289,6 +289,17 @@ export function h4(): number {
     );
   });
 
+  it("leaves out nodes of skipped paths and counts them", async () => {
+    const h = await scenario([{ label: "a", message: "Initial (#1)", files: { "src/graph.ts": GRAPH } }]);
+    const closure = dependencyClosure(
+      h.store,
+      [{ id: idOf(h, "src/graph.ts", "h0") }],
+      new Set(["src/graph.ts"]),
+    );
+    expect(closure.nodes).toEqual([]);
+    expect(closure.dropped).toBe(1);
+  });
+
   it("leaves out functions of test files", async () => {
     const h = await scenario([
       {

@@ -1,7 +1,7 @@
 import { BugOriginReportSchema, canonicalReportJson } from "@codeplumb/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildOriginReport, type OriginInput } from "./gather.js";
-import { OriginError, runGit } from "./git.js";
+import { OriginError, OriginGitError, runGit } from "./git.js";
 import { MAX_REPORT_BYTES } from "./rank.js";
 import { buildIndexedHistory, CHAIN_FILES, type IndexedHistory, replaceLine } from "./testindex.js";
 import type { CommitSpec, HistoryStep } from "./testkit.js";
@@ -178,6 +178,25 @@ describe("buildOriginReport on a chain of calls", () => {
     expect(BugOriginReportSchema.safeParse(report).success).toBe(true);
   });
 
+  it("throws git_failed with git's message when every history call fails", async () => {
+    const h = await scenario(chainSteps());
+    const fail: typeof runGit = (_cwd, args) =>
+      Promise.reject(new OriginGitError("git_failed", args[0] ?? "", "fatal: no such path"));
+    await expect(buildOriginReport(input(h), { runGit: fail })).rejects.toMatchObject({
+      code: "git_failed",
+      message: "git log failed: fatal: no such path",
+    });
+  });
+
+  it("keeps counting skips when only some calls fail", async () => {
+    const h = await scenario(chainSteps());
+    const fail: typeof runGit = (cwd, args, opts) =>
+      args.some((a) => a.endsWith(":src/fold.ts"))
+        ? Promise.reject(new OriginGitError("git_failed", "log", "fatal: bad range"))
+        : runGit(cwd, args, opts);
+    expect((await buildOriginReport(input(h), { runGit: fail })).limits.history_skipped).toBe(1);
+  });
+
   it("counts a failed history call as skipped too", async () => {
     const h = await scenario(chainSteps());
     const fail: typeof runGit = (cwd, args, opts) =>
@@ -186,6 +205,36 @@ describe("buildOriginReport on a chain of calls", () => {
         : runGit(cwd, args, opts);
     const report = await buildOriginReport(input(h), { runGit: fail });
     expect(report.limits.history_skipped).toBe(1);
+  });
+});
+
+describe("an index that is not at HEAD", () => {
+  it("refuses with stale_index when a commit came after the index was built", async () => {
+    const h = await scenario(chainSteps());
+    const normalize = CHAIN_FILES["src/normalize.ts"] as string;
+    h.git(["checkout", "-q", "-b", "extra"]);
+    const { writeFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    writeFileSync(join(h.dir, "src/normalize.ts"), `// a\n// b\n// c\n${normalize}`);
+    h.git(["add", "-A"]);
+    h.git(["-c", "user.name=T", "-c", "user.email=t@e.x", "commit", "-q", "-m", "Comments (#9)"]);
+    const err = await buildOriginReport(input(h, { headIsCheckout: true })).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: "stale_index" });
+    expect((err as Error).message).toMatch(/sync the index first/);
+  });
+});
+
+describe("uncommitted edits", () => {
+  it("leaves out closure nodes in a file with uncommitted edits, and marks the report truncated", async () => {
+    const h = await scenario(chainSteps());
+    const { writeFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    writeFileSync(join(h.dir, "src/fold.ts"), `// edit\n${CHAIN_FILES["src/fold.ts"]}`);
+    const report = await buildOriginReport(input(h));
+    expect(byKey(report, "pr:3")).toMatchObject({ hop: 1 });
+    expect(byKey(report, "pr:5")).toBeUndefined();
+    expect(byKey(report, "pr:4")).toBeUndefined(); // reached only through fold
+    expect(report.truncated).toBe(true);
   });
 });
 

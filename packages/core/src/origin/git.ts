@@ -12,7 +12,8 @@ export type OriginErrorCode =
   | "bad_ref"
   | "unsupported_object_format"
   | "git_output_too_large"
-  | "git_too_old";
+  | "git_too_old"
+  | "stale_index";
 
 /** A bug-origin error with a stable `code`, so a command can print one line that names the problem. */
 export class OriginError extends Error {
@@ -51,8 +52,8 @@ export interface RunGitOptions {
   maxBufferBytes?: number;
 }
 
-/** The oldest git the flags used here need: `--end-of-options` (2.24) and `rev-parse --show-object-format` (2.29). */
-export const MIN_GIT_VERSION = [2, 29] as const;
+/** The oldest git the flags used here need: `rev-parse` accepts `--end-of-options` from 2.30 (`--show-object-format` exists from 2.25). */
+export const MIN_GIT_VERSION = [2, 30] as const;
 
 /**
  * Settings the parsers in this folder rely on, pinned so a user's or a machine's git config cannot change the output:
@@ -116,7 +117,7 @@ export function runGit(cwd: string, args: readonly string[], opts: RunGitOptions
 
 /** Reads `major.minor` from the output of `git version` ("git version 2.43.0", "git version 2.39.3 (Apple Git-146)"). */
 export function parseGitVersion(text: string): [number, number] | undefined {
-  const m = /(\d+)\.(\d+)/.exec(text);
+  const m = /^git version (\d{1,6})\.(\d{1,6})/.exec(text);
   return m === null ? undefined : [Number(m[1]), Number(m[2])];
 }
 
@@ -134,7 +135,7 @@ export function checkGitVersion(text: string): void {
 let versionChecked: Promise<void> | undefined;
 
 /**
- * Fails with `OriginError("git_too_old", ...)` when the installed git is older than `MIN_GIT_VERSION` (2.29). The
+ * Fails with `OriginError("git_too_old", ...)` when the installed git is older than `MIN_GIT_VERSION` (2.30). The
  * check runs once per process; a failed check or a failed call is not cached, so the next call asks again.
  */
 export function assertGitVersion(cwd: string): Promise<void> {
@@ -149,7 +150,7 @@ export function assertGitVersion(cwd: string): Promise<void> {
 }
 
 /**
- * Throws `OriginError("git_too_old", ...)` for a git older than 2.29, `OriginError("shallow_clone", ...)` when the clone in `cwd` lacks the full history, and
+ * Throws `OriginError("git_too_old", ...)` for a git older than 2.30, `OriginError("shallow_clone", ...)` when the clone in `cwd` lacks the full history, and
  * `OriginError("unsupported_object_format", ...)` for a repository that names objects with SHA-256 (the report's
  * commit ids are 40 hex characters, so bug origin supports SHA-1 repositories only).
  */

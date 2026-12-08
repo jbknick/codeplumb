@@ -66,13 +66,22 @@ describe("git version", () => {
   it("reads major and minor from the usual spellings", () => {
     expect(parseGitVersion("git version 2.43.0\n")).toEqual([2, 43]);
     expect(parseGitVersion("git version 2.39.3 (Apple Git-146)")).toEqual([2, 39]);
+    expect(parseGitVersion("git version 2.47.1.windows.1")).toEqual([2, 47]);
     expect(parseGitVersion("nothing")).toBeUndefined();
+    expect(parseGitVersion("a 2.3")).toBeUndefined();
   });
 
-  it("accepts 2.29 and newer and refuses older or unreadable output with git_too_old", () => {
-    expect(() => checkGitVersion("git version 2.29.0")).not.toThrow();
+  it("reads a long run of digits in bounded time", () => {
+    const t0 = performance.now();
+    expect(parseGitVersion(`git version ${"1".repeat(200_000)}x`)).toBeUndefined();
+    expect(parseGitVersion(`${"1".repeat(200_000)}.`)).toBeUndefined();
+    expect(performance.now() - t0).toBeLessThan(200);
+  });
+
+  it("accepts 2.30 and newer and refuses older or unreadable output with git_too_old", () => {
+    expect(() => checkGitVersion("git version 2.30.0")).not.toThrow();
     expect(() => checkGitVersion("git version 3.0.1")).not.toThrow();
-    for (const text of ["git version 2.28.9", "git version 1.9.5", "garbage"])
+    for (const text of ["git version 2.29.9", "git version 1.9.5", "garbage"])
       expect(() => checkGitVersion(text)).toThrow(expect.objectContaining({ code: "git_too_old" }));
   });
 
