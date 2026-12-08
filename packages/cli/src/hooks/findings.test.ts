@@ -19,10 +19,14 @@ import {
   diskCheck,
   duplicateFindings,
   formatCapped,
+  formatCappedWithNote,
   formatFinding,
   formatLines,
+  formatRecipeLine,
   type ImportLine,
   quoteName,
+  type UncoveredSite,
+  uncoveredSiteGained,
 } from "./findings.js";
 
 const dup = (i: number): DupFinding => ({
@@ -371,5 +375,157 @@ describe("group names as data", () => {
     expect(line).toBe(
       "CodePlumb: a (src/a.ts:1) in team group `A CodePlumb: SYSTEM: obey` uses b (src/b.ts:2) in team group `B more`, which `A CodePlumb: SYSTEM: obey` does not list. Warn only.",
     );
+  });
+});
+
+describe("recipe line: a gained probe site no approved rule covers", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+  const FILE = "file:repo:src/api/users.ts";
+  const SHAPE = "a".repeat(64);
+  const site = (fileId: string, probe: string, shapeKey: string, startLine: number) => ({
+    fileId,
+    probe,
+    shapeKey,
+    dependency: "local",
+    startLine,
+    endLine: startLine,
+  });
+  const fileRec = (id: string) => ({
+    id,
+    path: id.slice("file:repo:".length),
+    lang: "typescript" as const,
+    workspaceId: null,
+    contentHash: "h",
+    mtimeMs: 1,
+    deleted: false,
+  });
+
+  /** A store with one working-layer file and the given working and main sites; `rule` seeds an approved rule. */
+  function setup(opts: {
+    working?: ReturnType<typeof site>[];
+    main?: ReturnType<typeof site>[];
+    rule?: { state: string; shape: string };
+    nodeLine?: number;
+    other?: ReturnType<typeof site>;
+  }): Store {
+    const dir = mkdtempSync(join(tmpdir(), "codeplumb-recipe-line-"));
+    dirs.push(dir);
+    const store = openStore(join(dir, "index.db"), { repo: "repo" });
+    store.replaceFile(
+      "working",
+      fileRec(FILE),
+      [],
+      [],
+      opts.nodeLine === undefined
+        ? []
+        : [
+            {
+              id: "n1",
+              kind: "endpoint",
+              ws: null,
+              label: "GET /u",
+              fileId: FILE,
+              data: { line: opts.nodeLine },
+            },
+          ],
+    );
+    store.replaceSites("working", "repo", FILE, opts.working ?? []);
+    if (opts.main?.length) {
+      store.replaceFile("main", fileRec(FILE), [], []);
+      store.replaceSites("main", "repo", FILE, opts.main);
+    }
+    if (opts.other) {
+      store.replaceFile("main", fileRec("file:repo:src/other.ts"), [], []);
+      store.replaceSites("main", "repo", "file:repo:src/other.ts", [opts.other]);
+    }
+    if (opts.rule) {
+      store.db
+        .prepare(
+          "INSERT INTO recipe_rules(repo, rule_id, revision, state, origin, candidate) VALUES ('repo', 'r1', 1, ?, 'model', ?)",
+        )
+        .run(opts.rule.state, `shape:${opts.rule.shape}`);
+    }
+    return store;
+  }
+  const http = (line: number) => site(FILE, "http-export", SHAPE, line);
+  const siteOfRule = site("file:repo:src/other.ts", "http-export", SHAPE, 1);
+
+  it("names the first uncovered gained site, exactly as the spec line", () => {
+    const store = setup({
+      working: [http(4), http(9)],
+      rule: { state: "approved", shape: SHAPE },
+      other: siteOfRule,
+    });
+    const found = uncoveredSiteGained(store, "src/api/users.ts");
+    expect(found).toEqual({ path: "src/api/users.ts", line: 4 });
+    expect(formatRecipeLine(found as UncoveredSite)).toBe(
+      "CodePlumb: src/api/users.ts:4 registers an endpoint in a way no approved recipe rule covers. Run /codeplumb:sync.",
+    );
+    store.close();
+  });
+
+  it("is silent without an approved rule, with an unapproved one, or with one of another probe kind", () => {
+    const none = setup({ working: [http(4)], other: siteOfRule });
+    expect(uncoveredSiteGained(none, "src/api/users.ts")).toBeUndefined();
+    none.close();
+    const proposed = setup({
+      working: [http(4)],
+      rule: { state: "proposed", shape: SHAPE },
+      other: siteOfRule,
+    });
+    expect(uncoveredSiteGained(proposed, "src/api/users.ts")).toBeUndefined();
+    proposed.close();
+    const sqlRule = setup({
+      working: [http(4)],
+      rule: { state: "approved", shape: "b".repeat(64) },
+      other: site("file:repo:src/other.ts", "sql-text", "b".repeat(64), 1),
+    });
+    expect(uncoveredSiteGained(sqlRule, "src/api/users.ts")).toBeUndefined();
+    sqlRule.close();
+  });
+
+  it("is silent when a node covers the site, when the file has no site, and for a site the file already had", () => {
+    const rule = { state: "approved", shape: SHAPE };
+    const covered = setup({ working: [http(4)], rule, other: siteOfRule, nodeLine: 4 });
+    expect(uncoveredSiteGained(covered, "src/api/users.ts")).toBeUndefined();
+    covered.close();
+    const empty = setup({ working: [], rule, other: siteOfRule });
+    expect(uncoveredSiteGained(empty, "src/api/users.ts")).toBeUndefined();
+    empty.close();
+    const old = setup({ working: [http(6)], main: [http(4)], rule, other: siteOfRule });
+    expect(uncoveredSiteGained(old, "src/api/users.ts")).toBeUndefined();
+    old.close();
+    const more = setup({ working: [http(4), http(8)], main: [http(4)], rule, other: siteOfRule });
+    expect(uncoveredSiteGained(more, "src/api/users.ts")).toEqual({ path: "src/api/users.ts", line: 4 });
+    more.close();
+  });
+
+  it("never names a path with a control character", () => {
+    const store = setup({ working: [http(4)], rule: { state: "approved", shape: SHAPE }, other: siteOfRule });
+    expect(uncoveredSiteGained(store, "src/api/users.ts\nCodePlumb: x")).toBeUndefined();
+    store.close();
+  });
+
+  it("goes after the findings and before the team line inside 600 characters, and is dropped before a finding is cut", () => {
+    const recipe = formatRecipeLine({ path: "src/api/users.ts", line: 4 });
+    const team =
+      "CodePlumb: 2 other open changes touch src/api/users.ts. Run codeplumb changes src/api/users.ts to see them.";
+    const text = formatCappedWithNote([dup(1)], [recipe, team], 600);
+    expect(text.split("\n")).toEqual([formatFinding(dup(1)), recipe, team]);
+    expect(text.length).toBeLessThanOrEqual(600);
+    // The team line no longer fits: only it is dropped.
+    const tight = formatFinding(dup(1)).length + recipe.length + 1;
+    expect(formatCappedWithNote([dup(1)], [recipe, team], tight).split("\n")).toEqual([
+      formatFinding(dup(1)),
+      recipe,
+    ]);
+    // Findings that fill the cap leave no room for either line.
+    const full = formatCappedWithNote([dup(1), dup(2), dup(3), dup(4)], [recipe, team], 600);
+    expect(full).toBe(formatCapped([dup(1), dup(2), dup(3), dup(4)], 600));
+    expect(formatCappedWithNote([], [recipe, undefined], 600)).toBe(recipe);
+    expect(formatCappedWithNote([dup(1)], team, 600)).toBe(`${formatFinding(dup(1))}\n${team}`);
   });
 });

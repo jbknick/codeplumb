@@ -17,6 +17,7 @@ export * from "./gate.js";
 export * from "./load.js";
 export * from "./lock.js";
 export * from "./nodes.js";
+export { coveredSites, type RecipeSite } from "./probes.js";
 export * from "./promote.js";
 export { isQueryFile } from "./query-files.js";
 export * from "./review-gate.js";

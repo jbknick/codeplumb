@@ -18,16 +18,26 @@ export async function sessionStart(paths: CodePlumbPaths): Promise<string | unde
   await heal(paths);
   const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
   let n: number;
+  let recipe = 0;
   try {
     if (!isIndexed(store)) return INIT_REMINDER;
     n = (
       store.db.prepare("SELECT COUNT(*) AS n FROM backlog WHERE status != 'failed'").get() as { n: number }
     ).n;
+    recipe = (
+      store.db
+        .prepare("SELECT COUNT(*) AS n FROM recipe_work WHERE repo = ? AND status IN ('pending','claimed')")
+        .get(store.repo()) as { n: number }
+    ).n;
   } finally {
     store.close();
   }
   const threshold = loadConfig(paths).backlogReminderThreshold;
-  return n >= threshold
-    ? `CodePlumb: ${n} functions await descriptions — run /codeplumb:sync when convenient`
-    : undefined;
+  const described = n >= threshold;
+  const items = `${recipe} recipe items await review`;
+  if (described && recipe > 0) {
+    return `CodePlumb: ${n} functions await descriptions and ${items}, run /codeplumb:sync when convenient`;
+  }
+  if (described) return `CodePlumb: ${n} functions await descriptions — run /codeplumb:sync when convenient`;
+  return recipe > 0 ? `CodePlumb: ${items}, run /codeplumb:sync when convenient` : undefined;
 }
