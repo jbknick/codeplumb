@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "helpers": ["resolve-names", "const-strings", "mount-graph", "fs-routes"],
+  "tablePassthrough": ["alias"],
+  "rules": [
+    {
+      "id": "tanstack-file-route",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@tanstack/react-router", "@tanstack/react-start"]
+      },
+      "rule": {
+        "pattern": "createFileRoute($ID)($OPTS)"
+      },
+      "emit": {
+        "kind": "fileRoute",
+        "convention": "tanstack-router",
+        "id": "$ID",
+        "options": "$OPTS"
+      },
+      "examples": {
+        "match": ["export const Route = createFileRoute(\"/posts/$postId\")({ component: PostPage });"],
+        "noMatch": ["const r = createRootRoute({ component: Root });"]
+      }
+    },
+    {
+      "id": "tanstack-root-route-with-context",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@tanstack/react-router", "@tanstack/react-start"]
+      },
+      "rule": {
+        "pattern": "createRootRouteWithContext<$T>()($OPTS)"
+      },
+      "emit": {
+        "kind": "fileRoute",
+        "convention": "tanstack-router",
+        "options": "$OPTS",
+        "root": true
+      },
+      "examples": {
+        "match": ["export const Route = createRootRouteWithContext<Ctx>()({ component: RootLayout });"],
+        "noMatch": ["export const Route = createRootRoute({ component: RootLayout });"]
+      }
+    },
+    {
+      "id": "drizzle-table-pg",
+      "language": "typescript",
+      "when": {
+        "dependency": ["drizzle-orm"]
+      },
+      "rule": {
+        "all": [
+          {
+            "pattern": "pgTable($N, $$$A)"
+          },
+          {
+            "inside": {
+              "kind": "variable_declarator",
+              "inside": {
+                "kind": "lexical_declaration",
+                "inside": {
+                  "any": [
+                    {
+                      "kind": "program"
+                    },
+                    {
+                      "kind": "export_statement",
+                      "inside": {
+                        "kind": "program"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "N": {
+          "kind": "string"
+        }
+      },
+      "emit": {
+        "kind": "table",
+        "name": "$N",
+        "binding": true,
+        "data": {
+          "adapter": "drizzle",
+          "name": "@name",
+          "exportName": "@exportName",
+          "symbol": "@symbol",
+          "dialect": "pg",
+          "columns": {
+            "keysOf": "$$$A"
+          },
+          "file": "@file",
+          "line": "@line"
+        }
+      },
+      "examples": {
+        "match": ["export const users = pgTable(\"users\", { id: text(\"id\") });"],
+        "noMatch": [
+          "function f() { const t = pgTable(\"users\", {}); }",
+          "export const t = sqliteTable(\"t\", {});"
+        ]
+      }
+    }
+  ]
+}

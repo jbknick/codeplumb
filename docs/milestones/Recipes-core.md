@@ -44,3 +44,52 @@ Not measured (needs a model run by hand: `codeplumb recipe work --headless`, 3 r
 ### Review constants
 
 `REVIEW_MAX_WRONG = 0`, `REVIEW_MAX_UNSURE = 1`, `REVIEW_MAX_MISSED = 1` (`packages/core/src/recipe/review-gate.ts`) are unchanged and not yet fitted: the fit needs the reviewer numbers above. Fit them on the fixtures and tuning repos only, record the fit here, freeze them, then run the held-out repos once. Never tune on held-out labels.
+
+## Generation
+
+Issue #105. `pnpm eval:recipe-gen` (`scripts/eval-recipe-gen.ts`) asks whether recipes generated at init reach the hand-written ones on the six labeled held-out public repos (`formbricks`, `react-tanstarter`, `golang-gin-realworld-example-app`, `node-express-realworld-example-app` with the M9 caveat: labels written by the recipe author; `lms-server` and `blog-api` from R19, blind). Nothing was tuned on held-out labels; a miss is recorded as it came out. Clones were made with `pnpm eval:clone` into a scratch directory and copied per run; indexing used precise mode off and no recipe.
+
+Bar: recall 90%, precision 95%, probe recall 90%. Probe recall is the share of labeled sites in a file that holds a probe site (the labels carry files, not lines).
+
+### Template-only (no model)
+
+Templates exist for hono, tanstack, drizzle, chi and gin only. Template proposals in `react-tanstarter` and `golang-gin-realworld-example-app` share fixtures with the reference recipes of those repos (leakage): they are shown, and left out of the totals. Outputs of those two are in `evals/recipes/generated/`.
+
+| Repo                                      | Kind               | Labels  | Template-only recall | Template-only precision | Probe recall                    |
+| ----------------------------------------- | ------------------ | ------- | -------------------- | ----------------------- | ------------------------------- |
+| formbricks                                | endpoint           | 52      | 0% (0/52)            | n/a (0 predicted)       | 100% (52/52)                    |
+| formbricks                                | table              | 79      | 0% (0/79)            | n/a                     | 0% (0/79)                       |
+| formbricks                                | read               | 145     | 0% (0/145)           | n/a                     | 90.3% (131/145)                 |
+| formbricks                                | write              | 55      | 0% (0/55)            | n/a                     | 80.0% (44/55)                   |
+| node-express-realworld-example-app        | endpoint           | 20      | 0%                   | n/a                     | 100% (20/20)                    |
+| node-express-realworld-example-app        | table              | 4       | 0%                   | n/a                     | 100% (4/4)                      |
+| node-express-realworld-example-app        | read               | 5       | 0%                   | n/a                     | 100% (5/5)                      |
+| node-express-realworld-example-app        | write              | 4       | 0%                   | n/a                     | 100% (4/4)                      |
+| lms-server                                | endpoint           | 16      | 0%                   | n/a                     | 100% (16/16)                    |
+| lms-server                                | table              | 9       | 0%                   | n/a                     | 100% (9/9)                      |
+| lms-server                                | read               | 10      | 0%                   | n/a                     | 100% (10/10)                    |
+| lms-server                                | write              | 9       | 0%                   | n/a                     | 100% (9/9)                      |
+| blog-api                                  | endpoint           | 16      | 0%                   | n/a                     | 0% (0/16), no probe site at all |
+| blog-api                                  | table              | 3       | 0%                   | n/a                     | 0% (0/3)                        |
+| blog-api                                  | read               | 5       | 0%                   | n/a                     | 0% (0/5)                        |
+| blog-api                                  | write              | 3       | 0%                   | n/a                     | 0% (0/3)                        |
+| golang-gin-realworld-example-app (leaked) | endpoint           | 20      | 100% (20/20)         | 100% (20/20)            | 100% (27/27)                    |
+| golang-gin-realworld-example-app (leaked) | table, read, write | 7, 9, 6 | 0%                   | n/a                     | 0%                              |
+| react-tanstarter (leaked)                 | table              | 4       | 100% (4/4)           | 100% (4/4)              | 0% (0/4)                        |
+| react-tanstarter (leaked)                 | endpoint           | 2       | 0%                   | n/a                     | 0% (0/2)                        |
+
+Totals without the two leaked repos: template-only recall 0% on every kind (no template applies to those four stacks), no predictions so precision is n/a. Probe recall over all six repos: endpoint 86.5% (115/133), table 12.3% (13/106), read 83.9% (146/174), write 74.0% (57/77). Verdict: template-only does not reach the Bar on stacks without a template, and the probes meet the 90% bar only for endpoints on four repos, reads on three, writes on two (formbricks writes are at 80%); table probes (schema files) miss almost everywhere.
+
+### Full lifecycle (headless author and reviewer)
+
+Run with the real `claude` binary through `--run-lifecycle` on `lms-server`, `node-express-realworld-example-app` and `blog-api`, one run each (item cap 20, token cap 250,000 per repo), not retried.
+
+| Repo                               | Approved rules | Work items | Model calls | Tokens  | Recall, precision (all kinds) | Gaps (`cannot_express`)                |
+| ---------------------------------- | -------------- | ---------- | ----------- | ------- | ----------------------------- | -------------------------------------- |
+| lms-server                         | 0              | 7          | 19          | 96,904  | 0%, n/a                       | 1 (shape 37683fc3..., #177)            |
+| node-express-realworld-example-app | 0              | 8          | 22          | 114,294 | 0%, n/a                       | 1 (shape 7d822128..., #178)            |
+| blog-api                           | 0              | 0          | 0           | 0       | 0%, n/a                       | none (no candidates: zero probe sites) |
+
+Attempts per approved rule: n/a (no rule was approved). Run-to-run agreement: not measured (one run per repo; 3 runs were not started). `formbricks`, `golang-gin-realworld-example-app` and `react-tanstarter`: full lifecycle not measured (needs a model run by hand; the permission to start those model runs was denied in this session). Totals of the model runs: 15 work items and 211,198 tokens of the caps of 150 and 1,500,000.
+
+Verdict: the Bar (90% recall, 95% precision) is not met by the generated recipes on the repos measured; the lifecycle produced no approved rule on any of them.

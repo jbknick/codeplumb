@@ -17,6 +17,7 @@
     "eval:precise": "tsx scripts/eval-precise.ts",
     "eval:recipes": "tsx scripts/eval-recipes.ts",
     "eval:recipe-gate": "tsx scripts/eval-recipe-gate.ts",
+    "eval:recipe-gen": "tsx scripts/eval-recipe-gen.ts",
     "fmt": "biome check --write .",
     "protocol:examples": "tsx scripts/protocol-examples.ts",
     "perf": "CODEPLUMB_PERF=1 vitest run -t performance packages/core/src/dup/engine.test.ts",
