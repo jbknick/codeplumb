@@ -17,7 +17,7 @@ import {
   type RadiusEntry,
   type UploadCollisions,
 } from "@codeplumb/protocol";
-import { loadConfig } from "../config/index.js";
+import { defaultConfig, loadConfig } from "../config/index.js";
 import { contentKey, FUNCTION_LIKE_KINDS } from "../describe/factsheet.js";
 import { rebuildSimilarEdges } from "../dup/index.js";
 import { healthDeltaOfStore, healthOfCheckout } from "../health/index.js";
@@ -287,7 +287,9 @@ export async function buildMainSnapshotOfHead(
         await rebuildSimilarEdges(store, {
           tiers: ["exact", "near"],
           repo: tmpPaths.repo,
-          config: loadConfig(tmpPaths),
+          // The built-in duplicate settings, never this machine's config files: the same commit gives the same
+          // health numbers on a developer's machine and in CI.
+          config: defaultConfig(),
         });
       }
       return buildMainSnapshotChecked(store, tmpPaths, opts);

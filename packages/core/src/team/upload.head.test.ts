@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { rebuildSimilarEdges } from "../dup/index.js";
@@ -107,6 +107,29 @@ describe("a main snapshot of a multi-repo workspace", () => {
 });
 
 describe("health in a main snapshot of a fresh index", () => {
+  it("is the same on two machines with different duplicate settings in their config files", async () => {
+    const { paths } = await upload();
+    const repoMetrics = (h: Awaited<ReturnType<typeof buildMainSnapshotOfHead>>["snapshot"]["health"]) =>
+      h?.scopes.find((sc) => sc.kind === "repo")?.metrics;
+    const plain = (await buildMainSnapshotOfHead(paths, { health: true })).snapshot;
+    expect(repoMetrics(plain.health)?.dup_groups).toBeGreaterThan(0);
+
+    // This machine's project file and global file both tighten the thresholds and ignore every path.
+    const custom = JSON.stringify({
+      duplicates: {
+        ignore: ["**"],
+        thresholds: { nearJaccard: 1, nearTokenJaccard: 1, codeVector: 1, codeVectorTokenJaccard: 1 },
+      },
+    });
+    mkdirSync(dirname(paths.configPath), { recursive: true });
+    writeFileSync(paths.configPath, custom);
+    mkdirSync(dirname(paths.globalConfigPath), { recursive: true });
+    writeFileSync(paths.globalConfigPath, custom);
+
+    const other = (await buildMainSnapshotOfHead(paths, { health: true })).snapshot;
+    expect(JSON.stringify(other.health)).toBe(JSON.stringify(plain.health));
+  });
+
   it("counts the exact and near duplicates, as health on the user's own index does, and sends no similar_to edge", async () => {
     const { fx, paths } = await upload();
     const built = await buildMainSnapshotOfHead(paths, { health: true });

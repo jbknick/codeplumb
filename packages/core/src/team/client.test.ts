@@ -8,6 +8,7 @@ import type { CodePlumbConfig } from "../config/index.js";
 import { CodePlumbError } from "../errors.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import { resetTeamProtocolCache, teamClient } from "./client.js";
+import { versionFrom } from "./clientVersion.js";
 import { writeCredential } from "./credentials.js";
 
 const USER_TOKEN = "tok-user-9f3a";
@@ -65,6 +66,49 @@ async function failureOf(p: Promise<unknown>): Promise<CodePlumbError> {
 }
 
 describe("request headers", () => {
+  it("sends User-Agent codeplumb/<version> on every request, the version being the one --version prints", async () => {
+    const rec = recorder();
+    const client = teamClient(paths, configFor(fake.url), { env, fetch: rec.fetch, token: USER_TOKEN });
+    await client.whoami({ repo: "acme/storefront" });
+    await client.deviceCode();
+    expect(rec.calls.length).toBeGreaterThan(1);
+    const pluginVersion = (
+      JSON.parse(
+        fs.readFileSync(path.join(__dirname, "../../../../plugin/.claude-plugin/plugin.json"), "utf8"),
+      ) as { version: string }
+    ).version;
+    expect(pluginVersion).toMatch(/^\d+\.\d+\.\d+$/);
+    for (const c of rec.calls) expect(c.headers["User-Agent"]).toBe(`codeplumb/${pluginVersion}`);
+  });
+
+  it("finds the version in a source checkout and in the packed layouts (plugin zip, npm package, release tarball)", () => {
+    const layout = (file: string, version: string, code: string): string => {
+      const top = fs.mkdtempSync(path.join(tmp, "layout-"));
+      fs.mkdirSync(path.join(top, path.dirname(file)), { recursive: true });
+      fs.writeFileSync(path.join(top, file), JSON.stringify({ version }));
+      fs.mkdirSync(path.join(top, code), { recursive: true });
+      return path.join(top, code);
+    };
+    // Bundled code sits in <top>/dist; the manifest is <top>/.claude-plugin/plugin.json (zip, npm package, tarball).
+    expect(versionFrom(layout(".claude-plugin/plugin.json", "1.2.3", "dist"))).toBe("1.2.3");
+    // A source checkout: plugin/.claude-plugin/plugin.json above packages/core/src/team.
+    expect(versionFrom(layout("plugin/.claude-plugin/plugin.json", "4.5.6", "packages/core/src/team"))).toBe(
+      "4.5.6",
+    );
+    expect(versionFrom(fs.mkdtempSync(path.join(tmp, "none-")))).toBe("0.0.0");
+  });
+
+  it("reports the real release version, not the 0.0.0 fallback, from a packed bundle layout", () => {
+    const manifest = path.join(__dirname, "../../../../plugin/.claude-plugin/plugin.json");
+    const real = (JSON.parse(fs.readFileSync(manifest, "utf8")) as { version: string }).version;
+    const top = fs.mkdtempSync(path.join(tmp, "packed-"));
+    fs.mkdirSync(path.join(top, ".claude-plugin"));
+    fs.mkdirSync(path.join(top, "dist"));
+    fs.copyFileSync(manifest, path.join(top, ".claude-plugin/plugin.json"));
+    expect(versionFrom(path.join(top, "dist"))).toBe(real);
+    expect(real).not.toBe("0.0.0");
+  });
+
   it("sends the bearer token, the protocol version and X-CodePlumb-Org for a user token", async () => {
     const rec = recorder();
     const client = teamClient(paths, configFor(fake.url), { env, fetch: rec.fetch, token: USER_TOKEN });
