@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { isAbsolute, posix, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { langIdByExtension } from "../lang/langs.js";
 import type { EdgeKind, EdgeRecord, SymbolKind } from "../types.js";
 import {
   type PositionEncoding,
@@ -153,24 +154,77 @@ const TYPE_LIKE: ReadonlySet<SymbolKind> = new Set(["class", "interface", "type"
 const FUNCTION_LIKE: ReadonlySet<SymbolKind> = new Set(["function", "method", "component", "hook"]);
 
 /** How the source text uses a name at an occurrence. SCIP has no role for a call, so the text around the range says. */
-interface Use {
+export interface Use {
   /** The range directly follows `<` or `</`. */
   tag: boolean;
-  /** The range is followed, past whitespace, `?.` and a `<...>` type-argument list, by `(`. */
+  /** The range is a call: followed by `(` (past generic arguments), a Rust macro bang, or a Python decorator. */
   called: boolean;
-  /** The range is preceded by `new `. */
+  /** The range is preceded by `new ` (TypeScript, Java, C#), or is a called type in Python. */
   constructed: boolean;
 }
 
-const AFTER_CALL = /^\s*(?:\?\.)?\s*(?:<[^()<>]*(?:<[^()<>]*>[^()<>]*)*>)?\s*\(/;
+const ANGLE = "<[^()<>]*(?:<[^()<>]*>[^()<>]*)*>";
+const SQUARE = "\\[[^\\[\\]]*(?:\\[[^\\[\\]]*\\][^\\[\\]]*)*\\]";
 
-/** Reads the use off the line the occurrence is on (only that line: a range and its neighbors on other lines are not looked at). */
-function useAt(line: string, start: number, end: number): Use {
-  const before = line.slice(0, start);
+interface CallRules {
+  /** What may sit between the name and the `(`: generic arguments. */
+  generic: RegExp;
+  /** `name!` followed by `(`, `[` or `{` is a call. */
+  macro?: boolean;
+  /** A name preceded on its line only by `@` and dotted names is a call. */
+  decorator?: boolean;
+  /** `new ` before the range constructs. */
+  newKeyword?: boolean;
+  /** A type-like target that is called is a construction. */
+  callConstructs?: boolean;
+}
+
+const rest = (generic: string): RegExp => new RegExp(`^\\s*(?:\\?\\.)?\\s*(?:${generic})?\\s*`);
+
+/** The call-detection table, by language id (the language of the document's file). */
+const CALL_RULES: Readonly<Record<string, CallRules>> = {
+  typescript: { generic: rest(ANGLE), newKeyword: true },
+  java: { generic: rest(ANGLE), newKeyword: true },
+  csharp: { generic: rest(ANGLE), newKeyword: true },
+  go: { generic: rest(SQUARE) },
+  rust: { generic: rest(`::${ANGLE}`), macro: true },
+  python: { generic: rest(SQUARE), decorator: true, callConstructs: true },
+};
+const DEFAULT_RULES: CallRules = CALL_RULES.typescript as CallRules;
+
+/**
+ * Reads the use off the text around the occurrence: the line it is on and, when nothing follows the name (and its
+ * generic arguments) on that line, the first non-blank character of the next line. `lineIndex` is 0-based.
+ */
+export function useAt(
+  lines: readonly string[],
+  lineIndex: number,
+  start: number,
+  end: number,
+  lang: string,
+): Use {
+  const rules = CALL_RULES[lang] ?? DEFAULT_RULES;
+  const before = (lines[lineIndex] ?? "").slice(0, start);
+  let after = (lines[lineIndex] ?? "").slice(end);
+  let openers = "(";
+  if (rules.macro && after.startsWith("!")) {
+    after = after.slice(1);
+    openers = "([{";
+  }
+  const tail = after.slice((rules.generic.exec(after) as RegExpExecArray)[0].length);
+  let called: boolean;
+  if (tail === "") {
+    const next = (lines[lineIndex + 1] ?? "").trimStart();
+    called = next !== "" && openers.includes(next[0] as string);
+  } else {
+    called = openers.includes(tail[0] as string);
+  }
+  if (rules.decorator && /^\s*@(?:[\w$]+\.)*$/.test(before)) called = true;
+  const newBefore = rules.newKeyword === true && /(?:^|[^\w$])new\s+$/.test(before);
   return {
     tag: /<\/?$/.test(before),
-    called: AFTER_CALL.test(line.slice(end)),
-    constructed: /(?:^|[^\w$])new\s+$/.test(before),
+    called,
+    constructed: newBefore || (rules.callConstructs === true && called),
   };
 }
 
@@ -493,7 +547,7 @@ export async function mapScipFiles(
           unmodeledSymbols.add(o.symbol);
           continue;
         }
-        readOccurrence(o, file, lines, doc.positionEncoding, /\.[jt]sx$/.test(path));
+        readOccurrence(o, file, lines, doc.positionEncoding, /\.[jt]sx$/.test(path), langIdByExtension(path));
       }
     }
   }
@@ -504,6 +558,7 @@ export async function mapScipFiles(
     lines: string[],
     encoding: PositionEncoding,
     jsx: boolean,
+    lang: string,
   ): void {
     if (o.symbol === "" || o.symbol.startsWith("local ")) return;
     if ((o.roles & SYMBOL_ROLE_IMPORT) !== 0) return;
@@ -546,7 +601,7 @@ export async function mapScipFiles(
       fileId: file.id,
       line,
       sym,
-      use: useAt(text, start, end),
+      use: useAt(lines, o.line, start, end, lang),
       jsx,
     });
   }

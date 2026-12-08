@@ -17,6 +17,7 @@ import { type CodePlumbPaths, ensureDataDir, resolvePaths } from "../paths/index
 import { openStore } from "../store/index.js";
 import type { EdgeRecord } from "../types.js";
 import { mapScip, mergeScipResults, SCIP_EDGE_KINDS, type ScipResult, type ScipSourceFile } from "./index.js";
+import { useAt } from "./map.js";
 import { fields, WIRE_LEN } from "./proto.js";
 
 interface MaterializedFixture {
@@ -423,7 +424,7 @@ describe("precise mode on the precise_shapes file of go, rust and python", () =>
       [
         `calls ${f}#Build -> ${f}#Apply`,
         `calls ${f}#Build -> ${f}#NewWidget`,
-        // wrong today: b8 (missing) calls Build -> Identity: `Identity[int](total)` has a `[` between the name and the `(`.
+        `calls ${f}#Build -> ${f}#Identity`,
         // wrong today: b10 (missing) a reference to double, passed as a value to Apply: no call, so no edge.
         `calls ${f}#Outer -> ${f}#double`,
         // A read of a field of Widget in Build: the field has no node, so the edge goes to its owner.
@@ -441,8 +442,8 @@ describe("precise mode on the precise_shapes file of go, rust and python", () =>
       [
         `calls ${f}#build -> ${f}#Widget.new`,
         `calls ${f}#build -> ${f}#apply`,
-        // wrong today: b8 (missing) calls build -> identity: `identity::<i32>(total)` has `::<i32>` before the `(`.
-        // wrong today: b8 (missing) calls build -> the macro `twice!(total)`: `name!` is no call.
+        `calls ${f}#build -> ${f}#identity`,
+        // `twice!(total)` is read as a call, but `macro_rules! twice` has no node of its own: no edge.
         // wrong today: b10 (missing) a reference to double, passed as a value to apply: no call, so no edge.
         `calls ${f}#main -> ${f}#build`,
         `calls ${f}#main -> ${f}#outer`,
@@ -465,12 +466,15 @@ describe("precise mode on the precise_shapes file of go, rust and python", () =>
     expect(await shapeEdges("python-basic", f)).toEqual(
       [
         `calls ${f}#build -> ${f}#apply`,
-        // wrong today: b8 (missing) calls build -> identity: `identity[int](total)` has a `[` before the `(`.
+        `calls ${f}#build -> ${f}#identity`,
+        // `Widget(3)` constructs: a type-like target followed by `(` is `calls`, not `references_type`.
+        `calls ${f}#build -> ${f}#Widget`,
         // wrong today: b10 (missing) a reference to double, passed as a value to apply: no call, so no edge.
-        // wrong today: b8 (missing) calls double -> tracked: the decorator `@tracked` has no `(` after the name.
+        // wrong today: b6 the decorator `@tracked` is read as a call, but its line is above `double`, so the edge is
+        // attributed to the file, not to `double`.
+        `calls file ${f} -> ${f}#tracked`,
         `calls ${f}#outer -> ${f}#double`,
         `references_type ${f}#build -> ${f}#Color`,
-        `references_type ${f}#build -> ${f}#Widget`,
         `references_type ${f}#widgets -> ${f}#Widget`,
       ].sort(),
     );
@@ -523,7 +527,8 @@ describe("precise mode on the shapes files of java, c# and typescript", () => {
         `calls ${f}#build -> ${f}#apply`,
         `calls ${f}#build -> ${f}#identity`,
         // wrong today: b10 (missing) calls build -> double: `double` is passed by name to apply, which is no call.
-        // wrong today: b8 (missing) calls build -> double: in `double\n  (total)` the `(` is on the next line.
+        // In `double\n  (total)` the `(` is on the next line: a call.
+        `calls ${f}#build -> ${f}#double`,
         // The getter and the setter of `size` have no node of their own: reading and writing `w.size` make no edge.
         `calls ${f}#load -> ${f}#Widget.constructor`,
         `calls ${f}#outer -> ${f}#double`,
@@ -863,5 +868,70 @@ describe("staleness of a document whose text is not in the index", () => {
     const r = await mapScip(index, sourceFile(["// inserted", ...lines].join("\n"), symbols));
     expect(r.stats).toMatchObject({ documents: 1, stale: 1 });
     expect(r.edges.size).toBe(0);
+  });
+});
+
+describe("call detection by language", () => {
+  /** `src` has the range `name` once; the use is read at it. */
+  const at = (lang: string, src: string, name = "f") => {
+    const lines = src.split("\n");
+    const i = lines.findIndex((l) => new RegExp(`\\b${name}\\b`).test(l));
+    const start = (lines[i] as string).search(new RegExp(`\\b${name}\\b`));
+    return useAt(lines, i, start, start + name.length, lang);
+  };
+
+  it("typescript, java and c#: generic arguments in <...> before the (", () => {
+    for (const lang of ["typescript", "java", "csharp"]) {
+      expect(at(lang, "x = f<number>(1);").called).toBe(true);
+      expect(at(lang, "x = f<Map<string, int>>(1);").called).toBe(true);
+      expect(at(lang, "x = f;").called).toBe(false);
+      expect(at(lang, "x = f < 3;").called).toBe(false);
+    }
+  });
+
+  it("go: generic arguments in [...] before the (", () => {
+    expect(at("go", "x := f[int](1)").called).toBe(true);
+    expect(at("go", "x := f[int]").called).toBe(false);
+    expect(at("go", "x := f<int>(1)").called).toBe(false);
+  });
+
+  it("rust: ::<...> before the (", () => {
+    expect(at("rust", "let x = f::<i32>(1);").called).toBe(true);
+    expect(at("rust", "let x = f::<i32>;").called).toBe(false);
+    expect(at("rust", "let x = f<i32>(1);").called).toBe(false);
+  });
+
+  it("rust: name! followed by (, [ or { is a call", () => {
+    for (const open of ["(", "[", "{"]) expect(at("rust", `let x = f!${open}1);`).called).toBe(true);
+    expect(at("rust", "let x = f!;").called).toBe(false);
+    expect(at("typescript", "x = f!(1);").called).toBe(false); // the bang is Rust-only
+  });
+
+  it("python: a decorator is a call", () => {
+    expect(at("python", "@f\ndef g(): pass").called).toBe(true);
+    expect(at("python", "  @pkg.mod.f\ndef g(): pass", "f").called).toBe(true);
+    expect(at("python", "x = f\ny = 1").called).toBe(false);
+    expect(at("python", "x = [f]").called).toBe(false);
+  });
+
+  it("all languages: a ( at the start of the next line is a call", () => {
+    for (const lang of ["typescript", "java", "csharp", "go", "rust", "python"]) {
+      expect(at(lang, "x = f\n  (1)").called).toBe(true);
+      expect(at(lang, "x = f\n  + 1").called).toBe(false);
+      expect(at(lang, "x = f").called).toBe(false);
+    }
+  });
+
+  it("new before the range constructs in typescript, java and c# only", () => {
+    for (const lang of ["typescript", "java", "csharp"])
+      expect(at(lang, "x = new f(1);").constructed).toBe(true);
+    expect(at("go", "x = new f(1);").constructed).toBe(false);
+    expect(at("typescript", "x = renew f;").constructed).toBe(false);
+  });
+
+  it("python: a called name is a construction when its target is a type", () => {
+    expect(at("python", "x = f(1)").constructed).toBe(true);
+    expect(at("python", "x = f").constructed).toBe(false);
+    expect(at("rust", "let x = f(1);").constructed).toBe(false);
   });
 });
