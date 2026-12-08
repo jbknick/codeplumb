@@ -215,6 +215,15 @@ describe("scopes and stale references", () => {
 });
 
 describe("parsers", () => {
+  it("reads a partial precise line with its shard count", () => {
+    expect(
+      parsePrecise("  precise:       ts partial (61200 ms, 3 of 4 shards)\n  precise:       go ok (5 ms)"),
+    ).toEqual([
+      { lang: "ts", status: "partial", ms: 61200, shards: { ok: 3, total: 4 } },
+      { lang: "go", status: "ok", ms: 5 },
+    ]);
+  });
+
   it("reads the precise and scip lines of init", () => {
     const text = [
       "  scip:          23 documents, 12 edges, 262 unmapped, 29 other references, 1 stale",

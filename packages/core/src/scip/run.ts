@@ -21,31 +21,65 @@ export function nodeOptionsWithHeap(parent: string | undefined, heapMb: number):
   return [parent, `--max-old-space-size=${heapMb}`].filter(Boolean).join(" ");
 }
 
-export interface PreciseRun {
-  lang: string;
-  status: "ok" | "missing" | "failed";
-  ms: number;
+/** Shards of a language that run at the same time when `precise.concurrency` is unset: `min(4, max(1, floor(cores / 2)))`, 1 below 8 GiB of memory. */
+export function defaultConcurrency(
+  cores: number = os.availableParallelism(),
+  totalMemBytes: number = os.totalmem(),
+): number {
+  if (totalMemBytes < 8 * 1024 ** 3) return 1;
+  return Math.min(4, Math.max(1, Math.floor(cores / 2)));
 }
 
-interface IndexerContext {
+export interface PreciseRun {
+  lang: string;
+  status: "ok" | "partial" | "missing" | "failed";
+  ms: number;
+  /** How many shards of the language produced an index and how many failed (absent for `missing`). */
+  shards?: { ok: number; failed: number };
+}
+
+/** One child process of an indexer (spec section 11). */
+export interface Shard {
+  /** Matches `[a-z0-9-]+`; names the index file when the language has several shards. */
+  id: string;
+  cwd: string;
+  args: string[];
+  env?: Record<string, string>;
+  /** How many indexed files the shard covers, when the plan knows. */
+  files?: number;
+}
+
+export interface PlanContext {
   root: string;
   repo: string;
-  out: string;
+  dataDir: string;
+  /** The indexed files of the language, as paths relative to the repo root. */
+  files: readonly string[];
+  /** The roots of the workspace packages, relative to the repo root. */
+  packages: readonly string[];
+  config: { timeoutMs: number; maxHeapMb?: number; concurrency: number };
   /** CodePlumb's own temporary folder for this run (`<dataDir>/scip/<repo>/.<lang>.tmp`). */
   tmpDir: string;
+  /** The file the shard with this id must write (inside `tmpDir`; the name ends in `.scip`, as scip-java requires). */
+  out(id: string): string;
 }
 
 interface IndexerSpec {
   binary: string;
-  args: (c: IndexerContext) => string[];
+  plan(c: PlanContext): Shard[];
 }
+
+const SHARD_ID = /^[a-z0-9-]+$/;
 
 /** The indexer of each language, run with the repo root as cwd (spec section 11). Clojure has none. */
 export const INDEXERS: Record<IndexerLang, IndexerSpec> = {
   ts: {
     binary: "scip-typescript",
-    args: (c) => {
-      if (fs.existsSync(path.join(c.root, "tsconfig.json"))) return ["index", "--output", c.out];
+    plan: (c) => {
+      const out = c.out("main");
+      if (fs.existsSync(path.join(c.root, "tsconfig.json"))) {
+        return [{ id: "main", cwd: c.root, args: ["index", "--output", out] }];
+      }
       // No root tsconfig.json: write one into CodePlumb's own folder, never into the tree.
       const file = path.join(c.tmpDir, "tsconfig.json");
       const config = {
@@ -55,18 +89,22 @@ export const INDEXERS: Record<IndexerLang, IndexerSpec> = {
       };
       fs.mkdirSync(c.tmpDir, { recursive: true });
       fs.writeFileSync(file, JSON.stringify(config));
-      return ["index", file, "--output", c.out];
+      return [{ id: "main", cwd: c.root, args: ["index", file, "--output", out] }];
     },
   },
-  go: { binary: "scip-go", args: (c) => ["index", "--output", c.out] },
-  java: { binary: "scip-java", args: (c) => ["index", "--output", c.out] },
+  go: { binary: "scip-go", plan: (c) => [one(c, ["index", "--output", c.out("main")])] },
+  java: { binary: "scip-java", plan: (c) => [one(c, ["index", "--output", c.out("main")])] },
   python: {
     binary: "scip-python",
-    args: (c) => ["index", ".", "--project-name", c.repo, "--output", c.out],
+    plan: (c) => [one(c, ["index", ".", "--project-name", c.repo, "--output", c.out("main")])],
   },
-  rust: { binary: "rust-analyzer", args: (c) => ["scip", ".", "--output", c.out] },
-  csharp: { binary: "scip-dotnet", args: (c) => ["index", "--output", c.out] },
+  rust: { binary: "rust-analyzer", plan: (c) => [one(c, ["scip", ".", "--output", c.out("main")])] },
+  csharp: { binary: "scip-dotnet", plan: (c) => [one(c, ["index", "--output", c.out("main")])] },
 };
+
+function one(c: PlanContext, args: string[]): Shard {
+  return { id: "main", cwd: c.root, args };
+}
 
 /** The indexer language of a language id of the index (`typescript` is `ts`), or undefined when there is none (Clojure). */
 export function indexerLangOf(lang: string): IndexerLang | undefined {
@@ -177,80 +215,191 @@ export interface RunIndexersOptions {
   dataDir: string;
   /** Indexer languages that have at least one indexed file. */
   langs: ReadonlySet<IndexerLang>;
+  /** The indexed files of each language, relative to the repo root (given to the plan). */
+  files?: ReadonlyMap<IndexerLang, readonly string[]>;
+  /** The roots of the workspace packages, relative to the repo root (given to the plan). */
+  packages?: readonly string[];
   timeoutMs?: number;
   /** Heap limit in MB of the TypeScript indexer (`precise.maxHeapMb`); default from the machine's memory. */
   maxHeapMb?: number;
+  /** Shards of a language that run at once (`precise.concurrency`); default from cores and memory. */
+  concurrency?: number;
   env?: NodeJS.ProcessEnv;
   /** One line per problem, once per process (the caller prints it). */
   warn: (line: string) => void;
 }
 
+interface ShardResult {
+  shard: Shard;
+  out: string;
+  outcome: Outcome;
+}
+
+/** Runs `tasks` with at most `limit` at a time; results keep the order of `tasks`. */
+async function pool<T>(tasks: (() => Promise<T>)[], limit: number): Promise<T[]> {
+  const results: T[] = new Array(tasks.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < tasks.length) {
+      const i = next++;
+      results[i] = await (tasks[i] as () => Promise<T>)();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), tasks.length) }, worker));
+  return results;
+}
+
+/** Removes `<lang>.scip`, `<lang>.<id>.scip` and the matching logs of an earlier run. */
+function removeStale(dir: string, lang: string): void {
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return;
+  }
+  for (const n of names) {
+    if (n.startsWith(`${lang}.`) && (n.endsWith(".scip") || n.endsWith(".log"))) {
+      fs.rmSync(path.join(dir, n), { force: true });
+    }
+  }
+}
+
 /**
- * Runs the SCIP indexer of every language present, one at a time (spec section 11), with the repo as cwd and the output
- * in the data directory (written under a temporary folder and renamed on success). Never throws: a missing, failing or
- * timed-out indexer is a line through `warn` and a status, and its language keeps inferred edges.
+ * Runs the SCIP indexer of every language present, one language at a time (spec section 11), with the repo as cwd and
+ * the output in the data directory (written under a temporary folder and renamed on success). A language is planned as
+ * one or more shards (child processes) that run with bounded concurrency, each with its own timeout. Never throws: a
+ * missing, failing or timed-out shard is a line through `warn` and a status, and its files keep inferred edges.
  */
 export async function runIndexers(
   opts: RunIndexersOptions,
 ): Promise<{ runs: PreciseRun[]; files: string[] }> {
   const env = opts.env ?? process.env;
   const dir = scipDirOf(opts.dataDir, opts.repo);
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_INDEXER_TIMEOUT_MS;
+  const concurrency = Math.max(1, opts.concurrency ?? defaultConcurrency());
   const runs: PreciseRun[] = [];
   const files: string[] = [];
   for (const lang of INDEXER_LANGS) {
     if (!opts.langs.has(lang)) continue;
     const spec = INDEXERS[lang];
     const binary = env[`CODEPLUMB_SCIP_${lang.toUpperCase()}`] || spec.binary;
-    const target = path.join(dir, `${lang}.scip`);
-    const logPath = path.join(dir, `${lang}.log`);
     // scip-java refuses an output name that does not end in `.scip`, so the temporary file has that name in a folder of its own.
     const tmpDir = path.join(dir, `.${lang}.tmp`);
-    const tmp = path.join(tmpDir, `${lang}.scip`);
     const t0 = performance.now();
-    let outcome: Outcome;
+    let results: ShardResult[] = [];
+    let planError: Outcome | undefined;
     try {
       fs.mkdirSync(tmpDir, { recursive: true });
-      fs.rmSync(tmp, { force: true });
-      outcome = await runOne(
-        binary,
-        spec.args({ root: opts.root, repo: opts.repo, out: tmp, tmpDir }),
-        opts.root,
-        opts.timeoutMs ?? DEFAULT_INDEXER_TIMEOUT_MS,
-        tmp,
+      const shards = spec.plan({
+        root: opts.root,
+        repo: opts.repo,
+        dataDir: opts.dataDir,
+        files: opts.files?.get(lang) ?? [],
+        packages: opts.packages ?? [],
+        config: { timeoutMs, maxHeapMb: opts.maxHeapMb, concurrency },
+        tmpDir,
+        out: (id) => path.join(tmpDir, id, `${lang}.scip`),
+      });
+      const ids = new Set<string>();
+      for (const s of shards) {
+        if (!SHARD_ID.test(s.id) || ids.has(s.id)) throw new Error(`invalid shard id ${s.id}`);
+        ids.add(s.id);
+      }
+      const base: NodeJS.ProcessEnv =
         lang === "ts"
           ? {
               ...process.env,
               NODE_OPTIONS: nodeOptionsWithHeap(env.NODE_OPTIONS, opts.maxHeapMb ?? defaultHeapMb()),
             }
-          : process.env,
+          : { ...process.env };
+      results = await pool(
+        shards.map((shard) => async (): Promise<ShardResult> => {
+          const out = path.join(tmpDir, shard.id, `${lang}.scip`);
+          let outcome: Outcome;
+          try {
+            fs.mkdirSync(path.dirname(out), { recursive: true });
+            fs.rmSync(out, { force: true });
+            outcome = await runOne(binary, shard.args, shard.cwd, timeoutMs, out, { ...base, ...shard.env });
+          } catch (err) {
+            outcome = failed(err);
+          }
+          return { shard, out, outcome };
+        }),
+        concurrency,
       );
-      if (outcome.kind === "ok") fs.renameSync(tmp, target);
-      if (outcome.kind === "ok") fs.rmSync(logPath, { force: true });
-      else if (outcome.kind === "failed") fs.writeFileSync(logPath, outcome.tail ?? "");
     } catch (err) {
-      outcome = failed(err);
+      planError = failed(err);
+    }
+    const ms = () => Math.round(performance.now() - t0);
+    if (planError || results.length === 0) {
+      runs.push({ lang, status: "failed", ms: ms(), shards: { ok: 0, failed: 0 } });
+      const reason = planError?.kind === "failed" ? planError.reason : "no shards planned";
+      opts.warn(`codeplumb: ${spec.binary} failed (${reason}); ${lang} keeps inferred edges`);
+    } else {
+      const oks = results.filter((r) => r.outcome.kind === "ok");
+      const several = results.length > 1;
+      const renameFailed = new Set<string>();
+      const nameOf = (r: ShardResult): string => (several ? `${lang}.${r.shard.id}` : lang);
+      try {
+        // The earlier indexes of the language go only when this run produced at least one.
+        if (oks.length > 0) removeStale(dir, lang);
+      } catch {
+        // best effort
+      }
+      for (const r of results) {
+        // Each shard on its own: one that cannot be renamed is failed, the others still land.
+        try {
+          if (r.outcome.kind === "ok") {
+            const target = path.join(dir, `${nameOf(r)}.scip`);
+            fs.renameSync(r.out, target);
+            files.push(target);
+          } else if (r.outcome.kind === "failed") {
+            fs.writeFileSync(path.join(dir, `${nameOf(r)}.log`), r.outcome.tail ?? "");
+          }
+        } catch {
+          if (r.outcome.kind === "ok") renameFailed.add(r.shard.id);
+        }
+      }
+      try {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      } catch {
+        // best effort
+      }
+      const allMissing = results.every((r) => r.outcome.kind === "missing");
+      if (allMissing) {
+        runs.push({ lang, status: "missing", ms: ms() });
+        opts.warn(`codeplumb: ${spec.binary} not found; ${lang} keeps inferred edges`);
+      } else {
+        const failedCount = results.length - oks.length + renameFailed.size;
+        const status = failedCount === 0 ? "ok" : oks.length > renameFailed.size ? "partial" : "failed";
+        runs.push({
+          lang,
+          status,
+          ms: ms(),
+          shards: { ok: oks.length - renameFailed.size, failed: failedCount },
+        });
+        for (const r of results) {
+          if (r.outcome.kind === "ok") continue;
+          const what = several ? `${lang} shard ${r.shard.id}` : lang;
+          if (r.outcome.kind === "missing") {
+            opts.warn(`codeplumb: ${spec.binary} not found; ${what} keeps inferred edges`);
+            continue;
+          }
+          const hint =
+            r.outcome.reason === "out of memory" && lang === "ts"
+              ? " Set precise.maxHeapMb to raise the limit."
+              : "";
+          opts.warn(
+            `codeplumb: ${spec.binary} failed (${r.outcome.reason}); ${what} keeps inferred edges (log: ${path.join(dir, `${nameOf(r)}.log`)})${hint}`,
+          );
+        }
+      }
+      continue;
     }
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     } catch {
       // best effort
-    }
-    const ms = Math.round(performance.now() - t0);
-    if (outcome.kind === "ok") {
-      runs.push({ lang, status: "ok", ms });
-      files.push(target);
-    } else if (outcome.kind === "missing") {
-      runs.push({ lang, status: "missing", ms });
-      opts.warn(`codeplumb: ${spec.binary} not found; ${lang} keeps inferred edges`);
-    } else {
-      runs.push({ lang, status: "failed", ms });
-      const hint =
-        outcome.reason === "out of memory" && lang === "ts"
-          ? " Set precise.maxHeapMb to raise the limit."
-          : "";
-      opts.warn(
-        `codeplumb: ${spec.binary} failed (${outcome.reason}); ${lang} keeps inferred edges (log: ${logPath})${hint}`,
-      );
     }
   }
   runs.sort((a, b) => (a.lang < b.lang ? -1 : a.lang > b.lang ? 1 : 0));
