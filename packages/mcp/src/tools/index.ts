@@ -7,6 +7,10 @@ import { impactTool } from "./impact.js";
 import { nodeTool } from "./node.js";
 import { openViewTool } from "./openView.js";
 import { getOverviewTool, saveOverviewTool } from "./overview.js";
+import { recipeClaimTool } from "./recipeClaim.js";
+import { recipeReviewTool } from "./recipeReview.js";
+import { recipeStatusTool } from "./recipeStatus.js";
+import { recipeSubmitTool } from "./recipeSubmit.js";
 import { searchTool } from "./search.js";
 import { submitTool } from "./submit.js";
 import { traceTool } from "./trace.js";
@@ -28,4 +32,8 @@ export const TOOLS: Tool[] = [
   changesTool,
   getOverviewTool,
   saveOverviewTool,
+  recipeStatusTool,
+  recipeClaimTool,
+  recipeSubmitTool,
+  recipeReviewTool,
 ];
