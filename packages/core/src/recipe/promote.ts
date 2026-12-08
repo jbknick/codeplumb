@@ -312,7 +312,7 @@ export function promoteRecipe(paths: CodePlumbPaths, opts: { dryRun?: boolean } 
     const lockFile = join(paths.root, RECIPE_LOCK_PATH);
     const beforeRecipe = readOpt(recipeFile);
     const beforeLock = readOpt(lockFile);
-    const shell: Json = { version: 1, helpers: [] };
+    const shell: Json = {};
     let rules: unknown[] = [];
     if (beforeRecipe !== null) {
       const raw = asObj(parseJson(beforeRecipe));
@@ -327,6 +327,24 @@ export function promoteRecipe(paths: CodePlumbPaths, opts: { dryRun?: boolean } 
       const theirs = asObj(parseJson(row.shell)) ?? {};
       for (const [k, v] of Object.entries(theirs)) {
         if (k === "rules") continue;
+        if (k === "helpers" && Array.isArray(v) && (!(k in shell) || Array.isArray(shell[k]))) {
+          // helpers are a set: the shell holds the union, existing entries first, new ones sorted.
+          const have = Array.isArray(shell[k]) ? (shell[k] as unknown[]) : [];
+          const seen = new Set(have.map((h) => canonicalJson(h)));
+          const fresh = v
+            .filter((h) => !seen.has(canonicalJson(h)))
+            .sort((a, b) => (canonicalJson(a) < canonicalJson(b) ? -1 : 1));
+          const added: unknown[] = [];
+          for (const h of fresh) {
+            const c = canonicalJson(h);
+            if (seen.has(c)) continue;
+            seen.add(c);
+            added.push(h);
+          }
+          shell[k] = [...have, ...added];
+          if (!owner.has(k)) owner.set(k, row.rule_id);
+          continue;
+        }
         if (k in shell && canonicalJson(shell[k]) !== canonicalJson(v)) {
           const other = owner.get(k) === RECIPE_PATH ? RECIPE_PATH : `rule ${owner.get(k)}`;
           return {
@@ -342,6 +360,9 @@ export function promoteRecipe(paths: CodePlumbPaths, opts: { dryRun?: boolean } 
         }
       }
     }
+
+    if (!("version" in shell)) shell.version = 1;
+    if (!("helpers" in shell)) shell.helpers = [];
 
     const prevLock = beforeLock === null ? null : parseRecipeLock(beforeLock).lock;
     const before = beforeRecipe === null ? null : parseRecipe(beforeRecipe).recipe;

@@ -264,6 +264,43 @@ describe("recipe promote", () => {
     store.close();
   });
 
+  it("promotes a rule whose shell lists helpers when no recipe file exists", async () => {
+    const helper = "resolve-names";
+    const { repo, paths, store } = await storeWith([
+      { id: "a", rule: rule("a"), shell: { version: 1, helpers: [helper] } },
+    ]);
+    const r = promoteRecipe(paths);
+    expect(r.errors).toEqual([]);
+    expect(r.wrote).toBe(true);
+    expect(JSON.parse(read(repo.dir, ".codeplumb/recipe.json")).helpers).toEqual([helper]);
+    store.close();
+  });
+
+  it("unions the helpers of two rules with different helper lists", async () => {
+    const h1 = "resolve-names";
+    const h2 = "const-strings";
+    const { repo, paths, store } = await storeWith([
+      { id: "a", rule: rule("a"), shell: { version: 1, helpers: [h2] } },
+      { id: "b", rule: rule("b", "new Hono()"), shell: { version: 1, helpers: [h1, h2] } },
+    ]);
+    const r = promoteRecipe(paths);
+    expect(r.errors).toEqual([]);
+    expect(JSON.parse(read(repo.dir, ".codeplumb/recipe.json")).helpers).toEqual([h2, h1]);
+    store.close();
+  });
+
+  it("still errors on a real scalar conflict while helpers differ", async () => {
+    const { repo, paths, store } = await storeWith([
+      { id: "a", rule: rule("a"), shell: { version: 1, helpers: ["resolve-names"], mode: "x" } },
+      { id: "b", rule: rule("b"), shell: { version: 1, helpers: ["const-strings"], mode: "y" } },
+    ]);
+    const r = promoteRecipe(paths);
+    expect(r.wrote).toBe(false);
+    expect(r.errors[0]).toMatch(/mode.*rule b.*rule a/);
+    expect(() => read(repo.dir, ".codeplumb/recipe.json")).toThrow();
+    store.close();
+  });
+
   it("keeps the lock's dismissed list and unions the shells", async () => {
     const { repo, paths, store } = await storeWith(
       [{ id: "a", rule: rule("a"), shell: { version: 1, helpers: [], passthrough: ["With"] } }],
