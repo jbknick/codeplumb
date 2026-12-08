@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "report_hash": "87b6bab2dfbadc69b0449065dbac6cda332d615881e3a41bdc0259089b2c6b26",
+  "model": "example-model",
+  "summary": "Two earlier changes touch the code this fix edits. Check the range parsing helper first.",
+  "entries": [
+    {
+      "key": "pr:97",
+      "why": "It added the range parsing helper, and most of the lines the fix changed came from it.",
+      "next_step": "Read how #97 handled the last index of a range."
+    },
+    {
+      "key": "pr:110",
+      "why": "It refactored the tokenizer that the helper calls, and it owns a fifth of the changed lines.",
+      "next_step": "Compare the token boundaries before and after #110."
+    }
+  ],
+  "caveats": ["Blame shows who last touched a line, not who introduced the bug."]
+}
