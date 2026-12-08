@@ -1,0 +1,42 @@
+{
+  "repos": [
+    {
+      "name": "blog-api",
+      "url": "https://github.com/x249/blog-api.git",
+      "sha": "861e9c28ea1d030bbd0915b9b808774e5ba418aa",
+      "role": "held-out"
+    },
+    {
+      "name": "formbricks",
+      "url": "https://github.com/formbricks/formbricks.git",
+      "sha": "b52ebf833e92c1205d95492dc43567760ef56706",
+      "role": "held-out"
+    },
+    {
+      "name": "golang-gin-realworld-example-app",
+      "url": "https://github.com/gothinkster/golang-gin-realworld-example-app.git",
+      "sha": "de2be2ab883217c609a22b3872f200d9fad9cfb9",
+      "role": "held-out",
+      "leaked": true
+    },
+    {
+      "name": "lms-server",
+      "url": "https://github.com/mystique09/lms-server.git",
+      "sha": "b982ca6ed50c8a4c777c8049fedfa057f69160af",
+      "role": "held-out"
+    },
+    {
+      "name": "node-express-realworld-example-app",
+      "url": "https://github.com/gothinkster/node-express-realworld-example-app.git",
+      "sha": "30b68e1e881462b2f4164ea09ab4c4f5699c7b0b",
+      "role": "held-out"
+    },
+    {
+      "name": "react-tanstarter",
+      "url": "https://github.com/dotnize/react-tanstarter.git",
+      "sha": "7faa622c492fc3f699dc959afc69a76205bb1774",
+      "role": "held-out",
+      "leaked": true
+    }
+  ]
+}
