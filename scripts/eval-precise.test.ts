@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -10,6 +11,7 @@ import { type Dump, frac } from "./eval-packs-score.js";
 import {
   coverageOf,
   type EdgeScores,
+  findScipFiles,
   formatReport,
   langVerdict,
   parsePrecise,
@@ -22,6 +24,7 @@ import {
   type ScopeCount,
   SETUP_TIMEOUT_MS,
   type SetupRunner,
+  scipFilesOf,
   scopeOf,
   scoreCoverage,
   setupVariants,
@@ -538,5 +541,41 @@ describe("runSetup and setupVariants", () => {
     expect(text).toContain("### r (with setup) (ts) at x");
     expect(text).toContain("- `pnpm install --frozen-lockfile`");
     expect(text).toContain("- `node b.js`");
+  });
+});
+
+describe("scipFilesOf", () => {
+  const files = [
+    "/d/scip/r/ts.web.scip",
+    "/d/scip/r/tsx.scip",
+    "/d/scip/r/ts.scip",
+    "/d/scip/r/rust.scip",
+    "/d/scip/r/ts.api-2.scip",
+    "/d/scip/r/ts.log",
+    "/d/scip/r/ts.Bad.scip",
+  ];
+  it("selects <lang>.scip and <lang>.<id>.scip, sorted, and nothing of another language", () => {
+    expect(scipFilesOf(files, "ts")).toEqual([
+      "/d/scip/r/ts.api-2.scip",
+      "/d/scip/r/ts.scip",
+      "/d/scip/r/ts.web.scip",
+    ]);
+    expect(scipFilesOf(files, "rust")).toEqual(["/d/scip/r/rust.scip"]);
+    expect(scipFilesOf(files, "go")).toEqual([]);
+  });
+
+  it("finds the shard files of a language in a fake data folder, so it is not reported as having no index", () => {
+    const data = mkdtempSync(join(tmpdir(), "eval-precise-shards-"));
+    try {
+      mkdirSync(join(data, "scip", "axum"), { recursive: true });
+      for (const n of ["rust.root.scip", "rust.examples.scip", "rust.log"])
+        writeFileSync(join(data, "scip", "axum", n), "");
+      expect(scipFilesOf(findScipFiles(data), "rust").map((f) => f.slice(data.length + 1))).toEqual([
+        "scip/axum/rust.examples.scip",
+        "scip/axum/rust.root.scip",
+      ]);
+    } finally {
+      rmSync(data, { recursive: true, force: true });
+    }
   });
 });

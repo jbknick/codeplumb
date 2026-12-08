@@ -313,6 +313,22 @@ const GRAPH_CLASS: Record<string, EdgeClass> = {
 };
 
 /**
+ * Reads several index files as one index (the shards of a language): the documents of each in turn, and the first
+ * document of a path wins, as `mapScipFiles` does. A symbol's definition may be in another shard than its reference.
+ */
+export async function* mergedDocuments(
+  parts: Iterable<AsyncIterable<ScipDocument>>,
+): AsyncGenerator<ScipDocument> {
+  const seen = new Set<string>();
+  for (const part of parts)
+    for await (const d of part) {
+      if (seen.has(d.path)) continue;
+      seen.add(d.path);
+      yield d;
+    }
+}
+
+/**
  * Scores the `source: "scip"` edges of a dump against the truth edges of an index. `documents` is the index read once;
  * `sourceOf` gives the text of a file of the repo by its relative path (the call rules read the text after the
  * occurrence), `undefined` for a file that is not there.

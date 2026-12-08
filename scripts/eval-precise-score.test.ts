@@ -12,6 +12,7 @@ import {
   formatAudit,
   formatAuditResult,
   isInvocation,
+  mergedDocuments,
   parseAuditResult,
   scoreEdges,
   wilson,
@@ -190,6 +191,22 @@ describe("scoreEdges on a hand-built dump", () => {
     );
     expect(s.recall).toEqual({ n: 1, d: 4 });
     expect(s.precision).toEqual({ n: 1, d: 5 });
+  });
+});
+
+describe("scoreEdges on an index written in two shards", () => {
+  it("scores a reference whose definition is in the other shard, and lets the first document of a path win", async () => {
+    const [a, b] = documents(true) as [ScipDocument, ScipDocument];
+    // Shard 1 holds the definitions (src/b.ts); shard 2 holds the references (src/a.ts) and a copy of src/b.ts.
+    const merged = mergedDocuments([from([b]), from([a, { ...b, occurrences: [] }])]);
+    const full = [...graph.slice(0, 1), edge("other", "Kind", "references_type")];
+    full.push(edge("other", "target", "calls"), graph[2] as never);
+    const s = await scoreEdges(dump(full), merged, "ts", (p) => sources[p]);
+    expect(s.truth).toBe(4);
+    expect(s.recall).toEqual({ n: 4, d: 4 });
+    expect(s.precision).toEqual({ n: 4, d: 4 });
+    const alone = await scoreEdges(dump(full), from([a]), "ts", (p) => sources[p]);
+    expect(alone.truth).toBe(0); // the references do not score without the shard that defines their target
   });
 });
 

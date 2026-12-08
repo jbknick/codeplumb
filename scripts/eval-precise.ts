@@ -69,6 +69,7 @@ import {
   type EdgeScore,
   formatAudit,
   formatAuditResult,
+  mergedDocuments,
   parseAuditResult,
   scoreEdges,
 } from "./eval-precise-score.js";
@@ -374,6 +375,8 @@ export interface RunResult {
   warnings: string[];
   /** Dangling symlinks deleted from the copy before `init` (`--drop-dangling-symlinks`). */
   droppedSymlinks?: number;
+  /** How many index files were read (the shards of the language). */
+  indexFiles?: number;
   coverage: Coverage | null;
   /** The edge scores of the run; absent in result files made before the edge scorer was wired in. */
   edges?: EdgeScores | null;
@@ -556,7 +559,7 @@ export function setupVariants(r: Pick<Repo, "setup">, both: boolean): { suffix: 
 }
 
 /** `<dir>/scip/<repo>/<lang>.scip` under a plugin data directory, wherever the repo's folder is. */
-function findScipFiles(data: string): string[] {
+export function findScipFiles(data: string): string[] {
   const out: string[] = [];
   const walk = (dir: string, depth: number) => {
     let entries: import("node:fs").Dirent[];
@@ -575,9 +578,19 @@ function findScipFiles(data: string): string[] {
   return out.sort();
 }
 
-async function* documentsOf(file: string): AsyncGenerator<ScipDocument> {
+/** The index files of one language: `<lang>.scip` and the shards `<lang>.<id>.scip` (`<id>` is `[a-z0-9-]+`), by name. */
+export function scipFilesOf(files: string[], lang: string): string[] {
+  const own = new RegExp(`^${lang}(\\.[a-z0-9-]+)?\\.scip$`);
+  return files.filter((f) => own.test(f.slice(f.lastIndexOf("/") + 1))).sort();
+}
+
+async function* documentsOfFile(file: string): AsyncGenerator<ScipDocument> {
   for await (const it of readScip(file)) if (it.kind === "document") yield it.document;
 }
+
+/** The documents of several index files as one index (the first document of a path wins). */
+const documentsOf = (files: string[]): AsyncGenerator<ScipDocument> =>
+  mergedDocuments(files.map(documentsOfFile));
 
 /** Deletes the symlinks of `dir` whose target does not exist (not inside `.git`), and returns how many. */
 function dropDanglingSymlinks(dir: string): number {
@@ -664,18 +677,22 @@ async function runOnce(
       warnings,
       droppedSymlinks,
     };
-    const scipFile = findScipFiles(data).find((f) => f.endsWith(`/${lang}.scip`));
-    if (!scipFile) return { ...base, coverage: null, edges: null };
+    const scipFiles = scipFilesOf(findScipFiles(data), lang);
+    if (scipFiles.length === 0) return { ...base, coverage: null, edges: null };
     const out = join(data, "dump.json");
     const fd = openSync(out, "w");
     try {
-      const dump = spawnSync(process.execPath, [cliPath(), "index", "--dump", "--scip", scipFile], {
-        cwd: copy,
-        env,
-        stdio: ["ignore", fd, "pipe"],
-        encoding: "utf8",
-        maxBuffer: 1 << 28,
-      });
+      const dump = spawnSync(
+        process.execPath,
+        [cliPath(), "index", "--dump", ...scipFiles.flatMap((f) => ["--scip", f])],
+        {
+          cwd: copy,
+          env,
+          stdio: ["ignore", fd, "pipe"],
+          encoding: "utf8",
+          maxBuffer: 1 << 28,
+        },
+      );
       if (dump.status !== 0)
         throw new Error(`${r.name}: index --dump failed: ${dump.error?.message ?? dump.stderr.slice(-400)}`);
     } finally {
@@ -683,7 +700,7 @@ async function runOnce(
     }
     const graph = JSON.parse(readFileSync(out, "utf8")) as Dump;
     const sources: StaleSources = {
-      indexMtimeMs: statSync(scipFile).mtimeMs,
+      indexMtimeMs: Math.min(...scipFiles.map((f) => statSync(f).mtimeMs)),
       read(path) {
         const file = join(copy, path);
         try {
@@ -693,16 +710,21 @@ async function runOnce(
         }
       },
     };
-    const coverage = await scoreCoverage(graph, documentsOf(scipFile), lang, sources);
+    const coverage = await scoreCoverage(graph, documentsOf(scipFiles), lang, sources);
     const sample = audit !== undefined && run === 1;
     const score = await scoreEdges(
       graph,
-      documentsOf(scipFile),
+      documentsOf(scipFiles),
       lang,
       (path) => sources.read(path)?.text,
       sample,
     );
-    const result = { ...base, coverage, edges: edgeScoresOf(score, coverage, base.scip?.stale ?? 0) };
+    const result = {
+      ...base,
+      indexFiles: scipFiles.length,
+      coverage,
+      edges: edgeScoresOf(score, coverage, base.scip?.stale ?? 0),
+    };
     if (sample && score.sites)
       return {
         ...result,
@@ -943,6 +965,7 @@ export function formatReport(
           `  - legacy coverage ${show(coverageOf(c))}; stale lost refs ${c.staleLostRefs}; documents ${c.documents}, stale ${x.scip?.stale ?? "n/a"}; scip edges' occurrences ${c.edgeOccurrences}; other references ${x.scip?.otherRefs ?? "n/a"}`,
         );
       else out.push("  - no index to score");
+      if (x.indexFiles && x.indexFiles > 1) out.push(`  - ${x.indexFiles} index files read`);
       if (x.droppedSymlinks)
         out.push(`  - ${x.droppedSymlinks} dangling symlinks were removed from the copy before init`);
       const others = x.precise.filter((p) => p.lang !== r.lang);
