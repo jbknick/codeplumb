@@ -78,7 +78,7 @@ Templates exist for hono, tanstack, drizzle, chi and gin only. Template proposal
 | react-tanstarter (leaked)                 | table              | 4       | 100% (4/4)           | 100% (4/4)              | 0% (0/4)                        |
 | react-tanstarter (leaked)                 | endpoint           | 2       | 0%                   | n/a                     | 0% (0/2)                        |
 
-Totals without the two leaked repos: template-only recall 0% on every kind (no template applies to those four stacks), no predictions so precision is n/a. Probe recall over all six repos: endpoint 86.5% (115/133), table 12.3% (13/106), read 83.9% (146/174), write 74.0% (57/77). Verdict: template-only does not reach the Bar on stacks without a template, and the probes meet the 90% bar only for endpoints on four repos, reads and writes on three; table probes (schema files) miss almost everywhere.
+Totals without the two leaked repos: template-only recall 0% on every kind (no template applies to those four stacks), no predictions so precision is n/a. Probe recall over all six repos: endpoint 86.5% (115/133), table 12.3% (13/106), read 83.9% (146/174), write 74.0% (57/77). Verdict: template-only does not reach the Bar on stacks without a template, and the probes meet the 90% bar only for endpoints on four repos, reads on three, writes on two (formbricks writes are at 80%); table probes (schema files) miss almost everywhere.
 
 ### Full lifecycle (headless author and reviewer)
 
@@ -86,8 +86,8 @@ Run with the real `claude` binary through `--run-lifecycle` on `lms-server`, `no
 
 | Repo                               | Approved rules | Work items | Model calls | Tokens  | Recall, precision (all kinds) | Gaps (`cannot_express`)                |
 | ---------------------------------- | -------------- | ---------- | ----------- | ------- | ----------------------------- | -------------------------------------- |
-| lms-server                         | 0              | 7          | 19          | 96,904  | 0%, n/a                       | 1 (shape 37683fc3...)                  |
-| node-express-realworld-example-app | 0              | 8          | 22          | 114,294 | 0%, n/a                       | 1 (shape 7d822128...)                  |
+| lms-server                         | 0              | 7          | 19          | 96,904  | 0%, n/a                       | 1 (shape 37683fc3..., #177)            |
+| node-express-realworld-example-app | 0              | 8          | 22          | 114,294 | 0%, n/a                       | 1 (shape 7d822128..., #178)            |
 | blog-api                           | 0              | 0          | 0           | 0       | 0%, n/a                       | none (no candidates: zero probe sites) |
 
 Attempts per approved rule: n/a (no rule was approved). Run-to-run agreement: not measured (one run per repo; 3 runs were not started). `formbricks`, `golang-gin-realworld-example-app` and `react-tanstarter`: full lifecycle not measured (needs a model run by hand; the permission to start those model runs was denied in this session). Totals of the model runs: 15 work items and 211,198 tokens of the caps of 150 and 1,500,000.
