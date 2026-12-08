@@ -266,6 +266,33 @@ export type ScipSuffix =
   | "parameter";
 
 /**
+ * The text inside the `[...]` or `(...)` that opens at `s[start]`, and the index after its closing bracket. The text
+ * may be wrapped in backticks, in which `]`, `)`, spaces and a doubled backtick (one backtick) are part of the name,
+ * so the closing bracket is the first one after the closing backtick.
+ */
+function readBracketed(s: string, start: number): { name: string; end: number } | undefined {
+  const closer = s[start] === "[" ? "]" : ")";
+  let i = start + 1;
+  if (s[i] !== "`") {
+    const close = s.indexOf(closer, i);
+    return close < 0 ? undefined : { name: s.slice(i, close), end: close + 1 };
+  }
+  i++;
+  let name = "";
+  for (;;) {
+    const q = s.indexOf("`", i);
+    if (q < 0) return undefined;
+    name += s.slice(i, q);
+    if (s[q + 1] === "`") {
+      name += "`";
+      i = q + 2;
+      continue;
+    }
+    return s[q + 1] === closer ? { name, end: q + 2 } : undefined;
+  }
+}
+
+/**
  * The last descriptor of a SCIP symbol string (`<scheme> <manager> <package> <version> <descriptors>`): its name as the
  * code spells it (`formatRelativeDate` for a function, `increment` for the method `Counter#increment().`) and its
  * suffix. A local symbol (`local 3`) and a malformed string give undefined. Names are plain identifier characters or
@@ -294,10 +321,10 @@ export function scipDescriptor(symbol: string): { name: string; suffix: ScipSuff
     let name = "";
     const c = s[i];
     if (c === "[" || c === "(") {
-      const close = s.indexOf(c === "[" ? "]" : ")", i);
-      if (close < 0) return undefined;
-      last = { name: s.slice(i + 1, close), suffix: c === "[" ? "typeParameter" : "parameter" };
-      i = close + 1;
+      const b = readBracketed(s, i);
+      if (!b) return undefined;
+      last = { name: b.name, suffix: c === "[" ? "typeParameter" : "parameter" };
+      i = b.end;
       continue;
     }
     if (c === "`") {
@@ -323,9 +350,9 @@ export function scipDescriptor(symbol: string): { name: string; suffix: ScipSuff
     const c2 = s[i];
     let suffix: ScipSuffix;
     if (c2 === "(") {
-      const close = s.indexOf(")", i);
-      if (close < 0 || s[close + 1] !== ".") return undefined;
-      i = close + 2;
+      const b = readBracketed(s, i);
+      if (!b || s[b.end] !== ".") return undefined;
+      i = b.end + 1;
       suffix = "method";
     } else {
       const known: Record<string, ScipSuffix> = {
