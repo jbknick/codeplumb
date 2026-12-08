@@ -39,6 +39,8 @@ export interface EdgeScore {
   symbolRecall: Frac;
   /** Every truth occurrence and every graph edge, for the human audit; only when `scoreEdges` is asked for it. */
   sites?: { truth: AuditSite[]; graph: AuditSite[] };
+  /** Every false positive and false negative with its bucket; only when sites are collected. */
+  errors?: ErrorBuckets;
 }
 
 /** One truth occurrence or one graph edge as the audit shows it: where, which edge. */
@@ -49,6 +51,13 @@ export interface AuditSite {
   src: string;
   dst: string;
   cls: EdgeClass;
+  /** Dump ids of the source and target (`src` and `dst` are their readable names); fall back to the names. */
+  srcId?: string;
+  dstId?: string;
+  /** The SCIP symbol of the referenced definition (truth sites only). */
+  symbol?: string;
+  /** How many occurrences the site stands for (graph edges: the edge's count); default 1. */
+  count?: number;
 }
 
 // `SymbolInformation.Kind` numbers of scip.proto.
@@ -339,6 +348,7 @@ export async function scoreEdges(
   lang: IndexerLang,
   sourceOf: (path: string) => string | undefined,
   collectSites = false,
+  isStale: (doc: ScipDocument) => boolean = () => false,
 ): Promise<EdgeScore> {
   const fileByPath = new Map(dump.files.map((f) => [f.path, f]));
   const symbolsByFile = new Map<string, Dump["symbols"]>();
@@ -348,10 +358,12 @@ export async function scoreEdges(
     else symbolsByFile.set(s.fileId, [s]);
   }
   const docs: ScipDocument[] = [];
+  const staleDocs = new Set<string>();
   const kindOf = new Map<string, number>();
   for await (const d of documents) {
     if (!fileByPath.has(d.path)) continue;
     docs.push(d);
+    if (collectSites && isStale(d)) staleDocs.add(d.path);
     for (const s of d.symbols) if (s.kind !== 0) kindOf.set(s.symbol, s.kind);
   }
 
@@ -425,8 +437,14 @@ export async function scoreEdges(
   const truthSites: AuditSite[] = [];
   const graphSites: AuditSite[] = [];
   const labels = new Map<string, string>();
+  const filePathOfNode = new Map<string, string>();
   if (collectSites) {
     for (const f of dump.files) labels.set(f.id, f.path);
+    for (const f of dump.files) filePathOfNode.set(f.id, f.path);
+    for (const sy of dump.symbols) {
+      const p = filePathOfNode.get(sy.fileId);
+      if (p !== undefined) filePathOfNode.set(sy.id, p);
+    }
     for (const sy of dump.symbols) labels.set(sy.id, sy.name);
   }
   const label = (id: string): string => labels.get(id) ?? id;
@@ -526,7 +544,16 @@ export async function scoreEdges(
       truthTotal++;
       if (viaTree) fromTree++;
       if (collectSites)
-        truthSites.push({ path: doc.path, line: o.line + 1, src: label(src), dst: label(dst), cls });
+        truthSites.push({
+          path: doc.path,
+          line: o.line + 1,
+          src: label(src),
+          dst: label(dst),
+          cls,
+          srcId: src,
+          dstId: dst,
+          symbol: o.symbol,
+        });
     }
   }
 
@@ -550,11 +577,25 @@ export async function scoreEdges(
       const site =
         at > 0 && /^\d+$/.test(ev?.slice(at + 1) ?? "")
           ? { path: (ev as string).slice(0, at), line: Number((ev as string).slice(at + 1)) }
-          : { path: labels.get(e.src) ?? e.src, line: 0 };
-      graphSites.push({ ...site, src: label(e.src), dst: label(e.dst), cls });
+          : { path: filePathOfNode.get(e.src) ?? labels.get(e.src) ?? e.src, line: 0 };
+      graphSites.push({
+        ...site,
+        src: label(e.src),
+        dst: label(e.dst),
+        cls,
+        srcId: e.src,
+        dstId: e.dst,
+        count: e.count,
+      });
     }
   }
 
+  const docPaths = new Set(docs.map((d) => d.path));
+  const nodeIds = new Set<string>();
+  if (collectSites) {
+    for (const f of dump.files) nodeIds.add(f.id);
+    for (const sy of dump.symbols) nodeIds.add(sy.id);
+  }
   const byClass: Record<EdgeClass, ClassScore> = {
     invoke: { truth: 0, graph: 0, matched: 0 },
     type: { truth: 0, graph: 0, matched: 0 },
@@ -588,7 +629,140 @@ export async function scoreEdges(
     graph: graphTotal,
     outOfScope,
     symbolRecall: frac(s1Nodes, s1Defs),
-    ...(collectSites ? { sites: { truth: truthSites, graph: graphSites } } : {}),
+    ...(collectSites
+      ? {
+          sites: { truth: truthSites, graph: graphSites },
+          errors: bucketErrors(truthSites, graphSites, {
+            hasDocument: (path) => docPaths.has(path),
+            isStale: (path) => staleDocs.has(path),
+            hasNode: (id) => nodeIds.has(id),
+          }),
+        }
+      : {}),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Error buckets (spec section 13): why an edge is wrong.
+
+export type ErrorBucket = "stale-or-unindexed" | "missing-node" | "wrong-node" | "edge-kind" | "other";
+export const ERROR_BUCKETS: readonly ErrorBucket[] = [
+  "stale-or-unindexed",
+  "missing-node",
+  "wrong-node",
+  "edge-kind",
+  "other",
+];
+
+/** One false positive (a graph edge the truth does not have) or false negative (a truth edge the graph lacks). */
+export interface BucketedError {
+  site: AuditSite;
+  bucket: ErrorBucket;
+  /** Occurrences of the site that are wrong: the excess of its edge's count on one side over the other. */
+  weight: number;
+}
+export type BucketCounts = Record<ErrorBucket, { fp: number; fn: number }>;
+export interface ErrorBuckets {
+  fp: BucketedError[];
+  fn: BucketedError[];
+  counts: BucketCounts;
+}
+export interface BucketContext {
+  /** The index has a document for the file of the dump at this path. */
+  hasDocument(path: string): boolean;
+  isStale(path: string): boolean;
+  /** The id is a file or symbol of the graph dump. */
+  hasNode(id: string): boolean;
+}
+
+export const emptyBucketCounts = (): BucketCounts =>
+  Object.fromEntries(ERROR_BUCKETS.map((b) => [b, { fp: 0, fn: 0 }])) as BucketCounts;
+
+export function addBucketCounts(a: BucketCounts, b: BucketCounts): BucketCounts {
+  const out = emptyBucketCounts();
+  for (const k of ERROR_BUCKETS) {
+    out[k].fp = a[k].fp + b[k].fp;
+    out[k].fn = a[k].fn + b[k].fn;
+  }
+  return out;
+}
+
+/**
+ * Gives every false positive and false negative exactly one bucket, the first that applies:
+ * `stale-or-unindexed` (the source file has no document, or a stale one), `missing-node` (a truth edge whose source or
+ * target is no node of the graph), `wrong-node` (the same file and line has an edge of the other side of the same
+ * class with another source or target), `edge-kind` (the same source and target exist on the other side with another
+ * class), `other`. An edge is matched by (source, target, class); the excess occurrences of a key on one side are its
+ * errors.
+ */
+export function bucketErrors(truth: AuditSite[], graph: AuditSite[], ctx: BucketContext): ErrorBuckets {
+  const sid = (s: AuditSite) => s.srcId ?? s.src;
+  const did = (s: AuditSite) => s.dstId ?? s.dst;
+  const keyOf = (s: AuditSite) => `${sid(s)}\0${did(s)}\0${s.cls}`;
+  const pairOf = (s: AuditSite) => `${sid(s)}\0${did(s)}`;
+  const total = (sites: AuditSite[]) => {
+    const m = new Map<string, number>();
+    for (const s of sites) m.set(keyOf(s), (m.get(keyOf(s)) ?? 0) + (s.count ?? 1));
+    return m;
+  };
+  const truthTotal = total(truth);
+  const graphTotal = total(graph);
+  const index = (sites: AuditSite[]) => {
+    const byLine = new Map<string, AuditSite[]>();
+    const clsByPair = new Map<string, Set<EdgeClass>>();
+    for (const s of sites) {
+      if (s.line > 0) {
+        const k = `${s.path}\0${s.line}`;
+        const l = byLine.get(k);
+        if (l) l.push(s);
+        else byLine.set(k, [s]);
+      }
+      const set = clsByPair.get(pairOf(s));
+      if (set) set.add(s.cls);
+      else clsByPair.set(pairOf(s), new Set([s.cls]));
+    }
+    return { byLine, clsByPair };
+  };
+  const truthIndex = index(truth);
+  const graphIndex = index(graph);
+
+  const bucketOf = (s: AuditSite, side: "fp" | "fn"): ErrorBucket => {
+    if (!ctx.hasDocument(s.path) || ctx.isStale(s.path)) return "stale-or-unindexed";
+    if (side === "fn" && !(ctx.hasNode(sid(s)) && ctx.hasNode(did(s)))) return "missing-node";
+    const other = side === "fp" ? truthIndex : graphIndex;
+    const here = s.line > 0 ? (other.byLine.get(`${s.path}\0${s.line}`) ?? []) : [];
+    if (here.some((o) => o.cls === s.cls && (sid(o) !== sid(s) || did(o) !== did(s)))) return "wrong-node";
+    const kinds = other.clsByPair.get(pairOf(s));
+    if (kinds && [...kinds].some((c) => c !== s.cls)) return "edge-kind";
+    return "other";
+  };
+
+  const counts = emptyBucketCounts();
+  const collect = (
+    sites: AuditSite[],
+    mine: Map<string, number>,
+    theirs: Map<string, number>,
+    side: "fp" | "fn",
+  ) => {
+    const out: BucketedError[] = [];
+    // Sites of a key share its excess: the first sites carry it, the rest are matched.
+    const left = new Map<string, number>();
+    for (const s of sites) {
+      const k = keyOf(s);
+      const excess = left.get(k) ?? Math.max(0, (mine.get(k) ?? 0) - (theirs.get(k) ?? 0));
+      const weight = Math.min(excess, s.count ?? 1);
+      left.set(k, excess - weight);
+      if (weight === 0) continue;
+      const bucket = bucketOf(s, side);
+      counts[bucket][side] += weight;
+      out.push({ site: s, bucket, weight });
+    }
+    return out;
+  };
+  return {
+    fp: collect(graph, graphTotal, truthTotal, "fp"),
+    fn: collect(truth, truthTotal, graphTotal, "fn"),
+    counts,
   };
 }
 
@@ -647,6 +821,21 @@ export interface AuditSample {
   graphTotal: number;
   truth: AuditItem[];
   graph: AuditItem[];
+  /** Bucket counts of the repo's errors; with `fpSample` and `fnSample` only when the errors were bucketed. */
+  buckets?: BucketCounts;
+  /** `n` false positives and `n` false negatives, each with its bucket. */
+  fpSample?: ErrorItem[];
+  fnSample?: ErrorItem[];
+  fpTotal?: number;
+  fnTotal?: number;
+}
+export interface ErrorItem extends AuditItem {
+  bucket: ErrorBucket;
+  /** The SCIP symbol of the reference (empty for a false positive: the graph keeps none). */
+  symbol: string;
+  /** The ids of the graph's source and target. */
+  srcId: string;
+  dstId: string;
 }
 
 /** Draws the sample of one repo; `sourceOf` gives the text of a file by its relative path. */
@@ -657,6 +846,7 @@ export function buildAuditSample(
   n: number,
   seed: number,
   sourceOf: (path: string) => string | undefined,
+  errors?: ErrorBuckets,
 ): AuditSample {
   const cache = new Map<string, string[]>();
   const item = (s: AuditSite): AuditItem => {
@@ -672,6 +862,13 @@ export function buildAuditSample(
       edge: `${s.src} -> ${s.dst} (${s.cls})`,
     };
   };
+  const errorItem = (e: BucketedError): ErrorItem => ({
+    ...item(e.site),
+    bucket: e.bucket,
+    symbol: e.site.symbol ?? "",
+    srcId: e.site.srcId ?? e.site.src,
+    dstId: e.site.dstId ?? e.site.dst,
+  });
   return {
     repo,
     lang,
@@ -681,6 +878,15 @@ export function buildAuditSample(
     graphTotal: sites.graph.length,
     truth: drawSample(sites.truth, n, seed).map(item),
     graph: drawSample(sites.graph, n, seed + 0x9e3779b9).map(item),
+    ...(errors
+      ? {
+          buckets: errors.counts,
+          fpSample: drawSample(errors.fp, n, seed + 0x7f4a7c15).map(errorItem),
+          fnSample: drawSample(errors.fn, n, seed + 0x85ebca6b).map(errorItem),
+          fpTotal: errors.fp.length,
+          fnTotal: errors.fn.length,
+        }
+      : {}),
   };
 }
 
@@ -700,6 +906,19 @@ export function formatAudit(samples: AuditSample[]): string {
     ] as const) {
       out.push(`### ${title} (${list.length} of ${total})`, "");
       for (const it of list) out.push(`- [ ] \`${it.at}\` | ${it.source || "(no source line)"} | ${it.edge}`);
+      out.push("");
+    }
+    // Bucketed errors are for reading, not for checking: plain bullets, so `parseAuditResult` skips them.
+    for (const [title, list, total] of [
+      ["false positives", s.fpSample, s.fpTotal],
+      ["false negatives", s.fnSample, s.fnTotal],
+    ] as const) {
+      if (!list) continue;
+      out.push(`### ${title} by bucket (${list.length} of ${total ?? list.length})`, "");
+      for (const it of list)
+        out.push(
+          `- ${it.bucket} | \`${it.at}\` | symbol ${it.symbol || "(none)"} | graph ${it.srcId} -> ${it.dstId} | ${it.edge}`,
+        );
       out.push("");
     }
   }
@@ -734,6 +953,10 @@ export function parseAuditResult(text: string): AuditTally[] {
       kind = h3[1] as "truth" | "graph";
       continue;
     }
+    if (/^### /.test(raw)) {
+      kind = undefined;
+      continue;
+    }
     const box = /^- \[( |x|X|!)\] /.exec(raw);
     if (!box || !lang || !kind) continue;
     const key = `${lang}\0${kind}`;
@@ -747,6 +970,28 @@ export function parseAuditResult(text: string): AuditTally[] {
     else t.correct++;
   }
   return [...tallies.values()];
+}
+
+/** The report tables of the error buckets, one per language: bucket, false positives, false negatives, share. */
+export function formatBucketTables(byLang: [string, BucketCounts][]): string[] {
+  const out: string[] = [];
+  for (const [lang, c] of byLang) {
+    const all = ERROR_BUCKETS.reduce((n, b) => n + c[b].fp + c[b].fn, 0);
+    out.push(
+      `### ${lang}`,
+      "",
+      "| Bucket | False positives | False negatives | Share |",
+      "| --- | --- | --- | --- |",
+    );
+    for (const b of ERROR_BUCKETS) {
+      const n = c[b].fp + c[b].fn;
+      out.push(
+        `| ${b} | ${c[b].fp} | ${c[b].fn} | ${all === 0 ? "n/a" : `${((n * 100) / all).toFixed(1)}%`} |`,
+      );
+    }
+    out.push("");
+  }
+  return out;
 }
 
 /** The report section for a checked file: errors and the 95% Wilson interval per language and kind. */

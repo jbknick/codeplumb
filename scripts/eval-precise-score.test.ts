@@ -6,11 +6,16 @@ import { mapScip, readScip, type ScipDocument } from "../packages/core/src/scip/
 import type { Dump } from "./eval-packs-score.js";
 import {
   type AuditSite,
+  type BucketContext,
+  bucketErrors,
   buildAuditSample,
   descriptors,
   drawSample,
+  ERROR_BUCKETS,
+  emptyBucketCounts,
   formatAudit,
   formatAuditResult,
+  formatBucketTables,
   isInvocation,
   mergedDocuments,
   parseAuditResult,
@@ -485,5 +490,142 @@ describe("descriptors: quoted names inside brackets and parentheses", () => {
   it("gives undefined for an unterminated quote or a quote not followed by the closer", () => {
     expect(descriptors(full("f().(`a)b)"))).toBeUndefined();
     expect(descriptors(full("f().(`ab`x"))).toBeUndefined();
+  });
+});
+
+describe("error buckets", () => {
+  const site = (
+    path: string,
+    line: number,
+    srcId: string,
+    dstId: string,
+    cls: AuditSite["cls"] = "invoke",
+    extra: Partial<AuditSite> = {},
+  ): AuditSite => ({ path, line, src: srcId, dst: dstId, srcId, dstId, cls, ...extra });
+  const ctx: BucketContext = {
+    hasDocument: (p) => p !== "unindexed.ts",
+    isStale: (p) => p === "stale.ts",
+    hasNode: (id) => !id.startsWith("scip:"),
+  };
+  const bucketsOf = (truth: AuditSite[], graph: AuditSite[]) => {
+    const e = bucketErrors(truth, graph, ctx);
+    return { fp: e.fp.map((x) => x.bucket), fn: e.fn.map((x) => x.bucket), e };
+  };
+
+  it("puts a file without a document or with a stale one first", () => {
+    const r = bucketsOf(
+      [site("unindexed.ts", 1, "a", "scip:x"), site("stale.ts", 2, "a", "b")],
+      [site("stale.ts", 3, "a", "c")],
+    );
+    expect(r.fn).toEqual(["stale-or-unindexed", "stale-or-unindexed"]);
+    expect(r.fp).toEqual(["stale-or-unindexed"]);
+  });
+
+  it("calls a truth edge whose target is no node of the graph a missing node", () => {
+    const r = bucketsOf([site("a.ts", 1, "a", "scip:pkg b().")], []);
+    expect(r.fn).toEqual(["missing-node"]);
+    expect(bucketsOf([], [site("a.ts", 1, "a", "scip:b")]).fp).toEqual(["other"]);
+  });
+
+  it("calls the same occurrence with another source or target a wrong node, on both sides", () => {
+    const r = bucketsOf([site("a.ts", 5, "a", "b")], [site("a.ts", 5, "a", "c")]);
+    expect(r.fn).toEqual(["wrong-node"]);
+    expect(r.fp).toEqual(["wrong-node"]);
+  });
+
+  it("calls the same source and target with another class an edge-kind error", () => {
+    const r = bucketsOf([site("a.ts", 5, "a", "b", "invoke")], [site("a.ts", 9, "a", "b", "value")]);
+    expect(r.fn).toEqual(["edge-kind"]);
+    expect(r.fp).toEqual(["edge-kind"]);
+  });
+
+  it("leaves the rest in other, and does not count matched edges", () => {
+    const r = bucketsOf(
+      [site("a.ts", 1, "a", "b"), site("a.ts", 2, "a", "c")],
+      [site("a.ts", 1, "a", "b"), site("a.ts", 7, "x", "y", "type")],
+    );
+    expect(r.fn).toEqual(["other"]);
+    expect(r.fp).toEqual(["other"]);
+  });
+
+  it("gives every error of a mixed list exactly one bucket, weighted by the excess count", () => {
+    const truth = [
+      site("unindexed.ts", 1, "a", "b"),
+      site("a.ts", 2, "a", "scip:z"),
+      site("a.ts", 3, "a", "b"),
+      site("a.ts", 4, "a", "c", "invoke"),
+      site("a.ts", 6, "a", "d"),
+      site("a.ts", 6, "a", "d"),
+      site("a.ts", 8, "a", "e"),
+    ];
+    const graph = [
+      site("a.ts", 3, "a", "q"),
+      site("a.ts", 4, "a", "c", "value"),
+      site("a.ts", 6, "a", "d", "invoke", { count: 1 }),
+      site("a.ts", 20, "a", "f", "invoke", { count: 3 }),
+    ];
+    const { e } = bucketsOf(truth, graph);
+    expect(e.fn.map((x) => x.bucket)).toEqual([
+      "stale-or-unindexed",
+      "missing-node",
+      "wrong-node",
+      "edge-kind",
+      "other",
+      "other",
+    ]);
+    expect(e.fp.map((x) => [x.bucket, x.weight])).toEqual([
+      ["wrong-node", 1],
+      ["edge-kind", 1],
+      ["other", 3],
+    ]);
+    const sum = ERROR_BUCKETS.reduce((n, b) => n + e.counts[b].fp + e.counts[b].fn, 0);
+    expect(sum).toBe(e.fp.reduce((n, x) => n + x.weight, 0) + e.fn.reduce((n, x) => n + x.weight, 0));
+    expect(e.counts.other).toEqual({ fp: 3, fn: 2 });
+  });
+
+  it("lists bucketed false positives and false negatives in the audit file, apart from the checkboxes", () => {
+    const truth = [site("a.ts", 1, "a", "scip:s", "invoke", { symbol: "pkg s()." })];
+    const graph = [site("a.ts", 2, "x", "y")];
+    const errors = bucketErrors(truth, graph, ctx);
+    const sample = buildAuditSample("repo", "ts", { truth, graph }, 5, 1, () => "line", errors);
+    expect(sample.buckets).toEqual(errors.counts);
+    const text = formatAudit([sample]);
+    expect(text).toContain("### false positives by bucket (1 of 1)");
+    expect(text).toContain("- other | `a.ts:2` | symbol (none) | graph x -> y | x -> y (invoke)");
+    expect(text).toContain("- missing-node | `a.ts:1` | symbol pkg s(). | graph a -> scip:s");
+    expect(parseAuditResult(text.replace(/^- \[ \]/gm, "- [x]"))).toEqual([
+      { lang: "ts", kind: "truth", correct: 1, wrong: 0, unchecked: 0 },
+      { lang: "ts", kind: "graph", correct: 1, wrong: 0, unchecked: 0 },
+    ]);
+  });
+
+  it("prints one table per language with shares", () => {
+    const c = emptyBucketCounts();
+    c.other.fp = 3;
+    c["edge-kind"].fn = 1;
+    const out = formatBucketTables([["go", c]]).join("\n");
+    expect(out).toContain("### go");
+    expect(out).toContain("| other | 3 | 0 | 75.0% |");
+    expect(out).toContain("| edge-kind | 0 | 1 | 25.0% |");
+  });
+
+  it("scoreEdges returns the buckets when sites are collected", async () => {
+    const docs: ScipDocument[] = [];
+    for await (const it of readScip(fixture)) if (it.kind === "document") docs.push(it.document);
+    const dump: Dump = { files: [], symbols: [], edges: [] };
+    const score = await scoreEdges(dump, from(docs), "ts", () => undefined, true);
+    expect(score.errors?.fp).toEqual([]);
+    expect(score.errors?.fn).toEqual([]);
+  });
+
+  it("scores the same whether or not sites are collected", async () => {
+    const docs: ScipDocument[] = [];
+    for await (const it of readScip(fixture)) if (it.kind === "document") docs.push(it.document);
+    const dump: Dump = { files: [], symbols: [], edges: [] };
+    const off = await scoreEdges(dump, from(docs), "ts", () => undefined, false);
+    const on = await scoreEdges(dump, from(docs), "ts", () => undefined, true);
+    expect(off.errors).toBeUndefined();
+    expect(on.errors).toBeDefined();
+    expect([off.precision, off.recall, off.symbolRecall]).toEqual([on.precision, on.recall, on.symbolRecall]);
   });
 });
