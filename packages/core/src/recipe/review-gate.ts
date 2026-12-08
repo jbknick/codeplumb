@@ -351,10 +351,10 @@ export async function submitReview(
     (
       store.db
         .prepare(
-          `SELECT COUNT(*) AS n FROM recipe_rules WHERE repo = ? AND rule_id = ?
+          `SELECT COUNT(*) AS n FROM recipe_rules WHERE repo = ? AND ${row.candidate ? "candidate" : "rule_id"} = ?
            AND json_extract(CASE WHEN json_valid(review) THEN review END, '$.outcome') = 'draft'`,
         )
-        .get(repo, row.rule_id) as { n: number }
+        .get(repo, row.candidate ?? row.rule_id) as { n: number }
     ).n,
   );
   const wantsApproval = input.decision === "approve" && counts.wrong <= REVIEW_MAX_WRONG;

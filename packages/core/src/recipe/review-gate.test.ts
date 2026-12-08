@@ -146,9 +146,15 @@ async function setup() {
     id: "drafted-route",
   };
   /** Drafts the rule (as author-1) and claims its review item as reviewer-1. */
-  const draftAndClaim = async () => {
+  const draftAndClaim = async (ruleId?: string) => {
     claimRecipeWork(store, { workerId: "author-1", role: "author" });
-    const res = await submitDraft(store, paths, draftId, { rules: [rule] }, { workerId: "author-1" });
+    const res = await submitDraft(
+      store,
+      paths,
+      draftId,
+      { rules: [ruleId ? { ...rule, id: ruleId } : rule] },
+      { workerId: "author-1" },
+    );
     expect(res.accepted.length).toBe(1);
     const item = claimRecipeWork(store, { workerId: "reviewer-1", role: "reviewer" });
     expect(item?.task).toBe("review");
@@ -372,6 +378,35 @@ describe("submitReview", () => {
         { workerId: "reviewer-1" },
       );
       expect(res).toEqual({ state: "rejected", rule_id: "drafted-route" });
+      expect(getRecipeWork(store, draftId)?.status).toBe("done");
+    } finally {
+      store.close();
+    }
+  });
+
+  it("counts revise rounds per candidate, so a new rule id does not reset the cap", async () => {
+    const { store, paths, draftId, draftAndClaim, verdicts } = await setup();
+    try {
+      for (const id of ["drafted-route", "drafted-route-b"]) {
+        const item = await draftAndClaim(id);
+        const res = await submitReview(
+          store,
+          paths,
+          item.id,
+          input({ decision: "revise", reason: "too_broad", verdicts: await verdicts(item) }),
+          { workerId: "reviewer-1" },
+        );
+        expect(res).toMatchObject({ state: "draft", rule_id: id });
+      }
+      const third = await draftAndClaim("drafted-route-c");
+      const res = await submitReview(
+        store,
+        paths,
+        third.id,
+        input({ decision: "revise", reason: "too_broad", verdicts: await verdicts(third) }),
+        { workerId: "reviewer-1" },
+      );
+      expect(res).toEqual({ state: "rejected", rule_id: "drafted-route-c" });
       expect(getRecipeWork(store, draftId)?.status).toBe("done");
     } finally {
       store.close();
