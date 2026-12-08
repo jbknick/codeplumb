@@ -2,6 +2,25 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.11.0 - 2026-12-08
+
+- Uploads carry health numbers: protocol 5 (#55)
+- Add codeplumb health: duplication, coupling and hub numbers per scope (#30)
+- Find the comment size edges by binary search so the size-limit tests run in seconds (#53)
+- Roadmap closeout: README and plan docs state the verified status of every item (#52)
+- Measure a cold index at 10,000+ files in precise mode (#49)
+- Review plan: hooks under 1,500 ms with boundaries, PR comment size and readability (#47)
+- M18 measured report: walk time, hubs and ranking in precise mode (#46)
+- Measure precise-mode coverage per language and retire the packs bars (#45)
+- Tests no longer spawn real SCIP indexers: CODEPLUMB_PRECISE=off under vitest (#39)
+- Precise mode is on by default: CodePlumb runs the SCIP indexers (#36)
+- Recipes for other stacks: held-out repos, hand labels, measured (#35)
+- Verify Linux musl in Docker and state Windows arm64 support from registry metadata (#33)
+- Verify Go vendor/ and go.work, re-measure Go duplicate thresholds and descriptions (#32)
+- Read several SCIP indexes per repo in precise mode (#31)
+- Fix README status: drop dead milestones link, list cut and shipped work (#27)
+- Point the marketplace at v0.10.0 (#15)
+
 ## 0.10.0 - 2026-12-07
 
 - Draw big monorepos as subsystems and add a blast-radius filter to the project map (#12)
