@@ -1,0 +1,68 @@
+{
+  "dismissed": [],
+  "engine": 1,
+  "rules": {
+    "drizzle-table-pg": {
+      "drafted": {},
+      "evidence": {
+        "matches": 4,
+        "nodes": {
+          "table": 4
+        },
+        "sha": "7faa622c492fc3f699dc959afc69a76205bb1774"
+      },
+      "hash": "18919ba3df72009bd348a91db6d3134d64be03578720ddc13c5eebff43cc9020",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "tanstack-file-route": {
+      "drafted": {},
+      "evidence": {
+        "matches": 8,
+        "nodes": {
+          "route": 8
+        },
+        "sha": "7faa622c492fc3f699dc959afc69a76205bb1774"
+      },
+      "hash": "e5be99fc8ac02b12b58ced0a2a5d474beafdc2193a7c5c297350a985976bd04e",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "tanstack-root-route-with-context": {
+      "drafted": {},
+      "evidence": {
+        "matches": 1,
+        "nodes": {
+          "route": 1
+        },
+        "sha": "7faa622c492fc3f699dc959afc69a76205bb1774"
+      },
+      "hash": "75dbfb4346995c6d7150c2612ec430f74c3f979bac3715786737c5f0ed9cede5",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    }
+  },
+  "shell": {
+    "hash": "739d21116f5e7f51f4b15e6586528e1bf85d27f40a151cbcf25c12608463d357",
+    "revision": 1
+  },
+  "version": 1
+}
