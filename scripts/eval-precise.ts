@@ -1,4 +1,6 @@
 // pnpm eval:precise [--only <name>...] [--repos <file>] [--runs <n>] [--report <file>] [--json <file>] [--both-setups]
+// `--role tuning|held-out|all` (default held-out) picks the repos by role; verdicts use held-out repos only; `--audit` on a
+// held-out repo needs `--audit-held-out` (final checkpoints only).
 // `--drop-dangling-symlinks` deletes the dangling symlinks of the copy before `init` (scip-typescript 0.6.2 crashes on one
 // with `--infer-tsconfig`); such a repo is reported under the name `<name> (dangling symlinks removed)`.
 // `--audit <n> [--seed <int>]` also writes `<report>.audit.md` (needs `--report`): per repo, n truth edges and n graph edges
@@ -398,6 +400,29 @@ export interface RepoResult {
   runs: RunResult[];
   /** The setup commands that ran in the copy before `init`; absent when none did. */
   setup?: string[][];
+  /** The repo's role; absent (old result files) means held-out. */
+  role?: RepoRole;
+}
+
+export type RepoRole = "tuning" | "held-out";
+export type RoleFlag = RepoRole | "all";
+
+/** The repos of `role` (all of them for `all`). */
+export const reposOfRole = <T extends { role: RepoRole }>(repos: T[], role: RoleFlag): T[] =>
+  role === "all" ? repos : repos.filter((r) => r.role === role);
+
+/** Refuses `--audit` on a held-out repo unless `--audit-held-out` is given. */
+export function checkAuditRoles(
+  repos: { name: string; role: RepoRole }[],
+  audit: number,
+  allow: boolean,
+): void {
+  if (audit <= 0 || allow) return;
+  const held = repos.filter((r) => r.role === "held-out").map((r) => r.name);
+  if (held.length > 0)
+    throw new InputError(
+      `--audit on held-out repos (${held.join(", ")}) is refused: audits and fixes use --role tuning repos; pass --audit-held-out only for a final checkpoint`,
+    );
 }
 
 const mb = (b: number) => `${Math.ceil(b / 1048576)} MB`;
@@ -443,6 +468,8 @@ function parseArgs(argv: string[]) {
     dropDanglingSymlinks: false,
     bothSetups: false,
     audit: 0,
+    auditHeldOut: false,
+    role: "held-out" as RoleFlag,
     seed: 1,
     auditResult: undefined as string | undefined,
   };
@@ -461,7 +488,13 @@ function parseArgs(argv: string[]) {
       if (!Number.isInteger(out.seed)) throw new InputError("--seed needs an integer");
     } else if (a === "--drop-dangling-symlinks") out.dropDanglingSymlinks = true;
     else if (a === "--both-setups") out.bothSetups = true;
-    else if (a === "--combine") {
+    else if (a === "--audit-held-out") out.auditHeldOut = true;
+    else if (a === "--role") {
+      const v = argv[++i];
+      if (v !== "tuning" && v !== "held-out" && v !== "all")
+        throw new InputError("--role needs tuning, held-out or all");
+      out.role = v;
+    } else if (a === "--combine") {
       while (argv[i + 1] && !argv[i + 1]?.startsWith("--")) out.combine.push(argv[++i] as string);
     } else if (a === "--runs") {
       out.runs = Number(argv[++i]);
@@ -884,6 +917,7 @@ export function formatReport(
   env: Environment,
   runs: number,
   auditResult = "",
+  role: RoleFlag = "held-out",
 ): string {
   const out: string[] = [];
   out.push("# Precise proof", "");
@@ -892,6 +926,7 @@ export function formatReport(
     "",
   );
   out.push("## Setup", "");
+  out.push(`- Role: ${role}${role === "tuning" ? " (not scored; verdicts use held-out repos only)" : ""}`);
   out.push(`- Date: ${env.date}`);
   out.push(`- Machine: ${env.machine}`);
   const loads = results.flatMap((r) => r.runs.map((x) => x.loadAvg[0] ?? 0));
@@ -909,13 +944,15 @@ export function formatReport(
     "",
   );
   out.push("## Verdicts", "");
-  const langs = INDEXER_LANGS.filter((l) => results.some((r) => r.lang === l));
+  const heldOut = results.filter((r) => (r.role ?? "held-out") === "held-out");
+  const langs = INDEXER_LANGS.filter((l) => heldOut.some((r) => r.lang === l));
+  if (langs.length === 0) out.push("- No held-out repo ran; nothing is scored.");
   for (const l of langs)
     out.push(
       `- ${
         langVerdict(
           l,
-          results.filter((r) => r.lang === l),
+          heldOut.filter((r) => r.lang === l),
         ).line
       }`,
     );
@@ -1063,8 +1100,14 @@ async function main(): Promise<number> {
       return 0;
     }
     const all = readRepos(args.repos ? resolve(args.repos) : preciseReposPath);
-    for (const n of args.only) if (!all.some((r) => r.name === n)) throw new InputError(`unknown repo ${n}`);
-    const repos = all.filter((r) => args.only.length === 0 || args.only.includes(r.name));
+    const ofRole = reposOfRole(all, args.role);
+    for (const n of args.only) {
+      const r = all.find((x) => x.name === n);
+      if (!r) throw new InputError(`unknown repo ${n}`);
+      if (!ofRole.includes(r)) throw new InputError(`${n} has role ${r.role}; pass --role ${r.role} or all`);
+    }
+    const repos = ofRole.filter((r) => args.only.length === 0 || args.only.includes(r.name));
+    checkAuditRoles(repos, args.audit, args.auditHeldOut);
     if (!existsSync(cliPath())) throw new InputError(`no CLI at ${cliPath()}; run pnpm build`);
     if (!existsSync("/usr/bin/time")) throw new InputError("/usr/bin/time is needed to read the peak memory");
     const env = environment();
@@ -1096,10 +1139,11 @@ async function main(): Promise<number> {
           sha: r.sha,
           runs,
           ...(variant.setup ? { setup: r.setup } : {}),
+          role: r.role,
         });
       }
     }
-    const text = formatReport(results, env, args.runs, auditSection);
+    const text = formatReport(results, env, args.runs, auditSection, args.role);
     if (args.report) writeFileSync(resolve(args.report), text);
     else process.stdout.write(text);
     if (args.audit > 0 && args.report) {
