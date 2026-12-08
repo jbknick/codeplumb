@@ -212,9 +212,9 @@ export function teamClient(paths: CodePlumbPaths, config: CodePlumbConfig, opts:
       if (qs !== "") url += `?${qs}`;
     }
     const headers: Record<string, string> = {
-      "User-Agent": clientUserAgent(),
       [HEADER_PROTOCOL]: String(Math.min(PROTOCOL_VERSION, serverProtocol())),
       ...o.headers,
+      "User-Agent": clientUserAgent(), // after the caller's headers: a caller cannot override it
     };
     if (token !== undefined) headers.Authorization = `Bearer ${token}`;
     if (org !== undefined && !(token ?? "").startsWith("gct_")) headers[HEADER_ORG] = org;

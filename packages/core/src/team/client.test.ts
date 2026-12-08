@@ -95,7 +95,18 @@ describe("request headers", () => {
     expect(versionFrom(layout("plugin/.claude-plugin/plugin.json", "4.5.6", "packages/core/src/team"))).toBe(
       "4.5.6",
     );
-    expect(versionFrom(fs.mkdtempSync(path.join(tmp, "none-")))).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(versionFrom(fs.mkdtempSync(path.join(tmp, "none-")))).toBe("0.0.0");
+  });
+
+  it("reports the real release version, not the 0.0.0 fallback, from a packed bundle layout", () => {
+    const manifest = path.join(__dirname, "../../../../plugin/.claude-plugin/plugin.json");
+    const real = (JSON.parse(fs.readFileSync(manifest, "utf8")) as { version: string }).version;
+    const top = fs.mkdtempSync(path.join(tmp, "packed-"));
+    fs.mkdirSync(path.join(top, ".claude-plugin"));
+    fs.mkdirSync(path.join(top, "dist"));
+    fs.copyFileSync(manifest, path.join(top, ".claude-plugin/plugin.json"));
+    expect(versionFrom(path.join(top, "dist"))).toBe(real);
+    expect(real).not.toBe("0.0.0");
   });
 
   it("sends the bearer token, the protocol version and X-CodePlumb-Org for a user token", async () => {
