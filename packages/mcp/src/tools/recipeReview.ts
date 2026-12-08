@@ -17,7 +17,7 @@ const verdicts = z
 export const recipeReviewTool = defineTool({
   name: "codeplumb_recipe_review",
   description:
-    "Recipe reviewer agents only. Submits your judgement of a claimed review item as {work_id, claim_token, verdicts: [{site_id, verdict}], unmatched?: [{site_id, verdict}], decision, reason, note?}. " +
+    "Recipe reviewer agents only. Submits your judgment of a claimed review item as {work_id, claim_token, verdicts: [{site_id, verdict}], unmatched?: [{site_id, verdict}], decision, reason, note?}. " +
     "verdicts cover the sites of the claim: correct, wrong or unsure. unmatched covers the unmatched list: should_match, correctly_unmatched or unsure. A site you leave out counts as unsure. " +
     "decision is approve, revise or reject and reason one of the fixed codes (none when approving); it is a request: the host re-runs the gate and applies its own thresholds. note is at most 200 characters of plain text. " +
     "The answer is {rule_id, state: approved | proposed | rejected, why} with a fixed why code, or {error}. You must hold the claim, and the rule must not be one your own id drafted.",
