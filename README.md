@@ -1,6 +1,10 @@
 # CodePlumb
 
-Find duplicated code, see what a change breaks, and catch boundary violations while you and your agents write code.
+Keep your codebase healthy while agents write the code: find duplicated code, see what a change breaks, and catch boundary violations.
+
+[![CodePlumb demo video: the reuse guard, duplicates, blast radius, and the feature path (52 seconds)](https://img.youtube.com/vi/DQO8Fgod5JQ/maxresdefault.jpg)](https://www.youtube.com/watch?v=DQO8Fgod5JQ)
+
+[Watch the 52-second demo on YouTube](https://www.youtube.com/watch?v=DQO8Fgod5JQ).
 
 CodePlumb is a local tool for monorepos and multi-repo projects. It finds code that was rewritten instead of reused and suggests which copy to keep. It traces what a change affects across multiple hops, from UI pages through services and APIs to database tables. It flags imports that cross architectural boundaries before they merge.
 
