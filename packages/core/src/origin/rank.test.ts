@@ -327,4 +327,33 @@ describe("capReport", () => {
     report.truncated = true;
     expect(capReport(report).truncated).toBe(true);
   });
+
+  it("cuts target files, targets and then via when no possible cause is left to drop", () => {
+    const report = bigReport();
+    const heavy = report.possible.slice(0, 2);
+    report.likely = heavy;
+    report.possible = [];
+    report.candidates_total = 2;
+    report.target_files = Array.from(
+      { length: 20 },
+      (_, i) => `${"f".repeat(490)}${String(i).padStart(2, "0")}`,
+    );
+    report.targets = Array.from({ length: 20 }, (_, i) => ({
+      id: `${"i".repeat(490)}${String(i).padStart(2, "0")}`,
+      name: "n".repeat(200),
+      path: `${"p".repeat(490)}${String(i).padStart(2, "0")}`,
+      line: i + 1,
+    }));
+    report.targets_total = 25;
+    expect(bytes(report)).toBeGreaterThan(MAX_REPORT_BYTES);
+    const capped = capReport(report);
+    expect(bytes(capped)).toBeLessThanOrEqual(MAX_REPORT_BYTES);
+    expect(capped.truncated).toBe(true);
+    expect(capped.targets_total).toBe(25);
+    expect(capped.likely.map((c) => c.key)).toEqual(heavy.map((c) => c.key));
+    // target files go first, from the end, and only as far as needed
+    expect(capped.target_files).toEqual(report.target_files.slice(0, capped.target_files.length));
+    expect(capped.target_files.length).toBeLessThan(20);
+    expect(capReport(report)).toEqual(capped);
+  });
 });
