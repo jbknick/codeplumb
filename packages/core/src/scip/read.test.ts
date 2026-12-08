@@ -225,6 +225,15 @@ describe("scipDescriptor", () => {
       suffix: "method",
     });
   });
+  it("reads backtick names inside brackets and parentheses", () => {
+    expect(scipDescriptor(sym("lib/impl#[`[u8]`][`Index<Match>`]index()."))).toEqual({
+      name: "index",
+      suffix: "method",
+    });
+    expect(scipDescriptor(sym("impl#[`[u8]`]"))).toEqual({ name: "[u8]", suffix: "typeParameter" });
+    expect(scipDescriptor(sym("f().(`{ a, b }`)"))).toEqual({ name: "{ a, b }", suffix: "parameter" });
+    expect(scipDescriptor(sym("f().(`a``)b`)"))).toEqual({ name: "a`)b", suffix: "parameter" });
+  });
   it("gives nothing for a local symbol or a malformed one", () => {
     expect(scipDescriptor("local 3")).toBeUndefined();
     expect(scipDescriptor("scip-typescript npm pkg")).toBeUndefined();
