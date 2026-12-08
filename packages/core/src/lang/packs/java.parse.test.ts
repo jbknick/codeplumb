@@ -71,6 +71,7 @@ record Point(int x, int y) {
       "Point.Point",
       "Point.sum",
       "Marker",
+      "Marker.value",
     ]);
   });
 
@@ -81,6 +82,7 @@ record Point(int x, int y) {
     expect(m.get("Color")?.kind).toBe("enum");
     expect(m.get("Point")?.kind).toBe("class");
     expect(m.get("Marker")?.kind).toBe("interface");
+    expect(m.get("Marker.value")?.kind).toBe("method");
     expect(m.get("Outer.name")?.kind).toBe("method");
     expect(m.get("Outer.Outer")?.kind).toBe("method");
   });
@@ -116,6 +118,28 @@ enum Color { RED { void describe() {} }, GREEN; void use() {} }
     ]);
     // A symbol outside such a body carries no flag at all.
     expect(symbols.filter((s) => !s.anonymous).every((s) => !("anonymous" in s))).toBe(true);
+  });
+
+  it("names body-less methods: interface and abstract methods already had nodes, annotation elements are new", () => {
+    const m = byName(`package p;
+interface Api { void run(); }
+abstract class Base { abstract int size(); protected abstract void go(int n); void ok() {} }
+@interface Tag { String value(); int n() default 1; }
+`);
+    expect([...m.keys()]).toEqual([
+      "Api",
+      "Api.run",
+      "Base",
+      "Base.size",
+      "Base.go",
+      "Base.ok",
+      "Tag",
+      "Tag.value",
+      "Tag.n",
+    ]);
+    expect(m.get("Tag.value")?.kind).toBe("method");
+    expect(m.get("Tag.value")?.exported).toBe(true);
+    expect(m.get("Base.size")?.kind).toBe("method");
   });
 
   it("is exported by the `public` modifier, and by being a member of an interface", () => {

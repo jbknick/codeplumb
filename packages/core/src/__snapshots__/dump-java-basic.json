@@ -719,6 +719,22 @@
       "shapeHash": "08b110a18c57cb8b54137fd7b1ca3ce2"
     },
     {
+      "id": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#Tag.value",
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "name": "Tag.value",
+      "kind": "method",
+      "lang": "java",
+      "exported": true,
+      "signature": "() String",
+      "startLine": 9,
+      "endLine": 9,
+      "loc": 1,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "7ad2d25eb60e4251f6953c3118788e04",
+      "shapeHash": "6b76706a8c43de4cdbe8e0c4c37d9c1a"
+    },
+    {
       "id": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#Widget",
       "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
       "name": "Widget",
@@ -1150,6 +1166,15 @@
     {
       "src": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
       "dst": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#Tag",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java"
+    },
+    {
+      "src": "file:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/PreciseShapes.java#Tag.value",
       "kind": "contains",
       "confidence": "high",
       "count": 1,
