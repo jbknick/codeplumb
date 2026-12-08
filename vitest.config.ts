@@ -10,6 +10,9 @@ export default defineConfig({
     // (several builds or suites at once); 30 s still catches a real hang.
     testTimeout: 30_000,
     hookTimeout: 30_000,
+    // Hermetic: precise mode (on by default) would spawn whatever real SCIP indexer is on PATH. Tests that exercise
+    // indexer runs clear this (vi.stubEnv / the env of a spawned CLI) and use fakes.
+    env: { CODEPLUMB_PRECISE: "off" },
     include: [
       "action/src/**/*.test.ts",
       "packages/*/src/**/*.test.ts",
