@@ -139,5 +139,5 @@ The V2 plan's rules apply: a Verify block in every issue, pinned inputs, byte-st
 
 ## Still unverified
 
-- That hooks stay inside 1,500 ms with the boundary and scope checks added.
-- That one comment per PR stays readable once it carries duplicates, the three tiers and hubs.
+- That hooks stay inside 1,500 ms with the boundary and scope checks added. Measured in [review-verify.md](review-verify.md) (#25): not shown on a loaded machine; a quiet re-run is open.
+- That one comment per PR stays readable once it carries duplicates, the three tiers and hubs. Measured in [review-verify.md](review-verify.md) (#25): 2,135 characters for the deep-radius sample, at most about 32,000 at the caps, against GitHub's 65,536; readability sign-off pending the maintainer.

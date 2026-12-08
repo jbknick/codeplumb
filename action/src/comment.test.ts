@@ -70,6 +70,23 @@ describe("comment body", () => {
     expect(plain).not.toContain("Hubs:");
   });
 
+  it("renders the deep-radius review with duplicate groups and two hubs as one comment (snapshot)", async () => {
+    const deep = JSON.parse(
+      readFileSync(join(import.meta.dirname, "../../fixtures/deep-radius.review.json"), "utf8"),
+    ) as ReviewJson;
+    const impact = deep.impact;
+    if (!impact) throw new Error("deep-radius.review.json has no impact");
+    impact.hubs = [
+      ...impact.hubs,
+      { hub: "sym:repo:packages/core/src/shared.ts#shared", consumersTotal: 240 },
+    ];
+    const body = buildComment(input({ review: deep, duplicates: sampleDuplicates(4) }));
+    expect(body.length).toBeLessThan(GITHUB_COMMENT_LIMIT);
+    expect(body).toContain("Hubs: `hub` (610), `shared` (240)");
+    expect(body.match(/^\d+\. /gm)?.length ?? 0).toBeGreaterThanOrEqual(3);
+    await expect(body).toMatchFileSnapshot("./__snapshots__/deep-radius-comment.md");
+  });
+
   it("is the same text every time", () => {
     expect(buildComment(input())).toBe(buildComment(input()));
   });
