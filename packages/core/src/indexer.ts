@@ -578,7 +578,13 @@ async function indexOneRepo(
     path.resolve(root, f),
   );
   let preciseRuns: PreciseRun[] | undefined;
-  if (scipRaw === undefined && opts.precise !== false && config.precise?.mode !== "off") {
+  // CODEPLUMB_PRECISE=off has the effect of `precise.mode: "off"` (the test suite sets it so no real indexer runs).
+  if (
+    scipRaw === undefined &&
+    opts.precise !== false &&
+    config.precise?.mode !== "off" &&
+    process.env.CODEPLUMB_PRECISE !== "off"
+  ) {
     if (layer === "main" && !opts.files && !sources && opts.runIndexers !== false) {
       // A full main-layer run starts the indexer of each language present and reads what they wrote.
       const langs = new Set<IndexerLang>();

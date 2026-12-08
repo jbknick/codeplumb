@@ -88,13 +88,7 @@ const FRESH_NOTE = (repoDir: string): string =>
 
 function run(cwd: string, args: string[], extraEnv: Record<string, string> = {}) {
   const env = { ...process.env, HOME: join(dataDir, "home"), CLAUDE_PLUGIN_DATA: dataDir, ...extraEnv };
-  // Precise mode is on by default and would print "indexer not found" lines on machines without the SCIP indexers, so
-  // a run turns it off in its home's global config unless the test brings its own indexer (CODEPLUMB_SCIP_TS).
-  const globalConfig = join(env.HOME, ".codeplumb", "config.json");
-  if (!extraEnv.CODEPLUMB_SCIP_TS && !existsSync(globalConfig)) {
-    mkdirSync(dirname(globalConfig), { recursive: true });
-    writeFileSync(globalConfig, `${JSON.stringify({ precise: { mode: "off" } })}\n`);
-  }
+  // The suite sets CODEPLUMB_PRECISE=off (vitest.config.ts), so no real SCIP indexer runs unless a test clears it.
   const r = spawnSync("node", [cli, ...args], {
     cwd,
     encoding: "utf8",
@@ -405,8 +399,12 @@ describe("codeplumb index: precise mode by default", () => {
       `#!/bin/sh\ntouch "${marker}"\nwhile [ $# -gt 0 ]; do if [ "$1" = "--output" ]; then out="$2"; fi; shift; done\ncp "${join(repoRoot, "fixtures/scip/pnpm-turbo.scip")}" "$out"\n`,
       { mode: 0o755 },
     );
-    // A home of its own: the shared one may already hold the global config that turns precise mode off.
-    const env = { CODEPLUMB_SCIP_TS: bin, HOME: mkdtempSync(join(tmpdir(), "codeplumb-precise-home-")) };
+    // The suite turns precise mode off through the environment; this test clears that and brings its own indexer.
+    const env = {
+      CODEPLUMB_PRECISE: "",
+      CODEPLUMB_SCIP_TS: bin,
+      HOME: mkdtempSync(join(tmpdir(), "codeplumb-precise-home-")),
+    };
     const data = (n: string) => ({
       ...env,
       CLAUDE_PLUGIN_DATA: mkdtempSync(join(tmpdir(), `codeplumb-${n}-`)),

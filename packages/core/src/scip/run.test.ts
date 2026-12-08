@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { saveProjectConfig } from "../config/index.js";
 import { dumpGraph, indexRepo } from "../indexer.js";
 import { type CodePlumbPaths, ensureDataDir, resolvePaths } from "../paths/index.js";
@@ -35,6 +35,11 @@ const scipFixture = join(
 
 const temps: string[] = [];
 const fixtures: MaterializedFixture[] = [];
+// The suite sets CODEPLUMB_PRECISE=off; these tests exercise indexer runs with fakes.
+beforeEach(() => {
+  vi.stubEnv("CODEPLUMB_PRECISE", "");
+});
+
 afterEach(async () => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();

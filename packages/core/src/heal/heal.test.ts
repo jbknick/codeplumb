@@ -516,6 +516,7 @@ describe("heal and precise mode", () => {
     const bin = join(dir, "scip-typescript");
     writeFileSync(bin, `#!/bin/sh\ntouch "${marker}"\nexit 9\n`);
     chmodSync(bin, 0o755);
+    vi.stubEnv("CODEPLUMB_PRECISE", ""); // the suite's off switch would make this tripwire vacuous
     vi.stubEnv("CODEPLUMB_SCIP_TS", bin);
     const paths = pathsFor(fx.dir);
     // No index yet: heal indexes the whole tree on the main layer.
