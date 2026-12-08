@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { planGo } from "./plan-go.js";
 import { planRust } from "./plan-rust.js";
 import { planTypescript } from "./plan-ts.js";
 
@@ -59,7 +60,13 @@ export interface PlanContext {
   files: readonly string[];
   /** The roots of the workspace packages, relative to the repo root. */
   packages: readonly string[];
-  config: { timeoutMs: number; maxHeapMb?: number; concurrency: number; shardFiles?: number };
+  config: {
+    timeoutMs: number;
+    maxHeapMb?: number;
+    concurrency: number;
+    shardFiles?: number;
+    goos?: readonly string[];
+  };
   /** CodePlumb's own temporary folder for this run (`<dataDir>/scip/<repo>/.<lang>.tmp`). */
   tmpDir: string;
   /** The file the shard with this id must write (inside `tmpDir`; the name ends in `.scip`, as scip-java requires). */
@@ -79,7 +86,7 @@ export const INDEXERS: Record<IndexerLang, IndexerSpec> = {
     binary: "scip-typescript",
     plan: (c) => planTypescript(c, c.config.shardFiles),
   },
-  go: { binary: "scip-go", plan: (c) => [one(c, ["index", "--output", c.out("main")])] },
+  go: { binary: "scip-go", plan: (c) => planGo(c, c.config.goos) },
   java: { binary: "scip-java", plan: (c) => [one(c, ["index", "--output", c.out("main")])] },
   python: {
     binary: "scip-python",
@@ -104,6 +111,13 @@ export function scipDirOf(dataDir: string, repo: string): string {
   return path.join(dataDir, "scip", repo);
 }
 
+/** Orders by name without `.scip`, so `go.main.scip` precedes `go.main-windows.scip` (plain sorting puts `-` before `.`) and the host pass stays authoritative. */
+function byStem(a: string, b: string): number {
+  const x = a.slice(0, -".scip".length);
+  const y = b.slice(0, -".scip".length);
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
 /** The indexes already in the data directory of a repo (what a working-layer or targeted run reads), sorted. */
 export function existingScipFiles(dataDir: string, repo: string): string[] {
   const dir = scipDirOf(dataDir, repo);
@@ -111,7 +125,7 @@ export function existingScipFiles(dataDir: string, repo: string): string[] {
     return fs
       .readdirSync(dir)
       .filter((f) => f.endsWith(".scip"))
-      .sort()
+      .sort(byStem)
       .map((f) => path.join(dir, f));
   } catch {
     return [];
@@ -213,6 +227,8 @@ export interface RunIndexersOptions {
   concurrency?: number;
   /** Files of one scip-typescript program (`precise.shardFiles`); default 4,000. */
   shardFiles?: number;
+  /** Extra scip-go passes for other operating systems (`precise.goos`); default none. */
+  goos?: readonly string[];
   env?: NodeJS.ProcessEnv;
   /** One line per problem, once per process (the caller prints it). */
   warn: (line: string) => void;
@@ -285,7 +301,13 @@ export async function runIndexers(
         dataDir: opts.dataDir,
         files: opts.files?.get(lang) ?? [],
         packages: opts.packages ?? [],
-        config: { timeoutMs, maxHeapMb: opts.maxHeapMb, concurrency, shardFiles: opts.shardFiles },
+        config: {
+          timeoutMs,
+          maxHeapMb: opts.maxHeapMb,
+          concurrency,
+          shardFiles: opts.shardFiles,
+          goos: opts.goos,
+        },
         tmpDir,
         out: (id) => path.join(tmpDir, id, `${lang}.scip`),
       });

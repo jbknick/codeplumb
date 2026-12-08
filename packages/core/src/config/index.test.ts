@@ -141,3 +141,9 @@ test("BUILTIN_EXCLUDES includes spec entries", () => {
     expect(BUILTIN_EXCLUDES).toContain(e);
   }
 });
+
+test("precise.goos is a list of lower-case operating system names", () => {
+  const precise = CodePlumbConfigSchema.shape.precise.unwrap();
+  expect(precise.parse({ goos: ["linux", "windows"] }).goos).toEqual(["linux", "windows"]);
+  expect(precise.safeParse({ goos: ["Linux; rm"] }).success).toBe(false);
+});

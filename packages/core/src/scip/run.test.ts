@@ -330,6 +330,23 @@ describe("runIndexers", () => {
   });
 });
 
+describe("existingScipFiles order", () => {
+  it("puts a host shard before its GOOS variants", () => {
+    const dataDir = tmp("codeplumb-out-");
+    const dir = join(dataDir, "scip", "demo");
+    mkdirSync(dir, { recursive: true });
+    for (const n of ["go.main-windows", "go.main-linux", "go.other", "go.main", "ts"])
+      writeFileSync(join(dir, `${n}.scip`), "");
+    expect(existingScipFiles(dataDir, "demo").map((f) => f.slice(dir.length + 1))).toEqual([
+      "go.main.scip",
+      "go.main-linux.scip",
+      "go.main-windows.scip",
+      "go.other.scip",
+      "ts.scip",
+    ]);
+  });
+});
+
 describe("runIndexers shards", () => {
   const base = () => ({ root: tmp("codeplumb-root-"), repo: "demo", dataDir: tmp("codeplumb-out-") });
   const original = INDEXERS.go.plan;
