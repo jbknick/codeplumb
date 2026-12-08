@@ -1,15 +1,21 @@
+import { existsSync } from "node:fs";
 import {
   adoptRecipe,
   checkRecipeFile,
   DEFAULT_NODE_LIMIT,
+  detectAndSync,
+  detectionLines,
   GATE_FIX,
   type GateReport,
   listRecipeNodes,
+  openStore,
   RECIPE_NODE_KINDS,
   type RecipeCheck,
   type RecipeNodes,
   readRecipeFile,
   recipeCheckOk,
+  recipeStatus,
+  recipeStatusText,
   resolvePaths,
   runGate,
 } from "@codeplumb/core";
@@ -201,6 +207,49 @@ export function registerRecipe(program: Command): void {
         writeStdout(opts.json ? `${JSON.stringify(r, null, 2)}\n` : recipeAdoptText(r));
         const gateFailed = r.report.rules.some((x) => !x.passed);
         process.exitCode = r.errors.length > 0 || gateFailed ? EXIT_ERROR : EXIT_OK;
+      } catch (err) {
+        process.exitCode = fail(err);
+      }
+    });
+  recipe
+    .command("detect")
+    .description(
+      "List the probe sites no recipe node covers as candidates and queue them as recipe work (no model call)",
+    )
+    .option("--json", "print { candidates, explore, added, done } as JSON")
+    .action((opts: { json?: boolean }) => {
+      try {
+        const paths = resolvePaths(process.cwd());
+        if (!existsSync(paths.dbPath)) {
+          process.stderr.write("codeplumb: no index for this repository; run `codeplumb init` first\n");
+          process.exitCode = EXIT_ERROR;
+          return;
+        }
+        const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+        try {
+          const r = detectAndSync(store, paths);
+          writeStdout(
+            opts.json
+              ? `${JSON.stringify(r, null, 2)}\n`
+              : `${[...detectionLines(r), `${r.candidates.length} candidates, ${r.added} new work items`].join("\n")}\n`,
+          );
+        } finally {
+          store.close();
+        }
+        process.exitCode = EXIT_OK;
+      } catch (err) {
+        process.exitCode = fail(err);
+      }
+    });
+  recipe
+    .command("status")
+    .description("Show the recipe's rules, the work queue and the candidates; read-only")
+    .option("--json", "print { rules, work, candidates, promoted_pending, data_dir, indexed } as JSON")
+    .action((opts: { json?: boolean }) => {
+      try {
+        const s = recipeStatus(resolvePaths(process.cwd()));
+        writeStdout(opts.json ? `${JSON.stringify(s, null, 2)}\n` : recipeStatusText(s));
+        process.exitCode = EXIT_OK;
       } catch (err) {
         process.exitCode = fail(err);
       }

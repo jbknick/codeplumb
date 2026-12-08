@@ -98,7 +98,7 @@ function run(cwd: string, args: string[], extraEnv: Record<string, string> = {})
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
 
-async function fixture(name: "single-pkg" | "pnpm-turbo" | "nx" | "adapters") {
+async function fixture(name: "single-pkg" | "pnpm-turbo" | "nx" | "adapters" | "recipe-probes") {
   const fx = await materializeFixture(name);
   fixtures.push(fx);
   return fx;
@@ -130,6 +130,31 @@ describe("codeplumb init: one data directory", () => {
       rmSync(home, { recursive: true, force: true });
       rmSync(plugin, { recursive: true, force: true });
     }
+  });
+});
+
+describe("codeplumb recipe detect and status", () => {
+  it("init prints the candidate lines and queues them once; status is read-only", async () => {
+    const fx = await fixture("recipe-probes");
+    const before = run(fx.dir, ["recipe", "status", "--json"]);
+    expect(before.code).toBe(0);
+    expect(JSON.parse(before.out)).toMatchObject({ indexed: false, candidates: 0 });
+    expect(existsSync(JSON.parse(before.out).data_dir)).toBe(false);
+
+    const first = run(fx.dir, ["init", "--estimate"]);
+    expect(first.code).toBe(0);
+    expect(first.out).toMatch(/^recipe candidate: /m);
+    expect(first.out).toMatch(/^recipe explore: /m);
+    expect(first.out).toMatch(/Recipe estimate, no model calls made:/);
+    const status = JSON.parse(run(fx.dir, ["recipe", "status", "--json"]).out);
+    expect(status.indexed).toBe(true);
+    expect(status.work.pending).toBeGreaterThan(0);
+    expect(status.candidates).toBeGreaterThan(0);
+
+    const again = JSON.parse(run(fx.dir, ["recipe", "detect", "--json"]).out);
+    expect(again.added).toBe(0);
+    expect(again.candidates.length).toBe(status.candidates);
+    expect(JSON.parse(run(fx.dir, ["recipe", "status", "--json"]).out).work).toEqual(status.work);
   });
 });
 

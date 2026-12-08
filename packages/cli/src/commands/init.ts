@@ -3,6 +3,8 @@ import {
   BATCH_SIZE,
   BATCHES_PER_ROUND,
   type CodePlumbPaths,
+  detectAndSync,
+  detectionLines,
   type Estimate,
   estimate,
   heal,
@@ -97,11 +99,16 @@ export async function initRepo(
     // Totals of the finished index, read the way `/api/meta` and the estimate read them (spec section 10).
     const totals = { ...r, ...indexCounts(store) };
     for (const line of summaryLines(totals, paths.dataDir)) process.stdout.write(`${line}\n`);
+    const detected = detectAndSync(store, paths);
+    for (const line of detectionLines(detected)) process.stdout.write(`${line}\n`);
     if (opts.estimate) {
       const exportsFirst = opts.exportsFirst === true;
       for (const line of estimateLines(estimate(store, { exportsFirst }), exportsFirst)) {
         process.stdout.write(`${line}\n`);
       }
+      process.stdout.write(
+        `Recipe estimate, no model calls made:\n  candidates:     ${nf.format(detected.candidates.length)}\n  explore:        ${nf.format(detected.explore.length)}\n  new work items: ${nf.format(detected.added)}\n`,
+      );
     } else if (opts.embed) {
       // Explicit opt-in: init never embeds on its own (it is deterministic and fast; spec section 11).
       // Never fatal: a missing model leaves the index as it is.
