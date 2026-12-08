@@ -345,6 +345,7 @@ interface PreciseLine {
   lang: string;
   status: string;
   ms: number;
+  shards?: { ok: number; total: number };
 }
 interface ScipLine {
   documents: number;
@@ -391,11 +392,14 @@ const mb = (b: number) => `${Math.ceil(b / 1048576)} MB`;
 const sec = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
 export function parsePrecise(text: string): PreciseLine[] {
-  return [...text.matchAll(/^\s*precise:\s+(\S+)\s+(\S+)\s+\((\d+) ms\)/gm)].map((m) => ({
-    lang: m[1] as string,
-    status: m[2] as string,
-    ms: Number(m[3]),
-  }));
+  return [...text.matchAll(/^\s*precise:\s+(\S+)\s+(\S+)\s+\((\d+) ms(?:, (\d+) of (\d+) shards)?\)/gm)].map(
+    (m) => ({
+      lang: m[1] as string,
+      status: m[2] as string,
+      ms: Number(m[3]),
+      ...(m[4] !== undefined ? { shards: { ok: Number(m[4]), total: Number(m[5]) } } : {}),
+    }),
+  );
 }
 
 export function parseScipLine(text: string): ScipLine | null {

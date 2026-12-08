@@ -585,10 +585,16 @@ async function indexOneRepo(
   ) {
     if (layer === "main" && !opts.files && !sources && opts.runIndexers !== false) {
       // A full main-layer run starts the indexer of each language present and reads what they wrote.
+      const filesByLang = new Map<IndexerLang, string[]>();
       const langs = new Set<IndexerLang>();
       for (const e of present) {
         const l = indexerLangOf(langIdByExtension(e.path));
-        if (l) langs.add(l);
+        if (l) {
+          langs.add(l);
+          const list = filesByLang.get(l) ?? [];
+          list.push(e.path);
+          filesByLang.set(l, list);
+        }
       }
       const ran = await runIndexers({
         root,
@@ -597,6 +603,8 @@ async function indexOneRepo(
         langs,
         timeoutMs: config.precise?.timeoutMs,
         maxHeapMb: config.precise?.maxHeapMb,
+        concurrency: config.precise?.concurrency,
+        files: filesByLang,
         warn: warnOnce,
       });
       preciseRuns = ran.runs;

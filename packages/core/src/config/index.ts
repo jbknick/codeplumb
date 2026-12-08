@@ -79,6 +79,7 @@ export const CodePlumbConfigSchema = z.object({
       scip: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).optional(),
       timeoutMs: z.number().int().positive().optional(),
       maxHeapMb: z.number().int().min(1024).max(65536).optional(),
+      concurrency: z.number().int().min(1).max(64).optional(),
     })
     .optional(),
   /** Absent means no team: every command behaves as it did before teams (spec section 5). */

@@ -25,6 +25,12 @@ export function fail(err: unknown): number {
   return EXIT_ERROR;
 }
 
+/** `, 3 of 4 shards` for a language that ran several shards; nothing for one (the line is unchanged). */
+function shardNote(p: { shards?: { ok: number; failed: number } }): string {
+  const total = (p.shards?.ok ?? 0) + (p.shards?.failed ?? 0);
+  return p.shards && total > 1 ? `, ${p.shards.ok} of ${total} shards` : "";
+}
+
 export function summaryLines(r: IndexResult, dataDir: string): string[] {
   return [
     `Indexed ${r.files} files in ${r.ms} ms`,
@@ -38,7 +44,7 @@ export function summaryLines(r: IndexResult, dataDir: string): string[] {
           `  scip:          ${r.scip.documents} documents, ${r.scip.edges} edges, ${r.scip.unmapped} unmapped, ${r.scip.otherRefs} other references, ${r.scip.stale} stale${r.scip.overlap > 0 ? `, ${r.scip.overlap} overlapping` : ""}`,
         ]
       : []),
-    ...(r.precise ?? []).map((p) => `  precise:       ${p.lang} ${p.status} (${p.ms} ms)`),
+    ...(r.precise ?? []).map((p) => `  precise:       ${p.lang} ${p.status} (${p.ms} ms${shardNote(p)})`),
     `  data:          ${dataDir}`,
   ];
 }

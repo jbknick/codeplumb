@@ -20,12 +20,15 @@ export {
 } from "./read.js";
 export {
   DEFAULT_INDEXER_TIMEOUT_MS,
+  defaultConcurrency,
   existingScipFiles,
   INDEXER_LANGS,
   INDEXERS,
   type IndexerLang,
   indexerLangOf,
+  type PlanContext,
   type PreciseRun,
   runIndexers,
+  type Shard,
   scipDirOf,
 } from "./run.js";

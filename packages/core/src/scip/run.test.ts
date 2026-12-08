@@ -18,7 +18,7 @@ import { type CodePlumbPaths, ensureDataDir, resolvePaths } from "../paths/index
 import { openStore } from "../store/index.js";
 import type { EdgeRecord } from "../types.js";
 import { existingScipFiles, INDEXERS, indexerLangOf, runIndexers } from "./index.js";
-import { defaultHeapMb } from "./run.js";
+import { defaultConcurrency, defaultHeapMb, type Shard } from "./run.js";
 
 interface MaterializedFixture {
   dir: string;
@@ -95,20 +95,39 @@ describe("the indexer table", () => {
     expect(indexerLangOf("go")).toBe("go");
     expect(indexerLangOf("clojure")).toBeUndefined();
     const dir = tmp("codeplumb-table-");
-    const c = { root: dir, repo: "r", out: "/o.scip", tmpDir: join(dir, ".ts.tmp") };
-    expect(INDEXERS.ts.args(c)).toEqual([
-      "index",
-      join(dir, ".ts.tmp", "tsconfig.json"),
-      "--output",
-      "/o.scip",
-    ]);
+    const c = {
+      root: dir,
+      repo: "r",
+      dataDir: dir,
+      files: [],
+      packages: [],
+      config: { timeoutMs: 1, concurrency: 1 },
+      tmpDir: join(dir, ".ts.tmp"),
+      out: () => "/o.scip",
+    };
+    const args = (l: keyof typeof INDEXERS): string[] => {
+      const shards = INDEXERS[l].plan(c);
+      expect(shards).toHaveLength(1);
+      expect(shards[0]?.cwd).toBe(dir);
+      expect(shards[0]?.id).toMatch(/^[a-z0-9-]+$/);
+      return shards[0]?.args ?? [];
+    };
+    expect(args("ts")).toEqual(["index", join(dir, ".ts.tmp", "tsconfig.json"), "--output", "/o.scip"]);
     writeFileSync(join(dir, "tsconfig.json"), "{}");
-    expect(INDEXERS.ts.args(c)).toEqual(["index", "--output", "/o.scip"]);
-    expect(INDEXERS.go.args(c)).toEqual(["index", "--output", "/o.scip"]);
-    expect(INDEXERS.java.args(c)).toEqual(["index", "--output", "/o.scip"]);
-    expect(INDEXERS.python.args(c)).toEqual(["index", ".", "--project-name", "r", "--output", "/o.scip"]);
-    expect(INDEXERS.rust.args(c)).toEqual(["scip", ".", "--output", "/o.scip"]);
-    expect(INDEXERS.csharp.args(c)).toEqual(["index", "--output", "/o.scip"]);
+    expect(args("ts")).toEqual(["index", "--output", "/o.scip"]);
+    expect(args("go")).toEqual(["index", "--output", "/o.scip"]);
+    expect(args("java")).toEqual(["index", "--output", "/o.scip"]);
+    expect(args("python")).toEqual(["index", ".", "--project-name", "r", "--output", "/o.scip"]);
+    expect(args("rust")).toEqual(["scip", ".", "--output", "/o.scip"]);
+    expect(args("csharp")).toEqual(["index", "--output", "/o.scip"]);
+  });
+
+  it("defaults the concurrency from cores and memory", () => {
+    const gib = 1024 ** 3;
+    expect(defaultConcurrency(16, 32 * gib)).toBe(4);
+    expect(defaultConcurrency(4, 16 * gib)).toBe(2);
+    expect(defaultConcurrency(1, 16 * gib)).toBe(1);
+    expect(defaultConcurrency(16, 4 * gib)).toBe(1);
   });
 });
 
@@ -308,6 +327,158 @@ describe("runIndexers", () => {
     expect(existingScipFiles(o.dataDir, "demo").map((f) => f.slice(o.dataDir.length))).toEqual([
       "/scip/demo/ts.scip",
     ]);
+  });
+});
+
+describe("runIndexers shards", () => {
+  const base = () => ({ root: tmp("codeplumb-root-"), repo: "demo", dataDir: tmp("codeplumb-out-") });
+  const original = INDEXERS.go.plan;
+  afterEach(() => {
+    INDEXERS.go.plan = original;
+  });
+  const shardsOf =
+    (...ids: string[]) =>
+    (c: Parameters<typeof original>[0]): Shard[] =>
+      ids.map((id) => ({ id, cwd: c.root, args: ["index", "--shard", id, "--output", c.out(id)] }));
+  /** Fails the shards named in `bad`; the others copy the fixture. */
+  const flaky = (bad: string[]): string =>
+    fake(
+      "scip-go",
+      `${bad.map((b) => `case "$args" in *"--shard ${b} "*) echo "boom ${b}" >&2; exit 2;; esac`).join("\n")}\ncp "${scipFixture}" "$out"`,
+    );
+  const names = (o: { dataDir: string }): string[] => readdirSync(join(o.dataDir, "scip", "demo")).sort();
+
+  it("runs two shards and names each index after its id", async () => {
+    INDEXERS.go.plan = shardsOf("a", "b");
+    const o = base();
+    const warn = vi.fn();
+    const r = await runIndexers({
+      ...o,
+      langs: new Set(["go"]),
+      env: { CODEPLUMB_SCIP_GO: flaky([]) },
+      warn,
+    });
+    expect(r.runs).toMatchObject([{ lang: "go", status: "ok", shards: { ok: 2, failed: 0 } }]);
+    expect(r.files.map((f) => f.slice(o.dataDir.length))).toEqual([
+      "/scip/demo/go.a.scip",
+      "/scip/demo/go.b.scip",
+    ]);
+    expect(names(o)).toEqual(["go.a.scip", "go.b.scip"]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("keeps the good shard and writes the log of the failed one (partial)", async () => {
+    INDEXERS.go.plan = shardsOf("a", "b");
+    const o = base();
+    const warn = vi.fn();
+    const r = await runIndexers({
+      ...o,
+      langs: new Set(["go"]),
+      env: { CODEPLUMB_SCIP_GO: flaky(["b"]) },
+      warn,
+    });
+    expect(r.runs).toMatchObject([{ lang: "go", status: "partial", shards: { ok: 1, failed: 1 } }]);
+    expect(r.files.map((f) => f.slice(o.dataDir.length))).toEqual(["/scip/demo/go.a.scip"]);
+    expect(names(o)).toEqual(["go.a.scip", "go.b.log"]);
+    expect(readFileSync(join(o.dataDir, "scip", "demo", "go.b.log"), "utf8")).toBe("boom b\n");
+    expect(warn).toHaveBeenCalledWith(
+      `codeplumb: scip-go failed (exit 2); go shard b keeps inferred edges (log: ${join(o.dataDir, "scip", "demo", "go.b.log")})`,
+    );
+  });
+
+  it("fails the language when every shard fails, and keeps the earlier indexes", async () => {
+    INDEXERS.go.plan = shardsOf("a", "b");
+    const o = base();
+    const dir = join(o.dataDir, "scip", "demo");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "go.scip"), "old");
+    const r = await runIndexers({
+      ...o,
+      langs: new Set(["go"]),
+      env: { CODEPLUMB_SCIP_GO: flaky(["a", "b"]) },
+      warn: vi.fn(),
+    });
+    expect(r.runs).toMatchObject([{ lang: "go", status: "failed", shards: { ok: 0, failed: 2 } }]);
+    expect(r.files).toEqual([]);
+    expect(names(o)).toEqual(["go.a.log", "go.b.log", "go.scip"]);
+  });
+
+  it("removes stale indexes of the language only when a shard succeeded", async () => {
+    const o = base();
+    const dir = join(o.dataDir, "scip", "demo");
+    mkdirSync(dir, { recursive: true });
+    for (const f of ["go.scip", "go.old.scip", "go.old.log", "ts.scip", "go.log"]) {
+      writeFileSync(join(dir, f), "old");
+    }
+    INDEXERS.go.plan = shardsOf("a", "b");
+    await runIndexers({ ...o, langs: new Set(["go"]), env: { CODEPLUMB_SCIP_GO: flaky([]) }, warn: vi.fn() });
+    expect(names(o)).toEqual(["go.a.scip", "go.b.scip", "ts.scip"]);
+    // One shard back to a single plan: the shard files go and `<lang>.scip` returns.
+    INDEXERS.go.plan = shardsOf("main");
+    await runIndexers({ ...o, langs: new Set(["go"]), env: { CODEPLUMB_SCIP_GO: flaky([]) }, warn: vi.fn() });
+    expect(names(o)).toEqual(["go.scip", "ts.scip"]);
+  });
+
+  /** The most shards of the fake that were running at the same time. */
+  async function overlap(concurrency: number): Promise<number> {
+    INDEXERS.go.plan = shardsOf("a", "b", "c");
+    const o = base();
+    const running = tmp("codeplumb-running-");
+    const seen = join(running, "seen.txt");
+    const bin = fake(
+      "scip-go",
+      `touch "${running}/run.$$"\nls "${running}" | grep -c '^run\\.' >> "${seen}"\nsleep 0.4\nrm "${running}/run.$$"\ncp "${scipFixture}" "$out"`,
+    );
+    const r = await runIndexers({
+      ...o,
+      langs: new Set(["go"]),
+      concurrency,
+      env: { CODEPLUMB_SCIP_GO: bin },
+      warn: vi.fn(),
+    });
+    expect(r.runs).toMatchObject([{ status: "ok", shards: { ok: 3, failed: 0 } }]);
+    return Math.max(...readFileSync(seen, "utf8").trim().split("\n").map(Number));
+  }
+
+  it("runs one shard at a time with concurrency 1", async () => {
+    expect(await overlap(1)).toBe(1);
+  });
+
+  it("runs two shards at a time with concurrency 2", async () => {
+    expect(await overlap(2)).toBe(2);
+  });
+
+  it("gives each shard its own timeout", async () => {
+    INDEXERS.go.plan = shardsOf("a", "b");
+    const warn = vi.fn();
+    const r = await runIndexers({
+      ...base(),
+      langs: new Set(["go"]),
+      timeoutMs: 2000,
+      concurrency: 2,
+      env: {
+        CODEPLUMB_SCIP_GO: fake(
+          "scip-go",
+          `case "$args" in *"--shard b "*) sleep 30;; esac\ncp "${scipFixture}" "$out"`,
+        ),
+      },
+      warn,
+    });
+    expect(r.runs).toMatchObject([{ status: "partial", shards: { ok: 1, failed: 1 } }]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("go shard b keeps inferred edges"));
+  });
+
+  it("rejects a shard id that does not match [a-z0-9-]+", async () => {
+    INDEXERS.go.plan = shardsOf("A/b");
+    const warn = vi.fn();
+    const r = await runIndexers({
+      ...base(),
+      langs: new Set(["go"]),
+      env: { CODEPLUMB_SCIP_GO: flaky([]) },
+      warn,
+    });
+    expect(r.runs).toMatchObject([{ status: "failed" }]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("invalid shard id"));
   });
 });
 
