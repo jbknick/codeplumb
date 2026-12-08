@@ -191,7 +191,8 @@
         "kind": "identifier",
         "inside": {
           "kind": "export_specifier"
-        }
+        },
+        "not": { "precedes": { "kind": "identifier" } }
       },
       "constraints": {
         "M": {

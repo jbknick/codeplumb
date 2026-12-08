@@ -104,6 +104,18 @@ describe("RecipeSchema", () => {
     ).toBe(false);
   });
 
+  it("rejects a fileRoute or fileEndpoint with the other kind's convention", () => {
+    expect(
+      RuleSchema.safeParse({ ...rule, emit: { kind: "fileRoute", convention: "next-app-router" } }).success,
+    ).toBe(false);
+    expect(
+      RuleSchema.safeParse({
+        ...rule,
+        emit: { kind: "fileEndpoint", convention: "tanstack-router", method: "$M" },
+      }).success,
+    ).toBe(false);
+  });
+
   it("checks an ast-grep rule's own shape: a non-string pattern and unknown keys fail", () => {
     expect(RuleSchema.safeParse({ ...rule, rule: { pattern: 42 } }).success).toBe(false);
     expect(RuleSchema.safeParse({ ...rule, rule: { script: "x" } }).success).toBe(false);
