@@ -1,7 +1,9 @@
-import { writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { blameFix, fixedFiles, isCommentLine, isGeneratedFile, isTestFile } from "./blame.js";
+import { mapCommitsToChanges } from "./prmap.js";
 import { buildHistory, type History, type HistoryStep } from "./testkit.js";
 
 const made: History[] = [];
@@ -19,8 +21,8 @@ const counts = (m: Map<string, { lines: number; adjacent: number }>, h: History,
 
 /** Fix = the last step; base = the step before it. */
 async function runFix(h: History, base: string, head: string) {
-  const files = await fixedFiles(h.dir, h.shas[base] as string, h.shas[head] as string);
-  return { files, blame: await blameFix(h.dir, h.shas[base] as string, files) };
+  const set = await fixedFiles(h.dir, h.shas[base] as string, h.shas[head] as string);
+  return { files: set.files, set, blame: await blameFix(h.dir, set) };
 }
 
 describe("isTestFile and isGeneratedFile", () => {
@@ -391,20 +393,21 @@ describe("fixedFiles and blameFix", () => {
     writeFileSync(join(h.dir, "other.ts"), text("o = 1;"));
     h.git(["add", "-A"]);
     h.git(["commit", "-q", "-m", "mainline change"]);
-    const files = await fixedFiles(h.dir, "main", head);
-    expect(files.map((f) => f.path)).toEqual(["a.ts"]);
-    const blame = await blameFix(h.dir, h.shas.c1 as string, files);
+    const set = await fixedFiles(h.dir, "main", head);
+    expect(set.base).toBe(h.shas.c1);
+    expect(set.files.map((f) => f.path)).toEqual(["a.ts"]);
+    const blame = await blameFix(h.dir, set);
     expect(blame.byCommit.get(h.shas.c1 as string)).toEqual({ lines: 1, adjacent: 0 });
   });
 
   it("works on the working tree when head is null", async () => {
     const h = history([{ label: "c1", message: "one", files: { "a.ts": text("a = 1;", "b = 2;") } }]);
     writeFileSync(join(h.dir, "a.ts"), text("a = 1;", "b = 3;"));
-    const files = await fixedFiles(h.dir, h.shas.c1 as string, null);
-    expect(files).toEqual([
+    const set = await fixedFiles(h.dir, h.shas.c1 as string, null);
+    expect(set.files).toEqual([
       { path: "a.ts", oldPath: "a.ts", status: "M", oldRanges: [{ start: 2, count: 1 }], insertions: [] },
     ]);
-    const blame = await blameFix(h.dir, h.shas.c1 as string, files);
+    const blame = await blameFix(h.dir, set);
     expect(blame.byCommit.get(h.shas.c1 as string)).toEqual({ lines: 1, adjacent: 0 });
   });
 
@@ -431,5 +434,124 @@ describe("fixedFiles and blameFix", () => {
     const keys = [...one.blame.byCommit.keys()];
     expect(keys).toEqual([...keys].sort());
     expect(keys).toHaveLength(3);
+  });
+});
+
+describe("refs", () => {
+  it("refuses a ref that would read as an option, and an unknown one", async () => {
+    const h = history([{ label: "c1", message: "one", files: { "a.ts": text("a = 1;") } }]);
+    await expect(fixedFiles(h.dir, "--output=x", "HEAD")).rejects.toMatchObject({ code: "bad_ref" });
+    await expect(fixedFiles(h.dir, "HEAD", "-h")).rejects.toMatchObject({ code: "bad_ref" });
+    await expect(fixedFiles(h.dir, "nope", "HEAD")).rejects.toMatchObject({ code: "bad_ref" });
+  });
+});
+
+describe("literal paths", () => {
+  it("reads paths literally, not as globs or pathspec magic", async () => {
+    const odd = [
+      "src/[id].ts",
+      "src/i.ts",
+      "src/a*.ts",
+      "src/ab.ts",
+      ":lead.ts",
+      "sp ace.ts",
+      "new\nline.ts",
+    ];
+    const v1 = Object.fromEntries(odd.map((p) => [p, text(`first = "${p.length}";`, "second = 2;")]));
+    const v2 = Object.fromEntries(odd.map((p) => [p, text(`first = "${p.length}";`, "second = 3;")]));
+    const h = history([
+      { label: "c1", message: "one", files: v1 },
+      { label: "fix", message: "fix", files: v2 },
+    ]);
+    const { files, blame } = await runFix(h, "c1", "fix");
+    expect(files.map((f) => f.path).sort()).toEqual([...odd].sort());
+    for (const f of files) expect(f.oldRanges).toEqual([{ start: 2, count: 1 }]);
+    expect(blame.fixed_lines).toBe(odd.length);
+    expect(blame.byCommit.get(h.shas.c1 as string)).toEqual({ lines: odd.length, adjacent: 0 });
+  });
+});
+
+describe("under a hostile git config", () => {
+  const saved = process.env.GIT_CONFIG_GLOBAL;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+    else process.env.GIT_CONFIG_GLOBAL = saved;
+  });
+
+  it("gives the same answers as under a clean one", async () => {
+    const h = history([
+      {
+        label: "c1",
+        message: "one (#1)",
+        files: {
+          "old/a.ts": text("a = 1;", "b = 2;", "c = 3;", "d = 4;", "e = 5;", "f = 6;", "g = 7;", "h = 8;"),
+        },
+      },
+      {
+        label: "c2",
+        message: "two (#2)",
+        files: {
+          "old/a.ts": text("a = 1;", "b = 2;", "c = 30;", "d = 4;", "e = 5;", "f = 6;", "g = 7;", "h = 8;"),
+        },
+      },
+      {
+        label: "ign",
+        message: "reindent",
+        files: {
+          "old/a.ts": text("a = 1;", "b = 2;", "c = 30;", "d = 4;", "e = 5;", "f = 6;", "g = 7;", "h = 80;"),
+        },
+      },
+      {
+        label: "fix",
+        message: "fix (#3)",
+        renames: { "old/a.ts": "new/a.ts" },
+        files: {
+          "new/a.ts": text("a = 1;", "b = 20;", "c = 30;", "d = 4;", "e = 5;", "f = 6;", "g = 7;", "h = 81;"),
+        },
+      },
+    ]);
+    const clean = await runFix(h, "ign", "fix");
+    const map = (b: typeof clean.blame) => [...b.byCommit];
+    const dir = mkdtempSync(join(tmpdir(), "codeplumb-hostile-"));
+    try {
+      writeFileSync(join(dir, "ignore-revs"), `${h.shas.ign}\n`);
+      writeFileSync(
+        join(dir, "gitconfig"),
+        [
+          "[diff]",
+          "\texternal = /usr/bin/false",
+          "\tinterHunkContext = 10",
+          "\tnoprefix = true",
+          "\tmnemonicPrefix = true",
+          "\talgorithm = patience",
+          "\trenames = false",
+          "[blame]",
+          `\tignoreRevsFile = ${join(dir, "ignore-revs")}`,
+          "\tmarkIgnoredLines = true",
+          "[color]",
+          "\tui = always",
+          "[core]",
+          "\tquotepath = true",
+          "[log]",
+          "\tshowSignature = true",
+          "",
+        ].join("\n"),
+      );
+      process.env.GIT_CONFIG_GLOBAL = join(dir, "gitconfig");
+      const hostile = await runFix(h, "ign", "fix");
+      expect(hostile.files).toEqual(clean.files);
+      expect(hostile.set.base).toBe(clean.set.base);
+      expect(map(hostile.blame)).toEqual(map(clean.blame));
+      expect(hostile.blame.byCommit.get(h.shas.ign as string)?.lines).toBe(1);
+      const groups = await mapCommitsToChanges(
+        h.dir,
+        h.shas.fix as string,
+        [h.shas.c1 as string, h.shas.c2 as string],
+        3,
+      );
+      expect(groups.map((g) => g.key)).toEqual(["pr:1", "pr:2"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

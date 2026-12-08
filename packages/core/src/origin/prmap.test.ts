@@ -1,3 +1,5 @@
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { mapCommitsToChanges } from "./prmap.js";
 import { buildHistory, type History, type HistoryStep } from "./testkit.js";
@@ -153,6 +155,48 @@ describe("mapCommitsToChanges", () => {
     ]);
     const args = [h.dir, h.shas.b as string, [h.shas.b as string, h.shas.a as string], null] as const;
     expect(await mapCommitsToChanges(...args)).toEqual(await mapCommitsToChanges(...args));
-    await expect(mapCommitsToChanges(h.dir, "HEAD", ["HEAD"], null)).rejects.toThrow("not a full commit sha");
+    await expect(mapCommitsToChanges(h.dir, "HEAD", ["HEAD"], null)).rejects.toMatchObject({
+      code: "bad_ref",
+    });
+  });
+});
+
+describe("cost", () => {
+  it("reads the history a bounded number of times however many commits are mapped", async () => {
+    const steps: HistoryStep[] = [{ label: "root", message: "Start", files: f(0) }];
+    const labels: string[] = [];
+    for (let i = 1; i <= 30; i++) {
+      labels.push(`b${i}`);
+      steps.push({
+        label: `m${i}`,
+        merge: {
+          pr: 100 + i,
+          from: `x/y${i}`,
+          title: `Change ${i}`,
+          commits: [{ label: `b${i}`, message: `side ${i}`, files: f(i) }],
+        },
+      });
+    }
+    steps.push({ label: "tip", message: "Tip (#999)", files: f(99) });
+    const h = history(steps);
+    const trace = join(h.dir, "..", `trace-${Date.now()}.log`);
+    process.env.GIT_TRACE = trace;
+    try {
+      const groups = await mapCommitsToChanges(
+        h.dir,
+        h.shas.tip as string,
+        labels.map((l) => h.shas[l] as string),
+        null,
+      );
+      expect(groups).toHaveLength(30);
+      expect(groups[0]).toMatchObject({ key: "pr:101", sha: h.shas.m1 });
+      const calls = readFileSync(trace, "utf8")
+        .split("\n")
+        .filter((l) => l.includes("built-in: git"));
+      expect(calls.length).toBeLessThanOrEqual(6);
+    } finally {
+      delete process.env.GIT_TRACE;
+      rmSync(trace, { force: true });
+    }
   });
 });

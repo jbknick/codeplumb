@@ -1,5 +1,5 @@
 import { basename, extname } from "node:path";
-import { runGit } from "./git.js";
+import { OriginError, resolveCommit, runGit } from "./git.js";
 
 /** A changed file of the fix, seen from the base side. */
 export interface FixedFile {
@@ -71,16 +71,29 @@ export function isCommentLine(path: string, text: string): boolean {
   return false;
 }
 
+/** The fix's changed files and the merge base they were read against; hand it to `blameFix` unchanged. */
+export interface FixedSet {
+  /** Full sha of the merge base of base and head (HEAD for a working tree). */
+  readonly base: string;
+  readonly files: readonly FixedFile[];
+}
+
 const skipped = (f: { path: string; oldPath: string }): boolean =>
   isTestFile(f.oldPath) || isTestFile(f.path) || isGeneratedFile(f.oldPath) || isGeneratedFile(f.path);
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The files of the fix that blame can read: modified, renamed or deleted, never test or generated. */
-export async function fixedFiles(cwd: string, base: string, head: string | null): Promise<FixedFile[]> {
-  const mergeBase = (await runGit(cwd, ["merge-base", base, head ?? "HEAD"])).trim();
-  const target = head === null ? [mergeBase] : [mergeBase, head];
-  const raw = await runGit(cwd, ["diff", "-U0", "--find-renames", "--name-status", "-z", ...target, "--"]);
+export async function fixedFiles(cwd: string, base: string, head: string | null): Promise<FixedSet> {
+  const baseSha = await resolveCommit(cwd, base);
+  const headSha = await resolveCommit(cwd, head ?? "HEAD");
+  const mergeBase = (await runGit(cwd, ["merge-base", baseSha, headSha])).trim();
+  if (mergeBase === "")
+    throw new OriginError("bad_ref", `no merge base between ${base} and ${head ?? "HEAD"}`);
+  // A working-tree run compares the merge base with the files on disk; otherwise with the head commit.
+  const target = head === null ? [mergeBase] : [mergeBase, headSha];
+  const flags = ["-U0", "--find-renames", "--no-ext-diff", "--no-textconv", "--no-color"];
+  const raw = await runGit(cwd, ["diff", ...flags, "--name-status", "-z", ...target, "--"]);
   const parts = raw.split("\0");
   const files: FixedFile[] = [];
   for (let i = 0; i < parts.length; ) {
@@ -103,15 +116,7 @@ export async function fixedFiles(cwd: string, base: string, head: string | null)
     .sort((a, b) => cmp(a.path, b.path) || cmp(a.oldPath, b.oldPath));
   for (const f of kept) {
     const paths = f.status === "R" ? [f.oldPath, f.path] : [f.oldPath];
-    const patch = await runGit(cwd, [
-      "diff",
-      "-U0",
-      "--find-renames",
-      "--no-color",
-      ...target,
-      "--",
-      ...paths,
-    ]);
+    const patch = await runGit(cwd, ["diff", ...flags, ...target, "--", ...paths]);
     for (const m of patch.matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/gm)) {
       const start = Number(m[1]);
       const count = m[2] === undefined ? 1 : Number(m[2]);
@@ -119,7 +124,7 @@ export async function fixedFiles(cwd: string, base: string, head: string | null)
       else f.oldRanges.push({ start, count });
     }
   }
-  return kept;
+  return { base: mergeBase, files: kept };
 }
 
 interface BlamedLine {
@@ -128,7 +133,7 @@ interface BlamedLine {
   text: string;
 }
 
-const ZERO = /^0{40}$/;
+const ZERO = /^0+$/;
 const RANGES_PER_CALL = 200;
 
 /** `git blame --porcelain` at `base` over inclusive line ranges; one entry per line, in output order. */
@@ -141,7 +146,19 @@ async function blameRanges(
   const out: BlamedLine[] = [];
   for (let i = 0; i < ranges.length; i += RANGES_PER_CALL) {
     const lArgs = ranges.slice(i, i + RANGES_PER_CALL).flatMap((r) => ["-L", `${r.start},${r.end}`]);
-    const raw = await runGit(cwd, ["blame", "-w", "-M", "-C", "--porcelain", ...lArgs, base, "--", oldPath]);
+    const raw = await runGit(cwd, [
+      "blame",
+      "-w",
+      "-M",
+      "-C",
+      "--porcelain",
+      "--no-textconv",
+      "--ignore-revs-file=",
+      ...lArgs,
+      base,
+      "--",
+      oldPath,
+    ]);
     let sha = "";
     let line = 0;
     for (const l of raw.split("\n")) {
@@ -149,7 +166,7 @@ async function blameRanges(
         out.push({ sha, line, text: l.slice(1) });
         continue;
       }
-      const h = /^([0-9a-f]{40}) \d+ (\d+)/.exec(l);
+      const h = /^([0-9a-f]{40,64}) \d+ (\d+)/.exec(l);
       if (h !== null) {
         sha = h[1] as string;
         line = Number(h[2]);
@@ -161,7 +178,7 @@ async function blameRanges(
 
 /** How many lines `oldPath` has at `base`. */
 async function lineCount(cwd: string, base: string, oldPath: string): Promise<number> {
-  const text = await runGit(cwd, ["show", `${base}:${oldPath}`]);
+  const text = await runGit(cwd, ["cat-file", "blob", `${base}:${oldPath}`]);
   if (text === "") return 0;
   return text.endsWith("\n") ? text.split("\n").length - 1 : text.split("\n").length;
 }
@@ -170,13 +187,14 @@ const SCAN_LIMIT = 50;
 const NEIGHBORS = 3;
 
 /**
- * Counts, per earlier commit, the lines of the fix's old side it last wrote. `base` is the merge base of the fix
- * (`fixedFiles` resolves the same one). When the changed ranges give no blamed line (a fix that only adds lines),
+ * Counts, per earlier commit, the lines of the fix's old side it last wrote. The base is the one `fixedFiles` resolved,
+ * carried in `set`. When the changed ranges give no blamed line (a fix that only adds lines),
  * the 3 nearest code lines above and below each insertion are blamed instead (`mode: "adjacent"`). A line whose
  * blame is uncommitted never counts; a boundary or root commit counts like any other.
  */
-export async function blameFix(cwd: string, base: string, files: readonly FixedFile[]): Promise<BlameCounts> {
-  const usable = files.filter((f) => !skipped(f));
+export async function blameFix(cwd: string, set: FixedSet): Promise<BlameCounts> {
+  const { base } = set;
+  const usable = set.files.filter((f) => !skipped(f));
   const tally = new Map<string, { lines: number; adjacent: number }>();
   const add = (sha: string, adjacent: boolean): void => {
     const c = tally.get(sha) ?? { lines: 0, adjacent: 0 };

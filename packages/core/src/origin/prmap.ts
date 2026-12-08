@@ -1,4 +1,4 @@
-import { runGit } from "./git.js";
+import { OriginError, resolveCommit, runGit } from "./git.js";
 
 export interface ChangeGroup {
   /** `pr:<N>` or `sha:<40 hex>`. */
@@ -22,6 +22,7 @@ interface CommitInfo {
 }
 
 const SHA = /^[0-9a-f]{40}$/;
+const INFO_CHUNK = 200;
 const SQUASH = /\(#([1-9][0-9]*)\)$/;
 const MERGE = /^Merge pull request #([1-9][0-9]*)(?!\d)/;
 const TITLE_MAX = 200;
@@ -63,51 +64,70 @@ export async function mapCommitsToChanges(
   shas: readonly string[],
   fixPr: number | null,
 ): Promise<ChangeGroup[]> {
+  const wanted = [...new Set(shas)].sort(cmp);
+  for (const sha of wanted)
+    if (!SHA.test(sha)) throw new OriginError("bad_ref", `not a full commit sha: ${sha}`);
+  const baseSha = await resolveCommit(cwd, base);
+
+  // Commit facts, read in batches (one git call per INFO_CHUNK commits).
   const infos = new Map<string, CommitInfo>();
-  const info = async (sha: string): Promise<CommitInfo> => {
-    const known = infos.get(sha);
-    if (known !== undefined) return known;
-    const raw = await runGit(cwd, ["show", "-s", "--format=%H%x00%ct%x00%s%x00%b", sha]);
-    const [full = "", ct = "", subject = "", ...rest] = raw.split("\0");
-    const c = { sha: full.trim(), at: Number(ct), subject: subject.trim(), body: rest.join("\0") };
-    infos.set(sha, c);
-    return c;
+  const load = async (list: readonly string[]): Promise<void> => {
+    const need = [...new Set(list)].filter((s) => !infos.has(s));
+    for (let i = 0; i < need.length; i += INFO_CHUNK) {
+      const raw = await runGit(cwd, [
+        "log",
+        "--no-walk=unsorted",
+        "--format=%H%x00%ct%x00%s%x00%b%x01",
+        ...need.slice(i, i + INFO_CHUNK),
+        "--",
+      ]);
+      for (const rec of raw.split("\x01")) {
+        const [full = "", ct = "", subject = "", ...rest] = rec.replace(/^\n/, "").split("\0");
+        if (full === "") continue;
+        infos.set(full, { sha: full, at: Number(ct), subject: subject.trim(), body: rest.join("\0") });
+      }
+    }
   };
-  // The first-parent line of `base`, newest first.
-  let mainline: string[] | undefined;
-  let mainlineSet: Set<string> | undefined;
-  const line = async (): Promise<string[]> => {
-    mainline ??= (await runGit(cwd, ["rev-list", "--first-parent", base]))
-      .split("\n")
-      .filter((l) => l !== "");
-    mainlineSet ??= new Set(mainline);
-    return mainline;
-  };
-  const onMainline = async (sha: string): Promise<boolean> => {
-    await line();
-    return mainlineSet?.has(sha) === true;
-  };
+  await load(wanted);
+
+  // The commits with no number of their own need the first-parent commit that brought them into `base`. One pass over
+  // the history answers it for all of them: each first-parent commit, oldest first, claims every commit it reaches that
+  // an older one did not, so `owner` is the oldest first-parent commit that contains the commit.
+  const unnumbered = wanted.filter((s) => prOf((infos.get(s) as CommitInfo).subject) === null);
+  const owner = new Map<string, string>();
+  if (unnumbered.length > 0) {
+    const parents = new Map<string, string[]>();
+    for (const l of (await runGit(cwd, ["rev-list", "--parents", baseSha])).split("\n")) {
+      if (l === "") continue;
+      const [c = "", ...p] = l.split(" ");
+      parents.set(c, p);
+    }
+    const line: string[] = [];
+    for (let c: string | undefined = baseSha; c !== undefined; c = parents.get(c)?.[0]) line.push(c);
+    const onLine = new Set(line);
+    for (const m of line.reverse()) {
+      const stack = [m];
+      while (stack.length > 0) {
+        const c = stack.pop() as string;
+        if (owner.has(c)) continue;
+        owner.set(c, m);
+        stack.push(...(parents.get(c) ?? []));
+      }
+    }
+    for (const s of unnumbered) if (onLine.has(s)) owner.delete(s); // already on the line: it stands alone
+  }
+  await load([...owner.values()]);
 
   const groups = new Map<string, { pr: number | null; carrier: CommitInfo; commits: Set<string> }>();
-  for (const sha of [...new Set(shas)].sort(cmp)) {
-    if (!SHA.test(sha)) throw new Error(`not a full commit sha: ${sha}`);
-    const own = await info(sha);
+  for (const sha of wanted) {
+    const own = infos.get(sha) as CommitInfo;
     let carrier = own;
     let pr = prOf(own.subject);
-    if (pr === null && !(await onMainline(sha))) {
-      // The oldest commit of the first-parent line that descends from `sha`. (`--first-parent` cannot be combined with
-      // `--ancestry-path` here: it stops following the merged side, so the merge commit would never be found.)
-      const descends = new Set(
-        (await runGit(cwd, ["rev-list", "--ancestry-path", `${sha}..${base}`]))
-          .split("\n")
-          .filter((l) => l !== ""),
-      );
-      const oldest = (await line()).findLast((c) => descends.has(c));
-      if (oldest !== undefined) {
-        const viaMerge = await info(oldest);
-        pr = prOf(viaMerge.subject);
-        if (pr !== null) carrier = viaMerge;
-      }
+    const via = owner.get(sha);
+    if (pr === null && via !== undefined) {
+      const viaMerge = infos.get(via) as CommitInfo;
+      pr = prOf(viaMerge.subject);
+      if (pr !== null) carrier = viaMerge;
     }
     const key = pr === null ? `sha:${own.sha}` : `pr:${pr}`;
     const g = groups.get(key);

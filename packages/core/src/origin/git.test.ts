@@ -42,6 +42,15 @@ describe("runGit", () => {
 });
 
 describe("assertFullHistory", () => {
+  it("refuses a SHA-256 repository with a clear error", async () => {
+    const h = history([{ label: "a", message: "first", files: { "a.txt": "x\n" } }]);
+    const dir = `${h.dir}-sha256`;
+    dirs.push(dir);
+    execFileSync("git", ["init", "-q", "--object-format=sha256", dir]);
+    const err = await assertFullHistory(dir).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: "unsupported_object_format" });
+  });
+
   it("passes on a full clone", async () => {
     const h = history([{ label: "a", message: "first", files: { "a.txt": "x\n" } }]);
     await expect(assertFullHistory(h.dir)).resolves.toBeUndefined();
