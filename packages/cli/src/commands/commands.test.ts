@@ -1137,6 +1137,27 @@ describe("codeplumb recipe check and the recipe on index", () => {
     expect(run(fx.dir, ["recipe", "check", "--limit", "0", "--nodes"]).code).toBe(1);
   });
 
+  it("--gate runs the recipe gate; --json prints the report, and check without it is unchanged", async () => {
+    const fx = await fixture("adapters");
+    const j = run(fx.dir, ["recipe", "check", "--gate", "--json", "--origin", "human"]);
+    const report = JSON.parse(j.out) as {
+      nodesHash: string;
+      rules: { id: string; passed: boolean; failed: string[]; matches: number; emits: number }[];
+    };
+    expect(report.nodesHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(report.rules.length).toBeGreaterThan(11);
+    const route = report.rules.find((x) => x.id === "hono-route");
+    expect(route?.failed).toEqual([]);
+    expect(route?.matches).toBeGreaterThan(0);
+    expect(route?.emits).toBeGreaterThan(0);
+    expect(j.code).toBe(report.rules.every((x) => x.passed) ? 0 : 1);
+    const text = run(fx.dir, ["recipe", "check", "--gate", "--origin", "human"]);
+    expect(text.out).toContain("hono-route: gate ok");
+    expect(run(fx.dir, ["recipe", "check", "--gate", "--origin", "robot"]).code).toBe(1);
+    const plain = JSON.parse(run(fx.dir, ["recipe", "check", "--json"]).out);
+    expect(Object.keys(plain).sort()).toEqual(["errors", "rules"]);
+  });
+
   it("an extra path argument gets a usage hint, not a bare 'too many arguments' (#367)", async () => {
     const fx = await fixture("adapters");
     const r = run(fx.dir, ["recipe", "check", ".codeplumb/recipe.json", "."]);

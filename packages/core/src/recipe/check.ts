@@ -32,11 +32,24 @@ export interface RecipeCheck {
   errors: string[];
 }
 
+/** Where a rule matched: repo-relative file and 1-based line. Collected by the gate; `recipe check` ignores it. */
+export interface MatchSite {
+  file: string;
+  line: number;
+}
+
 export const recipeCheckOk = (c: RecipeCheck): boolean =>
   c.errors.length === 0 && c.rules.every((r) => r.valid && r.examples.failed.length === 0);
 
-/** Validates a recipe text: schema, every rule's examples, and how many matches each rule has in the repo. */
-export function checkRecipeText(paths: CodePlumbPaths, text: string): RecipeCheck {
+/**
+ * Validates a recipe text: schema, every rule's examples, and how many matches each rule has in the repo. With
+ * `sites`, the place of every match is added to it under the rule's id.
+ */
+export function checkRecipeText(
+  paths: CodePlumbPaths,
+  text: string,
+  sites?: Map<string, MatchSite[]>,
+): RecipeCheck {
   const loaded = parseRecipe(text);
   const out: RecipeCheck = { rules: [], errors: [...loaded.errors] };
   for (const id of loaded.skipped ?? []) {
@@ -74,6 +87,11 @@ export function checkRecipeText(paths: CodePlumbPaths, text: string): RecipeChec
       const r = findRule(rule, root);
       if (r.error) broken.set(rule.id, r.error);
       counts.set(rule.id, (counts.get(rule.id) ?? 0) + r.nodes.length);
+      if (sites) {
+        const list = sites.get(rule.id) ?? [];
+        for (const n of r.nodes) list.push({ file: f.path, line: n.range().start.line + 1 });
+        sites.set(rule.id, list);
+      }
     }
   }
 
@@ -90,6 +108,7 @@ export function checkRecipeText(paths: CodePlumbPaths, text: string): RecipeChec
         error = r.error ? `${r.error}` : undefined;
         if (!error) {
           let n = 0;
+          const found: MatchSite[] = [];
           for (const f of listTextFiles(paths.root, rule.files)) {
             const m = matchText(runner, rule, f.text);
             if (!m.ok) {
@@ -97,8 +116,10 @@ export function checkRecipeText(paths: CodePlumbPaths, text: string): RecipeChec
               break;
             }
             n += m.matches.length;
+            for (const hit of m.matches) found.push({ file: f.path, line: hit.line });
           }
           counts.set(rule.id, n);
+          if (sites) sites.set(rule.id, found);
         }
         if (error) out.errors.push(`recipe rule ${rule.id} skipped: ${error}`);
       } else {

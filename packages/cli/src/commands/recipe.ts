@@ -1,6 +1,8 @@
 import {
   checkRecipeFile,
   DEFAULT_NODE_LIMIT,
+  GATE_FIX,
+  type GateReport,
   listRecipeNodes,
   RECIPE_NODE_KINDS,
   type RecipeCheck,
@@ -8,6 +10,7 @@ import {
   readRecipeFile,
   recipeCheckOk,
   resolvePaths,
+  runGate,
 } from "@codeplumb/core";
 import type { Command } from "commander";
 import { EXIT_ERROR, EXIT_OK, fail, writeStdout } from "./shared.js";
@@ -58,8 +61,21 @@ export function recipeCheckText(c: RecipeCheck, nodes?: RecipeNodes): string {
   return `${lines.join("\n")}\n`;
 }
 
+/** The text form of the gate: one line per rule, then each failed gate with its fixed fix text. */
+export function recipeGateText(r: GateReport): string {
+  const lines: string[] = [];
+  for (const rule of r.rules) {
+    lines.push(
+      `${rule.id}: ${rule.passed ? "gate ok" : "gate FAILED"}, ${rule.matches} matches, ${rule.emits} emits`,
+    );
+    for (const g of rule.failed) lines.push(`  ${g}: ${GATE_FIX[g]}`);
+  }
+  lines.push(r.rules.every((x) => x.passed) ? "gate ok" : "gate failed");
+  return `${lines.join("\n")}\n`;
+}
+
 export const RECIPE_CHECK_USAGE =
-  "codeplumb recipe check takes one recipe file: `codeplumb recipe check [<file>] [--nodes] [--limit <n>] [--json]`. " +
+  "codeplumb recipe check takes one recipe file: `codeplumb recipe check [<file>] [--nodes] [--limit <n>] [--gate [--origin <o>] [--min-matches <n>]] [--json]`. " +
   "It checks the repository of the current directory, so run it from the repo (there is no path to check); " +
   "with no file it reads .codeplumb/recipe.json.";
 
@@ -76,10 +92,30 @@ export function registerRecipe(program: Command): void {
       "list the routes, endpoints, middleware, tables, reads and writes the index makes (file:line)",
     )
     .option("--limit <n>", `with --nodes: entries shown per kind (default ${DEFAULT_NODE_LIMIT})`)
-    .option("--json", "print { rules, errors } as JSON (with --nodes also { nodes })")
+    .option(
+      "--gate",
+      "run the recipe gate (schema, examples, engine, matches, yield, unreadable, determinism)",
+    )
+    .option("--origin <origin>", "with --gate: who wrote the rules, template, model or human (default model)")
+    .option("--min-matches <n>", "with --gate: matches a rule needs (default 2)")
+    .option(
+      "--json",
+      "print { rules, errors } as JSON (with --nodes also { nodes }, with --gate the gate report)",
+    )
     .allowExcessArguments(true)
     .action(
-      async (file: string | undefined, opts: { json?: boolean; nodes?: boolean; limit?: string }, cmd) => {
+      async (
+        file: string | undefined,
+        opts: {
+          json?: boolean;
+          nodes?: boolean;
+          limit?: string;
+          gate?: boolean;
+          origin?: string;
+          minMatches?: string;
+        },
+        cmd,
+      ) => {
         try {
           if (cmd.args.length > 1) {
             process.stderr.write(
@@ -100,6 +136,32 @@ export function registerRecipe(program: Command): void {
             }
           }
           const paths = resolvePaths(process.cwd());
+          if (opts.gate) {
+            const origin = opts.origin ?? "model";
+            const minMatches = opts.minMatches === undefined ? 2 : Number(opts.minMatches);
+            if (origin !== "template" && origin !== "model" && origin !== "human") {
+              process.stderr.write(`codeplumb: --origin takes template, model or human, got "${origin}"\n`);
+              process.exitCode = EXIT_ERROR;
+              return;
+            }
+            if (!Number.isInteger(minMatches) || minMatches < 0) {
+              process.stderr.write(
+                `codeplumb: --min-matches takes a whole number, got "${opts.minMatches}"\n`,
+              );
+              process.exitCode = EXIT_ERROR;
+              return;
+            }
+            const gateText = readRecipeFile(paths, file);
+            if (gateText === null) {
+              process.stderr.write(`codeplumb: cannot read ${file ?? ".codeplumb/recipe.json"}\n`);
+              process.exitCode = EXIT_ERROR;
+              return;
+            }
+            const report = await runGate(paths, gateText, { origin, minMatches });
+            writeStdout(opts.json ? `${JSON.stringify(report, null, 2)}\n` : recipeGateText(report));
+            process.exitCode = report.rules.every((x) => x.passed) ? EXIT_OK : EXIT_ERROR;
+            return;
+          }
           const c = checkRecipeFile(paths, file);
           const text = opts.nodes ? readRecipeFile(paths, file) : null;
           const nodes = text === null ? undefined : await listRecipeNodes(paths, text, { limit });

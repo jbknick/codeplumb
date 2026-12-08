@@ -9,6 +9,7 @@ export {
   rulesFor,
   runExamples,
 } from "./engine.js";
+export * from "./gate.js";
 export * from "./load.js";
 export * from "./lock.js";
 export * from "./nodes.js";
