@@ -1,4 +1,9 @@
-import { type BugOriginReport, type Candidate, canonicalReportJson } from "@codeplumb/protocol";
+import {
+  type BugOriginExplanation,
+  type BugOriginReport,
+  type Candidate,
+  canonicalReportJson,
+} from "@codeplumb/protocol";
 
 /** How many candidates the text lists before it offers `--all` (Likely and Possible together). */
 const SHOWN = 9;
@@ -81,9 +86,9 @@ function evidence(c: Candidate, adjacentMode: boolean): string {
   return parts.join("; ");
 }
 
-function label(c: Candidate): string {
+function label(c: Candidate, titles: boolean): string {
   const id = c.pr === null ? `commit ${short(c.sha)}` : `#${c.pr}`;
-  const title = titleText(c.untrusted_title);
+  const title = titles ? titleText(c.untrusted_title) : "";
   return title === "" ? id : `${id} ${title}`;
 }
 
@@ -99,14 +104,35 @@ function merged(c: Candidate, fixDate: string): string {
   return `merged ${day(c.merged_at)}, ${when}`;
 }
 
+export interface RenderOptions {
+  /** List every possible cause, not only the first few. */
+  all: boolean;
+  /** Wording a model wrote for this report and `checkExplanation` accepted: a summary, a why and a next step, caveats. */
+  explanation?: BugOriginExplanation;
+  /** Print the title of each candidate (default true). Off, a candidate is named by its number or commit only. */
+  titles?: boolean;
+}
+
 /**
  * The report as plain text: no I/O, no color, no clock. Every untrusted field (titles, names, paths) is made safe for a
  * terminal. Likely causes get three lines each, possible causes one; the list shows the first nine candidates unless
- * `all` is set.
+ * `all` is set. With an `explanation`, its summary follows the first line, a candidate it has an entry for gets a `why`
+ * and a `next` line, and the caveats close the text; the explanation is plain text on one line per field.
  */
-export function renderOriginText(report: BugOriginReport, opts: { all: boolean }): string {
+export function renderOriginText(report: BugOriginReport, opts: RenderOptions): string {
   const adjacent = report.blame.mode === "adjacent";
-  const out: string[] = [header(report), summary(report), ""];
+  const titles = opts.titles !== false;
+  const expl = opts.explanation;
+  const entries = new Map((expl?.entries ?? []).map((e) => [e.key, e]));
+  const explained = (c: Candidate, indent: string): string[] => {
+    const e = entries.get(c.key);
+    return e === undefined
+      ? []
+      : [`${indent}why: ${plainText(e.why)}`, `${indent}next: ${plainText(e.next_step)}`];
+  };
+  const out: string[] = [header(report)];
+  if (expl !== undefined) out.push(`Summary: ${plainText(expl.summary)}`);
+  out.push(summary(report), "");
   let n = 0;
   if (report.no_likely_reason !== null) {
     out.push("No likely cause found.");
@@ -125,9 +151,10 @@ export function renderOriginText(report: BugOriginReport, opts: { all: boolean }
     out.push("Likely causes (leads to check, not verdicts)");
     for (const c of report.likely) {
       n += 1;
-      out.push(`  ${n}. ${label(c)}`);
+      out.push(`  ${n}. ${label(c, titles)}`);
       out.push(`     ${evidence(c, adjacent)}`);
       out.push(`     ${merged(c, report.fix.date)}`);
+      out.push(...explained(c, "     "));
     }
   }
   if (report.possible.length > 0) {
@@ -136,7 +163,8 @@ export function renderOriginText(report: BugOriginReport, opts: { all: boolean }
     out.push("", "Possible causes");
     for (const c of shown) {
       n += 1;
-      out.push(`  ${n}. ${label(c)}   ${evidence(c, adjacent)}`);
+      out.push(`  ${n}. ${label(c, titles)}   ${evidence(c, adjacent)}`);
+      out.push(...explained(c, "     "));
     }
     const more = report.possible.length - shown.length;
     if (more > 0) out.push(`  +${more} more (--all)`);
@@ -154,6 +182,8 @@ export function renderOriginText(report: BugOriginReport, opts: { all: boolean }
       "",
       `Potentially affected by this fix: ${plural(report.context.direct, "direct consumer", "direct consumers")}, ${report.context.potential} more within three steps (context, not causes).`,
     );
+  if (expl !== undefined && expl.caveats.length > 0)
+    out.push("", ...expl.caveats.map((c) => `Caveat: ${plainText(c)}`));
   return `${out.join("\n")}\n`;
 }
 

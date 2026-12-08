@@ -33,7 +33,13 @@ export * from "./lang/index.js";
 export { buildOriginReport, type OriginDeps, type OriginInput } from "./origin/gather.js";
 export { OriginError, type OriginErrorCode, OriginGitError } from "./origin/git.js";
 export { findPullRequestMerge, isShallowClone, type PullRequestMerge } from "./origin/prfind.js";
-export { plainText, renderOriginJson, renderOriginText } from "./origin/render.js";
+export { plainText, type RenderOptions, renderOriginJson, renderOriginText } from "./origin/render.js";
+export {
+  type OriginRequest,
+  type OriginRequestOptions,
+  originErrorMessage,
+  resolveOriginRequest,
+} from "./origin/request.js";
 export * from "./overlay/index.js";
 export * from "./overview/index.js";
 export * from "./parse/index.js";

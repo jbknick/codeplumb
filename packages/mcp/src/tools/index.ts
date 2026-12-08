@@ -7,6 +7,8 @@ import { findSimilarTool } from "./findSimilar.js";
 import { impactTool } from "./impact.js";
 import { nodeTool } from "./node.js";
 import { openViewTool } from "./openView.js";
+import { originTool } from "./origin.js";
+import { originExplainTool } from "./originExplain.js";
 import { getOverviewTool, saveOverviewTool } from "./overview.js";
 import { recipeClaimTool } from "./recipeClaim.js";
 import { recipeReviewTool } from "./recipeReview.js";
@@ -38,4 +40,6 @@ export const TOOLS: Tool[] = [
   recipeSubmitTool,
   recipeReviewTool,
   conventionsTool,
+  originTool,
+  originExplainTool,
 ];

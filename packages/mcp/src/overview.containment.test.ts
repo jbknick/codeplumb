@@ -95,6 +95,12 @@ describe("overview containment (#35)", () => {
       ["codeplumb_save_overview", { node_id: "ws:nope", text: MARKER }],
       ["codeplumb_get_overview", { node_id: "ws:nope" }],
       ["codeplumb_changes", {}],
+      ["codeplumb_origin", {}],
+      ["codeplumb_origin", { base: "no-such-ref", head: "HEAD" }],
+      [
+        "codeplumb_origin_explain",
+        { report_id: "a".repeat(64), model: "haiku", summary: MARKER, entries: [], caveats: [MARKER] },
+      ],
       ...files.map((f): [string, Record<string, unknown>] => ["codeplumb_changes", { target: f }]),
       ...nodeIds.map((id): [string, Record<string, unknown>] => ["codeplumb_get_overview", { node_id: id }]),
     ];

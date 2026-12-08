@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type BugOriginReport, BugOriginReportSchema, type Candidate } from "@codeplumb/protocol";
+import {
+  type BugOriginExplanation,
+  type BugOriginReport,
+  BugOriginReportSchema,
+  type Candidate,
+} from "@codeplumb/protocol";
 import { describe, expect, it } from "vitest";
 import { plainText, renderOriginJson, renderOriginText } from "./render.js";
 
@@ -245,5 +250,69 @@ describe("renderOriginJson", () => {
       JSON.stringify(Object.fromEntries(Object.entries(r).reverse())),
     ) as BugOriginReport;
     expect(renderOriginJson(shuffled)).toBe(renderOriginJson(r));
+  });
+});
+
+describe("renderOriginText with an explanation", () => {
+  const explanation = (r: BugOriginReport): BugOriginExplanation => ({
+    v: 1,
+    report_hash: "0".repeat(64),
+    model: "haiku",
+    summary: "Two earlier changes touched the fixed code.\u001b[31m And a break\nhere.",
+    entries: [
+      {
+        key: r.likely[0]?.key ?? "",
+        why: "It last wrote most of the fixed lines.",
+        next_step: "Compare both versions.",
+      },
+      {
+        key: r.likely[1]?.key ?? "",
+        why: "It changed code the fix calls.",
+        next_step: "Read the tokenizer diff.",
+      },
+      { key: r.possible[1]?.key ?? "", why: "Same file, older.", next_step: "Skim the change." },
+    ],
+    caveats: ["Blame cannot see moved code.\nSecond line."],
+  });
+
+  it("adds the summary, a why and next line per entry, and the caveats", () => {
+    const r = example();
+    expect(renderOriginText(r, { all: false, explanation: explanation(r) })).toMatchInlineSnapshot(`
+      "Bug origin for PR #142 (aaaaaaa..bbbbbbb)
+      Summary: Two earlier changes touched the fixed code. And a break here.
+      Fixed 1 function in 1 file; blame covers 5 of 6 changed lines.
+
+      Likely causes (leads to check, not verdicts)
+        1. #97 Add range parsing helper
+           last wrote 80% of the fixed lines; edited the fixed function parseRange
+           merged 2026-10-02, 49 days before the fix
+           why: It last wrote most of the fixed lines.
+           next: Compare both versions.
+        2. #110 Refactor tokenizer
+           last wrote 20% of the fixed lines; edited code tokenize calls (1 step away)
+           merged 2026-10-20, 31 days before the fix
+           why: It changed code the fix calls.
+           next: Read the tokenizer diff.
+
+      Possible causes
+        3. #120 Update lint config   edited code formatRange depends on (2 steps away)
+        4. commit fffffff Bump build tooling   edited code the fix depends on (3 steps away)
+           why: Same file, older.
+           next: Skim the change.
+        5. #131 Rename helper module   edited code tokenize calls (1 step away)
+
+      Potentially affected by this fix: 3 direct consumers, 7 more within three steps (context, not causes).
+
+      Caveat: Blame cannot see moved code. Second line.
+      "
+    `);
+  });
+
+  it("is unchanged without an explanation, and can leave titles out", () => {
+    const r = example();
+    expect(renderOriginText(r, { all: false, titles: true })).toBe(renderOriginText(r, { all: false }));
+    const bare = renderOriginText(r, { all: false, titles: false });
+    expect(bare).not.toContain("Add range parsing helper");
+    expect(bare).toContain("  1. #97\n");
   });
 });

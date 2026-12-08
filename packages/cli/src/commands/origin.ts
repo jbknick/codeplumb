@@ -1,18 +1,17 @@
 import { existsSync } from "node:fs";
 import {
   buildOriginReport,
-  findPullRequestMerge,
   isShallowClone,
   type OriginDeps,
   OriginError,
+  type OriginRequest,
+  originErrorMessage,
   parseRange,
   plainText,
   renderOriginJson,
   renderOriginText,
+  resolveOriginRequest,
   resolvePaths,
-  reviewDiff,
-  reviewImpact,
-  reviewWorkingTree,
 } from "@codeplumb/core";
 import type { Command } from "commander";
 import { openFresh } from "./lookup.js";
@@ -23,7 +22,6 @@ const EXIT_USAGE = 2;
 const PR_RE = /^[1-9]\d{0,8}$/;
 const MAX_SECONDS_LIMIT = 600;
 const DEFAULT_MAX_SECONDS = 120;
-const TITLE_MAX = 200;
 
 interface Options {
   pr?: string;
@@ -38,30 +36,7 @@ interface Options {
   headIsCheckout?: boolean;
 }
 
-/** One line on stderr naming the problem and the next step, for each way the report can fail. */
-export function originErrorMessage(err: OriginError): string {
-  const detail = plainText(err.message);
-  switch (err.code) {
-    case "shallow_clone":
-      return "bug origin needs the full git history: run git fetch --unshallow (in CI, set fetch-depth: 0)";
-    case "stale_index":
-      return "the index is not at HEAD: run codeplumb heal, then try again";
-    case "head_mismatch":
-      return `${detail}; check out the fix head, or pass --head-is-checkout when the checkout is a merge of it`;
-    case "git_too_old":
-      return `bug origin needs git 2.30 or newer: upgrade git (${detail})`;
-    case "unsupported_object_format":
-      return "bug origin supports repositories that use SHA-1 object names only";
-    case "git_output_too_large":
-      return `git printed more output than bug origin reads: try a smaller range (${detail})`;
-    case "git_timeout":
-      return `a git call timed out: try again, or give --max-seconds more time (${detail})`;
-    case "bad_ref":
-      return `${detail}; check the range, the commit names and --pr`;
-    case "git_failed":
-      return `${detail}; run the same git command by hand to see why it failed`;
-  }
-}
+export { originErrorMessage };
 
 function usage(message: string): number {
   process.stderr.write(`codeplumb: ${message}\n`);
@@ -133,16 +108,25 @@ export function registerOrigin(program: Command): void {
           process.exitCode = usage(`--max-seconds must be a whole number from 1 to ${MAX_SECONDS_LIMIT}`);
           return;
         }
-        let refs: { base: string; head: string | null };
+        let request: OriginRequest;
         if (range !== undefined) {
           try {
-            refs = parseRange(range);
+            request = { form: "range", ...parseRange(range) };
           } catch {
             process.exitCode = usage("expected <base>...<head>");
             return;
           }
+        } else if (opts.working === true) {
+          request = { form: "working" };
         } else {
-          refs = { base: "HEAD", head: null };
+          request = {
+            form: "pr",
+            pr: Number(opts.pr),
+            ...(opts.base !== undefined && opts.head !== undefined
+              ? { base: opts.base, head: opts.head }
+              : {}),
+            ...(opts.title === undefined ? {} : { title: opts.title }),
+          };
         }
 
         const cwd = process.cwd();
@@ -155,72 +139,18 @@ export function registerOrigin(program: Command): void {
           process.stderr.write("codeplumb: indexing the repository...\n");
         const { paths, store } = await openFresh(cwd);
         try {
-          let fix: { kind: "pr" | "range" | "working"; pr: number | null; untrusted_title: string | null };
-          if (range !== undefined) fix = { kind: "range", pr: null, untrusted_title: null };
-          else if (opts.working === true) fix = { kind: "working", pr: null, untrusted_title: null };
-          else {
-            const n = Number(opts.pr);
-            if (opts.base !== undefined && opts.head !== undefined) {
-              refs = { base: opts.base, head: opts.head };
-              fix = {
-                kind: "pr",
-                pr: n,
-                untrusted_title: opts.title === undefined ? null : opts.title.slice(0, TITLE_MAX),
-              };
-            } else {
-              const found = await findPullRequestMerge(paths.root, n);
-              if (found === undefined) {
-                process.stderr.write(
-                  `codeplumb: pull request ${n} is not in this clone's history; pass a range or --base and --head\n`,
-                );
-                process.exitCode = EXIT_ERROR;
-                return;
-              }
-              if (found.matches > 1)
-                process.stderr.write(
-                  `codeplumb: ${found.matches} commits carry #${n}; using ${found.sha.slice(0, 7)} (the newest on the first-parent line of HEAD); pass --base and --head to pick another\n`,
-                );
-              refs = { base: `${found.sha}^1`, head: found.sha };
-              fix = {
-                kind: "pr",
-                pr: n,
-                untrusted_title: (opts.title ?? found.title).slice(0, TITLE_MAX),
-              };
-            }
-          }
-
-          // The consumers of what the fix changed, as context. A failure here is left to `buildOriginReport`, which
-          // names it (a shallow clone, a bad ref) with its own error.
-          let context: { direct: number; potential: number } | null = null;
-          try {
-            const diff =
-              refs.head === null
-                ? await reviewWorkingTree(paths, refs.base)
-                : await reviewDiff(paths, refs.base, refs.head);
-            const impact = await reviewImpact(paths, store, diff);
-            const at = (h: number): number => impact.callersByHop.find((c) => c.hop === h)?.ids.length ?? 0;
-            context = { direct: at(1), potential: at(2) + at(3) };
-          } catch {
-            context = null;
-          }
+          const { input, notes } = await resolveOriginRequest(paths, store, request, {
+            cliVersion: program.version() ?? "unknown",
+            maxSeconds,
+            refNames: "--base and --head",
+            ...(opts.headIsCheckout === true ? { headIsCheckout: true } : {}),
+          });
+          for (const note of notes) process.stderr.write(`codeplumb: ${note}\n`);
 
           const deps: OriginDeps = {};
           if (opts.timings === true)
             deps.onTiming = (name, ms) => process.stderr.write(`timing ${name} ${Math.round(ms)} ms\n`);
-          const report = await buildOriginReport(
-            {
-              paths,
-              store,
-              base: refs.base,
-              head: refs.head,
-              ...(opts.headIsCheckout === true ? { headIsCheckout: true } : {}),
-              fix,
-              cliVersion: program.version() ?? "unknown",
-              maxSeconds,
-              context,
-            },
-            deps,
-          );
+          const report = await buildOriginReport(input, deps);
           writeStdout(
             opts.json === true
               ? renderOriginJson(report)

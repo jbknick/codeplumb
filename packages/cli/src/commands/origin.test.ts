@@ -428,6 +428,9 @@ describe("originErrorMessage", () => {
     expect(originErrorMessage(new OriginError("stale_index", "x"))).toContain("run codeplumb heal");
     expect(originErrorMessage(new OriginError("git_too_old", "x"))).toContain("git 2.30 or newer");
     expect(originErrorMessage(new OriginError("shallow_clone", "x"))).toContain("git fetch --unshallow");
+    expect(originErrorMessage(new OriginError("pr_not_found", "pull request 9 is not in this clone"))).toBe(
+      "pull request 9 is not in this clone",
+    );
   });
 });
 

@@ -9,6 +9,8 @@ export interface ToolContext {
   log: Logger;
   /** The environment the server resolves paths with (also handed to a spawned `codeplumb map`). */
   env: NodeJS.ProcessEnv;
+  /** The version of the server (the plugin), when the host gave one. */
+  version?: string;
   /** The embedding model if it is already cached on disk, else `undefined`. Never downloads. */
   getEmbedder(): Promise<Embedder | undefined>;
 }
