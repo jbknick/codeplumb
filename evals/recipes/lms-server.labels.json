@@ -1,0 +1,217 @@
+{
+  "repo": "lms-server",
+  "sha": "b982ca6ed50c8a4c777c8049fedfa057f69160af",
+  "labeledBy": "one agent reading every route registration and every sqlc query (database/query/*.sql against the generated database/postgresql/*.sql.go; tests and mocks excluded) with rg and the code only; written WITHOUT CodePlumb: no codeplumb command, MCP tool, graph or index, and without reading docs/recipes/ or packages/core/src/recipe/",
+  "scope": {
+    "endpoints": ["api/route/"],
+    "reads": ["database/postgresql/"],
+    "writes": ["database/postgresql/"]
+  },
+  "exclude": ["**/*_test.go", "database/mocks/**", "domain/mocks/**"],
+  "notes": [
+    "Tables are the nine tables of the SQL migrations, named as the SQL states them (users, classrooms, class_works, classroom_members, posts, post_likes, comments, comment_likes, sessions); sessions is created in migration 000002, the rest in 000001.",
+    "Endpoint paths are labeled as echo joins them: the /api/v1 group of cmd/main.go, then the group prefix of api/route/v1/route.go (/users, /classrooms; the public group has none), then the path of the registration. The registration with an empty path on the public group is GET /api/v1. The catch-all routes that echo adds when a group is made with middleware are not labeled.",
+    "Reads and writes are labeled where the SQL statement is: the sqlc-generated database/postgresql/*.sql.go files (the text of each is the matching database/query/*.sql), not the repository/*.go call sites, which call generated methods and contain no SQL; scope limits the scorer to that folder for reads and writes. Every statement in those files is labeled, including those no code calls (posts, comments, likes, class_works, sessions queries).",
+    "DML only. A statement that modifies and returns the row (INSERT/UPDATE/DELETE ... RETURNING) is a write only. The explicit subquery of GetAllJoinedClassrooms names classroom_members in its FROM, so classroom_members.sql.go is labeled as a read of both classrooms and classroom_members."
+  ],
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/api/v1",
+      "file": "api/route/v1/route.go"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/health",
+      "file": "api/route/v1/route.go"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/login",
+      "file": "api/route/v1/login_route.go"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/signup",
+      "file": "api/route/v1/signup_route.go"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/refresh_token",
+      "file": "api/route/v1/refresh_token_route.go"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/validate_token",
+      "file": "api/route/v1/access_token_route.go"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/users/:id",
+      "file": "api/route/v1/profile_route.go"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/users/:id/classrooms",
+      "file": "api/route/v1/profile_route.go"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/classrooms",
+      "file": "api/route/v1/classroom_route.go"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/classrooms",
+      "file": "api/route/v1/classroom_route.go"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/classrooms/:id",
+      "file": "api/route/v1/classroom_route.go"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/classrooms/:code/join",
+      "file": "api/route/v1/classroom_route.go"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/classrooms/:id/leave",
+      "file": "api/route/v1/classroom_route.go"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/classrooms/:id",
+      "file": "api/route/v1/classroom_route.go"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/classrooms/:id",
+      "file": "api/route/v1/classroom_route.go"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/classrooms/:id/members",
+      "file": "api/route/v1/classroom_route.go"
+    }
+  ],
+  "tables": [
+    {
+      "name": "users",
+      "file": "database/migrations/000001_init_schema.up.sql"
+    },
+    {
+      "name": "classrooms",
+      "file": "database/migrations/000001_init_schema.up.sql"
+    },
+    {
+      "name": "class_works",
+      "file": "database/migrations/000001_init_schema.up.sql"
+    },
+    {
+      "name": "classroom_members",
+      "file": "database/migrations/000001_init_schema.up.sql"
+    },
+    {
+      "name": "posts",
+      "file": "database/migrations/000001_init_schema.up.sql"
+    },
+    {
+      "name": "post_likes",
+      "file": "database/migrations/000001_init_schema.up.sql"
+    },
+    {
+      "name": "comments",
+      "file": "database/migrations/000001_init_schema.up.sql"
+    },
+    {
+      "name": "comment_likes",
+      "file": "database/migrations/000001_init_schema.up.sql"
+    },
+    {
+      "name": "sessions",
+      "file": "database/migrations/000002_add_sessions.up.sql"
+    }
+  ],
+  "reads": [
+    {
+      "file": "database/postgresql/class.sql.go",
+      "table": "classrooms"
+    },
+    {
+      "file": "database/postgresql/class_work.sql.go",
+      "table": "class_works"
+    },
+    {
+      "file": "database/postgresql/classroom_members.sql.go",
+      "table": "classroom_members"
+    },
+    {
+      "file": "database/postgresql/classroom_members.sql.go",
+      "table": "classrooms"
+    },
+    {
+      "file": "database/postgresql/comment.sql.go",
+      "table": "comments"
+    },
+    {
+      "file": "database/postgresql/comment.sql.go",
+      "table": "comment_likes"
+    },
+    {
+      "file": "database/postgresql/post.sql.go",
+      "table": "posts"
+    },
+    {
+      "file": "database/postgresql/post.sql.go",
+      "table": "post_likes"
+    },
+    {
+      "file": "database/postgresql/sessions.sql.go",
+      "table": "sessions"
+    },
+    {
+      "file": "database/postgresql/user.sql.go",
+      "table": "users"
+    }
+  ],
+  "writes": [
+    {
+      "file": "database/postgresql/class.sql.go",
+      "table": "classrooms"
+    },
+    {
+      "file": "database/postgresql/class_work.sql.go",
+      "table": "class_works"
+    },
+    {
+      "file": "database/postgresql/classroom_members.sql.go",
+      "table": "classroom_members"
+    },
+    {
+      "file": "database/postgresql/comment.sql.go",
+      "table": "comments"
+    },
+    {
+      "file": "database/postgresql/comment.sql.go",
+      "table": "comment_likes"
+    },
+    {
+      "file": "database/postgresql/post.sql.go",
+      "table": "posts"
+    },
+    {
+      "file": "database/postgresql/post.sql.go",
+      "table": "post_likes"
+    },
+    {
+      "file": "database/postgresql/sessions.sql.go",
+      "table": "sessions"
+    },
+    {
+      "file": "database/postgresql/user.sql.go",
+      "table": "users"
+    }
+  ]
+}

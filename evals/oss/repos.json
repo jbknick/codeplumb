@@ -1,6 +1,14 @@
 {
   "repos": [
     {
+      "name": "blog-api",
+      "url": "https://github.com/x249/blog-api.git",
+      "sha": "861e9c28ea1d030bbd0915b9b808774e5ba418aa",
+      "stack": ["fastify", "objection"],
+      "lang": ["ts"],
+      "role": "held-out"
+    },
+    {
       "name": "bulletproof-react",
       "url": "https://github.com/alan2207/bulletproof-react.git",
       "sha": "9506629ed003a561c6627735480cce4994244bb4",
@@ -109,6 +117,14 @@
       "url": "https://github.com/gohugoio/hugo.git",
       "sha": "93be9f1f5b43446231ed3255b660cd7d3dd0ba11",
       "stack": ["go"],
+      "lang": ["go"],
+      "role": "held-out"
+    },
+    {
+      "name": "lms-server",
+      "url": "https://github.com/mystique09/lms-server.git",
+      "sha": "b982ca6ed50c8a4c777c8049fedfa057f69160af",
+      "stack": ["echo", "sqlc"],
       "lang": ["go"],
       "role": "held-out"
     },

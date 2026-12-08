@@ -1,0 +1,147 @@
+{
+  "repo": "blog-api",
+  "sha": "861e9c28ea1d030bbd0915b9b808774e5ba418aa",
+  "labeledBy": "one agent reading every route and every objection query of lib/ (tests and migrations excluded) with rg and the code only, call site by call site; written WITHOUT CodePlumb: no codeplumb command, MCP tool, graph or index, and without reading docs/recipes/ or packages/core/src/recipe/",
+  "exclude": ["tests/**", "lib/db/migrations/**", "lib/types/**"],
+  "scope": {
+    "endpoints": ["lib/routes/"]
+  },
+  "notes": [
+    "Tables are the three objection models, named by the tableName the model states: user_account (model User), category, article.",
+    "Endpoints are the entries of the RouteOptions arrays in lib/routes/, each with the url written in full (fastify server.route is applied to them in lib/utils/index.ts). Routes that plugins create (fastify-swagger /docs, under-pressure /alive, fastify-metrics /metrics) name no handler in this repository and are not labeled.",
+    "Reads and writes are labeled by file and table, DML only. A call that modifies and returns the row (insertAndFetch, patchAndFetch, delete().returning) is a write only, not also a read. Schema builder calls in lib/db/migrations and db.raw('select 1+1') in lib/middleware are not labeled.",
+    "article.ts reads user_account and category (findById(...).select('id')) before it inserts an article; those two are labeled as reads of the article controller file."
+  ],
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/api/v1/users",
+      "file": "lib/routes/users/index.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/user/:id",
+      "file": "lib/routes/users/index.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/user/new",
+      "file": "lib/routes/users/index.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/user/authenticate",
+      "file": "lib/routes/users/index.ts"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/user/:id",
+      "file": "lib/routes/users/index.ts"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/user/:id",
+      "file": "lib/routes/users/index.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/categories",
+      "file": "lib/routes/categories/index.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/category/:id",
+      "file": "lib/routes/categories/index.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/category",
+      "file": "lib/routes/categories/index.ts"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/category/:id",
+      "file": "lib/routes/categories/index.ts"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/category/:id",
+      "file": "lib/routes/categories/index.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/articles",
+      "file": "lib/routes/articles/index.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/article/:id",
+      "file": "lib/routes/articles/index.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/article",
+      "file": "lib/routes/articles/index.ts"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/article/:id",
+      "file": "lib/routes/articles/index.ts"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/article/:id",
+      "file": "lib/routes/articles/index.ts"
+    }
+  ],
+  "tables": [
+    {
+      "name": "user_account",
+      "file": "lib/db/models/user.ts"
+    },
+    {
+      "name": "category",
+      "file": "lib/db/models/category.ts"
+    },
+    {
+      "name": "article",
+      "file": "lib/db/models/article.ts"
+    }
+  ],
+  "reads": [
+    {
+      "file": "lib/controllers/users/index.ts",
+      "table": "user_account"
+    },
+    {
+      "file": "lib/controllers/category/index.ts",
+      "table": "category"
+    },
+    {
+      "file": "lib/controllers/article/index.ts",
+      "table": "article"
+    },
+    {
+      "file": "lib/controllers/article/index.ts",
+      "table": "user_account"
+    },
+    {
+      "file": "lib/controllers/article/index.ts",
+      "table": "category"
+    }
+  ],
+  "writes": [
+    {
+      "file": "lib/controllers/users/index.ts",
+      "table": "user_account"
+    },
+    {
+      "file": "lib/controllers/category/index.ts",
+      "table": "category"
+    },
+    {
+      "file": "lib/controllers/article/index.ts",
+      "table": "article"
+    }
+  ]
+}
