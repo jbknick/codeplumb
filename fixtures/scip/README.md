@@ -14,3 +14,22 @@ pnpm dlx @sourcegraph/scip-typescript@0.6.2 index --pnpm-workspaces --output <re
 The install is only there so the packages of the workspace and their dependencies resolve; nothing it creates is kept. The index holds 23 documents (the paths are relative to the fixture), with no document text and UTF-16 positions; one document, `apps/web/src/routeTree.gen.ts`, is a file CodePlumb excludes.
 
 If the files of `fixtures/pnpm-turbo` change, the index is stale for them and must be produced again with the command above.
+
+## SCIP indexes of `go-basic`, `rust-basic` and `python-basic`
+
+`go-basic.scip`, `rust-basic.scip` and `python-basic.scip` are made once from the fixtures, with scip-go 0.2.10, rust-analyzer 0.0.0 (ab4c80c6aa 2026-12-05) and scip-python 0.6.8. They hold the new `precise_shapes` file of each fixture (`internal/precise/precise_shapes.go`, `crates/core/src/bin/precise_shapes.rs`, `src/acme/precise_shapes.py`) and the existing sources, and `scip.test.ts` snapshots the edges of the new files. No test or script regenerates them.
+
+Produced from a copy of each fixture, in a directory with a neutral path (`/tmp/codeplumb-scip`; the index records it as `project_root`), without `target/`, `.venv` and `build/`:
+
+```sh
+cp -R fixtures/go-basic /tmp/codeplumb-scip/go-basic
+cd /tmp/codeplumb-scip/go-basic && timeout 300 scip-go --output /tmp/codeplumb-scip/go-basic.scip && cp /tmp/codeplumb-scip/go-basic.scip <repo>/fixtures/scip/
+
+cp -R fixtures/rust-basic /tmp/codeplumb-scip/rust-basic && rm -rf /tmp/codeplumb-scip/rust-basic/crates/core/target
+cd /tmp/codeplumb-scip/rust-basic && rust-analyzer scip . --output /tmp/codeplumb-scip/rust-basic.scip && cp /tmp/codeplumb-scip/rust-basic.scip <repo>/fixtures/scip/
+
+mkdir /tmp/codeplumb-scip/python-basic && cp -R fixtures/python-basic/{pyproject.toml,src,tests} /tmp/codeplumb-scip/python-basic/
+cd /tmp/codeplumb-scip/python-basic && scip-python index . --project-name python-basic --output /tmp/codeplumb-scip/python-basic.scip && cp /tmp/codeplumb-scip/python-basic.scip <repo>/fixtures/scip/
+```
+
+scip-go is `go install github.com/scip-code/scip-go/cmd/scip-go@v0.2.10` and scip-python is `@sourcegraph/scip-python@0.6.8` from npm. The Rust file is a binary target (`src/bin/`) because rust-analyzer only indexes files that a `mod` declaration or a Cargo target reaches, and no existing fixture file may change. rust-analyzer logs `Encountered enclosing definition with no name` for one module while indexing it. If the files of a fixture change, its index is stale and must be produced again with the commands above.

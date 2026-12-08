@@ -265,3 +265,89 @@ describe("precise mode on the pnpm-turbo fixture", () => {
 });
 
 const pathOf = (fileId: string): string => fileId.split(":").slice(2).join(":");
+
+const scipDir = join(dirname(fileURLToPath(import.meta.url)), "../../../../fixtures/scip");
+
+/** Indexes a fixture with its committed index (dated an hour ahead of the copy) and returns the scip edges of one file. */
+async function shapeEdges(fixture: string, file: string): Promise<string[]> {
+  const fx = await materializeFixture(fixture);
+  fixtures.push(fx);
+  const data = mkdtempSync(join(tmpdir(), "codeplumb-scip-shapes-"));
+  dataDirs.push(data);
+  const scip = join(data, `${fixture}.scip`);
+  copyFileSync(join(scipDir, `${fixture}.scip`), scip);
+  touch(scip, HOUR);
+  const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
+  await indexRepo(paths, { layer: "main", scip });
+  const prefix = (id: string): string =>
+    id.replace(`sym:${fixture}:`, "").replace(`file:${fixture}:`, "file ");
+  return edgesOf(dump(paths))
+    .filter((e) => e.source === "scip" && pathOf(e.fileId) === file)
+    .map((e) => `${e.kind} ${prefix(e.src)} -> ${prefix(e.dst)}`)
+    .sort();
+}
+
+describe("precise mode on the precise_shapes file of go, rust and python", () => {
+  // The exact scip edges of each new file as map.ts writes them today. A line marked `wrong today: <bug id>` is wrong,
+  // and a comment with that mark stands for an edge that is missing; the slice that fixes the bug flips that line.
+  it("go: writes these edges", async () => {
+    const f = "internal/precise/precise_shapes.go";
+    expect(await shapeEdges("go-basic", f)).toEqual(
+      [
+        `calls ${f}#Build -> ${f}#Apply`,
+        `calls ${f}#Build -> ${f}#NewWidget`,
+        // wrong today: b8 (missing) calls Build -> Identity: `Identity[int](total)` has a `[` between the name and the `(`.
+        // wrong today: b10 (missing) a reference to double, passed as a value to Apply: no call, so no edge.
+        `calls ${f}#Outer -> ${f}#double`,
+        `references_type ${f}#NewWidget -> ${f}#Widget`,
+        `references_type ${f}#Red -> ${f}#Color`,
+        `references_type ${f}#Widgets -> ${f}#Widget`,
+      ].sort(),
+    );
+  });
+
+  it("rust: writes these edges", async () => {
+    const f = "crates/core/src/bin/precise_shapes.rs";
+    expect(await shapeEdges("rust-basic", f)).toEqual(
+      [
+        `calls ${f}#build -> ${f}#Widget.new`,
+        `calls ${f}#build -> ${f}#apply`,
+        // wrong today: b8 (missing) calls build -> identity: `identity::<i32>(total)` has `::<i32>` before the `(`.
+        // wrong today: b8 (missing) calls build -> the macro `twice!(total)`: `name!` is no call.
+        // wrong today: b10 (missing) a reference to double, passed as a value to apply: no call, so no edge.
+        `calls ${f}#main -> ${f}#build`,
+        `calls ${f}#main -> ${f}#outer`,
+        `calls ${f}#main -> ${f}#widgets`,
+        `calls ${f}#outer -> ${f}#double`,
+        // wrong today: b6 the call of `build()` in `mod tests { fn builds }` is attributed to the file, not to
+        // `builds`; the function in the inline module has no node of its own.
+        `calls file ${f} -> ${f}#build`,
+        `references_type ${f}#Widget.new -> ${f}#Widget`,
+        `references_type ${f}#build -> ${f}#Color`,
+        `references_type ${f}#build -> ${f}#Widget`,
+        // wrong today: b2 `Vec<Widget>` in the return type of widgets reads `<Widget` as a JSX tag: `renders`, where
+        // `references_type widgets -> Widget` is right.
+        `renders ${f}#widgets -> ${f}#Widget`,
+        // wrong today: b2 and b6 `type Sizes = Vec<Widget>`: the alias has no node of its own, so the edge comes from
+        // the file, and it is `renders` where `references_type` is right.
+        `renders file ${f} -> ${f}#Widget`,
+      ].sort(),
+    );
+  });
+
+  it("python: writes these edges", async () => {
+    const f = "src/acme/precise_shapes.py";
+    expect(await shapeEdges("python-basic", f)).toEqual(
+      [
+        `calls ${f}#build -> ${f}#apply`,
+        // wrong today: b8 (missing) calls build -> identity: `identity[int](total)` has a `[` before the `(`.
+        // wrong today: b10 (missing) a reference to double, passed as a value to apply: no call, so no edge.
+        // wrong today: b8 (missing) calls double -> tracked: the decorator `@tracked` has no `(` after the name.
+        `calls ${f}#outer -> ${f}#double`,
+        `references_type ${f}#build -> ${f}#Color`,
+        `references_type ${f}#build -> ${f}#Widget`,
+        `references_type ${f}#widgets -> ${f}#Widget`,
+      ].sort(),
+    );
+  });
+});
