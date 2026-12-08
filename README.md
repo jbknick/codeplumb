@@ -296,6 +296,8 @@ Run `npx -y codeplumb <command>`, or `npm install -g codeplumb` once and then `c
 | `map`                           | Start the local explorer                                               |
 | `recipe check`                  | Validate `.codeplumb/recipe.json`                                      |
 | `recipe adopt`                  | Approve recipe rules after the gate (writes `recipe.lock.json`)        |
+| `recipe detect`                 | List uncovered probe sites as recipe candidates and queue them         |
+| `recipe status`                 | Rules, work queue and candidate counts (read-only)                     |
 | `describe`, `backlog`, `usage`  | Function descriptions and model usage                                  |
 | `hooks install`, `uninstall`    | `hooks install` adds git hooks; `uninstall` removes them and the index |
 | `config get`, `config set`      | Read or change settings                                                |
