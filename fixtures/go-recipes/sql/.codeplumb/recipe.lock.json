@@ -1,0 +1,79 @@
+{
+  "dismissed": [],
+  "engine": 1,
+  "rules": {
+    "orm-define": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "2ee4695b991dfd86c186d3eaf4afc8ad2256fcebe118dd6daf7d937a49f31e45",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "orm-read": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "77b835e7fbe0e659245c329107f0cd0b1e8f3cfcc15d345a2b23d2e486294fe3",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "orm-write": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "7fcc5f71aade7f9a236714c3b62e2821a2c5bab22d5dfc9ab0303f5dbcc09a2f",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "queries-file": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "a135735b4972464fa25498a0e48e1874b26996fe64d4a848b17daec7f2faadf8",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    }
+  },
+  "shell": {
+    "hash": "d56d62d5965a7d09f5d382be7af843e43ff50e9a7218d1468a03de318776d62a",
+    "revision": 1
+  },
+  "version": 1
+}

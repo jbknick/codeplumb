@@ -29,7 +29,7 @@ describe("review reads each side's recipe from its ref", () => {
 
     const diff = await reviewDiff(pathsFor(repo.dir), base, head);
     const sides = loadSideRecipes(repo.dir, diff);
-    expect(sides.base).toEqual({ recipe: null, errors: [] });
+    expect(sides.base).toEqual({ recipe: null, errors: [], unapproved: [] });
     expect(sides.head.recipe?.rules.map((r) => r.id)).toContain("hono-route");
 
     // What each side's index holds: check out the ref, index it, read the recipe's endpoints.

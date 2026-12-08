@@ -1,0 +1,130 @@
+{
+  "dismissed": [],
+  "engine": 1,
+  "rules": {
+    "chi-group": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "8ca82667d8d933b9aa968ce627a0f5ccf4548edc76d2facfc5da65b1f83f10fa",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "chi-handle": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "fb8d3d92ba50f4db0ff2fd36d6bea8a56570368948d6ab3051a979f43d6f40ec",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "chi-mount": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "77c67fe05795662103e07b37849f5013e7dd9ace10f074915e005a5eb54a2927",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "chi-route": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "cfa52229d84175366e812b72d252117269a0c24906eefb1997cda4796738c52b",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "chi-router": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "66fe15e9ff559929e352ed5c80a830dc96de4d69ad4fbad07da613ee1c04f2ee",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "chi-use": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "a38cc87d1a686095877c33d6dfd76939a1c42f44a84c9c33e4f748e8faf74d9a",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "chi-verb": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "f5b2fd6f128230d73929d949fb7dc97a8f26ba7ead88b2a969d93de7ba902a4d",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    }
+  },
+  "shell": {
+    "hash": "1735de8b51d2f8bff772cb437817a79ddebd7e7620c61190a849a7ac3173eabc",
+    "revision": 1
+  },
+  "version": 1
+}

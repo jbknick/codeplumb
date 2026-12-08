@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { loadRecipeLock, ruleStates } from "./lock.js";
 import { MAX_TEXT_RULES, type Recipe, RecipeShellSchema, ruleSchemaFor, zodMessage } from "./schema.js";
 
 export const RECIPE_PATH = ".codeplumb/recipe.json";
@@ -15,6 +16,15 @@ export interface LoadedRecipe {
   errors: string[];
   /** Ids of the rules dropped for failing their own schema (a rule with no readable id is `#<position>`). */
   skipped?: string[];
+  /** Ids of the rules in the file that the lock does not approve; they are left out of `recipe`. */
+  unapproved: string[];
+  /** True when the recipe has no lock file at all, so its rules apply for one release (spec section 5). */
+  unlocked?: boolean;
+}
+
+export interface LoadRecipeOptions {
+  /** Apply only the rules the lock approves (default true; config `recipes.requireApproval`). */
+  requireApproval?: boolean;
 }
 
 function readText(root: string, source: RecipeSource): string | null {
@@ -43,10 +53,32 @@ function readText(root: string, source: RecipeSource): string | null {
  * `recipe: null` and one error. A rule that fails its own schema is dropped with an error naming its id and the zod
  * message, and the rest runs.
  */
-export function loadRecipe(root: string, source: RecipeSource): LoadedRecipe {
+export function loadRecipe(root: string, source: RecipeSource, opts: LoadRecipeOptions = {}): LoadedRecipe {
   const text = readText(root, source);
-  if (text === null) return { recipe: null, errors: [] };
-  return parseRecipe(text);
+  if (text === null) return { recipe: null, errors: [], unapproved: [] };
+  const loaded = parseRecipe(text);
+  if (loaded.recipe === null || opts.requireApproval === false) return loaded;
+  return applyApproval(loaded, loaded.recipe, loadRecipeLock(root, source));
+}
+
+/**
+ * Keeps the rules the lock approves. A recipe with no lock file at all keeps every rule for one release and says so;
+ * a lock that is present but invalid approves nothing.
+ */
+function applyApproval(
+  loaded: LoadedRecipe,
+  recipe: Recipe,
+  lockResult: ReturnType<typeof loadRecipeLock>,
+): LoadedRecipe {
+  if (lockResult.lock === null && lockResult.errors.length === 0) return { ...loaded, unlocked: true };
+  const states = ruleStates(recipe, lockResult.lock);
+  const unapproved = recipe.rules.filter((r) => states.get(r.id) !== "approved").map((r) => r.id);
+  return {
+    ...loaded,
+    recipe: { ...recipe, rules: recipe.rules.filter((r) => states.get(r.id) === "approved") },
+    errors: [...loaded.errors, ...lockResult.errors],
+    unapproved,
+  };
 }
 
 export function parseRecipe(text: string): LoadedRecipe {
@@ -54,11 +86,19 @@ export function parseRecipe(text: string): LoadedRecipe {
   try {
     raw = JSON.parse(text);
   } catch (err) {
-    return { recipe: null, errors: [`recipe ${RECIPE_PATH} ignored: not JSON (${(err as Error).message})`] };
+    return {
+      recipe: null,
+      errors: [`recipe ${RECIPE_PATH} ignored: not JSON (${(err as Error).message})`],
+      unapproved: [],
+    };
   }
   const shell = RecipeShellSchema.safeParse(raw);
   if (!shell.success) {
-    return { recipe: null, errors: [`recipe ${RECIPE_PATH} ignored: ${zodMessage(shell.error)}`] };
+    return {
+      recipe: null,
+      errors: [`recipe ${RECIPE_PATH} ignored: ${zodMessage(shell.error)}`],
+      unapproved: [],
+    };
   }
   const errors: string[] = [];
   const skipped: string[] = [];
@@ -87,7 +127,7 @@ export function parseRecipe(text: string): LoadedRecipe {
     seen.add(rule.data.id);
     rules.push(rule.data);
   });
-  return { recipe: { ...shell.data, rules }, errors, skipped };
+  return { recipe: { ...shell.data, rules }, errors, skipped, unapproved: [] };
 }
 
 /**
@@ -96,5 +136,16 @@ export function parseRecipe(text: string): LoadedRecipe {
  * still map what they know.
  */
 export function recipeNotes(loaded: LoadedRecipe): string[] {
-  return loaded.errors.map((e) => `CodePlumb: ${e}`);
+  const notes = loaded.errors.map((e) => `CodePlumb: ${e}`);
+  for (const id of loaded.unapproved) {
+    notes.push(
+      `CodePlumb: recipe rule ${id} not applied: not approved (run codeplumb recipe adopt, or /codeplumb:sync)`,
+    );
+  }
+  if (loaded.unlocked) notes.push(`CodePlumb: ${RECIPE_NO_LOCK_NOTE}`);
+  return notes;
 }
+
+/** Printed once per run for a recipe with no lock file; its rules still apply for this release. */
+export const RECIPE_NO_LOCK_NOTE =
+  "recipe has no lock file (.codeplumb/recipe.lock.json): its rules are applied for now, but a later release will apply only approved rules (run codeplumb recipe adopt)";

@@ -293,6 +293,7 @@ Run `npx -y codeplumb <command>`, or `npm install -g codeplumb` once and then `c
 | `index [--no-precise]`, `heal`  | Re-index, or catch up to `HEAD`                                        |
 | `map`                           | Start the local explorer                                               |
 | `recipe check`                  | Validate `.codeplumb/recipe.json`                                      |
+| `recipe adopt`                  | Approve recipe rules after the gate (writes `recipe.lock.json`)        |
 | `describe`, `backlog`, `usage`  | Function descriptions and model usage                                  |
 | `hooks install`, `uninstall`    | `hooks install` adds git hooks; `uninstall` removes them and the index |
 | `config get`, `config set`      | Read or change settings                                                |

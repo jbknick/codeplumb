@@ -203,7 +203,13 @@ export async function postToolUse(
   const config = loadConfig(paths);
   const source = isIndexable(rel, config);
   // A query file of the recipe has no syntax tree, but the edges of the Go files that run it come from it.
-  const query = !source && isQueryFile(loadRecipe(paths.root, { layer: "working" }).recipe, rel);
+  const query =
+    !source &&
+    isQueryFile(
+      loadRecipe(paths.root, { layer: "working" }, { requireApproval: config.recipes.requireApproval })
+        .recipe,
+      rel,
+    );
   if (!source && !query && !MANIFEST_RE.test(rel)) return undefined;
 
   const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
@@ -435,7 +441,11 @@ export async function settle(
     "DELETE FROM pending_files WHERE session_id = ? AND repo = ? AND path = ? AND created_at = ?",
   );
   const sources = rows.filter((r) => isIndexable(r.path, config));
-  const recipe = loadRecipe(paths.root, { layer: "working" }).recipe;
+  const recipe = loadRecipe(
+    paths.root,
+    { layer: "working" },
+    { requireApproval: config.recipes.requireApproval },
+  ).recipe;
   const queries = rows.filter((r) => !isIndexable(r.path, config) && isQueryFile(recipe, r.path));
   const manifests = rows.filter((r) => !isIndexable(r.path, config) && !isQueryFile(recipe, r.path));
   out.remaining = rows.length;

@@ -659,7 +659,8 @@ async function indexOneRepo(
   // parents, mounts across imports, loader calls), so they run over the full read set on every run; each node and
   // edge is then stored with the file it names, replaced per file like symbols.
   // The recipe of the tree being indexed: the main layer reads it from HEAD, the working layer from disk.
-  const recipe = opts.recipe ?? loadRecipe(root, { layer });
+  const recipe =
+    opts.recipe ?? loadRecipe(root, { layer }, { requireApproval: config.recipes.requireApproval });
   const routes = runAdapters(
     {
       root,

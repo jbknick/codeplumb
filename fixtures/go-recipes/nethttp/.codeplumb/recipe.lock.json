@@ -1,0 +1,62 @@
+{
+  "dismissed": [],
+  "engine": 1,
+  "rules": {
+    "mux": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "89b1d0c6b0798e6e589361076d769c0a047ebb9d03bdbcf1954c62d719dc6012",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "mux-handle": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "99e914cf89f57a6bde8152a2ed7fb11a4bf2ac50165069213e037b975490ec91",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "mux-handle-func": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "cec5fd46b6cf2a2598ac3e633f6d1300baedc5c457969e18bda71bfa9b0d8f6e",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    }
+  },
+  "shell": {
+    "hash": "3e2696a3445ca9624e1fc828c2a422084a98367a74de87ebc38e9efe830e4019",
+    "revision": 1
+  },
+  "version": 1
+}
