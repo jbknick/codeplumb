@@ -294,7 +294,7 @@ describe("codeplumb origin: more cases", () => {
     const r = run(h.dir, data, ["origin", "--pr", "4"]);
     expect(r.code).toBe(0);
     expect(r.out).toContain(
-      "No likely cause found.\nThe fix changed only tests or generated files, so there is no code to trace.\n",
+      "No likely cause found.\nThe fix changed no existing code (it only added files, or touched only tests or generated files), so there is nothing to trace back.\n",
     );
   });
 

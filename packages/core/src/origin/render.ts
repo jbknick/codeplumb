@@ -118,7 +118,7 @@ export function renderOriginText(report: BugOriginReport, opts: { all: boolean }
       report.no_likely_reason === "weak_evidence"
         ? "Only weak evidence was found; the list below is context."
         : noCode
-          ? "The fix changed only tests or generated files, so there is no code to trace."
+          ? "The fix changed no existing code (it only added files, or touched only tests or generated files), so there is nothing to trace back."
           : "No earlier change touched the fixed code.",
     );
   } else {

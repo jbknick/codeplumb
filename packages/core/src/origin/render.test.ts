@@ -132,7 +132,7 @@ describe("renderOriginText", () => {
     expect(text).toContain("merged 2026-11-20, the same day as the fix");
   });
 
-  it("says a fix with no code in it changed only tests or generated files", () => {
+  it("says a fix with no existing code in it has nothing to trace, for an add-only and a tests-only fix alike", () => {
     const none = withLists([], [], {
       targets: [],
       targets_total: 0,
@@ -140,8 +140,16 @@ describe("renderOriginText", () => {
       blame: { mode: "none", fixed_lines: 0, blamed_lines: 0 },
     });
     expect(renderOriginText(none, { all: false })).toContain(
-      "No likely cause found.\nThe fix changed only tests or generated files, so there is no code to trace.\n",
+      "No likely cause found.\nThe fix changed no existing code (it only added files, or touched only tests or generated files), so there is nothing to trace back.\n",
     );
+    // An add-only fix and a tests-only fix give the same report, so one sentence is true for both.
+    const added = withLists([], [], {
+      target_files: [],
+      targets: [],
+      targets_total: 0,
+      blame: { mode: "none", fixed_lines: 0, blamed_lines: 0 },
+    });
+    expect(renderOriginText(added, { all: false })).toContain("it only added files, or touched only tests");
     const code = withLists([], [], { blame: { mode: "none", fixed_lines: 2, blamed_lines: 0 } });
     expect(renderOriginText(code, { all: false })).toContain("No earlier change touched the fixed code.\n");
   });
