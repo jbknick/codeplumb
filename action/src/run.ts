@@ -28,6 +28,7 @@ import {
   type ReviewJson,
 } from "./comment.js";
 import { type CommentResult, GithubComments } from "./github.js";
+import { buildRecipeState, NO_RECIPE, parseDrift } from "./recipe.js";
 
 export interface ExecResult {
   code: number;
@@ -415,13 +416,35 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       }
     }
 
-    // The recipe of the head commit decides whether the radius is structural only (read from git, never from disk).
-    const recipe = await exec("git", ["cat-file", "-e", `${head}:.codeplumb/recipe.json`], cwd, plainEnv);
+    // The recipe state: the drift between the two commits plus the recipe and lock files read from git, never from
+    // disk. Nothing here can fail the job: a drift that cannot run leaves the state to the files alone.
+    const gitShow = async (ref: string, file: string): Promise<string | null> => {
+      const r = await exec("git", ["show", `${ref}:${file}`], cwd, plainEnv);
+      return r.code === 0 ? r.stdout : null;
+    };
+    const headRecipe = await gitShow(head, ".codeplumb/recipe.json");
+    let recipe = NO_RECIPE;
+    if (headRecipe !== null && headRecipe.trim() !== "") {
+      const driftRun = await timed("recipe drift", () =>
+        exec(codeplumb, ["recipe", "drift", "--base", base, "--head", head, "--json"], cwd, plainEnv),
+      );
+      const drift = driftRun.code === 0 ? parseDrift(driftRun.stdout) : null;
+      if (drift === null)
+        log("codeplumb-action: recipe drift unavailable; the recipe section uses the files only");
+      recipe = buildRecipeState(
+        {
+          headRecipe,
+          headLock: await gitShow(head, ".codeplumb/recipe.lock.json"),
+          baseLock: await gitShow(base, ".codeplumb/recipe.lock.json"),
+        },
+        drift,
+      );
+    }
     return buildComment({
       review,
       duplicates,
       duplicatesError,
-      hasRecipe: recipe.code === 0,
+      recipe,
       embed: /^(1|true|yes)$/i.test(env.CODEPLUMB_EMBED ?? ""),
       version: env.CODEPLUMB_VERSION,
       teamBoundaries,
