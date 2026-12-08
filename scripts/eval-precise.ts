@@ -29,6 +29,7 @@
 // setup as the packs proof); CodePlumb does not make that environment. Exit 0: the proof ran. 1: a step failed.
 // 2: invalid input.
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   closeSync,
   cpSync,
@@ -39,6 +40,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import os, { tmpdir } from "node:os";
@@ -50,6 +52,7 @@ import {
   type IndexerLang,
   readScip,
   type ScipDocument,
+  type ScipOccurrence,
   scipDescriptor,
 } from "../packages/core/src/scip/index.js";
 import { InputError, type Repo, readRepos, repoRoot, targetDir } from "./eval-lib.js";
@@ -67,6 +70,53 @@ const SYMBOL_ROLE_IMPORT = 0x2;
 /** The language id of the index (`files.lang` of the dump) of an indexer language. */
 const dumpLangOf = (l: IndexerLang): string => (l === "ts" ? "typescript" : l);
 
+/** The scopes the in-repo references are broken down by. */
+export const SCOPES = ["symbols", "members", "moduleData", "intraSymbol", "namespace"] as const;
+export type Scope = (typeof SCOPES)[number];
+
+/** `SymbolInformation.Kind` (numeric SCIP kinds) by scope. */
+export const SCOPE_KINDS: Record<Scope, readonly number[]> = {
+  symbols: [17, 26, 9, 80, 66, 67, 70, 18, 45, 7, 49, 21, 53, 11, 54, 55, 25],
+  members: [15, 41, 12, 3, 79],
+  moduleData: [8, 61, 82],
+  intraSymbol: [37, 58],
+  namespace: [30, 29, 35],
+};
+
+const scopeOfKind = new Map<number, Scope>(
+  SCOPES.flatMap((sc) => SCOPE_KINDS[sc].map((k) => [k, sc] as [number, Scope])),
+);
+
+export interface ScopeCount {
+  inRepo: number;
+  mapped: number;
+}
+
+/**
+ * The scope of a symbol: by its `SymbolInformation.kind`; when that is 0 (scip-python writes none) or unknown, by the
+ * suffix of its last descriptor. A term (`.`) is a member when its definition lies inside a symbol, else module data.
+ */
+export function scopeOf(kind: number, symbol: string, insideSymbol: boolean): Scope {
+  const byKind = scopeOfKind.get(kind);
+  if (byKind) return byKind;
+  switch (scipDescriptor(symbol)?.suffix) {
+    case "method":
+    case "type":
+    case "macro":
+      return "symbols";
+    case "term":
+      return insideSymbol ? "members" : "moduleData";
+    case "parameter":
+    case "typeParameter":
+    case "meta":
+      return "intraSymbol";
+    case "namespace":
+      return "namespace";
+    default:
+      return "symbols";
+  }
+}
+
 export interface Coverage {
   /** Documents of the index that are files of the repo. */
   documents: number;
@@ -81,6 +131,60 @@ export interface Coverage {
   shapes: [string, number][];
   /** One example descriptor (the symbol without its package prefix) per shape. */
   examples: Record<string, string>;
+  /** In-repo references and mapped ones, by scope of the referenced symbol. */
+  scopes: Record<Scope, ScopeCount>;
+  /** In-repo references in, or into, documents that the product's `isStale` test rejects (it skips such documents). */
+  staleLostRefs: number;
+}
+
+/** How to read the files of the repo, to tell stale documents; without it no document counts as stale. */
+export interface StaleSources {
+  read(path: string): { text: string; mtimeMs: number } | undefined;
+  indexMtimeMs: number;
+}
+
+const sliceLine = (line: string, start: number, end: number, encoding: number): string | undefined => {
+  if (start < 0 || end < start) return undefined;
+  if (encoding === 1) {
+    const bytes = Buffer.from(line, "utf8");
+    return end > bytes.length ? undefined : bytes.subarray(start, end).toString("utf8");
+  }
+  if (encoding === 3) {
+    const points = Array.from(line);
+    return end > points.length ? undefined : points.slice(start, end).join("");
+  }
+  return end > line.length ? undefined : line.slice(start, end);
+};
+
+const unquote = (s: string): string =>
+  s.length >= 2 && /^['"`]/.test(s) && s.endsWith(s[0] as string) ? s.slice(1, -1) : s;
+
+/** The `isStale` test of `packages/core/src/scip/map.ts`, replicated (not imported) so that the script stays a measurement. */
+function isStaleDocument(
+  doc: ScipDocument,
+  src: { text: string; mtimeMs: number },
+  indexMtimeMs: number,
+): boolean {
+  if (doc.text !== undefined)
+    return (
+      createHash("sha256").update(Buffer.from(doc.text, "utf8")).digest("hex") !==
+      createHash("sha256").update(Buffer.from(src.text, "utf8")).digest("hex")
+    );
+  if (src.mtimeMs > indexMtimeMs) return true;
+  const lines = src.text.split(/\r?\n/);
+  for (const o of doc.occurrences as ScipOccurrence[]) {
+    if (o.symbol.startsWith("local ")) continue;
+    if (o.line < 0 || o.line >= lines.length || o.endLine >= lines.length) return true;
+    if (o.endLine !== o.line || o.startCharacter === o.endCharacter) continue;
+    const text = sliceLine(lines[o.line] as string, o.startCharacter, o.endCharacter, doc.positionEncoding);
+    if (text === undefined) return true;
+    if ((o.roles & SYMBOL_ROLE_DEFINITION) === 0) continue;
+    const d = scipDescriptor(o.symbol);
+    if (!d || (d.suffix !== "type" && d.suffix !== "term" && d.suffix !== "method")) continue;
+    if (d.name.startsWith("<") || d.name === "default") continue;
+    if (unquote(text) !== d.name) return true;
+  }
+  return false;
 }
 
 const lastSegment = (name: string): string => name.slice(name.lastIndexOf(".") + 1);
@@ -95,6 +199,7 @@ export async function scoreCoverage(
   dump: Dump,
   documents: AsyncIterable<ScipDocument>,
   lang: IndexerLang,
+  sources?: StaleSources,
 ): Promise<Coverage> {
   const fileByPath = new Map(dump.files.map((f) => [f.path, f]));
   const symbolsByFile = new Map<string, Dump["symbols"]>();
@@ -105,6 +210,10 @@ export async function scoreCoverage(
   }
   const defined = new Map<string, string>(); // symbol -> "" when mapped, else why not
   const refs = new Map<string, number>();
+  const staleRefs = new Map<string, number>(); // references located in a stale document
+  const staleDefs = new Set<string>(); // symbols defined in a stale document
+  const kinds = new Map<string, number>();
+  const insideSymbol = new Map<string, boolean>(); // the definition lies inside a symbol of the graph
   const withDocument = new Set<string>();
   let docs = 0;
   for await (const doc of documents) {
@@ -112,15 +221,21 @@ export async function scoreCoverage(
     if (!file) continue;
     docs++;
     withDocument.add(file.id);
+    for (const info of doc.symbols) if (info.kind !== 0) kinds.set(info.symbol, info.kind);
+    const src = sources?.read(doc.path);
+    const stale =
+      src !== undefined && sources !== undefined && isStaleDocument(doc, src, sources.indexMtimeMs);
     const symbols = symbolsByFile.get(file.id) ?? [];
     for (const o of doc.occurrences) {
       if (o.symbol === "" || o.symbol.startsWith("local ") || (o.roles & SYMBOL_ROLE_IMPORT) !== 0) continue;
       if ((o.roles & SYMBOL_ROLE_DEFINITION) === 0) {
         refs.set(o.symbol, (refs.get(o.symbol) ?? 0) + 1);
+        if (stale) staleRefs.set(o.symbol, (staleRefs.get(o.symbol) ?? 0) + 1);
         continue;
       }
       if (o.line === o.endLine && o.startCharacter === o.endCharacter) continue; // the file's own module symbol
       if (defined.get(o.symbol) === "") continue;
+      if (stale) staleDefs.add(o.symbol);
       const name = scipDescriptor(o.symbol)?.name;
       let best: Dump["symbols"][number] | undefined;
       const line = o.line + 1;
@@ -137,8 +252,14 @@ export async function scoreCoverage(
           why = "the symbol of the graph has another name";
       }
       defined.set(o.symbol, why);
+      insideSymbol.set(o.symbol, best !== undefined);
     }
   }
+  const scopes = Object.fromEntries(SCOPES.map((sc) => [sc, { inRepo: 0, mapped: 0 }])) as Record<
+    Scope,
+    ScopeCount
+  >;
+  let staleLostRefs = 0;
   let inRepo = 0;
   let mapped = 0;
   const shapeCounts = new Map<string, number>();
@@ -147,6 +268,11 @@ export async function scoreCoverage(
     const why = defined.get(symbol);
     if (why === undefined) continue;
     inRepo += n;
+    // The kind may be told by a document after the one that defines the symbol.
+    const sc = scopeOf(kinds.get(symbol) ?? 0, symbol, insideSymbol.get(symbol) === true);
+    scopes[sc].inRepo += n;
+    if (why === "") scopes[sc].mapped += n;
+    staleLostRefs += staleDefs.has(symbol) ? n : (staleRefs.get(symbol) ?? 0);
     if (why === "") mapped += n;
     else {
       const key = `${scipDescriptor(symbol)?.suffix ?? "unreadable"}: ${why}`;
@@ -164,6 +290,8 @@ export async function scoreCoverage(
     filesOfLang: ofLang.length,
     shapes: [...shapeCounts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)),
     examples,
+    scopes,
+    staleLostRefs,
   };
 }
 
@@ -420,7 +548,18 @@ async function runOnce(
       closeSync(fd);
     }
     const graph = JSON.parse(readFileSync(out, "utf8")) as Dump;
-    return { ...base, coverage: await scoreCoverage(graph, documentsOf(scipFile), lang) };
+    const sources: StaleSources = {
+      indexMtimeMs: statSync(scipFile).mtimeMs,
+      read(path) {
+        const file = join(copy, path);
+        try {
+          return { text: readFileSync(file, "utf8"), mtimeMs: statSync(file).mtimeMs };
+        } catch {
+          return undefined;
+        }
+      },
+    };
+    return { ...base, coverage: await scoreCoverage(graph, documentsOf(scipFile), lang, sources) };
   } finally {
     rmSync(data, { recursive: true, force: true });
     rmSync(copy, { recursive: true, force: true });
@@ -490,7 +629,7 @@ export function langVerdict(lang: IndexerLang, repos: RepoResult[]): LangVerdict
   const unrun = vs.filter((v) => !v.ran);
   const met = ran.every((v) => v.met) && unrun.length === 0;
   const parts = [
-    `worst coverage ${pct(worst.worstCoverage as Frac)} (${worst.name}), bar ${BAR_COVERAGE_PERCENT}%`,
+    `worst legacy coverage ${pct(worst.worstCoverage as Frac)} (${worst.name}), bar ${BAR_COVERAGE_PERCENT}%`,
     `stale documents ${stale}, bar ${BAR_STALE}`,
     ...unrun.map((v) => `${v.name} not run: ${v.reason}`),
   ];
@@ -524,8 +663,8 @@ export function formatReport(results: RepoResult[], env: Environment, runs: numb
     `- Commands, per repo and run (${runs} runs, each on a fresh copy of the clone, in a fresh \`CLAUDE_PLUGIN_DATA\`):`,
     "  - `codeplumb init` (default precise mode: CodePlumb starts the indexer), under `/usr/bin/time`",
     "  - `codeplumb index --dump --scip <data dir>/scip/<repo>/<lang>.scip`, the graph that is scored",
-    "- Metrics: in-repo references are reference occurrences (no definition, import or local symbol) whose symbol has a definition in a document that is a file of the repo; mapped ones are those whose definition becomes one of CodePlumb's symbols (an edge, an `otherRefs` count, or a symbol's own reference); coverage = mapped / in-repo.",
-    `- Bar (proposed; the maintainer confirms it): coverage at least ${BAR_COVERAGE_PERCENT}% in the worst run of every repo of the language, and ${BAR_STALE} stale documents. The worst run is reported.`,
+    "- Metrics: in-repo references are reference occurrences (no definition, import or local symbol) whose symbol has a definition in a document that is a file of the repo; mapped ones are those whose definition becomes one of CodePlumb's symbols (an edge, an `otherRefs` count, or a symbol's own reference); legacy coverage = mapped / in-repo (all references, whatever the scope of the symbol); the scope table breaks the same references down by what they refer to, and `stale lost` counts those in or into documents that the product skips as stale.",
+    `- Bar (proposed; the maintainer confirms it): legacy coverage at least ${BAR_COVERAGE_PERCENT}% in the worst run of every repo of the language, and ${BAR_STALE} stale documents. The worst run is reported.`,
     "",
   );
   out.push("## Verdicts", "");
@@ -541,7 +680,7 @@ export function formatReport(results: RepoResult[], env: Environment, runs: numb
     );
   out.push("", "## Per repo", "");
   out.push(
-    "| Repo | Language | Worst coverage | In-repo refs | Documents (stale) | Files without a document | Indexer, worst | Total init, worst | Peak RSS, worst | Verdict |",
+    "| Repo | Language | Worst legacy coverage | In-repo refs | Documents (stale) | Files without a document | Indexer, worst | Total init, worst | Peak RSS, worst | Verdict |",
     "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   );
   for (const r of results) {
@@ -572,7 +711,7 @@ export function formatReport(results: RepoResult[], env: Environment, runs: numb
       );
       if (c)
         out.push(
-          `  - coverage ${show(coverageOf(c))}; documents ${c.documents}, stale ${x.scip?.stale ?? "n/a"}; scip edges' occurrences ${c.edgeOccurrences}; other references ${x.scip?.otherRefs ?? "n/a"}`,
+          `  - legacy coverage ${show(coverageOf(c))}; stale lost refs ${c.staleLostRefs}; documents ${c.documents}, stale ${x.scip?.stale ?? "n/a"}; scip edges' occurrences ${c.edgeOccurrences}; other references ${x.scip?.otherRefs ?? "n/a"}`,
         );
       else out.push("  - no index to score");
       if (x.droppedSymlinks)
@@ -592,6 +731,15 @@ export function formatReport(results: RepoResult[], env: Environment, runs: numb
         out.push(
           `- ${k}: ${n}${first?.coverage?.examples[k] ? `, for example \`${first.coverage.examples[k]}\`` : ""}`,
         );
+    }
+    if (first?.coverage) {
+      out.push("", "In-repo references by scope (first run; mapped / in-repo):", "");
+      out.push("| Scope | In-repo refs | Mapped | Coverage |", "| --- | --- | --- | --- |");
+      for (const sc of SCOPES) {
+        const t = first.coverage.scopes[sc];
+        out.push(`| ${sc} | ${t.inRepo} | ${t.mapped} | ${show(frac(t.mapped, t.inRepo))} |`);
+      }
+      out.push("", `References lost to stale documents (first run): ${first.coverage.staleLostRefs}`);
     }
     out.push("");
   }

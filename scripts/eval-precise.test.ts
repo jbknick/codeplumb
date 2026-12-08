@@ -9,11 +9,16 @@ import { reposSchema } from "./eval-lib.js";
 import type { Dump } from "./eval-packs-score.js";
 import {
   coverageOf,
+  formatReport,
   langVerdict,
   parsePrecise,
   parseScipLine,
   type RepoResult,
   type RunResult,
+  SCOPES,
+  type Scope,
+  type ScopeCount,
+  scopeOf,
   scoreCoverage,
 } from "./eval-precise.js";
 
@@ -102,6 +107,111 @@ describe("scoreCoverage on the pnpm-turbo fixture index", () => {
   });
 });
 
+describe("scopes and stale references", () => {
+  it("breaks the fixture's references down by scope; the scopes add up to the legacy numbers", async () => {
+    const docs = await fixtureDocuments();
+    const c = await scoreCoverage(dumpOf(docs), from(docs), "ts");
+    const total = SCOPES.reduce((n, sc) => n + c.scopes[sc].inRepo, 0);
+    const mapped = SCOPES.reduce((n, sc) => n + c.scopes[sc].mapped, 0);
+    expect(total).toBe(c.inRepo);
+    expect(mapped).toBe(c.mapped);
+    expect(c.scopes).toMatchInlineSnapshot(`
+      {
+        "intraSymbol": {
+          "inRepo": 15,
+          "mapped": 0,
+        },
+        "members": {
+          "inRepo": 5,
+          "mapped": 0,
+        },
+        "moduleData": {
+          "inRepo": 19,
+          "mapped": 19,
+        },
+        "namespace": {
+          "inRepo": 0,
+          "mapped": 0,
+        },
+        "symbols": {
+          "inRepo": 31,
+          "mapped": 31,
+        },
+      }
+    `);
+    expect(c.staleLostRefs).toBe(0);
+  });
+
+  it("classifies by kind, and by descriptor suffix when the kind is 0", () => {
+    const sym = (d: string) => `scip-python python pkg 1 ${d}`;
+    expect(scopeOf(17, sym("f()."), false)).toBe("symbols");
+    expect(scopeOf(15, sym("C#x."), false)).toBe("members");
+    expect(scopeOf(61, sym("x."), true)).toBe("moduleData");
+    expect(scopeOf(37, sym("f().(a)"), false)).toBe("intraSymbol");
+    expect(scopeOf(30, sym("m/"), false)).toBe("namespace");
+    expect(scopeOf(0, sym("C#"), false)).toBe("symbols");
+    expect(scopeOf(0, sym("C#f()."), false)).toBe("symbols");
+    expect(scopeOf(0, sym("C#x."), true)).toBe("members");
+    expect(scopeOf(0, sym("x."), false)).toBe("moduleData");
+    expect(scopeOf(0, sym("f().(a)"), false)).toBe("intraSymbol");
+    expect(scopeOf(0, sym("f().[T]"), false)).toBe("intraSymbol");
+    expect(scopeOf(0, sym("m/"), false)).toBe("namespace");
+  });
+
+  it("counts references in, or into, documents whose file is not the one indexed", async () => {
+    const docs = (await fixtureDocuments()).map((d) => ({ ...d, text: "indexed" }));
+    const dump = dumpOf(docs);
+    const same = await scoreCoverage(dump, from(docs), "ts", {
+      indexMtimeMs: 10,
+      read: () => ({ text: "indexed", mtimeMs: 99 }),
+    });
+    expect(same.staleLostRefs).toBe(0);
+    const changed = await scoreCoverage(dump, from(docs), "ts", {
+      indexMtimeMs: 10,
+      read: () => ({ text: "edited", mtimeMs: 1 }),
+    });
+    expect(changed.staleLostRefs).toBe(changed.inRepo);
+    expect(changed.inRepo).toBe(same.inRepo);
+    expect(changed.mapped).toBe(same.mapped);
+    const unread = await scoreCoverage(dump, from(docs), "ts", { indexMtimeMs: 10, read: () => undefined });
+    expect(unread.staleLostRefs).toBe(0);
+  });
+
+  it("prints the scope table and calls the old number legacy coverage", async () => {
+    const docs = await fixtureDocuments();
+    const coverage = await scoreCoverage(dumpOf(docs), from(docs), "ts");
+    const text = formatReport(
+      [
+        {
+          name: "fixture",
+          lang: "ts",
+          sha: "x",
+          runs: [
+            {
+              run: 1,
+              initWallMs: 1,
+              initRssBytes: 1,
+              loadAvg: [0, 0, 0],
+              precise: [],
+              scip: null,
+              indexerStatus: "ok",
+              indexerMs: 1,
+              warnings: [],
+              coverage,
+            },
+          ],
+        },
+      ],
+      { machine: "m", node: "n", tools: {}, date: "d" },
+      1,
+    );
+    expect(text).toContain("legacy coverage");
+    expect(text).toContain("| Scope | In-repo refs | Mapped | Coverage |");
+    for (const sc of SCOPES) expect(text).toContain(`| ${sc} | ${coverage.scopes[sc].inRepo} |`);
+    expect(text).toContain("References lost to stale documents (first run): 0");
+  });
+});
+
 describe("parsers", () => {
   it("reads the precise and scip lines of init", () => {
     const text = [
@@ -128,6 +238,11 @@ describe("verdicts", () => {
     filesOfLang: 1,
     shapes: [] as [string, number][],
     examples: {},
+    scopes: Object.fromEntries(SCOPES.map((sc) => [sc, { inRepo: 0, mapped: 0 }])) as Record<
+      Scope,
+      ScopeCount
+    >,
+    staleLostRefs: 0,
   });
   const run = (coverage: ReturnType<typeof cov> | null, stale = 0): RunResult => ({
     run: 1,
