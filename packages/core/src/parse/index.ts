@@ -425,14 +425,39 @@ class Extractor {
       case "VariableDeclaration":
         this.variableDecl(decl, exported);
         return;
-      case "TSDeclareFunction":
       case "TSModuleDeclaration":
+        this.moduleInterfaces(decl);
+        return;
+      case "TSDeclareFunction":
       case "TSNamespaceExportDeclaration":
       case "TSExportAssignment":
         return;
       default:
         if (isDefault) this.defaultExpression(decl);
         else this.fileRoots.push(decl);
+    }
+  }
+
+  /** Interfaces inside `declare global { }`, `declare module "x" { }` and namespaces become symbols like top-level ones. */
+  private moduleInterfaces(decl: Node): void {
+    const body = decl.body;
+    if (!isNode(body)) return;
+    if (body.type === "TSModuleDeclaration") {
+      this.moduleInterfaces(body);
+      return;
+    }
+    if (body.type !== "TSModuleBlock") return;
+    for (const stmt of nodeArray(body.body)) {
+      let inner: Node = stmt;
+      let exported = false;
+      if (stmt.type === "ExportNamedDeclaration" && isNode(stmt.declaration)) {
+        inner = stmt.declaration;
+        exported = true;
+      }
+      if (inner.type === "TSInterfaceDeclaration") {
+        const name = idName(inner);
+        if (name !== null) this.interfaceDraft(name, inner, exported);
+      } else if (inner.type === "TSModuleDeclaration") this.moduleInterfaces(inner);
     }
   }
 

@@ -578,6 +578,8 @@ describe("precise mode on the shapes files of java, c# and typescript", () => {
         `calls ${f}#Page -> ${shapes}#Widget.constructor`,
         `calls ${f}#Page -> ${shapes}#load`,
         `references_type ${f}#Panel -> ${shapes}#Widget`,
+        // `IntrinsicElements` is declared inside `declare global { namespace JSX { } }`: it is a symbol now.
+        `references_type ${f}#Panel -> ${f}#IntrinsicElements`,
         // `Promise<Widget>` in a `.tsx` file has a type target: `references_type`, not `renders`.
         `references_type ${f}#Page -> ${shapes}#Widget`,
         `renders ${f}#Page -> ${f}#Panel`,

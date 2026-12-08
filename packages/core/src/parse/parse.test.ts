@@ -569,6 +569,35 @@ describe("language by extension", () => {
   });
 });
 
+describe("interfaces in ambient module blocks", () => {
+  test("declare global, declare module and duplicate names", () => {
+    const p = parseSource(
+      "repo",
+      "types.ts",
+      `export {};
+declare global {
+  interface Window { a: string }
+  interface Other { b: number }
+}
+declare module "x" {
+  interface Window { c: string }
+  export interface Cfg { d: number }
+}
+interface Window { e: string }
+`,
+    );
+    expect(p.errors).toEqual([]);
+    const rows = p.symbols.map((s) => [s.id, s.kind]);
+    expect(rows).toEqual([
+      ["sym:repo:types.ts#Window", "interface"],
+      ["sym:repo:types.ts#Other", "interface"],
+      ["sym:repo:types.ts#Window~2", "interface"],
+      ["sym:repo:types.ts#Cfg", "interface"],
+      ["sym:repo:types.ts#Window~3", "interface"],
+    ]);
+  });
+});
+
 describe("performance", () => {
   test("parsing all of fixtures/pnpm-turbo takes < 200 ms", () => {
     const files: string[] = [];
