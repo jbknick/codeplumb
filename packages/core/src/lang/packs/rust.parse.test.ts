@@ -63,6 +63,8 @@ fn main() { fn nested() {} nested(); }
       "?.describe",
       "free",
       "later",
+      "inline.inner",
+      "tests.check",
       "main",
     ]);
   });
@@ -80,11 +82,44 @@ fn main() { fn nested() {} nested(); }
     expect(m.get("later")?.kind).toBe("function");
   });
 
-  it("does not read modules written in place, items in a block, constants or macros as symbols", () => {
+  it("does not read modules themselves, items in a block, constants or macros as symbols", () => {
     const names = [...byName(src).keys()];
     for (const n of ["inline", "inner", "tests", "check", "nested", "LIMIT", "shout"]) {
       expect(names).not.toContain(n);
     }
+  });
+
+  it("reads the declarations of a module written in place, named after the module", () => {
+    const m = byName(`pub fn top() {}
+#[cfg(test)]
+mod tests {
+    pub struct Fixture { x: i32 }
+    impl Fixture { pub fn new() -> Self { Fixture { x: 1 } } }
+    trait Probe { fn run(&self); }
+    fn word() {}
+}
+`);
+    expect([...m.keys()]).toEqual([
+      "top",
+      "tests.Fixture",
+      "tests.Fixture.new",
+      "tests.Probe",
+      "tests.Probe.run",
+      "tests.word",
+    ]);
+    expect(m.get("tests.word")?.kind).toBe("function");
+    expect(m.get("tests.Fixture")?.kind).toBe("class");
+    expect(m.get("tests.Fixture.new")?.kind).toBe("method");
+    expect(m.get("tests.Fixture.new")?.exported).toBe(true);
+    expect(m.get("tests.word")?.exported).toBe(false);
+  });
+
+  it("names the declarations of a module in a module after both", () => {
+    const m = byName(
+      "mod a { pub mod b { pub fn deep() {} struct S; impl S { fn m(&self) {} } } fn up() {} }\n",
+    );
+    expect([...m.keys()].sort()).toEqual(["a.b.S", "a.b.S.m", "a.b.deep", "a.up"]);
+    expect(m.get("a.b.deep")?.exported).toBe(true);
   });
 
   it("is exported by `pub`, also with a restriction, and a trait's methods are the trait's", () => {

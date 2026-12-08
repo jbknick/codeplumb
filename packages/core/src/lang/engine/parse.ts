@@ -106,109 +106,114 @@ function typeKind(pack: LanguagePack, spec: SyntaxNode): SymbolKind {
 function draftsOf(pack: LanguagePack, root: SyntaxNode): Draft[] {
   const n = pack.nodes;
   const out: Draft[] = [];
-  walkDeclarations(pack, root, ({ node: d, owner, container, body: hanging, anonymous }) => {
-    // A hanging body is no symbol itself; its methods are, named after it.
-    if (hanging) return;
-    const kind = d.kind();
-    const fn = owner === null ? n.function.find((r) => r.kind === kind) : undefined;
-    const method = n.method.find((r) => r.kind === kind);
-    const bodied = bodiedRule(pack, kind);
-    if (fn || method) {
-      const rule = (fn ?? method) as DeclarationRule;
-      const name = d.field(rule.name)?.text();
-      if (!name) return;
-      const body = rule.body ? d.field(rule.body) : null;
-      if (fn) {
+  walkDeclarations(
+    pack,
+    root,
+    ({ node: d, owner, container, body: hanging, anonymous, module }) => {
+      // A hanging body is no symbol itself; its methods are, named after it.
+      if (hanging) return;
+      const kind = d.kind();
+      const fn = owner === null || module ? n.function.find((r) => r.kind === kind) : undefined;
+      const method = n.method.find((r) => r.kind === kind);
+      const bodied = bodiedRule(pack, kind);
+      if (fn || method) {
+        const rule = (fn ?? method) as DeclarationRule;
+        const name = d.field(rule.name)?.text();
+        if (!name) return;
+        const body = rule.body ? d.field(rule.body) : null;
+        if (fn) {
+          out.push({
+            name: owner === null ? name : `${owner}.${name}`,
+            kind: "function",
+            exported: isExportedName(pack, name, d, container),
+            node: d,
+            signature: signatureOf(pack, rule, d),
+            body,
+          });
+          return;
+        }
+        let qualified: string;
+        if (rule.receiver) {
+          const r = n.receiver;
+          if (owner !== null || !r) return;
+          const recv = d
+            .field(rule.receiver)
+            ?.namedChildren()
+            .find((c) => c.kind() === r.parameter);
+          qualified = `${baseTypeName(r.baseType, recv?.field(r.type) ?? null)}.${name}`;
+        } else if (owner !== null) qualified = `${owner}.${name}`;
+        else return;
         out.push({
-          name,
-          kind: "function",
+          name: qualified,
+          kind: "method",
           exported: isExportedName(pack, name, d, container),
           node: d,
           signature: signatureOf(pack, rule, d),
           body,
-        });
-        return;
-      }
-      let qualified: string;
-      if (rule.receiver) {
-        const r = n.receiver;
-        if (owner !== null || !r) return;
-        const recv = d
-          .field(rule.receiver)
-          ?.namedChildren()
-          .find((c) => c.kind() === r.parameter);
-        qualified = `${baseTypeName(r.baseType, recv?.field(r.type) ?? null)}.${name}`;
-      } else if (owner !== null) qualified = `${owner}.${name}`;
-      else return;
-      out.push({
-        name: qualified,
-        kind: "method",
-        exported: isExportedName(pack, name, d, container),
-        node: d,
-        signature: signatureOf(pack, rule, d),
-        body,
-        anonymous,
-      });
-    } else if (bodied) {
-      const name = bodiedName(bodied, d, owner);
-      if (name)
-        out.push({
-          name,
-          kind: bodied.as,
-          exported: isExportedName(pack, d.field(bodied.name)?.text() ?? "", d, container),
-          node: d,
-          signature: "",
-          body: null,
           anonymous,
         });
-    } else if (owner === null && n.types.declarations.includes(kind)) {
-      for (const s of specsOf(d, n.types.specs, n.types.groups)) {
-        const name = s.field(n.types.name)?.text();
+      } else if (bodied) {
+        const name = bodiedName(bodied, d, owner);
         if (name)
           out.push({
             name,
-            kind: typeKind(pack, s),
-            exported: isExportedName(pack, name),
-            node: s,
+            kind: bodied.as,
+            exported: isExportedName(pack, d.field(bodied.name)?.text() ?? "", d, container),
+            node: d,
             signature: "",
             body: null,
+            anonymous,
           });
-        // Methods of an interface are symbols too (`#<Iface>.<Method>`), so a call through the interface has a target.
-        const im = n.types.interfaceMethods;
-        const iface = s.field(n.types.type);
-        if (im && name && !n.types.aliases.includes(s.kind()) && iface?.kind() === im.container) {
-          for (const m of iface.namedChildren()) {
-            const mn = im.members.includes(m.kind()) ? m.field(im.rule.name)?.text() : undefined;
-            if (!mn) continue;
+      } else if (owner === null && n.types.declarations.includes(kind)) {
+        for (const s of specsOf(d, n.types.specs, n.types.groups)) {
+          const name = s.field(n.types.name)?.text();
+          if (name)
             out.push({
-              name: `${name}.${mn}`,
-              kind: "method",
-              exported: isExportedName(pack, mn),
-              node: m,
-              signature: signatureOf(pack, im.rule, m),
+              name,
+              kind: typeKind(pack, s),
+              exported: isExportedName(pack, name),
+              node: s,
+              signature: "",
+              body: null,
+            });
+          // Methods of an interface are symbols too (`#<Iface>.<Method>`), so a call through the interface has a target.
+          const im = n.types.interfaceMethods;
+          const iface = s.field(n.types.type);
+          if (im && name && !n.types.aliases.includes(s.kind()) && iface?.kind() === im.container) {
+            for (const m of iface.namedChildren()) {
+              const mn = im.members.includes(m.kind()) ? m.field(im.rule.name)?.text() : undefined;
+              if (!mn) continue;
+              out.push({
+                name: `${name}.${mn}`,
+                kind: "method",
+                exported: isExportedName(pack, mn),
+                node: m,
+                signature: signatureOf(pack, im.rule, m),
+                body: null,
+              });
+            }
+          }
+        }
+      } else if (owner === null && n.values.declarations.includes(kind)) {
+        for (const s of specsOf(d, n.values.specs, n.values.groups)) {
+          // `const a, b = 1, 2`: the name field repeats and the commas are not names.
+          for (const id of s.fieldChildren(n.values.name)) {
+            if (!n.values.nameKinds.includes(id.kind())) continue;
+            const name = id.text();
+            out.push({
+              name,
+              kind: "const",
+              exported: isExportedName(pack, name),
+              node: s,
+              signature: "",
               body: null,
             });
           }
         }
       }
-    } else if (owner === null && n.values.declarations.includes(kind)) {
-      for (const s of specsOf(d, n.values.specs, n.values.groups)) {
-        // `const a, b = 1, 2`: the name field repeats and the commas are not names.
-        for (const id of s.fieldChildren(n.values.name)) {
-          if (!n.values.nameKinds.includes(id.kind())) continue;
-          const name = id.text();
-          out.push({
-            name,
-            kind: "const",
-            exported: isExportedName(pack, name),
-            node: s,
-            signature: "",
-            body: null,
-          });
-        }
-      }
-    }
-  });
+    },
+    { modules: true },
+  );
   return out;
 }
 

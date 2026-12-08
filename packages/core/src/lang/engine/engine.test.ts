@@ -285,6 +285,7 @@ const PackSchema = z.strictObject({
           nested: z.literal(true).optional(),
         })
         .optional(),
+      modules: z.strictObject({ kind: field, name: field, body: field }).optional(),
     }),
     values: z.strictObject({ ...specGroup, name: field, nameKinds: strings }),
     import: z.strictObject({

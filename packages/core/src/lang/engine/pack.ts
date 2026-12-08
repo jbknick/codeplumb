@@ -617,6 +617,12 @@ export interface LanguagePack {
         generics: string;
         nested?: true;
       };
+      /**
+       * A module written in place (`mod a { ... }`): its kind and the fields of its name and its body. The declarations in
+       * the body are symbols like those at the top of the file, named `<module>.<name>` (`tests.word`, `tests.Fixture.new`),
+       * one `<module>.` per level of nesting. Only the symbols of a file read them; the resolver does not.
+       */
+      modules?: { kind: string; name: string; body: string };
     };
     /** Constants and variables: every name is a `const` symbol. */
     values: {

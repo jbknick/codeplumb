@@ -449,9 +449,8 @@ describe("precise mode on the precise_shapes file of go, rust and python", () =>
         `calls ${f}#main -> ${f}#outer`,
         `calls ${f}#main -> ${f}#widgets`,
         `calls ${f}#outer -> ${f}#double`,
-        // wrong today: b6 the call of `build()` in `mod tests { fn builds }` is attributed to the file, not to
-        // `builds`; the function in the inline module has no node of its own.
-        `calls file ${f} -> ${f}#build`,
+        // The call of `build()` in `mod tests { fn builds }` is attributed to `tests.builds`, which has a node.
+        `calls ${f}#tests.builds -> ${f}#build`,
         `references_type ${f}#Widget.new -> ${f}#Widget`,
         `references_type ${f}#build -> ${f}#Color`,
         `references_type ${f}#build -> ${f}#Widget`,

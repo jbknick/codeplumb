@@ -59,8 +59,9 @@ export const rustPack = {
         { kind: "enum_item", as: "enum", name: "name", body: "body" },
         { kind: "trait_item", as: "interface", name: "name", body: "body" },
       ],
-      // A module written in place (`mod a { ... }`) is not walked: its names are not those of the file.
       bodies: [],
+      // A module written in place (`mod a { ... }`): its declarations are symbols named `a.<name>`.
+      modules: { kind: "mod_item", name: "name", body: "body" },
       // `impl T { ... }` and `impl I for T { ... }`: the methods are methods of `T`, wherever the block is. A block whose
       // type is one of its own type parameters (`impl<T: A> B for T`) names no type.
       impls: {
