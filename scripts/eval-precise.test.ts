@@ -32,6 +32,7 @@ import {
   setupVariants,
   withAuditSection,
 } from "./eval-precise.js";
+import { emptyBucketCounts } from "./eval-precise-score.js";
 
 const tsxLoader = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -645,5 +646,31 @@ describe("scipFilesOf", () => {
     } finally {
       rmSync(data, { recursive: true, force: true });
     }
+  });
+});
+
+describe("error bucket report section", () => {
+  const env = { machine: "m", node: "n", tools: {}, date: "d" };
+  it("prints one table per language from the first run's buckets", () => {
+    const c = emptyBucketCounts();
+    c["wrong-node"].fp = 2;
+    const run: RunResult = {
+      run: 1,
+      initWallMs: 1,
+      initRssBytes: 1,
+      loadAvg: [0, 0, 0],
+      precise: [],
+      scip: null,
+      indexerStatus: "ok",
+      indexerMs: 1,
+      warnings: [],
+      coverage: null,
+      errorBuckets: c,
+    };
+    const text = formatReport([{ name: "r", lang: "go", sha: "x", runs: [run] }], env, 1, "", "tuning");
+    expect(text).toContain("## Error buckets");
+    expect(text).toContain("### go");
+    expect(text).toContain("| wrong-node | 2 | 0 | 100.0% |");
+    expect(formatReport([], env, 1)).not.toContain("## Error buckets");
   });
 });

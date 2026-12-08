@@ -4,6 +4,7 @@
 // `--drop-dangling-symlinks` deletes the dangling symlinks of the copy before `init` (scip-typescript 0.6.2 crashes on one
 // with `--infer-tsconfig`); such a repo is reported under the name `<name> (dangling symlinks removed)`.
 // `--audit <n> [--seed <int>]` also writes `<report>.audit.md` (needs `--report`): per repo, n truth edges and n graph edges
+// (plus n false positives and n false negatives, each with its error bucket)
 // drawn with a seeded generator, to be checked by hand; `--audit-result <file>` reads the checked file back and adds the
 // error counts and 95% Wilson intervals to the report (with `--combine`, or alone).
 // pnpm eval:precise --combine <results.json>... [--report <file>]   (one report from the `--json` files of several runs)
@@ -67,10 +68,14 @@ import { InputError, type Repo, readRepos, repoRoot, targetDir } from "./eval-li
 import { atLeast, type Dump, type Frac, frac, pct, show } from "./eval-packs-score.js";
 import {
   type AuditSample,
+  addBucketCounts,
+  type BucketCounts,
   buildAuditSample,
   type EdgeScore,
+  emptyBucketCounts,
   formatAudit,
   formatAuditResult,
+  formatBucketTables,
   mergedDocuments,
   parseAuditResult,
   scoreEdges,
@@ -384,6 +389,8 @@ export interface RunResult {
   edges?: EdgeScores | null;
   /** The audit sample of the repo, drawn on the first run when `--audit` is given. */
   audit?: AuditSample;
+  /** Why the edges of the first run are wrong: false positives and false negatives per bucket. */
+  errorBuckets?: BucketCounts;
 }
 /** The four scores of the new bar, each a fraction. */
 export interface EdgeScores {
@@ -744,16 +751,22 @@ async function runOnce(
       },
     };
     const coverage = await scoreCoverage(graph, documentsOf(scipFiles), lang, sources);
-    const sample = audit !== undefined && run === 1;
+    const first = run === 1;
+    const sample = audit !== undefined && first;
     const score = await scoreEdges(
       graph,
       documentsOf(scipFiles),
       lang,
       (path) => sources.read(path)?.text,
-      sample,
+      first,
+      (doc) => {
+        const src = sources.read(doc.path);
+        return src !== undefined && isStaleDocument(doc, src, sources.indexMtimeMs);
+      },
     );
     const result = {
       ...base,
+      ...(score.errors ? { errorBuckets: score.errors.counts } : {}),
       indexFiles: scipFiles.length,
       coverage,
       edges: edgeScoresOf(score, coverage, base.scip?.stale ?? 0),
@@ -768,6 +781,7 @@ async function runOnce(
           audit.n,
           audit.seed,
           (path) => sources.read(path)?.text,
+          score.errors,
         ),
       };
     return result;
@@ -1031,6 +1045,22 @@ export function formatReport(
       out.push("", `References lost to stale documents (first run): ${first.coverage.staleLostRefs}`);
     }
     out.push("");
+  }
+  const buckets = new Map<string, BucketCounts>();
+  for (const r of results) {
+    const b = r.runs.find((x) => x.errorBuckets)?.errorBuckets;
+    if (b) buckets.set(r.lang, addBucketCounts(buckets.get(r.lang) ?? emptyBucketCounts(), b));
+  }
+  if (buckets.size > 0) {
+    out.push(
+      "## Error buckets",
+      "",
+      "Why edges are wrong, first run of each repo, summed per language: each false positive (a graph edge the index does not support) and false negative (a truth edge the graph lacks) has one bucket, the first that applies: `stale-or-unindexed`, `missing-node` (false negatives only), `wrong-node`, `edge-kind`, `other`.",
+      "",
+      ...formatBucketTables(
+        INDEXER_LANGS.filter((l) => buckets.has(l)).map((l) => [l, buckets.get(l) as BucketCounts]),
+      ),
+    );
   }
   if (auditResult) out.push(auditResult);
   return `${out.join("\n").trimEnd()}\n`;
