@@ -162,6 +162,11 @@ export function matchesAny(patterns: readonly string[], p: string, nocase = fals
   return false;
 }
 
+/** The built-in settings, with no file of this machine applied. */
+export function defaultConfig(): CodePlumbConfig {
+  return CodePlumbConfigSchema.parse(defaults());
+}
+
 function defaults(): CodePlumbConfig {
   return {
     precommit: { mode: "off", budgetMs: 20000, maxFunctions: 50 },
