@@ -10,7 +10,9 @@ import { fileId } from "../ids.js";
 import { indexRepo } from "../indexer.js";
 import { reattachOverlay } from "../overlay/reattach.js";
 import { type CodePlumbPaths, pathsForRepo } from "../paths/index.js";
-import { loadRecipe } from "../recipe/load.js";
+import { recordWrapperAnchors, syncDriftWork } from "../recipe/drift.js";
+import { loadRecipe, RECIPE_PATH } from "../recipe/load.js";
+import { RECIPE_LOCK_PATH } from "../recipe/lock.js";
 import { isQueryFile } from "../recipe/query-files.js";
 import { refreshDescriptionFts } from "../search/descfts.js";
 import { openStore, type Store } from "../store/index.js";
@@ -231,6 +233,13 @@ async function healRepo(
       return done(0, false);
     }
 
+    // Wrapper anchors are taken while the old symbols still exist, so a rename in this diff can be resolved afterwards.
+    try {
+      recordWrapperAnchors(store, loadRecipe(root, { layer: "main" }, { requireApproval: false }).recipe);
+    } catch {
+      // drift is advisory
+    }
+
     const reachable = oldSha !== undefined && git(root, ["cat-file", "-e", `${oldSha}^{commit}`]).ok;
     const config = loadConfig(paths);
     const diff = reachable ? diffNameStatus(root, oldSha as string, newSha) : undefined;
@@ -281,6 +290,16 @@ async function healRepo(
         dropRedundantWorking(store, paths.repo);
       }
       store.setHeadSha(paths.repo, newSha);
+    }
+    // Recipe drift (spec section 11): recompute it from the fresh sites and rule counts and keep the `update`, `review`
+    // and `draft` items of `recipe_work` in step. Deterministic; no model is called, and a failure never fails a heal.
+    const recipeEdited = diff?.some(([, p]) => p === RECIPE_PATH || p === RECIPE_LOCK_PATH) ?? false;
+    if (changed > 0 || recipeEdited || full) {
+      try {
+        syncDriftWork(store, paths, "main", { baseline: oldSha === undefined });
+      } catch {
+        // drift is advisory
+      }
     }
     // Derived edges follow the main layer; exact and near only (vector edges are rebuilt by `codeplumb embed`).
     if (changed > 0) await rebuildSimilarEdges(store, { tiers: ["exact", "near"], repo: paths.repo });

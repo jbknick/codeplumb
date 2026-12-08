@@ -21,6 +21,7 @@ export type FixtureName =
   | "rust-basic"
   | "clojure-basic"
   | "overlay-groups"
+  | "recipe-drift"
   | "deep-radius"
   | "go-recipes/nethttp"
   | "go-recipes/chi"

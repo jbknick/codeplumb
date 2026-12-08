@@ -93,12 +93,10 @@ function unparen(n: SgNode): SgNode {
 
 const MAX_TEXT_BYTES = 1 << 20;
 
-/** Tracked and untracked-but-not-ignored files of the repo that match the globs, with their text, in path order. */
-export function listTextFiles(root: string, globs: readonly string[]): { path: string; text: string }[] {
-  if (globs.length === 0) return [];
-  let listed: string[];
+/** Tracked and untracked-but-not-ignored repo paths (`git ls-files`); `[]` when git cannot say. */
+export function listRepoPaths(root: string): string[] {
   try {
-    listed = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+    const listed = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
       cwd: root,
       encoding: "utf8",
       maxBuffer: 1 << 28,
@@ -106,9 +104,23 @@ export function listTextFiles(root: string, globs: readonly string[]): { path: s
     })
       .split("\0")
       .filter(Boolean);
+    return [...new Set(listed)].sort(cmp);
   } catch {
     return [];
   }
+}
+
+/** Whether any listed repo path matches the globs; reads no file. */
+export function anyPathMatches(paths: readonly string[], globs: readonly string[]): boolean {
+  if (globs.length === 0) return false;
+  const isMatch = picomatch([...globs], { dot: true });
+  return paths.some((p) => isMatch(p));
+}
+
+/** Tracked and untracked-but-not-ignored files of the repo that match the globs, with their text, in path order. */
+export function listTextFiles(root: string, globs: readonly string[]): { path: string; text: string }[] {
+  if (globs.length === 0) return [];
+  const listed = listRepoPaths(root);
   let realRoot: string;
   try {
     realRoot = realpathSync(root);
@@ -116,7 +128,7 @@ export function listTextFiles(root: string, globs: readonly string[]): { path: s
     return [];
   }
   const out: { path: string; text: string }[] = [];
-  for (const p of [...new Set(listed)].sort(cmp)) {
+  for (const p of listed) {
     if (out.length >= MAX_TEXT_FILES) break;
     if (!picomatch.isMatch(p, [...globs], { dot: true })) continue;
     try {

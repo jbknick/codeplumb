@@ -4,8 +4,9 @@ import type { CodePlumbPaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
 import type { AdapterNodeRecord, EdgeRecord, WorkspaceRecord } from "../types.js";
 import { dismissedMetaKey, gapsMetaKey, readRecipeList } from "./draft.js";
+import { recipeDrift, staleRuleIds } from "./drift.js";
 import { loadRecipe } from "./load.js";
-import { loadRecipeLock, type RecipeLock, ruleStates } from "./lock.js";
+import { loadRecipeLock, RECIPE_ENGINE_VERSION, type RecipeLock, ruleStates } from "./lock.js";
 import { coveredSites, type RecipeSite } from "./probes.js";
 
 /**
@@ -103,10 +104,14 @@ function uncoveredSites(store: Store): { sites: SiteInfo[]; all: SiteInfo[] } {
 }
 
 /** Groups the uncovered main-layer sites by shape key; a group below the minimum, or a dismissed key, is no candidate. */
-export function detectCandidates(store: Store, lock: RecipeLock | null): RecipeCandidate[] {
+export function detectCandidates(
+  store: Store,
+  lock: RecipeLock | null,
+  scan: { sites: SiteInfo[]; all: SiteInfo[] } = uncoveredSites(store),
+): RecipeCandidate[] {
   const dismissed = new Set(lock?.dismissed ?? []);
   const groups = new Map<string, SiteInfo[]>();
-  for (const s of uncoveredSites(store).sites) {
+  for (const s of scan.sites) {
     const g = groups.get(s.shapeKey);
     if (g) g.push(s);
     else groups.set(s.shapeKey, [s]);
@@ -128,8 +133,11 @@ export function detectCandidates(store: Store, lock: RecipeLock | null): RecipeC
 }
 
 /** One explore candidate per workspace that has any probe site (covered or not). */
-export function detectExplore(store: Store): ExploreCandidate[] {
-  const { all } = uncoveredSites(store);
+export function detectExplore(
+  store: Store,
+  scan: { sites: SiteInfo[]; all: SiteInfo[] } = uncoveredSites(store),
+): ExploreCandidate[] {
+  const { all } = scan;
   const byWs = new Map<string, Record<string, number>>();
   for (const s of all) {
     const p = byWs.get(s.workspace) ?? {};
@@ -149,7 +157,8 @@ export function detectExplore(store: Store): ExploreCandidate[] {
 }
 
 export function detectRecipe(store: Store, lock: RecipeLock | null): RecipeDetection {
-  return { candidates: detectCandidates(store, lock), explore: detectExplore(store) };
+  const scan = uncoveredSites(store);
+  return { candidates: detectCandidates(store, lock, scan), explore: detectExplore(store, scan) };
 }
 
 /** `recipe_work.target` of a shape candidate, and of an explore item (the table's `task` has no `explore`; it is a `draft`). */
@@ -263,7 +272,8 @@ export function detectAndSync(
 }
 
 export interface RecipeStatus {
-  rules: { total: number; approved: number; unapproved: number };
+  /** `stale` rules are approved ones with a drift signal; they still apply, so they are counted in `approved` too. */
+  rules: { total: number; approved: number; stale: number; unapproved: number };
   work: { pending: number; claimed: number; failed: number; done: number };
   candidates: number;
   promoted_pending: number;
@@ -277,14 +287,19 @@ export function recipeStatus(paths: CodePlumbPaths): RecipeStatus {
   const lock = loadRecipeLock(paths.root, { layer: "working" }).lock;
   const states = recipe ? [...ruleStates(recipe, lock).values()] : [];
   const approved = states.filter((s) => s === "approved").length;
+  const approvedIds = new Set(
+    recipe ? [...ruleStates(recipe, lock)].filter(([, s]) => s === "approved").map(([id]) => id) : [],
+  );
+  const stale = new Set(lock && lock.engine !== RECIPE_ENGINE_VERSION ? approvedIds : []);
   const out: RecipeStatus = {
-    rules: { total: states.length, approved, unapproved: states.length - approved },
+    rules: { total: states.length, approved, stale: 0, unapproved: states.length - approved },
     work: { pending: 0, claimed: 0, failed: 0, done: 0 },
     candidates: 0,
     promoted_pending: 0,
     data_dir: paths.dataDir,
     indexed: existsSync(paths.dbPath),
   };
+  out.rules.stale = stale.size;
   if (!out.indexed) return out;
   const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
   try {
@@ -293,6 +308,8 @@ export function recipeStatus(paths: CodePlumbPaths): RecipeStatus {
       .all(store.repo()) as { status: keyof RecipeStatus["work"]; n: number }[];
     for (const r of rows) if (r.status in out.work) out.work[r.status] = r.n;
     out.candidates = detectCandidates(store, lock).length;
+    for (const id of staleRuleIds(recipeDrift(store, paths, "working")))
+      if (approvedIds.has(id)) stale.add(id);
     out.promoted_pending = (
       store.db
         .prepare(
@@ -303,6 +320,7 @@ export function recipeStatus(paths: CodePlumbPaths): RecipeStatus {
   } finally {
     store.close();
   }
+  out.rules.stale = stale.size;
   return out;
 }
 
@@ -310,7 +328,7 @@ export function recipeStatus(paths: CodePlumbPaths): RecipeStatus {
 export function recipeStatusText(s: RecipeStatus): string {
   const w = s.work;
   return `${[
-    `rules:            ${s.rules.total} (${s.rules.approved} approved, ${s.rules.unapproved} unapproved)`,
+    `rules:            ${s.rules.total} (${s.rules.approved} approved, ${s.rules.stale} stale, ${s.rules.unapproved} unapproved)`,
     `work:             ${w.pending} pending, ${w.claimed} claimed, ${w.failed} failed, ${w.done} done`,
     `candidates:       ${s.candidates}`,
     `promoted pending: ${s.promoted_pending}`,

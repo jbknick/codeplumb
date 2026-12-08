@@ -3,6 +3,8 @@ import {
   adoptRecipe,
   checkRecipeFile,
   DEFAULT_NODE_LIMIT,
+  type DriftBetween,
+  type DriftEntry,
   detectAndSync,
   detectionLines,
   GATE_FIX,
@@ -18,6 +20,8 @@ import {
   type RecipeNodes,
   readRecipeFile,
   recipeCheckOk,
+  recipeDrift,
+  recipeDriftBetween,
   recipeStatus,
   recipeStatusText,
   recipeWorkerText,
@@ -119,6 +123,28 @@ export function recipePromoteText(r: PromoteResult): string {
     lines.push(`not approved yet (run codeplumb recipe adopt): ${r.unlocked.join(", ")}`);
   if (r.wrote) lines.push("commit .codeplumb/recipe.json and .codeplumb/recipe.lock.json when ready");
   return `${lines.join("\n")}\n`;
+}
+
+/** Text of one drift entry: plain text only; repo-derived words are stripped of control characters. */
+export function driftLine(d: DriftEntry): string {
+  const clean = (t: string): string => [...t].filter((c) => c >= " " && c !== "\u007f").join("");
+  const who = d.rule_id === "" ? "(new candidate)" : d.rule_id === "*" ? "(recipe shell)" : d.rule_id;
+  const bits = [`${who} ${d.reason}`];
+  if (d.sites > 0) bits.push(`${d.sites} ${d.sites === 1 ? "site" : "sites"}`);
+  if (d.untrusted_ref) bits.push(`ref ${clean(d.untrusted_ref)}`);
+  if (d.fix) bits.push(`fix ${clean(d.fix)}`);
+  if (d.examples && d.examples.length > 0) bits.push(`e.g. ${d.examples.map(clean).join(", ")}`);
+  return `drift: ${bits.join(", ")}`;
+}
+
+/** The text form of `recipe drift`: one line per signal, or `no drift`. */
+export function recipeDriftText(d: DriftEntry[] | DriftBetween): string {
+  if (Array.isArray(d)) return d.length === 0 ? "no drift\n" : `${d.map(driftLine).join("\n")}\n`;
+  const lines = [
+    ...d.introduced.map((e) => `introduced ${driftLine(e)}`),
+    ...d.resolved.map((e) => `resolved ${driftLine(e)}`),
+  ];
+  return lines.length === 0 ? "no drift change\n" : `${lines.join("\n")}\n`;
 }
 
 export function registerRecipe(program: Command): void {
@@ -293,6 +319,45 @@ export function registerRecipe(program: Command): void {
               ? `${JSON.stringify(r, null, 2)}\n`
               : `${[...detectionLines(r), `${r.candidates.length} candidates, ${r.added} new work items`].join("\n")}\n`,
           );
+        } finally {
+          store.close();
+        }
+        process.exitCode = EXIT_OK;
+      } catch (err) {
+        process.exitCode = fail(err);
+      }
+    });
+  recipe
+    .command("drift")
+    .description(
+      "List the signals that the approved recipe no longer fits the tree (rule changed, engine changed, failed examples, match drop, uncovered sites, dangling reference, unreadable growth); indexes nothing, no model call",
+    )
+    .option("--base <ref>", "compare the recipe and lock of this ref with --head")
+    .option("--head <ref>", "the other side of the comparison (needs --base)")
+    .option(
+      "--json",
+      "print the drift entries as JSON ({ base, head, introduced, resolved } with --base and --head)",
+    )
+    .action((opts: { base?: string; head?: string; json?: boolean }) => {
+      try {
+        if ((opts.base === undefined) !== (opts.head === undefined)) {
+          process.stderr.write("codeplumb: --base and --head go together\n");
+          process.exitCode = EXIT_ERROR;
+          return;
+        }
+        const paths = resolvePaths(process.cwd());
+        if (!existsSync(paths.dbPath)) {
+          process.stderr.write("codeplumb: no index for this repository; run `codeplumb init` first\n");
+          process.exitCode = EXIT_ERROR;
+          return;
+        }
+        const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+        try {
+          const r =
+            opts.base !== undefined && opts.head !== undefined
+              ? recipeDriftBetween(store, paths, opts.base, opts.head)
+              : recipeDrift(store, paths, "working");
+          writeStdout(opts.json ? `${JSON.stringify(r, null, 2)}\n` : recipeDriftText(r));
         } finally {
           store.close();
         }

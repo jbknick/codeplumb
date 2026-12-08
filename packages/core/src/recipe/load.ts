@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadRecipeLock, ruleStates } from "./lock.js";
+import { loadRecipeLock, RECIPE_ENGINE_VERSION, ruleStates } from "./lock.js";
 import { MAX_TEXT_RULES, type Recipe, RecipeShellSchema, ruleSchemaFor, zodMessage } from "./schema.js";
 
 export const RECIPE_PATH = ".codeplumb/recipe.json";
@@ -18,6 +18,11 @@ export interface LoadedRecipe {
   skipped?: string[];
   /** Ids of the rules in the file that the lock does not approve; they are left out of `recipe`. */
   unapproved: string[];
+  /**
+   * Ids of the approved rules the lock marks `stale` on its own: the lock was written by another engine version
+   * (`engine_changed`). They still apply. The other drift signals need the index (`recipeDrift`).
+   */
+  stale?: string[];
   /** True when the recipe has no lock file at all, so its rules apply for one release (spec section 5). */
   unlocked?: boolean;
 }
@@ -73,11 +78,15 @@ function applyApproval(
   if (lockResult.lock === null && lockResult.errors.length === 0) return { ...loaded, unlocked: true };
   const states = ruleStates(recipe, lockResult.lock);
   const unapproved = recipe.rules.filter((r) => states.get(r.id) !== "approved").map((r) => r.id);
+  const kept = recipe.rules.filter((r) => states.get(r.id) === "approved");
   return {
     ...loaded,
-    recipe: { ...recipe, rules: recipe.rules.filter((r) => states.get(r.id) === "approved") },
+    recipe: { ...recipe, rules: kept },
     errors: [...loaded.errors, ...lockResult.errors],
     unapproved,
+    ...(lockResult.lock && lockResult.lock.engine !== RECIPE_ENGINE_VERSION
+      ? { stale: kept.map((r) => r.id) }
+      : {}),
   };
 }
 
