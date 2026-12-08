@@ -1,0 +1,133 @@
+{
+  "v": 1,
+  "fix": {
+    "kind": "pr",
+    "pr": 142,
+    "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "date": "2026-11-20T10:30:00Z",
+    "untrusted_title": "Fix off-by-one in range parsing"
+  },
+  "targets": [
+    {
+      "id": "fn:src/range.ts:parseRange",
+      "name": "parseRange",
+      "path": "src/range.ts",
+      "line": 18
+    }
+  ],
+  "targets_total": 1,
+  "target_files": [],
+  "blame": {
+    "mode": "changed",
+    "fixed_lines": 6,
+    "blamed_lines": 5
+  },
+  "likely": [
+    {
+      "key": "pr:97",
+      "pr": 97,
+      "sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "untrusted_title": "Add range parsing helper",
+      "merged_at": "2026-10-02T09:14:02Z",
+      "age_days": 49,
+      "blame": {
+        "lines": 4,
+        "share": 0.8,
+        "adjacent_lines": 0
+      },
+      "match": "changed",
+      "hop": 0,
+      "via": [
+        {
+          "name": "parseRange",
+          "path": "src/range.ts"
+        }
+      ]
+    },
+    {
+      "key": "pr:110",
+      "pr": 110,
+      "sha": "dddddddddddddddddddddddddddddddddddddddd",
+      "untrusted_title": "Refactor tokenizer",
+      "merged_at": "2026-10-20T16:00:00Z",
+      "age_days": 31,
+      "blame": {
+        "lines": 1,
+        "share": 0.2,
+        "adjacent_lines": 0
+      },
+      "match": "direct",
+      "hop": 1,
+      "via": [
+        {
+          "name": "tokenize",
+          "path": "src/tokenize.ts"
+        }
+      ]
+    }
+  ],
+  "possible": [
+    {
+      "key": "pr:120",
+      "pr": 120,
+      "sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "untrusted_title": "Update lint config",
+      "merged_at": "2026-11-01T08:00:00Z",
+      "age_days": 19,
+      "blame": null,
+      "match": "potential",
+      "hop": 2,
+      "via": [
+        {
+          "name": "formatRange",
+          "path": "src/format.ts"
+        }
+      ]
+    },
+    {
+      "key": "sha:ffffffffffffffffffffffffffffffffffffffff",
+      "pr": null,
+      "sha": "ffffffffffffffffffffffffffffffffffffffff",
+      "untrusted_title": "Bump build tooling",
+      "merged_at": "2026-11-05T12:45:10Z",
+      "age_days": 15,
+      "blame": null,
+      "match": "potential",
+      "hop": 3,
+      "via": []
+    },
+    {
+      "key": "pr:131",
+      "pr": 131,
+      "sha": "1111111111111111111111111111111111111111",
+      "untrusted_title": "Rename helper module",
+      "merged_at": "2026-11-10T07:20:00Z",
+      "age_days": 10,
+      "blame": null,
+      "match": "direct",
+      "hop": 1,
+      "via": [
+        {
+          "name": "tokenize",
+          "path": "src/tokenize.ts"
+        }
+      ]
+    }
+  ],
+  "candidates_total": 5,
+  "truncated": false,
+  "no_likely_reason": null,
+  "context": {
+    "direct": 3,
+    "potential": 7
+  },
+  "limits": {
+    "history_skipped": 0
+  },
+  "computed": {
+    "cli_version": "0.9.0",
+    "graph": "precise",
+    "order": "blame-history-v1"
+  }
+}
