@@ -22,8 +22,11 @@ export const HELPER_NAMES = [
 export type HelperName = (typeof HELPER_NAMES)[number];
 
 /** File-system routing conventions `fs-routes` knows. */
-export const FS_CONVENTIONS = ["tanstack-router"] as const;
+export const FS_CONVENTIONS = ["tanstack-router", "next-app-router"] as const;
 export type FsConvention = (typeof FS_CONVENTIONS)[number];
+/** `fileRoute` runs the TanStack Router mapping only; `fileEndpoint` runs the Next app-router mapping only. */
+export const FILE_ROUTE_CONVENTIONS = ["tanstack-router"] as const;
+export const FILE_ENDPOINT_CONVENTIONS = ["next-app-router"] as const;
 
 /**
  * Limits on what a recipe may ask the indexer to do (a recipe is untrusted input, spec section 5). The regular
@@ -176,10 +179,20 @@ export const EmitSchema = z.discriminatedUnion("kind", [
   /** A route whose id and URL come from the file's place in the routes folder, named by `convention`. */
   z.strictObject({
     kind: z.literal("fileRoute"),
-    convention: z.enum(FS_CONVENTIONS),
+    convention: z.enum(FILE_ROUTE_CONVENTIONS),
     id: capture.optional(),
     options: capture.optional(),
     root: z.boolean().optional(),
+    data: emitData,
+  }),
+  /**
+   * An endpoint whose URL comes from the file's place in the routes folder, named by `convention`. `method` is the
+   * capture of the exported handler's name; the handler is that export.
+   */
+  z.strictObject({
+    kind: z.literal("fileEndpoint"),
+    convention: z.enum(FILE_ENDPOINT_CONVENTIONS),
+    method: capture,
     data: emitData,
   }),
   /**

@@ -6,14 +6,22 @@ import {
   type AdapterOutput,
   enclosingSymbol,
   hasDependency,
+  IdAllocator,
   spanOf,
   stringValue,
   symbolForName,
 } from "../adapters/framework.js";
-import { fileIdOfSymId, routeId as makeRouteId, nameOfSymId, symKey, workspaceNameOfId } from "../ids.js";
+import {
+  endpointId,
+  fileIdOfSymId,
+  routeId as makeRouteId,
+  nameOfSymId,
+  symKey,
+  workspaceNameOfId,
+} from "../ids.js";
 import { isNode, type Node, nodeArray } from "../parse/ast.js";
 import type { ParsedFile } from "../parse/index.js";
-import type { WorkspaceRecord } from "../types.js";
+import type { EdgeRecord, WorkspaceRecord } from "../types.js";
 import { callReturnKey, type ModelLike } from "./helpers/call-return.js";
 import {
   makeReader,
@@ -23,7 +31,13 @@ import {
   pathOf,
   pathsOf,
 } from "./helpers/const-strings.js";
-import { composeFileRoutes, ROUTE_ROOT_ID, type RouteFact, readOptions } from "./helpers/fs-routes.js";
+import {
+  composeFileRoutes,
+  mapNextAppRoute,
+  ROUTE_ROOT_ID,
+  type RouteFact,
+  readOptions,
+} from "./helpers/fs-routes.js";
 import {
   type AppDecl,
   composeMountGraph,
@@ -484,6 +498,9 @@ export function applyRecipe(args: {
   const routeFacts: RouteFact[] = [];
   const genericRoutes: { fact: RouteFact; routeId: string }[] = [];
   const scopes = new Map<string, ScopeParam>();
+  const fileEndpointNodes: AdapterNode[] = [];
+  const fileEndpointEdges: EdgeRecord[] = [];
+  const fileEndpointIds = new Map<string, IdAllocator>();
 
   const declareScope = (file: AdapterFileContext, key: string, sp?: ScopeParam): void => {
     if (!apps.has(key)) apps.set(key, { key, base: [], file, scope: true });
@@ -620,6 +637,54 @@ export function applyRecipe(args: {
             ...(emit.data?.adapter ? { adapter: emit.data.adapter } : {}),
           });
         }
+      } else if (emit.kind === "fileEndpoint") {
+        if (claimed.has(`f${rk(m.node)}`)) continue;
+        const wsDir = model.file.ws.dir;
+        const rel = wsDir === "." ? model.file.path : model.file.path.slice(wsDir.length + 1);
+        const urlPath = mapNextAppRoute(rel);
+        const methodNode = captureNode(m, emit.method);
+        if (urlPath === null || !methodNode) continue;
+        const method = methodNode.text().toUpperCase();
+        if (!/^[A-Z]+$/.test(method)) continue;
+        claimed.add(`f${rk(m.node)}`);
+        const sym = symbolForName(
+          model.file.parsed,
+          model.file.fileId,
+          methodNode.text(),
+          model.file.resolver,
+        );
+        const ws = model.file.ws.id;
+        const label = `${method} ${urlPath}`;
+        const take = (fileEndpointIds.get(ws) ??
+          fileEndpointIds.set(ws, new IdAllocator()).get(ws)) as IdAllocator;
+        const id = take.take(endpointId(args.repo, workspaceNameOfId(ws), label));
+        fileEndpointNodes.push({
+          id,
+          kind: "endpoint",
+          ws,
+          label,
+          fileId: model.file.fileId,
+          data: {
+            ...(emit.data?.adapter ? { adapter: emit.data.adapter } : {}),
+            method,
+            path: urlPath,
+            routePath: urlPath,
+            handler: methodNode.text(),
+            file: model.file.path,
+            line,
+          },
+        });
+        if (sym) {
+          fileEndpointEdges.push({
+            src: id,
+            dst: sym,
+            kind: "handles",
+            confidence: "high",
+            count: 1,
+            evidence: [`${model.file.path}:${line}`],
+            fileId: model.file.fileId,
+          });
+        }
       } else if (emit.kind === "middleware") {
         if (claimed.has(`w${rk(m.node)}`)) continue;
         const recvNode = captureNode(m, emit.receiver);
@@ -690,6 +755,8 @@ export function applyRecipe(args: {
   const out = composeMountGraph({ repo: args.repo, apps, registrations, mounts, middleware, read });
   const nodes: AdapterNode[] = [...out.nodes];
   const edges = [...out.edges];
+  nodes.push(...fileEndpointNodes);
+  edges.push(...fileEndpointEdges);
 
   if (routeFacts.length > 0) {
     const r = composeFileRoutes({
