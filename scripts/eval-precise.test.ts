@@ -9,6 +9,7 @@ import { readScip, type ScipDocument } from "../packages/core/src/scip/index.js"
 import { readRepos, reposSchema } from "./eval-lib.js";
 import { type Dump, frac } from "./eval-packs-score.js";
 import {
+  checkAuditRoles,
   coverageOf,
   type EdgeScores,
   findScipFiles,
@@ -18,6 +19,7 @@ import {
   parseScipLine,
   type RepoResult,
   type RunResult,
+  reposOfRole,
   runSetup,
   SCOPES,
   type Scope,
@@ -377,10 +379,17 @@ describe("evals/precise/repos.json", () => {
   const repos = reposSchema.parse(
     JSON.parse(readFileSync(join(here, "../evals/precise/repos.json"), "utf8")),
   ).repos;
-  it("is valid, held-out, and covers every language with an indexer", () => {
-    expect(repos.every((r) => r.role === "held-out")).toBe(true);
+  it("is valid, and covers every language with an indexer by held-out repos", () => {
     for (const l of ["ts", "go", "java", "python", "csharp", "rust"])
-      expect(repos.filter((r) => r.lang.includes(l as never)).length).toBeGreaterThanOrEqual(2);
+      expect(
+        repos.filter((r) => r.role === "held-out" && r.lang.includes(l as never)).length,
+      ).toBeGreaterThanOrEqual(2);
+  });
+  it("has one tuning repo per indexer language, pinned to a full SHA", () => {
+    const tuning = repos.filter((r) => r.role === "tuning");
+    expect(tuning.map((r) => r.lang[0]).sort()).toEqual(["csharp", "go", "java", "python", "rust", "ts"]);
+    for (const r of tuning) expect(r.sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(new Set(repos.map((r) => r.name)).size).toBe(repos.length);
   });
 });
 
@@ -390,6 +399,65 @@ describe("pnpm eval:precise", () => {
       encoding: "utf8",
     });
     expect(r.status).toBe(2);
+  });
+});
+
+describe("--role and the audit rule", () => {
+  const repos = reposSchema.parse(
+    JSON.parse(readFileSync(join(here, "../evals/precise/repos.json"), "utf8")),
+  ).repos;
+  const names = (rs: { name: string }[]) => rs.map((r) => r.name);
+  it("selects held-out by default semantics, tuning, or all", () => {
+    const held = reposOfRole(repos, "held-out");
+    const tuning = reposOfRole(repos, "tuning");
+    expect(held.every((r) => r.role === "held-out")).toBe(true);
+    expect(tuning.length).toBe(6);
+    expect(names(reposOfRole(repos, "all"))).toEqual(names(repos));
+    expect(held.length + tuning.length).toBe(repos.length);
+  });
+  it("refuses --audit on held-out repos unless --audit-held-out is given", () => {
+    const held = reposOfRole(repos, "held-out");
+    expect(() => checkAuditRoles(held, 5, false)).toThrow(/held-out/);
+    expect(() => checkAuditRoles(repos, 5, false)).toThrow(/refused/);
+    expect(() => checkAuditRoles(held, 5, true)).not.toThrow();
+    expect(() => checkAuditRoles(reposOfRole(repos, "tuning"), 5, false)).not.toThrow();
+    expect(() => checkAuditRoles(held, 0, false)).not.toThrow();
+  });
+  it("the CLI exits 2 on --audit with a held-out repo and on a bad --role", () => {
+    const go = (...a: string[]) =>
+      spawnSync(process.execPath, ["--import", tsxLoader, join(here, "eval-precise.ts"), ...a], {
+        encoding: "utf8",
+      });
+    expect(go("--role", "nope").status).toBe(2);
+    const r = go("--audit", "3", "--report", "x.md", "--only", "django");
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/--audit-held-out|no CLI|held-out/);
+  });
+  it("scores held-out repos only and names the role in the header", () => {
+    const run = {
+      run: 1,
+      initWallMs: 1,
+      initRssBytes: 1,
+      loadAvg: [0, 0, 0],
+      precise: [],
+      scip: null,
+      indexerStatus: "failed",
+      indexerMs: 1,
+      warnings: [],
+      coverage: null,
+    } as unknown as RepoResult["runs"][number];
+    const env = { machine: "m", node: "n", tools: {}, date: "d" };
+    const text = formatReport(
+      [{ name: "t", lang: "go", sha: "x", runs: [run], role: "tuning" }],
+      env,
+      1,
+      "",
+      "tuning",
+    );
+    expect(text).toContain("- Role: tuning");
+    expect(text).toContain("nothing is scored");
+    expect(text).not.toMatch(/- go:/i);
+    expect(formatReport([], env, 1)).toContain("- Role: held-out");
   });
 });
 

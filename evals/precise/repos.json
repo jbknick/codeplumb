@@ -17,6 +17,14 @@
       "role": "held-out"
     },
     {
+      "name": "chi",
+      "url": "https://github.com/go-chi/chi.git",
+      "sha": "7a71d40988a63728d8a700c0667325ed29fd3933",
+      "stack": ["go"],
+      "lang": ["go"],
+      "role": "tuning"
+    },
+    {
       "name": "cleanarchitecture-ardalis",
       "url": "https://github.com/ardalis/CleanArchitecture.git",
       "sha": "6266ebcf62cb209795d39dd3101d5dd0d3c686ff",
@@ -42,6 +50,14 @@
       "pip": ["asgiref", "sqlparse"]
     },
     {
+      "name": "flask",
+      "url": "https://github.com/pallets/flask.git",
+      "sha": "49943b5a94413a530761350f04e896f76e8d620e",
+      "stack": ["python", "annotated"],
+      "lang": ["python"],
+      "role": "tuning"
+    },
+    {
       "name": "formbricks",
       "url": "https://github.com/formbricks/formbricks.git",
       "sha": "b52ebf833e92c1205d95492dc43567760ef56706",
@@ -49,6 +65,14 @@
       "lang": ["ts"],
       "role": "held-out",
       "setup": [["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"]]
+    },
+    {
+      "name": "gson",
+      "url": "https://github.com/google/gson.git",
+      "sha": "b222bd63834fe33649c621ecf25b8b1d1f9b0640",
+      "stack": ["java", "maven"],
+      "lang": ["java"],
+      "role": "tuning"
     },
     {
       "name": "hugo",
@@ -65,6 +89,22 @@
       "stack": ["java", "maven"],
       "lang": ["java"],
       "role": "held-out"
+    },
+    {
+      "name": "mediatr",
+      "url": "https://github.com/jbogard/MediatR.git",
+      "sha": "1fad4c7a35c8dd4e733a0f8d43e28eddc1aa5f5b",
+      "stack": ["dotnet", "csharp"],
+      "lang": ["csharp"],
+      "role": "tuning"
+    },
+    {
+      "name": "mini-redis",
+      "url": "https://github.com/tokio-rs/mini-redis.git",
+      "sha": "3d93b42bc363220f85af4fc9e1bebd35b588a4a3",
+      "stack": ["rust", "cargo"],
+      "lang": ["rust"],
+      "role": "tuning"
     },
     {
       "name": "mybatis-3",
@@ -136,6 +176,15 @@
       "stack": ["rust", "cargo"],
       "lang": ["rust"],
       "role": "held-out"
+    },
+    {
+      "name": "zod",
+      "url": "https://github.com/colinhacks/zod.git",
+      "sha": "9758cb66f47e82328f80ca59974dad0707f9ed48",
+      "stack": ["typescript", "pnpm"],
+      "lang": ["ts"],
+      "role": "tuning",
+      "setup": [["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"]]
     }
   ]
 }
