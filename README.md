@@ -79,6 +79,8 @@ You need Node 26. Install CodePlumb once for each harness you use. Any MCP clien
 
 Then run `/codeplumb:init` in a git repository. The first session installs SQLite and the parsers with your Node's `npm` ([details](docs/INSTALL.md#first-run)).
 
+`/codeplumb:init` and `/codeplumb:sync` also offer to draft recipes for your stack: a `recipe-author` and a `recipe-reviewer` agent write and check rules in the background, then `codeplumb recipe promote` writes the approved ones to `.codeplumb/recipe.json` and `.codeplumb/recipe.lock.json`. Commit both files.
+
 To update:
 
 ```sh
