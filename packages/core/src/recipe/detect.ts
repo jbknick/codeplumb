@@ -3,6 +3,7 @@ import { pathOfFileId } from "../ids.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
 import type { AdapterNodeRecord, EdgeRecord, WorkspaceRecord } from "../types.js";
+import { dismissedMetaKey, gapsMetaKey, readRecipeList } from "./draft.js";
 import { loadRecipe } from "./load.js";
 import { loadRecipeLock, type RecipeLock, ruleStates } from "./lock.js";
 import { coveredSites, type RecipeSite } from "./probes.js";
@@ -168,7 +169,13 @@ export interface RecipeWorkSync {
 export function syncRecipeWork(store: Store, detection: RecipeDetection): RecipeWorkSync {
   const repo = store.repo();
   const wanted = new Map<string, { target: string; reasons: string; priority: number }>();
+  // Skips a worker recorded (dismissed or gap) keep their candidate closed, even when the lock is not committed yet.
+  const skipped = new Set([
+    ...readRecipeList(store, dismissedMetaKey(repo)),
+    ...readRecipeList(store, gapsMetaKey(repo)),
+  ]);
   for (const c of detection.candidates) {
+    if (skipped.has(c.shapeKey)) continue;
     const target = candidateTarget(c.shapeKey);
     wanted.set(`draft:${repo}:${target}`, {
       target,
@@ -183,6 +190,7 @@ export function syncRecipeWork(store: Store, detection: RecipeDetection): Recipe
     });
   }
   for (const e of detection.explore) {
+    if (skipped.has(e.workspace)) continue;
     const target = exploreTarget(e.workspace);
     wanted.set(`draft:${repo}:${target}`, {
       target,

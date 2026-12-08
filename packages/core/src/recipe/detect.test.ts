@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { indexRepo } from "../indexer.js";
 import { openStore } from "../store/index.js";
 import { detectAndSync, detectCandidates, detectionLines, recipeStatus, syncRecipeWork } from "./detect.js";
+import { submitDraft } from "./draft.js";
 import type { RecipeLock } from "./lock.js";
 import { makeRepo, pathsFor } from "./testkit.js";
 
@@ -68,6 +69,27 @@ describe("recipe detect on fixtures/recipe-probes", () => {
       });
       expect(sync).toEqual({ added: 0, done: 1 });
       expect(workRows(store).find((r) => r.target === `shape:${key}`)?.status).toBe("done");
+    } finally {
+      store.close();
+    }
+  });
+
+  it("a not_a_pattern skip keeps its candidate closed on the next detect, and an explore skip writes no lock key", async () => {
+    const { store, paths } = await openIndexed("recipe-probes");
+    try {
+      const first = detectAndSync(store, paths);
+      const key = (first.candidates[0] as { shapeKey: string }).shapeKey;
+      const ws = (first.explore[0] as { workspace: string }).workspace;
+      for (const target of [`shape:${key}`, `explore:${ws}`]) {
+        const id = `draft:${store.repo()}:${target}`;
+        store.db.prepare("UPDATE recipe_work SET status = 'claimed', claimed_by = 'w' WHERE id = ?").run(id);
+        await submitDraft(store, paths, id, { skip: "not_a_pattern" }, { workerId: "w" });
+      }
+      const again = detectAndSync(store, paths);
+      expect(again.added).toBe(0);
+      const status = (t: string) => workRows(store).find((r) => r.target === t)?.status;
+      expect(status(`shape:${key}`)).toBe("done");
+      expect(status(`explore:${ws}`)).toBe("done");
     } finally {
       store.close();
     }

@@ -145,6 +145,31 @@ describe("submitDraft", () => {
     }
   });
 
+  it("writes a shape skip to the lock's dismissed list and never a non-shape key", async () => {
+    const { store, paths, addWork } = await setup();
+    try {
+      const lockPath = join(paths.root, ".codeplumb/recipe.lock.json");
+      const lock = {
+        version: 1,
+        engine: 1,
+        shell: { hash: "a".repeat(64), revision: 1 },
+        rules: {},
+        dismissed: [],
+      };
+      writeFileSync(lockPath, JSON.stringify(lock));
+      const a = addWork("shape:abc123");
+      const b = addWork("explore:apps/web");
+      for (const id of [a, b]) {
+        store.db.prepare("UPDATE recipe_work SET status = 'claimed', claimed_by = 'w' WHERE id = ?").run(id);
+        await submitDraft(store, paths, id, { skip: "not_a_pattern" }, { workerId: "w" });
+      }
+      expect(JSON.parse(readFileSync(lockPath, "utf8")).dismissed).toEqual(["abc123"]);
+      expect(readRecipeList(store, dismissedMetaKey(store.repo()))).toEqual(["abc123", "apps/web"]);
+    } finally {
+      store.close();
+    }
+  });
+
   it("records a skip: not_a_pattern as dismissed, cannot_express as a gap", async () => {
     const { store, paths, addWork } = await setup();
     try {

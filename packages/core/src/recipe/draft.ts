@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { pathOfFileId } from "../ids.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import type { Store } from "../store/index.js";
@@ -11,7 +12,8 @@ import {
   runGate,
 } from "./gate.js";
 import { loadRecipe } from "./load.js";
-import { ruleHash } from "./lock.js";
+import { loadRecipeLock, RECIPE_LOCK_PATH, ruleHash, serializeLock } from "./lock.js";
+import { writeFileAtomic } from "./promote.js";
 import { RecipeShellSchema, ruleSchemaFor } from "./schema.js";
 import { getRecipeWork, MAX_DRAFT_ATTEMPTS } from "./work.js";
 
@@ -140,6 +142,15 @@ export async function submitDraft(
       return { ...none, error: "bad_input" };
     const key = item.target.replace(/^(shape|explore|rule):/, "");
     addToList(store, input.skip === "not_a_pattern" ? dismissedMetaKey(repo) : gapsMetaKey(repo), key);
+    // Only a real shape key may enter the lock's `dismissed` list (hex only); other items keep the meta record alone.
+    const shape = /^shape:([0-9a-f]+)$/.exec(item.target)?.[1];
+    if (input.skip === "not_a_pattern" && shape !== undefined) {
+      const { lock } = loadRecipeLock(paths.root, { layer: "working" });
+      if (lock && !lock.dismissed.includes(shape)) {
+        const next = { ...lock, dismissed: [...lock.dismissed, shape].sort() };
+        writeFileAtomic(join(paths.root, RECIPE_LOCK_PATH), serializeLock(next));
+      }
+    }
     store.db.prepare("UPDATE recipe_work SET status = 'done', claimed_by = NULL WHERE id = ?").run(workId);
     return { ...none, status: "done", skipped: input.skip };
   }
