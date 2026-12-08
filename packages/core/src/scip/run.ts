@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { planCsharp } from "./plan-csharp.js";
 import { planGo } from "./plan-go.js";
 import { planRust } from "./plan-rust.js";
 import { planTypescript } from "./plan-ts.js";
@@ -93,7 +94,7 @@ export const INDEXERS: Record<IndexerLang, IndexerSpec> = {
     plan: (c) => [one(c, ["index", ".", "--project-name", c.repo, "--output", c.out("main")])],
   },
   rust: { binary: "rust-analyzer", plan: planRust },
-  csharp: { binary: "scip-dotnet", plan: (c) => [one(c, ["index", "--output", c.out("main")])] },
+  csharp: { binary: "scip-dotnet", plan: planCsharp },
 };
 
 function one(c: PlanContext, args: string[]): Shard {
@@ -322,7 +323,9 @@ export async function runIndexers(
               ...process.env,
               NODE_OPTIONS: nodeOptionsWithHeap(env.NODE_OPTIONS, opts.maxHeapMb ?? defaultHeapMb()),
             }
-          : { ...process.env };
+          : lang === "csharp" && process.env.DOTNET_ROLL_FORWARD === undefined
+            ? { ...process.env, DOTNET_ROLL_FORWARD: "Major" }
+            : { ...process.env };
       results = await pool(
         shards.map((shard) => async (): Promise<ShardResult> => {
           const out = path.join(tmpDir, shard.id, `${lang}.scip`);
