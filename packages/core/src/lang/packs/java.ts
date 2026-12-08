@@ -26,6 +26,8 @@ export const javaPack = {
         body: "body",
         generics: "type_parameters",
       },
+      // An element of an annotation type (`String value();`) has no body.
+      { kind: "annotation_type_element_declaration", name: "name", parameters: "parameters", result: "type" },
       {
         kind: "constructor_declaration",
         name: "name",
@@ -235,8 +237,13 @@ export const javaPack = {
       },
       lookups: ["method_invocation", "identifier", "field_access", "object_creation_expression"],
     },
-    // A `public` member is exported, and so is any member of an interface body.
-    exported: { by: "modifier", node: "modifiers", keywords: ["public"], implicit: ["interface_body"] },
+    // A `public` member is exported, and so is any member of an interface or annotation body.
+    exported: {
+      by: "modifier",
+      node: "modifiers",
+      keywords: ["public"],
+      implicit: ["interface_body", "annotation_type_body"],
+    },
     signature: { empty: "()", maxLength: 200 },
     measure: {
       branches: [

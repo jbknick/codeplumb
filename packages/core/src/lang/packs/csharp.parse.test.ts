@@ -114,6 +114,18 @@ namespace N
     expect(m.get("Outer.Outer")?.kind).toBe("method");
   });
 
+  it("names body-less methods: interface members and abstract and extern methods already had nodes", () => {
+    const m = byName(`namespace N {
+    interface IApi { void Run(); int Size { get; } }
+    abstract class Base { public abstract int Count(); protected abstract void Go(int n); [DllImport("x")] static extern void Native(); }
+}
+`);
+    expect([...m.keys()]).toEqual(["IApi", "IApi.Run", "Base", "Base.Count", "Base.Go", "Base.Native"]);
+    expect(m.get("IApi.Run")?.kind).toBe("method");
+    expect(m.get("Base.Count")?.kind).toBe("method");
+    expect(m.get("Base.Native")?.kind).toBe("method");
+  });
+
   it("is exported by the `public` modifier among several, and by being a member of an interface", () => {
     const m = byName(src);
     expect(m.get("Outer")?.exported).toBe(true);
