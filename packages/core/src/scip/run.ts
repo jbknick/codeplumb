@@ -142,7 +142,7 @@ export interface RunIndexersOptions {
 
 /**
  * Runs the SCIP indexer of every language present, one at a time (spec section 11), with the repo as cwd and the output
- * in the data directory (written under a temporary name and renamed on success). Never throws: a missing, failing or
+ * in the data directory (written under a temporary folder and renamed on success). Never throws: a missing, failing or
  * timed-out indexer is a line through `warn` and a status, and its language keeps inferred edges.
  */
 export async function runIndexers(
@@ -157,14 +157,16 @@ export async function runIndexers(
     const spec = INDEXERS[lang];
     const binary = env[`CODEPLUMB_SCIP_${lang.toUpperCase()}`] || spec.binary;
     const target = path.join(dir, `${lang}.scip`);
-    const tmp = path.join(dir, `.${lang}.scip.tmp`);
+    // scip-java refuses an output name that does not end in `.scip`, so the temporary file has that name in a folder of its own.
+    const tmpDir = path.join(dir, `.${lang}.tmp`);
+    const tmp = path.join(tmpDir, `${lang}.scip`);
     const t0 = performance.now();
     // `--infer-tsconfig` makes scip-typescript write a root tsconfig.json; one this run created is removed after it.
     const tsconfig = path.join(opts.root, "tsconfig.json");
     const createdTsconfig = lang === "ts" && !fs.existsSync(tsconfig);
     let outcome: Outcome;
     try {
-      fs.mkdirSync(dir, { recursive: true });
+      fs.mkdirSync(tmpDir, { recursive: true });
       fs.rmSync(tmp, { force: true });
       outcome = await runOne(
         binary,
@@ -178,7 +180,7 @@ export async function runIndexers(
       outcome = failed(err);
     }
     try {
-      fs.rmSync(tmp, { force: true });
+      fs.rmSync(tmpDir, { recursive: true, force: true });
       if (createdTsconfig) fs.rmSync(tsconfig, { force: true });
     } catch {
       // best effort
