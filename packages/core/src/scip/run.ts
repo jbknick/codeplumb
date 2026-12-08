@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { planTypescript } from "./plan-ts.js";
 
 /** The languages with a SCIP indexer, in the order they run: TypeScript first, then the packs in `PACKS` order. */
 export const INDEXER_LANGS = ["ts", "go", "java", "python", "csharp", "rust"] as const;
@@ -57,7 +58,7 @@ export interface PlanContext {
   files: readonly string[];
   /** The roots of the workspace packages, relative to the repo root. */
   packages: readonly string[];
-  config: { timeoutMs: number; maxHeapMb?: number; concurrency: number };
+  config: { timeoutMs: number; maxHeapMb?: number; concurrency: number; shardFiles?: number };
   /** CodePlumb's own temporary folder for this run (`<dataDir>/scip/<repo>/.<lang>.tmp`). */
   tmpDir: string;
   /** The file the shard with this id must write (inside `tmpDir`; the name ends in `.scip`, as scip-java requires). */
@@ -75,22 +76,7 @@ const SHARD_ID = /^[a-z0-9-]+$/;
 export const INDEXERS: Record<IndexerLang, IndexerSpec> = {
   ts: {
     binary: "scip-typescript",
-    plan: (c) => {
-      const out = c.out("main");
-      if (fs.existsSync(path.join(c.root, "tsconfig.json"))) {
-        return [{ id: "main", cwd: c.root, args: ["index", "--output", out] }];
-      }
-      // No root tsconfig.json: write one into CodePlumb's own folder, never into the tree.
-      const file = path.join(c.tmpDir, "tsconfig.json");
-      const config = {
-        compilerOptions: { allowJs: true, jsx: "preserve", noEmit: true, skipLibCheck: true },
-        include: [`${c.root}/**/*`],
-        exclude: [`${c.root}/**/node_modules`, `${c.root}/**/dist`],
-      };
-      fs.mkdirSync(c.tmpDir, { recursive: true });
-      fs.writeFileSync(file, JSON.stringify(config));
-      return [{ id: "main", cwd: c.root, args: ["index", file, "--output", out] }];
-    },
+    plan: (c) => planTypescript(c, c.config.shardFiles),
   },
   go: { binary: "scip-go", plan: (c) => [one(c, ["index", "--output", c.out("main")])] },
   java: { binary: "scip-java", plan: (c) => [one(c, ["index", "--output", c.out("main")])] },
@@ -224,6 +210,8 @@ export interface RunIndexersOptions {
   maxHeapMb?: number;
   /** Shards of a language that run at once (`precise.concurrency`); default from cores and memory. */
   concurrency?: number;
+  /** Files of one scip-typescript program (`precise.shardFiles`); default 4,000. */
+  shardFiles?: number;
   env?: NodeJS.ProcessEnv;
   /** One line per problem, once per process (the caller prints it). */
   warn: (line: string) => void;
@@ -296,7 +284,7 @@ export async function runIndexers(
         dataDir: opts.dataDir,
         files: opts.files?.get(lang) ?? [],
         packages: opts.packages ?? [],
-        config: { timeoutMs, maxHeapMb: opts.maxHeapMb, concurrency },
+        config: { timeoutMs, maxHeapMb: opts.maxHeapMb, concurrency, shardFiles: opts.shardFiles },
         tmpDir,
         out: (id) => path.join(tmpDir, id, `${lang}.scip`),
       });
