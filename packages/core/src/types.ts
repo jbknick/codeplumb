@@ -68,6 +68,8 @@ export interface EdgeRecord {
   count: number;
   evidence: string[];
   fileId: string;
+  /** In memory only, never stored: the ids of the recipe rules whose emits made this edge (the recipe gate reads it). */
+  rules?: string[];
   /** A `calls` edge from a language pack's resolver: the level that produced it (spec section 7). */
   level?: EdgeLevel;
   /** A `reads` / `writes` edge from a `query` text rule: the id of the text file that holds the statement (spec section 5). */
@@ -87,6 +89,8 @@ export interface AdapterNodeRecord {
   label: string;
   fileId: string;
   data: Record<string, unknown>;
+  /** In memory only, never stored: the ids of the recipe rules whose emits made this node (the recipe gate reads it). */
+  rules?: string[];
 }
 export interface FactSheet {
   contentKey: string;

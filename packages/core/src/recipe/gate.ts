@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
+import type { Adapter, AdapterNode } from "../adapters/framework.js";
+import { recipeAdapter } from "../adapters/recipe.js";
 import { BUILTIN_EXCLUDES, loadConfig, matchesAny } from "../config/index.js";
 import type { CodePlumbPaths } from "../paths/index.js";
+import type { EdgeRecord } from "../types.js";
 import { checkRecipeText, type MatchSite, type RuleCheck } from "./check.js";
 import { parseRecipe } from "./load.js";
 import { withRecipeStore } from "./nodes.js";
@@ -95,8 +98,9 @@ export interface GateReport {
 
 /** What one run of the recipe makes, reduced to what the gate compares. */
 export interface GateGraph {
-  nodes: { id: string; kind: string; label: string; file: string; unreadable: boolean }[];
-  edges: { key: string; kind: "read" | "write" }[];
+  /** `rules`: the ids of the rules whose emits made the node or edge (a node two rules make lists both). */
+  nodes: { id: string; kind: string; label: string; file: string; unreadable: boolean; rules: string[] }[];
+  edges: { key: string; kind: "read" | "write"; rules: string[] }[];
 }
 
 export interface GateDeps {
@@ -112,25 +116,53 @@ const UNREADABLE_MAX = 0.2;
 
 /** The recipe adapter over the working tree, as the gate compares it. */
 export function recipeGraph(paths: CodePlumbPaths, text: string): Promise<GateGraph> {
-  return withRecipeStore(paths, parseRecipe(text), (store) => {
-    const pathOf = new Map(store.effectiveFiles().map((f) => [f.id, f.path]));
-    return {
-      nodes: store.effectiveAdapterNodes().map((n) => ({
-        id: n.id,
-        kind: n.kind,
-        label: n.label,
-        file: pathOf.get(n.fileId) ?? n.fileId,
-        unreadable: typeof n.data.reason === "string",
-      })),
-      edges: store
-        .effectiveEdges()
-        .filter((e) => e.kind === "reads" || e.kind === "writes")
-        .map((e) => ({
-          key: `${e.kind}|${e.src}|${e.dst}|${e.fileId}|${e.evidence.join(",")}`,
-          kind: e.kind === "reads" ? ("read" as const) : ("write" as const),
-        })),
-    };
-  });
+  // The store keeps one node per id, so what each rule made is read from the adapter's output before it is stored.
+  const made: { nodes: AdapterNode[]; edges: EdgeRecord[] } = { nodes: [], edges: [] };
+  const tap: Adapter<never> = {
+    ...(recipeAdapter as Adapter<never>),
+    link(ctx) {
+      const out = (recipeAdapter as Adapter<never>).link?.(ctx) ?? {};
+      made.nodes.push(...(out.nodes ?? []));
+      made.edges.push(...(out.edges ?? []));
+      return out;
+    },
+  };
+  return withRecipeStore(
+    paths,
+    parseRecipe(text),
+    (store) => {
+      const pathOf = new Map(store.effectiveFiles().map((f) => [f.id, f.path]));
+      const nodes = new Map<string, GateGraph["nodes"][number]>();
+      for (const n of made.nodes) {
+        const hit = nodes.get(n.id);
+        if (hit) hit.rules = [...new Set([...hit.rules, ...(n.rules ?? [])])].sort();
+        else
+          nodes.set(n.id, {
+            id: n.id,
+            kind: n.kind,
+            label: n.label,
+            file: pathOf.get(n.fileId) ?? n.fileId,
+            unreadable: typeof n.data.reason === "string",
+            rules: [...(n.rules ?? [])].sort(),
+          });
+      }
+      const edges = new Map<string, GateGraph["edges"][number]>();
+      for (const e of made.edges) {
+        if (e.kind !== "reads" && e.kind !== "writes") continue;
+        const key = `${e.kind}|${e.src}|${e.dst}|${e.fileId}|${e.evidence.join(",")}`;
+        const hit = edges.get(key);
+        if (hit) hit.rules = [...new Set([...hit.rules, ...(e.rules ?? [])])].sort();
+        else
+          edges.set(key, {
+            key,
+            kind: e.kind === "reads" ? "read" : "write",
+            rules: [...(e.rules ?? [])].sort(),
+          });
+      }
+      return { nodes: [...nodes.values()], edges: [...edges.values()] };
+    },
+    tap,
+  );
 }
 
 const sha256 = (s: string): string => createHash("sha256").update(s).digest("hex");
@@ -158,8 +190,8 @@ const hintOf = (raw: RawRule): string | undefined => {
 
 /**
  * Runs the ten gates over the rules of `recipeText` in the repository of `paths`. The whole recipe runs (a rule can
- * need another's routers), the report is for `ruleIds` (default all). `emits` is the difference between the run of the
- * whole recipe and a run without the rule.
+ * need another's routers), the report is for `ruleIds` (default all). `emits` counts what the run of the whole recipe
+ * made through the rule: the nodes and edges that carry its id.
  */
 export async function runGate(
   paths: CodePlumbPaths,
@@ -272,17 +304,10 @@ export async function runGate(
       failed.add("scope");
     }
 
-    // yield, unreadable, conflict: from the difference to a run without the rule
+    // yield, unreadable, conflict: from the nodes and edges that carry the rule's id
     if (engineOk && report.matches > 0 && loaded.recipe) {
-      const without = JSON.stringify({
-        ...asRecord(parsed),
-        rules: rawRules.filter((_, i) => ids[i] !== id),
-      });
-      const g = await graphOf(paths, without);
-      const withoutIds = new Set(g.nodes.map((n) => n.id));
-      const withoutEdges = new Set(g.edges.map((e) => e.key));
-      const nodes = base.nodes.filter((n) => !withoutIds.has(n.id));
-      const edges = base.edges.filter((e) => !withoutEdges.has(e.key));
+      const nodes = base.nodes.filter((n) => n.rules.includes(id));
+      const edges = base.edges.filter((e) => e.rules.includes(id));
       report.emits = nodes.length + edges.length;
       for (const n of nodes) report.nodes[n.kind] = (report.nodes[n.kind] ?? 0) + 1;
       for (const e of edges) report.nodes[e.kind] = (report.nodes[e.kind] ?? 0) + 1;

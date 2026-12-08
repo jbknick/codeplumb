@@ -255,6 +255,7 @@ describe("recipe gate with a fake run", () => {
     label: id,
     file: "a.ts",
     unreadable,
+    rules: ["r1"],
   });
   const files = { "a.ts": "foo.x(1);\nfoo.x(2);\nfoo.x(3);\n", "package.json": '{"name":"a"}' };
 
@@ -331,6 +332,73 @@ describe("recipe gate on fixtures/go-recipes", () => {
     const fx = await load("go-recipes/nethttp");
     const rep = await runGate(pathsFor(fx.dir), fx.text, { ...MODEL, ruleIds: ["mux"] });
     expect(only(rep, "mux").failed).toEqual(["examples"]);
+  });
+});
+
+describe("recipe gate: emits per rule id", () => {
+  const sqlRule = (id: string, regex: string) => ({
+    id,
+    language: "text",
+    files: ["db/*.sql"],
+    rule: { regex },
+    emit: { kind: "table", name: "$1" },
+    examples: { match: ["CREATE TABLE a (id int)", "CREATE TABLE b (id int)"], noMatch: ["x", "y"] },
+  });
+  const files = {
+    "package.json": '{"name":"a"}',
+    "a.ts": "export {};\n",
+    "db/schema.sql": "CREATE TABLE users (id int);\nCREATE TABLE posts (id int);\n",
+  };
+  const human = { origin: "human" as const, minMatches: 1 };
+  const twoRules = JSON.stringify({
+    version: 1,
+    helpers: [],
+    rules: [sqlRule("all-tables", "CREATE TABLE (\\w+)"), sqlRule("users-only", "CREATE TABLE (users)\\b")],
+  });
+
+  it("a node two rules of the recipe make is counted for both", async () => {
+    const repo = await makeRepo(files);
+    const paths = pathsFor(repo.dir);
+    const rep = await runGate(paths, twoRules, human);
+    expect(only(rep, "all-tables").emits).toBe(2);
+    expect(only(rep, "users-only").emits).toBe(1);
+    expect(only(rep, "users-only").failed).not.toContain("yield");
+  });
+
+  it("conflict: same-id nodes of two rules in one recipe that another rule makes differently fail both", async () => {
+    const repo = await makeRepo(files);
+    const paths = pathsFor(repo.dir);
+    const g = await recipeGraph(paths, twoRules);
+    const users = g.nodes.find((n) => n.label === "users");
+    expect(users?.rules).toEqual(["all-tables", "users-only"]);
+    const other = [{ id: users?.id ?? "", label: "elsewhere", kind: "table", file: users?.file ?? "" }];
+    const rep = await runGate(paths, twoRules, { ...human, otherNodes: other });
+    expect(only(rep, "all-tables").failed).toContain("conflict");
+    expect(only(rep, "users-only").failed).toContain("conflict");
+    const clean = await runGate(paths, twoRules, human);
+    expect(only(clean, "all-tables").failed).not.toContain("conflict");
+  });
+
+  it("a fake run credits a node to every rule id it carries", async () => {
+    const repo = await makeRepo({ ...files, "a.ts": "foo.x(1);\nfoo.x(2);\nfoo.x(3);\n" });
+    const paths = pathsFor(repo.dir);
+    const text = JSON.stringify({
+      version: 1,
+      helpers: [],
+      rules: [
+        { ...NEVER, id: "first", rule: { pattern: "$A.x($B)" } },
+        { ...NEVER, id: "second", rule: { pattern: "$A.x($B)" } },
+      ],
+    });
+    const graph = async (): Promise<GateGraph> => ({
+      nodes: [
+        { id: "n", kind: "table", label: "n", file: "a.ts", unreadable: false, rules: ["first", "second"] },
+      ],
+      edges: [],
+    });
+    const rep = await runGate(paths, text, human, { graph });
+    expect(only(rep, "first").emits).toBe(1);
+    expect(only(rep, "second").emits).toBe(1);
   });
 });
 

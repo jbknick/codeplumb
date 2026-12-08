@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Adapter } from "../adapters/framework.js";
 import { recipeAdapter } from "../adapters/recipe.js";
 import { indexRepo } from "../indexer.js";
 import type { CodePlumbPaths } from "../paths/index.js";
@@ -58,13 +59,14 @@ export async function withRecipeStore<T>(
   paths: CodePlumbPaths,
   loaded: LoadedRecipe,
   fn: (store: Store) => T,
+  adapter: Adapter<never> = recipeAdapter as Adapter<never>,
 ): Promise<T> {
   const tmp = mkdtempSync(join(tmpdir(), "codeplumb-recipe-check-"));
   const store = openStore(":memory:");
   try {
     await indexRepo(
       { ...paths, dataDir: tmp },
-      { layer: "working", adapters: [recipeAdapter], recipe: loaded, store },
+      { layer: "working", adapters: [adapter as Adapter<unknown>], recipe: loaded, store },
     );
     return fn(store);
   } finally {
