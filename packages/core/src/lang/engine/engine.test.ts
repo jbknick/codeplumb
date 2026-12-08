@@ -264,6 +264,7 @@ const PackSchema = z.strictObject({
           as: z.enum(["class", "interface", "enum", "type"]),
           name: field,
           body: field,
+          topLevelOnly: z.literal(true).optional(),
         }),
       ),
       partial: z.strictObject({ node: field, keyword: field }).optional(),

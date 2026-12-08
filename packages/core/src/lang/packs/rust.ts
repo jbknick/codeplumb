@@ -66,8 +66,9 @@ export const rustPack = {
         { kind: "struct_item", as: "class", name: "name", body: "body" },
         { kind: "enum_item", as: "enum", name: "name", body: "body" },
         { kind: "trait_item", as: "interface", name: "name", body: "body" },
-        // `type A = B;` is a `type` symbol; it has no body, so no member is read from it.
-        { kind: "type_item", as: "type", name: "name", body: "body" },
+        // `type A = B;` is a `type` symbol at the top of a file or in a module; it has no body, so no member is read from it.
+        // An associated type (`type Output = P;` in an `impl` or a `trait`) is no symbol.
+        { kind: "type_item", as: "type", name: "name", body: "body", topLevelOnly: true },
       ],
       bodies: [],
       // A module written in place (`mod a { ... }`): its declarations are symbols named `a.<name>`.

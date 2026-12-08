@@ -94,6 +94,26 @@ fn main() { fn nested() {} nested(); }
     expect(m.has("shout")).toBe(false);
   });
 
+  it("reads a type alias at the top and in a module, not an associated type of an impl or a trait", () => {
+    const m = byName(`pub type Top = u8;
+mod inner {
+    pub type InMod = u16;
+    struct P;
+    impl Add for P { type Output = P; fn add(self) {} }
+    trait T { type Def = u8; fn run(&self); }
+}
+impl Add for Q { type Output = Q; fn add(self) {} }
+trait U { type Def = u8; }
+`);
+    expect(m.get("Top")?.kind).toBe("type");
+    expect(m.get("inner.InMod")?.kind).toBe("type");
+    const names = [...m.keys()];
+    for (const n of ["P.Output", "Q.Output", "T.Def", "U.Def", "inner.P.Output", "inner.T.Def"]) {
+      expect(names).not.toContain(n);
+    }
+    expect(names.some((n) => n.endsWith("Output") || n.endsWith("Def"))).toBe(false);
+  });
+
   it("does not read modules themselves, items in a block or constants as symbols", () => {
     const names = [...byName(src).keys()];
     for (const n of ["inline", "inner", "tests", "check", "nested", "LIMIT", "shout"]) {

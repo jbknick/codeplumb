@@ -154,6 +154,7 @@ function draftsOf(pack: LanguagePack, root: SyntaxNode): Draft[] {
           anonymous,
         });
       } else if (bodied) {
+        if (bodied.topLevelOnly && owner !== null && !module) return;
         const name = bodiedName(bodied, d, owner);
         if (name)
           out.push({

@@ -108,6 +108,8 @@ export interface BodiedTypeRule {
   name: string;
   /** Field holding the body that holds its members. */
   body: string;
+  /** True when the declaration is a symbol only at the top of the file or in a module written in place, not in a type body (an associated type is no symbol). */
+  topLevelOnly?: true;
 }
 
 /**
