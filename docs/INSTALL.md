@@ -54,6 +54,8 @@ Precise mode is on by default: `init` and a full `index` run the SCIP indexer of
 | C#         | `scip-dotnet`     | 0.2.16 (built for .NET 10)                 | `CODEPLUMB_SCIP_CSHARP` |
 | Rust       | `rust-analyzer`   | build of 2026-12-05 (`rust-analyzer scip`) | `CODEPLUMB_SCIP_RUST`   |
 
+C# runs one `scip-dotnet` per solution (`.sln`, `.slnx`) and per project no solution lists, and sets `DOTNET_ROLL_FORWARD=Major` for the child when it is unset, so the .NET 10 build runs on a newer runtime. CodePlumb does not run `dotnet restore`; restore the solutions first.
+
 Clojure has no SCIP indexer. `CODEPLUMB_SCIP_<LANG>` is the absolute path of a binary that is not on `PATH`.
 
 - **Skip it.** `--no-precise` on `init` or `index` skips it for that run. `CODEPLUMB_PRECISE=off` (or `"precise": { "mode": "off" }` in the config) skips it for every run of the process. An explicit `--scip` or `precise.scip` is still read.

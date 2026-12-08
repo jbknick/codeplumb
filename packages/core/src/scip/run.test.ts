@@ -544,6 +544,34 @@ describe("precise mode by default", () => {
     expect(scipEdges(paths)).toBe(0);
   });
 
+  describe("scip-dotnet DOTNET_ROLL_FORWARD", () => {
+    const seen = async (): Promise<string> => {
+      const o = { root: tmp("codeplumb-root-"), repo: "demo", dataDir: tmp("codeplumb-out-") };
+      const file = join(o.dataDir, "roll.txt");
+      const bin = fake(
+        "scip-dotnet",
+        `printf '%s' "$DOTNET_ROLL_FORWARD" > "${file}"\ncp "${scipFixture}" "$out"`,
+      );
+      await runIndexers({
+        ...o,
+        langs: new Set(["csharp"]),
+        env: { CODEPLUMB_SCIP_CSHARP: bin },
+        warn: vi.fn(),
+      });
+      return readFileSync(file, "utf8");
+    };
+
+    it("sets Major when the variable is unset", async () => {
+      vi.stubEnv("DOTNET_ROLL_FORWARD", undefined);
+      expect(await seen()).toBe("Major");
+    });
+
+    it("keeps a value the parent already sets", async () => {
+      vi.stubEnv("DOTNET_ROLL_FORWARD", "LatestMajor");
+      expect(await seen()).toBe("LatestMajor");
+    });
+  });
+
   describe("scip-typescript NODE_OPTIONS", () => {
     const seen = async (env: NodeJS.ProcessEnv, maxHeapMb?: number): Promise<string> => {
       const o = { root: tmp("codeplumb-root-"), repo: "demo", dataDir: tmp("codeplumb-out-") };
