@@ -796,6 +796,36 @@ describe("staleness of a document whose text is not in the index", () => {
       expect(r.stats.memberRefs).toBe(1);
     });
 
+    it("makes no edge from a method to its class for the class's type parameter, and counts it in memberRefs", async () => {
+      const source = "class Box<T> {\n  get(): T {}\n}\n";
+      const index = writeIndex([
+        occurrence(0, 10, 11, `${SCHEME} src/a.ts/Box#[T]`, 1),
+        occurrence(1, 9, 10, `${SCHEME} src/a.ts/Box#[T]`, 0),
+      ]);
+      const r = await mapScip(
+        index,
+        sourceFile(source, [sym("Box", "class", 1, 3), sym("get", "method", 2, 2)]),
+        { ignoreMtime: true },
+      );
+      expect([...r.edges.values()].flat()).toEqual([]);
+      expect(r.stats).toMatchObject({ memberRefs: 1, unmodeled: 0, external: 0 });
+    });
+
+    it("makes no edge from a method to its class for a method parameter", async () => {
+      const source = "class Box {\n  put(x: number) { return x; }\n}\n";
+      const index = writeIndex([
+        occurrence(1, 6, 7, `${SCHEME} src/a.ts/Box#put().(x)`, 1),
+        occurrence(1, 26, 27, `${SCHEME} src/a.ts/Box#put().(x)`, 0),
+      ]);
+      const r = await mapScip(
+        index,
+        sourceFile(source, [sym("Box", "class", 1, 3), sym("put", "method", 2, 2)]),
+        { ignoreMtime: true },
+      );
+      expect([...r.edges.values()].flat()).toEqual([]);
+      expect(r.stats.memberRefs).toBe(1);
+    });
+
     it("counts a definition with no owner as unmodeled, and keeps external for symbols without a definition", async () => {
       const r = await run([sym("use", "function", 4, 4)], classSource, "size", 3, "size");
       expect(r.stats).toMatchObject({ unmodeled: 2, external: 0, unmapped: 2 });

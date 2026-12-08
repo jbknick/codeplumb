@@ -557,7 +557,10 @@ export async function mapScipFiles(
       continue;
     }
     // A reference to a member is a reference to its owner when that is a type; a function's nested definition makes none.
-    if (target.member && !TYPE_LIKE.has(target.kind)) {
+    // A parameter or type parameter makes no edge whatever its owner is, so a method's use of `T` is not a use of its class.
+    const suffix = scipDescriptor(symbol)?.suffix;
+    const isParam = suffix === "parameter" || suffix === "typeParameter";
+    if (target.member && (isParam || !TYPE_LIKE.has(target.kind))) {
       stats.memberRefs++;
       continue;
     }
