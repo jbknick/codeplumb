@@ -123,8 +123,35 @@ interface Descriptor {
   suffix: "namespace" | "type" | "term" | "method" | "meta" | "macro" | "parameter" | "typeParameter";
 }
 
+/**
+ * The name inside the `[...]` or `(...)` that opens at `start`, and the index just past its closer. The name is plain
+ * characters up to the closer, or wrapped in backticks (a doubled backtick is one backtick, and `]`, `)` are part of
+ * the name), in which case the closer must follow the closing backtick. Written again here, not imported (see the header).
+ */
+function readBracketed(s: string, start: number): { name: string; end: number } | undefined {
+  const closer = s[start] === "[" ? "]" : ")";
+  let i = start + 1;
+  if (s[i] !== "`") {
+    const close = s.indexOf(closer, i);
+    return close < 0 ? undefined : { name: s.slice(i, close), end: close + 1 };
+  }
+  i++;
+  let name = "";
+  for (;;) {
+    const q = s.indexOf("`", i);
+    if (q < 0) return undefined;
+    name += s.slice(i, q);
+    if (s[q + 1] === "`") {
+      name += "`";
+      i = q + 2;
+      continue;
+    }
+    return s[q + 1] === closer ? { name, end: q + 2 } : undefined;
+  }
+}
+
 /** The descriptors of a SCIP symbol string (after its scheme, package manager, package name and version). */
-function descriptors(symbol: string): Descriptor[] | undefined {
+export function descriptors(symbol: string): Descriptor[] | undefined {
   if (symbol.startsWith("local ")) return undefined;
   let at = 0;
   for (let field = 0; field < 4; field++) {
@@ -145,10 +172,10 @@ function descriptors(symbol: string): Descriptor[] | undefined {
   while (i < s.length) {
     const c = s[i];
     if (c === "[" || c === "(") {
-      const close = s.indexOf(c === "[" ? "]" : ")", i);
-      if (close < 0) return undefined;
-      out.push({ name: s.slice(i + 1, close), suffix: c === "[" ? "typeParameter" : "parameter" });
-      i = close + 1;
+      const b = readBracketed(s, i);
+      if (!b) return undefined;
+      out.push({ name: b.name, suffix: c === "[" ? "typeParameter" : "parameter" });
+      i = b.end;
       continue;
     }
     let name = "";

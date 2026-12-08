@@ -7,6 +7,7 @@ import type { Dump } from "./eval-packs-score.js";
 import {
   type AuditSite,
   buildAuditSample,
+  descriptors,
   drawSample,
   formatAudit,
   formatAuditResult,
@@ -449,5 +450,23 @@ describe("the human audit", () => {
     const section = formatAuditResult(tallies);
     expect(section).toContain("| ts | graph edges | 4 | 0 | 0.00% |");
     expect(section).toContain("| ts | truth edges | 4 | 1 | 25.00% |");
+  });
+});
+
+describe("descriptors: quoted names inside brackets and parentheses", () => {
+  const full = (d: string): string => `scip-typescript npm @acme/web 0.0.0 ${d}`;
+  const last = (d: string) => descriptors(full(d))?.at(-1);
+  it("reads a closer inside a quoted name in parentheses", () => {
+    expect(last("f().(`a)b`)")).toEqual({ name: "a)b", suffix: "parameter" });
+  });
+  it("reads a closer inside a quoted name in brackets", () => {
+    expect(last("impl#[`T]`]")).toEqual({ name: "T]", suffix: "typeParameter" });
+  });
+  it("reads a doubled backtick as one backtick", () => {
+    expect(last("f().(`a``)b`)")).toEqual({ name: "a`)b", suffix: "parameter" });
+  });
+  it("gives undefined for an unterminated quote or a quote not followed by the closer", () => {
+    expect(descriptors(full("f().(`a)b)"))).toBeUndefined();
+    expect(descriptors(full("f().(`ab`x"))).toBeUndefined();
   });
 });
