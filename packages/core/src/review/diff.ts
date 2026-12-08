@@ -14,6 +14,8 @@ export interface SymbolSide {
   id: string;
   path: string;
   line: number;
+  /** The last line of the symbol's range, in the same line base as `line` (additive field). */
+  endLine: number;
   signature: string;
   exactHash: string;
   /** Added for #43 (impact and risk read them from the diff, not from a store that may sit on another commit). */
@@ -154,6 +156,7 @@ function sideOfSource(repo: string, path: string, source: string): Side {
       id: s.id,
       path,
       line: s.startLine,
+      endLine: s.endLine,
       signature: s.signature,
       exactHash: h.exactHash,
       name: s.name,
@@ -172,6 +175,7 @@ const sideOf = (s: Sym): SymbolSide => ({
   id: s.id,
   path: s.path,
   line: s.line,
+  endLine: s.endLine,
   signature: s.signature,
   exactHash: s.exactHash,
   kind: s.kind,

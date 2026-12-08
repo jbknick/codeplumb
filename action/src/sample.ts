@@ -20,6 +20,7 @@ export function sampleReview(
       id,
       path,
       line: 10 + i,
+      endLine: 12 + i,
       signature: "(a: string) => string",
       exactHash: `h${i}`,
       kind: "function" as const,

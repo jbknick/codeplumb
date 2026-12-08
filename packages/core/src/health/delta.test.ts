@@ -7,6 +7,7 @@ const side = (path: string, name: string, hash: string): SymbolSide => ({
   id: `sym:repo:${path}#${name}`,
   path,
   line: 1,
+  endLine: 1,
   signature: "()",
   exactHash: hash,
   kind: "function",
