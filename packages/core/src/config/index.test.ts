@@ -52,6 +52,11 @@ test("defaults match spec section 5", () => {
         "maxFunctions": 50,
         "mode": "off",
       },
+      "recipes": {
+        "minMatches": 2,
+        "requireApproval": true,
+        "reviewSample": 10,
+      },
       "renameSuggestions": false,
       "routing": {
         "describe.init": {

@@ -70,6 +70,12 @@ export const CodePlumbConfigSchema = z.object({
       semantic: z.number().min(0).max(1),
     }),
   }),
+  /** Recipe lifecycle (spec section 5): only approved rules apply; the gate's match floor; the review sample size. */
+  recipes: z.object({
+    requireApproval: z.boolean(),
+    minMatches: z.number().int().nonnegative(),
+    reviewSample: z.number().int().nonnegative(),
+  }),
   backlogReminderThreshold: z.number().int().nonnegative(),
   renameSuggestions: z.boolean(),
   worker: z.object({ binary: z.string().min(1).optional() }).optional(),
@@ -175,6 +181,7 @@ function defaults(): CodePlumbConfig {
         semantic: 0.6,
       },
     },
+    recipes: { requireApproval: true, minMatches: 2, reviewSample: 10 },
     backlogReminderThreshold: 100,
     renameSuggestions: false,
   };

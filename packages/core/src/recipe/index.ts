@@ -13,5 +13,6 @@ export * from "./gate.js";
 export * from "./load.js";
 export * from "./lock.js";
 export * from "./nodes.js";
+export * from "./promote.js";
 export { isQueryFile } from "./query-files.js";
 export * from "./schema.js";

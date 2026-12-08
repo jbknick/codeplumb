@@ -1,0 +1,62 @@
+{
+  "dismissed": [],
+  "engine": 1,
+  "rules": {
+    "drizzle-select-from": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "11b7f88d124a9a65e5420e11991c2ba4e66effa982c0d0dbef7cfed1a76026ff",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "drizzle-table-sqlite": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "5e4692477657e27b0f52e0f517c231a663fa3b29a43d0a448f66a4db7f2d682a",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "drizzle-write": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "d9c29450fe6186ceaead38d6951031dd3cecb84245c3ce77d14f311f6a12593a",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    }
+  },
+  "shell": {
+    "hash": "535ab2a1cae55625e98904f5f15bb743ddbea9d3e683d38711d7463320e273cf",
+    "revision": 1
+  },
+  "version": 1
+}

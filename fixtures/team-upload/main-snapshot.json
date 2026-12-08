@@ -1,6 +1,6 @@
 {
   "repo": "fixture/pnpm-turbo",
-  "sha": "890e09eab7a0a734daf679d214f27c6ea83a9e9e",
+  "sha": "38f87a6f1327b1420f047cec26d455d1e91d0c99",
   "workspaces": [
     {
       "id": "ws:fixture/pnpm-turbo:.",

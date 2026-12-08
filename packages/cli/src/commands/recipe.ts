@@ -1,4 +1,5 @@
 import {
+  adoptRecipe,
   checkRecipeFile,
   DEFAULT_NODE_LIMIT,
   GATE_FIX,
@@ -78,6 +79,17 @@ export const RECIPE_CHECK_USAGE =
   "codeplumb recipe check takes one recipe file: `codeplumb recipe check [<file>] [--nodes] [--limit <n>] [--gate [--origin <o>] [--min-matches <n>]] [--json]`. " +
   "It checks the repository of the current directory, so run it from the repo (there is no path to check); " +
   "with no file it reads .codeplumb/recipe.json.";
+
+/** The text form of `recipe adopt`: the gate lines, then what was written. */
+export function recipeAdoptText(r: Awaited<ReturnType<typeof adoptRecipe>>): string {
+  const lines: string[] = [];
+  for (const e of r.errors) lines.push(`error: ${e}`);
+  if (r.report.rules.length > 0) lines.push(recipeGateText(r.report).trimEnd());
+  for (const id of r.alreadyApproved) lines.push(`${id}: already approved`);
+  if (r.wrote) lines.push(`adopted ${r.adopted.join(", ")} (wrote .codeplumb/recipe.lock.json)`);
+  else lines.push("nothing adopted; the lock was not changed");
+  return `${lines.join("\n")}\n`;
+}
 
 export function registerRecipe(program: Command): void {
   const recipe = program.command("recipe").description("The repository's recipe (.codeplumb/recipe.json)");
@@ -176,4 +188,21 @@ export function registerRecipe(program: Command): void {
         }
       },
     );
+  recipe
+    .command("adopt")
+    .description(
+      "Approve the unapproved rules of .codeplumb/recipe.json (or those named) after the gate, by writing .codeplumb/recipe.lock.json",
+    )
+    .argument("[rule-id...]", "the rules to approve (default every unapproved rule)")
+    .option("--json", "print { adopted, unknown, alreadyApproved, wrote, errors, report } as JSON")
+    .action(async (ids: string[], opts: { json?: boolean }) => {
+      try {
+        const r = await adoptRecipe(resolvePaths(process.cwd()), { ruleIds: ids });
+        writeStdout(opts.json ? `${JSON.stringify(r, null, 2)}\n` : recipeAdoptText(r));
+        const gateFailed = r.report.rules.some((x) => !x.passed);
+        process.exitCode = r.errors.length > 0 || gateFailed ? EXIT_ERROR : EXIT_OK;
+      } catch (err) {
+        process.exitCode = fail(err);
+      }
+    });
 }

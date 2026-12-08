@@ -1,0 +1,45 @@
+{
+  "dismissed": [],
+  "engine": 1,
+  "rules": {
+    "tanstack-file-route": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "d74bc2524b96e12329fa3f5e248d98e9ff649ad8a876c83a0a4c76a069d6984b",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "tanstack-root-route": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "dd8791c83657cf8773e49ca40ccf925ca1f7d953117636ba2c1deb1be4cbd521",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    }
+  },
+  "shell": {
+    "hash": "6081f0bc8f2072b21c1e700425111b3e38e5c0008bf8cd10b3bb380584d520d8",
+    "revision": 1
+  },
+  "version": 1
+}

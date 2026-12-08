@@ -57,7 +57,7 @@ describe("parseRecipe", () => {
 
 describe("recipeNotes", () => {
   it("says nothing when there is no recipe file, and prints each load error of a recipe that is present", () => {
-    expect(recipeNotes({ recipe: null, errors: [] })).toEqual([]);
+    expect(recipeNotes({ recipe: null, errors: [], unapproved: [] })).toEqual([]);
     expect(recipeNotes(parseRecipe("{ not json"))).toEqual([
       expect.stringMatching(/^CodePlumb: recipe .*not JSON/),
     ]);
@@ -93,14 +93,18 @@ describe("loadRecipe reads the copy it is asked for", () => {
 
   it("a missing file is no recipe and no error; working reads nothing from a bare directory", async () => {
     const repo = await makeRepo({ "package.json": "{}" });
-    expect(loadRecipe(repo.dir, { layer: "main" })).toEqual({ recipe: null, errors: [] });
-    expect(loadRecipe(repo.dir, { layer: "working" })).toEqual({ recipe: null, errors: [] });
-    expect(loadRecipe(repo.dir, { ref: "no-such-ref" })).toEqual({ recipe: null, errors: [] });
+    expect(loadRecipe(repo.dir, { layer: "main" })).toEqual({ recipe: null, errors: [], unapproved: [] });
+    expect(loadRecipe(repo.dir, { layer: "working" })).toEqual({ recipe: null, errors: [], unapproved: [] });
+    expect(loadRecipe(repo.dir, { ref: "no-such-ref" })).toEqual({
+      recipe: null,
+      errors: [],
+      unapproved: [],
+    });
     const bare = mkdtempSync(join(tmpdir(), "codeplumb-bare-"));
     dirs.push(bare);
     mkdirSync(join(bare, ".codeplumb"));
     writeFileSync(join(bare, ".codeplumb/recipe.json"), text([rule("x")]));
     expect(loadRecipe(bare, { layer: "working" }).recipe?.rules).toHaveLength(1);
-    expect(loadRecipe(bare, { layer: "main" })).toEqual({ recipe: null, errors: [] });
+    expect(loadRecipe(bare, { layer: "main" })).toEqual({ recipe: null, errors: [], unapproved: [] });
   });
 });

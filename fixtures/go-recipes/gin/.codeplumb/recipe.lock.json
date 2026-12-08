@@ -1,0 +1,79 @@
+{
+  "dismissed": [],
+  "engine": 1,
+  "rules": {
+    "gin-engine": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "d65a7d2a896963b4ad9b2dda6eba6eecaa81715253a06dd769ed5a2a7b736b3a",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "gin-group": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "7f8cd244c309a38f65aecc2e413527c50d0533ec5ce1db8528d652b509a8ddf4",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "gin-use": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "1ea82d92db1504159157ed0b086a40241389317d711f2449a2961467a384d7ff",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "gin-verb": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "99952e510125290b0778c27f9a0ca3c3f49a03eba72219e31a16b708db7940b9",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    }
+  },
+  "shell": {
+    "hash": "3e2696a3445ca9624e1fc828c2a422084a98367a74de87ebc38e9efe830e4019",
+    "revision": 1
+  },
+  "version": 1
+}

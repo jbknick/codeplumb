@@ -237,7 +237,11 @@ async function healRepo(
     const total = indexedFileCount(store, paths.repo);
 
     // A query file (read by a recipe's `query` rule) is not indexable but its edit changes the edges of Go files.
-    const recipe = loadRecipe(root, { layer: "main" }).recipe;
+    const recipe = loadRecipe(
+      root,
+      { layer: "main" },
+      { requireApproval: config.recipes.requireApproval },
+    ).recipe;
     const changedPaths = diff?.filter(([, p]) => isIndexable(p, config) || isQueryFile(recipe, p)) ?? [];
     const structural = diff?.some(([, p]) => STRUCTURAL.test(p)) ?? false;
     const full = !diff || structural || total === 0 || changedPaths.length > total * FULL_REINDEX_RATIO;

@@ -168,7 +168,7 @@ describe("file endpoints from a Next.js app router", () => {
       "app/page.ts": `export function GET() {}\n`,
     });
     const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] });
-    expect(g.recipeNotes).toEqual([]);
+    expect(g.recipeNotes.filter((n) => !n.includes("no lock file"))).toEqual([]);
     const labels = endpointLabels(g);
     expect(labels).toContain("GET /api/a/:id/*rest/*opt?");
     expect(labels).toContain("POST /api/a/:id/*rest/*opt?");
