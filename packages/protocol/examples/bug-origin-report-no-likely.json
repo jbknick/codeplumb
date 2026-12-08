@@ -1,0 +1,51 @@
+{
+  "v": 1,
+  "fix": {
+    "kind": "range",
+    "pr": null,
+    "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "date": "2026-11-20T10:30:00Z",
+    "untrusted_title": null
+  },
+  "targets": [],
+  "targets_total": 0,
+  "target_files": ["src/config.ts"],
+  "blame": {
+    "mode": "none",
+    "fixed_lines": 2,
+    "blamed_lines": 0
+  },
+  "likely": [],
+  "possible": [
+    {
+      "key": "sha:cccccccccccccccccccccccccccccccccccccccc",
+      "pr": null,
+      "sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "untrusted_title": "Tweak defaults",
+      "merged_at": "2026-11-01T08:00:00Z",
+      "age_days": 19,
+      "blame": null,
+      "match": "potential",
+      "hop": 2,
+      "via": [
+        {
+          "name": "loadConfig",
+          "path": "src/config.ts"
+        }
+      ]
+    }
+  ],
+  "candidates_total": 1,
+  "truncated": false,
+  "no_likely_reason": "weak_evidence",
+  "context": null,
+  "limits": {
+    "history_skipped": 0
+  },
+  "computed": {
+    "cli_version": "0.9.0",
+    "graph": "deterministic",
+    "order": "blame-history-v1"
+  }
+}

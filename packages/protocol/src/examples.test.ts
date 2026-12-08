@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
+import { BugOriginReportSchema } from "./origin.js";
 import { decodePart } from "./parts.js";
 import {
   ChangeSetSchema,
@@ -22,6 +23,8 @@ import {
 
 const DIR = join(import.meta.dirname, "../examples");
 const schemas: Record<string, z.ZodType> = {
+  "bug-origin-report.json": BugOriginReportSchema,
+  "bug-origin-report-no-likely.json": BugOriginReportSchema,
   "change-set.json": ChangeSetSchema,
   "close-request.json": CloseRequestSchema,
   "description-lookup-request.json": DescriptionLookupRequestSchema,
