@@ -25,7 +25,7 @@ export interface ReattachResult {
 }
 
 /** Effective function-like symbol ids by `exactHash`, and by `renamedHash` (symbols without one are left out). */
-function idsByHash(store: Store): { exact: Map<string, string[]>; renamed: Map<string, string[]> } {
+export function idsByHash(store: Store): { exact: Map<string, string[]>; renamed: Map<string, string[]> } {
   const exact = new Map<string, string[]>();
   const renamed = new Map<string, string[]>();
   const add = (m: Map<string, string[]>, hash: string, id: string) => {
@@ -46,7 +46,7 @@ function idsByHash(store: Store): { exact: Map<string, string[]>; renamed: Map<s
  * written elsewhere under another name; a rename that also moves the function stays listed. An anchor without a
  * recorded family (written before the family table existed) has no candidates.
  */
-function renamedCandidates(
+export function renamedCandidates(
   store: Store,
   byHash: Map<string, string[]>,
   from: string,

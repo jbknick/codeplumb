@@ -305,6 +305,7 @@ Run `npx -y codeplumb <command>`, or `npm install -g codeplumb` once and then `c
 | `recipe promote`                | Write approved rules into `recipe.json` and `recipe.lock.json`         |
 | `recipe reject <rule-id>`       | Reject a proposed rule, or remove an approved one from both files      |
 | `recipe detect`                 | List uncovered probe sites as recipe candidates and queue them         |
+| `recipe drift`                  | List where the approved recipe no longer fits the code (no model call) |
 | `recipe status`                 | Rules, work queue and candidate counts (read-only)                     |
 | `recipe work --headless`        | Draft and review queued recipe items with `claude -p` (two processes)  |
 | `describe`, `backlog`, `usage`  | Function descriptions and model usage                                  |

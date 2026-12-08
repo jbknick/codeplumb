@@ -2,6 +2,7 @@ export * from "./check.js";
 export { applyDataAccess, type DataAccessArgs, hasDataAccess, listTextFiles } from "./data-access.js";
 export * from "./detect.js";
 export * from "./draft.js";
+export * from "./drift.js";
 export {
   applyRecipe,
   type ExampleResult,

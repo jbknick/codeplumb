@@ -8,8 +8,8 @@ import { type Adapter, type AdapterNode, cmp } from "./framework.js";
 
 /**
  * What each rule did on this run: the matches it made in the files, and the nodes whose emits it made. A rule that
- * matched nothing is listed with zeros so a dead rule is visible. `unreadable` counts text files a rule could not read
- * (none are counted here: text rules read through the data-access pass, which skips what it cannot read silently).
+ * matched nothing is listed with zeros so a dead rule is visible. `unreadable` counts the nodes of the rule that carry
+ * a `data.reason` (a name or path the recipe could not read); recipe drift compares its share of `nodes` with 20%.
  */
 function ruleStatsOf(
   files: readonly { facts: FileFacts | GoFacts | undefined }[],
@@ -25,7 +25,14 @@ function ruleStatsOf(
     return r;
   };
   for (const f of files) for (const m of f.facts?.matches ?? []) of(m.rule.id).matches++;
-  for (const n of nodes) for (const id of n.rules ?? []) of(id).nodes++;
+  for (const n of nodes) {
+    const unreadable = typeof n.data.reason === "string";
+    for (const id of n.rules ?? []) {
+      const r = of(id);
+      r.nodes++;
+      if (unreadable) r.unreadable++;
+    }
+  }
   return [...stats.values()].sort((a, b) => cmp(a.ruleId, b.ruleId));
 }
 

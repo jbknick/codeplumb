@@ -98,7 +98,9 @@ function run(cwd: string, args: string[], extraEnv: Record<string, string> = {})
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
 
-async function fixture(name: "single-pkg" | "pnpm-turbo" | "nx" | "adapters" | "recipe-probes") {
+async function fixture(
+  name: "single-pkg" | "pnpm-turbo" | "nx" | "adapters" | "recipe-probes" | "recipe-drift",
+) {
   const fx = await materializeFixture(name);
   fixtures.push(fx);
   return fx;
@@ -130,6 +132,38 @@ describe("codeplumb init: one data directory", () => {
       rmSync(home, { recursive: true, force: true });
       rmSync(plugin, { recursive: true, force: true });
     }
+  });
+});
+
+describe("codeplumb recipe drift", () => {
+  it("is empty on a clean fixture, names a hand-edited rule in the working tree, and compares two refs", async () => {
+    // The recipe names its wrapper by symbol id, which carries the repo name: `repo`.
+    const fx = await materializeFixture("recipe-drift", { dirName: "repo" });
+    fixtures.push(fx);
+    expect(run(fx.dir, ["init"]).code).toBe(0);
+    expect(run(fx.dir, ["recipe", "drift"]).out).toBe("no drift\n");
+    expect(JSON.parse(run(fx.dir, ["recipe", "drift", "--json"]).out)).toEqual([]);
+
+    const file = join(fx.dir, ".codeplumb/recipe.json");
+    const recipe = JSON.parse(readFileSync(file, "utf8"));
+    recipe.rules[1].constraints.M.regex = "^(get|post)$";
+    writeFileSync(file, JSON.stringify(recipe, null, 2));
+    const working = JSON.parse(run(fx.dir, ["recipe", "drift", "--json"]).out);
+    expect(working).toEqual([{ rule_id: "hono-route", reason: "rule_changed", sites: 0 }]);
+    expect(run(fx.dir, ["recipe", "drift"]).out).toBe("drift: hono-route rule_changed\n");
+
+    fx.git(["add", "-A"]);
+    fx.git(["commit", "-q", "-m", "edit the rule"]);
+    const between = JSON.parse(
+      run(fx.dir, ["recipe", "drift", "--base", "HEAD~1", "--head", "HEAD", "--json"]).out,
+    );
+    expect(between.base).toEqual([]);
+    expect(between.introduced).toEqual([{ rule_id: "hono-route", reason: "rule_changed", sites: 0 }]);
+    expect(between.resolved).toEqual([]);
+    expect(run(fx.dir, ["recipe", "drift", "--base", "HEAD~1", "--head", "HEAD"]).out).toBe(
+      "introduced drift: hono-route rule_changed\n",
+    );
+    expect(run(fx.dir, ["recipe", "drift", "--base", "HEAD~1"]).code).toBe(1);
   });
 });
 

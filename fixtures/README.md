@@ -166,3 +166,8 @@ Recorded hook input and expected notes for the Stop hook's team line (`packages/
 - `stop-team.json`: the Stop payload. `stop-team.edit.json`: the PostToolUse payload that records an edit of `packages/utils/src/slug.ts` in the same session (the Stop payload names no files; the batch of edits does).
 - `stop-team-changesets.json`: four change sets (two open ones that change `slugify` in `slug.ts`, one open one in another file that only reaches `slugify`, and a merged one that changes it).
 - `stop-team.expected.txt`: the team line the note ends with. `stop-team.expected-no-team.txt`: the note with no team cache.
+
+## recipe-drift
+One package that depends on `hono`, with a committed approved recipe and lock and no drift (`core/src/recipe/drift.test.ts` applies scripted edits). The recipe's `clientWrappers` names `sym:repo:src/client.ts#api`, so the tests copy it into a repo directory named `repo`.
+- `src/app.ts`: a router with `get`, `post` and `delete` endpoints. `src/admin.ts`: a router with two `use` middleware. `src/client.ts`: the client wrapper `api`; `src/pages.ts` calls it.
+- `.codeplumb/recipe.json`: rules `hono-app`, `hono-route`, `hono-middleware`; `.codeplumb/recipe.lock.json` approves all three.

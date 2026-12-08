@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "helpers": ["resolve-names", "const-strings", "mount-graph"],
+  "passthrough": ["get", "post", "put", "delete", "use"],
+  "clientWrappers": [{ "symbol": "sym:repo:src/client.ts#api", "pathArg": 0, "methodArg": 1, "prefix": "/api" }],
+  "rules": [
+    {
+      "id": "hono-app",
+      "language": "typescript",
+      "when": { "dependency": ["hono"] },
+      "rule": { "pattern": "new Hono($$$A)" },
+      "emit": { "kind": "router", "data": { "adapter": "hono" } },
+      "examples": {
+        "match": ["const app = new Hono();", "export const admin = new Hono();"],
+        "noMatch": ["const app = new Elysia();", "const m = new Map();"]
+      }
+    },
+    {
+      "id": "hono-route",
+      "language": "typescript",
+      "when": { "dependency": ["hono"] },
+      "rule": { "pattern": "$APP.$M($P, $$$H)" },
+      "constraints": {
+        "M": { "regex": "^(get|post|put|delete)$" },
+        "P": { "any": [{ "kind": "string" }, { "kind": "template_string" }] }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$APP",
+        "method": "$M",
+        "path": "$P",
+        "handler": "$$$H",
+        "data": { "adapter": "hono" }
+      },
+      "examples": {
+        "match": ["app.get(\"/health\", (c) => c.text(\"ok\"));", "app.post(\"/users\", saveUser);"],
+        "noMatch": ["app.use(\"/x\", mw);", "cache.has(\"k\");"]
+      }
+    },
+    {
+      "id": "hono-middleware",
+      "language": "typescript",
+      "when": { "dependency": ["hono"] },
+      "rule": { "pattern": "$APP.use($P, $$$H)" },
+      "constraints": { "P": { "any": [{ "kind": "string" }, { "kind": "template_string" }] } },
+      "emit": { "kind": "middleware", "receiver": "$APP", "path": "$P", "handler": "$$$H", "data": { "adapter": "hono" } },
+      "examples": {
+        "match": ["app.use(\"/api/*\", cors());"],
+        "noMatch": ["app.use(cors());", "app.get(\"/api\", h);"]
+      }
+    }
+  ]
+}
