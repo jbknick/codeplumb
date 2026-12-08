@@ -234,7 +234,7 @@ describe("allowed characters", () => {
     ["an emoji", "done 😀"],
     ["a control character", "a\u0000b"],
     ["an unassigned code point", "a͸b"],
-    ["a private-use code point", "ab"],
+    ["a code point of category Co", "ab"],
     ["a bidirectional mark", "a‮b"],
     ["a curly quote", "it’s"],
     ["an en dash", "a – b"],
