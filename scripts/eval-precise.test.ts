@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { readScip, type ScipDocument } from "../packages/core/src/scip/index.js";
 import { reposSchema } from "./eval-lib.js";
-import { type Dump, type Frac, frac } from "./eval-packs-score.js";
+import { type Dump, frac } from "./eval-packs-score.js";
 import {
   coverageOf,
   type EdgeScores,
