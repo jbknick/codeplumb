@@ -10,8 +10,8 @@
       "description": "A codebase map, function index and reuse guard for Claude Code",
       "source": {
         "source": "archive",
-        "url": "https://github.com/jbknick/codeplumb/releases/download/v0.10.0/codeplumb-plugin-0.10.0.zip",
-        "sha256": "10725b57d829099e0bf157f2f6c71a50ae5785efb9f16bf4b6758254f9d8b715"
+        "url": "https://github.com/jbknick/codeplumb/releases/download/v0.11.0/codeplumb-plugin-0.11.0.zip",
+        "sha256": "914b5f82fca81891cb3d858649980d11054075a85e23002cffd3be1b330c661a"
       }
     }
   ]
