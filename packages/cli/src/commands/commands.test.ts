@@ -425,13 +425,14 @@ describe("codeplumb index --scip", () => {
     const b = dump(["--scip", scip]);
     expect(a.out).toBe(b.out);
     expect(a.err).toContain(
-      "  scip:          22 documents, 12 edges, 214 unmapped, 29 other references, 0 stale, 20 member references, 210 external, 4 unmodeled\n",
+      "  scip:          22 documents, 16 edges, 214 unmapped, 25 other references, 0 stale, 20 member references, 210 external, 4 unmodeled\n",
     );
     const edges = (JSON.parse(a.out) as { edges: { kind: string; fileId: string; source?: string }[] }).edges;
-    expect(edges.filter((e) => e.source === "scip")).toHaveLength(12);
+    expect(edges.filter((e) => e.source === "scip")).toHaveLength(16);
     const code = edges.filter(
       (e) =>
-        ["calls", "renders", "uses_hook", "references_type"].includes(e.kind) && /\.tsx?$/.test(e.fileId),
+        ["calls", "renders", "uses_hook", "references_type", "references"].includes(e.kind) &&
+        /\.tsx?$/.test(e.fileId),
     );
     expect(code.every((e) => e.source === "scip")).toBe(true);
     // A variadic flag with two files: the second covers nothing new, so the dump is unchanged.
