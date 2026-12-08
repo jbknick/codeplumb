@@ -237,7 +237,9 @@ function matchDefinition(symbols: readonly DumpSymbol[], line: number, name: str
  * Scores one index against the graph of a dump, by reading the documents once. A definition maps the way `mapScip`
  * maps it: onto the innermost symbol of its file whose lines contain it, when the name of the descriptor is the end of
  * the symbol's name. Stale documents are not told apart here (the index's own `stale` count is reported beside the
- * result); their references count as in-repo, so a stale file lowers coverage.
+ * result); their references count as in-repo, so a stale file lowers coverage. A symbol's scope (`scopeOf`) is read
+ * from whether any symbol of the graph holds the definition's line, mapped or not, so an unmapped term inside a
+ * symbol is a member, not module data.
  */
 export async function scoreCoverage(
   dump: Dump,
@@ -257,7 +259,7 @@ export async function scoreCoverage(
   const staleRefs = new Map<string, number>(); // references located in a stale document
   const staleDefs = new Set<string>(); // symbols defined in a stale document
   const kinds = new Map<string, number>();
-  const insideSymbol = new Map<string, boolean>(); // the definition lies inside a symbol of the graph
+  const insideSymbol = new Map<string, boolean>(); // a symbol of the graph holds the definition's line
   const withDocument = new Set<string>();
   let docs = 0;
   for await (const doc of documents) {
@@ -283,14 +285,15 @@ export async function scoreCoverage(
       const name = scipDescriptor(o.symbol)?.name;
       const line = o.line + 1;
       const best = name === undefined ? undefined : matchDefinition(symbols, line, name);
+      const contained = symbols.some((s) => s.startLine <= line && s.endLine >= line);
       let why = "";
       if (name === undefined) why = "descriptor not readable";
       else if (!best)
-        why = symbols.some((s) => s.startLine <= line && s.endLine >= line)
+        why = contained
           ? "the symbol of the graph has another name"
           : "no symbol of the graph holds the line";
       defined.set(o.symbol, why);
-      insideSymbol.set(o.symbol, best !== undefined);
+      insideSymbol.set(o.symbol, contained);
     }
   }
   const scopes = Object.fromEntries(SCOPES.map((sc) => [sc, { inRepo: 0, mapped: 0 }])) as Record<
