@@ -19,6 +19,8 @@ interface IndexerContext {
   root: string;
   repo: string;
   out: string;
+  /** CodePlumb's own temporary folder for this run (`<dataDir>/scip/<repo>/.<lang>.tmp`). */
+  tmpDir: string;
 }
 
 interface IndexerSpec {
@@ -30,12 +32,19 @@ interface IndexerSpec {
 export const INDEXERS: Record<IndexerLang, IndexerSpec> = {
   ts: {
     binary: "scip-typescript",
-    args: (c) => [
-      "index",
-      ...(fs.existsSync(path.join(c.root, "tsconfig.json")) ? [] : ["--infer-tsconfig"]),
-      "--output",
-      c.out,
-    ],
+    args: (c) => {
+      if (fs.existsSync(path.join(c.root, "tsconfig.json"))) return ["index", "--output", c.out];
+      // No root tsconfig.json: write one into CodePlumb's own folder, never into the tree.
+      const file = path.join(c.tmpDir, "tsconfig.json");
+      const config = {
+        compilerOptions: { allowJs: true, jsx: "preserve", noEmit: true, skipLibCheck: true },
+        include: [`${c.root}/**/*`],
+        exclude: [`${c.root}/**/node_modules`, `${c.root}/**/dist`],
+      };
+      fs.mkdirSync(c.tmpDir, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(config));
+      return ["index", file, "--output", c.out];
+    },
   },
   go: { binary: "scip-go", args: (c) => ["index", "--output", c.out] },
   java: { binary: "scip-java", args: (c) => ["index", "--output", c.out] },
@@ -161,16 +170,13 @@ export async function runIndexers(
     const tmpDir = path.join(dir, `.${lang}.tmp`);
     const tmp = path.join(tmpDir, `${lang}.scip`);
     const t0 = performance.now();
-    // `--infer-tsconfig` makes scip-typescript write a root tsconfig.json; one this run created is removed after it.
-    const tsconfig = path.join(opts.root, "tsconfig.json");
-    const createdTsconfig = lang === "ts" && !fs.existsSync(tsconfig);
     let outcome: Outcome;
     try {
       fs.mkdirSync(tmpDir, { recursive: true });
       fs.rmSync(tmp, { force: true });
       outcome = await runOne(
         binary,
-        spec.args({ root: opts.root, repo: opts.repo, out: tmp }),
+        spec.args({ root: opts.root, repo: opts.repo, out: tmp, tmpDir }),
         opts.root,
         opts.timeoutMs ?? DEFAULT_INDEXER_TIMEOUT_MS,
         tmp,
@@ -181,7 +187,6 @@ export async function runIndexers(
     }
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });
-      if (createdTsconfig) fs.rmSync(tsconfig, { force: true });
     } catch {
       // best effort
     }

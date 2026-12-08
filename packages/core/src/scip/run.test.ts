@@ -58,7 +58,7 @@ function fake(name: string, body: string): string {
   const file = join(tmp("codeplumb-fake-indexer-"), name);
   writeFileSync(
     file,
-    `#!/bin/sh\nout=""\nwhile [ $# -gt 0 ]; do if [ "$1" = "--output" ]; then out="$2"; fi; shift; done\n${body}\n`,
+    `#!/bin/sh\nargs="$*"\nsecond="$2"\nout=""\nwhile [ $# -gt 0 ]; do if [ "$1" = "--output" ]; then out="$2"; fi; shift; done\n${body}\n`,
   );
   chmodSync(file, 0o755);
   return file;
@@ -94,8 +94,13 @@ describe("the indexer table", () => {
     expect(indexerLangOf("go")).toBe("go");
     expect(indexerLangOf("clojure")).toBeUndefined();
     const dir = tmp("codeplumb-table-");
-    const c = { root: dir, repo: "r", out: "/o.scip" };
-    expect(INDEXERS.ts.args(c)).toEqual(["index", "--infer-tsconfig", "--output", "/o.scip"]);
+    const c = { root: dir, repo: "r", out: "/o.scip", tmpDir: join(dir, ".ts.tmp") };
+    expect(INDEXERS.ts.args(c)).toEqual([
+      "index",
+      join(dir, ".ts.tmp", "tsconfig.json"),
+      "--output",
+      "/o.scip",
+    ]);
     writeFileSync(join(dir, "tsconfig.json"), "{}");
     expect(INDEXERS.ts.args(c)).toEqual(["index", "--output", "/o.scip"]);
     expect(INDEXERS.go.args(c)).toEqual(["index", "--output", "/o.scip"]);
@@ -179,18 +184,40 @@ describe("runIndexers", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("timeout after 100 ms"));
   });
 
-  it("removes the tsconfig.json that --infer-tsconfig created, and only that one", async () => {
-    const writer = fake("scip-typescript", 'echo "{}" > tsconfig.json\ncp "' + scipFixture + '" "$out"');
-    const env = { CODEPLUMB_SCIP_TS: writer };
+  it("indexes a repo with no tsconfig.json through a generated one in the data directory", async () => {
     const o = base();
-    const r = await runIndexers({ ...o, langs: new Set(["ts"]), env, warn: vi.fn() });
+    const argsFile = join(o.dataDir, "args.txt");
+    const copy = join(o.dataDir, "seen-tsconfig.json");
+    const writer = fake(
+      "scip-typescript",
+      `echo "$args" > "${argsFile}"\ncp "$second" "${copy}"\ncp "${scipFixture}" "$out"`,
+    );
+    const r = await runIndexers({
+      ...o,
+      langs: new Set(["ts"]),
+      env: { CODEPLUMB_SCIP_TS: writer },
+      warn: vi.fn(),
+    });
     expect(r.runs).toMatchObject([{ lang: "ts", status: "ok" }]);
+    const args = readFileSync(argsFile, "utf8").trim().split(" ");
+    expect(args[0]).toBe("index");
+    expect(args[1]).toBe(join(o.dataDir, "scip", o.repo, ".ts.tmp", "tsconfig.json"));
+    expect(args).not.toContain("--infer-tsconfig");
+    expect(JSON.parse(readFileSync(copy, "utf8"))).toEqual({
+      compilerOptions: { allowJs: true, jsx: "preserve", noEmit: true, skipLibCheck: true },
+      include: [`${o.root}/**/*`],
+      exclude: [`${o.root}/**/node_modules`, `${o.root}/**/dist`],
+    });
     expect(existsSync(join(o.root, "tsconfig.json"))).toBe(false);
-    // A tsconfig.json the user already had is never touched.
+  });
+
+  it("gives a repo that has a tsconfig.json plain index --output and leaves the file alone", async () => {
     const p = base();
     writeFileSync(join(p.root, "tsconfig.json"), '{"mine":true}');
-    const keep = fake("scip-typescript", 'cp "' + scipFixture + '" "$out"');
+    const argsFile = join(p.dataDir, "args.txt");
+    const keep = fake("scip-typescript", `echo "$args" > "${argsFile}"\ncp "${scipFixture}" "$out"`);
     await runIndexers({ ...p, langs: new Set(["ts"]), env: { CODEPLUMB_SCIP_TS: keep }, warn: vi.fn() });
+    expect(readFileSync(argsFile, "utf8").trim().split(" ").slice(0, 2)).toEqual(["index", "--output"]);
     expect(readFileSync(join(p.root, "tsconfig.json"), "utf8")).toBe('{"mine":true}');
   });
 
