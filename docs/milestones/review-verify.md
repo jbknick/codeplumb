@@ -7,7 +7,7 @@ Readability sign-off: pending maintainer.
 ## Setup
 
 - Machine: Apple M3 Pro, 11 cores, macOS 27.2.1, Node v26.13.0, pnpm 10.31.0. Code: `main` at `aa25f13f` (v0.10.0 plus the marketplace pin).
-- Precise mode is not on by default on `main` yet (#18 is in progress). Every hook number below is for `main` as it is, with no precise mode. Re-run both hook checks after #18 lands, and confirm then that no hook spawns a SCIP indexer (not checked here: there is no precise default to leak).
+- #18 (precise mode by default) has merged as PR #36. The hook numbers below were measured before it. The code covers the SCIP-spawn concern for hooks: PostToolUse indexes single files in the working layer, which never starts an indexer, and `heal` (SessionStart and the git hooks) passes `runIndexers: false`; tripwire tests in `packages/core/src/scip/run.test.ts` and `packages/core/src/heal/heal.test.ts` cover both. The hook timing verdicts stay "not shown" until the quiet-machine re-run in #40.
 - Corpus: `formbricks/formbricks` at `b52ebf833e92c1205d95492dc43567760ef56706` (`pnpm eval:clone`), a `git clone --local` copy of the shared clone, indexed cold with `indexRepo`, then 23 groups written to its overlay (one per directory under `apps/*` and `packages/*` with a `package.json`, `mayUse` from the package dependencies).
 - Edits: one import appended per file, from a group the file's group does not list, plus an export that uses it (16 planned files, the first 1 or 5 used). Each run uses a fresh copy of the data directory and a reset repo. Wall time of the whole `node cli.js hook ...` process; CPU time (user plus sys) from `/usr/bin/time -p`.
 - The machine was not quiet. Other agents and Spotlight were running throughout: the 1-minute load average was 8 to 146 on an 11-core machine. Load at the start of each measurement is beside it below. No quiet window appeared in about two hours of waiting, so the wall times are inflated and the verdicts are marked accordingly.
@@ -59,7 +59,7 @@ Verdict: PostToolUse p95 under 1,500 ms: not shown (the work is cut by its own 1
 
 | Case                                                                      | Characters | Lines | `<details>` blocks | Against 65,536                          |
 | ------------------------------------------------------------------------- | ---------- | ----- | ------------------ | --------------------------------------- |
-| deep-radius, 2 hubs, 4 duplicate groups (the sample below)                | 2,127      | 63    | 2                  | 3% of the limit                         |
+| deep-radius, 2 hubs, 4 duplicate groups (the sample below)                | 2,135      | 63    | 2                  | 3% of the limit                         |
 | 30 changed symbols, 10 consumers each, 15 duplicate groups (caps reached) | 30,923     | 566   | 15                 | 47%                                     |
 | 60 changed symbols, 200 consumers each, 40 duplicate groups               | 31,592     | 599   | 15                 | 48%                                     |
 | the same with 120-character names                                         | 10,550     | 102   | 0                  | 16% (sections left out, footer says so) |
