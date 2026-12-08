@@ -47,7 +47,8 @@
       "sha": "b52ebf833e92c1205d95492dc43567760ef56706",
       "stack": ["nextjs", "prisma"],
       "lang": ["ts"],
-      "role": "held-out"
+      "role": "held-out",
+      "setup": [["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"]]
     },
     {
       "name": "hugo",
@@ -72,6 +73,15 @@
       "stack": ["java", "maven"],
       "lang": ["java"],
       "role": "held-out"
+    },
+    {
+      "name": "n8n",
+      "url": "https://github.com/n8n-io/n8n.git",
+      "sha": "bac26db0ff582aa01916e4d1467cf4632b2440e4",
+      "stack": ["pnpm-workspace", "vue"],
+      "lang": ["ts"],
+      "role": "held-out",
+      "setup": [["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"]]
     },
     {
       "name": "node-express-realworld-example-app",

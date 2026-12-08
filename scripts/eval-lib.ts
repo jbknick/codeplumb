@@ -24,6 +24,11 @@ const repoSchema = z.strictObject({
   pip: z.array(z.string().regex(/^[A-Za-z0-9._-]+$/)).optional(),
   /** Folders of the repo put on the Python path of the SCIP indexer, where the code imports from a source root (`src`). */
   pythonPath: z.array(z.string().regex(/^[A-Za-z0-9._/-]+$/)).optional(),
+  /** Commands (argv lists, run without a shell) run in the scratch copy before `init`, such as a dependency install (the precise proof only). */
+  setup: z
+    .array(z.array(z.string().min(1).max(512)).min(1).max(64))
+    .max(16)
+    .optional(),
 });
 
 export const reposSchema = z.strictObject({ repos: z.array(repoSchema) }).superRefine(({ repos }, ctx) => {

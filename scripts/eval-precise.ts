@@ -1,4 +1,4 @@
-// pnpm eval:precise [--only <name>...] [--repos <file>] [--runs <n>] [--report <file>] [--json <file>]
+// pnpm eval:precise [--only <name>...] [--repos <file>] [--runs <n>] [--report <file>] [--json <file>] [--both-setups]
 // `--drop-dangling-symlinks` deletes the dangling symlinks of the copy before `init` (scip-typescript 0.6.2 crashes on one
 // with `--infer-tsconfig`); such a repo is reported under the name `<name> (dangling symlinks removed)`.
 // `--audit <n> [--seed <int>]` also writes `<report>.audit.md` (needs `--report`): per repo, n truth edges and n graph edges
@@ -28,6 +28,9 @@
 //   CODEPLUMB_CLI                  the built CLI (default plugin/dist/cli.js)
 //   CODEPLUMB_SCIP_<LANG>          the indexer binaries, as for CodePlumb itself; the rest is found on PATH
 //   CODEPLUMB_PACKS_PYTHON         the Python that makes the environment of a Python repo (default `python3`)
+// A repo with `setup` (argv lists, no shell, 30 minutes each, e.g. `pnpm install --frozen-lockfile --ignore-scripts`) has them
+// run in the copy before `init`; the report lists them. `--both-setups` measures each repo that has `setup` twice, with
+// and without it (reported as `<name> (with setup)` and `<name> (without setup)`).
 // A Python repo is indexed with its `pip` packages and `pythonPath` folders on the indexer's environment (the same
 // setup as the packs proof); CodePlumb does not make that environment. Exit 0: the proof ran. 1: a step failed.
 // 2: invalid input.
@@ -386,6 +389,8 @@ export interface RepoResult {
   lang: IndexerLang;
   sha: string;
   runs: RunResult[];
+  /** The setup commands that ran in the copy before `init`; absent when none did. */
+  setup?: string[][];
 }
 
 const mb = (b: number) => `${Math.ceil(b / 1048576)} MB`;
@@ -426,6 +431,7 @@ function parseArgs(argv: string[]) {
     json: undefined as string | undefined,
     combine: [] as string[],
     dropDanglingSymlinks: false,
+    bothSetups: false,
     audit: 0,
     seed: 1,
     auditResult: undefined as string | undefined,
@@ -444,6 +450,7 @@ function parseArgs(argv: string[]) {
       out.seed = Number(argv[++i]);
       if (!Number.isInteger(out.seed)) throw new InputError("--seed needs an integer");
     } else if (a === "--drop-dangling-symlinks") out.dropDanglingSymlinks = true;
+    else if (a === "--both-setups") out.bothSetups = true;
     else if (a === "--combine") {
       while (argv[i + 1] && !argv[i + 1]?.startsWith("--")) out.combine.push(argv[++i] as string);
     } else if (a === "--runs") {
@@ -504,6 +511,41 @@ function pythonEnv(r: Repo, copy: string): NodeJS.ProcessEnv {
       ? { PYTHONPATH: r.pythonPath.map((p) => join(copy, p)).join(":") }
       : {}),
   };
+}
+
+/** Time allowed to each setup command. */
+export const SETUP_TIMEOUT_MS = 30 * 60_000;
+
+export type SetupRunner = (
+  cmd: string,
+  args: string[],
+  opts: { cwd: string; timeout: number; shell: false },
+) => { status: number | null; error?: Error; signal?: NodeJS.Signals | null };
+
+const spawnSetup: SetupRunner = (cmd, args, opts) =>
+  spawnSync(cmd, args, { ...opts, stdio: "ignore", env: process.env });
+
+/** Runs the repo's `setup` commands in `cwd`, in order, each as an argv list without a shell; the first failure throws. */
+export function runSetup(r: Pick<Repo, "name" | "setup">, cwd: string, run: SetupRunner = spawnSetup): void {
+  for (const argv of r.setup ?? []) {
+    const [cmd, ...args] = argv as [string, ...string[]];
+    const res = run(cmd, args, { cwd, timeout: SETUP_TIMEOUT_MS, shell: false });
+    if (res.error || res.status !== 0)
+      throw new Error(
+        `${r.name}: setup \`${argv.join(" ")}\` failed (${res.error?.message ?? (res.signal ? `signal ${res.signal}` : `exit ${res.status}`)})`,
+      );
+  }
+}
+
+/** The names of one repo's entries: with `--both-setups` a repo that has `setup` is measured twice. */
+export function setupVariants(r: Pick<Repo, "setup">, both: boolean): { suffix: string; setup: boolean }[] {
+  if (!r.setup || r.setup.length === 0) return [{ suffix: "", setup: false }];
+  return both
+    ? [
+        { suffix: " (without setup)", setup: false },
+        { suffix: " (with setup)", setup: true },
+      ]
+    : [{ suffix: "", setup: true }];
 }
 
 /** `<dir>/scip/<repo>/<lang>.scip` under a plugin data directory, wherever the repo's folder is. */
@@ -567,11 +609,13 @@ async function runOnce(
   run: number,
   dropLinks: boolean,
   audit?: { n: number; seed: number },
+  withSetup = false,
 ): Promise<RunResult> {
   mkdirSync(workDir(), { recursive: true });
   const copy = join(workDir(), `${r.name}-run${run}`);
   rmSync(copy, { recursive: true, force: true });
   cpSync(clone, copy, { recursive: true });
+  if (withSetup) runSetup(r, copy);
   const droppedSymlinks = dropLinks ? dropDanglingSymlinks(copy) : 0;
   const data = mkdtempSync(join(tmpdir(), "codeplumb-precise-data-"));
   try {
@@ -873,6 +917,11 @@ export function formatReport(
   out.push("", "## Runs", "");
   for (const r of results) {
     out.push(`### ${r.name} (${r.lang}) at ${r.sha}`, "");
+    if (r.setup && r.setup.length > 0) {
+      out.push("Setup, run in the copy before `init` (no shell):", "");
+      for (const argv of r.setup) out.push(`- \`${argv.join(" ")}\``);
+      out.push("");
+    }
     for (const x of r.runs) {
       const c = x.coverage;
       out.push(
@@ -993,27 +1042,32 @@ async function main(): Promise<number> {
     for (const r of repos) {
       const lang = langOf(r);
       const clone = checkClone(r);
-      const runs: RunResult[] = [];
-      for (let i = 1; i <= args.runs; i++) {
-        process.stderr.write(`${r.name}: run ${i} of ${args.runs}\n`);
-        const x = await runOnce(
-          r,
+      for (const variant of setupVariants(r, args.bothSetups)) {
+        const label = `${r.name}${variant.suffix}`;
+        const runs: RunResult[] = [];
+        for (let i = 1; i <= args.runs; i++) {
+          process.stderr.write(`${label}: run ${i} of ${args.runs}\n`);
+          const x = await runOnce(
+            r,
+            lang,
+            clone,
+            i,
+            args.dropDanglingSymlinks,
+            args.audit > 0 ? { n: args.audit, seed: args.seed } : undefined,
+            variant.setup,
+          );
+          runs.push(x);
+          // No index of the language: another run would fail the same way.
+          if (x.coverage === null) break;
+        }
+        results.push({
+          name: `${label}${args.dropDanglingSymlinks ? " (dangling symlinks removed)" : ""}`,
           lang,
-          clone,
-          i,
-          args.dropDanglingSymlinks,
-          args.audit > 0 ? { n: args.audit, seed: args.seed } : undefined,
-        );
-        runs.push(x);
-        // No index of the language: another run would fail the same way.
-        if (x.coverage === null) break;
+          sha: r.sha,
+          runs,
+          ...(variant.setup ? { setup: r.setup } : {}),
+        });
       }
-      results.push({
-        name: args.dropDanglingSymlinks ? `${r.name} (dangling symlinks removed)` : r.name,
-        lang,
-        sha: r.sha,
-        runs,
-      });
     }
     const text = formatReport(results, env, args.runs, auditSection);
     if (args.report) writeFileSync(resolve(args.report), text);

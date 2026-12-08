@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { readScip, type ScipDocument } from "../packages/core/src/scip/index.js";
-import { reposSchema } from "./eval-lib.js";
+import { readRepos, reposSchema } from "./eval-lib.js";
 import { type Dump, frac } from "./eval-packs-score.js";
 import {
   coverageOf,
@@ -16,11 +16,15 @@ import {
   parseScipLine,
   type RepoResult,
   type RunResult,
+  runSetup,
   SCOPES,
   type Scope,
   type ScopeCount,
+  SETUP_TIMEOUT_MS,
+  type SetupRunner,
   scopeOf,
   scoreCoverage,
+  setupVariants,
   withAuditSection,
 } from "./eval-precise.js";
 
@@ -393,5 +397,133 @@ describe("adding the human audit to a report", () => {
   });
   it("writes the section alone when there is no report yet", () => {
     expect(withAuditSection("", section)).toBe(section);
+  });
+});
+
+const sha40 = "a".repeat(40);
+const oneRepo = (extra: Record<string, unknown>) => ({
+  repos: [
+    {
+      name: "r",
+      url: "https://x.test/r.git",
+      sha: sha40,
+      stack: ["ts"],
+      lang: ["ts"],
+      role: "held-out",
+      ...extra,
+    },
+  ],
+});
+
+describe("repo setup field", () => {
+  it("accepts argv lists and none", () => {
+    expect(
+      reposSchema.safeParse(
+        oneRepo({
+          setup: [
+            ["pnpm", "install"],
+            ["echo", "x"],
+          ],
+        }),
+      ).success,
+    ).toBe(true);
+    expect(reposSchema.safeParse(oneRepo({})).success).toBe(true);
+  });
+  it("rejects a string, an empty argv, and non-string elements", () => {
+    expect(reposSchema.safeParse(oneRepo({ setup: "pnpm install" })).success).toBe(false);
+    expect(reposSchema.safeParse(oneRepo({ setup: ["pnpm install"] })).success).toBe(false);
+    expect(reposSchema.safeParse(oneRepo({ setup: [[]] })).success).toBe(false);
+    expect(reposSchema.safeParse(oneRepo({ setup: [["pnpm", 1]] })).success).toBe(false);
+    expect(reposSchema.safeParse(oneRepo({ setup: [[""]] })).success).toBe(false);
+  });
+  it("evals/precise/repos.json gives n8n and formbricks the same install setup", () => {
+    const repos = readRepos(join(here, "../evals/precise/repos.json"));
+    const n8n = repos.find((r) => r.name === "n8n");
+    const fb = repos.find((r) => r.name === "formbricks");
+    expect(n8n?.sha).toBe("bac26db0ff582aa01916e4d1467cf4632b2440e4");
+    expect(n8n?.setup).toEqual([["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"]]);
+    expect(fb?.setup).toEqual(n8n?.setup);
+  });
+});
+
+describe("runSetup and setupVariants", () => {
+  const repo = {
+    name: "r",
+    setup: [
+      ["pnpm", "install", "--frozen-lockfile"],
+      ["node", "b.js"],
+    ],
+  };
+  it("runs each argv without a shell, with the timeout, in the copy", () => {
+    const calls: Parameters<SetupRunner>[] = [];
+    runSetup(repo, "/scratch/copy", (...a) => {
+      calls.push(a);
+      return { status: 0 };
+    });
+    expect(SETUP_TIMEOUT_MS).toBe(30 * 60_000);
+    expect(calls).toEqual([
+      [
+        "pnpm",
+        ["install", "--frozen-lockfile"],
+        { cwd: "/scratch/copy", timeout: 30 * 60_000, shell: false },
+      ],
+      ["node", ["b.js"], { cwd: "/scratch/copy", timeout: 30 * 60_000, shell: false }],
+    ]);
+  });
+  it("does nothing without setup", () => {
+    runSetup({ name: "r" }, "/c", () => {
+      throw new Error("ran");
+    });
+  });
+  it.each([
+    ["non-zero exit", { status: 2 }, "exit 2"],
+    ["timeout signal", { status: null, signal: "SIGTERM" as const }, "signal SIGTERM"],
+    ["spawn error", { status: null, error: new Error("ENOENT") }, "ENOENT"],
+  ])("stops and throws at the first failure (%s)", (_n, res, msg) => {
+    let n = 0;
+    expect(() =>
+      runSetup(repo, "/c", () => {
+        n++;
+        return res;
+      }),
+    ).toThrow(msg);
+    expect(n).toBe(1);
+  });
+  it("--both-setups yields without and with; plain yields one", () => {
+    expect(setupVariants(repo, true)).toEqual([
+      { suffix: " (without setup)", setup: false },
+      { suffix: " (with setup)", setup: true },
+    ]);
+    expect(setupVariants(repo, false)).toEqual([{ suffix: "", setup: true }]);
+    expect(setupVariants({}, true)).toEqual([{ suffix: "", setup: false }]);
+    expect(setupVariants({ setup: [] }, false)).toEqual([{ suffix: "", setup: false }]);
+  });
+  it("the report lists the setup commands and both variant names", async () => {
+    const docs = await fixtureDocuments();
+    const coverage = await scoreCoverage(dumpOf(docs), from(docs), "ts");
+    const run = {
+      run: 1,
+      initWallMs: 1,
+      initRssBytes: 1,
+      loadAvg: [0, 0, 0],
+      precise: [],
+      scip: null,
+      indexerStatus: "ok",
+      indexerMs: 1,
+      warnings: [],
+      coverage,
+    } as unknown as RepoResult["runs"][number];
+    const text = formatReport(
+      [
+        { name: "r (without setup)", lang: "ts", sha: "x", runs: [run] },
+        { name: "r (with setup)", lang: "ts", sha: "x", runs: [run], setup: repo.setup },
+      ],
+      { machine: "m", node: "n", tools: {}, date: "d" },
+      1,
+    );
+    expect(text).toContain("### r (without setup) (ts) at x");
+    expect(text).toContain("### r (with setup) (ts) at x");
+    expect(text).toContain("- `pnpm install --frozen-lockfile`");
+    expect(text).toContain("- `node b.js`");
   });
 });
