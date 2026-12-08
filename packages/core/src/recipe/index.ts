@@ -10,6 +10,7 @@ export {
   runExamples,
 } from "./engine.js";
 export * from "./load.js";
+export * from "./lock.js";
 export * from "./nodes.js";
 export { isQueryFile } from "./query-files.js";
 export * from "./schema.js";
