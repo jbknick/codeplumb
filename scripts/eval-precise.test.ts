@@ -10,6 +10,7 @@ import { readRepos, reposSchema } from "./eval-lib.js";
 import { type Dump, frac } from "./eval-packs-score.js";
 import {
   checkAuditRoles,
+  collectsErrors,
   coverageOf,
   type EdgeScores,
   findScipFiles,
@@ -672,5 +673,28 @@ describe("error bucket report section", () => {
     expect(text).toContain("### go");
     expect(text).toContain("| wrong-node | 2 | 0 | 100.0% |");
     expect(formatReport([], env, 1)).not.toContain("## Error buckets");
+  });
+
+  it("buckets only tuning repos, or held-out ones under --audit-held-out", () => {
+    expect(collectsErrors("tuning", false)).toBe(true);
+    expect(collectsErrors("held-out", false)).toBe(false);
+    expect(collectsErrors("held-out", true)).toBe(true);
+  });
+
+  it("has no bucket section for a held-out run without buckets", () => {
+    const run: RunResult = {
+      run: 1,
+      initWallMs: 1,
+      initRssBytes: 1,
+      loadAvg: [0, 0, 0],
+      precise: [],
+      scip: null,
+      indexerStatus: "ok",
+      indexerMs: 1,
+      warnings: [],
+      coverage: null,
+    };
+    const text = formatReport([{ name: "r", lang: "go", sha: "x", runs: [run], role: "held-out" }], env, 1);
+    expect(text).not.toContain("## Error buckets");
   });
 });

@@ -617,4 +617,15 @@ describe("error buckets", () => {
     expect(score.errors?.fp).toEqual([]);
     expect(score.errors?.fn).toEqual([]);
   });
+
+  it("scores the same whether or not sites are collected", async () => {
+    const docs: ScipDocument[] = [];
+    for await (const it of readScip(fixture)) if (it.kind === "document") docs.push(it.document);
+    const dump: Dump = { files: [], symbols: [], edges: [] };
+    const off = await scoreEdges(dump, from(docs), "ts", () => undefined, false);
+    const on = await scoreEdges(dump, from(docs), "ts", () => undefined, true);
+    expect(off.errors).toBeUndefined();
+    expect(on.errors).toBeDefined();
+    expect([off.precision, off.recall, off.symbolRecall]).toEqual([on.precision, on.recall, on.symbolRecall]);
+  });
 });

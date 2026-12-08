@@ -418,6 +418,10 @@ export type RoleFlag = RepoRole | "all";
 export const reposOfRole = <T extends { role: RepoRole }>(repos: T[], role: RoleFlag): T[] =>
   role === "all" ? repos : repos.filter((r) => r.role === role);
 
+/** Error buckets (and audit sites) are collected for tuning repos only; held-out repos need `--audit-held-out`. */
+export const collectsErrors = (role: RepoRole, auditHeldOut: boolean): boolean =>
+  role === "tuning" || auditHeldOut;
+
 /** Refuses `--audit` on a held-out repo unless `--audit-held-out` is given. */
 export function checkAuditRoles(
   repos: { name: string; role: RepoRole }[],
@@ -670,6 +674,7 @@ async function runOnce(
   dropLinks: boolean,
   audit?: { n: number; seed: number },
   withSetup = false,
+  collectErrors = true,
 ): Promise<RunResult> {
   mkdirSync(workDir(), { recursive: true });
   const copy = join(workDir(), `${r.name}-run${run}`);
@@ -751,7 +756,7 @@ async function runOnce(
       },
     };
     const coverage = await scoreCoverage(graph, documentsOf(scipFiles), lang, sources);
-    const first = run === 1;
+    const first = run === 1 && collectErrors;
     const sample = audit !== undefined && first;
     const score = await scoreEdges(
       graph,
@@ -1046,6 +1051,7 @@ export function formatReport(
     }
     out.push("");
   }
+  // Only tuning repos (or held-out ones under `--audit-held-out`) carry `errorBuckets`; a default held-out run has none.
   const buckets = new Map<string, BucketCounts>();
   for (const r of results) {
     const b = r.runs.find((x) => x.errorBuckets)?.errorBuckets;
@@ -1158,6 +1164,7 @@ async function main(): Promise<number> {
             args.dropDanglingSymlinks,
             args.audit > 0 ? { n: args.audit, seed: args.seed } : undefined,
             variant.setup,
+            collectsErrors(r.role, args.auditHeldOut),
           );
           runs.push(x);
           // No index of the language: another run would fail the same way.
