@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { recipeAdapter } from "../../adapters/recipe.js";
 import { adaptersRecipeText, endpointLabels, indexGraph, makeRepo } from "../testkit.js";
@@ -68,6 +70,106 @@ posts.on(["PUT", "PATCH"], "/posts/:id", (c) => c.json({}));
     expect(new Set(g.nodes.filter((n) => n.kind === "endpoint").map((n) => n.ws))).toEqual(
       new Set(["ws:repo:@demo/server"]),
     );
+  });
+});
+
+const expressRecipeText = readFileSync(
+  join(import.meta.dirname, "../../../../../docs/recipes/node-express-realworld-example-app.recipe.json"),
+  "utf8",
+);
+
+describe("a default-exported router keeps its mount prefix", () => {
+  const files = (routerFile: string) => ({
+    "package.json": pkg("app", { express: "^4.0.0" }),
+    ".codeplumb/recipe.json": expressRecipeText,
+    "src/app.ts": `import express from "express";
+import tags from "./routes/tags";
+const app = express();
+app.use("/api", tags);
+`,
+    "src/routes/tags.ts": routerFile,
+  });
+  const cases: [string, string][] = [
+    [
+      "export default of a declared router",
+      `import { Router } from "express";
+const router = Router();
+router.get("/tags", (req, res) => res.json({}));
+export default router;
+`,
+    ],
+    [
+      "export { r as default }",
+      `import { Router } from "express";
+const router = Router();
+router.get("/tags", (req, res) => res.json({}));
+export { router as default };
+`,
+    ],
+    [
+      "export default of a call chain on a router",
+      `import { Router } from "express";
+export default Router().get("/tags", (req, res) => res.json({}));
+`,
+    ],
+  ];
+  cases.push([
+    "export default with a trailing comment",
+    `import { Router } from "express";
+const router = Router();
+router.get("/tags", (req, res) => res.json({}));
+export default router; // mounted at /api
+`,
+  ]);
+  for (const [name, routerFile] of cases) {
+    it(`gives GET /api/tags for ${name}`, async () => {
+      const repo = await makeRepo(files(routerFile));
+      const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] });
+      expect(endpointLabels(g)).toEqual(["GET /api/tags"]);
+    });
+  }
+});
+
+describe("a router that is both a named and the default export", () => {
+  it("keeps /api when imported by name", async () => {
+    const repo = await makeRepo({
+      "package.json": pkg("app", { express: "^4.0.0" }),
+      ".codeplumb/recipe.json": expressRecipeText,
+      "src/app.ts": `import express from "express";
+import { router } from "./routes/tags";
+const app = express();
+app.use("/api", router);
+`,
+      "src/routes/tags.ts": `import { Router } from "express";
+export const router = Router();
+router.get("/tags", (req, res) => res.json({}));
+export default router;
+`,
+    });
+    const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] });
+    expect(endpointLabels(g)).toEqual(["GET /api/tags"]);
+  });
+
+  it("does not re-key a local router for a re-exported default", async () => {
+    const repo = await makeRepo({
+      "package.json": pkg("app", { express: "^4.0.0" }),
+      ".codeplumb/recipe.json": expressRecipeText,
+      "src/app.ts": `import express from "express";
+import { router } from "./routes/tags";
+const app = express();
+app.use("/api", router);
+`,
+      "src/routes/other.ts": `import { Router } from "express";
+export const router = Router();
+`,
+      "src/routes/tags.ts": `import { Router } from "express";
+export const router = Router();
+router.get("/tags", (req, res) => res.json({}));
+export { router as default } from "./other";
+`,
+    });
+    const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] });
+    expect(endpointLabels(g)).toEqual(["GET /api/tags"]);
   });
 });
 
