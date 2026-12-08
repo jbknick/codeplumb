@@ -80,6 +80,7 @@ describe("overview containment (#35)", () => {
       ],
       ["codeplumb_claim_batch", { worker_id: "w1", size: 2 }],
       ["codeplumb_recipe_status", {}],
+      ["codeplumb_conventions", {}],
       ["codeplumb_recipe_claim", { worker_id: "w1", role: "author" }],
       ["codeplumb_recipe_claim", { worker_id: "w1", role: "reviewer" }],
       ["codeplumb_recipe_submit", { work_id: "none", skip: "not_a_pattern" }],

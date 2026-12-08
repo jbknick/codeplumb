@@ -1,6 +1,9 @@
 import {
   behaviorOf,
+  type CodePlumbPaths,
   computeImpact,
+  conventionGapNote,
+  conventionGaps,
   describedByOf,
   fileId,
   type Impact,
@@ -42,7 +45,19 @@ function workspaceCounts(counts: Map<string, number>, max: number) {
   };
 }
 
-export function shape(impact: Impact, store: Store) {
+/** The recipe-gap note for the files an impact changes, or `[]` (no recipe, no lock, or nothing uncovered or stale). */
+function gapNotes(impact: Impact, store: Store, paths: CodePlumbPaths | undefined): string[] {
+  if (!paths) return [];
+  const files = new Set<string>();
+  for (const c of impact.changed) {
+    const p = (c.after ?? c.before)?.path;
+    if (p) files.add(p);
+  }
+  const n = conventionGaps(store, paths, [...files]);
+  return n > 0 ? [conventionGapNote(n)] : [];
+}
+
+export function shape(impact: Impact, store: Store, paths?: CodePlumbPaths) {
   const L = IMPACT_LIMITS;
   const changed = impact.changed.slice(0, L.changed).map((c) => {
     const sym = store.getSymbol((c.after ?? c.before)?.id ?? c.id);
@@ -92,6 +107,7 @@ export function shape(impact: Impact, store: Store) {
       ...(c.hubs.length > L.hubs ? { hubs_total: c.hubs.length } : {}),
     };
   });
+  const notes = [...gapNotes(impact, store, paths), ...impact.notes];
   return {
     changed,
     ...(impact.changed.length > L.changed ? { changed_total: impact.changed.length } : {}),
@@ -107,8 +123,8 @@ export function shape(impact: Impact, store: Store) {
     consumers,
     ...(used.length > L.consumerChanges ? { consumers_total: used.length } : {}),
     risk: impact.risk,
-    notes: impact.notes.slice(0, L.notes).map((n) => clip(n, 220)),
-    ...(impact.notes.length > L.notes ? { notes_total: impact.notes.length } : {}),
+    notes: notes.slice(0, L.notes).map((n) => clip(n, 220)),
+    ...(notes.length > L.notes ? { notes_total: notes.length } : {}),
   };
 }
 
@@ -133,7 +149,7 @@ export const impactTool = defineTool({
       try {
         const refs = parseRange(range);
         const diff = await reviewDiff(paths, refs.base, refs.head);
-        return shape(await reviewImpact(paths, store, diff), store);
+        return shape(await reviewImpact(paths, store, diff), store, paths);
       } catch (err) {
         return { error: "bad_range", message: err instanceof Error ? err.message : String(err) };
       }
@@ -154,6 +170,6 @@ export const impactTool = defineTool({
         for (const s of store.effectiveSymbols({ fileId: fileId(store.repo(), rel) })) ids.push(s.id);
       }
     }
-    return shape(computeImpact(store, modifiedChanges(store, ids)), store);
+    return shape(computeImpact(store, modifiedChanges(store, ids)), store, paths);
   },
 });

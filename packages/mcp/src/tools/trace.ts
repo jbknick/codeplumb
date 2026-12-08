@@ -1,4 +1,4 @@
-import { type TraceResult, trace } from "@codeplumb/core";
+import { conventionGapNote, conventionGaps, nodeInfo, type TraceResult, trace } from "@codeplumb/core";
 import { z } from "zod";
 import { MAX_RESPONSE_CHARS } from "../envelope.js";
 import { defineTool } from "../tool.js";
@@ -112,13 +112,24 @@ export const traceTool = defineTool({
       .describe("route, endpoint or table id or label, symbol id, path or path:line"),
     direction: z.enum(["down", "up"]).optional().describe("down: toward tables; up: toward pages"),
   },
-  run({ target, direction }, { store }) {
+  run({ target, direction }, { store, paths }) {
     const r = trace(store, target, direction ? { direction } : {});
     if (!r)
       return {
         error: "not_found",
         message: "No route, endpoint, table, symbol or file matches that target.",
       };
-    return shapeTrace(r);
+    // The files the chain passes through: when the recipe has an uncovered site or a stale rule there, say so.
+    const files = new Set<string>();
+    for (const s of r.chain.slice(0, 200)) {
+      const n = nodeInfo(store, s.id)?.node;
+      const file =
+        n && "fileId" in n ? store.effectiveFile(n.fileId)?.path : n && "path" in n ? n.path : undefined;
+      if (file) files.add(file);
+    }
+    const gaps = conventionGaps(store, paths, [...files]);
+    if (gaps === 0) return shapeTrace(r);
+    const note = conventionGapNote(gaps);
+    return { ...shapeTrace(r, TRACE_LIMITS.budget - note.length - 20), note };
   },
 });

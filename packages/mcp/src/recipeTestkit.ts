@@ -52,3 +52,13 @@ export async function setup(extra: Record<string, string> = {}) {
   conns.push(conn);
   return { repo, hono, ...conn };
 }
+
+/** The `adapters` fixture as it is (its recipe and lock approve every rule), with `extra` files laid over it. */
+export async function setupFixture(extra: Record<string, string> = {}) {
+  const repo = makeRepo({ ...readTree(FIXTURE), ...extra });
+  repos.push(repo);
+  await heal(repo.paths);
+  const conn = await connect(repo, { getEmbedder: async () => undefined });
+  conns.push(conn);
+  return { repo, ...conn };
+}
