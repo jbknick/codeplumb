@@ -8,7 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import os, { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +18,7 @@ import { type CodePlumbPaths, ensureDataDir, resolvePaths } from "../paths/index
 import { openStore } from "../store/index.js";
 import type { EdgeRecord } from "../types.js";
 import { existingScipFiles, INDEXERS, indexerLangOf, runIndexers } from "./index.js";
+import { defaultHeapMb } from "./run.js";
 
 interface MaterializedFixture {
   dir: string;
@@ -274,6 +275,49 @@ describe("precise mode by default", () => {
     const failed = await indexRepo(paths, { layer: "main" });
     expect(failed.precise).toMatchObject([{ lang: "ts", status: "failed" }]);
     expect(scipEdges(paths)).toBe(0);
+  });
+
+  describe("scip-typescript NODE_OPTIONS", () => {
+    const seen = async (env: NodeJS.ProcessEnv, maxHeapMb?: number): Promise<string> => {
+      const o = { root: tmp("codeplumb-root-"), repo: "demo", dataDir: tmp("codeplumb-out-") };
+      const file = join(o.dataDir, "node-options.txt");
+      const bin = fake(
+        "scip-typescript",
+        `printf '%s' "$NODE_OPTIONS" > "${file}"\ncp "${scipFixture}" "$out"`,
+      );
+      await runIndexers({
+        ...o,
+        langs: new Set(["ts"]),
+        maxHeapMb,
+        env: { CODEPLUMB_SCIP_TS: bin, ...env },
+        warn: vi.fn(),
+      });
+      return readFileSync(file, "utf8");
+    };
+
+    it("adds the default heap limit sized from the machine's memory", async () => {
+      vi.stubEnv("NODE_OPTIONS", "");
+      const mb = Math.min(Math.max(4096, Math.floor(os.totalmem() / (2 * 1024 * 1024))), 16384);
+      expect(defaultHeapMb()).toBe(mb);
+      expect(await seen({})).toBe(`--max-old-space-size=${mb}`);
+    });
+
+    it("bounds the default between 4096 and 16384", () => {
+      expect(defaultHeapMb(1024 ** 3)).toBe(4096);
+      expect(defaultHeapMb(1024 ** 4)).toBe(16384);
+    });
+
+    it("uses precise.maxHeapMb and keeps the parent's other options", async () => {
+      expect(await seen({ NODE_OPTIONS: "--trace-warnings" }, 8192)).toBe(
+        "--trace-warnings --max-old-space-size=8192",
+      );
+    });
+
+    it("leaves a parent that already sets the flag alone", async () => {
+      expect(await seen({ NODE_OPTIONS: "--max-old-space-size=1234" }, 8192)).toBe(
+        "--max-old-space-size=1234",
+      );
+    });
   });
 
   it("honors precise.timeoutMs from the config", async () => {

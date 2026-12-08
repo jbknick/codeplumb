@@ -258,7 +258,7 @@ Clojure has no SCIP indexer and keeps its own resolver. A missing or failing ind
 
 The indexers run with your repo as their working directory and may write there: `scip-dotnet` restores packages (`obj/`), and `scip-java` runs your Maven or Gradle build. CodePlumb itself writes nothing into your tree and deletes nothing else; when the repo has no `tsconfig.json`, `scip-typescript` gets a generated one from CodePlumb's own data folder.
 
-Skip it with `--no-precise` (on `init` and `index`) or `"precise": { "mode": "off" }` in the config. `precise.timeoutMs` bounds each indexer (default 600000). `codeplumb index --scip <file...>` or `precise.scip` reads the indexes you built yourself and runs nothing.
+Skip it with `--no-precise` (on `init` and `index`) or `"precise": { "mode": "off" }` in the config. `precise.timeoutMs` bounds each indexer (default 600000). `precise.maxHeapMb` (1024 to 65536) sets the heap limit of the TypeScript indexer (default: half the machine's memory, 4 to 16 GB). `codeplumb index --scip <file...>` or `precise.scip` reads the indexes you built yourself and runs nothing.
 
 </details>
 

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 /** The languages with a SCIP indexer, in the order they run: TypeScript first, then the packs in `PACKS` order. */
@@ -8,6 +9,17 @@ export type IndexerLang = (typeof INDEXER_LANGS)[number];
 
 /** Default time one indexer may run (spec section 11). */
 export const DEFAULT_INDEXER_TIMEOUT_MS = 600_000;
+
+/** The `--max-old-space-size` (MB) of scip-typescript when `precise.maxHeapMb` is unset: half the machine's memory, 4096 to 16384. */
+export function defaultHeapMb(totalMemBytes: number = os.totalmem()): number {
+  return Math.min(Math.max(4096, Math.floor(totalMemBytes / (2 * 1024 * 1024))), 16384);
+}
+
+/** `NODE_OPTIONS` of the TypeScript indexer: the parent's value plus a heap limit, unless the parent already sets one. */
+export function nodeOptionsWithHeap(parent: string | undefined, heapMb: number): string {
+  if (parent?.includes("--max-old-space-size")) return parent;
+  return [parent, `--max-old-space-size=${heapMb}`].filter(Boolean).join(" ");
+}
 
 export interface PreciseRun {
   lang: string;
@@ -89,6 +101,7 @@ function runOne(
   cwd: string,
   timeoutMs: number,
   output: string,
+  env: NodeJS.ProcessEnv,
 ): Promise<Outcome> {
   return new Promise((resolve) => {
     let settled = false;
@@ -102,6 +115,7 @@ function runOne(
     try {
       child = spawn(binary, args, {
         cwd,
+        env,
         stdio: ["ignore", "ignore", "ignore"],
         shell: false,
         detached: true,
@@ -144,6 +158,8 @@ export interface RunIndexersOptions {
   /** Indexer languages that have at least one indexed file. */
   langs: ReadonlySet<IndexerLang>;
   timeoutMs?: number;
+  /** Heap limit in MB of the TypeScript indexer (`precise.maxHeapMb`); default from the machine's memory. */
+  maxHeapMb?: number;
   env?: NodeJS.ProcessEnv;
   /** One line per problem, once per process (the caller prints it). */
   warn: (line: string) => void;
@@ -180,6 +196,12 @@ export async function runIndexers(
         opts.root,
         opts.timeoutMs ?? DEFAULT_INDEXER_TIMEOUT_MS,
         tmp,
+        lang === "ts"
+          ? {
+              ...process.env,
+              NODE_OPTIONS: nodeOptionsWithHeap(env.NODE_OPTIONS, opts.maxHeapMb ?? defaultHeapMb()),
+            }
+          : process.env,
       );
       if (outcome.kind === "ok") fs.renameSync(tmp, target);
     } catch (err) {

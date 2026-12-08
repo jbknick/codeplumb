@@ -598,6 +598,7 @@ async function indexOneRepo(
         dataDir: paths.dataDir,
         langs,
         timeoutMs: config.precise?.timeoutMs,
+        maxHeapMb: config.precise?.maxHeapMb,
         warn: warnOnce,
       });
       preciseRuns = ran.runs;
