@@ -51,7 +51,7 @@ In Claude Code and Antigravity, a reuse-guard hook checks new code at the end of
 
 A change to a helper or schema usually reaches past its direct callers. `codeplumb review` (and `/codeplumb:review` or the GitHub Action) walks the full downstream impact of a branch or pull request:
 
-- **Hop 1 (directly affected):** direct callers, component renders, hook uses, type references, and imports
+- **Hop 1 (directly affected):** direct callers, component renders, hook uses, type references, functions passed along without a call, and imports
 - **Hops 2-3 (potentially affected):** callers of callers across packages and repos
 - **Hop 4+ (reachable):** transitive impact further out, collapsing high-fan-in hubs so the output stays readable
 - **Risk score:** weighs exported signature changes, direct callers, boundary crossings, and untested files

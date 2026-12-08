@@ -53,6 +53,7 @@ const GROUP_TITLES: Record<string, { out: string; in: string }> = {
   extends: { out: "Extends", in: "Extended by" },
   implements: { out: "Implements", in: "Implemented by" },
   references_type: { out: "Uses type", in: "Type used by" },
+  references: { out: "References", in: "Referenced by" },
   serves: { out: "Serves", in: "Served by" },
   handles: { out: "Handles", in: "Handled by" },
   requests: { out: "Requests", in: "Requested by" },

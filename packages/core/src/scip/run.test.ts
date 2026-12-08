@@ -506,8 +506,8 @@ describe("precise mode by default", () => {
     const r = await indexRepo(paths, { layer: "main" });
     expect(r.precise?.map((p) => [p.lang, p.status])).toEqual([["ts", "ok"]]);
     expect(existsSync(join(paths.dataDir, "scip", paths.repo, "ts.scip"))).toBe(true);
-    expect(r.scip?.edges).toBe(12);
-    expect(scipEdges(paths)).toBe(12);
+    expect(r.scip?.edges).toBe(16);
+    expect(scipEdges(paths)).toBe(16);
   });
 
   it("hands the workspace package dirs to the plan", async () => {
@@ -644,7 +644,7 @@ describe("precise mode by default", () => {
     vi.stubEnv("CODEPLUMB_SCIP_TS", t.bin);
     const r = await indexRepo(paths, { layer: "main", scip: scipFixture, scipIgnoreMtime: true });
     expect(r.precise).toBeUndefined();
-    expect(r.scip?.edges).toBe(12);
+    expect(r.scip?.edges).toBe(16);
     expect(existsSync(t.marker)).toBe(false);
   });
 

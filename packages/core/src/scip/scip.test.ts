@@ -169,17 +169,17 @@ describe("precise mode on the pnpm-turbo fixture", () => {
     // 23 documents in the index, one of them (routeTree.gen.ts) a file CodePlumb does not index.
     expect(r.scip).toEqual({
       documents: 22,
-      edges: 12,
+      edges: 16,
       unmapped: 214,
       external: 210,
       unmodeled: 4,
       memberRefs: 20,
-      otherRefs: 29,
+      otherRefs: 25,
       stale: 0,
       overlap: 0,
     });
     // Every edge of the index: a call needs a `(` after the name, a render a `<` before it; a read of a value
-    // (the table `posts`, the `Route` const) and an import make none, and a call at the top of a file comes from the file.
+    // (the table `posts`) and an import make none; a function passed along is `references`, and a call at the top of a file comes from the file.
     expect(scipTriples(paths)).toEqual(
       [
         "calls apps/api/src/router.ts#router -> packages/db/src/queries.ts#createPost",
@@ -189,6 +189,11 @@ describe("precise mode on the pnpm-turbo fixture", () => {
         "calls file apps/api/src/app.ts -> packages/db/src/queries.ts#createPost",
         "calls file apps/api/src/app.ts -> packages/db/src/queries.ts#getPost",
         "calls packages/utils/src/slug.ts#SLUG_VERSION -> packages/utils/src/slug.ts#slugify",
+        // A route's `component: HomePage` passes the component along, no call: `references`.
+        "references apps/web/src/routes/__root.tsx#Route -> apps/web/src/routes/__root.tsx#RootLayout",
+        "references apps/web/src/routes/index.tsx#Route -> apps/web/src/routes/index.tsx#HomePage",
+        "references apps/web/src/routes/posts.$postId.tsx#Route -> apps/web/src/routes/posts.$postId.tsx#PostPage",
+        "references apps/web/src/routes/settings/profile.tsx#Route -> apps/web/src/routes/settings/profile.tsx#ProfilePage",
         "renders apps/web/src/routes/index.tsx#HomePage -> apps/web/src/components/PostList.tsx#PostList",
         "renders apps/web/src/routes/index.tsx#HomePage -> packages/ui/src/button.tsx#Button",
         "renders apps/web/src/routes/settings/profile.tsx#ProfilePage -> packages/ui/src/button.tsx#Button",
@@ -242,12 +247,12 @@ describe("precise mode on the pnpm-turbo fixture", () => {
     const r = await indexRepo(two, { layer: "main", scip: [scip, scip] });
     expect(r.scip).toEqual({
       documents: 22,
-      edges: 12,
+      edges: 16,
       unmapped: 214,
       external: 210,
       unmodeled: 4,
       memberRefs: 20,
-      otherRefs: 29,
+      otherRefs: 25,
       stale: 0,
       overlap: 22,
     });
@@ -264,7 +269,7 @@ describe("precise mode on the pnpm-turbo fixture", () => {
     saveProjectConfig(paths, { precise: { scip: ["a.scip", "b.scip"] } });
     expect(loadConfig(paths).precise).toEqual({ scip: ["a.scip", "b.scip"] });
     const r = await indexRepo(paths, { layer: "main" });
-    expect(r.scip).toMatchObject({ edges: 12, overlap: 22 });
+    expect(r.scip).toMatchObject({ edges: 16, overlap: 22 });
   });
 
   it("resolves a reference in one index to a definition in another: two halves give the edges of the whole", async () => {
@@ -274,7 +279,7 @@ describe("precise mode on the pnpm-turbo fixture", () => {
     const [a, b] = splitIndex(scip, 2);
     const two = fresh();
     const r = await indexRepo(two, { layer: "main", scip: [a as string, b as string] });
-    expect(r.scip).toMatchObject({ documents: 22, edges: 12, overlap: 0 });
+    expect(r.scip).toMatchObject({ documents: 22, edges: 16, overlap: 0 });
     expect(scipTriples(two)).toEqual(whole);
   });
 
@@ -425,7 +430,8 @@ describe("precise mode on the precise_shapes file of go, rust and python", () =>
         `calls ${f}#Build -> ${f}#Apply`,
         `calls ${f}#Build -> ${f}#NewWidget`,
         `calls ${f}#Build -> ${f}#Identity`,
-        // wrong today: b10 (missing) a reference to double, passed as a value to Apply: no call, so no edge.
+        // `double` passed as a value to Apply is no call: a `references` edge.
+        `references ${f}#Build -> ${f}#double`,
         `calls ${f}#Outer -> ${f}#double`,
         // A read of a field of Widget in Build: the field has no node, so the edge goes to its owner.
         `references_type ${f}#Build -> ${f}#Widget`,
@@ -445,7 +451,8 @@ describe("precise mode on the precise_shapes file of go, rust and python", () =>
         `calls ${f}#build -> ${f}#identity`,
         // `twice!(total)` is a call of the macro `twice!`.
         `calls ${f}#build -> ${f}#twice!`,
-        // wrong today: b10 (missing) a reference to double, passed as a value to apply: no call, so no edge.
+        // `double` passed as a value to apply is no call: a `references` edge.
+        `references ${f}#build -> ${f}#double`,
         `calls ${f}#main -> ${f}#build`,
         `calls ${f}#main -> ${f}#outer`,
         `calls ${f}#main -> ${f}#widgets`,
@@ -469,7 +476,8 @@ describe("precise mode on the precise_shapes file of go, rust and python", () =>
         `calls ${f}#build -> ${f}#identity`,
         // `Widget(3)` constructs: a type-like target followed by `(` is `calls`, not `references_type`.
         `calls ${f}#build -> ${f}#Widget`,
-        // wrong today: b10 (missing) a reference to double, passed as a value to apply: no call, so no edge.
+        // `double` passed as a value to apply is no call: a `references` edge.
+        `references ${f}#build -> ${f}#double`,
         // The decorator `@tracked` is a call, but the python symbol range starts at `def` and excludes the decorator
         // line, so the edge is attributed to the file, not to `double`.
         `calls file ${f} -> ${f}#tracked`,
@@ -494,8 +502,8 @@ describe("precise mode on the shapes files of java, c# and typescript", () => {
         // symbol of its own) reaches the class `Plain`.
         `calls ${f}#PreciseShapes.build -> ${f}#Plain`,
         `calls ${f}#PreciseShapes.build -> ${f}#Widget.Widget`,
-        // wrong today: b10 (missing) a reference to twice, passed as the method reference `PreciseShapes::twice`: no
-        // call, so no edge.
+        // `PreciseShapes::twice` is a method reference, no call: a `references` edge.
+        `references ${f}#PreciseShapes.build -> ${f}#PreciseShapes.twice`,
         `calls ${f}#PreciseShapes.outer -> ${f}#PreciseShapes.twice`,
         // The local class `Local` has no node of its own: its call of twice is attributed to outer, and `new Local()`
         // makes no edge.
@@ -552,10 +560,13 @@ describe("precise mode on the shapes files of java, c# and typescript", () => {
         `calls ${f}#build -> ${f}#Widget.constructor`,
         `calls ${f}#build -> ${f}#apply`,
         `calls ${f}#build -> ${f}#identity`,
-        // wrong today: b10 (missing) calls build -> double: `double` is passed by name to apply, which is no call.
+        // `double` is passed by name to apply, which is no call: a `references` edge.
+        `references ${f}#build -> ${f}#double`,
         // In `double\n  (total)` the `(` is on the next line: a call.
         `calls ${f}#build -> ${f}#double`,
-        // The getter and the setter of `size` have no node of their own: reading and writing `w.size` make no edge.
+        // The getter and the setter of `size` are callables: reading and writing `w.size` are `references`, not calls.
+        `references ${f}#build -> ${f}#Widget.size`,
+        `references ${f}#build -> ${f}#Widget.size~2`,
         `calls ${f}#load -> ${f}#Widget.constructor`,
         `calls ${f}#outer -> ${f}#double`,
         `references_type ${f}#build -> ${f}#Color`,
@@ -577,6 +588,9 @@ describe("precise mode on the shapes files of java, c# and typescript", () => {
       [
         `calls ${f}#Page -> ${shapes}#Widget.constructor`,
         `calls ${f}#Page -> ${shapes}#load`,
+        // Panel reads and writes `size` of Widget (its getter and setter): `references`.
+        `references ${f}#Panel -> ${shapes}#Widget.size`,
+        `references ${f}#Panel -> ${shapes}#Widget.size~2`,
         `references_type ${f}#Panel -> ${shapes}#Widget`,
         // `IntrinsicElements` is declared inside `declare global { namespace JSX { } }`: it is a symbol now.
         `references_type ${f}#Panel -> ${f}#IntrinsicElements`,

@@ -51,6 +51,7 @@ export type EdgeKind =
   | "extends"
   | "implements"
   | "references_type"
+  | "references"
   | "depends_on"
   | "serves"
   | "handles"

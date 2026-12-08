@@ -278,6 +278,7 @@ export type UseKind =
   | "extends"
   | "implements"
   | "references_type"
+  | "references"
   | "imports"
   | "serves"
   | "handles"

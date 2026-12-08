@@ -211,6 +211,7 @@ export const USE_WORDS: Record<UseKind, string> = {
   extends: "extends",
   implements: "implements",
   references_type: "uses the type",
+  references: "references",
   imports: "imports",
   serves: "serves (route)",
   handles: "handles",

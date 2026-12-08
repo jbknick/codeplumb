@@ -140,6 +140,11 @@ describe("consumers of a review's changes (#169)", () => {
     expect(impact.callersByHop[0]?.ids).toEqual(["sym:pnpm-turbo:packages/ui/src/sized.ts#sized"]);
   });
 
+  it("CONSUMER_KINDS counts a references edge (a function passed along) as a consumer, like references_type", () => {
+    expect(CONSUMER_KINDS).toContain("references");
+    expect(CONSUMER_KINDS).toContain("references_type");
+  });
+
   it("caps each tier at MAX_CONSUMERS and reports the total", async () => {
     const n = MAX_CONSUMERS + 5;
     const { store } = await setup((f) => {
