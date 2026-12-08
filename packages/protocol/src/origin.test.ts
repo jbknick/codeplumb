@@ -104,6 +104,330 @@ describe("bug-origin report schema", () => {
         },
       ],
       [
+        "target id 501",
+        (r) => {
+          r.targets[0].id = "x".repeat(501);
+        },
+      ],
+      [
+        "target name 201",
+        (r) => {
+          r.targets[0].name = "x".repeat(201);
+        },
+      ],
+      [
+        "target path 501",
+        (r) => {
+          r.targets[0].path = "x".repeat(501);
+        },
+      ],
+      [
+        "target line 0",
+        (r) => {
+          r.targets[0].line = 0;
+        },
+      ],
+      [
+        "target_files entry 501",
+        (r) => {
+          r.target_files = ["x".repeat(501)];
+        },
+      ],
+      [
+        "via name 201",
+        (r) => {
+          r.likely[0].via[0] = { name: "x".repeat(201), path: "p" };
+        },
+      ],
+      [
+        "via path 501",
+        (r) => {
+          r.likely[0].via[0] = { name: "n", path: "x".repeat(501) };
+        },
+      ],
+      [
+        "negative age_days",
+        (r) => {
+          r.likely[0].age_days = -1;
+        },
+      ],
+      [
+        "negative blame lines",
+        (r) => {
+          if (r.likely[0].blame) r.likely[0].blame.lines = -1;
+        },
+      ],
+      [
+        "negative adjacent_lines",
+        (r) => {
+          if (r.likely[0].blame) r.likely[0].blame.adjacent_lines = -1;
+        },
+      ],
+      [
+        "negative hop",
+        (r) => {
+          r.likely[0].hop = -1;
+        },
+      ],
+      [
+        "fractional age_days",
+        (r) => {
+          r.likely[0].age_days = 1.5;
+        },
+      ],
+      [
+        "negative share",
+        (r) => {
+          if (r.likely[0].blame) r.likely[0].blame.share = -0.01;
+        },
+      ],
+      [
+        "negative targets_total",
+        (r) => {
+          r.targets_total = -1;
+        },
+      ],
+      [
+        "negative candidates_total",
+        (r) => {
+          r.candidates_total = -1;
+        },
+      ],
+      [
+        "negative fixed_lines",
+        (r) => {
+          r.blame.fixed_lines = -1;
+        },
+      ],
+      [
+        "negative blamed_lines",
+        (r) => {
+          r.blame.blamed_lines = -1;
+        },
+      ],
+      [
+        "negative context direct",
+        (r) => {
+          r.context = { direct: -1, potential: 0 };
+        },
+      ],
+      [
+        "negative context potential",
+        (r) => {
+          r.context = { direct: 0, potential: -1 };
+        },
+      ],
+      [
+        "negative history_skipped",
+        (r) => {
+          r.limits.history_skipped = -1;
+        },
+      ],
+      [
+        "pr 0",
+        (r) => {
+          r.fix.pr = 0;
+        },
+      ],
+      [
+        "candidate pr 0",
+        (r) => {
+          r.likely[0].pr = 0;
+        },
+      ],
+      [
+        "short base sha",
+        (r) => {
+          r.fix.base = "a".repeat(39);
+        },
+      ],
+      [
+        "short head sha",
+        (r) => {
+          r.fix.head = "b".repeat(39);
+        },
+      ],
+      [
+        "short candidate sha",
+        (r) => {
+          r.likely[0].sha = "c".repeat(39);
+        },
+      ],
+      [
+        "wrong v",
+        (r) => {
+          (r as { v: number }).v = 2;
+        },
+      ],
+      [
+        "wrong order",
+        (r) => {
+          (r.computed as { order: string }).order = "other";
+        },
+      ],
+      [
+        "unknown graph",
+        (r) => {
+          (r.computed as { graph: string }).graph = "x";
+        },
+      ],
+      [
+        "unknown match",
+        (r) => {
+          (r.likely[0] as { match: string }).match = "x";
+        },
+      ],
+      [
+        "unknown blame mode",
+        (r) => {
+          (r.blame as { mode: string }).mode = "x";
+        },
+      ],
+      [
+        "unknown fix kind",
+        (r) => {
+          (r.fix as { kind: string }).kind = "x";
+        },
+      ],
+      [
+        "fractional merged_at",
+        (r) => {
+          r.likely[0].merged_at = "2026-10-02T09:14:02.000Z";
+        },
+      ],
+      [
+        "offset merged_at",
+        (r) => {
+          r.likely[0].merged_at = "2026-10-02T09:14:02+02:00";
+        },
+      ],
+      [
+        "fractional fix date",
+        (r) => {
+          r.fix.date = "2026-11-20T10:30:00.5Z";
+        },
+      ],
+      [
+        "offset fix date",
+        (r) => {
+          r.fix.date = "2026-11-20T10:30:00+01:00";
+        },
+      ],
+      [
+        "range fix without head",
+        (r) => {
+          r.fix = { ...r.fix, kind: "range", head: null };
+        },
+      ],
+      [
+        "fractional fix pr",
+        (r) => {
+          r.fix.pr = 1.5;
+        },
+      ],
+      [
+        "fractional blame lines",
+        (r) => {
+          if (r.likely[0].blame) r.likely[0].blame.lines = 1.5;
+        },
+      ],
+      [
+        "fractional adjacent_lines",
+        (r) => {
+          if (r.likely[0].blame) r.likely[0].blame.adjacent_lines = 1.5;
+        },
+      ],
+      [
+        "fractional hop",
+        (r) => {
+          r.likely[0].hop = 1.5;
+        },
+      ],
+      [
+        "fractional target line",
+        (r) => {
+          r.targets[0].line = 1.5;
+        },
+      ],
+      [
+        "fractional targets_total",
+        (r) => {
+          r.targets_total = 1.5;
+        },
+      ],
+      [
+        "fractional fixed_lines",
+        (r) => {
+          r.blame.fixed_lines = 1.5;
+        },
+      ],
+      [
+        "fractional blamed_lines",
+        (r) => {
+          r.blame.blamed_lines = 1.5;
+        },
+      ],
+      [
+        "fractional candidates_total",
+        (r) => {
+          r.candidates_total = 5.5;
+        },
+      ],
+      [
+        "fractional context direct",
+        (r) => {
+          r.context = { direct: 1.5, potential: 0 };
+        },
+      ],
+      [
+        "fractional context potential",
+        (r) => {
+          r.context = { direct: 0, potential: 1.5 };
+        },
+      ],
+      [
+        "fractional history_skipped",
+        (r) => {
+          r.limits.history_skipped = 1.5;
+        },
+      ],
+      [
+        "unknown key in via",
+        (r) => {
+          r.likely[0].via[0] = { name: "n", path: "p", extra: 1 } as never;
+        },
+      ],
+      [
+        "unknown key in target",
+        (r) => {
+          Object.assign(r.targets[0], { extra: 1 });
+        },
+      ],
+      [
+        "unknown key in blame",
+        (r) => {
+          Object.assign(r.blame, { extra: 1 });
+        },
+      ],
+      [
+        "unknown key in candidate blame",
+        (r) => {
+          Object.assign(r.likely[0].blame ?? {}, { extra: 1 });
+        },
+      ],
+      [
+        "unknown key in context",
+        (r) => {
+          r.context = { direct: 0, potential: 0, extra: 1 } as never;
+        },
+      ],
+      [
+        "unknown key in limits",
+        (r) => {
+          Object.assign(r.limits, { extra: 1 });
+        },
+      ],
+      [
         "hop 4",
         (r) => {
           r.likely[0].hop = 4;
@@ -162,6 +486,13 @@ describe("bug-origin report schema", () => {
       r.fix.pr = null;
       expect(ok(r)).toBe(false);
     });
+    it("a range fix needs head", () => {
+      const r = noLikely();
+      expect(r.fix.kind).toBe("range");
+      expect(ok(r)).toBe(true);
+      r.fix.head = null;
+      expect(ok(r)).toBe(false);
+    });
     it("a working fix has no head and no pr", () => {
       const r = full();
       r.fix = { ...r.fix, kind: "working", pr: null, head: null };
@@ -199,6 +530,12 @@ describe("bug-origin report schema", () => {
       b.no_likely_reason = "no_candidates";
       expect(ok(b)).toBe(true);
     });
+    it("candidates_total is not negative even with nothing listed", () => {
+      const r = noLikely();
+      r.possible = [];
+      r.candidates_total = -1;
+      expect(ok(r)).toBe(false);
+    });
     it("listed candidates do not exceed candidates_total", () => {
       const r = full();
       r.candidates_total = 4;
@@ -214,20 +551,36 @@ describe("bug-origin report schema", () => {
       s.possible[1] = clone(s.possible[0]);
       expect(ok(s)).toBe(false);
     });
+    it("reports a duplicate at the duplicate's own index", () => {
+      const r = full();
+      r.possible[1] = clone(r.possible[0]);
+      const res = BugOriginReportSchema.safeParse(r);
+      expect(res.success ? [] : res.error.issues.map((i) => i.path.join("."))).toContain("possible.1.key");
+    });
   });
 
   describe("key pattern", () => {
-    const keyOk = (key: string) => {
-      const c = full().likely[0];
-      return CandidateSchema.safeParse({ ...c, key, pr: null, sha: key.slice(4) }).success;
+    /** True when the key regex itself (not a refinement) flags the key. */
+    const regexRejects = (key: string) => {
+      const res = CandidateSchema.safeParse({ ...full().likely[0], key });
+      return !res.success && res.error.issues.some((i) => i.path[0] === "key" && i.code === "invalid_format");
     };
     it("rejects pr:0, pr:07, an uppercase sha and a 39-character sha", () => {
-      for (const key of ["pr:0", "pr:07", `sha:${"A".repeat(40)}`, `sha:${"a".repeat(39)}`])
-        expect(CandidateSchema.safeParse({ ...full().likely[0], key }).success, key).toBe(false);
+      for (const key of [
+        "pr:0",
+        "pr:07",
+        `sha:${"A".repeat(40)}`,
+        `sha:${"a".repeat(39)}`,
+        `sha:${"a".repeat(41)}`,
+      ])
+        expect(regexRejects(key), key).toBe(true);
     });
-    it("accepts pr:N and sha:<40 hex>", () => {
+    it("accepts pr:N and sha:<40 hex> as far as the regex goes", () => {
+      for (const key of ["pr:1", "pr:97", "pr:1000", `sha:${"a".repeat(40)}`])
+        expect(regexRejects(key), key).toBe(false);
       expect(CandidateSchema.safeParse(full().likely[0]).success).toBe(true);
-      expect(keyOk(`sha:${"a".repeat(40)}`)).toBe(true);
+      const c = { ...full().likely[0], key: `sha:${"c".repeat(40)}`, pr: null, sha: "c".repeat(40) };
+      expect(CandidateSchema.safeParse(c).success).toBe(true);
     });
   });
 });

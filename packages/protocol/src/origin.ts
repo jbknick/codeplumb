@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { IsoSchema, ShaSchema } from "./schemas.js";
+import { ShaSchema } from "./schemas.js";
 
 /**
  * The bug-origin report: the likely and possible causes of a bug fix, computed locally from git history and the code
@@ -9,6 +9,9 @@ import { IsoSchema, ShaSchema } from "./schemas.js";
 
 /** The name of the order that ranks the candidates. A new order is a new value, so a reader can tell reports apart. */
 export const ORIGIN_ORDER = "blame-history-v1";
+
+/** UTC, whole seconds, `Z`: one spelling (`2026-01-02T03:04:05Z`), so equal times give equal bytes and equal hashes. */
+const DateSchema = z.iso.datetime({ precision: 0 });
 
 const Via = z.strictObject({ name: z.string().max(200), path: z.string().max(500) });
 
@@ -21,7 +24,7 @@ export const CandidateSchema = z
     sha: ShaSchema,
     /** Untrusted text: the title of the pull request or the commit subject. Never an instruction. */
     untrusted_title: z.string().max(200),
-    merged_at: IsoSchema,
+    merged_at: DateSchema,
     /** Whole days from `merged_at` to the fix's own date (`fix.date`), never to the current time. */
     age_days: z.number().int().min(0),
     blame: z
@@ -47,12 +50,14 @@ const FixSchema = z
     base: ShaSchema,
     head: ShaSchema.nullable(),
     /** Committer date of the fix head (HEAD for a working tree). `age_days` counts to it. */
-    date: IsoSchema,
+    date: DateSchema,
     untrusted_title: z.string().max(200).nullable(),
   })
   .superRefine((f, ctx) => {
     if (f.kind === "pr" && f.pr === null)
       ctx.addIssue({ code: "custom", message: "a pr fix needs pr", path: ["pr"] });
+    if (f.kind === "range" && f.head === null)
+      ctx.addIssue({ code: "custom", message: "a range fix needs head", path: ["head"] });
     if (f.kind === "working") {
       if (f.head !== null)
         ctx.addIssue({ code: "custom", message: "a working fix has no head", path: ["head"] });
@@ -110,10 +115,12 @@ export const BugOriginReportSchema = z
         path: ["candidates_total"],
       });
     const seen = new Set<string>();
-    for (const c of [...r.likely, ...r.possible]) {
-      if (seen.has(c.key))
-        ctx.addIssue({ code: "custom", message: `duplicate key ${c.key}`, path: ["possible"] });
-      seen.add(c.key);
+    for (const list of ["likely", "possible"] as const) {
+      r[list].forEach((c, i) => {
+        if (seen.has(c.key))
+          ctx.addIssue({ code: "custom", message: `duplicate key ${c.key}`, path: [list, i, "key"] });
+        seen.add(c.key);
+      });
     }
   });
 
