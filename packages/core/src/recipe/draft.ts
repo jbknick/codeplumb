@@ -93,7 +93,7 @@ interface SiteRow {
   end_line: number;
 }
 
-function probeSites(store: Store, shapeKey?: string): { all: GateSite[]; candidate: GateSite[] } {
+export function probeSites(store: Store, shapeKey?: string): { all: GateSite[]; candidate: GateSite[] } {
   const rows = store.db
     .prepare(
       `SELECT file_id, probe, start_line, end_line, shape_key FROM recipe_sites WHERE repo = ? AND layer = 'main'`,

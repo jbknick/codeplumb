@@ -161,6 +161,10 @@ export interface SheetSite {
   path: string;
   line: number;
   untrusted_snippet: string;
+  /** `review` samples: the id the reviewer answers by (`path:line`), the group, and what the rule emitted there. */
+  id?: string;
+  group?: "matched" | "unmatched" | "outside";
+  untrusted_emitted?: string;
 }
 
 export interface DraftSheet {
@@ -205,7 +209,7 @@ const LANG_BY_EXT: Record<string, string> = { ts: "typescript", tsx: "typescript
 const languageOf = (path: string): string => LANG_BY_EXT[path.split(".").pop() ?? ""] ?? "text";
 
 /** The lines of a file, or undefined when it cannot be read or is sensitive. */
-function readLines(
+export function readLines(
   root: string,
   path: string,
   cache: Map<string, string[] | undefined>,
@@ -226,7 +230,7 @@ function readLines(
 const rangeText = (lines: string[], from: number, to: number): string => lines.slice(from - 1, to).join("\n");
 
 export interface SheetOptions {
-  /** `review`: the sample of sites the server picked (slice 10 supplies the sampler); passed through, redacted. */
+  /** `review`: the sample of sites the server picked (`buildReviewSample`, review-gate.ts); passed through, redacted. */
   sample?: readonly SheetSite[];
 }
 
@@ -253,6 +257,11 @@ export function buildWorkSheet(
         path: s.path,
         line: s.line,
         untrusted_snippet: sheetSnippet(s.untrusted_snippet),
+        ...(s.id !== undefined ? { id: s.id } : {}),
+        ...(s.group !== undefined ? { group: s.group } : {}),
+        ...(s.untrusted_emitted !== undefined
+          ? { untrusted_emitted: sheetSnippet(s.untrusted_emitted).slice(0, 200) }
+          : {}),
       })),
       rule_shape: RULE_SHAPE_TEXT,
     };
