@@ -8,6 +8,7 @@ import {
   healthOfCheckout,
   indexRepo,
   openStore,
+  rebuildSimilarEdges,
   resetTeamProtocolCache,
   resolvePaths,
   type Store,
@@ -80,6 +81,8 @@ async function openRepo(fx: Fixture, repo: string, protocolMax?: number): Promis
   const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
   await indexRepo(paths, { layer: "main" });
   const store = openStore(paths.dbPath);
+  // The user's own index has the exact and near links (a heal builds them); a main upload builds them in its fresh index.
+  await rebuildSimilarEdges(store, { tiers: ["exact", "near"], repo: paths.repo });
   let fake = await startFakeServer({
     tokens: [CI_TOKEN],
     repo,

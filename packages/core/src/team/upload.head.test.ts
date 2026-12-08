@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { rebuildSimilarEdges } from "../dup/index.js";
 import { rebuildIndex } from "../heal/index.js";
+import { healthOfCheckout } from "../health/index.js";
 import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { restrictScipEdges, type ScipResult } from "../scip/index.js";
 import { openStore } from "../store/index.js";
@@ -101,6 +103,44 @@ describe("a main snapshot of a multi-repo workspace", () => {
     const text = await body(web);
     expect(text).not.toMatch(/siblingDirty|siblingUntracked/);
     expect(text).toBe(clean);
+  });
+});
+
+describe("health in a main snapshot of a fresh index", () => {
+  it("counts the exact and near duplicates, as health on the user's own index does, and sends no similar_to edge", async () => {
+    const { fx, paths } = await upload();
+    const built = await buildMainSnapshotOfHead(paths, { health: true });
+    const repoMetrics = (h: typeof built.snapshot.health) =>
+      h?.scopes.find((sc) => sc.kind === "repo")?.metrics;
+    const m = repoMetrics(built.snapshot.health);
+    expect(m?.dup_groups).toBeGreaterThan(0);
+    expect(m?.dup_functions).toBeGreaterThan(0);
+    expect(m?.dup_rate).toBeGreaterThan(0);
+
+    // The same checkout indexed in place, with the cheap tiers rebuilt: the numbers `codeplumb health` gives.
+    await rebuildIndex(paths);
+    const s = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      await rebuildSimilarEdges(s, { tiers: ["exact", "near"], repo: paths.repo });
+      const own = healthOfCheckout(s, fx.dir, { shared: true });
+      expect(built.snapshot.health).toEqual(own);
+      const ownSnapshot = buildMainSnapshotChecked(s, paths, { health: true }).snapshot;
+      // The wire edges are the same with or without similarity edges in the store.
+      expect(built.snapshot.edges).toEqual(ownSnapshot.edges);
+    } finally {
+      s.close();
+    }
+    expect(built.snapshot.edges.some((e) => (e.kind as string) === "similar_to")).toBe(false);
+  });
+
+  it("is the same bytes on every run, and a snapshot without health is unchanged by it", async () => {
+    const { paths } = await upload();
+    const a = JSON.stringify((await buildMainSnapshotOfHead(paths, { health: true })).snapshot);
+    const b = JSON.stringify((await buildMainSnapshotOfHead(paths, { health: true })).snapshot);
+    expect(b).toBe(a);
+    const plain = (await buildMainSnapshotOfHead(paths)).snapshot;
+    const withHealth = (await buildMainSnapshotOfHead(paths, { health: true })).snapshot;
+    expect({ ...withHealth, health: undefined }).toEqual({ ...plain, health: undefined });
   });
 });
 

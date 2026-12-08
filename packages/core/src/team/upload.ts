@@ -19,6 +19,7 @@ import {
 } from "@codeplumb/protocol";
 import { loadConfig } from "../config/index.js";
 import { contentKey, FUNCTION_LIKE_KINDS } from "../describe/factsheet.js";
+import { rebuildSimilarEdges } from "../dup/index.js";
 import { healthDeltaOfStore, healthOfCheckout } from "../health/index.js";
 import { fileId as makeFileId, parseId, parseWorkspaceId, workspaceId } from "../ids.js";
 import { indexRepo } from "../indexer.js";
@@ -279,6 +280,16 @@ export async function buildMainSnapshotOfHead(
     });
     const store = openStore(tmpPaths.dbPath, { overlayPath: tmpPaths.overlayPath, repo: tmpPaths.repo });
     try {
+      // A fresh index has no `similar_to` edges, and the health numbers count the stored exact and near links. Build
+      // those two tiers, as a heal does for a developer's index; they need no model, vectors or descriptions. The edges
+      // are not part of the snapshot (`buildMainSnapshotChecked` leaves `similar_to` out), only of the health.
+      if (opts.health === true) {
+        await rebuildSimilarEdges(store, {
+          tiers: ["exact", "near"],
+          repo: tmpPaths.repo,
+          config: loadConfig(tmpPaths),
+        });
+      }
       return buildMainSnapshotChecked(store, tmpPaths, opts);
     } finally {
       store.close();
