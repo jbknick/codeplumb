@@ -604,6 +604,7 @@ async function indexOneRepo(
         timeoutMs: config.precise?.timeoutMs,
         maxHeapMb: config.precise?.maxHeapMb,
         concurrency: config.precise?.concurrency,
+        shardFiles: config.precise?.shardFiles,
         files: filesByLang,
         packages: workspaces.map((w) => w.dir),
         warn: warnOnce,
