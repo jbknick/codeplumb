@@ -73,9 +73,9 @@ describe("scoreCoverage on the pnpm-turbo fixture index", () => {
     expect(c.documents).toBe(docs.length);
     expect(c.inRepo).toBeGreaterThan(0);
     expect(c.inRepo).toBe(70);
-    expect(c.mapped).toBe(50);
+    expect(c.mapped).toBe(54);
     expect(c.shapes[0]).toEqual(["parameter: the symbol of the graph has another name", 13]);
-    expect(c.shapes.reduce((n, [, k]) => n + k, 0)).toBe(20);
+    expect(c.shapes.reduce((n, [, k]) => n + k, 0)).toBe(16);
     expect(c.filesWithoutDocument).toBe(0);
     expect(c.filesOfLang).toBe(docs.length);
   });
@@ -125,7 +125,7 @@ describe("scopes and stale references", () => {
         },
         "members": {
           "inRepo": 5,
-          "mapped": 0,
+          "mapped": 4,
         },
         "moduleData": {
           "inRepo": 19,

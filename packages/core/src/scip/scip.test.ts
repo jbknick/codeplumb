@@ -455,8 +455,10 @@ describe("precise mode on the shapes files of java, c# and typescript", () => {
       [
         `calls ${f}#PreciseShapes.build -> ${f}#PreciseShapes.apply`,
         `calls ${f}#PreciseShapes.build -> ${f}#PreciseShapes.identity`,
-        // wrong today: b1 (missing) calls build -> Widget.<init> and build -> Plain.<init>: `new Widget(3)` and the
-        // implicit constructor of `new Plain()`; `<init>` never matches a symbol, so only the type is referenced.
+        // `new Widget(3)` reaches the constructor `Widget.Widget` and the implicit constructor of `new Plain()` (no
+        // symbol of its own) reaches the class `Plain`.
+        `calls ${f}#PreciseShapes.build -> ${f}#Plain`,
+        `calls ${f}#PreciseShapes.build -> ${f}#Widget.Widget`,
         // wrong today: b10 (missing) a reference to twice, passed as the method reference `PreciseShapes::twice`: no
         // call, so no edge.
         `calls ${f}#PreciseShapes.outer -> ${f}#PreciseShapes.twice`,
@@ -477,7 +479,7 @@ describe("precise mode on the shapes files of java, c# and typescript", () => {
   // scip-dotnet 0.2.16 is not installed on the machine that made the other indexes, so there is no
   // `fixtures/scip/csharp-basic.scip` and C# is unmeasured. The source is `fixtures/csharp-basic/src/Core/PreciseShapes.cs`;
   // once the index exists, replace this with an `it` that calls `shapeEdges("csharp-basic", "src/Core/PreciseShapes.cs")`.
-  // Expected to show b1 (`.ctor` of the primary constructor and of `Gadget`), b2 (`List<Widget>`), b4 (a `.ctor` at the
+  // Expected to show (`.ctor` of the primary constructor and of `Gadget`, now matched), b2 (`List<Widget>`), b4 (a `.ctor` at the
   // class name) and b10 (the method group `Twice`).
   it.todo("csharp: writes these edges (unmeasured: no scip-dotnet index)");
 
@@ -595,6 +597,72 @@ describe("staleness of a document whose text is not in the index", () => {
       sourceFile(source, [{ id: "sym:Widget", name: "Widget", kind: "class", startLine: 1, endLine: 3 }]),
     );
     expect(r.stats.stale).toBe(0);
+  });
+
+  describe("definition matching", () => {
+    type Sym = ScipSourceFile["symbols"][number];
+    const sym = (name: string, kind: Sym["kind"], startLine: number, endLine: number): Sym => ({
+      id: `sym:${name}`,
+      name,
+      kind,
+      startLine,
+      endLine,
+    });
+    /** The id each definition (one per entry of `defs`, all on line 1) maps to, through the call `use()` at line 2. */
+    async function mapped(symbols: Sym[], descriptors: string[]): Promise<(string | undefined)[]> {
+      const out: (string | undefined)[] = [];
+      for (const d of descriptors) {
+        // Line 1 spells the declared name (the stale check compares it), line 2 calls it.
+        const spelled = d.replace(/[`().#]/g, "");
+        const index = writeIndex([
+          occurrence(0, 0, spelled.length, `${SCHEME} src/a.ts/Foo#${d}`, 1),
+          occurrence(1, 0, 3, `${SCHEME} src/a.ts/Foo#${d}`, 0),
+        ]);
+        const r = await mapScip(
+          index,
+          sourceFile(`${spelled}\nFoo()\n`, [...symbols, sym("use", "function", 2, 2)]),
+          { ignoreMtime: true },
+        );
+        out.push([...r.edges.values()].flat()[0]?.dst);
+      }
+      return out;
+    }
+
+    it("(a) prefers the innermost symbol whose last segment is the name over the innermost by span", async () => {
+      const symbols = [
+        sym("Foo", "class", 1, 1),
+        sym("Foo.x", "method", 1, 1),
+        sym("Foo.Foo", "method", 1, 1),
+      ];
+      expect(await mapped(symbols, ["x.", "Foo#"])).toEqual(["sym:Foo.x", "sym:Foo"]);
+    });
+
+    it("(b) maps <init>, .ctor and <constructor> to the constructor, else the class", async () => {
+      const withCtor = [sym("Foo", "class", 1, 1), sym("Foo.Foo", "method", 1, 1)];
+      expect(await mapped(withCtor, ["`<init>`().", "`.ctor`().", "`<constructor>`()."])).toEqual([
+        "sym:Foo.Foo",
+        "sym:Foo.Foo",
+        "sym:Foo.Foo",
+      ]);
+      const named = [sym("Foo", "class", 1, 1), sym("Foo.constructor", "method", 1, 1)];
+      expect(await mapped(named, ["`<init>`()."])).toEqual(["sym:Foo.constructor"]);
+      expect(await mapped([sym("Foo", "class", 1, 1)], ["`<init>`()."])).toEqual(["sym:Foo"]);
+    });
+
+    it("(c) maps <clinit> and .cctor to the innermost class-like symbol", async () => {
+      const symbols = [sym("Foo", "class", 1, 1), sym("Foo.Foo", "method", 1, 1)];
+      expect(await mapped(symbols, ["`<clinit>`().", "`.cctor`()."])).toEqual(["sym:Foo", "sym:Foo"]);
+    });
+
+    it("(d) maps <get>x and <set>x to the symbol named x, and leaves the rest unmapped", async () => {
+      const symbols = [sym("Foo", "class", 1, 1), sym("Foo.x", "method", 1, 1)];
+      expect(await mapped(symbols, ["`<get>x`().", "`<set>x`().", "`<get>y`().", "other()."])).toEqual([
+        "sym:Foo.x",
+        "sym:Foo.x",
+        undefined,
+        undefined,
+      ]);
+    });
   });
 
   // 30 functions `function f<i>() {}`, one per line, then `main` calling f0 and f1.
