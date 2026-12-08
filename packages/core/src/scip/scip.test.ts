@@ -15,7 +15,7 @@ import { loadConfig, saveProjectConfig } from "../config/index.js";
 import { dumpGraph, indexRepo } from "../indexer.js";
 import { type CodePlumbPaths, ensureDataDir, resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
-import type { EdgeRecord } from "../types.js";
+import type { EdgeRecord, SymbolKind } from "../types.js";
 import { mapScip, mergeScipResults, SCIP_EDGE_KINDS, type ScipResult, type ScipSourceFile } from "./index.js";
 import { matchDefinition, scipDescriptor, useAt } from "./map.js";
 import { fields, WIRE_LEN } from "./proto.js";
@@ -510,6 +510,32 @@ describe("precise mode on the shapes files of java, c# and typescript", () => {
         `references_type ${f}#PreciseShapes.widgets -> ${f}#Widget`,
       ].sort(),
     );
+  });
+
+  it("java: the definition of the annotation element Tag#value() maps to the node Tag.value", async () => {
+    const f = "core/src/main/java/com/acme/core/PreciseShapes.java";
+    const fx = await materializeFixture("java-basic");
+    fixtures.push(fx);
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-scip-shapes-"));
+    dataDirs.push(data);
+    const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
+    await indexRepo(paths, { layer: "main" });
+    const symbols = (
+      dump(paths).symbols as {
+        id: string;
+        name: string;
+        kind: SymbolKind;
+        startLine: number;
+        endLine: number;
+      }[]
+    ).filter((s) => s.id.startsWith("sym:java-basic:") && s.id.includes(`${f}#`));
+    const tagValue = symbols.find((s) => s.name === "Tag.value");
+    expect(tagValue?.kind).toBe("method");
+    const descriptor = scipDescriptor("semanticdb maven maven/com.acme/core 1.0 com/acme/core/Tag#value().");
+    expect(descriptor?.name).toBe("value");
+    expect(
+      matchDefinition(symbols, tagValue?.startLine ?? 0, descriptor?.name ?? "", descriptor?.suffix),
+    ).toBe(tagValue);
   });
 
   // scip-dotnet 0.2.16 is not installed on the machine that made the other indexes, so there is no
