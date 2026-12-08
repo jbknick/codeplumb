@@ -9,6 +9,7 @@ import {
   type GateReport,
   lineDiff,
   listRecipeNodes,
+  loadConfig,
   openStore,
   type PromoteResult,
   promoteRecipe,
@@ -19,9 +20,11 @@ import {
   recipeCheckOk,
   recipeStatus,
   recipeStatusText,
+  recipeWorkerText,
   rejectRule,
   resolvePaths,
   runGate,
+  runRecipeWorker,
 } from "@codeplumb/core";
 import type { Command } from "commander";
 import { EXIT_ERROR, EXIT_OK, fail, writeStdout } from "./shared.js";
@@ -306,6 +309,62 @@ export function registerRecipe(program: Command): void {
       try {
         const s = recipeStatus(resolvePaths(process.cwd()));
         writeStdout(opts.json ? `${JSON.stringify(s, null, 2)}\n` : recipeStatusText(s));
+        process.exitCode = EXIT_OK;
+      } catch (err) {
+        process.exitCode = fail(err);
+      }
+    });
+  recipe
+    .command("work")
+    .description(
+      "Drive the recipe work queue with the headless worker (claude -p, no tools): author, then reviewer, as two separate processes",
+    )
+    .option("--headless", "use the headless worker (the only mode of this command)")
+    .option("--role <role>", "run one role only: author or reviewer (default both, authors first)")
+    .option("--limit <n>", "items per role (default 5)")
+    .option("--json", "print the counts and the worker ids as JSON")
+    .action(async (opts: { headless?: boolean; role?: string; limit?: string; json?: boolean }) => {
+      try {
+        if (!opts.headless) {
+          process.stderr.write(
+            "codeplumb: `recipe work` needs --headless. Agents without a worker run the MCP tools instead (codeplumb_recipe_status, claim, submit, review).\n",
+          );
+          process.exitCode = EXIT_ERROR;
+          return;
+        }
+        if (opts.role !== undefined && opts.role !== "author" && opts.role !== "reviewer") {
+          process.stderr.write(`codeplumb: --role takes author or reviewer, got "${opts.role}"\n`);
+          process.exitCode = EXIT_ERROR;
+          return;
+        }
+        let limit: number | undefined;
+        if (opts.limit !== undefined) {
+          limit = Number(opts.limit);
+          if (!Number.isInteger(limit) || limit < 1) {
+            process.stderr.write(
+              `codeplumb: --limit takes a whole number of 1 or more, got "${opts.limit}"\n`,
+            );
+            process.exitCode = EXIT_ERROR;
+            return;
+          }
+        }
+        const paths = resolvePaths(process.cwd());
+        if (!existsSync(paths.dbPath)) {
+          process.stderr.write("codeplumb: no index for this repository; run `codeplumb init` first\n");
+          process.exitCode = EXIT_ERROR;
+          return;
+        }
+        const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+        try {
+          const r = await runRecipeWorker(store, paths, {
+            config: loadConfig(paths),
+            ...(opts.role === undefined ? {} : { role: opts.role }),
+            ...(limit === undefined ? {} : { limit }),
+          });
+          writeStdout(opts.json ? `${JSON.stringify(r, null, 2)}\n` : recipeWorkerText(r));
+        } finally {
+          store.close();
+        }
         process.exitCode = EXIT_OK;
       } catch (err) {
         process.exitCode = fail(err);

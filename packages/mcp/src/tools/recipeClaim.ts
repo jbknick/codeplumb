@@ -14,7 +14,7 @@ import {
 } from "@codeplumb/core";
 import { z } from "zod";
 import { defineTool } from "../tool.js";
-import { issueClaimToken, resetClaimTokens } from "./recipeToken.js";
+import { issueClaimToken, markMinted, resetClaimTokens } from "./recipeToken.js";
 
 /** Worker-only tool: one sheet holds up to 12 sites of 600 characters, so the cap is the describer's. */
 export const RECIPE_CLAIM_MAX_CHARS = 20_000;
@@ -135,6 +135,7 @@ export const recipeClaimTool = defineTool({
   },
   async run({ worker_id: given, role }, { store, paths }) {
     const worker_id = given ?? `w-${randomUUID().slice(0, 8)}`;
+    if (given === undefined) markMinted(paths.dataDir, worker_id);
     const runKey = `${paths.dataDir}\0${worker_id}`;
     const used = runs.get(runKey) ?? 0;
     releaseExpiredRecipeClaims(store);

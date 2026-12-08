@@ -306,6 +306,7 @@ Run `npx -y codeplumb <command>`, or `npm install -g codeplumb` once and then `c
 | `recipe reject <rule-id>`       | Reject a proposed rule, or remove an approved one from both files      |
 | `recipe detect`                 | List uncovered probe sites as recipe candidates and queue them         |
 | `recipe status`                 | Rules, work queue and candidate counts (read-only)                     |
+| `recipe work --headless`        | Draft and review queued recipe items with `claude -p` (two processes)  |
 | `describe`, `backlog`, `usage`  | Function descriptions and model usage                                  |
 | `hooks install`, `uninstall`    | `hooks install` adds git hooks; `uninstall` removes them and the index |
 | `config get`, `config set`      | Read or change settings                                                |

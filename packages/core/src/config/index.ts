@@ -12,6 +12,8 @@ const TASK_NAMES = [
   "describe.retry",
   "overview",
   "explain",
+  "recipe.draft",
+  "recipe.review",
 ] as const;
 
 const RouteSchema = z.object({
@@ -54,6 +56,8 @@ export const CodePlumbConfigSchema = z.object({
     "describe.retry": RouteSchema,
     overview: RouteSchema,
     explain: RouteSchema,
+    "recipe.draft": RouteSchema,
+    "recipe.review": RouteSchema,
   }),
   exclude: z.array(z.string()),
   workspaces: z.object({
@@ -168,6 +172,8 @@ function defaults(): CodePlumbConfig {
       "describe.retry": { model: "sonnet", effort: "low" },
       overview: { model: "sonnet", effort: "low" },
       explain: { model: "sonnet", effort: "medium" },
+      "recipe.draft": { model: "sonnet", effort: "medium" },
+      "recipe.review": { model: "sonnet", effort: "medium" },
     },
     exclude: [],
     workspaces: { overrides: {} },

@@ -79,15 +79,20 @@ export function workerEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.Process
  * bundle, where `tsup.config.ts` copies it to `plugin/dist/prompts/`), else the source copy when running from
  * the `tsc -b` output (`packages/core/dist/describe/`).
  */
-export function promptFile(): string {
-  const beside = fileURLToPath(new URL("./prompts/p1.md", import.meta.url));
+export function promptFile(name = "p1.md"): string {
+  const beside = fileURLToPath(new URL(`./prompts/${name}`, import.meta.url));
   if (fs.existsSync(beside)) return beside;
-  const source = fileURLToPath(new URL("../../src/describe/prompts/p1.md", import.meta.url));
+  const source = fileURLToPath(new URL(`../../src/describe/prompts/${name}`, import.meta.url));
   return fs.existsSync(source) ? source : beside;
 }
 
 /** The exact argument list of the section 16 recipe. */
-export function workerArgs(model: string, effort: string, systemPromptFile: string): string[] {
+export function workerArgs(
+  model: string,
+  effort: string,
+  systemPromptFile: string,
+  schema: unknown = BATCH_RESULT_JSON_SCHEMA,
+): string[] {
   return [
     "-p",
     "--model",
@@ -106,7 +111,7 @@ export function workerArgs(model: string, effort: string, systemPromptFile: stri
     "--output-format",
     "json",
     "--json-schema",
-    JSON.stringify(BATCH_RESULT_JSON_SCHEMA),
+    JSON.stringify(schema),
   ];
 }
 
@@ -137,7 +142,7 @@ export function renderFactSheets(sheets: FactSheet[]): string {
     .join("\n\n")}\n`;
 }
 
-interface ChildResult {
+export interface ChildResult {
   stdout: string;
   stderr: string;
   code: number | null;
@@ -146,7 +151,7 @@ interface ChildResult {
 }
 
 /** Runs a child in its own process group; at `timeoutMs` the whole group is killed with SIGKILL. */
-function runChild(
+export function runChild(
   bin: string,
   args: string[],
   input: string,
@@ -226,7 +231,7 @@ interface AuthCache {
 }
 
 /** `claude auth status` must report `loggedIn === true`; the answer is cached in `meta` for 10 minutes. */
-async function isLoggedIn(
+export async function isLoggedIn(
   store: Store,
   bin: string,
   env: NodeJS.ProcessEnv,
@@ -264,7 +269,9 @@ async function isLoggedIn(
 
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
-interface CallOutcome {
+export interface CallOutcome {
+  /** The parsed `structured_output` object, when the call produced one. */
+  structured?: Record<string, unknown>;
   /** Parsed `structured_output.results`, when the call produced it. */
   results?: unknown[];
   inputTokens: number;
@@ -272,7 +279,7 @@ interface CallOutcome {
   models?: string[];
 }
 
-function parseCall(stdout: string): CallOutcome {
+export function parseCall(stdout: string): CallOutcome {
   const none: CallOutcome = { inputTokens: 0, outputTokens: 0 };
   let j: Record<string, unknown>;
   try {
@@ -295,6 +302,8 @@ function parseCall(stdout: string): CallOutcome {
   }
   if (j.is_error === true) return outcome;
   const so = j.structured_output;
+  if (typeof so === "object" && so !== null && !Array.isArray(so))
+    outcome.structured = so as Record<string, unknown>;
   if (typeof so === "object" && so !== null && Array.isArray((so as { results?: unknown }).results)) {
     outcome.results = (so as { results: unknown[] }).results;
   }

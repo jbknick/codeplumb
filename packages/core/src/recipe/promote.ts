@@ -217,7 +217,7 @@ function lockEntry(
     review: {
       by: byModel ? "model" : "human",
       ...(reviewModel ? { model: reviewModel } : {}),
-      independent: byModel && row.reviewed_by !== row.drafted_by,
+      independent: byModel && row.reviewed_by !== row.drafted_by && review?.independent !== false,
       sampled: num(review?.sampled),
       correct: num(review?.correct),
     },

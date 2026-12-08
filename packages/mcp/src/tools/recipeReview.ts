@@ -1,7 +1,14 @@
-import { getRecipeWork, NOTE_MAX, REVIEW_DECISIONS, REVIEW_REASONS, submitReview } from "@codeplumb/core";
+import {
+  getRecipeWork,
+  NOTE_MAX,
+  parseReasons,
+  REVIEW_DECISIONS,
+  REVIEW_REASONS,
+  submitReview,
+} from "@codeplumb/core";
 import { z } from "zod";
 import { defineTool } from "../tool.js";
-import { workerForToken } from "./recipeToken.js";
+import { sameContext, workerForToken } from "./recipeToken.js";
 
 const verdicts = z
   .array(z.object({ site_id: z.string().min(1).max(300), verdict: z.string().min(1).max(40) }))
@@ -28,6 +35,7 @@ export const recipeReviewTool = defineTool({
     if (!item) return { error: "unknown_item" };
     const workerId = workerForToken(paths.dataDir, work_id, claim_token);
     if (workerId === undefined || item.claimedBy !== workerId) return { error: "not_claimed" };
+    const drafter = parseReasons(JSON.stringify(item.reasons)).drafted_by;
     const r = await submitReview(
       store,
       paths,
@@ -38,7 +46,11 @@ export const recipeReviewTool = defineTool({
         verdicts: [...v, ...(unmatched ?? [])].map((x) => ({ site: x.site_id, verdict: x.verdict })),
         ...(note === undefined ? {} : { note }),
       },
-      { workerId },
+      // Both ids minted by this server process means one context drafted and reviewed: recorded, not blocked (D5).
+      {
+        workerId,
+        independent: !sameContext(paths.dataDir, workerId, typeof drafter === "string" ? drafter : undefined),
+      },
     );
     if ("error" in r) return { error: r.error };
     // A sent-back rule (`draft`) stays proposed for the author's next round; the why code says so.
