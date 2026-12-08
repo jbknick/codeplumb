@@ -147,16 +147,23 @@ describe("parseArgs", () => {
 
 describe("evals/recipes/repos.json", () => {
   const repos = readRecipeRepos();
-  it("is valid and names the six labeled repos", () => {
+  it("is valid and names the eight labeled repos", () => {
     expect(repos.map((r) => r.name).sort()).toEqual([
+      "backend_bm",
       "blog-api",
       "formbricks",
       "golang-gin-realworld-example-app",
       "lms-server",
       "node-express-realworld-example-app",
       "react-tanstarter",
+      "water-go",
     ]);
-    expect(repos.every((r) => r.role === "held-out")).toBe(true);
+    expect(
+      reposOfRole(repos, "tuning")
+        .map((r) => r.name)
+        .sort(),
+    ).toEqual(["backend_bm", "water-go"]);
+    expect(reposOfRole(repos, "held-out")).toHaveLength(6);
     expect(leakedNames(repos).sort()).toEqual(["golang-gin-realworld-example-app", "react-tanstarter"]);
   });
   it("pins the same url and sha as the corpus", () => {
@@ -183,7 +190,7 @@ describe("evals/recipes/repos.json", () => {
     expect(reposOfRole(mixed, "tuning").map((r) => r.name)).toEqual(["t"]);
     expect(reposOfRole(mixed, "held-out").map((r) => r.name)).toEqual(["h"]);
     expect(reposOfRole(mixed, "all").map((r) => r.name)).toEqual(["t", "h"]);
-    expect(reposOfRole(repos, "tuning")).toEqual([]);
+    expect(reposOfRole(repos, "all")).toHaveLength(repos.length);
   });
 });
 

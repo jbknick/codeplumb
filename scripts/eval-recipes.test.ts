@@ -1,8 +1,11 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   globToRegExp,
   kindMeetsBar,
   type Labels,
+  labelsSchema,
   parseArgs,
   repoMeetsBar,
   scoreRecipe,
@@ -79,5 +82,30 @@ describe("parseArgs", () => {
     expect(parseArgs(["--only", "a", "b", "--runs", "3"])).toMatchObject({ only: ["a", "b"], runs: 3 });
     expect(() => parseArgs(["--x"])).toThrow();
     expect(() => parseArgs(["--runs", "0"])).toThrow();
+  });
+});
+
+describe("committed label files", () => {
+  const dir = join(import.meta.dirname, "../evals/recipes");
+  const files = readdirSync(dir).filter((f) => f.endsWith(".labels.json"));
+  const repos: { repos: { name: string; sha: string }[] } = JSON.parse(
+    readFileSync(join(dir, "repos.json"), "utf8"),
+  );
+  it.each(files)("%s is valid and matches the pinned repo", (f) => {
+    const labels = labelsSchema.parse(JSON.parse(readFileSync(join(dir, f), "utf8")));
+    expect(f).toBe(`${labels.repo}.labels.json`);
+    expect(repos.repos.find((r) => r.name === labels.repo)?.sha).toBe(labels.sha);
+    expect(labels.endpoints.length).toBeGreaterThan(0);
+    expect(labels.tables.length).toBeGreaterThan(0);
+  });
+  it("every repo of repos.json has a label file", () => {
+    for (const r of repos.repos) expect(existsSync(join(dir, `${r.name}.labels.json`)), r.name).toBe(true);
+  });
+  it("every read and write names a labeled table", () => {
+    for (const f of files) {
+      const l = labelsSchema.parse(JSON.parse(readFileSync(join(dir, f), "utf8")));
+      const names = new Set(l.tables.map((t) => t.name));
+      for (const a of [...l.reads, ...l.writes]) expect(names.has(a.table), `${f}: ${a.table}`).toBe(true);
+    }
   });
 });

@@ -1,6 +1,14 @@
 {
   "repos": [
     {
+      "name": "backend_bm",
+      "url": "https://github.com/Bot-Rakshit/backend_bm.git",
+      "sha": "4b19ee16f102d3ece339a778bf22349e2a75f499",
+      "stack": ["express", "prisma"],
+      "lang": ["ts"],
+      "role": "tuning"
+    },
+    {
       "name": "blog-api",
       "url": "https://github.com/x249/blog-api.git",
       "sha": "861e9c28ea1d030bbd0915b9b808774e5ba418aa",
@@ -230,6 +238,14 @@
       "sha": "596d03d93295f8b4876909cfce86f94a1e6afe51",
       "stack": ["typescript-library"],
       "lang": ["ts"],
+      "role": "tuning"
+    },
+    {
+      "name": "water-go",
+      "url": "https://github.com/KealanAU/water-go.git",
+      "sha": "bb47dcb92aa38ca36c92647aada916b31cac0b8d",
+      "stack": ["chi", "sqlc"],
+      "lang": ["go"],
       "role": "tuning"
     }
   ]
