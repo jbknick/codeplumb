@@ -25,7 +25,7 @@ pnpm eval:origin --check               # exit 1 when a count is below the expect
 For each pair the script clones the repository in full (once per repository; a shallow or blobless clone gives wrong ranks and wrong timings), checks out the fix head, runs `codeplumb index` (timed, reported on its own) and then `codeplumb origin <base>...<head> --json --timings` (timed). The rank is the 1-based position of the cause in the likely list followed by the possible list.
 
 - `--cache <dir>` (or `CODEPLUMB_ORIGIN_CACHE`): clones, scratch index data and the resume file; default `~/.cache/codeplumb-eval-origin`. It must be outside this repository. The Go build cache, the Go module cache and the temp directory of the indexers are pointed into it as well (`go-build`, `go-mod`, `tmp`), so removing this one directory removes everything the eval wrote (the Go module cache is read-only: run `chmod -R u+w <cache>/go-mod` first).
-- `--min-free-gb <n>` (default 30): before each pair the script checks the free space of the cache volume and stops with a message when it is under `n` GiB; a rerun resumes. `0` turns the check off.
+- `--min-free-gb <n>` (default 30): before each pair the script checks the free space of the cache volume and stops with a message when it is under `n` GiB; running it again resumes. `0` turns the check off.
 - `--no-precise`: index without the SCIP indexers (no `scip-typescript` or `scip-go` needed, much less disk, a less exact graph; ranks may differ).
 - `--save-reports <dir>`: writes each report, as canonical JSON, to `<dir>/<owner>__<name>-<fix pr>.json`.
 - Resume: every finished pair is written to `<cache>/results.json`; running it again skips it (a finished pair whose saved report is missing is run again). `--fresh` ignores the file.
