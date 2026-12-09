@@ -82,9 +82,15 @@ const FAMILIES: Family[] = [
 ];
 
 /** Paths of test files: a deleted one is a hit (`*.test.*`, `*_test.*`, `test_*.py`, `*Test.java`, `*Tests.cs`). */
-const TEST_FILE = /(?:\.test\.[^/]+|_test\.[^/]+|\/test_[^/]*\.py|^test_[^/]*\.py|Test\.java|Tests\.cs)$/;
 export function isTestFilePath(p: string): boolean {
-  return TEST_FILE.test(p);
+  // String checks on the base name, so a long run of `.test.` or `_test.` cannot make a regex backtrack.
+  const name = p.slice(p.lastIndexOf("/") + 1);
+  const dot = name.indexOf(".test.");
+  if (dot >= 0 && name.length > dot + ".test.".length) return true;
+  const us = name.indexOf("_test.");
+  if (us >= 0 && name.length > us + "_test.".length) return true;
+  if (name.startsWith("test_") && name.length >= "test_.py".length && name.endsWith(".py")) return true;
+  return p.endsWith("Test.java") || p.endsWith("Tests.cs");
 }
 
 interface Occurrence {
@@ -201,7 +207,8 @@ function offSet(text: string | undefined, re: RegExp): Set<string> {
   for (const m of text.matchAll(re)) if (m[1] !== undefined) out.add(m[1]);
   return out;
 }
-const ESLINT_OFF = /["']?([@\w/.-]+)["']?\s*:\s*\[?\s*(?:["']off["']|0)(?![\w.])/g;
+// The lookbehind starts a match only at the start of a name, and `(?:\[\s*)?` keeps the quantifiers from overlapping.
+const ESLINT_OFF = /(?<![@\w/.-])["']?([@\w/.-]+)["']?\s*:\s*(?:\[\s*)?(?:["']off["']|0)(?![\w.])/g;
 const BIOME_OFF = /"([\w/-]+)"\s*:\s*(?:\{\s*"level"\s*:\s*)?"off"/g;
 
 function newlyOff(
@@ -255,9 +262,13 @@ function yamlDisable(text: string | undefined): Set<string> {
   if (text === undefined) return out;
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
-    const m = /^(\s*)disable\s*:\s*(.*)$/.exec(lines[i] ?? "");
+    const m = /^(\s*)disable\s*:(.*)$/.exec(lines[i] ?? "");
     if (!m) continue;
-    for (const t of (m[2] ?? "").replace(/#.*/, "").split(/[\s,[\]"']+/)) if (t !== "") out.add(t);
+    for (const t of (m[2] ?? "")
+      .trimStart()
+      .replace(/#.*/, "")
+      .split(/[\s,[\]"']+/))
+      if (t !== "") out.add(t);
     for (let j = i + 1; j < lines.length; j++) {
       const l = lines[j] ?? "";
       const item = /^(\s*)-\s*(\S+)/.exec(l);

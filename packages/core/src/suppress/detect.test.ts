@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectSuppressions, isRuleFile } from "./detect.js";
+import { detectSuppressions, isRuleFile, isTestFilePath } from "./detect.js";
 
 const whats = (base: string | undefined, head: string | undefined, path: string): string[] =>
   detectSuppressions(base, head, path).map((h) => h.what);
@@ -180,5 +180,47 @@ describe("detectSuppressions: weakened rule files", () => {
     const t0 = performance.now();
     detectSuppressions("", text, "a.ts");
     expect(performance.now() - t0).toBeLessThan(50);
+  });
+
+  describe("pathological input stays linear", () => {
+    const timed = (fn: () => void): number => {
+      const t0 = performance.now();
+      fn();
+      return performance.now() - t0;
+    };
+    const N = 50_000;
+
+    it("test-file path with repeated .test. and _test.", () => {
+      expect(timed(() => isTestFilePath(`${".test.".repeat(N)}/`))).toBeLessThan(50);
+      expect(timed(() => isTestFilePath(`${"_test.".repeat(N)}/`))).toBeLessThan(50);
+      expect(isTestFilePath("src/a.test.ts")).toBe(true);
+      expect(isTestFilePath("src/a_test.go")).toBe(true);
+      expect(isTestFilePath("src/a.test.")).toBe(false);
+      expect(isTestFilePath("src/test_a.py")).toBe(true);
+      expect(isTestFilePath("src/FooTest.java")).toBe(true);
+      expect(isTestFilePath("src/a.ts")).toBe(false);
+    });
+
+    it("eslint config with many - or -: followed by spaces", () => {
+      const ms = timed(() => detectSuppressions("", `${"-".repeat(N)}${" ".repeat(N)}x`, ".eslintrc"));
+      expect(ms).toBeLessThan(50);
+      expect(
+        timed(() => detectSuppressions("", `${"-:".repeat(N)}${" ".repeat(N)}x`, ".eslintrc")),
+      ).toBeLessThan(50);
+      expect(timed(() => detectSuppressions("", `a:${" ".repeat(N)}x`, ".eslintrc"))).toBeLessThan(50);
+      expect(whats("", 'x = { "no-console": ["off"] }', ".eslintrc")).toEqual(["eslint rule no-console off"]);
+    });
+
+    it("golangci disable: followed by many spaces", () => {
+      expect(timed(() => detectSuppressions("", `disable:${" ".repeat(N)}x`, ".golangci.yml"))).toBeLessThan(
+        50,
+      );
+      expect(
+        timed(() => detectSuppressions("", `${" ".repeat(N)}disable${" ".repeat(N)}x`, ".golangci.yml")),
+      ).toBeLessThan(50);
+      expect(whats("", "linters:\n  disable:   [ a ]\n", ".golangci.yml")).toEqual([
+        ".golangci.yml ignore list gained a",
+      ]);
+    });
   });
 });
