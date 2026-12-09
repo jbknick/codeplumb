@@ -1,0 +1,323 @@
+import { cleanUntrustedText } from "../text/untrusted.js";
+
+/**
+ * A suppression the head adds or a rule file it weakens, against the base (spec section 14, "Suppressions"). `line`
+ * is the 1-based line in the head, or 0 for a hit that is not on one line (a deleted test file, a weakened rule file).
+ * `what` is plain, cleaned text.
+ */
+export interface SuppressionHit {
+  line: number;
+  what: string;
+}
+
+const WHAT_MAX = 80;
+const clean = (s: string): string => cleanUntrustedText(s, WHAT_MAX);
+
+const JS = /\.(?:[cm]?[jt]sx?|vue|svelte)$/;
+const PY = /\.pyi?$/;
+const GO = /\.go$/;
+const RS = /\.rs$/;
+const JAVA = /\.java$/;
+const CS = /\.cs$/;
+const CLJ = /\.(?:clj[sc]?|edn)$/;
+
+interface Pattern {
+  re: RegExp;
+  /** Label of the hit; default is the matched text with white space squeezed. */
+  label?: string;
+}
+interface Family {
+  files: RegExp;
+  patterns: Pattern[];
+}
+
+const FAMILIES: Family[] = [
+  {
+    files: JS,
+    patterns: [
+      { re: /eslint-disable-next-line|eslint-disable-line|eslint-disable/g },
+      { re: /@ts-ignore|@ts-expect-error|@ts-nocheck/g },
+      { re: /biome-ignore/g },
+      // Tests.
+      { re: /\b(?:it|describe|test)\.only\b/g },
+      { re: /\b(?:it|describe|test)\.skip\(/g },
+      { re: /\bxit\(/g },
+      { re: /\bxdescribe\(/g },
+    ],
+  },
+  {
+    files: PY,
+    patterns: [
+      { re: /#\s*type:\s*ignore/g, label: "# type: ignore" },
+      { re: /#\s*noqa/g, label: "# noqa" },
+      { re: /#\s*pyright:\s*ignore/g, label: "# pyright: ignore" },
+      { re: /#\s*pylint:\s*disable/g, label: "# pylint: disable" },
+      { re: /@pytest\.mark\.skip/g },
+    ],
+  },
+  {
+    files: GO,
+    patterns: [{ re: /\/\/\s*nolint/g, label: "//nolint" }, { re: /\bt\.Skip(?:f|Now)?\(/g }],
+  },
+  { files: RS, patterns: [{ re: /#!?\[allow\(/g, label: "#[allow(" }, { re: /#\[ignore\]/g }] },
+  {
+    files: JAVA,
+    patterns: [{ re: /@SuppressWarnings/g }, { re: /@Disabled/g }, { re: /@Ignore\b/g }],
+  },
+  {
+    files: CS,
+    patterns: [
+      { re: /#pragma\s+warning\s+disable/g, label: "#pragma warning disable" },
+      { re: /\[SuppressMessage/g },
+      { re: /\[Ignore\b/g, label: "[Ignore" },
+    ],
+  },
+  {
+    files: CLJ,
+    patterns: [
+      { re: /#_\s*:clj-kondo\/ignore/g, label: "#_:clj-kondo/ignore" },
+      { re: /\^:clj-kondo\/ignore/g },
+    ],
+  },
+];
+
+/** Paths of test files: a deleted one is a hit (`*.test.*`, `*_test.*`, `test_*.py`, `*Test.java`, `*Tests.cs`). */
+const TEST_FILE = /(?:\.test\.[^/]+|_test\.[^/]+|\/test_[^/]*\.py|^test_[^/]*\.py|Test\.java|Tests\.cs)$/;
+export function isTestFilePath(p: string): boolean {
+  return TEST_FILE.test(p);
+}
+
+interface Occurrence {
+  what: string;
+  line: number;
+  text: string;
+}
+
+function occurrences(text: string, path: string): Occurrence[] {
+  const fams = FAMILIES.filter((f) => f.files.test(path));
+  if (fams.length === 0) return [];
+  const out: Occurrence[] = [];
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i] ?? "";
+    for (const fam of fams)
+      for (const p of fam.patterns) {
+        p.re.lastIndex = 0;
+        for (const m of l.matchAll(p.re))
+          out.push({ what: p.label ?? m[0].replace(/\s+/g, " "), line: i + 1, text: l.trim() });
+      }
+  }
+  return out;
+}
+
+/** Occurrences whose count per `what` is higher than at the base; the ones on lines the base does not have come first. */
+function addedOccurrences(baseText: string | undefined, headText: string, path: string): SuppressionHit[] {
+  const head = occurrences(headText, path);
+  if (head.length === 0) return [];
+  const base = baseText === undefined ? [] : occurrences(baseText, path);
+  const baseCount = new Map<string, number>();
+  const baseLines = new Map<string, number>();
+  for (const o of base) {
+    baseCount.set(o.what, (baseCount.get(o.what) ?? 0) + 1);
+    const k = `${o.what}\0${o.text}`;
+    baseLines.set(k, (baseLines.get(k) ?? 0) + 1);
+  }
+  const byWhat = new Map<string, Occurrence[]>();
+  for (const o of head) byWhat.set(o.what, [...(byWhat.get(o.what) ?? []), o]);
+  const hits: SuppressionHit[] = [];
+  for (const [what, occ] of byWhat) {
+    const extra = occ.length - (baseCount.get(what) ?? 0);
+    if (extra <= 0) continue;
+    // Occurrences on a line that the base also has (same text) are the old ones; the rest are new.
+    const left = new Map(baseLines);
+    const fresh: Occurrence[] = [];
+    const old: Occurrence[] = [];
+    for (const o of occ) {
+      const k = `${o.what}\0${o.text}`;
+      const n = left.get(k) ?? 0;
+      if (n > 0) {
+        left.set(k, n - 1);
+        old.push(o);
+      } else fresh.push(o);
+    }
+    for (const o of [...fresh, ...old.reverse()].slice(0, extra))
+      hits.push({ line: o.line, what: clean(what) });
+  }
+  return hits.sort((a, b) => a.line - b.line);
+}
+
+const base = (p: string): string => p.slice(p.lastIndexOf("/") + 1);
+
+function parseJson(text: string | undefined): unknown {
+  if (text === undefined) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** `.codeplumb/rules.json`: a group removed, a `mayUse` entry added (or a boundary lifted), a check turned `off`. */
+function weakenedRules(baseText: string | undefined, headText: string): SuppressionHit[] {
+  const b = parseJson(baseText);
+  const h = parseJson(headText);
+  if (!isObj(b) || !isObj(h)) return [];
+  const hits: string[] = [];
+  const groups = (v: Record<string, unknown>): Map<string, Record<string, unknown>> => {
+    const m = new Map<string, Record<string, unknown>>();
+    if (Array.isArray(v.groups))
+      for (const g of v.groups) if (isObj(g) && typeof g.id === "string") m.set(g.id, g);
+    return m;
+  };
+  const bg = groups(b);
+  const hg = groups(h);
+  for (const [id, g] of bg) {
+    const now = hg.get(id);
+    if (now === undefined) {
+      hits.push(`rules.json group removed: ${id}`);
+      continue;
+    }
+    const was = Array.isArray(g.mayUse) ? (g.mayUse as unknown[]) : null;
+    const is = Array.isArray(now.mayUse) ? (now.mayUse as unknown[]) : null;
+    if (was !== null && is === null) hits.push(`rules.json group boundary lifted: ${id}`);
+    else if (was !== null && is !== null)
+      for (const x of is)
+        if (typeof x === "string" && !was.includes(x)) hits.push(`rules.json ${id} may now use ${x}`);
+  }
+  const checks = (v: Record<string, unknown>): Record<string, unknown> => (isObj(v.checks) ? v.checks : {});
+  const bc = checks(b);
+  const hc = checks(h);
+  for (const [k, v] of Object.entries(hc))
+    if (v === "off" && bc[k] !== "off") hits.push(`rules.json checks.${k} off`);
+  return hits.map((what) => ({ line: 0, what: clean(what) }));
+}
+
+/** Names `key` is set to off by, in a JSON-ish or JS config: `"rule": "off"`, `rule: 0`, `"rule": ["off"]`. */
+function offSet(text: string | undefined, re: RegExp): Set<string> {
+  const out = new Set<string>();
+  if (text === undefined) return out;
+  for (const m of text.matchAll(re)) if (m[1] !== undefined) out.add(m[1]);
+  return out;
+}
+const ESLINT_OFF = /["']?([@\w/.-]+)["']?\s*:\s*\[?\s*(?:["']off["']|0)(?![\w.])/g;
+const BIOME_OFF = /"([\w/-]+)"\s*:\s*(?:\{\s*"level"\s*:\s*)?"off"/g;
+
+function newlyOff(
+  baseText: string | undefined,
+  headText: string,
+  re: RegExp,
+  label: string,
+): SuppressionHit[] {
+  const was = offSet(baseText, re);
+  return [...offSet(headText, re)]
+    .filter((r) => !was.has(r))
+    .sort()
+    .map((r) => ({ line: 0, what: clean(`${label} rule ${r} off`) }));
+}
+
+/** `"strict": true` to `false`, and the same for `noImplicitAny`, line by line (tsconfig allows comments). */
+function weakenedTsconfig(baseText: string | undefined, headText: string): SuppressionHit[] {
+  if (baseText === undefined) return [];
+  const flag = (t: string, k: string): string | undefined =>
+    [...t.matchAll(new RegExp(`"${k}"\\s*:\\s*(true|false)`, "g"))].at(-1)?.[1];
+  const hits: SuppressionHit[] = [];
+  for (const k of ["strict", "noImplicitAny"])
+    if (flag(baseText, k) === "true" && flag(headText, k) === "false")
+      hits.push({ line: 0, what: `tsconfig ${k} true to false` });
+  return hits;
+}
+
+/** The tokens of every list under one of `keys` in an ini/toml file: `ignore = E501, W503` or a multi-line array. */
+function listTokens(text: string | undefined, keys: RegExp): Set<string> {
+  const out = new Set<string>();
+  if (text === undefined) return out;
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const m = keys.exec(lines[i] ?? "");
+    if (!m) continue;
+    let region = (lines[i] ?? "").slice(m[0].length);
+    const open = region.includes("[") && !region.includes("]");
+    let j = i + 1;
+    // A toml array runs to its `]`; an ini value continues on indented lines.
+    while (j < lines.length && (open ? !region.includes("]") : /^\s+\S/.test(lines[j] ?? "")))
+      region += `\n${lines[j++]}`;
+    for (const t of region.split(/[\s,"'[\]]+/)) if (t !== "" && !t.startsWith("#")) out.add(t);
+  }
+  return out;
+}
+const PY_IGNORE = /^\s*(?:extend-)?(?:per-file-)?ignores?\s*[=:]|^\s*disable\s*[=:]/;
+
+/** `disable:` list of `.golangci.yml`: inline `[a, b]` or `- a` items under it. */
+function yamlDisable(text: string | undefined): Set<string> {
+  const out = new Set<string>();
+  if (text === undefined) return out;
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^(\s*)disable\s*:\s*(.*)$/.exec(lines[i] ?? "");
+    if (!m) continue;
+    for (const t of (m[2] ?? "").replace(/#.*/, "").split(/[\s,[\]"']+/)) if (t !== "") out.add(t);
+    for (let j = i + 1; j < lines.length; j++) {
+      const l = lines[j] ?? "";
+      const item = /^(\s*)-\s*(\S+)/.exec(l);
+      if (item && (item[1]?.length ?? 0) >= (m[1]?.length ?? 0))
+        out.add((item[2] ?? "").replace(/["']/g, ""));
+      else if (l.trim() !== "" && !l.trim().startsWith("#")) break;
+    }
+  }
+  return out;
+}
+
+function grown(was: Set<string>, now: Set<string>, label: string): SuppressionHit[] {
+  return [...now]
+    .filter((t) => !was.has(t))
+    .sort()
+    .map((t) => ({ line: 0, what: clean(`${label} ignore list gained ${t}`) }));
+}
+
+/** Rule files the check compares against the base (also recorded in the batch when edited). */
+export function isRuleFile(path: string): boolean {
+  const name = base(path);
+  return (
+    path === ".codeplumb/rules.json" ||
+    path.endsWith("/.codeplumb/rules.json") ||
+    /^\.eslintrc/.test(name) ||
+    /^eslint\.config\./.test(name) ||
+    /^tsconfig[^/]*\.json$/.test(name) ||
+    /^biome\.jsonc?$/.test(name) ||
+    name === "pyproject.toml" ||
+    name === "setup.cfg" ||
+    name === ".flake8" ||
+    /^\.golangci\.ya?ml$/.test(name)
+  );
+}
+
+function weakened(baseText: string | undefined, headText: string, path: string): SuppressionHit[] {
+  const name = base(path);
+  if (path === ".codeplumb/rules.json" || path.endsWith("/.codeplumb/rules.json"))
+    return weakenedRules(baseText, headText);
+  if (/^\.eslintrc/.test(name) || /^eslint\.config\./.test(name))
+    return newlyOff(baseText, headText, ESLINT_OFF, "eslint");
+  if (/^tsconfig[^/]*\.json$/.test(name)) return weakenedTsconfig(baseText, headText);
+  if (/^biome\.jsonc?$/.test(name)) return newlyOff(baseText, headText, BIOME_OFF, "biome");
+  if (name === "pyproject.toml" || name === "setup.cfg" || name === ".flake8")
+    return grown(listTokens(baseText, PY_IGNORE), listTokens(headText, PY_IGNORE), name);
+  if (/^\.golangci\.ya?ml$/.test(name)) return grown(yamlDisable(baseText), yamlDisable(headText), name);
+  return [];
+}
+
+/**
+ * The suppressions the head adds and the rule files it weakens, against the base text of the same file (spec section
+ * 14). `baseText` is undefined when the file is new; `headText` is undefined when it is gone. Line based; a JSON
+ * parse only for rules.json. Pure.
+ */
+export function detectSuppressions(
+  baseText: string | undefined,
+  headText: string | undefined,
+  path: string,
+): SuppressionHit[] {
+  if (headText === undefined)
+    return baseText !== undefined && isTestFilePath(path) ? [{ line: 0, what: "test file deleted" }] : [];
+  return [...addedOccurrences(baseText, headText, path), ...weakened(baseText, headText, path)];
+}

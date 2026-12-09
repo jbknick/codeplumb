@@ -9,6 +9,7 @@ import {
   indexRepo,
   isIndexable,
   isQueryFile,
+  isRuleFile,
   loadConfig,
   loadRecipe,
   loadRules,
@@ -44,6 +45,7 @@ import {
 } from "./findings.js";
 import { type HookResult, PASS } from "./result.js";
 import { git } from "./staged.js";
+import { suppressionFindings } from "./suppressions.js";
 import { TEAM_LINE_BUDGET_MS, teamLineForRepo } from "./teamLines.js";
 
 /** Spec section 14: the per-edit hook and the end-of-batch check each finish inside this budget or print nothing. */
@@ -280,7 +282,7 @@ export async function postToolUse(
         .recipe,
       rel,
     );
-  if (!source && !query && !MANIFEST_RE.test(rel)) return PASS;
+  if (!source && !query && !MANIFEST_RE.test(rel) && !isRuleFile(rel)) return PASS;
 
   const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
   try {
@@ -402,7 +404,9 @@ export async function settleBatch(
   // The turn-end check (spec section 14): a boundary crossing, a new import cycle or a new duplicate sends the agent
   // back (the wrapper caps it at 2 per turn); an undeclared import, the recipe line and the team line stay context.
   // `settle` has already left out the findings of a check set to `off` in rules.json.
-  const blocking = all.filter((f) => f.kind === "crossing" || f.kind === "cycle" || f.kind === "duplicate");
+  const blocking = all.filter(
+    (f) => f.kind === "crossing" || f.kind === "cycle" || f.kind === "duplicate" || f.kind === "suppression",
+  );
   if (blocking.length === 0) return { kind: "context", text };
   return {
     kind: "reprompt",
@@ -531,6 +535,8 @@ export async function settle(
   const del = store.db.prepare(
     "DELETE FROM pending_files WHERE session_id = ? AND repo = ? AND path = ? AND created_at = ?",
   );
+  const checks = loadRules(paths.root).rules.checks;
+  const supp = suppressionFindings(paths.root, config, checks);
   const sources = rows.filter((r) => isIndexable(r.path, config));
   const recipe = loadRecipe(
     paths.root,
@@ -564,22 +570,24 @@ export async function settle(
       for (const q of queries) del.run(session, store.repo(), q.path, q.created_at);
     });
     if (!ok) return out;
+    for (const q of queries) out.findings.push(...supp(q.path));
     out.settled += queries.length;
     out.remaining -= queries.length;
   }
   if (manifests.length > 0) {
     if (late()) return out;
     const ok = await step(async () => {
-      if (todo.length === 0) await indexRepo(paths, { layer: "working", files: [], store }); // workspaces from disk
+      if (todo.length === 0 && manifests.some((m) => MANIFEST_RE.test(m.path)))
+        await indexRepo(paths, { layer: "working", files: [], store }); // workspaces from disk
       for (const m of manifests) del.run(session, store.repo(), m.path, m.created_at);
     });
     if (!ok) return out;
+    for (const m of manifests) out.findings.push(...supp(m.path));
     out.settled += manifests.length;
     out.remaining -= manifests.length;
   }
 
   const check = diskCheck(paths.root, store, config);
-  const checks = loadRules(paths.root).rules.checks;
   const groups = withRulesGroups(boundaryGroups(paths, store), paths, store);
   for (const r of sources) {
     if (
@@ -632,6 +640,7 @@ export async function settle(
             )
             .filter(check),
         );
+      found.push(...supp(r.path));
       del.run(session, store.repo(), r.path, r.created_at);
     });
     if (!ok) break;

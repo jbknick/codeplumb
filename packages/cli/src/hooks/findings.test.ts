@@ -58,6 +58,12 @@ describe("findings formatter", () => {
     expect(formatFinding(dup(7))).toBe(
       "CodePlumb: newFn7 (apps/web/src/lib/new.ts:7) looks like slugify in packages/utils/src/slug.ts:3 [near 0.91]. Import it: import { slugify } from '@acme/utils'",
     );
+    expect(
+      formatFinding({ kind: "suppression", path: "src/a.ts", line: 7, what: "eslint-disable-next-line" }),
+    ).toBe("added suppression at src/a.ts:7: eslint-disable-next-line");
+    expect(
+      formatFinding({ kind: "suppression", path: "a.test.ts", line: 0, what: "test file deleted" }),
+    ).toBe("weakened a.test.ts: test file deleted");
     expect(formatFinding({ kind: "cycle", files: ["a.ts", "b.ts"] })).toBe(
       "new import cycle: a.ts -> b.ts -> a.ts",
     );
