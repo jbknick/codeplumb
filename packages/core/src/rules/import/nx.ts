@@ -62,13 +62,23 @@ function projectTags(root: string): { dir: string; tags: string[] }[] {
 /** `scope:*` style tag patterns: `*` matches any run of characters. */
 function tagMatcher(pattern: string): (tag: string) => boolean {
   if (!pattern.includes("*")) return (t) => t === pattern;
-  const re = new RegExp(
-    `^${pattern
-      .split("*")
-      .map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-      .join(".*")}$`,
-  );
-  return (t) => re.test(t);
+  // No regex (a pattern with many `*` would be a ReDoS): prefix, suffix, then the middle pieces in order. Linear.
+  const pieces = pattern.split("*");
+  const prefix = pieces[0] as string;
+  const suffix = pieces[pieces.length - 1] as string;
+  const middle = pieces.slice(1, -1).filter((p) => p !== "");
+  return (t) => {
+    if (t.length < prefix.length + suffix.length || !t.startsWith(prefix) || !t.endsWith(suffix))
+      return false;
+    const end = t.length - suffix.length;
+    let at = prefix.length;
+    for (const m of middle) {
+      const i = t.indexOf(m, at);
+      if (i < 0 || i + m.length > end) return false;
+      at = i + m.length;
+    }
+    return true;
+  };
 }
 
 const strings = (v: unknown): string[] =>
@@ -76,8 +86,13 @@ const strings = (v: unknown): string[] =>
 
 function importFile(file: string, root: string): ImportResult {
   const warnings: string[] = [];
-  const { tree, unreadable } = readConfigTree(root, file);
-  if (unreadable || tree === undefined) return { groups: [], warnings: [`${file}: needs manual import`] };
+  const { tree, unreadable, warning } = readConfigTree(root, file);
+  if (unreadable || tree === undefined) {
+    return {
+      groups: [],
+      warnings: [`${file}: needs manual import`, ...(warning === undefined ? [] : [`${file}: ${warning}`])],
+    };
+  }
   const settings = findEntries(tree, (k) => RULE.test(k));
   const constraints: Record<string, unknown>[] = [];
   for (const [, s] of settings) {

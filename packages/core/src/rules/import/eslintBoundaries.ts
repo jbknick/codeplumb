@@ -66,11 +66,14 @@ function ruleOptions(setting: unknown): Record<string, unknown> | undefined {
 
 function importFile(file: string, root: string): ImportResult {
   const warnings: string[] = [];
-  const { tree, unreadable } = readConfigTree(root, file, "eslintConfig");
+  const { tree, unreadable, warning } = readConfigTree(root, file, "eslintConfig");
   const flat = FLAT.test(file);
   const manual = (why: string): ImportResult => ({
     groups: [],
-    warnings: [`${file}: ${flat ? "flat config needs manual import" : why}`],
+    warnings: [
+      `${file}: ${flat ? "flat config needs manual import" : why}`,
+      ...(warning === undefined ? [] : [`${file}: ${warning}`]),
+    ],
   });
   if (unreadable || tree === undefined) return manual("could not read the config");
 

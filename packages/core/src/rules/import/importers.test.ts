@@ -205,6 +205,59 @@ export default [
     for (const g of rules.groups) expect(g.name).not.toMatch(/[`\n]/);
   });
 
+  it("trims new imported groups so writeRules never throws when existing groups fill the file", () => {
+    const root = tmp();
+    const manual = Array.from({ length: 150 }, (_, i) => ({
+      id: `m${String(i).padStart(3, "0")}`,
+      name: `M${i}`,
+      selectors: [{ type: "glob", glob: `m${i}/**` }],
+      mayUse: [],
+    }));
+    writeRules(root, RulesSchema.parse({ version: 1, groups: manual }));
+    const elements = Array.from({ length: 100 }, (_, i) => ({
+      type: `n${String(i).padStart(3, "0")}`,
+      pattern: `n/${i}`,
+    }));
+    fs.writeFileSync(
+      path.join(root, ".eslintrc.json"),
+      JSON.stringify({
+        settings: { "boundaries/elements": elements },
+        rules: { "boundaries/element-types": ["error", { default: "allow" }] },
+      }),
+    );
+    const report = importRules(root);
+    expect(report.rules.groups.length).toBe(200);
+    expect(report.added.length).toBe(50);
+    expect(report.warnings.join("\n")).toContain("holds at most 200 groups");
+    expect(loadRules(root).errors).toEqual([]);
+    expect(loadRules(root).rules.groups.filter((g) => g.source === "manual").length).toBe(150);
+  });
+
+  it("keeps an approved inferred group and reports it as skipped", () => {
+    const root = repo("eslint-boundaries");
+    writeRules(
+      root,
+      RulesSchema.parse({
+        version: 1,
+        groups: [
+          {
+            id: "app",
+            name: "App",
+            selectors: [{ type: "glob", glob: "mine/**" }],
+            mayUse: [],
+            source: "inferred",
+            approved: true,
+          },
+        ],
+      }),
+    );
+    const report = importRules(root);
+    expect(report.skipped).toEqual(["skipped: app (approved group exists)"]);
+    const app = loadRules(root).rules.groups.find((g) => g.id === "app");
+    expect(app?.source).toBe("inferred");
+    expect(app?.selectors).toEqual([{ type: "glob", glob: "mine/**" }]);
+  });
+
   it("rejects an unknown importer", () => {
     expect(() => importRules(tmp(), { from: "nope" })).toThrow(/Unknown importer: nope/);
   });
@@ -226,6 +279,18 @@ describe("regexToGlob", () => {
   it("returns null for shapes it cannot read", () => {
     expect(regexToGlob("^src/(?=x)")).toBeNull();
     expect(regexToGlob("^src/\\d+")).toBeNull();
+  });
+
+  it("reads a leading .* before an extension as any depth", () => {
+    expect(regexToGlob(".*\\.ts$")).toBe("**/*.ts");
+    expect(regexToGlob("^src/.*\\.ts$")).toBe("src/**/*.ts");
+  });
+
+  it("treats class escapes as unconvertible, also inside a group", () => {
+    expect(regexToGlob("^src/(\\d|b)/")).toBeNull();
+    expect(regexToGlob("^src/(a|\\w)/")).toBeNull();
+    expect(regexToGlob("^src/\\w+")).toBeNull();
+    expect(regexToGlob("^src/(a\\.b|c)/")).toBe("src/{a.b,c}/**");
   });
 });
 
@@ -250,7 +315,110 @@ describe("exportedLiteral", () => {
     expect(v).toEqual({ a: undefined, b: 2, c: undefined, d: [undefined, 3], e: undefined, f: "re" });
   });
 
+  it("returns at once on closers it cannot use and on garbled input", () => {
+    const inputs = [
+      "module.exports = { a: 1 ] }",
+      "module.exports = {a)}",
+      "module.exports = { a: [1, 2 ) }",
+      "module.exports = { a: { b: ) } }",
+      "module.exports = [ ) ] ]",
+      "module.exports = { a",
+      "module.exports = { a:",
+      'module.exports = { "a',
+      "module.exports = { a: `${",
+      "module.exports = { a: /re",
+      "module.exports = { [x: 1 }",
+      `module.exports = ${"{a:".repeat(5000)}`,
+      `module.exports = ${"[".repeat(5000)}`,
+      `module.exports = ${"{a:[{b:1}.x".repeat(60)}`,
+    ];
+    const good = "module.exports = { a: { b: [1, 2, { c: 'x' }] }, d: 4 };";
+    for (let i = 5; i < good.length; i++) inputs.push(good.slice(0, i), good.slice(0, i) + ")]");
+    for (const text of inputs) {
+      const t0 = performance.now();
+      exportedLiteral(text);
+      expect(performance.now() - t0).toBeLessThan(100);
+    }
+  });
+
+  it("warns when it gives up on a runaway config", () => {
+    const warnings: string[] = [];
+    expect(exportedLiteral("module.exports = { a: 1 ] }", (w) => warnings.push(w))).toBeUndefined();
+    expect(warnings.length).toBe(1);
+  });
+
+  it("scans a 1 MB adversarial file for a named const in linear time", () => {
+    const text = `export default cfg;\n${"const cfg: x ".repeat(80_000)}`;
+    const t0 = performance.now();
+    expect(exportedLiteral(text)).toBeUndefined();
+    expect(performance.now() - t0).toBeLessThan(200);
+  });
+
   it("returns undefined when there is no export", () => {
     expect(exportedLiteral("const a = 1;")).toBeUndefined();
+  });
+});
+
+describe("hang and blow-up guards", () => {
+  it("matches Nx tag wildcards without a regex blow-up", () => {
+    const root = tmp();
+    fs.mkdirSync(path.join(root, "p"));
+    const tag = `${"a".repeat(60)}!`;
+    fs.writeFileSync(path.join(root, "p", "project.json"), JSON.stringify({ tags: [tag, "scope:x"] }));
+    fs.writeFileSync(
+      path.join(root, ".eslintrc.json"),
+      JSON.stringify({
+        rules: {
+          "@nx/enforce-module-boundaries": [
+            "error",
+            {
+              depConstraints: [
+                {
+                  sourceTag: "scope:x",
+                  onlyDependOnLibsWithTags: [`${"*a".repeat(12)}*b`, "scope:*", "*:x"],
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    const t0 = performance.now();
+    const report = importRules(root, { from: "nx" });
+    expect(performance.now() - t0).toBeLessThan(500);
+    expect(report.rules.groups.map((g) => g.id)).toEqual(["scope-x"]);
+  });
+
+  it("skips a dependency-cruiser rule that expands past 50 globs, and warns", () => {
+    const root = tmp();
+    const many = Array.from({ length: 25 }, (_, i) => `(a${i}|b${i})`).join("/");
+    fs.writeFileSync(
+      path.join(root, ".dependency-cruiser.json"),
+      JSON.stringify({
+        forbidden: [
+          { name: "big", severity: "error", from: { path: `^${many}` }, to: { path: "^src/db" } },
+          { name: "ok", severity: "error", from: { path: "^src/ui" }, to: { path: "^src/db" } },
+        ],
+      }),
+    );
+    const t0 = performance.now();
+    const report = importRules(root, { from: "dependency-cruiser" });
+    expect(performance.now() - t0).toBeLessThan(500);
+    expect(report.warnings.join("\n")).toMatch(/rule "?big"? ?.*expands to over 50 globs/);
+    expect(report.rules.groups.map((g) => g.id).sort()).toEqual(["src-db", "src-ui"]);
+  });
+
+  it("skips a rule whose from x to product is too large", () => {
+    const root = tmp();
+    const alts = (p: string) => `^${p}/(${Array.from({ length: 30 }, (_, i) => `x${i}`).join("|")})`;
+    fs.writeFileSync(
+      path.join(root, ".dependency-cruiser.json"),
+      JSON.stringify({
+        forbidden: [{ name: "wide", severity: "error", from: { path: alts("a") }, to: { path: alts("b") } }],
+      }),
+    );
+    const report = importRules(root, { from: "dependency-cruiser" });
+    expect(report.warnings.join("\n")).toMatch(/pairs, skipped/);
+    expect(report.rules.groups).toEqual([]);
   });
 });

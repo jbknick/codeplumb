@@ -93,8 +93,10 @@ export function importRules(root: string, opts: ImportOptions = {}): ImportRepor
       for (const g of [...result.groups].sort((a, b) => cmp(a.id, b.id))) {
         const prior = byId.get(g.id);
         const mine = claimed.get(g.id);
-        if (prior?.source === "manual") {
-          skipped.push(`skipped: ${g.id} (manual group exists)`);
+        if (prior?.source === "manual" || (prior?.approved === true && prior.source === "inferred")) {
+          skipped.push(
+            `skipped: ${g.id} (${prior.source === "manual" ? "manual" : "approved"} group exists)`,
+          );
           continue;
         }
         if (mine !== undefined) {
@@ -113,14 +115,22 @@ export function importRules(root: string, opts: ImportOptions = {}): ImportRepor
 
   let groups = [...byId.values()].sort((a, b) => cmp(a.id, b.id));
   if (groups.length > MAX_GROUPS) {
+    // Only new imported groups are trimmed (the last added first); existing ones are never dropped.
     const drop = new Set(
       added
         .slice()
         .reverse()
         .slice(0, groups.length - MAX_GROUPS),
     );
-    groups = groups.filter((g) => !drop.has(g.id));
+    groups = groups
+      .filter((g) => !drop.has(g.id))
+      .map((g) =>
+        g.mayUse === null || !g.mayUse.some((m) => drop.has(m))
+          ? g
+          : { ...g, mayUse: g.mayUse.filter((m) => !drop.has(m)) },
+      );
     for (const id of drop) added.splice(added.indexOf(id), 1);
+    for (const f of files) f.groups = f.groups.filter((id) => !drop.has(id));
     warnings.push(`rules.json holds at most ${MAX_GROUPS} groups: left out ${[...drop].sort().join(", ")}`);
   }
   const merged: Rules = { ...existing, groups, checks: { ...existing.checks, ...checks } };

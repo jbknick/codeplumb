@@ -111,6 +111,8 @@ export interface ConfigTree {
   tree?: unknown;
   /** Set when the file is JS and its export is not a literal this scanner can read. */
   unreadable?: boolean;
+  /** Why a JS file could not be read, when the reader gave up on it (malformed or runaway input). */
+  warning?: string;
 }
 
 /**
@@ -127,8 +129,12 @@ export function readConfigTree(root: string, rel: string, key?: string): ConfigT
     } catch {
       return { unreadable: true };
     }
-    const tree = exportedLiteral(text);
-    return tree === undefined ? { unreadable: true } : { tree };
+    let warning: string | undefined;
+    const tree = exportedLiteral(text, (w) => {
+      warning = w;
+    });
+    if (tree !== undefined) return { tree };
+    return warning === undefined ? { unreadable: true } : { unreadable: true, warning };
   }
   const json = readJsonc(abs);
   if (json === null) return { unreadable: true };

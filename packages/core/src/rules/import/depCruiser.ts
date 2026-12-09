@@ -8,6 +8,9 @@ const FILES = [
   ".dependency-cruiser.mjs",
 ];
 const LITERAL = /^[A-Za-z0-9_@.\-/]*$/;
+/** Most globs one path regex may expand to, and most from x to pairs one rule may add. */
+const MAX_EXPANSION = 50;
+const MAX_PAIRS = 500;
 
 /**
  * A dependency-cruiser path regex as a glob, for the common shapes only: literal path segments, `.*`, `[^/]+`,
@@ -25,12 +28,17 @@ export function regexToGlob(re: string): string | null {
     const star = /^\(?\[\^\/\][+*]\)?/.exec(rest);
     const alt = /^\((?:\?:)?([A-Za-z0-9_@.\-/|\\]+)\)/.exec(rest);
     if (rest.startsWith(".*")) {
-      out += "**";
+      // `.*\.ts` is any file ending in `.ts` at any depth: `**/*.ts`, not `**.ts`.
+      const next = rest.charAt(2);
+      const segmentStart = out === "" || out.endsWith("/");
+      out += segmentStart && next !== "" && next !== "/" ? "**/*" : "**";
       i += 2;
     } else if (star) {
       out += "*";
       i += star[0].length;
     } else if (alt) {
+      // Only `\.`, `\/` and `\-` are literals; `\d`, `\w` and friends are classes this reader cannot turn into a glob.
+      if (/\\[^./-]|\\$/.test(alt[1] as string)) return null;
       const alts = (alt[1] as string).split("|").map((a) => a.replace(/\\(.)/g, "$1"));
       if (!alts.every((a) => LITERAL.test(a))) return null;
       out += alts.length === 1 ? (alts[0] as string) : `{${alts.join(",")}}`;
@@ -49,6 +57,16 @@ export function regexToGlob(re: string): string | null {
   if (out.endsWith("/")) return `${out}**`;
   if (out.endsWith("**")) return out;
   return exact && hasExt ? out : `${out}/**`;
+}
+
+/** How many globs `expandBraces` would give: the product of the alternatives of every brace group. */
+function expansionSize(glob: string): number {
+  let n = 1;
+  for (const m of glob.matchAll(/\{([^{}]*)\}/g)) {
+    n *= (m[1] as string).split(",").length;
+    if (n > MAX_EXPANSION) return n;
+  }
+  return n;
 }
 
 /** `a/{x,y}/**` as `a/x/**` and `a/y/**` (one brace group at a time, so several expand too). */
@@ -76,18 +94,30 @@ function importFile(file: string, root: string): ImportResult {
   let cycles = false;
   const groups = new Map<string, DraftGroup>();
   const forbids = new Map<string, Set<string>>();
-  const draft = (re: string, rule: string): string[] => {
+  let tooBig = false;
+  /** The globs of one path regex, or null (warned) when it cannot be one or would expand past the cap. */
+  const draft = (re: string, rule: string): { re: string; parts: string[] }[] | null => {
     const glob = regexToGlob(re);
     if (glob === null) {
       warnings.push(`${file}: rule ${rule}: cannot turn path ${show(re)} into a glob, skipped`);
-      return [];
+      return null;
     }
-    const parts = expandBraces(glob);
-    for (const g of parts)
-      if (!groups.has(g))
-        groups.set(g, { key: g, name: parts.length > 1 ? g : re, globs: [g], mayUse: null });
-    return parts;
+    if (expansionSize(glob) > MAX_EXPANSION) {
+      warnings.push(
+        `${file}: rule ${rule}: path ${show(re)} expands to over ${MAX_EXPANSION} globs, skipped`,
+      );
+      tooBig = true;
+      return null;
+    }
+    return [{ re, parts: expandBraces(glob) }];
   };
+  const register = (items: { re: string; parts: string[] }[]): string[] =>
+    items.flatMap(({ re, parts }) => {
+      for (const g of parts)
+        if (!groups.has(g))
+          groups.set(g, { key: g, name: parts.length > 1 ? g : re, globs: [g], mayUse: null });
+      return parts;
+    });
 
   for (const r of forbidden) {
     if (!isObject(r)) continue;
@@ -109,8 +139,20 @@ function importFile(file: string, root: string): ImportResult {
     if (from.pathNot !== undefined || to.pathNot !== undefined) {
       warnings.push(`${file}: rule ${rule}: pathNot is ignored`);
     }
-    for (const fk of fromPaths.flatMap((f) => draft(f, rule))) {
-      for (const tk of toPaths.flatMap((t) => draft(t, rule))) {
+    tooBig = false;
+    const fromDrafts = fromPaths.map((f) => draft(f, rule));
+    const toDrafts = toPaths.map((t) => draft(t, rule));
+    const okFrom = fromDrafts.flatMap((d) => d ?? []);
+    const okTo = toDrafts.flatMap((d) => d ?? []);
+    const pairs =
+      okFrom.reduce((n, d) => n + d.parts.length, 0) * okTo.reduce((n, d) => n + d.parts.length, 0);
+    if (tooBig) continue;
+    if (pairs > MAX_PAIRS) {
+      warnings.push(`${file}: rule ${rule}: from x to is over ${MAX_PAIRS} pairs, skipped`);
+      continue;
+    }
+    for (const fk of register(okFrom)) {
+      for (const tk of register(okTo)) {
         const set = forbids.get(fk) ?? new Set<string>();
         set.add(tk);
         forbids.set(fk, set);

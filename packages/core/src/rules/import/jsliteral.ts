@@ -7,9 +7,21 @@
 const MAX_DEPTH = 40;
 const IDENT = /[A-Za-z0-9_$]/;
 
+/** Thrown inside the reader when a loop makes no progress or the step budget is spent; never leaves this file. */
+class ReaderAbort extends Error {}
+
 class Reader {
   pos = 0;
-  constructor(readonly text: string) {}
+  private steps = 0;
+  private readonly budget: number;
+  constructor(readonly text: string) {
+    this.budget = 4 * text.length + 1000;
+  }
+
+  /** Counts one loop iteration; the parse aborts once it has spent about four steps per character. */
+  private tick(): void {
+    if (++this.steps > this.budget) throw new ReaderAbort("step budget exceeded");
+  }
 
   private ch(): string {
     return this.text.charAt(this.pos);
@@ -17,11 +29,15 @@ class Reader {
 
   skipWs(): void {
     for (;;) {
+      this.tick();
       const c = this.ch();
       if (c === "") return;
       if (/\s/.test(c)) this.pos++;
       else if (c === "/" && this.text.charAt(this.pos + 1) === "/") {
-        while (this.pos < this.text.length && this.ch() !== "\n") this.pos++;
+        while (this.pos < this.text.length && this.ch() !== "\n") {
+          this.tick();
+          this.pos++;
+        }
       } else if (c === "/" && this.text.charAt(this.pos + 1) === "*") {
         const end = this.text.indexOf("*/", this.pos + 2);
         this.pos = end < 0 ? this.text.length : end + 2;
@@ -33,6 +49,7 @@ class Reader {
   skipExpr(): void {
     let depth = 0;
     while (this.pos < this.text.length) {
+      this.tick();
       const c = this.ch();
       if (c === '"' || c === "'" || c === "`") this.readString();
       else if (
@@ -59,6 +76,7 @@ class Reader {
     let out = "";
     let dynamic = false;
     while (this.pos < this.text.length) {
+      this.tick();
       const c = this.ch();
       if (c === "\\") {
         const n = this.text.charAt(this.pos + 1);
@@ -71,6 +89,7 @@ class Reader {
         dynamic = true;
         let depth = 0;
         while (this.pos < this.text.length) {
+          this.tick();
           const d = this.ch();
           this.pos++;
           if (d === "{") depth++;
@@ -90,6 +109,7 @@ class Reader {
     let out = "";
     let inClass = false;
     while (this.pos < this.text.length) {
+      this.tick();
       const c = this.ch();
       if (c === "\n") return undefined;
       if (c === "\\") {
@@ -101,7 +121,10 @@ class Reader {
       else if (c === "]") inClass = false;
       else if (c === "/" && !inClass) {
         this.pos++;
-        while (/[a-z]/.test(this.ch())) this.pos++;
+        while (/[a-z]/.test(this.ch())) {
+          this.tick();
+          this.pos++;
+        }
         return out;
       }
       out += c;
@@ -112,7 +135,10 @@ class Reader {
 
   private ident(): string {
     const start = this.pos;
-    while (this.pos < this.text.length && IDENT.test(this.ch())) this.pos++;
+    while (this.pos < this.text.length && IDENT.test(this.ch())) {
+      this.tick();
+      this.pos++;
+    }
     return this.text.slice(start, this.pos);
   }
 
@@ -160,7 +186,12 @@ class Reader {
   private object(depth: number): Record<string, unknown> {
     const out: Record<string, unknown> = {};
     this.pos++;
+    let last = -1;
     for (;;) {
+      this.tick();
+      // Every pass must move on; a closer the object cannot use (`)` or `]`) would otherwise loop forever.
+      if (this.pos === last) throw new ReaderAbort("no progress in object");
+      last = this.pos;
       this.skipWs();
       const c = this.ch();
       if (c === "") return out;
@@ -194,7 +225,11 @@ class Reader {
   private array(depth: number): unknown[] {
     const out: unknown[] = [];
     this.pos++;
+    let last = -1;
     for (;;) {
+      this.tick();
+      if (this.pos === last) throw new ReaderAbort("no progress in array");
+      last = this.pos;
       this.skipWs();
       const c = this.ch();
       if (c === "") return out;
@@ -208,55 +243,83 @@ class Reader {
       }
       const before = this.pos;
       out.push(this.value(depth + 1));
-      if (this.pos === before) this.pos++;
+      if (this.pos === before) throw new ReaderAbort("no progress in array");
     }
+  }
+}
+
+/** Runs a read; a malformed or runaway input gives `undefined` and one warning instead of a hang. */
+function guarded<T>(f: () => T, onWarn?: (w: string) => void): T | undefined {
+  try {
+    return f();
+  } catch (e) {
+    if (!(e instanceof ReaderAbort)) throw e;
+    onWarn?.(`config literal not readable (${e.message}), needs manual import`);
+    return undefined;
   }
 }
 
 /** Parses the literal starting at `offset` (the first `{` or `[`). */
-export function parseLiteralAt(text: string, offset: number): unknown {
+export function parseLiteralAt(text: string, offset: number, onWarn?: (w: string) => void): unknown {
   const r = new Reader(text);
   r.pos = offset;
-  return r.value();
+  return guarded(() => r.value(), onWarn);
 }
 
 /** Arguments of the call whose `(` is at `offset`, as an array of literal values (non-literals are `undefined`). */
-function parseArgsAt(text: string, offset: number): unknown[] {
+function parseArgsAt(text: string, offset: number, onWarn?: (w: string) => void): unknown[] {
   const r = new Reader(text);
   r.pos = offset + 1;
   const out: unknown[] = [];
-  for (let n = 0; n < 200; n++) {
-    r.skipWs();
-    const c = text.charAt(r.pos);
-    if (c === "" || c === ")") break;
-    if (c === ",") {
-      r.pos++;
-      continue;
+  guarded(() => {
+    for (let n = 0; n < 200; n++) {
+      r.skipWs();
+      const c = text.charAt(r.pos);
+      if (c === "" || c === ")") break;
+      if (c === ",") {
+        r.pos++;
+        continue;
+      }
+      const before = r.pos;
+      out.push(r.value());
+      if (r.pos === before) r.pos++;
     }
-    const before = r.pos;
-    out.push(r.value());
-    if (r.pos === before) r.pos++;
-  }
+  }, onWarn);
   return out;
 }
 
-function rootAt(text: string, offset: number, seen = new Set<string>()): unknown {
+function rootAt(
+  text: string,
+  offset: number,
+  onWarn?: (w: string) => void,
+  seen = new Set<string>(),
+): unknown {
   const r = new Reader(text);
   r.pos = offset;
-  r.skipWs();
+  let aborted = false;
+  guarded(
+    () => r.skipWs(),
+    (w) => {
+      aborted = true;
+      onWarn?.(w);
+    },
+  );
+  if (aborted) return undefined;
   const c = text.charAt(r.pos);
-  if (c === "{" || c === "[") return parseLiteralAt(text, r.pos);
+  if (c === "{" || c === "[") return parseLiteralAt(text, r.pos, onWarn);
   const m = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*/.exec(text.slice(r.pos, r.pos + 200));
   if (!m) return undefined;
   const after = r.pos + m[0].length;
   if (text.charAt(after) === "(") {
-    const args = parseArgsAt(text, after);
+    const args = parseArgsAt(text, after, onWarn);
     return args.length === 1 ? args[0] : args;
   }
   if (m[0].includes(".") || seen.has(m[0])) return undefined;
   seen.add(m[0]);
-  const decl = new RegExp(`(?:const|let|var)\\s+${m[0].replace(/\$/g, "\\$")}\\s*(?::[^=]+)?=`).exec(text);
-  return decl ? rootAt(text, decl.index + decl[0].length, seen) : undefined;
+  const decl = new RegExp(
+    `(?:const|let|var)\\s{1,50}${m[0].replace(/\$/g, "\\$")}\\s{0,50}(?::[^=\\n]{0,200})?=`,
+  ).exec(text);
+  return decl ? rootAt(text, decl.index + decl[0].length, onWarn, seen) : undefined;
 }
 
 /**
@@ -264,8 +327,8 @@ function rootAt(text: string, offset: number, seen = new Set<string>()): unknown
  * `exports.default = ...`; a wrapper call (`defineConfig({...})`) gives its argument, a name gives that name's
  * top-level `const`. `undefined` when no export is found or it is not a literal.
  */
-export function exportedLiteral(text: string): unknown {
+export function exportedLiteral(text: string, onWarn?: (w: string) => void): unknown {
   const m = /(?:module\.exports\s*=|export\s+default|exports\.default\s*=)/.exec(text);
   if (!m) return undefined;
-  return rootAt(text, m.index + m[0].length);
+  return rootAt(text, m.index + m[0].length, onWarn);
 }
