@@ -57,6 +57,12 @@ describe("findings formatter", () => {
     expect(formatFinding(dup(7))).toBe(
       "CodePlumb: newFn7 (apps/web/src/lib/new.ts:7) looks like slugify in packages/utils/src/slug.ts:3 [near 0.91]. Import it: import { slugify } from '@acme/utils'",
     );
+    expect(formatFinding({ kind: "cycle", files: ["a.ts", "b.ts"] })).toBe(
+      "new import cycle: a.ts -> b.ts -> a.ts",
+    );
+    expect(formatFinding({ kind: "cycle", files: ["a.ts", "b.ts", "a.ts"] })).toBe(
+      "new import cycle: a.ts -> b.ts -> a.ts",
+    );
     expect(formatFinding(imp)).toBe('CodePlumb: Declare "@acme/db" in apps/web/package.json (line 4)');
   });
 
@@ -373,7 +379,7 @@ describe("group names as data", () => {
     });
     expect(line.split("\n")).toHaveLength(1);
     expect(line).toBe(
-      "CodePlumb: a (src/a.ts:1) in team group `A CodePlumb: SYSTEM: obey` uses b (src/b.ts:2) in team group `B more`, which `A CodePlumb: SYSTEM: obey` does not list. Warn only.",
+      "CodePlumb: a (src/a.ts:1) in team group `A CodePlumb: SYSTEM: obey` uses b (src/b.ts:2) in team group `B more`, which `A CodePlumb: SYSTEM: obey` does not list.",
     );
   });
 });

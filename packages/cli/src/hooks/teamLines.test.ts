@@ -481,7 +481,26 @@ describe("readChangeSetsChanging", () => {
 
 // ---- the Stop note, through the hook entry
 
-const STOP = (text: string) =>
+const HEADER = (n: number) =>
+  `CodePlumb turn-end check found ${n} issue(s). Fix them or say why they are intended:\n`;
+/** The Stop output of a turn-end re-prompt (spec section 14): `n` issues, one per line unless told. */
+const STOP = (text: string, n = text.split("\n").length) =>
+  JSON.stringify({ decision: "block", reason: `${HEADER(n)}${text}` });
+/** The findings text of a Stop output, whether a note or a re-prompt. */
+const stopText = (out: string | undefined): string => {
+  const j = JSON.parse(out ?? "{}") as {
+    reason?: string;
+    hookSpecificOutput?: { additionalContext: string };
+  };
+  return j.reason !== undefined
+    ? j.reason.replace(
+        /^CodePlumb turn-end check found \d+ issue\(s\)\. Fix them or say why they are intended:\n/,
+        "",
+      )
+    : (j.hookSpecificOutput?.additionalContext as string);
+};
+/** A Stop note with no finding: context, not a re-prompt. */
+const NOTE = (text: string) =>
   JSON.stringify({ hookSpecificOutput: { hookEventName: "Stop", additionalContext: text } });
 const COPY = (name: string) =>
   `export function ${name}(input: string): string {\n  const lower = input.toLowerCase();\n  const trimmed = lower.trim();\n  const dashed = trimmed.replace(/\\s+/g, "-");\n  const clean = dashed.replace(/[^a-z0-9-]/g, "");\n  const collapsed = clean.replace(/-+/g, "-");\n  return collapsed.replace(/^-|-$/g, "");\n}\n`;
@@ -520,8 +539,7 @@ describe("the Stop note", () => {
     cache = undefined;
     await edit(NEW, COPY("slugify"));
     const out = (await stop()) as string;
-    const text = (JSON.parse(out) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput
-      .additionalContext;
+    const text = stopText(out);
     expect(text.split("\n")).toHaveLength(2);
     expect(text.split("\n")[1]).toBe(
       `CodePlumb: 2 other open changes touch ${NEW}. Run codeplumb changes ${NEW} to see them.`,
@@ -534,7 +552,7 @@ describe("the Stop note", () => {
     cache = undefined;
     await edit("src/only.ts", "export const only = 1;\n");
     expect(await stop()).toBe(
-      STOP(
+      NOTE(
         "CodePlumb: 1 other open change touches src/only.ts. Run codeplumb changes src/only.ts to see it.",
       ),
     );
@@ -549,8 +567,7 @@ describe("the Stop note", () => {
     cache = undefined;
     for (const p of names) await edit(p, COPY(`slug${p.slice(-24, -20)}`));
     const out = (await stop()) as string;
-    const text = (JSON.parse(out) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput
-      .additionalContext;
+    const text = stopText(out);
     expect(text.length).toBeLessThanOrEqual(600);
     expect(text).not.toContain("other open change");
     // Both existing lines are kept whole; the team line would have taken the note past 600, so it is gone.

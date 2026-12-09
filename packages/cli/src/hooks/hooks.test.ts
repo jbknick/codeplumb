@@ -816,6 +816,11 @@ describe("entry points", () => {
   });
 });
 
+const REPROMPT_HEADER_TEXT =
+  "CodePlumb turn-end check found 1 issue(s). Fix them or say why they are intended:";
+const REPROMPT_HEADER =
+  /^CodePlumb turn-end check found \d+ issue\(s\)\. Fix them or say why they are intended:\n/;
+
 describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
   const SLUG =
     'export function slugify(input: string): string {\n  const lower = input.toLowerCase();\n  const trimmed = lower.trim();\n  const dashed = trimmed.replace(/\\s+/g, "-");\n  const clean = dashed.replace(/[^a-z0-9-]/g, "");\n  const collapsed = clean.replace(/-+/g, "-");\n  return collapsed.replace(/^-|-$/g, "");\n}\n';
@@ -885,9 +890,16 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
       cwd: fx.dir,
     });
   };
-  const contextOf = (out: string): string =>
-    (JSON.parse(out) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput
-      .additionalContext;
+  /** The findings text of a Stop output: the context of a note, or the reason of a turn-end re-prompt without its header. */
+  const contextOf = (out: string): string => {
+    const j = JSON.parse(out) as {
+      decision?: string;
+      reason?: string;
+      hookSpecificOutput?: { additionalContext: string };
+    };
+    if (j.decision === "block") return (j.reason ?? "").replace(REPROMPT_HEADER, "");
+    return (j.hookSpecificOutput as { additionalContext: string }).additionalContext;
+  };
 
   it("a copy of slugify in apps/web yields exactly the spec JSON with an import action", async () => {
     const fx = await indexedFx();
@@ -895,10 +907,10 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     expect(r.code).toBe(0);
     expect(r.err).toBe("");
     expect(r.out.endsWith("\n")).toBe(true);
-    const j = JSON.parse(r.out) as { hookSpecificOutput: { hookEventName: string } };
-    expect(Object.keys(j)).toEqual(["hookSpecificOutput"]);
-    expect(Object.keys(j.hookSpecificOutput)).toEqual(["hookEventName", "additionalContext"]);
-    expect(j.hookSpecificOutput.hookEventName).toBe("Stop");
+    const j = JSON.parse(r.out) as { decision: string; reason: string };
+    expect(Object.keys(j)).toEqual(["decision", "reason"]);
+    expect(j.decision).toBe("block");
+    expect(j.reason.startsWith(`${REPROMPT_HEADER_TEXT}\n`)).toBe(true);
     const ctx = contextOf(r.out);
     expect(ctx.length).toBeLessThanOrEqual(600);
     expect(ctx).toBe(SLUG_LINE);
@@ -928,7 +940,8 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
       st.close();
     }
   };
-  const ctxOf = (out: HookResult): string => (out.kind === "pass" ? "" : out.text);
+  const ctxOf = (out: HookResult): string =>
+    out.kind === "pass" ? "" : out.text.replace(REPROMPT_HEADER, "");
 
   it("a batch larger than one Stop can settle makes progress on every Stop and is cleared in the end (#131)", async () => {
     const fx = await indexedFx();
@@ -1086,6 +1099,40 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     // The batch is cleared: a second Stop in the same turn says nothing, and so does another session.
     expect(stop(fx).out).toBe("");
     expect(stop(fx, "other").out).toBe("");
+  });
+
+  it("a batch that closes an import cycle sends the agent back; checks.cycles off silences it (#232)", async () => {
+    const fx = await indexedFx();
+    expect(touch(fx, "apps/web/src/lib/cyc-a.ts", "export const a = 1;\n").out).toBe("");
+    expect(stop(fx).out).toBe("");
+    expect(
+      touch(fx, "apps/web/src/lib/cyc-a.ts", 'import { b } from "./cyc-b";\nexport const a = b;\n').out,
+    ).toBe("");
+    expect(
+      touch(fx, "apps/web/src/lib/cyc-b.ts", 'import { a } from "./cyc-a";\nexport const b = a;\n').out,
+    ).toBe("");
+    const r = stop(fx);
+    const j = JSON.parse(r.out) as { decision: string; reason: string };
+    expect(j.decision).toBe("block");
+    expect(j.reason).toMatch(
+      /^CodePlumb turn-end check found 1 issue\(s\)\. Fix them or say why they are intended:\n/,
+    );
+    expect(contextOf(r.out)).toMatch(
+      /^new import cycle: apps\/web\/src\/lib\/cyc-[ab]\.ts -> apps\/web\/src\/lib\/cyc-[ab]\.ts -> apps\/web\/src\/lib\/cyc-[ab]\.ts$/,
+    );
+    // The batch is settled: with the cycle in the index and rules off, an edit of the same files says nothing.
+    mkdirSync(join(fx.dir, ".codeplumb"), { recursive: true });
+    writeFileSync(
+      join(fx.dir, ".codeplumb/rules.json"),
+      JSON.stringify({ version: 1, checks: { cycles: "off" } }),
+    );
+    expect(
+      touch(fx, "apps/web/src/lib/cyc-c.ts", 'import { d } from "./cyc-d";\nexport const c = d;\n').out,
+    ).toBe("");
+    expect(
+      touch(fx, "apps/web/src/lib/cyc-d.ts", 'import { c } from "./cyc-c";\nexport const d = c;\n').out,
+    ).toBe("");
+    expect(stop(fx).out).toBe("");
   });
 
   it("without a session id the edit is a batch of one and alerts at once as PostToolUse", async () => {

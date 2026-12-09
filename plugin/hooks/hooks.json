@@ -1,5 +1,5 @@
 {
-  "description": "CodePlumb reuse guard: session reminder; edits are recorded after each tool call and checked for duplicates and undeclared imports when the turn ends",
+  "description": "CodePlumb reuse guard: session reminder; edits are recorded after each tool call and checked for duplicates and undeclared imports when the turn ends, and a boundary crossing, new import cycle or new duplicate sends the agent back at most 2 times per turn",
   "hooks": {
     "SessionStart": [
       {
