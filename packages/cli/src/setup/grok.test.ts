@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { snapshot, tempCtx } from "./harness.testkit.js";
 import { runSetup, runSetupUninstall } from "./index.js";
 
@@ -60,6 +60,24 @@ describe("grok setup", () => {
     runSetup(t.ctx, opts);
     runSetupUninstall(t.ctx);
     expect(snapshot(t.home)).toEqual(before);
+  });
+
+  it("uninstall leaves a malformed hooks file untouched and keeps going", () => {
+    const t = tempCtx();
+    done = t.done;
+    const bad = '{ // hand-edited, not JSON\n "hooks": {,}\n';
+    const file = path.join(t.home, ".cursor", "hooks.json");
+    fs.mkdirSync(path.dirname(file));
+    fs.writeFileSync(file, bad);
+    const bad2 = `${bad} .codeplumb/bin/codeplumb`;
+    const file2 = path.join(t.home, ".grok", "hooks", "codeplumb.json");
+    fs.mkdirSync(path.dirname(file2), { recursive: true });
+    fs.writeFileSync(file2, bad2);
+    const err = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    expect(() => runSetupUninstall(t.ctx)).not.toThrow();
+    err.mockRestore();
+    expect(fs.readFileSync(file, "utf8")).toBe(bad);
+    expect(fs.readFileSync(file2, "utf8")).toBe(bad2);
   });
 
   it("removes created files on uninstall", () => {

@@ -8,12 +8,18 @@ import { registerSetup } from "./setup.js";
 
 describe("codeplumb setup", () => {
   let root: string;
-  const prev = { HOME: process.env.HOME, PATH: process.env.PATH, cwd: process.cwd() };
+  const prev = {
+    HOME: process.env.HOME,
+    PATH: process.env.PATH,
+    CODEX_HOME: process.env.CODEX_HOME,
+    cwd: process.cwd(),
+  };
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "cp-setupcmd-"));
     fs.mkdirSync(path.join(root, "home", ".codex"), { recursive: true });
     process.env.HOME = path.join(root, "home");
     process.env.PATH = "";
+    delete process.env.CODEX_HOME;
     process.chdir(root);
     assertTempHome();
   });
@@ -21,6 +27,8 @@ describe("codeplumb setup", () => {
     process.chdir(prev.cwd);
     process.env.HOME = prev.HOME;
     process.env.PATH = prev.PATH;
+    if (prev.CODEX_HOME === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = prev.CODEX_HOME;
     vi.restoreAllMocks();
     fs.rmSync(root, { recursive: true, force: true });
   });

@@ -172,11 +172,27 @@ export function mergeHooksFile(
   return change(file, stringify({ ...extra, ...doc, hooks }));
 }
 
+/**
+ * Uninstall parses user files setup may never have touched. A file whose raw text lacks our shim path
+ * holds none of our hooks (the raw text escapes the quotes of HOOK_MARKER, so match the path alone), and
+ * a malformed one is warned about and left alone rather than aborting the uninstall.
+ */
+function parseForRemoval(file: string, before: string): HooksFile | undefined {
+  if (!before.includes(".codeplumb/bin/codeplumb")) return undefined;
+  try {
+    return parseJsonObject(file, before);
+  } catch (err) {
+    process.stderr.write(`warning: skipping ${file}: ${err instanceof Error ? err.message : String(err)}\n`);
+    return undefined;
+  }
+}
+
 /** Removes our entries from a shared hooks file; deletes it when nothing else is left and we created it. */
 export function removeHooksFile(file: string): Change | undefined {
   const before = readIfExists(file);
   if (before === undefined) return undefined;
-  const doc = parseJsonObject(file, before);
+  const doc = parseForRemoval(file, before);
+  if (!doc) return undefined;
   const hooks = stripOurHooks(doc.hooks);
   if (JSON.stringify(hooks) === JSON.stringify(doc.hooks ?? {})) return undefined;
   const { hooks: _drop, ...rest } = doc;
@@ -222,7 +238,8 @@ export function mergeFlatHooksFile(file: string, ours: FlatHooks): Change | unde
 export function removeFlatHooksFile(file: string): Change | undefined {
   const before = readIfExists(file);
   if (before === undefined) return undefined;
-  const doc = parseJsonObject(file, before);
+  const doc = parseForRemoval(file, before);
+  if (!doc) return undefined;
   const hooks = stripFlat(doc.hooks);
   if (JSON.stringify(hooks) === JSON.stringify(doc.hooks ?? {})) return undefined;
   const { hooks: _drop, ...rest } = doc;
