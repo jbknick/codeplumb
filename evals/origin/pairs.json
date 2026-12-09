@@ -1,0 +1,341 @@
+{
+  "v": 1,
+  "expected": {
+    "rank_1": 19,
+    "top_2": 25,
+    "ranks_1_to_9": 28,
+    "any_rank": 29
+  },
+  "pairs": [
+    {
+      "id": "honojs/hono#5587",
+      "repo": "honojs/hono",
+      "clone_url": "https://github.com/honojs/hono.git",
+      "fix_pr": 5587,
+      "fix_base_sha": "ee88684625077a2cd0e2f4613e593e2635ffe4c7",
+      "fix_head_sha": "17ad0e21f5a91c939eeafa3df05793a8ea60f016",
+      "cause_pr": 4078,
+      "cause_sha": "4b2095626f7addeacb1ca3f936831243dac87d80",
+      "expected_rank": 1
+    },
+    {
+      "id": "honojs/hono#5297",
+      "repo": "honojs/hono",
+      "clone_url": "https://github.com/honojs/hono.git",
+      "fix_pr": 5297,
+      "fix_base_sha": "06880c4a2b04de9dd74217f26dd831209b9c01f1",
+      "fix_head_sha": "50b8788cf54cb60112b7cd93642bc5094901475c",
+      "cause_pr": 4267,
+      "cause_sha": "0432f81c376a3854d5a00da350b6f8f74a6ad9f2",
+      "expected_rank": 2
+    },
+    {
+      "id": "honojs/hono#5239",
+      "repo": "honojs/hono",
+      "clone_url": "https://github.com/honojs/hono.git",
+      "fix_pr": 5239,
+      "fix_base_sha": "4eb022de6869b8d5a7ce4edb1489e384cd76b9fe",
+      "fix_head_sha": "7195c2486037a2caa51355a33f2ff31f6d1279c9",
+      "cause_pr": 5205,
+      "cause_sha": "26de73133b8552f56ba72e025ecd82b08900d796",
+      "expected_rank": 1
+    },
+    {
+      "id": "formbricks/formbricks#8932",
+      "repo": "formbricks/formbricks",
+      "clone_url": "https://github.com/formbricks/formbricks.git",
+      "fix_pr": 8932,
+      "fix_base_sha": "44944499bcebec7dab3a3e6e8530feb6bd402a11",
+      "fix_head_sha": "9f186e2fb72e90c82f776872dd41eec9c83400b4",
+      "cause_pr": 8566,
+      "cause_sha": "f9675dcdd8ed44d10ae343575398038413b7213d",
+      "expected_rank": 2
+    },
+    {
+      "id": "formbricks/formbricks#8865",
+      "repo": "formbricks/formbricks",
+      "clone_url": "https://github.com/formbricks/formbricks.git",
+      "fix_pr": 8865,
+      "fix_base_sha": "fe07c9694c3fb9c5941d57bff566e88346c1241e",
+      "fix_head_sha": "8c5a91b232d0dda991328699327f7aa5e30d9342",
+      "cause_pr": 5740,
+      "cause_sha": "c1a35e2d758f502b5115dcc32e733c2b2faadb6a",
+      "expected_rank": 5
+    },
+    {
+      "id": "formbricks/formbricks#8616",
+      "repo": "formbricks/formbricks",
+      "clone_url": "https://github.com/formbricks/formbricks.git",
+      "fix_pr": 8616,
+      "fix_base_sha": "f95191edde93d88de672297caaacc4cec33e1c8a",
+      "fix_head_sha": "7aa4b484b2a47681f0a068d889a4874f41718bfa",
+      "cause_pr": 8501,
+      "cause_sha": "3d93676293e1a98df86b72e7707e10aba8ba1392",
+      "expected_rank": 1
+    },
+    {
+      "id": "formbricks/formbricks#8253",
+      "repo": "formbricks/formbricks",
+      "clone_url": "https://github.com/formbricks/formbricks.git",
+      "fix_pr": 8253,
+      "fix_base_sha": "1c6bf3d19ceb854f80936365745eaa6a7ef2be1c",
+      "fix_head_sha": "afdb9098968c6ab3233286dda7e950b728f2d743",
+      "cause_pr": 8084,
+      "cause_sha": "d5bbafcf9089acbbe938466d66600e23df782531",
+      "expected_rank": 1
+    },
+    {
+      "id": "formbricks/formbricks#7755",
+      "repo": "formbricks/formbricks",
+      "clone_url": "https://github.com/formbricks/formbricks.git",
+      "fix_pr": 7755,
+      "fix_base_sha": "b8c361fcf3a8879d1b61e59b01d3e4d3dfe19cd0",
+      "fix_head_sha": "6c4342690fbaf33bca06af66e3c76285ed6d8858",
+      "cause_pr": 7702,
+      "cause_sha": "cc22ccb22d83d5bf19c420452571dfb09b466592",
+      "expected_rank": 2
+    },
+    {
+      "id": "gohugoio/hugo#15605",
+      "repo": "gohugoio/hugo",
+      "clone_url": "https://github.com/gohugoio/hugo.git",
+      "fix_pr": 15605,
+      "fix_base_sha": "93be9f1f5b43446231ed3255b660cd7d3dd0ba11",
+      "fix_head_sha": "5f34065ba5f27e26cbb24d6d38095e561f6cf3d8",
+      "cause_pr": 15215,
+      "cause_sha": "8405b802cf647b88e3de872d6fb01323107aaf9b",
+      "expected_rank": null
+    },
+    {
+      "id": "gohugoio/hugo#14529",
+      "repo": "gohugoio/hugo",
+      "clone_url": "https://github.com/gohugoio/hugo.git",
+      "fix_pr": 14529,
+      "fix_base_sha": "8d19f5a78b88db795cfc5e406eaec19816e8c65e",
+      "fix_head_sha": "32027e50a1d6645a5fa270158079d267ef93acc1",
+      "cause_pr": 13679,
+      "cause_sha": "264022a75a8e4d91d7461747eef4d06267cc519f",
+      "expected_rank": 1
+    },
+    {
+      "id": "gohugoio/hugo#14518",
+      "repo": "gohugoio/hugo",
+      "clone_url": "https://github.com/gohugoio/hugo.git",
+      "fix_pr": 14518,
+      "fix_base_sha": "7729473500ef3e0c8901add5dfaff964d6d3b16c",
+      "fix_head_sha": "773664b81239bf6dc05acfb5c1a028e3da2e56da",
+      "cause_pr": 13064,
+      "cause_sha": "e917401c710d4213e17b7174ed18f042784ff6d6",
+      "expected_rank": 1
+    },
+    {
+      "id": "go-gitea/gitea#28304",
+      "repo": "go-gitea/gitea",
+      "clone_url": "https://github.com/go-gitea/gitea.git",
+      "fix_pr": 28304,
+      "fix_base_sha": "dac7728e9d05b25f1132deefce92a61afd36973f",
+      "fix_head_sha": "beb71f5ef6e8074dc744ac995c15f7b5947a3f2e",
+      "cause_pr": 26012,
+      "cause_sha": "1e76a824bcd71acd59cdfb2c4547806bc34b3d86",
+      "expected_rank": 15
+    },
+    {
+      "id": "vitejs/vite#3292",
+      "repo": "vitejs/vite",
+      "clone_url": "https://github.com/vitejs/vite.git",
+      "fix_pr": 3292,
+      "fix_base_sha": "1c59ef14dec3b60c67e70800af9d88a2255a54ae",
+      "fix_head_sha": "fd4146b8624100a609ae43b2d73681d260dfe131",
+      "cause_pr": 3151,
+      "cause_sha": "1c59ef14dec3b60c67e70800af9d88a2255a54ae",
+      "expected_rank": 2
+    },
+    {
+      "id": "withastro/astro#3661",
+      "repo": "withastro/astro",
+      "clone_url": "https://github.com/withastro/astro.git",
+      "fix_pr": 3661,
+      "fix_base_sha": "195f88bf0b9f4c0b143f2f7271ad4dc45a191ddf",
+      "fix_head_sha": "2ff11df438a6a901e72d1f1979c79deb0ad199f2",
+      "cause_pr": 3579,
+      "cause_sha": "1031c06f9c6794d9ee6fb18c145ca5614e6f0583",
+      "expected_rank": 1
+    },
+    {
+      "id": "go-gitea/gitea#22399",
+      "repo": "go-gitea/gitea",
+      "clone_url": "https://github.com/go-gitea/gitea.git",
+      "fix_pr": 22399,
+      "fix_base_sha": "99cf0d394ea1f949b72aef2c25e74e67a4ca1791",
+      "fix_head_sha": "c0da3638e71eb9a8a38b89fbfa78603064bf8799",
+      "cause_pr": 21012,
+      "cause_sha": "31f934c1d8005cdd87c47ce104d00c0efaec374b",
+      "expected_rank": 1
+    },
+    {
+      "id": "vitejs/vite#4861",
+      "repo": "vitejs/vite",
+      "clone_url": "https://github.com/vitejs/vite.git",
+      "fix_pr": 4861,
+      "fix_base_sha": "74af8c4055d3cab2f9bc863f30c8e4ae4dfa078a",
+      "fix_head_sha": "fdc3212474ff951e7e67810eca6cfb3ef1ed9ea2",
+      "cause_pr": 4536,
+      "cause_sha": "1f068fcec38fc07c34e75a19821064386e460907",
+      "expected_rank": 2
+    },
+    {
+      "id": "withastro/astro#7459",
+      "repo": "withastro/astro",
+      "clone_url": "https://github.com/withastro/astro.git",
+      "fix_pr": 7459,
+      "fix_base_sha": "dfa70357d3ce936995e0dfaf4336a2bc1e9b8136",
+      "fix_head_sha": "869197aafd9802d059dd8db1ef23794fdd938a91",
+      "cause_pr": 7381,
+      "cause_sha": "f359d77b1844335ceeb103b9d3753eb2f440ed5f",
+      "expected_rank": 1
+    },
+    {
+      "id": "go-gitea/gitea#31105",
+      "repo": "go-gitea/gitea",
+      "clone_url": "https://github.com/go-gitea/gitea.git",
+      "fix_pr": 31105,
+      "fix_base_sha": "c0880e7695346997c6a93f05cd01634cb3ad03ee",
+      "fix_head_sha": "20c40259f12d5c1f4547df10a627d888b473e1e4",
+      "cause_pr": 30417,
+      "cause_sha": "c248f010ad08a7017ba1d418e9b6a5b72aff0c88",
+      "expected_rank": 1
+    },
+    {
+      "id": "vitejs/vite#18626",
+      "repo": "vitejs/vite",
+      "clone_url": "https://github.com/vitejs/vite.git",
+      "fix_pr": 18626,
+      "fix_base_sha": "9eab231c7baaa8e91e4e6aefaca4e58cec538143",
+      "fix_head_sha": "866a433a34ab2f6d2910506e781b346091de1b9e",
+      "cause_pr": 18362,
+      "cause_sha": "78dc4902ffef7f316e84d21648b04dc62dd0ae0a",
+      "expected_rank": 1
+    },
+    {
+      "id": "withastro/astro#15904",
+      "repo": "withastro/astro",
+      "clone_url": "https://github.com/withastro/astro.git",
+      "fix_pr": 15904,
+      "fix_base_sha": "759f9461bf8818380e3cc83a9bc1844c82a52c6d",
+      "fix_head_sha": "23d5244361f9452c1d124600d2cc97aa3fe4a63c",
+      "cause_pr": 14306,
+      "cause_sha": "141c4a26419fe5bb4341953ea5a0a861d9b398c0",
+      "expected_rank": 3
+    },
+    {
+      "id": "go-gitea/gitea#17406",
+      "repo": "go-gitea/gitea",
+      "clone_url": "https://github.com/go-gitea/gitea.git",
+      "fix_pr": 17406,
+      "fix_base_sha": "f99d50fc9f8baf406f32a491b214f8a13617d086",
+      "fix_head_sha": "44f2c27d28eec4ba14b91b0729cbee831357b09f",
+      "cause_pr": 15175,
+      "cause_sha": "9d99f6ab19ac3f97af3ca126720e9075c127a652",
+      "expected_rank": 1
+    },
+    {
+      "id": "vitejs/vite#20644",
+      "repo": "vitejs/vite",
+      "clone_url": "https://github.com/vitejs/vite.git",
+      "fix_pr": 20644,
+      "fix_base_sha": "731d3e61f444f6c5e611f67b531416ed6450f90f",
+      "fix_head_sha": "9ccf142764d48292aa33e5ca6f020a7d55b97f61",
+      "cause_pr": 20358,
+      "cause_sha": "f19c4d72de142814994e30120aa4ad57552cb874",
+      "expected_rank": 1
+    },
+    {
+      "id": "withastro/astro#9558",
+      "repo": "withastro/astro",
+      "clone_url": "https://github.com/withastro/astro.git",
+      "fix_pr": 9558,
+      "fix_base_sha": "22f42d11a4fd2e154a0c5873c4f516584e383b70",
+      "fix_head_sha": "e496b2e3b84b673b81c872dad9a6b3f9dd32396a",
+      "cause_pr": 9362,
+      "cause_sha": "a5db8d2ad02275e6cc989bd0a04ff2845f6f34c4",
+      "expected_rank": 1
+    },
+    {
+      "id": "go-gitea/gitea#27106",
+      "repo": "go-gitea/gitea",
+      "clone_url": "https://github.com/go-gitea/gitea.git",
+      "fix_pr": 27106,
+      "fix_base_sha": "ea83c0647c533fd2152ba014561d8c1d4420fa4a",
+      "fix_head_sha": "dcf4b9e3146db7bb8359538acb7c5fbd6fce9e6f",
+      "cause_pr": 26952,
+      "cause_sha": "c766140dad3408048ad843d0e7b4ab5d9f5777c6",
+      "expected_rank": 1
+    },
+    {
+      "id": "vitejs/vite#21642",
+      "repo": "vitejs/vite",
+      "clone_url": "https://github.com/vitejs/vite.git",
+      "fix_pr": 21642,
+      "fix_base_sha": "57ff177575bef6bee81a250e853d2c99affa0015",
+      "fix_head_sha": "e54e25fbb9b721b2c655d17e35706e070c92ff70",
+      "cause_pr": 21381,
+      "cause_sha": "b0dd5a993fd2f95c8cb2190a3ca4296bc9e06359",
+      "expected_rank": 1
+    },
+    {
+      "id": "withastro/astro#8911",
+      "repo": "withastro/astro",
+      "clone_url": "https://github.com/withastro/astro.git",
+      "fix_pr": 8911,
+      "fix_base_sha": "a86b41c852ce5c05e9bda8d29a8ba29a0502e3b0",
+      "fix_head_sha": "b236d88addc48d784bd60119fe45750dda900f16",
+      "cause_pr": 8853,
+      "cause_sha": "ce807a2bfef325683bfdb01065a73c4e2b0a5fe5",
+      "expected_rank": 1
+    },
+    {
+      "id": "go-gitea/gitea#30838",
+      "repo": "go-gitea/gitea",
+      "clone_url": "https://github.com/go-gitea/gitea.git",
+      "fix_pr": 30838,
+      "fix_base_sha": "b30b7df9f4b4e1ae7ec55750bca7577bf88abd0b",
+      "fix_head_sha": "c4e875402bd8e787c21bbd4ea07cbb69a8ceef27",
+      "cause_pr": 30803,
+      "cause_sha": "ebe6f4cad775a82d11c916c9af716beec394768b",
+      "expected_rank": 1
+    },
+    {
+      "id": "vitejs/vite#5714",
+      "repo": "vitejs/vite",
+      "clone_url": "https://github.com/vitejs/vite.git",
+      "fix_pr": 5714,
+      "fix_base_sha": "9faefadd29ae255d05e91e23479b4260d0ff4f5f",
+      "fix_head_sha": "96664469e49d44f8c628bf0310bdd03d1c4556de",
+      "cause_pr": 3951,
+      "cause_sha": "87c0050dea008120aad79cf23acca7dfd41cd72e",
+      "expected_rank": 2
+    },
+    {
+      "id": "withastro/astro#6958",
+      "repo": "withastro/astro",
+      "clone_url": "https://github.com/withastro/astro.git",
+      "fix_pr": 6958,
+      "fix_base_sha": "a8a319aef744a64647ee16c7d558d74de6864c6c",
+      "fix_head_sha": "72c6bf01fe49b331ca8ad9206a7506b15caf5b8d",
+      "cause_pr": 6817,
+      "cause_sha": "f882bc1636d5ce1c3b8faae47df36b4dc758045a",
+      "expected_rank": 3
+    },
+    {
+      "id": "go-gitea/gitea#23551",
+      "repo": "go-gitea/gitea",
+      "clone_url": "https://github.com/go-gitea/gitea.git",
+      "fix_pr": 23551,
+      "fix_base_sha": "7eede7f8de299a8e657937d237f9d62e44bdd79b",
+      "fix_head_sha": "53b609e3361d321a60946376971d6a3c46d4ddb9",
+      "cause_pr": 23271,
+      "cause_sha": "d0f48187f92aea6dec0804c1a43731c1a77fd491",
+      "expected_rank": 1
+    }
+  ]
+}

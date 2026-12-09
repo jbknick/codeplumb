@@ -13,6 +13,7 @@
     "build": "tsc -b && tsup && pnpm --filter @codeplumb/explorer build:web",
     "check": "biome check . && tsx scripts/check-toolchain.ts && tsx scripts/check-version.ts && tsc -b && tsc -p evals/tsconfig.json && vitest run && tsx scripts/describe-mutations.ts",
     "eval:clone": "tsx scripts/eval-clone.ts",
+    "eval:origin": "tsx scripts/eval-origin.ts",
     "eval:packs": "tsx scripts/eval-packs.ts",
     "eval:precise": "tsx scripts/eval-precise.ts",
     "eval:recipes": "tsx scripts/eval-recipes.ts",
