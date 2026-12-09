@@ -8,20 +8,25 @@ import {
   fileId,
   hashSymbol,
   heal,
+  indexRepo,
   isIndexable,
   loadConfig,
   loadRules,
   newCyclePaths,
   openStore,
   parseFile,
+  pathOfFileId,
+  readOverlay,
   refreshWorking,
   resetStaleStore,
   resolveExplicitBase,
   resolvePaths,
+  withDetachedCheckout,
 } from "@codeplumb/core";
+import { crossingFindings } from "../hooks/boundaries.js";
 import { catchInput } from "../hooks/catchLog.js";
-import { type Finding, formatFinding } from "../hooks/findings.js";
-import { checkContext, checkFile } from "../hooks/postToolUse.js";
+import { type CrossingFinding, type Finding, formatFinding } from "../hooks/findings.js";
+import { type CheckContext, checkContext, checkFile } from "../hooks/postToolUse.js";
 import { git } from "../hooks/staged.js";
 import { suppressionFindings } from "../hooks/suppressions.js";
 import { type CheckItem, toSarif } from "./sarif.js";
@@ -31,6 +36,13 @@ export interface CheckOptions {
   base?: string;
   /** Check exactly these files (paths relative to `cwd`) instead of the files that differ from the base. */
   files?: string[];
+  /** Test seam: replaces the base-side crossing lookup (`baseCrossingKeys`). */
+  baseKeys?: (
+    paths: ReturnType<typeof resolvePaths>,
+    baseRef: string,
+    files: string[],
+    groups: CheckContext["groups"],
+  ) => Promise<Set<string>>;
 }
 
 export interface CheckReport {
@@ -126,8 +138,9 @@ export async function runCheck(cwd: string, opts: CheckOptions = {}): Promise<Ch
     const checks = loadRules(root).rules.checks;
     // The same suppression lookup the hook uses; it resolves the base itself, so give it this run's base.
     const supp = suppressionFindings(root, { ...config, check: { ...config.check, base: baseRef } });
-    // The index is the tree as it is, not the base, so a crossing cannot be told from the main layer: every
-    // crossing of a changed function or an imported file counts (as in the pull request check).
+    // The index is the tree as it is, not the base, so the main layer cannot say which crossings are new: every
+    // crossing of a changed function or an imported file is collected, then the ones the base already had are
+    // dropped (below), from a temporary index of the base commit.
     const ctx = { ...checkContext(paths, store, config, checks, supp), allEdges: true };
     const found: Finding[] = [];
     const sources: string[] = [];
@@ -163,9 +176,77 @@ export async function runCheck(cwd: string, opts: CheckOptions = {}): Promise<Ch
       ))
         found.push({ kind: "cycle", files: cycle });
     }
-    return { base: baseRef, files, findings: found.map(toItem) };
+    const kept = await dropExistingCrossings(found, paths, store, baseRef, sources, ctx.groups, opts);
+    return { base: baseRef, files, findings: kept.map(toItem) };
   } finally {
     store.close();
+  }
+}
+
+const crossingKey = (f: CrossingFinding): string =>
+  JSON.stringify([f.srcPath, f.srcName, f.dstPath, f.dstGroup]);
+
+/**
+ * The keys (source file, source symbol name, target file, target group) of the crossings the base commit already
+ * had in `files`. The base is checked out detached into a temporary directory and only `files` are indexed there
+ * into a temporary store; both are removed afterwards. Throws when the checkout or the index fails.
+ */
+export async function baseCrossingKeys(
+  paths: ReturnType<typeof resolvePaths>,
+  baseRef: string,
+  files: string[],
+  groups: CheckContext["groups"],
+): Promise<Set<string>> {
+  return withDetachedCheckout(paths, baseRef, async (tmp) => {
+    await indexRepo(tmp, { layer: "main", files, singleRepo: true, runIndexers: false, precise: false });
+    const store = openStore(tmp.dbPath, { overlayPath: tmp.overlayPath, repo: tmp.repo });
+    try {
+      const keys = new Set<string>();
+      const sets = [groups.local, groups.team].filter((g): g is NonNullable<typeof g> => g !== undefined);
+      for (const rel of files) {
+        const changed = store.effectiveSymbols({ fileId: fileId(store.repo(), rel) });
+        for (const g of sets)
+          for (const f of crossingFindings(store, changed, [rel], { groups: g, allEdges: true }))
+            keys.add(crossingKey(f));
+      }
+      return keys;
+    } finally {
+      store.close();
+    }
+  });
+}
+
+/**
+ * Drops the crossings the base commit already had, so only the ones the diff adds are reported. When the base cannot
+ * be indexed, prints one stderr line and keeps every crossing.
+ */
+async function dropExistingCrossings(
+  found: Finding[],
+  paths: ReturnType<typeof resolvePaths>,
+  store: ReturnType<typeof openStore>,
+  baseRef: string,
+  sources: string[],
+  groups: CheckContext["groups"],
+  opts: CheckOptions,
+): Promise<Finding[]> {
+  const crossings = found.filter((f): f is CrossingFinding => f.kind === "crossing");
+  if (crossings.length === 0) return found;
+  // The changed files and what they import (depth 1), plus the targets of the crossings; others cannot matter.
+  const wanted = new Set<string>(sources);
+  const repo = store.repo();
+  for (const rel of sources)
+    for (const e of store.effectiveEdges({ src: fileId(repo, rel), kind: ["imports"] }))
+      wanted.add(pathOfFileId(e.dst));
+  for (const f of crossings) wanted.add(f.dstPath);
+  try {
+    // Groups kept only in the user's overlay.db are not in the base's temporary store, so hand them over.
+    const baseGroups = { ...groups, local: groups.local ?? readOverlay(store).groups };
+    const keys = await (opts.baseKeys ?? baseCrossingKeys)(paths, baseRef, [...wanted].sort(), baseGroups);
+    return found.filter((f) => f.kind !== "crossing" || !keys.has(crossingKey(f)));
+  } catch (err) {
+    const why = cleanUntrustedText(err instanceof Error ? err.message : String(err), 200);
+    process.stderr.write(`check: base index unavailable (${why}); crossings may include existing ones\n`);
+    return found;
   }
 }
 
