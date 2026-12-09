@@ -1,0 +1,86 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { baseReader, resolveBaseRef } from "./base.js";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+function repo(): string {
+  const d = realpathSync(mkdtempSync(join(tmpdir(), "cp-base-")));
+  dirs.push(d);
+  return d;
+}
+const g = (d: string, ...a: string[]): string =>
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], {
+    cwd: d,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  }).trim();
+const commit = (d: string, file: string, text: string): string => {
+  mkdirSync(join(d, file, ".."), { recursive: true });
+  writeFileSync(join(d, file), text);
+  g(d, "add", "-A");
+  g(d, "commit", "-m", "c");
+  return g(d, "rev-parse", "HEAD");
+};
+
+describe("resolveBaseRef", () => {
+  it("is undefined outside a git repository or without a commit", () => {
+    const d = repo();
+    expect(resolveBaseRef(d)).toBeUndefined();
+    g(d, "init", "-b", "main");
+    expect(resolveBaseRef(d)).toBeUndefined();
+  });
+
+  it("uses the merge-base with main on a feature branch, and reads files at it", () => {
+    const d = repo();
+    g(d, "init", "-b", "main");
+    const first = commit(d, "a.ts", "one\n");
+    g(d, "checkout", "-b", "feature");
+    commit(d, "a.ts", "two\n");
+    expect(resolveBaseRef(d)).toBe(first);
+    const r = baseReader(d);
+    expect(r.read("a.ts")).toBe("one\n");
+    expect(r.read("missing.ts")).toBeUndefined();
+  });
+
+  it("falls back to master, then HEAD", () => {
+    const d = repo();
+    g(d, "init", "-b", "trunk");
+    const first = commit(d, "a.ts", "one\n");
+    expect(resolveBaseRef(d)).toBe(first);
+    g(d, "branch", "master");
+    const second = commit(d, "a.ts", "two\n");
+    expect(resolveBaseRef(d)).toBe(first);
+    expect(second).not.toBe(first);
+  });
+
+  it("prefers the merge-base with origin's default branch", () => {
+    const d = repo();
+    g(d, "init", "-b", "main");
+    const first = commit(d, "a.ts", "one\n");
+    g(d, "branch", "dev");
+    commit(d, "a.ts", "two\n");
+    g(d, "update-ref", "refs/remotes/origin/dev", "dev");
+    g(d, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/dev");
+    g(d, "checkout", "-b", "feature");
+    commit(d, "a.ts", "three\n");
+    expect(resolveBaseRef(d)).toBe(first);
+  });
+
+  it("honours check.base, and ignores a ref that is missing or looks like an option", () => {
+    const d = repo();
+    g(d, "init", "-b", "main");
+    const first = commit(d, "a.ts", "one\n");
+    commit(d, "a.ts", "two\n");
+    g(d, "tag", "v1", first);
+    expect(resolveBaseRef(d, "v1")).toBe(first);
+    expect(resolveBaseRef(d, "nope")).toBe(g(d, "rev-parse", "main"));
+    expect(resolveBaseRef(d, "--help")).toBe(g(d, "rev-parse", "main"));
+  });
+});

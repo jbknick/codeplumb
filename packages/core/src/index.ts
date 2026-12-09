@@ -52,6 +52,7 @@ export * from "./rules/index.js";
 export type { PreciseRun, ScipStats } from "./scip/index.js";
 export * from "./search/index.js";
 export * from "./store/index.js";
+export * from "./suppress/index.js";
 export * from "./team/index.js";
 export * from "./text/untrusted.js";
 export * from "./trace.js";

@@ -136,4 +136,10 @@ describe("catch log at Stop", () => {
     expect(catchInput(odd)).toMatchObject({ check: "rules", path: "x.ts", reprompted: false });
     expect(catchInput({ ...(odd as object), line: 9 } as never).identity).toBe(catchInput(odd).identity);
   });
+
+  it("logs a suppression finding by path and text, not line, and counts it as a re-prompt", () => {
+    const f = (line: number) => ({ kind: "suppression" as const, path: "a.ts", line, what: "@ts-ignore" });
+    expect(catchInput(f(3))).toMatchObject({ check: "suppression", path: "a.ts", reprompted: true });
+    expect(catchInput(f(9)).identity).toBe(catchInput(f(3)).identity);
+  });
 });

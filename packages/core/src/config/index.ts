@@ -80,6 +80,8 @@ export const CodePlumbConfigSchema = z.object({
     minMatches: z.number().int().nonnegative(),
     reviewSample: z.number().int().nonnegative(),
   }),
+  /** The turn-end suppression check (spec section 14): `base` is the ref it compares against (default: the merge-base with the default branch). */
+  check: z.object({ base: z.string().min(1).optional() }).optional(),
   backlogReminderThreshold: z.number().int().nonnegative(),
   renameSuggestions: z.boolean(),
   worker: z.object({ binary: z.string().min(1).optional() }).optional(),

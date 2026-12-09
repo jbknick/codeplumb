@@ -84,7 +84,14 @@ export interface CycleFinding {
   kind: "cycle";
   files: string[];
 }
-export type Finding = DupFinding | ImportLine | CrossingFinding | CycleFinding;
+/** A suppression the batch adds, or a rule file or test it weakens, against the base branch (spec section 14). `line` 0 is a whole-file hit. */
+export interface SuppressionFinding {
+  kind: "suppression";
+  path: string;
+  line: number;
+  what: string;
+}
+export type Finding = DupFinding | ImportLine | CrossingFinding | CycleFinding | SuppressionFinding;
 
 /** Matches listed per symbol (spec section 14). */
 const PER_SYMBOL = 2;
@@ -226,7 +233,7 @@ export function diskCheck(root: string, store: Store, config: CodePlumbConfig): 
     return manifests.get(m);
   };
   return (f) => {
-    if (f.kind === "cycle") return true;
+    if (f.kind === "cycle" || f.kind === "suppression") return true;
     if (f.kind === "crossing") return stillImports(read(f.srcPath), f.srcPath, f.dstPath);
     if (f.kind === "import") return !f.manifests.some((m) => declared(m)?.includes(f.pkg));
     const disk = read(f.existingPath, f.existingRepo);
@@ -294,6 +301,11 @@ export function quoteName(name: string): string {
 /** One finding as one line. */
 export function formatFinding(f: Finding): string {
   if (f.kind === "import") return `CodePlumb: ${f.action} (line ${f.line})`;
+  if (f.kind === "suppression") {
+    const where = oneLine(cleanUntrustedText(f.path, 200));
+    const what = oneLine(cleanUntrustedText(f.what, 80));
+    return f.line > 0 ? `added suppression at ${where}:${f.line}: ${what}` : `weakened ${where}: ${what}`;
+  }
   if (f.kind === "cycle") {
     const files = f.files.map(oneLine);
     const closed =
