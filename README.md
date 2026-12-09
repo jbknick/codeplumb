@@ -292,7 +292,7 @@ CodePlumb does not install the indexers. Put the ones you want on your `PATH`:
 
 JavaScript files (`.js`, `.mjs`, `.cjs`) are indexed by `scip-typescript`. Clojure has no SCIP indexer and keeps its own resolver. A missing or failing indexer prints one line on stderr and that language keeps inferred edges; `init` still succeeds. To use a binary outside `PATH`, set `CODEPLUMB_SCIP_<LANG>` (for example `CODEPLUMB_SCIP_TS`) to its absolute path.
 
-The indexers run with your repo as their working directory and may write there: `scip-dotnet` restores packages (`obj/`), and `scip-java` runs your Maven or Gradle build. CodePlumb itself writes nothing into your tree and deletes nothing else; when the repo has no `tsconfig.json`, `scip-typescript` gets a generated one from CodePlumb's own data folder.
+The indexers run with your repo as their working directory and may write there: `scip-dotnet` restores packages (`obj/`), and `scip-java` runs your Maven or Gradle build. CodePlumb itself writes only `.codeplumb/rules.json` into your tree (meant to be committed and reviewed by your team) and deletes nothing; when the repo has no `tsconfig.json`, `scip-typescript` gets a generated one from CodePlumb's own data folder.
 
 What each indexer needs at run time and its known failures (JDK version, .NET roll-forward, `cargo`, installed TypeScript dependencies, `precise.goos`) are in [`docs/INSTALL.md`](docs/INSTALL.md#scip-indexers-precise-mode); a failed indexer writes its stderr tail to `<data dir>/scip/<repo>/<lang>.log`.
 
@@ -347,7 +347,7 @@ Run `npx -y codeplumb <command>`, or `npm install -g codeplumb` once and then `c
 | `config get`, `config set`                  | Read or change settings                                                                                            |
 | `team ...`, `upload`, `changes`             | Optional [CodePlumb Teams](#teams) commands                                                                        |
 
-The index is stored outside your repo. CodePlumb writes nothing into your working tree except git hooks, and only when you run `hooks install`. The SCIP indexers that precise mode runs may write build files there (see Precise mode above).
+The index is stored outside your repo. CodePlumb writes nothing into your working tree except git hooks (only when you run `hooks install`) and `.codeplumb/rules.json` (written by `init` and `rules approve` / `reject`; meant to be committed and reviewed by your team). The SCIP indexers that precise mode runs may write build files there (see Precise mode above).
 
 ## Explorer
 

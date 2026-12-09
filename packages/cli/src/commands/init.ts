@@ -99,7 +99,14 @@ export async function initRepo(
     syncBacklog(store, { root: paths.root });
     writeCatalog(store, paths);
     await rebuildSimilarEdges(store);
-    const rules = inferAndWriteRules(store, paths.root);
+    let rules: ReturnType<typeof inferAndWriteRules> = { inferred: 0, high: 0, written: false };
+    try {
+      rules = inferAndWriteRules(store, paths.root);
+    } catch (e) {
+      process.stderr.write(
+        `Rule inference skipped: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}\n`,
+      );
+    }
     if (rules.written && rules.inferred > 0) {
       process.stdout.write(
         `Inferred ${rules.inferred} rules (${rules.high} high-confidence). Review: codeplumb rules\n`,

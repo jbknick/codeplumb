@@ -11,6 +11,10 @@ const VIOLATION_MAX_SHARE = 0.05;
 const CYCLE_FACTOR = 0.8;
 const PUBLIC_SHARE = 0.5;
 const PUBLIC_MAX = 5;
+/** Schema limits (`schema.ts`): groups per file, `mayUse` / `violations` entries per group, path and glob length. */
+const MAX_GROUPS = 200;
+const MAX_LIST = 50;
+const MAX_GLOB = 300;
 const SKIP_TOP_DIRS = new Set(["node_modules", "vendor"]);
 
 interface Candidate {
@@ -21,6 +25,11 @@ interface Candidate {
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const round3 = (n: number): number => Math.round(n * 1000) / 1000;
+
+/** Escapes glob metacharacters so a directory name such as `[slug]` matches itself (picomatch backslash escapes). */
+function escapeGlob(dir: string): string {
+  return dir.replace(/[\\[\]{}()*?!+@]/g, "\\$&");
+}
 
 function slug(dir: string): string {
   const s = dir
@@ -178,7 +187,32 @@ export function inferRules(store: Store): RuleGroup[] {
   }
   for (const a of inCycle) confidence[a] = (confidence[a] as number) * CYCLE_FACTOR;
 
-  const groups = cands.map((c, i): RuleGroup => {
+  // Trim to the schema limits: drop groups whose glob is too long, keep the 200 busiest (files plus edges).
+  const fileCount = new Array<number>(n).fill(0);
+  for (const p of paths) {
+    const g = groupOf(p);
+    if (g >= 0) fileCount[g] = (fileCount[g] as number) + 1;
+  }
+  const weight = (i: number): number => {
+    let w = fileCount[i] as number;
+    for (let j = 0; j < n; j++)
+      w += ((cross[i] as number[])[j] as number) + ((cross[j] as number[])[i] as number);
+    return w;
+  };
+  const kept = cands
+    .map((c, i) => ({ c, i }))
+    .filter(({ c }) => `${escapeGlob(c.dir)}/**`.length <= MAX_GLOB)
+    .sort((x, y) => weight(y.i) - weight(x.i) || cmp(x.c.id, y.c.id))
+    .slice(0, MAX_GROUPS);
+  const keptIds = new Set(kept.map((k) => k.c.id));
+  const topByEdges = <T>(items: T[], edges: (t: T) => number, id: (t: T) => string): T[] =>
+    items
+      .filter((t) => keptIds.has(id(t)))
+      .sort((x, y) => edges(y) - edges(x) || cmp(id(x), id(y)))
+      .slice(0, MAX_LIST)
+      .sort((x, y) => cmp(id(x), id(y)));
+
+  const groups = kept.map(({ c, i }): RuleGroup => {
     const incoming = incomingByFile[i] as Map<string, number>;
     const sum = [...incoming.values()].reduce((s, x) => s + x, 0);
     const files = [...incoming.entries()].sort((x, y) => y[1] - x[1] || cmp(x[0], y[0]));
@@ -186,15 +220,22 @@ export function inferRules(store: Store): RuleGroup[] {
     let acc = 0;
     for (const [file, count] of files) {
       if (pub.length >= PUBLIC_MAX || acc >= PUBLIC_SHARE * sum) break;
-      pub.push(file);
+      if (file.length <= MAX_GLOB) pub.push(file);
       acc += count;
     }
-    const v = violations[i] as { to: string; edges: number }[];
+    const row = cross[i] as number[];
+    const edgesTo = (id: string): number => row[idIndex.get(id) as number] as number;
+    const uses = topByEdges(mayUse[i] as string[], edgesTo, (x) => x);
+    const v = topByEdges(
+      violations[i] as { to: string; edges: number }[],
+      (x) => x.edges,
+      (x) => x.to,
+    );
     return {
       id: c.id,
       name: c.name,
-      selectors: [{ type: "glob", glob: `${c.dir}/**` }],
-      mayUse: mayUse[i] as string[],
+      selectors: [{ type: "glob", glob: `${escapeGlob(c.dir)}/**` }],
+      mayUse: uses,
       ...(pub.length > 0 ? { public: pub.sort(cmp) } : {}),
       source: "inferred",
       confidence: round3(confidence[i] as number),
