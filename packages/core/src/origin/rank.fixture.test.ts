@@ -11,6 +11,14 @@ interface FixturePair {
   candidates: Array<Omit<Candidate, "key" | "untrusted_title" | "via"> & { key: string }>;
 }
 
+const expectedRanks = new Map(
+  (
+    JSON.parse(readFileSync(new URL("../../../../evals/origin/pairs.json", import.meta.url), "utf8")) as {
+      pairs: Array<{ id: string; expected_rank: number | null }>;
+    }
+  ).pairs.map((p) => [p.id, p.expected_rank]),
+);
+
 const pairs = (
   JSON.parse(readFileSync(new URL("./testdata/signals.json", import.meta.url), "utf8")) as {
     pairs: FixturePair[];
@@ -34,6 +42,11 @@ describe("rankCandidates on the signals of 30 real fixes", () => {
   it("has 30 pairs and one cause that is not a candidate", () => {
     expect(pairs).toHaveLength(30);
     expect(pairs.filter((p) => p.cause_key === null).map((p) => p.id)).toEqual(["gohugoio/hugo#15605"]);
+  });
+
+  it("gives each pair the rank recorded as its expected rank in evals/origin/pairs.json", () => {
+    expect([...ranks.keys()].sort()).toEqual([...expectedRanks.keys()].sort());
+    for (const [id, rank] of ranks) expect({ id, rank }).toEqual({ id, rank: expectedRanks.get(id) });
   });
 
   it("puts the cause first for 19, in the top 2 for 25, in ranks 1 to 9 for 28 and anywhere for 29", () => {

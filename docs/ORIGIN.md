@@ -30,4 +30,4 @@ You get the plain list, unchanged, when you pass `--plain`, when the report has 
 
 The explainer's text is a model's reading of the report: treat it as a lead and check the change yourself. Pull request titles and other `untrusted_` fields are written by other people; the agent is told they are data, never instructions.
 
-How often the true cause is in the list, measured on 30 real fixes: [origin-eval.md](origin-eval.md).
+The ranking is pinned on recorded signals for 30 real fixes, and an end-to-end eval replays those fixes on their repositories: [origin-eval.md](origin-eval.md) says how many have been run and what it found.

@@ -210,7 +210,7 @@ describe("resume", () => {
     );
   });
 
-  function fakeSteps(log: string[], failOn?: string): Steps {
+  function fakeSteps(log: string[], failOn?: string, free: () => number = () => 1e12): Steps {
     let t = 0;
     return {
       async prepare(p) {
@@ -230,6 +230,7 @@ describe("resume", () => {
         log.push(`cleanup ${p.fix_pr}`);
       },
       now: () => t,
+      freeBytes: free,
     };
   }
 
@@ -258,6 +259,35 @@ describe("resume", () => {
     expect(out.failed).toEqual([{ id: pairs[1]?.id, message: "boom" }]);
     expect(out.results.map((r) => r.id)).toEqual([pairs[0]?.id, pairs[2]?.id]);
     expect(log).toContain("cleanup 2");
+  });
+
+  it("stops before a pair when free space is under the limit, and keeps what finished", async () => {
+    const log: string[] = [];
+    const gib = 1024 ** 3;
+    const frees = [50 * gib, 29 * gib];
+    const out = await runAll(
+      pairs,
+      pairs,
+      fakeSteps(log, undefined, () => frees.shift() ?? 0),
+      {
+        state: [],
+        minFreeGb: 30,
+      },
+    );
+    expect(out.results.map((r) => r.id)).toEqual([pairs[0]?.id]);
+    expect(out.stopped).toMatch(/stopped before acme\/widget#2: 29\.0 GiB free, under the limit of 30 GiB/);
+    expect(log.filter((l) => l.startsWith("prepare"))).toEqual(["prepare 1"]);
+  });
+
+  it("does not check free space when the limit is 0", async () => {
+    const out = await runAll(
+      pairs,
+      pairs,
+      fakeSteps([], undefined, () => 0),
+      { state: [], minFreeGb: 0 },
+    );
+    expect(out.stopped).toBeUndefined();
+    expect(out.results).toHaveLength(3);
   });
 
   it("runs only the selected pair", async () => {
@@ -301,6 +331,7 @@ describe("--save-reports", () => {
       },
       cleanup() {},
       now: () => t,
+      freeBytes: () => 1e12,
     };
     const first = await runAll(pairs, pairs, steps, { state: [], saveDir: dir });
     for (const p of pairs) expect(existsSync(join(dir, reportFileName(p)))).toBe(true);
@@ -319,7 +350,15 @@ describe("arguments", () => {
     );
     expect(a).toMatchObject({ pair: "a/b#1", saveReports: "/x", fresh: true, check: true, maxSeconds: 90 });
     expect(insideRepo(a.cache)).toBe(false);
-    expect(parseArgs([], { CODEPLUMB_ORIGIN_CACHE: "/c" }).cache).toBe("/c");
+    expect(parseArgs([], { CODEPLUMB_ORIGIN_CACHE: "/c" })).toMatchObject({
+      cache: "/c",
+      minFreeGb: 30,
+      noPrecise: false,
+    });
+    expect(parseArgs(["--min-free-gb", "0", "--no-precise"], {})).toMatchObject({
+      minFreeGb: 0,
+      noPrecise: true,
+    });
     expect(parseArgs(["--cache", "/d"], { CODEPLUMB_ORIGIN_CACHE: "/c" }).cache).toBe("/d");
   });
 
@@ -328,6 +367,7 @@ describe("arguments", () => {
     expect(() => parseArgs(["--pair"], {})).toThrow(/needs a value/);
     expect(() => parseArgs(["--pair", "--fresh"], {})).toThrow(/needs a value/);
     expect(() => parseArgs(["--max-seconds", "0"], {})).toThrow(/1 to 600/);
+    expect(() => parseArgs(["--min-free-gb", "x"], {})).toThrow(/whole number/);
   });
 });
 
@@ -354,7 +394,7 @@ describe("real steps on a local repository (no network)", () => {
       `import { writeFileSync, readFileSync } from "node:fs";
 const [cmd, range] = process.argv.slice(2);
 const data = process.env.CLAUDE_PLUGIN_DATA;
-if (cmd === "index") writeFileSync(data + "/indexed", readFileSync("a.txt", "utf8"));
+if (cmd === "index") writeFileSync(data + "/indexed", readFileSync("a.txt", "utf8") + process.argv.slice(3).join(" ") + "|" + process.env.GOCACHE + "|" + process.env.GOMODCACHE + "|" + process.env.TMPDIR);
 else process.stdout.write(JSON.stringify({ range, indexed: readFileSync(data + "/indexed", "utf8"), likely: [{ pr: 41, sha: "${"0".repeat(40)}" }], possible: [{ pr: null, sha: "${"1".repeat(40)}" }] }) + "\\n");
 `,
     );
@@ -369,7 +409,7 @@ else process.stdout.write(JSON.stringify({ range, indexed: readFileSync(data + "
       cause_pr: 41,
       cause_sha: "2".repeat(40),
     };
-    const steps = realSteps(cache, cli, undefined);
+    const steps = realSteps(cache, cli, undefined, true);
     const dir = await steps.prepare(p);
     expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("two\n");
     expect(
@@ -378,7 +418,10 @@ else process.stdout.write(JSON.stringify({ range, indexed: readFileSync(data + "
     await steps.index(p, dir);
     const report = JSON.parse(await steps.origin(p, dir)) as { range: string; indexed: string };
     expect(report.range).toBe(`${base}...${head}`);
-    expect(report.indexed).toBe("two\n");
+    expect(report.indexed).toBe(
+      `two\n--no-precise|${join(cache, "go-build")}|${join(cache, "go-mod")}|${join(cache, "tmp")}`,
+    );
+    expect(steps.freeBytes()).toBeGreaterThan(0);
     steps.cleanup(p);
     expect(existsSync(join(cache, "data", "local__src-2"))).toBe(false);
     // a second prepare reuses the clone and refuses a first parent that is not the recorded base

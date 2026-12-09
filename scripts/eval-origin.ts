@@ -1,4 +1,5 @@
 // pnpm eval:origin [--pair <id>] [--cache <dir>] [--save-reports <dir>] [--pairs <file>] [--max-seconds <n>] [--fresh] [--check]
+//   [--min-free-gb <n>] [--no-precise]
 // Replays real bug fixes and checks where the true cause lands in the ranked list of `codeplumb origin`.
 // For each of the 30 pairs of evals/origin/pairs.json (a public repository, the fix pull request and the pull request
 // that caused the bug): the repository is cloned in full (once per repository), the fix head is checked out, indexed
@@ -19,7 +20,7 @@
 // Exit 0: the table was printed. 1: a pair failed to run, or --check and a count is below the expected count. 2: invalid input.
 // The script never edits the pairs, the ranking or the expected counts: a difference is a result.
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, statfsSync, writeFileSync } from "node:fs";
 import { cpus, homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -285,6 +286,8 @@ export interface Steps {
   /** Removes the scratch index data of the pair. */
   cleanup(pair: Pair): void;
   now(): number;
+  /** Free bytes on the volume of the cache. */
+  freeBytes(): number;
 }
 
 export async function runPair(pair: Pair, steps: Steps, saveDir?: string): Promise<PairResult> {
@@ -314,11 +317,14 @@ export async function runPair(pair: Pair, steps: Steps, saveDir?: string): Promi
   }
 }
 
+const GIB = 1024 ** 3;
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 export interface RunOutcome {
   results: PairResult[];
   failed: Array<{ id: string; message: string }>;
+  /** Set when the run stopped before the end because free space fell under the limit. */
+  stopped?: string;
 }
 
 /** Runs the given pairs one after the other; finished pairs of the state are reused, each new result is written at once. */
@@ -329,6 +335,8 @@ export async function runAll(
   opts: {
     state: PairResult[];
     saveDir?: string;
+    /** Stop before a pair when fewer GiB than this are free (0 turns the check off). */
+    minFreeGb?: number;
     onResult?: (state: PairResult[]) => void;
     log?: (s: string) => void;
   },
@@ -336,10 +344,18 @@ export async function runAll(
   let state = [...opts.state];
   const failed: RunOutcome["failed"] = [];
   const log = opts.log ?? (() => {});
+  let stopped: string | undefined;
   for (const p of selected) {
     if (reusable(p, state, opts.saveDir)) {
       log(`${p.id}: done earlier, skipped`);
       continue;
+    }
+    const minFree = opts.minFreeGb ?? 0;
+    const free = steps.freeBytes() / GIB;
+    if (minFree > 0 && free < minFree) {
+      stopped = `stopped before ${p.id}: ${free.toFixed(1)} GiB free, under the limit of ${minFree} GiB (--min-free-gb)`;
+      log(stopped);
+      break;
     }
     log(`${p.id}: running`);
     try {
@@ -357,7 +373,7 @@ export async function runAll(
     const r = reusable(p, state, undefined);
     return r ? [r] : [];
   });
-  return { results, failed };
+  return { results, failed, ...(stopped ? { stopped } : {}) };
 }
 
 // ---- real steps ----
@@ -369,10 +385,22 @@ const git = (cwd: string | null, ...args: string[]) =>
     maxBuffer: 1 << 28,
   }).trim();
 
-export function realSteps(cache: string, cli: string, maxSeconds: number | undefined): Steps {
+export function realSteps(
+  cache: string,
+  cli: string,
+  maxSeconds: number | undefined,
+  noPrecise = false,
+): Steps {
   const repoDir = (p: Pair) => join(cache, "repos", p.repo.replace("/", "__"));
   const dataDir = (p: Pair) => join(cache, "data", `${p.repo.replace("/", "__")}-${p.fix_pr}`);
-  const env = (p: Pair) => ({ ...process.env, CLAUDE_PLUGIN_DATA: dataDir(p) });
+  // The Go build and module caches and the temp directory of the indexers live inside the cache, so that removing
+  // the cache directory removes everything the eval wrote.
+  const scratch = {
+    GOCACHE: join(cache, "go-build"),
+    GOMODCACHE: join(cache, "go-mod"),
+    TMPDIR: join(cache, "tmp"),
+  };
+  const env = (p: Pair) => ({ ...process.env, ...scratch, CLAUDE_PLUGIN_DATA: dataDir(p) });
   const hasCommit = (dir: string, s: string) => {
     try {
       git(dir, "cat-file", "-e", `${s}^{commit}`);
@@ -403,7 +431,8 @@ export function realSteps(cache: string, cli: string, maxSeconds: number | undef
       return dir;
     },
     async index(p, dir) {
-      await execFileP(process.execPath, [cli, "index"], {
+      for (const d of Object.values(scratch)) mkdirSync(d, { recursive: true });
+      await execFileP(process.execPath, [cli, "index", ...(noPrecise ? ["--no-precise"] : [])], {
         cwd: dir,
         env: env(p),
         maxBuffer: 1 << 28,
@@ -423,6 +452,12 @@ export function realSteps(cache: string, cli: string, maxSeconds: number | undef
     },
     cleanup(p) {
       rmSync(dataDir(p), { recursive: true, force: true });
+      rmSync(scratch.TMPDIR, { recursive: true, force: true });
+    },
+    freeBytes() {
+      mkdirSync(cache, { recursive: true });
+      const st = statfsSync(cache);
+      return st.bavail * st.bsize;
     },
     now: () => performance.now(),
   };
@@ -438,6 +473,8 @@ export interface Args {
   maxSeconds?: number;
   fresh: boolean;
   check: boolean;
+  minFreeGb: number;
+  noPrecise: boolean;
 }
 
 export function parseArgs(argv: readonly string[], env: NodeJS.ProcessEnv = process.env): Args {
@@ -445,6 +482,8 @@ export function parseArgs(argv: readonly string[], env: NodeJS.ProcessEnv = proc
     cache: env.CODEPLUMB_ORIGIN_CACHE || join(homedir(), ".cache", "codeplumb-eval-origin"),
     fresh: false,
     check: false,
+    minFreeGb: 30,
+    noPrecise: false,
   };
   const value = (i: number, name: string) => {
     const v = argv[i + 1];
@@ -462,7 +501,13 @@ export function parseArgs(argv: readonly string[], env: NodeJS.ProcessEnv = proc
       if (!/^\d{1,3}$/.test(v) || Number(v) < 1 || Number(v) > 600)
         throw new InputError("--max-seconds must be a whole number from 1 to 600");
       out.maxSeconds = Number(v);
-    } else if (a === "--fresh") out.fresh = true;
+    } else if (a === "--min-free-gb") {
+      const v = value(i++, a);
+      if (!/^\d{1,4}$/.test(v))
+        throw new InputError("--min-free-gb must be a whole number of GiB (0 turns the check off)");
+      out.minFreeGb = Number(v);
+    } else if (a === "--no-precise") out.noPrecise = true;
+    else if (a === "--fresh") out.fresh = true;
     else if (a === "--check") out.check = true;
     else throw new InputError(`unknown argument ${a}`);
   }
@@ -487,16 +532,23 @@ async function main(): Promise<number> {
     mkdirSync(cache, { recursive: true });
     const statePath = join(cache, "results.json");
     const saveDir = args.saveReports ? resolve(args.saveReports) : undefined;
-    const outcome = await runAll(file.pairs, selected, realSteps(cache, cli, args.maxSeconds), {
-      state: args.fresh ? [] : readState(statePath),
-      ...(saveDir ? { saveDir } : {}),
-      onResult: (s) => writeState(statePath, s),
-      log: (s) => process.stderr.write(`${s}\n`),
-    });
+    const outcome = await runAll(
+      file.pairs,
+      selected,
+      realSteps(cache, cli, args.maxSeconds, args.noPrecise),
+      {
+        minFreeGb: args.minFreeGb,
+        state: args.fresh ? [] : readState(statePath),
+        ...(saveDir ? { saveDir } : {}),
+        onResult: (s) => writeState(statePath, s),
+        log: (s) => process.stderr.write(`${s}\n`),
+      },
+    );
     process.stdout.write(`machine: ${machine()}\n\n`);
     process.stdout.write(formatTable(selected, outcome.results));
     for (const f of outcome.failed) process.stdout.write(`failed: ${f.id}: ${f.message}\n`);
-    if (outcome.failed.length > 0) return 1;
+    if (outcome.stopped) process.stdout.write(`${outcome.stopped}\n`);
+    if (outcome.failed.length > 0 || outcome.stopped) return 1;
     if (args.check && missesExpected(selected, outcome.results, args.pair ? derive(selected) : file.expected))
       return 1;
     return 0;
