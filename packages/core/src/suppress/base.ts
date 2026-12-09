@@ -1,11 +1,14 @@
 import { spawnSync } from "node:child_process";
 
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
+/** Every git call here is capped; a timeout or error counts as "no base" and the check fails open. */
+export const GIT_TIMEOUT_MS = 500;
 
 function git(root: string, args: string[]): { ok: boolean; out: string } {
   const r = spawnSync("git", ["-c", "core.quotepath=off", ...args], {
     cwd: root,
     maxBuffer: GIT_MAX_BUFFER,
+    timeout: GIT_TIMEOUT_MS,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
   });
@@ -65,6 +68,7 @@ export function baseReader(root: string, configBase?: string): BaseReader {
       const r = spawnSync("git", ["-c", "core.quotepath=off", "show", `${ref}:${relPath}`], {
         cwd: root,
         maxBuffer: GIT_MAX_BUFFER,
+        timeout: GIT_TIMEOUT_MS,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],
       });

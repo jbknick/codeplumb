@@ -536,7 +536,7 @@ export async function settle(
     "DELETE FROM pending_files WHERE session_id = ? AND repo = ? AND path = ? AND created_at = ?",
   );
   const checks = loadRules(paths.root).rules.checks;
-  const supp = suppressionFindings(paths.root, config, checks);
+  const supp = suppressionFindings(paths.root, config);
   const sources = rows.filter((r) => isIndexable(r.path, config));
   const recipe = loadRecipe(
     paths.root,

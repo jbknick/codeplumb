@@ -1168,13 +1168,50 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     const text = contextOf(r.out);
     expect(text).toContain("weakened .codeplumb/rules.json: rules.json group removed: web");
     expect(text).toContain("added suppression at apps/web/src/lib/sup.ts:1: @ts-ignore");
-    // Off: the same two edits say nothing.
+    // Off, committed at the base: the same kind of edit says nothing.
     writeFileSync(
       join(fx.dir, ".codeplumb/rules.json"),
       JSON.stringify({ version: 1, groups: [], checks: { suppressions: "off" } }),
     );
+    g("add", "-A");
+    g("commit", "-m", "off", "--allow-empty");
+    g("branch", "-f", "main");
     expect(touch(fx, "apps/web/src/lib/sup2.ts", "// @ts-ignore\nexport const sup2 = 1;\n").out).toBe("");
     expect(stop(fx).out).toBe("");
+  });
+
+  it("turning checks.suppressions off only in the working tree, in the same turn as an added @ts-ignore, flags both (#233)", async () => {
+    const fx = await indexedFx();
+    const g = (...a: string[]) =>
+      spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], {
+        cwd: fx.dir,
+        stdio: "ignore",
+      });
+    mkdirSync(join(fx.dir, ".codeplumb"), { recursive: true });
+    writeFileSync(
+      join(fx.dir, ".codeplumb/rules.json"),
+      JSON.stringify({ version: 1, groups: [{ id: "web", name: "Web", mayUse: [] }] }),
+    );
+    g("add", "-A");
+    g("commit", "-m", "base", "--allow-empty");
+    g("branch", "-f", "main");
+    expect(touch(fx, "apps/web/src/lib/sup.ts", "// @ts-ignore\nexport const sup: number = 'x';\n").out).toBe(
+      "",
+    );
+    expect(
+      touch(
+        fx,
+        ".codeplumb/rules.json",
+        JSON.stringify({
+          version: 1,
+          groups: [{ id: "web", name: "Web", mayUse: [] }],
+          checks: { suppressions: "off" },
+        }),
+      ).out,
+    ).toBe("");
+    const text = contextOf(stop(fx).out);
+    expect(text).toContain("added suppression at apps/web/src/lib/sup.ts:1: @ts-ignore");
+    expect(text).toContain("weakened .codeplumb/rules.json: rules.json checks.suppressions off");
   });
 
   it("without a session id the edit is a batch of one and alerts at once as PostToolUse", async () => {
