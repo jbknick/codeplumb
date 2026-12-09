@@ -16,7 +16,7 @@ import {
 } from "./files.js";
 import { planGrok, removeGrok } from "./grok.js";
 import { planOpencode, removeOpencode } from "./opencode.js";
-import { recordAntigravity } from "./state.js";
+import { recordAntigravity, recordMcp } from "./state.js";
 
 export { HARNESS_IDS, type HarnessId };
 
@@ -82,7 +82,10 @@ export function runSetup(ctx: Ctx, opts: SetupOptions): string[] {
     if (plan.changes.length === 0 && SHIM_HARNESSES.has(id)) lines.push("  already set up, no changes");
     for (const c of plan.changes) {
       lines.push(`  ${opts.dryRun ? "would write" : "wrote"} ${c.file}`);
-      if (!opts.dryRun) applyChange(c);
+      if (!opts.dryRun) {
+        applyChange(c);
+        if (c.mcp) recordMcp(ctx.home, c.file, true);
+      }
     }
     for (const n of plan.notes) lines.push(`  ${n}`);
     if (id === "antigravity" && !opts.dryRun && antigravityPluginInstalled(ctx)) recordAntigravity(ctx.home);
@@ -102,6 +105,7 @@ export function runSetupUninstall(ctx: Ctx): string[] {
   for (const c of changes) {
     applyChange({ ...c, before: undefined });
     dropBackupIfRestored(c.file);
+    if (c.mcp) recordMcp(ctx.home, c.file, false);
     lines.push(`cleaned ${c.file}`);
   }
   return lines;

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isRecordedMcp } from "./state.js";
 
 /** Where a harness config lives and what to write there. */
 export interface Ctx {
@@ -24,6 +25,8 @@ export interface Change {
   file: string;
   before: string | undefined;
   after: string | undefined;
+  /** Set on a JSON MCP change: setup added (or uninstall removes) our `codeplumb` entry in this file. */
+  mcp?: true;
 }
 
 export const BACKUP_SUFFIX = ".codeplumb.bak";
@@ -301,11 +304,24 @@ export function planJsonMcp(file: string, spec: McpJsonSpec): Change | undefined
     cur = child;
   }
   cur.codeplumb = spec.server;
-  return change(file, stringify(next));
+  const c = change(file, stringify(next));
+  return c && existing === undefined ? { ...c, mcp: true } : c;
 }
 
-/** Removes our `codeplumb` server; leaves files without our entry (or malformed ones) alone. */
-export function removeJsonMcp(file: string, spec: McpJsonSpec): Change | undefined {
+/** True when a backup exists and the user's original file had no entry of ours: setup added it. */
+function backupLacksServer(file: string, spec: McpJsonSpec): boolean {
+  const saved = readIfExists(file + BACKUP_SUFFIX);
+  if (saved === undefined) return false;
+  try {
+    const doc = parseJsonObject(file, saved) as Record<string, unknown>;
+    return serversOf(doc, spec.keyPath)?.codeplumb === undefined;
+  } catch {
+    return false;
+  }
+}
+
+/** Removes our `codeplumb` server, only when setup added it (recorded in the setup state, or a backup shows the user lacked it); leaves files without our entry (or malformed ones) alone. */
+export function removeJsonMcp(file: string, spec: McpJsonSpec, home: string): Change | undefined {
   const before = readIfExists(file);
   if (before === undefined || !before.includes("codeplumb")) return undefined;
   let doc: Record<string, unknown>;
@@ -316,6 +332,7 @@ export function removeJsonMcp(file: string, spec: McpJsonSpec): Change | undefin
     return undefined;
   }
   if (!isOurServer(spec, serversOf(doc, spec.keyPath)?.codeplumb)) return undefined;
+  if (!isRecordedMcp(home, file) && !backupLacksServer(file, spec)) return undefined;
   const drop = (obj: Record<string, unknown>, keys: string[]): Record<string, unknown> => {
     const [head, ...rest] = keys;
     const { [head as string]: child, ...others } = obj;
@@ -326,7 +343,7 @@ export function removeJsonMcp(file: string, spec: McpJsonSpec): Change | undefin
   const next = drop(doc, spec.keyPath);
   const seedKeys = Object.keys(spec.seed ?? {});
   if (Object.keys(next).every((k) => seedKeys.includes(k)) && !fs.existsSync(file + BACKUP_SUFFIX))
-    return { file, before, after: undefined };
+    return { file, before, after: undefined, mcp: true };
   const same = (a: string, b: string): boolean => {
     try {
       return JSON.stringify(JSON.parse(a)) === JSON.stringify(JSON.parse(b));
@@ -334,5 +351,5 @@ export function removeJsonMcp(file: string, spec: McpJsonSpec): Change | undefin
       return false;
     }
   };
-  return { file, before, after: preferBackup(file, stringify(next), same) };
+  return { file, before, after: preferBackup(file, stringify(next), same), mcp: true };
 }

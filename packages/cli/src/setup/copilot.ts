@@ -10,7 +10,8 @@
  *   `sessionStart` and `postToolUse` may answer `{ additionalContext }`.
  * - MCP, https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers:
  *   `~/.copilot/mcp-config.json` `{ "mcpServers": { "<name>": { type, command, args, env, tools } } }`; project
- *   level `.mcp.json` or `.github/mcp.json`.
+ *   level `.github/mcp.json`. Never `.mcp.json`: Claude Code reads that file for project MCP and `type: "local"` is not a
+ *   Claude type, so setup and uninstall leave it alone.
  * Not confirmed from the docs: the `postToolUse` tool names (no matcher is written, so every tool call runs the
  * hook, which passes at once for calls that edit no file) and whether `sessionId` is in every payload.
  */
@@ -39,7 +40,7 @@ export const copilotHooksFile = (ctx: Ctx, project: boolean): string =>
     ? path.join(ctx.cwd, ".github", "hooks", "codeplumb.json")
     : path.join(copilotHome(ctx), "hooks", "codeplumb.json");
 export const copilotMcpFile = (ctx: Ctx, project: boolean): string =>
-  project ? path.join(ctx.cwd, ".mcp.json") : path.join(copilotHome(ctx), "mcp-config.json");
+  project ? path.join(ctx.cwd, ".github", "mcp.json") : path.join(copilotHome(ctx), "mcp-config.json");
 
 const entry = (ctx: Ctx, name: string): Record<string, unknown> => {
   const command = hookCommand(ctx.shim, name, "copilot");
@@ -69,7 +70,7 @@ export function removeCopilot(ctx: Ctx): Plan["changes"] {
   return [false, true]
     .flatMap((project) => [
       removeFlatHooksFile(copilotHooksFile(ctx, project)),
-      removeJsonMcp(copilotMcpFile(ctx, project), COPILOT_SPEC),
+      removeJsonMcp(copilotMcpFile(ctx, project), COPILOT_SPEC, ctx.home),
     ])
     .filter((c) => c !== undefined);
 }

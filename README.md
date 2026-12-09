@@ -223,7 +223,7 @@ Add this to `.vscode/mcp.json`:
 npx -y codeplumb setup --harness copilot
 ```
 
-This adds the MCP server to `~/.copilot/mcp-config.json` and the session-start, post-edit and stop hooks to `~/.copilot/hooks/codeplumb.json`. Each hook asks for a 5 s timeout, because Copilot CLI skips a hook that runs past 30 s without telling you. With `--project`, the files are `.mcp.json` and `.github/hooks/codeplumb.json`, and Copilot CLI asks you to trust the folder first.
+This adds the MCP server to `~/.copilot/mcp-config.json` and the session-start, post-edit and stop hooks to `~/.copilot/hooks/codeplumb.json`. Each hook asks for a 5 s timeout, because Copilot CLI skips a hook that runs past 30 s without telling you. With `--project`, the files are `.github/mcp.json` (never `.mcp.json`, which Claude Code reads) and `.github/hooks/codeplumb.json`, and Copilot CLI asks you to trust the folder first.
 
 </details>
 

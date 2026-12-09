@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { checkHarness } from "../doctor/checks.js";
 import { snapshot, tempCtx } from "./harness.testkit.js";
 import { runSetup, runSetupUninstall } from "./index.js";
 
@@ -96,7 +97,7 @@ describe("copilot setup", () => {
     expect(read(mcpFile(t.home))).toBe("{ codeplumb");
   });
 
-  it("honors COPILOT_HOME, and --project writes .github/hooks and .mcp.json", () => {
+  it("honors COPILOT_HOME, and --project writes .github/hooks and .github/mcp.json", () => {
     const t = tempCtx({ project: true });
     done = t.done;
     const custom = path.join(t.cwd, "copilot-home");
@@ -105,8 +106,47 @@ describe("copilot setup", () => {
     expect(fs.existsSync(path.join(t.home, ".copilot"))).toBe(false);
     const lines = runSetup(t.ctx, { ...opts, project: true });
     expect(fs.existsSync(path.join(t.cwd, ".github", "hooks", "codeplumb.json"))).toBe(true);
-    expect(fs.existsSync(path.join(t.cwd, ".mcp.json"))).toBe(true);
+    expect(fs.existsSync(path.join(t.cwd, ".github", "mcp.json"))).toBe(true);
+    expect(fs.existsSync(path.join(t.cwd, ".mcp.json"))).toBe(false);
     expect(lines.join("\n")).toContain("trust the folder");
+  });
+
+  it("never touches a project .mcp.json, even with an identical user entry", () => {
+    const t = tempCtx({ project: true });
+    done = t.done;
+    const mine = JSON.stringify({
+      mcpServers: { codeplumb: { type: "local", command: "npx", args: ["-y", "codeplumb", "mcp"] } },
+    });
+    const file = path.join(t.cwd, ".mcp.json");
+    fs.writeFileSync(file, mine);
+    runSetup(t.ctx, { ...opts, project: true });
+    expect(read(file)).toBe(mine);
+    expect(fs.existsSync(`${file}.codeplumb.bak`)).toBe(false);
+    runSetupUninstall(t.ctx);
+    expect(read(file)).toBe(mine);
+    expect(fs.existsSync(path.join(t.cwd, ".github", "mcp.json"))).toBe(false);
+    const checks = checkHarness("copilot", { ctx: t.ctx });
+    expect(checks.find((c) => c.check === "mcp")?.detail ?? "").not.toContain(".mcp.json");
+    expect(read(file)).toBe(mine);
+  });
+
+  it("keeps a hand-written identical user entry on uninstall", () => {
+    const t = tempCtx();
+    done = t.done;
+    const mine = `${JSON.stringify(
+      {
+        mcpServers: {
+          codeplumb: { type: "local", command: "npx", args: ["-y", "codeplumb", "mcp"], tools: ["*"] },
+        },
+      },
+      null,
+      2,
+    )}\n`;
+    fs.mkdirSync(path.dirname(mcpFile(t.home)), { recursive: true });
+    fs.writeFileSync(mcpFile(t.home), mine);
+    runSetup(t.ctx, opts);
+    runSetupUninstall(t.ctx);
+    expect(read(mcpFile(t.home))).toBe(mine);
   });
 
   it("dry run touches nothing", () => {

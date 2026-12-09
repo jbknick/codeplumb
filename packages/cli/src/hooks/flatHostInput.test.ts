@@ -12,6 +12,15 @@ describe("Copilot CLI input", () => {
     expect(parsePostToolInput(edit("not json"), "copilot")).toBeUndefined();
   });
 
+  it("skips read-only Copilot tools whose args carry a path, and lets edits and unknown names through", () => {
+    const call = (toolName: string): string =>
+      JSON.stringify({ sessionId: "s1", cwd: "/repo", toolName, toolArgs: { path: "/repo/a.ts" } });
+    for (const name of ["view", "read", "list", "glob", "grep", "search", "View"])
+      expect(parsePostToolInput(call(name), "copilot")).toBeUndefined();
+    for (const name of ["edit", "create", "str_replace_editor", "mystery_tool"])
+      expect(parsePostToolInput(call(name), "copilot")?.filePath).toBe("/repo/a.ts");
+  });
+
   it("is not mistaken for Grok Build, which also sends sessionId", () => {
     const text = JSON.stringify({ sessionId: "s1", cwd: "/repo", stop_hook_active: true });
     expect(parseStopInput(text, "copilot")).toEqual({

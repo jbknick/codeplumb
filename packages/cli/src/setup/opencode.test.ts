@@ -65,6 +65,18 @@ describe("opencode setup", () => {
     expect(read(path.join(dir, "opencode.json"))).toBe(mine);
   });
 
+  it("keeps a hand-written identical MCP entry on uninstall", () => {
+    const t = tempCtx();
+    done = t.done;
+    const file = path.join(configDir(t.home), "opencode.json");
+    const mine = `${JSON.stringify({ mcp: { codeplumb: { type: "local", command: ["npx", "-y", "codeplumb", "mcp"], enabled: true } } }, null, 2)}\n`;
+    fs.mkdirSync(configDir(t.home), { recursive: true });
+    fs.writeFileSync(file, mine);
+    runSetup(t.ctx, opts);
+    runSetupUninstall(t.ctx);
+    expect(read(file)).toBe(mine);
+  });
+
   it("does not edit an opencode.jsonc and says what to add", () => {
     const t = tempCtx();
     done = t.done;

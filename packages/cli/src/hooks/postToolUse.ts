@@ -159,6 +159,21 @@ function flatFields(j: Record<string, unknown>): {
   };
 }
 
+/** Copilot CLI tools that only read: their `path` argument is not an edit. Other and unknown names go through. */
+const COPILOT_READ_ONLY = new Set([
+  "view",
+  "read",
+  "read_file",
+  "list",
+  "ls",
+  "glob",
+  "grep",
+  "search",
+  "find",
+  "web_fetch",
+  "web_search",
+]);
+
 const isFlatHost = (host: HookHost | undefined): host is "opencode" | "copilot" =>
   host === "opencode" || host === "copilot";
 
@@ -210,6 +225,7 @@ export function parsePostToolInput(text: string | undefined, hint?: HookHost): P
     const j = parseJsonRecord(text);
     const f = j && flatFields(j);
     if (!f || f.filePath === undefined) return undefined;
+    if (hint === "copilot" && f.toolName && COPILOT_READ_ONLY.has(f.toolName.toLowerCase())) return undefined;
     return {
       toolName: f.toolName ?? "",
       filePath: f.filePath,

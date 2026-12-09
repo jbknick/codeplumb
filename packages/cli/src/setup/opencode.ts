@@ -148,7 +148,7 @@ export function removeOpencode(ctx: Ctx): Plan["changes"] {
         ? [{ file: plugin, before: text, after: undefined }]
         : [];
       if (isOurPlugin(text)) fs.rmSync(plugin + BACKUP_SUFFIX, { force: true });
-      return [...removePlugin, removeJsonMcp(opencodeConfigFile(ctx, project), OPENCODE_SPEC)];
+      return [...removePlugin, removeJsonMcp(opencodeConfigFile(ctx, project), OPENCODE_SPEC, ctx.home)];
     })
     .filter((c) => c !== undefined);
 }
