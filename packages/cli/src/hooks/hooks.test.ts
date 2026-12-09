@@ -35,7 +35,7 @@ import {
   uninstallHooks,
   uninstallHooksInWorkspace,
 } from "./install.js";
-import { recordEdit, settleBatch } from "./postToolUse.js";
+import { postToolUse, recordEdit, settleBatch } from "./postToolUse.js";
 import type { HookResult } from "./result.js";
 import { assertTempHome, runHookText as runHook } from "./testkit.js";
 
@@ -1206,6 +1206,50 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
       out: "",
     });
     expect(contextOf(stop(fx).out)).toContain(`weakened ${rel}: test file deleted`);
+  });
+
+  it("a Codex apply_patch past the PostToolUse deadline still records every path, and Stop checks them", async () => {
+    const fx = await indexedFx();
+    const lib = "apps/web/src/lib";
+    writeFileSync(join(fx.dir, lib, "cyc-a.ts"), 'import { b } from "./cyc-b";\nexport const a = b;\n');
+    writeFileSync(join(fx.dir, lib, "cyc-b.ts"), 'import { a } from "./cyc-a";\nexport const b = a;\n');
+    writeFileSync(join(fx.dir, lib, "cyc-c.ts"), "export const c = 1;\n");
+    const filePaths = ["cyc-a.ts", "cyc-b.ts", "cyc-c.ts"].map((f) => join(fx.dir, lib, f));
+    const r = await postToolUse(
+      pathsOf(fx.dir),
+      { toolName: "apply_patch", filePath: filePaths[0] as string, filePaths, sessionId: "s", cwd: fx.dir },
+      { deadline: Date.now() - 1 },
+    );
+    expect(r).toEqual({ kind: "pass" });
+    expect(pendingPaths(fx)).toEqual(["cyc-a.ts", "cyc-b.ts", "cyc-c.ts"].map((f) => `${lib}/${f}`));
+    const st = openStore(pathsOf(fx.dir).dbPath);
+    try {
+      const n = st.db.prepare("SELECT COUNT(*) AS n FROM pending_files WHERE reindexed = 0").get() as {
+        n: number;
+      };
+      expect(n.n).toBe(3);
+    } finally {
+      st.close();
+    }
+    expect(contextOf(stop(fx).out)).toMatch(/^new import cycle: .*cyc-[ab]\.ts/);
+  });
+
+  it("Stop's suppression check of recorded deleted files stops at the deadline and leaves the rest for the next Stop", async () => {
+    const fx = await indexedFx();
+    const p = pathsOf(fx.dir);
+    const st = openStore(p.dbPath, { overlayPath: p.overlayPath, repo: p.repo });
+    try {
+      for (let i = 0; i < 40; i++) recordEdit(st, "del", `docs/gone-${String(i).padStart(2, "0")}.md`, false);
+    } finally {
+      st.close();
+    }
+    let t = 0;
+    await settleBatch(p, { sessionId: "del" }, { deadline: 10, now: () => t++ });
+    const left = pendingPaths(fx, "del");
+    expect(left.length).toBeGreaterThan(0);
+    expect(left.length).toBeLessThan(40);
+    await settleBatch(p, { sessionId: "del" });
+    expect(pendingPaths(fx, "del")).toEqual([]);
   });
 
   it("a new @ts-ignore and a weakened rules.json in one turn are both flagged against the base; checks.suppressions off silences them (#233)", async () => {

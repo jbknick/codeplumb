@@ -252,6 +252,7 @@ export function patchPaths(text: string, cwd?: string): { paths: string[]; trunc
     let line = text.slice(pos, end);
     pos = end + 1;
     if (line.endsWith("\r")) line = line.slice(0, -1);
+    if (!line.startsWith("*")) continue;
     const marker = PATCH_MARKERS.find((m) => line.startsWith(m));
     if (marker === undefined) continue;
     const p = line.slice(marker.length).trim();
@@ -454,33 +455,77 @@ export async function postToolUse(
 ): Promise<HookResult> {
   const files = input.filePaths ?? [];
   if (files.length <= 1) return postToolUseOne(workspacePaths, input, opts);
-  // A Codex patch names several files: each is recorded through the single-file path, and stops at the deadline.
-  const texts: string[] = [];
-  for (const filePath of files) {
-    if (opts.deadline !== undefined && Date.now() > opts.deadline) break;
-    const r = await postToolUseOne(workspacePaths, { ...input, filePath, filePaths: [filePath] }, opts);
-    if (r.kind === "context") texts.push(r.text);
+  // A Codex patch names several files: every path is recorded first (reindexed = 0), then indexed while the deadline
+  // allows. A path not reached stays in the batch, and Stop indexes it.
+  const session = input.sessionId ?? `once:${randomUUID()}`;
+  const stores = new Map<string, { paths: CodePlumbPaths; store: Store; config: CodePlumbConfig }>();
+  const todo: { repo: string; rel: string; at: string }[] = [];
+  try {
+    for (const filePath of files) {
+      const c = classifyEdit(workspacePaths, filePath);
+      if (c === undefined) continue;
+      let h = stores.get(c.paths.repo);
+      if (h === undefined) {
+        h = {
+          paths: c.paths,
+          store: openStore(c.paths.dbPath, { overlayPath: c.paths.overlayPath, repo: c.paths.repo }),
+          config: c.config,
+        };
+        stores.set(c.paths.repo, h);
+      }
+      const at = recordEdit(h.store, session, c.rel, c.source, !c.source && !c.query && !c.deleted);
+      if (c.source || c.query) todo.push({ repo: c.paths.repo, rel: c.rel, at });
+    }
+    for (const t of todo) {
+      if (opts.deadline !== undefined && Date.now() > opts.deadline) break;
+      const h = stores.get(t.repo);
+      if (h === undefined) continue;
+      await indexRepo(h.paths, { layer: "working", files: [t.rel], store: h.store });
+      h.store.db
+        .prepare(
+          "UPDATE pending_files SET reindexed = 1 WHERE session_id = ? AND repo = ? AND path = ? AND created_at = ?",
+        )
+        .run(session, h.paths.repo, t.rel, t.at);
+    }
+    if (input.sessionId !== undefined) return PASS;
+    const texts: string[] = [];
+    for (const h of stores.values()) {
+      const r = await settle(h.paths, h.store, session, h.config, opts);
+      const text = formatCapped([...r.findings, ...r.teamFindings], 600);
+      if (text !== "") texts.push(text);
+    }
+    for (const h of stores.values())
+      h.store.db.prepare("DELETE FROM pending_files WHERE session_id = ?").run(session);
+    return texts.length === 0 ? PASS : { kind: "context", text: texts.join("\n") };
+  } finally {
+    for (const h of stores.values()) h.store.close();
   }
-  return texts.length === 0 ? PASS : { kind: "context", text: texts.join("\n") };
 }
 
-async function postToolUseOne(
+/** The repo, repo-relative path and kind of an edited file, or undefined when it is not one the hook records. */
+function classifyEdit(
   workspacePaths: CodePlumbPaths,
-  input: PostToolInput,
-  opts: SettleOptions,
-): Promise<HookResult> {
-  if (!fs.existsSync(workspacePaths.dbPath)) return PASS;
+  filePath: string,
+):
+  | {
+      paths: CodePlumbPaths;
+      rel: string;
+      config: CodePlumbConfig;
+      source: boolean;
+      query: boolean;
+      deleted: boolean;
+    }
+  | undefined {
+  if (!fs.existsSync(workspacePaths.dbPath)) return undefined;
   // The edited file's repo is found from its path; only that repo's working layer is refreshed. A deleted file is
   // found through its nearest existing directory.
   const paths = repoOfPath(
     workspacePaths,
-    existingAncestor(
-      path.isAbsolute(input.filePath) ? input.filePath : path.join(workspacePaths.root, input.filePath),
-    ),
+    existingAncestor(path.isAbsolute(filePath) ? filePath : path.join(workspacePaths.root, filePath)),
   );
-  if (paths === undefined) return PASS;
-  const rel = repoRelative(paths.root, input.filePath);
-  if (rel === undefined) return PASS;
+  if (paths === undefined) return undefined;
+  const rel = repoRelative(paths.root, filePath);
+  if (rel === undefined) return undefined;
   const config = loadConfig(paths);
   const source = isIndexable(rel, config);
   // A query file of the recipe has no syntax tree, but the edges of the Go files that run it come from it.
@@ -493,8 +538,18 @@ async function postToolUseOne(
     );
   // A deleted file of any kind is recorded: Stop's suppression check can see a deleted test file.
   const deleted = !source && !query && !fs.existsSync(path.join(paths.root, rel));
-  if (!source && !query && !deleted && !MANIFEST_RE.test(rel) && !isRuleFile(rel)) return PASS;
+  if (!source && !query && !deleted && !MANIFEST_RE.test(rel) && !isRuleFile(rel)) return undefined;
+  return { paths, rel, config, source, query, deleted };
+}
 
+async function postToolUseOne(
+  workspacePaths: CodePlumbPaths,
+  input: PostToolInput,
+  opts: SettleOptions,
+): Promise<HookResult> {
+  const c = classifyEdit(workspacePaths, input.filePath);
+  if (c === undefined) return PASS;
+  const { paths, rel, config, source, query, deleted } = c;
   const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
   try {
     const session = input.sessionId ?? `once:${randomUUID()}`;
@@ -787,15 +842,21 @@ export async function settle(
   }
   if (manifests.length > 0) {
     if (late()) return out;
+    // The suppression check is per file: a file not reached before the deadline stays in the batch for the next Stop.
+    const taken: typeof manifests = [];
+    for (const m of manifests) {
+      if (late()) break;
+      out.findings.push(...supp(m.path));
+      taken.push(m);
+    }
     const ok = await step(async () => {
-      if (todo.length === 0 && manifests.some((m) => MANIFEST_RE.test(m.path)))
+      if (todo.length === 0 && taken.some((m) => MANIFEST_RE.test(m.path)))
         await indexRepo(paths, { layer: "working", files: [], store }); // workspaces from disk
-      for (const m of manifests) del.run(session, store.repo(), m.path, m.created_at);
+      for (const m of taken) del.run(session, store.repo(), m.path, m.created_at);
     });
     if (!ok) return out;
-    for (const m of manifests) out.findings.push(...supp(m.path));
-    out.settled += manifests.length;
-    out.remaining -= manifests.length;
+    out.settled += taken.length;
+    out.remaining -= taken.length;
   }
 
   const ctx = checkContext(paths, store, config, checks, supp);
