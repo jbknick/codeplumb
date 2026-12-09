@@ -27,17 +27,21 @@ const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const round3 = (n: number): number => Math.round(n * 1000) / 1000;
 
 /** Escapes glob metacharacters so a directory name such as `[slug]` matches itself (picomatch backslash escapes). */
-function escapeGlob(dir: string): string {
+export function escapeGlob(dir: string): string {
   return dir.replace(/[\\[\]{}()*?!+@]/g, "\\$&");
 }
 
-function slug(dir: string): string {
-  const s = dir
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 62)
-    .replace(/-+$/, "");
+/** Strips leading and trailing `-` in linear time (a `-+$` regex backtracks quadratically on long runs). */
+function trimDashes(s: string): string {
+  let a = 0;
+  let b = s.length;
+  while (a < b && s.charCodeAt(a) === 45) a++;
+  while (b > a && s.charCodeAt(b - 1) === 45) b--;
+  return s.slice(a, b);
+}
+
+export function groupSlug(dir: string): string {
+  const s = trimDashes(trimDashes(dir.toLowerCase().replace(/[^a-z0-9]+/g, "-")).slice(0, 62));
   return s || "group";
 }
 
@@ -47,7 +51,7 @@ function candidates(dirs: { dir: string; name?: string }[]): Candidate[] {
   return [...dirs]
     .sort((a, b) => cmp(a.dir, b.dir))
     .map((d) => {
-      const base = slug(d.dir);
+      const base = groupSlug(d.dir);
       let id = base;
       for (let n = 2; used.has(id); n++) id = `${base.slice(0, 60)}-${n}`;
       used.add(id);
@@ -250,7 +254,14 @@ export function inferRules(store: Store): RuleGroup[] {
 export function mergeInferred(existing: Rules, inferred: readonly RuleGroup[]): Rules {
   const kept = existing.groups.filter((g) => g.approved || g.source === "manual");
   const taken = new Set(kept.map((g) => g.id));
-  const groups = [...kept, ...inferred.filter((g) => !taken.has(g.id))].sort((a, b) => cmp(a.id, b.id));
+  // An imported group already covers its directory: do not infer a second group over the same globs.
+  const covered = new Set(
+    kept.flatMap((g) => g.selectors.flatMap((s) => (s.type === "glob" ? [s.glob] : []))),
+  );
+  const fresh = inferred.filter(
+    (g) => !taken.has(g.id) && !g.selectors.some((s) => s.type === "glob" && covered.has(s.glob)),
+  );
+  const groups = [...kept, ...fresh].sort((a, b) => cmp(a.id, b.id));
   return { ...existing, groups };
 }
 

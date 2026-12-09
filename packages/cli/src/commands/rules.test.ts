@@ -116,6 +116,38 @@ describe("codeplumb rules", () => {
     expect(groups.find((x) => x.id === "web")?.mayUse).toEqual(["db"]);
   });
 
+  it("import --dry-run prints the diff and writes nothing; import writes approved groups", async () => {
+    const cfg = join(fx.dir, ".eslintrc.json");
+    writeFileSync(
+      cfg,
+      JSON.stringify({
+        settings: { "boundaries/elements": [{ type: "web", pattern: "apps/web" }] },
+        rules: { "boundaries/element-types": ["error", { default: "disallow" }] },
+      }),
+    );
+    try {
+      rmSync(join(fx.dir, ".codeplumb"), { recursive: true, force: true });
+      const dry = await run("import", "--dry-run");
+      expect(dry).toContain("+ web (imported:eslint-boundaries)");
+      expect(dry).toContain("Dry run: nothing written");
+      expect(loadRules(fx.dir).rules.groups).toEqual([]);
+      const real = await run("import", "--from", "eslint-boundaries");
+      expect(real).toContain("Imported 1 group.");
+      const web = loadRules(fx.dir).rules.groups[0];
+      expect([web?.id, web?.source, web?.approved]).toEqual(["web", "imported:eslint-boundaries", true]);
+      expect(await run("import")).toContain("Nothing to change.");
+      expect(await run("import", "--from", "nope")).toContain("Unknown importer: nope");
+      expect(process.exitCode).toBe(1);
+    } finally {
+      rmSync(cfg, { force: true });
+      rmSync(join(fx.dir, ".codeplumb"), { recursive: true, force: true });
+    }
+  });
+
+  it("import with no config says so", async () => {
+    expect(await run("import")).toContain("No eslint-boundaries, dependency-cruiser or Nx config found.");
+  });
+
   it("ruleTable says so when there are no rules", () => {
     expect(ruleTable([])[0]).toContain("No rules");
     writeFileSync(join(data, "unused"), "");

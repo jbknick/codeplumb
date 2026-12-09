@@ -1,0 +1,25 @@
+{
+  // JSONC: comments are fine
+  "plugins": ["boundaries"],
+  "settings": {
+    "boundaries/elements": [
+      { "type": "app", "pattern": "src/app/*" },
+      { "type": "features", "pattern": "src/features/*" },
+      { "type": "shared", "pattern": ["src/shared", "src/lib"] },
+      { "type": "legacy", "pattern": "src/legacy/*.js", "mode": "file" }
+    ]
+  },
+  "rules": {
+    "boundaries/element-types": [
+      "error",
+      {
+        "default": "disallow",
+        "rules": [
+          { "from": "app", "allow": ["features", "shared"] },
+          { "from": ["features"], "allow": [["shared", { "foo": 1 }]] },
+          { "from": "legacy", "allow": ["${from.type}"] }
+        ]
+      }
+    ]
+  }
+}

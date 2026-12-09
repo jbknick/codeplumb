@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "src-db",
+      "name": "^src/db",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "src/db/**"
+        }
+      ],
+      "mayUse": null,
+      "source": "imported:dependency-cruiser",
+      "approved": true
+    },
+    {
+      "id": "src-domain",
+      "name": "^src/domain/",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "src/domain/**"
+        }
+      ],
+      "mayUse": ["src-server"],
+      "source": "imported:dependency-cruiser",
+      "approved": true
+    },
+    {
+      "id": "src-server",
+      "name": "^src/server/.*",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "src/server/**"
+        }
+      ],
+      "mayUse": null,
+      "source": "imported:dependency-cruiser",
+      "approved": true
+    },
+    {
+      "id": "src-ui",
+      "name": "^src/ui",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "src/ui/**"
+        }
+      ],
+      "mayUse": ["src-domain"],
+      "source": "imported:dependency-cruiser",
+      "approved": true
+    }
+  ],
+  "checks": {
+    "cycles": "warn",
+    "duplicates": "warn",
+    "suppressions": "warn"
+  }
+}

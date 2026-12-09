@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "scope-shared",
+      "name": "scope:shared",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "libs/shared/util/**"
+        }
+      ],
+      "mayUse": [],
+      "source": "imported:nx",
+      "approved": true
+    },
+    {
+      "id": "scope-shop",
+      "name": "scope:shop",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "apps/shop/**"
+        },
+        {
+          "type": "glob",
+          "glob": "libs/cart/**"
+        }
+      ],
+      "mayUse": ["scope-shared"],
+      "source": "imported:nx",
+      "approved": true
+    },
+    {
+      "id": "type-app",
+      "name": "type:app",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "apps/shop/**"
+        }
+      ],
+      "mayUse": ["type-lib", "type-util"],
+      "source": "imported:nx",
+      "approved": true
+    },
+    {
+      "id": "type-lib",
+      "name": "type:lib",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "libs/cart/**"
+        }
+      ],
+      "mayUse": ["type-util"],
+      "source": "imported:nx",
+      "approved": true
+    },
+    {
+      "id": "type-util",
+      "name": "type:util",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "libs/shared/util/**"
+        }
+      ],
+      "mayUse": [],
+      "source": "imported:nx",
+      "approved": true
+    }
+  ],
+  "checks": {
+    "cycles": "warn",
+    "duplicates": "warn",
+    "suppressions": "warn"
+  }
+}

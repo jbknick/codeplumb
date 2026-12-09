@@ -8,6 +8,7 @@ import {
   type Estimate,
   estimate,
   heal,
+  importRules,
   indexCounts,
   indexRepo,
   inferAndWriteRules,
@@ -25,6 +26,7 @@ import {
 } from "@codeplumb/core";
 import type { Command } from "commander";
 import { runEmbed, summaryOf } from "./embed.js";
+import { importLines } from "./rules.js";
 import { EXIT_OK, fail, recipeLines, resolveCliPaths, summaryLines, WORKSPACE_FLAG } from "./shared.js";
 
 /** The same bounds as the MCP server's start-up sync. */
@@ -99,6 +101,16 @@ export async function initRepo(
     syncBacklog(store, { root: paths.root });
     writeCatalog(store, paths);
     await rebuildSimilarEdges(store);
+    try {
+      const imported = importRules(paths.root, { from: "auto" });
+      if (imported.files.length > 0 || imported.warnings.length > 0) {
+        for (const line of importLines(imported)) process.stdout.write(`${line}\n`);
+      }
+    } catch (e) {
+      process.stderr.write(
+        `Rule import skipped: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}\n`,
+      );
+    }
     let rules: ReturnType<typeof inferAndWriteRules> = { inferred: 0, high: 0, written: false };
     try {
       rules = inferAndWriteRules(store, paths.root);

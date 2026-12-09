@@ -7,7 +7,7 @@ import { indexRepo } from "../indexer.js";
 import { matchAny } from "../overlay/select.js";
 import { resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
-import { inferAndWriteRules, inferRules, mergeInferred } from "./infer.js";
+import { groupSlug, inferAndWriteRules, inferRules, mergeInferred } from "./infer.js";
 import { loadRules, writeRules } from "./load.js";
 import { emptyRules, RulesSchema } from "./schema.js";
 
@@ -213,5 +213,16 @@ describe("mergeInferred", () => {
       ["b", "B"],
     ]);
     expect(mergeInferred(emptyRules(), []).groups).toEqual([]);
+  });
+});
+
+describe("groupSlug", () => {
+  it("trims dashes and stays linear on 50k dashes", () => {
+    expect(groupSlug("--Src/Foo_Bar--")).toBe("src-foo-bar");
+    expect(groupSlug("---")).toBe("group");
+    const long = `a${"-".repeat(50_000)}b${"-".repeat(50_000)}`;
+    const t = performance.now();
+    expect(groupSlug(long)).toBe("a-b");
+    expect(performance.now() - t).toBeLessThan(50);
   });
 });

@@ -1,0 +1,25 @@
+{
+  "root": true,
+  "overrides": [
+    {
+      "files": ["*.ts"],
+      "rules": {
+        "@nx/enforce-module-boundaries": [
+          "error",
+          {
+            "enforceBuildableLibDependency": true,
+            "depConstraints": [
+              { "sourceTag": "type:app", "onlyDependOnLibsWithTags": ["type:lib", "type:util"] },
+              { "sourceTag": "type:lib", "onlyDependOnLibsWithTags": ["type:lib", "type:util"] },
+              { "sourceTag": "type:util", "onlyDependOnLibsWithTags": ["type:util"] },
+              { "sourceTag": "scope:shop", "onlyDependOnLibsWithTags": ["scope:shop", "scope:shared"] },
+              { "sourceTag": "scope:shared", "onlyDependOnLibsWithTags": ["scope:shared"] },
+              { "sourceTag": "*", "notDependOnLibsWithTags": ["type:app"] },
+              { "sourceTag": "type:ghost", "onlyDependOnLibsWithTags": ["type:util"] }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
