@@ -317,7 +317,7 @@ function rootAt(
   if (m[0].includes(".") || seen.has(m[0])) return undefined;
   seen.add(m[0]);
   const decl = new RegExp(
-    `(?:const|let|var)\\s{1,50}${m[0].replace(/\$/g, "\\$")}\\s{0,50}(?::[^=\\n]{0,200})?=`,
+    `(?:const|let|var)\\s{1,50}${m[0].replace(/[\\$]/g, "\\$&")}\\s{0,50}(?::[^=\\n]{0,200})?=`,
   ).exec(text);
   return decl ? rootAt(text, decl.index + decl[0].length, onWarn, seen) : undefined;
 }

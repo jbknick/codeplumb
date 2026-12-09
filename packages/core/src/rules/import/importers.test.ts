@@ -310,9 +310,19 @@ describe("exportedLiteral", () => {
 
   it("skips non-literal values and keeps the literal ones", () => {
     const v = exportedLiteral(
-      `module.exports = { a: require("x"), b: 2, c: foo.bar, ...rest, d: [x, 3], e: \`t\${y}\`, f: /re/g };`,
+      'module.exports = { a: require("x"), b: 2, c: foo.bar, ...rest, d: [x, 3], e: `t' +
+        "$" +
+        "{y}`, f: /re/g };",
     ) as Record<string, unknown>;
     expect(v).toEqual({ a: undefined, b: 2, c: undefined, d: [undefined, 3], e: undefined, f: "re" });
+  });
+
+  it("resolves a $-named const and decodes backslashes in strings", () => {
+    const v = exportedLiteral("const $cfg = { p: 'a\\\\b', q: 'x\\'y' };\nmodule.exports = $cfg;") as Record<
+      string,
+      unknown
+    >;
+    expect(v).toEqual({ p: "a\\b", q: "x'y" });
   });
 
   it("returns at once on closers it cannot use and on garbled input", () => {

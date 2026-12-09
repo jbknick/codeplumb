@@ -31,13 +31,17 @@ export function escapeGlob(dir: string): string {
   return dir.replace(/[\\[\]{}()*?!+@]/g, "\\$&");
 }
 
+/** Strips leading and trailing `-` in linear time (a `-+$` regex backtracks quadratically on long runs). */
+function trimDashes(s: string): string {
+  let a = 0;
+  let b = s.length;
+  while (a < b && s.charCodeAt(a) === 45) a++;
+  while (b > a && s.charCodeAt(b - 1) === 45) b--;
+  return s.slice(a, b);
+}
+
 export function groupSlug(dir: string): string {
-  const s = dir
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 62)
-    .replace(/-+$/, "");
+  const s = trimDashes(trimDashes(dir.toLowerCase().replace(/[^a-z0-9]+/g, "-")).slice(0, 62));
   return s || "group";
 }
 
