@@ -3,7 +3,7 @@
  * cycles, duplicates, suppressions, catch log) on a generated TypeScript monorepo of about 500k lines, with the real
  * database.
  *
- * Usage: pnpm tsx evals/bench/stop-hook-large.ts [--json] [--runs 20] [--baseline] [--keep]
+ * Usage: pnpm tsx evals/bench/stop-hook-large.ts [--json] [--runs 20] [--baseline]
  *
  * The repo is generated deterministically into a temp dir: 20 workspace packages of 250 files (5,000 files, 100 lines
  * each), real relative and package imports (a package imports the one below it), a few import cycles that exist from
