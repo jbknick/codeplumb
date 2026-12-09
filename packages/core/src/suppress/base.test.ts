@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { baseReader, resolveBaseRef, resolveExplicitBase } from "./base.js";
+import { baseReader, readBlobs, resolveBaseRef, resolveExplicitBase } from "./base.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -98,5 +98,34 @@ describe("resolveExplicitBase", () => {
     expect(resolveExplicitBase(d, "main")).toBe(first);
     expect(resolveExplicitBase(d, "nope")).toBeUndefined();
     expect(resolveExplicitBase(d, "--evil")).toBeUndefined();
+  });
+});
+
+describe("readBlobs and prefetch", () => {
+  it("reads many blobs in one call: text (with non-ASCII and blank lines), missing, and a tree left out", () => {
+    const d = repo();
+    g(d, "init", "-b", "main");
+    commit(d, "a.ts", "one \u00e9\n\n\ntwo\n");
+    commit(d, "dir/b.ts", "");
+    const got = readBlobs(d, ["HEAD:a.ts", "HEAD:nope.ts", "HEAD:dir/b.ts", "HEAD:dir", "HEAD:a.ts"]);
+    expect(got.get("HEAD:a.ts")).toBe("one \u00e9\n\n\ntwo\n");
+    expect(got.has("HEAD:nope.ts")).toBe(true);
+    expect(got.get("HEAD:nope.ts")).toBeUndefined();
+    expect(got.get("HEAD:dir/b.ts")).toBe("");
+    expect(got.has("HEAD:dir")).toBe(false);
+    expect(readBlobs(d, []).size).toBe(0);
+  });
+
+  it("a prefetched reader answers like an unfetched one", () => {
+    const d = repo();
+    g(d, "init", "-b", "main");
+    commit(d, "a.ts", "one\n");
+    g(d, "checkout", "-b", "feature");
+    commit(d, "a.ts", "two\n");
+    const plain = baseReader(d);
+    const fetched = baseReader(d);
+    fetched.prefetch(["a.ts", "gone.ts"]);
+    for (const f of ["a.ts", "gone.ts", "other.ts"]) expect(fetched.read(f)).toBe(plain.read(f));
+    expect(fetched.read("a.ts")).toBe("one\n");
   });
 });
