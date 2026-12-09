@@ -182,6 +182,45 @@ describe("codeplumb check", () => {
     expect(r.findings.map((f) => f.rule)).toEqual(["codeplumb/suppression"]);
   });
 
+  it("a deleted test file is one suppression result, for the diff and for --files", async () => {
+    put("src/gone.test.ts", "it('a', () => {});\n");
+    g("add", "-A");
+    g("commit", "-m", "add test");
+    g("checkout", "-b", "del");
+    fs.rmSync(path.join(repo, "src/gone.test.ts"));
+    for (const files of [undefined, ["src/gone.test.ts"]]) {
+      const r = await runCheck(repo, { base: "feature", ...(files ? { files } : {}) });
+      const hits = r.findings.filter((f) => f.path === "src/gone.test.ts");
+      expect(hits.map((f) => f.rule)).toEqual(["codeplumb/suppression"]);
+    }
+  });
+
+  it("a file named ..foo.ts is inside the repository; ../x is not", async () => {
+    put("..foo.ts", "export const z = 1;\n");
+    const r = await runCheck(repo, { base: "main", files: ["..foo.ts"] });
+    expect(r.files).toEqual(["..foo.ts"]);
+    await expect(runCheck(repo, { base: "main", files: ["../x.ts"] })).rejects.toBeInstanceOf(
+      CheckUsageError,
+    );
+  });
+
+  it("percent-encodes SARIF uris per segment and cleans the path in text output", () => {
+    const item = {
+      rule: "codeplumb/cycle",
+      check: "cycle",
+      path: "a b/c#d.ts",
+      line: 1,
+      message: "m",
+      key: "k",
+    };
+    const s = toSarif([item], "1") as {
+      runs: { results: { locations: { physicalLocation: { artifactLocation: { uri: string } } }[] }[] }[];
+    };
+    expect(s.runs[0]?.results[0]?.locations[0]?.physicalLocation.artifactLocation.uri).toBe("a%20b/c%23d.ts");
+    const t = formatText({ base: "x", files: ["a"], findings: [{ ...item, path: "a\u001b[31m.ts" }] });
+    expect(t).not.toContain("\u001b");
+  });
+
   it("an unknown base or format is a usage error (exit 2); findings never are", async () => {
     await expect(runCheck(repo, { base: "nope" })).rejects.toBeInstanceOf(CheckUsageError);
     expect((await cli(["--base", "nope"])).code).toBe(2);

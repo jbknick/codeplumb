@@ -39,6 +39,9 @@ export const SARIF_RULES: readonly { id: string; name: string; description: stri
   },
 ];
 
+/** Percent-encodes each path segment (keeping `/`), so a space or `#` in a path stays a valid URI reference. */
+const uriOf = (p: string): string => p.split("/").map(encodeURIComponent).join("/");
+
 const SCHEMA_URI = "https://json.schemastore.org/sarif-2.1.0.json";
 
 /** SARIF 2.1.0 for `items`: one run, `level: warning` results, locations repo-relative. Hand-written, no library. */
@@ -68,7 +71,7 @@ export function toSarif(items: readonly CheckItem[], version: string): object {
           locations: [
             {
               physicalLocation: {
-                artifactLocation: { uri: i.path },
+                artifactLocation: { uri: uriOf(i.path) },
                 region: { startLine: Math.max(1, i.line) },
               },
             },

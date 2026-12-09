@@ -12,6 +12,7 @@ const EXIT_CHECK_ERROR = 2;
 export function registerCheck(program: Command): void {
   program
     .command("check")
+    .exitOverride((e) => process.exit(e.exitCode === 0 ? 0 : EXIT_CHECK_ERROR))
     .description(
       "Run the turn-end checks (boundaries, new cycles, duplicates, suppressions, undeclared imports) over the diff from the base branch; text, JSON or SARIF 2.1.0 output. Always exits 0 for findings",
     )

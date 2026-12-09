@@ -78,7 +78,7 @@ function listChanged(root: string, base: string): string[] {
   };
   return [
     ...new Set([
-      ...names(["diff", "--name-only", "-z", "--diff-filter=ACMR", base]),
+      ...names(["diff", "--name-only", "-z", "--diff-filter=ACMRD", base]),
       ...names(["ls-files", "--others", "--exclude-standard", "-z"]),
     ]),
   ].sort();
@@ -87,9 +87,10 @@ function listChanged(root: string, base: string): string[] {
 /** Repo-relative form of a `--files` entry (relative to `cwd`); a CheckUsageError when it is outside the repo. */
 function relativeTo(root: string, cwd: string, p: string): string {
   const rel = path.relative(root, path.resolve(cwd, p));
-  if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel))
+  const parts = rel.split(path.sep);
+  if (rel === "" || parts[0] === ".." || path.isAbsolute(rel))
     throw new CheckUsageError(`${p} is not inside the repository`);
-  return rel.split(path.sep).join("/");
+  return parts.join("/");
 }
 
 /**
@@ -131,7 +132,11 @@ export async function runCheck(cwd: string, opts: CheckOptions = {}): Promise<Ch
     const found: Finding[] = [];
     const sources: string[] = [];
     for (const rel of files) {
-      if (!fs.existsSync(path.join(root, rel))) continue;
+      if (!fs.existsSync(path.join(root, rel))) {
+        // Deleted: only the suppression check applies (a removed test file counts, spec section 14).
+        found.push(...supp(rel));
+        continue;
+      }
       if (!isIndexable(rel, config)) {
         found.push(...supp(rel));
         continue;
@@ -166,7 +171,9 @@ export async function runCheck(cwd: string, opts: CheckOptions = {}): Promise<Ch
 
 export function formatText(r: CheckReport): string {
   if (r.findings.length === 0) return `CodePlumb check: no findings in ${r.files.length} file(s).\n`;
-  const lines = r.findings.map((f) => `${f.path}:${f.line}: [${f.check}] ${f.message}`);
+  const lines = r.findings.map(
+    (f) => `${cleanUntrustedText(f.path, MAX_MESSAGE)}:${f.line}: [${f.check}] ${f.message}`,
+  );
   return `CodePlumb check: ${r.findings.length} finding(s) in ${r.files.length} file(s).\n${lines.join("\n")}\n`;
 }
 
