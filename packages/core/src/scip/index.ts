@@ -1,4 +1,15 @@
 export {
+  KONDO_BINARY,
+  type KondoAnalysis,
+  type KondoFile,
+  type KondoOutcome,
+  kondoSourcePaths,
+  mapKondo,
+  readKondoCache,
+  runKondo,
+  writeKondoCache,
+} from "./kondo.js";
+export {
   emptyStats,
   mapScip,
   mapScipFiles,

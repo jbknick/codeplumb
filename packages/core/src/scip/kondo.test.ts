@@ -1,0 +1,361 @@
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dumpGraph, indexRepo } from "../indexer.js";
+import { resolvePaths } from "../paths/index.js";
+import { openStore } from "../store/index.js";
+import type { EdgeRecord } from "../types.js";
+import {
+  KONDO_MAX_ENTRIES,
+  kondoSourcePaths,
+  manifestPaths,
+  normalizeAnalysis,
+  parseKondoOutput,
+  readKondoCache,
+  runKondo,
+  writeKondoCache,
+} from "./kondo.js";
+
+interface MaterializedFixture {
+  dir: string;
+  cleanup(): Promise<void>;
+}
+const helperPath = "../../test/helpers/fixture.js";
+const { materializeFixture } = (await import(/* @vite-ignore */ helperPath)) as {
+  materializeFixture: (name: string) => Promise<MaterializedFixture>;
+};
+
+/** The analysis of clj-kondo on `fixtures/clojure-basic`, recorded from `clj-kondo` 2026.10.26 (run from the fixture folder). */
+const recorded = join(dirname(fileURLToPath(import.meta.url)), "testdata", "clojure-basic.kondo.json");
+
+const temps: string[] = [];
+const fixtures: MaterializedFixture[] = [];
+beforeEach(() => {
+  // The suite sets CODEPLUMB_PRECISE=off; these tests run the Clojure path with a fake clj-kondo.
+  vi.stubEnv("CODEPLUMB_PRECISE", "");
+});
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true });
+  for (const f of fixtures.splice(0)) await f.cleanup();
+});
+const tmp = (prefix: string): string => {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  temps.push(d);
+  return d;
+};
+function fake(body: string): string {
+  const file = join(tmp("codeplumb-fake-kondo-"), "clj-kondo");
+  writeFileSync(file, `#!/bin/sh\n${body}\n`);
+  chmodSync(file, 0o755);
+  return file;
+}
+const printing = (file = recorded, exit = 0): string => fake(`cat "${file}"\nexit ${exit}`);
+
+describe("reading the analysis", () => {
+  it("reads the recorded analysis of the fixture", () => {
+    const a = parseKondoOutput(readFileSync(recorded, "utf8"));
+    expect(a?.varDefinitions.length).toBeGreaterThan(20);
+    expect(
+      a?.varUsages.some((u) => u.name === "circle" && u.to === "acme.core.shapes" && u.fromVar === "run"),
+    ).toBe(true);
+    expect(a?.nsUsages.some((n) => n.from === "acme.app.main" && n.to === "acme.core.shapes")).toBe(true);
+    expect(a?.nsDefinitions.map((d) => d.name)).toContain("acme.core.util");
+  });
+
+  it("returns null for text that is not a JSON object, and empty lists for the wrong shapes", () => {
+    for (const bad of [
+      "",
+      "{",
+      '{"analysis":',
+      "[]",
+      "null",
+      "42",
+      '"x"',
+      "\u0000\u0001�",
+      "{}}",
+      "[[[[[[[[",
+    ]) {
+      expect(parseKondoOutput(bad)).toBeNull();
+    }
+    for (const odd of [
+      {},
+      { analysis: 3 },
+      { analysis: [] },
+      { analysis: { "var-usages": "no" } },
+      null,
+      7,
+    ]) {
+      expect(normalizeAnalysis(odd)).toEqual({
+        varDefinitions: [],
+        varUsages: [],
+        nsDefinitions: [],
+        nsUsages: [],
+      });
+    }
+  });
+
+  it("skips entries with a missing, mistyped, negative, fractional or oversized field", () => {
+    const a = normalizeAnalysis({
+      analysis: {
+        "var-definitions": [
+          { ns: "a", name: "ok", filename: "a.clj", row: 1 },
+          { ns: "a", name: "no-row", filename: "a.clj" },
+          { ns: "a", name: "neg", filename: "a.clj", row: -1 },
+          { ns: "a", name: "frac", filename: "a.clj", row: 1.5 },
+          { ns: 1, name: "num-ns", filename: "a.clj", row: 1 },
+          { ns: "a", name: "x".repeat(5000), filename: "a.clj", row: 1 },
+          "string",
+          null,
+          [1, 2],
+        ],
+        "var-usages": [{ from: "a", to: "b", name: "f", filename: "a.clj", row: 3, "from-var": 5 }],
+      },
+    });
+    expect(a.varDefinitions.map((d) => d.name)).toEqual(["ok"]);
+    expect(a.varUsages).toEqual([{ from: "a", to: "b", name: "f", filename: "a.clj", row: 3 }]);
+  });
+
+  it("reads a large analysis in bounded time and caps the entries per list", () => {
+    const n = 300_000;
+    const usages = Array.from({ length: n }, (_, i) => ({
+      from: "a",
+      "from-var": `v${i % 100}`,
+      to: "b",
+      name: `f${i % 1000}`,
+      filename: "a.clj",
+      row: i,
+    }));
+    const text = JSON.stringify({ analysis: { "var-usages": usages } });
+    const t0 = performance.now();
+    const a = parseKondoOutput(text);
+    expect(a?.varUsages).toHaveLength(n);
+    expect(performance.now() - t0).toBeLessThan(10_000);
+    expect(KONDO_MAX_ENTRIES).toBeGreaterThanOrEqual(n);
+    const big = normalizeAnalysis({
+      analysis: { "namespace-usages": new Array(KONDO_MAX_ENTRIES + 10).fill(0) },
+    });
+    expect(big.nsUsages).toHaveLength(0);
+  });
+
+  it("does not take long on pathological text", () => {
+    const t0 = performance.now();
+    for (const s of [
+      "[".repeat(200_000),
+      `{"analysis":{"var-usages":[${"{".repeat(100_000)}`,
+      `"${"\\".repeat(200_001)}`,
+    ]) {
+      try {
+        parseKondoOutput(s);
+      } catch {
+        // a stack overflow of the JSON parser would be a bug; parseKondoOutput must not throw
+        throw new Error("parseKondoOutput threw");
+      }
+    }
+    expect(performance.now() - t0).toBeLessThan(5_000);
+  });
+});
+
+describe("source paths", () => {
+  it("reads :paths of deps.edn and :source-paths of project.clj, and ignores escaping paths", () => {
+    expect(manifestPaths("deps.edn", '{:paths ["src" "resources"] :deps {}}')).toEqual(["src", "resources"]);
+    expect(
+      manifestPaths("project.clj", '(defproject a/b "1" :source-paths ["s"] :test-paths ["t"])'),
+    ).toEqual(["s", "t"]);
+    expect(manifestPaths("deps.edn", "{:paths")).toEqual([]);
+    const root = tmp("codeplumb-kondo-paths-");
+    mkdirSync(join(root, "lib"), { recursive: true });
+    writeFileSync(join(root, "deps.edn"), '{:paths ["lib" "../outside" "/etc" "missing"]}');
+    expect(kondoSourcePaths(root, [])).toEqual(["lib"]);
+  });
+
+  it("falls back to src and test, per workspace folder", () => {
+    const root = tmp("codeplumb-kondo-paths-");
+    for (const d of ["src", "test", "app/src", "app/other"]) mkdirSync(join(root, d), { recursive: true });
+    expect(kondoSourcePaths(root, ["app", "../bad"])).toEqual(["app/src", "src", "test"]);
+    expect(kondoSourcePaths(tmp("codeplumb-kondo-empty-"), [])).toEqual([]);
+  });
+});
+
+describe("running clj-kondo", () => {
+  const base = { root: tmpdir(), paths: ["src"] };
+
+  it("is missing when the binary does not exist", async () => {
+    const r = await runKondo({ ...base, env: { CODEPLUMB_SCIP_CLOJURE: "/no/such/clj-kondo" } });
+    expect(r).toEqual({ kind: "missing" });
+  });
+
+  it("parses stdout, and accepts the exit code 2 or 3 clj-kondo uses for lint findings", async () => {
+    for (const exit of [0, 2, 3]) {
+      const r = await runKondo({ ...base, env: { CODEPLUMB_SCIP_CLOJURE: printing(recorded, exit) } });
+      expect(r.kind).toBe("ok");
+    }
+  });
+
+  it("passes the documented arguments, with no shell", async () => {
+    const out = join(tmp("codeplumb-kondo-args-"), "args");
+    const bin = fake(`printf '%s\\n' "$@" > "${out}"\necho '{"analysis":{}}'`);
+    await runKondo({ root: tmpdir(), paths: ["a b", "$(x)"], env: { CODEPLUMB_SCIP_CLOJURE: bin } });
+    const args = readFileSync(out, "utf8").split("\n");
+    expect(args.slice(0, 6)).toEqual(["--lint", "a b", "$(x)", "--parallel", "--cache", "false"]);
+    expect(args[6]).toBe("--config");
+    expect(args[7]).toContain(":format :json");
+    expect(args[7]).toContain(":analysis {:arglists true}");
+  });
+
+  it("fails on garbled output, a crash, a timeout and an output over the cap", async () => {
+    const run = (body: string, extra: object = {}) =>
+      runKondo({ ...base, env: { CODEPLUMB_SCIP_CLOJURE: fake(body) }, ...extra });
+    expect(await run("echo 'not json'")).toEqual({ kind: "failed", reason: "unreadable output" });
+    expect(await run("echo boom >&2\nexit 1")).toEqual({ kind: "failed", reason: "exit 1" });
+    expect(await run("echo 'java.lang.OutOfMemoryError' >&2\nexit 1")).toEqual({
+      kind: "failed",
+      reason: "out of memory",
+    });
+    const slow = await run("sleep 30", { timeoutMs: 200 });
+    expect(slow).toEqual({ kind: "failed", reason: "timeout after 200 ms" });
+    const loud = await run("yes '[[[[' | head -c 5000000", { maxOutputBytes: 100_000 });
+    expect(loud.kind).toBe("failed");
+    expect(loud.kind === "failed" && loud.reason).toContain("output over");
+  });
+
+  it("round-trips the cache and ignores a damaged one", () => {
+    const data = tmp("codeplumb-kondo-cache-");
+    const analysis = parseKondoOutput(readFileSync(recorded, "utf8"));
+    if (!analysis) throw new Error("recorded analysis unreadable");
+    writeKondoCache(data, "r", { hashes: { "a.clj": "h" }, analysis });
+    const back = readKondoCache(data, "r");
+    expect(back?.hashes).toEqual({ "a.clj": "h" });
+    expect(back?.analysis).toEqual(analysis);
+    expect(readKondoCache(data, "other")).toBeNull();
+    writeFileSync(join(data, "scip", "r", "clojure.kondo.json"), "{garbled");
+    expect(readKondoCache(data, "r")).toBeNull();
+  });
+});
+
+interface Out {
+  edges: EdgeRecord[];
+  warnings: string[];
+  runs: unknown;
+}
+
+async function indexFixture(env: string | undefined): Promise<Out & { dir: string; data: string }> {
+  const fx = await materializeFixture("clojure-basic");
+  fixtures.push(fx);
+  const data = tmp("codeplumb-kondo-data-");
+  if (env !== undefined) vi.stubEnv("CODEPLUMB_SCIP_CLOJURE", env);
+  const warnings: string[] = [];
+  vi.spyOn(process.stderr, "write").mockImplementation((s) => {
+    warnings.push(String(s));
+    return true;
+  });
+  const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
+  const summary = await indexRepo(paths, { layer: "main" });
+  const s = openStore(paths.dbPath);
+  try {
+    const g = dumpGraph(s);
+    return {
+      edges: g.edges as EdgeRecord[],
+      warnings,
+      runs: (summary as { precise?: unknown }).precise,
+      dir: fx.dir,
+      data,
+    };
+  } finally {
+    s.close();
+  }
+}
+
+const short = (id: string): string => id.replace(/^(sym|file|ws):[^:]+:/, "");
+const pair = (e: EdgeRecord): string => `${short(e.src)} -> ${short(e.dst)}`;
+
+describe("indexing fixtures/clojure-basic with a recorded analysis", () => {
+  it("writes precise calls, references and imports edges and keeps the rest", async () => {
+    const r = await indexFixture(printing());
+    const precise = r.edges.filter((e) => e.source === "scip");
+    const calls = precise.filter((e) => e.kind === "calls");
+    expect(calls.every((e) => e.confidence === "high")).toBe(true);
+    const callPairs = calls.map(pair);
+    expect(callPairs).toContain("app/src/acme/app/main.clj#run -> core/src/acme/core/shapes.clj#circle");
+    expect(callPairs).toContain("app/src/acme/app/main.clj#run -> core/src/acme/core/util.cljc#clamp");
+    expect(callPairs).toContain("app/src/acme/app/main.clj#-main -> app/src/acme/app/main.clj#run");
+    expect(callPairs).toContain("app/src/acme/app/main.clj#run -> core/src/acme/core/shapes.clj#Shape.area");
+    expect(callPairs).toContain("app/src/acme/app/main.clj#run -> app/src/acme/app/report.clj#print-report");
+    const imports = precise.filter((e) => e.kind === "imports").map(pair);
+    expect(imports).toContain("app/src/acme/app/main.clj -> core/src/acme/core/shapes.clj");
+    expect(imports).toContain("app/src/acme/app/main.clj -> app/src/acme/app/report.clj");
+    expect(imports).toContain("ui/src/acme/ui/view.cljs -> core/src/acme/core/util.cljc");
+    expect(imports.some((p) => p.includes("clojure.test"))).toBe(false);
+    // `contains` and workspace edges are not replaced.
+    expect(r.edges.some((e) => e.kind === "contains")).toBe(true);
+    expect(r.edges.some((e) => e.kind === "depends_on")).toBe(true);
+    expect(r.runs).toEqual([expect.objectContaining({ lang: "clojure", status: "ok" })]);
+    expect(r.warnings.join("")).toBe("");
+  });
+
+  it("reads the cached analysis on a run that starts no indexer, and skips a changed file", async () => {
+    const first = await indexFixture(printing());
+    const paths = resolvePaths(first.dir, { HOME: join(first.data, "home"), CLAUDE_PLUGIN_DATA: first.data });
+    // A targeted run never starts clj-kondo (the fake would be a missing binary here) and reads the cache.
+    vi.stubEnv("CODEPLUMB_SCIP_CLOJURE", "/no/such/clj-kondo");
+    await indexRepo(paths, { layer: "main", runIndexers: false });
+    const s = openStore(paths.dbPath);
+    try {
+      const calls = (dumpGraph(s).edges as EdgeRecord[]).filter(
+        (e) => e.source === "scip" && e.kind === "calls",
+      );
+      expect(calls.length).toBeGreaterThan(0);
+    } finally {
+      s.close();
+    }
+    // The file changes: its hash no longer matches the cache, so it keeps its inferred edges.
+    writeFileSync(
+      join(first.dir, "app/src/acme/app/main.clj"),
+      `${readFileSync(join(first.dir, "app/src/acme/app/main.clj"), "utf8")}\n;; edit\n`,
+    );
+    await indexRepo(paths, { layer: "main", runIndexers: false });
+    const s2 = openStore(paths.dbPath);
+    try {
+      const edges = dumpGraph(s2).edges as EdgeRecord[];
+      const fromMain = edges.filter(
+        (e) => e.kind === "calls" && short(e.src).startsWith("app/src/acme/app/main.clj#"),
+      );
+      expect(fromMain.length).toBeGreaterThan(0);
+      expect(fromMain.every((e) => e.source !== "scip")).toBe(true);
+    } finally {
+      s2.close();
+    }
+  });
+
+  it("keeps the resolver's edges with one line when clj-kondo is missing, and when it fails", async () => {
+    const inferred = await indexFixture("/no/such/clj-kondo");
+    expect(inferred.edges.some((e) => e.source === "scip")).toBe(false);
+    expect(inferred.edges.some((e) => e.kind === "calls")).toBe(true);
+    expect(inferred.warnings.join("")).toContain(
+      "codeplumb: clj-kondo not found; clojure keeps inferred edges",
+    );
+    expect(inferred.runs).toEqual([expect.objectContaining({ lang: "clojure", status: "missing" })]);
+    const failing = await indexFixture(fake("echo 'garbage'\nexit 0"));
+    expect(failing.edges.some((e) => e.source === "scip")).toBe(false);
+    expect(failing.edges.some((e) => e.kind === "calls")).toBe(true);
+    expect(failing.warnings.join("")).toContain(
+      "clj-kondo failed (unreadable output); clojure keeps inferred edges",
+    );
+  });
+});
+
+const realKondo = spawnSync("clj-kondo", ["--version"], { encoding: "utf8" }).status === 0;
+
+describe.skipIf(!realKondo)("with clj-kondo on PATH", () => {
+  it("produces precise edges on fixtures/clojure-basic", async () => {
+    const r = await indexFixture(undefined);
+    const calls = r.edges.filter((e) => e.source === "scip" && e.kind === "calls").map(pair);
+    expect(calls).toContain("app/src/acme/app/main.clj#run -> core/src/acme/core/shapes.clj#circle");
+    expect(r.edges.some((e) => e.source === "scip" && e.kind === "imports")).toBe(true);
+    expect(r.runs).toEqual([expect.objectContaining({ lang: "clojure", status: "ok" })]);
+  });
+});
