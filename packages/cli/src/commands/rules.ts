@@ -1,4 +1,13 @@
-import { loadRules, type RuleGroup, type Rules, resolvePaths, rulesPath, writeRules } from "@codeplumb/core";
+import {
+  type ImportReport,
+  importRules,
+  loadRules,
+  type RuleGroup,
+  type Rules,
+  resolvePaths,
+  rulesPath,
+  writeRules,
+} from "@codeplumb/core";
 import type { Command } from "commander";
 import { EXIT_OK, fail, writeStdout } from "./shared.js";
 
@@ -69,6 +78,23 @@ export function rejectRule(rules: Rules, id: string): void {
     .map((g) => (g.mayUse?.includes(id) ? { ...g, mayUse: g.mayUse.filter((m) => m !== id) } : g));
 }
 
+/** The lines `rules import` and `init` print: what was read, the diff, then the warnings. */
+export function importLines(report: ImportReport, dryRun = false): string[] {
+  if (report.files.length === 0 && report.warnings.length === 0) {
+    return ["No eslint-boundaries, dependency-cruiser or Nx config found."];
+  }
+  const out: string[] = [];
+  for (const f of report.files)
+    out.push(`${f.file} (${f.tool}): ${f.groups.length} group${f.groups.length === 1 ? "" : "s"}`);
+  out.push(...report.lines);
+  for (const w of report.warnings) out.push(`warning: ${w}`);
+  const n = report.added.length + report.updated.length;
+  if (dryRun) out.push(`Dry run: nothing written (${n} group${n === 1 ? "" : "s"} would change).`);
+  else if (report.written) out.push(`Imported ${n} group${n === 1 ? "" : "s"}. Review: codeplumb rules`);
+  else out.push("Nothing to change.");
+  return out;
+}
+
 export function registerRules(program: Command): void {
   const rules = program
     .command("rules")
@@ -125,6 +151,24 @@ export function registerRules(program: Command): void {
         rejectRule(current, id);
         writeRules(root, current);
         writeStdout(`Rejected ${id}.\n`);
+        process.exitCode = EXIT_OK;
+      } catch (err) {
+        process.exitCode = fail(err);
+      }
+    });
+
+  rules
+    .command("import")
+    .description(
+      "Import boundary rules from eslint-plugin-boundaries, dependency-cruiser or Nx (config is never run)",
+    )
+    .option("--from <tool>", "eslint-boundaries, dependency-cruiser, nx or auto", "auto")
+    .option("--dry-run", "print what would change and write nothing")
+    .action((opts: { from: string; dryRun?: boolean }) => {
+      try {
+        const root = resolvePaths(process.cwd()).root;
+        const report = importRules(root, { from: opts.from, dryRun: opts.dryRun === true });
+        writeStdout(`${importLines(report, opts.dryRun === true).join("\n")}\n`);
         process.exitCode = EXIT_OK;
       } catch (err) {
         process.exitCode = fail(err);

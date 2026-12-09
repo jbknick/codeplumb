@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "app",
+      "name": "app",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "src/app/*/**"
+        }
+      ],
+      "mayUse": ["features", "shared"],
+      "source": "imported:eslint-boundaries",
+      "approved": true
+    },
+    {
+      "id": "features",
+      "name": "features",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "src/features/*/**"
+        }
+      ],
+      "mayUse": ["shared"],
+      "source": "imported:eslint-boundaries",
+      "approved": true
+    },
+    {
+      "id": "legacy",
+      "name": "legacy",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "src/legacy/*.js"
+        }
+      ],
+      "mayUse": [],
+      "source": "imported:eslint-boundaries",
+      "approved": true
+    },
+    {
+      "id": "shared",
+      "name": "shared",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "src/shared/**"
+        },
+        {
+          "type": "glob",
+          "glob": "src/lib/**"
+        }
+      ],
+      "mayUse": [],
+      "source": "imported:eslint-boundaries",
+      "approved": true
+    }
+  ],
+  "checks": {
+    "cycles": "warn",
+    "duplicates": "warn",
+    "suppressions": "warn"
+  }
+}
