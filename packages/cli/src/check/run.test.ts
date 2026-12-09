@@ -280,6 +280,42 @@ describe("codeplumb check: only the crossings the diff adds", () => {
     expect(r.findings.find((f) => f.check === "boundary")?.message).toContain("other");
   });
 
+  it("drops the crossings the base had when the groups live only in overlay.db", async () => {
+    const { openStore, resolvePaths, ensureDataDir, saveGroup } = await import("@codeplumb/core");
+    fs.rmSync(path.join(repo, ".codeplumb/rules.json"));
+    const paths = resolvePaths(repo);
+    ensureDataDir(paths);
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    saveGroup(store, {
+      id: "orders",
+      name: "Orders",
+      selectors: [{ type: "glob", glob: "src/orders/**" }],
+      mayUse: [],
+    });
+    saveGroup(store, {
+      id: "catalog",
+      name: "Catalog",
+      selectors: [{ type: "glob", glob: "src/catalog/**" }],
+      mayUse: [],
+    });
+    store.close();
+    const err: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((s) => {
+      err.push(String(s));
+      return true;
+    });
+    put("src/catalog/list.ts", withCall("", 2000));
+    expect(crossings(await runCheck(repo, { base: "main" }))).toBe(0);
+    put(
+      "src/catalog/list.ts",
+      withCall("export function other(n: number): number {\n  return orderTotal(n) + 1;\n}\n", 2000),
+    );
+    const r = await runCheck(repo, { base: "main" });
+    expect(crossings(r)).toBe(1);
+    expect(r.findings.find((f) => f.check === "boundary")?.message).toContain("other");
+    expect(err.join("")).not.toContain("base index unavailable");
+  });
+
   it("falls back to every crossing, with one stderr line, when the base index fails", async () => {
     put("src/catalog/list.ts", withCall("", 2000));
     const err: string[] = [];

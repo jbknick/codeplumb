@@ -16,6 +16,7 @@ import {
   openStore,
   parseFile,
   pathOfFileId,
+  readOverlay,
   refreshWorking,
   resetStaleStore,
   resolveExplicitBase,
@@ -238,7 +239,9 @@ async function dropExistingCrossings(
       wanted.add(pathOfFileId(e.dst));
   for (const f of crossings) wanted.add(f.dstPath);
   try {
-    const keys = await (opts.baseKeys ?? baseCrossingKeys)(paths, baseRef, [...wanted].sort(), groups);
+    // Groups kept only in the user's overlay.db are not in the base's temporary store, so hand them over.
+    const baseGroups = { ...groups, local: groups.local ?? readOverlay(store).groups };
+    const keys = await (opts.baseKeys ?? baseCrossingKeys)(paths, baseRef, [...wanted].sort(), baseGroups);
     return found.filter((f) => f.kind !== "crossing" || !keys.has(crossingKey(f)));
   } catch (err) {
     const why = cleanUntrustedText(err instanceof Error ? err.message : String(err), 200);

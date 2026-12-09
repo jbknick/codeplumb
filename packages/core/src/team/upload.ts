@@ -111,14 +111,23 @@ const TEMP_PREFIX = "codeplumb-upload-head-";
 const STALE_MS = 60 * 60 * 1000;
 const GIT_TIMEOUT_MS = 120_000;
 
-function gitIn(cwd: string, args: string[], env?: NodeJS.ProcessEnv) {
+function gitIn(cwd: string, args: string[], env?: NodeJS.ProcessEnv, timeoutMs?: number) {
   return spawnSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
     cwd,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
-    timeout: GIT_TIMEOUT_MS,
+    ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
     ...(env === undefined ? {} : { env }),
   });
+}
+
+/** Why a `gitIn` call failed: its stderr, or that it timed out or could not start (never empty). */
+function gitFailure(r: ReturnType<typeof gitIn>, what: string, timeoutMs: number): string {
+  const err = r.stderr?.trim();
+  if (err) return err;
+  if (r.error !== undefined && (r.error as NodeJS.ErrnoException).code === "ETIMEDOUT")
+    return `git ${what} timed out after ${timeoutMs / 1000} s`;
+  return r.error?.message || `git ${what} failed`;
 }
 
 /** The realpath of `p`, or `p` when it is gone. */
@@ -805,7 +814,12 @@ export async function withDetachedCheckout<T>(
   ref: string,
   fn: (tmpPaths: CodePlumbPaths) => Promise<T>,
 ): Promise<T> {
-  const resolved = gitIn(paths.root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  const resolved = gitIn(
+    paths.root,
+    ["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`],
+    undefined,
+    GIT_TIMEOUT_MS,
+  );
   const sha = resolved.status === 0 ? resolved.stdout.trim() : "";
   if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new Error(`cannot resolve ${ref} to a commit`);
   sweepUploadLeftovers(paths.root);
@@ -837,12 +851,18 @@ export async function withDetachedCheckout<T>(
       "-c",
       `filter.${n}.required=false`,
     ]);
-    const add = gitIn(paths.root, [...filters, "worktree", "add", "--detach", "--quiet", dir, sha], {
-      ...process.env,
-      GIT_LFS_SKIP_SMUDGE: "1",
-    });
-    if (add.status !== 0) throw new Error(`cannot check out ${sha.slice(0, 12)}: ${add.stderr.trim()}`);
+    const add = gitIn(
+      paths.root,
+      [...filters, "worktree", "add", "--detach", "--quiet", dir, sha],
+      { ...process.env, GIT_LFS_SKIP_SMUDGE: "1" },
+      GIT_TIMEOUT_MS,
+    );
+    // A timed-out add may still have registered the worktree, so cleanup removes it either way.
     added = true;
+    if (add.status !== 0)
+      throw new Error(
+        `cannot check out ${sha.slice(0, 12)}: ${gitFailure(add, "worktree add", GIT_TIMEOUT_MS)}`,
+      );
     const root = fs.realpathSync(dir);
     const dataDir = path.join(tmp, "data");
     const tmpPaths: CodePlumbPaths = {
