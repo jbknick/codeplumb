@@ -58,6 +58,7 @@ async function runTool(
     cwd: string;
     env: NodeJS.ProcessEnv;
     log: Logger;
+    version: string | undefined;
     getEmbedder: ToolContext["getEmbedder"];
     teamPuller: TeamPuller;
     uploader: SessionUploader | undefined;
@@ -86,6 +87,7 @@ async function runTool(
         store,
         log: o.log,
         env: o.env,
+        ...(o.version === undefined ? {} : { version: o.version }),
         getEmbedder: o.getEmbedder,
       });
       return envelope(result, tool.maxResponseChars ?? MAX_RESPONSE_CHARS);
@@ -140,7 +142,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
       { description: tool.description, inputSchema: tool.inputSchema },
       (args: unknown) => {
         const run = queue.then(() =>
-          runTool(tool, args, { cwd, env, log, getEmbedder, teamPuller, uploader }),
+          runTool(tool, args, { cwd, env, log, version: opts.version, getEmbedder, teamPuller, uploader }),
         );
         queue = run.catch(() => undefined);
         return run;

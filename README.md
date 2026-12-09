@@ -306,7 +306,7 @@ Skip it with `--no-precise` (on `init` and `index`) or `"precise": { "mode": "of
 | `/codeplumb:overview <ws\|dir>`     | Write or show a cached overview of a workspace or folder               |
 | `/codeplumb:map [view]`             | Open the local explorer                                                |
 
-The MCP server gives your agent tools to check for similar functions, walk blast radius, trace a page to its database tables, and search by name or meaning.
+The MCP server gives your agent tools to check for similar functions, walk blast radius, trace a page to its database tables, search by name or meaning, and find where a bug came from (`codeplumb_origin` builds the list of likely causes for a fix; `codeplumb_origin_explain` checks a model's wording for it and stores it next to the index).
 
 ## Command line
 

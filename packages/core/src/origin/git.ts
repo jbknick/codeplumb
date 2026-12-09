@@ -13,7 +13,8 @@ export type OriginErrorCode =
   | "unsupported_object_format"
   | "git_output_too_large"
   | "git_too_old"
-  | "stale_index";
+  | "stale_index"
+  | "pr_not_found";
 
 /** A bug-origin error with a stable `code`, so a command can print one line that names the problem. */
 export class OriginError extends Error {
