@@ -286,7 +286,7 @@ CodePlumb does not install the indexers. Put the ones you want on your `PATH`:
 | Rust       | `rust-analyzer`   | `rustup component add rust-analyzer`                                 |
 | C#         | `scip-dotnet`     | `dotnet tool install -g scip-dotnet`                                 |
 
-Clojure has no SCIP indexer and keeps its own resolver. A missing or failing indexer prints one line on stderr and that language keeps inferred edges; `init` still succeeds. To use a binary outside `PATH`, set `CODEPLUMB_SCIP_<LANG>` (for example `CODEPLUMB_SCIP_TS`) to its absolute path.
+JavaScript files (`.js`, `.mjs`, `.cjs`) are indexed by `scip-typescript`. Clojure has no SCIP indexer and keeps its own resolver. A missing or failing indexer prints one line on stderr and that language keeps inferred edges; `init` still succeeds. To use a binary outside `PATH`, set `CODEPLUMB_SCIP_<LANG>` (for example `CODEPLUMB_SCIP_TS`) to its absolute path.
 
 The indexers run with your repo as their working directory and may write there: `scip-dotnet` restores packages (`obj/`), and `scip-java` runs your Maven or Gradle build. CodePlumb itself writes nothing into your tree and deletes nothing else; when the repo has no `tsconfig.json`, `scip-typescript` gets a generated one from CodePlumb's own data folder.
 

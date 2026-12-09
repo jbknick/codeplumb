@@ -45,6 +45,25 @@ const generated = (c: PlanContext, id: string) =>
   };
 
 describe("planTypescript", () => {
+  it("covers a JavaScript-only repo: the generated tsconfig sets allowJs and includes the repo", () => {
+    const root = tree({
+      "a.js": "import { b } from './b.mjs'; b();",
+      "b.mjs": "import c from './c.cjs'; export const b = () => c();",
+      "c.cjs": "module.exports = () => 1;",
+    });
+    const c = ctx(root, ["a.js", "b.mjs", "c.cjs"], []);
+    const shards = planTypescript(c);
+    expect(shards).toHaveLength(1);
+    expect(shards[0]?.args).toEqual(["index", join(c.tmpDir, "tsconfig.json"), "--output", c.out("main")]);
+    const cfg = JSON.parse(readFileSync(join(c.tmpDir, "tsconfig.json"), "utf8")) as {
+      compilerOptions: Record<string, unknown>;
+      include: string[];
+    };
+    expect(cfg.compilerOptions.allowJs).toBe(true);
+    expect(cfg.compilerOptions.checkJs).toBeUndefined();
+    expect(cfg.include).toEqual([`${root}/**/*`]);
+  });
+
   it("is one shard with today's arguments when the repo is small (pnpm-turbo layout)", () => {
     const root = tree({ "tsconfig.json": "{}", "apps/web/tsconfig.json": "{}" });
     const c = ctx(root, ["apps/web/a.ts", "b.ts"], ["apps/web"]);
