@@ -300,8 +300,8 @@ export function formatFinding(f: Finding): string {
   if (f.kind === "crossing") {
     const word = f.team === true ? "team group" : "group";
     const src = quoteName(f.srcGroup);
-    const ending = f.team === true && f.required === true ? "Required check in CI." : "Warn only.";
-    const tail = `in ${word} ${quoteName(f.dstGroup)}, which ${src} does not list. ${ending}`;
+    const ending = f.team === true && f.required === true ? " Required check in CI." : "";
+    const tail = `in ${word} ${quoteName(f.dstGroup)}, which ${src} does not list.${ending}`;
     return f.srcLine === 0 && f.dstLine === 0 && f.srcName === f.srcPath
       ? `CodePlumb: ${f.srcPath} in ${word} ${src} imports ${f.dstPath} ${tail}`
       : `CodePlumb: ${f.srcName} (${f.srcPath}:${f.srcLine}) in ${word} ${src} uses ${f.dstName} (${f.dstPath}:${f.dstLine}) ${tail}`;

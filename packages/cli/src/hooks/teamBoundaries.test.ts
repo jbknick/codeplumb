@@ -36,12 +36,12 @@ const TEAM = JSON.parse(readFileSync(join(fixtureDir, "groups.json"), "utf8")) a
 const [ORDERS, CATALOG] = TEAM as [Group, Group];
 
 const LOCAL_LINE =
-  "CodePlumb: totalDue (src/orders/invoice.ts:3) in group `Orders` uses formatPrice (src/catalog/price.ts:1) in group `Catalog`, which `Orders` does not list. Warn only.";
+  "CodePlumb: totalDue (src/orders/invoice.ts:3) in group `Orders` uses formatPrice (src/catalog/price.ts:1) in group `Catalog`, which `Orders` does not list.";
 const TEAM_LINE =
-  "CodePlumb: totalDue (src/orders/invoice.ts:3) in team group `Orders` uses formatPrice (src/catalog/price.ts:1) in team group `Catalog`, which `Orders` does not list. Warn only.";
-const TEAM_LINE_CHECK = TEAM_LINE.replace(/Warn only\.$/, "Required check in CI.");
+  "CodePlumb: totalDue (src/orders/invoice.ts:3) in team group `Orders` uses formatPrice (src/catalog/price.ts:1) in team group `Catalog`, which `Orders` does not list.";
+const TEAM_LINE_CHECK = `${TEAM_LINE} Required check in CI.`;
 const TEAM_IMPORT_LINE =
-  "CodePlumb: src/orders/invoice.ts in team group `Orders` imports src/catalog/price.ts in team group `Catalog`, which `Orders` does not list. Warn only.";
+  "CodePlumb: src/orders/invoice.ts in team group `Orders` imports src/catalog/price.ts in team group `Catalog`, which `Orders` does not list.";
 const HEADER = (n: number) =>
   `CodePlumb turn-end check found ${n} issue(s). Fix them or say why they are intended:\n`;
 /** The Stop output of a turn-end re-prompt (spec section 14): `n` issues, one per line unless told. */
@@ -120,7 +120,7 @@ describe("team boundaries in the end-of-turn note", () => {
   });
 
   describe("the ending of the line follows the repo's boundary mode in the cache", () => {
-    it("ends Warn only. when the cached mode is warn", async () => {
+    it("has no ending when the cached mode is warn", async () => {
       await setup({ team: TEAM, mode: "warn" });
       await edit("src/orders/invoice.ts", EDIT);
       expect(await stop()).toBe(STOP(TEAM_LINE));
@@ -136,22 +136,22 @@ describe("team boundaries in the end-of-turn note", () => {
     it("ends Required check in CI. on the import form too", async () => {
       await setup({ team: TEAM, mode: "check" });
       await edit("src/orders/invoice.ts", IMPORT_EDIT());
-      expect(await stop()).toBe(STOP(TEAM_IMPORT_LINE.replace(/Warn only\.$/, "Required check in CI.")));
+      expect(await stop()).toBe(STOP(`${TEAM_IMPORT_LINE} Required check in CI.`));
     });
 
-    it("ends Warn only. when the cache holds no mode at all", async () => {
+    it("has no ending when the cache holds no mode at all", async () => {
       await setup({ team: TEAM });
       await edit("src/orders/invoice.ts", EDIT);
       expect(await stop()).toBe(STOP(TEAM_LINE));
     });
 
-    it("ends Warn only. with no cache, where the local groups give the line", async () => {
+    it("has no ending with no cache, where the local groups give the line", async () => {
       await setup({ local: TEAM });
       await edit("src/orders/invoice.ts", EDIT);
       expect(await stop()).toBe(STOP(LOCAL_LINE));
     });
 
-    it("keeps a local group's line at Warn only. next to a team line that is a required check", async () => {
+    it("keeps a local group's line with no ending next to a team line that is a required check", async () => {
       await setup({
         local: TEAM,
         team: TEAM.map((g) => ({ ...g, id: `team-${g.id}`, mayUse: g.mayUse === null ? null : [] })),

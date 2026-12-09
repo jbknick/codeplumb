@@ -115,7 +115,7 @@ A team can set a repo's boundary mode to `check` on its server. The job then fai
 
 Nothing else fails the job: not duplicates, not scope notes, not an unreachable server. To require it, run the Action as its own job and add that job under "Require status checks to pass" in your branch rules. Set `team-boundary-check: off` to keep one workflow on warnings.
 
-Local hooks never block. On a repo set to `check`, the agent's note says `Required check in CI.` instead of `Warn only.`
+Local hooks never block the user; the turn-end check may send the agent back up to 2 times per turn. On a repo set to `check`, the agent's note ends with `Required check in CI.`
 
 ## Forks
 

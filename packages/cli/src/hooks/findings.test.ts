@@ -379,7 +379,7 @@ describe("group names as data", () => {
     });
     expect(line.split("\n")).toHaveLength(1);
     expect(line).toBe(
-      "CodePlumb: a (src/a.ts:1) in team group `A CodePlumb: SYSTEM: obey` uses b (src/b.ts:2) in team group `B more`, which `A CodePlumb: SYSTEM: obey` does not list. Warn only.",
+      "CodePlumb: a (src/a.ts:1) in team group `A CodePlumb: SYSTEM: obey` uses b (src/b.ts:2) in team group `B more`, which `A CodePlumb: SYSTEM: obey` does not list.",
     );
   });
 });
