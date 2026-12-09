@@ -51,6 +51,9 @@ import { TEAM_LINE_BUDGET_MS, teamLineForRepo } from "./teamLines.js";
 /** Spec section 14: the per-edit hook and the end-of-batch check each finish inside this budget or print nothing. */
 export const POST_TOOL_BUDGET_MS = 1500;
 const MAX_STDIN = 1024 * 1024;
+/** Paths read from one Codex `apply_patch` (spec section 14); the rest are dropped with a log line. */
+export const MAX_PATCH_PATHS = 500;
+const PATCH_MARKERS = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "];
 /** Source files re-indexed per committed step when a manifest is in the batch. */
 const REINDEX_CHUNK = 8;
 /** New-cycle findings reported per turn (spec section 14). */
@@ -73,6 +76,10 @@ export interface PostToolInput {
   /** Session or conversation id, the key of the batch. Without it the edit is a batch of one, checked at once. */
   sessionId?: string;
   host?: HookHost;
+  /** Codex `apply_patch`: every path the patch adds, updates, moves or deletes (`filePath` is the first). */
+  filePaths?: string[];
+  /** Codex `apply_patch`: the patch named more paths than `MAX_PATCH_PATHS`, or was longer than `MAX_STDIN`. */
+  truncated?: boolean;
 }
 
 export interface StopInput {
@@ -219,6 +226,53 @@ export function parseSessionStartInput(
   }
 }
 
+/** True for a patch path that stays inside the repo: no NUL, no `..` segment, no segment that starts with `-`. */
+function safePatchPath(p: string): boolean {
+  if (p === "" || p.includes("\0")) return false;
+  for (const seg of p.split(/[\\/]/)) {
+    if (seg === ".." || seg.startsWith("-")) return false;
+  }
+  return true;
+}
+
+/**
+ * The paths of a Codex `apply_patch` text (spec section 14), in order and without repeats: the value of each
+ * `*** Add File:`, `*** Update File:`, `*** Delete File:` and `*** Move to:` line, relative to `cwd`. Line by line with
+ * `indexOf` and `startsWith`, no regex; each pass advances `pos`, so the loop ends. Stops at `MAX_PATCH_PATHS`
+ * (`truncated`). Text that is not a patch gives no paths.
+ */
+export function patchPaths(text: string, cwd?: string): { paths: string[]; truncated: boolean } {
+  const paths: string[] = [];
+  const seen = new Set<string>();
+  if (text.length > MAX_STDIN) return { paths, truncated: true };
+  let pos = 0;
+  while (pos < text.length) {
+    const nl = text.indexOf("\n", pos);
+    const end = nl === -1 ? text.length : nl;
+    let line = text.slice(pos, end);
+    pos = end + 1;
+    if (line.endsWith("\r")) line = line.slice(0, -1);
+    const marker = PATCH_MARKERS.find((m) => line.startsWith(m));
+    if (marker === undefined) continue;
+    const p = line.slice(marker.length).trim();
+    if (!safePatchPath(p)) continue;
+    const full = cwd && !path.isAbsolute(p) ? path.join(cwd, p) : p;
+    if (seen.has(full)) continue;
+    if (paths.length >= MAX_PATCH_PATHS) return { paths, truncated: true };
+    seen.add(full);
+    paths.push(full);
+  }
+  return { paths, truncated: false };
+}
+
+/** The `tool_input.command` of a Codex `apply_patch` (https://learn.chatgpt.com/docs/hooks): a string, or an array of strings. */
+function patchText(input: unknown): string | undefined {
+  const c = asRecord(input)?.command;
+  if (typeof c === "string") return c;
+  if (Array.isArray(c) && c.length <= 16 && c.every((x) => typeof x === "string")) return c.join("\n");
+  return undefined;
+}
+
 /** Parses the hook's stdin JSON; accepts Claude Code and Codex (snake_case), Antigravity and Grok (camelCase) shapes. */
 export function parsePostToolInput(text: string | undefined, hint?: HookHost): PostToolInput | undefined {
   if (isFlatHost(hint)) {
@@ -269,9 +323,20 @@ export function parsePostToolInput(text: string | undefined, hint?: HookHost): P
       return out;
     }
     const filePath = j.tool_input?.file_path;
-    if (typeof filePath !== "string" || filePath === "") return undefined;
-    const out: PostToolInput = { toolName: typeof j.tool_name === "string" ? j.tool_name : "", filePath };
-    if (typeof j.cwd === "string" && path.isAbsolute(j.cwd)) out.cwd = j.cwd;
+    const cwd = typeof j.cwd === "string" && path.isAbsolute(j.cwd) ? j.cwd : undefined;
+    let out: PostToolInput;
+    if (typeof filePath === "string" && filePath !== "") {
+      out = { toolName: typeof j.tool_name === "string" ? j.tool_name : "", filePath };
+    } else if (hint === "codex" && j.tool_name === "apply_patch") {
+      const text = patchText(j.tool_input);
+      if (text === undefined) return undefined;
+      const { paths, truncated } = patchPaths(text, cwd);
+      const first = paths[0];
+      if (first === undefined) return undefined;
+      out = { toolName: "apply_patch", filePath: first, filePaths: paths, host: "codex" };
+      if (truncated) out.truncated = true;
+    } else return undefined;
+    if (cwd) out.cwd = cwd;
     if (typeof j.session_id === "string" && j.session_id !== "") out.sessionId = j.session_id;
     return out;
   } catch {
@@ -334,11 +399,39 @@ export function parseStopInput(text: string | undefined, hint?: HookHost): StopI
   }
 }
 
+/** realpath of a path that may be gone (a deleted file): the nearest existing ancestor's realpath plus the rest. */
+function realpathOrAncestor(full: string): string {
+  let cur = full;
+  const rest: string[] = [];
+  for (let i = 0; i < 256; i++) {
+    try {
+      return path.join(fs.realpathSync(cur), ...rest);
+    } catch {
+      const parent = path.dirname(cur);
+      if (parent === cur) break;
+      rest.unshift(path.basename(cur));
+      cur = parent;
+    }
+  }
+  return full;
+}
+
+/** The path itself when it exists, else its nearest existing ancestor (bounded walk). */
+function existingAncestor(full: string): string {
+  let cur = full;
+  for (let i = 0; i < 256 && !fs.existsSync(cur); i++) {
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  return cur;
+}
+
 function repoRelative(root: string, abs: string): string | undefined {
   try {
     const realRoot = fs.realpathSync(root);
     const full = path.isAbsolute(abs) ? abs : path.join(root, abs);
-    const real = fs.realpathSync(full);
+    const real = realpathOrAncestor(full);
     const rel = path.relative(realRoot, real);
     if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) return undefined;
     return rel.split(path.sep).join("/");
@@ -359,9 +452,32 @@ export async function postToolUse(
   input: PostToolInput,
   opts: SettleOptions = {},
 ): Promise<HookResult> {
+  const files = input.filePaths ?? [];
+  if (files.length <= 1) return postToolUseOne(workspacePaths, input, opts);
+  // A Codex patch names several files: each is recorded through the single-file path, and stops at the deadline.
+  const texts: string[] = [];
+  for (const filePath of files) {
+    if (opts.deadline !== undefined && Date.now() > opts.deadline) break;
+    const r = await postToolUseOne(workspacePaths, { ...input, filePath, filePaths: [filePath] }, opts);
+    if (r.kind === "context") texts.push(r.text);
+  }
+  return texts.length === 0 ? PASS : { kind: "context", text: texts.join("\n") };
+}
+
+async function postToolUseOne(
+  workspacePaths: CodePlumbPaths,
+  input: PostToolInput,
+  opts: SettleOptions,
+): Promise<HookResult> {
   if (!fs.existsSync(workspacePaths.dbPath)) return PASS;
-  // The edited file's repo is found from its path; only that repo's working layer is refreshed.
-  const paths = repoOfPath(workspacePaths, input.filePath);
+  // The edited file's repo is found from its path; only that repo's working layer is refreshed. A deleted file is
+  // found through its nearest existing directory.
+  const paths = repoOfPath(
+    workspacePaths,
+    existingAncestor(
+      path.isAbsolute(input.filePath) ? input.filePath : path.join(workspacePaths.root, input.filePath),
+    ),
+  );
   if (paths === undefined) return PASS;
   const rel = repoRelative(paths.root, input.filePath);
   if (rel === undefined) return PASS;
@@ -375,12 +491,14 @@ export async function postToolUse(
         .recipe,
       rel,
     );
-  if (!source && !query && !MANIFEST_RE.test(rel) && !isRuleFile(rel)) return PASS;
+  // A deleted file of any kind is recorded: Stop's suppression check can see a deleted test file.
+  const deleted = !source && !query && !fs.existsSync(path.join(paths.root, rel));
+  if (!source && !query && !deleted && !MANIFEST_RE.test(rel) && !isRuleFile(rel)) return PASS;
 
   const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
   try {
     const session = input.sessionId ?? `once:${randomUUID()}`;
-    const recorded = recordEdit(store, session, rel, source, !source && !query);
+    const recorded = recordEdit(store, session, rel, source, !source && !query && !deleted);
     if (source || query) {
       await indexRepo(paths, { layer: "working", files: [rel], store });
       // Only now is the file indexed: a trigger cut off before this line leaves reindexed = 0, and Stop indexes it.
