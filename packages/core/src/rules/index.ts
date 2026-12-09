@@ -1,3 +1,4 @@
 export * from "./forPath.js";
+export * from "./infer.js";
 export * from "./load.js";
 export * from "./schema.js";

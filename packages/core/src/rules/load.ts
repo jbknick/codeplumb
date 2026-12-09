@@ -69,6 +69,9 @@ export function writeRules(root: string, rules: Rules): void {
     source: g.source,
     ...(g.confidence !== undefined ? { confidence: g.confidence } : {}),
     approved: g.approved,
+    ...(g.violations !== undefined
+      ? { violations: g.violations.map((v) => ({ to: v.to, edges: v.edges })) }
+      : {}),
   });
   const out = {
     version: r.version,

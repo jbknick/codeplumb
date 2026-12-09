@@ -1,0 +1,52 @@
+[
+  {
+    "id": "apps-api",
+    "mayUse": [
+      "packages-db"
+    ],
+    "confidence": 1,
+    "source": "inferred",
+    "approved": false
+  },
+  {
+    "id": "apps-web",
+    "mayUse": [
+      "packages-db",
+      "packages-ui",
+      "packages-utils"
+    ],
+    "confidence": 1,
+    "source": "inferred",
+    "approved": false
+  },
+  {
+    "id": "packages-db",
+    "mayUse": [],
+    "public": [
+      "packages/db/src/index.ts"
+    ],
+    "confidence": 1,
+    "source": "inferred",
+    "approved": false
+  },
+  {
+    "id": "packages-ui",
+    "mayUse": [],
+    "public": [
+      "packages/ui/src/button.tsx"
+    ],
+    "confidence": 1,
+    "source": "inferred",
+    "approved": false
+  },
+  {
+    "id": "packages-utils",
+    "mayUse": [],
+    "public": [
+      "packages/utils/src/index.ts"
+    ],
+    "confidence": 1,
+    "source": "inferred",
+    "approved": false
+  }
+]

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { GroupSchema } from "../overlay/types.js";
+import { GroupIdSchema, GroupSchema } from "../overlay/types.js";
 
 /** `.codeplumb/rules.json` v1 (spec section 14, "Rules file"): the committed, reviewable architecture rules. */
 export const RULES_FILE = ".codeplumb/rules.json";
@@ -11,6 +11,9 @@ export const RuleSourceSchema = z.union([
   z.string().regex(/^imported:[a-z0-9][a-z0-9._-]{0,49}$/),
 ]);
 
+/** Import edges into a group that looks like a violation, left out of `mayUse` by inference. */
+export const RuleViolationSchema = z.object({ to: GroupIdSchema, edges: z.number().int().min(1) }).strict();
+
 export const RuleGroupSchema = GroupSchema.extend({
   /** Globs of the group's public entry files. */
   public: z.array(z.string().min(1).max(300)).max(50).optional(),
@@ -18,6 +21,8 @@ export const RuleGroupSchema = GroupSchema.extend({
   confidence: z.number().min(0).max(1).optional(),
   /** Default: true for `manual`, false otherwise. */
   approved: z.boolean().optional(),
+  /** Inferred groups only: imports into groups left out of `mayUse` as probable violations. */
+  violations: z.array(RuleViolationSchema).max(50).optional(),
 })
   .strict()
   .transform((g) => ({ ...g, approved: g.approved ?? g.source === "manual" }));

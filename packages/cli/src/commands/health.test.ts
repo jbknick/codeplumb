@@ -114,7 +114,8 @@ describe("codeplumb health", () => {
     expect(a.code).toBe(0);
     expect(a.out).toBe(expected("pnpm-turbo.health.json"));
     expect(b.out).toBe(a.out);
-    expect(fx.git(["status", "--porcelain", "--ignored"])).toBe("");
+    // init writes the reviewable .codeplumb/rules.json on purpose
+    expect(fx.git(["status", "--porcelain", "--ignored"]).replace("?? .codeplumb/rules.json\n", "")).toBe("");
   });
 
   it("prints the header, one repo row, then workspace and group rows", async () => {

@@ -329,9 +329,10 @@ Run `npx -y codeplumb <command>`, or `npm install -g codeplumb` once and then `c
 | `embed`                                     | Compute local embeddings for finding rewritten copies                                                              |
 | `search <q>`                                | Search by name or meaning                                                                                          |
 | `node <target>`                             | Show a function or file and its neighbors                                                                          |
-| `init [--no-precise]`                       | Index the repo (runs the SCIP indexers it finds)                                                                   |
+| `init [--no-precise]`                       | Index the repo (SCIP indexers) and infer boundary rules                                                            |
 | `index [--no-precise]`, `heal`              | Re-index, or catch up to `HEAD`                                                                                    |
 | `map`                                       | Start the local explorer                                                                                           |
+| `rules`, `rules approve`                    | List, approve or reject the boundary rules `init` infers                                                           |
 | `recipe check`                              | Validate `.codeplumb/recipe.json`                                                                                  |
 | `recipe adopt`                              | Approve recipe rules after the gate (writes `recipe.lock.json`)                                                    |
 | `recipe promote`                            | Write approved rules into `recipe.json` and `recipe.lock.json`                                                     |

@@ -113,7 +113,8 @@ describe("codeplumb duplicates", () => {
     expect(a.out).toBe(snapshot("duplicates-pnpm-turbo.json"));
     expect(b.out).toBe(a.out);
     expect(c.out).toBe(a.out);
-    expect(fx.git(["status", "--porcelain", "--ignored"])).toBe("");
+    // init writes the reviewable .codeplumb/rules.json on purpose
+    expect(fx.git(["status", "--porcelain", "--ignored"]).replace("?? .codeplumb/rules.json\n", "")).toBe("");
   });
 
   it("prints the totals strip, then one block per group in rank order", async () => {
