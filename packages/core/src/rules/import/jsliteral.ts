@@ -45,7 +45,7 @@ class Reader {
     }
   }
 
-  /** Skips one expression: to the next `,` or closer at depth 0, honouring strings, comments and brackets. */
+  /** Skips one expression: to the next `,` or closer at depth 0, honoring strings, comments and brackets. */
   skipExpr(): void {
     let depth = 0;
     while (this.pos < this.text.length) {

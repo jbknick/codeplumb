@@ -1,7 +1,7 @@
 import { isFileId, pathOfFileId } from "../ids.js";
 import type { Store } from "../store/index.js";
 
-/** Outgoing file-level `imports` neighbours of each given file id. A file with none may be absent from the map. */
+/** Outgoing file-level `imports` neighbors of each given file id. A file with none may be absent from the map. */
 export type ImportAdjacency = (ids: readonly string[]) => Map<string, string[]>;
 
 export interface CycleOptions {
@@ -20,8 +20,8 @@ export interface NewCycle {
 
 const DEFAULTS = { maxDepth: 50, maxFiles: 5000, maxCycles: 3 };
 
-/** Loads the forward neighbourhood of `seeds` (BFS, depth and size capped) as an adjacency map. */
-function neighbourhood(
+/** Loads the forward neighborhood of `seeds` (BFS, depth and size capped) as an adjacency map. */
+function neighborhood(
   adj: ImportAdjacency,
   seeds: readonly string[],
   maxDepth: number,
@@ -127,7 +127,7 @@ function shortestCycle(graph: Map<string, string[]>, members: Set<string>, start
 /**
  * New file-level import cycles (spec section 14): a strongly connected component of size 2 or more of the working
  * view's `imports` graph that holds a batch file and whose files are not all inside one component of the main graph.
- * Only the forward neighbourhood of the batch files is loaded. One cycle per component (the shortest through a batch
+ * Only the forward neighborhood of the batch files is loaded. One cycle per component (the shortest through a batch
  * file), ordered by the batch order, at most `maxCycles`.
  */
 export function newCycles(
@@ -137,7 +137,7 @@ export function newCycles(
   opts: CycleOptions = {},
 ): NewCycle[] {
   const o = { ...DEFAULTS, ...opts };
-  const graph = neighbourhood(working, batch, o.maxDepth, o.maxFiles);
+  const graph = neighborhood(working, batch, o.maxDepth, o.maxFiles);
   const comps = new Map<string, string[]>();
   for (const c of components(graph)) {
     if (c.length < 2) continue;
@@ -158,7 +158,7 @@ export function newCycles(
 
 /** True when every file of `files` lies in the same strongly connected component of the main graph. */
 function inMainComponent(main: ImportAdjacency, files: string[], o: typeof DEFAULTS): boolean {
-  const graph = neighbourhood(main, files, o.maxDepth, o.maxFiles);
+  const graph = neighborhood(main, files, o.maxDepth, o.maxFiles);
   const first = files[0] as string;
   const comp = components(graph).find((c) => c.includes(first));
   if (comp === undefined || comp.length < 2) return false;

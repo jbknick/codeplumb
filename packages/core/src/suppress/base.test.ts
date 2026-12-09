@@ -73,7 +73,7 @@ describe("resolveBaseRef", () => {
     expect(resolveBaseRef(d)).toBe(first);
   });
 
-  it("honours check.base, and ignores a ref that is missing or looks like an option", () => {
+  it("honors check.base, and ignores a ref that is missing or looks like an option", () => {
     const d = repo();
     g(d, "init", "-b", "main");
     const first = commit(d, "a.ts", "one\n");

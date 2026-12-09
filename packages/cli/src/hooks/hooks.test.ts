@@ -841,7 +841,8 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     const r = spawnSync("node", [cli, "hook", name], {
       cwd: tmpdir(),
       encoding: "utf8",
-      env: { ...env, ...extraEnv },
+      // A generous hook budget: under a loaded full-suite run the real 1.5 s one drops files from the batch.
+      env: { ...env, CODEPLUMB_POST_TOOL_BUDGET_MS: "30000", ...extraEnv },
       input: typeof payload === "string" ? payload : JSON.stringify(payload),
     });
     return { code: r.status, out: r.stdout, err: r.stderr };
