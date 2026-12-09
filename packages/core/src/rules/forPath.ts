@@ -2,7 +2,7 @@ import { matchAny } from "../overlay/select.js";
 import type { Group } from "../overlay/types.js";
 import { cleanUntrustedText } from "../text/untrusted.js";
 import { ruleGroupCounts } from "./load.js";
-import type { RuleChecks, Rules } from "./schema.js";
+import { RULES_FILE, type RuleChecks, type Rules } from "./schema.js";
 
 export type RulesForOrigin = "rules" | "overlay" | "team";
 
@@ -39,6 +39,19 @@ export interface RulesForInput {
 }
 
 const NAME_MAX = 60;
+/**
+ * A loadRules error quotes the repo's rules file (zod key names, JSON.parse snippets), so it is untrusted. Only the
+ * file name and a fixed kind survive; nothing the file said is passed on.
+ */
+function safeRulesError(e: string): string {
+  const i = e.indexOf(": ");
+  const file = cleanUntrustedText(i < 0 ? RULES_FILE : e.slice(0, i), NAME_MAX);
+  const kind = e.slice(i + 2).startsWith("cannot read or parse")
+    ? "cannot be read or parsed"
+    : "does not match the schema";
+  return `${file}: ${kind} (details withheld)`;
+}
+
 const name = (s: string): string => cleanUntrustedText(s, NAME_MAX);
 
 interface Entry {
@@ -134,6 +147,6 @@ export function rulesForPath(path: string, input: RulesForInput): RulesForResult
     may_not_use,
     public_interfaces_here: [...new Set(mine.flatMap((e) => e.public))],
     checks: input.rules.checks,
-    rules_errors: input.rulesErrors ?? [],
+    rules_errors: (input.rulesErrors ?? []).map(safeRulesError),
   };
 }
