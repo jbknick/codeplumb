@@ -14,6 +14,7 @@ import { recipeClaimTool } from "./recipeClaim.js";
 import { recipeReviewTool } from "./recipeReview.js";
 import { recipeStatusTool } from "./recipeStatus.js";
 import { recipeSubmitTool } from "./recipeSubmit.js";
+import { rulesForTool } from "./rulesFor.js";
 import { searchTool } from "./search.js";
 import { submitTool } from "./submit.js";
 import { traceTool } from "./trace.js";
@@ -42,4 +43,5 @@ export const TOOLS: Tool[] = [
   conventionsTool,
   originTool,
   originExplainTool,
+  rulesForTool,
 ];

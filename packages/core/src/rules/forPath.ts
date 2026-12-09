@@ -1,0 +1,152 @@
+import { matchAny } from "../overlay/select.js";
+import type { Group } from "../overlay/types.js";
+import { cleanUntrustedText } from "../text/untrusted.js";
+import { ruleGroupCounts } from "./load.js";
+import { RULES_FILE, type RuleChecks, type Rules } from "./schema.js";
+
+export type RulesForOrigin = "rules" | "overlay" | "team";
+
+export interface RulesForGroup {
+  id: string;
+  untrusted_name: string;
+  source: string;
+  confidence: number | null;
+  approved: boolean;
+  origin: RulesForOrigin;
+}
+
+export interface RulesForResult {
+  path: string;
+  groups: RulesForGroup[];
+  may_use: { id: string; untrusted_name: string; public: string[] }[];
+  may_not_use: string[];
+  public_interfaces_here: string[];
+  checks: RuleChecks;
+  rules_errors: string[];
+}
+
+export interface RulesForInput {
+  /** The committed rules (`loadRules(root)`), and the errors it returned. */
+  rules: Rules;
+  rulesErrors?: string[];
+  /** The person's overlay groups. */
+  overlay?: Group[];
+  /** The team's groups. */
+  team?: Group[];
+  /** Workspace id and file node id of the path, for `workspace` and `ids` selectors. */
+  workspace?: string;
+  fileId?: string;
+}
+
+const NAME_MAX = 60;
+/**
+ * A loadRules error quotes the repo's rules file (zod key names, JSON.parse snippets), so it is untrusted. Only the
+ * file name and a fixed kind survive; nothing the file said is passed on.
+ */
+function safeRulesError(e: string): string {
+  const i = e.indexOf(": ");
+  const file = cleanUntrustedText(i < 0 ? RULES_FILE : e.slice(0, i), NAME_MAX);
+  const kind = e.slice(i + 2).startsWith("cannot read or parse")
+    ? "cannot be read or parsed"
+    : "does not match the schema";
+  return `${file}: ${kind} (details withheld)`;
+}
+
+const name = (s: string): string => cleanUntrustedText(s, NAME_MAX);
+
+interface Entry {
+  group: Group;
+  origin: RulesForOrigin;
+  source: string;
+  confidence: number | null;
+  approved: boolean;
+  public: string[];
+  /** Can drive the boundary check. */
+  counts: boolean;
+}
+
+/**
+ * The rules, boundaries and public interfaces that apply to one repo-relative path. Pure: selector matching on that
+ * path only (the same `matchAny` the boundary check uses), no store scan. On an id clash the team group wins over
+ * the overlay group, and that over the rules group (the order the hooks use).
+ */
+export function rulesForPath(path: string, input: RulesForInput): RulesForResult {
+  const entries = new Map<string, Entry>();
+  for (const g of input.team ?? [])
+    entries.set(g.id, {
+      group: g,
+      origin: "team",
+      source: "manual",
+      confidence: null,
+      approved: true,
+      public: [],
+      counts: true,
+    });
+  for (const g of input.overlay ?? [])
+    if (!entries.has(g.id))
+      entries.set(g.id, {
+        group: g,
+        origin: "overlay",
+        source: "manual",
+        confidence: null,
+        approved: true,
+        public: [],
+        counts: true,
+      });
+  for (const g of input.rules.groups)
+    if (!entries.has(g.id))
+      entries.set(g.id, {
+        group: { id: g.id, name: g.name, selectors: g.selectors, mayUse: g.mayUse },
+        origin: "rules",
+        source: g.source,
+        confidence: g.confidence ?? null,
+        approved: g.approved,
+        public: g.public ?? [],
+        counts: ruleGroupCounts(g),
+      });
+
+  const node = {
+    id: input.fileId ?? `file:${path}`,
+    kind: "file",
+    path,
+    ...(input.workspace === undefined ? {} : { workspace: input.workspace }),
+  };
+  const mine = [...entries.values()].filter((e) => matchAny(e.group.selectors, node));
+  const mineIds = new Set(mine.map((e) => e.group.id));
+
+  // A crossing from a boundary group G into H is allowed when H is in G's `mayUse`; with several boundary groups
+  // the target must be allowed by each of them.
+  const boundaries = mine.filter((e) => e.counts && e.group.mayUse !== null);
+  let allowed = null as Set<string> | null;
+  for (const b of boundaries) {
+    const list = new Set(b.group.mayUse ?? []);
+    allowed = allowed === null ? list : new Set([...allowed].filter((id) => list.has(id)));
+  }
+  const may_use: RulesForResult["may_use"] = [];
+  const may_not_use: string[] = [];
+  if (allowed !== null) {
+    for (const e of [...entries.values()].sort((a, b) => (a.group.id < b.group.id ? -1 : 1))) {
+      const id = e.group.id;
+      if (mineIds.has(id) || !e.counts) continue;
+      if (allowed.has(id)) may_use.push({ id, untrusted_name: name(e.group.name), public: e.public });
+      else may_not_use.push(id);
+    }
+  }
+
+  return {
+    path,
+    groups: mine.map((e) => ({
+      id: e.group.id,
+      untrusted_name: name(e.group.name),
+      source: e.source,
+      confidence: e.confidence,
+      approved: e.approved,
+      origin: e.origin,
+    })),
+    may_use,
+    may_not_use,
+    public_interfaces_here: [...new Set(mine.flatMap((e) => e.public))],
+    checks: input.rules.checks,
+    rules_errors: (input.rulesErrors ?? []).map(safeRulesError),
+  };
+}
