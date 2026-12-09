@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -173,6 +173,30 @@ describe("source paths", () => {
     expect(kondoSourcePaths(root, [])).toEqual(["lib"]);
   });
 
+  it("drops a path with a segment that starts with a dash", () => {
+    const root = tmp("codeplumb-kondo-dash-");
+    for (const d of ["-x", "a/-y", "ok"]) mkdirSync(join(root, d), { recursive: true });
+    writeFileSync(join(root, "deps.edn"), '{:paths ["-x" "a/-y" "ok"]}');
+    expect(kondoSourcePaths(root, [])).toEqual(["ok"]);
+    expect(kondoSourcePaths(root, ["-x"])).toEqual(["ok"]);
+  });
+
+  it("drops a folder that is a symlink to a place outside the repo", () => {
+    const root = tmp("codeplumb-kondo-link-");
+    const outside = tmp("codeplumb-kondo-outside-");
+    mkdirSync(join(root, "test"), { recursive: true });
+    symlinkSync(outside, join(root, "src"));
+    expect(kondoSourcePaths(root, [])).toEqual(["test"]);
+  });
+
+  it("adds Leiningen's default test folder when project.clj sets only :source-paths", () => {
+    expect(manifestPaths("project.clj", '(defproject a/b "1" :source-paths ["s"])')).toEqual(["s", "test"]);
+    const root = tmp("codeplumb-kondo-lein-");
+    for (const d of ["s", "test"]) mkdirSync(join(root, d), { recursive: true });
+    writeFileSync(join(root, "project.clj"), '(defproject a/b "1" :source-paths ["s"])');
+    expect(kondoSourcePaths(root, [])).toEqual(["s", "test"]);
+  });
+
   it("falls back to src and test, per workspace folder", () => {
     const root = tmp("codeplumb-kondo-paths-");
     for (const d of ["src", "test", "app/src", "app/other"]) mkdirSync(join(root, d), { recursive: true });
@@ -194,6 +218,16 @@ describe("running clj-kondo", () => {
       const r = await runKondo({ ...base, env: { CODEPLUMB_SCIP_CLOJURE: printing(recorded, exit) } });
       expect(r.kind).toBe("ok");
     }
+  });
+
+  it("treats an exit code other than 0, 2 and 3, or a signal, as a failure even with parsable output", async () => {
+    const r = await runKondo({ ...base, env: { CODEPLUMB_SCIP_CLOJURE: printing(recorded, 1) } });
+    expect(r).toEqual({ kind: "failed", reason: "exit 1" });
+    const sig = await runKondo({
+      ...base,
+      env: { CODEPLUMB_SCIP_CLOJURE: fake(`cat "${recorded}"\nkill -9 $$`) },
+    });
+    expect(sig).toEqual({ kind: "failed", reason: "signal SIGKILL" });
   });
 
   it("passes the documented arguments, with no shell", async () => {

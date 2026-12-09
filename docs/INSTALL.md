@@ -108,6 +108,13 @@ When an indexer fails, CodePlumb prints one line on stderr ending in `(log: <pat
 | Known failure  | Files rust-analyzer does not compile (trybuild fixtures, modules behind a disabled feature) have no document and keep inferred edges. |
 | Measured       | axum: 164 of 310 files (52.9%) have a document with the workspace plan, against 103 (33.2%) with one run.                             |
 
+### Clojure
+
+| Item    | Detail                                                                                                      |
+| ------- | ----------------------------------------------------------------------------------------------------------- |
+| Indexer | `clj-kondo` (v2026.10.26 tested; not SCIP); override `CODEPLUMB_SCIP_CLOJURE`. Exit codes 0, 2 and 3 count. |
+| Install | `brew install borkdude/brew/clj-kondo`, or see the clj-kondo install docs                                   |
+
 Clojure has no SCIP indexer. `CODEPLUMB_SCIP_<LANG>` is the absolute path of a binary that is not on `PATH`.
 
 - **Skip it.** `--no-precise` on `init` or `index` skips it for that run. `CODEPLUMB_PRECISE=off` (or `"precise": { "mode": "off" }` in the config) skips it for every run of the process. An explicit `--scip` or `precise.scip` is still read.

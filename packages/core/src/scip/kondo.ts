@@ -160,10 +160,23 @@ export function toKondoJson(a: KondoAnalysis): { analysis: Record<string, unknow
 // ---------------------------------------------------------------------------------------------------------------------
 // Source paths
 
-/** True when `p` names a folder inside the repo, as a relative path with no `..` segment. */
+/**
+ * True when `p` names a folder inside the repo, as a relative path with no `..` segment and no segment that starts
+ * with `-` (clj-kondo would read such a path after `--lint` as an option).
+ */
 function insideRepo(p: string): boolean {
   if (path.isAbsolute(p) || p.includes("\0")) return false;
-  return !p.split(/[\\/]/).includes("..");
+  return !p.split(/[\\/]/).some((seg) => seg === ".." || seg.startsWith("-"));
+}
+
+/** True when `abs` resolves, through symlinks, to a place inside the real `root`. */
+function realInside(root: string, abs: string): boolean {
+  try {
+    const rel = path.relative(fs.realpathSync(root), fs.realpathSync(abs));
+    return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+  } catch {
+    return false;
+  }
 }
 
 /** The string items of a vector form. */
@@ -185,11 +198,18 @@ export function manifestPaths(file: string, text: string): string[] {
     );
     if (p?.t !== "list") return [];
     const out: string[] = [];
+    let sawSource = false;
+    let sawTest = false;
     for (let k = 3; k + 1 < p.items.length; k++) {
       const key = p.items[k];
-      if (key?.t === "kw" && (key.text === ":source-paths" || key.text === ":test-paths"))
+      if (key?.t === "kw" && (key.text === ":source-paths" || key.text === ":test-paths")) {
+        if (key.text === ":source-paths") sawSource = true;
+        else sawTest = true;
         out.push(...strings(p.items[k + 1]));
+      }
     }
+    // Leiningen's default test folder applies when only `:source-paths` is set.
+    if (sawSource && !sawTest) out.push("test");
     return out;
   }
   const m = forms[0];
@@ -226,7 +246,8 @@ export function kondoSourcePaths(root: string, dirs: readonly string[]): string[
       if (!insideRepo(p)) continue;
       const rel = path.posix.normalize(dir === "." ? p : `${dir}/${p}`);
       try {
-        if (fs.statSync(path.join(root, rel)).isDirectory()) found.add(rel);
+        const full = path.join(root, rel);
+        if (fs.statSync(full).isDirectory() && realInside(root, full)) found.add(rel);
       } catch {
         // a listed folder that does not exist is skipped
       }
@@ -255,7 +276,7 @@ export interface RunKondoOptions {
 /**
  * Runs `clj-kondo --lint <paths> --parallel --cache false --config <KONDO_CONFIG>` with the repo as cwd and no shell,
  * and parses stdout. `--cache false` keeps it from writing a `.clj-kondo/.cache` into the tree. clj-kondo exits 2 or
- * 3 when it finds lint problems and still writes the analysis, so any exit code with parsable output counts. The run
+ * 3 when it finds lint problems and still writes the analysis, so exit 0, 2 and 3 with parsable output count; any other code or a signal is a failure. The run
  * has a timeout (killed with its process group) and a cap on stdout; never throws.
  */
 export function runKondo(opts: RunKondoOptions): Promise<KondoOutcome> {
@@ -329,9 +350,17 @@ export function runKondo(opts: RunKondoOptions): Promise<KondoOutcome> {
     });
     child.on("close", (code, signal) => {
       if (settled) return;
+      if (signal) {
+        fail(`signal ${signal}`);
+        return;
+      }
+      if (code !== 0 && code !== 2 && code !== 3) {
+        fail(`exit ${code}`);
+        return;
+      }
       const analysis = parseKondoOutput(Buffer.concat(chunks).toString("utf8"));
       if (analysis) done({ kind: "ok", analysis });
-      else fail(signal ? `signal ${signal}` : code === 0 ? "unreadable output" : `exit ${code}`);
+      else fail("unreadable output");
     });
   });
 }
