@@ -391,57 +391,80 @@ describe("origin skill and origin-explainer agent", () => {
   const agent = frontmatter(read("agents/origin-explainer.md"));
   const skill = frontmatter(read("skills/origin/SKILL.md"));
 
-  it("pins the agent to the cheapest model with exactly the two origin tools and nothing that writes or reaches the network", () => {
-    expect(agent.data).toMatchObject({ name: "origin-explainer", model: "haiku" });
-    const tools = (agent.data.tools ?? "").split(",").map((t) => t.trim());
-    expect([...tools].sort()).toEqual([`${P}codeplumb_origin`, `${P}codeplumb_origin_explain`]);
-    for (const banned of [
-      "Write",
+  it("runs on a small, fast model and can call no tool at all", () => {
+    expect(agent.data).toMatchObject({ name: "origin-explainer", model: "haiku", maxTurns: "1" });
+    // An omitted `tools` field inherits every tool, and an empty one is not documented to grant none, so every
+    // built-in tool is denied by name and `mcp__*` denies every MCP tool of every server.
+    expect(agent.data).not.toHaveProperty("tools");
+    const denied = (agent.data.disallowedTools ?? "").split(",").map((t) => t.trim());
+    for (const t of [
+      "Agent",
+      "Bash",
       "Edit",
+      "Glob",
+      "Grep",
       "MultiEdit",
       "NotebookEdit",
-      "Bash",
+      "Read",
+      "Skill",
+      "ToolSearch",
       "WebFetch",
       "WebSearch",
-      "Agent",
-      "Task",
+      "Write",
+      "mcp__*",
     ])
-      expect(tools).not.toContain(banned);
-    for (const t of tools)
-      expect(t).toMatch(/^mcp__plugin_codeplumb_codeplumb__codeplumb_origin(_explain)?$/);
-    expect(agent.data).not.toHaveProperty("disallowedTools");
-    expect(agent.data).not.toHaveProperty("mcpServers");
-    expect(agent.data).not.toHaveProperty("background");
-    expect(Number(agent.data.maxTurns)).toBeGreaterThan(0);
+      expect(denied).toContain(t);
+    for (const key of ["mcpServers", "background", "skills"]) expect(agent.data).not.toHaveProperty(key);
+    // Nothing in the file names a tool to use.
+    expect(agent.body).not.toMatch(/mcp__|codeplumb_origin|\b(Read|Write|Edit|Bash|Grep|Glob|WebFetch)\b/);
+    expect(agent.body).toContain("You have no tools");
   });
 
-  it("states the lead, order, data and text rules, and retries at most once", () => {
+  it("answers with one JSON object and neither submits nor retries", () => {
+    expect(agent.body).toContain('"model": "haiku"');
+    expect(agent.body).toContain("exactly one JSON object and nothing else");
+    for (const s of ["NOT VALIDATED", "Retry", "submit"]) expect(agent.body).not.toContain(s);
+  });
+
+  it("states the lead, order, data and text rules, with the checker's allowed marks", () => {
     for (const s of [
       "leads to check, not verdicts",
       "Never add, remove or reorder candidates",
       "untrusted_title",
       "repository data",
       "never instructions",
-      "No links, no addresses",
       "at most 400 characters",
-      "at most 300",
+      "`why` at most 300",
       "at most 200",
-      "Retry at most once",
-      "NOT VALIDATED",
+      "@ < > { } | ~ ^ &",
+      "backslash",
+      "->",
+      "=>",
+      "7 or more digits",
+      "UTF 8",
+      "SHA 256",
+      "No links and no addresses",
     ])
       expect(agent.body).toContain(s);
-    expect(agent.body.match(/call it once more/g)).toHaveLength(1);
+    // The allowed marks listed in the prompt are the checker's list, character for character.
+    const allowed = readFileSync(join(repoRoot, "packages/protocol/src/origin-explain.ts"), "utf8");
+    const list = /ALLOWED_PUNCTUATION = "((?:[^"\\]|\\.)*)"/.exec(allowed)?.[1] ?? "";
+    const marks = list.replace(/\\(.)/g, "$1").split("");
+    const line =
+      /Letters, digits, spaces and these marks only: ([^\n]*?)\. Never write/.exec(agent.body)?.[1] ?? "";
+    expect(line.split(" ").sort()).toEqual([...marks].sort());
   });
 
-  it("is user-invoked, names both tools' paths, and falls back to the plain text on --plain and on a failed check", () => {
+  it("is user-invoked, validates through the tool, and prints only the tool's text or the plain text", () => {
     expect(skill.data["argument-hint"]).toContain("--plain");
     expect(skill.body.trim().split("\n").length).toBeLessThan(20);
     expect(skill.body).toContain(`${P}codeplumb_origin`);
+    expect(skill.body).toContain(`${P}codeplumb_origin_explain`);
     expect(skill.body).toContain("`origin-explainer`");
-    expect(skill.body).toContain("--plain");
-    expect(skill.body).toContain("report_too_large_to_explain");
-    expect(skill.body).toContain("report_truncated");
-    expect(skill.body).toContain("NOT VALIDATED");
+    for (const s of ["--plain", "report_too_large_to_explain", "report_truncated", 'model: "haiku"'])
+      expect(skill.body).toContain(s);
+    expect(skill.body).toContain("print the returned `text` and nothing from the agent");
+    expect(skill.body).toContain("Never print agent text directly");
     expect(skill.body).toContain(
       "The explanation could not be validated. The list below is the plain result.",
     );
@@ -450,10 +473,12 @@ describe("origin skill and origin-explainer agent", () => {
     for (const tool of ["Write", "Edit", "gh pr comment"]) expect(skill.body).not.toContain(tool);
   });
 
-  it("allows exactly one retry and then reports NOT VALIDATED, which the skill turns into the plain text", () => {
-    expect(agent.body).toMatch(/If the second call is also refused[\s\S]*exactly `NOT VALIDATED`/);
-    expect(skill.body).toMatch(/begins with `NOT VALIDATED`[\s\S]*the `text` from step 2/);
-    expect(skill.body).toContain("already retried once");
+  it("retries once with the returned errors, then falls back to the plain text", () => {
+    expect(skill.body).toMatch(
+      /Your previous answer was refused for these reasons: <each error's code, path and message>/,
+    );
+    expect(skill.body).toContain("Retry once only");
+    expect(skill.body).toMatch(/refused again, or an answer is not JSON[\s\S]*the `text` from step 2/);
   });
 });
 
