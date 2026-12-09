@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { MAX_PATCH_PATHS, parsePostToolInput, patchPaths } from "./postToolUse.js";
+
+const codex = (command: unknown, extra: Record<string, unknown> = {}): string =>
+  JSON.stringify({
+    session_id: "s",
+    cwd: "/repo",
+    tool_name: "apply_patch",
+    tool_input: { command },
+    ...extra,
+  });
+
+describe("Codex apply_patch input", () => {
+  it("reads Add, Update, Delete and Move lines from tool_input.command, relative to cwd", () => {
+    const patch = [
+      "*** Begin Patch",
+      "*** Add File: a/new.ts",
+      "+x",
+      "*** Update File: b.ts",
+      "*** Move to: c/b2.ts",
+      "*** Delete File: d.test.ts",
+      "*** End Patch",
+    ].join("\n");
+    expect(parsePostToolInput(codex(patch), "codex")).toEqual({
+      toolName: "apply_patch",
+      filePath: "/repo/a/new.ts",
+      filePaths: ["/repo/a/new.ts", "/repo/b.ts", "/repo/c/b2.ts", "/repo/d.test.ts"],
+      host: "codex",
+      cwd: "/repo",
+      sessionId: "s",
+    });
+  });
+
+  it("accepts a shell-wrapped heredoc, CRLF and repeated paths", () => {
+    const text = "apply_patch <<'EOF'\r\n*** Update File: a.ts\r\n*** Update File: a.ts\r\nEOF\r\n";
+    expect(patchPaths(text, "/r")).toEqual({ paths: ["/r/a.ts"], truncated: false });
+  });
+
+  it("rejects .., NUL and dash-leading segments", () => {
+    const text = [
+      "*** Update File: ../x.ts",
+      "*** Update File: a/../../x.ts",
+      "*** Update File: a\0b.ts",
+      "*** Update File: -rf/x.ts",
+      "*** Update File: a/-b/x.ts",
+      "*** Update File: ok.ts",
+    ].join("\n");
+    expect(patchPaths(text, "/r").paths).toEqual(["/r/ok.ts"]);
+  });
+
+  it("gives nothing for other hosts, other tools and garbage", () => {
+    expect(parsePostToolInput(codex("*** Add File: a.ts"))).toBeUndefined();
+    expect(parsePostToolInput(codex("*** Add File: a.ts"), "claude")).toBeUndefined();
+    expect(parsePostToolInput(codex("garbage"), "codex")).toBeUndefined();
+    expect(parsePostToolInput(codex(""), "codex")).toBeUndefined();
+    expect(parsePostToolInput(codex(42), "codex")).toBeUndefined();
+    expect(parsePostToolInput(codex("*** Add File: a.ts", { tool_name: "shell" }), "codex")).toBeUndefined();
+  });
+
+  it("caps paths at 500 and stays fast on huge or garbled patches", () => {
+    const many = Array.from({ length: 10_000 }, (_, i) => `*** Add File: f${i}.ts`).join("\n");
+    const t0 = Date.now();
+    const r = patchPaths(many, "/r");
+    expect(r.paths).toHaveLength(MAX_PATCH_PATHS);
+    expect(r.truncated).toBe(true);
+    const big = "*** Update File: ".padEnd(1024 * 1024 + 1, "a");
+    expect(patchPaths(big).truncated).toBe(true);
+    const nearMax = `${"x".repeat(1024 * 1024 - 20)}\n*** Add File: z.ts`;
+    expect(patchPaths(nearMax).paths).toEqual(["z.ts"]);
+    const lines = "\n".repeat(10_000) + "*** Add File:".repeat(10_000);
+    expect(patchPaths(lines).paths).toEqual([]);
+    expect(() => parsePostToolInput("{not json", "codex")).not.toThrow();
+    expect(Date.now() - t0).toBeLessThan(500);
+  });
+});

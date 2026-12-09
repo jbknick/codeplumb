@@ -35,7 +35,7 @@ import {
   uninstallHooks,
   uninstallHooksInWorkspace,
 } from "./install.js";
-import { recordEdit, settleBatch } from "./postToolUse.js";
+import { postToolUse, recordEdit, settleBatch } from "./postToolUse.js";
 import type { HookResult } from "./result.js";
 import { assertTempHome, runHookText as runHook } from "./testkit.js";
 
@@ -1133,6 +1133,123 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
       touch(fx, "apps/web/src/lib/cyc-d.ts", 'import { c } from "./cyc-c";\nexport const d = c;\n').out,
     ).toBe("");
     expect(stop(fx).out).toBe("");
+  });
+
+  /** Codex `apply_patch` PostToolUse input: the patch text is `tool_input.command`. */
+  const codexPatch = (fx: MaterializedFixture, patch: string, session = "s") => {
+    assertTempHome(env.HOME);
+    const r = spawnSync("node", [cli, "hook", "post-tool-use", "--host", "codex"], {
+      cwd: tmpdir(),
+      encoding: "utf8",
+      env,
+      input: JSON.stringify({
+        session_id: session,
+        hook_event_name: "PostToolUse",
+        tool_name: "apply_patch",
+        tool_input: { command: patch },
+        cwd: fx.dir,
+      }),
+    });
+    return { code: r.status, out: r.stdout };
+  };
+
+  it("a Codex apply_patch that updates two files and adds one records all three; Stop reports a cycle across them", async () => {
+    const fx = await indexedFx();
+    const lib = "apps/web/src/lib";
+    writeFileSync(join(fx.dir, lib, "cyc-a.ts"), 'import { b } from "./cyc-b";\nexport const a = b;\n');
+    writeFileSync(join(fx.dir, lib, "cyc-b.ts"), 'import { a } from "./cyc-a";\nexport const b = a;\n');
+    writeFileSync(join(fx.dir, lib, "cyc-c.ts"), "export const c = 1;\n");
+    const patch = [
+      "*** Begin Patch",
+      `*** Update File: ${lib}/cyc-a.ts`,
+      "@@",
+      "-x",
+      "+y",
+      `*** Update File: ${lib}/cyc-b.ts`,
+      `*** Add File: ${lib}/cyc-c.ts`,
+      "+export const c = 1;",
+      "*** End Patch",
+    ].join("\n");
+    expect(codexPatch(fx, patch)).toEqual({ code: 0, out: "" });
+    const p = pathsOf(fx.dir);
+    const store = openStore(p.dbPath, { overlayPath: p.overlayPath, repo: p.repo });
+    try {
+      const rows = store.db
+        .prepare("SELECT path FROM pending_files WHERE session_id = 's' ORDER BY path")
+        .all();
+      expect(rows).toEqual([
+        { path: `${lib}/cyc-a.ts` },
+        { path: `${lib}/cyc-b.ts` },
+        { path: `${lib}/cyc-c.ts` },
+      ]);
+    } finally {
+      store.close();
+    }
+    expect(contextOf(stop(fx).out)).toMatch(/^new import cycle: .*cyc-[ab]\.ts/);
+  });
+
+  it("a Codex apply_patch that deletes a committed test file is a suppression finding at Stop", async () => {
+    const fx = await indexedFx();
+    const g = (...a: string[]) =>
+      spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], {
+        cwd: fx.dir,
+        stdio: "ignore",
+      });
+    const rel = "apps/web/src/lib/gone.test.ts";
+    writeFileSync(join(fx.dir, rel), "export const t = 1;\n");
+    g("add", "-A");
+    g("commit", "-m", "base", "--allow-empty");
+    g("branch", "-f", "main");
+    rmSync(join(fx.dir, rel));
+    expect(codexPatch(fx, `*** Begin Patch\n*** Delete File: ${rel}\n*** End Patch`)).toEqual({
+      code: 0,
+      out: "",
+    });
+    expect(contextOf(stop(fx).out)).toContain(`weakened ${rel}: test file deleted`);
+  });
+
+  it("a Codex apply_patch past the PostToolUse deadline still records every path, and Stop checks them", async () => {
+    const fx = await indexedFx();
+    const lib = "apps/web/src/lib";
+    writeFileSync(join(fx.dir, lib, "cyc-a.ts"), 'import { b } from "./cyc-b";\nexport const a = b;\n');
+    writeFileSync(join(fx.dir, lib, "cyc-b.ts"), 'import { a } from "./cyc-a";\nexport const b = a;\n');
+    writeFileSync(join(fx.dir, lib, "cyc-c.ts"), "export const c = 1;\n");
+    const filePaths = ["cyc-a.ts", "cyc-b.ts", "cyc-c.ts"].map((f) => join(fx.dir, lib, f));
+    const r = await postToolUse(
+      pathsOf(fx.dir),
+      { toolName: "apply_patch", filePath: filePaths[0] as string, filePaths, sessionId: "s", cwd: fx.dir },
+      { deadline: Date.now() - 1 },
+    );
+    expect(r).toEqual({ kind: "pass" });
+    expect(pendingPaths(fx)).toEqual(["cyc-a.ts", "cyc-b.ts", "cyc-c.ts"].map((f) => `${lib}/${f}`));
+    const st = openStore(pathsOf(fx.dir).dbPath);
+    try {
+      const n = st.db.prepare("SELECT COUNT(*) AS n FROM pending_files WHERE reindexed = 0").get() as {
+        n: number;
+      };
+      expect(n.n).toBe(3);
+    } finally {
+      st.close();
+    }
+    expect(contextOf(stop(fx).out)).toMatch(/^new import cycle: .*cyc-[ab]\.ts/);
+  });
+
+  it("Stop's suppression check of recorded deleted files stops at the deadline and leaves the rest for the next Stop", async () => {
+    const fx = await indexedFx();
+    const p = pathsOf(fx.dir);
+    const st = openStore(p.dbPath, { overlayPath: p.overlayPath, repo: p.repo });
+    try {
+      for (let i = 0; i < 40; i++) recordEdit(st, "del", `docs/gone-${String(i).padStart(2, "0")}.md`, false);
+    } finally {
+      st.close();
+    }
+    let t = 0;
+    await settleBatch(p, { sessionId: "del" }, { deadline: 10, now: () => t++ });
+    const left = pendingPaths(fx, "del");
+    expect(left.length).toBeGreaterThan(0);
+    expect(left.length).toBeLessThan(40);
+    await settleBatch(p, { sessionId: "del" });
+    expect(pendingPaths(fx, "del")).toEqual([]);
   });
 
   it("a new @ts-ignore and a weakened rules.json in one turn are both flagged against the base; checks.suppressions off silences them (#233)", async () => {

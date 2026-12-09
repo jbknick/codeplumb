@@ -115,6 +115,12 @@ export async function runHook(
   } catch {
     return PASS; // not a repo: nowhere to log, nothing to do
   }
+  if (toolInput?.truncated)
+    logHook(
+      paths,
+      name,
+      `apply_patch names too many paths or is too long: checked the first ${toolInput.filePaths?.length ?? 0}`,
+    );
   try {
     switch (name as HookName) {
       case "post-checkout":
