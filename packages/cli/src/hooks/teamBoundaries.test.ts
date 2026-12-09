@@ -15,8 +15,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { seedTeamCache } from "../testing/teamCacheSeed.js";
 import { crossingFindings } from "./boundaries.js";
-import { runHook } from "./entry.js";
 import { formatCapped } from "./findings.js";
+import { runHookText as runHook } from "./testkit.js";
 
 interface MaterializedFixture {
   dir: string;

@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { indexRepo, openStore, resolvePaths } from "@codeplumb/core";
 import { afterEach, describe, expect, it } from "vitest";
-import { runHook } from "./entry.js";
 import { parsePostToolInput, parseSessionStartInput, parseStopInput } from "./postToolUse.js";
 import { INIT_REMINDER } from "./sessionStart.js";
+import { runHookText as runHook } from "./testkit.js";
 
 const dirs: string[] = [];
 afterEach(() => {

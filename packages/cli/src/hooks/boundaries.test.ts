@@ -15,8 +15,8 @@ import {
 } from "@codeplumb/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { crossingFindings } from "./boundaries.js";
-import { runHook } from "./entry.js";
 import { settleBatch } from "./postToolUse.js";
+import { runHookText as runHook } from "./testkit.js";
 
 interface MaterializedFixture {
   dir: string;
@@ -197,7 +197,7 @@ ${readFileSync(join(fx.dir, "src/orders/invoice.ts"), "utf8")}`,
     // No file is started after the deadline: nothing printed, the whole batch stays.
     expect(
       await settleBatch(resolvePaths(fx.dir, env), { sessionId: "many" }, { deadline: Date.now() - 1 }),
-    ).toBe(undefined);
+    ).toEqual({ kind: "pass" });
     const out = await stop("many");
     const text = (JSON.parse(out ?? "{}") as { hookSpecificOutput?: { additionalContext?: string } })
       .hookSpecificOutput?.additionalContext;
