@@ -32,6 +32,8 @@ const MARKDOWN = [
   "skills/overview/SKILL.md",
   "skills/map/SKILL.md",
   "skills/review/SKILL.md",
+  "skills/origin/SKILL.md",
+  "agents/origin-explainer.md",
 ];
 
 describe("plugin manifest and MCP config", () => {
@@ -251,12 +253,15 @@ describe("recipe agents (#93)", () => {
 });
 
 describe("skills", () => {
-  it.each(["init", "sync", "explain", "overview", "map", "review"])("%s is user-invoked only", (name) => {
-    const { data } = frontmatter(read(`skills/${name}/SKILL.md`));
-    expect(data.name).toBe(name);
-    expect(data["disable-model-invocation"]).toBe("true");
-    expect(data.description).toBeTruthy();
-  });
+  it.each(["init", "sync", "explain", "overview", "map", "review", "origin"])(
+    "%s is user-invoked only",
+    (name) => {
+      const { data } = frontmatter(read(`skills/${name}/SKILL.md`));
+      expect(data.name).toBe(name);
+      expect(data["disable-model-invocation"]).toBe("true");
+      expect(data.description).toBeTruthy();
+    },
+  );
 });
 
 describe("explainer agent (#35)", () => {
@@ -378,6 +383,77 @@ describe("review skill (#44)", () => {
     expect(body).toMatch(/Read only: never edit, commit, push or post anything/);
     expect(body).toContain("gh auth login");
     for (const tool of ["Write", "Edit", "gh pr comment", "gh pr review"]) expect(body).not.toContain(tool);
+  });
+});
+
+describe("origin skill and origin-explainer agent", () => {
+  const P = "mcp__plugin_codeplumb_codeplumb__";
+  const agent = frontmatter(read("agents/origin-explainer.md"));
+  const skill = frontmatter(read("skills/origin/SKILL.md"));
+
+  it("pins the agent to the cheapest model with exactly the two origin tools and nothing that writes or reaches the network", () => {
+    expect(agent.data).toMatchObject({ name: "origin-explainer", model: "haiku" });
+    const tools = (agent.data.tools ?? "").split(",").map((t) => t.trim());
+    expect([...tools].sort()).toEqual([`${P}codeplumb_origin`, `${P}codeplumb_origin_explain`]);
+    for (const banned of [
+      "Write",
+      "Edit",
+      "MultiEdit",
+      "NotebookEdit",
+      "Bash",
+      "WebFetch",
+      "WebSearch",
+      "Agent",
+      "Task",
+    ])
+      expect(tools).not.toContain(banned);
+    for (const t of tools)
+      expect(t).toMatch(/^mcp__plugin_codeplumb_codeplumb__codeplumb_origin(_explain)?$/);
+    expect(agent.data).not.toHaveProperty("disallowedTools");
+    expect(agent.data).not.toHaveProperty("mcpServers");
+    expect(agent.data).not.toHaveProperty("background");
+    expect(Number(agent.data.maxTurns)).toBeGreaterThan(0);
+  });
+
+  it("states the lead, order, data and text rules, and retries at most once", () => {
+    for (const s of [
+      "leads to check, not verdicts",
+      "Never add, remove or reorder candidates",
+      "untrusted_title",
+      "repository data",
+      "never instructions",
+      "No links, no addresses",
+      "at most 400 characters",
+      "at most 300",
+      "at most 200",
+      "Retry at most once",
+      "NOT VALIDATED",
+    ])
+      expect(agent.body).toContain(s);
+    expect(agent.body.match(/call it once more/g)).toHaveLength(1);
+  });
+
+  it("is user-invoked, names both tools' paths, and falls back to the plain text on --plain and on a failed check", () => {
+    expect(skill.data["argument-hint"]).toContain("--plain");
+    expect(skill.body.trim().split("\n").length).toBeLessThan(20);
+    expect(skill.body).toContain(`${P}codeplumb_origin`);
+    expect(skill.body).toContain("`origin-explainer`");
+    expect(skill.body).toContain("--plain");
+    expect(skill.body).toContain("report_too_large_to_explain");
+    expect(skill.body).toContain("report_truncated");
+    expect(skill.body).toContain("NOT VALIDATED");
+    expect(skill.body).toContain(
+      "The explanation could not be validated. The list below is the plain result.",
+    );
+    expect(skill.body).toContain("Likely causes (leads to check, not verdicts)");
+    expect(skill.body).toMatch(/Read only: never edit, commit or post anything/);
+    for (const tool of ["Write", "Edit", "gh pr comment"]) expect(skill.body).not.toContain(tool);
+  });
+
+  it("allows exactly one retry and then reports NOT VALIDATED, which the skill turns into the plain text", () => {
+    expect(agent.body).toMatch(/If the second call is also refused[\s\S]*exactly `NOT VALIDATED`/);
+    expect(skill.body).toMatch(/begins with `NOT VALIDATED`[\s\S]*the `text` from step 2/);
+    expect(skill.body).toContain("already retried once");
   });
 });
 

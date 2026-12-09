@@ -46,7 +46,9 @@ export const originExplainTool = defineTool({
     summary: z.string().max(4000),
     entries: z
       .array(
-        z.object({ key: z.string().max(200), why: z.string().max(4000), next_step: z.string().max(4000) }),
+        z
+          .object({ key: z.string().max(200), why: z.string().max(4000), next_step: z.string().max(4000) })
+          .strict(),
       )
       .max(40),
     caveats: z.array(z.string().max(4000)).max(20),

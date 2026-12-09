@@ -65,6 +65,8 @@ When your stack uses a [recipe](docs/SPEC.md) (built-in support for TanStack Rou
 
 After you fix a bug, `codeplumb origin` lists the earlier changes worth checking first, ranked by how much of the fixed code each last wrote and how close it is to that code. It reads git history and the index on your machine: no model, no network, and the same bytes on every run. Give it a pull request (`--pr <n>`, found in your clone's history), a range (`<base>...<head>`) or your uncommitted work (`--working`); `--json` prints the full report. It needs the full history (not a shallow clone) and git 2.30 or newer. The result is a list of leads to check, not verdicts. It cannot see a cause outside the fixed lines and the three-step dependency closure of the fixed functions, it lists bare commits instead of pull requests where the history has no pull request numbers in its subjects (rebase merges), and a fix that only touches tests or generated files has no code to trace. This is the output for a real fix in this repository:
 
+In Claude Code, `/codeplumb:origin` does the same for the fix you just made and adds a short why and next step per likely cause. See [docs/ORIGIN.md](docs/ORIGIN.md).
+
 ```
 $ codeplumb origin --pr 111
 Bug origin for PR #111 (bd102b3..5ff8768)
@@ -304,6 +306,7 @@ Skip it with `--no-precise` (on `init` and `index`) or `"precise": { "mode": "of
 | `/codeplumb:sync`                   | Describe whatever is still undescribed                                 |
 | `/codeplumb:explain <target>`       | Explain a function, file or folder in under 200 words                  |
 | `/codeplumb:overview <ws\|dir>`     | Write or show a cached overview of a workspace or folder               |
+| `/codeplumb:origin [pr] [--plain]`  | After a fix, list the earlier changes to check, each with a short why  |
 | `/codeplumb:map [view]`             | Open the local explorer                                                |
 
 The MCP server gives your agent tools to check for similar functions, walk blast radius, trace a page to its database tables, search by name or meaning, and find where a bug came from (`codeplumb_origin` builds the list of likely causes for a fix; `codeplumb_origin_explain` checks a model's wording for it and stores it next to the index).

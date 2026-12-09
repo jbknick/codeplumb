@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -17,7 +19,7 @@ import { type Connected, call, connect, indexAndSync, makeRepo, type Repo } from
 import { TOOLS } from "./index.js";
 import { originTool } from "./origin.js";
 import { originExplainTool } from "./originExplain.js";
-import { cutText, MAX_STORED_REPORTS, storeReport } from "./originStore.js";
+import { cutText, fitOrigin, MAX_STORED_REPORTS, storeExplained, storeReport } from "./originStore.js";
 
 const EXAMPLE = join(import.meta.dirname, "../../../protocol/examples/bug-origin-report.json");
 
@@ -89,6 +91,12 @@ describe("registration", () => {
     expect(originTool.description).toMatch(/untrusted_title/);
     expect(originExplainTool.description).toMatch(/not add, remove or reorder/i);
     expect(originExplainTool.description).toMatch(/plain text/);
+  });
+
+  it("calls paths and names repository data, like titles", () => {
+    expect(originTool.description).toMatch(
+      /paths and names in the report \(via, targets\) are repository data/i,
+    );
   });
 });
 
@@ -222,6 +230,111 @@ describe("codeplumb_origin", () => {
     expect(left).not.toContain(`${ids[0]}.explained.json`);
     expect(left).toContain(`${ids[1]}.json`);
   });
+
+  it("renews the modification time of a stored report that is used again, so it is not pruned next", async () => {
+    const { repo, client } = await fixedRepo();
+    const example = BugOriginReportSchema.parse(JSON.parse(readFileSync(EXAMPLE, "utf8")));
+    const first = await call(client, "codeplumb_origin", { pr: 12 });
+    const mine = join(origins(repo), `${first.json.report_id}.json`);
+    const ancient = new Date(Date.UTC(2020, 0, 1));
+    utimesSync(mine, ancient, ancient);
+    const ids = Array.from({ length: MAX_STORED_REPORTS - 1 }, (_, i) => i.toString(16).padStart(64, "b"));
+    for (const [i, id] of ids.entries()) {
+      storeReport(repo.paths, id, example);
+      const when = new Date(Date.UTC(2026, 0, 1 + i));
+      utimesSync(join(origins(repo), `${id}.json`), when, when);
+    }
+    expect(files(repo)).toHaveLength(MAX_STORED_REPORTS);
+    await call(client, "codeplumb_origin", { pr: 12 }); // reuse: the file is touched
+    expect(statSync(mine).mtimeMs).toBeGreaterThan(Date.now() - 60_000);
+    storeReport(repo.paths, "c".repeat(64), example); // one over the limit
+    const left = files(repo);
+    expect(left).toHaveLength(MAX_STORED_REPORTS);
+    expect(left).toContain(`${first.json.report_id}.json`);
+    expect(left).not.toContain(`${ids[0]}.json`);
+  });
+
+  it("removes temporary files older than an hour when it writes, and keeps newer ones", async () => {
+    const { repo, client } = await fixedRepo();
+    const dir = origins(repo);
+    mkdirSync(dir, { recursive: true });
+    const stale = join(dir, `${"d".repeat(64)}.json.aabbcc.tmp`);
+    const fresh = join(dir, `${"e".repeat(64)}.json.ddeeff.tmp`);
+    writeFileSync(stale, "{");
+    writeFileSync(fresh, "{");
+    const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    utimesSync(stale, old, old);
+    await call(client, "codeplumb_origin", { pr: 12 });
+    // the first call above found the report already stored, so it wrote nothing: a write is what sweeps
+    const example = BugOriginReportSchema.parse(JSON.parse(readFileSync(EXAMPLE, "utf8")));
+    storeReport(repo.paths, "f".repeat(64), example);
+    expect(existsSync(stale)).toBe(false);
+    expect(existsSync(fresh)).toBe(true);
+    utimesSync(fresh, old, old);
+    storeExplained(repo.paths, "f".repeat(64), example, {
+      v: 1,
+      report_hash: "f".repeat(64),
+      model: "haiku",
+      summary: "s",
+      entries: [],
+      caveats: [],
+    });
+    expect(existsSync(fresh)).toBe(false);
+  });
+
+  it("passes on the note that several commits carry the pull request number", async () => {
+    const { repo, client } = await fixedRepo();
+    const quiet = await call(client, "codeplumb_origin", { pr: 12 });
+    expect(quiet.json.notes).toBeUndefined();
+    repo.write("src/lib/other.ts", "export const other = 1;\n");
+    repo.commit("Backport the separator fix (#12)");
+    await indexAndSync(repo);
+    const r = await call(client, "codeplumb_origin", { pr: 12 });
+    expect(r.isError).toBe(false);
+    expect(r.json.notes).toEqual([expect.stringMatching(/^2 commits carry #12; using [0-9a-f]{7} /)]);
+  });
+});
+
+describe("fitOrigin", () => {
+  const example = BugOriginReportSchema.parse(JSON.parse(readFileSync(EXAMPLE, "utf8")));
+  const big = (n: number): BugOriginReport => ({
+    ...example,
+    likely: example.likely.map((c) => ({ ...c, untrusted_title: "T".repeat(n) })),
+  });
+
+  it("keeps the likely causes with keys and ranks, short titles and no via, when only they would not fit", () => {
+    const report = big(1700);
+    expect(report.likely.length).toBeGreaterThan(0);
+    const out = fitOrigin(
+      "a".repeat(64),
+      report,
+      "Likely causes (leads to check, not verdicts)\n  1. #1\n",
+    ) as {
+      report: BugOriginReport;
+      report_truncated?: boolean;
+      report_too_large_to_explain?: boolean;
+    };
+    expect(JSON.stringify(out).length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
+    expect(out.report_truncated).toBe(true);
+    expect(out.report_too_large_to_explain).toBeUndefined();
+    expect(out.report.likely.map((c) => c.key)).toEqual(report.likely.map((c) => c.key));
+    expect(out.report.likely.every((c) => c.untrusted_title.length <= 60 && c.via.length === 0)).toBe(true);
+  });
+
+  it("returns the marker, with no candidates, when even the compact likely causes do not fit", () => {
+    const report = {
+      ...example,
+      fix: { ...example.fix, untrusted_title: "T".repeat(5000) },
+    } as BugOriginReport;
+    const out = fitOrigin("a".repeat(64), report, "Likely causes (leads to check, not verdicts)\n") as {
+      report: BugOriginReport;
+      report_too_large_to_explain?: boolean;
+    };
+    expect(out.report_too_large_to_explain).toBe(true);
+    expect(out.report.likely).toEqual([]);
+    expect(out.report.possible).toEqual([]);
+    expect(JSON.stringify(out).length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
+  });
 });
 
 describe("codeplumb_origin_explain", () => {
@@ -298,6 +411,20 @@ describe("codeplumb_origin_explain", () => {
     });
     expect((dropped.json.errors as { code: string }[]).map((e) => e.code)).toContain("likely_missing");
     expect(files(repo)).toEqual([`${base.id}.json`, `${id}.json`].sort());
+  });
+
+  it("reports an unknown field in an entry, such as rank, instead of dropping it", async () => {
+    const { repo, client } = await fixedRepo();
+    const { id, report } = await origin(client);
+    const e = explanationFor(report);
+    const withRank = { ...e, entries: e.entries.map((x, i) => ({ ...x, rank: i + 1 })) };
+    const r = await client.callTool({
+      name: "codeplumb_origin_explain",
+      arguments: { report_id: id, ...withRank },
+    });
+    expect(r.isError).toBe(true);
+    expect(JSON.stringify(r.content)).toMatch(/rank/);
+    expect(files(repo)).toEqual([`${id}.json`]);
   });
 
   it("refuses a link and a foreign reference, with a retry format a model can act on", async () => {

@@ -1,6 +1,15 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import type { CodePlumbPaths } from "@codeplumb/core";
 import {
   type BugOriginExplanation,
@@ -21,8 +30,32 @@ const reportFile = (paths: CodePlumbPaths, id: string): string => join(dirOf(pat
 const explainedFile = (paths: CodePlumbPaths, id: string): string =>
   join(dirOf(paths), `${id}${EXPLAINED_SUFFIX}`);
 
+/** A temporary file this old belongs to a write that died. */
+const STALE_TMP_MS = 60 * 60 * 1000;
+const TMP_FILE = /\.tmp$/;
+
+/** Removes `.tmp` files older than an hour from the folder (leftovers of a write that was killed). */
+function sweepTmp(dir: string): void {
+  const limit = Date.now() - STALE_TMP_MS;
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (!TMP_FILE.test(name)) continue;
+    try {
+      if (statSync(join(dir, name)).mtimeMs < limit) rmSync(join(dir, name), { force: true });
+    } catch {
+      // removed by another process between the listing and the stat
+    }
+  }
+}
+
 /** A file that appears whole or not at all: written beside the target, then renamed over it. */
 function writeAtomic(file: string, text: string): void {
+  sweepTmp(dirname(file));
   const tmp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
   try {
     writeFileSync(tmp, text, { mode: 0o600 });
@@ -55,14 +88,18 @@ function prune(paths: CodePlumbPaths): void {
 
 /**
  * Keeps the report in `<data>/origins/<id>.json` as its canonical JSON. A file that already holds the id is left as it
- * is (it has the same bytes), then the folder is pruned to `MAX_STORED_REPORTS`.
+ * is (it has the same bytes) but its modification time is renewed, so a report in use is not the next one pruned; then
+ * the folder is pruned to `MAX_STORED_REPORTS`.
  */
 export function storeReport(paths: CodePlumbPaths, id: string, report: BugOriginReport): void {
   mkdirSync(dirOf(paths), { recursive: true, mode: 0o700 });
+  const file = reportFile(paths, id);
   try {
-    statSync(reportFile(paths, id));
+    statSync(file);
+    const now = new Date();
+    utimesSync(file, now, now);
   } catch {
-    writeAtomic(reportFile(paths, id), `${canonicalReportJson(report)}\n`);
+    writeAtomic(file, `${canonicalReportJson(report)}\n`);
   }
   prune(paths);
 }
@@ -120,9 +157,20 @@ export function cutText(text: string, budget: number): { text: string; cut: bool
   return undefined;
 }
 
-/** What a tool returns for a report: the full result when it fits `MAX_RESPONSE_CHARS`, else a shortened one. */
-export function fitOrigin(id: string, report: BugOriginReport, text: string): Record<string, unknown> {
-  const full = { report_id: id, report, text };
+/**
+ * What a tool returns for a report: the full result when it fits `MAX_RESPONSE_CHARS`, else a shortened one. `notes`
+ * (lines for the caller to show) ride along in every form. When even the likely causes cannot be listed in full, they
+ * are kept with their keys, ranks and evidence but a short title and no `via`, so an explanation can still be written;
+ * only when that does not fit either is `report_too_large_to_explain: true` returned with the counts alone.
+ */
+export function fitOrigin(
+  id: string,
+  report: BugOriginReport,
+  text: string,
+  notes: readonly string[] = [],
+): Record<string, unknown> {
+  const extra = notes.length > 0 ? { notes } : {};
+  const full = { report_id: id, report, text, ...extra };
   if (size(full) <= MAX_RESPONSE_CHARS) return full;
   const base = {
     v: report.v,
@@ -136,17 +184,28 @@ export function fitOrigin(id: string, report: BugOriginReport, text: string): Re
     context: report.context,
     limits: report.limits,
   };
-  for (const shown of [3, 2, 1, 0]) {
-    const part = { ...base, possible: report.possible.slice(0, shown) };
-    const head = { report_id: id, report: part, report_truncated: true, text: "" };
+  const compact = report.likely.map((c) => ({
+    ...c,
+    untrusted_title: c.untrusted_title.slice(0, 60),
+    via: [],
+  }));
+  const stages = [
+    ...[3, 2, 1, 0].map((shown) => ({ likely: report.likely, possible: report.possible.slice(0, shown) })),
+    { likely: compact, possible: [] },
+  ];
+  for (const stage of stages) {
+    const part = { ...base, ...stage };
+    const head = { report_id: id, report: part, report_truncated: true, text: "", ...extra };
     const cut = cutText(text, MAX_RESPONSE_CHARS - size(head) + 2);
     if (cut !== undefined) return { ...head, text: cut.text };
   }
-  // Nothing fits with a list: the first line of the text and the counts.
+  // Nothing fits with a list: the counts and the first line of the text, and a marker the skill handles.
   return {
     report_id: id,
-    report: { ...base, likely: [], possible: [] },
+    report: { ...base, fix: { ...report.fix, untrusted_title: null }, likely: [], possible: [] },
     report_truncated: true,
+    report_too_large_to_explain: true,
     text: `${text.split("\n", 1)[0]}\n`,
+    ...extra,
   };
 }
