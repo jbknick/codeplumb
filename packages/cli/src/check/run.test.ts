@@ -1,0 +1,248 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Command } from "commander";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { registerCheck } from "../commands/check.js";
+import { assertTempHome } from "../hooks/testkit.js";
+import { CheckUsageError, formatJson, formatSarif, formatText, runCheck } from "./run.js";
+import { toSarif } from "./sarif.js";
+import { validateSchema } from "./schemaCheck.js";
+
+const schema = JSON.parse(
+  fs.readFileSync(new URL("./testdata/sarif-schema-2.1.0.json", import.meta.url), "utf8"),
+) as Record<string, unknown>;
+
+let dir: string;
+let repo: string;
+const saved = { ...process.env };
+
+const g = (...a: string[]): string =>
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], {
+    cwd: repo,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  }).trim();
+const put = (rel: string, text: string): void => {
+  fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+  fs.writeFileSync(path.join(repo, rel), text);
+};
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "codeplumb-check-"));
+  process.env.HOME = path.join(dir, "home");
+  process.env.CLAUDE_PLUGIN_DATA = path.join(dir, "data");
+  delete process.env.CODEX_HOME;
+  assertTempHome();
+  repo = path.join(dir, "repo");
+  fs.mkdirSync(repo);
+  g("init", "-b", "main");
+  put("package.json", JSON.stringify({ name: "demo", version: "1.0.0" }));
+  put(
+    ".codeplumb/rules.json",
+    JSON.stringify({
+      version: 1,
+      groups: [
+        { id: "orders", name: "Orders", selectors: [{ type: "glob", glob: "src/orders/**" }], mayUse: [] },
+        { id: "catalog", name: "Catalog", selectors: [{ type: "glob", glob: "src/catalog/**" }], mayUse: [] },
+      ],
+    }),
+  );
+  put("src/orders/total.ts", "export function orderTotal(n: number): number {\n  return n * 2 + 7;\n}\n");
+  put("src/catalog/list.ts", "export function listNames(): string[] {\n  return ['a', 'b'];\n}\n");
+  put("src/util.ts", "export const one = 1;\n");
+  g("add", "-A");
+  g("commit", "-m", "base");
+  g("checkout", "-b", "feature");
+  // A boundary break (catalog calls orders) and an added @ts-ignore.
+  put(
+    "src/catalog/list.ts",
+    "import { orderTotal } from '../orders/total';\nexport function listNames(): string[] {\n  return ['a', 'b'];\n}\nexport function catalogCost(n: number): number {\n  return orderTotal(n) - 1000;\n}\n",
+  );
+  put("src/util.ts", "export const one = 1;\n// @ts-ignore\nexport const two: number = 'x';\n");
+});
+afterEach(() => {
+  process.env = { ...saved };
+  vi.restoreAllMocks();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+async function cli(args: string[]): Promise<{ out: string; code: number | undefined }> {
+  const out: string[] = [];
+  vi.spyOn(process.stdout, "write").mockImplementation((s) => {
+    out.push(String(s));
+    return true;
+  });
+  vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  const cwd = vi.spyOn(process, "cwd").mockReturnValue(repo);
+  process.exitCode = undefined;
+  const program = new Command().name("codeplumb").version("9.9.9").exitOverride();
+  registerCheck(program);
+  await program.parseAsync(["node", "codeplumb", "check", ...args]);
+  const code = process.exitCode as number | undefined;
+  process.exitCode = undefined;
+  cwd.mockRestore();
+  vi.restoreAllMocks();
+  return { out: out.join(""), code };
+}
+
+describe("codeplumb check", () => {
+  it("finds the boundary break and the added suppression against main", async () => {
+    const r = await runCheck(repo, { base: "main" });
+    expect(r.files).toEqual(["src/catalog/list.ts", "src/util.ts"]);
+    expect(r.findings.map((f) => [f.rule, f.path, f.line]).sort()).toEqual([
+      ["codeplumb/boundary", "src/catalog/list.ts", 5],
+      ["codeplumb/suppression", "src/util.ts", 2],
+    ]);
+  });
+
+  it("--format sarif emits two results that validate against the SARIF 2.1.0 schema", async () => {
+    const { out, code } = await cli(["--base", "main", "--format", "sarif"]);
+    expect(code).toBe(0);
+    const sarif = JSON.parse(out) as {
+      version: string;
+      runs: {
+        tool: { driver: { name: string; version: string; rules: { id: string }[] } };
+        results: {
+          ruleId: string;
+          level: string;
+          message: { text: string };
+          locations: {
+            physicalLocation: { artifactLocation: { uri: string }; region: { startLine: number } };
+          }[];
+          partialFingerprints: Record<string, string>;
+        }[];
+      }[];
+    };
+    expect(validateSchema(schema, sarif)).toEqual([]);
+    expect(sarif.version).toBe("2.1.0");
+    const run = sarif.runs[0];
+    expect(run?.tool.driver.name).toBe("CodePlumb");
+    expect(run?.tool.driver.version).toBe("9.9.9");
+    expect(run?.tool.driver.rules.map((x) => x.id)).toEqual([
+      "codeplumb/boundary",
+      "codeplumb/cycle",
+      "codeplumb/duplicate",
+      "codeplumb/suppression",
+      "codeplumb/undeclared-import",
+    ]);
+    const results = [...(run?.results ?? [])].sort((a, b) => (a.ruleId < b.ruleId ? -1 : 1));
+    expect(results.map((x) => [x.ruleId, x.level])).toEqual([
+      ["codeplumb/boundary", "warning"],
+      ["codeplumb/suppression", "warning"],
+    ]);
+    expect(results.map((x) => x.locations[0]?.physicalLocation)).toEqual([
+      { artifactLocation: { uri: "src/catalog/list.ts" }, region: { startLine: 5 } },
+      { artifactLocation: { uri: "src/util.ts" }, region: { startLine: 2 } },
+    ]);
+    for (const x of results) expect(x.partialFingerprints["codeplumb/v1"]).toMatch(/^[0-9a-f]{16}$/);
+    expect(results[1]?.message.text).toBe("added suppression at src/util.ts:2: @ts-ignore");
+  });
+
+  it("the schema check rejects a malformed log", () => {
+    const bad = { version: "2.1.0", runs: [{ tool: {} }] };
+    expect(validateSchema(schema, bad).length).toBeGreaterThan(0);
+  });
+
+  it("text and JSON output", async () => {
+    const report = await runCheck(repo, { base: "main" });
+    expect(formatText(report)).toMatchInlineSnapshot(`
+      "CodePlumb check: 2 finding(s) in 2 file(s).
+      src/catalog/list.ts:5: [boundary] CodePlumb: catalogCost (src/catalog/list.ts:5) in group 'Catalog' uses orderTotal (src/orders/total.ts:1) in group 'Orders', which 'Catalog' does not list.
+      src/util.ts:2: [suppression] added suppression at src/util.ts:2: @ts-ignore
+      "
+    `);
+    const j = JSON.parse(formatJson(report)) as {
+      base: string;
+      files: string[];
+      findings: Record<string, unknown>[];
+    };
+    expect(Object.keys(j)).toEqual(["base", "files", "findings"]);
+    expect(j.base).toBe(g("rev-parse", "main"));
+    expect(j.findings.map((f) => Object.keys(f))).toEqual([
+      ["rule", "check", "path", "line", "message", "key"],
+      ["rule", "check", "path", "line", "message", "key"],
+    ]);
+    expect(j.findings.map((f) => f.rule)).toEqual(["codeplumb/boundary", "codeplumb/suppression"]);
+  });
+
+  it("does not write the catch log, and --output writes the file", async () => {
+    const file = path.join(dir, "out.sarif");
+    const { out, code } = await cli(["--base", "main", "--format", "sarif", "--output", file]);
+    expect(code).toBe(0);
+    expect(out).toBe("");
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).version).toBe("2.1.0");
+    expect(fs.existsSync(path.join(dir, "data", "logs"))).toBe(false);
+    expect(fs.existsSync(path.join(repo, ".codeplumb", "catches.jsonl"))).toBe(false);
+  });
+
+  it("--files restricts the files checked", async () => {
+    const r = await runCheck(repo, { base: "main", files: ["src/util.ts"] });
+    expect(r.findings.map((f) => f.rule)).toEqual(["codeplumb/suppression"]);
+  });
+
+  it("a deleted test file is one suppression result, for the diff and for --files", async () => {
+    put("src/gone.test.ts", "it('a', () => {});\n");
+    g("add", "-A");
+    g("commit", "-m", "add test");
+    g("checkout", "-b", "del");
+    fs.rmSync(path.join(repo, "src/gone.test.ts"));
+    for (const files of [undefined, ["src/gone.test.ts"]]) {
+      const r = await runCheck(repo, { base: "feature", ...(files ? { files } : {}) });
+      const hits = r.findings.filter((f) => f.path === "src/gone.test.ts");
+      expect(hits.map((f) => f.rule)).toEqual(["codeplumb/suppression"]);
+    }
+  });
+
+  it("a file named ..foo.ts is inside the repository; ../x is not", async () => {
+    put("..foo.ts", "export const z = 1;\n");
+    const r = await runCheck(repo, { base: "main", files: ["..foo.ts"] });
+    expect(r.files).toEqual(["..foo.ts"]);
+    await expect(runCheck(repo, { base: "main", files: ["../x.ts"] })).rejects.toBeInstanceOf(
+      CheckUsageError,
+    );
+  });
+
+  it("percent-encodes SARIF uris per segment and cleans the path in text output", () => {
+    const item = {
+      rule: "codeplumb/cycle",
+      check: "cycle",
+      path: "a b/c#d.ts",
+      line: 1,
+      message: "m",
+      key: "k",
+    };
+    const s = toSarif([item], "1") as {
+      runs: { results: { locations: { physicalLocation: { artifactLocation: { uri: string } } }[] }[] }[];
+    };
+    expect(s.runs[0]?.results[0]?.locations[0]?.physicalLocation.artifactLocation.uri).toBe("a%20b/c%23d.ts");
+    const t = formatText({ base: "x", files: ["a"], findings: [{ ...item, path: "a\u001b[31m.ts" }] });
+    expect(t).not.toContain("\u001b");
+  });
+
+  it("an unknown base or format is a usage error (exit 2); findings never are", async () => {
+    await expect(runCheck(repo, { base: "nope" })).rejects.toBeInstanceOf(CheckUsageError);
+    expect((await cli(["--base", "nope"])).code).toBe(2);
+    expect((await cli(["--format", "xml"])).code).toBe(2);
+    expect((await cli(["--base", "main"])).code).toBe(0);
+  });
+
+  it("an untrusted message and a line of 0 stay plain and at least 1 in SARIF", () => {
+    const s = toSarif(
+      [
+        {
+          rule: "codeplumb/cycle",
+          check: "cycle",
+          path: "a.ts",
+          line: 0,
+          message: "m",
+          key: "k",
+        },
+      ],
+      "1.0.0",
+    ) as { runs: { results: { locations: { physicalLocation: { region: { startLine: number } } }[] }[] }[] };
+    expect(s.runs[0]?.results[0]?.locations[0]?.physicalLocation.region.startLine).toBe(1);
+    expect(formatSarif({ base: "x", files: [], findings: [] }, "1")).toContain('"results": []');
+  });
+});

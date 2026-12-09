@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { baseReader, resolveBaseRef } from "./base.js";
+import { baseReader, resolveBaseRef, resolveExplicitBase } from "./base.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -82,5 +82,21 @@ describe("resolveBaseRef", () => {
     expect(resolveBaseRef(d, "v1")).toBe(first);
     expect(resolveBaseRef(d, "nope")).toBe(g(d, "rev-parse", "main"));
     expect(resolveBaseRef(d, "--help")).toBe(g(d, "rev-parse", "main"));
+  });
+});
+
+describe("resolveExplicitBase", () => {
+  it("is the merge-base with the named ref, and undefined for an unknown one", () => {
+    const d = repo();
+    g(d, "init", "-b", "main");
+    const first = commit(d, "a.ts", "export const a = 1;\n");
+    g(d, "checkout", "-b", "feature");
+    commit(d, "b.ts", "export const b = 1;\n");
+    g(d, "checkout", "main");
+    commit(d, "c.ts", "export const c = 1;\n");
+    g(d, "checkout", "feature");
+    expect(resolveExplicitBase(d, "main")).toBe(first);
+    expect(resolveExplicitBase(d, "nope")).toBeUndefined();
+    expect(resolveExplicitBase(d, "--evil")).toBeUndefined();
   });
 });

@@ -587,16 +587,15 @@ export async function settle(
     out.remaining -= manifests.length;
   }
 
-  const check = diskCheck(paths.root, store, config);
-  const groups = withRulesGroups(boundaryGroups(paths, store), paths, store);
+  const ctx = checkContext(paths, store, config, checks, supp);
   for (const r of sources) {
     if (
       late() ||
       out.settled - manifests.length - queries.length >= (opts.maxFiles ?? Number.POSITIVE_INFINITY)
     )
       break;
-    const found: Finding[] = [];
-    const foundTeam: Finding[] = [];
+    let found: Finding[] = [];
+    let foundTeam: Finding[] = [];
     const ok = await step(async () => {
       let baseline: Record<string, string>;
       try {
@@ -604,43 +603,7 @@ export async function settle(
       } catch {
         baseline = {};
       }
-      const current = store.effectiveSymbols({ fileId: fileId(store.repo(), r.path) });
-      const changed = changedSymbols(current, new Map(Object.entries(baseline)));
-      if (checks.duplicates !== "off")
-        found.push(...(await duplicateFindings(store, changed, config, check)));
-      let text: string | undefined;
-      try {
-        text = fs.readFileSync(path.join(paths.root, r.path), "utf8");
-      } catch {
-        text = undefined;
-      }
-      if (text !== undefined) {
-        const head = git(paths.root, ["show", `HEAD:${r.path}`]);
-        const before = head.ok ? parseFile(store.repo(), r.path, head.out.toString("utf8")) : undefined;
-        found.push(
-          ...importFindings(store, r.path, parseFile(store.repo(), r.path, text), before).filter(check),
-        );
-      }
-      // Group boundaries (spec section 14): reads overlay.db, never writes it; same disk double-check.
-      found.push(
-        ...crossingFindings(store, changed, [r.path], groups.local ? { groups: groups.local } : {}).filter(
-          check,
-        ),
-      );
-      // Team groups (spec section 14): from the cache read before the loop, never from a server.
-      if (groups.team.length > 0)
-        foundTeam.push(
-          ...crossingFindings(store, changed, [r.path], { groups: groups.team })
-            .map(
-              (f): CrossingFinding => ({
-                ...f,
-                team: true,
-                ...(groups.required ? { required: true as const } : {}),
-              }),
-            )
-            .filter(check),
-        );
-      found.push(...supp(r.path));
+      ({ found, foundTeam } = await checkFile(ctx, r.path, baseline));
       del.run(session, store.repo(), r.path, r.created_at);
     });
     if (!ok) break;
@@ -665,6 +628,100 @@ export async function settle(
       out.findings.push({ kind: "cycle", files } satisfies CycleFinding);
   }
   return out;
+}
+
+/** What `checkFile` needs: one per settle (or per `codeplumb check` run), built once so the base is resolved once. */
+export interface CheckContext {
+  paths: CodePlumbPaths;
+  store: Store;
+  config: CodePlumbConfig;
+  /** Rule switches of rules.json (`off` checks find nothing). */
+  checks: ReturnType<typeof loadRules>["rules"]["checks"];
+  /** The disk double-check of the findings. */
+  check: (f: Finding) => boolean;
+  groups: { local?: Group[]; team: Group[]; required?: boolean };
+  /** Report every boundary crossing of a changed function, not only the edges the main layer lacks (`codeplumb check`). */
+  allEdges?: boolean;
+  /** Per-file suppression lookup against the base branch. */
+  supp: (rel: string) => Finding[];
+}
+
+export function checkContext(
+  paths: CodePlumbPaths,
+  store: Store,
+  config: CodePlumbConfig,
+  checks: CheckContext["checks"],
+  supp: CheckContext["supp"],
+): CheckContext {
+  return {
+    paths,
+    store,
+    config,
+    checks,
+    supp,
+    check: diskCheck(paths.root, store, config),
+    groups: withRulesGroups(boundaryGroups(paths, store), paths, store),
+  };
+}
+
+/**
+ * The per-file checks of the turn-end pipeline (spec section 14), for a source file that is already indexed into the
+ * working layer: duplicates of the functions that differ from `baseline` (symbol id to exact hash), added imports,
+ * boundary crossings (local, then team) and suppressions. `before` is the text of the file the imports are compared
+ * with (undefined: the file is new); when the key is absent it is read from `HEAD`. Shared by `settle` and
+ * `codeplumb check`; it touches no batch row and no lock.
+ */
+export async function checkFile(
+  ctx: CheckContext,
+  rel: string,
+  baseline: Record<string, string>,
+  opts: { before?: { text: string | undefined } } = {},
+): Promise<{ found: Finding[]; foundTeam: Finding[] }> {
+  const { paths, store, config, checks, check, groups, supp } = ctx;
+  const edges = ctx.allEdges === true ? { allEdges: true } : {};
+  const found: Finding[] = [];
+  const foundTeam: Finding[] = [];
+  const current = store.effectiveSymbols({ fileId: fileId(store.repo(), rel) });
+  const changed = changedSymbols(current, new Map(Object.entries(baseline)));
+  if (checks.duplicates !== "off") found.push(...(await duplicateFindings(store, changed, config, check)));
+  let text: string | undefined;
+  try {
+    text = fs.readFileSync(path.join(paths.root, rel), "utf8");
+  } catch {
+    text = undefined;
+  }
+  if (text !== undefined) {
+    let beforeText: string | undefined;
+    if (opts.before !== undefined) beforeText = opts.before.text;
+    else {
+      const head = git(paths.root, ["show", `HEAD:${rel}`]);
+      beforeText = head.ok ? head.out.toString("utf8") : undefined;
+    }
+    const before = beforeText !== undefined ? parseFile(store.repo(), rel, beforeText) : undefined;
+    found.push(...importFindings(store, rel, parseFile(store.repo(), rel, text), before).filter(check));
+  }
+  // Group boundaries (spec section 14): reads overlay.db, never writes it; same disk double-check.
+  found.push(
+    ...crossingFindings(store, changed, [rel], {
+      ...(groups.local ? { groups: groups.local } : {}),
+      ...edges,
+    }).filter(check),
+  );
+  // Team groups (spec section 14): from the cache read before the loop, never from a server.
+  if (groups.team.length > 0)
+    foundTeam.push(
+      ...crossingFindings(store, changed, [rel], { groups: groups.team, ...edges })
+        .map(
+          (f): CrossingFinding => ({
+            ...f,
+            team: true,
+            ...(groups.required ? { required: true as const } : {}),
+          }),
+        )
+        .filter(check),
+    );
+  found.push(...supp(rel));
+  return { found, foundTeam };
 }
 
 /**

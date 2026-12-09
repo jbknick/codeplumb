@@ -51,6 +51,18 @@ export function resolveBaseRef(root: string, configBase?: string): string | unde
   return head;
 }
 
+/**
+ * The merge-base of HEAD with `ref` (a branch, tag or commit named by the caller, as `codeplumb check --base`), or
+ * undefined when `ref` is no commit of this repository. Unlike `resolveBaseRef` it never falls back to another base.
+ */
+export function resolveExplicitBase(root: string, ref: string): string | undefined {
+  const head = commitOf(root, "HEAD");
+  const c = commitOf(root, ref);
+  if (head === undefined || c === undefined) return undefined;
+  const m = git(root, ["merge-base", head, c]);
+  return m.ok && m.out !== "" ? m.out : c;
+}
+
 export interface BaseReader {
   /** The base commit, or undefined when there is none. */
   readonly ref: string | undefined;

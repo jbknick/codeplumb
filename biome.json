@@ -8,6 +8,7 @@
       "!action/testdata",
       "!**/evals/private",
       "!packages/core/src/recipe/testdata",
+      "!packages/cli/src/check/testdata",
       "!**/dist",
       "!plugin/agents",
       "!plugin/skills",

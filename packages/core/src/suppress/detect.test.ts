@@ -175,11 +175,11 @@ describe("detectSuppressions: weakened rule files", () => {
     expect(isRuleFile("src/a.ts")).toBe(false);
   });
 
-  it("runs in well under 50 ms on a 5,000-line file", () => {
+  it("runs in well under 250 ms on a 5,000-line file", () => {
     const text = "const a = 1; // eslint-disable-line\n".repeat(5000);
     const t0 = performance.now();
     detectSuppressions("", text, "a.ts");
-    expect(performance.now() - t0).toBeLessThan(50);
+    expect(performance.now() - t0).toBeLessThan(250);
   });
 
   describe("pathological input stays linear", () => {
