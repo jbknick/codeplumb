@@ -12,10 +12,10 @@ PRD bar: at least 80% of the rules `codeplumb init` infers are accepted on 5 pub
 
 ## Reference repositories (placeholder)
 
-| # | Repository | Commit | Inferred | Accepted |
-|---|------------|--------|----------|----------|
-| 1 | to be chosen | | | |
-| 2 | to be chosen | | | |
-| 3 | to be chosen | | | |
-| 4 | to be chosen | | | |
-| 5 | to be chosen | | | |
+| #   | Repository   | Commit | Inferred | Accepted |
+| --- | ------------ | ------ | -------- | -------- |
+| 1   | to be chosen |        |          |          |
+| 2   | to be chosen |        |          |          |
+| 3   | to be chosen |        |          |          |
+| 4   | to be chosen |        |          |          |
+| 5   | to be chosen |        |          |          |
