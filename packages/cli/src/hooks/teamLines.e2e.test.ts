@@ -196,7 +196,7 @@ describe("the team line in the built Stop hook, with the network off", () => {
     expect(r.note.length).toBeLessThanOrEqual(600);
     // Process start-up is not the hook's work: under a loaded full-suite run it alone can take a second, so take the
     // median cost of starting an empty `node` now off the measured time.
-    expect(r.ms - (await startupMs())).toBeLessThan(BUDGET_MS);
+    expect(r.ms - Math.min(await startupMs(), 500)).toBeLessThan(BUDGET_MS);
     expect(existsSync(netLog)).toBe(false);
   });
 
