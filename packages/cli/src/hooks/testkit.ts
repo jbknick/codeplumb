@@ -23,6 +23,12 @@ export function assertTempHome(home: string | undefined = process.env.HOME): str
   // userInfo() reads the passwd entry, not $HOME, so it still names the real home after HOME is overridden.
   if (real === realpathSync(userInfo().homedir))
     throw new Error("refusing to run: HOME is the real home directory");
+  // CODEX_HOME beats HOME in codexDir(), so a leaked value would send writes to the real Codex config.
+  const codexHome = process.env.CODEX_HOME;
+  if (codexHome) {
+    const codex = path.resolve(codexHome);
+    if (!under(codex)) throw new Error(`refusing to run: CODEX_HOME ${codexHome} is not under ${tmp}`);
+  }
   return resolved;
 }
 

@@ -66,7 +66,53 @@ const TABLE: Record<
     },
   },
 };
-for (const host of ["codex", "grok", "opencode", "copilot"]) {
+const out = (o: unknown): string => JSON.stringify(o);
+TABLE.codex = {
+  stop: {
+    pass: [undefined, undefined, 0],
+    context: [out({ systemMessage: TEXT }), undefined, 0],
+    reprompt: [out({ decision: "block", reason: TEXT }), undefined, 0],
+  },
+  "post-tool-use": {
+    pass: [undefined, undefined, 0],
+    context: [
+      out({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: TEXT } }),
+      undefined,
+      0,
+    ],
+    reprompt: [
+      out({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: TEXT } }),
+      undefined,
+      0,
+    ],
+  },
+  "session-start": {
+    pass: [undefined, undefined, 0],
+    context: [
+      out({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: TEXT } }),
+      undefined,
+      0,
+    ],
+    reprompt: [
+      out({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: TEXT } }),
+      undefined,
+      0,
+    ],
+  },
+};
+{
+  const row: Record<string, [string | undefined, string | undefined, number]> = {
+    pass: [undefined, undefined, 0],
+    context: [out({ additional_context: TEXT }), undefined, 0],
+    reprompt: [out({ additional_context: TEXT }), undefined, 0],
+  };
+  TABLE.grok = {
+    stop: { ...row, reprompt: [out({ followup_message: TEXT }), undefined, 0] },
+    "post-tool-use": row,
+    "session-start": row,
+  };
+}
+for (const host of ["opencode", "copilot"]) {
   const row: Record<string, [string | undefined, string | undefined, number]> = {
     pass: [undefined, undefined, 0],
     context: [JSON.stringify({ systemMessage: TEXT }), undefined, 0],
