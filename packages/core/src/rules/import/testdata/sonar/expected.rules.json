@@ -23,7 +23,7 @@
           "glob": "**/com/acme/core/**"
         }
       ],
-      "mayUse": [],
+      "mayUse": ["core-impl", "core-model"],
       "source": "imported:sonar",
       "approved": true
     },

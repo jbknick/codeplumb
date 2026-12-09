@@ -33,6 +33,30 @@ function timed<T>(fn: () => T): { value: T; ms: number } {
 }
 
 describe("import-linter", () => {
+  it("strips the parentheses of an optional layer", () => {
+    const root = repoWith({
+      ".importlinter": [
+        "[importlinter]",
+        "root_package = app",
+        "[importlinter:contract:1]",
+        "name = Layers",
+        "type = layers",
+        "layers =",
+        "    app.web",
+        "    (app.opt)",
+        "    app.db",
+        "",
+      ].join("\n"),
+    });
+    const r = importRules(root, { from: "import-linter" });
+    const opt = r.rules.groups.find((g) => g.id === "app-opt");
+    expect(opt?.selectors).toEqual([
+      { type: "glob", glob: "app/opt/**" },
+      { type: "glob", glob: "app/opt.py" },
+    ]);
+    expect(r.rules.groups.some((g) => g.name.includes("("))).toBe(false);
+  });
+
   it("warns on contracts it cannot read and lists them", () => {
     const root = repoWith({
       ".importlinter": fs.readFileSync(
@@ -156,6 +180,48 @@ describe("import-linter", () => {
 });
 
 describe("archunit", () => {
+  it("treats optionalLayer as a layer and ends a layer at any other call", () => {
+    const root = repoWith({
+      [JAVA]: `class T { void t() {
+        layeredArchitecture()
+          .layer("web").definedBy("web..")
+          .optionalLayer("opt")
+          .definedBy("opt..")
+          .whereLayer("web").mayNotBeAccessedByAnyLayer()
+          .definedBy("stray..");
+      } }`,
+    });
+    const r = importRules(root, { from: "archunit" });
+    const globs = (id: string) => r.rules.groups.find((g) => g.id === id)?.selectors;
+    expect(globs("web")).toEqual([{ type: "glob", glob: "**/web/**" }]);
+    expect(globs("opt")).toEqual([{ type: "glob", glob: "**/opt/**" }]);
+    expect(r.warnings).toContain(`not imported: ${JAVA}:7`);
+  });
+
+  it("warns on rules called through their class name", () => {
+    const root = repoWith({
+      [JAVA]: `class T {
+        ArchRule a = ArchRuleDefinition.noClasses().should().x();
+        ArchRule b = Architectures.onionArchitecture().domainModels("d..");
+        ArchRule c = SlicesRuleDefinition.slices().matching("a.(*)..").should().beFreeOfCycles();
+        ArchRule d = foo.classes();
+      }`,
+    });
+    const r = importRules(root, { from: "archunit" });
+    expect(r.warnings).toEqual([
+      `not imported: ${JAVA}:2`,
+      `not imported: ${JAVA}:3`,
+      `not imported: ${JAVA}:4`,
+    ]);
+  });
+
+  it("does not end a text block at an escaped triple quote", () => {
+    const toks = tokenize('x = """\n a \\""" b\n """; layeredArchitecture()');
+    expect(toks.filter((t) => t.t === "x")).toHaveLength(1);
+    expect(toks.map((t) => t.v)).toContain("layeredArchitecture");
+    expect(toks.some((t) => t.t === "id" && t.v === "b")).toBe(false);
+  });
+
   it("warns on custom rules with file and line", () => {
     const root = repoWith({
       [JAVA]: fs.readFileSync(
@@ -290,7 +356,7 @@ describe("sonar-architecture.json", () => {
     expect(r.rules.groups.map((g) => [g.id, g.mayUse])).toEqual([
       ["java-x", []],
       ["ts-lib", []],
-      ["ts-ui", []],
+      ["ts-ui", ["ts-ui-a", "ts-ui-b"]],
       ["ts-ui-a", ["ts-ui-b"]],
       ["ts-ui-b", []],
     ]);

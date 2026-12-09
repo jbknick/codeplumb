@@ -167,7 +167,12 @@ function layerParts(el: string): { names: string[]; independent: boolean } {
   const independent = el.includes("|");
   const names = el
     .split(/[|:]/)
-    .map((x) => x.trim())
+    .map((x) =>
+      x
+        .trim()
+        .replace(/^\((.*)\)$/, "$1")
+        .trim(),
+    )
     .filter((x) => x !== "");
   return { names, independent };
 }

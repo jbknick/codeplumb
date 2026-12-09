@@ -22,6 +22,8 @@ const MAX_FILES = 3000;
 const MAX_FILE_BYTES = 1_000_000;
 const MAX_TOTAL_BYTES = 64_000_000;
 const MAX_ARGS = 200;
+/** Classes whose static methods start a rule (`ArchRuleDefinition.noClasses()`, `Architectures.onionArchitecture()`). */
+const RULE_CLASSES = new Set(["ArchRuleDefinition", "SlicesRuleDefinition", "Architectures"]);
 /** Identifiers that start a rule this importer does not read (custom `ArchRule`s). */
 const OTHER_RULES = new Set([
   "noClasses",
@@ -71,8 +73,9 @@ export function tokenize(text: string): Token[] {
       for (let k = i; k < stop; k++) if (text.charCodeAt(k) === 10) line++;
       i = stop;
     } else if (c === '"' && text.startsWith('"""', i)) {
-      const e = text.indexOf('"""', i + 3);
-      const stop = e < 0 ? n : e + 3;
+      let e = i + 3;
+      while (e < n && !text.startsWith('"""', e)) e += text.charAt(e) === "\\" ? 2 : 1;
+      const stop = e >= n ? n : e + 3;
       for (let k = i; k < stop; k++) if (text.charCodeAt(k) === 10) line++;
       out.push({ t: "x", v: "", line });
       i = stop;
@@ -240,7 +243,9 @@ function importFile(file: string, root: string): ImportResult {
     if (next === undefined || next.t !== "p" || next.v !== "(") continue;
     if (OTHER_RULES.has(t.v)) {
       const prev = toks[i - 1];
-      if (prev === undefined || prev.t !== "p" || prev.v !== ".") skip(t.line);
+      const owner = toks[i - 2];
+      const qualified = prev !== undefined && prev.t === "p" && prev.v === ".";
+      if (!qualified || (owner !== undefined && owner.t === "id" && RULE_CLASSES.has(owner.v))) skip(t.line);
       continue;
     }
     if (t.v !== "layeredArchitecture") continue;
@@ -248,7 +253,7 @@ function importFile(file: string, root: string): ImportResult {
     let layer: string | null = null;
     let where: string | null = null;
     for (const c of calls) {
-      if (c.name === "layer") {
+      if (c.name === "layer" || c.name === "optionalLayer") {
         layer = c.args[0] ?? null;
         if (layer !== null && !globs.has(layer) && globs.size < MAX_KEYS) globs.set(layer, []);
         if (layer === null || c.complex) skip(c.line);
@@ -276,6 +281,8 @@ function importFile(file: string, root: string): ImportResult {
       ) {
         skip(c.line);
       }
+      // `definedBy` belongs to the layer call right before it; any other call ends that layer.
+      if (c.name !== "layer" && c.name !== "optionalLayer" && c.name !== "definedBy") layer = null;
     }
     i = Math.max(i, end - 1);
   }

@@ -155,6 +155,12 @@ function importFile(file: string, root: string): ImportResult {
       into.add(n.path);
       for (const ch of n.children) subtree(ch, into);
     };
+    // A parent's glob covers its children's files, so a component always may use its own descendants.
+    const own = (n: Node): Set<string> => {
+      const out = new Set<string>();
+      for (const ch of n.children) subtree(ch, out);
+      return out;
+    };
     const mayOf = (n: Node): Set<string> => {
       const out = new Set<string>(n.parent === null ? [] : mayOf(n.parent));
       for (const t of allowed.get(n.path) ?? []) subtree(nodes.get(t) as Node, out);
@@ -172,7 +178,7 @@ function importFile(file: string, root: string): ImportResult {
         key: `${prefix}${n.path}`,
         name: n.path,
         globs,
-        mayUse: [...mayOf(n)].filter((x) => x !== n.path).map((x) => `${prefix}${x}`),
+        mayUse: [...mayOf(n), ...own(n)].filter((x) => x !== n.path).map((x) => `${prefix}${x}`),
       });
     }
   }
