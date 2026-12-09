@@ -42,8 +42,24 @@ const TEAM_LINE =
 const TEAM_LINE_CHECK = TEAM_LINE.replace(/Warn only\.$/, "Required check in CI.");
 const TEAM_IMPORT_LINE =
   "CodePlumb: src/orders/invoice.ts in team group `Orders` imports src/catalog/price.ts in team group `Catalog`, which `Orders` does not list. Warn only.";
-const STOP = (text: string) =>
-  JSON.stringify({ hookSpecificOutput: { hookEventName: "Stop", additionalContext: text } });
+const HEADER = (n: number) =>
+  `CodePlumb turn-end check found ${n} issue(s). Fix them or say why they are intended:\n`;
+/** The Stop output of a turn-end re-prompt (spec section 14): `n` issues, one per line unless told. */
+const STOP = (text: string, n = text.split("\n").length) =>
+  JSON.stringify({ decision: "block", reason: `${HEADER(n)}${text}` });
+/** The findings text of a Stop output, whether a note or a re-prompt. */
+const stopText = (out: string | undefined): string => {
+  const j = JSON.parse(out ?? "{}") as {
+    reason?: string;
+    hookSpecificOutput?: { additionalContext: string };
+  };
+  return j.reason !== undefined
+    ? j.reason.replace(
+        /^CodePlumb turn-end check found \d+ issue\(s\)\. Fix them or say why they are intended:\n/,
+        "",
+      )
+    : (j.hookSpecificOutput?.additionalContext as string);
+};
 
 let fx: MaterializedFixture;
 let data: string;
@@ -143,8 +159,7 @@ describe("team boundaries in the end-of-turn note", () => {
       });
       await edit("src/orders/invoice.ts", EDIT);
       const out = await stop();
-      const text = (JSON.parse(out ?? "{}") as { hookSpecificOutput: { additionalContext: string } })
-        .hookSpecificOutput.additionalContext;
+      const text = stopText(out);
       expect(text.split("\n")).toEqual([LOCAL_LINE, TEAM_LINE_CHECK]);
     });
 
@@ -162,8 +177,7 @@ describe("team boundaries in the end-of-turn note", () => {
     await setup({ team: [{ ...ORDERS, name: hostile }, CATALOG] });
     expect(await edit("src/orders/invoice.ts", EDIT)).toBeUndefined();
     const out = await stop();
-    const text = (JSON.parse(out ?? "{}") as { hookSpecificOutput: { additionalContext: string } })
-      .hookSpecificOutput.additionalContext;
+    const text = stopText(out);
     expect(text.split("\n")).toHaveLength(1);
     // biome-ignore lint/suspicious/noControlCharactersInRegex: the test looks for exactly these characters
     expect(text).not.toMatch(/[\u0000-\u001f\u007f\u2028\u2029]/);
@@ -279,9 +293,8 @@ export function cartTotalTwice(items: number[]): number {
     ];
     await setup({ local: TEAM, team: teamGroups });
     await edit("src/orders/invoice.ts", EDIT);
-    const out = JSON.parse((await stop()) ?? "{}") as { hookSpecificOutput: { additionalContext: string } };
     // The local line fits; the team line would take the note past 600 characters, so it is dropped whole.
-    expect(out.hookSpecificOutput.additionalContext).toBe(LOCAL_LINE);
+    expect(stopText(await stop())).toBe(LOCAL_LINE);
   });
 
   it("formatCapped keeps the order it is given and drops whole trailing lines", () => {

@@ -175,7 +175,8 @@ describe("team boundaries in the built hooks, with the network off", () => {
     expect(trigger.out).toBe("");
     const r = await hook("stop", { session_id: "e2e", cwd: fx.dir });
     expect(JSON.parse(r.out)).toEqual({
-      hookSpecificOutput: { hookEventName: "Stop", additionalContext: TEAM_LINE },
+      decision: "block",
+      reason: `CodePlumb turn-end check found 1 issue(s). Fix them or say why they are intended:\n${TEAM_LINE}`,
     });
     expect(r.ms).toBeLessThan(BUDGET_MS);
     expect(existsSync(netLog)).toBe(false);

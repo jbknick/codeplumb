@@ -77,7 +77,12 @@ export interface CrossingFinding {
    */
   required?: true;
 }
-export type Finding = DupFinding | ImportLine | CrossingFinding;
+/** A new file-level import cycle (spec section 14): `files` are repo-relative paths, the cycle is closed when printed. */
+export interface CycleFinding {
+  kind: "cycle";
+  files: string[];
+}
+export type Finding = DupFinding | ImportLine | CrossingFinding | CycleFinding;
 
 /** Matches listed per symbol (spec section 14). */
 const PER_SYMBOL = 2;
@@ -218,6 +223,7 @@ export function diskCheck(root: string, store: Store, config: CodePlumbConfig): 
     return manifests.get(m);
   };
   return (f) => {
+    if (f.kind === "cycle") return true;
     if (f.kind === "crossing") return stillImports(read(f.srcPath), f.srcPath, f.dstPath);
     if (f.kind === "import") return !f.manifests.some((m) => declared(m)?.includes(f.pkg));
     const disk = read(f.existingPath, f.existingRepo);
@@ -285,6 +291,12 @@ export function quoteName(name: string): string {
 /** One finding as one line. */
 export function formatFinding(f: Finding): string {
   if (f.kind === "import") return `CodePlumb: ${f.action} (line ${f.line})`;
+  if (f.kind === "cycle") {
+    const files = f.files.map(oneLine);
+    const closed =
+      files.length > 1 && files[0] === files[files.length - 1] ? files : [...files, files[0] ?? ""];
+    return `new import cycle: ${closed.join(" -> ")}`;
+  }
   if (f.kind === "crossing") {
     const word = f.team === true ? "team group" : "group";
     const src = quoteName(f.srcGroup);

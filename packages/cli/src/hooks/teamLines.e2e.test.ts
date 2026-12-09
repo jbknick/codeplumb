@@ -166,11 +166,12 @@ async function turn(): Promise<{ note: string; ms: number }> {
   expect(copy.out).toBe("");
   const stop = await hook("stop", text("stop-team.json"));
   if (stop.out === "") return { note: "", ms: stop.ms };
-  const j = JSON.parse(stop.out) as {
-    hookSpecificOutput: { hookEventName: string; additionalContext: string };
-  };
-  expect(j.hookSpecificOutput.hookEventName).toBe("Stop");
-  return { note: j.hookSpecificOutput.additionalContext, ms: stop.ms };
+  // The copy is a duplicate, so Stop sends the agent back (spec section 14): the note is the reason without its header.
+  const j = JSON.parse(stop.out) as { decision: string; reason: string };
+  expect(j.decision).toBe("block");
+  const header = /^CodePlumb turn-end check found 1 issue\(s\)\. Fix them or say why they are intended:\n/;
+  expect(j.reason).toMatch(header);
+  return { note: j.reason.replace(header, ""), ms: stop.ms };
 }
 
 const NO_TEAM = text("stop-team.expected-no-team.txt").trimEnd();

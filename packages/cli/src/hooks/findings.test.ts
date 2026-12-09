@@ -57,6 +57,12 @@ describe("findings formatter", () => {
     expect(formatFinding(dup(7))).toBe(
       "CodePlumb: newFn7 (apps/web/src/lib/new.ts:7) looks like slugify in packages/utils/src/slug.ts:3 [near 0.91]. Import it: import { slugify } from '@acme/utils'",
     );
+    expect(formatFinding({ kind: "cycle", files: ["a.ts", "b.ts"] })).toBe(
+      "new import cycle: a.ts -> b.ts -> a.ts",
+    );
+    expect(formatFinding({ kind: "cycle", files: ["a.ts", "b.ts", "a.ts"] })).toBe(
+      "new import cycle: a.ts -> b.ts -> a.ts",
+    );
     expect(formatFinding(imp)).toBe('CodePlumb: Declare "@acme/db" in apps/web/package.json (line 4)');
   });
 

@@ -35,8 +35,24 @@ const EDIT = readFileSync(
 );
 const LINE =
   "CodePlumb: totalDue (src/orders/invoice.ts:3) in group `Orders` uses formatPrice (src/catalog/price.ts:1) in group `Catalog`, which `Orders` does not list. Warn only.";
-const STOP = (text: string) =>
-  JSON.stringify({ hookSpecificOutput: { hookEventName: "Stop", additionalContext: text } });
+const HEADER = (n: number) =>
+  `CodePlumb turn-end check found ${n} issue(s). Fix them or say why they are intended:\n`;
+/** The Stop output of a turn-end re-prompt (spec section 14): `n` issues, one per line unless told. */
+const STOP = (text: string, n = text.split("\n").length) =>
+  JSON.stringify({ decision: "block", reason: `${HEADER(n)}${text}` });
+/** The findings text of a Stop output, whether a note or a re-prompt. */
+const stopText = (out: string | undefined): string => {
+  const j = JSON.parse(out ?? "{}") as {
+    reason?: string;
+    hookSpecificOutput?: { additionalContext: string };
+  };
+  return j.reason !== undefined
+    ? j.reason.replace(
+        /^CodePlumb turn-end check found \d+ issue\(s\)\. Fix them or say why they are intended:\n/,
+        "",
+      )
+    : (j.hookSpecificOutput?.additionalContext as string);
+};
 
 const ORDERS: Group = {
   id: "orders",
@@ -239,8 +255,7 @@ ${readFileSync(join(fx.dir, "src/orders/invoice.ts"), "utf8")}`,
       await settleBatch(resolvePaths(fx.dir, env), { sessionId: "many" }, { deadline: Date.now() - 1 }),
     ).toEqual({ kind: "pass" });
     const out = await stop("many");
-    const text = (JSON.parse(out ?? "{}") as { hookSpecificOutput?: { additionalContext?: string } })
-      .hookSpecificOutput?.additionalContext;
+    const text = stopText(out);
     expect(text).toBeDefined();
     expect((text ?? "").length).toBeLessThanOrEqual(600);
     const lines = (text ?? "").split("\n");

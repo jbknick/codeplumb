@@ -13,6 +13,7 @@ import {
   loadRecipe,
   loadRules,
   mergedGroups,
+  newCyclePaths,
   openStore,
   openTeamCache,
   parseFile,
@@ -28,6 +29,7 @@ import {
 import { crossingFindings } from "./boundaries.js";
 import {
   type CrossingFinding,
+  type CycleFinding,
   changedSymbols,
   diskCheck,
   duplicateFindings,
@@ -48,6 +50,8 @@ export const POST_TOOL_BUDGET_MS = 1500;
 const MAX_STDIN = 1024 * 1024;
 /** Source files re-indexed per committed step when a manifest is in the batch. */
 const REINDEX_CHUNK = 8;
+/** New-cycle findings reported per turn (spec section 14). */
+const MAX_CYCLE_FINDINGS = 3;
 /** Batch rows older than this belong to sessions that never reached Stop and are pruned. */
 const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -333,6 +337,7 @@ export async function settleBatch(
   }
   const findings: Finding[] = [];
   const teamFindings: Finding[] = [];
+  let cycleCount = 0;
   let teamLine: { line: string; n: number; path: string } | undefined;
   let recipeSite: UncoveredSite | undefined;
   let settled = 0;
@@ -346,7 +351,8 @@ export async function settleBatch(
         ...opts,
         maxFiles: (opts.maxFiles ?? Number.POSITIVE_INFINITY) - settled,
       });
-      findings.push(...r.findings);
+      // At most 3 new-cycle findings per turn, across the repos of the workspace.
+      findings.push(...r.findings.filter((f) => f.kind !== "cycle" || cycleCount++ < MAX_CYCLE_FINDINGS));
       teamFindings.push(...r.teamFindings);
       recipeSite ??= r.recipeSite;
       settled += r.settled;
@@ -381,12 +387,22 @@ export async function settleBatch(
   }
   // Team findings come after every other finding, so the cap drops them first; the recipe line (once per turn) and
   // then the team line come last of all.
+  const all = [...findings, ...teamFindings];
   const text = formatCappedWithNote(
-    [...findings, ...teamFindings],
+    all,
     [recipeSite === undefined ? undefined : formatRecipeLine(recipeSite), teamLine?.line],
     600,
   );
-  return text === "" ? PASS : { kind: "context", text };
+  if (text === "") return PASS;
+  // The turn-end check (spec section 14): a boundary crossing, a new import cycle or a new duplicate sends the agent
+  // back (the wrapper caps it at 2 per turn); an undeclared import, the recipe line and the team line stay context.
+  // `settle` has already left out the findings of a check set to `off` in rules.json.
+  const blocking = all.filter((f) => f.kind === "crossing" || f.kind === "cycle" || f.kind === "duplicate");
+  if (blocking.length === 0) return { kind: "context", text };
+  return {
+    kind: "reprompt",
+    text: `CodePlumb turn-end check found ${blocking.length} issue(s). Fix them or say why they are intended:\n${text}`,
+  };
 }
 
 /**
@@ -558,6 +574,7 @@ export async function settle(
   }
 
   const check = diskCheck(paths.root, store, config);
+  const checks = loadRules(paths.root).rules.checks;
   const groups = withRulesGroups(boundaryGroups(paths, store), paths, store);
   for (const r of sources) {
     if (
@@ -576,7 +593,8 @@ export async function settle(
       }
       const current = store.effectiveSymbols({ fileId: fileId(store.repo(), r.path) });
       const changed = changedSymbols(current, new Map(Object.entries(baseline)));
-      found.push(...(await duplicateFindings(store, changed, config, check)));
+      if (checks.duplicates !== "off")
+        found.push(...(await duplicateFindings(store, changed, config, check)));
       let text: string | undefined;
       try {
         text = fs.readFileSync(path.join(paths.root, r.path), "utf8");
@@ -621,6 +639,16 @@ export async function settle(
     }
     out.settled++;
     out.remaining--;
+  }
+  // New import cycles (spec section 14): from the files this settle checked, after the loop so that the whole batch is
+  // in the working layer. Read-only; fails open.
+  if (checks.cycles !== "off" && out.files.length > 0) {
+    const repo = store.repo();
+    for (const files of newCyclePaths(
+      store,
+      out.files.map((p) => fileId(repo, p)),
+    ))
+      out.findings.push({ kind: "cycle", files } satisfies CycleFinding);
   }
   return out;
 }

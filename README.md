@@ -421,7 +421,7 @@ Measured is the edge metric (decision D1): edge recall and precision of the SCIP
 - Indexing and the explorer run locally and make no model calls.
 - Files like `.env*`, `*.pem`, `*.key`, and `credentials*` are never read.
 - The explorer listens only on `127.0.0.1` and needs its per-run token.
-- Hooks fail open and never block an edit, commit, or push.
+- Hooks fail open and never block an edit, commit, or push. At the end of a turn, Claude Code's Stop hook can send the agent back (at most twice) to fix a boundary break, a new import cycle or a new duplicate; you are never blocked.
 
 ## Teams
 
@@ -434,29 +434,30 @@ Everything above is open source and runs locally. [CodePlumb Teams](https://code
 
 ## Status
 
-| Area                                                    | State                                                                                                                                                       |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Index, search, reuse guard, MCP server                  | Done                                                                                                                                                        |
-| Explorer (blast radius, duplicates, caller graph, maps) | Done                                                                                                                                                        |
-| Page to API to table (TanStack, Hono, oRPC, Drizzle)    | Done                                                                                                                                                        |
-| Recipes for other stacks                                | Done; measured on four held-out repos ([M9](docs/milestones/M9.md)); the Express (#29) and Next.js app-router (#28) endpoint gaps are closed                |
-| Recipe generation eval (`pnpm eval:recipe-gen`)         | Measured on six held-out repos: template-only and probe recall done; full lifecycle partly measured ([results](docs/milestones/Recipes-core.md#generation)) |
-| Deeper blast radius (reachable tier, hubs)              | Done; measured ([M18](docs/milestones/M18.md)); two bars missed (#43, #44); formbricks and n8n measured with inferred edges (#41, #42)                      |
-| Multi-repo workspaces                                   | Done                                                                                                                                                        |
-| Health numbers (`codeplumb health`)                     | Done                                                                                                                                                        |
-| Precise mode (SCIP) on by default                       | Done ([proof](docs/precise-proof.md)); the 97% edge bar is missed in every language (#51, #37)                                                              |
-| Go, Java, Python, C#, Rust, Clojure                     | Done ([proof](docs/precise-proof.md)); Go `vendor/` and `go.work` verified ([M12](docs/milestones/M12.md))                                                  |
-| Cold index at 10,000+ files                             | Open (#48); measured, bar missed ([V2-verify](docs/milestones/V2-verify.md))                                                                                |
-| Platforms (musl, Windows arm64)                         | Done ([platforms](docs/milestones/platforms.md)); `better-sqlite3` install compile open (#34)                                                               |
-| Committed boundary rules (`.codeplumb/rules.json`)      | Done; boundary groups are checked at turn end and pre-commit                                                                                                |
-| Hooks under 1,500 ms                                    | Open (#40); not shown on a loaded machine ([review-verify](docs/milestones/review-verify.md))                                                               |
-| Go frameworks and data access (M14)                     | Cut                                                                                                                                                         |
-| Gate-aware blast radius (M19)                           | Cut                                                                                                                                                         |
-| Plan to actual (M20)                                    | Cut                                                                                                                                                         |
-| Pull request comment                                    | Done ([review-verify](docs/milestones/review-verify.md)); readability sign-off pending the maintainer (#51)                                                 |
-| M5 blast-radius and M6 views 7 to 11 hand-checks        | Pending the maintainer (#51) ([M5](docs/milestones/M5.md), [M6](docs/milestones/M6.md))                                                                     |
-| npm package (`npx codeplumb`)                           | Done                                                                                                                                                        |
-| V2 release                                              | Cut (#2 closed as not planned); closeout in #14 ([V2-plan](docs/milestones/V2-plan.md))                                                                     |
+| Area                                                    | State                                                                                                                                                         |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Index, search, reuse guard, MCP server                  | Done                                                                                                                                                          |
+| Explorer (blast radius, duplicates, caller graph, maps) | Done                                                                                                                                                          |
+| Page to API to table (TanStack, Hono, oRPC, Drizzle)    | Done                                                                                                                                                          |
+| Recipes for other stacks                                | Done; measured on four held-out repos ([M9](docs/milestones/M9.md)); the Express (#29) and Next.js app-router (#28) endpoint gaps are closed                  |
+| Recipe generation eval (`pnpm eval:recipe-gen`)         | Measured on six held-out repos: template-only and probe recall done; full lifecycle partly measured ([results](docs/milestones/Recipes-core.md#generation))   |
+| Deeper blast radius (reachable tier, hubs)              | Done; measured ([M18](docs/milestones/M18.md)); two bars missed (#43, #44); formbricks and n8n measured with inferred edges (#41, #42)                        |
+| Multi-repo workspaces                                   | Done                                                                                                                                                          |
+| Health numbers (`codeplumb health`)                     | Done                                                                                                                                                          |
+| Precise mode (SCIP) on by default                       | Done ([proof](docs/precise-proof.md)); the 97% edge bar is missed in every language (#51, #37)                                                                |
+| Go, Java, Python, C#, Rust, Clojure                     | Done ([proof](docs/precise-proof.md)); Go `vendor/` and `go.work` verified ([M12](docs/milestones/M12.md))                                                    |
+| Cold index at 10,000+ files                             | Open (#48); measured, bar missed ([V2-verify](docs/milestones/V2-verify.md))                                                                                  |
+| Platforms (musl, Windows arm64)                         | Done ([platforms](docs/milestones/platforms.md)); `better-sqlite3` install compile open (#34)                                                                 |
+| Committed boundary rules (`.codeplumb/rules.json`)      | Done; boundary groups are checked at turn end and pre-commit                                                                                                  |
+| Turn-end architecture check (Stop hook)                 | Done; boundary breaks, new import cycles and new duplicates send the agent back at most twice per turn (`checks.cycles` and `checks.duplicates` can be `off`) |
+| Hooks under 1,500 ms                                    | Open (#40); not shown on a loaded machine ([review-verify](docs/milestones/review-verify.md))                                                                 |
+| Go frameworks and data access (M14)                     | Cut                                                                                                                                                           |
+| Gate-aware blast radius (M19)                           | Cut                                                                                                                                                           |
+| Plan to actual (M20)                                    | Cut                                                                                                                                                           |
+| Pull request comment                                    | Done ([review-verify](docs/milestones/review-verify.md)); readability sign-off pending the maintainer (#51)                                                   |
+| M5 blast-radius and M6 views 7 to 11 hand-checks        | Pending the maintainer (#51) ([M5](docs/milestones/M5.md), [M6](docs/milestones/M6.md))                                                                       |
+| npm package (`npx codeplumb`)                           | Done                                                                                                                                                          |
+| V2 release                                              | Cut (#2 closed as not planned); closeout in #14 ([V2-plan](docs/milestones/V2-plan.md))                                                                       |
 
 Reports are in [`docs/milestones/`](docs/milestones/); open follow-ups are in the [issue tracker](https://github.com/jbknick/codeplumb/issues), and maintainer sign-offs are in [#51](https://github.com/jbknick/codeplumb/issues/51).
 
