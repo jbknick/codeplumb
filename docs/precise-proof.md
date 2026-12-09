@@ -4,16 +4,18 @@ How completely the SCIP index that CodePlumb itself generates (precise mode, on 
 
 ## Setup
 
-- Date: 2026-12-08
+- Role: held-out
+- Date: 2026-12-09
 - Machine: Apple M3 Pro, 11 cores, 18 GB, Darwin 27.2.0 arm64
-- Node: v26.13.0. The machine was shared with other jobs: the 1-minute load average at the start of a run was between 0.98 and 75.87 (each run lists its own).
+- Node: v26.13.0. The machine was shared with other jobs: the 1-minute load average at the start of a run was between 1.89 and 25.85 (each run lists its own).
 - Indexers:
-  - scip-typescript: installed in a scratch folder for this run
-  - scip-go: installed in a scratch folder for this run
-  - scip-java: installed in a scratch folder for this run
-  - scip-python: installed in a scratch folder for this run
-  - scip-dotnet: installed in a scratch folder for this run
-  - rust-analyzer: rust-analyzer 0.0.0 (ab4c80c6aa 2026-12-05)
+  - scip-typescript: 0.6.2 (npm, scratch folder)
+  - scip-go: 0.2.10 (`go install`, scratch folder; Go 1.27.4)
+  - scip-java: 0.12.3 (scratch launcher, OpenJDK 21 from Homebrew `openjdk@21`)
+  - scip-python: 0.6.8 (npm, scratch folder)
+  - scip-dotnet: 0.2.16 (`dotnet tool install`, scratch folder; .NET SDK 11.0.100, run with `DOTNET_ROLL_FORWARD=Major` and `DOTNET_ROOT=/opt/homebrew/opt/dotnet/libexec`)
+  - rust-analyzer: rust-analyzer 0.0.0 (ab4c80c6aa 2026-12-05) (Homebrew)
+  - The report generator printed "not available" for the first five because they are not on `PATH`; they were passed through `CODEPLUMB_SCIP_<LANG>` and the lines above were written by hand from `--version` of each binary.
 - Commands, per repo and run (3 runs, each on a fresh copy of the clone, in a fresh `CLAUDE_PLUGIN_DATA`):
   - `codeplumb init` (default precise mode: CodePlumb starts the indexer), under `/usr/bin/time`
   - `codeplumb index --dump --scip <data dir>/scip/<repo>/<lang>.scip`, the graph that is scored
@@ -22,30 +24,31 @@ How completely the SCIP index that CodePlumb itself generates (precise mode, on 
 
 ## Verdicts
 
-- ts: MISSED (recall 42.43% (react-tanstarter), bar 97%; precision 72.32% (react-tanstarter), bar 97%; file coverage 83.78% (node-express-realworld-example-app), bar 95%; stale 0, bar 0; formbricks (dangling symlinks removed) not run: no index: the ts indexer ok) | legacy coverage 52.40%, bar 97%: MISSED
+- ts: MISSED (recall 42.43% (react-tanstarter), bar 97%; precision 63.92% (formbricks (dangling symlinks removed)), bar 97%; file coverage 83.78% (node-express-realworld-example-app), bar 95%; stale 1, bar 0) | legacy coverage 41.90%, bar 97%: MISSED
 - go: MISSED (recall 96.65% (hugo), bar 97%; precision 94.93% (hugo), bar 97%; file coverage 93.93% (caddy), bar 95%; stale 0, bar 0) | legacy coverage 52.32%, bar 97%: MISSED
 - java: MISSED (recall 17.88% (jackson-databind), bar 97%; precision 17.21% (jackson-databind), bar 97%; file coverage 98.26% (jackson-databind), bar 95%; stale 24, bar 0) | legacy coverage 72.57%, bar 97%: MISSED
 - python: MISSED (recall 72.64% (django), bar 97%; precision 69.82% (prefect), bar 97%; file coverage 99.03% (prefect), bar 95%; stale 0, bar 0) | legacy coverage 37.43%, bar 97%: MISSED
-- csharp: MISSED (recall 77.73% (cleanarchitecture-jasontaylordev), bar 97%; precision 48.35% (cleanarchitecture-jasontaylordev), bar 97%; file coverage 98.18% (cleanarchitecture-jasontaylordev), bar 95%; stale 0, bar 0; cleanarchitecture-ardalis not run: no index: the csharp indexer ok) | legacy coverage 41.45%, bar 97%: MISSED
-- rust: NOT RUN (axum: no index: the rust indexer ok; ripgrep: no index: the rust indexer ok)
+- csharp: MISSED (recall 62.04% (cleanarchitecture-ardalis), bar 97%; precision 48.35% (cleanarchitecture-jasontaylordev), bar 97%; file coverage 94.55% (cleanarchitecture-ardalis), bar 95%; stale 0, bar 0) | legacy coverage 41.45%, bar 97%: MISSED
+- rust: MISSED (recall 72.33% (axum), bar 97%; precision 77.52% (axum), bar 97%; file coverage 27.98% (axum), bar 95%; stale 0, bar 0) | legacy coverage 63.42%, bar 97%: MISSED
 
 ## Per repo
 
-| Repo                                   | Language | Worst edge recall     | Worst edge precision  | Worst file coverage | Worst legacy coverage  | In-repo refs | Documents (stale) | Files without a document | Indexer, worst | Total init, worst | Peak RSS, worst | Verdict                         |
-| -------------------------------------- | -------- | --------------------- | --------------------- | ------------------- | ---------------------- | ------------ | ----------------- | ------------------------ | -------------- | ----------------- | --------------- | ------------------------------- |
-| formbricks (dangling symlinks removed) | ts       | not run               |                       |                     |                        |              |                   |                          |                |                   |                 | no index: the ts indexer ok     |
-| node-express-realworld-example-app     | ts       | 62.81% (125/199)      | 100.00% (125/125)     | 83.78% (31/37)      | 52.40% (174/332)       | 332          | 31 (0)            | 6 of 37                  | 2.3 s          | 3.5 s             | 296 MB          | missed (legacy missed)          |
-| react-tanstarter                       | ts       | 42.43% (115/271)      | 72.32% (115/159)      | 100.00% (41/41)     | 65.47% (239/365)       | 365          | 41 (0)            | 0 of 41                  | 2.6 s          | 6.4 s             | 270 MB          | missed (legacy missed)          |
-| caddy                                  | go       | 97.62% (34285/35118)  | 98.14% (34285/34933)  | 93.93% (403/429)    | 52.32% (22514/43031)   | 43031        | 403 (0)           | 26 of 429                | 15.0 s         | 79.5 s            | 2032 MB         | missed (legacy missed)          |
-| hugo                                   | go       | 96.65% (60138/62219)  | 94.93% (60138/63348)  | 98.46% (899/913)    | 55.30% (46652/84361)   | 84361        | 899 (0)           | 14 of 913                | 220.1 s        | 244.9 s           | 1383 MB         | missed (legacy missed)          |
-| jackson-databind                       | java     | 17.88% (22711/127008) | 17.21% (22711/131922) | 98.26% (1415/1440)  | 72.57% (112644/155200) | 155200       | 1439 (24)         | 1 of 1440                | 41.8 s         | 138.6 s           | 2275 MB         | missed (legacy missed)          |
-| mybatis-3                              | java     | 28.97% (11011/38000)  | 24.79% (11011/44402)  | 99.92% (1406/1407)  | 73.97% (38957/52659)   | 52659        | 1406 (0)          | 1 of 1407                | 78.8 s         | 95.3 s            | 1194 MB         | missed (legacy missed)          |
-| django                                 | python   | 72.64% (98501/135587) | 83.81% (98501/117523) | 99.93% (2941/2943)  | 40.32% (134171/332751) | 332751       | 2941 (0)          | 2 of 2943                | 47.1 s         | 127.4 s           | 3982 MB         | missed (legacy missed)          |
-| prefect                                | python   | 80.54% (85946/106706) | 69.82% (85946/123085) | 99.03% (1940/1959)  | 37.43% (102940/274953) | 274953       | 1940 (0)          | 19 of 1959               | 74.3 s         | 337.1 s           | 4506 MB         | missed (legacy missed)          |
-| cleanarchitecture-ardalis              | csharp   | not run               |                       |                     |                        |              |                   |                          |                |                   |                 | no index: the csharp indexer ok |
-| cleanarchitecture-jasontaylordev       | csharp   | 77.73% (440/566)      | 48.35% (440/910)      | 98.18% (108/110)    | 41.45% (582/1404)      | 1404         | 108 (0)           | 2 of 110                 | 8.0 s          | 9.1 s             | 362 MB          | missed (legacy missed)          |
-| axum                                   | rust     | not run               |                       |                     |                        |              |                   |                          |                |                   |                 | no index: the rust indexer ok   |
-| ripgrep                                | rust     | not run               |                       |                     |                        |              |                   |                          |                |                   |                 | no index: the rust indexer ok   |
+| Repo                                   | Language | Worst edge recall      | Worst edge precision   | Worst file coverage  | Worst legacy coverage   | In-repo refs | Documents (stale) | Files without a document | Indexer, worst | Total init, worst | Peak RSS, worst | Verdict                |
+| -------------------------------------- | -------- | ---------------------- | ---------------------- | -------------------- | ----------------------- | ------------ | ----------------- | ------------------------ | -------------- | ----------------- | --------------- | ---------------------- |
+| formbricks (dangling symlinks removed) | ts       | 61.21% (106565/174095) | 63.92% (106565/166705) | 97.86% (5925/6054)   | 46.44% (187002/402673)  | 402673       | 5926 (1)          | 128 of 6054              | 129.7 s        | 196.1 s           | 6261 MB         | missed (legacy missed) |
+| n8n                                    | ts       | 50.85% (429685/844886) | 83.83% (429685/512531) | 97.33% (24303/24968) | 41.90% (601565/1435542) | 1435542      | 24303 (0)         | 665 of 24968             | 557.1 s        | 1004.3 s          | 6611 MB         | missed (legacy missed) |
+| node-express-realworld-example-app     | ts       | 62.81% (125/199)       | 100.00% (125/125)      | 83.78% (31/37)       | 52.40% (174/332)        | 332          | 31 (0)            | 6 of 37                  | 1.2 s          | 2.4 s             | 286 MB          | missed (legacy missed) |
+| react-tanstarter                       | ts       | 42.43% (115/271)       | 72.32% (115/159)       | 100.00% (41/41)      | 65.47% (239/365)        | 365          | 41 (0)            | 0 of 41                  | 1.1 s          | 2.7 s             | 275 MB          | missed (legacy missed) |
+| caddy                                  | go       | 97.62% (34285/35118)   | 98.14% (34285/34933)   | 93.93% (403/429)     | 52.32% (22514/43031)    | 43031        | 403 (0)           | 26 of 429                | 7.2 s          | 44.9 s            | 2164 MB         | missed (legacy missed) |
+| hugo                                   | go       | 96.65% (60138/62219)   | 94.93% (60138/63348)   | 98.46% (899/913)     | 55.30% (46652/84361)    | 84361        | 899 (0)           | 14 of 913                | 332.4 s        | 427.3 s           | 1343 MB         | missed (legacy missed) |
+| jackson-databind                       | java     | 17.88% (22711/127008)  | 17.21% (22711/131922)  | 98.26% (1415/1440)   | 72.57% (112644/155200)  | 155200       | 1439 (24)         | 1 of 1440                | 23.1 s         | 81.5 s            | 2566 MB         | missed (legacy missed) |
+| mybatis-3                              | java     | 28.97% (11011/38000)   | 24.79% (11011/44402)   | 99.92% (1406/1407)   | 73.97% (38957/52659)    | 52659        | 1406 (0)          | 1 of 1407                | 124.8 s        | 160.7 s           | 1482 MB         | missed (legacy missed) |
+| django                                 | python   | 72.64% (98501/135587)  | 83.81% (98501/117523)  | 99.93% (2941/2943)   | 40.32% (134171/332751)  | 332751       | 2941 (0)          | 2 of 2943                | 163.3 s        | 302.0 s           | 3992 MB         | missed (legacy missed) |
+| prefect                                | python   | 80.54% (85946/106706)  | 69.82% (85946/123085)  | 99.03% (1940/1959)   | 37.43% (102940/274953)  | 274953       | 1940 (0)          | 19 of 1959               | 144.8 s        | 450.6 s           | 4463 MB         | missed (legacy missed) |
+| cleanarchitecture-ardalis              | csharp   | 62.04% (1198/1931)     | 52.15% (1198/2297)     | 94.55% (365/386)     | 47.13% (1931/4097)      | 4097         | 365 (0)           | 21 of 386                | 8.3 s          | 10.7 s            | 370 MB          | missed (legacy missed) |
+| cleanarchitecture-jasontaylordev       | csharp   | 77.73% (440/566)       | 48.35% (440/910)       | 98.18% (108/110)     | 41.45% (582/1404)       | 1404         | 108 (0)           | 2 of 110                 | 6.4 s          | 7.9 s             | 366 MB          | missed (legacy missed) |
+| axum                                   | rust     | 72.33% (7614/10526)    | 77.52% (7614/9821)     | 27.98% (103/368)     | 63.42% (7903/12460)     | 12460        | 103 (0)           | 265 of 368               | 57.0 s         | 64.9 s            | 3174 MB         | missed (legacy missed) |
+| ripgrep                                | rust     | 83.02% (21677/26108)   | 92.25% (21677/23498)   | 90.35% (103/114)     | 65.29% (18469/28285)    | 28285        | 103 (0)           | 11 of 114                | 13.3 s         | 24.5 s            | 1617 MB         | missed (legacy missed) |
 
 ## Runs
 
@@ -55,22 +58,102 @@ Setup, run in the copy before `init` (no shell):
 
 - `pnpm install --frozen-lockfile --ignore-scripts`
 
-- run 1: indexer ok in 52.1 s; init 90.0 s, peak 5206 MB; load average 3, 4.37, 11.45
-  - edge recall n/a; edge precision n/a; symbol recall n/a; file coverage n/a
-  - no index to score
+- run 1: indexer ok in 129.7 s; init 196.1 s, peak 6261 MB; load average 17.25, 12.53, 14.44
+  - edge recall 61.21% (106565/174095); edge precision 63.92% (106565/166705); symbol recall 97.14% (16547/17033); file coverage 97.86% (5925/6054)
+  - legacy coverage 46.44% (187002/402673); stale lost refs 6935; documents 5926, stale 1; scip edges' occurrences 166705; other references 108781
+  - 4 index files read
   - 2 dangling symlinks were removed from the copy before init
-  - other indexers CodePlumb started: python missing (0.0 s)
-  - codeplumb: scip-python not found; python keeps inferred edges
+  - other indexers CodePlumb started: python ok (1.7 s)
+- run 2: indexer ok in 70.5 s; init 117.2 s, peak 5386 MB; load average 18.6, 25.97, 21.29
+  - edge recall 61.21% (106565/174095); edge precision 63.92% (106565/166705); symbol recall 97.14% (16547/17033); file coverage 97.86% (5925/6054)
+  - legacy coverage 46.44% (187002/402673); stale lost refs 6935; documents 5926, stale 1; scip edges' occurrences 166705; other references 108781
+  - 4 index files read
+  - 2 dangling symlinks were removed from the copy before init
+  - other indexers CodePlumb started: python ok (2.4 s)
+- run 3: indexer ok in 64.3 s; init 110.0 s, peak 3411 MB; load average 7.86, 17.7, 18.77
+  - edge recall 61.21% (106565/174095); edge precision 63.92% (106565/166705); symbol recall 97.14% (16547/17033); file coverage 97.86% (5925/6054)
+  - legacy coverage 46.44% (187002/402673); stale lost refs 6935; documents 5926, stale 1; scip edges' occurrences 166705; other references 108781
+  - 4 index files read
+  - 2 dangling symlinks were removed from the copy before init
+  - other indexers CodePlumb started: python ok (1.7 s)
+
+Unmapped in-repo references, by symbol shape and cause (first run):
+
+- term: the symbol of the graph has another name: 92907, for example ``.github`/scripts/`resolve-latest-release.test.ts`/SeenRequest#typeLiteral6:method.`
+- meta: the symbol of the graph has another name: 48286, for example ``.github`/scripts/`resolve-latest-release.test.ts`/status2:`
+- term: no symbol of the graph holds the line: 39653, for example ``.github`/actions/prepare-docker-image/`ghcr-tags.test.ts`/script.`
+- meta: no symbol of the graph holds the line: 27242, for example `scripts/`check-local-refs.test.ts`/path0:`
+- parameter: the symbol of the graph has another name: 6803, for example `scripts/`check-workflow-merge.test.ts`/git().(args)`
+- typeParameter: the symbol of the graph has another name: 442, for example `modules/auth/lib/`oauth-urls.ts`/TNonEmpty#[T]`
+- method: the symbol of the graph has another name: 218, for example `lib/cache/`index.ts`/CacheService#typeLiteral11:getRedisClient().`
+- namespace: no symbol of the graph holds the line: 39, for example `src/`prisma.ts`/Prisma/`
+
+In-repo references by scope (first run; mapped / in-repo):
+
+| Scope       | In-repo refs | Mapped | Coverage               |
+| ----------- | ------------ | ------ | ---------------------- |
+| symbols     | 58402        | 58136  | 99.54% (58136/58402)   |
+| members     | 168792       | 11     | 0.00% (11/168792)      |
+| moduleData  | 168156       | 128849 | 76.62% (128849/168156) |
+| intraSymbol | 7284         | 6      | 0.08% (6/7284)         |
+| namespace   | 39           | 0      | 0.00% (0/39)           |
+
+References lost to stale documents (first run): 6935
+
+### n8n (ts) at bac26db0ff582aa01916e4d1467cf4632b2440e4
+
+Setup, run in the copy before `init` (no shell):
+
+- `npx --yes pnpm@12.4.2 install --frozen-lockfile --ignore-scripts`
+
+- run 1: indexer ok in 557.1 s; init 1004.3 s, peak 5111 MB; load average 16.93, 15.33, 17.21
+  - edge recall 50.85% (429685/844886); edge precision 83.83% (429685/512531); symbol recall 93.88% (72992/77749); file coverage 97.33% (24303/24968)
+  - legacy coverage 41.90% (601565/1435542); stale lost refs 66966; documents 24303, stale 0; scip edges' occurrences 512531; other references 453846
+  - 9 index files read
+  - other indexers CodePlumb started: python ok (9.7 s)
+- run 2: indexer ok in 148.2 s; init 336.5 s, peak 6611 MB; load average 2.6, 11.77, 17.39
+  - edge recall 50.85% (429685/844886); edge precision 83.83% (429685/512531); symbol recall 93.88% (72992/77749); file coverage 97.33% (24303/24968)
+  - legacy coverage 41.90% (601565/1435542); stale lost refs 66966; documents 24303, stale 0; scip edges' occurrences 512531; other references 453846
+  - 9 index files read
+  - other indexers CodePlumb started: python ok (4.4 s)
+- run 3: indexer ok in 177.6 s; init 377.2 s, peak 5605 MB; load average 6.69, 5.36, 10.98
+  - edge recall 50.85% (429685/844886); edge precision 83.83% (429685/512531); symbol recall 93.88% (72992/77749); file coverage 97.33% (24303/24968)
+  - legacy coverage 41.90% (601565/1435542); stale lost refs 66966; documents 24303, stale 0; scip edges' occurrences 512531; other references 453846
+  - 9 index files read
+  - other indexers CodePlumb started: python ok (4.5 s)
+
+Unmapped in-repo references, by symbol shape and cause (first run):
+
+- term: the symbol of the graph has another name: 387975, for example ``.agents`/skills/testmax-n8n-ai/scripts/`binary_checks.mts`/Result#typeLiteral10:errored.`
+- parameter: the symbol of the graph has another name: 179895, for example `src/`complete.ts`/Schema#`<constructor>`().(extraTags)`
+- term: no symbol of the graph holds the line: 123711, for example ``.agents`/skills/testmax-n8n-ai/scripts/`binary_checks.mts`/repo.`
+- meta: the symbol of the graph has another name: 81856, for example `src/sdk/`tool.ts`/scope0:`
+- meta: no symbol of the graph holds the line: 33737, for example ``.agents`/skills/testmax-n8n-ai/scripts/`binary_checks.mts`/status0:`
+- method: the symbol of the graph has another name: 18063, for example ``.agents`/skills/testmax-n8n-ai/scripts/`binary_checks.mts`/Check#typeLiteral9:run().`
+- typeParameter: the symbol of the graph has another name: 4416, for example `src/types/sdk/`message.ts`/stripHydratedFileData().[T]`
+- namespace: no symbol of the graph holds the line: 3169, for example `src/sdk/__tests__/`message.test.ts`/`'../../types/sdk/message'`/`
+
+In-repo references by scope (first run; mapped / in-repo):
+
+| Scope       | In-repo refs | Mapped | Coverage               |
+| ----------- | ------------ | ------ | ---------------------- |
+| symbols     | 514300       | 495152 | 96.27% (495152/514300) |
+| members     | 505559       | 172    | 0.03% (172/505559)     |
+| moduleData  | 228045       | 106153 | 46.54% (106153/228045) |
+| intraSymbol | 184469       | 88     | 0.04% (88/184469)      |
+| namespace   | 3169         | 0      | 0.00% (0/3169)         |
+
+References lost to stale documents (first run): 66966
 
 ### node-express-realworld-example-app (ts) at 30b68e1e881462b2f4164ea09ab4c4f5699c7b0b
 
-- run 1: indexer ok in 1.8 s; init 3.0 s, peak 296 MB; load average 27.5, 18.93, 23.53
+- run 1: indexer ok in 0.6 s; init 2.4 s, peak 286 MB; load average 8.16, 10.48, 13.9
   - edge recall 62.81% (125/199); edge precision 100.00% (125/125); symbol recall 100.00% (42/42); file coverage 83.78% (31/37)
   - legacy coverage 52.40% (174/332); stale lost refs 0; documents 31, stale 0; scip edges' occurrences 125; other references 76
-- run 2: indexer ok in 2.1 s; init 3.1 s, peak 275 MB; load average 27.5, 18.93, 23.53
+- run 2: indexer ok in 1.2 s; init 2.1 s, peak 271 MB; load average 7.66, 10.34, 13.83
   - edge recall 62.81% (125/199); edge precision 100.00% (125/125); symbol recall 100.00% (42/42); file coverage 83.78% (31/37)
   - legacy coverage 52.40% (174/332); stale lost refs 0; documents 31, stale 0; scip edges' occurrences 125; other references 76
-- run 3: indexer ok in 2.3 s; init 3.5 s, peak 276 MB; load average 26.73, 18.91, 23.5
+- run 3: indexer ok in 1.1 s; init 1.6 s, peak 271 MB; load average 7.66, 10.34, 13.83
   - edge recall 62.81% (125/199); edge precision 100.00% (125/125); symbol recall 100.00% (42/42); file coverage 83.78% (31/37)
   - legacy coverage 52.40% (174/332); stale lost refs 0; documents 31, stale 0; scip edges' occurrences 125; other references 76
 
@@ -97,13 +180,13 @@ References lost to stale documents (first run): 0
 
 ### react-tanstarter (ts) at 7faa622c492fc3f699dc959afc69a76205bb1774
 
-- run 1: indexer ok in 2.0 s; init 5.5 s, peak 239 MB; load average 27.08, 19.24, 23.56
+- run 1: indexer ok in 1.0 s; init 2.7 s, peak 275 MB; load average 9.21, 10.62, 13.91
   - edge recall 42.43% (115/271); edge precision 72.32% (115/159); symbol recall 100.00% (72/72); file coverage 100.00% (41/41)
   - legacy coverage 65.47% (239/365); stale lost refs 0; documents 41, stale 0; scip edges' occurrences 159; other references 138
-- run 2: indexer ok in 2.2 s; init 5.5 s, peak 270 MB; load average 26.27, 19.21, 23.53
+- run 2: indexer ok in 1.0 s; init 2.7 s, peak 273 MB; load average 10.32, 10.82, 13.96
   - edge recall 42.43% (115/271); edge precision 72.32% (115/159); symbol recall 100.00% (72/72); file coverage 100.00% (41/41)
   - legacy coverage 65.47% (239/365); stale lost refs 0; documents 41, stale 0; scip edges' occurrences 159; other references 138
-- run 3: indexer ok in 2.6 s; init 6.4 s, peak 270 MB; load average 26.01, 19.27, 23.52
+- run 3: indexer ok in 1.1 s; init 2.6 s, peak 271 MB; load average 11.33, 11.03, 14.01
   - edge recall 42.43% (115/271); edge precision 72.32% (115/159); symbol recall 100.00% (72/72); file coverage 100.00% (41/41)
   - legacy coverage 65.47% (239/365); stale lost refs 0; documents 41, stale 0; scip edges' occurrences 159; other references 138
 
@@ -128,13 +211,13 @@ References lost to stale documents (first run): 0
 
 ### caddy (go) at 7ce9f0823762109fc67911f95f6af1a697345ab7
 
-- run 1: indexer ok in 15.0 s; init 79.5 s, peak 1788 MB; load average 25.67, 19.52, 23.54
+- run 1: indexer ok in 7.2 s; init 44.9 s, peak 1331 MB; load average 3.7, 4.9, 8.32
   - edge recall 97.62% (34285/35118); edge precision 98.14% (34285/34933); symbol recall 100.00% (4398/4398); file coverage 93.93% (403/429)
   - legacy coverage 52.32% (22514/43031); stale lost refs 0; documents 403, stale 0; scip edges' occurrences 34933; other references 2538
-- run 2: indexer ok in 11.6 s; init 66.3 s, peak 2032 MB; load average 21.19, 19.86, 23.2
+- run 2: indexer ok in 6.3 s; init 44.3 s, peak 2164 MB; load average 4.39, 5.05, 8.15
   - edge recall 97.62% (34285/35118); edge precision 98.14% (34285/34933); symbol recall 100.00% (4398/4398); file coverage 93.93% (403/429)
   - legacy coverage 52.32% (22514/43031); stale lost refs 0; documents 403, stale 0; scip edges' occurrences 34933; other references 2538
-- run 3: indexer ok in 9.0 s; init 64.3 s, peak 1357 MB; load average 17.41, 19.11, 22.63
+- run 3: indexer ok in 6.5 s; init 43.5 s, peak 2144 MB; load average 3.66, 4.79, 7.86
   - edge recall 97.62% (34285/35118); edge precision 98.14% (34285/34933); symbol recall 100.00% (4398/4398); file coverage 93.93% (403/429)
   - legacy coverage 52.32% (22514/43031); stale lost refs 0; documents 403, stale 0; scip edges' occurrences 34933; other references 2538
 
@@ -157,13 +240,13 @@ References lost to stale documents (first run): 0
 
 ### hugo (go) at 93be9f1f5b43446231ed3255b660cd7d3dd0ba11
 
-- run 1: indexer ok in 210.0 s; init 233.9 s, peak 1383 MB; load average 7.57, 20.19, 21.79
+- run 1: indexer ok in 197.0 s; init 221.5 s, peak 1343 MB; load average 3.38, 4.48, 7.54
   - edge recall 96.65% (60138/62219); edge precision 94.93% (60138/63348); symbol recall 100.00% (9597/9597); file coverage 98.46% (899/913)
   - legacy coverage 55.30% (46652/84361); stale lost refs 0; documents 899, stale 0; scip edges' occurrences 63348; other references 9036
-- run 2: indexer ok in 220.1 s; init 244.9 s, peak 1378 MB; load average 19.02, 23.64, 23.15
+- run 2: indexer ok in 332.4 s; init 427.3 s, peak 1268 MB; load average 19.28, 18.95, 13.64
   - edge recall 96.65% (60138/62219); edge precision 94.93% (60138/63348); symbol recall 100.00% (9597/9597); file coverage 98.46% (899/913)
   - legacy coverage 55.30% (46652/84361); stale lost refs 0; documents 899, stale 0; scip edges' occurrences 63348; other references 9036
-- run 3: indexer ok in 203.9 s; init 225.9 s, peak 1360 MB; load average 17.14, 25.12, 24.27
+- run 3: indexer ok in 139.9 s; init 182.2 s, peak 1252 MB; load average 25.85, 40.49, 29.5
   - edge recall 96.65% (60138/62219); edge precision 94.93% (60138/63348); symbol recall 100.00% (9597/9597); file coverage 98.46% (899/913)
   - legacy coverage 55.30% (46652/84361); stale lost refs 0; documents 899, stale 0; scip edges' occurrences 63348; other references 9036
 
@@ -186,25 +269,22 @@ References lost to stale documents (first run): 0
 
 ### jackson-databind (java) at 949188f567b60b88851f4898eeb9bc82d098cfbe
 
-- run 1: indexer ok in 22.7 s; init 100.4 s, peak 1868 MB; load average 5.94, 8.85, 15.35
+- run 1: indexer ok in 23.1 s; init 79.7 s, peak 2224 MB; load average 20.6, 33.02, 28.95
   - edge recall 17.88% (22711/127008); edge precision 17.21% (22711/131922); symbol recall 35.43% (11576/32669); file coverage 98.26% (1415/1440)
   - legacy coverage 72.57% (112644/155200); stale lost refs 6547; documents 1439, stale 24; scip edges' occurrences 131922; other references 14082
-  - other indexers CodePlumb started: python missing (0.0 s)
-  - codeplumb: scip-python not found; python keeps inferred edges
-- run 2: indexer ok in 41.8 s; init 138.6 s, peak 1457 MB; load average 75.87, 38.6, 25.92
+  - other indexers CodePlumb started: python ok (1.3 s)
+- run 2: indexer ok in 20.8 s; init 75.0 s, peak 2566 MB; load average 7.86, 23.84, 25.88
   - edge recall 17.88% (22711/127008); edge precision 17.21% (22711/131922); symbol recall 35.43% (11576/32669); file coverage 98.26% (1415/1440)
   - legacy coverage 72.57% (112644/155200); stale lost refs 6547; documents 1439, stale 24; scip edges' occurrences 131922; other references 14082
-  - other indexers CodePlumb started: python missing (0.0 s)
-  - codeplumb: scip-python not found; python keeps inferred edges
-- run 3: indexer ok in 32.9 s; init 92.8 s, peak 2275 MB; load average 18.51, 28.27, 24.41
+  - other indexers CodePlumb started: python ok (1.1 s)
+- run 3: indexer ok in 20.5 s; init 81.5 s, peak 2229 MB; load average 4.33, 17.13, 22.93
   - edge recall 17.88% (22711/127008); edge precision 17.21% (22711/131922); symbol recall 35.43% (11576/32669); file coverage 98.26% (1415/1440)
   - legacy coverage 72.57% (112644/155200); stale lost refs 6547; documents 1439, stale 24; scip edges' occurrences 131922; other references 14082
-  - other indexers CodePlumb started: python missing (0.0 s)
-  - codeplumb: scip-python not found; python keeps inferred edges
+  - other indexers CodePlumb started: python ok (1.2 s)
 
 Unmapped in-repo references, by symbol shape and cause (first run):
 
-- term: the symbol of the graph has another name: 40672, for example `tools/jackson/databind/jsontype/ext/ParsingContextExtTypeId2747Test#CreatorWrapper#type.`
+- term: the symbol of the graph has another name: 40672, for example `tools/jackson/databind/deser/jdk/ClassDeserNoStaticInitTest#InitFlag#gadgetInitialized.`
 - typeParameter: the symbol of the graph has another name: 1868, for example `tools/jackson/databind/convert/DisableCoercions3690Test#Input3924#[T]`
 - unreadable: descriptor not readable: 13, for example `tools/jackson/databind/introspect/TestScalaLikeImplicitProperties#ValProperty#prop‿.`
 - type: the symbol of the graph has another name: 3, for example `tools/jackson/databind/convert/UpdateViaObjectReaderTest#testReaderForUpdatingLocalClass3229().LocalBean#`
@@ -223,20 +303,20 @@ References lost to stale documents (first run): 6547
 
 ### mybatis-3 (java) at e988edd61fa44489f256c6d497e3d013305e93ad
 
-- run 1: indexer ok in 78.8 s; init 95.3 s, peak 1120 MB; load average 8.19, 14.31, 19.81
+- run 1: indexer ok in 124.8 s; init 160.7 s, peak 1482 MB; load average 16.47, 15.87, 21.21
   - edge recall 28.97% (11011/38000); edge precision 24.79% (11011/44402); symbol recall 49.78% (5003/10050); file coverage 99.92% (1406/1407)
   - legacy coverage 73.97% (38957/52659); stale lost refs 0; documents 1406, stale 0; scip edges' occurrences 44402; other references 6202
-- run 2: indexer ok in 78.0 s; init 94.8 s, peak 1178 MB; load average 5.26, 11.54, 18.03
+- run 2: indexer ok in 89.6 s; init 108.8 s, peak 1112 MB; load average 12.41, 15.63, 20.18
   - edge recall 28.97% (11011/38000); edge precision 24.79% (11011/44402); symbol recall 49.78% (5003/10050); file coverage 99.92% (1406/1407)
   - legacy coverage 73.97% (38957/52659); stale lost refs 0; documents 1406, stale 0; scip edges' occurrences 44402; other references 6202
-- run 3: indexer ok in 78.4 s; init 94.9 s, peak 1194 MB; load average 5.21, 9.83, 16.58
+- run 3: indexer ok in 86.6 s; init 105.6 s, peak 1227 MB; load average 8.33, 13.56, 18.76
   - edge recall 28.97% (11011/38000); edge precision 24.79% (11011/44402); symbol recall 49.78% (5003/10050); file coverage 99.92% (1406/1407)
   - legacy coverage 73.97% (38957/52659); stale lost refs 0; documents 1406, stale 0; scip edges' occurrences 44402; other references 6202
 
 Unmapped in-repo references, by symbol shape and cause (first run):
 
-- term: the symbol of the graph has another name: 13155, for example `org/apache/ibatis/builder/CacheRefResolver#assistant.`
-- typeParameter: the symbol of the graph has another name: 505, for example `org/apache/ibatis/executor/CachingExecutor#queryCursor().[E]`
+- term: the symbol of the graph has another name: 13155, for example `org/apache/ibatis/domain/blog/Tag#id.`
+- typeParameter: the symbol of the graph has another name: 505, for example `org/apache/ibatis/submitted/inheritance/BaseMapper#[T]`
 - type: the symbol of the graph has another name: 41, for example `org/apache/ibatis/submitted/refcursor/RefCursorTest#shouldUseResultHandlerOnOutputParam().OrderResultHandler#`
 - method: the symbol of the graph has another name: 1, for example `org/apache/ibatis/submitted/refcursor/RefCursorTest#shouldUseResultHandlerOnOutputParam().OrderResultHandler#getResult()`
 
@@ -254,13 +334,13 @@ References lost to stale documents (first run): 0
 
 ### django (python) at f14af5a88472ca10e2e94b37d6c17ee48cbdeb4d
 
-- run 1: indexer ok in 47.1 s; init 126.9 s, peak 3982 MB; load average 2.21, 3.62, 10.11
+- run 1: indexer ok in 163.3 s; init 302.0 s, peak 3786 MB; load average 16.1, 14.08, 18
   - edge recall 72.64% (98501/135587); edge precision 83.81% (98501/117523); symbol recall 89.74% (39297/43786); file coverage 99.93% (2941/2943)
   - legacy coverage 40.32% (134171/332751); stale lost refs 20; documents 2941, stale 0; scip edges' occurrences 117523; other references 26113
-- run 2: indexer ok in 46.2 s; init 127.4 s, peak 3981 MB; load average 1.7, 2.67, 8.31
+- run 2: indexer ok in 47.3 s; init 127.3 s, peak 3992 MB; load average 9.94, 14.89, 17.33
   - edge recall 72.64% (98501/135587); edge precision 83.81% (98501/117523); symbol recall 89.74% (39297/43786); file coverage 99.93% (2941/2943)
   - legacy coverage 40.32% (134171/332751); stale lost refs 20; documents 2941, stale 0; scip edges' occurrences 117523; other references 26113
-- run 3: indexer ok in 46.4 s; init 126.1 s, peak 3926 MB; load average 1.64, 2.12, 6.86
+- run 3: indexer ok in 47.2 s; init 129.8 s, peak 3972 MB; load average 1.89, 8.21, 13.92
   - edge recall 72.64% (98501/135587); edge precision 83.81% (98501/117523); symbol recall 89.74% (39297/43786); file coverage 99.93% (2941/2943)
   - legacy coverage 40.32% (134171/332751); stale lost refs 20; documents 2941, stale 0; scip edges' occurrences 117523; other references 26113
 
@@ -289,21 +369,18 @@ References lost to stale documents (first run): 20
 
 ### prefect (python) at ba45ac194f5aa918935b86388ee9651950fb06d6
 
-- run 1: indexer ok in 74.3 s; init 317.6 s, peak 4506 MB; load average 1.42, 1.75, 5.68
+- run 1: indexer ok in 74.4 s; init 327.3 s, peak 4383 MB; load average 1.99, 5.1, 11.32
   - edge recall 80.54% (85946/106706); edge precision 69.82% (85946/123085); symbol recall 86.83% (30554/35186); file coverage 99.03% (1940/1959)
-  - legacy coverage 37.43% (102940/274953); stale lost refs 0; documents 1940, stale 0; scip edges' occurrences 123085; other references 14905
-  - other indexers CodePlumb started: ts missing (0.0 s)
-  - codeplumb: scip-typescript not found; ts keeps inferred edges
-- run 2: indexer ok in 71.7 s; init 316.9 s, peak 4291 MB; load average 1.44, 1.6, 4.13
+  - legacy coverage 37.43% (102940/274953); stale lost refs 0; documents 1940, stale 0; scip edges' occurrences 123085; other references 27075
+  - other indexers CodePlumb started: ts ok (4.7 s)
+- run 2: indexer ok in 144.8 s; init 450.6 s, peak 4121 MB; load average 9.03, 4.45, 8.28
   - edge recall 80.54% (85946/106706); edge precision 69.82% (85946/123085); symbol recall 86.83% (30554/35186); file coverage 99.03% (1940/1959)
-  - legacy coverage 37.43% (102940/274953); stale lost refs 0; documents 1940, stale 0; scip edges' occurrences 123085; other references 14905
-  - other indexers CodePlumb started: ts missing (0.0 s)
-  - codeplumb: scip-typescript not found; ts keeps inferred edges
-- run 3: indexer ok in 71.9 s; init 337.1 s, peak 4152 MB; load average 0.98, 1.33, 3.06
+  - legacy coverage 37.43% (102940/274953); stale lost refs 0; documents 1940, stale 0; scip edges' occurrences 123085; other references 27075
+  - other indexers CodePlumb started: ts ok (11.6 s)
+- run 3: indexer ok in 75.7 s; init 329.8 s, peak 4463 MB; load average 2.74, 5.7, 7.88
   - edge recall 80.54% (85946/106706); edge precision 69.82% (85946/123085); symbol recall 86.83% (30554/35186); file coverage 99.03% (1940/1959)
-  - legacy coverage 37.43% (102940/274953); stale lost refs 0; documents 1940, stale 0; scip edges' occurrences 123085; other references 14905
-  - other indexers CodePlumb started: ts missing (0.0 s)
-  - codeplumb: scip-typescript not found; ts keeps inferred edges
+  - legacy coverage 37.43% (102940/274953); stale lost refs 0; documents 1940, stale 0; scip edges' occurrences 123085; other references 27075
+  - other indexers CodePlumb started: ts ok (4.6 s)
 
 Unmapped in-repo references, by symbol shape and cause (first run):
 
@@ -330,27 +407,51 @@ References lost to stale documents (first run): 0
 
 ### cleanarchitecture-ardalis (csharp) at 6266ebcf62cb209795d39dd3101d5dd0d3c686ff
 
-- run 1: indexer ok in 6.9 s; init 9.2 s, peak 368 MB; load average 8.6, 14.6, 19.97
-  - edge recall n/a; edge precision n/a; symbol recall n/a; file coverage n/a
-  - no index to score
+- run 1: indexer ok in 8.3 s; init 10.7 s, peak 370 MB; load average 5.38, 10.28, 9.19
+  - edge recall 62.04% (1198/1931); edge precision 52.15% (1198/2297); symbol recall 71.11% (522/734); file coverage 94.55% (365/386)
+  - legacy coverage 47.13% (1931/4097); stale lost refs 2111; documents 365, stale 0; scip edges' occurrences 2297; other references 610
+  - 4 index files read
+- run 2: indexer ok in 7.9 s; init 10.3 s, peak 367 MB; load average 4.93, 10.02, 9.11
+  - edge recall 62.04% (1198/1931); edge precision 52.15% (1198/2297); symbol recall 71.11% (522/734); file coverage 94.55% (365/386)
+  - legacy coverage 47.13% (1931/4097); stale lost refs 2111; documents 365, stale 0; scip edges' occurrences 2297; other references 610
+  - 4 index files read
+- run 3: indexer ok in 7.6 s; init 10.0 s, peak 367 MB; load average 5.9, 10, 9.12
+  - edge recall 62.04% (1198/1931); edge precision 52.15% (1198/2297); symbol recall 71.11% (522/734); file coverage 94.55% (365/386)
+  - legacy coverage 47.13% (1931/4097); stale lost refs 2111; documents 365, stale 0; scip edges' occurrences 2297; other references 610
+  - 4 index files read
+
+Unmapped in-repo references, by symbol shape and cause (first run):
+
+- parameter: the symbol of the graph has another name: 1157, for example `ContributorAggregate/Contributor#`.ctor`().(name)`
+- term: the symbol of the graph has another name: 976, for example `ContributorAggregate/ContributorStatus#NotSet.`
+- type: no symbol of the graph holds the line: 33, for example `ProjectAggregate/ProjectId#`
+
+In-repo references by scope (first run; mapped / in-repo):
+
+| Scope       | In-repo refs | Mapped | Coverage           |
+| ----------- | ------------ | ------ | ------------------ |
+| symbols     | 1964         | 1931   | 98.31% (1931/1964) |
+| members     | 976          | 0      | 0.00% (0/976)      |
+| moduleData  | 0            | 0      | n/a (0/0)          |
+| intraSymbol | 1157         | 0      | 0.00% (0/1157)     |
+| namespace   | 0            | 0      | n/a (0/0)          |
+
+References lost to stale documents (first run): 2111
 
 ### cleanarchitecture-jasontaylordev (csharp) at daf46a6d250f85cf27e0489229f05cd3ccdde891
 
-- run 1: indexer ok in 8.0 s; init 9.1 s, peak 359 MB; load average 7.62, 16.94, 24.81
+- run 1: indexer ok in 6.4 s; init 7.9 s, peak 358 MB; load average 5.74, 9.84, 9.07
   - edge recall 77.73% (440/566); edge precision 48.35% (440/910); symbol recall 64.39% (217/337); file coverage 98.18% (108/110)
-  - legacy coverage 41.45% (582/1404); stale lost refs 681; documents 108, stale 0; scip edges' occurrences 910; other references 143
-  - other indexers CodePlumb started: ts missing (0.0 s)
-  - codeplumb: scip-typescript not found; ts keeps inferred edges
-- run 2: indexer ok in 7.6 s; init 8.9 s, peak 362 MB; load average 7.04, 16.51, 24.56
+  - legacy coverage 41.45% (582/1404); stale lost refs 681; documents 108, stale 0; scip edges' occurrences 910; other references 206
+  - other indexers CodePlumb started: ts ok (0.5 s)
+- run 2: indexer ok in 6.1 s; init 7.6 s, peak 366 MB; load average 5.23, 9.59, 8.99
   - edge recall 77.73% (440/566); edge precision 48.35% (440/910); symbol recall 64.39% (217/337); file coverage 98.18% (108/110)
-  - legacy coverage 41.45% (582/1404); stale lost refs 681; documents 108, stale 0; scip edges' occurrences 910; other references 143
-  - other indexers CodePlumb started: ts missing (0.0 s)
-  - codeplumb: scip-typescript not found; ts keeps inferred edges
-- run 3: indexer ok in 7.1 s; init 8.2 s, peak 361 MB; load average 7.67, 16.34, 24.41
+  - legacy coverage 41.45% (582/1404); stale lost refs 681; documents 108, stale 0; scip edges' occurrences 910; other references 206
+  - other indexers CodePlumb started: ts ok (0.5 s)
+- run 3: indexer ok in 6.1 s; init 7.6 s, peak 362 MB; load average 4.73, 9.34, 8.91
   - edge recall 77.73% (440/566); edge precision 48.35% (440/910); symbol recall 64.39% (217/337); file coverage 98.18% (108/110)
-  - legacy coverage 41.45% (582/1404); stale lost refs 681; documents 108, stale 0; scip edges' occurrences 910; other references 143
-  - other indexers CodePlumb started: ts missing (0.0 s)
-  - codeplumb: scip-typescript not found; ts keeps inferred edges
+  - legacy coverage 41.45% (582/1404); stale lost refs 681; documents 108, stale 0; scip edges' occurrences 910; other references 206
+  - other indexers CodePlumb started: ts ok (0.5 s)
 
 Unmapped in-repo references, by symbol shape and cause (first run):
 
@@ -371,61 +472,121 @@ References lost to stale documents (first run): 681
 
 ### axum (rust) at fc42041259aa0d72320be2ef7b313a3a1fbc648e
 
-- run 1: indexer ok in 28.0 s; init 34.4 s, peak 2799 MB; load average 11.19, 16.76, 21.24
-  - edge recall n/a; edge precision n/a; symbol recall n/a; file coverage n/a
-  - no index to score
+- run 1: indexer ok in 53.9 s; init 61.0 s, peak 2844 MB; load average 15.62, 7.99, 7.48
+  - edge recall 72.33% (7614/10526); edge precision 77.52% (7614/9821); symbol recall 79.75% (1489/1867); file coverage 27.98% (103/368)
+  - legacy coverage 63.42% (7903/12460); stale lost refs 0; documents 103, stale 0; scip edges' occurrences 9821; other references 2031
+  - 2 index files read
+- run 2: indexer ok in 49.6 s; init 57.1 s, peak 3174 MB; load average 17.86, 10.83, 8.62
+  - edge recall 72.33% (7614/10526); edge precision 77.52% (7614/9821); symbol recall 79.75% (1489/1867); file coverage 27.98% (103/368)
+  - legacy coverage 63.42% (7903/12460); stale lost refs 0; documents 103, stale 0; scip edges' occurrences 9821; other references 2031
+  - 2 index files read
+- run 3: indexer ok in 57.0 s; init 64.9 s, peak 3163 MB; load average 16.43, 12.17, 9.32
+  - edge recall 72.33% (7614/10526); edge precision 77.52% (7614/9821); symbol recall 79.75% (1489/1867); file coverage 27.98% (103/368)
+  - legacy coverage 63.42% (7903/12460); stale lost refs 0; documents 103, stale 0; scip edges' occurrences 9821; other references 2031
+  - 2 index files read
+
+Unmapped in-repo references, by symbol shape and cause (first run):
+
+- namespace: no symbol of the graph holds the line: 1437, for example `lib/`
+- term: the symbol of the graph has another name: 1201, for example `bench/benches/Payload#n.`
+- type: the symbol of the graph has another name: 629, for example `lib/extract/FromRequestParts#Rejection#`
+- method: no symbol of the graph holds the line: 489, for example `lib/routing/method_routing/get().`
+- macro: the symbol of the graph has another name: 324, for example `bench/benches/config_method!`
+- type: no symbol of the graph holds the line: 177, for example `lib/extract/rejection/PathRejection#`
+- method: the symbol of the graph has another name: 154, for example `test/panic_location/handler().`
+- term: no symbol of the graph holds the line: 140, for example `lib/__private/FRAGMENT.`
+
+In-repo references by scope (first run; mapped / in-repo):
+
+| Scope       | In-repo refs | Mapped | Coverage           |
+| ----------- | ------------ | ------ | ------------------ |
+| symbols     | 8877         | 7644   | 86.11% (7644/8877) |
+| members     | 1723         | 0      | 0.00% (0/1723)     |
+| moduleData  | 158          | 0      | 0.00% (0/158)      |
+| intraSymbol | 265          | 259    | 97.73% (259/265)   |
+| namespace   | 1437         | 0      | 0.00% (0/1437)     |
+
+References lost to stale documents (first run): 0
 
 ### ripgrep (rust) at 3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f
 
-- run 1: indexer ok in 10.4 s; init 19.4 s, peak 1622 MB; load average 8.85, 15.36, 20.45
-  - edge recall n/a; edge precision n/a; symbol recall n/a; file coverage n/a
-  - no index to score
+- run 1: indexer ok in 13.3 s; init 24.5 s, peak 1617 MB; load average 12.71, 12.17, 9.58
+  - edge recall 83.02% (21677/26108); edge precision 92.25% (21677/23498); symbol recall 79.10% (3370/4260); file coverage 90.35% (103/114)
+  - legacy coverage 65.29% (18469/28285); stale lost refs 0; documents 103, stale 0; scip edges' occurrences 23498; other references 2685
+  - 2 index files read
+- run 2: indexer ok in 11.4 s; init 20.6 s, peak 1608 MB; load average 13.73, 12.48, 9.81
+  - edge recall 83.02% (21677/26108); edge precision 92.25% (21677/23498); symbol recall 79.10% (3370/4260); file coverage 90.35% (103/114)
+  - legacy coverage 65.29% (18469/28285); stale lost refs 0; documents 103, stale 0; scip edges' occurrences 23498; other references 2685
+  - 2 index files read
+- run 3: indexer ok in 8.7 s; init 16.8 s, peak 1611 MB; load average 10.31, 11.79, 9.64
+  - edge recall 83.02% (21677/26108); edge precision 92.25% (21677/23498); symbol recall 79.10% (3370/4260); file coverage 90.35% (103/114)
+  - legacy coverage 65.29% (18469/28285); stale lost refs 0; documents 103, stale 0; scip edges' occurrences 23498; other references 2685
+  - 2 index files read
+
+Unmapped in-repo references, by symbol shape and cause (first run):
+
+- term: the symbol of the graph has another name: 4839, for example `lib/matcher/RegexMatcherBuilder#builder.`
+- type: the symbol of the graph has another name: 1682, for example `lib/LineMatchKind#Confirmed#`
+- namespace: no symbol of the graph holds the line: 1408, for example `lib/`
+- macro: the symbol of the graph has another name: 1355, for example `bench/workloads/walk_bench!`
+- term: no symbol of the graph holds the line: 498, for example `bench/workloads/RULES.`
+- method: the symbol of the graph has another name: 34, for example `lib/matcher/tests/is_confirmed().`
+
+In-repo references by scope (first run; mapped / in-repo):
+
+| Scope       | In-repo refs | Mapped | Coverage             |
+| ----------- | ------------ | ------ | -------------------- |
+| symbols     | 19882        | 18469  | 92.89% (18469/19882) |
+| members     | 6422         | 0      | 0.00% (0/6422)       |
+| moduleData  | 573          | 0      | 0.00% (0/573)        |
+| intraSymbol | 0            | 0      | n/a (0/0)            |
+| namespace   | 1408         | 0      | 0.00% (0/1408)       |
+
+References lost to stale documents (first run): 0
 
 ## Notes (written by hand)
 
-### How this report was made
+### How this report was made (Phase 0 baseline, issue #195)
 
-Each repo was run on its own with `pnpm eval:precise --only <repo> --runs 3 --audit 100 --report <file> --json <file>` (clones from `pnpm eval:clone --repos evals/precise/repos.json`), then the JSON files were joined with `pnpm eval:precise --combine <files> --report docs/precise-proof.md`. Each run was capped at `timeout 900` of indexer time in the plan and 45 minutes for the three runs of a repo; at most 2 attempts per repo, no code changed, no number adjusted. The indexers were not on `PATH` (CodePlumb starts an indexer but does not install one), so they were installed in a scratch folder and passed through `CODEPLUMB_SCIP_<LANG>`: scip-typescript 0.6.2, scip-go 0.2.10, scip-java 0.12.3 (JDK 21), scip-python 0.6.8, scip-dotnet 0.2.16 (run on .NET 11 with `DOTNET_ROLL_FORWARD=Major`), rust-analyzer from Homebrew. The first pass of this proof ran with the TypeScript, Go, Java and Python indexers missing, so it measured nothing for them; the Python repos were run a further time after the Python indexer was lost from the scratch folder by a later install. The C# repo cleanarchitecture-jasontaylordev was scored in the first pass and not rerun.
+Held-out repos only (`role: held-out`, no `--audit`, no tuning of anything, no change under `packages/` or `scripts/`). Each repo was run on its own, one after the other, with `pnpm eval:precise --only <repo> --runs 3 --report <file> --json <file>` from clones at the pinned SHAs (`pnpm eval:clone --repos evals/precise/repos.json`; the clones are outside the repository), then the 14 JSON files were joined with `pnpm eval:precise --combine <files> --report docs/precise-proof.md`. Each repo was run under `timeout 2700` (45 minutes), with at most 2 attempts; the indexers use the product's own indexer timeout (600 s). The indexers are not on `PATH`, so they were installed in a scratch folder and passed through `CODEPLUMB_SCIP_<LANG>`; versions are in Setup. Machine: Apple M3 Pro, shared with other jobs (load average at the start of a run between 1.89 and 25.85, which can stretch the times). Wall time of the held-out runs: about 2 hours 10 minutes (21:58 to 00:10, including the C# rerun below).
 
-### Verdict per language (worst repo, bar: edge recall and edge precision at least 97%, file coverage at least 95%, 0 falsely stale documents)
+Deviations and incidents, recorded as data:
 
-| Language   | Edge recall (worst)                     | Edge precision (worst)  | File coverage (worst)                     | Stale | Met or missed                  | Legacy coverage (worst) |
-| ---------- | --------------------------------------- | ----------------------- | ----------------------------------------- | ----- | ------------------------------ | ----------------------- |
-| TypeScript | 42.43% react-tanstarter                 | 72.32% react-tanstarter | 83.78% node-express-realworld-example-app | 0     | missed; formbricks not scored  | 52.40%                  |
-| Go         | 96.65% hugo                             | 94.93% hugo             | 93.93% caddy                              | 0     | missed (recall by 0.35 points) | 52.32%                  |
-| Java       | 17.88% jackson-databind                 | 17.21% jackson-databind | 98.26% jackson-databind                   | 24    | missed                         | 72.57%                  |
-| Python     | 72.64% django                           | 69.82% prefect          | 99.03% prefect                            | 0     | missed                         | 37.43%                  |
-| C#         | 77.73% cleanarchitecture-jasontaylordev | 48.35% same             | 98.18% same                               | 0     | missed; ardalis not scored     | 41.45%                  |
-| Rust       | not scored                              | not scored              | not scored                                | n/a   | unmeasured                     | not scored              |
+- formbricks was run with `--drop-dangling-symlinks` (as in the previous proof; scip-typescript 0.6.2 crashes on a dangling symlink), so the row is named `formbricks (dangling symlinks removed)`. There is no plain formbricks row.
+- The C# repos' first attempt (about 7 s each) failed because the `scip-dotnet` app host could not find .NET (`DOTNET_ROOT` was not set; `scip-dotnet failed (exit 131)`): a mistake in the setup of this run, not a result. They were rerun once with `DOTNET_ROOT` set, and the rerun is what is reported (a second attempt, within the cap). The failed attempt's files were discarded.
+- No repo hit a cap: the longest were n8n (3 runs in 2417 s of the 2700 s cap; worst indexer time 557.1 s, under the 600 s product timeout and the 900 s plan cap), prefect (1426 s) and hugo (938 s).
+- Every repo scored in all 3 runs; the three runs of each repo gave identical counts (only times and memory differ), so the worst run equals every run.
 
-Only caddy and hugo (Go) come near the bar on recall and precision; caddy meets it (97.62% and 98.14%) but misses file coverage (26 of 429 files have no document, build-constrained files). The three runs of each repo that scored gave identical numbers, so the worst run is the only value. The bar is missed in every language that was scored.
+### Verdict per language (worst repo, bar: edge recall and edge precision at least 97%, file coverage at least 95%, 0 falsely stale documents) and gap to the bar in points
+
+| Language             | Edge recall (worst)              | Gap   | Edge precision (worst)                  | Gap   | File coverage (worst)                     | Gap   | Stale                 | Met or missed                                                                                  |
+| -------------------- | -------------------------------- | ----- | --------------------------------------- | ----- | ----------------------------------------- | ----- | --------------------- | ---------------------------------------------------------------------------------------------- |
+| TypeScript (4 repos) | 42.43% react-tanstarter          | 54.57 | 63.92% formbricks                       | 33.08 | 83.78% node-express-realworld-example-app | 11.22 | 1 (formbricks)        | missed on all four                                                                             |
+| Go (2)               | 96.65% hugo                      | 0.35  | 94.93% hugo                             | 2.07  | 93.93% caddy                              | 1.07  | 0                     | missed on recall, precision and file coverage (caddy meets recall 97.62% and precision 98.14%) |
+| Java (2)             | 17.88% jackson-databind          | 79.12 | 17.21% jackson-databind                 | 79.79 | 98.26% jackson-databind                   | met   | 24 (jackson-databind) | missed on recall, precision and stale                                                          |
+| Python (2)           | 72.64% django                    | 24.36 | 69.82% prefect                          | 27.18 | 99.03% prefect                            | met   | 0                     | missed on recall and precision                                                                 |
+| C# (2)               | 62.04% cleanarchitecture-ardalis | 34.96 | 48.35% cleanarchitecture-jasontaylordev | 48.65 | 94.55% cleanarchitecture-ardalis          | 0.45  | 0                     | missed on all three                                                                            |
+| Rust (2)             | 72.33% axum                      | 24.67 | 77.52% axum                             | 19.48 | 27.98% axum                               | 67.02 | 0                     | missed on all three (ripgrep: 83.02%, 92.25%, 90.35%)                                          |
+
+All 14 held-out repos are scored; no language is unmeasured and every bar is missed. The legacy coverage (bar 97%) is between 37.43% (prefect, python) and 72.57% (jackson-databind, java) at worst. n8n (ts) is now scored: recall 50.85%, precision 83.83%, file coverage 97.33%, 0 stale; the n8n setup fix of #192 works (`npx --yes pnpm@12.4.2 install ...`).
 
 ### Repos that were not scored
 
-- **cleanarchitecture-ardalis, axum, ripgrep, formbricks**: the indexer ran and reported ok, but the scorer found no `<lang>.scip` file. When a language runs in several shards, `run.ts` writes `<lang>.<shard id>.scip`, and `scripts/eval-precise.ts` looks only for a file named exactly `<lang>.scip`. This is the likely cause (read from the code, not confirmed by a run); the fix is in the eval script and was out of scope for this slice. The old report shows axum with documents for 103 of 368 files (28.0%) on a differently named single index, so a run did produce documents there.
-- **n8n**: the setup step `pnpm install --frozen-lockfile --ignore-scripts` failed with exit 1 on both attempts, so n8n produced no result. Cause (found in #192 by a hand run on a fresh copy, scratch folder, the pinned SHA): n8n's `package.json` has `packageManager: pnpm@12.4.2` and `engines.pnpm >=12.4.2`, the machine had pnpm 10.31.0, and pnpm 10 switches to the pinned version by itself. That switch failed with `ERR_PNPM_... Failed to switch pnpm to v12.4.2` (`spawnSync .../@pnpm+exe/12.4.2/bin/pnpm Unknown system error -8`): the native binary of `@pnpm/exe` is put in place by an install script, and the switch does not run it, so the file is a text stub that cannot be executed. With `--config.manage-package-manager-versions=false` the install stops at the engine check (`Expected version: >=12.4.2, Got: 10.31.0`). The setup in `evals/precise/repos.json` is now `npx --yes pnpm@12.4.2 install --frozen-lockfile --ignore-scripts` (the lockfile stays pinned; no corepack, which Node 26 does not ship): it exits 0 in 59 s on that machine. The proof has not been rerun on n8n since; n8n has no scored numbers yet.
-- **C# measured with scip-dotnet 0.2.16**: only cleanarchitecture-jasontaylordev has numbers. Its unmapped references are members (471) and parameters (351), whose graph symbols have other names; symbols map at 100%.
-- **formbricks** was only run with `--drop-dangling-symlinks`; there is no plain formbricks row, only the one with that suffix.
+None. Compared with the previous proof: cleanarchitecture-ardalis, axum, ripgrep and formbricks (which had no score because the scorer looked for one file name per language) and n8n (setup failure) now have numbers.
 
 ### Repos with file coverage under 95%
 
-- node-express-realworld-example-app (83.78%, 6 of 37 files without a document) and caddy (93.93%, 26 of 429): files the indexer skipped; caddy's are the build-constrained ones described in `docs/INSTALL.md`; node-express-realworld-example-app was not diagnosed.
-- cleanarchitecture-ardalis, axum, ripgrep and formbricks have no file coverage figure (see above).
+- axum (27.98%, 265 of 368 files without a document; the indexer reported ok on 2 shards and 103 documents were read; not diagnosed here), node-express-realworld-example-app (83.78%, 6 of 37, not diagnosed), caddy (93.93%, 26 of 429; the build-constrained files described in `docs/INSTALL.md`), cleanarchitecture-ardalis (94.55%, 21 of 386, not diagnosed) and ripgrep (90.35%, 11 of 114, not diagnosed).
 
-### Stale documents (jackson-databind)
+### Stale documents
 
-The 24 stale documents of jackson-databind (Java, `scip-java` 0.12.3, JDK 21) were listed in #192 from a fresh hand run at the pinned SHA (84 s init, 24 stale, as in the table; 6547 references lost). All 24 are stale by the second rule of `isStale` (a range outside the file: `sliceLine` returns `undefined` because the range ends beyond the line); none by the mtime rule and none by the name-mismatch rule. The build did not rewrite any file (`git status` of the copy stayed clean), so there is no eval fix. The cause is the indexer: semanticdb-javac reports a column with each tab expanded to the next multiple of 8, not as a character offset. In each of the 24 lines the range fits inside the line after `expandtabs(8)`; for example `    <tab><tab>AnnotatedMember member)` (`SimpleBeanPropertyDefinition.java`, line 58) has the name at character 6 and the indexer says 16. The three smallest examples are `src/test/java/tools/jackson/databind/deser/builder/BuilderSimpleTest.java` (line 45, `<4 spaces><tab><tab><4 spaces>this.x = x0;`, `x` reported at 25-26), `src/test/java/tools/jackson/databind/jsontype/TestSubtypesSubPackage.java` (line 24, `<8 spaces><tab>public int b = 2;`, 27-28) and `src/main/java/tools/jackson/databind/util/SimpleBeanPropertyDefinition.java` (line 58, 16-31). So `isStale` is right that the positions do not match the file but wrong in blaming a change; a tab line whose shifted range still fits is read at wrong characters, so the cause also reaches documents that are not stale. Nothing was changed in `packages/` (out of scope). The follow-up (undo the tab expansion for Java before slicing) is [#210](https://github.com/jbknick/codeplumb/issues/210).
+- formbricks: 1 stale document of 5926 (6935 references lost); not diagnosed.
+- jackson-databind: 24 stale documents, as in #192: all by the range-outside-the-file rule; the cause is the tab expansion of semanticdb-javac (columns counted with each tab expanded to a multiple of 8). Follow-up [#210](https://github.com/jbknick/codeplumb/issues/210). Unchanged by this run.
 
 ### Audit
 
-`--audit 100` wrote a sample of truth edges and graph edges per repo (`<repo>.audit.md`, kept outside the repository). The samples were not checked by hand in this slice, so the report has no audit error counts or intervals.
+No `--audit` on held-out repos (rule). The hand-checked audit is on tuning repos: see `docs/milestones/Accuracy-baseline.md`.
 
-### Known gap in the scorer
+### Scorer
 
-`scripts/eval-precise-score.ts`'s descriptor parser lacks the backtick handling of #94 (quoted names inside brackets and parentheses). It was not changed here. The edge numbers above may be affected for symbols whose descriptors contain quoted names, mainly Rust, TypeScript and C#.
-
-### Issues
-
-Every bar was missed or unmeasured. GitHub issues for the missed bars and the issue updates (#37, #41, #42, #51) were not made here (release freeze, no push); the follow-ups to file are the scorer's shard file names, the scorer's backtick parser, the low Java, Python, C# and TypeScript edge recall and precision, hugo's recall and precision just under the bar, and the n8n setup failure.
-
-- [#210](https://github.com/jbknick/codeplumb/issues/210): undo the tab expansion for Java before slicing (the jackson-databind stale documents).
+This run used the scorer of `main` at the branch point: it reads every shard file of a language (#200) and handles quoted names in descriptors (#198). Nothing was changed; numbers are what it printed.

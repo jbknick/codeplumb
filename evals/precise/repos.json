@@ -25,6 +25,15 @@
       "role": "tuning"
     },
     {
+      "name": "class-validator",
+      "url": "https://github.com/typestack/class-validator.git",
+      "sha": "2e1a5c27dbd65b80e27fe96b49bd6e6641fa3603",
+      "stack": ["typescript", "npm"],
+      "lang": ["ts"],
+      "role": "tuning",
+      "setup": [["npm", "ci", "--ignore-scripts"]]
+    },
+    {
       "name": "cleanarchitecture-ardalis",
       "url": "https://github.com/ardalis/CleanArchitecture.git",
       "sha": "6266ebcf62cb209795d39dd3101d5dd0d3c686ff",
@@ -72,7 +81,15 @@
       "sha": "b222bd63834fe33649c621ecf25b8b1d1f9b0640",
       "stack": ["java", "maven"],
       "lang": ["java"],
-      "role": "tuning"
+      "role": "tuning",
+      "setup": [
+        [
+          "sed",
+          "-i.bak",
+          "s#<failOnWarning>true</failOnWarning>#<failOnWarning>false</failOnWarning>#",
+          "pom.xml"
+        ]
+      ]
     },
     {
       "name": "hugo",
@@ -176,15 +193,6 @@
       "stack": ["rust", "cargo"],
       "lang": ["rust"],
       "role": "held-out"
-    },
-    {
-      "name": "zod",
-      "url": "https://github.com/colinhacks/zod.git",
-      "sha": "9758cb66f47e82328f80ca59974dad0707f9ed48",
-      "stack": ["typescript", "pnpm"],
-      "lang": ["ts"],
-      "role": "tuning",
-      "setup": [["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"]]
     }
   ]
 }

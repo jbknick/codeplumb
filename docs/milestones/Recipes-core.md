@@ -93,3 +93,33 @@ Run with the real `claude` binary through `--run-lifecycle` on `lms-server`, `no
 Attempts per approved rule: n/a (no rule was approved). Run-to-run agreement: not measured (one run per repo; 3 runs were not started). `formbricks`, `golang-gin-realworld-example-app` and `react-tanstarter`: full lifecycle not measured (needs a model run by hand; the permission to start those model runs was denied in this session). Totals of the model runs: 15 work items and 211,198 tokens of the caps of 150 and 1,500,000.
 
 Verdict: the Bar (90% recall, 95% precision) is not met by the generated recipes on the repos measured; the lifecycle produced no approved rule on any of them.
+
+## Lifecycle trace on tuning repos
+
+Measured 2026-12-09 with `pnpm eval:recipe-gen --role tuning --only <repo> --run-lifecycle 1 --item-cap 20 --token-cap 250000 --trace <file>`: one run per repo, headless worker (`claude -p`), no tuning. The worker model is the config alias `sonnet` (effort `medium`) for both `recipe.draft` and `recipe.review`; the run does not record a concrete model id, so none is given. Neither cap was hit: both runs ended on "queue empty". Clones were pinned (`backend_bm@4b19ee1`, `water-go@bb47dcb`) and deleted after each run.
+
+Result: no rule was approved on either repo. Recall of the lifecycle recipe is 0 on every kind (backend_bm 0/11 endpoint, 0/2 table, 0/7 read, 0/3 write; water-go 0/6, 0/3, 0/3, 0/3).
+
+|                            | backend_bm | water-go |
+| -------------------------- | ---------- | -------- |
+| work items                 | 5          | 6        |
+| model calls                | 13         | 23       |
+| tokens (of 250,000)        | 59,650     | 92,614   |
+| approved                   | 0          | 0        |
+| gate_failed                | 4          | 5        |
+| review_rejected            | 0          | 0        |
+| cannot_express             | 1          | 1        |
+| budget                     | 0          | 0        |
+| error                      | 0          | 0        |
+| failed gate check `schema` | 4          | 5        |
+| any other gate check       | 0          | 0        |
+
+Which stage stopped items, from the trace lines:
+
+- Author: stopped 1 item per repo with `cannot_express` (backend_bm: a `schema-block` shape with 1 site; water-go: a `sql-text` shape with 1 site). Each took 1 attempt. The trace does not record which of skip, `cannot_express` or `not_a_pattern` it was.
+- Gate: stopped 4 items on backend_bm and 5 on water-go. Every one of them failed the `schema` check, on the last of 3 attempts. That is the only gate check that failed anywhere. No item reached the `approval_gate` check.
+- Reviewer: stopped 0 items on both repos. No item got a review (`review` is null on every line), so no `wrong`, `unsure` or `missed` count exists.
+
+Reading: on these two repos the lifecycle stops at the gate's `schema` check, before review. The trace holds counts and names only, so it does not say why the `schema` check failed.
+
+Known trace quirk: an item whose review went unanswered shows as `budget`, not `error` (#213). It does not affect these runs: both show 0 `budget`.
