@@ -19,6 +19,7 @@ import {
   openTeamCache,
   parseFile,
   pathsForRepo,
+  readBlobs,
   readOverlay,
   readTeamBoundaryMode,
   readTeamRepo,
@@ -45,8 +46,9 @@ import {
 } from "./findings.js";
 import { type HookResult, PASS } from "./result.js";
 import { git } from "./staged.js";
-import { suppressionFindings } from "./suppressions.js";
+import { type SuppressionLookup, suppressionFindings } from "./suppressions.js";
 import { TEAM_LINE_BUDGET_MS, teamLineForRepo } from "./teamLines.js";
+import { timed } from "./timing.js";
 
 /** Spec section 14: the per-edit hook and the end-of-batch check each finish inside this budget or print nothing. */
 export const POST_TOOL_BUDGET_MS = 1500;
@@ -637,10 +639,12 @@ export async function settleBatch(
         );
         if (left <= 0) continue;
         const t0 = clock();
-        const t = teamLineForRepo(p, config, store, r.files, {
-          budgetMs: left,
-          ...(opts.now === undefined ? {} : { now: opts.now }),
-        });
+        const t = timed("teamLine", () =>
+          teamLineForRepo(p, config, store, r.files, {
+            budgetMs: left,
+            ...(opts.now === undefined ? {} : { now: opts.now }),
+          }),
+        );
         teamSpentMs += clock() - t0;
         // One line for the whole workspace: the file with the most change sets, the first by path on a tie (then the
         // first repo); its path is relative to that repo.
@@ -660,7 +664,7 @@ export async function settleBatch(
   // then the team line come last of all.
   const all = [...findings, ...teamFindings];
   // The catch log (spec section 14, #234): marks earlier catches of the re-checked files fixed, records the new ones.
-  logCatches(paths.logsDir, input.sessionId, all, checked, opts.now?.());
+  timed("catchLog", () => logCatches(paths.logsDir, input.sessionId, all, checked, opts.now?.()));
   const text = formatCappedWithNote(
     all,
     [recipeSite === undefined ? undefined : formatRecipeLine(recipeSite), teamLine?.line],
@@ -804,6 +808,15 @@ export async function settle(
   const checks = loadRules(paths.root).rules.checks;
   const supp = suppressionFindings(paths.root, config);
   const sources = rows.filter((r) => isIndexable(r.path, config));
+  // The git reads of the whole batch in two calls (base copies for the suppression check, HEAD copies for the import
+  // check) instead of one spawn per file; a file git did not answer is read one by one as before.
+  timed("gitBlobs", () => supp.prefetch?.(rows.map((r) => r.path)));
+  const headText = timed("gitBlobs", () =>
+    readBlobs(
+      paths.root,
+      sources.map((r) => `HEAD:${r.path}`),
+    ),
+  );
   const recipe = loadRecipe(
     paths.root,
     { layer: "working" },
@@ -824,7 +837,9 @@ export async function settle(
     if (late()) return out;
     const chunk = todo.slice(i, i + REINDEX_CHUNK);
     const ok = await step(async () => {
-      await indexRepo(paths, { layer: "working", files: chunk.map((r) => r.path), store });
+      await timed("reindex", () =>
+        indexRepo(paths, { layer: "working", files: chunk.map((r) => r.path), store }),
+      );
       for (const r of chunk) mark.run(session, store.repo(), r.path, r.created_at);
     });
     if (!ok) return out;
@@ -859,7 +874,7 @@ export async function settle(
     out.remaining -= taken.length;
   }
 
-  const ctx = checkContext(paths, store, config, checks, supp);
+  const ctx = timed("context", () => checkContext(paths, store, config, checks, supp));
   for (const r of sources) {
     if (
       late() ||
@@ -875,7 +890,14 @@ export async function settle(
       } catch {
         baseline = {};
       }
-      ({ found, foundTeam } = await checkFile(ctx, r.path, baseline));
+      ({ found, foundTeam } = await timed("checkFile", () =>
+        checkFile(
+          ctx,
+          r.path,
+          baseline,
+          headText.has(`HEAD:${r.path}`) ? { before: { text: headText.get(`HEAD:${r.path}`) } } : {},
+        ),
+      ));
       del.run(session, store.repo(), r.path, r.created_at);
     });
     if (!ok) break;
@@ -883,7 +905,7 @@ export async function settle(
     out.teamFindings.push(...foundTeam);
     out.files.push(r.path);
     if (out.recipeSite === undefined && !late()) {
-      const site = uncoveredSiteGained(store, r.path);
+      const site = timed("recipeSite", () => uncoveredSiteGained(store, r.path));
       if (site !== undefined) out.recipeSite = site;
     }
     out.settled++;
@@ -893,9 +915,11 @@ export async function settle(
   // in the working layer. Read-only; fails open.
   if (checks.cycles !== "off" && out.files.length > 0) {
     const repo = store.repo();
-    for (const files of newCyclePaths(
-      store,
-      out.files.map((p) => fileId(repo, p)),
+    for (const files of timed("cycles", () =>
+      newCyclePaths(
+        store,
+        out.files.map((p) => fileId(repo, p)),
+      ),
     ))
       out.findings.push({ kind: "cycle", files } satisfies CycleFinding);
   }
@@ -915,7 +939,7 @@ export interface CheckContext {
   /** Report every boundary crossing of a changed function, not only the edges the main layer lacks (`codeplumb check`). */
   allEdges?: boolean;
   /** Per-file suppression lookup against the base branch. */
-  supp: (rel: string) => Finding[];
+  supp: SuppressionLookup;
 }
 
 export function checkContext(
@@ -953,9 +977,10 @@ export async function checkFile(
   const edges = ctx.allEdges === true ? { allEdges: true } : {};
   const found: Finding[] = [];
   const foundTeam: Finding[] = [];
-  const current = store.effectiveSymbols({ fileId: fileId(store.repo(), rel) });
+  const current = timed("cf.symbols", () => store.effectiveSymbols({ fileId: fileId(store.repo(), rel) }));
   const changed = changedSymbols(current, new Map(Object.entries(baseline)));
-  if (checks.duplicates !== "off") found.push(...(await duplicateFindings(store, changed, config, check)));
+  if (checks.duplicates !== "off")
+    found.push(...(await timed("cf.duplicates", () => duplicateFindings(store, changed, config, check))));
   let text: string | undefined;
   try {
     text = fs.readFileSync(path.join(paths.root, rel), "utf8");
@@ -970,14 +995,20 @@ export async function checkFile(
       beforeText = head.ok ? head.out.toString("utf8") : undefined;
     }
     const before = beforeText !== undefined ? parseFile(store.repo(), rel, beforeText) : undefined;
-    found.push(...importFindings(store, rel, parseFile(store.repo(), rel, text), before).filter(check));
+    found.push(
+      ...timed("cf.imports", () =>
+        importFindings(store, rel, parseFile(store.repo(), rel, text), before).filter(check),
+      ),
+    );
   }
   // Group boundaries (spec section 14): reads overlay.db, never writes it; same disk double-check.
   found.push(
-    ...crossingFindings(store, changed, [rel], {
-      ...(groups.local ? { groups: groups.local } : {}),
-      ...edges,
-    }).filter(check),
+    ...timed("cf.crossings", () =>
+      crossingFindings(store, changed, [rel], {
+        ...(groups.local ? { groups: groups.local } : {}),
+        ...edges,
+      }).filter(check),
+    ),
   );
   // Team groups (spec section 14): from the cache read before the loop, never from a server.
   if (groups.team.length > 0)
@@ -992,7 +1023,7 @@ export async function checkFile(
         )
         .filter(check),
     );
-  found.push(...supp(rel));
+  found.push(...timed("cf.supp", () => supp(rel)));
   return { found, foundTeam };
 }
 

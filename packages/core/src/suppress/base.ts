@@ -68,15 +68,67 @@ export interface BaseReader {
   readonly ref: string | undefined;
   /** The text of `relPath` at the base; undefined when the file is not there (or there is no base). */
   read(relPath: string): string | undefined;
+  /** Reads these files at the base in one git call, so the next `read` of each is answered without a spawn. */
+  prefetch(relPaths: readonly string[]): void;
+}
+
+/**
+ * The blobs named by `specs` (`<rev>:<path>`), read with one `git cat-file --batch` call instead of one `git show`
+ * each. A spec maps to its text, or to undefined when git has no such object. A spec that git did not answer as a
+ * plain blob (a tree, an ambiguous name, a timeout) is absent from the map: the caller reads it the old way.
+ */
+export function readBlobs(root: string, specs: readonly string[]): Map<string, string | undefined> {
+  const out = new Map<string, string | undefined>();
+  const asked = specs.filter((s) => !/[\n\r]/.test(s));
+  if (asked.length === 0) return out;
+  const r = spawnSync("git", ["-c", "core.quotepath=off", "cat-file", "--batch"], {
+    cwd: root,
+    input: `${asked.join("\n")}\n`,
+    maxBuffer: GIT_MAX_BUFFER,
+    timeout: GIT_TIMEOUT_MS,
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+  if (r.status !== 0 || !Buffer.isBuffer(r.stdout)) return out;
+  const buf = r.stdout;
+  let at = 0;
+  for (const spec of asked) {
+    const nl = buf.indexOf(0x0a, at);
+    if (nl < 0) break;
+    const head = buf.toString("utf8", at, nl);
+    at = nl + 1;
+    if (head === `${spec} missing`) {
+      out.set(spec, undefined);
+      continue;
+    }
+    const m = /^[0-9a-f]+ (\w+) (\d+)$/.exec(head);
+    if (m === null) {
+      if (/ ambiguous$/.test(head)) continue;
+      break; // not the format we know: stop, the rest is read one by one
+    }
+    const size = Number(m[2]);
+    if (m[1] === "blob") out.set(spec, buf.toString("utf8", at, at + size));
+    at += size + 1;
+  }
+  return out;
 }
 
 /** Resolves the base once and reads files at it through git. Make one per Stop. */
 export function baseReader(root: string, configBase?: string): BaseReader {
   const ref = resolveBaseRef(root, configBase);
+  const fetched = new Map<string, string | undefined>();
   return {
     ref,
+    prefetch(relPaths) {
+      if (ref === undefined) return;
+      for (const [spec, text] of readBlobs(
+        root,
+        relPaths.map((p) => `${ref}:${p}`),
+      ))
+        fetched.set(spec, text);
+    },
     read(relPath) {
       if (ref === undefined) return undefined;
+      if (fetched.has(`${ref}:${relPath}`)) return fetched.get(`${ref}:${relPath}`);
       const r = spawnSync("git", ["-c", "core.quotepath=off", "show", `${ref}:${relPath}`], {
         cwd: root,
         maxBuffer: GIT_MAX_BUFFER,

@@ -16,13 +16,10 @@ import type { SuppressionFinding } from "./findings.js";
  * BASE copy of rules.json (a missing or invalid base file counts as `warn`), so turning it off in the same turn
  * cannot hide anything; fails open (a git or read error finds nothing).
  */
-export function suppressionFindings(
-  root: string,
-  config: CodePlumbConfig,
-): (rel: string) => SuppressionFinding[] {
+export function suppressionFindings(root: string, config: CodePlumbConfig): SuppressionLookup {
   let reader: ReturnType<typeof baseReader> | undefined;
   let off: boolean | undefined;
-  return (rel) => {
+  const lookup: SuppressionLookup = (rel) => {
     try {
       reader ??= baseReader(root, config.check?.base);
       if (reader.ref === undefined) return [];
@@ -44,7 +41,22 @@ export function suppressionFindings(
       return [];
     }
   };
+  // One git call for the base copies of the rules file and of the files about to be looked up, not one each.
+  lookup.prefetch = (rels) => {
+    try {
+      reader ??= baseReader(root, config.check?.base);
+      reader.prefetch([RULES_FILE, ...rels]);
+    } catch {
+      // the lookups then read the files one by one
+    }
+  };
+  return lookup;
 }
+
+/** The per-file suppression lookup; `prefetch` is optional, and only saves git calls. */
+export type SuppressionLookup = ((rel: string) => SuppressionFinding[]) & {
+  prefetch?: (rels: readonly string[]) => void;
+};
 
 /** True when the base copy of rules.json sets `checks.suppressions` to `off`; missing or invalid counts as `warn`. */
 function baseSwitchIsOff(text: string | undefined): boolean {
