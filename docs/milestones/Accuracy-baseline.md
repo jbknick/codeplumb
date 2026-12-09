@@ -11,14 +11,14 @@ Phase 0 exit gate of mission #188 (issue #195). Where the edges of precise mode 
 
 ## Coverage of this audit
 
-| Language   | Tuning repo | Result                                                                                       | Hand-checked edges                                                 |
-| ---------- | ----------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Go         | chi         | scored: recall 98.75%, precision 89.43%, file coverage 77.41%                                | 25 false positives + 25 false negatives                            |
-| Python     | flask       | scored: recall 63.12%, precision 72.66%, file coverage 96.51%                                | 25 + 25                                                            |
-| C#         | mediatr     | scored: recall 79.67%, precision 61.20%, file coverage 92.48%                                | 25 + 25                                                            |
-| Rust       | mini-redis  | scored: recall 85.74%, precision 98.82%, file coverage 100.00%                               | 1 + 25 (the repo has only 1 sampled false positive: fewer than 25) |
-| Java       | gson        | scored: recall 12.93%, precision 12.38%, file coverage 96.75%                                | 25 + 25                                                            |
-| TypeScript | class-validator | scored: recall 73.34%, precision 97.51%, file coverage 77.27%                            | 18 + 25 (the repo has only 18 sampled false positives: fewer than 25) |
+| Language   | Tuning repo     | Result                                                         | Hand-checked edges                                                    |
+| ---------- | --------------- | -------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Go         | chi             | scored: recall 98.75%, precision 89.43%, file coverage 77.41%  | 25 false positives + 25 false negatives                               |
+| Python     | flask           | scored: recall 63.12%, precision 72.66%, file coverage 96.51%  | 25 + 25                                                               |
+| C#         | mediatr         | scored: recall 79.67%, precision 61.20%, file coverage 92.48%  | 25 + 25                                                               |
+| Rust       | mini-redis      | scored: recall 85.74%, precision 98.82%, file coverage 100.00% | 1 + 25 (the repo has only 1 sampled false positive: fewer than 25)    |
+| Java       | gson            | scored: recall 12.93%, precision 12.38%, file coverage 96.75%  | 25 + 25                                                               |
+| TypeScript | class-validator | scored: recall 73.34%, precision 97.51%, file coverage 77.27%  | 18 + 25 (the repo has only 18 sampled false positives: fewer than 25) |
 
 - Each language's row is one run (`--runs 1`), one attempt, no cap hit: gson took 49.9 s in all (indexer 25.5 s, `init` 37.1 s, peak 1274 MB), class-validator 24 s (indexer 0.6 s, `init` 1.4 s, peak 256 MB).
 - The first pass of this page could not score gson or zod; both were handled in this PR, see below.
