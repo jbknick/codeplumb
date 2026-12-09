@@ -6,7 +6,7 @@ export const HARNESS_IDS = ["claude", "codex", "antigravity", "grok"] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
 
 /** Binary names and config dirs (under HOME) that mean a harness is installed. */
-const SIGNS: Record<HarnessId, { bins: string[]; dirs: string[] }> = {
+export const SIGNS: Record<HarnessId, { bins: string[]; dirs: string[] }> = {
   claude: { bins: ["claude"], dirs: [".claude"] },
   codex: { bins: ["codex"], dirs: [".codex"] },
   antigravity: {
@@ -16,18 +16,21 @@ const SIGNS: Record<HarnessId, { bins: string[]; dirs: string[] }> = {
   grok: { bins: ["grok"], dirs: [".grok"] },
 };
 
-function onPath(bin: string, env: NodeJS.ProcessEnv): boolean {
+/** The executable `bin` resolves to on the env's PATH. */
+export function findOnPath(bin: string, env: NodeJS.ProcessEnv): string | undefined {
   for (const dir of (env.PATH ?? "").split(path.delimiter)) {
     if (dir === "") continue;
     try {
       fs.accessSync(path.join(dir, bin), fs.constants.X_OK);
-      return true;
+      return path.join(dir, bin);
     } catch {
       // not here
     }
   }
-  return false;
+  return undefined;
 }
+
+const onPath = (bin: string, env: NodeJS.ProcessEnv): boolean => findOnPath(bin, env) !== undefined;
 
 /** A harness is detected when its binary is on PATH or its config dir exists. */
 export function detect(ctx: Ctx, id: HarnessId): boolean {

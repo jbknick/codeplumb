@@ -125,6 +125,62 @@ export function capReprompts(
   return result;
 }
 
+/** One line of `canary.jsonl`: a hook of a doctor `--live` run fired. */
+export interface CanaryRecord {
+  nonce: string;
+  host: string;
+  hook: string;
+  ts: number;
+}
+
+/** Where a canary run logs: `CODEPLUMB_CANARY_DIR` when set (doctor sets it), else the logs dir. */
+export function canaryFile(logsDir: string | undefined, env: NodeJS.ProcessEnv): string | undefined {
+  const dir = env.CODEPLUMB_CANARY_DIR || logsDir;
+  return dir ? path.join(dir, "canary.jsonl") : undefined;
+}
+
+export function readCanary(file: string): CanaryRecord[] {
+  try {
+    return fs
+      .readFileSync(file, "utf8")
+      .split("\n")
+      .flatMap((l) => {
+        try {
+          const r = JSON.parse(l) as CanaryRecord;
+          return typeof r.nonce === "string" && typeof r.hook === "string" ? [r] : [];
+        } catch {
+          return [];
+        }
+      });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * With `CODEPLUMB_CANARY=<nonce>` set, records that this hook fired and turns the first Stop of the nonce into a
+ * re-prompt (`codeplumb canary <nonce>`); the second Stop passes, so the agent ends.
+ */
+const CANARY_NONCE = /^[A-Za-z0-9_-]{1,64}$/;
+
+function canaryStep(
+  nonce: string,
+  host: HookHost,
+  name: string,
+  logsDir: string | undefined,
+  env: NodeJS.ProcessEnv,
+  result: HookResult,
+): HookResult {
+  if (!CANARY_NONCE.test(nonce)) return result;
+  const file = canaryFile(logsDir, env);
+  if (!file) return result;
+  const priorStops = readCanary(file).filter((r) => r.nonce === nonce && r.hook === "stop").length;
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.appendFileSync(file, `${JSON.stringify({ nonce, host, hook: name, ts: Date.now() })}\n`);
+  if (name !== "stop") return result;
+  return priorStops === 0 ? { kind: "reprompt", text: `codeplumb canary ${nonce}` } : PASS;
+}
+
 export function eventOf(name: string): HookEvent {
   return name === "session-start" || name === "post-tool-use" || name === "stop" ? name : "other";
 }
@@ -170,6 +226,14 @@ export async function runWrapped(h: WrappedHook, run: typeof runHook = runHook):
       // not a repo: nowhere to log or count
     }
     let result = await run(h.name, h.args, h.cwd, h.env, h.errOut, h.stdin, h.host);
+    const nonce = h.env.CODEPLUMB_CANARY;
+    if (nonce) {
+      try {
+        result = canaryStep(nonce, host, h.name, logsDir, h.env, result);
+      } catch (err) {
+        if (logsDir !== undefined) logWrapper(logsDir, h.name, err);
+      }
+    }
     if (stop && logsDir !== undefined) {
       try {
         result = capReprompts(logsDir, stop.sessionId, stop.continuationActive, result);

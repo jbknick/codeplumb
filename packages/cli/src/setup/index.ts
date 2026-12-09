@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { shimScript } from "../hooks/install.js";
-import { planAntigravity } from "./antigravity.js";
+import { antigravityPluginInstalled, planAntigravity } from "./antigravity.js";
 import { planClaude } from "./claude.js";
 import { planCodex, removeCodex } from "./codex.js";
 import { detectAll, HARNESS_IDS, type HarnessId } from "./detect.js";
@@ -14,6 +14,7 @@ import {
   readIfExists,
 } from "./files.js";
 import { planGrok, removeGrok } from "./grok.js";
+import { recordAntigravity } from "./state.js";
 
 export { HARNESS_IDS, type HarnessId };
 
@@ -76,6 +77,7 @@ export function runSetup(ctx: Ctx, opts: SetupOptions): string[] {
       if (!opts.dryRun) applyChange(c);
     }
     for (const n of plan.notes) lines.push(`  ${n}`);
+    if (id === "antigravity" && !opts.dryRun && antigravityPluginInstalled(ctx)) recordAntigravity(ctx.home);
   }
   return lines;
 }

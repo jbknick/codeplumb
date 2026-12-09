@@ -343,6 +343,7 @@ Run `npx -y codeplumb <command>`, or `npm install -g codeplumb` once and then `c
 | `recipe work --headless`                    | Draft and review queued recipe items with `claude -p` (two processes)                                              |
 | `describe`, `backlog`, `usage`              | Function descriptions and model usage                                                                              |
 | `setup [--harness] [--dry-run] [--project]` | Set up MCP and Guide + Check hooks for Codex CLI and Grok Build, and check the Claude Code and Antigravity plugins |
+| `doctor [--harness] [--live] [--json]`      | Check each harness's hooks are set up, trusted and fire; `--live` runs a headless canary; exits 1 on any FAIL      |
 | `hooks install`, `uninstall`                | `hooks install` adds git hooks; `uninstall` removes them, what `setup` wrote, and the index                        |
 | `config get`, `config set`                  | Read or change settings                                                                                            |
 | `team ...`, `upload`, `changes`             | Optional [CodePlumb Teams](#teams) commands                                                                        |
