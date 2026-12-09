@@ -11,14 +11,17 @@ import {
   isQueryFile,
   loadConfig,
   loadRecipe,
+  loadRules,
   mergedGroups,
   openStore,
   openTeamCache,
   parseFile,
   pathsForRepo,
+  readOverlay,
   readTeamBoundaryMode,
   readTeamRepo,
   repoOfPath,
+  rulesBoundaryGroups,
   type Store,
   type TeamCache,
 } from "@codeplumb/core";
@@ -499,7 +502,7 @@ export async function settle(
   }
 
   const check = diskCheck(paths.root, store, config);
-  const groups = boundaryGroups(paths, store);
+  const groups = withRulesGroups(boundaryGroups(paths, store), paths, store);
   for (const r of sources) {
     if (
       late() ||
@@ -564,6 +567,27 @@ export async function settle(
     out.remaining--;
   }
   return out;
+}
+
+/**
+ * Adds the approved (or confident) groups of `.codeplumb/rules.json` to the local groups. An overlay group wins an id
+ * clash with rules.json, and a team group wins over both. Fails open: no rules file, or an unreadable overlay, leaves
+ * `g` as it was.
+ */
+function withRulesGroups(
+  g: { local?: Group[]; team: Group[]; required?: boolean },
+  paths: CodePlumbPaths,
+  store: Store,
+): { local?: Group[]; team: Group[]; required?: boolean } {
+  try {
+    const extra = rulesBoundaryGroups(loadRules(paths.root).rules);
+    if (extra.length === 0) return g;
+    const local = g.local ?? readOverlay(store).groups;
+    const taken = new Set([...local, ...g.team].map((x) => x.id));
+    return { ...g, local: [...local, ...extra.filter((x) => !taken.has(x.id))] };
+  } catch {
+    return g;
+  }
 }
 
 /**

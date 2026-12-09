@@ -10,13 +10,17 @@ import {
   type FactSheet,
   FUNCTION_LIKE_KINDS,
   fileId,
+  type Group,
   indexRepo,
   isIndexable,
   isSensitive,
   loadConfig,
+  loadRules,
   openStore,
   parseFile,
   pathOfFileId,
+  readOverlay,
+  rulesBoundaryGroups,
   type Store,
   type SymbolRecord,
   syncBacklog,
@@ -106,6 +110,22 @@ async function withStaged<T>(
   }
 }
 
+/** Overlay groups plus the committed `.codeplumb/rules.json` boundary groups; an overlay group wins an id clash. */
+function boundaryGroupsWithRules(paths: CodePlumbPaths, store: Store): Group[] {
+  let local: Group[] = [];
+  try {
+    local = readOverlay(store).groups;
+  } catch {
+    return [];
+  }
+  try {
+    const taken = new Set(local.map((x) => x.id));
+    return [...local, ...rulesBoundaryGroups(loadRules(paths.root).rules).filter((x) => !taken.has(x.id))];
+  } catch {
+    return local;
+  }
+}
+
 /**
  * Duplicate, import and group-boundary findings for the staged function-like symbols that are new or changed against the
  * index (spec sections 11 and 14), as printable lines (same formatter as the PostToolUse hook, at most 10).
@@ -121,6 +141,7 @@ async function stagedFindings(paths: CodePlumbPaths, c: StagedContext): Promise<
   const previous = new Map(rows.map((r) => [r.id, r.exact_hash]));
   const changed = changedSymbols(c.staged, previous);
   const findings: Finding[] = await duplicateFindings(c.scratch, changed, config);
+  const groups = boundaryGroupsWithRules(paths, c.scratch);
   for (const [p, text] of [...c.sources].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     const head = git(paths.root, ["show", `HEAD:${p}`]);
     const before = head.ok ? parseFile(c.scratch.repo(), p, head.out.toString("utf8")) : undefined;
@@ -132,6 +153,7 @@ async function stagedFindings(paths: CodePlumbPaths, c: StagedContext): Promise<
         c.scratch,
         changed.filter((x) => x.fileId === fileId(c.scratch.repo(), p)),
         [p],
+        { groups },
       ),
     );
   }
