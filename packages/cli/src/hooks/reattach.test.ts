@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { heal, indexRepo, openStore, readOverlay, resolvePaths, setLabel } from "@codeplumb/core";
 import { afterEach, describe, expect, it } from "vitest";
-import { runHook } from "./entry.js";
+import { runHookText as runHook } from "./testkit.js";
 
 interface MaterializedFixture {
   dir: string;

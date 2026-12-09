@@ -26,7 +26,7 @@ import {
 } from "@codeplumb/core";
 import { build } from "tsup";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { preCommit, runHook } from "./entry.js";
+import { preCommit } from "./entry.js";
 import {
   hookScript,
   installHooks,
@@ -36,7 +36,8 @@ import {
   uninstallHooksInWorkspace,
 } from "./install.js";
 import { recordEdit, settleBatch } from "./postToolUse.js";
-import { assertTempHome } from "./testkit.js";
+import type { HookResult } from "./result.js";
+import { assertTempHome, runHookText as runHook } from "./testkit.js";
 
 interface MaterializedFixture {
   dir: string;
@@ -927,7 +928,7 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
       st.close();
     }
   };
-  const ctxOf = (out: string | undefined): string => (out === undefined ? "" : contextOf(out));
+  const ctxOf = (out: HookResult): string => (out.kind === "pass" ? "" : out.text);
 
   it("a batch larger than one Stop can settle makes progress on every Stop and is cleared in the end (#131)", async () => {
     const fx = await indexedFx();
@@ -936,7 +937,7 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     expect(pendingPaths(fx)).toHaveLength(3);
     const p = pathsOf(fx.dir);
     // Out of time before the first file: nothing is lost, everything stays.
-    expect(await settleBatch(p, { sessionId: "s" }, { deadline: 0 })).toBeUndefined();
+    expect(await settleBatch(p, { sessionId: "s" }, { deadline: 0 })).toEqual({ kind: "pass" });
     expect(pendingPaths(fx)).toHaveLength(3);
     // One file per Stop: each Stop reports that file and removes it.
     const seen: string[] = [];
@@ -947,7 +948,7 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
       expect(pendingPaths(fx)).toHaveLength(i - 1);
     }
     expect(new Set(seen).size).toBe(3);
-    expect(await settleBatch(p, { sessionId: "s" })).toBeUndefined();
+    expect(await settleBatch(p, { sessionId: "s" })).toEqual({ kind: "pass" });
   });
 
   it("a manifest batch is re-indexed in committed chunks, so a Stop cut short still makes progress (#131)", async () => {
@@ -970,11 +971,11 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     let calls = 0;
     expect(
       await settleBatch(p, { sessionId: "s" }, { deadline: 1, now: () => (calls++ < 1 ? 0 : 2) }),
-    ).toBeUndefined();
+    ).toEqual({ kind: "pass" });
     expect(reindexed()).toBe(8);
     expect(pendingPaths(fx)).toHaveLength(11);
     // The next Stop does the rest and clears the batch.
-    expect(await settleBatch(p, { sessionId: "s" })).toBeUndefined();
+    expect(await settleBatch(p, { sessionId: "s" })).toEqual({ kind: "pass" });
     expect(pendingPaths(fx)).toEqual([]);
   });
 
@@ -1044,7 +1045,7 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
           },
         },
       );
-      expect(out).toBeUndefined();
+      expect(out).toEqual({ kind: "pass" });
       expect(Date.now() - t0).toBeLessThan(1500);
     } finally {
       other?.db.exec("ROLLBACK");
@@ -1062,7 +1063,7 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     const st = openStore(p.dbPath);
     st.db.prepare("UPDATE pending_files SET created_at = '2000-01-01T00:00:00.000Z'").run();
     st.close();
-    expect(await settleBatch(p, { sessionId: "s" }, { deadline: 0 })).toBeUndefined();
+    expect(await settleBatch(p, { sessionId: "s" }, { deadline: 0 })).toEqual({ kind: "pass" });
     expect(pendingPaths(fx)).toEqual([]);
     writeFileSync(join(fx.dir, "apps/web/src/lib/once.ts"), SLUG);
     hook("post-tool-use", {

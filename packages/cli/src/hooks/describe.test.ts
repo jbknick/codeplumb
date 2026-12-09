@@ -6,8 +6,7 @@ import { fileURLToPath } from "node:url";
 import { type CodePlumbPaths, openStore, resolvePaths } from "@codeplumb/core";
 import { build } from "tsup";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { runHook } from "./entry.js";
-import { assertTempHome } from "./testkit.js";
+import { assertTempHome, runHookText as runHook } from "./testkit.js";
 
 // Pre-commit describer (#26). The worker binary is always a fake script injected through the config override
 // (`worker.binary`); nothing here can reach the real `claude`.

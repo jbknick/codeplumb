@@ -1,6 +1,8 @@
 import { realpathSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import path from "node:path";
+import type { HookHost } from "./postToolUse.js";
+import { runWrapped } from "./wrapper.js";
 
 /**
  * Hook tests write hooks, git config and a shim. Call this before any install code runs: it throws
@@ -22,4 +24,17 @@ export function assertTempHome(home: string | undefined = process.env.HOME): str
   if (real === realpathSync(userInfo().homedir))
     throw new Error("refusing to run: HOME is the real home directory");
   return resolved;
+}
+
+/** Runs a hook through the wrapper and returns its stdout line (undefined when it prints nothing). */
+export async function runHookText(
+  name: string,
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  errOut?: (s: string) => void,
+  stdin?: string,
+  host?: HookHost,
+): Promise<string | undefined> {
+  return (await runWrapped({ name, args, cwd, env, errOut, stdin, host })).stdout;
 }

@@ -36,6 +36,7 @@ import {
   type UncoveredSite,
   uncoveredSiteGained,
 } from "./findings.js";
+import { type HookResult, PASS } from "./result.js";
 import { git } from "./staged.js";
 import { TEAM_LINE_BUDGET_MS, teamLineForRepo } from "./teamLines.js";
 
@@ -53,7 +54,7 @@ const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
  */
 export const MANIFEST_RE = /(^|\/)(package\.json|tsconfig[^/]*\.json|pnpm-workspace\.yaml)$/;
 
-export type HookHost = "claude" | "antigravity";
+export type HookHost = "claude" | "antigravity" | "codex" | "grok" | "opencode" | "copilot";
 
 export interface PostToolInput {
   toolName: string;
@@ -68,7 +69,7 @@ export interface StopInput {
   sessionId: string;
   cwd?: string;
   host?: HookHost;
-  /** Antigravity: true when a Stop hook already asked the agent to continue this turn. */
+  /** Antigravity `continuationActive` or Claude Code `stop_hook_active`: true when a Stop hook already continued this turn. */
   continuationActive?: boolean;
 }
 
@@ -152,6 +153,7 @@ export function parseStopInput(text: string | undefined): StopInput | undefined 
       cwd?: unknown;
       workspacePaths?: unknown;
       continuationActive?: unknown;
+      stop_hook_active?: unknown;
     };
     if (typeof j.conversationId === "string" && j.conversationId !== "") {
       const out: StopInput = {
@@ -165,6 +167,7 @@ export function parseStopInput(text: string | undefined): StopInput | undefined 
     }
     if (typeof j.session_id !== "string" || j.session_id === "") return undefined;
     const out: StopInput = { sessionId: j.session_id };
+    if (typeof j.stop_hook_active === "boolean") out.continuationActive = j.stop_hook_active;
     if (typeof j.cwd === "string" && path.isAbsolute(j.cwd)) out.cwd = j.cwd;
     return out;
   } catch {
@@ -196,13 +199,13 @@ export async function postToolUse(
   workspacePaths: CodePlumbPaths,
   input: PostToolInput,
   opts: SettleOptions = {},
-): Promise<string | undefined> {
-  if (!fs.existsSync(workspacePaths.dbPath)) return undefined;
+): Promise<HookResult> {
+  if (!fs.existsSync(workspacePaths.dbPath)) return PASS;
   // The edited file's repo is found from its path; only that repo's working layer is refreshed.
   const paths = repoOfPath(workspacePaths, input.filePath);
-  if (paths === undefined) return undefined;
+  if (paths === undefined) return PASS;
   const rel = repoRelative(paths.root, input.filePath);
-  if (rel === undefined) return undefined;
+  if (rel === undefined) return PASS;
   const config = loadConfig(paths);
   const source = isIndexable(rel, config);
   // A query file of the recipe has no syntax tree, but the edges of the Go files that run it come from it.
@@ -213,7 +216,7 @@ export async function postToolUse(
         .recipe,
       rel,
     );
-  if (!source && !query && !MANIFEST_RE.test(rel)) return undefined;
+  if (!source && !query && !MANIFEST_RE.test(rel)) return PASS;
 
   const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
   try {
@@ -228,15 +231,13 @@ export async function postToolUse(
         )
         .run(session, paths.repo, rel, recorded);
     }
-    if (input.sessionId !== undefined) return input.host === "antigravity" ? "{}" : undefined;
+    if (input.sessionId !== undefined) return PASS;
     const r = await settle(paths, store, session, config, opts);
     // A batch of one that could not finish is not left behind under its throwaway key.
     store.db.prepare("DELETE FROM pending_files WHERE session_id = ?").run(session);
-    // Antigravity's PostToolUse output carries no context, so a batch of one is settled and only cleared.
-    if (input.host === "antigravity") return "{}";
+    // Antigravity's PostToolUse output carries no context; the wrapper prints `{}` for it.
     const text = formatCapped([...r.findings, ...r.teamFindings], 600);
-    if (text === "") return undefined;
-    return JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: text } });
+    return text === "" ? PASS : { kind: "context", text };
   } finally {
     store.close();
   }
@@ -252,10 +253,10 @@ export async function settleBatch(
   paths: CodePlumbPaths,
   input: StopInput,
   opts: SettleOptions = {},
-): Promise<string | undefined> {
+): Promise<HookResult> {
   const agy = input.host === "antigravity";
-  if (agy && input.continuationActive) return "{}";
-  if (!fs.existsSync(paths.dbPath)) return agy ? "{}" : undefined;
+  if (agy && input.continuationActive) return PASS;
+  if (!fs.existsSync(paths.dbPath)) return PASS;
   const open = (p: CodePlumbPaths) => openStore(p.dbPath, { overlayPath: p.overlayPath, repo: p.repo });
   // A batch can hold edits of several repos of the workspace; each repo's files are settled against that repo.
   const first = open(paths);
@@ -326,9 +327,7 @@ export async function settleBatch(
     [recipeSite === undefined ? undefined : formatRecipeLine(recipeSite), teamLine?.line],
     600,
   );
-  if (agy) return text === "" ? "{}" : JSON.stringify({ decision: "continue", reason: text });
-  if (text === "") return undefined;
-  return JSON.stringify({ hookSpecificOutput: { hookEventName: "Stop", additionalContext: text } });
+  return text === "" ? PASS : { kind: "context", text };
 }
 
 /**

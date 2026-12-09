@@ -70,12 +70,12 @@ describe("PostToolUse and Stop on a query file", () => {
       ),
     );
     const out = await postToolUse(paths, { toolName: "Edit", filePath: file, sessionId: "s1" });
-    expect(out).toBeUndefined();
+    expect(out).toEqual({ kind: "pass" });
     expect(accesses(paths.dbPath)).toEqual(
       [...original(), "reads PublishPost users db/queries/posts.sql:6"].sort(),
     );
     // Stop has nothing left to re-index and clears the batch.
-    expect(await settleBatch(paths, { sessionId: "s1" })).toBeUndefined();
+    expect(await settleBatch(paths, { sessionId: "s1" })).toEqual({ kind: "pass" });
     const st = openStore(paths.dbPath);
     try {
       expect(st.db.prepare("SELECT count(*) AS n FROM pending_files").get()).toEqual({ n: 0 });
@@ -91,7 +91,7 @@ describe("PostToolUse and Stop on a query file", () => {
     await postToolUse(paths, { toolName: "Edit", filePath: file, sessionId: "s2" });
     expect(accesses(paths.dbPath).length).toBe(4);
     rmSync(file);
-    expect(await settleBatch(paths, { sessionId: "s2" })).toBeUndefined();
+    expect(await settleBatch(paths, { sessionId: "s2" })).toEqual({ kind: "pass" });
     expect(accesses(paths.dbPath)).toEqual([]);
   });
 
@@ -107,7 +107,7 @@ describe("PostToolUse and Stop on a query file", () => {
       st.close();
     }
     expect(accesses(paths.dbPath)).toEqual(original());
-    expect(await settleBatch(paths, { sessionId: "s3" })).toBeUndefined();
+    expect(await settleBatch(paths, { sessionId: "s3" })).toEqual({ kind: "pass" });
     expect(accesses(paths.dbPath)).toEqual([]);
   });
 });

@@ -18,6 +18,7 @@ import {
   postToolUse,
   settleBatch,
 } from "./postToolUse.js";
+import { type HookResult, PASS } from "./result.js";
 import { INIT_REMINDER, sessionStart } from "./sessionStart.js";
 import { describeStaged, git, preCommit } from "./staged.js";
 
@@ -79,17 +80,14 @@ function pushBacklog(paths: CodePlumbPaths): number {
   }
 }
 
-function formatSessionStart(line: string | undefined, host: HookHost): string | undefined {
-  if (host === "antigravity") {
-    return line ? JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: line } }] }) : "{}";
-  }
-  return line;
+function sessionResult(line: string | undefined): HookResult {
+  return line ? { kind: "context", text: line } : PASS;
 }
 
 /**
  * Runs one hook. Never throws and never writes to stdout except where the spec says so (session-start's
  * single line or Antigravity JSON, post-tool-use's and stop's JSON); the caller exits 0 regardless. Returns
- * the stdout line, if any. `stdin` is the hook's input text (post-tool-use, stop, and Antigravity session-start).
+ * a structured result; `runWrapped` (wrapper.ts) formats it per host. `stdin` is the hook's input text (post-tool-use, stop, and Antigravity session-start).
  */
 export async function runHook(
   name: string,
@@ -99,24 +97,23 @@ export async function runHook(
   errOut: (s: string) => void = (s) => void process.stderr.write(s),
   stdin?: string,
   host?: HookHost,
-): Promise<string | undefined> {
+): Promise<HookResult> {
   const sessionInput = name === "session-start" ? parseSessionStartInput(stdin) : undefined;
   const toolInput = name === "post-tool-use" ? parsePostToolInput(stdin) : undefined;
   const stopInput = name === "stop" ? parseStopInput(stdin) : undefined;
   const effectiveHost: HookHost =
     host ?? sessionInput?.host ?? toolInput?.host ?? stopInput?.host ?? "claude";
-  const emptyForHost = effectiveHost === "antigravity" ? "{}" : undefined;
-  if (env.CODEPLUMB_WORKER === "1") return emptyForHost;
+  if (env.CODEPLUMB_WORKER === "1") return PASS;
   const startedAt = Date.now();
   let paths: CodePlumbPaths;
-  if (name === "post-tool-use" && !toolInput) return emptyForHost;
-  if (name === "stop" && !stopInput) return emptyForHost;
+  if (name === "post-tool-use" && !toolInput) return PASS;
+  if (name === "stop" && !stopInput) return PASS;
   if (toolInput && !toolInput.host && effectiveHost === "antigravity") toolInput.host = "antigravity";
   if (stopInput && !stopInput.host && effectiveHost === "antigravity") stopInput.host = "antigravity";
   try {
     paths = resolvePaths(sessionInput?.cwd ?? toolInput?.cwd ?? stopInput?.cwd ?? cwd, env);
   } catch {
-    return emptyForHost; // not a repo: nowhere to log, nothing to do
+    return PASS; // not a repo: nowhere to log, nothing to do
   }
   try {
     switch (name as HookName) {
@@ -124,7 +121,7 @@ export async function runHook(
       case "post-merge":
       case "post-rewrite":
         if (fs.existsSync(paths.dbPath)) await heal(paths, { repo: paths.repo });
-        return undefined;
+        return PASS;
       case "pre-push": {
         if (fs.existsSync(paths.dbPath)) await heal(paths, { repo: paths.repo });
         const n = pushBacklog(paths);
@@ -133,7 +130,7 @@ export async function runHook(
             `codeplumb: ${n} function${n === 1 ? "" : "s"} in this push ${n === 1 ? "has" : "have"} no description yet\n`,
           );
         }
-        return undefined;
+        return PASS;
       }
       case "pre-commit": {
         const printFindings = (lines: string[]): void => {
@@ -142,19 +139,19 @@ export async function runHook(
         // `off` (the default) only enqueues; `timeboxed` and `strict` also run the headless describer.
         if (loadConfig(paths).precommit.mode === "off") {
           await preCommit(paths, printFindings);
-          return undefined;
+          return PASS;
         }
         const r = await describeStaged(paths, { env, startedAt, onFindings: printFindings });
         if (r && r.undescribed > 0) errOut(`codeplumb: described ${r.described}, queued ${r.queued}\n`);
-        return undefined;
+        return PASS;
       }
       case "session-start":
         try {
-          return formatSessionStart(await sessionStart(paths), effectiveHost);
+          return sessionResult(await sessionStart(paths));
         } catch (err) {
           if (!(err instanceof StaleStoreError)) throw err;
           logHook(paths, name, errorLine(err));
-          return formatSessionStart(INIT_REMINDER, effectiveHost);
+          return sessionResult(INIT_REMINDER);
         }
       case "post-tool-use":
       case "stop": {
@@ -175,20 +172,20 @@ export async function runHook(
             : postToolUse(paths, toolInput as NonNullable<typeof toolInput>, settleOpts);
         const work = job.catch((err) => {
           logHook(paths, name, errorLine(err));
-          return undefined;
+          return PASS;
         });
         const r = await Promise.race([work, late]);
         clearTimeout(timer);
         if (r === undefined && Date.now() - startedAt >= ms)
           logHook(paths, name, `budget of ${ms} ms exceeded`);
-        return r ?? emptyForHost;
+        return r ?? PASS;
       }
       default:
         logHook(paths, name, "unknown hook name");
-        return emptyForHost;
+        return PASS;
     }
   } catch (err) {
     logHook(paths, name, errorLine(err));
-    return emptyForHost;
+    return PASS;
   }
 }

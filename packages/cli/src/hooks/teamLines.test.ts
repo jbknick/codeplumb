@@ -22,8 +22,8 @@ import {
 } from "@codeplumb/core";
 import type { ChangeSet } from "@codeplumb/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { runHook } from "./entry.js";
 import { formatTeamLine, teamLineForRepo, teamLines } from "./teamLines.js";
+import { runHookText as runHook } from "./testkit.js";
 
 interface MaterializedFixture {
   dir: string;
