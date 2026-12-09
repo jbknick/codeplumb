@@ -309,7 +309,7 @@ Skip it with `--no-precise` (on `init` and `index`) or `"precise": { "mode": "of
 | `/codeplumb:origin [pr] [--plain]`  | After a fix, list the earlier changes to check, each with a short why  |
 | `/codeplumb:map [view]`             | Open the local explorer                                                |
 
-The MCP server gives your agent tools to check for similar functions, walk blast radius, trace a page to its database tables, search by name or meaning, and find where a bug came from (`codeplumb_origin` builds the list of likely causes for a fix; `codeplumb_origin_explain` checks a model's wording for it and stores it next to the index).
+The MCP server gives your agent tools to check for similar functions, walk blast radius, trace a page to its database tables, search by name or meaning, look up the architecture rules for a path before you write (`codeplumb_rules_for`: its groups, what it may and may not import, and the public entry files), and find where a bug came from (`codeplumb_origin` builds the list of likely causes for a fix; `codeplumb_origin_explain` checks a model's wording for it and stores it next to the index).
 
 ## Command line
 

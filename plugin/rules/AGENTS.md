@@ -6,6 +6,8 @@ CodePlumb indexes this repository into a structural graph (workspaces, folders, 
 
 Before you write a new helper, hook, component or utility, call `codeplumb_find_similar` with a one-sentence `query`, your draft as `code` if you have one, and `caller_path`. Skip this for one-liners, tests and edits in place. Read the match at `path:line` before you import or reuse it.
 
+Before you create or edit a file in an area you have not touched yet, call `codeplumb_rules_for` with the target `path`. It returns the architecture rules that apply there: the groups the path is in, the groups it may import from (and their public entry files), and the groups it must not import from. Follow them; a path outside the workspace is an error.
+
 To find symbols, callers, callees and open team changes, use `codeplumb_search`, `codeplumb_browse`, `codeplumb_node` and `codeplumb_changes` before scanning whole directories.
 
 `codeplumb_open_view` opens the browser explorer, for example `project-map`, `ego`, `duplicates`, `review` or `map-3d`. `codeplumb_get_overview` and `codeplumb_save_overview` read and write cached summaries of workspaces and folders.

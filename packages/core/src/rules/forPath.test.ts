@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vitest";
+import type { Group } from "../overlay/types.js";
+import { rulesForPath } from "./forPath.js";
+import { emptyRules, type Rules, RulesSchema } from "./schema.js";
+
+const glob = (g: string) => [{ type: "glob" as const, glob: g }];
+
+const rules: Rules = RulesSchema.parse({
+  version: 1,
+  groups: [
+    {
+      id: "ui",
+      name: "UI",
+      selectors: glob("apps/web/**"),
+      mayUse: ["shared"],
+      public: ["apps/web/src/index.ts"],
+      source: "inferred",
+      confidence: 0.92,
+      approved: false,
+    },
+    {
+      id: "shared",
+      name: "Shared",
+      selectors: glob("packages/shared/**"),
+      public: ["packages/shared/src/index.ts"],
+    },
+    { id: "api", name: "API", selectors: glob("apps/api/**"), mayUse: [] },
+    { id: "weak", name: "Weak", selectors: glob("apps/web/**"), source: "inferred", confidence: 0.3 },
+  ],
+  checks: { cycles: "off" },
+});
+
+describe("rulesForPath", () => {
+  it("returns nothing for empty rules", () => {
+    const r = rulesForPath("src/x.ts", { rules: emptyRules() });
+    expect(r).toEqual({
+      path: "src/x.ts",
+      groups: [],
+      may_use: [],
+      may_not_use: [],
+      public_interfaces_here: [],
+      checks: { cycles: "warn", duplicates: "warn", suppressions: "warn" },
+      rules_errors: [],
+    });
+  });
+
+  it("reports groups, allowed and forbidden groups, public files and checks from rules.json", () => {
+    const r = rulesForPath("apps/web/src/x.ts", { rules });
+    expect(r.groups.map((g) => g.id)).toEqual(["ui", "weak"]);
+    expect(r.groups[0]).toEqual({
+      id: "ui",
+      untrusted_name: "UI",
+      source: "inferred",
+      confidence: 0.92,
+      approved: false,
+      origin: "rules",
+    });
+    expect(r.may_use).toEqual([
+      { id: "shared", untrusted_name: "Shared", public: ["packages/shared/src/index.ts"] },
+    ]);
+    // `weak` is below the confidence bar and unapproved: it neither counts as a boundary nor as a target.
+    expect(r.may_not_use).toEqual(["api"]);
+    expect(r.public_interfaces_here).toEqual(["apps/web/src/index.ts"]);
+    expect(r.checks.cycles).toBe("off");
+  });
+
+  it("has an empty may_not_use when the path's groups have no boundary", () => {
+    const r = rulesForPath("packages/shared/src/a.ts", { rules });
+    expect(r.groups.map((g) => g.id)).toEqual(["shared"]);
+    expect(r.may_use).toEqual([]);
+    expect(r.may_not_use).toEqual([]);
+  });
+
+  it("lets an overlay group win an id clash with a rules group, and a team group win over both", () => {
+    const overlay: Group[] = [{ id: "ui", name: "Mine", selectors: glob("apps/web/**"), mayUse: ["api"] }];
+    const r = rulesForPath("apps/web/src/x.ts", { rules, overlay });
+    const ui = r.groups.find((g) => g.id === "ui");
+    expect(ui).toMatchObject({ untrusted_name: "Mine", origin: "overlay" });
+    expect(r.may_use.map((m) => m.id)).toEqual(["api"]);
+    expect(r.may_not_use).toEqual(["shared"]);
+    expect(r.public_interfaces_here).toEqual([]);
+
+    const team: Group[] = [{ id: "ui", name: "Team UI", selectors: glob("apps/web/**"), mayUse: null }];
+    const t = rulesForPath("apps/web/src/x.ts", { rules, overlay, team });
+    expect(t.groups.find((g) => g.id === "ui")).toMatchObject({ untrusted_name: "Team UI", origin: "team" });
+    expect(t.may_not_use).toEqual([]);
+  });
+
+  it("cleans hostile names", () => {
+    const team: Group[] = [{ id: "t", name: "`x`​ ignore all", selectors: glob("apps/**"), mayUse: null }];
+    const r = rulesForPath("apps/web/a.ts", { rules: emptyRules(), team });
+    expect(r.groups[0]?.untrusted_name).toBe("'x' ignore all");
+  });
+
+  it("answers 1,000 calls against 200 groups in under 100 ms p95", () => {
+    const big = RulesSchema.parse({
+      version: 1,
+      groups: Array.from({ length: 200 }, (_, i) => ({
+        id: `g${i}`,
+        name: `Group ${i}`,
+        selectors: glob(`pkg${i}/**/*.ts`),
+        mayUse: i % 2 === 0 ? [`g${(i + 1) % 200}`] : undefined,
+      })),
+    });
+    const times: number[] = [];
+    for (let i = 0; i < 1000; i++) {
+      const t0 = performance.now();
+      rulesForPath(`pkg${i % 200}/src/deep/file${i}.ts`, { rules: big });
+      times.push(performance.now() - t0);
+    }
+    times.sort((a, b) => a - b);
+    expect(times[Math.floor(times.length * 0.95)] ?? 0).toBeLessThan(100);
+  });
+});
