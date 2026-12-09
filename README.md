@@ -296,16 +296,17 @@ Precise mode is on by default. `codeplumb init` and a full `codeplumb index` run
 
 CodePlumb does not install the indexers. Put the ones you want on your `PATH`:
 
-| Language   | Tool              | Install                                                              |
-| ---------- | ----------------- | -------------------------------------------------------------------- |
-| TypeScript | `scip-typescript` | `npm i -g @sourcegraph/scip-typescript`                              |
-| Go         | `scip-go`         | `go install github.com/scip-code/scip-go/cmd/scip-go@latest`         |
-| Java       | `scip-java`       | coursier bootstrap of `com.sourcegraph:scip-java_2.13` (needs a JDK) |
-| Python     | `scip-python`     | `npm i -g @sourcegraph/scip-python`                                  |
-| Rust       | `rust-analyzer`   | `rustup component add rust-analyzer`                                 |
-| C#         | `scip-dotnet`     | `dotnet tool install -g scip-dotnet`                                 |
+| Language   | Tool              | Install                                                                                 |
+| ---------- | ----------------- | --------------------------------------------------------------------------------------- |
+| TypeScript | `scip-typescript` | `npm i -g @sourcegraph/scip-typescript`                                                 |
+| Go         | `scip-go`         | `go install github.com/scip-code/scip-go/cmd/scip-go@latest`                            |
+| Java       | `scip-java`       | coursier bootstrap of `com.sourcegraph:scip-java_2.13` (needs a JDK)                    |
+| Python     | `scip-python`     | `npm i -g @sourcegraph/scip-python`                                                     |
+| Rust       | `rust-analyzer`   | `rustup component add rust-analyzer`                                                    |
+| C#         | `scip-dotnet`     | `dotnet tool install -g scip-dotnet`                                                    |
+| Clojure    | `clj-kondo`       | `brew install borkdude/brew/clj-kondo` or a release from github.com/clj-kondo/clj-kondo |
 
-JavaScript files (`.js`, `.mjs`, `.cjs`) are indexed by `scip-typescript`. Clojure has no SCIP indexer and keeps its own resolver. A missing or failing indexer prints one line on stderr and that language keeps inferred edges; `init` still succeeds. To use a binary outside `PATH`, set `CODEPLUMB_SCIP_<LANG>` (for example `CODEPLUMB_SCIP_TS`) to its absolute path.
+JavaScript files (`.js`, `.mjs`, `.cjs`) are indexed by `scip-typescript`. Clojure has no SCIP indexer; its precise edges come from the analysis of `clj-kondo`, and without it Clojure keeps its own resolver. A missing or failing indexer prints one line on stderr and that language keeps inferred edges; `init` still succeeds. To use a binary outside `PATH`, set `CODEPLUMB_SCIP_<LANG>` (for example `CODEPLUMB_SCIP_TS`) to its absolute path.
 
 The indexers run with your repo as their working directory and may write there: `scip-dotnet` restores packages (`obj/`), and `scip-java` runs your Maven or Gradle build. CodePlumb itself writes only `.codeplumb/rules.json` into your tree (meant to be committed and reviewed by your team) and deletes nothing; when the repo has no `tsconfig.json`, `scip-typescript` gets a generated one from CodePlumb's own data folder.
 
@@ -425,15 +426,15 @@ The Action never fails your build because of a CodePlumb error. See [`action/REA
 
 CodePlumb parses source files directly, so it needs no compiler or build tool. Precise mode optionally runs a SCIP indexer per language (see Precise mode above; versions in [`docs/INSTALL.md`](docs/INSTALL.md#scip-indexers-precise-mode)).
 
-| Language   | Call edges                                           | Measured                                                                                                                |
-| ---------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| TypeScript | SCIP index (`scip-typescript`), inferred fallback    | Edge recall 42.43% to 62.81%, precision 63.92% to 100.00% on 4 repos; bar (97%) missed ([proof](docs/precise-proof.md)) |
-| Go         | SCIP index (`scip-go`), inferred fallback            | Edge recall 96.65% to 97.62%, precision 94.93% to 98.14% on 2 repos; bar missed ([proof](docs/precise-proof.md))        |
-| Java       | SCIP index (`scip-java`), inferred fallback          | Edge recall 17.88% to 28.97%, precision 17.21% to 24.79% on 2 repos; bar missed ([proof](docs/precise-proof.md))        |
-| Python     | SCIP index (`scip-python`), inferred fallback        | Edge recall 72.64% to 80.54%, precision 69.82% to 83.81% on 2 repos; bar missed ([proof](docs/precise-proof.md))        |
-| C#         | SCIP index (`scip-dotnet`), inferred fallback        | Edge recall 62.04% to 77.73%, precision 48.35% to 52.15% on 2 repos; bar missed ([proof](docs/precise-proof.md))        |
-| Rust       | SCIP index (`rust-analyzer scip`), inferred fallback | Edge recall 72.33% to 83.02%, precision 77.52% to 92.25% on 2 repos; bar missed ([proof](docs/precise-proof.md))        |
-| Clojure    | Namespaces and names                                 | Against clj-kondo ([proof](docs/packs-proof.md#clojure))                                                                |
+| Language   | Call edges                                                 | Measured                                                                                                                |
+| ---------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| TypeScript | SCIP index (`scip-typescript`), inferred fallback          | Edge recall 42.43% to 62.81%, precision 63.92% to 100.00% on 4 repos; bar (97%) missed ([proof](docs/precise-proof.md)) |
+| Go         | SCIP index (`scip-go`), inferred fallback                  | Edge recall 96.65% to 97.62%, precision 94.93% to 98.14% on 2 repos; bar missed ([proof](docs/precise-proof.md))        |
+| Java       | SCIP index (`scip-java`), inferred fallback                | Edge recall 17.88% to 28.97%, precision 17.21% to 24.79% on 2 repos; bar missed ([proof](docs/precise-proof.md))        |
+| Python     | SCIP index (`scip-python`), inferred fallback              | Edge recall 72.64% to 80.54%, precision 69.82% to 83.81% on 2 repos; bar missed ([proof](docs/precise-proof.md))        |
+| C#         | SCIP index (`scip-dotnet`), inferred fallback              | Edge recall 62.04% to 77.73%, precision 48.35% to 52.15% on 2 repos; bar missed ([proof](docs/precise-proof.md))        |
+| Rust       | SCIP index (`rust-analyzer scip`), inferred fallback       | Edge recall 72.33% to 83.02%, precision 77.52% to 92.25% on 2 repos; bar missed ([proof](docs/precise-proof.md))        |
+| Clojure    | `clj-kondo` analysis, namespace and name resolver fallback | Against clj-kondo ([proof](docs/packs-proof.md#clojure))                                                                |
 
 Measured is the edge metric (decision D1): edge recall and precision of the SCIP index CodePlumb generates against the graph, worst run on pinned public repos, bar 97% (and file coverage 95%). The bar is missed in every language; all 14 held-out repos are scored. The older inferred-resolver results are informational ([packs proof](docs/packs-proof.md)).
 

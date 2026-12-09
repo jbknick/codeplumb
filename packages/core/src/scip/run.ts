@@ -81,7 +81,7 @@ interface IndexerSpec {
 
 const SHARD_ID = /^[a-z0-9-]+$/;
 
-/** The indexer of each language, run with the repo root as cwd (spec section 11). Clojure has none. */
+/** The indexer of each language, run with the repo root as cwd (spec section 11). Clojure has none: its precise edges come from clj-kondo (`kondo.ts`). */
 export const INDEXERS: Record<IndexerLang, IndexerSpec> = {
   ts: {
     binary: "scip-typescript",
@@ -101,7 +101,7 @@ function one(c: PlanContext, args: string[]): Shard {
   return { id: "main", cwd: c.root, args };
 }
 
-/** The indexer language of a language id of the index (`typescript` is `ts`), or undefined when there is none (Clojure). */
+/** The indexer language of a language id of the index (`typescript` is `ts`), or undefined when there is none (Clojure, which runs `kondo.ts` instead). */
 export function indexerLangOf(lang: string): IndexerLang | undefined {
   const key = lang === "typescript" ? "ts" : lang;
   return (INDEXER_LANGS as readonly string[]).includes(key) ? (key as IndexerLang) : undefined;

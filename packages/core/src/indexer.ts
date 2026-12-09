@@ -31,13 +31,21 @@ import {
   existingScipFiles,
   type IndexerLang,
   indexerLangOf,
+  KONDO_BINARY,
+  type KondoAnalysis,
+  type KondoFile,
+  kondoSourcePaths,
+  mapKondo,
   mapScipFiles,
   type PreciseRun,
   ProtoError,
+  readKondoCache,
   restrictScipEdges,
   runIndexers,
+  runKondo,
   type ScipStats,
   withScipEdges,
+  writeKondoCache,
 } from "./scip/index.js";
 import { refreshDescriptionFts } from "./search/descfts.js";
 import { openStore, type Store, splitIdentifier } from "./store/index.js";
@@ -648,6 +656,65 @@ async function indexOneRepo(
       } catch (err) {
         if (!(err instanceof ProtoError)) throw err;
         throw new Error(`${existing.join(", ")} is not a readable SCIP index: ${err.message}`);
+      }
+    }
+  }
+  // Clojure has no SCIP indexer: its precise edges come from clj-kondo's analysis (spec section 11, "Clojure"). A full
+  // main-layer run runs clj-kondo and caches the analysis; other runs read the cache, per file while its hash still
+  // matches. A missing or failing clj-kondo keeps the Clojure resolver's edges and never fails the run.
+  if (
+    scipRaw === undefined &&
+    opts.precise !== false &&
+    config.precise?.mode !== "off" &&
+    process.env.CODEPLUMB_PRECISE !== "off"
+  ) {
+    const clj = present.filter((e) => langIdByExtension(e.path) === "clojure" && parsed.has(e.id));
+    if (clj.length > 0) {
+      const fresh = layer === "main" && !opts.files && !sources && opts.runIndexers !== false;
+      let analysis: KondoAnalysis | undefined;
+      let hashes: Record<string, string> = {};
+      if (fresh) {
+        const t0 = performance.now();
+        const kondoPaths = kondoSourcePaths(
+          root,
+          workspaces.map((w) => w.dir),
+        );
+        const ran =
+          kondoPaths.length === 0
+            ? ({ kind: "failed", reason: "no source folder found" } as const)
+            : await runKondo({ root, paths: kondoPaths, timeoutMs: config.precise?.timeoutMs });
+        const ms = Math.round(performance.now() - t0);
+        preciseRuns = preciseRuns ?? [];
+        preciseRuns.push({
+          lang: "clojure",
+          status: ran.kind === "ok" ? "ok" : ran.kind,
+          ms,
+        });
+        if (ran.kind === "ok") {
+          analysis = ran.analysis;
+          hashes = Object.fromEntries(clj.map((e) => [e.path, e.contentHash as string]));
+          writeKondoCache(paths.dataDir, repo, { hashes, analysis });
+        } else if (ran.kind === "missing") {
+          warnOnce(`codeplumb: ${KONDO_BINARY} not found; clojure keeps inferred edges`);
+        } else {
+          warnOnce(`codeplumb: ${KONDO_BINARY} failed (${ran.reason}); clojure keeps inferred edges`);
+        }
+      } else {
+        const cache = readKondoCache(paths.dataDir, repo);
+        if (cache) {
+          analysis = cache.analysis;
+          hashes = cache.hashes;
+        }
+      }
+      if (analysis) {
+        const files = new Map<string, KondoFile>();
+        for (const e of clj) {
+          const pf = parsed.get(e.id);
+          if (pf && hashes[e.path] === e.contentHash) files.set(e.path, { id: e.id, symbols: pf.symbols });
+        }
+        const r = mapKondo(analysis, files);
+        scipEdges ??= new Map();
+        for (const [id, list] of r.edges) scipEdges.set(id, list);
       }
     }
   }
