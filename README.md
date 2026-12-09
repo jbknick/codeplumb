@@ -342,6 +342,7 @@ Run `npx -y codeplumb <command>`, or `npm install -g codeplumb` once and then `c
 | `recipe status`                             | Rules, work queue and candidate counts (read-only)                                                                 |
 | `recipe work --headless`                    | Draft and review queued recipe items with `claude -p` (two processes)                                              |
 | `describe`, `backlog`, `usage`              | Function descriptions and model usage                                                                              |
+| `stats [--since 7d\|30d\|all] [--json]`     | What the turn-end check caught and how many the agent fixed (local log, never sent anywhere)                       |
 | `setup [--harness] [--dry-run] [--project]` | Set up MCP and Guide + Check hooks for Codex CLI and Grok Build, and check the Claude Code and Antigravity plugins |
 | `doctor [--harness] [--live] [--json]`      | Check each harness's hooks are set up, trusted and fire; `--live` runs a headless canary; exits 1 on any FAIL      |
 | `hooks install`, `uninstall`                | `hooks install` adds git hooks; `uninstall` removes them, what `setup` wrote, and the index                        |

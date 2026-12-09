@@ -27,6 +27,7 @@ import {
   type TeamCache,
 } from "@codeplumb/core";
 import { crossingFindings } from "./boundaries.js";
+import { logCatches } from "./catchLog.js";
 import {
   type CrossingFinding,
   type CycleFinding,
@@ -341,6 +342,7 @@ export async function settleBatch(
   let teamLine: { line: string; n: number; path: string } | undefined;
   let recipeSite: UncoveredSite | undefined;
   let settled = 0;
+  const checked: string[] = [];
   let teamSpentMs = 0;
   for (const repo of repos) {
     const p = pathsForRepo(paths, repo);
@@ -356,6 +358,7 @@ export async function settleBatch(
       teamFindings.push(...r.teamFindings);
       recipeSite ??= r.recipeSite;
       settled += r.settled;
+      checked.push(...r.files);
       // The team line (spec section 14): from the files this Stop settled. One 300 ms budget serves every repo of the
       // workspace, and no lookup starts when the hook's deadline has passed or the budget is spent.
       if (r.files.length > 0) {
@@ -388,6 +391,8 @@ export async function settleBatch(
   // Team findings come after every other finding, so the cap drops them first; the recipe line (once per turn) and
   // then the team line come last of all.
   const all = [...findings, ...teamFindings];
+  // The catch log (spec section 14, #234): marks earlier catches of the re-checked files fixed, records the new ones.
+  logCatches(paths.logsDir, input.sessionId, all, checked, opts.now?.());
   const text = formatCappedWithNote(
     all,
     [recipeSite === undefined ? undefined : formatRecipeLine(recipeSite), teamLine?.line],
