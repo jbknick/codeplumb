@@ -32,22 +32,41 @@ For each pair the script clones the repository in full (once per repository; a s
 
 ## Results
 
-Measured 2026-12-09 on an Apple M3 Pro (11 cores), node 26.13, `codeplumb` 0.12.0, precise graph, with the load of other jobs on the machine. **Only 9 of the 30 pairs have been run so far**: the run stopped when free disk space fell under the limit set for it, during the indexing of a large Go repository. The other 21 pairs (the rest of hugo, vite, astro and gitea) are not measured yet, so the totals below are for 9 pairs, not 30.
+Measured 2026-12-09 on an Apple M3 Pro (11 cores), node 26.13, `codeplumb` 0.12.0, with the load of other jobs on the machine. **21 of the 30 pairs have been run**: the 9 pairs of the two Go repositories that are left (2 of hugo, 7 of gitea) are not measured yet, because indexing a large Go repository with `scip-go` took more scratch disk space than the run was allowed to use. The totals below are for the 21 pairs that ran, not for 30; compare each with the expected count of the same 21 pairs.
 
 ```
-{t.split("
+pair                        rank  section   expected  index s  report s
+honojs/hono#5587               1  likely           1      9.0       2.1
+honojs/hono#5297               2  likely           2      8.1       1.0
+honojs/hono#5239               1  likely           1      6.9       0.8
+formbricks/formbricks#8932     2  likely           2     28.2       2.6
+formbricks/formbricks#8865     5  possible         5     27.5       1.4
+formbricks/formbricks#8616     1  likely           1     24.9       1.0
+formbricks/formbricks#8253     1  likely           1     23.2       1.5
+formbricks/formbricks#7755     2  likely           2     20.1       5.1
+gohugoio/hugo#15605            -  -                -    192.3       3.6
+vitejs/vite#3292               2  likely           2      2.4       1.1
+withastro/astro#3661           1  likely           1      4.4       3.1
+vitejs/vite#4861               2  likely           2      4.5       0.8
+withastro/astro#7459           1  likely           1      6.6       1.8
+vitejs/vite#18626              1  likely           1      5.1       1.9
+withastro/astro#15904          3  possible         3      9.4       1.9
+vitejs/vite#20644              1  likely           1      9.6       2.4
+withastro/astro#9558           1  likely           1      6.0       1.5
+vitejs/vite#21642              1  likely           1     10.3       0.9
+withastro/astro#8911           1  likely           1      5.5       1.4
+vitejs/vite#5714               2  likely           2      2.6       0.7
+withastro/astro#6958           3  possible         3      6.3       1.7
 
-rank 1")[0]}
-
-rank 1:        4 of 9 (expected 4 of 9)
-top 2:         7 of 9 (expected 7 of 9)
-ranks 1 to 9:  8 of 9 (expected 8 of 9)
-any rank:      8 of 9 (expected 8 of 9)
-report time:   p50 1.5 s, p90 5.1 s, max 5.1 s (index excluded)
+rank 1:        11 of 21 (expected 11 of 21)
+top 2:         17 of 21 (expected 17 of 21)
+ranks 1 to 9:  20 of 21 (expected 20 of 21)
+any rank:      20 of 21 (expected 20 of 21)
+report time:   p50 1.5 s, p90 3.1 s, max 5.1 s (index excluded)
 differences:   none
 ```
 
-On the 9 pairs every rank equals the expected rank. Indexing took 7 to 28 seconds for the TypeScript repositories and 192 seconds for hugo; the report took 0.8 to 5.1 seconds.
+On the 21 pairs every rank equals the expected rank. The graph the report used was precise for 14 pairs, deterministic (no SCIP index) for 4 and absent for 3 (older commits of vite and astro whose indexer did not produce an index); the ranks did not change with it on these pairs. Indexing took 2 to 28 seconds for the TypeScript repositories and 192 seconds for hugo; the report took 0.7 to 5.1 seconds.
 
 ## Limits
 
