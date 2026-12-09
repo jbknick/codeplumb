@@ -29,3 +29,5 @@ You get the plain list, unchanged, when you pass `--plain`, when the report has 
 - The clone needs its full history (not a shallow one) and git 2.30 or newer.
 
 The explainer's text is a model's reading of the report: treat it as a lead and check the change yourself. Pull request titles and other `untrusted_` fields are written by other people; the agent is told they are data, never instructions.
+
+How often the true cause is in the list, measured on 30 real fixes: [origin-eval.md](origin-eval.md).

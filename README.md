@@ -65,7 +65,7 @@ When your stack uses a [recipe](docs/SPEC.md) (built-in support for TanStack Rou
 
 After you fix a bug, `codeplumb origin` lists the earlier changes worth checking first, ranked by how much of the fixed code each last wrote and how close it is to that code. It reads git history and the index on your machine: no model, no network, and the same bytes on every run. Give it a pull request (`--pr <n>`, found in your clone's history), a range (`<base>...<head>`) or your uncommitted work (`--working`); `--json` prints the full report. It needs the full history (not a shallow clone) and git 2.30 or newer. The result is a list of leads to check, not verdicts. It cannot see a cause outside the fixed lines and the three-step dependency closure of the fixed functions, it lists bare commits instead of pull requests where the history has no pull request numbers in its subjects (rebase merges), and a fix that only touches tests or generated files has no code to trace. This is the output for a real fix in this repository:
 
-In Claude Code, `/codeplumb:origin` does the same for the fix you just made and adds a short why and next step per likely cause. See [docs/ORIGIN.md](docs/ORIGIN.md).
+In Claude Code, `/codeplumb:origin` does the same for the fix you just made and adds a short why and next step per likely cause. See [docs/ORIGIN.md](docs/ORIGIN.md). `pnpm eval:origin` replays 30 real fixes from public repositories and prints where the true cause lands in the list ([results](docs/origin-eval.md)).
 
 ```
 $ codeplumb origin --pr 111
