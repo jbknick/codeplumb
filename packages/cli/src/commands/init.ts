@@ -10,6 +10,7 @@ import {
   heal,
   indexCounts,
   indexRepo,
+  inferAndWriteRules,
   loadConfig,
   openStore,
   proposeFromTemplates,
@@ -98,6 +99,19 @@ export async function initRepo(
     syncBacklog(store, { root: paths.root });
     writeCatalog(store, paths);
     await rebuildSimilarEdges(store);
+    let rules: ReturnType<typeof inferAndWriteRules> = { inferred: 0, high: 0, written: false };
+    try {
+      rules = inferAndWriteRules(store, paths.root);
+    } catch (e) {
+      process.stderr.write(
+        `Rule inference skipped: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}\n`,
+      );
+    }
+    if (rules.written && rules.inferred > 0) {
+      process.stdout.write(
+        `Inferred ${rules.inferred} rules (${rules.high} high-confidence). Review: codeplumb rules\n`,
+      );
+    }
     // Totals of the finished index, read the way `/api/meta` and the estimate read them (spec section 10).
     const totals = { ...r, ...indexCounts(store) };
     for (const line of summaryLines(totals, paths.dataDir)) process.stdout.write(`${line}\n`);

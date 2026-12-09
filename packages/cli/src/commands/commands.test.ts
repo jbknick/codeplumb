@@ -21,6 +21,15 @@ import { openStore, resolvePaths, type Store } from "@codeplumb/core";
 import { build } from "tsup";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+/** `git status` of a fixture, without the reviewable `.codeplumb/rules.json` that `init` writes on purpose. */
+function repoStatus(fx: { git: (args: string[]) => string }): string {
+  return fx
+    .git(["status", "--porcelain", "--ignored", "--untracked-files=all"])
+    .split("\n")
+    .filter((l) => l !== "" && !l.endsWith(" .codeplumb/rules.json"))
+    .join("\n");
+}
+
 interface MaterializedFixture {
   dir: string;
   git: (args: string[]) => string;
@@ -204,7 +213,7 @@ describe("codeplumb init", () => {
     expect(r.out).toMatch(/edges:\s+\d+/);
     expect(r.out).toMatch(/unresolved:\s+\d+/);
     expect(r.out).not.toContain("Descriptions not estimated");
-    expect(fx.git(["status", "--porcelain", "--ignored"])).toBe("");
+    expect(repoStatus(fx)).toBe("");
   });
 
   it("reports the same file and edge counts as /api/meta, and one function-like count in --estimate", async () => {
@@ -264,7 +273,7 @@ describe("codeplumb init", () => {
     expect(num("rounds")).toBe(Math.ceil(Math.ceil(toDescribe / 40) / 4));
     expect(r.out).toContain("0.96 s per function");
     expect(r.out).not.toMatch(/subagent/i);
-    expect(fx.git(["status", "--porcelain", "--ignored"])).toBe("");
+    expect(repoStatus(fx)).toBe("");
   });
 
   it("--estimate --exports-first counts only priority 0-1 functions", async () => {
@@ -501,7 +510,7 @@ describe("codeplumb index --dump", () => {
       expect(a.out).toBe(b.out);
       const snap = readFileSync(join(repoRoot, `packages/core/src/__snapshots__/dump-${name}.json`), "utf8");
       expect(a.out).toBe(snap);
-      expect(fx.git(["status", "--porcelain", "--ignored"])).toBe("");
+      expect(repoStatus(fx)).toBe("");
     },
   );
 
@@ -612,7 +621,7 @@ describe("codeplumb review", () => {
       ["added", "sym:pnpm-turbo:packages/utils/src/slug.ts#slugifyAll"],
     ]);
     expect(existsSync(data)).toBe(false);
-    expect(fx.git(["status", "--porcelain", "--ignored"])).toBe("");
+    expect(repoStatus(fx)).toBe("");
   });
 
   it("fails with a clear message for a bad range, an unknown ref and a missing mode", async () => {
@@ -961,7 +970,7 @@ describe("codeplumb config", () => {
       mode: "timeboxed",
       budgetMs: 1234,
     });
-    expect(fx.git(["status", "--porcelain", "--ignored"])).toBe("");
+    expect(repoStatus(fx)).toBe("");
   });
 
   it("sets the optional worker.binary (the headless worker's claude path)", async () => {
@@ -1008,7 +1017,7 @@ describe("codeplumb backlog", () => {
     expect(t.code).toBe(0);
     expect(t.out).toContain(`Backlog: ${c.total} (pending ${c.byStatus.pending}, claimed 0, failed 0)`);
     expect(t.out).toMatch(/\n {2}priority \d: /);
-    expect(fx.git(["status", "--porcelain", "--ignored"])).toBe("");
+    expect(repoStatus(fx)).toBe("");
   });
 
   it("reports zeros and indexed: false for a repository with no index, and creates no data dir", async () => {
@@ -1086,7 +1095,7 @@ describe("codeplumb backlog", () => {
     const c = JSON.parse(run(fx.dir, ["backlog", "--json"]).out);
     expect(c.byStatus.failed).toBe(0);
     expect(JSON.parse(run(fx.dir, ["backlog", "--failed", "--json"]).out).failed).toEqual([]);
-    expect(fx.git(["status", "--porcelain", "--ignored"])).toBe("");
+    expect(repoStatus(fx)).toBe("");
   });
 
   it("counts fallback descriptions (written without a model) as JSON and as text (#150)", async () => {
