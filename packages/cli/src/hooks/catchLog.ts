@@ -2,7 +2,7 @@ import { type CatchInput, recordStop } from "@codeplumb/core";
 import type { Finding } from "./findings.js";
 
 const CHECKS: Record<string, string> = { crossing: "boundary" };
-const BLOCKING = new Set(["crossing", "cycle", "duplicate"]);
+const BLOCKING = new Set(["crossing", "cycle", "duplicate", "suppression"]);
 
 /** Keys that change without the finding changing (a line number moves when code above it does). */
 const VOLATILE = new Set(["line", "srcLine", "dstLine", "existingLine", "action"]);
