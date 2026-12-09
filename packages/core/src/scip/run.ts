@@ -2,13 +2,14 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { planClojure } from "./plan-clojure.js";
 import { planCsharp } from "./plan-csharp.js";
 import { planGo } from "./plan-go.js";
 import { planRust } from "./plan-rust.js";
 import { planTypescript } from "./plan-ts.js";
 
 /** The languages with a SCIP indexer, in the order they run: TypeScript first, then the packs in `PACKS` order. */
-export const INDEXER_LANGS = ["ts", "go", "java", "python", "csharp", "rust"] as const;
+export const INDEXER_LANGS = ["ts", "go", "java", "python", "csharp", "rust", "clojure"] as const;
 export type IndexerLang = (typeof INDEXER_LANGS)[number];
 
 /** Default time one indexer may run (spec section 11). */
@@ -81,7 +82,7 @@ interface IndexerSpec {
 
 const SHARD_ID = /^[a-z0-9-]+$/;
 
-/** The indexer of each language, run with the repo root as cwd (spec section 11). Clojure has none. */
+/** The indexer of each language, run with the repo root as cwd (spec section 11). */
 export const INDEXERS: Record<IndexerLang, IndexerSpec> = {
   ts: {
     binary: "scip-typescript",
@@ -95,13 +96,14 @@ export const INDEXERS: Record<IndexerLang, IndexerSpec> = {
   },
   rust: { binary: "rust-analyzer", plan: planRust },
   csharp: { binary: "scip-dotnet", plan: planCsharp },
+  clojure: { binary: "clojure-lsp", plan: planClojure },
 };
 
 function one(c: PlanContext, args: string[]): Shard {
   return { id: "main", cwd: c.root, args };
 }
 
-/** The indexer language of a language id of the index (`typescript` is `ts`), or undefined when there is none (Clojure). */
+/** The indexer language of a language id of the index (`typescript` is `ts`), or undefined when there is none. */
 export function indexerLangOf(lang: string): IndexerLang | undefined {
   const key = lang === "typescript" ? "ts" : lang;
   return (INDEXER_LANGS as readonly string[]).includes(key) ? (key as IndexerLang) : undefined;

@@ -93,7 +93,8 @@ describe("the indexer table", () => {
   it("maps language ids and builds each command line", () => {
     expect(indexerLangOf("typescript")).toBe("ts");
     expect(indexerLangOf("go")).toBe("go");
-    expect(indexerLangOf("clojure")).toBeUndefined();
+    expect(indexerLangOf("clojure")).toBe("clojure");
+    expect(indexerLangOf("markdown")).toBeUndefined();
     const dir = tmp("codeplumb-table-");
     const c = {
       root: dir,
@@ -120,6 +121,7 @@ describe("the indexer table", () => {
     expect(args("python")).toEqual(["index", ".", "--project-name", "r", "--output", "/o.scip"]);
     expect(args("rust")).toEqual(["scip", ".", "--output", "/o.scip"]);
     expect(args("csharp")).toEqual(["index", "--output", "/o.scip"]);
+    expect(args("clojure")).toEqual(["scip", "--output", "/o.scip"]);
   });
 
   it("defaults the concurrency from cores and memory", () => {
@@ -162,6 +164,19 @@ describe("runIndexers", () => {
     expect(r.runs).toMatchObject([{ lang: "rust", status: "missing" }]);
     expect(r.files).toEqual([]);
     expect(warn).toHaveBeenCalledWith("codeplumb: rust-analyzer not found; rust keeps inferred edges");
+  });
+
+  it("reports a missing clojure-lsp as missing and keeps inferred edges", async () => {
+    const warn = vi.fn();
+    const r = await runIndexers({
+      ...base(),
+      langs: new Set(["clojure"]),
+      env: { CODEPLUMB_SCIP_CLOJURE: "/no/such/clojure-lsp" },
+      warn,
+    });
+    expect(r.runs).toMatchObject([{ lang: "clojure", status: "missing" }]);
+    expect(r.files).toEqual([]);
+    expect(warn).toHaveBeenCalledWith("codeplumb: clojure-lsp not found; clojure keeps inferred edges");
   });
 
   it("reports a non-zero exit and leaves nothing behind", async () => {
