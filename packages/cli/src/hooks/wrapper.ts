@@ -161,6 +161,8 @@ export function readCanary(file: string): CanaryRecord[] {
  * With `CODEPLUMB_CANARY=<nonce>` set, records that this hook fired and turns the first Stop of the nonce into a
  * re-prompt (`codeplumb canary <nonce>`); the second Stop passes, so the agent ends.
  */
+const CANARY_NONCE = /^[A-Za-z0-9_-]{1,64}$/;
+
 function canaryStep(
   nonce: string,
   host: HookHost,
@@ -169,6 +171,7 @@ function canaryStep(
   env: NodeJS.ProcessEnv,
   result: HookResult,
 ): HookResult {
+  if (!CANARY_NONCE.test(nonce)) return result;
   const file = canaryFile(logsDir, env);
   if (!file) return result;
   const priorStops = readCanary(file).filter((r) => r.nonce === nonce && r.hook === "stop").length;

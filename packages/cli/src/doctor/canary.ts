@@ -52,11 +52,17 @@ function runOne(id: HarnessId, bin: string, opts: LiveOptions): Promise<CheckRes
       cwd: repo,
       env,
       stdio: ["ignore", "ignore", "ignore"],
+      detached: true,
     });
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGKILL");
+      try {
+        if (child.pid === undefined) throw new Error("no pid");
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        child.kill("SIGKILL");
+      }
     }, timeoutMs);
     const finish = (r: CheckResult): void => {
       clearTimeout(timer);

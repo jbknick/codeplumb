@@ -57,6 +57,16 @@ describe("doctor live canary", () => {
     expect(rs[1]?.detail).toContain("not found");
   });
 
+  it("kills the whole process group on timeout", async () => {
+    t = tempDoctor([]);
+    const marker = path.join(t.home, "orphan.txt");
+    writeExec(path.join(t.bin, "agy"), `#!/bin/sh\n(sleep 1; echo x > "${marker}") &\nsleep 5\n`);
+    const [r] = await runLive(["antigravity"], { ctx: t.ctx, timeoutMs: 200 });
+    expect(r?.detail).toBe("timed out");
+    await new Promise((res) => setTimeout(res, 1500));
+    expect(fs.existsSync(marker)).toBe(false);
+  });
+
   it("ignores records of another nonce", () => {
     t = tempDoctor([]);
     const f = path.join(t.home, "canary.jsonl");
@@ -96,6 +106,20 @@ describe("wrapper canary", () => {
     expect(lines.map((l) => l.hook)).toEqual(["stop", "stop", "session-start"]);
     expect(lines[0]).toMatchObject({ nonce: "n1", host: "claude" });
     expect(typeof lines[0]?.ts).toBe("number");
+  });
+
+  it("ignores a nonce that is not 1-64 of [A-Za-z0-9_-]", async () => {
+    t = tempDoctor([]);
+    const dir = path.join(t.home, "canary");
+    for (const bad of ["a b", "x/../y", "a".repeat(65), 'q"z']) {
+      const env = { ...t.ctx.env, CODEPLUMB_CANARY: bad, CODEPLUMB_CANARY_DIR: dir };
+      const out = await runWrapped(
+        { name: "stop", args: [], cwd: t.cwd, env, stdin: stopInput(t.cwd), host: "claude" },
+        async () => ({ kind: "pass" }),
+      );
+      expect(out.stdout).toBeUndefined();
+    }
+    expect(fs.existsSync(dir)).toBe(false);
   });
 
   it("does nothing without CODEPLUMB_CANARY", async () => {
