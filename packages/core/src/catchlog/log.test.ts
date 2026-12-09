@@ -31,6 +31,13 @@ const f = (check: string, p: string, identity = "x", reprompted = true) => ({
 });
 
 describe("catch log", () => {
+  it("marks a cycle fixed when any member file is re-checked and the cycle is gone", () => {
+    const cycle = { ...f("cycle", "a.ts", "a.ts|b.ts"), members: ["a.ts", "b.ts"] };
+    recordStop(dir, "s1", [cycle], ["a.ts"], T0);
+    recordStop(dir, "s1", [], ["b.ts"], T0 + 1000);
+    expect(readCatches(dir).map((x) => x.event)).toEqual(["caught", "fixed"]);
+  });
+
   it("records caught then fixed across two Stops of one session", () => {
     recordStop(dir, "s1", [f("boundary", "a.ts"), f("import", "b.ts")], ["a.ts", "b.ts"], T0);
     // b.ts re-checked and clean; a.ts not re-checked, so still open
@@ -62,7 +69,7 @@ describe("catch log", () => {
 
   it("marks keys stale after 24 h on the next Stop or stats call", () => {
     recordStop(dir, "s1", [f("duplicate", "a.ts")], ["a.ts"], T0);
-    recordStop(dir, "s2", [], [], T0 + 25 * 3600_000);
+    recordStop(dir, "s2", [], ["z.ts"], T0 + 25 * 3600_000);
     expect(readCatches(dir).map((x) => x.event)).toEqual(["caught", "stale"]);
     recordStop(dir, "s3", [f("duplicate", "c.ts")], [], T0 + 26 * 3600_000);
     expect(markStale(dir, T0 + 60 * 3600_000)).toBe(1);

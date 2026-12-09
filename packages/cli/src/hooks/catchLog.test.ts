@@ -99,6 +99,32 @@ describe("catch log at Stop", () => {
     expect(s.total).toMatchObject({ caught: 1, fixed: 1, fixRate: 100 });
   });
 
+  it("logs an import catch with its file path and marks it fixed across two Stops", async () => {
+    fx = await materializeFixture("pnpm-turbo");
+    const paths = resolvePaths(fx.dir, env);
+    await indexRepo(paths, { layer: "main" });
+    const rel = "apps/web/src/lib/db.ts";
+
+    await edit(rel, 'import { db } from "@acme/db";\nexport const handle = db;\n');
+    expect(await stop()).toContain("@acme/db");
+    let log = readCatches(paths.logsDir);
+    expect(log.map((e) => [e.check, e.event, e.path])).toEqual([["import", "caught", rel]]);
+
+    await edit(rel, "export const handle = 1;\n");
+    await stop();
+    log = readCatches(paths.logsDir);
+    expect(log.map((e) => e.event)).toEqual(["caught", "fixed"]);
+    expect(log[1]?.key).toBe(log[0]?.key);
+    expect(summarize(log).total).toMatchObject({ caught: 1, fixed: 1 });
+  });
+
+  it("keys the same import in two files apart", () => {
+    const f = (path: string) =>
+      catchInput({ kind: "import", path, line: 1, action: "a", pkg: "@acme/db", manifests: [] });
+    expect(f("a.ts").path).toBe("a.ts");
+    expect(f("a.ts").identity).not.toBe(f("b.ts").identity);
+  });
+
   it("maps any finding kind to a log input", () => {
     expect(catchInput({ kind: "cycle", files: ["b.ts", "a.ts"] })).toMatchObject({
       check: "cycle",

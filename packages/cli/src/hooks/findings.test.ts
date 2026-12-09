@@ -46,6 +46,7 @@ const dup = (i: number): DupFinding => ({
 });
 const imp: ImportLine = {
   kind: "import",
+  path: "apps/web/src/a.ts",
   line: 4,
   action: 'Declare "@acme/db" in apps/web/package.json',
   pkg: "@acme/db",

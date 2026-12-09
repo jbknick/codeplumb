@@ -2,6 +2,7 @@ import {
   type CatchSummary,
   markStale,
   parseSince,
+  plainText,
   readCatches,
   resolvePaths,
   summarize,
@@ -15,13 +16,13 @@ export function formatStats(s: CatchSummary): string {
   if (s.total.caught === 0) return "No catches logged yet.\n";
   const pct = (n: number): string => `${n}%`;
   const rows = [...s.checks, { check: "total", ...s.total }].map((c) => [
-    c.check,
+    plainText(c.check),
     String(c.caught),
     String(c.fixed),
     pct(c.fixRate),
     String(c.reprompted),
   ]);
-  const top = s.topPaths.map((p) => `  ${p.caught}  ${p.path}`).join("\n");
+  const top = s.topPaths.map((p) => `  ${p.caught}  ${plainText(p.path)}`).join("\n");
   return `${table(["CHECK", "CAUGHT", "FIXED", "FIX RATE", "RE-PROMPTED"], rows)}\nFirst catch: ${s.firstCatch}\nTop paths:\n${top}\n`;
 }
 

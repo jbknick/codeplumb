@@ -26,6 +26,8 @@ export interface CatchEntry {
   path: string;
   event: CatchEvent;
   reprompted: boolean;
+  /** Every file of a cycle; the cycle is fixed once any of them is re-checked and it is gone. */
+  members?: string[];
 }
 
 /** A finding as the log sees it. */
@@ -35,6 +37,7 @@ export interface CatchInput {
   /** What makes the finding the same finding next time: group pair, cycle file set, suppression text. */
   identity: string;
   reprompted: boolean;
+  members?: string[];
 }
 
 const sha16 = (s: string): string => createHash("sha256").update(s).digest("hex").slice(0, 16);
@@ -123,18 +126,23 @@ export function recordStop(
 ): void {
   try {
     const file = path.join(logsDir, CATCH_LOG);
+    const checkedSet = new Set(checked);
+    if (found.length === 0 && checkedSet.size === 0) return;
     if (found.length === 0 && !fs.existsSync(file)) return;
     const session = catchSession(sessionId);
     const entries = readCatches(logsDir, { current: true });
     const ts = new Date(now).toISOString();
     const out: CatchEntry[] = [];
-    const checkedSet = new Set(checked);
     const open = openCatches(entries);
     const keys = new Set<string>();
     for (const f of found) keys.add(catchKey(f.check, f.path, f.identity));
     for (const [id, e] of open) {
       if (now - Date.parse(e.ts) > CATCH_STALE_MS) out.push({ ...e, ts, event: "stale" });
-      else if (e.session === session && checkedSet.has(e.path) && !keys.has(e.key))
+      else if (
+        e.session === session &&
+        (checkedSet.has(e.path) || e.members?.some((m) => checkedSet.has(m))) &&
+        !keys.has(e.key)
+      )
         out.push({ ...e, ts, event: "fixed" });
       else continue;
       open.delete(id);
@@ -144,7 +152,16 @@ export function recordStop(
       const key = catchKey(f.check, f.path, f.identity);
       if (seen.has(key) || open.has(`${session}\0${key}`)) continue;
       seen.add(key);
-      out.push({ ts, session, check: f.check, key, path: f.path, event: "caught", reprompted: f.reprompted });
+      out.push({
+        ts,
+        session,
+        check: f.check,
+        key,
+        path: f.path,
+        event: "caught",
+        reprompted: f.reprompted,
+        ...(f.members === undefined ? {} : { members: f.members }),
+      });
     }
     appendCatches(logsDir, out);
   } catch {

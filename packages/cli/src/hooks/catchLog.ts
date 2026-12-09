@@ -18,7 +18,7 @@ function identity(f: Finding): string {
     case "duplicate":
       return `${f.name}:${f.existingPath}:${f.existing}`;
     case "import":
-      return f.pkg;
+      return `${f.path}:${f.pkg}`;
     default:
       return JSON.stringify(
         Object.keys(o)
@@ -33,6 +33,7 @@ function pathOf(f: Finding): string {
   const o = f as unknown as Record<string, unknown>;
   if (f.kind === "crossing") return f.srcPath;
   if (f.kind === "cycle") return [...f.files].sort()[0] ?? "";
+  if (f.kind === "import") return f.path;
   for (const k of ["path", "file", "srcPath"]) if (typeof o[k] === "string") return o[k] as string;
   return "";
 }
@@ -43,6 +44,7 @@ export function catchInput(f: Finding): CatchInput {
     path: pathOf(f),
     identity: identity(f),
     reprompted: BLOCKING.has(f.kind),
+    ...(f.kind === "cycle" ? { members: [...f.files].sort() } : {}),
   };
 }
 
@@ -54,5 +56,9 @@ export function logCatches(
   checked: string[],
   now?: number,
 ): void {
-  recordStop(logsDir, sessionId, findings.map(catchInput), checked, now);
+  try {
+    recordStop(logsDir, sessionId, findings.map(catchInput), checked, now);
+  } catch {
+    // fail open
+  }
 }

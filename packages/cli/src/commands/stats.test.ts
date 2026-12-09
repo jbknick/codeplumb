@@ -57,6 +57,19 @@ function seed(): void {
 }
 
 describe("codeplumb stats", () => {
+  it("prints paths and check names as plain text", () => {
+    const out = formatStats({
+      since: null,
+      checks: [{ check: "bo\u001b[31mund\nary", caught: 1, fixed: 0, fixRate: 0, reprompted: 0 }],
+      total: { caught: 1, fixed: 0, fixRate: 0, reprompted: 0 },
+      firstCatch: "2026-01-01T00:00:00.000Z",
+      topPaths: [{ path: "src/\u001b[2Jevil\n\u001b]0;x\u0007.ts", caught: 1 }],
+    });
+    expect(out).not.toContain("\u001b");
+    expect(out).toContain("  1  src/evil .ts");
+    expect(out).toContain("bound ary");
+  });
+
   it("--json has a stable schema and honours --since", async () => {
     seed();
     const s = JSON.parse(await run(["--json"]));
