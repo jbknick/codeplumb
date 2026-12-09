@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -112,6 +112,36 @@ describe("group boundary warnings", () => {
       await runHook(h, [], fx.dir, env, () => undefined);
     }
     expect(hash(paths.overlayPath)).toBe(before);
+  });
+
+  const rulesJson = (groups: object[]) => {
+    mkdirSync(join(fx.dir, ".codeplumb"), { recursive: true });
+    writeFileSync(join(fx.dir, ".codeplumb", "rules.json"), JSON.stringify({ version: 1, groups }));
+  };
+  const asRule = (g: Group, extra: object) => ({ ...g, ...extra });
+
+  it("warns from a rules.json group with no overlay groups", async () => {
+    await setup("overlay-groups", []);
+    rulesJson([asRule(ORDERS, { source: "manual" }), asRule(CATALOG, { source: "manual" })]);
+    await edit("src/orders/invoice.ts", EDIT);
+    expect(await stop()).toBe(STOP(LINE));
+  });
+
+  it("an unapproved rules.json group under 0.8 confidence gives no finding", async () => {
+    await setup("overlay-groups", []);
+    rulesJson([
+      asRule(ORDERS, { source: "inferred", confidence: 0.79 }),
+      asRule(CATALOG, { source: "inferred", confidence: 0.79 }),
+    ]);
+    await edit("src/orders/invoice.ts", EDIT);
+    expect(await stop()).toBeUndefined();
+  });
+
+  it("an overlay group wins an id clash with rules.json", async () => {
+    await setup("overlay-groups", [{ ...ORDERS, mayUse: null }, CATALOG]);
+    rulesJson([asRule(ORDERS, { source: "manual" })]);
+    await edit("src/orders/invoice.ts", EDIT);
+    expect(await stop()).toBeUndefined();
   });
 
   it("a group with mayUse null is not a boundary", async () => {
