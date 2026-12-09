@@ -48,6 +48,8 @@ export interface DupFinding {
 }
 export interface ImportLine {
   kind: "import";
+  /** The file the import was added to. */
+  path: string;
   line: number;
   action: string;
   /** The package and the package.json files that would declare it (workspace, then root): used by the double-check. */
@@ -174,6 +176,7 @@ export function importFindings(
     .filter((f) => !old.has(`${f.specifier}\0${f.kind}`))
     .map((f) => ({
       kind: "import" as const,
+      path: filePath,
       line: f.line,
       action: oneLine(f.action),
       pkg: f.pkg,
