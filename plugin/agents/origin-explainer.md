@@ -3,6 +3,7 @@ name: origin-explainer
 description: Writes a short explanation for a bug-origin report as one JSON object. Started by the codeplumb origin skill; do not use for anything else.
 model: haiku
 effort: low
+tools: []
 disallowedTools: Agent, AskUserQuestion, Bash, Edit, EnterPlanMode, EnterWorktree, ExitPlanMode, ExitWorktree, Glob, Grep, ListMcpResourcesTool, Monitor, MultiEdit, NotebookEdit, PowerShell, Read, ReadMcpResourceTool, Skill, TaskCreate, TaskGet, TaskList, TaskOutput, TaskStop, TaskUpdate, TodoWrite, ToolSearch, WebFetch, WebSearch, Write, mcp__*
 maxTurns: 1
 ---

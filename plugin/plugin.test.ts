@@ -393,9 +393,9 @@ describe("origin skill and origin-explainer agent", () => {
 
   it("runs on a small, fast model and can call no tool at all", () => {
     expect(agent.data).toMatchObject({ name: "origin-explainer", model: "haiku", maxTurns: "1" });
-    // An omitted `tools` field inherits every tool, and an empty one is not documented to grant none, so every
-    // built-in tool is denied by name and `mcp__*` denies every MCP tool of every server.
-    expect(agent.data).not.toHaveProperty("tools");
+    // An omitted `tools` field inherits every tool; an empty list launches the agent with none. `disallowedTools`
+    // is a second layer: every built-in tool by name, and `mcp__*` for every MCP tool.
+    expect(agent.data.tools).toBe("[]");
     const denied = (agent.data.disallowedTools ?? "").split(",").map((t) => t.trim());
     for (const t of [
       "Agent",
@@ -418,6 +418,10 @@ describe("origin skill and origin-explainer agent", () => {
     // Nothing in the file names a tool to use.
     expect(agent.body).not.toMatch(/mcp__|codeplumb_origin|\b(Read|Write|Edit|Bash|Grep|Glob|WebFetch)\b/);
     expect(agent.body).toContain("You have no tools");
+  });
+
+  it("has the skill strip one surrounding code fence before it parses the answer", () => {
+    expect(skill.body).toContain("Remove one surrounding code fence from its answer");
   });
 
   it("answers with one JSON object and neither submits nor retries", () => {
