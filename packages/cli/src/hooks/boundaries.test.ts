@@ -127,6 +127,16 @@ describe("group boundary warnings", () => {
     expect(await stop()).toBe(STOP(LINE));
   });
 
+  it("warns at pre-commit from a rules.json group with no overlay groups", async () => {
+    await setup("overlay-groups", []);
+    rulesJson([asRule(ORDERS, { source: "manual" }), asRule(CATALOG, { source: "manual" })]);
+    writeFileSync(join(fx.dir, "src/orders/invoice.ts"), EDIT);
+    fx.git(["add", "src/orders/invoice.ts"]);
+    const err: string[] = [];
+    await runHook("pre-commit", [], fx.dir, env, (s) => void err.push(s));
+    expect(err.join("")).toBe(`${LINE}\n`);
+  });
+
   it("an unapproved rules.json group under 0.8 confidence gives no finding", async () => {
     await setup("overlay-groups", []);
     rulesJson([
