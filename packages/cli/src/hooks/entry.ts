@@ -98,9 +98,9 @@ export async function runHook(
   stdin?: string,
   host?: HookHost,
 ): Promise<HookResult> {
-  const sessionInput = name === "session-start" ? parseSessionStartInput(stdin) : undefined;
-  const toolInput = name === "post-tool-use" ? parsePostToolInput(stdin) : undefined;
-  const stopInput = name === "stop" ? parseStopInput(stdin) : undefined;
+  const sessionInput = name === "session-start" ? parseSessionStartInput(stdin, host) : undefined;
+  const toolInput = name === "post-tool-use" ? parsePostToolInput(stdin, host) : undefined;
+  const stopInput = name === "stop" ? parseStopInput(stdin, host) : undefined;
   const effectiveHost: HookHost =
     host ?? sessionInput?.host ?? toolInput?.host ?? stopInput?.host ?? "claude";
   if (env.CODEPLUMB_WORKER === "1") return PASS;

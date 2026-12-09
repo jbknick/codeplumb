@@ -33,7 +33,14 @@ export interface HookOutput {
  *   (https://docs.grok.com/build/agents-window/hooks) reads `additional_context` (sessionStart, postToolUse) and
  *   `followup_message` (stop, submitted as the next user message). Grok output carries those two keys, which the
  *   Terminal UI ignores.
- * - opencode and copilot follow the Codex exit-code shape for now.
+ * - GitHub Copilot CLI, https://docs.github.com/en/copilot/reference/hooks-configuration: exit 0 with JSON on stdout.
+ *   `sessionStart` and `postToolUse` take `{ additionalContext }`; `agentStop` takes `{ decision: "block", reason }`,
+ *   which forces another turn with `reason` as the prompt (`agentStop` has no context output, so a Stop that only
+ *   has context prints nothing). Copilot's 30 s timeout fails open, and after 8 consecutive blocks it ends the turn
+ *   itself; CodePlumb stops at 2 (`MAX_REPROMPTS_PER_TURN`).
+ * - OpenCode has no hook config, only JS plugins (https://opencode.ai/v1/docs/plugins/). The plugin setup writes
+ *   shells out to the shim and reads stdout JSON in the Grok Agents Window shape: `additional_context`
+ *   (session-start, injected with `noReply`) and `followup_message` (stop, sent as the next user prompt).
  */
 
 /** Formats a result for one host and event. Pure; never throws. */
@@ -75,13 +82,16 @@ export function formatResult(host: HookHost, event: HookEvent, result: HookResul
     }
     return { stdout: JSON.stringify({ systemMessage: result.text }), exitCode: 0 };
   }
-  if (host === "grok") {
+  if (host === "grok" || host === "opencode") {
     const key = result.kind === "reprompt" && event === "stop" ? "followup_message" : "additional_context";
     return { stdout: JSON.stringify({ [key]: result.text }), exitCode: 0 };
   }
-  // opencode, copilot
-  if (result.kind === "reprompt") return { stderr: result.text, exitCode: 2 };
-  return { stdout: JSON.stringify({ systemMessage: result.text }), exitCode: 0 };
+  // copilot
+  if (event === "stop") {
+    if (result.kind !== "reprompt") return { exitCode: 0 };
+    return { stdout: JSON.stringify({ decision: "block", reason: result.text }), exitCode: 0 };
+  }
+  return { stdout: JSON.stringify({ additionalContext: result.text }), exitCode: 0 };
 }
 
 function counterFile(logsDir: string, sessionId: string): string {
@@ -219,7 +229,7 @@ export async function runWrapped(h: WrappedHook, run: typeof runHook = runHook):
   let logsDir: string | undefined;
   try {
     host = resolveHost(h.name, h.stdin, h.host);
-    const stop = h.name === "stop" ? parseStopInput(h.stdin) : undefined;
+    const stop = h.name === "stop" ? parseStopInput(h.stdin, h.host) : undefined;
     try {
       logsDir = resolvePaths(stop?.cwd ?? h.cwd, h.env).logsDir;
     } catch {

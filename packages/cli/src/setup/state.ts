@@ -6,6 +6,8 @@ import { readIfExists } from "./files.js";
 /** What setup remembers in `~/.codeplumb/setup.json` so `codeplumb doctor` can spot later changes. */
 export interface SetupState {
   antigravity?: { file: string; sha256: string };
+  /** JSON configs where setup itself added the `codeplumb` MCP entry; uninstall removes only those. */
+  mcp?: string[];
 }
 
 export const setupStateFile = (home: string): string => path.join(home, ".codeplumb", "setup.json");
@@ -36,4 +38,25 @@ export function recordAntigravity(home: string): void {
   const state: SetupState = { ...readSetupState(home), antigravity: { file, sha256: fingerprint(file) } };
   fs.mkdirSync(path.dirname(setupStateFile(home)), { recursive: true });
   fs.writeFileSync(setupStateFile(home), `${JSON.stringify(state, null, 2)}\n`);
+}
+
+function writeState(home: string, state: SetupState): void {
+  fs.mkdirSync(path.dirname(setupStateFile(home)), { recursive: true });
+  fs.writeFileSync(setupStateFile(home), `${JSON.stringify(state, null, 2)}\n`);
+}
+
+export const isRecordedMcp = (home: string, file: string): boolean =>
+  readSetupState(home).mcp?.includes(file) === true;
+
+/** Remembers (or forgets) that setup added the MCP entry in `file`. */
+export function recordMcp(home: string, file: string, on: boolean): void {
+  const state = readSetupState(home);
+  const rest = (state.mcp ?? []).filter((f) => f !== file);
+  const mcp = on ? [...rest, file] : rest;
+  if (!on && mcp.length === (state.mcp ?? []).length) return;
+  const { mcp: _old, ...others } = state;
+  const next = mcp.length > 0 ? { ...others, mcp } : others;
+  // Do not leave an empty state file behind once uninstall has forgotten everything.
+  if (Object.keys(next).length === 0) fs.rmSync(setupStateFile(home), { force: true });
+  else writeState(home, next);
 }

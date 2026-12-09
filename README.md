@@ -217,9 +217,24 @@ Add this to `.vscode/mcp.json`:
 </details>
 
 <details>
+<summary><b>GitHub Copilot CLI</b></summary>
+
+```sh
+npx -y codeplumb setup --harness copilot
+```
+
+This adds the MCP server to `~/.copilot/mcp-config.json` and the session-start, post-edit and stop hooks to `~/.copilot/hooks/codeplumb.json`. Each hook asks for a 5 s timeout, because Copilot CLI skips a hook that runs past 30 s without telling you. With `--project`, the files are `.github/mcp.json` (never `.mcp.json`, which Claude Code reads) and `.github/hooks/codeplumb.json`, and Copilot CLI asks you to trust the folder first.
+
+</details>
+
+<details>
 <summary><b>OpenCode</b></summary>
 
-Add this to `opencode.json`:
+```sh
+npx -y codeplumb setup --harness opencode
+```
+
+OpenCode hooks are JavaScript plugins, so this writes `~/.config/opencode/plugins/codeplumb.js` (it runs the session-start, post-edit and stop checks) and adds the MCP server to `opencode.json`. Restart OpenCode afterwards. The plugin uses the OpenCode 1 plugin API; `codeplumb doctor` warns on OpenCode 2. To register only the MCP server by hand, add this to `opencode.json`:
 
 ```json
 {
@@ -234,9 +249,9 @@ Add this to `opencode.json`:
 
 </details>
 
-To set up every harness found on your machine in one step, run `npx -y codeplumb setup` (`--dry-run` lists the files it would write, `--project` writes project-level config). For Claude Code and Antigravity it checks the plugin and prints the install line if it is missing; for Codex CLI and Grok Build it writes the MCP server and hooks, keeps your existing config, and backs each file up to `<file>.codeplumb.bak`. `codeplumb uninstall` removes what it wrote.
+To set up every harness found on your machine in one step, run `npx -y codeplumb setup` (`--dry-run` lists the files it would write, `--project` writes project-level config). For Claude Code and Antigravity it checks the plugin and prints the install line if it is missing; for Codex CLI, Grok Build, OpenCode and Copilot CLI it writes the MCP server and hooks, keeps your existing config, and backs each file up to `<file>.codeplumb.bak`. `codeplumb uninstall` removes what it wrote.
 
-The reuse-guard hooks run inside Claude Code, Antigravity, Codex CLI and Grok Build. In the other harnesses, install the git hooks to get the same checks at commit time:
+The reuse-guard hooks run inside Claude Code, Antigravity, Codex CLI, Grok Build, OpenCode and Copilot CLI. In the other harnesses, install the git hooks to get the same checks at commit time:
 
 ```sh
 npx -y codeplumb init
@@ -344,7 +359,7 @@ Run `npx -y codeplumb <command>`, or `npm install -g codeplumb` once and then `c
 | `describe`, `backlog`, `usage`                                                             | Function descriptions and model usage                                                                                                                                                                          |
 | `stats [--since 7d\|30d\|all] [--json]`                                                    | What the turn-end check caught and how many the agent fixed (local log, never sent anywhere)                                                                                                                   |
 | `check [--base <ref>] [--format text\|json\|sarif] [--output <file>] [--files <paths...>]` | The turn-end checks (boundaries, new cycles, duplicates, suppressions, undeclared imports) over the diff from the base branch; SARIF 2.1.0 for IDEs and code-scanning viewers. Advisory: exits 0 with findings |
-| `setup [--harness] [--dry-run] [--project]`                                                | Set up MCP and Guide + Check hooks for Codex CLI and Grok Build, and check the Claude Code and Antigravity plugins                                                                                             |
+| `setup [--harness] [--dry-run] [--project]`                                                | Set up MCP and Guide + Check hooks for Codex CLI, Grok Build, OpenCode and Copilot CLI, and check the Claude Code and Antigravity plugins                                                                      |
 | `doctor [--harness] [--live] [--json]`                                                     | Check each harness's hooks are set up, trusted and fire; `--live` runs a headless canary; exits 1 on any FAIL                                                                                                  |
 | `hooks install`, `uninstall`                                                               | `hooks install` adds git hooks; `uninstall` removes them, what `setup` wrote, and the index                                                                                                                    |
 | `config get`, `config set`                                                                 | Read or change settings                                                                                                                                                                                        |

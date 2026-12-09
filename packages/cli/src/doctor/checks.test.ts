@@ -162,4 +162,110 @@ describe("doctor static checks", () => {
       expect(row(checkHarness("antigravity", { ctx: t.ctx }), "hooks")?.status).toBe("FAIL");
     });
   });
+  describe("opencode", () => {
+    const plugin = (): string => path.join(t.home, ".config", "opencode", "plugins", "codeplumb.js");
+    it("passes with the plugin, the MCP server and a working shim", () => {
+      t = tempDoctor(["opencode"]);
+      setup(t, "opencode");
+      const rs = checkHarness("opencode", { ctx: t.ctx });
+      expect(rs.map((r) => `${r.check}:${r.status}`)).toEqual([
+        "binary:PASS",
+        "hooks:PASS",
+        "shim:PASS",
+        "hook-run:PASS",
+        "mcp:PASS",
+      ]);
+    });
+    it("skips when the binary is missing", () => {
+      t = tempDoctor([]);
+      expect(checkHarness("opencode", { ctx: t.ctx })).toMatchObject([{ status: "SKIP" }]);
+    });
+    it("fails when the plugin is missing", () => {
+      t = tempDoctor(["opencode"]);
+      const r = row(checkHarness("opencode", { ctx: t.ctx }), "hooks");
+      expect(r).toMatchObject({ status: "FAIL", fix: "codeplumb setup --harness opencode" });
+    });
+    it("warns for an event the plugin does not handle", () => {
+      t = tempDoctor(["opencode"]);
+      setup(t, "opencode");
+      fs.writeFileSync(plugin(), fs.readFileSync(plugin(), "utf8").replace('"file.edited"', '"other.event"'));
+      const rs = checkHarness("opencode", { ctx: t.ctx });
+      expect(rs.find((r) => r.status === "WARN")?.detail).toContain(
+        "post-tool-use not supported by OpenCode",
+      );
+      expect(row(rs, "hook-run")?.status).toBe("PASS");
+    });
+    it("fails when the shim is gone and when the MCP server is not registered", () => {
+      t = tempDoctor(["opencode"]);
+      setup(t, "opencode");
+      fs.rmSync(path.join(t.home, ".config", "opencode", "opencode.json"));
+      expect(row(checkHarness("opencode", { ctx: t.ctx }), "mcp")?.status).toBe("FAIL");
+      fs.rmSync(t.ctx.shim);
+      expect(row(checkHarness("opencode", { ctx: t.ctx }), "shim")?.status).toBe("FAIL");
+    });
+    it("warns on OpenCode 2, whose plugin API is new", () => {
+      t = tempDoctor([]);
+      writeExec(path.join(t.bin, "opencode"), "#!/bin/sh\necho 2.1.0\n");
+      setup(t, "opencode");
+      expect(row(checkHarness("opencode", { ctx: t.ctx }), "plugin-api")?.status).toBe("WARN");
+    });
+  });
+
+  describe("copilot", () => {
+    it("passes with hooks, a fast stop hook and the MCP server", () => {
+      t = tempDoctor(["copilot"]);
+      setup(t, "copilot");
+      const rs = checkHarness("copilot", { ctx: t.ctx });
+      expect(rs.map((r) => `${r.check}:${r.status}`)).toEqual([
+        "binary:PASS",
+        "hooks:PASS",
+        "shim:PASS",
+        "hook-run:PASS",
+        "timeout:PASS",
+        "mcp:PASS",
+      ]);
+    });
+    it("skips when the binary is missing", () => {
+      t = tempDoctor([]);
+      expect(checkHarness("copilot", { ctx: t.ctx })).toMatchObject([{ status: "SKIP" }]);
+    });
+    it("fails when the hooks are missing", () => {
+      t = tempDoctor(["copilot"]);
+      expect(row(checkHarness("copilot", { ctx: t.ctx }), "hooks")?.status).toBe("FAIL");
+    });
+    it("fails when the agentStop hook is gone", () => {
+      t = tempDoctor(["copilot"]);
+      setup(t, "copilot");
+      const file = path.join(t.home, ".copilot", "hooks", "codeplumb.json");
+      const doc = JSON.parse(fs.readFileSync(file, "utf8"));
+      delete doc.hooks.agentStop;
+      fs.writeFileSync(file, JSON.stringify(doc));
+      expect(row(checkHarness("copilot", { ctx: t.ctx }), "hooks")?.detail).toContain("stop");
+    });
+    it("warns when the stop hook is slower than the limit", () => {
+      t = tempDoctor(["copilot"]);
+      setup(t, "copilot");
+      writeExec(t.ctx.shim, "#!/bin/sh\nsleep 0.3\n");
+      const r = row(checkHarness("copilot", { ctx: t.ctx, slowHookMs: 100 }), "timeout");
+      expect(r?.status).toBe("WARN");
+      expect(r?.detail).toContain("fails open");
+    });
+    it("warns when a hook asks for more than 5 s", () => {
+      t = tempDoctor(["copilot"]);
+      setup(t, "copilot");
+      const file = path.join(t.home, ".copilot", "hooks", "codeplumb.json");
+      const doc = JSON.parse(fs.readFileSync(file, "utf8"));
+      doc.hooks.postToolUse[0].timeoutSec = 30;
+      fs.writeFileSync(file, JSON.stringify(doc));
+      const r = row(checkHarness("copilot", { ctx: t.ctx }), "timeoutSec");
+      expect(r?.status).toBe("WARN");
+      expect(r?.detail).toContain("postToolUse");
+    });
+    it("fails when the MCP server is not registered", () => {
+      t = tempDoctor(["copilot"]);
+      setup(t, "copilot");
+      fs.rmSync(path.join(t.home, ".copilot", "mcp-config.json"));
+      expect(row(checkHarness("copilot", { ctx: t.ctx }), "mcp")?.status).toBe("FAIL");
+    });
+  });
 });

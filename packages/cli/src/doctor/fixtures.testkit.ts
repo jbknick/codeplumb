@@ -22,7 +22,7 @@ export function writeExec(file: string, text: string): void {
 }
 
 /** Runs setup for the harness; the shim it writes exits 0 at once because its CLI path does not exist. */
-export function setup(t: Temp, id: "codex" | "grok"): void {
+export function setup(t: Temp, id: "codex" | "grok" | "opencode" | "copilot"): void {
   runSetup(t.ctx, { harnesses: [id], cliPath: path.join(t.home, "no-cli.js") });
 }
 
