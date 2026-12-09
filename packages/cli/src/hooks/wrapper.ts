@@ -24,13 +24,16 @@ export interface HookOutput {
 /*
  * Host contracts (checked 2026-12):
  * - Codex CLI, https://developers.openai.com/codex/hooks (now https://learn.chatgpt.com/docs/hooks): exit 0 with
- *   no output continues; exit 0 with JSON parses stdout (`systemMessage` is a common field; Stop requires JSON,
- *   plain text is invalid); exit 2 blocks/redirects using stderr as the reason (Stop: stderr is the continuation
- *   reason). Stderr is not read on exit 0.
- * - Grok Build, https://docs.x.ai/build/features/hooks (now https://docs.grok.com/build/features/hooks): exit 0
- *   allows, exit 2 denies, anything else is fail-open; for passive events stdout is ignored. The page documents no
- *   `systemMessage` or Stop output contract, so Grok follows the Codex shape (spec default) until it does.
- * - opencode and copilot follow the Codex shape for now.
+ *   no output continues; exit 0 with JSON parses stdout. `systemMessage` is only a UI warning; the model reads
+ *   `hookSpecificOutput.additionalContext` (SessionStart, PostToolUse). Stop takes `{decision:"block",reason}`:
+ *   the reason becomes the continuation prompt, and plain text is invalid.
+ * - Grok Build Terminal UI, https://docs.x.ai/build/features/hooks (now https://docs.grok.com/build/features/hooks):
+ *   stdout is ignored for passive events (SessionStart, PostToolUse, Stop) and the page documents no
+ *   `systemMessage` and no way for a Stop hook to continue the agent. Grok Build Agents Window
+ *   (https://docs.grok.com/build/agents-window/hooks) reads `additional_context` (sessionStart, postToolUse) and
+ *   `followup_message` (stop, submitted as the next user message). Grok output carries those two keys, which the
+ *   Terminal UI ignores.
+ * - opencode and copilot follow the Codex exit-code shape for now.
  */
 
 /** Formats a result for one host and event. Pure; never throws. */
@@ -60,7 +63,23 @@ export function formatResult(host: HookHost, event: HookEvent, result: HookResul
       exitCode: 0,
     };
   }
-  // codex, grok, opencode, copilot
+  if (host === "codex") {
+    if (result.kind === "reprompt" && event === "stop")
+      return { stdout: JSON.stringify({ decision: "block", reason: result.text }), exitCode: 0 };
+    if (event === "session-start" || event === "post-tool-use") {
+      const hookEventName = event === "session-start" ? "SessionStart" : "PostToolUse";
+      return {
+        stdout: JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext: result.text } }),
+        exitCode: 0,
+      };
+    }
+    return { stdout: JSON.stringify({ systemMessage: result.text }), exitCode: 0 };
+  }
+  if (host === "grok") {
+    const key = result.kind === "reprompt" && event === "stop" ? "followup_message" : "additional_context";
+    return { stdout: JSON.stringify({ [key]: result.text }), exitCode: 0 };
+  }
+  // opencode, copilot
   if (result.kind === "reprompt") return { stderr: result.text, exitCode: 2 };
   return { stdout: JSON.stringify({ systemMessage: result.text }), exitCode: 0 };
 }

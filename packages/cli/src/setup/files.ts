@@ -1,0 +1,240 @@
+import fs from "node:fs";
+import path from "node:path";
+
+/** Where a harness config lives and what to write there. */
+export interface Ctx {
+  /** HOME the user-level config lives under. */
+  home: string;
+  /** Project root for `--project`. */
+  cwd: string;
+  project: boolean;
+  /** Absolute path of the `~/.codeplumb/bin/codeplumb` shim the hooks call. */
+  shim: string;
+  env: NodeJS.ProcessEnv;
+}
+
+/** What one harness's setup plans: file changes plus lines for the user. */
+export interface Plan {
+  changes: Change[];
+  notes: string[];
+}
+
+/** One planned file change. `after` undefined deletes the file. */
+export interface Change {
+  file: string;
+  before: string | undefined;
+  after: string | undefined;
+}
+
+export const BACKUP_SUFFIX = ".codeplumb.bak";
+export const TOML_START = "# >>> codeplumb >>>";
+export const TOML_END = "# <<< codeplumb <<<";
+/** A hook command is ours when it calls the shim's `hook` subcommand. */
+export const HOOK_MARKER = '.codeplumb/bin/codeplumb" hook ';
+
+export function readIfExists(file: string): string | undefined {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw err;
+  }
+}
+
+/** A change, or undefined when the file already holds `after`. */
+export function change(file: string, after: string | undefined): Change | undefined {
+  const before = readIfExists(file);
+  return before === after ? undefined : { file, before, after };
+}
+
+/** Backs the file up to `<file>.codeplumb.bak` before its first edit, then writes (or deletes) it. */
+export function applyChange(c: Change): void {
+  const bak = c.file + BACKUP_SUFFIX;
+  if (c.before !== undefined && !fs.existsSync(bak)) fs.writeFileSync(bak, c.before);
+  if (c.after === undefined) {
+    fs.rmSync(c.file, { force: true });
+    return;
+  }
+  fs.mkdirSync(path.dirname(c.file), { recursive: true });
+  fs.writeFileSync(c.file, c.after);
+}
+
+/** After an uninstall edit: drop the backup once the file is back to the content it backed up. */
+export function dropBackupIfRestored(file: string): void {
+  const bak = file + BACKUP_SUFFIX;
+  const saved = readIfExists(bak);
+  if (saved !== undefined && saved === readIfExists(file)) fs.rmSync(bak, { force: true });
+}
+
+/** The user's original bytes when `after` says the same thing as the backup, else `after`. */
+function preferBackup(file: string, after: string, same: (a: string, b: string) => boolean): string {
+  const saved = readIfExists(file + BACKUP_SUFFIX);
+  return saved !== undefined && same(after, saved) ? saved : after;
+}
+
+/** `"<shim>" hook <name> --host <host>`: the call every host hook makes. */
+export function hookCommand(shim: string, name: string, host: string): string {
+  return `"${shim}" hook ${name} --host ${host}`;
+}
+
+export const isOurCommand = (command: unknown): boolean =>
+  typeof command === "string" && command.includes(HOOK_MARKER);
+
+// --- TOML: a delimited block, no parser ---
+
+const blockRe = new RegExp(`\\n?${TOML_START}[\\s\\S]*?${TOML_END}\\n?`);
+
+export function stripTomlBlock(text: string): string {
+  return text.replace(blockRe, (m) => (m.startsWith("\n") && m.endsWith("\n") ? "\n" : ""));
+}
+
+/** Text with our block appended (or replaced). Empty when the file would hold nothing else. */
+export function withTomlBlock(text: string | undefined, body: string): string {
+  const base = stripTomlBlock(text ?? "");
+  const block = `${TOML_START}\n${body.trimEnd()}\n${TOML_END}\n`;
+  if (base.trim() === "") return block;
+  return `${base.replace(/\n*$/, "\n")}\n${block}`;
+}
+
+/** True when the user already registered the server themselves, outside our block. */
+export function hasTomlServer(text: string | undefined, name: string): boolean {
+  return new RegExp(`^\\s*\\[mcp_servers\\.(?:"?${name}"?)\\]`, "m").test(stripTomlBlock(text ?? ""));
+}
+
+export function mcpTomlBody(): string {
+  return `[mcp_servers.codeplumb]\ncommand = "npx"\nargs = ["-y", "codeplumb", "mcp"]`;
+}
+
+/** The TOML change for a config file: add the MCP block, or none when the user has the server already. */
+export function planTomlMcp(file: string): Change | undefined {
+  const before = readIfExists(file);
+  if (hasTomlServer(before, "codeplumb")) return undefined;
+  return change(file, withTomlBlock(before, mcpTomlBody()));
+}
+
+export function removeTomlMcp(file: string): Change | undefined {
+  const before = readIfExists(file);
+  if (before === undefined || !before.includes(TOML_START)) return undefined;
+  const after = stripTomlBlock(before);
+  if (after.trim() === "" && !fs.existsSync(file + BACKUP_SUFFIX)) return { file, before, after: undefined };
+  return { file, before, after: preferBackup(file, after, (a, b) => a.trimEnd() === b.trimEnd()) };
+}
+
+// --- JSON hooks ---
+
+export interface HookEntry {
+  matcher?: string;
+  hooks: Record<string, unknown>[];
+}
+export type HooksFile = Record<string, unknown> & { hooks?: Record<string, HookEntry[]> };
+
+export function parseJsonObject(file: string, text: string | undefined): HooksFile {
+  if (text === undefined || text.trim() === "") return {};
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    throw new Error(`${file} is not valid JSON; fix it and run setup again`);
+  }
+  if (v === null || typeof v !== "object" || Array.isArray(v))
+    throw new Error(`${file} is not a JSON object`);
+  return v as HooksFile;
+}
+
+/** Removes our handlers (and entries left empty) from a hooks map. */
+export function stripOurHooks(hooks: Record<string, HookEntry[]> | undefined): Record<string, HookEntry[]> {
+  const out: Record<string, HookEntry[]> = {};
+  for (const [event, entries] of Object.entries(hooks ?? {})) {
+    if (!Array.isArray(entries)) {
+      out[event] = entries;
+      continue;
+    }
+    const kept = entries
+      .map((e) => ({ ...e, hooks: (e.hooks ?? []).filter((h) => !isOurCommand(h.command)) }))
+      .filter((e) => e.hooks.length > 0);
+    if (kept.length > 0) out[event] = kept;
+  }
+  return out;
+}
+
+export const stringify = (v: unknown): string => `${JSON.stringify(v, null, 2)}\n`;
+
+/** Merges our entries into a hooks file, keeping every other key and every user hook. Idempotent. */
+export function mergeHooksFile(
+  file: string,
+  ours: Record<string, HookEntry>,
+  extra: Record<string, unknown> = {},
+): Change | undefined {
+  const before = readIfExists(file);
+  const doc = parseJsonObject(file, before);
+  const hooks = stripOurHooks(doc.hooks);
+  for (const [event, entry] of Object.entries(ours)) hooks[event] = [...(hooks[event] ?? []), entry];
+  return change(file, stringify({ ...extra, ...doc, hooks }));
+}
+
+/** Removes our entries from a shared hooks file; deletes it when nothing else is left and we created it. */
+export function removeHooksFile(file: string): Change | undefined {
+  const before = readIfExists(file);
+  if (before === undefined) return undefined;
+  const doc = parseJsonObject(file, before);
+  const hooks = stripOurHooks(doc.hooks);
+  if (JSON.stringify(hooks) === JSON.stringify(doc.hooks ?? {})) return undefined;
+  const { hooks: _drop, ...rest } = doc;
+  const next = Object.keys(hooks).length > 0 ? { ...rest, hooks } : rest;
+  const onlyVersion = Object.keys(next).every((k) => k === "version");
+  const hasBackup = fs.existsSync(file + BACKUP_SUFFIX);
+  if (onlyVersion && !hasBackup) return { file, before, after: undefined };
+  const same = (a: string, b: string): boolean => {
+    try {
+      return JSON.stringify(JSON.parse(a)) === JSON.stringify(JSON.parse(b));
+    } catch {
+      return false;
+    }
+  };
+  return { file, before, after: preferBackup(file, stringify(next), same) };
+}
+
+// --- flat hooks (Grok Agents Window, Cursor layout: `{ version, hooks: { event: [{ command, ... }] } }`) ---
+
+export type FlatHooks = Record<string, Record<string, unknown>[]>;
+
+function stripFlat(hooks: unknown): FlatHooks {
+  const out: FlatHooks = {};
+  const src = hooks !== null && typeof hooks === "object" ? (hooks as FlatHooks) : {};
+  for (const [event, list] of Object.entries(src)) {
+    if (!Array.isArray(list)) {
+      out[event] = list;
+      continue;
+    }
+    const kept = list.filter((h) => !isOurCommand(h.command));
+    if (kept.length > 0) out[event] = kept;
+  }
+  return out;
+}
+
+export function mergeFlatHooksFile(file: string, ours: FlatHooks): Change | undefined {
+  const doc = parseJsonObject(file, readIfExists(file));
+  const hooks = stripFlat(doc.hooks);
+  for (const [event, list] of Object.entries(ours)) hooks[event] = [...(hooks[event] ?? []), ...list];
+  return change(file, stringify({ version: 1, ...doc, hooks }));
+}
+
+export function removeFlatHooksFile(file: string): Change | undefined {
+  const before = readIfExists(file);
+  if (before === undefined) return undefined;
+  const doc = parseJsonObject(file, before);
+  const hooks = stripFlat(doc.hooks);
+  if (JSON.stringify(hooks) === JSON.stringify(doc.hooks ?? {})) return undefined;
+  const { hooks: _drop, ...rest } = doc;
+  const next = Object.keys(hooks).length > 0 ? { ...rest, hooks } : rest;
+  if (Object.keys(next).every((k) => k === "version") && !fs.existsSync(file + BACKUP_SUFFIX))
+    return { file, before, after: undefined };
+  const same = (a: string, b: string): boolean => {
+    try {
+      return JSON.stringify(JSON.parse(a)) === JSON.stringify(JSON.parse(b));
+    } catch {
+      return false;
+    }
+  };
+  return { file, before, after: preferBackup(file, stringify(next), same) };
+}

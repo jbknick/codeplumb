@@ -140,13 +140,13 @@ You can also copy or symlink `plugin/` into `.agents/plugins/codeplumb/` or `~/.
 grok plugin marketplace add jbknick/codeplumb
 ```
 
-Or add only the MCP server:
+Or set up the MCP server and the Guide + Check hooks for both the Terminal UI and the Agents Window:
 
 ```sh
-grok mcp add codeplumb -- npx -y codeplumb mcp
+npx -y codeplumb setup --harness grok
 ```
 
-Trust the plugin when prompted so its tools load.
+Trust the plugin when prompted so its tools load. With `--project`, trust the project hooks with `/hooks-trust`.
 
 </details>
 
@@ -172,8 +172,10 @@ Add the server to `.gemini/settings.json`:
 <summary><b>Codex CLI</b></summary>
 
 ```sh
-codex mcp add codeplumb -- npx -y codeplumb mcp
+npx -y codeplumb setup --harness codex
 ```
+
+This registers the MCP server and the session-start, post-edit and stop hooks. Codex skips new or changed hooks until you trust them: run `/hooks` in Codex once afterwards.
 
 </details>
 
@@ -232,7 +234,9 @@ Add this to `opencode.json`:
 
 </details>
 
-The reuse-guard hooks run inside Claude Code and Antigravity. In the other harnesses, install the git hooks to get the same checks at commit time:
+To set up every harness found on your machine in one step, run `npx -y codeplumb setup` (`--dry-run` lists the files it would write, `--project` writes project-level config). For Claude Code and Antigravity it checks the plugin and prints the install line if it is missing; for Codex CLI and Grok Build it writes the MCP server and hooks, keeps your existing config, and backs each file up to `<file>.codeplumb.bak`. `codeplumb uninstall` removes what it wrote.
+
+The reuse-guard hooks run inside Claude Code, Antigravity, Codex CLI and Grok Build. In the other harnesses, install the git hooks to get the same checks at commit time:
 
 ```sh
 npx -y codeplumb init
@@ -337,7 +341,8 @@ Run `npx -y codeplumb <command>`, or `npm install -g codeplumb` once and then `c
 | `recipe status`                 | Rules, work queue and candidate counts (read-only)                     |
 | `recipe work --headless`        | Draft and review queued recipe items with `claude -p` (two processes)  |
 | `describe`, `backlog`, `usage`  | Function descriptions and model usage                                  |
-| `hooks install`, `uninstall`    | `hooks install` adds git hooks; `uninstall` removes them and the index |
+| `setup [--harness] [--dry-run] [--project]` | Set up MCP and Guide + Check hooks for Codex CLI and Grok Build, and check the Claude Code and Antigravity plugins |
+| `hooks install`, `uninstall`    | `hooks install` adds git hooks; `uninstall` removes them, what `setup` wrote, and the index |
 | `config get`, `config set`      | Read or change settings                                                |
 | `team ...`, `upload`, `changes` | Optional [CodePlumb Teams](#teams) commands                            |
 

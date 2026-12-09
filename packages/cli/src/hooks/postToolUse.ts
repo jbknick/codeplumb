@@ -85,6 +85,37 @@ function firstAbsoluteDir(cwd: unknown, workspacePaths: unknown): string | undef
   return undefined;
 }
 
+const asString = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
+const asRecord = (v: unknown): Record<string, unknown> | undefined =>
+  v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+
+/**
+ * Grok Build input. The Terminal UI sends camelCase (`sessionId`, `hookEventName`, `workspaceRoot`, `toolName`,
+ * `toolInput`); the Agents Window sends snake_case with `conversation_id`, `workspace_roots`, `loop_count` and, for
+ * afterFileEdit, a top-level `file_path`. Undefined when the object is neither.
+ */
+function grokFields(
+  j: Record<string, unknown>,
+):
+  | { sessionId?: string; cwd?: string; filePath?: string; toolName?: string; loopCount?: number }
+  | undefined {
+  const sessionId = asString(j.sessionId) ?? asString(j.conversation_id);
+  if (sessionId === undefined && asString(j.workspaceRoot) === undefined) return undefined;
+  const input = asRecord(j.toolInput) ?? asRecord(j.tool_input);
+  const dir = firstAbsoluteDir(j.cwd ?? j.workspaceRoot, j.workspace_roots);
+  return {
+    ...(sessionId ? { sessionId } : {}),
+    ...(dir ? { cwd: dir } : {}),
+    filePath:
+      asString(j.file_path) ??
+      asString(input?.file_path) ??
+      asString(input?.filePath) ??
+      asString(input?.path),
+    toolName: asString(j.toolName) ?? asString(j.tool_name),
+    ...(typeof j.loop_count === "number" ? { loopCount: j.loop_count } : {}),
+  };
+}
+
 /** Parses SessionStart stdin JSON (Antigravity sends cwd/workspacePaths); undefined if not JSON. */
 export function parseSessionStartInput(
   text: string | undefined,
@@ -98,6 +129,12 @@ export function parseSessionStartInput(
       hookEventName?: unknown;
     };
     const out: { cwd?: string; host?: HookHost } = {};
+    const grok = grokFields(j as Record<string, unknown>);
+    if (grok && typeof j.conversationId !== "string") {
+      if (grok.cwd) out.cwd = grok.cwd;
+      out.host = "grok";
+      return out;
+    }
     const dir = firstAbsoluteDir(j.cwd, j.workspacePaths);
     if (dir) out.cwd = dir;
     if (typeof j.conversationId === "string" || typeof j.hookEventName === "string") out.host = "antigravity";
@@ -107,7 +144,7 @@ export function parseSessionStartInput(
   }
 }
 
-/** Parses the hook's stdin JSON; accepts both Claude Code (snake_case) and Antigravity (camelCase) shapes. */
+/** Parses the hook's stdin JSON; accepts Claude Code and Codex (snake_case), Antigravity and Grok (camelCase) shapes. */
 export function parsePostToolInput(text: string | undefined): PostToolInput | undefined {
   if (!text || text.length > MAX_STDIN) return undefined;
   try {
@@ -133,6 +170,14 @@ export function parsePostToolInput(text: string | undefined): PostToolInput | un
       const dir = firstAbsoluteDir(j.cwd, j.workspacePaths);
       if (dir) out.cwd = dir;
       if (typeof j.conversationId === "string" && j.conversationId !== "") out.sessionId = j.conversationId;
+      return out;
+    }
+    const grok = grokFields(j as Record<string, unknown>);
+    if (grok) {
+      if (grok.filePath === undefined) return undefined;
+      const out: PostToolInput = { toolName: grok.toolName ?? "", filePath: grok.filePath, host: "grok" };
+      if (grok.cwd) out.cwd = grok.cwd;
+      if (grok.sessionId) out.sessionId = grok.sessionId;
       return out;
     }
     const filePath = j.tool_input?.file_path;
@@ -166,6 +211,17 @@ export function parseStopInput(text: string | undefined): StopInput | undefined 
       };
       const dir = firstAbsoluteDir(j.cwd, j.workspacePaths);
       if (dir) out.cwd = dir;
+      return out;
+    }
+    const grok = grokFields(j as Record<string, unknown>);
+    if (grok?.sessionId) {
+      // The Terminal UI cannot continue a turn, so every Stop starts a fresh one; the Agents Window counts follow-ups.
+      const out: StopInput = {
+        sessionId: grok.sessionId,
+        host: "grok",
+        continuationActive: (grok.loopCount ?? 0) > 0,
+      };
+      if (grok.cwd) out.cwd = grok.cwd;
       return out;
     }
     if (typeof j.session_id !== "string" || j.session_id === "") return undefined;
