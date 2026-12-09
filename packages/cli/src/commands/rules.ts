@@ -81,7 +81,9 @@ export function rejectRule(rules: Rules, id: string): void {
 /** The lines `rules import` and `init` print: what was read, the diff, then the warnings. */
 export function importLines(report: ImportReport, dryRun = false): string[] {
   if (report.files.length === 0 && report.warnings.length === 0) {
-    return ["No eslint-boundaries, dependency-cruiser or Nx config found."];
+    return [
+      "No boundary-rule config found (eslint-boundaries, dependency-cruiser, Nx, import-linter, ArchUnit, sonar).",
+    ];
   }
   const out: string[] = [];
   for (const f of report.files)
@@ -160,9 +162,13 @@ export function registerRules(program: Command): void {
   rules
     .command("import")
     .description(
-      "Import boundary rules from eslint-plugin-boundaries, dependency-cruiser or Nx (config is never run)",
+      "Import boundary rules from eslint-plugin-boundaries, dependency-cruiser, Nx, import-linter, ArchUnit or sonar-architecture.json (config is never run)",
     )
-    .option("--from <tool>", "eslint-boundaries, dependency-cruiser, nx or auto", "auto")
+    .option(
+      "--from <tool>",
+      "eslint-boundaries, dependency-cruiser, nx, import-linter, archunit, sonar or auto",
+      "auto",
+    )
     .option("--dry-run", "print what would change and write nothing")
     .action((opts: { from: string; dryRun?: boolean }) => {
       try {

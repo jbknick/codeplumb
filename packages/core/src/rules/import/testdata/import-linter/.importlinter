@@ -1,0 +1,23 @@
+[importlinter]
+root_package = shop
+
+[importlinter:contract:layers]
+name = Shop layers
+type = layers
+layers =
+    shop.web
+    shop.service | shop.jobs
+    shop.db
+
+[importlinter:contract:no-http]
+name = Domain stays offline
+type = forbidden
+source_modules =
+    shop.db
+forbidden_modules =
+    shop.web
+
+[importlinter:contract:legacy]
+name = Legacy
+type = protected
+modules = shop.legacy

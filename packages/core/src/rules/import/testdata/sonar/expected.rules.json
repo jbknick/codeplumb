@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "api",
+      "name": "api",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "**/com/acme/api/**"
+        }
+      ],
+      "mayUse": ["core", "core-impl", "core-model"],
+      "source": "imported:sonar",
+      "approved": true
+    },
+    {
+      "id": "core",
+      "name": "core",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "**/com/acme/core/**"
+        }
+      ],
+      "mayUse": ["core-impl", "core-model"],
+      "source": "imported:sonar",
+      "approved": true
+    },
+    {
+      "id": "core-impl",
+      "name": "core/impl",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "**/com/acme/core/impl/**"
+        }
+      ],
+      "mayUse": ["core-model"],
+      "source": "imported:sonar",
+      "approved": true
+    },
+    {
+      "id": "core-model",
+      "name": "core/model",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "**/com/acme/core/model/**"
+        }
+      ],
+      "mayUse": [],
+      "source": "imported:sonar",
+      "approved": true
+    }
+  ],
+  "checks": {
+    "cycles": "warn",
+    "duplicates": "warn",
+    "suppressions": "warn"
+  }
+}

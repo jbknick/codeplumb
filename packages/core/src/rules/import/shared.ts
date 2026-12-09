@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { cleanUntrustedText } from "../../text/untrusted.js";
 import { readJsonc } from "../../workspace/index.js";
-import { groupSlug } from "../infer.js";
+import { escapeGlob, groupSlug } from "../infer.js";
 import type { RuleGroup } from "../schema.js";
 import { exportedLiteral } from "./jsliteral.js";
 
@@ -179,3 +179,34 @@ export function stringList(v: unknown): string[] {
 
 /** Plain text for a warning: untrusted names cleaned and shortened. */
 export const show = (s: string): string => cleanUntrustedText(s, 60);
+
+/** At most this many forbidden (source, target) pairs per contract or rule; past it the contract is skipped with a warning. */
+export const MAX_PAIRS = 5000;
+/** At most this many group keys (modules, layers, components) one config may name. */
+export const MAX_KEYS = 1000;
+
+/** `escapeGlob` for text where `*` is a wildcard the tool meant: every other metacharacter (and `\`) is escaped. */
+export function escapeKeepStars(s: string): string {
+  return s.split("*").map(escapeGlob).join("*");
+}
+
+/** Adds `target` to what `source` may not use (never itself). */
+export function forbidTarget(forbid: Map<string, Set<string>>, source: string, target: string): void {
+  if (source === target) return;
+  let set = forbid.get(source);
+  if (set === undefined) {
+    set = new Set();
+    forbid.set(source, set);
+  }
+  set.add(target);
+}
+
+/** `mayUse` for a key: every other key of the config minus what it may not use; `null` when no rule names it. */
+export function allowedAfterForbid(
+  key: string,
+  universe: readonly string[],
+  forbid: ReadonlyMap<string, ReadonlySet<string>>,
+): string[] | null {
+  const f = forbid.get(key);
+  return f === undefined ? null : universe.filter((k) => k !== key && !f.has(k));
+}

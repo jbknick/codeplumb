@@ -1,0 +1,22 @@
+{
+  "perspectives": [
+    {
+      "label": "Intended architecture",
+      "language": "java",
+      "qualifiers": "namespace",
+      "groups": [
+        { "label": "api", "patterns": ["com.acme.api.**"] },
+        {
+          "label": "core",
+          "patterns": ["com.acme.core.**"],
+          "groups": [
+            { "label": "impl", "patterns": ["com.acme.core.impl.**"] },
+            { "label": "model", "patterns": ["payments:com.acme.core.model.**"] }
+          ]
+        }
+      ],
+      "constraints": [{ "from": "api", "to": "core" }, { "from": "core/impl", "to": "core/model" }],
+      "interfaces": [{ "label": "public", "patterns": ["com.acme.api.Public"] }]
+    }
+  ]
+}

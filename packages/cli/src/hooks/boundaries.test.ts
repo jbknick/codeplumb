@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   fileId,
   type Group,
+  importRules,
   indexRepo,
   openStore,
   resolvePaths,
@@ -302,6 +303,27 @@ describe("crossingFindings options", () => {
       crossingFindings(store, changed, ["src/orders/invoice.ts"], {}),
     );
     expect(same).toEqual(found);
+  });
+
+  it("imported nested Sonar components: a child edge the file allows is no crossing, a forbidden one is", async () => {
+    const sonar = readFileSync(
+      fileURLToPath(
+        new URL("../../../core/src/rules/import/testdata/sonar/sonar-architecture.json", import.meta.url),
+      ),
+      "utf8",
+    );
+    await setup("files", [], {
+      "sonar-architecture.json": sonar,
+      "src/com/acme/core/impl/a.ts": 'import { m } from "../model/m";\nexport const a = m;\n',
+      "src/com/acme/core/model/m.ts":
+        'import { a } from "../impl/a";\nexport const m = 1;\nexport const b = a;\n',
+    });
+    const groups = importRules(fx.dir, { from: "sonar", dryRun: true }).rules.groups as Group[];
+    const run = (rel: string) =>
+      withChanged(rel, (store) => crossingFindings(store, [], [rel], { groups, allEdges: true }));
+    expect(await run("src/com/acme/core/impl/a.ts")).toEqual([]);
+    const bad = await run("src/com/acme/core/model/m.ts");
+    expect(bad.map((f) => [f.srcGroup, f.dstGroup])).toEqual([["core/model", "core/impl"]]);
   });
 
   it("opts.groups replaces the groups of the overlay", async () => {
