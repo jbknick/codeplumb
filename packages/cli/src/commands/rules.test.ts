@@ -145,7 +145,9 @@ describe("codeplumb rules", () => {
   });
 
   it("import with no config says so", async () => {
-    expect(await run("import")).toContain("No eslint-boundaries, dependency-cruiser or Nx config found.");
+    expect(await run("import")).toContain(
+      "No boundary-rule config found (eslint-boundaries, dependency-cruiser, Nx, import-linter, ArchUnit, sonar).",
+    );
   });
 
   it("ruleTable says so when there are no rules", () => {

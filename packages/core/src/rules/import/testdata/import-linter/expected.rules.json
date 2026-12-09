@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "shop-db",
+      "name": "shop.db",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "shop/db/**"
+        },
+        {
+          "type": "glob",
+          "glob": "shop/db.py"
+        }
+      ],
+      "mayUse": [],
+      "source": "imported:import-linter",
+      "approved": true
+    },
+    {
+      "id": "shop-jobs",
+      "name": "shop.jobs",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "shop/jobs/**"
+        },
+        {
+          "type": "glob",
+          "glob": "shop/jobs.py"
+        }
+      ],
+      "mayUse": ["shop-db"],
+      "source": "imported:import-linter",
+      "approved": true
+    },
+    {
+      "id": "shop-service",
+      "name": "shop.service",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "shop/service/**"
+        },
+        {
+          "type": "glob",
+          "glob": "shop/service.py"
+        }
+      ],
+      "mayUse": ["shop-db"],
+      "source": "imported:import-linter",
+      "approved": true
+    },
+    {
+      "id": "shop-web",
+      "name": "shop.web",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "shop/web/**"
+        },
+        {
+          "type": "glob",
+          "glob": "shop/web.py"
+        }
+      ],
+      "mayUse": null,
+      "source": "imported:import-linter",
+      "approved": true
+    }
+  ],
+  "checks": {
+    "cycles": "warn",
+    "duplicates": "warn",
+    "suppressions": "warn"
+  }
+}

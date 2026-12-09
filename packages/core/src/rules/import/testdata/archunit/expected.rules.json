@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "persistence",
+      "name": "Persistence",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "**/com/acme/db/**"
+        }
+      ],
+      "mayUse": [],
+      "source": "imported:archunit",
+      "approved": true
+    },
+    {
+      "id": "service",
+      "name": "Service",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "**/com/acme/service/**"
+        },
+        {
+          "type": "glob",
+          "glob": "**/com/acme/jobs/**"
+        }
+      ],
+      "mayUse": ["persistence"],
+      "source": "imported:archunit",
+      "approved": true
+    },
+    {
+      "id": "web",
+      "name": "Web",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "**/com/acme/web/**"
+        }
+      ],
+      "mayUse": ["service"],
+      "source": "imported:archunit",
+      "approved": true
+    }
+  ],
+  "checks": {
+    "cycles": "warn",
+    "duplicates": "warn",
+    "suppressions": "warn"
+  }
+}

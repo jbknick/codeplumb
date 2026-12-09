@@ -41,6 +41,9 @@ describe("importers", () => {
     ["eslint-boundaries", "eslint-boundaries"],
     ["dependency-cruiser", "dependency-cruiser"],
     ["nx", "nx"],
+    ["import-linter", "import-linter"],
+    ["archunit", "archunit"],
+    ["sonar", "sonar"],
   ])("imports the %s fixture to its expected rules.json", async (dir, from) => {
     const root = repo(dir);
     const report = importRules(root, { from });

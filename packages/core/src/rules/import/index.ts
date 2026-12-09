@@ -1,16 +1,26 @@
 import { loadRules, writeRules } from "../load.js";
 import type { RuleChecks, RuleGroup, Rules } from "../schema.js";
+import { archUnit } from "./archUnit.js";
 import { depCruiser } from "./depCruiser.js";
 import { eslintBoundaries } from "./eslintBoundaries.js";
+import { importLinter } from "./importLinter.js";
 import { nx } from "./nx.js";
 import { MAX_GROUPS } from "./shared.js";
+import { sonarArchitecture } from "./sonarArchitecture.js";
 import type { ImportResult, RuleImporter } from "./types.js";
 
 export { exportedLiteral } from "./jsliteral.js";
 export type { ImportResult, RuleImporter } from "./types.js";
 
 /** Every importer, in the order `auto` runs them. A new importer is a new file here plus one line in this list. */
-export const IMPORTERS: readonly RuleImporter[] = [eslintBoundaries, depCruiser, nx];
+export const IMPORTERS: readonly RuleImporter[] = [
+  eslintBoundaries,
+  depCruiser,
+  nx,
+  importLinter,
+  archUnit,
+  sonarArchitecture,
+];
 
 export interface ImportedFile {
   tool: string;
