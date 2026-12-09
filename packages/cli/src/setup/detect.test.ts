@@ -20,6 +20,14 @@ describe("detect", () => {
     expect(detectAll({ ...t.ctx, env: { PATH: bin } })).toEqual(["codex", "grok"]);
   });
 
+  it("finds OpenCode and Copilot CLI by config dir", () => {
+    const t = tempCtx();
+    done = t.done;
+    fs.mkdirSync(path.join(t.home, ".config", "opencode"), { recursive: true });
+    fs.mkdirSync(path.join(t.home, ".copilot"));
+    expect(detectAll(t.ctx)).toEqual(["opencode", "copilot"]);
+  });
+
   it("claude and antigravity print the install line and write nothing", () => {
     const t = tempCtx();
     done = t.done;

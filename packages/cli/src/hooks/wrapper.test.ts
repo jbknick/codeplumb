@@ -112,13 +112,30 @@ TABLE.codex = {
     "session-start": row,
   };
 }
-for (const host of ["opencode", "copilot"]) {
+{
   const row: Record<string, [string | undefined, string | undefined, number]> = {
     pass: [undefined, undefined, 0],
-    context: [JSON.stringify({ systemMessage: TEXT }), undefined, 0],
-    reprompt: [undefined, TEXT, 2],
+    context: [out({ additional_context: TEXT }), undefined, 0],
+    reprompt: [out({ additional_context: TEXT }), undefined, 0],
   };
-  TABLE[host] = { stop: row, "post-tool-use": row };
+  TABLE.opencode = {
+    stop: { ...row, reprompt: [out({ followup_message: TEXT }), undefined, 0] },
+    "post-tool-use": row,
+    "session-start": row,
+  };
+  const ctx: Record<string, [string | undefined, string | undefined, number]> = {
+    pass: [undefined, undefined, 0],
+    context: [out({ additionalContext: TEXT }), undefined, 0],
+  };
+  TABLE.copilot = {
+    stop: {
+      pass: [undefined, undefined, 0],
+      context: [undefined, undefined, 0],
+      reprompt: [out({ decision: "block", reason: TEXT }), undefined, 0],
+    },
+    "post-tool-use": { ...ctx, reprompt: [out({ additionalContext: TEXT }), undefined, 0] },
+    "session-start": { ...ctx, reprompt: [out({ additionalContext: TEXT }), undefined, 0] },
+  };
 }
 
 describe("formatResult", () => {

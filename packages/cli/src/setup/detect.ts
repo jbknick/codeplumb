@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Ctx } from "./files.js";
 
-export const HARNESS_IDS = ["claude", "codex", "antigravity", "grok"] as const;
+export const HARNESS_IDS = ["claude", "codex", "antigravity", "grok", "opencode", "copilot"] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
 
 /** Binary names and config dirs (under HOME) that mean a harness is installed. */
@@ -14,6 +14,8 @@ export const SIGNS: Record<HarnessId, { bins: string[]; dirs: string[] }> = {
     dirs: [path.join(".gemini", "config"), ".gemini/antigravity"],
   },
   grok: { bins: ["grok"], dirs: [".grok"] },
+  opencode: { bins: ["opencode"], dirs: [path.join(".config", "opencode")] },
+  copilot: { bins: ["copilot"], dirs: [".copilot"] },
 };
 
 /** The executable `bin` resolves to on the env's PATH. */

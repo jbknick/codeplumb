@@ -11,7 +11,7 @@ export function registerDoctor(program: Command): void {
   program
     .command("doctor")
     .description(
-      "Check that each harness's hooks are set up, trusted and fire (Claude Code, Codex CLI, Antigravity, Grok Build); exits 1 on any FAIL",
+      "Check that each harness's hooks are set up, trusted and fire (Claude Code, Codex CLI, Antigravity, Grok Build, OpenCode, Copilot CLI); exits 1 on any FAIL",
     )
     .option("--harness <list>", "comma-separated harnesses to check (default: all)")
     .option("--live", "also run each installed harness headless in a temp repo and prove its hooks fire")

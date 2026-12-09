@@ -7,15 +7,26 @@ import { registerDoctor } from "./doctor.js";
 
 describe("codeplumb doctor", () => {
   let t: Temp;
-  const prev = { HOME: process.env.HOME, PATH: process.env.PATH, CODEX_HOME: process.env.CODEX_HOME };
+  const prev = {
+    HOME: process.env.HOME,
+    PATH: process.env.PATH,
+    CODEX_HOME: process.env.CODEX_HOME,
+    COPILOT_HOME: process.env.COPILOT_HOME,
+    XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+  };
   beforeEach(() => {
     delete process.env.CODEX_HOME;
+    delete process.env.COPILOT_HOME;
+    delete process.env.XDG_CONFIG_HOME;
     process.exitCode = 0;
   });
   afterEach(() => {
     process.env.HOME = prev.HOME;
     process.env.PATH = prev.PATH;
-    if (prev.CODEX_HOME !== undefined) process.env.CODEX_HOME = prev.CODEX_HOME;
+    for (const k of ["CODEX_HOME", "COPILOT_HOME", "XDG_CONFIG_HOME"] as const) {
+      if (prev[k] === undefined) delete process.env[k];
+      else process.env[k] = prev[k];
+    }
     process.exitCode = 0;
     vi.restoreAllMocks();
     t.done();

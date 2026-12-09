@@ -11,11 +11,11 @@ export function registerSetup(program: Command): void {
   program
     .command("setup")
     .description(
-      "Set up the hooks and MCP server for every detected harness (Claude Code, Codex CLI, Antigravity, Grok Build)",
+      "Set up the hooks and MCP server for every detected harness (Claude Code, Codex CLI, Antigravity, Grok Build, OpenCode, Copilot CLI)",
     )
     .option(
       "--harness <list>",
-      "comma-separated harnesses: claude, codex, antigravity, grok (default: every detected one)",
+      "comma-separated harnesses: claude, codex, antigravity, grok, opencode, copilot (default: every detected one)",
     )
     .option("--dry-run", "print the planned file writes and change nothing")
     .option("--project", "write project-level config in the current directory instead of user-level")

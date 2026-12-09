@@ -18,6 +18,8 @@ export const HEADLESS: Record<HarnessId, (prompt: string) => string[]> = {
   antigravity: (p) => ["-p", p, "--mode", "accept-edits"],
   codex: (p) => ["exec", "--full-auto", p],
   grok: (p) => ["-p", p],
+  opencode: (p) => ["run", p],
+  copilot: (p) => ["-p", p, "--allow-all-tools"],
 };
 
 export interface LiveOptions {

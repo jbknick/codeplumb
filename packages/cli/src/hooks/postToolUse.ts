@@ -123,10 +123,63 @@ function grokFields(
   };
 }
 
+/**
+ * OpenCode and Copilot CLI input. The OpenCode plugin (setup/opencode.ts) sends `{ host, sessionId, cwd, filePath,
+ * continuationActive }`. Copilot CLI sends camelCase `sessionId`, `cwd`, `toolName`, `toolArgs` (an object or a JSON
+ * string, https://docs.github.com/en/copilot/reference/hooks-configuration) and, for agentStop, `stop_hook_active`.
+ */
+function flatFields(j: Record<string, unknown>): {
+  sessionId?: string;
+  cwd?: string;
+  filePath?: string;
+  toolName?: string;
+  continuationActive?: boolean;
+} {
+  let args = j.toolArgs ?? j.tool_args ?? j.toolInput ?? j.tool_input;
+  if (typeof args === "string") {
+    try {
+      args = JSON.parse(args);
+    } catch {
+      args = undefined;
+    }
+  }
+  const a = asRecord(args);
+  const dir = firstAbsoluteDir(j.cwd, undefined);
+  const active = j.continuationActive ?? j.stop_hook_active ?? j.stopHookActive;
+  const sessionId = asString(j.sessionId) ?? asString(j.session_id);
+  const filePath =
+    asString(j.filePath) ?? asString(a?.path) ?? asString(a?.file_path) ?? asString(a?.filePath);
+  const toolName = asString(j.toolName) ?? asString(j.tool_name);
+  return {
+    ...(sessionId ? { sessionId } : {}),
+    ...(dir ? { cwd: dir } : {}),
+    ...(filePath ? { filePath } : {}),
+    ...(toolName ? { toolName } : {}),
+    ...(typeof active === "boolean" ? { continuationActive: active } : {}),
+  };
+}
+
+const isFlatHost = (host: HookHost | undefined): host is "opencode" | "copilot" =>
+  host === "opencode" || host === "copilot";
+
+function parseJsonRecord(text: string | undefined): Record<string, unknown> | undefined {
+  if (!text || text.length > MAX_STDIN) return undefined;
+  try {
+    return asRecord(JSON.parse(text));
+  } catch {
+    return undefined;
+  }
+}
+
 /** Parses SessionStart stdin JSON (Antigravity sends cwd/workspacePaths); undefined if not JSON. */
 export function parseSessionStartInput(
   text: string | undefined,
+  hint?: HookHost,
 ): { cwd?: string; host?: HookHost } | undefined {
+  if (isFlatHost(hint)) {
+    const j = parseJsonRecord(text);
+    return j && { ...(flatFields(j).cwd ? { cwd: flatFields(j).cwd } : {}), host: hint };
+  }
   if (!text || text.length > MAX_STDIN) return undefined;
   try {
     const j = JSON.parse(text) as {
@@ -152,7 +205,19 @@ export function parseSessionStartInput(
 }
 
 /** Parses the hook's stdin JSON; accepts Claude Code and Codex (snake_case), Antigravity and Grok (camelCase) shapes. */
-export function parsePostToolInput(text: string | undefined): PostToolInput | undefined {
+export function parsePostToolInput(text: string | undefined, hint?: HookHost): PostToolInput | undefined {
+  if (isFlatHost(hint)) {
+    const j = parseJsonRecord(text);
+    const f = j && flatFields(j);
+    if (!f || f.filePath === undefined) return undefined;
+    return {
+      toolName: f.toolName ?? "",
+      filePath: f.filePath,
+      host: hint,
+      ...(f.cwd ? { cwd: f.cwd } : {}),
+      ...(f.sessionId ? { sessionId: f.sessionId } : {}),
+    };
+  }
   if (!text || text.length > MAX_STDIN) return undefined;
   try {
     const j = JSON.parse(text) as {
@@ -199,7 +264,19 @@ export function parsePostToolInput(text: string | undefined): PostToolInput | un
 }
 
 /** Parses the Stop hook's stdin JSON; accepts both Claude Code (`session_id`) and Antigravity (`conversationId`). */
-export function parseStopInput(text: string | undefined): StopInput | undefined {
+export function parseStopInput(text: string | undefined, hint?: HookHost): StopInput | undefined {
+  if (isFlatHost(hint)) {
+    const j = parseJsonRecord(text);
+    const f = j && flatFields(j);
+    if (!f?.sessionId) return undefined;
+    return {
+      sessionId: f.sessionId,
+      host: hint,
+      ...(f.cwd ? { cwd: f.cwd } : {}),
+      // A missing flag counts as a fresh turn, so the per-turn re-prompt count cannot stay used up for good.
+      continuationActive: f.continuationActive ?? false,
+    };
+  }
   if (!text || text.length > MAX_STDIN) return undefined;
   try {
     const j = JSON.parse(text) as {

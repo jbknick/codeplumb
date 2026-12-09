@@ -4,6 +4,7 @@ import { shimScript } from "../hooks/install.js";
 import { antigravityPluginInstalled, planAntigravity } from "./antigravity.js";
 import { planClaude } from "./claude.js";
 import { planCodex, removeCodex } from "./codex.js";
+import { planCopilot, removeCopilot } from "./copilot.js";
 import { detectAll, HARNESS_IDS, type HarnessId } from "./detect.js";
 import {
   applyChange,
@@ -14,6 +15,7 @@ import {
   readIfExists,
 } from "./files.js";
 import { planGrok, removeGrok } from "./grok.js";
+import { planOpencode, removeOpencode } from "./opencode.js";
 import { recordAntigravity } from "./state.js";
 
 export { HARNESS_IDS, type HarnessId };
@@ -28,11 +30,16 @@ export interface SetupOptions {
   nodePath?: string;
 }
 
+/** Harnesses whose hooks call the `~/.codeplumb/bin/codeplumb` shim. */
+const SHIM_HARNESSES = new Set<HarnessId>(["codex", "grok", "opencode", "copilot"]);
+
 const PLANNERS: Record<HarnessId, (ctx: Ctx) => Plan> = {
   claude: planClaude,
   codex: planCodex,
   antigravity: planAntigravity,
   grok: planGrok,
+  opencode: planOpencode,
+  copilot: planCopilot,
 };
 
 export function makeCtx(env: NodeJS.ProcessEnv, cwd: string, home: string, project = false): Ctx {
@@ -56,8 +63,10 @@ export function runSetup(ctx: Ctx, opts: SetupOptions): string[] {
   const ids = opts.harnesses && opts.harnesses.length > 0 ? opts.harnesses : detectAll(ctx);
   const lines: string[] = [];
   if (ids.length === 0)
-    return ["No supported harness detected (claude, codex, antigravity, grok). Use --harness to pick one."];
-  const needsShim = ids.some((id) => id === "codex" || id === "grok");
+    return [
+      "No supported harness detected (claude, codex, antigravity, grok, opencode, copilot). Use --harness to pick one.",
+    ];
+  const needsShim = ids.some((id) => SHIM_HARNESSES.has(id));
   const shimText = shimScript(opts.nodePath ?? process.execPath, opts.cliPath);
   if (needsShim && readIfExists(ctx.shim) !== shimText) {
     lines.push(`${opts.dryRun ? "would write" : "wrote"} ${ctx.shim}`);
@@ -70,8 +79,7 @@ export function runSetup(ctx: Ctx, opts: SetupOptions): string[] {
   for (const id of ids) {
     const plan = PLANNERS[id](ctx);
     lines.push(`${id}:`);
-    if (plan.changes.length === 0 && (id === "codex" || id === "grok"))
-      lines.push("  already set up, no changes");
+    if (plan.changes.length === 0 && SHIM_HARNESSES.has(id)) lines.push("  already set up, no changes");
     for (const c of plan.changes) {
       lines.push(`  ${opts.dryRun ? "would write" : "wrote"} ${c.file}`);
       if (!opts.dryRun) applyChange(c);
@@ -84,7 +92,12 @@ export function runSetup(ctx: Ctx, opts: SetupOptions): string[] {
 
 /** Removes what setup wrote (user level and the current project), restoring the backed-up files. */
 export function runSetupUninstall(ctx: Ctx): string[] {
-  const changes: Change[] = [...removeCodex(ctx), ...removeGrok(ctx)];
+  const changes: Change[] = [
+    ...removeCodex(ctx),
+    ...removeGrok(ctx),
+    ...removeOpencode(ctx),
+    ...removeCopilot(ctx),
+  ];
   const lines: string[] = [];
   for (const c of changes) {
     applyChange({ ...c, before: undefined });
