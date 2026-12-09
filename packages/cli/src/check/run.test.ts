@@ -246,3 +246,84 @@ describe("codeplumb check", () => {
     expect(formatSarif({ base: "x", files: [], findings: [] }, "1")).toContain('"results": []');
   });
 });
+
+describe("codeplumb check: only the crossings the diff adds", () => {
+  const withCall = (extra = "", cost = 1000): string =>
+    `import { orderTotal } from '../orders/total';\nexport function listNames(): string[] {\n  return ['a', 'b'];\n}\nexport function catalogCost(n: number): number {\n  return orderTotal(n) - ${cost};\n}\n${extra}`;
+  const crossings = (r: { findings: { check: string }[] }): number =>
+    r.findings.filter((f) => f.check === "boundary").length;
+  const leftovers = (): string[] =>
+    fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith("codeplumb-upload-head-"));
+
+  beforeEach(() => {
+    g("checkout", "--", ".");
+    g("clean", "-fd");
+    g("checkout", "main");
+    put("src/catalog/list.ts", withCall());
+    g("add", "-A");
+    g("commit", "-m", "base crosses");
+    g("checkout", "-b", "edit");
+  });
+
+  it("an edit of a function that already crossed at the base reports 0 crossings", async () => {
+    put("src/catalog/list.ts", withCall("", 2000));
+    expect(crossings(await runCheck(repo, { base: "main" }))).toBe(0);
+  });
+
+  it("a second crossing is reported on its own", async () => {
+    put(
+      "src/catalog/list.ts",
+      withCall("export function other(n: number): number {\n  return orderTotal(n) + 1;\n}\n", 2000),
+    );
+    const r = await runCheck(repo, { base: "main" });
+    expect(crossings(r)).toBe(1);
+    expect(r.findings.find((f) => f.check === "boundary")?.message).toContain("other");
+  });
+
+  it("falls back to every crossing, with one stderr line, when the base index fails", async () => {
+    put("src/catalog/list.ts", withCall("", 2000));
+    const err: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((s) => {
+      err.push(String(s));
+      return true;
+    });
+    const r = await runCheck(repo, {
+      base: "main",
+      baseKeys: async () => {
+        throw new Error("boom");
+      },
+    });
+    expect(crossings(r)).toBe(1);
+    expect(err.join("")).toBe("check: base index unavailable (boom); crossings may include existing ones\n");
+  });
+
+  it("an unresolvable base commit also falls back, and nothing is left behind", async () => {
+    put("src/catalog/list.ts", withCall("", 2000));
+    const before = leftovers();
+    const { baseCrossingKeys } = await import("./run.js");
+    const { resolvePaths } = await import("@codeplumb/core");
+    await expect(baseCrossingKeys(resolvePaths(repo), "no-such-ref", [], { team: [] })).rejects.toThrow();
+    expect(leftovers()).toEqual(before);
+  });
+
+  it("leaves no worktree or temp directory after a run", async () => {
+    put("src/catalog/list.ts", withCall("", 2000));
+    const before = leftovers();
+    await runCheck(repo, { base: "main" });
+    expect(g("worktree", "list", "--porcelain").match(/^worktree /gm)?.length).toBe(1);
+    expect(leftovers()).toEqual(before);
+  });
+
+  it("cleans up when the base index fails halfway", async () => {
+    const { withDetachedCheckout, resolvePaths } = await import("@codeplumb/core");
+    const before = leftovers();
+    await expect(
+      withDetachedCheckout(resolvePaths(repo), "main", async (t) => {
+        expect(fs.existsSync(path.join(t.root, "package.json"))).toBe(true);
+        throw new Error("index failed");
+      }),
+    ).rejects.toThrow("index failed");
+    expect(g("worktree", "list", "--porcelain").match(/^worktree /gm)?.length).toBe(1);
+    expect(leftovers()).toEqual(before);
+  });
+});

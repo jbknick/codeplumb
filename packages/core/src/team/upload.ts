@@ -109,12 +109,14 @@ export function buildMainSnapshot(
 
 const TEMP_PREFIX = "codeplumb-upload-head-";
 const STALE_MS = 60 * 60 * 1000;
+const GIT_TIMEOUT_MS = 120_000;
 
 function gitIn(cwd: string, args: string[], env?: NodeJS.ProcessEnv) {
   return spawnSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
     cwd,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    timeout: GIT_TIMEOUT_MS,
     ...(env === undefined ? {} : { env }),
   });
 }
@@ -788,4 +790,78 @@ export function summarisePayload(payload: DryRunPayload): PayloadSummary {
     parts,
     fields: Object.fromEntries(sorted),
   };
+}
+
+/**
+ * Runs `fn` over a detached checkout of the commit `ref` names (resolved to a SHA first). `fn` gets paths whose `root`
+ * is the temporary checkout and whose data directory is a temporary one (the user's config copied in), so it can
+ * index into a store that is not the user's. The same safeguards as `buildMainSnapshotOfHead`: git hooks off, no
+ * smudge or process filter run, leftovers of a killed earlier run swept, and the checkout and temporary directory
+ * removed whether `fn` succeeds, fails or the process gets SIGINT or SIGTERM. Writes nothing into the user's working
+ * tree or index. Throws when the ref does not resolve or cannot be checked out.
+ */
+export async function withDetachedCheckout<T>(
+  paths: CodePlumbPaths,
+  ref: string,
+  fn: (tmpPaths: CodePlumbPaths) => Promise<T>,
+): Promise<T> {
+  const resolved = gitIn(paths.root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  const sha = resolved.status === 0 ? resolved.stdout.trim() : "";
+  if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new Error(`cannot resolve ${ref} to a commit`);
+  sweepUploadLeftovers(paths.root);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), TEMP_PREFIX));
+  const dir = path.join(tmp, "repo");
+  let added = false;
+  let cleaned = false;
+  const cleanup = (): void => {
+    if (cleaned) return;
+    cleaned = true;
+    if (added) gitIn(paths.root, ["worktree", "remove", "--force", dir]);
+    fs.rmSync(tmp, { recursive: true, force: true });
+    gitIn(paths.root, ["worktree", "prune"]);
+  };
+  const onSignal = (signal: NodeJS.Signals): void => {
+    cleanup();
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+    process.kill(process.pid, signal);
+  };
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+  try {
+    const filters = filterNames(paths.root).flatMap((n) => [
+      "-c",
+      `filter.${n}.smudge=`,
+      "-c",
+      `filter.${n}.process=`,
+      "-c",
+      `filter.${n}.required=false`,
+    ]);
+    const add = gitIn(paths.root, [...filters, "worktree", "add", "--detach", "--quiet", dir, sha], {
+      ...process.env,
+      GIT_LFS_SKIP_SMUDGE: "1",
+    });
+    if (add.status !== 0) throw new Error(`cannot check out ${sha.slice(0, 12)}: ${add.stderr.trim()}`);
+    added = true;
+    const root = fs.realpathSync(dir);
+    const dataDir = path.join(tmp, "data");
+    const tmpPaths: CodePlumbPaths = {
+      ...paths,
+      root,
+      workspace: { file: paths.workspace.file, repos: [{ name: paths.repo, root }] },
+      dataDir,
+      dbPath: path.join(dataDir, "codeplumb.db"),
+      overlayPath: path.join(dataDir, "overlay.db"),
+      configPath: path.join(dataDir, "config.json"),
+      catalogDir: path.join(dataDir, "catalog"),
+      logsDir: path.join(dataDir, "logs"),
+    };
+    ensureDataDir(tmpPaths);
+    if (fs.existsSync(paths.configPath)) fs.copyFileSync(paths.configPath, tmpPaths.configPath);
+    return await fn(tmpPaths);
+  } finally {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+    cleanup();
+  }
 }
