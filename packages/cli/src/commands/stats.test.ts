@@ -70,7 +70,7 @@ describe("codeplumb stats", () => {
     expect(out).toContain("bound ary");
   });
 
-  it("--json has a stable schema and honours --since", async () => {
+  it("--json has a stable schema and honors --since", async () => {
     seed();
     const s = JSON.parse(await run(["--json"]));
     expect(Object.keys(s).sort()).toEqual(["checks", "firstCatch", "since", "topPaths", "total"]);

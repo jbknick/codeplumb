@@ -227,7 +227,8 @@ describe("TierBadge", () => {
     });
 
     it("opens the tooltip after a pause of the pointer, not at once", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
+      // Only the fake clock moves, so a loaded machine cannot run past the pause.
+      vi.useFakeTimers({ shouldAdvanceTime: false });
       try {
         const badge = own();
         fireEvent.mouseEnter(badge);
@@ -240,7 +241,7 @@ describe("TierBadge", () => {
         await act(async () => {
           await vi.advanceTimersByTimeAsync(400);
         });
-        expect(await screen.findByText("Both changes are yours")).toBeTruthy();
+        expect(screen.getByText("Both changes are yours")).toBeTruthy();
       } finally {
         vi.useRealTimers();
       }
