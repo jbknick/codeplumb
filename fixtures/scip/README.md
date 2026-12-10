@@ -38,17 +38,17 @@ scip-go is `go install github.com/scip-code/scip-go/cmd/scip-go@v0.2.10` and sci
 
 `java-basic.scip` and `ts-precise.scip` are made once, with scip-java 0.12.3 (JDK 21, Maven 3) and scip-typescript 0.6.2. They hold the new shapes files (`core/src/main/java/com/acme/core/PreciseShapes.java`; `src/shapes.ts`, `src/view.tsx` and `src/labels.ts` of the new fixture `fixtures/ts-precise`), and `scip.test.ts` snapshots their edges. No test or script regenerates them.
 
-Produced from a copy in a directory with a neutral path (`/tmp/codeplumb-scip`; the index records it as `project_root`). The Java copy has no `target/`, no `src/test` and no junit dependency in `core/pom.xml` (the parent pom has no version for it), and sets `maven.compiler.release` to 21 in the root pom, because `Person.java` is a record; the committed fixture keeps its poms:
+Produced from a copy in a directory with a neutral path (`/tmp/codeplumb-scip`; the index records it as `project_root`). The Java copy is the committed fixture as it is: `fixtures/java-basic` builds with JDK 21 and Maven 3 as committed (the root pom sets `maven.compiler.release` to 21 because `Person.java` is a record, and `core/pom.xml` pins junit-jupiter 5.10.2):
 
 ```sh
 cp -R fixtures/ts-precise /tmp/codeplumb-scip/ts-precise
 cd /tmp/codeplumb-scip/ts-precise && timeout 300 npx --yes @sourcegraph/scip-typescript@0.6.2 index --output /tmp/codeplumb-scip/ts-precise.scip && cp /tmp/codeplumb-scip/ts-precise.scip <repo>/fixtures/scip/
 
-cp -R fixtures/java-basic /tmp/codeplumb-scip/java-basic   # then the edits above
+cp -R fixtures/java-basic /tmp/codeplumb-scip/java-basic
 cd /tmp/codeplumb-scip/java-basic && JAVA_HOME=<jdk 21> timeout 300 coursier launch com.sourcegraph:scip-java_2.13:0.12.3 -- index --output /tmp/codeplumb-scip/java-basic.scip && cp /tmp/codeplumb-scip/java-basic.scip <repo>/fixtures/scip/
 ```
 
-The first Java run failed (`records are not supported in -source 8`); the second, with the release set, passed. `ts-precise` has no install step: it has no dependencies, and `view.tsx` declares its own `JSX` namespace.
+The Java index was regenerated this way from the unedited fixture (scip-java 0.12.3, JDK 21.0.13); the result is in `docs/verification/java-live.md`. `ts-precise` has no install step: it has no dependencies, and `view.tsx` declares its own `JSX` namespace.
 
 C# is unmeasured: scip-dotnet 0.2.16 is not installed on the machine, so there is no `csharp-basic.scip`. The shapes source is committed (`fixtures/csharp-basic/src/Core/PreciseShapes.cs`) and `scip.test.ts` has a `todo` for it. To finish it, from a copy of `fixtures/csharp-basic` (without `obj/`) run `scip-dotnet index --output /tmp/codeplumb-scip/csharp-basic.scip` on the solution or project, copy the index here, and replace the `todo` with a snapshot of `src/Core/PreciseShapes.cs`.
 

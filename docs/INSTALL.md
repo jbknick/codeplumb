@@ -72,12 +72,12 @@ When an indexer fails, CodePlumb prints one line on stderr ending in `(log: <pat
 
 ### Java
 
-| Item           | Detail                                                                                                                                                            |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Indexer        | `scip-java` 0.12.3; override `CODEPLUMB_SCIP_JAVA`                                                                                                                |
-| Install        | coursier bootstrap of `com.sourcegraph:scip-java_2.13` (see the [README](../README.md))                                                                           |
-| Run time needs | A JDK that the repo's build supports; scip-java runs your Maven or Gradle build. JDK 21 worked.                                                                   |
-| Known failure  | JDK 27 broke the OpenRewrite plugin in the mybatis-3 Maven build (`Unable to construct Java25Parser`). Point `JAVA_HOME` at a JDK the build supports (21 worked). |
+| Item           | Detail                                                                                                                                                                    |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Indexer        | `scip-java` 0.12.3; override `CODEPLUMB_SCIP_JAVA`                                                                                                                        |
+| Install        | coursier bootstrap of `com.sourcegraph:scip-java_2.13` (see the [README](../README.md))                                                                                   |
+| Run time needs | A JDK that the repo's build supports; scip-java runs your Maven or Gradle build. JDK 21 worked (live proof: [docs/verification/java-live.md](verification/java-live.md)). |
+| Known failure  | JDK 27 broke the OpenRewrite plugin in the mybatis-3 Maven build (`Unable to construct Java25Parser`). Point `JAVA_HOME` at a JDK the build supports (21 worked).         |
 
 ### Python
 
