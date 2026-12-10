@@ -4,6 +4,7 @@ import {
   baseReader,
   type CodePlumbConfig,
   detectSuppressions,
+  isTestFilePath,
   RULES_FILE,
   RulesSchema,
 } from "@codeplumb/core";
@@ -14,9 +15,15 @@ import type { SuppressionFinding } from "./findings.js";
  * the rule file or test it weakens, compared with the base branch (not HEAD), so a rule file edited in the same turn
  * cannot hide them. The base is resolved once, on the first file. Empty when `checks.suppressions` is `off` in the
  * BASE copy of rules.json (a missing or invalid base file counts as `warn`), so turning it off in the same turn
- * cannot hide anything; fails open (a git or read error finds nothing).
+ * cannot hide anything; fails open (a git or read error finds nothing). `moves` (old to new repo-relative path, from a
+ * Codex `apply_patch` rename) turns a gone test file into no finding when its new path is a test file that exists;
+ * a move to a non-test name, or a moved file deleted again, still reports.
  */
-export function suppressionFindings(root: string, config: CodePlumbConfig): SuppressionLookup {
+export function suppressionFindings(
+  root: string,
+  config: CodePlumbConfig,
+  moves?: ReadonlyMap<string, string>,
+): SuppressionLookup {
   let reader: ReturnType<typeof baseReader> | undefined;
   let off: boolean | undefined;
   const lookup: SuppressionLookup = (rel) => {
@@ -31,6 +38,7 @@ export function suppressionFindings(root: string, config: CodePlumbConfig): Supp
       } catch {
         head = undefined;
       }
+      if (head === undefined && movedToTest(root, rel, moves)) return [];
       return detectSuppressions(reader.read(rel), head, rel).map((h) => ({
         kind: "suppression",
         path: rel,
@@ -51,6 +59,18 @@ export function suppressionFindings(root: string, config: CodePlumbConfig): Supp
     }
   };
   return lookup;
+}
+
+/** True when `rel` was moved (through `moves`, up to 8 hops) to a test file that exists. */
+function movedToTest(root: string, rel: string, moves: ReadonlyMap<string, string> | undefined): boolean {
+  if (moves === undefined || !isTestFilePath(rel)) return false;
+  let cur = rel;
+  for (let i = 0; i < 8; i++) {
+    const next = moves.get(cur);
+    if (next === undefined) break;
+    cur = next;
+  }
+  return cur !== rel && isTestFilePath(cur) && fs.existsSync(path.join(root, cur));
 }
 
 /** The per-file suppression lookup; `prefetch` is optional, and only saves git calls. */

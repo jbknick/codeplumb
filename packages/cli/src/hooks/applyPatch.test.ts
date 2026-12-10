@@ -25,6 +25,7 @@ describe("Codex apply_patch input", () => {
       toolName: "apply_patch",
       filePath: "/repo/a/new.ts",
       filePaths: ["/repo/a/new.ts", "/repo/b.ts", "/repo/c/b2.ts", "/repo/d.test.ts"],
+      moves: [["/repo/b.ts", "/repo/c/b2.ts"]],
       host: "codex",
       cwd: "/repo",
       sessionId: "s",
@@ -33,7 +34,20 @@ describe("Codex apply_patch input", () => {
 
   it("accepts a shell-wrapped heredoc, CRLF and repeated paths", () => {
     const text = "apply_patch <<'EOF'\r\n*** Update File: a.ts\r\n*** Update File: a.ts\r\nEOF\r\n";
-    expect(patchPaths(text, "/r")).toEqual({ paths: ["/r/a.ts"], truncated: false });
+    expect(patchPaths(text, "/r")).toEqual({ paths: ["/r/a.ts"], moves: [], truncated: false });
+  });
+
+  it("pairs each Update File with the Move to line right after it, and no other", () => {
+    const text = [
+      "*** Update File: a.test.ts",
+      "*** Move to: b.test.ts",
+      "*** Add File: c.test.ts",
+      "*** Move to: d.test.ts",
+      "*** Update File: e.ts",
+      "*** Update File: f.ts",
+      "*** Move to: ../x.ts",
+    ].join("\n");
+    expect(patchPaths(text, "/r").moves).toEqual([["/r/a.test.ts", "/r/b.test.ts"]]);
   });
 
   it("rejects .., NUL and dash-leading segments", () => {

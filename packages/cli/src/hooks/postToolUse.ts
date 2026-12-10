@@ -60,6 +60,8 @@ const PATCH_MARKERS = ["*** Add File: ", "*** Update File: ", "*** Delete File: 
 const REINDEX_CHUNK = 8;
 /** New-cycle findings reported per turn (spec section 14). */
 const MAX_CYCLE_FINDINGS = 3;
+/** Key of a batch row's baseline JSON that holds the path a Codex patch moved the file to (no symbol id looks like it). */
+const MOVED_TO_KEY = "moved_to";
 /** Batch rows older than this belong to sessions that never reached Stop and are pruned. */
 const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -80,6 +82,8 @@ export interface PostToolInput {
   host?: HookHost;
   /** Codex `apply_patch`: every path the patch adds, updates, moves or deletes (`filePath` is the first). */
   filePaths?: string[];
+  /** Codex `apply_patch`: the (old, new) pairs of its `*** Move to:` lines; a moved test is not a deleted one. */
+  moves?: [string, string][];
   /** Codex `apply_patch`: the patch named more paths than `MAX_PATCH_PATHS`, or was longer than `MAX_STDIN`. */
   truncated?: boolean;
 }
@@ -241,12 +245,19 @@ function safePatchPath(p: string): boolean {
  * The paths of a Codex `apply_patch` text (spec section 14), in order and without repeats: the value of each
  * `*** Add File:`, `*** Update File:`, `*** Delete File:` and `*** Move to:` line, relative to `cwd`. Line by line with
  * `indexOf` and `startsWith`, no regex; each pass advances `pos`, so the loop ends. Stops at `MAX_PATCH_PATHS`
- * (`truncated`). Text that is not a patch gives no paths.
+ * (`truncated`). Text that is not a patch gives no paths. `moves` pairs each `*** Update File:` with the
+ * `*** Move to:` line that follows it (old, new), so a rename is not read as a deletion.
  */
-export function patchPaths(text: string, cwd?: string): { paths: string[]; truncated: boolean } {
+export function patchPaths(
+  text: string,
+  cwd?: string,
+): { paths: string[]; moves: [string, string][]; truncated: boolean } {
   const paths: string[] = [];
+  const moves: [string, string][] = [];
   const seen = new Set<string>();
-  if (text.length > MAX_STDIN) return { paths, truncated: true };
+  if (text.length > MAX_STDIN) return { paths, moves, truncated: true };
+  // The last `*** Update File:` path, still waiting for its `*** Move to:` line.
+  let updating: string | undefined;
   let pos = 0;
   while (pos < text.length) {
     const nl = text.indexOf("\n", pos);
@@ -258,14 +269,18 @@ export function patchPaths(text: string, cwd?: string): { paths: string[]; trunc
     const marker = PATCH_MARKERS.find((m) => line.startsWith(m));
     if (marker === undefined) continue;
     const p = line.slice(marker.length).trim();
+    const from = updating;
+    updating = undefined;
     if (!safePatchPath(p)) continue;
     const full = cwd && !path.isAbsolute(p) ? path.join(cwd, p) : p;
+    if (marker === "*** Update File: ") updating = full;
+    else if (marker === "*** Move to: " && from !== undefined && from !== full) moves.push([from, full]);
     if (seen.has(full)) continue;
-    if (paths.length >= MAX_PATCH_PATHS) return { paths, truncated: true };
+    if (paths.length >= MAX_PATCH_PATHS) return { paths, moves, truncated: true };
     seen.add(full);
     paths.push(full);
   }
-  return { paths, truncated: false };
+  return { paths, moves, truncated: false };
 }
 
 /** The `tool_input.command` of a Codex `apply_patch` (https://learn.chatgpt.com/docs/hooks): a string, or an array of strings. */
@@ -333,10 +348,11 @@ export function parsePostToolInput(text: string | undefined, hint?: HookHost): P
     } else if (hint === "codex" && j.tool_name === "apply_patch") {
       const text = patchText(j.tool_input);
       if (text === undefined) return undefined;
-      const { paths, truncated } = patchPaths(text, cwd);
+      const { paths, moves, truncated } = patchPaths(text, cwd);
       const first = paths[0];
       if (first === undefined) return undefined;
       out = { toolName: "apply_patch", filePath: first, filePaths: paths, host: "codex" };
+      if (moves.length > 0) out.moves = moves;
       if (truncated) out.truncated = true;
     } else return undefined;
     if (cwd) out.cwd = cwd;
@@ -463,6 +479,7 @@ export async function postToolUse(
   const stores = new Map<string, { paths: CodePlumbPaths; store: Store; config: CodePlumbConfig }>();
   const todo: { repo: string; rel: string; at: string }[] = [];
   try {
+    const moveTo = new Map(input.moves ?? []);
     for (const filePath of files) {
       const c = classifyEdit(workspacePaths, filePath);
       if (c === undefined) continue;
@@ -475,7 +492,10 @@ export async function postToolUse(
         };
         stores.set(c.paths.repo, h);
       }
-      const at = recordEdit(h.store, session, c.rel, c.source, !c.source && !c.query && !c.deleted);
+      // A moved file keeps its new path (same repo only), so Stop can tell a rename from a deletion.
+      const target = moveTo.get(filePath);
+      const moved = target === undefined ? undefined : classifyMove(workspacePaths, c.paths.repo, target);
+      const at = recordEdit(h.store, session, c.rel, c.source, !c.source && !c.query && !c.deleted, moved);
       if (c.source || c.query) todo.push({ repo: c.paths.repo, rel: c.rel, at });
     }
     for (const t of todo) {
@@ -502,6 +522,15 @@ export async function postToolUse(
   } finally {
     for (const h of stores.values()) h.store.close();
   }
+}
+
+/** The repo-relative path a patch moved a file to, when it lies in the repo `repo`; undefined otherwise. */
+function classifyMove(workspacePaths: CodePlumbPaths, repo: string, target: string): string | undefined {
+  const t = repoOfPath(
+    workspacePaths,
+    existingAncestor(path.isAbsolute(target) ? target : path.join(workspacePaths.root, target)),
+  );
+  return t?.repo === repo ? repoRelative(t.root, target) : undefined;
 }
 
 /** The repo, repo-relative path and kind of an edited file, or undefined when it is not one the hook records. */
@@ -695,6 +724,7 @@ export function recordEdit(
   rel: string,
   source: boolean,
   manifest: boolean = !source,
+  movedTo?: string,
 ): string {
   const baseline = source
     ? Object.fromEntries(
@@ -708,6 +738,14 @@ export function recordEdit(
        ON CONFLICT(session_id, repo, path) DO UPDATE SET created_at = excluded.created_at, reindexed = 0`,
     )
     .run(session, store.repo(), rel, JSON.stringify(baseline), at);
+  if (movedTo !== undefined) {
+    const row = store.db
+      .prepare("SELECT baseline FROM pending_files WHERE session_id = ? AND repo = ? AND path = ?")
+      .get(session, store.repo(), rel) as { baseline: string } | undefined;
+    store.db
+      .prepare("UPDATE pending_files SET baseline = ? WHERE session_id = ? AND repo = ? AND path = ?")
+      .run(withMovedTo(row?.baseline, movedTo), session, store.repo(), rel);
+  }
   // A manifest edit changes how every file of the batch resolves: all of them are re-indexed again at Stop.
   if (manifest) {
     store.db
@@ -715,6 +753,36 @@ export function recordEdit(
       .run(session, store.repo());
   }
   return at;
+}
+
+/** A batch row's baseline text with the path the file was moved to under `MOVED_TO_KEY` (other entries kept). */
+function withMovedTo(baseline: string | undefined, movedTo: string): string {
+  const base = parseBaseline(baseline ?? "{}");
+  return JSON.stringify({ ...base, [MOVED_TO_KEY]: movedTo });
+}
+
+/** The symbol hashes of a batch row's baseline text; `{}` when it is not valid. The move marker is not included. */
+function parseBaseline(text: string): Record<string, string> {
+  try {
+    const j = JSON.parse(text) as unknown;
+    if (j === null || typeof j !== "object" || Array.isArray(j)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(j)) if (k !== MOVED_TO_KEY && typeof v === "string") out[k] = v;
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** The path a batch row's baseline says the file was moved to, if any. */
+function parseBaselineMove(text: string): string | undefined {
+  try {
+    const j = JSON.parse(text) as Record<string, unknown> | null;
+    const to = j?.[MOVED_TO_KEY];
+    return typeof to === "string" && to !== "" ? to : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** ISO time with a per-process counter, so two edits in the same millisecond still get different stamps. */
@@ -806,7 +874,13 @@ export async function settle(
     "DELETE FROM pending_files WHERE session_id = ? AND repo = ? AND path = ? AND created_at = ?",
   );
   const checks = loadRules(paths.root).rules.checks;
-  const supp = suppressionFindings(paths.root, config);
+  // A file a patch moved is not a deleted one: the lookup is told where each moved file went.
+  const moves = new Map<string, string>();
+  for (const r of rows) {
+    const to = parseBaselineMove(r.baseline);
+    if (to !== undefined) moves.set(r.path, to);
+  }
+  const supp = suppressionFindings(paths.root, config, moves);
   const sources = rows.filter((r) => isIndexable(r.path, config));
   // The git reads of the whole batch in two calls (base copies for the suppression check, HEAD copies for the import
   // check) instead of one spawn per file; a file git did not answer is read one by one as before.
@@ -884,12 +958,7 @@ export async function settle(
     let found: Finding[] = [];
     let foundTeam: Finding[] = [];
     const ok = await step(async () => {
-      let baseline: Record<string, string>;
-      try {
-        baseline = JSON.parse(r.baseline) as Record<string, string>;
-      } catch {
-        baseline = {};
-      }
+      const baseline = parseBaseline(r.baseline);
       ({ found, foundTeam } = await timed("checkFile", () =>
         checkFile(
           ctx,
