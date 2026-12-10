@@ -17,7 +17,7 @@ import { type CodePlumbPaths, ensureDataDir, resolvePaths } from "../paths/index
 import { openStore } from "../store/index.js";
 import type { EdgeRecord, SymbolKind } from "../types.js";
 import { mapScip, mergeScipResults, SCIP_EDGE_KINDS, type ScipResult, type ScipSourceFile } from "./index.js";
-import { matchDefinition, scipDescriptor, useAt } from "./map.js";
+import { isJsxPath, matchDefinition, scipDescriptor, useAt } from "./map.js";
 import { fields, WIRE_LEN } from "./proto.js";
 
 interface MaterializedFixture {
@@ -1068,5 +1068,32 @@ describe("a macro definition and its call", () => {
   it("reads `name!` followed by an opener as a call", () => {
     expect(useAt(["twice!(total)"], 0, 0, 5, "rust").called).toBe(true);
     expect(useAt(["twice!{ total }"], 0, 0, 5, "rust").called).toBe(true);
+  });
+});
+
+describe("precise mode on JavaScript (js-basic)", () => {
+  it("javascript: JSX inside a .js file is a renders edge", async () => {
+    expect(await shapeEdges("js-basic", "src/components/panel.js")).toEqual([
+      "renders src/components/panel.js#Panel -> src/components/Badge.jsx#Badge",
+    ]);
+  });
+
+  it("javascript: writes calls and references between the files", async () => {
+    expect(await shapeEdges("js-basic", "src/index.js")).toEqual(
+      [
+        "calls src/index.js#main -> src/format.js#formatTotal",
+        "calls src/index.js#main -> src/math.js#add",
+        "references src/index.js#main -> src/components/Badge.jsx#Badge",
+        "references src/index.js#main -> src/components/panel.js#Panel",
+      ].sort(),
+    );
+    expect(await shapeEdges("js-basic", "src/config.mjs")).toEqual([
+      "calls src/config.mjs#limit -> src/math.js#add",
+    ]);
+  });
+
+  it("isJsxPath: every JavaScript extension and .tsx may hold JSX, .ts may not", () => {
+    for (const p of ["a.tsx", "a.jsx", "a.js", "a.mjs", "a.cjs"]) expect(isJsxPath(p)).toBe(true);
+    for (const p of ["a.ts", "a.mts", "a.d.ts", "a.go"]) expect(isJsxPath(p)).toBe(false);
   });
 });

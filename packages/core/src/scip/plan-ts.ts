@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isJsPath } from "../lang/typescript/dialect.js";
 import { readJsonc } from "../workspace/index.js";
 import type { PlanContext, Shard } from "./run.js";
 
@@ -22,16 +23,14 @@ function configAt(base: string): string | null {
   return null;
 }
 
-/** Whether every `extends` of the chain from `file` is a file on disk (a bare one only through `node_modules`). */
-export function extendsResolves(file: string, stack: string[] = []): boolean {
-  if (stack.includes(file)) return true;
-  const json = readJsonc(file) as { extends?: unknown } | null;
-  if (!json) return false;
+/** The tsconfig files a config extends, or null when one of them is not a file on disk (a bare name only through `node_modules`). */
+function parentsOf(file: string, json: { extends?: unknown }): string[] | null {
   const dir = path.dirname(file);
   const ext = json.extends;
   const specs = typeof ext === "string" ? [ext] : Array.isArray(ext) ? ext : [];
+  const parents: string[] = [];
   for (const spec of specs) {
-    if (typeof spec !== "string") return false;
+    if (typeof spec !== "string") return null;
     let parent: string | null = null;
     if (spec.startsWith(".") || path.isAbsolute(spec)) parent = configAt(path.resolve(dir, spec));
     else {
@@ -40,9 +39,81 @@ export function extendsResolves(file: string, stack: string[] = []): boolean {
         if (path.dirname(d) === d) break;
       }
     }
-    if (!(parent && extendsResolves(parent, [...stack, file]))) return false;
+    if (!parent) return null;
+    parents.push(parent);
   }
-  return true;
+  return parents;
+}
+
+/** Whether every `extends` of the chain from `file` is a file on disk (a bare one only through `node_modules`). */
+export function extendsResolves(file: string, stack: string[] = []): boolean {
+  if (stack.includes(file)) return true;
+  const json = readJsonc(file) as { extends?: unknown } | null;
+  if (!json) return false;
+  const parents = parentsOf(file, json);
+  if (!parents) return false;
+  return parents.every((p) => extendsResolves(p, [...stack, file]));
+}
+
+interface ChainInfo {
+  allowJs?: boolean;
+  /** The chain sets `include` or `files` (otherwise the project covers the folder of the config that extends it). */
+  hasInputs: boolean;
+}
+
+/** `allowJs` and the presence of `include`/`files` as TypeScript merges them: the config's own value wins, then the last parent that sets one. */
+function chainInfo(file: string, stack: string[] = [], budget = { n: 50 }): ChainInfo {
+  const json = readJsonc(file) as {
+    extends?: unknown;
+    include?: unknown;
+    files?: unknown;
+    compilerOptions?: { allowJs?: unknown };
+  } | null;
+  if (!json || stack.includes(file) || budget.n-- <= 0) return { hasInputs: false };
+  const own = json.compilerOptions?.allowJs;
+  let allowJs = typeof own === "boolean" ? own : undefined;
+  let hasInputs = Array.isArray(json.include) || Array.isArray(json.files);
+  const parents = parentsOf(file, json) ?? [];
+  for (const p of [...parents].reverse()) {
+    const info = chainInfo(p, [...stack, file], budget);
+    allowJs ??= info.allowJs;
+    hasInputs ||= info.hasInputs;
+  }
+  return { ...(allowJs === undefined ? {} : { allowJs }), hasInputs };
+}
+
+/** A repo-relative folder that is safe to hand to the indexer: no `..`, NUL or `-` segment, and no symlink out of the repo. */
+function safeConfig(root: string, cfg: string): boolean {
+  const rel = path.relative(root, cfg);
+  if (rel === "" || path.isAbsolute(rel) || rel.includes("\0")) return false;
+  if (rel.split(path.sep).some((seg) => seg === ".." || seg.startsWith("-"))) return false;
+  try {
+    const real = path.relative(fs.realpathSync(root), fs.realpathSync(cfg));
+    return !(real.startsWith("..") || path.isAbsolute(real));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The tsconfig to index a unit with: `cfg` itself, or, when the unit has JavaScript files and the config (through its
+ * `extends`) does not enable `allowJs` (unset or false), a generated one in `<tmpDir>/<slot>/tsconfig.json` that extends the real one by
+ * absolute path and adds `allowJs: true`, `checkJs: false`. Nothing is written into the tree.
+ */
+function withAllowJs(c: PlanContext, cfg: string, files: readonly string[], slot: string): string {
+  if (!(files.some(isJsPath) && safeConfig(c.root, cfg))) return cfg;
+  const info = chainInfo(cfg);
+  if (info.allowJs === true) return cfg;
+  const overlay: Record<string, unknown> = {
+    extends: posix(cfg),
+    compilerOptions: { allowJs: true, checkJs: false },
+  };
+  // `include` of a config is relative to the config that sets it; with none in the chain the default is the folder of the overlay.
+  if (!info.hasInputs) overlay.include = [`${posix(path.dirname(cfg))}/**/*`];
+  const file = path.join(c.tmpDir, slot, "tsconfig.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(overlay));
+  return file;
 }
 
 interface Unit {
@@ -105,7 +176,10 @@ export function planTypescript(c: PlanContext, shardFiles: number = DEFAULT_SHAR
   if (c.files.length <= limit) {
     const out = c.out("main");
     if (fs.existsSync(path.join(c.root, "tsconfig.json"))) {
-      return [{ id: "main", cwd: c.root, args: ["index", "--output", out], files: c.files.length }];
+      const cfg = path.join(c.root, "tsconfig.json");
+      const used = withAllowJs(c, cfg, c.files, "main");
+      const args = used === cfg ? ["index", "--output", out] : ["index", used, "--output", out];
+      return [{ id: "main", cwd: c.root, args, files: c.files.length }];
     }
     // No root tsconfig.json: write one into CodePlumb's own folder, never into the tree.
     const file = path.join(c.tmpDir, "tsconfig.json");
@@ -148,7 +222,9 @@ export function planTypescript(c: PlanContext, shardFiles: number = DEFAULT_SHAR
   const shards: Shard[] = [];
   pack(projects, limit).forEach((group, i) => {
     const id = `p${i + 1}`;
-    const tsconfigs = group.map((u) => path.join(c.root, u.dir, "tsconfig.json"));
+    const tsconfigs = group.map((u, k) =>
+      withAllowJs(c, path.join(c.root, u.dir, "tsconfig.json"), u.files, `${id}-${k}`),
+    );
     shards.push({
       id,
       cwd: c.root,
