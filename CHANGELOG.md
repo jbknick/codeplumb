@@ -2,6 +2,49 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.13.0 - 2026-12-10
+
+- Make the full pnpm check pass on main (#266)
+- Stop hook benchmark on a 500k-line repo; batch git reads (#265)
+- Check Codex apply_patch edits in the hooks (#264)
+- codeplumb check: report only crossings the diff adds (#263)
+- F-01: precise Clojure edges from clj-kondo analysis (#256)
+- F-10: import rules from import-linter, ArchUnit and Sonar (#255)
+- F-10: import rules from eslint-plugin-boundaries, dependency-cruiser and Nx (#253)
+- F-12: OpenCode and Copilot CLI setup and doctor checks (#254)
+- F-11: codeplumb check against the base branch with SARIF output (#252)
+- F-08: flag new suppressions and weakened rule files (#251)
+- F-09: local catch log and codeplumb stats (#250)
+- F-03: codeplumb doctor hook canary (#249)
+- F-07: turn-end check with new cycles and capped re-prompt (#248)
+- F-06: init infers boundary rules; codeplumb rules review command (#247)
+- F-02: codeplumb setup for Codex CLI and Grok Build (#246)
+- F-04: codeplumb_rules_for MCP tool (#245)
+- Rules model: .codeplumb/rules.json v1 (#244)
+- Add hook wrapper: per-host output, exit codes 0/2, Stop re-prompt cap (#241)
+- Narrow #229 to the JavaScript proof: drop the Clojure indexer
+- Add clojure-lsp as the Clojure SCIP indexer; prove JavaScript is covered by scip-typescript
+- Add pnpm eval:origin: rank of the true cause on 30 public fix pairs, and a ranking fixture (#225)
+- Phase 0 baseline: precise proof, root causes and recipe trace (#221)
+- Add the /codeplumb:origin skill, its Haiku explainer agent and origin tool follow-ups (#223)
+- Add MCP tools codeplumb_origin and codeplumb_origin_explain (#220)
+- Add codeplumb origin: likely and possible causes of a bug fix (#218)
+- Bug origin: function history, dependency closure and the assembled report (#216)
+- Bug origin: an explanation schema and checker that refuses links, foreign references and misordered causes (#209)
+- Bug origin: blame the lines a fix changed and map the commits to pull requests (#207)
+- eval:precise hygiene: fix n8n pnpm setup, document jackson-databind stale documents (#211)
+- Bug origin: rank candidate causes with a fixed order and cap the report size (#205)
+- eval:precise: bucket every false positive and false negative into five error classes (#203)
+- Recipe evals: two blind-labeled tuning repos, backend_bm and water-go (part of #188) (#202)
+- Add precise tuning repos and --role so audits never touch held-out repos (#190) (#201)
+- Score every shard of a language in eval:precise (#200)
+- Recipe generation eval: repo roles in data and a per-work-item lifecycle trace (#193) (#199)
+- Precise scorer reads quoted names inside brackets and parentheses (part of #188) (#198)
+- Protocol: bug-origin report and candidate schemas with a stable report hash (#197)
+- S28: Rerun the proof and update status (closes #37, #41, #42; answers #51) (#187)
+- Requests identify the client version, and health numbers are the same on every machine (#183)
+- Point the marketplace at v0.12.0 (#185)
+
 ## 0.12.0 - 2026-12-08
 
 - Update the precise-mode index test and spec figures for references edges (16 edges, 25 other references) (#184)
