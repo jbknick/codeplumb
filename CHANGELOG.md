@@ -2,6 +2,29 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.14.0 - 2026-12-10
+
+- Precise accuracy: every language meets the 97% edge bar; Clojure in eval:precise (#305)
+- D-1: Docs in step with code (#304)
+- JS-5: Explorer and docs for JavaScript (#303)
+- JS-4: Hooks, check, duplicates, suppressions and recipe rules cover JavaScript (#284) (#302)
+- Biome: zero warnings and infos on tracked files (#278) (#301)
+- IG-2: Agent-proposed ignores via MCP, init/sync skills, weakening check (#300)
+- JS-2: CommonJS require/module.exports edges, .mjs/.cjs and require-only package resolution (#299)
+- JS-3: Precise edges for JavaScript: allowJs overlay tsconfig, JSX in .js renders, js-basic.scip (#298)
+- Map scip-java's tab-expanded Java columns back to character offsets (#210) (#297)
+- Fix recipe untrusted-regex test fixture skipped as minified (#296)
+- S-5: Codex apply_patch rename of a test is not a deleted test (#295)
+- Prove the Java indexer live: buildable java-basic fixture, regenerated scip, verification doc (#294)
+- S-6: Resolve paths and parse input once per Stop hook (#293)
+- IG-1: Ignore engine for committed build/vendor/generated output (all languages) (#292)
+- JS-1: Index JavaScript files (extensions, dialect helper, CommonJS source type, js-basic fixture) (#291)
+- Make uninstall leave no backups, shim, setup state or workspace data; add --purge (#290)
+- S-2: Grok matcher parity; doctor reports both Grok files and checks config without the binary (#289)
+- Detect dependency-cruiser configs by name; skip unchanged rules.json writes (#288)
+- Answer rules_for outside-workspace paths as invalid_input (#287)
+- Point the marketplace at the v0.13.0 plugin zip (#268)
+
 ## 0.13.0 - 2026-12-10
 
 - Make the full pnpm check pass on main (#266)
