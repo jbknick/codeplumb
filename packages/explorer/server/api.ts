@@ -14,6 +14,7 @@ import {
   isSymId,
   kindOfId,
   langLabel,
+  langLabelOfPath,
   listUnresolved,
   MAX_FILE_BYTES,
   nameOfSymId,
@@ -221,7 +222,7 @@ function node(ctx: ApiContext, id: string) {
         kind: s.kind,
         name: s.name,
         lang: s.lang,
-        langLabel: langLabel(s.lang),
+        langLabel: f ? langLabelOfPath(f.path) : langLabel(s.lang),
         path: f?.path ?? null,
         workspaceId: f?.workspaceId ?? null,
         line: s.startLine,
@@ -239,7 +240,7 @@ function node(ctx: ApiContext, id: string) {
         kind: "file",
         name: f.path,
         lang: f.lang,
-        langLabel: langLabel(f.lang),
+        langLabel: langLabelOfPath(f.path),
         path: f.path,
         workspaceId: f.workspaceId,
       };
@@ -344,7 +345,7 @@ async function search(ctx: ApiContext, raw: string): Promise<{ hits: SearchHit[]
       name: h.name,
       kind: h.kind,
       lang: h.lang,
-      langLabel: langLabel(h.lang),
+      langLabel: langLabelOfPath(h.path),
       path: h.path,
       line: h.line,
       exported: sym?.exported ?? false,
@@ -365,13 +366,14 @@ async function search(ctx: ApiContext, raw: string): Promise<{ hits: SearchHit[]
       SEARCH_LIMIT - hits.length,
     );
     for (const s of extra) {
+      const symFile = files.get(s.fileId);
       hits.push({
         id: s.id,
         name: s.name,
         kind: s.kind,
         lang: s.lang,
-        langLabel: langLabel(s.lang),
-        path: files.get(s.fileId)?.path ?? "",
+        langLabel: symFile ? langLabelOfPath(symFile.path) : langLabel(s.lang),
+        path: symFile?.path ?? "",
         line: s.startLine,
         exported: s.exported,
         signature: s.signature.slice(0, SIGNATURE_MAX),

@@ -3,6 +3,7 @@ import {
   type CodePlumbConfig,
   type CodePlumbPaths,
   deleteGroup,
+  type FileRecord,
   readOverlay,
   type Store,
   saveGroup,
@@ -113,6 +114,44 @@ describe("slices view", () => {
     // Files outside every slice (apps/web's components, apps/api) are left out.
     expect(r.nodes.some((n) => n.id.includes("components/PostList"))).toBe(false);
     expect(r.nodes.some((n) => n.id.startsWith("file:pnpm-turbo:apps/api"))).toBe(false);
+  });
+
+  it("counts files of every indexed language in a slice, not only TypeScript", () => {
+    const { store: own, dir: ownDir } = fixtureStore("pnpm-turbo");
+    try {
+      const add = (path: string, lang: FileRecord["lang"]) =>
+        own.replaceFile(
+          "main",
+          {
+            id: `file:pnpm-turbo:${path}`,
+            path,
+            lang,
+            workspaceId: "ws:pnpm-turbo:@acme/utils",
+            contentHash: `h-${path}`,
+            mtimeMs: 1,
+            deleted: false,
+          },
+          [],
+          [],
+        );
+      add("packages/utils/src/main.go", "go");
+      add("packages/utils/src/Main.java", "java");
+      add("packages/utils/src/legacy.js", "typescript");
+      add("packages/utils/src/legacy.cjs", "typescript");
+      const c: ApiContext = {
+        store: own,
+        paths: { root: ownDir } as CodePlumbPaths,
+        config: {} as CodePlumbConfig,
+      };
+      const inUtils = run<SlicesResult>("slices", "", c)
+        .nodes.filter((n) => n.kind === "file" && n.parent === "slice:packages/utils")
+        .map((n) => n.id.slice("file:pnpm-turbo:".length));
+      for (const p of ["main.go", "Main.java", "legacy.js", "legacy.cjs"])
+        expect(inUtils).toContain(`packages/utils/src/${p}`);
+    } finally {
+      own.close();
+      rmSync(ownDir, { recursive: true, force: true });
+    }
   });
 
   it("shows cross-slice imports with the right counts, and hides imports inside a slice", () => {

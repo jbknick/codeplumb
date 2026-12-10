@@ -268,16 +268,50 @@ const fileById = new Map(FILES.map((f) => [fileId(f.path), f]));
 const symbolById = new Map<string, { file: MockFile; sym: MockSymbol }>();
 for (const f of FILES) for (const s of f.symbols) symbolById.set(symId(f.path, s.name), { file: f, sym: s });
 
-export const symbols: SearchHit[] = [...symbolById].map(([id, { file, sym: s }]) => ({
-  id,
-  name: s.name,
-  kind: s.kind,
-  path: file.path,
-  line: s.line,
-  exported: s.exported,
-}));
+/** Display label by extension, as core's `langLabelOfPath` gives it for the languages the mock holds. */
+const mockLangLabel = (path: string): string =>
+  /\.(?:jsx?|mjs|cjs)$/.test(path) ? "JavaScript" : "TypeScript";
 
-export const sources: Record<string, string> = Object.fromEntries(FILES.map((f) => [f.path, f.source]));
+/**
+ * A plain JavaScript function outside `FILES`, so the project map and its counts stay as they are: it is only
+ * reachable through search, the inspector and the source preview (synthetic).
+ */
+const JS_FILE = {
+  path: "packages/utils/src/legacy.js",
+  source: `export function legacyPad(text, width) {
+  return text.length >= width ? text : legacyPad(" " + text, width);
+}
+`,
+};
+export const jsSymbolId = symId(JS_FILE.path, "legacyPad");
+
+export const symbols: SearchHit[] = [
+  ...[...symbolById].map(([id, { file, sym: s }]) => ({
+    id,
+    name: s.name,
+    kind: s.kind,
+    path: file.path,
+    line: s.line,
+    exported: s.exported,
+    lang: "typescript",
+    langLabel: mockLangLabel(file.path),
+  })),
+  {
+    id: jsSymbolId,
+    name: "legacyPad",
+    kind: "function",
+    path: JS_FILE.path,
+    line: 1,
+    exported: true,
+    lang: "typescript",
+    langLabel: mockLangLabel(JS_FILE.path),
+  },
+];
+
+export const sources: Record<string, string> = {
+  ...Object.fromEntries(FILES.map((f) => [f.path, f.source])),
+  [JS_FILE.path]: JS_FILE.source,
+};
 
 // ---------- request options, parsed the way the real server does ----------
 
@@ -644,6 +678,8 @@ function nodeDetail(id: string): NodeDetail | null {
       id,
       kind: s.sym.kind,
       name: s.sym.name,
+      lang: "typescript",
+      langLabel: mockLangLabel(s.file.path),
       path: s.file.path,
       workspaceId: wsId(s.file.ws),
       line: s.sym.line,
@@ -680,6 +716,31 @@ function nodeDetail(id: string): NodeDetail | null {
     fan_out: fanOut.size,
     neighbors: nb,
     untrusted_description: DESCRIBED.has(id) ? "Renders a clickable button with the given label." : null,
+  };
+}
+
+function jsNodeDetail(id: string): NodeDetail | null {
+  if (id !== jsSymbolId) return null;
+  return {
+    node: {
+      id,
+      kind: "function",
+      name: "legacyPad",
+      lang: "typescript",
+      langLabel: mockLangLabel(JS_FILE.path),
+      path: JS_FILE.path,
+      workspaceId: wsId("@acme/utils"),
+      line: 1,
+      endLine: 3,
+      exported: true,
+      loc: 3,
+      complexity: 2,
+    },
+    signature: "function legacyPad(text, width)",
+    fan_in: 0,
+    fan_out: 0,
+    neighbors: {},
+    untrusted_description: null,
   };
 }
 
@@ -1382,7 +1443,7 @@ export function handleMockApi(url: URL): MockResponse | null {
 
   if (path.startsWith("/api/node/")) {
     const id = decodeURIComponent(path.slice("/api/node/".length));
-    const found = nodeDetail(id) ?? map3dDetail(id) ?? hubNode(id) ?? crossStackNode(id);
+    const found = nodeDetail(id) ?? jsNodeDetail(id) ?? map3dDetail(id) ?? hubNode(id) ?? crossStackNode(id);
     if (found) return { status: 200, body: found };
     const large = largeMapNode(id);
     if (large)
