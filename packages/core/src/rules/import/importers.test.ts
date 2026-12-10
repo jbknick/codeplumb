@@ -346,7 +346,7 @@ describe("exportedLiteral", () => {
       `module.exports = ${"{a:[{b:1}.x".repeat(60)}`,
     ];
     const good = "module.exports = { a: { b: [1, 2, { c: 'x' }] }, d: 4 };";
-    for (let i = 5; i < good.length; i++) inputs.push(good.slice(0, i), good.slice(0, i) + ")]");
+    for (let i = 5; i < good.length; i++) inputs.push(good.slice(0, i), `${good.slice(0, i)})]`);
     for (const text of inputs) {
       const t0 = performance.now();
       exportedLiteral(text);

@@ -470,7 +470,6 @@ describe("normalizeForEmbedding", () => {
   });
 
   test("template literals become the same placeholder as strings", () => {
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: source code under test, not a template
     const src = "function f(n) { return `item ${n}` + 'x'; }";
     expect(normalizeForEmbedding(src, whole(src), "x.ts")).toBe('function v1(v2) { return "s" + "s"; }');
   });
@@ -490,7 +489,6 @@ describe("normalizeForEmbedding", () => {
   });
 
   test("does not change the hashes", () => {
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: source code under test, not a template
     const src = "function f(n) { return `item ${n}`; }";
     const before = h(src);
     normalizeForEmbedding(src, whole(src), "x.ts");

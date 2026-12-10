@@ -407,7 +407,6 @@ describe("other shapes of fix", () => {
 describe("hostile text", () => {
   it("carries a commit subject with markup and control characters only in untrusted_title, cut to the schema limit", async () => {
     const hostile = `<script>alert(1)</script> \u001b[31m\u0007 [click](http://evil.example) ${"x".repeat(300)}`;
-    const slug2 = replaceLine(CHAIN_FILES[SLUG] as string, JOIN, JOIN_FILTERED);
     const steps = chainSteps();
     (steps[1] as CommitSpec).message = `${hostile} (#2)`;
     const h = await scenario(steps);

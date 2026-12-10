@@ -169,7 +169,6 @@ function ClusterList({
     );
   };
   return (
-    // biome-ignore lint/a11y/noNoninteractiveElementInteractions: arrow keys move between the row buttons
     <ul className="dup-list" aria-label="Duplicate groups, biggest first" ref={listRef} onKeyDown={move}>
       {clusters.map((c, i) => (
         <li key={c.id}>

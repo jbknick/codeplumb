@@ -13,7 +13,6 @@ describe("tokenize", () => {
   });
 
   it("is lossless", () => {
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: the sample source contains a template literal
     const src = "export function f(a: number) {\n  return `x${a}`; /* c */\n}\n";
     expect(
       tokenize(src)

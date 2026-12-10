@@ -207,7 +207,7 @@ describe("renderOriginText", () => {
   });
 
   it("prints a title on one line with no control characters, cut to 80 characters", () => {
-    const evil = "Fix\r\nthe \u001b[31mred\u001b[0m \u001b]0;owned\u0007thing ‮evil‬​ ok " + "x".repeat(200);
+    const evil = `Fix\r\nthe \u001b[31mred\u001b[0m \u001b]0;owned\u0007thing ‮evil‬​ ok ${"x".repeat(200)}`;
     const r = withLists([cand({ untrusted_title: evil.slice(0, 200), match: "changed", hop: 0 })], []);
     const text = renderOriginText(r, { all: false });
     const line = text.split("\n").find((l) => l.startsWith("  1. ")) ?? "";

@@ -352,7 +352,7 @@ function readInstances(ctx: AdapterFileContext): Pick<ClientFacts, "instances" |
         continue;
       const chain = memberChain(init.callee);
       const verb = chain?.keys[0];
-      if (!chain || chain.keys.length !== 1 || (verb !== "create" && verb !== "extend")) continue;
+      if (chain?.keys.length !== 1 || (verb !== "create" && verb !== "extend")) continue;
       const symbol = local(id.name as string);
       const rootLib = libs.get(chain.root);
       if (!symbol || (verb === "create" && rootLib === undefined)) continue;
@@ -856,7 +856,7 @@ export const clientsAdapter: Adapter<ClientFacts> = {
     function importBinding(file: AdapterFileContext, name: string): Binding | null {
       const sym = symbolForName(file.parsed, file.fileId, name, ctx.resolver);
       const id = sym ? parseId(sym) : undefined;
-      if (!id || id.kind !== "sym") return null;
+      if (id?.kind !== "sym") return null;
       const target = ctx.file(makeFileId(ctx.repo, id.path as string));
       if (!target || target.fileId === file.fileId) return null;
       return moduleScopeOf(target)?.own((id.name as string).replace(/~\d+$/, "")) ?? null;

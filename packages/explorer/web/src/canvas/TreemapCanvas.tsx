@@ -347,7 +347,6 @@ export function TreemapCanvas({
   const reviewFocusOn = useMemo(() => layerFocus(data?.review, focusChange), [data?.review, focusChange]);
   // The dashed outline's fade starts when a session is picked (its id), not when the paint is worked out again.
   const pickedSessionId = teamPicked?.kind === "session" ? teamPicked.id : null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new pick restarts the fade; the id is the key
   const dashed = useMemo(() => (pickedSessionId === null ? null : dashFade()), [pickedSessionId]);
   const reviewPaint = useMemo<ReviewPaintEnv | null>(() => {
     if (!layer) return null;

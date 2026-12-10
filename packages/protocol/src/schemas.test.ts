@@ -24,7 +24,6 @@ import {
   RadiusEntrySchema,
   SavedResponseSchema,
   SavedViewSchema,
-  SelectorSchema,
   SymbolSchema,
   UploadBegunSchema,
   UploadPartResponseSchema,

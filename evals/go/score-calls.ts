@@ -119,7 +119,7 @@ export function scoreCalls(dump: Dump, truth: Truth): CallScore {
   );
   const isInterfaceMethod = (id: string): boolean => {
     const s = symbols.get(id);
-    if (!s || s.kind !== "method") return false;
+    if (s?.kind !== "method") return false;
     return interfaceNames.has(`${s.fileId}#${s.name.slice(0, s.name.indexOf("."))}`);
   };
   const methodOf = (name: string): string => name.slice(name.lastIndexOf(".") + 1);
