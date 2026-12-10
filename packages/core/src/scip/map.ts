@@ -380,6 +380,73 @@ export function scipDescriptor(symbol: string): { name: string; suffix: ScipSuff
   return last;
 }
 
+/**
+ * The column scip-java 0.12.3 reports for the character offset `k` of a Java line that holds tabs (measured on
+ * `fixtures/java-basic`, #210): javac counts a tab as the distance to the next multiple of 8, and scip-java takes 7 off
+ * again for each tab of the unbroken run of tabs at the start of the line.
+ */
+function javaTabColumns(line: string, upTo: number): number {
+  let col = 0;
+  let leading = true;
+  let discount = 0;
+  for (let k = 0; k < upTo && k < line.length; k++) {
+    if (line[k] === "\t") {
+      col = col - (col % 8) + 8;
+      if (leading) discount += 7;
+    } else {
+      col++;
+      leading = false;
+    }
+  }
+  return col - discount;
+}
+
+/** The character offset on `line` that scip-java reports as `column`, or undefined when no offset has that column. */
+function javaTabOffset(line: string, column: number): number | undefined {
+  for (let k = 0; k <= line.length; k++) {
+    const c = javaTabColumns(line, k);
+    if (c === column) return k;
+    if (c > column) return undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Maps the columns of a Java document whose lines hold tabs back to character offsets (#210), in place. A document is
+ * mapped only when its tab-line ranges spell their symbols' names more often as mapped than as reported, so an indexer
+ * that reports plain character offsets (a newer scip-java) is left alone. Documents in UTF-8 or UTF-32 are not touched.
+ */
+function fixJavaTabColumns(doc: ScipDocument, lines: string[]): void {
+  if (doc.positionEncoding === 1 || doc.positionEncoding === 3) return;
+  const onTabLines = doc.occurrences.filter(
+    (o) => o.line < lines.length && o.endLine === o.line && (lines[o.line] as string).includes("\t"),
+  );
+  if (onTabLines.length === 0) return;
+  let mapped = 0;
+  let plain = 0;
+  for (const o of onTabLines) {
+    if (o.symbol.startsWith("local ")) continue;
+    const d = scipDescriptor(o.symbol);
+    if (!d || (d.suffix !== "type" && d.suffix !== "term" && d.suffix !== "method")) continue;
+    if (d.name.startsWith("<") || d.name.startsWith(".") || d.name === "default") continue;
+    const line = lines[o.line] as string;
+    if (line.slice(o.startCharacter, o.endCharacter) === d.name) plain++;
+    const a = javaTabOffset(line, o.startCharacter);
+    const b = javaTabOffset(line, o.endCharacter);
+    if (a !== undefined && b !== undefined && line.slice(a, b) === d.name) mapped++;
+  }
+  if (mapped <= plain) return;
+  for (const o of doc.occurrences) {
+    const fix = (n: number, at: number): number => {
+      const line = lines[at];
+      if (line === undefined || !line.includes("\t")) return n;
+      return javaTabOffset(line, n) ?? n;
+    };
+    o.startCharacter = fix(o.startCharacter, o.line);
+    o.endCharacter = fix(o.endCharacter, o.endLine);
+  }
+}
+
 /** The UTF-16 offset in `line` of a character offset counted in the document's position encoding. */
 function unitOffset(line: string, offset: number, encoding: PositionEncoding): number {
   if (encoding === 1) return Buffer.from(line, "utf8").subarray(0, offset).toString("utf8").length;
@@ -575,6 +642,7 @@ export async function mapScipFiles(
       seenPaths.add(path);
       stats.documents++;
       const lines = file.source.split(/\r?\n/);
+      if (langIdByExtension(path) === "java") fixJavaTabColumns(doc, lines);
       const check = isStale(doc, file, lines, indexMtimeMs, opts.ignoreMtime === true);
       if (check.stale) {
         stats.stale++;

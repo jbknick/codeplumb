@@ -133,6 +133,14 @@
       "contentHash": "34c72b0794282f99eab23e1a2168832ae260f65a4e014e5592193e3f3a086966"
     },
     {
+      "id": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java",
+      "repo": "java-basic",
+      "path": "core/src/main/java/com/acme/core/TabIndented.java",
+      "lang": "java",
+      "workspaceId": "ws:java-basic:core",
+      "contentHash": "67fd71f48c1a0225219684915d4b3641fba8e76c0f265995ea1619dfa78865e8"
+    },
+    {
       "id": "file:java-basic:core/src/test/java/com/acme/core/StringsTest.java",
       "repo": "java-basic",
       "path": "core/src/test/java/com/acme/core/StringsTest.java",
@@ -815,6 +823,86 @@
       "shapeHash": "71a1d214d8aa8f6c89525cb26162e0ed"
     },
     {
+      "id": "sym:java-basic:core/src/main/java/com/acme/core/TabIndented.java#TabIndented",
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java",
+      "name": "TabIndented",
+      "kind": "class",
+      "lang": "java",
+      "exported": true,
+      "signature": "",
+      "startLine": 4,
+      "endLine": 20,
+      "loc": 17,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "533c96571d14d8f075e3cfe683be6338",
+      "shapeHash": "6cc39ed23b697a89dd6e0f8615962849"
+    },
+    {
+      "id": "sym:java-basic:core/src/main/java/com/acme/core/TabIndented.java#TabIndented.TabIndented",
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java",
+      "name": "TabIndented.TabIndented",
+      "kind": "method",
+      "lang": "java",
+      "exported": false,
+      "signature": "()",
+      "startLine": 5,
+      "endLine": 5,
+      "loc": 1,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "0dda7211c504b95624a490fbf34dc51e",
+      "shapeHash": "680a146a9c734e6beab7fa8fefdbeca7"
+    },
+    {
+      "id": "sym:java-basic:core/src/main/java/com/acme/core/TabIndented.java#TabIndented.loud",
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java",
+      "name": "TabIndented.loud",
+      "kind": "method",
+      "lang": "java",
+      "exported": true,
+      "signature": "(String name) String",
+      "startLine": 9,
+      "endLine": 13,
+      "loc": 5,
+      "complexity": 1,
+      "stmtCount": 3,
+      "exactHash": "666ccddec9d603f047d2b15a38a7cb00",
+      "shapeHash": "180080ccc0105f46fbb499678af7958e"
+    },
+    {
+      "id": "sym:java-basic:core/src/main/java/com/acme/core/TabIndented.java#TabIndented.spaced",
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java",
+      "name": "TabIndented.spaced",
+      "kind": "method",
+      "lang": "java",
+      "exported": true,
+      "signature": "(String name) String",
+      "startLine": 19,
+      "endLine": 19,
+      "loc": 1,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "9a9330fdde6d9f5f57ba72257269e58d",
+      "shapeHash": "1beafadc4a9fd8a5e2c1a0e9b888d50e"
+    },
+    {
+      "id": "sym:java-basic:core/src/main/java/com/acme/core/TabIndented.java#TabIndented.twice",
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java",
+      "name": "TabIndented.twice",
+      "kind": "method",
+      "lang": "java",
+      "exported": true,
+      "signature": "(String name) String",
+      "startLine": 15,
+      "endLine": 17,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "8d35d78af08cb9e24bfc7a8a2d83033c",
+      "shapeHash": "965e9baaa1de0585a770eacdad5470c8"
+    },
+    {
       "id": "sym:java-basic:core/src/test/java/com/acme/core/StringsTest.java#StringsTest",
       "fileId": "file:java-basic:core/src/test/java/com/acme/core/StringsTest.java",
       "name": "StringsTest",
@@ -1227,6 +1315,51 @@
       "fileId": "file:java-basic:core/src/main/java/com/acme/core/Strings.java"
     },
     {
+      "src": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/TabIndented.java#TabIndented",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java"
+    },
+    {
+      "src": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/TabIndented.java#TabIndented.TabIndented",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java"
+    },
+    {
+      "src": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/TabIndented.java#TabIndented.loud",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java"
+    },
+    {
+      "src": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/TabIndented.java#TabIndented.spaced",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java"
+    },
+    {
+      "src": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/TabIndented.java#TabIndented.twice",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java"
+    },
+    {
       "src": "file:java-basic:core/src/test/java/com/acme/core/StringsTest.java",
       "dst": "sym:java-basic:core/src/test/java/com/acme/core/StringsTest.java#StringsTest",
       "kind": "contains",
@@ -1447,6 +1580,54 @@
       "level": 2
     },
     {
+      "src": "sym:java-basic:core/src/main/java/com/acme/core/TabIndented.java#TabIndented.loud",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/Greeter.java#Greeter.greet",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "core/src/main/java/com/acme/core/TabIndented.java:11"
+      ],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java",
+      "level": 2
+    },
+    {
+      "src": "sym:java-basic:core/src/main/java/com/acme/core/TabIndented.java#TabIndented.loud",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/Strings.java#Strings.shout",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "core/src/main/java/com/acme/core/TabIndented.java:12"
+      ],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java",
+      "level": 2
+    },
+    {
+      "src": "sym:java-basic:core/src/main/java/com/acme/core/TabIndented.java#TabIndented.spaced",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/Strings.java#Strings.shout",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "core/src/main/java/com/acme/core/TabIndented.java:19"
+      ],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java",
+      "level": 2
+    },
+    {
+      "src": "sym:java-basic:core/src/main/java/com/acme/core/TabIndented.java#TabIndented.twice",
+      "dst": "sym:java-basic:core/src/main/java/com/acme/core/Strings.java#Strings.shout",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 2,
+      "evidence": [
+        "core/src/main/java/com/acme/core/TabIndented.java:16"
+      ],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java",
+      "level": 2
+    },
+    {
       "src": "sym:java-basic:core/src/test/java/com/acme/core/StringsTest.java#StringsTest.shoutsInUpperCase",
       "dst": "sym:java-basic:core/src/main/java/com/acme/core/Strings.java#Strings.shout",
       "kind": "calls",
@@ -1556,6 +1737,15 @@
       "count": 1,
       "evidence": [],
       "fileId": "file:java-basic:core/src/main/java/com/acme/core/Strings.java"
+    },
+    {
+      "src": "ws:java-basic:core",
+      "dst": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:java-basic:core/src/main/java/com/acme/core/TabIndented.java"
     },
     {
       "src": "ws:java-basic:core",

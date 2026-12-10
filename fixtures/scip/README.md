@@ -48,7 +48,7 @@ cp -R fixtures/java-basic /tmp/codeplumb-scip/java-basic
 cd /tmp/codeplumb-scip/java-basic && JAVA_HOME=<jdk 21> timeout 300 coursier launch com.sourcegraph:scip-java_2.13:0.12.3 -- index --output /tmp/codeplumb-scip/java-basic.scip && cp /tmp/codeplumb-scip/java-basic.scip <repo>/fixtures/scip/
 ```
 
-The Java index was regenerated this way from the unedited fixture (scip-java 0.12.3, JDK 21.0.13); the result is in `docs/verification/java-live.md`. `ts-precise` has no install step: it has no dependencies, and `view.tsx` declares its own `JSX` namespace.
+The Java index was regenerated this way from the unedited fixture (scip-java 0.12.3, JDK 21.0.13); the result is in `docs/verification/java-live.md`. It was regenerated again for #210 after `core/src/main/java/com/acme/core/TabIndented.java` (tab-indented on purpose) was added; scip-java 0.12.3 reports tab columns expanded, which `map.ts` maps back (SPEC section 11). `ts-precise` has no install step: it has no dependencies, and `view.tsx` declares its own `JSX` namespace.
 
 C# is unmeasured: scip-dotnet 0.2.16 is not installed on the machine, so there is no `csharp-basic.scip`. The shapes source is committed (`fixtures/csharp-basic/src/Core/PreciseShapes.cs`) and `scip.test.ts` has a `todo` for it. To finish it, from a copy of `fixtures/csharp-basic` (without `obj/`) run `scip-dotnet index --output /tmp/codeplumb-scip/csharp-basic.scip` on the solution or project, copy the index here, and replace the `todo` with a snapshot of `src/Core/PreciseShapes.cs`.
 
