@@ -64,3 +64,16 @@ cd /tmp/codeplumb-scip/js-basic && timeout 300 npx --yes @sourcegraph/scip-types
 ```
 
 If the files of `fixtures/js-basic` change, the index is stale and must be produced again.
+
+## SCIP index of `rust-precise`
+
+`rust-precise.scip` is made once from `fixtures/rust-precise` (a binary crate, `src/main.rs`: tuple structs built by a call and taken apart by `let`, `if let`, parameter and match patterns, trait impls, calls through a type parameter, doc links and a `macro_rules!` that implements a trait; plus a path dependency `macros/`, a proc-macro crate written with `proc_macro` alone, whose attribute, derive and function-like macros `src/main.rs` uses), with rust-analyzer 0.0.0 (ab4c80c6aa 2026-12-05). `scip.test.ts` snapshots the edges of `src/main.rs`. No test or script regenerates it.
+
+```sh
+cp -R fixtures/rust-precise /tmp/codeplumb-scip/rust-precise
+cd /tmp/codeplumb-scip/rust-precise && rust-analyzer scip . --output /tmp/codeplumb-scip/rust-precise.scip && cp /tmp/codeplumb-scip/rust-precise.scip <repo>/fixtures/scip/
+```
+
+The crates need no download (no dependency outside the fixture), so `cargo metadata` works offline.
+
+If `fixtures/rust-precise` changes, its index is stale and must be produced again with the commands above.

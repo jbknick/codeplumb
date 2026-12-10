@@ -14,16 +14,12 @@
 // wrote>` dumps the graph that is scored. Every repo is run `--runs` times (default 3), each time on a fresh copy of the
 // clone, so no indexer (scip-java, scip-dotnet and rust-analyzer build) ever writes into the shared clone.
 //
-// Per run, from `<dataDir>/scip/<repo>/<lang>.scip` and the dump:
-//   in-repo references  reference occurrences (not definitions, not imports, not local symbols) whose symbol has a
-//                       definition occurrence in a document that is a file of the repo
-//   mapped              of those, the ones whose definition CodePlumb maps onto one of its symbols (`mapScip` then makes
-//                       them a `source: "scip"` edge, counts them in `otherRefs`, or skips a symbol's own reference)
-//   coverage            mapped / in-repo
-//   documents           documents of the index that are files of the repo, and how many of them are stale
-// plus the indexer's wall time (the `precise:` line of init), the wall time of init and its peak resident memory
-// (`/usr/bin/time`, which includes the indexer). The bar is per language: coverage of the worst run of every repo at
-// least 97%, and no stale document. A missed bar is a result, not an error.
+// Per run, from `<dataDir>/scip/<repo>/<lang>.scip` and the dump: edge recall, edge precision, symbol recall and file
+// coverage (`scoreEdges`, spec section 13), the documents of the index that are files of the repo and how many of them
+// are stale, plus the indexer's wall time (the `precise:` line of init), the wall time of init and its peak resident
+// memory (`/usr/bin/time`, which includes the indexer). The bar is per language, on the worst run of every repo: edge
+// recall and edge precision at least 97%, file coverage at least 95%, and no stale document. A missed bar is a result,
+// not an error.
 //
 // Where things are, all outside this repository:
 //   CODEPLUMB_OSS_DIR              the clones (as for eval:clone)
@@ -48,13 +44,14 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import os, { tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   INDEXER_LANGS,
   INDEXERS,
@@ -66,6 +63,7 @@ import {
 } from "../packages/core/src/scip/index.js";
 import { InputError, type Repo, readRepos, repoRoot, targetDir } from "./eval-lib.js";
 import { atLeast, type Dump, type Frac, frac, pct, show } from "./eval-packs-score.js";
+import { analyzedFiles, kondoTruth, scoreClojure } from "./eval-precise-clojure.js";
 import {
   type AuditSample,
   addBucketCounts,
@@ -84,83 +82,193 @@ import {
 export const preciseReposPath = join(repoRoot, "evals/precise/repos.json");
 
 /** The bar of a language (proposed on the issue; the maintainer confirms it). */
-export const BAR_COVERAGE_PERCENT = 97;
 export const BAR_STALE = 0;
 export const BAR_RECALL_PERCENT = 97;
 export const BAR_PRECISION_PERCENT = 97;
 export const BAR_FILE_COVERAGE_PERCENT = 95;
 
 const SYMBOL_ROLE_DEFINITION = 0x1;
-const SYMBOL_ROLE_IMPORT = 0x2;
 
 /** The language id of the index (`files.lang` of the dump) of an indexer language. */
 const dumpLangOf = (l: IndexerLang): string => (l === "ts" ? "typescript" : l);
 
-/** The scopes the in-repo references are broken down by. */
-export const SCOPES = ["symbols", "members", "moduleData", "intraSymbol", "namespace"] as const;
-export type Scope = (typeof SCOPES)[number];
+/** The languages eval:precise scores: the SCIP indexers' and Clojure (clj-kondo; `eval-precise-clojure.ts`). */
+export const EVAL_LANGS = [...INDEXER_LANGS, "clojure"] as const;
+export type EvalLang = IndexerLang | "clojure";
 
-/** `SymbolInformation.Kind` (numeric SCIP kinds) by scope. */
-export const SCOPE_KINDS: Record<Scope, readonly number[]> = {
-  symbols: [17, 26, 9, 80, 66, 67, 70, 18, 45, 7, 49, 21, 53, 11, 54, 55, 25],
-  members: [15, 41, 12, 3, 79],
-  moduleData: [8, 61, 82],
-  intraSymbol: [37, 58],
-  namespace: [30, 29, 35],
+const SOURCE_EXTENSIONS: Record<IndexerLang, readonly string[]> = {
+  ts: [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"],
+  go: [".go"],
+  java: [".java"],
+  python: [".py", ".pyi"],
+  csharp: [".cs"],
+  rust: [".rs"],
 };
 
-const scopeOfKind = new Map<number, Scope>(
-  SCOPES.flatMap((sc) => SCOPE_KINDS[sc].map((k) => [k, sc] as [number, Scope])),
-);
+/**
+ * Whether an indexer of the language can own the file, for the file-coverage denominator (spec section 13): a source
+ * file, not a build manifest the language pack also assigns to the language (`.csproj`, `pom.xml`, `Cargo.toml`,
+ * `pyproject.toml`), and for Go not in a folder the go tool never builds (a name starting with `_` or `.`, or
+ * `testdata`).
+ */
+export function indexableByIndexer(path: string, lang: IndexerLang): boolean {
+  if (!SOURCE_EXTENSIONS[lang].some((e) => path.endsWith(e))) return false;
+  if (lang === "go") {
+    const dirs = path.split("/").slice(0, -1);
+    if (dirs.some((d) => d.startsWith("_") || d.startsWith(".") || d === "testdata")) return false;
+  }
+  return true;
+}
 
-export interface ScopeCount {
-  inRepo: number;
-  mapped: number;
+/** The tables of a `Cargo.toml` that name a target, and the auto-discovered target files of a package (Cargo's layout). */
+const TARGET_TABLES = new Set(["lib", "bin", "example", "test", "bench"]);
+const AUTO_TARGETS = [
+  /^src\/(?:lib|main)\.rs$/,
+  /^src\/bin\/[^/]+\.rs$/,
+  /^(?:src\/bin|examples|tests|benches)\/[^/]+\/main\.rs$/,
+  /^(?:examples|tests|benches)\/[^/]+\.rs$/,
+  /^build\.rs$/,
+];
+
+/** The `path` of every target table and the `build` script of a `Cargo.toml` (`[package]` absent: null). */
+function cargoTargets(text: string): string[] | null {
+  let table = "";
+  let isPackage = false;
+  const out: string[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/#.*$/, "").trim();
+    const head = /^\[\[?\s*([A-Za-z0-9_.-]+)\s*\]\]?$/.exec(line);
+    if (head) {
+      table = head[1] as string;
+      if (table === "package") isPackage = true;
+      continue;
+    }
+    const value = /^(path|build)\s*=\s*"([^"]+)"/.exec(line);
+    if (!value) continue;
+    if ((value[1] === "path" && TARGET_TABLES.has(table)) || (value[1] === "build" && table === "package")) {
+      out.push(value[2] as string);
+    }
+  }
+  return isPackage ? out : null;
 }
 
 /**
- * The scope of a symbol: by its `SymbolInformation.kind`; when that is 0 (scip-python writes none) or unknown, by the
- * suffix of its last descriptor. A term (`.`) is a member when its definition lies inside a symbol, else module data.
+ * The module declarations of a Rust file: each `mod name;` with the inline modules around it and its `#[path]`, and
+ * each `include!("file")`. Comments, strings and character literals are skipped, so a brace in them does not count.
  */
-export function scopeOf(kind: number, symbol: string, insideSymbol: boolean): Scope {
-  const byKind = scopeOfKind.get(kind);
-  if (byKind) return byKind;
-  switch (scipDescriptor(symbol)?.suffix) {
-    case "method":
-    case "type":
-    case "macro":
-      return "symbols";
-    case "term":
-      return insideSymbol ? "members" : "moduleData";
-    case "parameter":
-    case "typeParameter":
-    case "meta":
-      return "intraSymbol";
-    case "namespace":
-      return "namespace";
-    default:
-      return "symbols";
+function moduleDeclarations(
+  text: string,
+): { name?: string; inline: string[]; path?: string; include?: string }[] {
+  const out: { name?: string; inline: string[]; path?: string; include?: string }[] = [];
+  const token =
+    /\/\/[^\n]*|\/\*[\s\S]*?\*\/|#\[\s*path\s*=\s*"([^"]+)"\s*\]|include!\s*\(\s*"([^"]+)"\s*\)|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)'|\bmod\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\s*([;{])|[{}]/g;
+  const inline: { name: string; depth: number }[] = [];
+  let depth = 0;
+  let path: string | undefined;
+  for (const m of text.matchAll(token)) {
+    const t = m[0];
+    if (m[1] !== undefined) path = m[1];
+    else if (m[2] !== undefined) out.push({ inline: inline.map((i) => i.name), include: m[2] });
+    else if (m[3] !== undefined) {
+      if (m[4] === ";")
+        out.push({ name: m[3], inline: inline.map((i) => i.name), ...(path ? { path } : {}) });
+      else inline.push({ name: m[3], depth: ++depth });
+      path = undefined;
+    } else if (t === "{") depth++;
+    else if (t === "}") {
+      depth--;
+      while (inline.length > 0 && (inline[inline.length - 1] as { depth: number }).depth > depth)
+        inline.pop();
+    }
   }
+  return out;
 }
 
-export interface Coverage {
+/**
+ * The Rust files some Cargo target compiles (a target root of a package, by its `Cargo.toml` tables or Cargo's
+ * auto-discovered layout, and every file its `mod` declarations, `#[path]` attributes and `include!` reach, whatever
+ * their `cfg`), among `paths` (repo-relative). A file of no package is not judged and is returned too. Module paths
+ * are resolved liberally (both `name.rs` and `name/mod.rs`, both folders for a `#[path]` file), so a file is left out
+ * only when no declaration can reach it, such as a trybuild case under `tests/ui/`.
+ */
+export function cargoCompiled(
+  paths: readonly string[],
+  read: (path: string) => string | undefined,
+): Set<string> {
+  const rs = paths.filter((p) => p.endsWith(".rs"));
+  const exists = new Set(rs);
+  const packages = new Map<string, string[]>(); // package folder ("" for the root) -> target roots
+  const packageOf = new Map<string, string | null>();
+  const owner = (file: string): string | null => {
+    for (let dir = posix.dirname(file); ; dir = posix.dirname(dir)) {
+      const key = dir === "." ? "" : dir;
+      let known = packageOf.get(key);
+      if (known === undefined) {
+        const text = read(key === "" ? "Cargo.toml" : `${key}/Cargo.toml`);
+        const targets = text === undefined ? null : cargoTargets(text);
+        known = targets === null ? null : key;
+        packageOf.set(key, known);
+        if (targets !== null)
+          packages.set(
+            key,
+            targets.map((t) => posix.normalize(key === "" ? t : `${key}/${t}`)),
+          );
+      }
+      if (known !== null) return known;
+      if (key === "") return null;
+    }
+  };
+  const out = new Set<string>();
+  const roots: string[] = [];
+  for (const f of rs) {
+    const pkg = owner(f);
+    if (pkg === null) {
+      out.add(f);
+      continue;
+    }
+    const rel = pkg === "" ? f : f.slice(pkg.length + 1);
+    if (AUTO_TARGETS.some((re) => re.test(rel))) roots.push(f);
+  }
+  for (const targets of packages.values()) roots.push(...targets.filter((t) => exists.has(t)));
+  const queue = roots.map((f) => ({ file: f, dirs: [posix.dirname(f)] }));
+  while (queue.length > 0) {
+    const { file, dirs } = queue.pop() as { file: string; dirs: string[] };
+    if (out.has(file)) continue;
+    out.add(file);
+    const text = read(file);
+    if (text === undefined) continue;
+    const here = posix.dirname(file);
+    for (const d of moduleDeclarations(text)) {
+      const visit = (target: string, childDirs: string[]): void => {
+        const t = posix.normalize(target);
+        if (exists.has(t) && !out.has(t)) queue.push({ file: t, dirs: childDirs });
+      };
+      const bases = dirs.map((b) => [b, ...d.inline].join("/"));
+      if (d.include !== undefined) {
+        visit(`${here}/${d.include}`, dirs);
+      } else if (d.path !== undefined) {
+        for (const b of d.inline.length > 0 ? bases : [here]) {
+          const t = `${b}/${d.path}`;
+          visit(t, [posix.dirname(t), t.replace(/\.rs$/, "")]);
+        }
+      } else if (d.name !== undefined) {
+        for (const b of bases) {
+          visit(`${b}/${d.name}.rs`, [`${b}/${d.name}`]);
+          visit(`${b}/${d.name}/mod.rs`, [`${b}/${d.name}`]);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** The documents of a run and the files they cover. */
+export interface FileCounts {
   /** Documents of the index that are files of the repo. */
   documents: number;
-  inRepo: number;
-  mapped: number;
-  /** Occurrences behind the `source: "scip"` edges of the dump (what `mapped` turned into edges). */
-  edgeOccurrences: number;
   /** Files of the language the graph holds that the index has no document for. */
   filesWithoutDocument: number;
   filesOfLang: number;
-  /** In-repo references that were not mapped, by the shape of the symbol's last descriptor and why its definition did not map. */
-  shapes: [string, number][];
-  /** One example descriptor (the symbol without its package prefix) per shape. */
-  examples: Record<string, string>;
-  /** In-repo references and mapped ones, by scope of the referenced symbol. */
-  scopes: Record<Scope, ScopeCount>;
-  /** In-repo references in, or into, documents that the product's `isStale` test rejects (it skips such documents). */
-  staleLostRefs: number;
 }
 
 /** How to read the files of the repo, to tell stale documents; without it no document counts as stale. */
@@ -213,64 +321,17 @@ function isStaleDocument(
   return false;
 }
 
-const lastSegment = (name: string): string => name.slice(name.lastIndexOf(".") + 1);
-
-type DumpSymbol = Dump["symbols"][number];
-const CLASS_LIKE = new Set(["class", "type", "interface", "enum"]);
-
-/** The rule of `mapScip` for a definition (its own copy, so the scorer shares no code with the mapper). */
-function matchDefinition(symbols: readonly DumpSymbol[], line: number, name: string): DumpSymbol | undefined {
-  const pick = (accept: (s: DumpSymbol) => boolean): DumpSymbol | undefined => {
-    let best: DumpSymbol | undefined;
-    for (const s of symbols) {
-      if (s.startLine > line || s.endLine < line || !accept(s)) continue;
-      if (!best || s.endLine - s.startLine < best.endLine - best.startLine) best = s;
-    }
-    return best;
-  };
-  const exact = pick((s) => lastSegment(s.name) === name);
-  if (exact) return exact;
-  if (name === "<constructor>" || name === "<init>" || name === ".ctor") {
-    return (
-      pick((s) => {
-        const parts = s.name.split(".");
-        const last = parts[parts.length - 1];
-        return last === "constructor" || (parts.length > 1 && last === parts[parts.length - 2]);
-      }) ?? pick((s) => CLASS_LIKE.has(s.kind))
-    );
-  }
-  if (name === "<clinit>" || name === ".cctor") return pick((s) => CLASS_LIKE.has(s.kind));
-  const accessor = /^<(?:get|set)>(.+)$/.exec(name);
-  return accessor ? pick((s) => lastSegment(s.name) === accessor[1]) : undefined;
-}
-
 /**
- * Scores one index against the graph of a dump, by reading the documents once. A definition maps the way `mapScip`
- * maps it: onto the innermost symbol of its file whose lines contain it, when the name of the descriptor is the end of
- * the symbol's name. Stale documents are not told apart here (the index's own `stale` count is reported beside the
- * result); their references count as in-repo, so a stale file lowers coverage. A symbol's scope (`scopeOf`) is read
- * from whether any symbol of the graph holds the definition's line, mapped or not, so an unmapped term inside a
- * symbol is a member, not module data.
+ * The documents of one index and the files of the language they cover. A file of the language counts when an indexer
+ * can own it (`indexableByIndexer`; for Rust, `cargoCompiled` or a file with a document).
  */
-export async function scoreCoverage(
+export async function scoreFiles(
   dump: Dump,
   documents: AsyncIterable<ScipDocument>,
   lang: IndexerLang,
   sources?: StaleSources,
-): Promise<Coverage> {
+): Promise<FileCounts> {
   const fileByPath = new Map(dump.files.map((f) => [f.path, f]));
-  const symbolsByFile = new Map<string, Dump["symbols"]>();
-  for (const s of dump.symbols) {
-    const list = symbolsByFile.get(s.fileId);
-    if (list) list.push(s);
-    else symbolsByFile.set(s.fileId, [s]);
-  }
-  const defined = new Map<string, string>(); // symbol -> "" when mapped, else why not
-  const refs = new Map<string, number>();
-  const staleRefs = new Map<string, number>(); // references located in a stale document
-  const staleDefs = new Set<string>(); // symbols defined in a stale document
-  const kinds = new Map<string, number>();
-  const insideSymbol = new Map<string, boolean>(); // a symbol of the graph holds the definition's line
   const withDocument = new Set<string>();
   let docs = 0;
   for await (const doc of documents) {
@@ -278,76 +339,27 @@ export async function scoreCoverage(
     if (!file) continue;
     docs++;
     withDocument.add(file.id);
-    for (const info of doc.symbols) if (info.kind !== 0) kinds.set(info.symbol, info.kind);
-    const src = sources?.read(doc.path);
-    const stale =
-      src !== undefined && sources !== undefined && isStaleDocument(doc, src, sources.indexMtimeMs);
-    const symbols = symbolsByFile.get(file.id) ?? [];
-    for (const o of doc.occurrences) {
-      if (o.symbol === "" || o.symbol.startsWith("local ") || (o.roles & SYMBOL_ROLE_IMPORT) !== 0) continue;
-      if ((o.roles & SYMBOL_ROLE_DEFINITION) === 0) {
-        refs.set(o.symbol, (refs.get(o.symbol) ?? 0) + 1);
-        if (stale) staleRefs.set(o.symbol, (staleRefs.get(o.symbol) ?? 0) + 1);
-        continue;
-      }
-      if (o.line === o.endLine && o.startCharacter === o.endCharacter) continue; // the file's own module symbol
-      if (defined.get(o.symbol) === "") continue;
-      if (stale) staleDefs.add(o.symbol);
-      const name = scipDescriptor(o.symbol)?.name;
-      const line = o.line + 1;
-      const best = name === undefined ? undefined : matchDefinition(symbols, line, name);
-      const contained = symbols.some((s) => s.startLine <= line && s.endLine >= line);
-      let why = "";
-      if (name === undefined) why = "descriptor not readable";
-      else if (!best)
-        why = contained
-          ? "the symbol of the graph has another name"
-          : "no symbol of the graph holds the line";
-      defined.set(o.symbol, why);
-      insideSymbol.set(o.symbol, contained);
-    }
   }
-  const scopes = Object.fromEntries(SCOPES.map((sc) => [sc, { inRepo: 0, mapped: 0 }])) as Record<
-    Scope,
-    ScopeCount
-  >;
-  let staleLostRefs = 0;
-  let inRepo = 0;
-  let mapped = 0;
-  const shapeCounts = new Map<string, number>();
-  const examples: Record<string, string> = {};
-  for (const [symbol, n] of refs) {
-    const why = defined.get(symbol);
-    if (why === undefined) continue;
-    inRepo += n;
-    // The kind may be told by a document after the one that defines the symbol.
-    const sc = scopeOf(kinds.get(symbol) ?? 0, symbol, insideSymbol.get(symbol) === true);
-    scopes[sc].inRepo += n;
-    if (why === "") scopes[sc].mapped += n;
-    staleLostRefs += staleDefs.has(symbol) ? n : (staleRefs.get(symbol) ?? 0);
-    if (why === "") mapped += n;
-    else {
-      const key = `${scipDescriptor(symbol)?.suffix ?? "unreadable"}: ${why}`;
-      shapeCounts.set(key, (shapeCounts.get(key) ?? 0) + n);
-      examples[key] ??= symbol.split(" ").slice(4).join(" ").slice(0, 120);
-    }
-  }
-  const ofLang = dump.files.filter((f) => f.lang === dumpLangOf(lang));
+  // Rust: a file no Cargo target compiles (a trybuild case) has no document from any indexer, like a Go `testdata` file.
+  const compiled =
+    lang === "rust" && sources
+      ? cargoCompiled(
+          dump.files.map((f) => f.path),
+          (p) => sources.read(p)?.text,
+        )
+      : undefined;
+  const ofLang = dump.files.filter(
+    (f) =>
+      f.lang === dumpLangOf(lang) &&
+      indexableByIndexer(f.path, lang) &&
+      (compiled === undefined || compiled.has(f.path) || withDocument.has(f.id)),
+  );
   return {
     documents: docs,
-    inRepo,
-    mapped,
-    edgeOccurrences: dump.edges.filter((e) => e.source === "scip").reduce((n, e) => n + e.count, 0),
     filesWithoutDocument: ofLang.filter((f) => !withDocument.has(f.id)).length,
     filesOfLang: ofLang.length,
-    shapes: [...shapeCounts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)),
-    examples,
-    scopes,
-    staleLostRefs,
   };
 }
-
-export const coverageOf = (c: Pick<Coverage, "inRepo" | "mapped">): Frac => frac(c.mapped, c.inRepo);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Running.
@@ -384,9 +396,12 @@ export interface RunResult {
   droppedSymlinks?: number;
   /** How many index files were read (the shards of the language). */
   indexFiles?: number;
-  coverage: Coverage | null;
+  /** The documents and files of the run; null when there was no index to score. */
+  coverage: FileCounts | null;
   /** The edge scores of the run; absent in result files made before the edge scorer was wired in. */
   edges?: EdgeScores | null;
+  /** A TypeScript repo with JavaScript files: the scores of its JavaScript files alone (`jsView`). */
+  edgesJs?: EdgeScores;
   /** The audit sample of the repo, drawn on the first run when `--audit` is given. */
   audit?: AuditSample;
   /** Why the edges of the first run are wrong: false positives and false negatives per bucket. */
@@ -402,7 +417,7 @@ export interface EdgeScores {
 }
 export interface RepoResult {
   name: string;
-  lang: IndexerLang;
+  lang: EvalLang;
   sha: string;
   runs: RunResult[];
   /** The setup commands that ran in the copy before `init`; absent when none did. */
@@ -528,11 +543,11 @@ const cliPath = () => resolve(process.env.CODEPLUMB_CLI || join(repoRoot, "plugi
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
-function langOf(r: Repo): IndexerLang {
+function langOf(r: Repo): EvalLang {
   const l = r.lang[0] as string;
-  if (r.lang.length !== 1 || !(INDEXER_LANGS as readonly string[]).includes(l))
-    throw new InputError(`${r.name}: lang must be one of ${INDEXER_LANGS.join(", ")}`);
-  return l as IndexerLang;
+  if (r.lang.length !== 1 || !(EVAL_LANGS as readonly string[]).includes(l))
+    throw new InputError(`${r.name}: lang must be one of ${EVAL_LANGS.join(", ")}`);
+  return l as EvalLang;
 }
 
 function checkClone(r: Repo): string {
@@ -628,13 +643,46 @@ export function scipFilesOf(files: string[], lang: string): string[] {
   return files.filter((f) => own.test(f.slice(f.lastIndexOf("/") + 1))).sort();
 }
 
-async function* documentsOfFile(file: string): AsyncGenerator<ScipDocument> {
-  for await (const it of readScip(file)) if (it.kind === "document") yield it.document;
+/**
+ * The folder of an index's `project_root` relative to the repo copy `root`, with `/` ("" for the root itself), or
+ * undefined when it is no folder of the copy. A shard of a nested Go module or Rust workspace writes paths relative to
+ * its own folder.
+ */
+export function rootPrefix(projectRoot: string, root: string): string | undefined {
+  if (!projectRoot.startsWith("file:")) return undefined;
+  const real = (d: string): string => {
+    try {
+      return realpathSync(d);
+    } catch {
+      return d;
+    }
+  };
+  let dir: string;
+  try {
+    dir = fileURLToPath(projectRoot);
+  } catch {
+    return undefined;
+  }
+  const rel = relative(real(root), real(dir));
+  return rel.startsWith("..") || isAbsolute(rel) ? undefined : rel.split(sep).join("/");
 }
 
-/** The documents of several index files as one index (the first document of a path wins). */
-const documentsOf = (files: string[]): AsyncGenerator<ScipDocument> =>
-  mergedDocuments(files.map(documentsOfFile));
+async function* documentsOfFile(file: string, root?: string): AsyncGenerator<ScipDocument> {
+  let prefix: string | undefined;
+  for await (const it of readScip(file)) {
+    if (it.kind === "metadata")
+      prefix = root === undefined ? undefined : rootPrefix(it.metadata.projectRoot, root);
+    else if (it.kind === "document")
+      yield prefix ? { ...it.document, path: posix.join(prefix, it.document.path) } : it.document;
+  }
+}
+
+/**
+ * The documents of several index files as one index (the first document of a path wins), with paths made relative to
+ * the repo copy `root` when given.
+ */
+const documentsOf = (files: string[], root?: string): AsyncGenerator<ScipDocument> =>
+  mergedDocuments(files.map((f) => documentsOfFile(f, root)));
 
 /** Deletes the symlinks of `dir` whose target does not exist (not inside `.git`), and returns how many. */
 function dropDanglingSymlinks(dir: string): number {
@@ -656,7 +704,34 @@ function dropDanglingSymlinks(dir: string): number {
 }
 
 /** The four scores of a run: the scorer's, and the files of the language that have a document that is not stale. */
-export function edgeScoresOf(score: EdgeScore, coverage: Coverage, stale: number): EdgeScores {
+/** A JavaScript file of a TypeScript repo (scip-typescript indexes both). */
+export const JS_PATH = /\.(?:js|jsx|mjs|cjs)$/;
+
+/**
+ * The inputs that score the JavaScript files of a TypeScript repo alone: for the edges, the graph edges of JavaScript
+ * files and, of the documents, the references of JavaScript documents (the definitions of every document stay, so a
+ * reference to a TypeScript symbol still has its target); for the file coverage, the JavaScript files of the graph.
+ */
+export function jsView(dump: Dump): { edges: Dump; files: Dump } {
+  const js = new Set(dump.files.filter((f) => JS_PATH.test(f.path)).map((f) => f.id));
+  // An edge belongs to the file of its source: a file node, or a symbol of the file.
+  const fileOf = new Map(dump.symbols.map((s) => [s.id, s.fileId]));
+  return {
+    edges: { ...dump, edges: dump.edges.filter((e) => js.has(fileOf.get(e.src) ?? e.src)) },
+    files: { ...dump, files: dump.files.filter((f) => js.has(f.id)) },
+  };
+}
+
+/** The documents with the references of non-JavaScript documents dropped (definitions kept), for `jsView`. */
+export async function* jsDocuments(docs: AsyncIterable<ScipDocument>): AsyncGenerator<ScipDocument> {
+  for await (const d of docs) {
+    yield JS_PATH.test(d.path)
+      ? d
+      : { ...d, occurrences: d.occurrences.filter((o) => (o.roles & SYMBOL_ROLE_DEFINITION) !== 0) };
+  }
+}
+
+export function edgeScoresOf(score: EdgeScore, coverage: FileCounts, stale: number): EdgeScores {
   const withDocument = Math.max(0, coverage.filesOfLang - coverage.filesWithoutDocument - stale);
   return {
     edgeRecall: score.recall,
@@ -666,9 +741,107 @@ export function edgeScoresOf(score: EdgeScore, coverage: Coverage, stale: number
   };
 }
 
+/**
+ * The scores of a Clojure run (spec section 13): the graph of `codeplumb index --dump` (a full run, so clj-kondo runs
+ * again and rewrites its cache), against `kondoTruth` of the copy. A file's document is its analysis in the product's
+ * cache (`clojure.kondo.json`): a Clojure file of the graph that the cache's analysis names has one, stale when the
+ * cache's hash of it is not the file's sha256. File coverage counts the Clojure files of the graph that the truth names
+ * (a file with no form has nothing to analyze). With no cache (clj-kondo missing or failed) there is nothing to score.
+ */
+function scoreClojureRun(
+  copy: string,
+  data: string,
+  env: NodeJS.ProcessEnv,
+  status: string,
+): Pick<RunResult, "coverage" | "edges" | "scip"> {
+  if (status !== "ok") return { coverage: null, edges: null, scip: null };
+  const out = join(data, "dump.json");
+  const fd = openSync(out, "w");
+  try {
+    const dump = spawnSync(process.execPath, [cliPath(), "index", "--dump"], {
+      cwd: copy,
+      env,
+      stdio: ["ignore", fd, "pipe"],
+      encoding: "utf8",
+      maxBuffer: 1 << 28,
+    });
+    if (dump.status !== 0)
+      throw new Error(`index --dump failed: ${dump.error?.message ?? dump.stderr.slice(-400)}`);
+  } finally {
+    closeSync(fd);
+  }
+  const graph = JSON.parse(readFileSync(out, "utf8")) as Dump;
+  const cacheFile = findFiles(data, "clojure.kondo.json")[0];
+  if (!cacheFile) return { coverage: null, edges: null, scip: null };
+  const cache = JSON.parse(readFileSync(cacheFile, "utf8")) as {
+    hashes?: Record<string, string>;
+    analysis?: Record<string, unknown>;
+  };
+  const hashes = cache.hashes ?? {};
+  const documented = analyzedFiles(cache.analysis);
+  const read = (p: string): string | undefined => {
+    try {
+      return readFileSync(join(copy, p), "utf8");
+    } catch {
+      return undefined;
+    }
+  };
+  const truth = kondoTruth(copy);
+  const s = scoreClojure(graph, truth, read);
+  const toAnalyze = new Set(truth.files);
+  const files = graph.files.filter((f) => f.lang === "clojure");
+  let documents = 0;
+  let stale = 0;
+  let fresh = 0;
+  let filesOfLang = 0;
+  for (const f of files) {
+    const wanted = toAnalyze.has(f.path);
+    if (wanted) filesOfLang++;
+    if (!documented.has(f.path)) continue;
+    documents++;
+    let bytes: Buffer | undefined;
+    try {
+      bytes = readFileSync(join(copy, f.path));
+    } catch {
+      bytes = undefined;
+    }
+    if (!bytes || createHash("sha256").update(bytes).digest("hex") !== hashes[f.path]) stale++;
+    else if (wanted) fresh++;
+  }
+  const coverage: FileCounts = { documents, filesWithoutDocument: filesOfLang - fresh, filesOfLang };
+  return {
+    coverage,
+    scip: { documents, edges: 0, unmapped: 0, otherRefs: 0, stale },
+    edges: {
+      edgeRecall: s.recall,
+      edgePrecision: s.precision,
+      symbolRecall: s.symbolRecall,
+      fileCoverage: frac(fresh, filesOfLang),
+    },
+  };
+}
+
+/** The files named `name` under `dir`, at most six folders deep. */
+function findFiles(dir: string, name: string, depth = 0): string[] {
+  if (depth > 6) return [];
+  let entries: import("node:fs").Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  for (const e of entries) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) out.push(...findFiles(p, name, depth + 1));
+    else if (e.name === name) out.push(p);
+  }
+  return out;
+}
+
 async function runOnce(
   r: Repo,
-  lang: IndexerLang,
+  lang: EvalLang,
   clone: string,
   run: number,
   dropLinks: boolean,
@@ -722,6 +895,7 @@ async function runOnce(
       warnings,
       droppedSymlinks,
     };
+    if (lang === "clojure") return { ...base, ...scoreClojureRun(copy, data, env, base.indexerStatus) };
     const scipFiles = scipFilesOf(findScipFiles(data), lang);
     if (scipFiles.length === 0) return { ...base, coverage: null, edges: null };
     const out = join(data, "dump.json");
@@ -755,12 +929,12 @@ async function runOnce(
         }
       },
     };
-    const coverage = await scoreCoverage(graph, documentsOf(scipFiles), lang, sources);
+    const coverage = await scoreFiles(graph, documentsOf(scipFiles, copy), lang, sources);
     const first = run === 1 && collectErrors;
     const sample = audit !== undefined && first;
     const score = await scoreEdges(
       graph,
-      documentsOf(scipFiles),
+      documentsOf(scipFiles, copy),
       lang,
       (path) => sources.read(path)?.text,
       first,
@@ -769,12 +943,25 @@ async function runOnce(
         return src !== undefined && isStaleDocument(doc, src, sources.indexMtimeMs);
       },
     );
+    let edgesJs: EdgeScores | undefined;
+    const view = lang === "ts" ? jsView(graph) : undefined;
+    if (view && view.files.files.length > 0) {
+      const jsCoverage = await scoreFiles(view.files, documentsOf(scipFiles, copy), lang, sources);
+      const jsScore = await scoreEdges(
+        view.edges,
+        jsDocuments(documentsOf(scipFiles, copy)),
+        lang,
+        (path) => sources.read(path)?.text,
+      );
+      edgesJs = edgeScoresOf(jsScore, jsCoverage, base.scip?.stale ?? 0);
+    }
     const result = {
       ...base,
       ...(score.errors ? { errorBuckets: score.errors.counts } : {}),
       indexFiles: scipFiles.length,
       coverage,
       edges: edgeScoresOf(score, coverage, base.scip?.stale ?? 0),
+      ...(edgesJs ? { edgesJs } : {}),
     };
     if (sample && score.sites)
       return {
@@ -802,8 +989,6 @@ async function runOnce(
 export interface RepoVerdict {
   name: string;
   ran: boolean;
-  /** The legacy number: all references, whatever the scope. */
-  worstCoverage: Frac | null;
   worstStale: number;
   /** The worst run of each score of the new bar; null when no run has it (a result file of before the scorer). */
   worstRecall: Frac | null;
@@ -811,8 +996,6 @@ export interface RepoVerdict {
   worstFileCoverage: Frac | null;
   /** The new bar. */
   met: boolean;
-  /** The legacy bar: legacy coverage and no stale document. */
-  legacyMet: boolean;
   reason: string;
 }
 
@@ -830,19 +1013,15 @@ export function repoVerdict(r: RepoResult): RepoVerdict {
     return {
       name: r.name,
       ran: false,
-      worstCoverage: null,
       worstStale: 0,
       worstRecall: null,
       worstPrecision: null,
       worstFileCoverage: null,
       met: false,
-      legacyMet: false,
       reason: `no index: the ${r.lang} indexer ${first?.indexerStatus ?? "did not run"}`,
     };
   }
-  const worst = worstOf(scored.map((x) => coverageOf(x.coverage as Coverage)));
   const worstStale = Math.max(0, ...scored.map((x) => x.scip?.stale ?? 0));
-  const legacyMet = worst !== null && atLeast(worst, BAR_COVERAGE_PERCENT) && worstStale <= BAR_STALE;
   // A score that one run lacks is unmeasured for the repo.
   const withEdges = scored.every((x) => x.edges);
   const of = (pick: (e: EdgeScores) => Frac) =>
@@ -861,23 +1040,20 @@ export function repoVerdict(r: RepoResult): RepoVerdict {
   return {
     name: r.name,
     ran: true,
-    worstCoverage: worst,
     worstStale,
     worstRecall,
     worstPrecision,
     worstFileCoverage,
     met,
-    legacyMet,
     reason: "",
   };
 }
 
 export interface LangVerdict {
-  lang: IndexerLang;
+  lang: EvalLang;
   line: string;
   /** The new bar. */
   met: boolean;
-  legacyMet: boolean;
   ran: boolean;
 }
 
@@ -891,7 +1067,20 @@ function worstRepo(list: RepoVerdict[], pick: (v: RepoVerdict) => Frac | null): 
   return worst;
 }
 
-export function langVerdict(lang: IndexerLang, repos: RepoResult[]): LangVerdict {
+/**
+ * The JavaScript view of the TypeScript repos whose runs all have `edgesJs`: each run's `edges` replaced by them, so the
+ * verdict of `js` reads like a language's. Stale documents are the repo's own.
+ */
+export function jsResults(repos: RepoResult[]): RepoResult[] {
+  // A repo whose JavaScript files have no edge in the truth (one config file) has nothing to score: it is left out.
+  return repos
+    .filter(
+      (r) => r.lang === "ts" && r.runs.length > 0 && r.runs.every((x) => (x.edgesJs?.edgeRecall.d ?? 0) > 0),
+    )
+    .map((r) => ({ ...r, runs: r.runs.map((x) => ({ ...x, edges: x.edgesJs ?? null })) }));
+}
+
+export function langVerdict(lang: EvalLang, repos: RepoResult[], label: string = lang): LangVerdict {
   const vs = repos.map(repoVerdict);
   const ran = vs.filter((v) => v.ran);
   if (ran.length === 0)
@@ -899,19 +1088,16 @@ export function langVerdict(lang: IndexerLang, repos: RepoResult[]): LangVerdict
       lang,
       ran: false,
       met: false,
-      legacyMet: false,
-      line: `${lang}: NOT RUN (${vs.map((v) => `${v.name}: ${v.reason}`).join("; ")})`,
+      line: `${label}: NOT RUN (${vs.map((v) => `${v.name}: ${v.reason}`).join("; ")})`,
     };
   const stale = Math.max(...ran.map((v) => v.worstStale));
   const unrun = vs.filter((v) => !v.ran);
   const met = ran.every((v) => v.met) && unrun.length === 0;
-  const legacyMet = ran.every((v) => v.legacyMet) && unrun.length === 0;
   const measured = ran.every((v) => v.worstRecall !== null);
   const score = (label: string, pick: (v: RepoVerdict) => Frac | null, bar: number): string => {
     const w = worstRepo(ran, pick);
     return `${label} ${w && measured ? `${pct(w[0])} (${w[1]})` : "n/a"}, bar ${bar}%`;
   };
-  const worstLegacy = worstRepo(ran, (v) => v.worstCoverage) as [Frac, string];
   const parts = [
     score("recall", (v) => v.worstRecall, BAR_RECALL_PERCENT),
     score("precision", (v) => v.worstPrecision, BAR_PRECISION_PERCENT),
@@ -920,8 +1106,7 @@ export function langVerdict(lang: IndexerLang, repos: RepoResult[]): LangVerdict
     ...unrun.map((v) => `${v.name} not run: ${v.reason}`),
   ];
   const verdict = met ? "MET" : measured ? "MISSED" : "NOT MEASURED";
-  const legacy = `legacy coverage ${pct(worstLegacy[0])}, bar ${BAR_COVERAGE_PERCENT}%: ${legacyMet ? "MET" : "MISSED"}`;
-  return { lang, ran: true, met, legacyMet, line: `${lang}: ${verdict} (${parts.join("; ")}) | ${legacy}` };
+  return { lang, ran: true, met, line: `${label}: ${verdict} (${parts.join("; ")})` };
 }
 
 export interface Environment {
@@ -957,14 +1142,14 @@ export function formatReport(
   out.push(
     `- Commands, per repo and run (${runs} runs, each on a fresh copy of the clone, in a fresh \`CLAUDE_PLUGIN_DATA\`):`,
     "  - `codeplumb init` (default precise mode: CodePlumb starts the indexer), under `/usr/bin/time`",
-    "  - `codeplumb index --dump --scip <data dir>/scip/<repo>/<lang>.scip`, the graph that is scored",
-    "- Metrics: in-repo references are reference occurrences (no definition, import or local symbol) whose symbol has a definition in a document that is a file of the repo; mapped ones are those whose definition becomes one of CodePlumb's symbols (an edge, an `otherRefs` count, or a symbol's own reference); legacy coverage = mapped / in-repo (all references, whatever the scope of the symbol); the scope table breaks the same references down by what they refer to, and `stale lost` counts those in or into documents that the product skips as stale.",
-    `- Bar (proposed; the maintainer confirms it), per language on its worst repo and worst run: edge recall at least ${BAR_RECALL_PERCENT}%, edge precision at least ${BAR_PRECISION_PERCENT}%, file coverage at least ${BAR_FILE_COVERAGE_PERCENT}%, ${BAR_STALE} falsely stale documents, and no repo whose indexer failed (it scores 0). The legacy bar (legacy coverage at least ${BAR_COVERAGE_PERCENT}% and ${BAR_STALE} stale documents) is printed beside it.`,
+    "  - `codeplumb index --dump --scip <data dir>/scip/<repo>/<lang>.scip`, the graph that is scored (Clojure: `codeplumb index --dump`, which runs clj-kondo again)",
+    "- Metrics (spec section 13): edge recall and edge precision of the graph's edges against the edges the index supports, symbol recall, and file coverage (files of the language with a document that is not stale, over the files of the language an indexer can own). Clojure has no SCIP index: its truth is clj-kondo's analysis of every tracked Clojure file (each var usage of a var a repo file defines, from the var it is in or the file, `calls` when the name is called and `references` otherwise), and its documents are the files in the product's clj-kondo cache.",
+    `- Bar (proposed; the maintainer confirms it), per language on its worst repo and worst run: edge recall at least ${BAR_RECALL_PERCENT}%, edge precision at least ${BAR_PRECISION_PERCENT}%, file coverage at least ${BAR_FILE_COVERAGE_PERCENT}%, ${BAR_STALE} falsely stale documents, and no repo whose indexer failed (it scores 0).`,
     "",
   );
   out.push("## Verdicts", "");
   const heldOut = results.filter((r) => (r.role ?? "held-out") === "held-out");
-  const langs = INDEXER_LANGS.filter((l) => heldOut.some((r) => r.lang === l));
+  const langs = EVAL_LANGS.filter((l) => heldOut.some((r) => r.lang === l));
   if (langs.length === 0) out.push("- No held-out repo ran; nothing is scored.");
   for (const l of langs)
     out.push(
@@ -975,28 +1160,32 @@ export function formatReport(
         ).line
       }`,
     );
+  // JavaScript has no indexer of its own: the JavaScript files of the TypeScript repos, scored alone.
+  const js = jsResults(heldOut);
+  if (js.length > 0) out.push(`- ${langVerdict("ts", js, "js (JavaScript files of the ts repos)").line}`);
   out.push("", "## Per repo", "");
   out.push(
-    "| Repo | Language | Worst edge recall | Worst edge precision | Worst file coverage | Worst legacy coverage | In-repo refs | Documents (stale) | Files without a document | Indexer, worst | Total init, worst | Peak RSS, worst | Verdict |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| Repo | Language | Worst edge recall | Worst edge precision | Worst file coverage | Documents (stale) | Files without a document | Indexer, worst | Total init, worst | Peak RSS, worst | Verdict |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   );
   const na = (f: Frac | null) => (f ? show(f) : "n/a");
   for (const r of results) {
     const v = repoVerdict(r);
     if (!v.ran) {
-      out.push(`| ${r.name} | ${r.lang} | not run | | | | | | | | | | ${v.reason} |`);
+      out.push(`| ${r.name} | ${r.lang} | not run | | | | | | | | ${v.reason} |`);
       continue;
     }
-    const scored = r.runs.filter((x) => x.coverage);
-    const worstRun = scored.reduce((a, b) =>
-      coverageOf(a.coverage as Coverage).n * coverageOf(b.coverage as Coverage).d <=
-      coverageOf(b.coverage as Coverage).n * coverageOf(a.coverage as Coverage).d
-        ? a
-        : b,
-    );
-    const c = worstRun.coverage as Coverage;
+    // The run with the most files without a document (the runs of a repo normally agree).
+    const worstRun = r.runs
+      .filter((x) => x.coverage)
+      .reduce((a, b) =>
+        (b.coverage as FileCounts).filesWithoutDocument > (a.coverage as FileCounts).filesWithoutDocument
+          ? b
+          : a,
+      );
+    const c = worstRun.coverage as FileCounts;
     out.push(
-      `| ${r.name} | ${r.lang} | ${na(v.worstRecall)} | ${na(v.worstPrecision)} | ${na(v.worstFileCoverage)} | ${show(v.worstCoverage as Frac)} | ${c.inRepo} | ${c.documents} (${v.worstStale}) | ${c.filesWithoutDocument} of ${c.filesOfLang} | ${sec(Math.max(...r.runs.map((x) => x.indexerMs ?? 0)))} | ${sec(Math.max(...r.runs.map((x) => x.initWallMs)))} | ${mb(Math.max(...r.runs.map((x) => x.initRssBytes)))} | ${v.met ? "met" : "missed"} (legacy ${v.legacyMet ? "met" : "missed"}) |`,
+      `| ${r.name} | ${r.lang} | ${na(v.worstRecall)} | ${na(v.worstPrecision)} | ${na(v.worstFileCoverage)} | ${c.documents} (${v.worstStale}) | ${c.filesWithoutDocument} of ${c.filesOfLang} | ${sec(Math.max(...r.runs.map((x) => x.indexerMs ?? 0)))} | ${sec(Math.max(...r.runs.map((x) => x.initWallMs)))} | ${mb(Math.max(...r.runs.map((x) => x.initRssBytes)))} | ${v.met ? "met" : "missed"} |`,
     );
   }
   out.push("", "## Runs", "");
@@ -1018,7 +1207,7 @@ export function formatReport(
       );
       if (c)
         out.push(
-          `  - legacy coverage ${show(coverageOf(c))}; stale lost refs ${c.staleLostRefs}; documents ${c.documents}, stale ${x.scip?.stale ?? "n/a"}; scip edges' occurrences ${c.edgeOccurrences}; other references ${x.scip?.otherRefs ?? "n/a"}`,
+          `  - documents ${c.documents}, stale ${x.scip?.stale ?? "n/a"}; files without a document ${c.filesWithoutDocument} of ${c.filesOfLang}`,
         );
       else out.push("  - no index to score");
       if (x.indexFiles && x.indexFiles > 1) out.push(`  - ${x.indexFiles} index files read`);
@@ -1030,24 +1219,6 @@ export function formatReport(
           `  - other indexers CodePlumb started: ${others.map((p) => `${p.lang} ${p.status} (${sec(p.ms)})`).join(", ")}`,
         );
       for (const w of x.warnings) out.push(`  - ${w}`);
-    }
-    const first = r.runs.find((x) => x.coverage);
-    const shapes = first?.coverage?.shapes ?? [];
-    if (shapes.length > 0) {
-      out.push("", "Unmapped in-repo references, by symbol shape and cause (first run):", "");
-      for (const [k, n] of shapes.slice(0, 8))
-        out.push(
-          `- ${k}: ${n}${first?.coverage?.examples[k] ? `, for example \`${first.coverage.examples[k]}\`` : ""}`,
-        );
-    }
-    if (first?.coverage) {
-      out.push("", "In-repo references by scope (first run; mapped / in-repo):", "");
-      out.push("| Scope | In-repo refs | Mapped | Coverage |", "| --- | --- | --- | --- |");
-      for (const sc of SCOPES) {
-        const t = first.coverage.scopes[sc];
-        out.push(`| ${sc} | ${t.inRepo} | ${t.mapped} | ${show(frac(t.mapped, t.inRepo))} |`);
-      }
-      out.push("", `References lost to stale documents (first run): ${first.coverage.staleLostRefs}`);
     }
     out.push("");
   }
@@ -1064,7 +1235,7 @@ export function formatReport(
       "Why edges are wrong, first run of each repo, summed per language: each false positive (a graph edge the index does not support) and false negative (a truth edge the graph lacks) has one bucket, the first that applies: `stale-or-unindexed`, `missing-node` (false negatives only), `wrong-node`, `edge-kind`, `other`.",
       "",
       ...formatBucketTables(
-        INDEXER_LANGS.filter((l) => buckets.has(l)).map((l) => [l, buckets.get(l) as BucketCounts]),
+        INDEXER_LANGS.filter((l) => buckets.has(l)).map((l) => [l, buckets.get(l) as BucketCounts] as const),
       ),
     );
   }
@@ -1080,6 +1251,13 @@ function toolVersions(): Record<string, string> {
     const text = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim().split("\n")[0];
     out[INDEXERS[l].binary] = r.error || r.status !== 0 || !text ? "not available on this machine" : text;
   }
+  const kondo = spawnSync(process.env.CODEPLUMB_SCIP_CLOJURE || "clj-kondo", ["--version"], {
+    encoding: "utf8",
+    timeout: 120_000,
+  });
+  const kondoText = `${kondo.stdout ?? ""}`.trim().split("\n")[0];
+  out["clj-kondo"] =
+    kondo.error || kondo.status !== 0 || !kondoText ? "not available on this machine" : kondoText;
   return out;
 }
 
@@ -1123,7 +1301,7 @@ async function main(): Promise<number> {
       const results = args.combine.flatMap(
         (f) => JSON.parse(readFileSync(resolve(f), "utf8")) as RepoResult[],
       );
-      const order = (r: RepoResult) => INDEXER_LANGS.indexOf(r.lang) * 1000;
+      const order = (r: RepoResult) => (EVAL_LANGS as readonly string[]).indexOf(r.lang) * 1000;
       results.sort((a, b) => order(a) - order(b) || (a.name < b.name ? -1 : 1));
       const text = formatReport(
         results,

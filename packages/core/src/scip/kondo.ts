@@ -49,6 +49,8 @@ export interface KondoVarUsage {
   name: string;
   filename: string;
   row: number;
+  /** The 1-based column of the name (`name-col`, else `col`). */
+  col?: number;
 }
 export interface KondoNsDef {
   name: string;
@@ -107,8 +109,20 @@ export function normalizeAnalysis(raw: unknown): KondoAnalysis {
     const filename = str(e.filename);
     const row = num(e.row);
     if (!from || !to || !name || !filename || row === undefined) continue;
+    // A name a `ns` form refers (`:require [a.b :refer [f]]`) is an import, not a use: no edge, like an import line.
+    if (e.refer === true) continue;
     const fromVar = str(e["from-var"]);
-    out.varUsages.push({ from, ...(fromVar ? { fromVar } : {}), to, name, filename, row });
+    const nameRow = num(e["name-row"]) ?? row;
+    const col = num(e["name-col"]) ?? num(e.col);
+    out.varUsages.push({
+      from,
+      ...(fromVar ? { fromVar } : {}),
+      to,
+      name,
+      filename,
+      row: nameRow,
+      ...(col !== undefined ? { col } : {}),
+    });
   }
   for (const e of entries(m["namespace-definitions"])) {
     const name = str(e.name);
@@ -150,6 +164,7 @@ export function toKondoJson(a: KondoAnalysis): { analysis: Record<string, unknow
         name: u.name,
         filename: u.filename,
         row: u.row,
+        col: u.col,
       })),
       "namespace-definitions": a.nsDefinitions,
       "namespace-usages": a.nsUsages,
@@ -189,7 +204,27 @@ function strings(f: { t: string; items?: unknown[] } | undefined): string[] {
   return out;
 }
 
-/** `:paths` of a `deps.edn`, or `:source-paths` and `:test-paths` of a `project.clj`, as written; empty when absent. */
+/** The strings of every `key` entry in the maps under `m` (an alias map's `:extra-paths`), one level down. */
+function nestedStrings(m: unknown, key: string): string[] {
+  const out: string[] = [];
+  const f = m as { t?: string; items?: unknown[] } | undefined;
+  if (f?.t !== "map" || !f.items) return out;
+  for (let k = 1; k < f.items.length; k += 2) {
+    const inner = f.items[k] as { t?: string; items?: { t: string; text?: string }[] } | undefined;
+    if (inner?.t !== "map" || !inner.items) continue;
+    for (let j = 0; j + 1 < inner.items.length; j += 2) {
+      const ik = inner.items[j];
+      if (ik?.t === "kw" && ik.text === key) out.push(...strings(inner.items[j + 1]));
+    }
+  }
+  return out;
+}
+
+/**
+ * The source folders a manifest lists, as written; empty when absent: `:paths` and every alias's `:extra-paths` of a
+ * `deps.edn`, `:paths` of a `bb.edn`, `:source-paths` of a `shadow-cljs.edn`, or `:source-paths` and `:test-paths` of
+ * a `project.clj`.
+ */
 export function manifestPaths(file: string, text: string): string[] {
   const forms = readForms(text).forms;
   if (file === "project.clj") {
@@ -214,17 +249,23 @@ export function manifestPaths(file: string, text: string): string[] {
   }
   const m = forms[0];
   if (m?.t !== "map") return [];
+  const out: string[] = [];
+  const wanted = file === "shadow-cljs.edn" ? ":source-paths" : ":paths";
   for (let k = 0; k + 1 < m.items.length; k += 2) {
     const key = m.items[k];
-    if (key?.t === "kw" && key.text === ":paths") return strings(m.items[k + 1]);
+    if (key?.t !== "kw") continue;
+    if (key.text === wanted) out.push(...strings(m.items[k + 1]));
+    else if (file === "deps.edn" && key.text === ":aliases")
+      out.push(...nestedStrings(m.items[k + 1], ":extra-paths"));
   }
-  return [];
+  return out;
 }
 
 /**
- * The folders clj-kondo is asked to lint, relative to `root`: for the repo root and each workspace folder in `dirs`,
- * the paths its `deps.edn` (`:paths`) or `project.clj` (`:source-paths`, `:test-paths`) lists, else `src` and `test`.
- * Only folders that exist and stay inside the repo; sorted and unique. Empty when none exists.
+ * The folders (and files) clj-kondo is asked to lint, relative to `root`: for the repo root and each workspace folder in
+ * `dirs`, the paths its manifests list (`manifestPaths` of `deps.edn`, `project.clj`, `bb.edn`, `shadow-cljs.edn`),
+ * else `src` and `test`, and its `project.clj` itself (Clojure code too). Only paths that exist and stay inside the
+ * repo; sorted and unique. Empty when none exists.
  */
 export function kondoSourcePaths(root: string, dirs: readonly string[]): string[] {
   const found = new Set<string>();
@@ -232,7 +273,7 @@ export function kondoSourcePaths(root: string, dirs: readonly string[]): string[
     if (!insideRepo(dir)) continue;
     const abs = dir === "." ? root : path.join(root, dir);
     let listed: string[] = [];
-    for (const manifest of ["deps.edn", "project.clj"]) {
+    for (const manifest of ["deps.edn", "project.clj", "bb.edn", "shadow-cljs.edn"]) {
       let text: string;
       try {
         text = fs.readFileSync(path.join(abs, manifest), "utf8");
@@ -240,6 +281,10 @@ export function kondoSourcePaths(root: string, dirs: readonly string[]): string[
         continue;
       }
       listed = listed.concat(manifestPaths(manifest, text));
+      if (manifest === "project.clj") {
+        const rel = dir === "." ? manifest : `${dir}/${manifest}`;
+        if (realInside(root, path.join(root, rel))) found.add(rel);
+      }
     }
     const hasManifest = listed.length > 0;
     for (const p of hasManifest ? listed : ["src", "test"]) {
@@ -378,6 +423,9 @@ export function kondoCachePath(dataDir: string, repo: string): string {
   return path.join(scipDirOf(dataDir, repo), "clojure.kondo.json");
 }
 
+/** The cache's format; a cache written in another one (before usages kept their column) is not read. */
+const KONDO_CACHE_VERSION = 2;
+
 export interface KondoCache {
   /** `files.content_hash` of each analyzed file when the analysis was made; a file whose hash differs is stale. */
   hashes: Record<string, string>;
@@ -390,7 +438,10 @@ export function writeKondoCache(dataDir: string, repo: string, cache: KondoCache
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ hashes: cache.hashes, ...toKondoJson(cache.analysis) }));
+    fs.writeFileSync(
+      tmp,
+      JSON.stringify({ version: KONDO_CACHE_VERSION, hashes: cache.hashes, ...toKondoJson(cache.analysis) }),
+    );
     fs.renameSync(tmp, file);
   } catch {
     // the next full run writes it again
@@ -404,6 +455,7 @@ export function readKondoCache(dataDir: string, repo: string): KondoCache | null
     if (fs.statSync(file).size > KONDO_MAX_OUTPUT_BYTES) return null;
     const raw: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
     if (typeof raw !== "object" || raw === null) return null;
+    if ((raw as Record<string, unknown>).version !== KONDO_CACHE_VERSION) return null;
     const h = (raw as Record<string, unknown>).hashes;
     const hashes: Record<string, string> = Object.create(null) as Record<string, string>;
     if (typeof h === "object" && h !== null) {
@@ -425,6 +477,66 @@ export type KondoSymbol = Pick<SymbolRecord, "id" | "name" | "kind" | "startLine
 export interface KondoFile {
   id: string;
   symbols: readonly KondoSymbol[];
+  /** The file's lines, to tell a call from a use as a value; without them every usage in a var is a call. */
+  lines?: readonly string[];
+}
+
+/** The threading macros whose steps after the first argument are calls: `(-> x f (g a))` calls f and g. */
+const THREADING = new Set(["->", "->>", "some->", "some->>", "cond->", "cond->>"]);
+
+/**
+ * Whether the name at `row`, `col` (1-based) is called: it heads a list (`(f a)`, `#(f %)`, `(Foo. x)`, also inside a
+ * syntax quote), or it is a step of a threading macro after its first argument (`(-> x f)`). Read with a forward scan
+ * from the start of the top-level form (a line that starts with `(`), past strings, characters and `;` comments.
+ */
+export function clojureCallAt(lines: readonly string[], row: number, col: number): boolean {
+  let top = row - 1;
+  while (top > 0 && !(lines[top] ?? "").startsWith("(")) top--;
+  const text = [...lines.slice(top, row - 1), (lines[row - 1] ?? "").slice(0, col - 1)].join("\n");
+  /** The open forms: their head token (`[`/`{` for a vector or map) and how many elements they have had so far. */
+  const stack: { head: string; elems: number }[] = [];
+  let token = "";
+  const element = (): void => {
+    const f = stack.at(-1);
+    if (f) f.elems++;
+  };
+  const endToken = (): void => {
+    if (token === "") return;
+    const f = stack.at(-1);
+    if (f && f.elems === 0) f.head = token;
+    element();
+    token = "";
+  };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i] as string;
+    if (ch === ";") {
+      endToken();
+      while (i < text.length && text[i] !== "\n") i++;
+    } else if (ch === '"') {
+      endToken();
+      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++;
+      if (i >= text.length) return false; // the name sits inside a string
+      element();
+    } else if (ch === "\\") {
+      token += text.slice(i, i + 2); // a character literal: `\(`, `\a`
+      i++;
+    } else if (ch === "(" || ch === "[" || ch === "{") {
+      endToken();
+      element();
+      stack.push({ head: ch === "(" ? "" : ch, elems: 0 });
+    } else if (ch === ")" || ch === "]" || ch === "}") {
+      endToken();
+      stack.pop();
+    } else if (/\s|,/.test(ch)) endToken();
+    else token += ch;
+  }
+  // Prefix characters right before the name (`#(f`, `'(f`, `@f`) are part of no element.
+  const inner = stack.at(-1);
+  if (!inner || token !== "") return false;
+  // The name heads its list (also inside `#(`, `'(`, `` `( ``: the bracket opened right before it).
+  if (inner.head === "" && inner.elems === 0) return true;
+  // A step of a threading macro: the head is the macro, and the threaded value (its first argument) came already.
+  return THREADING.has(inner.head) && inner.elems >= 2;
 }
 
 export interface KondoStats {
@@ -551,17 +663,21 @@ export function mapKondo(analysis: KondoAnalysis, files: ReadonlyMap<string, Kon
       continue;
     }
     const evidence = `${u.filename}:${u.row}`;
-    if (u.fromVar === undefined) {
-      add(from.file.id, from.file.id, dstSym.id, "references", evidence);
-      continue;
-    }
-    const caller = from.byVar.get(u.fromVar) ?? innermost(from.file.symbols, u.row);
+    // A usage that heads a list or is a threading step is a call; a var passed or read as a value is a reference.
+    const kind =
+      !from.file.lines || u.col === undefined || clojureCallAt(from.file.lines, u.row, u.col)
+        ? "calls"
+        : "references";
+    const caller =
+      u.fromVar === undefined
+        ? undefined
+        : (from.byVar.get(u.fromVar) ?? innermost(from.file.symbols, u.row));
     if (!caller) {
-      add(from.file.id, from.file.id, dstSym.id, "references", evidence);
+      add(from.file.id, from.file.id, dstSym.id, kind, evidence);
       continue;
     }
     if (caller.id === dstSym.id) continue;
-    add(from.file.id, caller.id, dstSym.id, "calls", evidence);
+    add(from.file.id, caller.id, dstSym.id, kind, evidence);
   }
 
   for (const n of analysis.nsUsages) {

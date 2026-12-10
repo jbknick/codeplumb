@@ -558,6 +558,23 @@ export interface LanguagePack {
   nodes: {
     /** Kind of a node the parser marks as a syntax error. */
     errorKind: string;
+    /**
+     * Item macros: a call at the top of a file or of a module written in place (`name! { ... }`, `name!( ... );`) whose
+     * body parses on its own, with no syntax error, as declarations (`items`, at least one of them in `defining`) is read
+     * as those declarations where they are written (`pin_project! { pub struct S { ... } }` declares `S`). The parser
+     * gets the file with the call's name, its delimiters and a closing `;` turned into spaces, so lines and offsets stay.
+     */
+    macroItems?: {
+      invocation: string;
+      /** A statement that holds only a call (`name!( ... );` at the top of a file). */
+      statement: string;
+      /** The child of the call that holds its body, delimiters included. */
+      body: string;
+      /** A module written in place, whose body is searched too. */
+      module: { kind: string; body: string };
+      items: readonly string[];
+      defining: readonly string[];
+    };
     function: readonly DeclarationRule[];
     method: readonly DeclarationRule[];
     /** The receiver of a method: its parameter node, the field holding the type, and how the base type is found. A language whose methods sit in type bodies leaves it out. */
