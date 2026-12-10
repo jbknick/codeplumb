@@ -79,7 +79,7 @@ export function isIndexable(repoRelPath: string, config: CodePlumbConfig): boole
  */
 export function indexableCandidates(root: string, config: CodePlumbConfig): string[] {
   const { ignored: _ignored, ...bare } = config;
-  return gitCandidates(root).filter((p) => isIndexable(p, bare));
+  return listRepoFiles(root).filter((p) => isIndexable(p, bare));
 }
 
 /** The first `HEAD_BYTES` of a file as text, or undefined when it cannot be read. */
@@ -105,7 +105,8 @@ function skippedByContent(root: string, rel: string): boolean {
   return head !== undefined && check(head);
 }
 
-function gitCandidates(root: string): string[] {
+/** Every path git knows in the work tree (tracked, plus untracked and not ignored), unfiltered. */
+export function listRepoFiles(root: string): string[] {
   const res = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
     cwd: root,
     encoding: "utf8",
@@ -170,7 +171,7 @@ export function discoverFiles(
 
   const out: DiscoveredFile[] = [];
   let tooLarge = 0;
-  for (const rel of gitCandidates(root)) {
+  for (const rel of listRepoFiles(root)) {
     if (!isIndexable(rel, config)) continue;
     if (inNestedRepo(rel)) continue;
     const dir = path.posix.dirname(rel);

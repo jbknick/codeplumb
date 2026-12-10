@@ -4,6 +4,8 @@ import { changesTool } from "./changes.js";
 import { claimTool } from "./claim.js";
 import { conventionsTool } from "./conventions.js";
 import { findSimilarTool } from "./findSimilar.js";
+import { ignoreStatusTool } from "./ignoreStatus.js";
+import { ignoreSubmitTool } from "./ignoreSubmit.js";
 import { impactTool } from "./impact.js";
 import { nodeTool } from "./node.js";
 import { openViewTool } from "./openView.js";
@@ -44,4 +46,6 @@ export const TOOLS: Tool[] = [
   originTool,
   originExplainTool,
   rulesForTool,
+  ignoreStatusTool,
+  ignoreSubmitTool,
 ];

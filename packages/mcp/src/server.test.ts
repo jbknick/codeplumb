@@ -77,6 +77,8 @@ describe("server skeleton", () => {
       "codeplumb_conventions",
       "codeplumb_find_similar",
       "codeplumb_get_overview",
+      "codeplumb_ignore_status",
+      "codeplumb_ignore_submit",
       "codeplumb_impact",
       "codeplumb_node",
       "codeplumb_open_view",
@@ -113,6 +115,8 @@ describe("server skeleton", () => {
       "codeplumb_conventions",
       "codeplumb_find_similar",
       "codeplumb_get_overview",
+      "codeplumb_ignore_status",
+      "codeplumb_ignore_submit",
       "codeplumb_impact",
       "codeplumb_node",
       "codeplumb_open_view",
@@ -143,7 +147,7 @@ describe("server skeleton", () => {
     expect(r.isError).toBe(true);
     expect(r.json).toMatchObject({ error: "not_a_git_repo" });
     expect(r.blocks).toBe(1);
-    expect((await conn.client.listTools()).tools).toHaveLength(20);
+    expect((await conn.client.listTools()).tools).toHaveLength(22);
   });
 
   it("turns a throwing handler into an error payload and survives", async () => {

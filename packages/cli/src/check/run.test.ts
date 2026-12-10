@@ -97,6 +97,34 @@ describe("codeplumb check", () => {
     ]);
   });
 
+  it("flags an ignore entry added since the base and a changed file it covers, but not an entry the base had (IG-2)", async () => {
+    const ign = (...globs: string[]): string =>
+      JSON.stringify({
+        version: 1,
+        entries: globs.map((glob) => ({ glob, kind: "build", reason: "r", source: "agent" })),
+      });
+    g("stash", "-u");
+    g("checkout", "main");
+    put(".codeplumb/ignore.json", ign("old/**"));
+    g("add", "-A");
+    g("commit", "-m", "ignores");
+    g("checkout", "feature");
+    g("rebase", "main");
+    g("stash", "pop");
+    put(".codeplumb/ignore.json", ign("old/**", "src/util.ts"));
+    const r = await runCheck(repo, { base: "main" });
+    const supp = r.findings.filter((f) => f.rule === "codeplumb/suppression").map((f) => [f.path, f.message]);
+    expect(supp).toContainEqual([
+      ".codeplumb/ignore.json",
+      expect.stringContaining("ignore.json entry added: src/util.ts"),
+    ]);
+    expect(supp).toContainEqual([
+      "src/util.ts",
+      expect.stringContaining("edited file now ignored by src/util.ts"),
+    ]);
+    expect(JSON.stringify(supp)).not.toContain("old/**");
+  });
+
   it("--format sarif emits two results that validate against the SARIF 2.1.0 schema", async () => {
     const { out, code } = await cli(["--base", "main", "--format", "sarif"]);
     expect(code).toBe(0);

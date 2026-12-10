@@ -1,3 +1,4 @@
+import { matchesAny } from "../config/index.js";
 import { cleanUntrustedText } from "../text/untrusted.js";
 
 /**
@@ -200,6 +201,42 @@ function weakenedRules(baseText: string | undefined, headText: string): Suppress
   return hits.map((what) => ({ line: 0, what: clean(what) }));
 }
 
+const isIgnoreFile = (p: string): boolean =>
+  p === ".codeplumb/ignore.json" || p.endsWith("/.codeplumb/ignore.json");
+
+/** The globs of an ignore.json text (any entry with a string `glob`); empty when it does not parse. */
+function ignoreGlobs(text: string | undefined): string[] {
+  const j = parseJson(text);
+  if (!isObj(j) || !Array.isArray(j.entries)) return [];
+  const out: string[] = [];
+  for (const e of j.entries) if (isObj(e) && typeof e.glob === "string") out.push(e.glob);
+  return out;
+}
+
+/** `.codeplumb/ignore.json`: an entry added (it stops indexing files, so it can hide a finding), against the base. */
+function weakenedIgnores(baseText: string | undefined, headText: string): SuppressionHit[] {
+  const was = new Set(ignoreGlobs(baseText));
+  return ignoreGlobs(headText)
+    .filter((g) => !was.has(g))
+    .sort()
+    .map((g) => ({ line: 0, what: clean(`ignore.json entry added: ${g}`) }));
+}
+
+/**
+ * A file the turn edited that an ignore.json entry added in the same turn now covers (the head's globs match it and
+ * the base's did not): the agent may have ignored the file to dodge a finding. Pure; `path` is repo-relative.
+ */
+export function ignoredThisTurn(
+  baseText: string | undefined,
+  headText: string | undefined,
+  path: string,
+): SuppressionHit[] {
+  if (headText === undefined || isIgnoreFile(path)) return [];
+  const was = ignoreGlobs(baseText);
+  const hit = ignoreGlobs(headText).find((g) => !was.includes(g) && matchesAny([g], path));
+  return hit === undefined ? [] : [{ line: 0, what: clean(`edited file now ignored by ${hit}`) }];
+}
+
 /** Names `key` is set to off by, in a JSON-ish or JS config: `"rule": "off"`, `rule: 0`, `"rule": ["off"]`. */
 function offSet(text: string | undefined, re: RegExp): Set<string> {
   const out = new Set<string>();
@@ -293,6 +330,7 @@ export function isRuleFile(path: string): boolean {
   return (
     path === ".codeplumb/rules.json" ||
     path.endsWith("/.codeplumb/rules.json") ||
+    isIgnoreFile(path) ||
     /^\.eslintrc/.test(name) ||
     /^eslint\.config\./.test(name) ||
     /^tsconfig[^/]*\.json$/.test(name) ||
@@ -308,6 +346,7 @@ function weakened(baseText: string | undefined, headText: string, path: string):
   const name = base(path);
   if (path === ".codeplumb/rules.json" || path.endsWith("/.codeplumb/rules.json"))
     return weakenedRules(baseText, headText);
+  if (isIgnoreFile(path)) return weakenedIgnores(baseText, headText);
   if (/^\.eslintrc/.test(name) || /^eslint\.config\./.test(name))
     return newlyOff(baseText, headText, ESLINT_OFF, "eslint");
   if (/^tsconfig[^/]*\.json$/.test(name)) return weakenedTsconfig(baseText, headText);
