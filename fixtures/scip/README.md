@@ -53,3 +53,14 @@ The Java index was regenerated this way from the unedited fixture (scip-java 0.1
 C# is unmeasured: scip-dotnet 0.2.16 is not installed on the machine, so there is no `csharp-basic.scip`. The shapes source is committed (`fixtures/csharp-basic/src/Core/PreciseShapes.cs`) and `scip.test.ts` has a `todo` for it. To finish it, from a copy of `fixtures/csharp-basic` (without `obj/`) run `scip-dotnet index --output /tmp/codeplumb-scip/csharp-basic.scip` on the solution or project, copy the index here, and replace the `todo` with a snapshot of `src/Core/PreciseShapes.cs`.
 
 If the files of these fixtures change, their indexes are stale and must be produced again.
+
+## SCIP index of `js-basic`
+
+`js-basic.scip` is made once with scip-typescript 0.6.2 from a copy of `fixtures/js-basic` (a JavaScript-only package with no `tsconfig.json`, so the command infers one; CodePlumb itself writes a generated tsconfig instead, spec section 11). `scip.test.ts` snapshots the edges of `src/components/panel.js` (`renders` for JSX in a `.js` file), `src/index.js` and `src/config.mjs`. No test or script regenerates it.
+
+```sh
+cp -R fixtures/js-basic /tmp/codeplumb-scip/js-basic
+cd /tmp/codeplumb-scip/js-basic && timeout 300 npx --yes @sourcegraph/scip-typescript@0.6.2 index --infer-tsconfig --output /tmp/codeplumb-scip/js-basic.scip && cp /tmp/codeplumb-scip/js-basic.scip <repo>/fixtures/scip/
+```
+
+If the files of `fixtures/js-basic` change, the index is stale and must be produced again.

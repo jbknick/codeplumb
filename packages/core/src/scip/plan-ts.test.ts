@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -70,6 +78,104 @@ describe("planTypescript", () => {
     const shards = planTypescript(c);
     expect(shards).toHaveLength(1);
     expect(shards[0]).toMatchObject({ id: "main", cwd: root, args: ["index", "--output", c.out("main")] });
+  });
+
+  describe("allowJs overlay", () => {
+    const overlay = (c: PlanContext, slot: string) =>
+      JSON.parse(readFileSync(join(c.tmpDir, slot, "tsconfig.json"), "utf8")) as {
+        extends: string;
+        include?: string[];
+        compilerOptions: Record<string, unknown>;
+      };
+
+    it("indexes a root tsconfig without allowJs through an overlay in tmpDir that extends it", () => {
+      const root = tree({ "tsconfig.json": '{ "compilerOptions": { "strict": true } }' });
+      const c = ctx(root, ["a.ts", "b.js"], []);
+      const [shard] = planTypescript(c);
+      const file = join(c.tmpDir, "main", "tsconfig.json");
+      expect(shard?.args).toEqual(["index", file, "--output", c.out("main")]);
+      const o = overlay(c, "main");
+      expect(o.extends).toBe(join(root, "tsconfig.json"));
+      expect(o.compilerOptions).toEqual({ allowJs: true, checkJs: false });
+      // The real config has no include: the overlay keeps its folder as the program.
+      expect(o.include).toEqual([`${root}/**/*`]);
+      expect(readdirSync(root)).toEqual(["tsconfig.json"]);
+    });
+
+    it("overlays a config that sets allowJs to false", () => {
+      const root = tree({ "tsconfig.json": '{ "compilerOptions": { "allowJs": false } }' });
+      const c = ctx(root, ["a.js"], []);
+      planTypescript(c);
+      expect(overlay(c, "main").compilerOptions).toEqual({ allowJs: true, checkJs: false });
+    });
+
+    it("leaves the overlay's include out when the extends chain sets one", () => {
+      const root = tree({
+        "tsconfig.json": '{ "extends": "./base.json" }',
+        "base.json": '{ "include": ["src"] }',
+      });
+      const c = ctx(root, ["src/a.js"], []);
+      planTypescript(c);
+      expect(overlay(c, "main").include).toBeUndefined();
+    });
+
+    it("is untouched when allowJs is set (own or inherited) or there is no JavaScript file", () => {
+      const plain = ["index", "--output"];
+      for (const cfg of [
+        { "tsconfig.json": '{ "compilerOptions": { "allowJs": true } }' },
+        {
+          "tsconfig.json": '{ "extends": "./base.json" }',
+          "base.json": '{ "compilerOptions": { "allowJs": true } }',
+        },
+      ] as Record<string, string>[]) {
+        const root = tree(cfg);
+        const c = ctx(root, ["a.ts", "b.js"], []);
+        const [shard] = planTypescript(c);
+        const expected = JSON.stringify(plain.concat(c.out("main")));
+        expect(JSON.stringify(shard?.args)).toBe(expected);
+        expect(existsSync(join(c.tmpDir, "main"))).toBe(false);
+      }
+      const root = tree({ "tsconfig.json": "{}" });
+      const c = ctx(root, ["a.ts"], []);
+      expect(planTypescript(c)[0]?.args).toEqual(["index", "--output", c.out("main")]);
+      expect(existsSync(join(c.tmpDir, "main"))).toBe(false);
+    });
+
+    it("overlays only the package projects that have JavaScript files and no allowJs", () => {
+      const files: Record<string, string> = {};
+      const list: string[] = [];
+      const packages: string[] = [];
+      for (const [name, cfg, file] of [
+        ["pa", "{}", "x.js"],
+        ["pb", '{ "compilerOptions": { "allowJs": true } }', "x.js"],
+        ["pc", "{}", "x.ts"],
+      ] as const) {
+        const dir = `packages/${name}`;
+        packages.push(dir);
+        files[`${dir}/tsconfig.json`] = cfg;
+        files[`${dir}/${file}`] = "";
+        files[`${dir}/y.ts`] = "";
+        list.push(`${dir}/${file}`, `${dir}/y.ts`);
+      }
+      const root = tree(files);
+      const c = ctx(root, list, packages);
+      const shards = planTypescript(c, 4);
+      expect(shards.map((s) => s.id)).toEqual(["p1", "p2"]);
+      expect(shards[0]?.args).toEqual([
+        "index",
+        join(c.tmpDir, "p1-0", "tsconfig.json"),
+        join(root, "packages/pb/tsconfig.json"),
+        "--output",
+        c.out("p1"),
+      ]);
+      expect(overlay(c, "p1-0").extends).toBe(join(root, "packages/pa/tsconfig.json"));
+      expect(shards[1]?.args).toEqual([
+        "index",
+        join(root, "packages/pc/tsconfig.json"),
+        "--output",
+        c.out("p2"),
+      ]);
+    });
   });
 
   it("is one generated main shard for the pnpm-turbo fixture (no root tsconfig.json)", () => {

@@ -179,3 +179,9 @@ A plain JavaScript package, no TypeScript and no `tsconfig.json`. Used by the `j
 - CommonJS: `src/legacy/cjs-util.cjs` and `cjs-helper.cjs` use `require` and `module.exports`, and `cjs-util.cjs` has a top-level `return`. They must parse; their edges come with the CommonJS resolver.
 - `src/math.test.js` is a test file; `src/format.js` carries an `// eslint-disable-next-line` comment.
 - `src/vendor.min.js` is a minified file. It is indexed for now; skipping minified files comes later.
+
+## js-mixed
+A TypeScript project whose `tsconfig.json` does not set `allowJs`, with JavaScript files next to the TypeScript (`src/main.ts` imports `src/legacy.js` and `src/greeting.js`; `greeting.js` holds JSX). Used to check that precise mode indexes the JavaScript through a generated tsconfig that extends the real one (`scip/plan-ts.test.ts`, real run in the PR).
+
+## js-cjs
+A CommonJS package (`require` of destructured names, `module.exports`) with two `.js` files. Used for the real precise run of a CommonJS repo.

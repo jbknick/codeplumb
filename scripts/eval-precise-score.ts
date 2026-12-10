@@ -8,6 +8,7 @@
 // fields). A reference to an S2 member is a truth edge to the type that owns it, of class `type`. Other members, constants
 // and variables (S3) are counted and left out.
 import type { IndexerLang, ScipDocument, ScipOccurrence } from "../packages/core/src/scip/index.js";
+import { isJsxPath } from "../packages/core/src/scip/map.js";
 import type { Dump, Frac } from "./eval-packs-score.js";
 import { frac } from "./eval-packs-score.js";
 
@@ -286,7 +287,7 @@ export function isInvocation(
   if (lang === "ts" || lang === "java" || lang === "csharp") {
     if (/\bnew\s+(?:[\w$]+\s*\.\s*)*$/.test(before)) return true;
   }
-  if (lang === "ts" && /\.[jt]sx$/.test(path)) {
+  if (lang === "ts" && isJsxPath(path)) {
     if (/(?:^|[^\w$)\]<])<$/.test(before) && /^(?:\s|\/?>|$)/.test(rest)) return true;
   }
   if (rest.trim() === "" && !(lang === "python" && rest.startsWith("\\"))) {

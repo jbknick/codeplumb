@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { isAbsolute, posix, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { langIdByExtension } from "../lang/langs.js";
+import { dialectOf } from "../lang/typescript/dialect.js";
 import type { EdgeKind, EdgeRecord, SymbolKind } from "../types.js";
 import {
   type PositionEncoding,
@@ -238,7 +239,7 @@ export function useAt(
 
 /**
  * The edge kind a reference makes, or undefined when it is none of them (a read of a value, a name passed along, an
- * import). `renders` is a non-type reference right after `<` or `</` in a `.tsx` or `.jsx` document (elsewhere `<Name` opens a type-argument list). A type target is `references_type`, except when it is
+ * import). `renders` is a non-type reference right after `<` or `</` in a `.tsx` or JavaScript document (JSX is allowed in `.js`; elsewhere `<Name` opens a type-argument list). A type target is `references_type`, except when it is
  * constructed (`new X`), which calls it. A call or construction (`calls`, `uses_hook` for a hook) needs a target that
  * is a function: the descriptor is a method (`name().`), or a term that maps to a function-like symbol. At a file level
  * (no enclosing symbol) a type reference makes no edge.
@@ -512,6 +513,12 @@ function isStale(
   return { stale: mismatched.size > Math.max(1, Math.ceil(0.05 * checked)), mismatched };
 }
 
+/** Whether `<Name` can be a JSX tag in this document: `.tsx`, and the JavaScript files (`.js .jsx .mjs .cjs`), which parse as JSX. */
+export function isJsxPath(path: string): boolean {
+  const lang = dialectOf(path).lang;
+  return lang === "tsx" || lang === "jsx";
+}
+
 interface Pending {
   /** The enclosing symbol, or the file id when the reference is outside every symbol that holds code. */
   from: string;
@@ -522,7 +529,7 @@ interface Pending {
   /** Index of the referenced symbol in the shared string table (a string per reference would cost too much on a large index). */
   sym: number;
   use: Use;
-  /** The document path ends in `.tsx` or `.jsx`, the only places `<Name` is a JSX tag. */
+  /** The document is JSX-capable (`.tsx` and every JavaScript extension, since JSX is allowed in `.js`): the only places `<Name` is a JSX tag. */
   jsx: boolean;
 }
 
@@ -655,7 +662,7 @@ export async function mapScipFiles(
           unmodeledSymbols.add(o.symbol);
           continue;
         }
-        readOccurrence(o, file, lines, doc.positionEncoding, /\.[jt]sx$/.test(path), langIdByExtension(path));
+        readOccurrence(o, file, lines, doc.positionEncoding, isJsxPath(path), langIdByExtension(path));
       }
     }
   }
