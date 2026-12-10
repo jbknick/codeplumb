@@ -27,15 +27,14 @@ export function tempCtx(opts: { project?: boolean } = {}): {
   };
 }
 
-/** Every file under `dir` as a relative path to its text (the shim is left out: uninstall keeps it). */
+/** Every file under `dir` as a relative path to its text. */
 export function snapshot(dir: string): Record<string, string> {
   const out: Record<string, string> = {};
   const walk = (d: string): void => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const full = path.join(d, e.name);
       if (e.isDirectory()) walk(full);
-      else if (path.relative(dir, full) !== path.join(".codeplumb", "bin", "codeplumb"))
-        out[path.relative(dir, full)] = fs.readFileSync(full, "utf8");
+      else out[path.relative(dir, full)] = fs.readFileSync(full, "utf8");
     }
   };
   walk(dir);

@@ -341,9 +341,66 @@ export function uninstallHooks(
   return { restored, removed };
 }
 
-/** Removes a data dir, refusing anything that is not a per-worktree dir. */
+/** True for a name `resolvePaths` gives a data dir: 16 lowercase hex characters. */
+const isHash16 = (name: string): boolean => name.length === 16 && /^[0-9a-f]+$/.test(name);
+
+/**
+ * Removes this repo's data dir: `repos/<worktreeHash>` or, for a repo a workspace file lists, `workspaces/<hash>`.
+ * Refuses anything else; other repos' dirs are never touched.
+ */
 export function removeDataDir(paths: CodePlumbPaths): boolean {
-  if (path.basename(paths.dataDir) !== paths.worktreeHash) return false;
+  const name = path.basename(paths.dataDir);
+  const parent = path.basename(path.dirname(paths.dataDir));
+  const ours =
+    (parent === "repos" && name === paths.worktreeHash) ||
+    (parent === "workspaces" && paths.workspace.file !== null && isHash16(name));
+  if (!ours) return false;
   fs.rmSync(paths.dataDir, { recursive: true, force: true });
   return true;
+}
+
+/** Removes empty folders under `dir` (never following links), then `dir` itself when it ends up empty. */
+export function pruneEmptyDirs(dir: string, depth = 8): void {
+  if (depth < 0) return;
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const e of entries) if (e.isDirectory()) pruneEmptyDirs(path.join(dir, e.name), depth - 1);
+  try {
+    if (fs.readdirSync(dir).length === 0) fs.rmdirSync(dir);
+  } catch {
+    // leave it
+  }
+}
+
+/** What `uninstall --purge` removes: `<home>/.codeplumb`, after checks that it is a real folder inside HOME. */
+export function purgeTarget(home: string): string {
+  const realHome = fs.realpathSync(home);
+  const target = path.join(realHome, ".codeplumb");
+  let st: fs.Stats;
+  try {
+    st = fs.lstatSync(target);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT")
+      throw new Error(`nothing to purge: ${target} does not exist`);
+    throw err;
+  }
+  if (st.isSymbolicLink() || !st.isDirectory() || fs.realpathSync(target) !== target)
+    throw new Error(`refusing to purge ${target}: it is not a plain folder inside ${realHome}`);
+  return target;
+}
+
+/** The top-level entries of the purge target, as the lines printed before anything is deleted. */
+export function purgeList(target: string): string[] {
+  return fs
+    .readdirSync(target, { withFileTypes: true })
+    .map((e) => `  ${path.join(target, e.name)}${e.isDirectory() ? path.sep : ""}`);
+}
+
+/** Deletes all of `~/.codeplumb`. Call `purgeTarget` and print `purgeList` first. */
+export function purgeHome(target: string): void {
+  fs.rmSync(target, { recursive: true, force: true });
 }

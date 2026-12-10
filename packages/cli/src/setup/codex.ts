@@ -44,11 +44,38 @@ export function planCodex(ctx: Ctx): Plan {
   };
 }
 
+/**
+ * Drops the `[hooks.state."<hooksFile>..."]` tables Codex wrote when the user trusted our hooks. A table runs from
+ * its header to the next header; one pass over the lines, so it always makes progress.
+ */
+export function stripCodexTrust(text: string, hooksFile: string): string {
+  const out: string[] = [];
+  let skipping = false;
+  for (const line of text.split("\n")) {
+    const t = line.trimStart();
+    if (t.startsWith("[")) skipping = t.startsWith("[hooks.state.") && t.includes(hooksFile);
+    if (!skipping) out.push(line);
+  }
+  return out.join("\n");
+}
+
+/** Every file under a Codex dir that uninstall edits. */
+export function codexFiles(ctx: Ctx): string[] {
+  return [false, true].flatMap((project) => {
+    const dir = codexDir(ctx, project);
+    return [path.join(dir, "hooks.json"), path.join(dir, "config.toml")];
+  });
+}
+
 export function removeCodex(ctx: Ctx): Plan["changes"] {
   return [false, true]
     .flatMap((project) => {
       const dir = codexDir(ctx, project);
-      return [removeHooksFile(path.join(dir, "hooks.json")), removeTomlMcp(path.join(dir, "config.toml"))];
+      const hooksFile = path.join(dir, "hooks.json");
+      return [
+        removeHooksFile(hooksFile),
+        removeTomlMcp(path.join(dir, "config.toml"), (t) => stripCodexTrust(t, hooksFile)),
+      ];
     })
     .filter((c) => c !== undefined);
 }
