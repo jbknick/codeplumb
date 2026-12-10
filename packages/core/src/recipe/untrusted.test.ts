@@ -65,7 +65,8 @@ describe("a recipe regex that backtracks catastrophically", () => {
   });
 
   it("is skipped in a receiverDecl too", async () => {
-    const decl = `${"a".repeat(100_000)}!`;
+    // Kept under the 2000-char minified-line signal (ignore/signals.ts), which would skip the file.
+    const decl = `${"a".repeat(1500)}!`;
     const repo = await makeRepo({
       "package.json": pkg,
       ".codeplumb/recipe.json": JSON.stringify(
