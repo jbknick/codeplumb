@@ -58,6 +58,14 @@ export function envelope(result: unknown, limit = MAX_RESPONSE_CHARS): ToolRespo
   return { content: [{ type: "text", text: fitJson(result, limit) }] };
 }
 
+/** A call the caller got wrong (for example a path outside the workspace): answered as `invalid_input`, not `internal_error`. */
+export class InvalidInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InvalidInputError";
+  }
+}
+
 /** A failed tool response: `isError: true` and `{ error, message }`. */
 export function errorEnvelope(code: string, message: string): ToolResponse {
   return {

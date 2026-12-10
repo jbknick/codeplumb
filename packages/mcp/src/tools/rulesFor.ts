@@ -14,6 +14,7 @@ import {
   workspaceForPath,
 } from "@codeplumb/core";
 import { z } from "zod";
+import { InvalidInputError } from "../envelope.js";
 import { defineTool } from "../tool.js";
 
 /** `p` with symlinks resolved in its longest existing prefix (the file itself may not exist yet). */
@@ -85,7 +86,7 @@ export const rulesForTool = defineTool({
   },
   run({ path: input }, { store, paths }) {
     const rel = workspaceRelative(paths.root, input);
-    if (rel === undefined) throw new Error("path outside workspace");
+    if (rel === undefined) throw new InvalidInputError("path outside workspace");
     const loaded = loadRules(paths.root);
     const { overlay, team } = groupsOf(paths, store);
     let workspace: string | undefined;

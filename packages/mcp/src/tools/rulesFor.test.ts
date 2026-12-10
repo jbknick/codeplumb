@@ -142,6 +142,7 @@ describe("codeplumb_rules_for", () => {
     for (const p of ["../outside.ts", "/etc/passwd"]) {
       const r = await call(client, "codeplumb_rules_for", { path: p });
       expect(r.isError).toBe(true);
+      expect(r.json.error).toBe("invalid_input");
       expect(r.json.message).toBe("path outside workspace");
     }
   });

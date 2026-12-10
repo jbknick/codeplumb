@@ -8,7 +8,13 @@ import {
 } from "@codeplumb/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { cachedEmbedder } from "./embedder.js";
-import { envelope, errorEnvelope, MAX_RESPONSE_CHARS, type ToolResponse } from "./envelope.js";
+import {
+  envelope,
+  errorEnvelope,
+  InvalidInputError,
+  MAX_RESPONSE_CHARS,
+  type ToolResponse,
+} from "./envelope.js";
 import { createLogger, type Logger } from "./log.js";
 import { lazyRefresh } from "./refresh.js";
 import { createSessionUploader, type SessionUploader, type SessionUploaderOptions } from "./sessionUpload.js";
@@ -95,6 +101,7 @@ async function runTool(
       store.close();
     }
   } catch (err) {
+    if (err instanceof InvalidInputError) return errorEnvelope("invalid_input", err.message);
     o.log.error(`tool ${tool.name} failed`, err);
     return errorEnvelope("internal_error", err instanceof Error ? err.message : String(err));
   }
