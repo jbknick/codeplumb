@@ -1375,6 +1375,37 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     expect(text).toContain("weakened .codeplumb/rules.json: rules.json checks.suppressions off");
   });
 
+  it("an ignore entry added in the turn is flagged at Stop, so is an edited file it covers; an entry in the base is not (IG-2)", async () => {
+    const fx = await indexedFx();
+    const g = (...a: string[]) =>
+      spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], {
+        cwd: fx.dir,
+        stdio: "ignore",
+      });
+    const ign = (...globs: string[]) =>
+      JSON.stringify({
+        version: 1,
+        entries: globs.map((glob) => ({ glob, kind: "build", reason: "r", source: "agent" })),
+      });
+    mkdirSync(join(fx.dir, ".codeplumb"), { recursive: true });
+    writeFileSync(join(fx.dir, ".codeplumb/ignore.json"), ign("base-out/**"));
+    g("add", "-A");
+    g("commit", "-m", "base", "--allow-empty");
+    g("branch", "-f", "main");
+    // The agent edits a source file, then ignores it (and the base's own entry stays untouched).
+    expect(touch(fx, "apps/web/src/lib/dodge.ts", "export const dodge = 1;\n").out).toBe("");
+    expect(touch(fx, ".codeplumb/ignore.json", ign("base-out/**", "apps/web/src/lib/dodge.ts")).out).toBe("");
+    const r = stop(fx);
+    const j = JSON.parse(r.out) as { decision: string; reason: string };
+    expect(j.decision).toBe("block");
+    const text = contextOf(r.out);
+    expect(text).toContain(
+      "weakened .codeplumb/ignore.json: ignore.json entry added: apps/web/src/lib/dodge.ts",
+    );
+    expect(text).not.toContain("base-out");
+    expect(text).toContain("edited file now ignored by apps/web/src/lib/dodge.ts");
+  });
+
   it("without a session id the edit is a batch of one and alerts at once as PostToolUse", async () => {
     const fx = await indexedFx();
     writeFileSync(join(fx.dir, "apps/web/src/lib/new.ts"), SLUG);

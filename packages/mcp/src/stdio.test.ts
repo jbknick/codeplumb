@@ -98,6 +98,8 @@ describe("node mcp.js over stdio", () => {
         "codeplumb_conventions",
         "codeplumb_find_similar",
         "codeplumb_get_overview",
+        "codeplumb_ignore_status",
+        "codeplumb_ignore_submit",
         "codeplumb_impact",
         "codeplumb_node",
         "codeplumb_open_view",

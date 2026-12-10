@@ -4,6 +4,8 @@ import {
   baseReader,
   type CodePlumbConfig,
   detectSuppressions,
+  IGNORE_FILE,
+  ignoredThisTurn,
   isTestFilePath,
   RULES_FILE,
   RulesSchema,
@@ -39,7 +41,11 @@ export function suppressionFindings(
         head = undefined;
       }
       if (head === undefined && movedToTest(root, rel, moves)) return [];
-      return detectSuppressions(reader.read(rel), head, rel).map((h) => ({
+      const hits = [
+        ...detectSuppressions(reader.read(rel), head, rel),
+        ...ignoredThisTurn(reader.read(IGNORE_FILE), readIgnoreHead(root), rel),
+      ];
+      return hits.map((h) => ({
         kind: "suppression",
         path: rel,
         line: h.line,
@@ -53,7 +59,7 @@ export function suppressionFindings(
   lookup.prefetch = (rels) => {
     try {
       reader ??= baseReader(root, config.check?.base);
-      reader.prefetch([RULES_FILE, ...rels]);
+      reader.prefetch([RULES_FILE, IGNORE_FILE, ...rels]);
     } catch {
       // the lookups then read the files one by one
     }
@@ -71,6 +77,14 @@ function movedToTest(root: string, rel: string, moves: ReadonlyMap<string, strin
     cur = next;
   }
   return cur !== rel && isTestFilePath(cur) && fs.existsSync(path.join(root, cur));
+}
+
+function readIgnoreHead(root: string): string | undefined {
+  try {
+    return fs.readFileSync(path.join(root, IGNORE_FILE), "utf8");
+  } catch {
+    return undefined;
+  }
 }
 
 /** The per-file suppression lookup; `prefetch` is optional, and only saves git calls. */

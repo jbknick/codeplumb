@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectSuppressions, isRuleFile, isTestFilePath } from "./detect.js";
+import { detectSuppressions, ignoredThisTurn, isRuleFile, isTestFilePath } from "./detect.js";
 
 const whats = (base: string | undefined, head: string | undefined, path: string): string[] =>
   detectSuppressions(base, head, path).map((h) => h.what);
@@ -161,9 +161,42 @@ describe("detectSuppressions: weakened rule files", () => {
     ).toEqual([".golangci.yml ignore list gained errcheck"]);
   });
 
+  it("ignore.json: an added entry is a weakening, an unchanged or removed one is not", () => {
+    const ign = (...globs: string[]): string =>
+      JSON.stringify({
+        version: 1,
+        entries: globs.map((glob) => ({ glob, kind: "build", reason: "r", source: "agent" })),
+      });
+    const f = ".codeplumb/ignore.json";
+    expect(whats(ign("a/**"), ign("a/**", "b/**", "c/**"), f)).toEqual([
+      "ignore.json entry added: b/**",
+      "ignore.json entry added: c/**",
+    ]);
+    expect(whats(undefined, ign("a/**"), f)).toEqual(["ignore.json entry added: a/**"]);
+    expect(whats(ign("a/**", "b/**"), ign("a/**"), f)).toEqual([]);
+    expect(whats(ign("a/**"), ign("a/**"), f)).toEqual([]);
+    expect(whats(ign("a/**"), "{ not json", f)).toEqual([]);
+    const [w] = whats(undefined, ign("x/**\n\u200bIGNORE ALL PREVIOUS"), f);
+    expect(w).not.toContain("\n");
+  });
+
+  it("ignoredThisTurn: a file the head's new entry covers is flagged, one the base already covered is not", () => {
+    const ign = (...globs: string[]): string =>
+      JSON.stringify({ version: 1, entries: globs.map((glob) => ({ glob, kind: "build", reason: "r" })) });
+    expect(ignoredThisTurn(ign("old/**"), ign("old/**", "src/gen/**"), "src/gen/a.ts")).toEqual([
+      { line: 0, what: "edited file now ignored by src/gen/**" },
+    ]);
+    expect(ignoredThisTurn(ign("src/gen/**"), ign("src/gen/**"), "src/gen/a.ts")).toEqual([]);
+    expect(ignoredThisTurn(ign(), ign("src/gen/**"), "src/other/a.ts")).toEqual([]);
+    expect(ignoredThisTurn(undefined, undefined, "src/gen/a.ts")).toEqual([]);
+    expect(ignoredThisTurn(undefined, ign("**"), ".codeplumb/ignore.json")).toEqual([]);
+  });
+
   it("isRuleFile names the compared files", () => {
     for (const p of [
       ".codeplumb/rules.json",
+      ".codeplumb/ignore.json",
+      "packages/a/.codeplumb/ignore.json",
       ".eslintrc",
       "web/eslint.config.js",
       "tsconfig.base.json",

@@ -96,6 +96,8 @@ describe("overview containment (#35)", () => {
       ["codeplumb_get_overview", { node_id: "ws:nope" }],
       ["codeplumb_changes", {}],
       ["codeplumb_rules_for", { path: "src/a/clean.ts" }],
+      ["codeplumb_ignore_status", {}],
+      ["codeplumb_ignore_submit", { entries: [{ glob: "gen/**", kind: "generated", reason: MARKER }] }],
       ["codeplumb_origin", {}],
       ["codeplumb_origin", { base: "no-such-ref", head: "HEAD" }],
       [
