@@ -178,6 +178,7 @@ function importFile(file: string, root: string): ImportResult {
 /** dependency-cruiser: `forbidden` rules with `from.path` and `to.path` become groups with `mayUse`. */
 export const depCruiser: RuleImporter = {
   id: "dependency-cruiser",
-  detect: (root) => detectFiles(root, FILES, /forbidden/),
+  // By name: a config that is not a literal (`module.exports = require("x")()`) must still be found, to warn.
+  detect: (root) => detectFiles(root, FILES, /^/),
   import: importFile,
 };
