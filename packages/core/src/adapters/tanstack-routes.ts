@@ -1,5 +1,6 @@
 import { parseSync } from "oxc-parser";
 import { routeId as makeRouteId, workspaceNameOfId } from "../ids.js";
+import { dialectOf } from "../lang/typescript/dialect.js";
 import { isNode, type Node, nodeArray, unwrap, visit } from "../parse/ast.js";
 import type { ParsedFile } from "../parse/index.js";
 import {
@@ -113,8 +114,7 @@ export function findRouteCall(body: Node[]): RouteCallNode | null {
 export function readRouteCall(fileName: string, source: string): RouteCall | null {
   let body: Node[];
   try {
-    const lang = fileName.endsWith("x") ? "tsx" : "ts";
-    const r = parseSync(fileName, source, { sourceType: "module", lang, preserveParens: false });
+    const r = parseSync(fileName, source, { ...dialectOf(fileName), preserveParens: false });
     body = nodeArray((r.program as unknown as { body?: unknown }).body);
   } catch {
     return null;

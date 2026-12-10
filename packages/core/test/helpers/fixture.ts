@@ -20,6 +20,7 @@ export type FixtureName =
   | "csharp-basic"
   | "rust-basic"
   | "clojure-basic"
+  | "js-basic"
   | "overlay-groups"
   | "recipe-drift"
   | "deep-radius"

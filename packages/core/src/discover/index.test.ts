@@ -214,7 +214,8 @@ describe("isSensitive / isIndexable", () => {
     expect(isIndexable("src/a.tsx", config)).toBe(true);
     expect(isIndexable("src/a.mts", config)).toBe(true);
     expect(isIndexable("src/a.cts", config)).toBe(true);
-    expect(isIndexable("src/a.js", config)).toBe(false);
+    expect(isIndexable("src/a.js", config)).toBe(true);
+    for (const p of ["src/a.jsx", "src/a.mjs", "src/a.cjs"]) expect(isIndexable(p, config), p).toBe(true);
     expect(isIndexable("src/a.d.ts", config)).toBe(false);
     expect(isIndexable("node_modules/x/index.ts", config)).toBe(false);
     expect(isIndexable("packages/a/dist/index.ts", config)).toBe(false);

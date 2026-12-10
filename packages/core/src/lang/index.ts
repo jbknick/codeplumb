@@ -9,6 +9,7 @@ import type { detectWorkspaces, WorkspaceDetectionConfig } from "../workspace/in
 import { clojure } from "./clojure/index.js";
 import { buildLanguage } from "./engine/module.js";
 import { PACKS } from "./packs/index.js";
+import { jsOrTsLabel } from "./typescript/dialect.js";
 import { typescript } from "./typescript/index.js";
 
 /** The languages the index knows are defined in `types.ts`; every file and symbol record carries one. */
@@ -105,6 +106,12 @@ export const langOfPath = (repoRelPath: string): Lang => languageOfPath(repoRelP
 
 /** Display name of a language; the id itself when no module exists for it yet. */
 export const langLabel = (id: Lang): string => MODULES.find((m) => m.id === id)?.label ?? id;
+
+/** Display name for the language of a source path: "JavaScript" for JS extensions, else the label of its language. */
+export const langLabelOfPath = (repoRelPath: string): string => {
+  const id = langOfPath(repoRelPath);
+  return id === "typescript" ? jsOrTsLabel(repoRelPath) : langLabel(id);
+};
 
 /** Parses a source file with the module that owns its extension; TypeScript for any other path. */
 export function parseFile(repo: string, repoRelPath: string, source: string): ParsedFile {

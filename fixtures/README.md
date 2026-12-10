@@ -171,3 +171,11 @@ Recorded hook input and expected notes for the Stop hook's team line (`packages/
 One package that depends on `hono`, with a committed approved recipe and lock and no drift (`core/src/recipe/drift.test.ts` applies scripted edits). The recipe's `clientWrappers` names `sym:repo:src/client.ts#api`, so the tests copy it into a repo directory named `repo`.
 - `src/app.ts`: a router with `get`, `post` and `delete` endpoints. `src/admin.ts`: a router with two `use` middleware. `src/client.ts`: the client wrapper `api`; `src/pages.ts` calls it.
 - `.codeplumb/recipe.json`: rules `hono-app`, `hono-route`, `hono-middleware`; `.codeplumb/recipe.lock.json` approves all three.
+
+## js-basic
+A plain JavaScript package, no TypeScript and no `tsconfig.json`. Used by the `js-basic` dump snapshot and the JavaScript dialect tests (`packages/core/src/lang/typescript/dialect.test.ts`).
+- `package.json` (`js-basic`, `"type": "module"`). ES modules under `src/` import each other with `./x.js` specifiers (`index.js`, `format.js`, `math.js`, `config.mjs`).
+- JSX: `src/components/Badge.jsx` and JSX inside the `.js` file `src/components/panel.js`.
+- CommonJS: `src/legacy/cjs-util.cjs` and `cjs-helper.cjs` use `require` and `module.exports`, and `cjs-util.cjs` has a top-level `return`. They must parse; their edges come with the CommonJS resolver.
+- `src/math.test.js` is a test file; `src/format.js` carries an `// eslint-disable-next-line` comment.
+- `src/vendor.min.js` is a minified file. It is indexed for now; skipping minified files comes later.

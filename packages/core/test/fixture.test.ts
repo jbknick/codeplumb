@@ -14,7 +14,7 @@ afterEach(async () => {
 });
 
 describe("materializeFixture", () => {
-  for (const name of ["single-pkg", "pnpm-turbo", "nx"] as const) {
+  for (const name of ["single-pkg", "pnpm-turbo", "nx", "js-basic"] as const) {
     test(`${name} becomes a git repo on main with one "fixture" commit`, async () => {
       const f = await mat(name);
       expect(f.git(["rev-parse", "--abbrev-ref", "HEAD"]).trim()).toBe("main");

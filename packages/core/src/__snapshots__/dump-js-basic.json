@@ -1,0 +1,862 @@
+{
+  "repos": [
+    {
+      "name": "js-basic"
+    }
+  ],
+  "workspaces": [
+    {
+      "id": "ws:js-basic:.",
+      "repo": "js-basic",
+      "name": "js-basic",
+      "dir": ".",
+      "kind": "unknown",
+      "frameworks": [],
+      "deps": [],
+      "exportsMap": null
+    }
+  ],
+  "files": [
+    {
+      "id": "file:js-basic:src/components/Badge.jsx",
+      "repo": "js-basic",
+      "path": "src/components/Badge.jsx",
+      "lang": "typescript",
+      "workspaceId": "ws:js-basic:.",
+      "contentHash": "ba963e6343fed13792368e68bb5d7b9ae31451a0af3409dbd07e09242ec41fb7"
+    },
+    {
+      "id": "file:js-basic:src/components/panel.js",
+      "repo": "js-basic",
+      "path": "src/components/panel.js",
+      "lang": "typescript",
+      "workspaceId": "ws:js-basic:.",
+      "contentHash": "9414cc5020cb848d33362a935ccee03f1df0ae694f7850282276b9aa5a6d372a"
+    },
+    {
+      "id": "file:js-basic:src/config.mjs",
+      "repo": "js-basic",
+      "path": "src/config.mjs",
+      "lang": "typescript",
+      "workspaceId": "ws:js-basic:.",
+      "contentHash": "74c7e3c2a1bc3c006590f326c2b71d02f11941b157ab718d6fc57599d43826d6"
+    },
+    {
+      "id": "file:js-basic:src/format.js",
+      "repo": "js-basic",
+      "path": "src/format.js",
+      "lang": "typescript",
+      "workspaceId": "ws:js-basic:.",
+      "contentHash": "948f2f3162dd087f5ec6feb29ff9d67b8a7571dc4f4dffdb93af88d965966678"
+    },
+    {
+      "id": "file:js-basic:src/index.js",
+      "repo": "js-basic",
+      "path": "src/index.js",
+      "lang": "typescript",
+      "workspaceId": "ws:js-basic:.",
+      "contentHash": "5e1c40dd1b44e47e314a9a996dbafcebbc82227330d817d75d9f1f08d3a4455a"
+    },
+    {
+      "id": "file:js-basic:src/legacy/cjs-helper.cjs",
+      "repo": "js-basic",
+      "path": "src/legacy/cjs-helper.cjs",
+      "lang": "typescript",
+      "workspaceId": "ws:js-basic:.",
+      "contentHash": "ce83bbe91a5c354c561c37f55ea847b70cf290a76197130436ecc76421141a38"
+    },
+    {
+      "id": "file:js-basic:src/legacy/cjs-util.cjs",
+      "repo": "js-basic",
+      "path": "src/legacy/cjs-util.cjs",
+      "lang": "typescript",
+      "workspaceId": "ws:js-basic:.",
+      "contentHash": "45d32a443da412ef5fa643762dafb6526f45cd22a76b53b64a7d53981722dc62"
+    },
+    {
+      "id": "file:js-basic:src/math.js",
+      "repo": "js-basic",
+      "path": "src/math.js",
+      "lang": "typescript",
+      "workspaceId": "ws:js-basic:.",
+      "contentHash": "4298aa54dd443d5e2adf52d097f807f7918e00a32abb8b2a8981fe9cf6083c0a"
+    },
+    {
+      "id": "file:js-basic:src/math.test.js",
+      "repo": "js-basic",
+      "path": "src/math.test.js",
+      "lang": "typescript",
+      "workspaceId": "ws:js-basic:.",
+      "contentHash": "e7e0a281e0ae007ef2d234cd5e3ca59d6d97b87ee8ec218c814a58b7fa1f8985"
+    },
+    {
+      "id": "file:js-basic:src/vendor.min.js",
+      "repo": "js-basic",
+      "path": "src/vendor.min.js",
+      "lang": "typescript",
+      "workspaceId": "ws:js-basic:.",
+      "contentHash": "a10dd8cdb8583c5f376668f1b8e4e72a4834d95d6de1f34a17bdbc752a555202"
+    }
+  ],
+  "symbols": [
+    {
+      "id": "sym:js-basic:src/components/Badge.jsx#Badge",
+      "fileId": "file:js-basic:src/components/Badge.jsx",
+      "name": "Badge",
+      "kind": "component",
+      "lang": "typescript",
+      "exported": true,
+      "signature": "({ values })",
+      "startLine": 3,
+      "endLine": 5,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "72c634bdc73653f0a440405ab25bd77f",
+      "shapeHash": "3505072052276283dcdc579c886befc0"
+    },
+    {
+      "id": "sym:js-basic:src/components/panel.js#Panel",
+      "fileId": "file:js-basic:src/components/panel.js",
+      "name": "Panel",
+      "kind": "component",
+      "lang": "typescript",
+      "exported": true,
+      "signature": "({ values })",
+      "startLine": 3,
+      "endLine": 9,
+      "loc": 7,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "74744da20d6df6c0437093ce54cbe9db",
+      "shapeHash": "7295766bc2d77d719f33138d98625e64"
+    },
+    {
+      "id": "sym:js-basic:src/config.mjs#default",
+      "fileId": "file:js-basic:src/config.mjs",
+      "name": "default",
+      "kind": "const",
+      "lang": "typescript",
+      "exported": true,
+      "signature": "",
+      "startLine": 5,
+      "endLine": 5,
+      "loc": 1,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "ab3240af323c08dad13bba90852639cb",
+      "shapeHash": "7427e3fe57853bd7379bdd917edcf4e5"
+    },
+    {
+      "id": "sym:js-basic:src/config.mjs#limit",
+      "fileId": "file:js-basic:src/config.mjs",
+      "name": "limit",
+      "kind": "const",
+      "lang": "typescript",
+      "exported": true,
+      "signature": "",
+      "startLine": 3,
+      "endLine": 3,
+      "loc": 1,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "020ec2e8478b219155ce937e9923bfe6",
+      "shapeHash": "cd2b510e979baee1ba39f1a2a0af6a95"
+    },
+    {
+      "id": "sym:js-basic:src/format.js#formatTotal",
+      "fileId": "file:js-basic:src/format.js",
+      "name": "formatTotal",
+      "kind": "function",
+      "lang": "typescript",
+      "exported": true,
+      "signature": "(values)",
+      "startLine": 3,
+      "endLine": 6,
+      "loc": 4,
+      "complexity": 1,
+      "stmtCount": 2,
+      "exactHash": "270679cf5e85f6c6f56e1a4db4fb9d9d",
+      "shapeHash": "97c89e0e9b5c17a5393f6894c965b583"
+    },
+    {
+      "id": "sym:js-basic:src/format.js#unusedLabel",
+      "fileId": "file:js-basic:src/format.js",
+      "name": "unusedLabel",
+      "kind": "const",
+      "lang": "typescript",
+      "exported": true,
+      "signature": "",
+      "startLine": 9,
+      "endLine": 9,
+      "loc": 1,
+      "complexity": 1,
+      "stmtCount": 0,
+      "exactHash": "02334690130a5eb698649ce8a89b129f",
+      "shapeHash": "7e77a5bfd3d1b651f96bb2d898c66e91"
+    },
+    {
+      "id": "sym:js-basic:src/index.js#main",
+      "fileId": "file:js-basic:src/index.js",
+      "name": "main",
+      "kind": "function",
+      "lang": "typescript",
+      "exported": true,
+      "signature": "(values)",
+      "startLine": 6,
+      "endLine": 9,
+      "loc": 4,
+      "complexity": 1,
+      "stmtCount": 2,
+      "exactHash": "8d2d7e83f7486683c58c1fd12a67347e",
+      "shapeHash": "a69ac0ab8ccb9f74f11c87769ac6bcd1"
+    },
+    {
+      "id": "sym:js-basic:src/legacy/cjs-helper.cjs#clean",
+      "fileId": "file:js-basic:src/legacy/cjs-helper.cjs",
+      "name": "clean",
+      "kind": "function",
+      "lang": "typescript",
+      "exported": false,
+      "signature": "(p)",
+      "startLine": 1,
+      "endLine": 3,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "1c808dd54fa4a90ce4d7a33f3bf2e0e9",
+      "shapeHash": "a140e21a5fb2a73541d1d35000d0eb1d"
+    },
+    {
+      "id": "sym:js-basic:src/legacy/cjs-util.cjs#join",
+      "fileId": "file:js-basic:src/legacy/cjs-util.cjs",
+      "name": "join",
+      "kind": "function",
+      "lang": "typescript",
+      "exported": false,
+      "signature": "(a, b)",
+      "startLine": 6,
+      "endLine": 8,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "0c3081655876575a8c491c49f194d353",
+      "shapeHash": "aae2bbce6427c953e287005643bcecd2"
+    },
+    {
+      "id": "sym:js-basic:src/math.js#add",
+      "fileId": "file:js-basic:src/math.js",
+      "name": "add",
+      "kind": "function",
+      "lang": "typescript",
+      "exported": true,
+      "signature": "(a, b)",
+      "startLine": 1,
+      "endLine": 3,
+      "loc": 3,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "e12ecf241a0f08413e690a09f5fdfe0c",
+      "shapeHash": "e5350fa232505227cae7970dae9539f5"
+    },
+    {
+      "id": "sym:js-basic:src/math.js#sum",
+      "fileId": "file:js-basic:src/math.js",
+      "name": "sum",
+      "kind": "function",
+      "lang": "typescript",
+      "exported": true,
+      "signature": "(values)",
+      "startLine": 5,
+      "endLine": 9,
+      "loc": 5,
+      "complexity": 2,
+      "stmtCount": 5,
+      "exactHash": "ab387f9835b9b7a13411be79bbebaee5",
+      "shapeHash": "c1f2fb4ae27b3ff9e335eff642628ac5"
+    },
+    {
+      "id": "sym:js-basic:src/math.test.js#testAdd",
+      "fileId": "file:js-basic:src/math.test.js",
+      "name": "testAdd",
+      "kind": "function",
+      "lang": "typescript",
+      "exported": true,
+      "signature": "()",
+      "startLine": 3,
+      "endLine": 5,
+      "loc": 3,
+      "complexity": 2,
+      "stmtCount": 1,
+      "exactHash": "ed1aef524740bd29302252fdb8543613",
+      "shapeHash": "f331b6a25cbdba0e333fd17df918ebe9"
+    },
+    {
+      "id": "sym:js-basic:src/vendor.min.js#v",
+      "fileId": "file:js-basic:src/vendor.min.js",
+      "name": "v",
+      "kind": "function",
+      "lang": "typescript",
+      "exported": true,
+      "signature": "(a,b)",
+      "startLine": 1,
+      "endLine": 1,
+      "loc": 1,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "b891cf99e72050b4f674be5f154acb5c",
+      "shapeHash": "e5350fa232505227cae7970dae9539f5"
+    },
+    {
+      "id": "sym:js-basic:src/vendor.min.js#w",
+      "fileId": "file:js-basic:src/vendor.min.js",
+      "name": "w",
+      "kind": "function",
+      "lang": "typescript",
+      "exported": true,
+      "signature": "(a)",
+      "startLine": 1,
+      "endLine": 1,
+      "loc": 1,
+      "complexity": 1,
+      "stmtCount": 1,
+      "exactHash": "3c8163f5960aecef302d8c98b1f0ace0",
+      "shapeHash": "45b9939a4f6781b986eabd61ca4773ba"
+    }
+  ],
+  "edges": [
+    {
+      "src": "file:js-basic:src/components/Badge.jsx",
+      "dst": "file:js-basic:src/format.js",
+      "kind": "imports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/components/Badge.jsx:1"
+      ],
+      "fileId": "file:js-basic:src/components/Badge.jsx"
+    },
+    {
+      "src": "file:js-basic:src/components/Badge.jsx",
+      "dst": "sym:js-basic:src/components/Badge.jsx#Badge",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/components/Badge.jsx"
+    },
+    {
+      "src": "file:js-basic:src/components/Badge.jsx",
+      "dst": "sym:js-basic:src/components/Badge.jsx#Badge",
+      "kind": "exports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/components/Badge.jsx"
+    },
+    {
+      "src": "file:js-basic:src/components/panel.js",
+      "dst": "file:js-basic:src/components/Badge.jsx",
+      "kind": "imports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/components/panel.js:1"
+      ],
+      "fileId": "file:js-basic:src/components/panel.js"
+    },
+    {
+      "src": "file:js-basic:src/components/panel.js",
+      "dst": "sym:js-basic:src/components/panel.js#Panel",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/components/panel.js"
+    },
+    {
+      "src": "file:js-basic:src/components/panel.js",
+      "dst": "sym:js-basic:src/components/panel.js#Panel",
+      "kind": "exports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/components/panel.js"
+    },
+    {
+      "src": "file:js-basic:src/config.mjs",
+      "dst": "file:js-basic:src/math.js",
+      "kind": "imports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/config.mjs:1"
+      ],
+      "fileId": "file:js-basic:src/config.mjs"
+    },
+    {
+      "src": "file:js-basic:src/config.mjs",
+      "dst": "sym:js-basic:src/config.mjs#default",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/config.mjs"
+    },
+    {
+      "src": "file:js-basic:src/config.mjs",
+      "dst": "sym:js-basic:src/config.mjs#default",
+      "kind": "exports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/config.mjs"
+    },
+    {
+      "src": "file:js-basic:src/config.mjs",
+      "dst": "sym:js-basic:src/config.mjs#limit",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/config.mjs"
+    },
+    {
+      "src": "file:js-basic:src/config.mjs",
+      "dst": "sym:js-basic:src/config.mjs#limit",
+      "kind": "exports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/config.mjs"
+    },
+    {
+      "src": "file:js-basic:src/format.js",
+      "dst": "file:js-basic:src/math.js",
+      "kind": "imports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/format.js:1"
+      ],
+      "fileId": "file:js-basic:src/format.js"
+    },
+    {
+      "src": "file:js-basic:src/format.js",
+      "dst": "sym:js-basic:src/format.js#formatTotal",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/format.js"
+    },
+    {
+      "src": "file:js-basic:src/format.js",
+      "dst": "sym:js-basic:src/format.js#formatTotal",
+      "kind": "exports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/format.js"
+    },
+    {
+      "src": "file:js-basic:src/format.js",
+      "dst": "sym:js-basic:src/format.js#unusedLabel",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/format.js"
+    },
+    {
+      "src": "file:js-basic:src/format.js",
+      "dst": "sym:js-basic:src/format.js#unusedLabel",
+      "kind": "exports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/format.js"
+    },
+    {
+      "src": "file:js-basic:src/index.js",
+      "dst": "file:js-basic:src/components/Badge.jsx",
+      "kind": "imports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/index.js:3"
+      ],
+      "fileId": "file:js-basic:src/index.js"
+    },
+    {
+      "src": "file:js-basic:src/index.js",
+      "dst": "file:js-basic:src/components/panel.js",
+      "kind": "imports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/index.js:4"
+      ],
+      "fileId": "file:js-basic:src/index.js"
+    },
+    {
+      "src": "file:js-basic:src/index.js",
+      "dst": "file:js-basic:src/format.js",
+      "kind": "imports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/index.js:1"
+      ],
+      "fileId": "file:js-basic:src/index.js"
+    },
+    {
+      "src": "file:js-basic:src/index.js",
+      "dst": "file:js-basic:src/math.js",
+      "kind": "imports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/index.js:2"
+      ],
+      "fileId": "file:js-basic:src/index.js"
+    },
+    {
+      "src": "file:js-basic:src/index.js",
+      "dst": "sym:js-basic:src/index.js#main",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/index.js"
+    },
+    {
+      "src": "file:js-basic:src/index.js",
+      "dst": "sym:js-basic:src/index.js#main",
+      "kind": "exports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/index.js"
+    },
+    {
+      "src": "file:js-basic:src/legacy/cjs-helper.cjs",
+      "dst": "sym:js-basic:src/legacy/cjs-helper.cjs#clean",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/legacy/cjs-helper.cjs"
+    },
+    {
+      "src": "file:js-basic:src/legacy/cjs-util.cjs",
+      "dst": "sym:js-basic:src/legacy/cjs-util.cjs#join",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/legacy/cjs-util.cjs"
+    },
+    {
+      "src": "file:js-basic:src/math.js",
+      "dst": "sym:js-basic:src/math.js#add",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/math.js"
+    },
+    {
+      "src": "file:js-basic:src/math.js",
+      "dst": "sym:js-basic:src/math.js#add",
+      "kind": "exports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/math.js"
+    },
+    {
+      "src": "file:js-basic:src/math.js",
+      "dst": "sym:js-basic:src/math.js#sum",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/math.js"
+    },
+    {
+      "src": "file:js-basic:src/math.js",
+      "dst": "sym:js-basic:src/math.js#sum",
+      "kind": "exports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/math.js"
+    },
+    {
+      "src": "file:js-basic:src/math.test.js",
+      "dst": "file:js-basic:src/math.js",
+      "kind": "imports",
+      "confidence": "high",
+      "count": 2,
+      "evidence": [
+        "src/math.test.js:1"
+      ],
+      "fileId": "file:js-basic:src/math.test.js"
+    },
+    {
+      "src": "file:js-basic:src/math.test.js",
+      "dst": "sym:js-basic:src/math.test.js#testAdd",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/math.test.js"
+    },
+    {
+      "src": "file:js-basic:src/math.test.js",
+      "dst": "sym:js-basic:src/math.test.js#testAdd",
+      "kind": "exports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/math.test.js"
+    },
+    {
+      "src": "file:js-basic:src/vendor.min.js",
+      "dst": "sym:js-basic:src/vendor.min.js#v",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/vendor.min.js"
+    },
+    {
+      "src": "file:js-basic:src/vendor.min.js",
+      "dst": "sym:js-basic:src/vendor.min.js#v",
+      "kind": "exports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/vendor.min.js"
+    },
+    {
+      "src": "file:js-basic:src/vendor.min.js",
+      "dst": "sym:js-basic:src/vendor.min.js#w",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/vendor.min.js"
+    },
+    {
+      "src": "file:js-basic:src/vendor.min.js",
+      "dst": "sym:js-basic:src/vendor.min.js#w",
+      "kind": "exports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/vendor.min.js"
+    },
+    {
+      "src": "sym:js-basic:src/components/Badge.jsx#Badge",
+      "dst": "sym:js-basic:src/format.js#formatTotal",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/components/Badge.jsx:4"
+      ],
+      "fileId": "file:js-basic:src/components/Badge.jsx"
+    },
+    {
+      "src": "sym:js-basic:src/components/panel.js#Panel",
+      "dst": "sym:js-basic:src/components/Badge.jsx#Badge",
+      "kind": "renders",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/components/panel.js:6"
+      ],
+      "fileId": "file:js-basic:src/components/panel.js"
+    },
+    {
+      "src": "sym:js-basic:src/config.mjs#limit",
+      "dst": "sym:js-basic:src/math.js#add",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/config.mjs:3"
+      ],
+      "fileId": "file:js-basic:src/config.mjs"
+    },
+    {
+      "src": "sym:js-basic:src/format.js#formatTotal",
+      "dst": "sym:js-basic:src/math.js#sum",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/format.js:4"
+      ],
+      "fileId": "file:js-basic:src/format.js"
+    },
+    {
+      "src": "sym:js-basic:src/index.js#main",
+      "dst": "sym:js-basic:src/format.js#formatTotal",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/index.js:7"
+      ],
+      "fileId": "file:js-basic:src/index.js"
+    },
+    {
+      "src": "sym:js-basic:src/index.js#main",
+      "dst": "sym:js-basic:src/math.js#add",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/index.js:7"
+      ],
+      "fileId": "file:js-basic:src/index.js"
+    },
+    {
+      "src": "sym:js-basic:src/math.js#sum",
+      "dst": "sym:js-basic:src/math.js#add",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/math.js:7"
+      ],
+      "fileId": "file:js-basic:src/math.js"
+    },
+    {
+      "src": "sym:js-basic:src/math.test.js#testAdd",
+      "dst": "sym:js-basic:src/math.js#add",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/math.test.js:4"
+      ],
+      "fileId": "file:js-basic:src/math.test.js"
+    },
+    {
+      "src": "sym:js-basic:src/math.test.js#testAdd",
+      "dst": "sym:js-basic:src/math.js#sum",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/math.test.js:4"
+      ],
+      "fileId": "file:js-basic:src/math.test.js"
+    },
+    {
+      "src": "sym:js-basic:src/vendor.min.js#w",
+      "dst": "sym:js-basic:src/vendor.min.js#v",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/vendor.min.js:1"
+      ],
+      "fileId": "file:js-basic:src/vendor.min.js"
+    },
+    {
+      "src": "ws:js-basic:.",
+      "dst": "file:js-basic:src/components/Badge.jsx",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/components/Badge.jsx"
+    },
+    {
+      "src": "ws:js-basic:.",
+      "dst": "file:js-basic:src/components/panel.js",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/components/panel.js"
+    },
+    {
+      "src": "ws:js-basic:.",
+      "dst": "file:js-basic:src/config.mjs",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/config.mjs"
+    },
+    {
+      "src": "ws:js-basic:.",
+      "dst": "file:js-basic:src/format.js",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/format.js"
+    },
+    {
+      "src": "ws:js-basic:.",
+      "dst": "file:js-basic:src/index.js",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/index.js"
+    },
+    {
+      "src": "ws:js-basic:.",
+      "dst": "file:js-basic:src/legacy/cjs-helper.cjs",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/legacy/cjs-helper.cjs"
+    },
+    {
+      "src": "ws:js-basic:.",
+      "dst": "file:js-basic:src/legacy/cjs-util.cjs",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/legacy/cjs-util.cjs"
+    },
+    {
+      "src": "ws:js-basic:.",
+      "dst": "file:js-basic:src/math.js",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/math.js"
+    },
+    {
+      "src": "ws:js-basic:.",
+      "dst": "file:js-basic:src/math.test.js",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/math.test.js"
+    },
+    {
+      "src": "ws:js-basic:.",
+      "dst": "file:js-basic:src/vendor.min.js",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/vendor.min.js"
+    }
+  ]
+}

@@ -2,6 +2,7 @@ import { checkImports } from "../advice/imports.js";
 import { findDuplicates } from "../dup/engine.js";
 import { isSymId, fileId as makeFileId, pathOfFileId } from "../ids.js";
 import { parseFile } from "../lang/index.js";
+import { dialectOf } from "../lang/typescript/dialect.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import type { Store } from "../store/index.js";
 import {
@@ -283,7 +284,7 @@ export async function reviewImpact(
       {
         code: {
           source: entry.source.slice(body.start, body.end),
-          lang: path.endsWith(".tsx") ? "tsx" : "ts",
+          lang: dialectOf(path).lang,
           path,
         },
         kind: c.after.kind,
