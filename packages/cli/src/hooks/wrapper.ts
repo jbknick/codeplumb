@@ -18,7 +18,8 @@ export type HookEvent = "session-start" | "post-tool-use" | "stop" | "other";
 export interface HookOutput {
   stdout?: string;
   stderr?: string;
-  exitCode: 0 | 2;
+  /** Always 0: every host reads its decision from JSON on stdout, and a failure of ours must never block (spec section 14). */
+  exitCode: 0;
 }
 
 /*
