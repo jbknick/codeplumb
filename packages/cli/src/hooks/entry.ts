@@ -97,10 +97,11 @@ export async function runHook(
   errOut: (s: string) => void = (s) => void process.stderr.write(s),
   stdin?: string,
   host?: HookHost,
+  pre?: { stop?: ReturnType<typeof parseStopInput>; paths?: CodePlumbPaths },
 ): Promise<HookResult> {
   const sessionInput = name === "session-start" ? parseSessionStartInput(stdin, host) : undefined;
   const toolInput = name === "post-tool-use" ? parsePostToolInput(stdin, host) : undefined;
-  const stopInput = name === "stop" ? parseStopInput(stdin, host) : undefined;
+  const stopInput = name === "stop" ? (pre?.stop ?? parseStopInput(stdin, host)) : undefined;
   const effectiveHost: HookHost =
     host ?? sessionInput?.host ?? toolInput?.host ?? stopInput?.host ?? "claude";
   if (env.CODEPLUMB_WORKER === "1") return PASS;
@@ -110,10 +111,13 @@ export async function runHook(
   if (name === "stop" && !stopInput) return PASS;
   if (toolInput && !toolInput.host && effectiveHost === "antigravity") toolInput.host = "antigravity";
   if (stopInput && !stopInput.host && effectiveHost === "antigravity") stopInput.host = "antigravity";
-  try {
-    paths = resolvePaths(sessionInput?.cwd ?? toolInput?.cwd ?? stopInput?.cwd ?? cwd, env);
-  } catch {
-    return PASS; // not a repo: nowhere to log, nothing to do
+  if (pre?.paths) paths = pre.paths;
+  else {
+    try {
+      paths = resolvePaths(sessionInput?.cwd ?? toolInput?.cwd ?? stopInput?.cwd ?? cwd, env);
+    } catch {
+      return PASS; // not a repo: nowhere to log, nothing to do
+    }
   }
   if (toolInput?.truncated)
     logHook(
