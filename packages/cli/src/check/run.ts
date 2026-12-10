@@ -78,22 +78,38 @@ export function toItem(f: Finding): CheckItem {
   };
 }
 
-function listChanged(root: string, base: string): string[] {
-  const names = (args: string[]): string[] => {
+/**
+ * The files that differ from the base, and the renames among them (old to new path). Rename detection is asked for
+ * explicitly (`-M`), so the result does not depend on the user's `diff.renames` setting. A renamed file is listed
+ * under both names: the old path then reaches the suppression check, which ignores it when the new path is a test.
+ */
+function listChanged(root: string, base: string): { files: string[]; moves: Map<string, string> } {
+  const out = (args: string[]): string[] => {
     const r = git(root, args);
-    return r.ok
-      ? r.out
-          .toString("utf8")
-          .split("\0")
-          .filter((p) => p !== "")
-      : [];
+    return r.ok ? r.out.toString("utf8").split("\0") : [];
   };
-  return [
-    ...new Set([
-      ...names(["diff", "--name-only", "-z", "--diff-filter=ACMRD", base]),
-      ...names(["ls-files", "--others", "--exclude-standard", "-z"]),
-    ]),
-  ].sort();
+  const files = new Set<string>();
+  const moves = new Map<string, string>();
+  const parts = out(["diff", "--name-status", "-M", "-z", "--diff-filter=ACMRD", base]);
+  for (let i = 0; i < parts.length; ) {
+    const status = parts[i++] ?? "";
+    if (status === "") continue;
+    if (status.startsWith("R") || status.startsWith("C")) {
+      const from = parts[i++] ?? "";
+      const to = parts[i++] ?? "";
+      if (to === "") continue;
+      files.add(to);
+      if (status.startsWith("R") && from !== "") {
+        files.add(from);
+        moves.set(from, to);
+      }
+    } else {
+      const p = parts[i++] ?? "";
+      if (p !== "") files.add(p);
+    }
+  }
+  for (const p of out(["ls-files", "--others", "--exclude-standard", "-z"])) if (p !== "") files.add(p);
+  return { files: [...files].sort(), moves };
 }
 
 /** Repo-relative form of a `--files` entry (relative to `cwd`); a CheckUsageError when it is outside the repo. */
@@ -131,13 +147,18 @@ export async function runCheck(cwd: string, opts: CheckOptions = {}): Promise<Ch
   const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
   try {
     const config = loadConfig(paths);
+    const changed = opts.files === undefined ? listChanged(root, baseRef) : undefined;
     const files =
       opts.files !== undefined
         ? [...new Set(opts.files.map((p) => relativeTo(root, cwd, p)))].sort()
-        : listChanged(root, baseRef);
+        : (changed?.files ?? []);
     const checks = loadRules(root).rules.checks;
     // The same suppression lookup the hook uses; it resolves the base itself, so give it this run's base.
-    const supp = suppressionFindings(root, { ...config, check: { ...config.check, base: baseRef } });
+    const supp = suppressionFindings(
+      root,
+      { ...config, check: { ...config.check, base: baseRef } },
+      changed?.moves,
+    );
     // The index is the tree as it is, not the base, so the main layer cannot say which crossings are new: every
     // crossing of a changed function or an imported file is collected, then the ones the base already had are
     // dropped (below), from a temporary index of the base commit.

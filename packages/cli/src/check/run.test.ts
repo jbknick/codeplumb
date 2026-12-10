@@ -195,6 +195,24 @@ describe("codeplumb check", () => {
     }
   });
 
+  it("a staged git mv of a test file: fine to another test path, reported to a non-test name, whatever diff.renames says", async () => {
+    put("src/old.test.ts", "it('a', () => {});\n");
+    g("add", "-A");
+    g("commit", "-m", "add test");
+    g("config", "diff.renames", "false");
+    g("checkout", "-b", "mv");
+    g("mv", "src/old.test.ts", "src/new.test.ts");
+    let r = await runCheck(repo, { base: "feature" });
+    expect(r.findings.filter((f) => f.rule === "codeplumb/suppression" && f.path.includes("old"))).toEqual(
+      [],
+    );
+    g("mv", "src/new.test.ts", "src/helpers.ts");
+    r = await runCheck(repo, { base: "feature" });
+    expect(r.findings.filter((f) => f.rule === "codeplumb/suppression").map((f) => f.path)).toContain(
+      "src/old.test.ts",
+    );
+  });
+
   it("a file named ..foo.ts is inside the repository; ../x is not", async () => {
     put("..foo.ts", "export const z = 1;\n");
     const r = await runCheck(repo, { base: "main", files: ["..foo.ts"] });
