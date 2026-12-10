@@ -520,6 +520,41 @@ describe("precise mode on the shapes files of java, c# and typescript", () => {
     );
   });
 
+  it("java: a tab-indented file keeps its document and its edges (#210)", async () => {
+    // scip-java 0.12.3 reports columns with tabs expanded (a tab to the next multiple of 8, minus 7 for each tab of the
+    // leading run), so before #210 this document was stale and had no edges.
+    const f = "core/src/main/java/com/acme/core/TabIndented.java";
+    const fx = await materializeFixture("java-basic");
+    fixtures.push(fx);
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-scip-tabs-"));
+    dataDirs.push(data);
+    const scip = join(data, "java-basic.scip");
+    copyFileSync(join(scipDir, "java-basic.scip"), scip);
+    touch(scip, HOUR);
+    const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
+    const r = await indexRepo(paths, { layer: "main", scip });
+    expect(r.scip).toMatchObject({ stale: 0 });
+    const prefix = (id: string): string => id.replace("sym:java-basic:", "");
+    const edges = edgesOf(dump(paths))
+      .filter((e) => e.source === "scip" && pathOf(e.fileId) === f)
+      .map((e) => `${e.kind} ${prefix(e.src)} -> ${prefix(e.dst)}`)
+      .sort();
+    const g = "core/src/main/java/com/acme/core";
+    expect(edges).toEqual(
+      [
+        `calls ${f}#TabIndented.loud -> ${g}/Greeter.java#Greeter.greet`,
+        `calls ${f}#TabIndented.loud -> ${g}/LoudGreeter.java#LoudGreeter`,
+        `calls ${f}#TabIndented.loud -> ${g}/Strings.java#Strings.shout`,
+        `calls ${f}#TabIndented.spaced -> ${g}/Strings.java#Strings.shout`,
+        `calls ${f}#TabIndented.twice -> ${g}/Strings.java#Strings.shout`,
+        `references_type ${f}#TabIndented.loud -> ${g}/Greeter.java#Greeter`,
+        `references_type ${f}#TabIndented.loud -> ${g}/Strings.java#Strings`,
+        `references_type ${f}#TabIndented.spaced -> ${g}/Strings.java#Strings`,
+        `references_type ${f}#TabIndented.twice -> ${g}/Strings.java#Strings`,
+      ].sort(),
+    );
+  });
+
   it("java: the definition of the annotation element Tag#value() maps to the node Tag.value", async () => {
     const f = "core/src/main/java/com/acme/core/PreciseShapes.java";
     const fx = await materializeFixture("java-basic");
@@ -635,11 +670,11 @@ describe("staleness of a document whose text is not in the index", () => {
     );
 
   /** One document `src/a.ts` in an index file, with `ref` as the project root metadata. */
-  function writeIndex(occurrences: number[][]): string {
+  function writeIndex(occurrences: number[][], path = "src/a.ts"): string {
     const dir = mkdtempSync(join(tmpdir(), "codeplumb-scip-stale-"));
     dataDirs.push(dir);
     const file = join(dir, "a.scip");
-    const doc = [...str(1, "src/a.ts"), ...occurrences.flat()];
+    const doc = [...str(1, path), ...occurrences.flat()];
     writeFileSync(
       file,
       Buffer.from([...enc(1, 2, Uint8Array.from(str(3, "file:///x"))), ...enc(2, 2, Uint8Array.from(doc))]),
@@ -650,9 +685,9 @@ describe("staleness of a document whose text is not in the index", () => {
   const sourceFile = (
     source: string,
     symbols: ScipSourceFile["symbols"],
+    path = "src/a.ts",
   ): ((p: string) => ScipSourceFile | undefined) => {
-    return (p) =>
-      p === "src/a.ts" ? { id: "file:a", source, contentHash: "", mtimeMs: 0, symbols } : undefined;
+    return (p) => (p === path ? { id: "file:a", source, contentHash: "", mtimeMs: 0, symbols } : undefined);
   };
 
   it("does not drop a document for a quoted property name", async () => {
@@ -680,6 +715,37 @@ describe("staleness of a document whose text is not in the index", () => {
       sourceFile(source, [{ id: "sym:Widget", name: "Widget", kind: "class", startLine: 1, endLine: 3 }]),
     );
     expect(r.stats.stale).toBe(0);
+  });
+
+  describe("java tab columns (#210)", () => {
+    const source = "class A {\n\tint\tcount;\n\tvoid run() {}\n}\n";
+    const symbols: ScipSourceFile["symbols"] = [
+      { id: "sym:A", name: "A", kind: "class", startLine: 1, endLine: 4 },
+    ];
+    const run = (countStart: number) =>
+      mapScip(
+        writeIndex(
+          [
+            occurrence(0, 6, 7, `${SCHEME} src/A.java/A#`, 1),
+            occurrence(1, countStart, countStart + 5, `${SCHEME} src/A.java/A#count.`, 1),
+            occurrence(2, 6, 9, `${SCHEME} src/A.java/A#run().`, 1),
+          ],
+          "src/A.java",
+        ),
+        sourceFile(source, symbols, "src/A.java"),
+      );
+
+    it("maps scip-java's expanded columns back: the document is not stale and every definition matches", async () => {
+      // `count` is at character 5 of `\tint\tcount;`; scip-java reports 9 (16 with tabs to 8-column stops, minus 7 for
+      // the leading tab). `run` at character 6 of `\tvoid run()` is reported at 6, the same number.
+      const r = await run(9);
+      expect(r.stats).toMatchObject({ documents: 1, stale: 0, unmodeled: 0 });
+    });
+
+    it("leaves columns that are already character offsets alone", async () => {
+      const r = await run(5);
+      expect(r.stats).toMatchObject({ documents: 1, stale: 0, unmodeled: 0 });
+    });
   });
 
   describe("definition matching", () => {
