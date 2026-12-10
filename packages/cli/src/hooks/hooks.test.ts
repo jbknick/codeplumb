@@ -1209,6 +1209,49 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     expect(contextOf(stop(fx).out)).toContain(`weakened ${rel}: test file deleted`);
   });
 
+  describe("a Codex apply_patch that moves a committed test file", () => {
+    const setup = async (name: string) => {
+      const fx = await indexedFx();
+      const g = (...a: string[]) =>
+        spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], {
+          cwd: fx.dir,
+          stdio: "ignore",
+        });
+      const rel = `apps/web/src/lib/${name}.test.ts`;
+      writeFileSync(join(fx.dir, rel), "export const t = 1;\n");
+      g("add", "-A");
+      g("commit", "-m", "base", "--allow-empty");
+      g("branch", "-f", "main");
+      return { fx, rel };
+    };
+    const move = (fx: MaterializedFixture, from: string, to: string) => {
+      renameSync(join(fx.dir, from), join(fx.dir, to));
+      return codexPatch(fx, `*** Begin Patch\n*** Update File: ${from}\n*** Move to: ${to}\n*** End Patch`);
+    };
+
+    it("to another test path is not a deletion", async () => {
+      const { fx, rel } = await setup("mv-a");
+      const to = "apps/web/src/lib/mv-a2.test.ts";
+      expect(move(fx, rel, to)).toEqual({ code: 0, out: "" });
+      expect(stop(fx).out).not.toContain("test file deleted");
+    });
+
+    it("to a non-test name is a deleted test file", async () => {
+      const { fx, rel } = await setup("mv-b");
+      move(fx, rel, "apps/web/src/lib/mv-b-helper.ts");
+      expect(contextOf(stop(fx).out)).toContain(`weakened ${rel}: test file deleted`);
+    });
+
+    it("and is then deleted is a deleted test file", async () => {
+      const { fx, rel } = await setup("mv-c");
+      const to = "apps/web/src/lib/mv-c2.test.ts";
+      move(fx, rel, to);
+      rmSync(join(fx.dir, to));
+      codexPatch(fx, `*** Begin Patch\n*** Delete File: ${to}\n*** End Patch`);
+      expect(contextOf(stop(fx).out)).toContain(`weakened ${rel}: test file deleted`);
+    });
+  });
+
   it("a Codex apply_patch past the PostToolUse deadline still records every path, and Stop checks them", async () => {
     const fx = await indexedFx();
     const lib = "apps/web/src/lib";
