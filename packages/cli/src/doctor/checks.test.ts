@@ -143,6 +143,17 @@ describe("doctor static checks", () => {
     });
   });
 
+  describe("missing binary with config present", () => {
+    it("still runs the file-only checks and skips only the live ones", () => {
+      t = tempDoctor([]);
+      setup(t, "codex");
+      const rs = checkHarness("codex", { ctx: t.ctx });
+      expect(row(rs, "binary")?.status).toBe("WARN");
+      expect(row(rs, "hook-run")?.status).toBe("SKIP");
+      expect(row(rs, "trust")).toBeDefined();
+    });
+  });
+
   describe("claude", () => {
     it("passes with the plugin installed and the hook running", () => {
       t = tempDoctor(["claude"]);

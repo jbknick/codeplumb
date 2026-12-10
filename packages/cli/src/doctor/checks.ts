@@ -436,21 +436,20 @@ export function checkHarness(id: HarnessId, opts: DoctorOptions): CheckResult[] 
     return out;
   }
   out.push(pass(id, "shim", "hook programs exist"));
-  if (!bin) {
-    // No binary: the static file checks are done; only the live hook run needs the harness.
-    if (id === "grok") out.push(...grokFileChecks(ctx));
-    out.push(skip(id, "hook-run", "binary not on PATH"));
-    return out;
-  }
-  const stop = found.entries.find((e) => e.event === "stop") as Entry;
-  // Copilot CLI's limit is 5 s, not the 1 s of the others: run up to 5 s past that and warn on a slow one.
-  const slowMs = opts.slowHookMs ?? SLOW_HOOK_MS;
-  const limit = id === "copilot" ? slowMs + 5000 : (opts.hookTimeoutMs ?? HOOK_TIMEOUT_MS);
-  const r = runHookCommand(stop.command, HOST_OF[id], found.root, ctx, limit);
-  out.push(r.ok ? pass(id, "hook-run", r.detail) : fail(id, "hook-run", r.detail, found.fix));
-  if (id === "copilot") out.push(...copilotSpeed(ctx, found, r.ms, slowMs));
+  // Live parts (hook run, measured Copilot time, OpenCode version) need the harness binary; file checks do not.
+  let ms: number | undefined;
+  if (bin) {
+    const stop = found.entries.find((e) => e.event === "stop") as Entry;
+    // Copilot CLI's limit is 5 s, not the 1 s of the others: run up to 5 s past that and warn on a slow one.
+    const slowMs = opts.slowHookMs ?? SLOW_HOOK_MS;
+    const limit = id === "copilot" ? slowMs + 5000 : (opts.hookTimeoutMs ?? HOOK_TIMEOUT_MS);
+    const r = runHookCommand(stop.command, HOST_OF[id], found.root, ctx, limit);
+    ms = r.ms;
+    out.push(r.ok ? pass(id, "hook-run", r.detail) : fail(id, "hook-run", r.detail, found.fix));
+  } else out.push(skip(id, "hook-run", "binary not on PATH"));
+  if (id === "copilot") out.push(...copilotSpeed(ctx, found, ms, opts.slowHookMs ?? SLOW_HOOK_MS));
   if (id === "copilot" || id === "opencode") out.push(mcpCheck(id, ctx));
-  if (id === "opencode") {
+  if (id === "opencode" && bin) {
     const v = opencodeVersion(bin, ctx);
     if (v) out.push(v);
   }
