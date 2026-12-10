@@ -50,6 +50,7 @@ describe("path filters", () => {
       "x.generated.ts",
       "src/generated/a.ts",
       "__generated__/a.ts",
+      "dist/app.min.js",
     ]) {
       expect(isGeneratedPath(p)).toBe(true);
     }

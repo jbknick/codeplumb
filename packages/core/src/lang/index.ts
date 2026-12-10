@@ -12,6 +12,7 @@ import { PACKS } from "./packs/index.js";
 import { jsOrTsLabel } from "./typescript/dialect.js";
 import { typescript } from "./typescript/index.js";
 
+export { isJsPath } from "./typescript/dialect.js";
 /** The languages the index knows are defined in `types.ts`; every file and symbol record carries one. */
 export type { Lang };
 

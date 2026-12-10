@@ -1,4 +1,5 @@
 import { parseSync } from "oxc-parser";
+import { isJsPath } from "../lang/typescript/dialect.js";
 import { isNode, type Node, nodeArray, visit } from "../parse/ast.js";
 import type { ParsedFile } from "../parse/index.js";
 import { splitIdentifier } from "../store/index.js";
@@ -106,7 +107,8 @@ export function templateFor(sym: SymbolRecord, parsed: ParsedFile, source: strin
   if (sym.stmtCount !== 1) return null;
   const range = parsed.bodies.get(sym.id);
   if (!range) return null;
-  const tsx = parsed.fileId.endsWith(".tsx");
+  // JavaScript may hold JSX, so it parses with the TSX grammar (a superset for plain JS).
+  const tsx = parsed.fileId.endsWith(".tsx") || isJsPath(parsed.fileId);
   const expr = singleReturnExpression(source.slice(range.start, range.end), sym.kind === "method", tsx);
   if (expr === null || expr.trim() === "") return null;
   return {

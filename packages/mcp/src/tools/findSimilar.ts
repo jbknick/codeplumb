@@ -8,6 +8,7 @@ import {
   FUNCTION_LIKE_KINDS,
   findDuplicatesDetailed,
   hybridSearch,
+  isJsPath,
   knn,
   LANG_IDS,
   type Lang,
@@ -103,7 +104,7 @@ export const findSimilarTool = defineTool({
       .max(MAX_CODE_CHARS)
       .optional()
       .describe(
-        "A draft of the code: TypeScript, TSX or Go (Go when lang is go or caller_path is a .go file)",
+        "A draft of the code: TypeScript, TSX, JavaScript or Go (Go when lang is go or caller_path is a .go file; JavaScript when caller_path is a JS file)",
       ),
     kind: z.enum(KINDS).optional().describe("Restrict matches to this symbol kind"),
     lang: z
@@ -137,7 +138,9 @@ export const findSimilarTool = defineTool({
     };
 
     if (code !== undefined) {
-      const dialect = /<\/?[A-Za-z][^>]*>/.test(code) ? "tsx" : "ts";
+      const isJs = isJsPath(caller_path ?? "");
+      const hasJsx = /<\/?[A-Za-z][^>]*>/.test(code);
+      const dialect = isJs ? "js" : hasJsx ? "tsx" : "ts";
       // A draft is Go when the caller says so (`lang`) or is editing a Go file; it is then compared with Go only.
       const isGo = lang === "go" || (lang === undefined && (caller_path ?? "").endsWith(".go"));
       const r = await findDuplicatesDetailed(

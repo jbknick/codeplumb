@@ -19,6 +19,7 @@ import {
   symKey,
   workspaceNameOfId,
 } from "../ids.js";
+import { isJsPath } from "../lang/typescript/dialect.js";
 import { isNode, type Node, nodeArray } from "../parse/ast.js";
 import type { ParsedFile } from "../parse/index.js";
 import type { EdgeRecord, WorkspaceRecord } from "../types.js";
@@ -70,7 +71,8 @@ import { isTsRule, type Recipe, type RecipeRule } from "./schema.js";
 
 const roots = new WeakMap<AdapterFileContext, SgNode | null>();
 
-export const astLang = (path: string): Lang => (path.endsWith("x") ? Lang.Tsx : Lang.TypeScript);
+export const astLang = (path: string): Lang =>
+  path.endsWith("x") || isJsPath(path) ? Lang.Tsx : Lang.TypeScript; // JavaScript (JSX allowed in `.js`) parses as TSX
 
 /** The ast-grep root of a file (parsed once per file context); null when it does not parse. */
 export function rootOf(file: AdapterFileContext): SgNode | null {

@@ -55,6 +55,11 @@ describe("mapRouteFile (file -> route id -> URL path)", () => {
     expect(m?.root).toBe(false);
   });
 
+  it("maps JavaScript route files like TypeScript ones", () => {
+    expect(mapRouteFile("posts.$postId.jsx")?.urlPath).toBe("/posts/$postId");
+    expect(mapRouteFile("about.mjs")?.routeId).toBe("/about");
+  });
+
   it("__root is the root layout", () => {
     expect(mapRouteFile("__root.tsx")).toMatchObject({ root: true, routeId: "__root__", urlPath: "/" });
   });

@@ -205,7 +205,15 @@ interface SiteRow {
   end_line: number;
 }
 
-const LANG_BY_EXT: Record<string, string> = { ts: "typescript", tsx: "typescript", go: "go" };
+const LANG_BY_EXT: Record<string, string> = {
+  ts: "typescript",
+  tsx: "typescript",
+  js: "javascript",
+  jsx: "javascript",
+  mjs: "javascript",
+  cjs: "javascript",
+  go: "go",
+};
 const languageOf = (path: string): string => LANG_BY_EXT[path.split(".").pop() ?? ""] ?? "text";
 
 /** The lines of a file, or undefined when it cannot be read or is sensitive. */

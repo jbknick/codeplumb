@@ -228,6 +228,9 @@ describe("detectSuppressions: weakened rule files", () => {
       expect(timed(() => isTestFilePath(`${"_test.".repeat(N)}/`))).toBeLessThan(50);
       expect(isTestFilePath("src/a.test.ts")).toBe(true);
       expect(isTestFilePath("src/a_test.go")).toBe(true);
+      expect(isTestFilePath("src/a.spec.js")).toBe(true);
+      expect(isTestFilePath("src/a.spec.ts")).toBe(true);
+      expect(isTestFilePath("src/a.spec.")).toBe(false);
       expect(isTestFilePath("src/a.test.")).toBe(false);
       expect(isTestFilePath("src/test_a.py")).toBe(true);
       expect(isTestFilePath("src/FooTest.java")).toBe(true);

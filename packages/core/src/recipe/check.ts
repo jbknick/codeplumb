@@ -61,9 +61,7 @@ export function checkRecipeText(
   const config = loadConfig(paths);
   const workspaces = detectAllWorkspaces(paths.root, config, paths.repo);
   const wsById = new Map(workspaces.map((w) => [w.id, w]));
-  const files = discoverFiles(paths, config, workspaces).filter((f) =>
-    /\.(?:ts|tsx|mts|cts|go)$/.test(f.path),
-  );
+  const files = discoverFiles(paths, config, workspaces).filter((f) => /\.(?:[cm]?[jt]sx?|go)$/.test(f.path));
 
   const counts = new Map<string, number>(recipe.rules.map((r) => [r.id, 0]));
   const broken = new Map<string, string>();

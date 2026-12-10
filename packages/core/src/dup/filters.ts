@@ -27,7 +27,8 @@ export function kindFamily(kind: SymbolKind): KindFamily | null {
 const TEST_FILE = /(\.(test|spec)\.[cm]?[jt]sx?$)|(_test\.go$)/;
 const TEST_DIR = /(^|\/)__tests__\//;
 const FIXTURE_DIR = /(^|\/)(__fixtures__|__mocks__|fixtures?|testdata|test-data)\//;
-const GENERATED = /(\.(gen|generated)\.[cm]?[jt]sx?$)|((^|\/)(__generated__|generated)\/)/;
+const GENERATED =
+  /(\.(gen|generated)\.[cm]?[jt]sx?$)|((^|\/)(__generated__|generated)\/)|(\.min\.[cm]?[jt]sx?$)/;
 
 export function isTestPath(path: string): boolean {
   return TEST_FILE.test(path) || TEST_DIR.test(path);
