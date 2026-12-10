@@ -133,7 +133,7 @@ export async function inspectExplorer(
   } catch (err) {
     // ECONNREFUSED proves the explorer is gone (it writes explorer.json after `listen` and removes it before
     // `close`; a stopped process still accepts connections), so a reused pid cannot block starts.
-    const code = ((err as { cause?: { code?: string } }).cause ?? {}).code;
+    const code = (err as { cause?: { code?: string } }).cause?.code;
     if (code === "ECONNREFUSED") {
       unlinkIfSame(file, r.ino);
       return { kind: "none" };

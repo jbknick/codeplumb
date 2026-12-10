@@ -893,7 +893,7 @@ export class TypeIndex {
   /** The type of a field of a named type: its own, one an embedded type brings, or one a supertype declares. */
   fieldType(r: Named, name: string, depth = 0): Ty | null {
     const c = this.canon(r);
-    if (!c || c.k !== "named" || depth > 4) return null;
+    if (c?.k !== "named" || depth > 4) return null;
     const ti = this.typeInfo(c);
     if (ti?.kind !== "class") return null;
     const bound = this.bindings(ti, c);
@@ -935,7 +935,7 @@ export class TypeIndex {
     viaClass = false,
   ): MethodHit[] {
     const c = this.canon(r);
-    if (!c || c.k !== "named" || depth > 5) return [];
+    if (c?.k !== "named" || depth > 5) return [];
     const pkg = this.pkgs.get(c.pkg);
     if (!pkg) return [];
     const ti = pkg.types.get(c.name);
@@ -1032,7 +1032,7 @@ export class TypeIndex {
    */
   soleMethod(r: Ty | null, m: string, depth = 0): FuncInfo | null {
     const c = this.canon(r);
-    if (!c || c.k !== "named" || depth > 8) return null;
+    if (c?.k !== "named" || depth > 8) return null;
     const ti = this.typeInfo(c);
     if (ti?.kind !== "class") return null;
     const own = this.pkgs.get(c.pkg)?.methods.get(`${c.name}.${m}`);
@@ -1111,7 +1111,7 @@ export class TypeIndex {
   /** Interface method lookup; the hit names the interface that declares the method (embedded ones included). */
   interfaceMethod(r: Named, m: string, depth: number): MethodHit | null {
     const c = this.canon(r);
-    if (!c || c.k !== "named" || depth > 5) return null;
+    if (c?.k !== "named" || depth > 5) return null;
     const ti = this.typeInfo(c);
     if (ti?.kind !== "interface") return null;
     const own = ti.methods.get(m);
@@ -1129,7 +1129,7 @@ export class TypeIndex {
   /** Method names of an in-repo interface, embedded interfaces included; null when one is outside the repo or open. */
   interfaceNames(r: Named, depth = 0): Set<string> | null {
     const c = this.canon(r);
-    if (!c || c.k !== "named" || depth > 5) return null;
+    if (c?.k !== "named" || depth > 5) return null;
     const ti = this.typeInfo(c);
     if (ti?.kind !== "interface" || ti.open) return null;
     const out = new Set(ti.methods.keys());
@@ -1146,7 +1146,7 @@ export class TypeIndex {
   methodNames(r: Named, depth = 0): Set<string> {
     const out = new Set<string>();
     const c = this.canon(r);
-    if (!c || c.k !== "named" || depth > 5) return out;
+    if (c?.k !== "named" || depth > 5) return out;
     const pkg = this.pkgs.get(c.pkg);
     if (!pkg) return out;
     for (const k of pkg.methods.keys()) if (k.startsWith(`${c.name}.`)) out.add(k.slice(c.name.length + 1));

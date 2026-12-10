@@ -891,7 +891,7 @@ export class Reader {
           ?.namedChildren()
           .find((c) => c.kind() === x.parameter)
       : undefined;
-    if (!x || !first || !first.children().some((c) => c.text() === x.marker)) return {};
+    if (!x || !first?.children().some((c) => c.text() === x.marker)) return {};
     const type = first.field(x.type);
     return { extension: { type: type ? this.typeRef(type) : null } };
   }

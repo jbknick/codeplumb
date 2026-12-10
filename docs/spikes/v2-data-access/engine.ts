@@ -206,7 +206,6 @@ const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "vendor", ".claude", 
 const TS_RE = /\.(?:ts|tsx|mts|cts)$/;
 const TS_SKIP = /(?:\.d\.ts|\.test\.tsx?|\.spec\.tsx?|\.gen\.ts)$/;
 
-const TS_TEST = /(?:\.test\.tsx?|\.spec\.tsx?)$/;
 const TS_SKIP_NOTEST = /(?:\.d\.ts|\.gen\.ts)$/;
 
 function listFiles(root: string, lang: Language, includeTests = false): string[] {

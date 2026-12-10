@@ -102,8 +102,10 @@ function load(file: string, workspaces: WorkspaceRecord[], realRoot: string, sta
   const json = readJsonc(file);
   if (!json || typeof json !== "object") return out;
   const dir = path.dirname(file);
-  // `${configDir}` is the directory of the config the resolver was asked to use, the leaf of the chain.
-  const withConfigDir = (s: string): string => s.replaceAll("${configDir}", path.dirname(stack[0] ?? file));
+  // `${configDir}` (written as an escape so the literal token is not a template placeholder) is the directory
+  // of the config the resolver was asked to use, the leaf of the chain.
+  const withConfigDir = (s: string): string =>
+    s.replaceAll("\u0024{configDir}", path.dirname(stack[0] ?? file));
 
   const ext = (json as { extends?: unknown }).extends;
   const specs = typeof ext === "string" ? [ext] : Array.isArray(ext) ? ext : [];

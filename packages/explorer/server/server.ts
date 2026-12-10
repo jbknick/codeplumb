@@ -1,17 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import {
-  chmodSync,
-  createReadStream,
-  existsSync,
-  linkSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { createReadStream, existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import path from "node:path";
 import {
@@ -37,7 +25,6 @@ import {
   findRunningExplorer,
   inspectExplorer,
   removeStateFile,
-  stateFilePath,
 } from "./state.js";
 import { isLastViewWrite, isTeamPublish, MAX_TEAM_BODY_BYTES, putLastView, teamPublish } from "./team.js";
 import { buildExplorerUrl } from "./url.js";

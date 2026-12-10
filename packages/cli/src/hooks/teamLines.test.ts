@@ -481,11 +481,6 @@ describe("readChangeSetsChanging", () => {
 
 // ---- the Stop note, through the hook entry
 
-const HEADER = (n: number) =>
-  `CodePlumb turn-end check found ${n} issue(s). Fix them or say why they are intended:\n`;
-/** The Stop output of a turn-end re-prompt (spec section 14): `n` issues, one per line unless told. */
-const STOP = (text: string, n = text.split("\n").length) =>
-  JSON.stringify({ decision: "block", reason: `${HEADER(n)}${text}` });
 /** The findings text of a Stop output, whether a note or a re-prompt. */
 const stopText = (out: string | undefined): string => {
   const j = JSON.parse(out ?? "{}") as {

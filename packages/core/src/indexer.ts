@@ -13,7 +13,6 @@ import {
   createLangResolver,
   detectAllWorkspaces,
   langOfPath,
-  languageModule,
   languageOfPath,
   parseFile,
 } from "./lang/index.js";

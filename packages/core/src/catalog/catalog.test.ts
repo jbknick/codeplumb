@@ -173,8 +173,8 @@ describe("browse", () => {
     const r = browse(ix.store, "ws:pnpm-turbo:@acme/utils");
     const byName = Object.fromEntries(r.items.map((i) => [i.name, i]));
     expect(r.items.every((i) => i.kind === "dir" || i.kind === "file")).toBe(true);
-    expect(byName["src"]).toMatchObject({ kind: "dir", id: "dir:packages/utils/src" });
-    expect((byName["src"]?.count ?? 0) > 0).toBe(true);
+    expect(byName.src).toMatchObject({ kind: "dir", id: "dir:packages/utils/src" });
+    expect((byName.src?.count ?? 0) > 0).toBe(true);
     const inSrc = browse(ix.store, "packages/utils/src");
     const names = inSrc.items.map((i) => i.name);
     expect(names).toEqual([...names].sort());

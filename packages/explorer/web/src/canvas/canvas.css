@@ -145,6 +145,13 @@
   padding: 1px 0;
   color: var(--text);
 }
+.gc-crumb ol > li {
+  min-width: 0;
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
 .gc-legend .is-muted li {
   opacity: 0.7;
 }
@@ -275,13 +282,6 @@
   overflow: hidden;
   margin: 0;
   padding: 0;
-}
-.gc-crumb ol > li {
-  min-width: 0;
-  flex: 0 1 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
 }
 .gc-crumb ol > li:last-child {
   flex: 0 0 auto;

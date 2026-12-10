@@ -109,7 +109,7 @@ const count = (
   ok: (i: number) => boolean,
   among: (i: number) => boolean = () => true,
 ): string => {
-  const idx = code.map((p, i) => i).filter((i) => code[i]?.same === same && among(i));
+  const idx = code.map((_p, i) => i).filter((i) => code[i]?.same === same && among(i));
   return `${idx.filter(ok).length}/${idx.length}`;
 };
 const bigEnough = (i: number): boolean =>
