@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { resolvePaths } from "@codeplumb/core";
+import { type CodePlumbPaths, resolvePaths } from "@codeplumb/core";
 import { logHook, runHook } from "./entry.js";
 import { type HookHost, parsePostToolInput, parseSessionStartInput, parseStopInput } from "./postToolUse.js";
 import { type HookResult, PASS } from "./result.js";
@@ -228,14 +228,16 @@ export async function runWrapped(h: WrappedHook, run: typeof runHook = runHook):
   let host: HookHost = "claude";
   let logsDir: string | undefined;
   try {
-    host = resolveHost(h.name, h.stdin, h.host);
     const stop = h.name === "stop" ? parseStopInput(h.stdin, h.host) : undefined;
+    host = h.name === "stop" ? (h.host ?? stop?.host ?? "claude") : resolveHost(h.name, h.stdin, h.host);
+    let paths: CodePlumbPaths | undefined;
     try {
-      logsDir = resolvePaths(stop?.cwd ?? h.cwd, h.env).logsDir;
+      paths = resolvePaths(stop?.cwd ?? h.cwd, h.env);
+      logsDir = paths.logsDir;
     } catch {
       // not a repo: nowhere to log or count
     }
-    let result = await run(h.name, h.args, h.cwd, h.env, h.errOut, h.stdin, h.host);
+    let result = await run(h.name, h.args, h.cwd, h.env, h.errOut, h.stdin, h.host, { stop, paths });
     const nonce = h.env.CODEPLUMB_CANARY;
     if (nonce) {
       try {
