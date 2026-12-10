@@ -49,7 +49,7 @@ export function ReviewCanvas(props: CanvasProps) {
       )}
       {review.changes.length === 0 && review.files.length === 0 ? (
         <p className="glass glass--bar rv-banner" role="status">
-          This range changes no indexable TypeScript file.
+          This range changes no indexable source file.
         </p>
       ) : review.changes.length === 0 ? (
         <p className="glass glass--bar rv-banner" role="status">

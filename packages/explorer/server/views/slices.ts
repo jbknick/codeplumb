@@ -5,6 +5,7 @@ import {
   effectiveGroups,
   type FileRecord,
   type Group,
+  languageOfPath,
   matchAny,
   type SymbolKind,
   type SymbolRecord,
@@ -17,7 +18,6 @@ import { cmp, getOrInit, isTestPath, optBool, optList } from "./options.js";
 
 const FUNCTION_LIKE: SymbolKind[] = ["function", "method", "component", "hook"];
 const SYMBOL_KINDS = new Set<string>([...FUNCTION_LIKE, "class", "type", "interface", "enum", "const"]);
-const SOURCE_RE = /\.(?:tsx?|mts|cts)$/;
 const USE_KINDS = ["calls", "renders", "uses_hook"];
 const SHARED_MAX = 200;
 const LEVEL_TIER: Partial<Record<ViewLevel, number>> = { workspaces: 0, dirs: 1, files: 1, symbols: 2 };
@@ -80,7 +80,7 @@ export const slicesView: ViewModule = {
     const workspaces = store.listWorkspaces();
     const files = store
       .effectiveFiles()
-      .filter((f) => SOURCE_RE.test(f.path) && !(hideTests && isTestPath(f.path)));
+      .filter((f) => languageOfPath(f.path) !== undefined && !(hideTests && isTestPath(f.path)));
     const groupOf = (f: FileRecord): Group | undefined => {
       const node = {
         id: f.id,

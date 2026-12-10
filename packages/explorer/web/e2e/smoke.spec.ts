@@ -35,3 +35,18 @@ test("search Button, open the inspector, deep link survives reload", async ({ pa
   await page.reload();
   await expect(inspector.getByRole("heading", { name: "Button" })).toBeVisible();
 });
+
+test("a JavaScript file shows the JavaScript label in search and the inspector", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("pnpm-turbo")).toBeVisible();
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  const search = page.getByRole("combobox", { name: "Search symbols" });
+  await page.keyboard.press("ControlOrMeta+k");
+  await search.fill("legacyPad");
+  const hit = page.getByRole("option", { name: /legacyPad/ });
+  await expect(hit).toContainText("JavaScript");
+  await page.keyboard.press("Enter");
+  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  await expect(inspector.getByRole("heading", { name: "legacyPad" })).toBeVisible();
+  await expect(inspector.getByText("JavaScript", { exact: true })).toBeVisible();
+});
