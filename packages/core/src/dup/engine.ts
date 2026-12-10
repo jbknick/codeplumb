@@ -6,6 +6,7 @@ import { repoOfId } from "../ids.js";
 import { GENERATED_DIRECTIVE } from "../lang/engine/parse.js";
 import { langOfPath, languageModule, languages, parseFile } from "../lang/index.js";
 import { isNonTypeScriptLang } from "../lang/langs.js";
+import type { DialectLang } from "../lang/typescript/dialect.js";
 import type { Store } from "../store/index.js";
 import { decodeMinhash } from "../store/repo.js";
 import type { Lang, SymbolKind, SymbolRecord } from "../types.js";
@@ -53,7 +54,7 @@ export interface DupQuery {
   /** Code not (yet) on disk. Hashed in memory; wins over `symbol` for the hashes. */
   code?: {
     source: string /** File dialect when `path` is absent (`ts` or `tsx`). */;
-    lang: "ts" | "tsx";
+    lang: DialectLang;
     path?: string;
   };
   /**

@@ -30,6 +30,7 @@ type Name =
   | "csharp-basic"
   | "rust-basic"
   | "clojure-basic"
+  | "js-basic"
   | "bundler-aliases"
   | "ts-references"
   | "tsconfig-extends-workspace"
@@ -73,6 +74,7 @@ describe("indexRepo + dumpGraph snapshots", () => {
     "csharp-basic",
     "rust-basic",
     "clojure-basic",
+    "js-basic",
     "bundler-aliases",
     "ts-references",
     "tsconfig-extends-workspace",

@@ -21,7 +21,7 @@ const KIND_LABELS: Record<SymbolKind, string> = {
 export const typescript: LanguageModule = {
   id: "typescript",
   label: "TypeScript",
-  extensions: [".ts", ".tsx", ".mts", ".cts"],
+  extensions: [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"],
   detectWorkspaces,
   unreusable: [],
   parseSource,

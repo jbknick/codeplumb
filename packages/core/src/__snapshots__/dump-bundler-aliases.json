@@ -196,6 +196,14 @@
       "contentHash": "ac303ed8fb88a583ced71f35b2fd551d0c963608eac8d9d1a235f1242e6cd67e"
     },
     {
+      "id": "file:bundler-aliases:apps/webpack-app/webpack.config.js",
+      "repo": "bundler-aliases",
+      "path": "apps/webpack-app/webpack.config.js",
+      "lang": "typescript",
+      "workspaceId": "ws:bundler-aliases:webpack-app",
+      "contentHash": "51169fede5ff374670171cf260f727838a1625c7f67a4225409711818bcc9c14"
+    },
+    {
       "id": "file:bundler-aliases:packages/ui/src/card.ts",
       "repo": "bundler-aliases",
       "path": "packages/ui/src/card.ts",
@@ -1163,6 +1171,15 @@
       "count": 1,
       "evidence": [],
       "fileId": "file:bundler-aliases:apps/webpack-app/src/util/text.ts"
+    },
+    {
+      "src": "ws:bundler-aliases:webpack-app",
+      "dst": "file:bundler-aliases:apps/webpack-app/webpack.config.js",
+      "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:bundler-aliases:apps/webpack-app/webpack.config.js"
     }
   ]
 }

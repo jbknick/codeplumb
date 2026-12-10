@@ -2,15 +2,15 @@ import { describe, expect, it } from "vitest";
 import { isLang, LANG_IDS, langLabel, languageModule, languageOfPath, languages } from "./index.js";
 
 describe("language registry", () => {
-  it("picks TypeScript for .ts .tsx .mts .cts", () => {
-    for (const p of ["a.ts", "src/b.tsx", "c.mts", "d/e.cts"]) {
+  it("picks TypeScript for .ts .tsx .mts .cts and JavaScript files", () => {
+    for (const p of ["a.ts", "src/b.tsx", "c.mts", "d/e.cts", "a.js", "b.jsx", "c.mjs", "d/e.cjs"]) {
       expect(languageOfPath(p)?.id).toBe("typescript");
     }
   });
 
   it("picks Go for .go and claims no other file", () => {
     expect(languageOfPath("cmd/main.go")?.id).toBe("go");
-    for (const p of ["a.js", "a.d", "README", "a.tsx.map", "go.mod"]) {
+    for (const p of ["a.d", "README", "a.tsx.map", "go.mod"]) {
       expect(languageOfPath(p)).toBeUndefined();
     }
   });

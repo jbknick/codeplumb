@@ -1,6 +1,7 @@
 import { parseSync } from "oxc-parser";
 import { isNode, type Node } from "../../parse/ast.js";
 import type { TokenStreams } from "../index.js";
+import { type Dialect, dialectOf } from "./dialect.js";
 
 /**
  * The TypeScript half of the structural fingerprints (spec sections 3 and 7): the walk over the AST of a symbol's
@@ -15,7 +16,6 @@ import type { TokenStreams } from "../index.js";
  */
 
 /** Dialect of a source file: the oxc parser needs to be told whether JSX is allowed. */
-type Lang = "ts" | "tsx";
 interface Range {
   start: number;
   end: number;
@@ -30,13 +30,15 @@ interface Parsed {
   errors: number;
 }
 
-let parseCache: { source: string; lang: Lang; parsed: Parsed } | null = null;
+let parseCache: { source: string; dialect: Dialect; parsed: Parsed } | null = null;
 
-function parseProgram(source: string, lang: Lang): Parsed {
-  if (parseCache && parseCache.lang === lang && parseCache.source === source) return parseCache.parsed;
-  const r = parseSync(lang === "tsx" ? "x.tsx" : "x.ts", source, {
-    sourceType: "module",
-    lang,
+const sameDialect = (a: Dialect, b: Dialect): boolean => a.lang === b.lang && a.sourceType === b.sourceType;
+
+function parseProgram(source: string, dialect: Dialect): Parsed {
+  if (parseCache && sameDialect(parseCache.dialect, dialect) && parseCache.source === source)
+    return parseCache.parsed;
+  const r = parseSync(`x.${dialect.lang}`, source, {
+    ...dialect,
     preserveParens: false,
   });
   const program = r.program as unknown as { body?: unknown[] };
@@ -46,7 +48,7 @@ function parseProgram(source: string, lang: Lang): Parsed {
     comments: (r.comments as unknown as Range[]).map((c) => ({ start: c.start, end: c.end })),
     errors: r.errors.length,
   };
-  parseCache = { source, lang, parsed };
+  parseCache = { source, dialect, parsed };
   return parsed;
 }
 
@@ -90,11 +92,11 @@ interface Located {
   comments: Range[];
 }
 
-function locate(source: string, range: Range, lang: Lang): Located | null {
+function locate(source: string, range: Range, dialect: Dialect): Located | null {
   const rs = Math.max(0, range.start);
   const re = Math.min(source.length, range.end);
   if (re <= rs) return null;
-  const whole = parseProgram(source, lang);
+  const whole = parseProgram(source, dialect);
   const roots = findRoots(whole.body, { start: rs, end: re });
   if (roots.length > 0) return { source, roots: roots.map(unwrapExport), comments: whole.comments };
   // The file did not parse as a whole (oxc returns an empty program on fatal errors): try the slice
@@ -105,7 +107,7 @@ function locate(source: string, range: Range, lang: Lang): Located | null {
     ["class $C {\n", "\n}"],
   ] as const) {
     const text = prefix + slice + suffix;
-    const p = parseProgram(text, lang);
+    const p = parseProgram(text, dialect);
     if (p.errors > 0) continue;
     const r = findRoots(p.body, { start: prefix.length, end: prefix.length + slice.length });
     if (r.length > 0) return { source: text, roots: r.map(unwrapExport), comments: p.comments };
@@ -543,8 +545,8 @@ function fallbackTokens(text: string): string[] {
     .filter((t) => t !== "");
 }
 
-function analyze(source: string, range: Range, lang: Lang): { a: Analysis; located: Located | null } {
-  const located = locate(source, range, lang);
+function analyze(source: string, range: Range, dialect: Dialect): { a: Analysis; located: Located | null } {
+  const located = locate(source, range, dialect);
   if (!located) {
     const toks = fallbackTokens(source.slice(Math.max(0, range.start), Math.max(0, range.end)));
     return { a: { tokens: toks, shape: toks, edits: [], rootNames: new Set() }, located: null };
@@ -557,7 +559,6 @@ function analyze(source: string, range: Range, lang: Lang): { a: Analysis; locat
 // --- outputs ----------------------------------------------------------------------------------
 
 /** Dialect of the file at `path`: `.tsx` allows JSX. */
-export const dialectOf = (path: string): Lang => (path.endsWith(".tsx") ? "tsx" : "ts");
 
 /**
  * The token streams of the code in `range` (a symbol body range from the parser, UTF-16 offsets into `source`).

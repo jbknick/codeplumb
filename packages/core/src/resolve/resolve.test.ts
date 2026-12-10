@@ -427,12 +427,12 @@ describe("classification", () => {
         "tsconfig.json": "{}",
         "m.ts": "export {};",
         "routeTree.gen.ts": "export const t = 1;",
-        "plain.js": "export const j = 1;",
+        "data.json": "{}",
       }),
     );
     // present on disk but not in the parsed set (excluded by discovery)
     expect(r.resolveSpecifier("file:repo:m.ts", "./routeTree.gen")).toEqual({ kind: "unresolved" });
-    expect(r.resolveSpecifier("file:repo:m.ts", "./plain")).toEqual({ kind: "unresolved" });
+    expect(r.resolveSpecifier("file:repo:m.ts", "./data.json")).toEqual({ kind: "unresolved" });
     // absent on disk but matching a built-in exclude (untracked codegen / build output)
     expect(r.resolveSpecifier("file:repo:m.ts", "./client.gen")).toEqual({ kind: "unresolved" });
     expect(r.resolveSpecifier("file:repo:m.ts", "./dist/out.js")).toEqual({ kind: "unresolved" });

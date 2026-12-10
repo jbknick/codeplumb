@@ -1,5 +1,6 @@
 import { parseSync } from "oxc-parser";
 import { fileId as makeFileId, symId } from "../ids.js";
+import { type Dialect, dialectOf } from "../lang/typescript/dialect.js";
 import type { ParsedSymbol, SymbolKind } from "../types.js";
 import {
   chainName,
@@ -114,24 +115,13 @@ const COMPLEXITY_TYPES = new Set([
   "CatchClause",
 ]);
 
-type Lang = "ts" | "tsx" | "js" | "jsx" | "dts";
-
-function langOf(path: string): Lang {
-  const p = path.toLowerCase();
-  if (p.endsWith(".d.ts") || p.endsWith(".d.mts") || p.endsWith(".d.cts")) return "dts";
-  if (p.endsWith(".tsx")) return "tsx";
-  if (p.endsWith(".jsx")) return "jsx";
-  if (p.endsWith(".js") || p.endsWith(".mjs") || p.endsWith(".cjs")) return "js";
-  return "ts";
-}
-
 interface OxcError {
   message: string;
   labels?: { start: number }[];
 }
 
-function runOxc(path: string, source: string, lang: Lang): { body: Node[]; errors: OxcError[] } {
-  const r = parseSync(path, source, { sourceType: "module", lang, preserveParens: false });
+function runOxc(path: string, source: string, dialect: Dialect): { body: Node[]; errors: OxcError[] } {
+  const r = parseSync(path, source, { ...dialect, preserveParens: false });
   const program = r.program as unknown as { body?: unknown };
   return { body: nodeArray(program.body), errors: r.errors as unknown as OxcError[] };
 }
@@ -156,10 +146,10 @@ function lastStatementStart(source: string, before: number): number {
 function parseRecovering(
   path: string,
   source: string,
-  lang: Lang,
+  dialect: Dialect,
   lines: LineTable,
 ): { body: Node[]; errors: string[] } {
-  const first = runOxc(path, source, lang);
+  const first = runOxc(path, source, dialect);
   const fmt = (e: OxcError): string => {
     const start = e.labels?.[0]?.start;
     return start === undefined ? e.message : `line ${lines.lineOf(start)}: ${e.message}`;
@@ -170,7 +160,7 @@ function parseRecovering(
   for (let attempt = 0; attempt < 25; attempt++) {
     cut = lastStatementStart(source, cut);
     if (cut <= 0) break;
-    const retry = runOxc(path, source.slice(0, cut), lang);
+    const retry = runOxc(path, source.slice(0, cut), dialect);
     if (retry.errors.length === 0 || retry.body.length > 0) return { body: retry.body, errors };
   }
   return { body: [], errors };
@@ -786,7 +776,7 @@ export function parseSource(repo: string, repoRelPath: string, source: string): 
   };
   try {
     const lines = new LineTable(source);
-    const parsed = parseRecovering(repoRelPath, source, langOf(repoRelPath), lines);
+    const parsed = parseRecovering(repoRelPath, source, dialectOf(repoRelPath), lines);
     result.errors = parsed.errors;
     const directives: string[] = [];
     for (const st of parsed.body) {

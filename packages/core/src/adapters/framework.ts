@@ -2,6 +2,7 @@ import { parseSync } from "oxc-parser";
 import { isTestPath } from "../dup/filters.js";
 import { workspaceNameOfId } from "../ids.js";
 import { langIdByExtension } from "../lang/langs.js";
+import { dialectOf } from "../lang/typescript/dialect.js";
 import { isNode, type Node, nodeArray, unwrap } from "../parse/ast.js";
 import type { ParsedFile } from "../parse/index.js";
 import type { LoadedRecipe } from "../recipe/load.js";
@@ -137,8 +138,7 @@ export function hasDependency(ws: WorkspaceRecord, names: readonly string[]): bo
 
 export function parseProgram(path: string, source: string): Node[] | null {
   try {
-    const lang = path.endsWith("x") ? "tsx" : "ts";
-    const r = parseSync(path, source, { sourceType: "module", lang, preserveParens: false });
+    const r = parseSync(path, source, { ...dialectOf(path), preserveParens: false });
     return nodeArray((r.program as unknown as { body?: unknown }).body);
   } catch {
     return null;

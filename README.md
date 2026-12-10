@@ -8,7 +8,7 @@ Keep your codebase healthy while agents write the code: find duplicated code, se
 
 CodePlumb is a local tool for monorepos and multi-repo projects. It finds code that was rewritten instead of reused and suggests which copy to keep. It traces what a change affects across multiple hops, from UI pages through services and APIs to database tables. It flags imports that cross architectural boundaries before they merge.
 
-Indexing runs locally, with no model calls and no API key. Optional function descriptions are written by your coding agent. Works with Claude Code, Antigravity, Grok Build, Gemini CLI, Codex CLI, Cursor, Windsurf, GitHub Copilot, and OpenCode. Reads TypeScript, Go, Java, Python, C#, Rust, and Clojure.
+Indexing runs locally, with no model calls and no API key. Optional function descriptions are written by your coding agent. Works with Claude Code, Antigravity, Grok Build, Gemini CLI, Codex CLI, Cursor, Windsurf, GitHub Copilot, and OpenCode. Reads TypeScript, JavaScript (.js, .jsx, .mjs, .cjs), Go, Java, Python, C#, Rust, and Clojure.
 
 ![Blast radius overlaid on the codemap: changed files, directly and potentially affected hops, boundary crossings, and risk score](docs/readme/fixture-review.png)
 
@@ -429,6 +429,7 @@ CodePlumb parses source files directly, so it needs no compiler or build tool. P
 | Language   | Call edges                                                 | Measured                                                                                                                |
 | ---------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | TypeScript | SCIP index (`scip-typescript`), inferred fallback          | Edge recall 42.43% to 62.81%, precision 63.92% to 100.00% on 4 repos; bar (97%) missed ([proof](docs/precise-proof.md)) |
+| JavaScript | Inferred resolver (precise mode follows in a later PR)     | Not measured yet                                                                                                        |
 | Go         | SCIP index (`scip-go`), inferred fallback                  | Edge recall 96.65% to 97.62%, precision 94.93% to 98.14% on 2 repos; bar missed ([proof](docs/precise-proof.md))        |
 | Java       | SCIP index (`scip-java`), inferred fallback                | Edge recall 17.88% to 28.97%, precision 17.21% to 24.79% on 2 repos; bar missed ([proof](docs/precise-proof.md))        |
 | Python     | SCIP index (`scip-python`), inferred fallback              | Edge recall 72.64% to 80.54%, precision 69.82% to 83.81% on 2 repos; bar missed ([proof](docs/precise-proof.md))        |
