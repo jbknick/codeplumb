@@ -62,11 +62,25 @@ export function applyChange(c: Change): void {
   fs.writeFileSync(c.file, c.after);
 }
 
-/** After an uninstall edit: drop the backup once the file is back to the content it backed up. */
-export function dropBackupIfRestored(file: string): void {
-  const bak = file + BACKUP_SUFFIX;
-  const saved = readIfExists(bak);
-  if (saved !== undefined && saved === readIfExists(file)) fs.rmSync(bak, { force: true });
+/**
+ * After an uninstall removed our entries from `file`: delete its backup whatever the bytes are. The file may
+ * hold edits the user (or the harness, as Codex's trust entry) made since, and the backup is never restored over them.
+ */
+export function dropBackup(file: string): void {
+  fs.rmSync(file + BACKUP_SUFFIX, { force: true });
+}
+
+/** True when the text holds nothing of ours: no shim path, no TOML block, no `"codeplumb"` key. */
+export function holdsNothingOfOurs(text: string): boolean {
+  return (
+    !text.includes(".codeplumb/bin/codeplumb") && !text.includes(TOML_START) && !text.includes('"codeplumb"')
+  );
+}
+
+/** Drops the backup of a file uninstall had nothing to remove from, when the file is gone or holds nothing of ours. */
+export function dropStaleBackup(file: string): void {
+  const text = readIfExists(file);
+  if (text === undefined || holdsNothingOfOurs(text)) dropBackup(file);
 }
 
 /** The user's original bytes when `after` says the same thing as the backup, else `after`. */
@@ -115,10 +129,12 @@ export function planTomlMcp(file: string): Change | undefined {
   return change(file, withTomlBlock(before, mcpTomlBody()));
 }
 
-export function removeTomlMcp(file: string): Change | undefined {
+/** `strip` removes more of ours from the text outside the block (Codex's trust entry). */
+export function removeTomlMcp(file: string, strip: (text: string) => string = (t) => t): Change | undefined {
   const before = readIfExists(file);
-  if (before === undefined || !before.includes(TOML_START)) return undefined;
-  const after = stripTomlBlock(before);
+  if (before === undefined) return undefined;
+  const after = strip(before.includes(TOML_START) ? stripTomlBlock(before) : before);
+  if (after === before) return undefined;
   if (after.trim() === "" && !fs.existsSync(file + BACKUP_SUFFIX)) return { file, before, after: undefined };
   return { file, before, after: preferBackup(file, after, (a, b) => a.trimEnd() === b.trimEnd()) };
 }

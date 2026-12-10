@@ -3,20 +3,21 @@ import path from "node:path";
 import { shimScript } from "../hooks/install.js";
 import { antigravityPluginInstalled, planAntigravity } from "./antigravity.js";
 import { planClaude } from "./claude.js";
-import { planCodex, removeCodex } from "./codex.js";
-import { planCopilot, removeCopilot } from "./copilot.js";
+import { codexFiles, planCodex, removeCodex } from "./codex.js";
+import { copilotHooksFile, copilotMcpFile, planCopilot, removeCopilot } from "./copilot.js";
 import { detectAll, HARNESS_IDS, type HarnessId } from "./detect.js";
 import {
   applyChange,
   type Change,
   type Ctx,
-  dropBackupIfRestored,
+  dropBackup,
+  dropStaleBackup,
   type Plan,
   readIfExists,
 } from "./files.js";
-import { planGrok, removeGrok } from "./grok.js";
-import { planOpencode, removeOpencode } from "./opencode.js";
-import { recordAntigravity, recordMcp } from "./state.js";
+import { grokFiles, planGrok, removeGrok } from "./grok.js";
+import { opencodeConfigFile, opencodePluginFile, planOpencode, removeOpencode } from "./opencode.js";
+import { recordAntigravity, recordMcp, setupStateFile } from "./state.js";
 
 export { HARNESS_IDS, type HarnessId };
 
@@ -93,20 +94,49 @@ export function runSetup(ctx: Ctx, opts: SetupOptions): string[] {
   return lines;
 }
 
-/** Removes what setup wrote (user level and the current project), restoring the backed-up files. */
-export function runSetupUninstall(ctx: Ctx): string[] {
-  const changes: Change[] = [
-    ...removeCodex(ctx),
-    ...removeGrok(ctx),
-    ...removeOpencode(ctx),
-    ...removeCopilot(ctx),
+const removalChanges = (ctx: Ctx): Change[] => [
+  ...removeCodex(ctx),
+  ...removeGrok(ctx),
+  ...removeOpencode(ctx),
+  ...removeCopilot(ctx),
+];
+
+/** Every file a harness setup edits, user level and project. */
+function setupFiles(ctx: Ctx): string[] {
+  return [
+    ...codexFiles(ctx),
+    ...grokFiles(ctx),
+    ...[false, true].flatMap((p) => [
+      opencodePluginFile(ctx, p),
+      opencodeConfigFile(ctx, p),
+      copilotHooksFile(ctx, p),
+      copilotMcpFile(ctx, p),
+    ]),
   ];
+}
+
+/**
+ * Removes what setup wrote (user level and the current project) and every backup of it. A backup is deleted
+ * whatever its bytes, since the file may have changed since (never restored over the user's edits). Once no harness
+ * is left set up, the shim and `setup.json` go too.
+ */
+export function runSetupUninstall(ctx: Ctx): string[] {
   const lines: string[] = [];
-  for (const c of changes) {
+  for (const c of removalChanges(ctx)) {
     applyChange({ ...c, before: undefined });
-    dropBackupIfRestored(c.file);
+    dropBackup(c.file);
     if (c.mcp) recordMcp(ctx.home, c.file, false);
     lines.push(`cleaned ${c.file}`);
+  }
+  for (const f of setupFiles(ctx)) dropStaleBackup(f);
+  const stillCalls = setupFiles(ctx).some((f) => readIfExists(f)?.includes(".codeplumb/bin/codeplumb"));
+  if (removalChanges(ctx).length === 0 && !stillCalls) {
+    for (const f of [ctx.shim, setupStateFile(ctx.home)]) {
+      if (fs.existsSync(f)) {
+        fs.rmSync(f, { force: true });
+        lines.push(`removed ${f}`);
+      }
+    }
   }
   return lines;
 }

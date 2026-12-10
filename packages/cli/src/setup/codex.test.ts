@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyChange, dropBackupIfRestored } from "./files.js";
+import { applyChange, dropBackup } from "./files.js";
 import { snapshot, tempCtx } from "./harness.testkit.js";
 import { runSetup, runSetupUninstall } from "./index.js";
 
@@ -122,7 +122,7 @@ describe("codex setup", () => {
 });
 
 describe("file helpers", () => {
-  it("applyChange then dropBackupIfRestored leaves no backup", () => {
+  it("applyChange then dropBackup leaves no backup", () => {
     const t = tempCtx();
     done = t.done;
     const f = path.join(t.home, "a.txt");
@@ -130,7 +130,7 @@ describe("file helpers", () => {
     applyChange({ file: f, before: "one", after: "two" });
     expect(fs.existsSync(`${f}.codeplumb.bak`)).toBe(true);
     applyChange({ file: f, before: undefined, after: "one" });
-    dropBackupIfRestored(f);
+    dropBackup(f);
     expect(fs.existsSync(`${f}.codeplumb.bak`)).toBe(false);
   });
 });

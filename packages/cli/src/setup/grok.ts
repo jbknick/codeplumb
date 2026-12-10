@@ -87,3 +87,12 @@ export function removeGrok(ctx: Ctx): Plan["changes"] {
     ])
     .filter((c) => c !== undefined);
 }
+
+/** Every file uninstall edits for Grok Build. */
+export function grokFiles(ctx: Ctx): string[] {
+  return [false, true].flatMap((project) => [
+    path.join(grokDir(ctx, project), "hooks", "codeplumb.json"),
+    cursorHooks(ctx, project),
+    path.join(grokDir(ctx, project), "config.toml"),
+  ]);
+}
