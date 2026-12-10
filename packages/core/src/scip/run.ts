@@ -135,7 +135,7 @@ export function existingScipFiles(dataDir: string, repo: string): string[] {
 
 type Outcome = { kind: "ok" } | { kind: "missing" } | { kind: "failed"; reason: string; tail?: Buffer };
 
-/** How much of the end of an indexer's stderr is kept (spec section 11). */
+/** How much of the end of an indexer's stderr (or, when that is empty, its stdout) is kept (spec section 11). */
 export const STDERR_TAIL_BYTES = 4096;
 
 const OUT_OF_MEMORY = /heap out of memory|OutOfMemoryError|Killed/;
@@ -155,8 +155,11 @@ function runOne(
 ): Promise<Outcome> {
   return new Promise((resolve) => {
     let settled = false;
-    let tail: Buffer = Buffer.alloc(0);
+    let errTail: Buffer = Buffer.alloc(0);
+    let outTail: Buffer = Buffer.alloc(0);
+    // Maven prints its errors on stdout, so a failed build with an empty stderr keeps the end of stdout instead.
     const fail = (reason: string): void => {
+      const tail = errTail.length > 0 ? errTail : outTail;
       done({ kind: "failed", reason: classify(reason, tail), tail });
     };
     const done = (o: Outcome): void => {
@@ -170,7 +173,7 @@ function runOne(
       child = spawn(binary, args, {
         cwd,
         env,
-        stdio: ["ignore", "ignore", "pipe"],
+        stdio: ["ignore", "pipe", "pipe"],
         shell: false,
         detached: true,
       });
@@ -178,8 +181,14 @@ function runOne(
       done((err as NodeJS.ErrnoException).code === "ENOENT" ? { kind: "missing" } : failed(err));
       return;
     }
+    child.stdout?.on("data", (chunk: Buffer) => {
+      outTail = Buffer.concat([outTail, chunk]).subarray(-STDERR_TAIL_BYTES);
+    });
+    child.stdout?.on("error", () => {
+      // best effort
+    });
     child.stderr?.on("data", (chunk: Buffer) => {
-      tail = Buffer.concat([tail, chunk]).subarray(-STDERR_TAIL_BYTES);
+      errTail = Buffer.concat([errTail, chunk]).subarray(-STDERR_TAIL_BYTES);
     });
     child.stderr?.on("error", () => {
       // best effort
@@ -325,7 +334,10 @@ export async function runIndexers(
             }
           : lang === "csharp" && process.env.DOTNET_ROLL_FORWARD === undefined
             ? { ...process.env, DOTNET_ROLL_FORWARD: "Major" }
-            : { ...process.env };
+            : lang === "rust" && process.env.CARGO_TARGET_DIR === undefined
+              ? // rust-analyzer runs cargo, which would create `target/` in the repo; keep it in our temporary folder.
+                { ...process.env, CARGO_TARGET_DIR: path.join(tmpDir, "cargo-target") }
+              : { ...process.env };
       results = await pool(
         shards.map((shard) => async (): Promise<ShardResult> => {
           const out = path.join(tmpDir, shard.id, `${lang}.scip`);

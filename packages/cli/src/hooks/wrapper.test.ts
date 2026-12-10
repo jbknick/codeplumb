@@ -150,7 +150,7 @@ describe("formatResult", () => {
           expect(out.stdout).toBe(stdout);
           expect(out.stderr).toBe(stderr);
           expect(out.exitCode).toBe(exitCode);
-          expect([0, 2]).toContain(out.exitCode);
+          expect(out.exitCode).toBe(0);
         });
       }
     }

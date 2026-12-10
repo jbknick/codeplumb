@@ -202,6 +202,19 @@ describe("runIndexers", () => {
     expect(warn.mock.calls.join("")).not.toContain("SECRET-TAIL");
   });
 
+  it("keeps the end of stdout in the log when stderr is empty (Maven prints its errors there)", async () => {
+    const o = base();
+    await runIndexers({
+      ...o,
+      langs: new Set(["go"]),
+      env: { CODEPLUMB_SCIP_GO: fake("scip-go", "echo '[ERROR] COMPILATION ERROR'\nexit 1") },
+      warn: vi.fn(),
+    });
+    expect(readFileSync(join(o.dataDir, "scip", "demo", "go.log"), "utf8")).toBe(
+      "[ERROR] COMPILATION ERROR\n",
+    );
+  });
+
   it("classifies a heap or JVM out-of-memory tail and hints at precise.maxHeapMb for ts", async () => {
     const warn = vi.fn();
     const o = base();
@@ -569,6 +582,38 @@ describe("precise mode by default", () => {
     it("keeps a value the parent already sets", async () => {
       vi.stubEnv("DOTNET_ROLL_FORWARD", "LatestMajor");
       expect(await seen()).toBe("LatestMajor");
+    });
+  });
+
+  describe("rust-analyzer CARGO_TARGET_DIR", () => {
+    const seen = async (): Promise<{ dir: string; dataDir: string }> => {
+      const o = { root: tmp("codeplumb-root-"), repo: "demo", dataDir: tmp("codeplumb-out-") };
+      const file = join(o.dataDir, "cargo.txt");
+      mkdirSync(join(o.root, "crates"), { recursive: true });
+      writeFileSync(join(o.root, "Cargo.toml"), '[package]\nname = "a"\nversion = "0.1.0"\n');
+      const bin = fake(
+        "rust-analyzer",
+        `printf '%s' "$CARGO_TARGET_DIR" > "${file}"\ncp "${scipFixture}" "$out"`,
+      );
+      await runIndexers({
+        ...o,
+        langs: new Set(["rust"]),
+        files: new Map([["rust", ["src/lib.rs"]]]),
+        env: { CODEPLUMB_SCIP_RUST: bin },
+        warn: vi.fn(),
+      });
+      return { dir: readFileSync(file, "utf8"), dataDir: o.dataDir };
+    };
+
+    it("points cargo at a folder under the data dir when the variable is unset", async () => {
+      vi.stubEnv("CARGO_TARGET_DIR", undefined);
+      const r = await seen();
+      expect(r.dir).toBe(join(r.dataDir, "scip", "demo", ".rust.tmp", "cargo-target"));
+    });
+
+    it("keeps a value the parent already sets", async () => {
+      vi.stubEnv("CARGO_TARGET_DIR", "/somewhere/else");
+      expect((await seen()).dir).toBe("/somewhere/else");
     });
   });
 
