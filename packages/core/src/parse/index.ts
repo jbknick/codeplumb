@@ -23,6 +23,8 @@ export interface ParsedImport {
   specifier: string;
   typeOnly: boolean;
   line: number;
+  /** True for a CommonJS `require("x")`: the resolver then uses the `require` export conditions. */
+  require?: boolean;
 }
 
 export interface ParsedExport {
@@ -30,8 +32,10 @@ export interface ParsedExport {
   /** Local binding (or, with `fromSpecifier`, the name in the source module). */
   local?: string;
   fromSpecifier?: string;
-  /** True only for a plain `export * from "x"`. */
+  /** True only for a plain `export * from "x"` (or `module.exports = require("x")`). */
   star?: boolean;
+  /** True when `fromSpecifier` came from a CommonJS `require("x")`. */
+  require?: boolean;
 }
 
 export type SiteKind = "calls" | "renders" | "uses_hook" | "extends" | "implements" | "references_type";
@@ -262,6 +266,8 @@ class Extractor {
   readonly exports: ParsedExport[] = [];
   private readonly exportedLocals = new Set<string>();
   private readonly fileRoots: unknown[] = [];
+  /** `require(...)` calls already turned into a re-export, so the import walk does not count them again. */
+  readonly handledRequires = new Set<Node>();
 
   constructor(
     private readonly source: string,
@@ -296,7 +302,70 @@ class Extractor {
         this.declaration(stmt.declaration, true, true);
         break;
       default:
+        if (stmt.type === "ExpressionStatement") this.commonJsExport(stmt.expression);
         this.declaration(stmt, false, false);
+    }
+  }
+
+  /** `module.exports = …`, `module.exports.x = …` and `exports.x = …` at the top level of a file. */
+  private commonJsExport(expr: unknown): void {
+    if (!isNode(expr) || expr.type !== "AssignmentExpression" || expr.operator !== "=") return;
+    const target = chainName(expr.left, 8)?.split(".");
+    if (!target) return;
+    const right = unwrap(expr.right);
+    const call = requireCall(right);
+    const name =
+      target.length === 3 && target[0] === "module" && target[1] === "exports"
+        ? target[2]
+        : target.length === 2 && target[0] === "exports"
+          ? target[1]
+          : target.length === 2 && target[0] === "module" && target[1] === "exports"
+            ? ""
+            : undefined;
+    if (name === undefined || name === "exports") return;
+    if (name === "") {
+      if (call) this.cjsReexport(call, { exported: "*", star: true });
+      else if (isNode(right) && right.type === "ObjectExpression") this.cjsObjectExports(right);
+      else if (isNode(right) && right.type === "Identifier") {
+        this.exports.push({ exported: "default", local: right.name as string });
+        this.exportedLocals.add(right.name as string);
+      } else this.exports.push({ exported: "default" });
+      return;
+    }
+    if (call) this.cjsReexport(call, { exported: name, local: "*" });
+    else if (isNode(right) && right.type === "Identifier") {
+      this.exports.push({ exported: name, local: right.name as string });
+      this.exportedLocals.add(right.name as string);
+    } else this.exports.push({ exported: name });
+  }
+
+  private cjsReexport(call: Node, entry: ParsedExport): void {
+    const fromSpecifier = literalString(nodeArray(call.arguments)[0]);
+    if (fromSpecifier === null) return;
+    this.handledRequires.add(call);
+    this.exports.push({ ...entry, fromSpecifier, require: true });
+  }
+
+  private cjsObjectExports(obj: Node): void {
+    for (const prop of nodeArray(obj.properties)) {
+      if (prop.type === "SpreadElement") {
+        const call = requireCall(unwrap(prop.argument));
+        if (call) this.cjsReexport(call, { exported: "*", star: true });
+        continue;
+      }
+      if (prop.type !== "Property" || prop.computed === true) continue;
+      const key = prop.key;
+      const exported = isNode(key)
+        ? key.type === "Identifier"
+          ? (key.name as string)
+          : literalString(key)
+        : null;
+      if (!exported) continue;
+      const value = unwrap(prop.value);
+      if (isNode(value) && value.type === "Identifier") {
+        this.exports.push({ exported, local: value.name as string });
+        this.exportedLocals.add(value.name as string);
+      } else this.exports.push({ exported });
     }
   }
 
@@ -747,6 +816,80 @@ function collectDynamicImports(roots: unknown[], lines: LineTable, out: ParsedIm
   });
 }
 
+/** The `require("x")` call node (one string-literal argument) behind an expression, or null. */
+function requireCall(expr: unknown): Node | null {
+  const e = unwrap(expr);
+  if (!isNode(e) || e.type !== "CallExpression" || e.optional === true) return null;
+  const callee = e.callee;
+  if (!isNode(callee) || callee.type !== "Identifier" || callee.name !== "require") return null;
+  const args = nodeArray(e.arguments);
+  return args.length === 1 && literalString(args[0]) !== null ? e : null;
+}
+
+/**
+ * CommonJS `require("x")` with a string literal: plain, destructured, and `require("x").y`. A non-literal
+ * `require(expr)` is skipped, never guessed. Calls already counted as a re-export are left out.
+ */
+function collectRequires(roots: unknown[], lines: LineTable, handled: Set<Node>, out: ParsedImport[]): void {
+  const push = (call: Node, local: string, imported: string): void => {
+    handled.add(call);
+    out.push({
+      local,
+      imported,
+      specifier: literalString(nodeArray(call.arguments)[0]) as string,
+      typeOnly: false,
+      line: lines.lineOf(call.start),
+      require: true,
+    });
+  };
+  visit(roots, (n) => {
+    if (n.type === "VariableDeclarator") {
+      const init = unwrap(n.init);
+      const id = n.id;
+      let call = requireCall(init);
+      let member: string | null = null;
+      if (!call && isNode(init) && init.type === "MemberExpression" && init.computed !== true) {
+        call = requireCall(init.object);
+        member =
+          isNode(init.property) && init.property.type === "Identifier"
+            ? (init.property.name as string)
+            : null;
+      }
+      if (call && !handled.has(call) && isNode(id)) {
+        if (id.type === "Identifier") {
+          push(call, id.name as string, member ?? "*");
+        } else if (id.type === "ObjectPattern" && member === null) {
+          let any = false;
+          for (const prop of nodeArray(id.properties)) {
+            if (prop.type !== "Property" || prop.computed === true || !isNode(prop.key)) continue;
+            const imported =
+              prop.key.type === "Identifier" ? (prop.key.name as string) : literalString(prop.key);
+            const val =
+              isNode(prop.value) && prop.value.type === "AssignmentPattern" ? prop.value.left : prop.value;
+            if (imported === null || !isNode(val) || val.type !== "Identifier") continue;
+            push(call, val.name as string, imported);
+            any = true;
+          }
+          if (!any) push(call, "", "*");
+        } else push(call, "", member ?? "*");
+      }
+    } else if (n.type === "MemberExpression" && n.computed !== true) {
+      const call = requireCall(n.object);
+      if (call && !handled.has(call)) {
+        push(
+          call,
+          "",
+          isNode(n.property) && n.property.type === "Identifier" ? (n.property.name as string) : "*",
+        );
+      }
+    } else if (n.type === "CallExpression") {
+      const call = requireCall(n);
+      if (call && !handled.has(call)) push(call, "", "*");
+    }
+    return undefined;
+  });
+}
+
 function compareSites(a: ParsedSite, b: ParsedSite): number {
   return a.line - b.line || cmp(a.fromSymbol, b.fromSymbol) || cmp(a.kind, b.kind) || cmp(a.callee, b.callee);
 }
@@ -788,6 +931,7 @@ export function parseSource(repo: string, repoRelPath: string, source: string): 
     ex.run(parsed.body);
     result.imports.push(...ex.imports);
     result.exports.push(...ex.exports);
+    collectRequires(parsed.body, lines, ex.handledRequires, result.imports);
 
     const seen = new Map<string, number>();
     const sites: ParsedSite[] = [];
