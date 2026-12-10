@@ -276,27 +276,30 @@ function codexTrust(ctx: Ctx): CheckResult {
   return pass("codex", "trust", `${trusted.length} hook(s) trusted`);
 }
 
-function grokFailClosed(ctx: Ctx): CheckResult {
-  const file = grokFiles(ctx)[1] as string;
-  const mine = hookEntries(readJson(file)).filter((e) => e.command.includes(".codeplumb/bin/codeplumb"));
+function grokFileChecks(ctx: Ctx): CheckResult[] {
+  const [tui, agents] = grokFiles(ctx) as [string, string];
+  const fix = "codeplumb setup --harness grok";
+  const ours = (f: string) =>
+    hookEntries(readJson(f)).filter((e) => e.command.includes(".codeplumb/bin/codeplumb"));
+  const tuiResult =
+    ours(tui).length === 0
+      ? fail("grok", "terminal-ui", `no CodePlumb hooks in ${tui}`, fix)
+      : pass("grok", "terminal-ui", `CodePlumb hooks present in ${tui} (failClosed not applicable)`);
   const flat =
-    (readJson(file) as { hooks?: Record<string, Record<string, unknown>[]> } | undefined)?.hooks ?? {};
+    (readJson(agents) as { hooks?: Record<string, Record<string, unknown>[]> } | undefined)?.hooks ?? {};
   const open = Object.entries(flat).flatMap(([event, list]) =>
     (Array.isArray(list) ? list : [])
       .filter((h) => typeof h.command === "string" && h.command.includes(".codeplumb/bin/codeplumb"))
       .filter((h) => h.failClosed !== true)
       .map(() => event),
   );
-  if (mine.length === 0)
-    return fail("grok", "failClosed", `no CodePlumb hooks in ${file}`, "codeplumb setup --harness grok");
-  if (open.length > 0)
-    return fail(
-      "grok",
-      "failClosed",
-      `failClosed is not true for ${open.join(", ")} in ${file}`,
-      "codeplumb setup --harness grok",
-    );
-  return pass("grok", "failClosed", "failClosed is true");
+  const agentsResult =
+    ours(agents).length === 0
+      ? fail("grok", "failClosed", `no CodePlumb hooks in ${agents}`, fix)
+      : open.length > 0
+        ? fail("grok", "failClosed", `failClosed is not true for ${open.join(", ")} in ${agents}`, fix)
+        : pass("grok", "failClosed", `failClosed is true in ${agents}`);
+  return [tuiResult, agentsResult];
 }
 
 function antigravityFingerprint(ctx: Ctx): CheckResult {
@@ -390,9 +393,13 @@ function opencodeVersion(bin: string, ctx: Ctx): CheckResult | undefined {
 export function checkHarness(id: HarnessId, opts: DoctorOptions): CheckResult[] {
   const { ctx } = opts;
   const bin = SIGNS[id].bins.map((b) => findOnPath(b, ctx.env)).find((p) => p !== undefined);
-  if (!bin) return [skip(id, "binary", `${SIGNS[id].bins.join(" or ")} not found on PATH`)];
-  const out: CheckResult[] = [pass(id, "binary", bin)];
   const found = locate(ctx, id);
+  if (!bin && found.missing) return [skip(id, "binary", `${SIGNS[id].bins.join(" or ")} not found on PATH`)];
+  const out: CheckResult[] = [
+    bin
+      ? pass(id, "binary", bin)
+      : warn(id, "binary", "config present, binary not on PATH", `install ${SIGNS[id].bins.join(" or ")}`),
+  ];
   if (found.missing) {
     out.push(fail(id, "hooks", found.missing, found.fix));
     return out;
@@ -429,6 +436,12 @@ export function checkHarness(id: HarnessId, opts: DoctorOptions): CheckResult[] 
     return out;
   }
   out.push(pass(id, "shim", "hook programs exist"));
+  if (!bin) {
+    // No binary: the static file checks are done; only the live hook run needs the harness.
+    if (id === "grok") out.push(...grokFileChecks(ctx));
+    out.push(skip(id, "hook-run", "binary not on PATH"));
+    return out;
+  }
   const stop = found.entries.find((e) => e.event === "stop") as Entry;
   // Copilot CLI's limit is 5 s, not the 1 s of the others: run up to 5 s past that and warn on a slow one.
   const slowMs = opts.slowHookMs ?? SLOW_HOOK_MS;
@@ -442,7 +455,7 @@ export function checkHarness(id: HarnessId, opts: DoctorOptions): CheckResult[] 
     if (v) out.push(v);
   }
   if (id === "codex") out.push(codexTrust(ctx));
-  if (id === "grok") out.push(grokFailClosed(ctx));
+  if (id === "grok") out.push(...grokFileChecks(ctx));
   if (id === "antigravity") out.push(antigravityFingerprint(ctx));
   return out;
 }

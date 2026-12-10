@@ -16,10 +16,12 @@ describe("grok setup", () => {
     const tui = JSON.parse(fs.readFileSync(path.join(t.home, ".grok", "hooks", "codeplumb.json"), "utf8"));
     expect(Object.keys(tui.hooks)).toEqual(["SessionStart", "PostToolUse", "Stop"]);
     expect(tui.hooks.PostToolUse[0].hooks[0].command).toBe(`"${t.ctx.shim}" hook post-tool-use --host grok`);
+    expect(tui.hooks.PostToolUse[0].matcher).toBe("Write|Edit|MultiEdit");
     expect(JSON.stringify(tui)).not.toContain("failClosed");
     const agents = JSON.parse(fs.readFileSync(path.join(t.home, ".cursor", "hooks.json"), "utf8"));
     expect(agents.version).toBe(1);
     expect(agents.hooks.stop[0]).toMatchObject({ failClosed: true, loop_limit: 2 });
+    expect(agents.hooks.postToolUse[0].matcher).toBe("Write|Edit|MultiEdit");
     expect(agents.hooks.sessionStart[0].failClosed).toBe(true);
     const toml = fs.readFileSync(path.join(t.home, ".grok", "config.toml"), "utf8");
     expect(toml).toContain("[mcp_servers.codeplumb]");
