@@ -88,6 +88,21 @@ describe("inferRules", () => {
     }
   });
 
+  it("leaves an unchanged hand-formatted rules.json alone", async () => {
+    const { fx, store } = await setup("pnpm-turbo");
+    try {
+      const file = path.join(fx.dir, ".codeplumb/rules.json");
+      inferAndWriteRules(store, fx.dir);
+      const compact = JSON.stringify(JSON.parse(fs.readFileSync(file, "utf8")));
+      fs.writeFileSync(file, compact);
+      const out = inferAndWriteRules(store, fx.dir);
+      expect(out.written).toBe(false);
+      expect(fs.readFileSync(file, "utf8")).toBe(compact);
+    } finally {
+      store.close();
+    }
+  });
+
   it("writes nothing for a repo with fewer than 2 candidate groups", async () => {
     const { fx, store } = await setup("python-basic");
     try {

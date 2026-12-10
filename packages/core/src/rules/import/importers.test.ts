@@ -402,6 +402,14 @@ describe("hang and blow-up guards", () => {
     expect(report.rules.groups.map((g) => g.id)).toEqual(["scope-x"]);
   });
 
+  it("detects a non-literal dependency-cruiser config, warns and imports no groups", () => {
+    const root = tmp();
+    fs.writeFileSync(path.join(root, ".dependency-cruiser.js"), 'module.exports = require("x")();\n');
+    const report = importRules(root, { from: "auto" });
+    expect(report.warnings.join("\n")).toMatch(/\.dependency-cruiser\.js: needs manual import/);
+    expect(report.rules.groups).toEqual([]);
+  });
+
   it("skips a dependency-cruiser rule that expands past 50 globs, and warns", () => {
     const root = tmp();
     const many = Array.from({ length: 25 }, (_, i) => `(a${i}|b${i})`).join("/");
