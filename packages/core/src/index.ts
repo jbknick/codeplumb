@@ -29,6 +29,7 @@ export * from "./hash/index.js";
 export * from "./heal/index.js";
 export * from "./health/index.js";
 export * from "./ids.js";
+export * from "./ignore/index.js";
 export * from "./indexer.js";
 export * from "./lang/index.js";
 export { buildOriginReport, type OriginDeps, type OriginInput } from "./origin/gather.js";

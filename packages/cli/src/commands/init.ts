@@ -13,6 +13,7 @@ import {
   indexRepo,
   inferAndWriteRules,
   loadConfig,
+  loadIgnores,
   openStore,
   proposeFromTemplates,
   reattachOverlay,
@@ -26,6 +27,7 @@ import {
 } from "@codeplumb/core";
 import type { Command } from "commander";
 import { runEmbed, summaryOf } from "./embed.js";
+import { ignoreSummaryLine } from "./ignores.js";
 import { importLines } from "./rules.js";
 import { EXIT_OK, fail, recipeLines, resolveCliPaths, summaryLines, WORKSPACE_FLAG } from "./shared.js";
 
@@ -124,6 +126,8 @@ export async function initRepo(
         `Inferred ${rules.inferred} rules (${rules.high} high-confidence). Review: codeplumb rules\n`,
       );
     }
+    const ignoreFile = loadIgnores(paths.root);
+    process.stdout.write(`${ignoreSummaryLine(ignoreFile.ignores)}\n`);
     // Totals of the finished index, read the way `/api/meta` and the estimate read them (spec section 10).
     const totals = { ...r, ...indexCounts(store) };
     for (const line of summaryLines(totals, paths.dataDir)) process.stdout.write(`${line}\n`);

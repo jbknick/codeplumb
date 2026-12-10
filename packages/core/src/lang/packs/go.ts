@@ -8,8 +8,8 @@ export const goPack = {
   id: "go",
   label: "Go",
   extensions: [".go"],
-  // `vendor/`, `testdata/` and dot folders: the rules the Go tool applies.
-  skipPaths: ["**/vendor/**", "**/testdata/**", "**/.*/**"],
+  // `vendor/`, `testdata/` and dot folders: the rules the Go tool applies; `third_party/` holds copied-in code.
+  skipPaths: ["**/vendor/**", "**/third_party/**", "**/testdata/**", "**/.*/**"],
   testPatterns: ["**/*_test.go"],
   // A generated Go file announces itself in a header comment (`go generate` convention).
   generatedPatterns: [/^\/\/ Code generated .* DO NOT EDIT\.$/m],

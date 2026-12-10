@@ -82,7 +82,8 @@ describe("discoverFiles", () => {
     }
     discoverFiles(paths, config, ws);
     expect(touched.filter((p) => /\.env|secrets/.test(p))).toEqual([]);
-    expect(touched).toEqual([]);
+    // Only the head of a source file is read (minified and generated-header signals), never a sensitive file.
+    expect(touched.filter((p) => !/\.(ts|tsx|mts|cts)$/.test(p))).toEqual([]);
   });
 
   it("includes untracked files, omits git-ignored ones", async () => {

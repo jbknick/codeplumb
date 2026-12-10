@@ -88,14 +88,6 @@
       "lang": "typescript",
       "workspaceId": "ws:js-basic:.",
       "contentHash": "e7e0a281e0ae007ef2d234cd5e3ca59d6d97b87ee8ec218c814a58b7fa1f8985"
-    },
-    {
-      "id": "file:js-basic:src/vendor.min.js",
-      "repo": "js-basic",
-      "path": "src/vendor.min.js",
-      "lang": "typescript",
-      "workspaceId": "ws:js-basic:.",
-      "contentHash": "a10dd8cdb8583c5f376668f1b8e4e72a4834d95d6de1f34a17bdbc752a555202"
     }
   ],
   "symbols": [
@@ -290,38 +282,6 @@
       "stmtCount": 1,
       "exactHash": "ed1aef524740bd29302252fdb8543613",
       "shapeHash": "f331b6a25cbdba0e333fd17df918ebe9"
-    },
-    {
-      "id": "sym:js-basic:src/vendor.min.js#v",
-      "fileId": "file:js-basic:src/vendor.min.js",
-      "name": "v",
-      "kind": "function",
-      "lang": "typescript",
-      "exported": true,
-      "signature": "(a,b)",
-      "startLine": 1,
-      "endLine": 1,
-      "loc": 1,
-      "complexity": 1,
-      "stmtCount": 1,
-      "exactHash": "b891cf99e72050b4f674be5f154acb5c",
-      "shapeHash": "e5350fa232505227cae7970dae9539f5"
-    },
-    {
-      "id": "sym:js-basic:src/vendor.min.js#w",
-      "fileId": "file:js-basic:src/vendor.min.js",
-      "name": "w",
-      "kind": "function",
-      "lang": "typescript",
-      "exported": true,
-      "signature": "(a)",
-      "startLine": 1,
-      "endLine": 1,
-      "loc": 1,
-      "complexity": 1,
-      "stmtCount": 1,
-      "exactHash": "3c8163f5960aecef302d8c98b1f0ace0",
-      "shapeHash": "45b9939a4f6781b986eabd61ca4773ba"
     }
   ],
   "edges": [
@@ -623,42 +583,6 @@
       "fileId": "file:js-basic:src/math.test.js"
     },
     {
-      "src": "file:js-basic:src/vendor.min.js",
-      "dst": "sym:js-basic:src/vendor.min.js#v",
-      "kind": "contains",
-      "confidence": "high",
-      "count": 1,
-      "evidence": [],
-      "fileId": "file:js-basic:src/vendor.min.js"
-    },
-    {
-      "src": "file:js-basic:src/vendor.min.js",
-      "dst": "sym:js-basic:src/vendor.min.js#v",
-      "kind": "exports",
-      "confidence": "high",
-      "count": 1,
-      "evidence": [],
-      "fileId": "file:js-basic:src/vendor.min.js"
-    },
-    {
-      "src": "file:js-basic:src/vendor.min.js",
-      "dst": "sym:js-basic:src/vendor.min.js#w",
-      "kind": "contains",
-      "confidence": "high",
-      "count": 1,
-      "evidence": [],
-      "fileId": "file:js-basic:src/vendor.min.js"
-    },
-    {
-      "src": "file:js-basic:src/vendor.min.js",
-      "dst": "sym:js-basic:src/vendor.min.js#w",
-      "kind": "exports",
-      "confidence": "high",
-      "count": 1,
-      "evidence": [],
-      "fileId": "file:js-basic:src/vendor.min.js"
-    },
-    {
       "src": "sym:js-basic:src/components/Badge.jsx#Badge",
       "dst": "sym:js-basic:src/format.js#formatTotal",
       "kind": "calls",
@@ -758,17 +682,6 @@
       "fileId": "file:js-basic:src/math.test.js"
     },
     {
-      "src": "sym:js-basic:src/vendor.min.js#w",
-      "dst": "sym:js-basic:src/vendor.min.js#v",
-      "kind": "calls",
-      "confidence": "high",
-      "count": 1,
-      "evidence": [
-        "src/vendor.min.js:1"
-      ],
-      "fileId": "file:js-basic:src/vendor.min.js"
-    },
-    {
       "src": "ws:js-basic:.",
       "dst": "file:js-basic:src/components/Badge.jsx",
       "kind": "contains",
@@ -848,15 +761,6 @@
       "count": 1,
       "evidence": [],
       "fileId": "file:js-basic:src/math.test.js"
-    },
-    {
-      "src": "ws:js-basic:.",
-      "dst": "file:js-basic:src/vendor.min.js",
-      "kind": "contains",
-      "confidence": "high",
-      "count": 1,
-      "evidence": [],
-      "fileId": "file:js-basic:src/vendor.min.js"
     }
   ]
 }
