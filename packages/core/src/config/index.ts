@@ -3,6 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import picomatch from "picomatch";
 import { z } from "zod";
+import { loadIgnores } from "../ignore/load.js";
+import { globRefusal } from "../ignore/validate.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 
 const TASK_NAMES = [
@@ -60,6 +62,8 @@ export const CodePlumbConfigSchema = z.object({
     "recipe.review": RouteSchema,
   }),
   exclude: z.array(z.string()),
+  /** Globs of the committed `.codeplumb/ignore.json`; set by `loadConfig`, not read from config files (spec section 5). */
+  ignored: z.array(z.string()).optional(),
   workspaces: z.object({
     overrides: z.record(z.string(), z.object({ kind: z.enum(["app", "package"]).optional() })),
   }),
@@ -246,7 +250,12 @@ function applyLayer(file: string, prev: CodePlumbConfig): CodePlumbConfig {
 /** defaults <- global <- project. Invalid layers are skipped with a stderr warning. */
 export function loadConfig(p: CodePlumbPaths): CodePlumbConfig {
   const base = CodePlumbConfigSchema.parse(defaults());
-  return applyLayer(p.configPath, applyLayer(p.globalConfigPath, base));
+  const { ignored: _fromFile, ...config } = applyLayer(p.configPath, applyLayer(p.globalConfigPath, base));
+  if (!p.root) return config;
+  const ignored = loadIgnores(p.root)
+    .ignores.entries.map((e) => e.glob)
+    .filter((g) => globRefusal(g) === null);
+  return ignored.length > 0 ? { ...config, ignored } : config;
 }
 
 /** Merge `patch` into the project config file (validated, written atomically). Returns the effective config. */

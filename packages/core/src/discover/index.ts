@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { BUILTIN_EXCLUDES, type CodePlumbConfig, matchesAny } from "../config/index.js";
+import { HEAD_BYTES, isMinifiedName } from "../ignore/signals.js";
 import { languageOfPath } from "../lang/index.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import type { WorkspaceRecord } from "../types.js";
@@ -55,7 +56,8 @@ export function isSensitive(repoRelPath: string): boolean {
 }
 
 /**
- * Path-only indexability: extension, built-in excludes, sensitive files and user excludes.
+ * Path-only indexability: extension, built-in excludes, sensitive files, user excludes, minified names and the globs of
+ * `.codeplumb/ignore.json`.
  * `discoverFiles` additionally applies filesystem rules (nested git dirs, size).
  */
 export function isIndexable(repoRelPath: string, config: CodePlumbConfig): boolean {
@@ -66,7 +68,41 @@ export function isIndexable(repoRelPath: string, config: CodePlumbConfig): boole
   if (isSensitive(p)) return false;
   if (matchesAny(BUILTIN_EXCLUDES, p)) return false;
   if (matchesAny(config.exclude, p)) return false;
+  if (isMinifiedName(p)) return false;
+  if (config.ignored !== undefined && matchesAny(config.ignored, p)) return false;
   return true;
+}
+
+/**
+ * Repo-relative paths git knows that pass the path rules with no ignore.json applied: the set an ignore list is
+ * measured against (the 60% check). Never opens file contents.
+ */
+export function indexableCandidates(root: string, config: CodePlumbConfig): string[] {
+  const { ignored: _ignored, ...bare } = config;
+  return gitCandidates(root).filter((p) => isIndexable(p, bare));
+}
+
+/** The first `HEAD_BYTES` of a file as text, or undefined when it cannot be read. */
+function readHead(abs: string): string | undefined {
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(abs, "r");
+    const buf = Buffer.alloc(HEAD_BYTES);
+    const n = fs.readSync(fd, buf, 0, HEAD_BYTES, 0);
+    return buf.toString("utf8", 0, n);
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+/** Content signals (spec section 5): the head check of the file's language, for a language that has one (TypeScript). */
+function skippedByContent(root: string, rel: string): boolean {
+  const check = languageOfPath(rel)?.skipHead;
+  if (check === undefined) return false;
+  const head = readHead(path.join(root, rel));
+  return head !== undefined && check(head);
 }
 
 function gitCandidates(root: string): string[] {
@@ -82,7 +118,7 @@ function gitCandidates(root: string): string[] {
   return [...new Set(res.stdout.split("\0").filter((s) => s.length > 0))];
 }
 
-/** Files CodePlumb may parse, sorted by path. Never opens file contents. */
+/** Files CodePlumb may parse, sorted by path. Opens only the first 4 KB of a source file of a language with a head check, and never a sensitive file. */
 export function discoverFiles(
   paths: CodePlumbPaths,
   config: CodePlumbConfig,
@@ -150,6 +186,7 @@ export function discoverFiles(
       tooLarge++;
       continue;
     }
+    if (skippedByContent(root, rel)) continue;
     out.push({ path: rel, workspaceId: workspaceForPath(ws, rel).id, size: st.size, mtimeMs: st.mtimeMs });
   }
   if (tooLarge > 0) process.stderr.write(`codeplumb: skipped ${tooLarge} file(s) larger than 1 MB\n`);

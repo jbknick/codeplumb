@@ -54,6 +54,8 @@ export interface LanguageModule {
   extensions: readonly string[];
   /** File rules: true for a path of this language that is never indexed (Go: `vendor/`, `testdata/`, dot folders). */
   skipPath?: (repoRelPath: string) => boolean;
+  /** File rules: true when the first lines of a file of this language mark it as generated (it is then not indexed). */
+  skipHead?: (head: string) => boolean;
   /** Workspace discovery from manifests. */
   detectWorkspaces: typeof detectWorkspaces;
   /** Names of symbols that are never offered as duplicates of one another (many per package, never reused). */
