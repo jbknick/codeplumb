@@ -118,6 +118,42 @@ describe("doctor static checks", () => {
     });
   });
 
+  describe("grok files and missing binary", () => {
+    it("reports each Grok file on its own line and fails a missing Terminal UI file", () => {
+      t = tempDoctor(["grok"]);
+      setup(t, "grok");
+      const rs = checkHarness("grok", { ctx: t.ctx });
+      expect(row(rs, "terminal-ui")?.status).toBe("PASS");
+      expect(row(rs, "failClosed")?.status).toBe("PASS");
+      fs.rmSync(path.join(t.home, ".grok", "hooks", "codeplumb.json"));
+      const r = row(checkHarness("grok", { ctx: t.ctx }), "terminal-ui");
+      expect(r).toMatchObject({ status: "FAIL", fix: "codeplumb setup --harness grok" });
+    });
+    it("runs static checks and warns when entries exist but the binary is missing", () => {
+      t = tempDoctor([]);
+      setup(t, "grok");
+      const rs = checkHarness("grok", { ctx: t.ctx });
+      expect(row(rs, "binary")).toMatchObject({
+        status: "WARN",
+        detail: "config present, binary not on PATH",
+      });
+      expect(row(rs, "hooks")?.status).toBe("PASS");
+      expect(row(rs, "terminal-ui")?.status).toBe("PASS");
+      expect(row(rs, "hook-run")?.status).toBe("SKIP");
+    });
+  });
+
+  describe("missing binary with config present", () => {
+    it("still runs the file-only checks and skips only the live ones", () => {
+      t = tempDoctor([]);
+      setup(t, "codex");
+      const rs = checkHarness("codex", { ctx: t.ctx });
+      expect(row(rs, "binary")?.status).toBe("WARN");
+      expect(row(rs, "hook-run")?.status).toBe("SKIP");
+      expect(row(rs, "trust")).toBeDefined();
+    });
+  });
+
   describe("claude", () => {
     it("passes with the plugin installed and the hook running", () => {
       t = tempDoctor(["claude"]);

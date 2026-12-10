@@ -9,6 +9,8 @@
  *   Hooks: `~/.cursor/hooks.json` and `<project>/.cursor/hooks.json` (the page lists no `~/.grok` path), `version: 1`,
  *   camelCase events, flat entries `{ command, matcher, timeout, failClosed, loop_limit }`; `loop_limit` is for stop
  *   only (default 5). Both `failClosed: true` and `loop_limit: 2` are written there.
+ *   Matcher is a regex (docs.grok.com/build/agents-window/hooks lists Shell, Read, Write, Grep, Delete, Task,
+ *   MCP:<tool>; /build/features/hooks: Claude names such as Edit map to Grok's), so one pipe alternation fits both.
  * - MCP, https://docs.grok.com/build/features/mcp-servers: `[mcp_servers.<name>]` in `~/.grok/config.toml`
  *   (project: `.grok/config.toml`), written as a delimited block.
  */
@@ -26,6 +28,9 @@ import {
   removeHooksFile,
   removeTomlMcp,
 } from "./files.js";
+
+/** Same matcher in both files: a regex on the tool name; Write is Agents Window's edit tool, the others Terminal UI's. */
+const EDIT_MATCHER = "Write|Edit|MultiEdit";
 
 const handler = (ctx: Ctx, name: string, timeout: number): HookEntry["hooks"] => [
   { type: "command", command: hookCommand(ctx.shim, name, "grok"), timeout },
@@ -48,12 +53,12 @@ export function planGrok(ctx: Ctx): Plan {
   });
   const agents: FlatHooks = {
     sessionStart: [flat("session-start", 30)],
-    postToolUse: [flat("post-tool-use", 5, { matcher: "Write" })],
+    postToolUse: [flat("post-tool-use", 5, { matcher: EDIT_MATCHER })],
     stop: [flat("stop", 5, { loop_limit: 2 })],
   };
   const tui: Record<string, HookEntry> = {
     SessionStart: { hooks: handler(ctx, "session-start", 30) },
-    PostToolUse: { matcher: "Write|Edit|MultiEdit", hooks: handler(ctx, "post-tool-use", 5) },
+    PostToolUse: { matcher: EDIT_MATCHER, hooks: handler(ctx, "post-tool-use", 5) },
     Stop: { hooks: handler(ctx, "stop", 5) },
   };
   const changes = [
