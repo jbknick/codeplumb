@@ -464,6 +464,10 @@ describe("precise mode on the precise_shapes file of go, rust and python", () =>
         `references_type ${f}#build -> ${f}#Widget`,
         // `Vec<Widget>` in the return type of widgets is a type argument, not a JSX tag.
         `references_type ${f}#widgets -> ${f}#Widget`,
+        // A type alias is a source: `type Sizes = Vec<Widget>` uses Widget.
+        `references_type ${f}#Sizes -> ${f}#Widget`,
+        // `impl Widget {` is outside every symbol: a file-level type reference is an edge from the file.
+        `references_type file ${f} -> ${f}#Widget`,
       ].sort(),
     );
   });
@@ -478,12 +482,92 @@ describe("precise mode on the precise_shapes file of go, rust and python", () =>
         `calls ${f}#build -> ${f}#Widget`,
         // `double` passed as a value to apply is no call: a `references` edge.
         `references ${f}#build -> ${f}#double`,
-        // The decorator `@tracked` is a call, but the python symbol range starts at `def` and excludes the decorator
-        // line, so the edge is attributed to the file, not to `double`.
-        `calls file ${f} -> ${f}#tracked`,
+        // The decorator `@tracked` is a call; the python symbol range starts at `def`, and a decorator line belongs to
+        // the definition below it, so the edge is from `double`.
+        `calls ${f}#double -> ${f}#tracked`,
         `calls ${f}#outer -> ${f}#double`,
         `references_type ${f}#build -> ${f}#Color`,
+        // A read of an attribute set in `Widget.__init__` (`self.size = ...`): the attribute belongs to Widget.
+        `references_type ${f}#build -> ${f}#Widget`,
         `references_type ${f}#widgets -> ${f}#Widget`,
+      ].sort(),
+    );
+  });
+});
+
+describe("precise mode on rust tuple structs, patterns and traits (fixture rust-precise)", () => {
+  it("rust: writes these edges", async () => {
+    const f = "src/main.rs";
+    expect(await shapeEdges("rust-precise", f)).toEqual(
+      [
+        // `impl_unit!(Meters => "m", Marker => "-");` at the top of the file: the macro is called, the types are named.
+        `calls file ${f} -> ${f}#impl_unit!`,
+        `references_type file ${f} -> ${f}#Marker`,
+        `calls ${f}#Area.describe -> ${f}#Area.area`,
+        // `Meters(self.0 * 2.0)` builds a tuple struct: a construction, so a call of the type.
+        `calls ${f}#Meters.double -> ${f}#Meters`,
+        `calls ${f}#Meters.extract -> ${f}#Meters`,
+        `calls ${f}#Meters.extract -> ${f}#TooLong`,
+        // `define_error! { pub struct TooLong(Meters); }`: the struct the macro declares is a node, and the call that
+        // declares it belongs to it, as rust-analyzer's range of the struct holds the call.
+        `calls ${f}#TooLong -> ${f}#define_error!`,
+        `calls ${f}#build -> ${f}#Meters`,
+        `calls ${f}#build -> ${f}#Meters.double`,
+        `calls ${f}#build -> ${f}#Meters.new`,
+        `calls ${f}#build -> ${f}#Shape.area`,
+        `calls ${f}#build -> ${f}#Wrap`,
+        `calls ${f}#build -> ${f}#first`,
+        `calls ${f}#build -> ${f}#fresh`,
+        `calls ${f}#build -> ${f}#total`,
+        `calls ${f}#build -> ${f}#unwrap_meters`,
+        `calls ${f}#checked -> ${f}#Meters.extract`,
+        // `A::default().area()` on a type parameter bound by Area: the trait's method.
+        `calls ${f}#fresh -> ${f}#Area.area`,
+        `calls ${f}#main -> ${f}#Area.describe`,
+        `calls ${f}#main -> ${f}#Meters`,
+        `calls ${f}#main -> ${f}#Shape.default`,
+        `calls ${f}#main -> ${f}#build`,
+        `calls ${f}#main -> ${f}#checked`,
+        `calls ${f}#main -> ${f}#units`,
+        // `unit_fn!(metre, "m");`: rust-analyzer defines `metre` at the argument; the index gives it a node over the
+        // call (the parser sees only a macro call), and the call belongs to it.
+        `calls ${f}#marker -> ${f}#unit_fn!`,
+        `calls ${f}#metre -> ${f}#unit_fn!`,
+        `calls ${f}#units -> ${f}#marker`,
+        `calls ${f}#units -> ${f}#metre`,
+        // `.map(Area::area)` passes the method: a reference, no call.
+        `references ${f}#total -> ${f}#Area.area`,
+        // `impl Area for Shape {` and the other impl headers sit outside every symbol: edges from the file.
+        `references_type file ${f} -> ${f}#Area`,
+        `references_type file ${f} -> ${f}#Extract`,
+        `references_type file ${f} -> ${f}#Meters`,
+        `references_type file ${f} -> ${f}#Shape`,
+        // `type Error = TooLong;` in `impl Extract for Meters` (an associated type of an impl is no node).
+        `references_type file ${f} -> ${f}#TooLong`,
+        // `Self::Error` names the trait's associated type, a member of the trait.
+        `references_type ${f}#Extract.extract -> ${f}#Extract`,
+        `references_type ${f}#Meters.double -> ${f}#Meters`,
+        `references_type ${f}#Meters.extract -> ${f}#Extract`,
+        `references_type ${f}#Shape.area -> ${f}#Shape`,
+        `references_type ${f}#Shape.default -> ${f}#Shape`,
+        `references_type ${f}#TooLong -> ${f}#Meters`,
+        `references_type ${f}#build -> ${f}#Marker`,
+        `references_type ${f}#build -> ${f}#Meters`,
+        `references_type ${f}#build -> ${f}#Shape`,
+        `references_type ${f}#checked -> ${f}#Meters`,
+        // `if let Some(Meters(v)) = ...` and `let Meters(v) = m;` take a value apart: patterns, no construction.
+        `references_type ${f}#first -> ${f}#Meters`,
+        `references_type ${f}#fresh -> ${f}#Area`,
+        // `Meters::unit()` and `<Marker as Unit>::unit()`: the methods come from the macro and have no node of their
+        // own; the types and the trait are named.
+        `references_type ${f}#main -> ${f}#Marker`,
+        `references_type ${f}#main -> ${f}#Meters`,
+        `references_type ${f}#main -> ${f}#Shape`,
+        `references_type ${f}#main -> ${f}#Unit`,
+        `references_type ${f}#total -> ${f}#Area`,
+        `references_type ${f}#unwrap_meters -> ${f}#Meters`,
+        // The parameter pattern `Wrap(m): Wrap<Meters>`.
+        `references_type ${f}#unwrap_meters -> ${f}#Wrap`,
       ].sort(),
     );
   });
@@ -689,6 +773,110 @@ describe("staleness of a document whose text is not in the index", () => {
   ): ((p: string) => ScipSourceFile | undefined) => {
     return (p) => (p === path ? { id: "file:a", source, contentHash: "", mtimeMs: 0, symbols } : undefined);
   };
+
+  it("resolves a symbol two packages define (a copied package.json) to the copy in the reference's package", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codeplumb-scip-shared-"));
+    dataDirs.push(dir);
+    const index = join(dir, "a.scip");
+    const docs: [string, number[][]][] = [
+      ["apps/one/src/b.ts", [occurrence(0, 16, 22, `${SCHEME} src/b.ts/target().`, 1)]],
+      ["apps/two/src/b.ts", [occurrence(0, 16, 22, `${SCHEME} src/b.ts/target().`, 1)]],
+      [
+        "apps/two/src/a.ts",
+        [
+          occurrence(0, 16, 22, `${SCHEME} src/a.ts/caller().`, 1),
+          occurrence(1, 2, 8, `${SCHEME} src/b.ts/target().`, 0),
+        ],
+      ],
+    ];
+    writeFileSync(
+      index,
+      Buffer.from([
+        ...enc(1, 2, Uint8Array.from(str(3, "file:///x"))),
+        ...docs.flatMap(([path, occ]) => enc(2, 2, Uint8Array.from([...str(1, path), ...occ.flat()]))),
+      ]),
+    );
+    const files: Record<string, ScipSourceFile> = {};
+    for (const app of ["one", "two"]) {
+      files[`apps/${app}/src/b.ts`] = {
+        id: `file:${app}:b`,
+        source: "export function target() {}\n",
+        contentHash: "",
+        mtimeMs: 0,
+        symbols: [{ id: `sym:${app}:target`, name: "target", kind: "function", startLine: 1, endLine: 1 }],
+      };
+    }
+    files["apps/two/src/a.ts"] = {
+      id: "file:two:a",
+      source: "export function caller() {\n  target();\n}\n",
+      contentHash: "",
+      mtimeMs: 0,
+      symbols: [{ id: "sym:two:caller", name: "caller", kind: "function", startLine: 1, endLine: 3 }],
+    };
+    const r = await mapScip(index, (p) => files[p], { ignoreMtime: true });
+    expect(r.edges.get("file:two:a")?.map((e) => [e.src, e.dst, e.kind])).toEqual([
+      ["sym:two:caller", "sym:two:target", "calls"],
+    ]);
+  });
+
+  it("keeps lines in step when the indexer counts U+2028 or a lone CR as a line break", async () => {
+    // scip-typescript 0.6.2 on this file puts `later` on line 2 and the call of `msg` on line 3 (0-based): the TypeScript
+    // compiler ends a line at U+2028. tree-sitter does not, so the graph has them on lines 2 and 3 (1-based).
+    const source =
+      'export function msg(): string { return "one\u2028two"; }\nexport function later(): string {\n  return msg();\n}\n';
+    const symbols: ScipSourceFile["symbols"] = [
+      { id: "sym:msg", name: "msg", kind: "function", startLine: 1, endLine: 1 },
+      { id: "sym:later", name: "later", kind: "function", startLine: 2, endLine: 4 },
+    ];
+    const occ = [
+      occurrence(0, 16, 19, `${SCHEME} src/a.ts/msg().`, 1),
+      occurrence(2, 16, 21, `${SCHEME} src/a.ts/later().`, 1),
+      occurrence(3, 9, 12, `${SCHEME} src/a.ts/msg().`, 0),
+    ];
+    const r = await mapScip(writeIndex(occ), sourceFile(source, symbols), { ignoreMtime: true });
+    expect(r.stats.stale).toBe(0);
+    expect(r.edges.get("file:a")?.map((e) => [e.src, e.dst, e.kind])).toEqual([
+      ["sym:later", "sym:msg", "calls"],
+    ]);
+    // A lone CR in a comment: javac and pyright end a line there (so `later` is on line 3), go/token and rust-analyzer do not.
+    const cr = "class Msg:\n    pass  # a\rb\ndef later():\n    return Msg()\n";
+    const pyOcc = [
+      occurrence(0, 6, 9, `${SCHEME} src/a.py/Msg#`, 1),
+      occurrence(3, 4, 9, `${SCHEME} src/a.py/later().`, 1),
+      occurrence(4, 11, 14, `${SCHEME} src/a.py/Msg#`, 0),
+    ];
+    const pySymbols: ScipSourceFile["symbols"] = [
+      { id: "sym:Msg", name: "Msg", kind: "class", startLine: 1, endLine: 2 },
+      { id: "sym:later", name: "later", kind: "function", startLine: 3, endLine: 4 },
+    ];
+    const py = await mapScip(writeIndex(pyOcc, "src/a.py"), sourceFile(cr, pySymbols, "src/a.py"), {
+      ignoreMtime: true,
+    });
+    expect(py.stats.stale).toBe(0);
+    expect(py.edges.get("file:a")?.map((e) => [e.src, e.dst, e.kind])).toEqual([
+      ["sym:later", "sym:Msg", "calls"],
+    ]);
+  });
+
+  it("rust: an attribute line belongs to the item below it, as rust-analyzer's range of the item holds it", async () => {
+    const source =
+      "#[derive(Clone)]\n#[marker(Meters)]\npub struct Wrapper(u32);\n\npub struct Meters(f64);\n";
+    const symbols: ScipSourceFile["symbols"] = [
+      { id: "sym:Wrapper", name: "Wrapper", kind: "class", startLine: 3, endLine: 3 },
+      { id: "sym:Meters", name: "Meters", kind: "class", startLine: 5, endLine: 5 },
+    ];
+    const occ = [
+      occurrence(1, 9, 15, `${SCHEME} src/lib.rs/Meters#`, 0),
+      occurrence(2, 11, 18, `${SCHEME} src/lib.rs/Wrapper#`, 1),
+      occurrence(4, 11, 17, `${SCHEME} src/lib.rs/Meters#`, 1),
+    ];
+    const r = await mapScip(writeIndex(occ, "src/lib.rs"), sourceFile(source, symbols, "src/lib.rs"), {
+      ignoreMtime: true,
+    });
+    expect(r.edges.get("file:a")?.map((e) => [e.src, e.dst, e.kind])).toEqual([
+      ["sym:Wrapper", "sym:Meters", "references_type"],
+    ]);
+  });
 
   it("does not drop a document for a quoted property name", async () => {
     const source = 'class Labels {\n  "aria-label": string;\n}\n';
@@ -1044,10 +1232,35 @@ describe("call detection by language", () => {
     expect(at("typescript", "x = renew f;").constructed).toBe(false);
   });
 
-  it("python: a called name is a construction when its target is a type", () => {
+  it("python and rust: a called name is a construction when its target is a type", () => {
     expect(at("python", "x = f(1)").constructed).toBe(true);
     expect(at("python", "x = f").constructed).toBe(false);
-    expect(at("rust", "let x = f(1);").constructed).toBe(false);
+    expect(at("rust", "let x = f(1);").constructed).toBe(true);
+    expect(at("typescript", "x = f(1);").constructed).toBe(false);
+  });
+
+  it("rust: a tuple-struct pattern is no call", () => {
+    for (const line of [
+      "let f(v) = m;",
+      "if let Some(f(v)) = items.first() {",
+      "for f(v) in items {",
+      "fn g(f(m): f<T>) -> u8 {",
+      "f(r) => r * 2.0,",
+      "f(r) if r > 0.0 => r,",
+      "f(a) | Other(a) => a,",
+      "Some(f(v)) => {",
+    ]) {
+      expect(at("rust", line), line).toMatchObject({ called: false, constructed: false });
+    }
+    for (const line of [
+      "let x = f(1);",
+      "x == f(1) || y",
+      "map.insert(k, f(v));",
+      "Some(f(v)),",
+      "g(f(1)) | 2",
+    ]) {
+      expect(at("rust", line).called, line).toBe(true);
+    }
   });
 });
 

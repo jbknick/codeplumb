@@ -228,6 +228,16 @@ const PackSchema = z.strictObject({
   grammar: z.strictObject({ package: field, name: field }),
   nodes: z.strictObject({
     errorKind: field,
+    macroItems: z
+      .strictObject({
+        invocation: field,
+        statement: field,
+        body: field,
+        module: z.strictObject({ kind: field, body: field }),
+        items: strings,
+        defining: strings,
+      })
+      .optional(),
     function: z.array(declaration),
     method: z.array(declaration),
     receiver: z

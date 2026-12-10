@@ -29,7 +29,7 @@ function plan(files: Record<string, string>, goos: string[] = []) {
     tmpDir,
     out: (id) => join(tmpDir, id, "go.scip"),
   };
-  return { c, shards: planGo(c, goos) };
+  return { c, shards: planGo(c, goos, { goos: "darwin", goarch: "arm64", host: true }) };
 }
 
 const mod = "module example.com/m\n";
@@ -122,5 +122,81 @@ describe("planGo", () => {
         files: 1,
       },
     ]);
+  });
+
+  describe("files the host build excludes", () => {
+    const files = {
+      "go.mod": mod,
+      "a.go": "package m\n",
+      "sys/sys_unix.go": "//go:build unix\n\npackage sys\n",
+      "sys/sys_windows.go": "package sys\n",
+      "sys/notify_linux.go": "package sys\n",
+      "it/it_test.go": "//go:build integration && !race\n\npackage it\n",
+      "gen/gen.go": "//go:build ignore\n\npackage main\n",
+      "old/old.go": "// +build linux,amd64 freebsd\n\npackage old\n",
+    };
+
+    it("adds one pass per operating system or tag set, over only the packages that hold such files", () => {
+      const { c, shards } = plan(files);
+      expect(shards).toEqual([
+        { id: "main", cwd: c.root, args: ["index", "--output", c.out("main")], files: 7 },
+        {
+          id: "main-linux",
+          cwd: c.root,
+          args: ["index", "--output", c.out("main-linux"), "./sys"],
+          env: { GOOS: "linux" },
+          files: 3,
+        },
+        {
+          id: "main-linux-amd64",
+          cwd: c.root,
+          args: ["index", "--output", c.out("main-linux-amd64"), "./old"],
+          env: { GOOS: "linux", GOARCH: "amd64" },
+          files: 1,
+        },
+        {
+          id: "main-tags",
+          cwd: c.root,
+          args: ["index", "--output", c.out("main-tags"), "./it"],
+          env: { GOFLAGS: expect.stringMatching(/(^| )-tags=integration$/) },
+          files: 1,
+        },
+        {
+          id: "main-windows",
+          cwd: c.root,
+          args: ["index", "--output", c.out("main-windows"), "./sys"],
+          env: { GOOS: "windows" },
+          files: 3,
+        },
+      ]);
+    });
+
+    it("adds no pass for an operating system a precise.goos pass already builds", () => {
+      const { shards } = plan(files, ["windows", "linux"]);
+      // `linux,amd64` still needs its own pass: the precise.goos passes keep the host architecture.
+      expect(shards.map((s) => s.id)).toEqual([
+        "main",
+        "main-windows",
+        "main-linux",
+        "main-linux-amd64",
+        "main-tags",
+      ]);
+    });
+
+    it("gives a nested module's pass its module root and package paths relative to it", () => {
+      const { c, shards } = plan({
+        "go.mod": mod,
+        "a.go": "package m\n",
+        "tools/go.mod": mod,
+        "tools/internal/tools.go": "//go:build tools\n\npackage tools\n",
+      });
+      expect(shards.at(-1)).toEqual({
+        id: "tools-tags",
+        cwd: c.root,
+        args: ["index", "--module-root", "tools", "--output", c.out("tools-tags"), "./internal"],
+        env: { GOFLAGS: expect.stringMatching(/(^| )-tags=tools$/) },
+        files: 1,
+      });
+    });
   });
 });

@@ -53,7 +53,18 @@ export const pythonPack = {
       interface: [],
       bodied: [{ kind: "class_definition", as: "class", name: "name", body: "body" }],
       // A decorated definition holds the definition; a statement holds an assignment (an annotated attribute of a class).
-      bodies: ["decorated_definition", "expression_statement"],
+      // A conditional block (`if TYPE_CHECKING:`, `try: ... except ImportError:`) holds definitions of its scope.
+      bodies: [
+        "decorated_definition",
+        "expression_statement",
+        "if_statement",
+        "elif_clause",
+        "else_clause",
+        "try_statement",
+        "except_clause",
+        "finally_clause",
+        "block",
+      ],
     },
     // Assignments are not symbols; the names of one at the top of a file are read for `typing.vars` only.
     values: { declarations: [], specs: [], groups: [], name: "left", nameKinds: ["identifier"] },

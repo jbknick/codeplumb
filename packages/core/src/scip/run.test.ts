@@ -118,7 +118,14 @@ describe("the indexer table", () => {
     expect(args("go")).toEqual(["index", "--output", "/o.scip"]);
     expect(args("java")).toEqual(["index", "--output", "/o.scip"]);
     expect(args("python")).toEqual(["index", ".", "--project-name", "r", "--output", "/o.scip"]);
-    expect(args("rust")).toEqual(["scip", ".", "--output", "/o.scip"]);
+    expect(args("rust")).toEqual([
+      "scip",
+      ".",
+      "--output",
+      "/o.scip",
+      "--config-path",
+      join(dir, ".ts.tmp", "rust-analyzer.json"),
+    ]);
     expect(args("csharp")).toEqual(["index", "--output", "/o.scip"]);
   });
 

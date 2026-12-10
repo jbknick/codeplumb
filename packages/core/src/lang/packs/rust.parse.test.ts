@@ -146,6 +146,46 @@ mod tests {
     expect(m.get("tests.word")?.exported).toBe(false);
   });
 
+  it("reads the items a macro call declares at the top of a file or a module, where they are written", () => {
+    const src = `pin_project! {
+    /// A future.
+    pub struct Timed<F> {
+        #[pin]
+        inner: F,
+    }
+}
+define_error!(pub struct TooLong(u32););
+impl_unit!(Meters => "m", Marker => "-");
+mod errors {
+    define_error! {
+        pub struct Empty(());
+        impl Empty { pub fn code(&self) -> u8 { 1 } }
+    }
+}
+pub fn after() {}
+`;
+    const m = byName(src);
+    expect([...m.keys()]).toEqual(["Timed", "TooLong", "errors.Empty", "errors.Empty.code", "after"]);
+    expect(m.get("Timed")).toMatchObject({ kind: "class", startLine: 3, endLine: 6, exported: true });
+    expect(m.get("TooLong")).toMatchObject({ startLine: 8, endLine: 8 });
+    expect(m.get("after")).toMatchObject({ startLine: 16, endLine: 16 });
+    expect(parse(src).errors).toEqual([]);
+  });
+
+  it("leaves a macro call whose body is no list of items, or has a syntax error, as it was", () => {
+    const m = byName(`bitflags! {
+    pub struct Flags: u32 {
+        const A = 1;
+    }
+}
+lazy_static! { static ref X: u32 = 1; }
+fn body() {
+    define_error! { pub struct Local(u8); }
+}
+`);
+    expect([...m.keys()]).toEqual(["body"]);
+  });
+
   it("names the declarations of a module in a module after both", () => {
     const m = byName(
       "mod a { pub mod b { pub fn deep() {} struct S; impl S { fn m(&self) {} } } fn up() {} }\n",

@@ -57,7 +57,7 @@ When an indexer fails, CodePlumb prints one line on stderr ending in `(log: <pat
 | Install            | `npm i -g @sourcegraph/scip-typescript`                                                                                                                                                                                                                                                              |
 | Run time needs     | Dependencies installed (`npm install`, `pnpm install`): workspace packages and `extends` chains resolve only from `node_modules`. Enough heap: CodePlumb sets `--max-old-space-size` from `precise.maxHeapMb`.                                                                                       |
 | Known failure      | The stderr line and the log give the reason `out of memory`: raise `precise.maxHeapMb` (1024 to 65536; default half the machine's memory, 4 to 16 GB).                                                                                                                                               |
-| Sharding           | A large repo (over `precise.shardFiles`, default 4,000 files) is indexed in several shards by workspace package. A package whose `extends` target is not installed gets a generated tsconfig keeping only `baseUrl` and `paths`; nothing fails, but install dependencies for fuller type resolution. |
+| Sharding           | A large repo (over `precise.shardFiles`, default 4,000 files) is indexed in several shards by workspace package. A package whose `extends` target is not installed gets a generated tsconfig keeping only `baseUrl` and `paths`, and in any repo a tsconfig whose `extends` does not resolve is not passed (TypeScript would fail it with TS6053): its files go to a generated rest shard. Nothing fails, but install dependencies for fuller type resolution. |
 | Generated tsconfig | With no root `tsconfig.json`, CodePlumb writes a generated one under its data folder, because `--infer-tsconfig` crashes on a dangling symlink (#41). Nothing is written into your tree.                                                                                                             |
 
 ### Go
@@ -67,7 +67,7 @@ When an indexer fails, CodePlumb prints one line on stderr ending in `(log: <pat
 | Indexer        | `scip-go` 0.2.10; override `CODEPLUMB_SCIP_GO`                                                                                                                                                                                             |
 | Install        | `go install github.com/scip-code/scip-go/cmd/scip-go@latest`                                                                                                                                                                               |
 | Run time needs | The Go toolchain and downloadable modules. One run per `go.mod` folder.                                                                                                                                                                    |
-| Known failure  | Files behind build constraints (`*_windows.go`) get no document, because scip-go indexes the host `GOOS`. Set `precise.goos` (for example `["linux", "windows"]`; default none) to add one pass per module per value, at the cost of time. |
+| Known failure  | scip-go indexes the host `GOOS`. CodePlumb adds a pass for the files the host build excludes (`*_windows.go`, `//go:build linux`, custom build tags), over only the packages that hold them; a `//go:build ignore` file gets no document. `precise.goos` (default none) adds a full pass per module per value, at the cost of time. |
 | Measured       | caddy: 26 of 429 files without a document with the host pass alone, 9 with `linux` and `windows` added; scip-go time rose from 11.7 s to 66.9 s.                                                                                           |
 
 ### Java
@@ -105,7 +105,7 @@ When an indexer fails, CodePlumb prints one line on stderr ending in `(log: <pat
 | Install        | `rustup component add rust-analyzer`, or your package manager                                                                         |
 | Run time needs | `cargo` on `PATH`: rust-analyzer loads the workspace through it.                                                                      |
 | Shards         | One run per Cargo workspace (and per package no workspace holds), because one run loads one workspace.                                |
-| Known failure  | Files rust-analyzer does not compile (trybuild fixtures, modules behind a disabled feature) have no document and keep inferred edges. |
+| Known failure  | Files no Cargo target compiles (trybuild cases under `tests/ui/`, files no `mod` reaches) have no document and keep inferred edges. CodePlumb turns on all Cargo features and adds a pass for another operating system when the code names its `cfg` (`#[cfg(windows)]`), which costs one more rust-analyzer run. |
 | Measured       | axum: 164 of 310 files (52.9%) have a document with the workspace plan, against 103 (33.2%) with one run.                             |
 
 ### Clojure

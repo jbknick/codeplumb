@@ -16,10 +16,12 @@ import {
   formatAudit,
   formatAuditResult,
   formatBucketTables,
+  initializerIsFunction,
   isInvocation,
   mergedDocuments,
   parseAuditResult,
   scoreEdges,
+  toNewlineLines,
   wilson,
 } from "./eval-precise-score.js";
 
@@ -215,6 +217,35 @@ describe("scoreEdges on an index written in two shards", () => {
   });
 });
 
+describe("scoreEdges when two packages share a name and version", () => {
+  it("resolves a symbol both define to the definition in the reference's own package", async () => {
+    // Two copies of the package (a copied package.json): the same symbols, defined once in each.
+    const apps = ["apps/one", "apps/two"];
+    const docs = apps.flatMap((app) => documents(true).map((d) => ({ ...d, path: `${app}/${d.path}` })));
+    const text = Object.fromEntries(
+      apps.flatMap((app) => Object.entries(sources).map(([p, t]) => [`${app}/${p}`, t] as const)),
+    );
+    const base = dump([]);
+    const twice: Dump = {
+      files: apps.flatMap((app) =>
+        base.files.map((f) => ({ ...f, id: `${app}:${f.id}`, path: `${app}/${f.path}` })),
+      ),
+      symbols: apps.flatMap((app) =>
+        base.symbols.map((n) => ({ ...n, id: `${app}:${n.id}`, fileId: `${app}:${n.fileId}` })),
+      ),
+      edges: apps.flatMap((app) => [
+        edge(`${app}:caller`, `${app}:target`, "calls"),
+        edge(`${app}:other`, `${app}:Kind`, "references_type"),
+        edge(`${app}:other`, `${app}:target`, "calls"),
+        edge(`${app}:fa`, `${app}:target`, "calls"),
+      ]),
+    };
+    const s = await scoreEdges(twice, from(docs), "ts", (p) => text[p]);
+    expect(s.recall).toEqual({ n: 8, d: 8 });
+    expect(s.precision).toEqual({ n: 8, d: 8 });
+  });
+});
+
 describe("scoreEdges definition kinds", () => {
   it("counts a StaticMethod (80) definition as callable and a StaticProperty (81) one as not", async () => {
     const src = ["class A {", "  static run() {}", "  static flag = 1;", "}"].join("\n");
@@ -249,6 +280,49 @@ describe("scoreEdges definition kinds", () => {
     const s = await scoreEdges(d, from(docs), "ts", () => src);
     // Only the StaticMethod is an S1 definition; the StaticProperty is not counted.
     expect(s.symbolRecall).toEqual({ n: 1, d: 1 });
+  });
+
+  it("counts a class property whose initializer is a function as callable, as the parser makes it a method", async () => {
+    const src = ["class A {", "  run = <T>(x: T): T => x;", "  size = 1;", "}", "new A().run(1);"].join("\n");
+    const owner = sym("src/s.ts", "A#");
+    const run = sym("src/s.ts", "A#run.");
+    const size = sym("src/s.ts", "A#size.");
+    const docs: ScipDocument[] = [
+      {
+        path: "src/s.ts",
+        language: "TypeScript",
+        positionEncoding: 2,
+        symbols: [
+          { symbol: owner, kind: 7, displayName: "A" },
+          { symbol: run, kind: 41, displayName: "run" },
+          { symbol: size, kind: 41, displayName: "size" },
+        ],
+        occurrences: [
+          occ(0, 6, 7, owner, 1),
+          occ(1, 2, 5, run, 1),
+          occ(2, 2, 6, size, 1),
+          occ(4, 8, 11, run, 0),
+        ],
+      },
+    ];
+    const node = (name: string, kind: string, startLine: number, endLine: number) => ({
+      id: name,
+      fileId: "fs",
+      name,
+      kind,
+      lang: "typescript",
+      startLine,
+      endLine,
+    });
+    const d: Dump = {
+      files: [{ id: "fs", path: "src/s.ts", lang: "typescript" }],
+      symbols: [node("A", "class", 1, 4), node("A.run", "method", 2, 2)],
+      edges: [edge("fs", "A.run", "calls")],
+    };
+    const s = await scoreEdges(d, from(docs), "ts", () => src);
+    // `run` is S1 with its own node (the call from the file matches); `size` stays a member of A.
+    expect(s.symbolRecall).toEqual({ n: 2, d: 2 });
+    expect(s.byClass.invoke).toEqual({ truth: 1, graph: 1, matched: 1 });
   });
 });
 
@@ -300,6 +374,59 @@ describe("scoreEdges members (S2)", () => {
     expect(s.truth).toBe(0);
     expect(s.outOfScope.S2).toBe(1);
   });
+
+  it("gives a property of a parameter's type literal no owner: it is no member of the class", async () => {
+    const a = ["class A {", "  find({ id }: { id: string }) {}", "}"].join("\n");
+    const b = ["function use(x: A) {", "  x.find({ id: 'x' });", "}"].join("\n");
+    const cls = sym("src/a.ts", "A#");
+    const find = sym("src/a.ts", "A#find().");
+    const prop = sym("src/a.ts", "A#find().(`{ id }`)typeLiteral3:id.");
+    const d: ScipDocument[] = [
+      {
+        path: "src/a.ts",
+        language: "TypeScript",
+        positionEncoding: 2,
+        symbols: [
+          { symbol: cls, kind: 7, displayName: "A" },
+          { symbol: find, kind: 26, displayName: "find" },
+          { symbol: prop, kind: 41, displayName: "id" },
+        ],
+        occurrences: [occ(0, 6, 7, cls, 1), occ(1, 2, 6, find, 1), occ(1, 17, 19, prop, 1)],
+      },
+      {
+        path: "src/b.ts",
+        language: "TypeScript",
+        positionEncoding: 2,
+        symbols: [],
+        occurrences: [occ(1, 4, 8, find, 0), occ(1, 11, 13, prop, 0)],
+      },
+    ];
+    const at = (name: string, kind: string, fileId: string, startLine: number, endLine: number) => ({
+      id: name,
+      fileId,
+      name,
+      kind,
+      lang: "typescript",
+      startLine,
+      endLine,
+    });
+    const graph: Dump = {
+      files: [
+        { id: "fa", path: "src/a.ts", lang: "typescript" },
+        { id: "fb", path: "src/b.ts", lang: "typescript" },
+      ],
+      symbols: [
+        at("A", "class", "fa", 1, 3),
+        at("A.find", "method", "fa", 2, 2),
+        at("use", "function", "fb", 1, 3),
+      ],
+      edges: [edge("use", "A.find", "calls")],
+    };
+    const s = await scoreEdges(graph, from(d), "ts", (path) => (path === "src/a.ts" ? a : b));
+    // Only the call is truth; `id` would otherwise be a type edge from `use` to A.
+    expect(s.recall).toEqual({ n: 1, d: 1 });
+    expect(s.outOfScope.S2).toBe(1);
+  });
 });
 
 describe("isInvocation", () => {
@@ -329,6 +456,25 @@ describe("isInvocation", () => {
     expect(call("  foo", "foo", "ts", "    bar")).toBe(false);
     expect(call("return <Foo />", "Foo", "ts", "", "a.tsx")).toBe(true);
     expect(call("const a: Array<Foo>", "Foo", "ts", "", "a.tsx")).toBe(false);
+    // A closing tag, also right after JSX text; a comparison is no tag.
+    expect(call("<Foo>Edit profile</Foo>", "Foo", "ts", "", "a.tsx")).toBe(true);
+    expect(call("x = a<Foo", "Foo", "ts", "", "a.tsx")).toBe(false);
+  });
+
+  it("reads Python decorators and Rust patterns", () => {
+    // The decorator calls the last name of its path: `prop` is read, `setter` is called.
+    expect(call("@prop.setter", "prop", "python")).toBe(false);
+    expect(call("@prop.setter", "setter", "python")).toBe(true);
+    expect(call("x = Widget[int](3)", "Widget", "python")).toBe(true);
+    for (const line of [
+      "let Foo(v) = m;",
+      "if let Some(Foo(v)) = x {",
+      "fn f(Foo(m): Foo<T>) {",
+      "Foo(r) => r,",
+    ]) {
+      expect(call(line, "Foo", "rust"), line).toBe(false);
+    }
+    expect(call("let m = Foo(2.0);", "Foo", "rust")).toBe(true);
   });
 });
 
@@ -411,13 +557,14 @@ describe("scoreEdges on the pnpm-turbo fixture index", () => {
     }));
     const d: Dump = { files, symbols, edges };
     const s = await scoreEdges(d, from(docs), "ts", (p) => text.get(p));
-    // Recorded: mapScip writes no value edges yet (the `references` kind comes in a later slice), so recall is
-    // 12/31 and precision 12/12; every invoke edge matches.
-    expect(s.recall).toEqual({ n: 12, d: 31 });
-    expect(s.precision).toEqual({ n: 12, d: 12 });
+    // Recorded: every edge matches. The import statements are out of scope (58 occurrences), and the 4 value
+    // references at file level are `references` edges from the file.
+    expect(s.recall).toEqual({ n: 16, d: 16 });
+    expect(s.precision).toEqual({ n: 16, d: 16 });
     expect(s.byClass.invoke).toEqual({ truth: 12, graph: 12, matched: 12 });
-    expect(s.byClass.value).toEqual({ truth: 19, graph: 0, matched: 0 });
-    expect(s.srcFromTree).toEqual({ n: 12, d: 31 });
+    expect(s.byClass.value).toEqual({ truth: 4, graph: 4, matched: 4 });
+    expect(s.outOfScope.import).toBe(58);
+    expect(s.srcFromTree).toEqual({ n: 4, d: 16 });
   });
 });
 
@@ -627,5 +774,75 @@ describe("error buckets", () => {
     expect(off.errors).toBeUndefined();
     expect(on.errors).toBeDefined();
     expect([off.precision, off.recall, off.symbolRecall]).toEqual([on.precision, on.recall, on.symbolRecall]);
+  });
+});
+
+describe("initializerIsFunction", () => {
+  const fn = (src: string): boolean => {
+    const lines = src.split("\n");
+    const end = (lines[0] as string).indexOf("X") + 1;
+    return initializerIsFunction(lines, 0, end);
+  };
+
+  it("reads a type annotation with its brackets, and finds no initializer after a property that has none", () => {
+    expect(fn("  X: Handler = () => 1;")).toBe(true);
+    expect(fn("const X: (a: number) => void = (a) => {};")).toBe(true);
+    expect(fn("  X: {\n    a: string\n  } = () => 1")).toBe(true);
+    expect(fn("  X: A\n    | B = () => 1")).toBe(true);
+    expect(fn("  X?: () => void")).toBe(false);
+    // An interface member: the `=` of a later line belongs to another statement.
+    expect(fn("  X: string\n  password: string\n}\nconst f = () => 1")).toBe(false);
+    expect(fn("  X: string;\n  run = () => 1")).toBe(false);
+  });
+
+  it("reads arrow functions with a return type whose brackets hold a semicolon", () => {
+    expect(
+      fn("export const X = ({\n  id,\n}: {\n  id: string;\n}): Promise<{\n  data: T[];\n  meta: M;\n}> => {"),
+    ).toBe(true);
+    expect(fn("const X = (a: number): number => a;")).toBe(true);
+    expect(fn("const X = (a: number): number; const y = () => 1;")).toBe(false);
+  });
+
+  it("reads a React component wrapper around a function as a function, two wrappers deep at most", () => {
+    expect(fn("const X = React.forwardRef<HTMLButtonElement, Props>(\n  ({ a }, ref) => {")).toBe(true);
+    expect(fn("const X = memo(function Inner() {")).toBe(true);
+    expect(fn("const X = memo(forwardRef((p, ref) => null));")).toBe(true);
+    expect(fn("const X = memo(memo(memo(() => null)));")).toBe(false);
+    // Any other call returns whatever it returns: a mock (`vi.fn(() => 1)`) is no function definition.
+    expect(fn("const X = vi.fn(async () => 1);")).toBe(false);
+    expect(fn("const X = makeStore({ a: 1 });")).toBe(false);
+    expect(fn("const X = other;")).toBe(false);
+  });
+});
+
+describe("toNewlineLines", () => {
+  const doc = (line: number, start: number, end: number): ScipDocument => ({
+    path: "a",
+    language: "",
+    positionEncoding: 0,
+    occurrences: [{ line, startCharacter: start, endLine: line, endCharacter: end, symbol: "s", roles: 0 }],
+    symbols: [],
+  });
+
+  it("moves a TypeScript position after U+2028 onto the line split at newline", () => {
+    // `x\u2028y` then `call()`: the TypeScript compiler counts three lines, the graph two.
+    const d = doc(1, 0, 1);
+    toNewlineLines(d, "x\u2028y\ncall()\n", "ts");
+    expect(d.occurrences[0]).toMatchObject({ line: 0, startCharacter: 2, endCharacter: 3 });
+    const e = doc(2, 0, 4);
+    toNewlineLines(e, "x\u2028y\ncall()\n", "ts");
+    expect(e.occurrences[0]).toMatchObject({ line: 1, startCharacter: 0, endCharacter: 4 });
+  });
+
+  it("moves a Python position after a lone CR, and leaves Go and CRLF as they are", () => {
+    const d = doc(2, 4, 8);
+    toNewlineLines(d, "# a\rb\ndef f(): pass\r\n", "python");
+    expect(d.occurrences[0]).toMatchObject({ line: 1, startCharacter: 4, endCharacter: 8 });
+    const g = doc(1, 0, 1);
+    toNewlineLines(g, "// a\rb\nx\n", "go");
+    expect(g.occurrences[0]).toMatchObject({ line: 1, startCharacter: 0 });
+    const crlf = doc(1, 0, 1);
+    toNewlineLines(crlf, "a\r\nb\r\n", "ts");
+    expect(crlf.occurrences[0]).toMatchObject({ line: 1, startCharacter: 0 });
   });
 });

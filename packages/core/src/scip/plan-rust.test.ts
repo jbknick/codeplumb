@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { planRust } from "./plan-rust.js";
+import { planRust, type RustOs } from "./plan-rust.js";
 import type { PlanContext } from "./run.js";
 
 const temps: string[] = [];
@@ -10,8 +10,12 @@ afterEach(() => {
   for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-/** A tree of the given manifests (path to text); every other path is an empty `.rs` file. */
-function plan(files: Record<string, string>) {
+/** The rust-analyzer configuration the plan writes (for a target pass, `os`). */
+const cfg = (c: PlanContext, os?: RustOs): string =>
+  join(c.tmpDir, os ? `rust-analyzer-${os}.json` : "rust-analyzer.json");
+
+/** The plan for a tree of the given files (path to text), on a macOS host unless `host` says otherwise. */
+function plan(files: Record<string, string>, host: RustOs = "macos") {
   const root = mkdtempSync(join(tmpdir(), "codeplumb-plan-rust-"));
   temps.push(root);
   for (const [rel, text] of Object.entries(files)) {
@@ -30,7 +34,7 @@ function plan(files: Record<string, string>) {
     tmpDir,
     out: (id) => join(tmpDir, id, "rust.scip"),
   };
-  return { c, shards: planRust(c) };
+  return { c, shards: planRust(c, host) };
 }
 
 const pkg = (name: string) => `[package]\nname = "${name}"\n`;
@@ -45,7 +49,12 @@ describe("planRust", () => {
       "crates/b/src/lib.rs": "",
     });
     expect(shards).toEqual([
-      { id: "main", cwd: c.root, args: ["scip", ".", "--output", c.out("main")], files: 2 },
+      {
+        id: "main",
+        cwd: c.root,
+        args: ["scip", ".", "--output", c.out("main"), "--config-path", cfg(c)],
+        files: 2,
+      },
     ]);
   });
 
@@ -68,8 +77,18 @@ describe("planRust", () => {
       "examples/todos/src/main.rs": "",
     });
     expect(shards).toEqual([
-      { id: "root", cwd: c.root, args: ["scip", ".", "--output", c.out("root")], files: 2 },
-      { id: "examples", cwd: c.root, args: ["scip", "examples", "--output", c.out("examples")], files: 2 },
+      {
+        id: "root",
+        cwd: c.root,
+        args: ["scip", ".", "--output", c.out("root"), "--config-path", cfg(c)],
+        files: 2,
+      },
+      {
+        id: "examples",
+        cwd: c.root,
+        args: ["scip", "examples", "--output", c.out("examples"), "--config-path", cfg(c)],
+        files: 2,
+      },
     ]);
   });
 
@@ -103,5 +122,66 @@ describe("planRust", () => {
   it("keeps a repo with one root below the repo root as one shard of that root", () => {
     const { shards } = plan({ "rust/Cargo.toml": pkg("a"), "rust/src/lib.rs": "" });
     expect(shards.map((s) => [s.id, s.args[1]])).toEqual([["rust", "rust"]]);
+  });
+
+  it("turns every Cargo feature on through a configuration in the run's temporary folder", () => {
+    const { c, shards } = plan({ "Cargo.toml": '[package]\nname = "a"\n', "src/main.rs": "" });
+    expect(shards[0]?.args.slice(-2)).toEqual(["--config-path", cfg(c)]);
+    expect(JSON.parse(readFileSync(cfg(c), "utf8"))).toEqual({ cargo: { features: "all" } });
+  });
+
+  describe("target passes", () => {
+    const tree = (sys: string) => ({
+      "Cargo.toml": pkg("a"),
+      "src/lib.rs": "pub mod sys;\n",
+      "src/sys/mod.rs": sys,
+      "src/sys/windows.rs": "",
+    });
+
+    it("adds a Windows pass after the host's when a file names cfg(windows)", () => {
+      const { c, shards } = plan(tree("#[cfg(windows)]\nmod windows;\n"));
+      expect(shards.map((s) => s.id)).toEqual(["main", "main-windows"]);
+      expect(shards[1]).toEqual({
+        id: "main-windows",
+        cwd: c.root,
+        args: ["scip", ".", "--output", c.out("main-windows"), "--config-path", cfg(c, "windows")],
+        files: 1,
+      });
+      expect(JSON.parse(readFileSync(cfg(c, "windows"), "utf8"))).toEqual({
+        cargo: { features: "all", target: "x86_64-pc-windows-msvc" },
+      });
+    });
+
+    it("adds no pass for a cfg the host already compiles, or a word outside a cfg", () => {
+      expect(plan(tree("#[cfg(unix)]\nmod unix;\n// runs on windows too\n")).shards.map((s) => s.id)).toEqual(
+        ["main"],
+      );
+      expect(plan(tree('#[cfg(target_os = "macos")]\nmod mac;\n')).shards.map((s) => s.id)).toEqual(["main"]);
+    });
+
+    it("adds a Linux pass for target_os = linux, and for unix on a Windows host", () => {
+      const linux = '#[cfg(any(target_os = "linux", target_os = "android"))]\nmod linux;\n';
+      expect(plan(tree(linux)).shards.map((s) => s.id)).toEqual(["main", "main-linux"]);
+      expect(plan(tree("#[cfg(unix)]\nmod unix;\n"), "windows").shards.map((s) => s.id)).toEqual([
+        "main",
+        "main-linux",
+      ]);
+      expect(plan(tree("if cfg!(windows) {}\n"), "linux").shards.map((s) => s.id)).toEqual([
+        "main",
+        "main-windows",
+      ]);
+    });
+
+    it("adds the pass to the root whose files name the target", () => {
+      const { shards } = plan({
+        "Cargo.toml": '[workspace]\nmembers = ["crates/*"]\n',
+        "crates/a/Cargo.toml": pkg("a"),
+        "crates/a/src/lib.rs": "#[cfg(windows)]\nmod w;\n",
+        "examples/Cargo.toml": '[workspace]\nmembers = ["*"]\n',
+        "examples/hello/Cargo.toml": pkg("hello"),
+        "examples/hello/src/main.rs": "fn main() {}\n",
+      });
+      expect(shards.map((s) => s.id)).toEqual(["root", "root-windows", "examples"]);
+    });
   });
 });

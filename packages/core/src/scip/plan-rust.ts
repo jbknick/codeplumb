@@ -80,11 +80,68 @@ const slug = (dir: string): string => {
 };
 
 /**
+ * The rust-analyzer configuration a shard reads (`--config-path`): all Cargo features on, so a module behind a feature
+ * the default set leaves off (`#[cfg(feature = "cookie")] mod cookie;`) is compiled and gets a document; and, for a
+ * target pass, the target to analyze for (`cargo.target`). Written to the run's temporary folder, never into the tree.
+ */
+function writeConfig(c: PlanContext, target?: RustTarget): string {
+  const file = path.join(c.tmpDir, target ? `rust-analyzer-${target.os}.json` : "rust-analyzer.json");
+  fs.mkdirSync(c.tmpDir, { recursive: true });
+  const cargo = target ? { features: "all", target: target.triple } : { features: "all" };
+  fs.writeFileSync(file, `${JSON.stringify({ cargo })}\n`);
+  return file;
+}
+
+export type RustOs = "linux" | "windows" | "macos";
+
+/** A target rust-analyzer analyzes for besides the host's, and the `cfg` words true for it. */
+interface RustTarget {
+  os: RustOs;
+  triple: string;
+  /** Words of a `cfg` predicate that hold on this target (matched in a line that has `cfg(`, `cfg!(` or `cfg_attr(`). */
+  words: RegExp[];
+}
+
+const UNIX = /\bunix\b/;
+const TARGETS: readonly RustTarget[] = [
+  { os: "linux", triple: "x86_64-unknown-linux-gnu", words: [UNIX, /target_os\s*=\s*"linux"/] },
+  { os: "windows", triple: "x86_64-pc-windows-msvc", words: [/\bwindows\b/] },
+  { os: "macos", triple: "aarch64-apple-darwin", words: [UNIX, /target_os\s*=\s*"macos"/] },
+];
+
+/** The operating system rust-analyzer analyzes for when no target is set: the host's. */
+export function hostOs(): RustOs {
+  return process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux";
+}
+
+const CFG_LINE = /\bcfg(?:_attr)?!?\s*\(/;
+
+/**
+ * The targets besides the host's whose `cfg` a file names (`#[cfg(windows)] mod windows;` on a macOS host): the
+ * modules behind it are not compiled for the host, so they get no document without a pass for that target. A target
+ * is named by a word true for it and false for the host; `unix` alone asks for Linux only.
+ */
+function namedTargets(text: string, host: RustOs): RustOs[] {
+  const hostWords = TARGETS.find((t) => t.os === host)?.words ?? [];
+  const lines = text.split("\n").filter((l) => CFG_LINE.test(l));
+  if (lines.length === 0) return [];
+  const out: RustOs[] = [];
+  for (const t of TARGETS) {
+    if (t.os === host) continue;
+    const own = t.words.filter((w) => !hostWords.includes(w) && !(w === UNIX && t.os === "macos"));
+    if (lines.some((l) => own.some((w) => w.test(l)))) out.push(t.os);
+  }
+  return out;
+}
+
+/**
  * The shards of rust-analyzer (spec section 11): one per Cargo root. A root is a `Cargo.toml` with a `[workspace]` table,
  * or one with `[package]` that no root's `members` (less `exclude`) holds. Manifests are the ones above an indexed
- * file, never under `target/`. One root at the repo root, or none found, is today's single shard.
+ * file, never under `target/`. One root at the repo root, or none found, is today's single shard (`main`). A root whose
+ * files name the `cfg` of another operating system (see `namedTargets`) also gets a pass for it (`<id>-windows`,
+ * `<id>-linux`, `<id>-macos`) after the host's, which stays authoritative for the files both passes index.
  */
-export function planRust(c: PlanContext): Shard[] {
+export function planRust(c: PlanContext, host: RustOs = hostOs()): Shard[] {
   const dirs = new Set<string>();
   for (const f of c.files) {
     for (const d of ancestors(f)) {
@@ -99,9 +156,42 @@ export function planRust(c: PlanContext): Shard[] {
   const workspaces = manifests.filter((m) => m.workspace);
   const roots = manifests.filter((m) => m.workspace || !workspaces.some((w) => isMember(w, m.dir)));
 
+  const config = ["--config-path", writeConfig(c)];
+  // The files that name another target's cfg, by the root they belong to and the target.
+  const rootDirs = roots.map((r) => r.dir);
+  const ownRoot = (f: string): string => ancestors(f).find((d) => rootDirs.includes(d)) ?? ".";
+  const named = new Map<string, Map<RustOs, number>>();
+  for (const f of c.files) {
+    let text: string;
+    try {
+      text = fs.readFileSync(path.join(c.root, f), "utf8");
+    } catch {
+      continue;
+    }
+    for (const os of namedTargets(text, host)) {
+      const dir = ownRoot(f);
+      const m = named.get(dir) ?? new Map<RustOs, number>();
+      m.set(os, (m.get(os) ?? 0) + 1);
+      named.set(dir, m);
+    }
+  }
+  const targetPasses = (id: string, dir: string): Shard[] =>
+    TARGETS.filter((t) => named.get(dir)?.has(t.os)).map((t) => ({
+      id: `${id}-${t.os}`,
+      cwd: c.root,
+      args: ["scip", dir, "--output", c.out(`${id}-${t.os}`), "--config-path", writeConfig(c, t)],
+      files: named.get(dir)?.get(t.os) ?? 0,
+    }));
+
   if (roots.length === 0 || (roots.length === 1 && roots[0]?.dir === ".")) {
     return [
-      { id: "main", cwd: c.root, args: ["scip", ".", "--output", c.out("main")], files: c.files.length },
+      {
+        id: "main",
+        cwd: c.root,
+        args: ["scip", ".", "--output", c.out("main"), ...config],
+        files: c.files.length,
+      },
+      ...targetPasses("main", "."),
     ];
   }
 
@@ -112,19 +202,21 @@ export function planRust(c: PlanContext): Shard[] {
     used.add(id);
     return id;
   });
-  const rootDirs = roots.map((r) => r.dir);
   const counts = new Map<string, number>();
   for (const f of c.files) {
     const own = ancestors(f).find((d) => rootDirs.includes(d));
     if (own !== undefined) counts.set(own, (counts.get(own) ?? 0) + 1);
   }
-  return roots.map((r, i) => {
+  return roots.flatMap((r, i) => {
     const id = ids[i] ?? "main";
-    return {
-      id,
-      cwd: c.root,
-      args: ["scip", r.dir, "--output", c.out(id)],
-      files: counts.get(r.dir) ?? 0,
-    };
+    return [
+      {
+        id,
+        cwd: c.root,
+        args: ["scip", r.dir, "--output", c.out(id), ...config],
+        files: counts.get(r.dir) ?? 0,
+      },
+      ...targetPasses(id, r.dir),
+    ];
   });
 }

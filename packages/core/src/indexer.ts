@@ -42,6 +42,7 @@ import {
   restrictScipEdges,
   runIndexers,
   runKondo,
+  type ScipMadeSymbol,
   type ScipStats,
   withScipEdges,
   writeKondoCache,
@@ -53,6 +54,7 @@ import type {
   EdgeRecord,
   FileRecord,
   Layer,
+  ParsedSymbol,
   SymbolKind,
   SymbolRecord,
   WorkspaceRecord,
@@ -578,6 +580,8 @@ async function indexOneRepo(
   // keeps the edges the index gave it.
   let scipStats: ScipStats | undefined;
   let scipEdges: Map<string, EdgeRecord[]> | undefined;
+  /** Nodes the index adds to files where the parser found none (Rust items a macro call makes; spec section 11). */
+  let scipSymbols: Map<string, ScipMadeSymbol[]> | undefined;
   const scipRaw = opts.scip ?? config.precise?.scip;
   let scipFiles = (scipRaw === undefined ? [] : Array.isArray(scipRaw) ? scipRaw : [scipRaw]).map((f) =>
     path.resolve(root, f),
@@ -648,9 +652,11 @@ async function indexOneRepo(
     if (existing.length > 0) {
       try {
         const r = await mapScipFiles(existing, lookup, { ignoreMtime: opts.scipIgnoreMtime === true, root });
+        for (const list of r.symbols?.values() ?? []) for (const sym of list) known.add(sym.id);
         // Only edges between nodes of this index: a SCIP file made from another state of the tree adds no other names.
         restrictScipEdges(r, known);
         scipEdges = r.edges;
+        scipSymbols = r.symbols;
         scipStats = r.stats;
       } catch (err) {
         if (!(err instanceof ProtoError)) throw err;
@@ -709,7 +715,14 @@ async function indexOneRepo(
         const files = new Map<string, KondoFile>();
         for (const e of clj) {
           const pf = parsed.get(e.id);
-          if (pf && hashes[e.path] === e.contentHash) files.set(e.path, { id: e.id, symbols: pf.symbols });
+          if (!pf || hashes[e.path] !== e.contentHash) continue;
+          let lines: string[] | undefined;
+          try {
+            lines = fs.readFileSync(path.join(root, e.path), "utf8").split(/\r?\n/);
+          } catch {
+            lines = undefined;
+          }
+          files.set(e.path, { id: e.id, symbols: pf.symbols, ...(lines ? { lines } : {}) });
         }
         const r = mapKondo(analysis, files);
         scipEdges ??= new Map();
@@ -913,7 +926,21 @@ async function indexOneRepo(
     const pf = parsed.get(e.id) as ParsedFile;
     const source = e.source as string;
     const lang = langOfPath(e.path);
-    const symbols: SymbolRecord[] = pf.symbols.map((s) => {
+    // A node the index adds has no body of its own: no hashes, and it is not exported (the macro's `pub` is not read).
+    const made: ParsedSymbol[] = (scipSymbols?.get(e.id) ?? []).map((m) => ({
+      id: m.id,
+      fileId: e.id,
+      name: m.name,
+      kind: m.kind,
+      exported: false,
+      signature: "",
+      startLine: m.startLine,
+      endLine: m.endLine,
+      loc: m.endLine - m.startLine + 1,
+      complexity: 1,
+      stmtCount: 0,
+    }));
+    const symbols: SymbolRecord[] = [...pf.symbols, ...made].map((s) => {
       const body = pf.bodies.get(s.id);
       const h = body
         ? hashSymbol(source, body, e.path)

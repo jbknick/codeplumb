@@ -347,3 +347,25 @@ util-pkg = "*"
     expect(nameKey(pythonPack, "my--pkg-core")).toBe("my-pkg-core");
   });
 });
+
+describe("python definitions in conditional blocks", () => {
+  it("makes symbols of classes and functions inside module-level if and try blocks", () => {
+    const names = [
+      ...byName(`import typing as t
+
+if t.TYPE_CHECKING:
+    class Proxy(Base):
+        def current(self) -> Base: ...
+else:
+    Proxy = object
+
+try:
+    from fast import speed
+except ImportError:
+    def speed(x):
+        return x
+`).keys(),
+    ].sort();
+    expect(names).toEqual(["Proxy", "Proxy.current", "speed"]);
+  });
+});

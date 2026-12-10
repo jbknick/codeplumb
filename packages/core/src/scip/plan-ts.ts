@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import picomatch from "picomatch";
 import { isJsPath } from "../lang/typescript/dialect.js";
 import { readJsonc } from "../workspace/index.js";
 import type { PlanContext, Shard } from "./run.js";
@@ -95,6 +96,75 @@ function safeConfig(root: string, cfg: string): boolean {
   }
 }
 
+type TsconfigJson = {
+  extends?: unknown;
+  include?: unknown;
+  exclude?: unknown;
+  files?: unknown;
+  references?: unknown;
+  compilerOptions?: { allowJs?: unknown; outDir?: unknown };
+};
+
+/** The configs a config's `references` point at (a folder means its `tsconfig.json`), existing files only. */
+function referencesOf(file: string): string[] {
+  const json = readJsonc(file) as TsconfigJson | null;
+  const refs = Array.isArray(json?.references) ? json.references : [];
+  const out: string[] = [];
+  for (const r of refs) {
+    const p = r && typeof r === "object" ? (r as { path?: unknown }).path : undefined;
+    if (typeof p !== "string") continue;
+    const cfg = configAt(path.resolve(path.dirname(file), p));
+    if (cfg) out.push(cfg);
+  }
+  return out;
+}
+
+/** The config lists no input of its own (`files: []` and no non-empty `include`): a solution config that only has references. */
+function onlyReferences(file: string): boolean {
+  const json = readJsonc(file) as TsconfigJson | null;
+  if (!json || referencesOf(file).length === 0) return false;
+  const files = Array.isArray(json.files) ? json.files : undefined;
+  const include = Array.isArray(json.include) ? json.include : undefined;
+  return (
+    (files !== undefined && files.length === 0 && (include === undefined || include.length === 0)) ||
+    (include !== undefined && include.length === 0 && (files === undefined || files.length === 0))
+  );
+}
+
+/** TypeScript's template for the folder of the config it was given (TypeScript 5.5 and later). */
+// biome-ignore lint/suspicious/noTemplateCurlyInString: the literal tsconfig template, not a placeholder
+const CONFIG_DIR = "${configDir}";
+
+/** An `include`, `exclude` or `files` entry as an absolute path: `${configDir}` is the folder of `cfg`, else relative to `dir`. */
+function entryPath(cfg: string, dir: string, entry: string): string {
+  return entry.includes(CONFIG_DIR)
+    ? posix(path.resolve(entry.replaceAll(CONFIG_DIR, posix(path.dirname(cfg)))))
+    : posix(path.resolve(dir, entry));
+}
+
+/**
+ * The `compilerOptions` of the chain from `file` (merged as TypeScript merges them: the config's own value wins) whose
+ * value uses `${configDir}`, with the folder of `file` in its place, for an overlay that extends `file`.
+ */
+function configDirOptions(file: string): Record<string, unknown> {
+  const merged: Record<string, unknown> = {};
+  const walk = (f: string, stack: string[]): void => {
+    const json = readJsonc(f) as { extends?: unknown; compilerOptions?: unknown } | null;
+    if (!json || stack.includes(f) || stack.length > 50) return;
+    for (const p of parentsOf(f, json) ?? []) walk(p, [...stack, f]);
+    if (json.compilerOptions && typeof json.compilerOptions === "object")
+      Object.assign(merged, json.compilerOptions);
+  };
+  walk(file, []);
+  const dir = JSON.stringify(posix(path.dirname(file))).slice(1, -1);
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(merged)) {
+    const text = JSON.stringify(v);
+    if (text?.includes(CONFIG_DIR)) out[k] = JSON.parse(text.replaceAll(CONFIG_DIR, dir));
+  }
+  return out;
+}
+
 /**
  * The tsconfig to index a unit with: `cfg` itself, or, when the unit has JavaScript files and the config (through its
  * `extends`) does not enable `allowJs` (unset or false), a generated one in `<tmpDir>/<slot>/tsconfig.json` that extends the real one by
@@ -106,14 +176,209 @@ function withAllowJs(c: PlanContext, cfg: string, files: readonly string[], slot
   if (info.allowJs === true) return cfg;
   const overlay: Record<string, unknown> = {
     extends: posix(cfg),
-    compilerOptions: { allowJs: true, checkJs: false },
+    compilerOptions: { ...configDirOptions(cfg), allowJs: true, checkJs: false },
   };
   // `include` of a config is relative to the config that sets it; with none in the chain the default is the folder of the overlay.
   if (!info.hasInputs) overlay.include = [`${posix(path.dirname(cfg))}/**/*`];
+  // `${configDir}` is the folder of the config TypeScript is given, which is now the overlay's: the inputs that use it
+  // are written into the overlay with the real config's folder in its place.
+  for (const key of ["include", "exclude", "files"] as const) {
+    const v = inherited(cfg, key);
+    if (v?.value.some((e) => typeof e === "string" && e.includes(CONFIG_DIR)))
+      overlay[key] = v.value
+        .filter((e): e is string => typeof e === "string")
+        .map((e) => entryPath(cfg, v.dir, e));
+  }
   const file = path.join(c.tmpDir, slot, "tsconfig.json");
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(overlay));
   return file;
+}
+
+/** The configs a solution config stands for: the configs it references, through nested solutions, in order. */
+function solutionLeaves(cfg: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>([cfg]);
+  const walk = (file: string): void => {
+    for (const ref of referencesOf(file)) {
+      if (seen.has(ref) || seen.size > 200) continue;
+      seen.add(ref);
+      if (onlyReferences(ref)) walk(ref);
+      else out.push(ref);
+    }
+  };
+  walk(cfg);
+  return out;
+}
+
+/**
+ * The tsconfigs to index a unit with. A solution config (`files: []`, only `references`) is replaced by the configs it
+ * references, each through `withAllowJs`, because `references` is not inherited through `extends` and an overlay of it
+ * would list no file. Any other config is `withAllowJs` of itself (scip-typescript follows its references). A config
+ * whose `extends` chain does not resolve on disk (a shared config package that is not installed) is left out:
+ * TypeScript fails it with TS6053 and scip-typescript indexes no file of it, so its files go to the rest shards.
+ */
+function projectsFor(c: PlanContext, cfg: string, files: readonly string[], slot: string): string[] {
+  const needsOverlay = files.some(isJsPath) && safeConfig(c.root, cfg) && chainInfo(cfg).allowJs !== true;
+  if (onlyReferences(cfg)) {
+    const leaves = solutionLeaves(cfg);
+    if (leaves.length === 0) return [cfg];
+    const ok = leaves.filter((l) => extendsResolves(l));
+    if (!needsOverlay && ok.length === leaves.length) return [cfg];
+    return ok.map((l, i) => (needsOverlay ? withAllowJs(c, l, files, `${slot}-r${i + 1}`) : l));
+  }
+  if (!extendsResolves(cfg)) return [];
+  return [needsOverlay ? withAllowJs(c, cfg, files, slot) : cfg];
+}
+
+/** The value of `key` from the config or the last config of its `extends` chain that sets it, with the folder it is relative to. */
+function inherited(
+  file: string,
+  key: "include" | "exclude" | "files",
+  stack: string[] = [],
+): { value: unknown[]; dir: string } | undefined {
+  const json = readJsonc(file) as TsconfigJson | null;
+  if (!json || stack.includes(file) || stack.length > 50) return undefined;
+  const own = json[key];
+  if (Array.isArray(own)) return { value: own, dir: path.dirname(file) };
+  const parents = parentsOf(file, json) ?? [];
+  for (const p of [...parents].reverse()) {
+    const v = inherited(p, key, [...stack, file]);
+    if (v) return v;
+  }
+  return undefined;
+}
+
+const INCLUDE_EXTENSIONS = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+
+/**
+ * A path with a folder or file name that starts with `.` (`.storybook/main.ts`, `.eslintrc.cjs`): TypeScript's `include`
+ * wildcards never match one, so a generated config lists it in `files`.
+ */
+const dotted = (rel: string): boolean => rel.split("/").some((seg) => seg.startsWith("."));
+
+/** TypeScript's extension groups, each in priority order (`allSupportedExtensions` with `allowJs`). */
+const EXTENSION_GROUPS = [
+  [".ts", ".tsx", ".d.ts", ".js", ".jsx"],
+  [".cts", ".d.cts", ".cjs"],
+  [".mts", ".d.mts", ".mjs"],
+];
+
+/**
+ * The files whose presence makes TypeScript drop `rel` from a wildcard `include`: the same name with an extension before
+ * its own in its group (`foo.ts` for `foo.js`, `foo.js` for `foo.jsx`, `foo.mts` for `foo.mjs`), except a `.d.ts`
+ * for a `.js` or `.jsx` (TypeScript's legacy rule keeps both). Listed in `files`, the file is kept.
+ */
+function shadowers(rel: string): string[] {
+  const ext = [".d.ts", ".d.cts", ".d.mts"].find((e) => rel.endsWith(e)) ?? path.posix.extname(rel);
+  const group = EXTENSION_GROUPS.find((g) => g.includes(ext));
+  if (!group) return [];
+  const stem = rel.slice(0, rel.length - ext.length);
+  const out: string[] = [];
+  for (const x of group) {
+    if (x === ext) break;
+    if (x === ".d.ts" && (ext === ".js" || ext === ".jsx")) continue;
+    out.push(stem + x);
+  }
+  return out;
+}
+
+/**
+ * Which repo files (relative to `root`) a tsconfig's own program takes, as TypeScript reads `files`, `include` and
+ * `exclude` through `extends`, with JavaScript allowed (the overlay sets `allowJs`). An `include` entry without a
+ * wildcard or extension is a folder. The default `include` is everything under the config's folder; the default
+ * `exclude` is `node_modules`, `bower_components`, `jspm_packages` and `outDir`.
+ */
+function programMatcher(root: string, cfg: string): (rel: string) => boolean {
+  const files = inherited(cfg, "files");
+  const include = inherited(cfg, "include");
+  const exclude = inherited(cfg, "exclude");
+  const abs = (dir: string, p: string): string => posix(path.resolve(dir, p));
+  const listed = new Set<string>(
+    (files?.value ?? [])
+      .filter((f): f is string => typeof f === "string")
+      .map((f) => entryPath(cfg, files?.dir ?? "", f)),
+  );
+  const globs = (entries: { value: unknown[]; dir: string } | undefined, dirGlob: string): string[] =>
+    (entries?.value ?? [])
+      .filter((p): p is string => typeof p === "string")
+      .map((p) => {
+        const a = entryPath(cfg, entries?.dir ?? "", p);
+        const last = a.slice(a.lastIndexOf("/") + 1);
+        return /[*?]/.test(last) || /\.[A-Za-z0-9]+$/.test(last) ? a : `${a}/${dirGlob}`;
+      });
+  let inc = globs(include, "**/*");
+  if (!include && !files) inc = [`${posix(path.dirname(cfg))}/**/*`];
+  let exc = globs(exclude, "**");
+  if (!exclude) {
+    const json = readJsonc(cfg) as TsconfigJson | null;
+    const outDir = json?.compilerOptions?.outDir;
+    exc = [
+      "node_modules",
+      "bower_components",
+      "jspm_packages",
+      ...(typeof outDir === "string" ? [outDir] : []),
+    ].map((d) => `${abs(path.dirname(cfg), d)}/**`);
+  }
+  const isInc = inc.length > 0 ? picomatch(inc, { dot: false }) : () => false;
+  const isExc = exc.length > 0 ? picomatch(exc, { dot: true }) : () => false;
+  const base = posix(root);
+  const wild = (rel: string): boolean => {
+    const a = `${base}/${rel}`;
+    return INCLUDE_EXTENSIONS.test(rel) && isInc(a) && !isExc(a);
+  };
+  return (rel) => {
+    if (listed.has(`${base}/${rel}`)) return true;
+    if (!wild(rel)) return false;
+    // A file of the same name with an extension of higher priority that the program takes drops this one.
+    return !shadowers(rel).some((s) => (listed.has(`${base}/${s}`) || wild(s)) && isFile(path.join(root, s)));
+  };
+}
+
+/** Whether `rel` is taken by the program of a config passed to scip-typescript, or of a project it references. */
+function coveredBy(root: string, configs: readonly string[]): (rel: string) => boolean {
+  const matchers: ((rel: string) => boolean)[] = [];
+  const seen = new Set<string>();
+  const add = (cfg: string): void => {
+    if (seen.has(cfg) || seen.size > 200) return;
+    seen.add(cfg);
+    // TS6053: a config whose `extends` does not resolve gives scip-typescript no file.
+    if (!extendsResolves(cfg)) return;
+    matchers.push(programMatcher(root, cfg));
+    for (const ref of referencesOf(cfg)) add(ref);
+  };
+  for (const cfg of configs) add(cfg);
+  return (rel) => matchers.some((m) => m(rel));
+}
+
+/**
+ * A shard for the files of the language that no planned program takes (outside every `include`, or under a tsconfig
+ * nothing references): one generated tsconfig per `limit` files that lists them, with `allowJs`, so a script or test
+ * folder outside the root program still gets a document. `paths` and `baseUrl` come from the root tsconfig.
+ */
+function restShards(c: PlanContext, rest: readonly string[], limit: number): Shard[] {
+  const shards: Shard[] = [];
+  const own = ownPaths(c.root);
+  for (let i = 0; i < rest.length; i += limit) {
+    const part = rest.slice(i, i + limit);
+    const id = i === 0 ? "rest" : `rest${i / limit + 1}`;
+    const compilerOptions: Record<string, unknown> = {
+      allowJs: true,
+      checkJs: false,
+      jsx: "preserve",
+      noEmit: true,
+      skipLibCheck: true,
+      ...own,
+    };
+    const file = path.join(c.tmpDir, id, "tsconfig.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ compilerOptions, files: part.map((f) => posix(path.join(c.root, f))) }),
+    );
+    shards.push({ id, cwd: c.root, args: ["index", file, "--output", c.out(id)], files: part.length });
+  }
+  return shards;
 }
 
 interface Unit {
@@ -177,22 +442,37 @@ export function planTypescript(c: PlanContext, shardFiles: number = DEFAULT_SHAR
     const out = c.out("main");
     if (fs.existsSync(path.join(c.root, "tsconfig.json"))) {
       const cfg = path.join(c.root, "tsconfig.json");
-      const used = withAllowJs(c, cfg, c.files, "main");
-      const args = used === cfg ? ["index", "--output", out] : ["index", used, "--output", out];
-      return [{ id: "main", cwd: c.root, args, files: c.files.length }];
+      const used = projectsFor(c, cfg, c.files, "main");
+      if (used.length === 0) return restShards(c, c.files, limit);
+      const args =
+        used.length === 1 && used[0] === cfg
+          ? ["index", "--output", out]
+          : ["index", ...used, "--output", out];
+      const covered = coveredBy(c.root, used);
+      const rest = c.files.filter((f) => !covered(f));
+      return [
+        { id: "main", cwd: c.root, args, files: c.files.length - rest.length },
+        ...restShards(c, rest, limit),
+      ];
     }
     // No root tsconfig.json: write one into CodePlumb's own folder, never into the tree.
     const file = path.join(c.tmpDir, "tsconfig.json");
+    const indexed = new Set(c.files);
+    const dots = c.files
+      .filter((f) => dotted(f) || shadowers(f).some((s) => indexed.has(s)))
+      .map((f) => posix(path.join(c.root, f)));
     const config = {
       compilerOptions: { allowJs: true, jsx: "preserve", noEmit: true, skipLibCheck: true },
       include: [`${c.root}/**/*`],
       exclude: [`${c.root}/**/node_modules`, `${c.root}/**/dist`],
+      ...(dots.length > 0 ? { files: dots } : {}),
     };
     fs.mkdirSync(c.tmpDir, { recursive: true });
     fs.writeFileSync(file, JSON.stringify(config));
     return [{ id: "main", cwd: c.root, args: ["index", file, "--output", out], files: c.files.length }];
   }
 
+  const indexed = new Set(c.files);
   const pkgDirs = [...new Set(c.packages.map((p) => posix(path.normalize(p)).replace(/\/$/, "")))]
     .filter((p) => p !== "." && p !== "")
     .sort((a, b) => b.length - a.length);
@@ -220,11 +500,17 @@ export function planTypescript(c: PlanContext, shardFiles: number = DEFAULT_SHAR
   }
 
   const shards: Shard[] = [];
+  const uncovered: string[] = [];
   pack(projects, limit).forEach((group, i) => {
     const id = `p${i + 1}`;
-    const tsconfigs = group.map((u, k) =>
-      withAllowJs(c, path.join(c.root, u.dir, "tsconfig.json"), u.files, `${id}-${k}`),
-    );
+    const tsconfigs = group.flatMap((u, k) => {
+      const cfg = path.join(c.root, u.dir, "tsconfig.json");
+      const used = projectsFor(c, cfg, u.files, `${id}-${k}`);
+      const covered = coveredBy(c.root, used);
+      for (const f of u.files) if (!covered(f)) uncovered.push(f);
+      return used;
+    });
+    if (tsconfigs.length === 0) return;
     shards.push({
       id,
       cwd: c.root,
@@ -236,17 +522,26 @@ export function planTypescript(c: PlanContext, shardFiles: number = DEFAULT_SHAR
   pack(pieces, limit).forEach((group, i) => {
     const id = `g${i + 1}`;
     const include: string[] = [];
+    const files: string[] = [];
     const exclude = [`${c.root}/**/node_modules`, `${c.root}/**/dist`];
     let baseUrl: string | undefined;
     const paths: Record<string, string[]> = {};
+    // A tsconfig's `exclude` applies to every `include` entry: a nested package in this same shard is not excluded.
+    const here = new Set(group.filter((u) => !u.explicit).map((u) => u.dir));
     for (const u of group) {
       const abs = u.dir === "" ? c.root : path.join(c.root, u.dir);
       if (u.explicit) {
         include.push(...u.files.map((f) => posix(path.join(c.root, f))));
       } else {
         include.push(`${posix(abs)}/**/*`);
+        files.push(
+          ...u.files
+            .filter((f) => dotted(f) || shadowers(f).some((s) => indexed.has(s)))
+            .map((f) => posix(path.join(c.root, f))),
+        );
         // A package nested under this folder belongs to its own shard.
-        for (const p of pkgDirs) if (p.startsWith(`${u.dir}/`)) exclude.push(posix(path.join(c.root, p)));
+        for (const p of pkgDirs)
+          if (p.startsWith(`${u.dir}/`) && !here.has(p)) exclude.push(posix(path.join(c.root, p)));
       }
       if (u.dir !== "") {
         const own = ownPaths(abs);
@@ -268,8 +563,12 @@ export function planTypescript(c: PlanContext, shardFiles: number = DEFAULT_SHAR
     }
     const file = path.join(c.tmpDir, id, "tsconfig.json");
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify({ compilerOptions, include, exclude }));
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ compilerOptions, include, exclude, ...(files.length > 0 ? { files } : {}) }),
+    );
     shards.push({ id, cwd: c.root, args: ["index", file, "--output", c.out(id)], files: count(group) });
   });
+  shards.push(...restShards(c, uncovered, limit));
   return shards;
 }

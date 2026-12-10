@@ -16,6 +16,7 @@ export {
   mergeScipResults,
   restrictScipEdges,
   SCIP_EDGE_KINDS,
+  type ScipMadeSymbol,
   type ScipResult,
   type ScipSourceFile,
   type ScipStats,

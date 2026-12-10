@@ -9,12 +9,16 @@ import { readScip, type ScipDocument } from "../packages/core/src/scip/index.js"
 import { readRepos, reposSchema } from "./eval-lib.js";
 import { type Dump, frac } from "./eval-packs-score.js";
 import {
+  cargoCompiled,
   checkAuditRoles,
   collectsErrors,
-  coverageOf,
   type EdgeScores,
   findScipFiles,
   formatReport,
+  JS_PATH,
+  jsDocuments,
+  jsResults,
+  jsView,
   langVerdict,
   parsePrecise,
   parseScipLine,
@@ -22,14 +26,10 @@ import {
   type RunResult,
   reposOfRole,
   runSetup,
-  SCOPES,
-  type Scope,
-  type ScopeCount,
   SETUP_TIMEOUT_MS,
   type SetupRunner,
   scipFilesOf,
-  scopeOf,
-  scoreCoverage,
+  scoreFiles,
   setupVariants,
   withAuditSection,
 } from "./eval-precise.js";
@@ -77,122 +77,22 @@ async function* from(docs: ScipDocument[]) {
   for (const d of docs) yield d;
 }
 
-describe("scoreCoverage on the pnpm-turbo fixture index", () => {
-  it("maps the references to named definitions and leaves parameters and the like unmapped", async () => {
+describe("scoreFiles on the pnpm-turbo fixture index", () => {
+  it("counts the documents that are files of the repo and the files without a document", async () => {
     const docs = await fixtureDocuments();
-    const c = await scoreCoverage(dumpOf(docs), from(docs), "ts");
-    expect(c.documents).toBe(docs.length);
-    expect(c.inRepo).toBeGreaterThan(0);
-    expect(c.inRepo).toBe(70);
-    expect(c.mapped).toBe(54);
-    expect(c.shapes[0]).toEqual(["parameter: the symbol of the graph has another name", 13]);
-    expect(c.shapes.reduce((n, [, k]) => n + k, 0)).toBe(16);
-    expect(c.filesWithoutDocument).toBe(0);
-    expect(c.filesOfLang).toBe(docs.length);
-  });
-
-  it("counts what the graph lacks as unmapped, with the cause", async () => {
-    const docs = await fixtureDocuments();
-    const full = await scoreCoverage(dumpOf(docs), from(docs), "ts");
-    const half = await scoreCoverage(
-      dumpOf(docs, (n) => n % 2 === 0),
-      from(docs),
-      "ts",
-    );
-    expect(half.inRepo).toBe(full.inRepo);
-    expect(half.mapped).toBeLessThan(half.inRepo);
-    const lost = half.shapes.reduce((n, [, k]) => n + k, 0);
-    expect(half.mapped + lost).toBe(half.inRepo);
-    expect(half.shapes.map(([k]) => k)).toContain("term: no symbol of the graph holds the line");
-    const f = coverageOf(half);
-    expect(f.n).toBe(half.mapped);
-    expect(f.d).toBe(half.inRepo);
-  });
-
-  it("ignores documents that are not files of the repo and counts files without a document", async () => {
-    const docs = await fixtureDocuments();
+    const c = await scoreFiles(dumpOf(docs), from(docs), "ts");
+    expect(c).toEqual({ documents: docs.length, filesWithoutDocument: 0, filesOfLang: docs.length });
     const dump = dumpOf(docs);
     dump.files = dump.files.slice(1);
     dump.files.push({ id: "extra", path: "not/in/the/index.ts", lang: "typescript" });
-    const c = await scoreCoverage(dump, from(docs), "ts");
-    expect(c.documents).toBe(docs.length - 1);
-    expect(c.filesWithoutDocument).toBe(1);
+    const d = await scoreFiles(dump, from(docs), "ts");
+    expect(d.documents).toBe(docs.length - 1);
+    expect(d.filesWithoutDocument).toBe(1);
   });
-});
 
-describe("scopes and stale references", () => {
-  it("breaks the fixture's references down by scope; the scopes add up to the legacy numbers", async () => {
+  it("prints no reference coverage in the report", async () => {
     const docs = await fixtureDocuments();
-    const c = await scoreCoverage(dumpOf(docs), from(docs), "ts");
-    const total = SCOPES.reduce((n, sc) => n + c.scopes[sc].inRepo, 0);
-    const mapped = SCOPES.reduce((n, sc) => n + c.scopes[sc].mapped, 0);
-    expect(total).toBe(c.inRepo);
-    expect(mapped).toBe(c.mapped);
-    expect(c.scopes).toMatchInlineSnapshot(`
-      {
-        "intraSymbol": {
-          "inRepo": 15,
-          "mapped": 0,
-        },
-        "members": {
-          "inRepo": 5,
-          "mapped": 4,
-        },
-        "moduleData": {
-          "inRepo": 19,
-          "mapped": 19,
-        },
-        "namespace": {
-          "inRepo": 0,
-          "mapped": 0,
-        },
-        "symbols": {
-          "inRepo": 31,
-          "mapped": 31,
-        },
-      }
-    `);
-    expect(c.staleLostRefs).toBe(0);
-  });
-
-  it("classifies by kind, and by descriptor suffix when the kind is 0", () => {
-    const sym = (d: string) => `scip-python python pkg 1 ${d}`;
-    expect(scopeOf(17, sym("f()."), false)).toBe("symbols");
-    expect(scopeOf(15, sym("C#x."), false)).toBe("members");
-    expect(scopeOf(61, sym("x."), true)).toBe("moduleData");
-    expect(scopeOf(37, sym("f().(a)"), false)).toBe("intraSymbol");
-    expect(scopeOf(30, sym("m/"), false)).toBe("namespace");
-    expect(scopeOf(0, sym("C#"), false)).toBe("symbols");
-    expect(scopeOf(0, sym("C#f()."), false)).toBe("symbols");
-    expect(scopeOf(0, sym("C#x."), true)).toBe("members");
-    expect(scopeOf(0, sym("x."), false)).toBe("moduleData");
-    expect(scopeOf(0, sym("f().(a)"), false)).toBe("intraSymbol");
-    expect(scopeOf(0, sym("f().[T]"), false)).toBe("intraSymbol");
-    expect(scopeOf(0, sym("m/"), false)).toBe("namespace");
-  });
-
-  it("counts references in, or into, documents whose file is not the one indexed", async () => {
-    const docs = (await fixtureDocuments()).map((d) => ({ ...d, text: "indexed" }));
-    const dump = dumpOf(docs);
-    const same = await scoreCoverage(dump, from(docs), "ts", {
-      indexMtimeMs: 10,
-      read: () => ({ text: "indexed", mtimeMs: 99 }),
-    });
-    expect(same.staleLostRefs).toBe(0);
-    const changed = await scoreCoverage(dump, from(docs), "ts", {
-      indexMtimeMs: 10,
-      read: () => ({ text: "edited", mtimeMs: 1 }),
-    });
-    expect(changed.staleLostRefs).toBe(changed.inRepo);
-    expect(changed.inRepo).toBe(same.inRepo);
-    expect(changed.mapped).toBe(same.mapped);
-    const unread = await scoreCoverage(dump, from(docs), "ts", { indexMtimeMs: 10, read: () => undefined });
-    expect(unread.staleLostRefs).toBe(0);
-  });
-
-  it("prints the scope table and calls the old number legacy coverage", async () => {
-    const docs = await fixtureDocuments();
-    const coverage = await scoreCoverage(dumpOf(docs), from(docs), "ts");
+    const coverage = await scoreFiles(dumpOf(docs), from(docs), "ts");
     const text = formatReport(
       [
         {
@@ -218,10 +118,11 @@ describe("scopes and stale references", () => {
       { machine: "m", node: "n", tools: {}, date: "d" },
       1,
     );
-    expect(text).toContain("legacy coverage");
-    expect(text).toContain("| Scope | In-repo refs | Mapped | Coverage |");
-    for (const sc of SCOPES) expect(text).toContain(`| ${sc} | ${coverage.scopes[sc].inRepo} |`);
-    expect(text).toContain("References lost to stale documents (first run): 0");
+    expect(text).not.toMatch(/legacy|in-repo|In-repo/);
+    expect(text).toContain(
+      `  - documents ${docs.length}, stale n/a; files without a document 0 of ${docs.length}`,
+    );
+    expect(text).toContain(`| fixture | ts | n/a | n/a | n/a | ${docs.length} (0) | 0 of ${docs.length} |`);
   });
 });
 
@@ -264,21 +165,7 @@ describe("parsers", () => {
 });
 
 describe("verdicts", () => {
-  const cov = (inRepo: number, mapped: number) => ({
-    documents: 1,
-    inRepo,
-    mapped,
-    edgeOccurrences: 0,
-    filesWithoutDocument: 0,
-    filesOfLang: 1,
-    shapes: [] as [string, number][],
-    examples: {},
-    scopes: Object.fromEntries(SCOPES.map((sc) => [sc, { inRepo: 0, mapped: 0 }])) as Record<
-      Scope,
-      ScopeCount
-    >,
-    staleLostRefs: 0,
-  });
+  const cov = () => ({ documents: 1, filesWithoutDocument: 0, filesOfLang: 1 });
   const run = (coverage: ReturnType<typeof cov> | null, stale = 0): RunResult => ({
     run: 1,
     initWallMs: 1,
@@ -300,22 +187,39 @@ describe("verdicts", () => {
     fileCoverage: frac(file, 100),
   });
   const good = (e: EdgeScores | undefined, stale = 0): RunResult => ({
-    ...run(cov(100, 100), stale),
+    ...run(cov(), stale),
     ...(e ? { edges: e } : {}),
   });
 
-  it("meets the legacy bar at 97% with no stale document, on the worst run", () => {
-    expect(langVerdict("go", [repo("a", [run(cov(100, 97))])]).legacyMet).toBe(true);
-    expect(langVerdict("go", [repo("a", [run(cov(100, 97)), run(cov(100, 96))])]).legacyMet).toBe(false);
-    expect(langVerdict("go", [repo("a", [run(cov(100, 100), 1)])]).legacyMet).toBe(false);
+  it("reads the JavaScript scores of the TypeScript repos as the verdict of js", () => {
+    const ts = (name: string, all: EdgeScores, js?: EdgeScores): RepoResult => ({
+      name,
+      lang: "ts",
+      sha: "x",
+      runs: [{ ...good(all), ...(js ? { edgesJs: js } : {}) }],
+    });
+    // "d" has JavaScript files with no edge in the truth: nothing to score, so it is left out.
+    const none: EdgeScores = { ...edges(), edgeRecall: frac(0, 0), edgePrecision: frac(0, 0) };
+    const repos = [
+      ts("a", edges(), edges(98, 99, 100)),
+      ts("b", edges(), edges(96, 100, 100)),
+      ts("c", edges()),
+      ts("d", edges(), none),
+    ];
+    const js = jsResults(repos);
+    expect(js.map((r) => r.name)).toEqual(["a", "b"]);
+    const v = langVerdict("ts", js, "js (JavaScript files of the ts repos)");
+    expect(v.met).toBe(false);
+    expect(v.line).toMatch(
+      /^js \(JavaScript files of the ts repos\): MISSED \(recall 96\.00% \(b\), bar 97%; precision 99\.00% \(a\)/,
+    );
   });
 
-  it("meets the new bar, and prints the legacy verdict beside it", () => {
+  it("meets the bar", () => {
     const v = langVerdict("go", [repo("a", [good(edges(97, 97, 95))])]);
     expect(v.met).toBe(true);
     expect(v.line).toContain("go: MET (recall 97.00% (a), bar 97%; precision 97.00% (a), bar 97%;");
-    expect(v.line).toContain("file coverage 95.00% (a), bar 95%; stale 0, bar 0)");
-    expect(v.line).toContain("| legacy coverage 100.00%, bar 97%: MET");
+    expect(v.line).toMatch(/file coverage 95\.00% \(a\), bar 95%; stale 0, bar 0\)$/);
   });
 
   it("misses on each of the four criteria", () => {
@@ -352,15 +256,13 @@ describe("verdicts", () => {
   });
 
   it("reads old result files without the new fields as n/a, not met", () => {
-    const old = langVerdict("go", [repo("a", [run(cov(100, 100))])]);
+    const old = langVerdict("go", [repo("a", [run(cov())])]);
     expect(old.met).toBe(false);
-    expect(old.legacyMet).toBe(true);
     expect(old.line).toContain(
       "go: NOT MEASURED (recall n/a, bar 97%; precision n/a, bar 97%; file coverage n/a, bar 95%;",
     );
-    expect(old.line).toContain("| legacy coverage 100.00%, bar 97%: MET");
     const text = formatReport(
-      [repo("a", [run(cov(100, 100))])],
+      [repo("a", [run(cov())])],
       { machine: "m", node: "n", tools: {}, date: "d" },
       1,
     );
@@ -368,7 +270,7 @@ describe("verdicts", () => {
   });
 
   it("is not met when a repo of the language did not run, and says so", () => {
-    const v = langVerdict("go", [repo("a", [run(cov(100, 100))]), repo("b", [run(null)])]);
+    const v = langVerdict("go", [repo("a", [run(cov())]), repo("b", [run(null)])]);
     expect(v.met).toBe(false);
     expect(v.line).toContain("b not run");
     const none = langVerdict("go", [repo("b", [run(null)])]);
@@ -589,7 +491,7 @@ describe("runSetup and setupVariants", () => {
   });
   it("the report lists the setup commands and both variant names", async () => {
     const docs = await fixtureDocuments();
-    const coverage = await scoreCoverage(dumpOf(docs), from(docs), "ts");
+    const coverage = await scoreFiles(dumpOf(docs), from(docs), "ts");
     const run = {
       run: 1,
       initWallMs: 1,
@@ -699,5 +601,100 @@ describe("error bucket report section", () => {
     };
     const text = formatReport([{ name: "r", lang: "go", sha: "x", runs: [run], role: "held-out" }], env, 1);
     expect(text).not.toContain("## Error buckets");
+  });
+});
+
+describe("cargoCompiled", () => {
+  const tree: Record<string, string> = {
+    "Cargo.toml": '[workspace]\nmembers = ["core"]\n',
+    "core/Cargo.toml": '[package]\nname = "core"\n\n[[bin]]\nname = "tool"\npath = "tools/tool.rs"\n',
+    "core/src/lib.rs":
+      'pub mod sys;\nmod inline {\n    mod deep;\n}\n// mod commented;\nconst S: &str = "mod fake;";\n#[path = "odd/place.rs"]\nmod placed;\n',
+    "core/src/sys/mod.rs": "#[cfg(windows)]\nmod windows;\n#[cfg(unix)]\nmod unix;\n",
+    "core/src/sys/windows.rs": "",
+    "core/src/sys/unix.rs": "",
+    "core/src/inline/deep.rs": "",
+    "core/src/odd/place.rs": "mod child;\n",
+    "core/src/odd/child.rs": "",
+    "core/src/commented.rs": "",
+    "core/src/fake.rs": "",
+    "core/src/orphan.rs": "",
+    "core/tools/tool.rs": 'include!("generated.rs");\n',
+    "core/tools/generated.rs": "",
+    "core/tests/it.rs": "",
+    "core/tests/ui/fail/bad.rs": "fn main() {}\n",
+    "core/examples/demo/main.rs": "",
+    "core/build.rs": "",
+    "scripts/loose.rs": "",
+  };
+  const compiled = [...cargoCompiled(Object.keys(tree), (p) => tree[p])].sort();
+
+  it("keeps the files a target reaches, whatever their cfg, and files of no package", () => {
+    expect(compiled).toEqual([
+      "core/build.rs",
+      "core/examples/demo/main.rs",
+      "core/src/inline/deep.rs",
+      "core/src/lib.rs",
+      "core/src/odd/child.rs",
+      "core/src/odd/place.rs",
+      "core/src/sys/mod.rs",
+      "core/src/sys/unix.rs",
+      "core/src/sys/windows.rs",
+      "core/tests/it.rs",
+      "core/tools/generated.rs",
+      "core/tools/tool.rs",
+      "scripts/loose.rs",
+    ]);
+  });
+
+  it("leaves out a trybuild case, an orphan and modules named only in a comment or a string", () => {
+    for (const f of [
+      "core/tests/ui/fail/bad.rs",
+      "core/src/orphan.rs",
+      "core/src/commented.rs",
+      "core/src/fake.rs",
+    ]) {
+      expect(compiled).not.toContain(f);
+    }
+  });
+});
+
+describe("jsView and jsDocuments", () => {
+  it("keeps the edges of JavaScript files, the JavaScript files for coverage, and every definition", async () => {
+    const dump = {
+      files: [
+        { id: "f:a", path: "src/a.ts", lang: "typescript" },
+        { id: "f:b", path: "src/b.mjs", lang: "typescript" },
+      ],
+      symbols: [{ id: "s:y", fileId: "f:b" }],
+      edges: [
+        { src: "f:a", dst: "s:x", kind: "calls" },
+        { src: "f:b", dst: "s:x", kind: "calls" },
+        { src: "s:y", dst: "s:x", kind: "calls" },
+      ],
+    } as unknown as Dump;
+    const v = jsView(dump);
+    expect(v.edges.edges.map((e) => e.src)).toEqual(["f:b", "s:y"]);
+    expect(v.edges.files).toHaveLength(2);
+    expect(v.files.files.map((f) => f.path)).toEqual(["src/b.mjs"]);
+    expect(JS_PATH.test("x.cjs") && !JS_PATH.test("x.ts")).toBe(true);
+    const occ = (roles: number) => ({
+      line: 0,
+      startCharacter: 0,
+      endLine: 0,
+      endCharacter: 1,
+      symbol: "s",
+      roles,
+    });
+    async function* docs(): AsyncGenerator<ScipDocument> {
+      for (const path of ["src/a.ts", "src/b.mjs"])
+        yield { path, language: "", positionEncoding: 0, occurrences: [occ(1), occ(0)], symbols: [] };
+    }
+    const out: ScipDocument[] = [];
+    for await (const d of jsDocuments(docs())) out.push(d);
+    expect(out.map((d) => [d.path, d.occurrences.map((o) => o.roles)])).toEqual([
+      ["src/a.ts", [1]],
+      ["src/b.mjs", [1, 0]],
+    ]);
   });
 });

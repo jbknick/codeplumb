@@ -9,6 +9,7 @@ import { resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
 import type { EdgeRecord } from "../types.js";
 import {
+  clojureCallAt,
   KONDO_MAX_ENTRIES,
   kondoSourcePaths,
   manifestPaths,
@@ -160,6 +161,37 @@ describe("reading the analysis", () => {
   });
 });
 
+describe("a call or a use as a value", () => {
+  /** Whether the first `f` (the name, as a whole word) in the source is called. */
+  const called = (src: string, name = "f"): boolean => {
+    const lines = src.split("\n");
+    const row = lines.findIndex((l) => new RegExp(`(^|[^\\w-])${name}($|[^\\w-])`).test(l));
+    const col = (lines[row] as string).search(new RegExp(`(?<![\\w-])${name}(?![\\w-])`)) + 1;
+    return clojureCallAt(lines, row + 1, col);
+  };
+
+  it("calls a name that heads a list, also in an anonymous function, a syntax quote or a constructor", () => {
+    expect(called("(defn g [x]\n  (f x))")).toBe(true);
+    expect(called("(map #(f %) xs)")).toBe(true);
+    expect(called("(defmacro m [x] `(f ~x))")).toBe(true);
+    expect(called("(defn g [] (f. 1))", "f.")).toBe(true);
+  });
+
+  it("calls the steps of a threading macro after its first argument", () => {
+    expect(called("(-> x\n    f\n    (g 1))")).toBe(true);
+    expect(called("(some->> x f)")).toBe(true);
+    expect(called("(-> f g)")).toBe(false);
+  });
+
+  it("takes a var passed or read as a value as a reference", () => {
+    expect(called("(map f xs)")).toBe(false);
+    expect(called("(update-in m [:a] f)")).toBe(false);
+    expect(called("(def handler #'f)")).toBe(false);
+    expect(called('(str "(f" f)')).toBe(false);
+    expect(called("(defn g [] ; (f\n  f)")).toBe(false);
+  });
+});
+
 describe("source paths", () => {
   it("reads :paths of deps.edn and :source-paths of project.clj, and ignores escaping paths", () => {
     expect(manifestPaths("deps.edn", '{:paths ["src" "resources"] :deps {}}')).toEqual(["src", "resources"]);
@@ -194,7 +226,22 @@ describe("source paths", () => {
     const root = tmp("codeplumb-kondo-lein-");
     for (const d of ["s", "test"]) mkdirSync(join(root, d), { recursive: true });
     writeFileSync(join(root, "project.clj"), '(defproject a/b "1" :source-paths ["s"])');
-    expect(kondoSourcePaths(root, [])).toEqual(["s", "test"]);
+    expect(kondoSourcePaths(root, [])).toEqual(["project.clj", "s", "test"]);
+  });
+
+  it("reads every alias's :extra-paths of deps.edn, bb.edn and shadow-cljs.edn", () => {
+    const deps =
+      '{:paths ["src"] :aliases {:test {:extra-paths ["test"]} :dev {:extra-paths ["dev" "env/dev"]}}}';
+    expect(manifestPaths("deps.edn", deps)).toEqual(["src", "test", "dev", "env/dev"]);
+    expect(manifestPaths("bb.edn", '{:paths ["script"]}')).toEqual(["script"]);
+    expect(manifestPaths("shadow-cljs.edn", '{:source-paths ["src/main" "src/test"]}')).toEqual([
+      "src/main",
+      "src/test",
+    ]);
+    const root = tmp("codeplumb-kondo-aliases-");
+    for (const d of ["src", "test", "dev"]) mkdirSync(join(root, d), { recursive: true });
+    writeFileSync(join(root, "deps.edn"), deps);
+    expect(kondoSourcePaths(root, [])).toEqual(["dev", "src", "test"]);
   });
 
   it("falls back to src and test, per workspace folder", () => {
@@ -319,6 +366,12 @@ describe("indexing fixtures/clojure-basic with a recorded analysis", () => {
     expect(callPairs).toContain("app/src/acme/app/main.clj#-main -> app/src/acme/app/main.clj#run");
     expect(callPairs).toContain("app/src/acme/app/main.clj#run -> core/src/acme/core/shapes.clj#Shape.area");
     expect(callPairs).toContain("app/src/acme/app/main.clj#run -> app/src/acme/app/report.clj#print-report");
+    // A var used as a value (no arity: the protocol `Shape` named in `(defrecord Circle [r] Shape ...)`) is a
+    // reference, not a call; a referred name (`:refer [describe]` in report.clj's ns form) is an import and makes none.
+    const refs = precise.filter((e) => e.kind === "references").map(pair);
+    expect(refs).toContain("core/src/acme/core/shapes.clj -> core/src/acme/core/shapes.clj#Shape");
+    expect(callPairs.some((p) => p.endsWith("#Shape"))).toBe(false);
+    expect([...callPairs, ...refs].some((p) => p.startsWith("app/src/acme/app/report.clj ->"))).toBe(false);
     const imports = precise.filter((e) => e.kind === "imports").map(pair);
     expect(imports).toContain("app/src/acme/app/main.clj -> core/src/acme/core/shapes.clj");
     expect(imports).toContain("app/src/acme/app/main.clj -> app/src/acme/app/report.clj");

@@ -109,6 +109,85 @@ describe("planTypescript", () => {
       expect(overlay(c, "main").compilerOptions).toEqual({ allowJs: true, checkJs: false });
     });
 
+    it("replaces a solution config (files: [], references) by an overlay of each referenced project", () => {
+      const root = tree({
+        "tsconfig.json":
+          '{ "files": [], "include": [], "references": [{ "path": "./tsconfig.app.json" }, { "path": "./tsconfig.spec.json" }] }',
+        "tsconfig.app.json":
+          '{ "extends": "./tsconfig.json", "include": ["src/**/*.ts"], "exclude": ["src/**/*.spec.ts"] }',
+        "tsconfig.spec.json": '{ "extends": "./tsconfig.json", "include": ["src/**/*.spec.ts"] }',
+      });
+      const c = ctx(root, ["src/a.ts", "src/a.spec.ts", "jest.preset.js"], []);
+      const [main, rest] = planTypescript(c);
+      const app = join(c.tmpDir, "main-r1", "tsconfig.json");
+      const spec = join(c.tmpDir, "main-r2", "tsconfig.json");
+      expect(main?.args).toEqual(["index", app, spec, "--output", c.out("main")]);
+      expect(overlay(c, "main-r1").extends).toBe(join(root, "tsconfig.app.json"));
+      expect(overlay(c, "main-r2").extends).toBe(join(root, "tsconfig.spec.json"));
+      // The JavaScript file at the root is in no referenced program: it goes to the rest shard.
+      expect(rest?.id).toBe("rest");
+      const restCfg = JSON.parse(readFileSync(join(c.tmpDir, "rest", "tsconfig.json"), "utf8")) as {
+        files: string[];
+      };
+      expect(restCfg.files).toEqual([`${root}/jest.preset.js`]);
+    });
+
+    it("puts the files outside the root program's include into a rest shard that lists them", () => {
+      const root = tree({
+        "tsconfig.json":
+          '{ "include": ["src/**/*.ts"], "compilerOptions": { "paths": { "@/*": ["src/*"] } } }',
+      });
+      const c = ctx(root, ["src/a.ts", "scripts/b.mjs", "test/c.test.mjs"], []);
+      const shards = planTypescript(c);
+      expect(shards.map((s) => s.id)).toEqual(["main", "rest"]);
+      expect(shards[0]?.files).toBe(1);
+      const restCfg = JSON.parse(readFileSync(join(c.tmpDir, "rest", "tsconfig.json"), "utf8")) as {
+        files: string[];
+        compilerOptions: Record<string, unknown>;
+      };
+      expect(restCfg.files).toEqual([`${root}/scripts/b.mjs`, `${root}/test/c.test.mjs`]);
+      expect(restCfg.compilerOptions).toMatchObject({ allowJs: true, paths: { "@/*": [`${root}/src/*`] } });
+    });
+
+    it("puts a file TypeScript drops for a sibling of higher priority (foo.js beside foo.ts) into the rest shard", () => {
+      const root = tree({
+        "tsconfig.json": '{ "compilerOptions": { "allowJs": true }, "include": ["src"] }',
+        "src/a.ts": "",
+        "src/a.js": "",
+        "src/b.js": "",
+        "src/b.d.ts": "",
+        "src/c.js": "",
+        "src/c.jsx": "",
+        "src/d.mts": "",
+        "src/d.mjs": "",
+      });
+      const files = [
+        "src/a.ts",
+        "src/a.js",
+        "src/b.js",
+        "src/b.d.ts",
+        "src/c.js",
+        "src/c.jsx",
+        "src/d.mts",
+        "src/d.mjs",
+      ];
+      const c = ctx(root, files, []);
+      const [main, rest] = planTypescript(c);
+      expect(main?.files).toBe(5);
+      expect(rest?.id).toBe("rest");
+      const restCfg = JSON.parse(readFileSync(join(c.tmpDir, "rest", "tsconfig.json"), "utf8")) as {
+        files: string[];
+      };
+      // b.js stays: TypeScript keeps a .js beside its .d.ts.
+      expect(restCfg.files).toEqual([`${root}/src/a.js`, `${root}/src/c.jsx`, `${root}/src/d.mjs`]);
+    });
+
+    it("plans no rest shard when the root program takes every file", () => {
+      const root = tree({ "tsconfig.json": '{ "compilerOptions": { "allowJs": true } }' });
+      const c = ctx(root, ["src/a.ts", "b.js"], []);
+      expect(planTypescript(c).map((s) => s.id)).toEqual(["main"]);
+    });
+
     it("leaves the overlay's include out when the extends chain sets one", () => {
       const root = tree({
         "tsconfig.json": '{ "extends": "./base.json" }',
@@ -117,6 +196,56 @@ describe("planTypescript", () => {
       const c = ctx(root, ["src/a.js"], []);
       planTypescript(c);
       expect(overlay(c, "main").include).toBeUndefined();
+    });
+
+    it("writes the inputs and options that use ${configDir} into the overlay, with the real config's folder", () => {
+      // `${configDir}` is the folder of the config TypeScript is given; through the overlay it would be the overlay's.
+      const root = tree({
+        "tsconfig.json": '{ "files": [], "references": [{ "path": "./pkg/a" }] }',
+        "tsconfig.base.json":
+          '{ "compilerOptions": { "rootDir": "${configDir}/src", "paths": { "#/*": ["${configDir}/src/*"] } }, "include": ["${configDir}/src"], "exclude": ["${configDir}/src/**/*.test.ts"] }',
+        "pkg/a/tsconfig.json": '{ "extends": "../../tsconfig.base.json" }',
+      });
+      const c = ctx(root, ["pkg/a/src/x.ts", "pkg/a/src/y.js", "pkg/a/src/x.test.ts"], []);
+      const shards = planTypescript(c);
+      const o = overlay(c, "main-r1") as {
+        include?: string[];
+        exclude?: string[];
+        compilerOptions?: Record<string, unknown>;
+      };
+      expect(o.include).toEqual([`${root}/pkg/a/src`]);
+      expect(o.exclude).toEqual([`${root}/pkg/a/src/**/*.test.ts`]);
+      expect(o.compilerOptions).toMatchObject({
+        rootDir: `${root}/pkg/a/src`,
+        paths: { "#/*": [`${root}/pkg/a/src/*`] },
+        allowJs: true,
+      });
+      // The planner reads `${configDir}` the same way: the program takes x.ts and y.js, so only the test is left over.
+      expect(shards.map((s) => [s.id, s.files])).toEqual([
+        ["main", 2],
+        ["rest", 1],
+      ]);
+    });
+
+    it("leaves out a config whose extends does not resolve: its files go to the rest shard", () => {
+      // TS6053: scip-typescript indexes no file of a project whose `extends` is a package that is not installed.
+      const root = tree({
+        "tsconfig.json": '{ "files": [], "references": [{ "path": "./pkg/a" }, { "path": "./pkg/b" }] }',
+        "pkg/a/tsconfig.json": '{ "include": ["src"] }',
+        "pkg/b/tsconfig.json": '{ "extends": "@acme/tsconfig/strict.json", "include": ["src"] }',
+      });
+      const c = ctx(root, ["pkg/a/src/x.ts", "pkg/b/src/y.ts"], []);
+      const [main, rest, more] = planTypescript(c);
+      expect(main?.args).toEqual(["index", join(root, "pkg/a/tsconfig.json"), "--output", c.out("main")]);
+      expect(rest?.id).toBe("rest");
+      const restCfg = JSON.parse(readFileSync(join(c.tmpDir, "rest", "tsconfig.json"), "utf8")) as {
+        files: string[];
+      };
+      expect(restCfg.files).toEqual([`${root}/pkg/b/src/y.ts`]);
+      expect(more).toBeUndefined();
+      // With no config left, every file goes to the rest shard.
+      const lone = tree({ "tsconfig.json": '{ "extends": "@acme/tsconfig" }' });
+      expect(planTypescript(ctx(lone, ["a.ts"], [])).map((s) => s.id)).toEqual(["rest"]);
     });
 
     it("is untouched when allowJs is set (own or inherited) or there is no JavaScript file", () => {
@@ -286,6 +415,21 @@ describe("planTypescript", () => {
     const shards = planTypescript(c, 2);
     expect(shards.map((s) => s.id)).toEqual(["p1", "g1"]);
     expect(generated(c, "g1").include).toEqual([`${root}/pkg/inner/**/*`]);
+  });
+
+  it("keeps a nested package that is in the same generated shard ('exclude' applies to every 'include')", () => {
+    const root = tree({});
+    const c = ctx(
+      root,
+      ["apps/a.ts", "apps/x/b.ts", "apps/y/c.ts", "lib/d.ts"],
+      ["apps", "apps/x", "apps/y", "lib"],
+    );
+    const shards = planTypescript(c, 3);
+    expect(shards.map((s) => s.id)).toEqual(["g1", "g2"]);
+    const g1 = generated(c, "g1");
+    expect(g1.include).toEqual([`${root}/apps/**/*`, `${root}/apps/x/**/*`, `${root}/apps/y/**/*`]);
+    // Excluding apps/x and apps/y here would drop them from their own include too.
+    expect(g1.exclude).toEqual([`${root}/**/node_modules`, `${root}/**/dist`]);
   });
 });
 
