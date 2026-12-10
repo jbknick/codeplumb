@@ -293,6 +293,39 @@ describe("codeplumb check", () => {
   });
 });
 
+describe("codeplumb check: JavaScript files", () => {
+  it("reports a require() boundary crossing, new suppressions and a deleted spec file, and not a suppression the base had", async () => {
+    put(
+      "src/orders/total.js",
+      "function orderTotalJs(n) {\n  return n * 3 + 1;\n}\nmodule.exports = { orderTotalJs };\n",
+    );
+    put("src/legacy/old.js", "// eslint-disable-next-line no-console\nconsole.log('x');\n");
+    put("src/gone.spec.js", "it('a', () => {});\n");
+    g("add", "-A");
+    g("commit", "-m", "js base");
+    g("checkout", "-b", "js");
+    put(
+      "src/catalog/cjs.js",
+      "const { orderTotalJs } = require('../orders/total.js');\nfunction catalogJs(n) {\n  return orderTotalJs(n) - 1;\n}\nmodule.exports = { catalogJs };\n",
+    );
+    put(
+      "src/legacy/old.js",
+      "// eslint-disable-next-line no-console\nconsole.log('x');\nconsole.log('y');\n",
+    );
+    put("src/legacy/fresh.js", "// eslint-disable-next-line no-console\n// @ts-ignore\nconsole.log('z');\n");
+    fs.rmSync(path.join(repo, "src/gone.spec.js"));
+    const r = await runCheck(repo, { base: "feature" });
+    const js = r.findings.filter((f) => f.path.endsWith(".js"));
+    expect(js.map((f) => [f.rule, f.path]).sort()).toEqual([
+      ["codeplumb/boundary", "src/catalog/cjs.js"],
+      ["codeplumb/suppression", "src/gone.spec.js"],
+      ["codeplumb/suppression", "src/legacy/fresh.js"],
+      ["codeplumb/suppression", "src/legacy/fresh.js"],
+    ]);
+    expect(js.some((f) => f.path === "src/legacy/old.js")).toBe(false);
+  });
+});
+
 describe("codeplumb check: only the crossings the diff adds", () => {
   const withCall = (extra = "", cost = 1000): string =>
     `import { orderTotal } from '../orders/total';\nexport function listNames(): string[] {\n  return ['a', 'b'];\n}\nexport function catalogCost(n: number): number {\n  return orderTotal(n) - ${cost};\n}\n${extra}`;

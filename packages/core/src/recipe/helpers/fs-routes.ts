@@ -29,7 +29,7 @@ import type { FsConvention } from "../schema.js";
 
 export const ROUTE_ROOT_ID = "__root__";
 const DEFAULT_ROUTES_DIR = "src/routes";
-const ROUTE_EXT_RE = /\.(?:tsx|ts|mts|cts)$/;
+const ROUTE_EXT_RE = /\.(?:tsx|ts|mts|cts|jsx|js|mjs|cjs)$/;
 const GROUP_RE = /^\(.*\)$/;
 
 export interface RouteFileMapping {

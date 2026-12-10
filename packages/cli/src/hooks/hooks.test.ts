@@ -917,6 +917,73 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     expect(ctx).toBe(SLUG_LINE);
   });
 
+  it("a copy of a JavaScript function in a new .js file is reported as a duplicate at Stop", async () => {
+    const fx = await fixture("pnpm-turbo");
+    const js = SLUG.replace("export function slugify(input: string): string", "function slugify(input)");
+    mkdirSync(join(fx.dir, "apps/web/src/lib"), { recursive: true });
+    writeFileSync(join(fx.dir, "apps/web/src/lib/orig.js"), `${js}module.exports = { slugify };\n`);
+    expect(codeplumb(fx.dir, ["init"]).code).toBe(0);
+    const r = edit(
+      fx,
+      "apps/web/src/lib/copy.js",
+      `${js.replace("slugify", "makeSlug")}module.exports = { makeSlug };\n`,
+    );
+    expect(r.code).toBe(0);
+    expect(contextOf(r.out)).toContain(
+      "apps/web/src/lib/copy.js:1) looks like slugify in apps/web/src/lib/orig.js:1",
+    );
+  });
+
+  it("a new @ts-ignore or eslint-disable-next-line in a .js file is flagged at Stop, and one the base had is not", async () => {
+    const fx = await indexedFx();
+    const g = (...a: string[]) =>
+      spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], {
+        cwd: fx.dir,
+        stdio: "ignore",
+      });
+    const rel = "apps/web/src/lib/old.js";
+    writeFileSync(join(fx.dir, rel), "// eslint-disable-next-line no-console\nconsole.log(1);\n");
+    g("add", "-A");
+    g("commit", "-m", "base", "--allow-empty");
+    g("branch", "-f", "main");
+    expect(touch(fx, rel, "// eslint-disable-next-line no-console\nconsole.log(2);\n").out).toBe("");
+    expect(stop(fx).out).toBe("");
+    expect(
+      touch(
+        fx,
+        "apps/web/src/lib/sup.js",
+        "// @ts-ignore\n// eslint-disable-next-line no-console\nconsole.log(3);\n",
+      ).out,
+    ).toBe("");
+    const text = contextOf(stop(fx).out);
+    expect(text).toContain("added suppression at apps/web/src/lib/sup.js:1: @ts-ignore");
+    expect(text).toContain("added suppression at apps/web/src/lib/sup.js:2: eslint-disable-next-line");
+    expect(text).not.toContain("old.js");
+  });
+
+  it("a deleted foo.spec.js is a deleted test file at Stop", async () => {
+    const fx = await indexedFx();
+    const g = (...a: string[]) =>
+      spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], {
+        cwd: fx.dir,
+        stdio: "ignore",
+      });
+    const rel = "apps/web/src/lib/gone.spec.js";
+    writeFileSync(join(fx.dir, rel), "it('a', () => {});\n");
+    g("add", "-A");
+    g("commit", "-m", "base", "--allow-empty");
+    g("branch", "-f", "main");
+    rmSync(join(fx.dir, rel));
+    hook("post-tool-use", {
+      session_id: "s",
+      hook_event_name: "PostToolUse",
+      tool_name: "Write",
+      tool_input: { file_path: join(fx.dir, rel) },
+      cwd: fx.dir,
+    });
+    expect(contextOf(stop(fx).out)).toContain(`weakened ${rel}: test file deleted`);
+  });
+
   it("a renamed copy of a Go function yields the note with the Go import line (#223)", async () => {
     const fx = await fixture("go-basic");
     expect(codeplumb(fx.dir, ["init"]).code).toBe(0);

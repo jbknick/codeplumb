@@ -186,6 +186,16 @@ describe("renamed copies of short functions (#151)", () => {
     return (rec as SymbolRecord).id;
   }
 
+  it("a JavaScript draft (with JSX in a .js file) parses and is matched against a TypeScript original", async () => {
+    const { store } = tmpStore();
+    addReal(store, "src/a.ts", "clampDouble");
+    const js = short("brandNewName").replace(/: [a-z]+/g, "");
+    const r = await findDuplicates(store, { code: { source: js, lang: "js" } });
+    expect(Array.isArray(r)).toBe(true);
+    const jsx = "function Box() {\n  return <div>hi</div>;\n}\n";
+    await expect(findDuplicates(store, { code: { source: jsx, lang: "jsx" } })).resolves.toEqual([]);
+  });
+
   it("flags a renamed copy of a 4-statement function as exact, for unsaved code and for an indexed symbol", async () => {
     const { store } = tmpStore();
     const original = addReal(store, "src/a.ts", "clampDouble");

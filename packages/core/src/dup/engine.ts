@@ -53,7 +53,7 @@ export interface DupQuery {
   symbol?: SymbolRecord;
   /** Code not (yet) on disk. Hashed in memory; wins over `symbol` for the hashes. */
   code?: {
-    source: string /** File dialect when `path` is absent (`ts` or `tsx`). */;
+    source: string /** File dialect when `path` is absent (`ts`, `tsx`, `js` or `jsx`; JavaScript drafts parse as JSX). */;
     lang: DialectLang;
     path?: string;
   };
@@ -287,7 +287,7 @@ const FUNCTION_LIKE: ReadonlySet<SymbolKind> = new Set(FUNCTION_LIKE_KINDS);
 
 function featuresOfCode(q: DupQuery): Features | null {
   const code = q.code as NonNullable<DupQuery["code"]>;
-  const path = code.path ?? (code.lang === "tsx" ? "scratch.tsx" : "scratch.ts");
+  const path = code.path ?? `scratch.${code.lang === "dts" ? "ts" : code.lang}`;
   const parsed = parseFile("scratch", path, code.source);
   const sym = parsed.symbols.find((s) => FUNCTION_LIKE.has(s.kind));
   const range = sym && parsed.bodies.get(sym.id);

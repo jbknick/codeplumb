@@ -82,12 +82,14 @@ const FAMILIES: Family[] = [
   },
 ];
 
-/** Paths of test files: a deleted one is a hit (`*.test.*`, `*_test.*`, `test_*.py`, `*Test.java`, `*Tests.cs`). */
+/** Paths of test files: a deleted one is a hit (`*.test.*`, `*.spec.*`, `*_test.*`, `test_*.py`, `*Test.java`, `*Tests.cs`). */
 export function isTestFilePath(p: string): boolean {
   // String checks on the base name, so a long run of `.test.` or `_test.` cannot make a regex backtrack.
   const name = p.slice(p.lastIndexOf("/") + 1);
   const dot = name.indexOf(".test.");
   if (dot >= 0 && name.length > dot + ".test.".length) return true;
+  const spec = name.indexOf(".spec.");
+  if (spec >= 0 && name.length > spec + ".spec.".length) return true;
   const us = name.indexOf("_test.");
   if (us >= 0 && name.length > us + "_test.".length) return true;
   if (name.startsWith("test_") && name.length >= "test_.py".length && name.endsWith(".py")) return true;
