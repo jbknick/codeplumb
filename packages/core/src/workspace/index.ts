@@ -24,7 +24,7 @@ const FRAMEWORKS = [
   "drizzle-orm",
   "next",
 ];
-const CONDITIONS = ["import", "types", "default"];
+const CONDITIONS = ["import", "types", "default", "require"];
 
 function readJson(file: string): Json | null {
   try {
@@ -227,7 +227,7 @@ function pickTarget(v: unknown): string | null {
   return null;
 }
 
-/** Flatten a package.json `exports` field; first match among import, types, default. */
+/** Flatten a package.json `exports` field; first match among import, types, default, require. */
 export function flattenExports(exp: unknown): ExportsEntry[] | null {
   if (exp === undefined || exp === null) return null;
   const entries: ExportsEntry[] = [];

@@ -870,3 +870,63 @@ describe("tsconfig extends through a workspace package", () => {
     expect(at("@a/x")).toEqual(unresolved);
   });
 });
+
+describe("CommonJS resolution", () => {
+  const id = (rel: string) => `file:repo:${rel}`;
+
+  test("extensionless specifiers find .cjs and index.mjs; require edges and symbols follow module.exports", () => {
+    const ctx = repo({
+      "package.json": "{}",
+      "x.cjs": "function go() {}\nmodule.exports = { go };\n",
+      "lib/index.mjs": "export const m = 1;\n",
+      "main.js":
+        'const x = require("./x");\nconst l = require("./lib");\nfunction run() { return x.go(); }\nmodule.exports = { run };\n',
+    });
+    const r = createResolver(ctx);
+    expect(r.resolveSpecifier(id("main.js"), "./x", true)).toEqual({ kind: "file", fileId: id("x.cjs") });
+    expect(r.resolveSpecifier(id("main.js"), "./lib", true)).toEqual({
+      kind: "file",
+      fileId: id("lib/index.mjs"),
+    });
+    const edges = r.edgesForFile(id("main.js"));
+    expect(edges).toContainEqual(
+      expect.objectContaining({ src: id("main.js"), dst: id("x.cjs"), kind: "imports" }),
+    );
+    expect(edges).toContainEqual(
+      expect.objectContaining({ src: "sym:repo:main.js#run", dst: "sym:repo:x.cjs#go", kind: "calls" }),
+    );
+    expect(edges).toContainEqual(
+      expect.objectContaining({ src: id("main.js"), dst: "sym:repo:main.js#run", kind: "exports" }),
+    );
+  });
+
+  test("a require-only exports package resolves for require and import-only packages stay for import", () => {
+    const ctx = repo({
+      "package.json": JSON.stringify({ workspaces: ["packages/*"] }),
+      "packages/cjs/package.json": JSON.stringify({
+        name: "cjs-only",
+        exports: { ".": { require: "./lib/index.cjs" } },
+      }),
+      "packages/cjs/lib/index.cjs": "exports.v = 1;\n",
+      "packages/app/package.json": JSON.stringify({ name: "app" }),
+      "packages/app/index.js": 'require("cjs-only");\n',
+    });
+    const r = createResolver(ctx);
+    expect(r.resolveSpecifier(id("packages/app/index.js"), "cjs-only", true)).toEqual({
+      kind: "file",
+      fileId: id("packages/cjs/lib/index.cjs"),
+    });
+  });
+
+  test("module.exports = require re-exports resolve through the target", () => {
+    const ctx = repo({
+      "package.json": "{}",
+      "y.cjs": "function yy() {}\nexports.yy = yy;\n",
+      "re.cjs": 'module.exports = require("./y.cjs");\n',
+    });
+    const r = createResolver(ctx);
+    expect(r.resolveSymbol(id("re.cjs"), "yy")).toBe("sym:repo:y.cjs#yy");
+    const imports = r.edgesForFile(id("re.cjs")).filter((e) => e.kind === "imports");
+    expect(imports).toEqual([expect.objectContaining({ dst: id("y.cjs"), count: 1 })]);
+  });
+});

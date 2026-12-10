@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import type { ExportsEntry, WorkspaceRecord } from "../types.js";
 
-export const SCRIPT_EXTS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx"];
+export const SCRIPT_EXTS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
 const SCRIPT_EXT_RE = /\.(?:[cm]?[jt]sx?)$/;
 
 export function cmp(a: string, b: string): number {

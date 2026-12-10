@@ -209,7 +209,7 @@
       "name": "clean",
       "kind": "function",
       "lang": "typescript",
-      "exported": false,
+      "exported": true,
       "signature": "(p)",
       "startLine": 1,
       "endLine": 3,
@@ -225,7 +225,7 @@
       "name": "join",
       "kind": "function",
       "lang": "typescript",
-      "exported": false,
+      "exported": true,
       "signature": "(a, b)",
       "startLine": 6,
       "endLine": 8,
@@ -509,9 +509,38 @@
       "fileId": "file:js-basic:src/legacy/cjs-helper.cjs"
     },
     {
+      "src": "file:js-basic:src/legacy/cjs-helper.cjs",
+      "dst": "sym:js-basic:src/legacy/cjs-helper.cjs#clean",
+      "kind": "exports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/legacy/cjs-helper.cjs"
+    },
+    {
+      "src": "file:js-basic:src/legacy/cjs-util.cjs",
+      "dst": "file:js-basic:src/legacy/cjs-helper.cjs",
+      "kind": "imports",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/legacy/cjs-util.cjs:2"
+      ],
+      "fileId": "file:js-basic:src/legacy/cjs-util.cjs"
+    },
+    {
       "src": "file:js-basic:src/legacy/cjs-util.cjs",
       "dst": "sym:js-basic:src/legacy/cjs-util.cjs#join",
       "kind": "contains",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [],
+      "fileId": "file:js-basic:src/legacy/cjs-util.cjs"
+    },
+    {
+      "src": "file:js-basic:src/legacy/cjs-util.cjs",
+      "dst": "sym:js-basic:src/legacy/cjs-util.cjs#join",
+      "kind": "exports",
       "confidence": "high",
       "count": 1,
       "evidence": [],
@@ -647,6 +676,17 @@
         "src/index.js:7"
       ],
       "fileId": "file:js-basic:src/index.js"
+    },
+    {
+      "src": "sym:js-basic:src/legacy/cjs-util.cjs#join",
+      "dst": "sym:js-basic:src/legacy/cjs-helper.cjs#clean",
+      "kind": "calls",
+      "confidence": "high",
+      "count": 1,
+      "evidence": [
+        "src/legacy/cjs-util.cjs:7"
+      ],
+      "fileId": "file:js-basic:src/legacy/cjs-util.cjs"
     },
     {
       "src": "sym:js-basic:src/math.js#sum",

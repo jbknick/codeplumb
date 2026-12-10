@@ -62,7 +62,8 @@ export interface ResolveStats {
 }
 
 export interface Resolver {
-  resolveSpecifier(fromFileId: string, specifier: string): SpecifierResolution;
+  /** `require: true` resolves a CommonJS `require()` with the `require` export conditions instead of `import`. */
+  resolveSpecifier(fromFileId: string, specifier: string, require?: boolean): SpecifierResolution;
   /** Follows `export { x } from`, `export *` and imported-then-exported bindings. Cycle-safe, depth 10. */
   resolveSymbol(fileId: string, exportedName: string): string | null;
   /** All non-workspace edges whose source is this file or something inside it. Sorted by (src, dst, kind). */
@@ -81,7 +82,7 @@ export interface Resolver {
 }
 
 const MAX_DEPTH = 10;
-const EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx"];
+const EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
 const SCRIPT_EXT_RE = /\.(?:[cm]?[jt]sx?)$/;
 const SCHEME_RE = /^[a-z][a-z0-9+.-]+:/i;
 
@@ -298,8 +299,8 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
    * The resolver of a workspace. Bundlers apply their aliases before anything else, but oxc-resolver tries tsconfig
    * `paths` before `alias`, so the aliases go to a second resolver without tsconfig that is asked first.
    */
-  function resolverFor(ws: WorkspaceRecord, aliasOnly = false): ResolverFactory {
-    const cacheKey = aliasOnly ? `${ws.id}\0alias` : ws.id;
+  function resolverFor(ws: WorkspaceRecord, aliasOnly = false, require = false): ResolverFactory {
+    const cacheKey = `${ws.id}${aliasOnly ? "\0alias" : ""}${require ? "\0require" : ""}`;
     let r = resolvers.get(cacheKey);
     if (!r) {
       let tsconfig = aliasOnly ? null : nearestTsconfig(ws.dir);
@@ -324,7 +325,7 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
           ".mjs": [".mts", ".mjs"],
           ".cjs": [".cts", ".cjs"],
         },
-        conditionNames: ["import", "types", "default"],
+        conditionNames: require ? ["require", "node", "types", "default"] : ["import", "types", "default"],
         mainFields: ["types", "module", "main"],
         builtinModules: true,
         ...(baseUrl !== undefined ? { modules: ["node_modules", baseUrl] } : {}),
@@ -487,7 +488,7 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
     return variants.some(matchesBuiltinExclude) ? "generated" : "unresolved";
   }
 
-  function classify(fromFileId: string, spec: string): Classified {
+  function classify(fromFileId: string, spec: string, require = false): Classified {
     // 1. node: builtins and other `<scheme>:` specifiers are virtual, never failures.
     if (spec.startsWith("node:")) return { class: "builtin", pkg: spec };
     if (SCHEME_RE.test(spec)) return { class: "virtual", pkg: spec };
@@ -512,7 +513,7 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
     const viaAlias = aliasesOf(fromWs).aliases.some((a) => keyMatches(a.find, spec));
     for (const aliasOnly of viaAlias ? [true, false] : [false]) {
       try {
-        result = resolverFor(fromWs, aliasOnly).resolveFileSync(fromAbs, spec);
+        result = resolverFor(fromWs, aliasOnly, require).resolveFileSync(fromAbs, spec);
       } catch (e) {
         result = { error: e instanceof Error ? e.message : String(e) };
       }
@@ -553,11 +554,11 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
     return unreadableAlias(fromWs, spec);
   }
 
-  function classified(fromFileId: string, spec: string): Classified {
-    const key = `${fromFileId}\0${spec}`;
+  function classified(fromFileId: string, spec: string, require = false): Classified {
+    const key = `${fromFileId}\0${spec}${require ? "\0require" : ""}`;
     let c = classCache.get(key);
     if (!c) {
-      c = classify(fromFileId, spec);
+      c = classify(fromFileId, spec, require);
       classCache.set(key, c);
       counts[c.class]++;
       counted.set(
@@ -579,8 +580,8 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
     return c;
   }
 
-  function resolveSpecifier(fromFileId: string, specifier: string): SpecifierResolution {
-    const c = classified(fromFileId, specifier);
+  function resolveSpecifier(fromFileId: string, specifier: string, require = false): SpecifierResolution {
+    const c = classified(fromFileId, specifier, require);
     if (c.class === "file" && c.fileId) return { kind: "file", fileId: c.fileId };
     if ((c.class === "external" || c.class === "builtin" || c.class === "virtual") && c.pkg) {
       return { kind: "external", pkg: c.pkg };
@@ -588,13 +589,15 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
     return { kind: "unresolved" };
   }
 
-  function targetFile(fromFileId: string, spec: string): string | null {
+  function targetFile(fromFileId: string, spec: string, require = false): string | null {
     // A file of a sibling repo resolves its own specifiers by that repo's rules.
     const repo = repoOfId(fromFileId);
     const r =
       repo !== undefined && repo !== ctx.repo
-        ? (siblingResolver(repo)?.resolveSpecifier(fromFileId, spec) ?? { kind: "unresolved" as const })
-        : resolveSpecifier(fromFileId, spec);
+        ? (siblingResolver(repo)?.resolveSpecifier(fromFileId, spec, require) ?? {
+            kind: "unresolved" as const,
+          })
+        : resolveSpecifier(fromFileId, spec, require);
     return r.kind === "file" ? r.fileId : null;
   }
 
@@ -607,7 +610,7 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
   function viaImport(pf: ParsedFile, local: string, depth: number, visited: Set<string>): string | null {
     const imp = pf.imports.find((i) => i.local === local && i.local !== "");
     if (!imp || imp.imported === "*") return null;
-    const target = targetFile(pf.fileId, imp.specifier);
+    const target = targetFile(pf.fileId, imp.specifier, imp.require === true);
     return target ? follow(target, imp.imported, depth + 1, visited) : null;
   }
 
@@ -623,7 +626,7 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
       if (e.star || e.exported !== name) continue;
       if (e.fromSpecifier !== undefined) {
         if (e.local === "*") return null; // `export * as ns`: a namespace, not a symbol
-        const target = targetFile(fileId, e.fromSpecifier);
+        const target = targetFile(fileId, e.fromSpecifier, e.require === true);
         if (!target) continue;
         const r = follow(target, e.local ?? name, depth + 1, visited);
         if (r) return r;
@@ -636,7 +639,7 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
     if (name !== "default") {
       for (const e of pf.exports) {
         if (!e.star || e.fromSpecifier === undefined) continue;
-        const target = targetFile(fileId, e.fromSpecifier);
+        const target = targetFile(fileId, e.fromSpecifier, e.require === true);
         if (!target) continue;
         const r = follow(target, name, depth + 1, visited);
         if (r) return r;
@@ -658,7 +661,7 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
     const names = new Set<string>();
     for (const e of pf.exports) {
       if (e.star && e.fromSpecifier !== undefined) {
-        const target = targetFile(fileId, e.fromSpecifier);
+        const target = targetFile(fileId, e.fromSpecifier, e.require === true);
         if (target) for (const n of exportedNames(target, depth + 1, visited)) names.add(n);
       } else if (e.exported !== "default") {
         names.add(e.exported);
@@ -685,7 +688,7 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
 
     const imp: ParsedImport | undefined = pf.imports.find((i) => i.local === root);
     if (imp) {
-      const target = targetFile(pf.fileId, imp.specifier);
+      const target = targetFile(pf.fileId, imp.specifier, imp.require === true);
       if (!target) return null;
       let dst: string | null;
       if (imp.imported === "*") {
@@ -721,22 +724,23 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
     for (const s of pf.symbols) b.add(fileId, s.id, "contains", "high");
 
     // imports: one edge per target; count = bindings. Re-export sources count as dependencies too.
-    const addImport = (spec: string, line?: number): void => {
-      const c = classified(fileId, spec);
+    const addImport = (spec: string, line?: number, require = false): void => {
+      const c = classified(fileId, spec, require);
       let dst: string | null = null;
       if (c.class === "file" && c.fileId) dst = c.fileId;
       else if (c.class === "external" && c.pkg) dst = `ext:${c.pkg}`;
       if (!dst || dst === fileId) return;
       b.add(fileId, dst, "imports", "high", line === undefined ? undefined : `${rel}:${line}`);
     };
-    for (const i of pf.imports) addImport(i.specifier, i.line);
-    for (const e of pf.exports) if (e.fromSpecifier !== undefined) addImport(e.fromSpecifier);
+    for (const i of pf.imports) addImport(i.specifier, i.line, i.require === true);
+    for (const e of pf.exports)
+      if (e.fromSpecifier !== undefined) addImport(e.fromSpecifier, undefined, e.require === true);
 
     // exports: file -> original symbol
     const exportNames = new Set<string>();
     for (const e of pf.exports) {
       if (e.star && e.fromSpecifier !== undefined) {
-        const target = targetFile(fileId, e.fromSpecifier);
+        const target = targetFile(fileId, e.fromSpecifier, e.require === true);
         if (target) for (const n of exportedNames(target, 1, new Set([fileId]))) exportNames.add(n);
       } else {
         exportNames.add(e.exported);

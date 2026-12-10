@@ -626,3 +626,72 @@ describe("performance", () => {
     expect(elapsed).toBeLessThan(200);
   });
 });
+
+describe("CommonJS", () => {
+  const cjs = (src: string) => parseSource("repo", "a.cjs", src);
+  const req = (p: ParsedFile) => p.imports.map((i) => [i.local, i.imported, i.specifier, i.require]);
+
+  test("plain, destructured, member and bare require are imports", () => {
+    const p = cjs(
+      [
+        'const a = require("./a");',
+        'const { b, c: d = 1 } = require("./b");',
+        'const e = require("./e").x;',
+        'require("./side");',
+        'function f() { return require("./lazy"); }',
+      ].join("\n"),
+    );
+    expect(req(p)).toEqual([
+      ["a", "*", "./a", true],
+      ["b", "b", "./b", true],
+      ["d", "c", "./b", true],
+      ["e", "x", "./e", true],
+      ["", "*", "./side", true],
+      ["", "*", "./lazy", true],
+    ]);
+  });
+
+  test("require(expr) and require with several arguments are skipped", () => {
+    const p = cjs(
+      'const n = "x";\nrequire(n);\nrequire(`./${n}`);\nrequire("a", "b");\nconst r = require;\n',
+    );
+    expect(p.imports).toEqual([]);
+  });
+
+  test("module.exports and exports forms", () => {
+    const p = cjs(
+      [
+        "function a() {}",
+        "function z() {}",
+        "module.exports = { a, b: z, c() {}, d: 1 };",
+        "module.exports.e = a;",
+        "exports.f = function () {};",
+        "exports.g = require('./g');",
+      ].join("\n"),
+    );
+    expect(p.exports).toEqual([
+      { exported: "a", local: "a" },
+      { exported: "b", local: "z" },
+      { exported: "c" },
+      { exported: "d" },
+      { exported: "e", local: "a" },
+      { exported: "f" },
+      { exported: "g", local: "*", fromSpecifier: "./g", require: true },
+    ]);
+    expect(p.symbols.find((s) => s.name === "a")?.exported).toBe(true);
+    expect(p.imports).toEqual([]);
+  });
+
+  test("module.exports = name and a re-export", () => {
+    expect(cjs("function a() {}\nmodule.exports = a;").exports).toEqual([
+      { exported: "default", local: "a" },
+    ]);
+    const p = cjs('module.exports = require("./y");');
+    expect(p.exports).toEqual([{ exported: "*", fromSpecifier: "./y", star: true, require: true }]);
+    expect(p.imports).toEqual([]);
+    expect(cjs('module.exports = { ...require("./y"), q };').exports).toEqual([
+      { exported: "*", fromSpecifier: "./y", star: true, require: true },
+      { exported: "q", local: "q" },
+    ]);
+  });
+});
