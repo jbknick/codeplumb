@@ -4,8 +4,9 @@
 // The gate step's script (plugin/dist/check.js) runs first, as the composite runs it, and its result is the first line.
 // Expected output: `gate: success`, `created`, `updated`, `comments: 1`, `check-runs: 0`. Run `pnpm build` first;
 // `pnpm action:e2e [--mode comment|check|both] [--body]` runs this (`comment` is the default). In `check` mode only the
-// gate step runs: it creates the CodePlumb check run (`check-run: success`, `annotations: 3`, all warnings: the two
-// matches of the copied slugify and the rules.json that `codeplumb init` wrote into the working tree) and no comment (`comments: 0`, `check-runs: 1`); `both` runs the comment step as well.
+// gate step runs: it creates the CodePlumb check run (`check-run: success`, `annotations: 2`, the two
+// duplicate matches of the copied slugify, both warnings) and no comment (`comments: 0`, `check-runs: 1`); `both` runs the
+// comment step as well.
 // `pnpm action:e2e --write-pair <dir>` also writes the review and duplicates JSON of that branch (review.json,
 // duplicates.json) into <dir>; the commits have fixed dates, so the two files are the same bytes on every run. The
 // pair committed under action/testdata/ is made this way and is what the snapshot test renders.

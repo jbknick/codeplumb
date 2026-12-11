@@ -150,10 +150,8 @@ describe("the check run, end to end", () => {
       conclusion: "failure",
     });
     expect(run?.output.title).toBe("1 blocking finding(s)");
-    // the failure on the crossing, then the warning that `codeplumb init` rewrote the working tree's rules.json
     expect(run?.annotations.map((a) => `${a.annotation_level}:${a.path}`)).toEqual([
       "failure:src/orders/invoice.ts",
-      "warning:.codeplumb/rules.json",
     ]);
     expect(run?.annotations[0]).toMatchObject({ title: "codeplumb/boundary", start_line: 3, end_line: 3 });
     // no ::error line: the check run carries the finding
@@ -192,7 +190,6 @@ describe("the check run, end to end", () => {
     const run = github?.checkRuns[0];
     expect(run?.conclusion).toBe("success");
     expect(run?.annotations.map((a) => `${a.annotation_level}:${a.path}`)).toEqual([
-      "warning:.codeplumb/rules.json",
       "warning:src/orders/invoice.ts",
     ]);
     expect(github?.comments).toHaveLength(0);
