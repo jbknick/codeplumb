@@ -47,6 +47,8 @@ import { loadPolicy, type Policy } from "./policy.js";
 import { type CheckItem, failedSarif, levelOf, toSarif } from "./sarif.js";
 
 export interface CheckOptions {
+  /** Print none of the `check:` stderr lines (ignored waivers, bad baseline or waivers file). For callers that only read the report. */
+  quiet?: boolean;
   /** Test seam: the clock, for waiver expiry. Default: now. */
   now?: Date;
   /** Branch, tag or commit to compare with. Default: the turn-end check's base (`check.base`, else main/master). */
@@ -273,7 +275,7 @@ async function runChecks(
     // The baseline of the policy commit, and whether it makes cycles a component check (below).
     const baselineText = policy.read(BASELINE_FILE);
     const baselineRead = parseBaseline(baselineText);
-    if (baselineRead.error !== undefined)
+    if (baselineRead.error !== undefined && opts.quiet !== true)
       process.stderr.write(`check: ${baselineRead.error}; no finding counts as existing\n`);
     const baseline: Baseline = baselineRead.baseline;
     if (checks.cycles !== "off" && sources.length > 0) {
@@ -303,7 +305,7 @@ async function runChecks(
       else existingBy.duplicates++;
       return false;
     });
-    const waivers = waiversOf(policy, root);
+    const waivers = waiversOf(policy, root, opts.quiet === true);
     const counting = countingWaivers(waivers.base, opts);
     let waived = 0;
     const findings = fresh.map((i): CheckItem => {
@@ -328,11 +330,12 @@ const readHead = (root: string, rel: string): string | undefined => {
 };
 
 /** The waivers added in the working tree (`head`) over the policy commit's file (`base`); the line for a bad head is written here. */
-function waiversOf(policy: Policy, root: string): { base: Waiver[]; added: Waiver[] } {
+function waiversOf(policy: Policy, root: string, quiet: boolean): { base: Waiver[]; added: Waiver[] } {
   const base = parseWaivers(policy.read(WAIVERS_FILE));
-  if (base.error !== undefined) process.stderr.write(`check: ${base.error}; no waiver counts\n`);
+  if (base.error !== undefined && !quiet) process.stderr.write(`check: ${base.error}; no waiver counts\n`);
   const head = parseWaivers(readHead(root, WAIVERS_FILE));
-  if (head.error !== undefined) process.stderr.write(`check: ${head.error}; added waivers ignored\n`);
+  if (head.error !== undefined && !quiet)
+    process.stderr.write(`check: ${head.error}; added waivers ignored\n`);
   return {
     base: base.waivers,
     added: head.error === undefined ? addedWaivers(base.waivers, head.waivers) : [],
@@ -346,7 +349,8 @@ function waiversOf(policy: Policy, root: string): { base: Waiver[]; added: Waive
  */
 function countingWaivers(base: Waiver[], opts: CheckOptions): Waiver[] {
   const active = activeWaivers(base, opts.now ?? new Date());
-  for (const i of active.ignored) process.stderr.write(`check: waiver ${i.key} ignored: ${i.why}\n`);
+  if (opts.quiet !== true)
+    for (const i of active.ignored) process.stderr.write(`check: waiver ${i.key} ignored: ${i.why}\n`);
   return active.active;
 }
 

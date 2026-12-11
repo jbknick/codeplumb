@@ -65,7 +65,7 @@ function validate(key: string, opts: WaiveOptions): { reason: string; days: numb
 async function lookupCheck(cwd: string, key: string, given: string | undefined): Promise<string> {
   if (given !== undefined) return given;
   try {
-    const hit = (await runCheck(cwd)).findings.find((f) => f.key === key);
+    const hit = (await runCheck(cwd, { quiet: true })).findings.find((f) => f.key === key);
     if (hit !== undefined) return hit.check;
   } catch (e) {
     // No base to compare with: fall back to the catch log. Anything else is a real error.

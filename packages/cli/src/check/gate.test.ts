@@ -196,6 +196,22 @@ describe("the gate and suppressions", () => {
   });
 });
 
+describe("quiet", () => {
+  it("prints the stderr line for a bad waivers file, and none with quiet", async () => {
+    makeRepo(SUPP_BASE);
+    put(".codeplumb/waivers.json", "{broken");
+    await check();
+    expect(stderr.join("")).toMatch(/^check: waivers\.json is invalid: .*; added waivers ignored\n$/);
+    vi.spyOn(process.stderr, "write").mockImplementation((s) => {
+      stderr.push(String(s));
+      return true;
+    });
+    stderr = [];
+    await runCheck(repo, { base: "main", now: NOW, quiet: true });
+    expect(stderr.join("")).toBe("");
+  });
+});
+
 describe("the gate and the ratchet baseline", () => {
   const CYCLE_RULES = { ".codeplumb/rules.json": rulesOf({ cycles: "block" }) };
 
