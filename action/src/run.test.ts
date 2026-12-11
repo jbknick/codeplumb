@@ -897,3 +897,81 @@ describe("collision count line in the pull request comment run", () => {
     });
   });
 });
+
+describe("gate result in the comment run", () => {
+  const GATE = {
+    conclusion: "failure",
+    title: "1 blocking finding(s)",
+    blocking: 1,
+    warnings: 0,
+    existing: 0,
+    waived: 0,
+    policy: "a".repeat(40),
+    blockingFindings: [
+      { path: "src/orders/invoice.ts", line: 3, check: "boundary", message: "Orders must not use Catalog" },
+    ],
+    blockingMore: 0,
+    notes: [],
+  };
+  const writeGate = (text: string): string => {
+    const temp = join(dir, "temp");
+    mkdirSync(join(temp, "codeplumb"), { recursive: true });
+    writeFileSync(join(temp, "codeplumb/gate.json"), text);
+    return temp;
+  };
+
+  it("adds the gate section after the header when gate.json exists", async () => {
+    fake = await startFakeGithub();
+    const temp = writeGate(JSON.stringify(GATE));
+    await run(env(fake, pr(), { RUNNER_TEMP: temp }), deps(stubExec()));
+    const body = fake.comments[0]?.body ?? "";
+    expect(body).toContain("### Gate\n\n**Failed:** 1 blocking finding(s).");
+    expect(body.indexOf("### Gate")).toBeGreaterThan(
+      body.indexOf("## CodePlumb: what this pull request changes"),
+    );
+    expect(body.indexOf("### Gate")).toBeLessThan(body.indexOf("### Duplicates"));
+  });
+
+  it("adds no section and logs one line when gate.json is bad, or absent", async () => {
+    fake = await startFakeGithub();
+    const logs: string[] = [];
+    const temp = writeGate("{ not json");
+    await run(env(fake, pr(), { RUNNER_TEMP: temp }), { ...deps(stubExec()), log: (l) => logs.push(l) });
+    expect(fake.comments[0]?.body).not.toContain("### Gate");
+    expect(logs.filter((l) => l === "codeplumb-action: gate.json unreadable, no gate section")).toHaveLength(
+      1,
+    );
+    // no file: the comment is today's, with no log line about it
+    const logs2: string[] = [];
+    await run(env(fake, pr(), { RUNNER_TEMP: join(dir, "elsewhere") }), {
+      ...deps(stubExec()),
+      log: (l) => logs2.push(l),
+    });
+    expect(logs2.some((l) => l.includes("gate.json"))).toBe(false);
+  });
+
+  it("with gate.json and a failed boundary check, finishRun returns 0 and still writes boundary-check=failed", () => {
+    const temp = writeGate(JSON.stringify(GATE));
+    const result = {
+      comment: "created" as const,
+      url: "",
+      body: "",
+      boundaryCheck: "failed" as const,
+      boundaryCrossings: [],
+      collisions: [],
+    };
+    const e = {
+      RUNNER_TEMP: temp,
+      GITHUB_OUTPUT: join(dir, "output.txt"),
+      GITHUB_STEP_SUMMARY: join(dir, "summary.md"),
+    };
+    expect(finishRun(result, e, () => undefined)).toBe(0);
+    expect(readFileSync(join(dir, "output.txt"), "utf8")).toContain("boundary-check=failed\n");
+    expect(readFileSync(join(dir, "summary.md"), "utf8")).toContain("## Boundary check failed");
+    // a gate that failed open did not look at the crossing: the boundary check still decides
+    writeGate(JSON.stringify({ ...GATE, conclusion: "neutral", reason: "x" }));
+    expect(finishRun(result, e, () => undefined)).toBe(1);
+    // without the file it is today's behavior
+    expect(finishRun(result, { ...e, RUNNER_TEMP: join(dir, "none") }, () => undefined)).toBe(1);
+  });
+});

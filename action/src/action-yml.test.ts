@@ -42,16 +42,18 @@ function steps(): Step[] {
   return out;
 }
 
-/** The `run: |` script of the upload step, without its indentation. */
-function uploadScript(): string {
-  const start = yml.indexOf("id: upload");
+/** The `run: |` script of a step (by id), without its indentation, up to the next step. */
+function scriptOf(id: string): string {
+  const start = yml.indexOf(`id: ${id}\n`);
   const run = yml.indexOf("run: |\n", start);
-  return yml
-    .slice(run + "run: |\n".length)
+  const rest = yml.slice(run + "run: |\n".length);
+  const next = rest.search(/\n {4}(- name:|# )/);
+  return (next === -1 ? rest : rest.slice(0, next))
     .split("\n")
     .map((l) => l.replace(/^ {8}/, ""))
     .join("\n");
 }
+const uploadScript = (): string => scriptOf("upload");
 
 const step = (id: string): Step => {
   const s = steps().find((x) => x.id === id);
@@ -134,10 +136,10 @@ describe("action.yml", () => {
   });
 
   it("skips the index, embed and comment steps on a delete event, and the install and upload steps stay", () => {
-    for (const id of ["index", "embed", "comment"]) {
+    for (const id of ["index", "embed", "check", "comment"]) {
       expect(step(id).if, id).toContain("github.event_name != 'delete'");
     }
-    expect(yml.match(/github\.event_name != 'delete'/g)).toHaveLength(3);
+    expect(yml.match(/github\.event_name != 'delete'/g)).toHaveLength(4);
     expect(step("install").if).toBe("");
     expect(step("upload").if).not.toContain("delete");
   });
@@ -148,7 +150,7 @@ describe("action.yml", () => {
   });
 
   it("skips the index, embed and comment steps on a closed pull request, and the install step stays", () => {
-    for (const id of ["index", "embed", "comment"]) {
+    for (const id of ["index", "embed", "check", "comment"]) {
       expect(step(id).if, id).toContain("github.event.action != 'closed'");
     }
     expect(step("install").if).toBe("");
@@ -188,12 +190,15 @@ describe("action.yml", () => {
       expect(got).not.toContain("embed");
       // every step that runs on a push is one that cannot fail the job: the comment script, which throws without a
       // pull request to review, is not among them
-      expect(got.filter((id) => !["install", "index", "upload"].includes(id))).toEqual(["Set up Node 26"]);
+      expect(got.filter((id) => !["install", "index", "upload"].includes(id))).toEqual([
+        "inputs",
+        "Set up Node 26",
+      ]);
     });
 
     it("a delete event runs install and upload only: there is nothing to index or comment on", () => {
       const got = ran({ "github.event_name": "delete", "inputs.embed": "true" });
-      expect(got).toEqual(["Set up Node 26", "install", "upload"]);
+      expect(got).toEqual(["inputs", "Set up Node 26", "install", "upload"]);
     });
 
     it("a push with embed set still skips the embed step, which only serves the comment", () => {
@@ -207,7 +212,16 @@ describe("action.yml", () => {
         "github.event.action": "opened",
         "inputs.embed": "true",
       });
-      expect(got).toEqual(["Set up Node 26", "install", "index", "embed", "comment", "upload"]);
+      expect(got).toEqual([
+        "inputs",
+        "Set up Node 26",
+        "install",
+        "index",
+        "embed",
+        "check",
+        "comment",
+        "upload",
+      ]);
     });
 
     it("a closed pull request runs install and upload only", () => {
@@ -217,7 +231,7 @@ describe("action.yml", () => {
         "github.event.action": "closed",
         "inputs.embed": "true",
       });
-      expect(got).toEqual(["Set up Node 26", "install", "upload"]);
+      expect(got).toEqual(["inputs", "Set up Node 26", "install", "upload"]);
     });
 
     it("a push to a non-default branch behaves like any push: no comment", () => {
@@ -233,7 +247,16 @@ describe("action.yml", () => {
         "github.event.action": action,
         "inputs.embed": "true",
       });
-      expect(got).toEqual(["Set up Node 26", "install", "index", "embed", "comment", "upload"]);
+      expect(got).toEqual([
+        "inputs",
+        "Set up Node 26",
+        "install",
+        "index",
+        "embed",
+        "check",
+        "comment",
+        "upload",
+      ]);
     });
 
     it("a pull_request_review event carries a pull request, so the comment runs", () => {
@@ -264,6 +287,103 @@ describe("action.yml", () => {
     it("a run with base and head inputs set still comments (the summary path)", () => {
       const got = ran({ "github.event_name": "workflow_dispatch", "inputs.base": "a", "inputs.head": "b" });
       expect(got).toContain("comment");
+    });
+  });
+
+  describe("mode", () => {
+    const pull = {
+      "github.event_name": "pull_request",
+      "github.event.pull_request": "{}",
+      "github.event.action": "opened",
+    };
+    const evalIf = (st: Step, ctx: Record<string, string>): boolean => {
+      const code = st.if
+        .replace(/^\$\{\{\s*|\s*\}\}$/g, "")
+        .replace(/cancelled\(\)/g, "false")
+        .replace(/\b(?:inputs|steps|github)\.[A-Za-z0-9_.-]+/g, (path) => JSON.stringify(ctx[path] ?? ""));
+      return new Function(`return (${code});`)() as boolean;
+    };
+    const order = (ctx: Record<string, string>): string[] =>
+      steps()
+        .filter((s) => s.if === "" || evalIf(s, ctx))
+        .map((s) => s.id || s.name)
+        .filter((id) => id === "check" || id === "comment");
+
+    it("defaults to comment, and the default runs the gate step and then the comment step", () => {
+      const at = yml.indexOf("\n  mode:\n");
+      expect(at).toBeGreaterThan(-1);
+      const block = yml.slice(at, yml.indexOf("\n\n", at));
+      expect(block).toContain("required: false");
+      expect(block).toContain('default: "comment"');
+      expect(step("inputs").env.get("CODEPLUMB_MODE")).toBe(expr("inputs.mode"));
+      expect(order({ ...pull, "inputs.mode": "comment" })).toEqual(["check", "comment"]);
+    });
+
+    it("in check and both mode runs the gate step and the comment step too", () => {
+      for (const mode of ["check", "both"]) {
+        expect(order({ ...pull, "inputs.mode": mode }), mode).toEqual(["check", "comment"]);
+      }
+      expect(step("check").env.get("CODEPLUMB_MODE")).toBe(expr("inputs.mode"));
+    });
+
+    it("fails the first step with the exact message for an unknown mode, and passes the three modes", () => {
+      expect(steps()[0]?.id).toBe("inputs");
+      expect(steps()[0]?.name).toBe("Check the inputs");
+      const run = (mode: string) =>
+        spawnSync("bash", ["-c", scriptOf("inputs")], {
+          env: { PATH: process.env.PATH ?? "", CODEPLUMB_MODE: mode },
+          encoding: "utf8",
+        });
+      const bad = run("strict");
+      expect(bad.status).toBe(1);
+      expect(bad.stdout.trim()).toBe(
+        "::error title=CodePlumb::mode must be comment, check or both (got strict)",
+      );
+      for (const ok of ["comment", "check", "both"]) expect(run(ok).status, ok).toBe(0);
+      expect(run("").status).toBe(1);
+      // a value that tries to start a second workflow command stays on one line
+      expect(run("x\n::warning::y").stdout.trim().split("\n")).toHaveLength(1);
+    });
+
+    it("has a gate step whose if has no mode test, and no workflow expression in its script", () => {
+      const s = step("check");
+      expect(s.name).toBe("Check the pull request");
+      expect(s.if).toBe(
+        expr(
+          "!cancelled() && github.event.action != 'closed' && github.event_name != 'delete' && (github.event.pull_request || (inputs.base != '' && inputs.head != ''))",
+        ),
+      );
+      expect(s.if).not.toContain("mode");
+      expect(scriptOf("check")).not.toContain(expr("").slice(0, 3));
+      expect(scriptOf("check")).toContain('node "$CODEPLUMB_HOME/dist/check.js"');
+    });
+
+    it("gives the gate step exactly the settled environment", () => {
+      expect([...step("check").env.keys()].sort()).toEqual(
+        [
+          "CLAUDE_PLUGIN_DATA",
+          "CODEPLUMB_BASE",
+          "CODEPLUMB_FAILURE",
+          "CODEPLUMB_HEAD",
+          "CODEPLUMB_HEAD_REPO",
+          "CODEPLUMB_HEAD_SHA",
+          "CODEPLUMB_HOME",
+          "CODEPLUMB_INSTALL_FAILED",
+          "CODEPLUMB_MODE",
+          "CODEPLUMB_PR",
+          "CODEPLUMB_PR_AUTHOR",
+          "CODEPLUMB_TEAM_BOUNDARY_CHECK",
+          "CODEPLUMB_TEAM_ORG",
+          "CODEPLUMB_TEAM_SERVER",
+          "CODEPLUMB_TEAM_TOKEN",
+          "CODEPLUMB_TOKEN",
+        ].sort(),
+      );
+      expect(step("check").env.get("CODEPLUMB_TOKEN")).toBe(expr("inputs.github-token"));
+      expect(step("check").env.get("CODEPLUMB_HEAD_SHA")).toBe(expr("github.event.pull_request.head.sha"));
+      expect(step("check").env.get("CODEPLUMB_PR_AUTHOR")).toBe(expr("github.event.pull_request.user.login"));
+      expect(yml).toContain("gate-conclusion:");
+      expect(yml).toContain(expr("steps.check.outputs.gate-conclusion"));
     });
   });
 

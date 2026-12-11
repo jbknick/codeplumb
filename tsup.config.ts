@@ -13,6 +13,8 @@ export const entry = {
   action: "action/src/main.ts",
   // The upload step of the Action: sends the main graph or a pull request's change set to a team server.
   upload: "action/src/upload-main.ts",
+  // The gate step of the Action: `codeplumb check` against the base commit's policy; its exit code is the job's result.
+  check: "action/src/check-main.ts",
 };
 
 /** The headless worker reads its system prompt from <bundle dir>/prompts/ (same relative path as in the source tree). */

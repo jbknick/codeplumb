@@ -25,10 +25,14 @@ import {
   type CommentInput,
   type CrossingFinding,
   type DuplicatesJson,
+  type GateResult,
+  parseGateResult,
   type ReviewJson,
 } from "./comment.js";
 import { type CommentResult, GithubComments } from "./github.js";
+import { handOffPath } from "./handoff.js";
 import { buildRecipeState, NO_RECIPE, parseDrift } from "./recipe.js";
+import { failure, teamBoundaries } from "./team.js";
 
 export interface ExecResult {
   code: number;
@@ -97,20 +101,20 @@ export interface RunResult {
 
 export type BoundaryCheck = "passed" | "failed" | "off";
 
-interface PullRequestPayload {
+export interface PullRequestPayload {
   number?: number;
   base?: { sha?: string; ref?: string; repo?: { full_name?: string } | null };
   head?: { sha?: string; ref?: string; repo?: { full_name?: string } | null };
   user?: { login?: string } | null;
 }
-interface EventPayload {
+export interface EventPayload {
   pull_request?: PullRequestPayload;
   number?: number;
 }
 
 const PR_RE = /^[1-9]\d{0,8}$/;
 
-function readEvent(path: string | undefined): EventPayload {
+export function readEvent(path: string | undefined): EventPayload {
   if (!path) return {};
   try {
     return JSON.parse(readFileSync(path, "utf8")) as EventPayload;
@@ -125,40 +129,6 @@ export function isForkPullRequest(pr: PullRequestPayload | undefined): boolean {
   const head = pr.head?.repo?.full_name;
   const base = pr.base?.repo?.full_name;
   return head === undefined || base === undefined || head.toLowerCase() !== base.toLowerCase();
-}
-
-/** What `codeplumb team boundaries --json` printed, as far as the Action uses it. */
-interface TeamBoundariesAnswer {
-  crossings: CrossingFinding[];
-  total: number;
-  /** `check` only when the repo's mode says so; a missing or unknown value is `warn`. */
-  mode: "warn" | "check";
-}
-
-/**
- * The crossings that `codeplumb team boundaries --json` printed, or why they cannot be used. The text comes from the
- * team's groups and the repository, so each field is checked to be a string or a number before the comment sees it.
- */
-function parseTeamBoundaries(text: string): TeamBoundariesAnswer {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    throw new Error("the answer was not JSON");
-  }
-  const list = (raw as { crossings?: unknown } | null)?.crossings;
-  if (!Array.isArray(list)) throw new Error("the answer has no crossings");
-  const strings = ["srcName", "srcPath", "srcGroup", "dstName", "dstPath", "dstGroup"] as const;
-  const crossings = list.filter(
-    (f): f is CrossingFinding =>
-      typeof f === "object" &&
-      f !== null &&
-      strings.every((k) => typeof (f as Record<string, unknown>)[k] === "string") &&
-      typeof (f as Record<string, unknown>).srcLine === "number" &&
-      typeof (f as Record<string, unknown>).dstLine === "number",
-  );
-  const mode = (raw as { boundary_mode?: unknown }).boundary_mode === "check" ? "check" : "warn";
-  return { crossings, total: crossings.length, mode };
 }
 
 const TIERS = new Set(["direct", "potential", "reachable"]);
@@ -202,14 +172,26 @@ function collisionsFilePath(env: NodeJS.ProcessEnv): string | undefined {
   return dir === "" ? undefined : join(dir, "codeplumb", "collisions.json");
 }
 
-function failure(what: string, r: ExecResult): Error {
-  const detail = r.stderr.trim().split("\n").slice(-3).join(" ").slice(0, 400);
-  return new Error(`${what} failed (exit ${r.code})${detail ? `: ${detail}` : ""}`);
-}
-
 /** Writes `text` to a file named by an environment variable of the Actions runtime (summary, outputs). */
 function append(path: string | undefined, text: string): void {
   if (path) appendFileSync(path, text);
+}
+
+/**
+ * The gate step's result (`gate.json`), or null when there is none (an older tarball, or the step did not run) or the
+ * file cannot be read: that logs one line and leaves the comment without a gate section.
+ */
+function readGate(env: NodeJS.ProcessEnv, log: (line: string) => void): GateResult | null {
+  const path = handOffPath(env, "gate.json");
+  if (path === undefined || !existsSync(path)) return null;
+  let gate: GateResult | null = null;
+  try {
+    gate = parseGateResult(readFileSync(path, "utf8"));
+  } catch {
+    gate = null;
+  }
+  if (gate === null) log("codeplumb-action: gate.json unreadable, no gate section");
+  return gate;
 }
 
 export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<RunResult> {
@@ -320,38 +302,30 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       log(`::warning title=CodePlumb::${duplicatesError.replace(/[\r\n]+/g, " ")}`);
     }
 
-    // Team boundaries: only with the three team values and never for a fork (it has no secrets, and its code is not
-    // the team's). The team token goes to the child as CODEPLUMB_TOKEN, the name `codeplumb` reads; the GitHub token is
-    // never in that environment and the team token is never given to the comment client below.
-    let teamBoundaries: CommentInput["teamBoundaries"];
+    // Team boundaries (action/src/team.ts): only with the three team values and never for a fork; a failure is one
+    // warning line and leaves the section out.
+    let teamBoundariesInput: CommentInput["teamBoundaries"];
     let statusLine: CommentInput["boundaryCheck"];
     const teamServer = env.CODEPLUMB_TEAM_SERVER ?? "";
     const teamOrg = env.CODEPLUMB_TEAM_ORG ?? "";
     const teamToken = env.CODEPLUMB_TEAM_TOKEN ?? "";
-    if (teamServer !== "" && teamOrg !== "" && teamToken !== "" && !isForkPullRequest(pr)) {
-      const childEnv: NodeJS.ProcessEnv = { ...plainEnv };
-      childEnv.CODEPLUMB_SERVER = teamServer;
-      childEnv.CODEPLUMB_ORG = teamOrg;
-      childEnv.CODEPLUMB_TOKEN = teamToken;
-      try {
-        const teamRun = await timed("team boundaries", () =>
-          exec(codeplumb, ["team", "boundaries", "--base", base, "--head", head, "--json"], cwd, childEnv),
-        );
-        if (teamRun.code !== 0) throw failure("codeplumb team boundaries", teamRun);
-        const answer = parseTeamBoundaries(teamRun.stdout);
-        teamBoundaries = { crossings: answer.crossings, total: answer.total };
-        if (checkAllowed && answer.mode === "check") {
-          statusLine = answer.total > 0 ? "failed" : "passed";
-          boundaryCheck = statusLine;
-          boundaryCrossings = statusLine === "failed" ? answer.crossings : [];
-        }
-      } catch (err) {
-        const reason = (err instanceof Error ? err.message : String(err))
-          .split(teamToken)
-          .join("***")
-          .replace(/[\r\n]+/g, " ")
-          .slice(0, 300);
-        log(`::warning title=CodePlumb::team boundaries unavailable: ${reason}`);
+    const answer = await teamBoundaries(env, {
+      exec,
+      codeplumb,
+      cwd,
+      base,
+      head,
+      plainEnv,
+      fork: isForkPullRequest(pr),
+      log,
+      timed,
+    });
+    if (answer !== null) {
+      teamBoundariesInput = { crossings: answer.crossings, total: answer.total };
+      if (checkAllowed && answer.mode === "check") {
+        statusLine = answer.total > 0 ? "failed" : "passed";
+        boundaryCheck = statusLine;
+        boundaryCrossings = statusLine === "failed" ? answer.crossings : [];
       }
     }
 
@@ -440,6 +414,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
         drift,
       );
     }
+    const gate = readGate(env, log);
     return buildComment({
       review,
       duplicates,
@@ -447,9 +422,10 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       recipe,
       embed: /^(1|true|yes)$/i.test(env.CODEPLUMB_EMBED ?? ""),
       version: env.CODEPLUMB_VERSION,
-      teamBoundaries,
+      teamBoundaries: teamBoundariesInput,
       ...(statusLine === undefined ? {} : { boundaryCheck: statusLine }),
       ...(collisionInput === undefined ? {} : { collisions: collisionInput }),
+      ...(gate === null ? {} : { gate }),
     });
   }
 
@@ -515,7 +491,8 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
 /**
  * What the job does after the comment is posted: for a repo on boundary mode `check` it sets the output
  * `boundary-check` (`passed` or `failed`; unset when the check does not apply), and for a failed check writes the
- * `## Boundary check failed` section to the job summary and returns the exit code 1. Every other run returns 0. It is
+ * `## Boundary check failed` section to the job summary and returns the exit code 1. Every other run returns 0, and so does a failed check when the gate step already failed the job for it (a readable
+ * `gate.json` that is not `neutral`). It is
  * a returned result and not a thrown error, so the entry point prints no `::error` line for it and no failure comment
  * is posted: the comment is already up when this runs.
  */
@@ -523,6 +500,12 @@ export function finishRun(result: RunResult, env: NodeJS.ProcessEnv, log: (line:
   if (result.boundaryCheck === "off") return 0;
   append(env.GITHUB_OUTPUT, `boundary-check=${result.boundaryCheck}\n`);
   if (result.boundaryCheck === "passed") return 0;
+  // The gate step (check.ts) already failed the job for the same crossing when it ran and checked; the output and the
+  // summary below are still written. A gate that failed open (`neutral`) did not look at the crossing, so this check
+  // still decides.
+  const gatePath = handOffPath(env, "gate.json");
+  const gateChecked =
+    gatePath !== undefined && existsSync(gatePath) && gateConclusion(gatePath) !== "neutral";
   const summary = env.GITHUB_STEP_SUMMARY;
   const started =
     summary !== undefined && summary !== "" && existsSync(summary) && statSync(summary).size > 0;
@@ -531,5 +514,14 @@ export function finishRun(result: RunResult, env: NodeJS.ProcessEnv, log: (line:
   log(
     `codeplumb-action: boundary check failed: ${n} ${n === 1 ? "crossing" : "crossings"} of a team boundary (listed in the job summary)`,
   );
-  return 1;
+  return gateChecked ? 0 : 1;
+}
+
+/** The conclusion in a `gate.json`; a file that cannot be read counts as `neutral` (the gate did not check). */
+function gateConclusion(path: string): GateResult["conclusion"] {
+  try {
+    return parseGateResult(readFileSync(path, "utf8"))?.conclusion ?? "neutral";
+  } catch {
+    return "neutral";
+  }
 }

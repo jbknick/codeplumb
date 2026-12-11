@@ -90,6 +90,125 @@ export interface CommentInput {
    * (from the event). Only the `direct` ones are counted, in one neutral line; absent or none direct: no line.
    */
   collisions?: { list: CollisionFinding[]; pr: number } | null;
+  /** The gate's result (`gate.json` of the gate step, action/src/check.ts); absent or null: no gate section. */
+  gate?: GateResult | null;
+}
+
+/** One blocking finding as the comment lists it. */
+export interface GateBlockingFinding {
+  path: string;
+  line: number;
+  check: string;
+  message: string;
+}
+
+/** What the gate step hands to the comment step in `gate.json`. All text is untrusted. */
+export interface GateResult {
+  conclusion: "success" | "failure" | "neutral";
+  title: string;
+  blocking: number;
+  warnings: number;
+  existing: number;
+  waived: number;
+  /** The commit the policy was read from (the base commit). */
+  policy: string;
+  /** At most `GATE_LIST_MAX` blocking findings, in path then line order. */
+  blockingFindings: GateBlockingFinding[];
+  blockingMore: number;
+  /** Distinct `block not applied:` notes. */
+  notes: string[];
+  /** Why the gate could not check, for a `neutral` result. */
+  reason?: string;
+}
+
+/** The most blocking findings `gate.json` carries and the comment lists. */
+export const GATE_LIST_MAX = 20;
+/** The most notes the comment shows under "Not blocking yet". */
+const GATE_NOTES_MAX = 10;
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+const isCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+
+/** `gate.json` read defensively: null for anything that is not a well-formed `GateResult`. */
+export function parseGateResult(text: string): GateResult | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isRecord(raw)) return null;
+  const { conclusion, title, blocking, warnings, existing, waived, policy, blockingMore } = raw;
+  if (conclusion !== "success" && conclusion !== "failure" && conclusion !== "neutral") return null;
+  if (typeof title !== "string" || typeof policy !== "string") return null;
+  if (![blocking, warnings, existing, waived, blockingMore].every(isCount)) return null;
+  const list = raw.blockingFindings;
+  const notes = raw.notes;
+  if (!Array.isArray(list) || !Array.isArray(notes)) return null;
+  const blockingFindings: GateBlockingFinding[] = [];
+  for (const f of list.slice(0, GATE_LIST_MAX)) {
+    if (
+      !isRecord(f) ||
+      typeof f.path !== "string" ||
+      typeof f.check !== "string" ||
+      typeof f.message !== "string" ||
+      typeof f.line !== "number"
+    )
+      return null;
+    blockingFindings.push({ path: f.path, line: f.line, check: f.check, message: f.message });
+  }
+  if (!notes.every((n) => typeof n === "string")) return null;
+  return {
+    conclusion,
+    title,
+    blocking: blocking as number,
+    warnings: warnings as number,
+    existing: existing as number,
+    waived: waived as number,
+    policy,
+    blockingFindings,
+    blockingMore: blockingMore as number,
+    notes: notes as string[],
+    ...(typeof raw.reason === "string" ? { reason: raw.reason } : {}),
+  };
+}
+
+/**
+ * `### Gate`: the result of `codeplumb check` against the base commit's policy, the blocking findings and the notes of
+ * rules whose block was not applied. Bounded (at most 20 findings and 10 notes, each in a code span), so it is never
+ * dropped for size. Empty without a gate result.
+ */
+function gateSection(input: CommentInput): string {
+  const gate = input.gate;
+  if (!gate) return "";
+  const lines = ["### Gate", ""];
+  if (gate.conclusion === "neutral") {
+    lines.push(
+      `**Not checked:** CodePlumb could not check this pull request: ${code(gate.reason ?? "unknown error", FAILURE_MAX)}`,
+    );
+    return `${lines.join("\n")}\n`;
+  }
+  if (gate.conclusion === "failure") lines.push(`**Failed:** ${gate.blocking} blocking finding(s).`);
+  else if (gate.title === "No findings") lines.push("**Passed:** no findings.");
+  else lines.push(`**Passed:** no blocking findings (${gate.warnings} warnings).`);
+  lines.push(
+    "",
+    `Policy from ${code(gate.policy.slice(0, 7))} (the base commit) · ${gate.existing} existing (baseline) · ${gate.waived} waived`,
+  );
+  if (gate.conclusion === "failure" && (gate.blockingFindings.length > 0 || gate.blockingMore > 0)) {
+    lines.push("", "#### Blocking", "");
+    for (const f of gate.blockingFindings.slice(0, GATE_LIST_MAX))
+      lines.push(
+        `- ${code(`${f.path}:${f.line}`)} ${code(`codeplumb/${f.check}`, CELL_MAX)}: ${code(f.message)}`,
+      );
+    if (gate.blockingMore > 0) lines.push(`- and ${gate.blockingMore} more`);
+  }
+  if (gate.notes.length > 0) {
+    lines.push("", "#### Not blocking yet", "");
+    for (const n of gate.notes.slice(0, GATE_NOTES_MAX)) lines.push(`- ${code(n)}`);
+    if (gate.notes.length > GATE_NOTES_MAX) lines.push(`- and ${gate.notes.length - GATE_NOTES_MAX} more`);
+  }
+  return `${lines.join("\n")}\n`;
 }
 
 /** Caps per list; the rest is counted ("and N more"), never listed. */
@@ -464,13 +583,14 @@ export const FAILURE_MAX = 200;
 const OMITTED = "\n_Part of this comment was left out to stay under GitHub's comment size limit._\n";
 
 /**
- * The comment body: a hidden marker, then risk, duplicates, changed symbols, crossings, team boundaries, the collision count line, consumers, notes and a footer.
+ * The comment body: a hidden marker, then risk, the gate section (when the gate step ran), duplicates, changed symbols, crossings, team boundaries, the collision count line, consumers, notes and a footer.
  * Never longer than `MAX_BODY` characters: when the sections together are too long, the least important are dropped
  * first (consumers, notes, the collision count line, team boundaries, crossings, then the changed-symbol table) and a last resort cuts the text.
  */
 export function buildComment(input: CommentInput, limit = MAX_BODY): string {
   const sections = {
     header: headerSection(input),
+    gate: gateSection(input),
     duplicates: duplicatesSection(input),
     recipe: recipeSection(input),
     changed: changedSection(input.review),
@@ -483,6 +603,7 @@ export function buildComment(input: CommentInput, limit = MAX_BODY): string {
   };
   const order = [
     "header",
+    "gate",
     "duplicates",
     "recipe",
     "changed",

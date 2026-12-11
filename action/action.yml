@@ -1,11 +1,13 @@
 # CodePlumb pull request comment (issue #282; spec sections 1, 3, 10 and 14). A composite Action for the workflows of
 # users' own repositories: it installs the release tarball by version and checksum, indexes the checkout, and posts one
 # comment on the pull request with its blast radius and the duplicates it adds, updated in place on each push. No model
-# calls. It fails open: a CodePlumb error never fails the job, the comment says the analysis failed and why. The one
-# exception is a repo whose team set the boundary mode to check: a pull request that crosses a team boundary then fails
-# the comment step, after the comment is posted, so branch protection can require the job. The script
-# that builds the comment is bundled into the tarball (dist/action.js); no JavaScript is committed here. This is not a CI
-# test gate for the CodePlumb repository (which runs the published Action on PRs for informational comments only).
+# calls. It fails open: a CodePlumb error never fails the job, the comment says the analysis failed and why. The
+# exceptions are the gate (the `Check the pull request` step runs `codeplumb check` against the base commit's rules in
+# every mode and fails the job on a blocking finding, so branch protection can require the job) and a repo whose team
+# set the boundary mode to check (a pull request that crosses a team boundary fails the job, after the comment is
+# posted). The scripts are bundled into the tarball (dist/check.js, dist/action.js); no JavaScript is committed here.
+# This is not a CI test gate for the CodePlumb repository (which runs the published Action on PRs for informational
+# comments only).
 name: CodePlumb pull request comment
 description: Comment on each pull request with the symbols it changes, what consumes them and the duplicates it adds.
 
@@ -49,12 +51,20 @@ inputs:
     required: false
     default: "off"
 
+  mode:
+    description: "Where the gate's result shows. comment (the default) puts a Gate section in the pull request comment. check and both are accepted and behave as comment until check runs ship. The gate (codeplumb check, against the base commit's rules) runs in every mode and fails the job on a blocking finding. Any other value fails the job."
+    required: false
+    default: "comment"
+
   team-boundary-check:
     description: "With team-server, team-org and team-token set, auto lets the team's boundary mode decide: a repo set to check fails this job when the pull request crosses a team boundary (the comment is posted first). off keeps boundaries a warning for this workflow, whatever the server says. Nothing else ever fails the job."
     required: false
     default: "auto"
 
 outputs:
+  gate-conclusion:
+    description: "success, failure or neutral (CodePlumb could not check), in every mode. Empty when the gate step did not run."
+    value: ${{ steps.check.outputs.gate-conclusion }}
   comment:
     description: "created or updated when a comment was posted, summary when the text went to the job summary instead."
     value: ${{ steps.comment.outputs.comment }}
@@ -68,6 +78,24 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Check the inputs
+      id: inputs
+      shell: bash
+      # A misconfigured workflow fails here, before anything is installed. The value reaches the script through the
+      # environment, never through the text of the script, and only plain characters are echoed back.
+      env:
+        CODEPLUMB_MODE: ${{ inputs.mode }}
+      run: |
+        set -uo pipefail
+        case "$CODEPLUMB_MODE" in
+          comment|check|both) ;;
+          *)
+            got=$(printf '%s' "$CODEPLUMB_MODE" | tr -c 'A-Za-z0-9 ._:,;()/=@+-' ' ' | cut -c1-60)
+            echo "::error title=CodePlumb::mode must be comment, check or both (got $got)"
+            exit 1
+            ;;
+        esac
+
     - name: Set up Node 26
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
@@ -153,6 +181,50 @@ runs:
           echo "::warning title=CodePlumb::codeplumb embed failed (exit $code), the pull request comment will say so"
           echo "failed=codeplumb embed failed (exit $code)" >> "$GITHUB_OUTPUT"
         fi
+
+    # The gate: `codeplumb check` against the policy of the BASE commit (never the head's rules.json), in every mode. The job
+    # fails when it reports a blocking finding, so this job can be a required status check. A CodePlumb error is not a
+    # failure: the step logs a warning and exits 0, and the comment says the pull request was not checked. Every event
+    # value reaches the script through the environment, never through the text of the script. It makes no GitHub call;
+    # it leaves check.json and gate.json under $RUNNER_TEMP/codeplumb/ for the comment step.
+    - name: Check the pull request
+      id: check
+      if: ${{ !cancelled() && github.event.action != 'closed' && github.event_name != 'delete' && (github.event.pull_request || (inputs.base != '' && inputs.head != '')) }}
+      shell: bash
+      env:
+        CODEPLUMB_HOME: ${{ steps.install.outputs.home }}
+        CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/codeplumb-data
+        CODEPLUMB_MODE: ${{ inputs.mode }}
+        CODEPLUMB_TOKEN: ${{ inputs.github-token }}
+        CODEPLUMB_BASE: ${{ inputs.base }}
+        CODEPLUMB_HEAD: ${{ inputs.head }}
+        CODEPLUMB_PR: ${{ github.event.pull_request.number }}
+        CODEPLUMB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        CODEPLUMB_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        CODEPLUMB_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        CODEPLUMB_INSTALL_FAILED: ${{ steps.install.outputs.failed }}
+        CODEPLUMB_FAILURE: ${{ steps.install.outputs.failed || steps.index.outputs.failed || steps.embed.outputs.failed }}
+        CODEPLUMB_TEAM_SERVER: ${{ inputs.team-server }}
+        CODEPLUMB_TEAM_ORG: ${{ inputs.team-org }}
+        CODEPLUMB_TEAM_TOKEN: ${{ inputs.team-token }}
+        CODEPLUMB_TEAM_BOUNDARY_CHECK: ${{ inputs.team-boundary-check }}
+      run: |
+        set -uo pipefail
+        # A file left by an earlier job on the same runner is never read as this run's answer.
+        rm -f "$RUNNER_TEMP/codeplumb/check.json" "$RUNNER_TEMP/codeplumb/gate.json"
+        if [ -n "$CODEPLUMB_INSTALL_FAILED" ]; then
+          # Nothing installed: the comment step posts the failure notice, and the gate fails open.
+          exit 0
+        fi
+        if [ ! -f "$CODEPLUMB_HOME/dist/check.js" ]; then
+          echo "::warning title=CodePlumb::the installed CodePlumb version has no gate; use a newer version"
+          exit 0
+        fi
+        CODEPLUMB_FORK=false
+        if [ -n "$CODEPLUMB_HEAD_REPO" ] && [ "$CODEPLUMB_HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then CODEPLUMB_FORK=true; fi
+        export CODEPLUMB_FORK
+        export CODEPLUMB_BIN="$CODEPLUMB_HOME/bin/codeplumb"
+        node "$CODEPLUMB_HOME/dist/check.js"
 
     - name: Comment on the pull request
       id: comment
