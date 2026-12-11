@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { MODES, PERMISSIONS, permissionsBlock } from "../action/src/permissions";
 import {
   actionYml,
   BRANDING_COLORS,
@@ -250,6 +251,26 @@ describe("action-repo", () => {
     const out = join(dir, "real-out");
     writeTree(root, V, out);
     expect(checkTree(out)).toEqual([]);
+  });
+
+  it("keeps the real MARKETPLACE.md equal to the Action's permissions", () => {
+    const text = readFileSync(join(realRoot, "action", "MARKETPLACE.md"), "utf8");
+    const code = (block: string) => block.trimEnd().split("\n").join("\n");
+    // the table and the check-mode example come from action/src/permissions.ts
+    const cell = (mode: (typeof MODES)[number], scope: "contents" | "checks" | "pull-requests") =>
+      PERMISSIONS[mode][scope] ?? "none";
+    for (const mode of MODES) {
+      const name = mode === "comment" ? "`comment` (default)" : `\`${mode}\``;
+      const row = `| ${name.padEnd(19)} | ${cell(mode, "contents").padEnd(8)} | ${cell(mode, "checks").padEnd(6)} | ${cell(mode, "pull-requests").padEnd(13)} |`;
+      expect(text, mode).toContain(row);
+    }
+    expect(text).toContain(code(permissionsBlock("check")));
+    expect(text).toContain(code(permissionsBlock("comment")));
+    expect(text).toContain("mode: check");
+    expect(text).toContain("pull_request_review");
+    expect(text).toContain("CODEOWNERS");
+    expect(text).toContain("SECURITY-BRIEF.md");
+    expect(text).not.toMatch(/^\s*contents:\s*write\s*$/m);
   });
 
   it("has a CLI that exits 2 on usage, 1 on a refusal and 0 on a good tree", () => {
