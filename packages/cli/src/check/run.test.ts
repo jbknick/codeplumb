@@ -205,6 +205,7 @@ describe("codeplumb check", () => {
       "codeplumb/cycle",
       "codeplumb/duplicate",
       "codeplumb/suppression",
+      "codeplumb/policy",
       "codeplumb/undeclared-import",
     ]);
     const results = [...(run?.results ?? [])].sort((a, b) => (a.ruleId < b.ruleId ? -1 : 1));
@@ -228,7 +229,7 @@ describe("codeplumb check", () => {
   it("text and JSON output", async () => {
     const report = await runCheck(repo, { base: "main" });
     expect(formatText(report)).toMatchInlineSnapshot(`
-      "CodePlumb check: 2 finding(s), 0 blocking, in 2 file(s); policy from ${g("rev-parse", "main").slice(0, 12)}.
+      "CodePlumb check: 2 finding(s), 0 blocking, 0 existing, 0 waived, in 2 file(s); policy from ${g("rev-parse", "main").slice(0, 12)}.
       src/catalog/list.ts:5: [boundary] CodePlumb: catalogCost (src/catalog/list.ts:5) in group 'Catalog' uses orderTotal (src/orders/total.ts:1) in group 'Orders', which 'Catalog' does not list.
       src/util.ts:2: [suppression] added suppression at src/util.ts:2: @ts-ignore
       "
@@ -350,9 +351,12 @@ describe("codeplumb check", () => {
     expect(r.code).toBe(1);
     expect(j.blocking).toBe(1);
     expect(j.policy).toBe(g("rev-parse", "main"));
-    // The edited rules.json is also a weakened rule file (a warning); the boundary is the blocking one.
+    // The edited rules.json is also a weakened rule file (a warning here, as suppressions are not at block) and a
+    // `rules changed` policy warning; the boundary is the blocking one.
     expect(j.findings.map((f) => [f.check, f.level]).sort()).toEqual([
       ["boundary", "error"],
+      ["policy", "warning"],
+      ["suppression", "warning"],
       ["suppression", "warning"],
       ["suppression", "warning"],
     ]);

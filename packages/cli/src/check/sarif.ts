@@ -45,6 +45,11 @@ export const SARIF_RULES: readonly { id: string; name: string; description: stri
     description: "The change adds a lint or type suppression, or weakens a rule file or test.",
   },
   {
+    id: "codeplumb/policy",
+    name: "policy",
+    description: "A pull request changes a policy file that the gate reads from the base.",
+  },
+  {
     id: "codeplumb/undeclared-import",
     name: "undeclared-import",
     description: "The change imports a package that no package.json declares.",
@@ -79,7 +84,9 @@ export function toSarif(items: readonly CheckItem[], version: string): object {
           ruleId: i.rule,
           ruleIndex: SARIF_RULES.findIndex((r) => r.id === i.rule),
           level: levelOf(i),
-          message: { text: i.message },
+          message: {
+            text: i.status === "waived" && i.note !== undefined ? `${i.message} (${i.note})` : i.message,
+          },
           locations: [
             {
               physicalLocation: {

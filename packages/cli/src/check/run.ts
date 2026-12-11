@@ -1,25 +1,39 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  activeWaivers,
+  addedWaivers,
+  BASELINE_FILE,
+  type Baseline,
+  baselineGrowth,
   baseReader,
   catchKey,
   cleanUntrustedText,
+  cycleComponents,
+  effectiveImports,
   ensureDataDir,
   fileId,
+  formatReason,
   hashSymbol,
   heal,
+  inBaseline,
   indexRepo,
   isIndexable,
   loadConfig,
   newCyclePaths,
   openStore,
+  parseBaseline,
   parseFile,
+  parseWaivers,
   pathOfFileId,
   readOverlay,
   refreshWorking,
   resetStaleStore,
   resolveExplicitBase,
   resolvePaths,
+  WAIVERS_FILE,
+  type Waiver,
+  waiverFor,
   withDetachedCheckout,
 } from "@codeplumb/core";
 import { crossingFindings } from "../hooks/boundaries.js";
@@ -33,6 +47,8 @@ import { loadPolicy, type Policy } from "./policy.js";
 import { type CheckItem, failedSarif, levelOf, toSarif } from "./sarif.js";
 
 export interface CheckOptions {
+  /** Test seam: the clock, for waiver expiry. Default: now. */
+  now?: Date;
   /** Branch, tag or commit to compare with. Default: the turn-end check's base (`check.base`, else main/master). */
   base?: string;
   /** The commit whose policy files are read, taken exactly (no merge-base). Default: the resolved base commit. */
@@ -57,10 +73,10 @@ export interface CheckReport {
   files: string[];
   /** Findings that are new and block (`mode: "block"`, `status: "new"`): the run exits 1 when this is not 0. */
   blocking: number;
-  /** Findings the ratchet baseline already had (wired by the baseline issue; 0 here). */
+  /** Findings the ratchet baseline already had; they are not in `findings`. */
   existing: number;
   existingBy: { cycles: number; duplicates: number };
-  /** Findings a waiver covers (wired by the waivers issue; 0 here). */
+  /** Findings a waiver covers; they stay in `findings` with status `waived`. */
   waived: number;
   findings: CheckItem[];
   /** Set when rules.json at the policy commit was invalid (nothing blocks). Not part of the JSON output. */
@@ -68,6 +84,8 @@ export interface CheckReport {
   /** Set on a run that failed open: one line saying why. */
   failed?: string;
 }
+
+const ref12 = (r: string): string => r.slice(0, 12);
 
 /** A usage error (bad `--base`, a file outside the repo): `codeplumb check` exits 2. */
 export class CheckUsageError extends Error {}
@@ -252,38 +270,143 @@ async function runChecks(
       found.push(...r.found, ...r.foundTeam);
       sources.push(rel);
     }
+    // The baseline of the policy commit, and whether it makes cycles a component check (below).
+    const baselineText = policy.read(BASELINE_FILE);
+    const baselineRead = parseBaseline(baselineText);
+    if (baselineRead.error !== undefined)
+      process.stderr.write(`check: ${baselineRead.error}; no finding counts as existing\n`);
+    const baseline: Baseline = baselineRead.baseline;
     if (checks.cycles !== "off" && sources.length > 0) {
       const repo = store.repo();
-      for (const cycle of newCyclePaths(
-        store,
-        sources.map((p) => fileId(repo, p)),
-      ))
-        found.push({ kind: "cycle", files: cycle });
+      const ids = sources.map((p) => fileId(repo, p));
+      if (baselineText !== undefined || checks.cycles === "block") {
+        // Every cycle that holds a changed file, keyed by the whole component, so the baseline can say which are old.
+        for (const c of cycleComponents(effectiveImports(store), ids))
+          found.push({ kind: "cycle", files: c.map(pathOfFileId) });
+      } else {
+        for (const cycle of newCyclePaths(store, ids)) found.push({ kind: "cycle", files: cycle });
+      }
     }
     const kept = await dropExistingCrossings(found, paths, store, baseRef, sources, ctx.groups, opts);
     // checks.crossings "off" switches off crossings of overlay and rules.json groups; a team group has no switch.
     const live = kept.filter((f) => f.kind !== "crossing" || f.team === true || checks.crossings !== "off");
-    const findings = live.map((f): CheckItem => {
+    const items = live.map((f): CheckItem => {
       const item = toItem(f);
       const m = modeOf(item, f, rules);
       return { ...item, mode: m.mode, ...(m.note === undefined ? {} : { note: m.note }) };
     });
-    return reportOf(baseRef, policy, files, findings);
+    // The ratchet: a cycle or duplicate the baseline holds is existing, not a finding.
+    const existingBy = { cycles: 0, duplicates: 0 };
+    const fresh = items.filter((i) => {
+      if (!inBaseline(baseline, i.check, i.key)) return true;
+      if (i.check === "cycle") existingBy.cycles++;
+      else existingBy.duplicates++;
+      return false;
+    });
+    const waivers = waiversOf(policy, root);
+    const counting = countingWaivers(waivers.base, opts);
+    let waived = 0;
+    const findings = fresh.map((i): CheckItem => {
+      const w = waiverFor(counting, i.check, i.key);
+      if (w === undefined) return i;
+      waived++;
+      return { ...i, status: "waived", note: `waived until ${w.expires}: ${formatReason(w.reason)}` };
+    });
+    findings.push(...policyFindings(policy, root, baseline, waivers.added));
+    return reportOf(baseRef, policy, files, findings, existingBy, waived);
   } finally {
     store.close();
   }
 }
 
+const readHead = (root: string, rel: string): string | undefined => {
+  try {
+    return fs.readFileSync(path.join(root, rel), "utf8");
+  } catch {
+    return undefined;
+  }
+};
+
+/** The waivers added in the working tree (`head`) over the policy commit's file (`base`); the line for a bad head is written here. */
+function waiversOf(policy: Policy, root: string): { base: Waiver[]; added: Waiver[] } {
+  const base = parseWaivers(policy.read(WAIVERS_FILE));
+  if (base.error !== undefined) process.stderr.write(`check: ${base.error}; no waiver counts\n`);
+  const head = parseWaivers(readHead(root, WAIVERS_FILE));
+  if (head.error !== undefined) process.stderr.write(`check: ${head.error}; added waivers ignored\n`);
+  return {
+    base: base.waivers,
+    added: head.error === undefined ? addedWaivers(base.waivers, head.waivers) : [],
+  };
+}
+
+/**
+ * The waivers that count: the policy commit's that have not expired. A waiver the working tree adds never counts, so
+ * it only shows up as a `waiver added` finding until its pull request is merged. Each ignored base waiver is one
+ * stderr line.
+ */
+function countingWaivers(base: Waiver[], opts: CheckOptions): Waiver[] {
+  const active = activeWaivers(base, opts.now ?? new Date());
+  for (const i of active.ignored) process.stderr.write(`check: waiver ${i.key} ignored: ${i.why}\n`);
+  return active.active;
+}
+
+const policyItem = (file: string, identity: string, message: string): CheckItem => ({
+  rule: "codeplumb/policy",
+  check: "policy",
+  path: file,
+  line: 1,
+  message,
+  key: catchKey("policy", file, identity),
+  mode: "warn",
+  status: "new",
+});
+
+/** Warnings for the changes a pull request makes to the policy files the gate reads from the policy commit. */
+function policyFindings(policy: Policy, root: string, baseline: Baseline, added: Waiver[]): CheckItem[] {
+  const out: CheckItem[] = [];
+  const rulesFile = ".codeplumb/rules.json";
+  if (readHead(root, rulesFile) !== policy.read(rulesFile))
+    out.push(
+      policyItem(rulesFile, "rules", `rules changed: the gate used the rules of ${ref12(policy.ref)}`),
+    );
+  for (const w of added)
+    out.push(
+      policyItem(
+        WAIVERS_FILE,
+        `waiver:${w.key}`,
+        `waiver added: ${w.key} (${w.check}), expires ${w.expires}: ${formatReason(w.reason)}; does not count until its pull request is merged to the base branch`,
+      ),
+    );
+  const head = parseBaseline(readHead(root, BASELINE_FILE));
+  const grew = baselineGrowth(baseline, head.error === undefined ? head.baseline : baseline);
+  if (grew.cycles.length + grew.duplicates.length > 0)
+    out.push(
+      policyItem(
+        BASELINE_FILE,
+        "baseline",
+        `baseline changed: +${grew.cycles.length} cycle(s), +${grew.duplicates.length} duplicate(s)`,
+      ),
+    );
+  return out;
+}
+
 /** The report for `findings`: blocking counts the new findings whose mode is `block`. */
-function reportOf(base: string, policy: Policy, files: string[], findings: CheckItem[]): CheckReport {
+function reportOf(
+  base: string,
+  policy: Policy,
+  files: string[],
+  findings: CheckItem[],
+  existingBy: { cycles: number; duplicates: number },
+  waived: number,
+): CheckReport {
   return {
     base,
     policy: policy.ref,
     files,
     blocking: findings.filter((i) => levelOf(i) === "error").length,
-    existing: 0,
-    existingBy: { cycles: 0, duplicates: 0 },
-    waived: 0,
+    existing: existingBy.cycles + existingBy.duplicates,
+    existingBy,
+    waived,
     findings,
     ...(policy.rulesError === undefined ? {} : { rulesError: policy.rulesError }),
   };
@@ -371,21 +494,21 @@ async function dropExistingCrossings(
   }
 }
 
-const ref12 = (r: string): string => r.slice(0, 12);
-
 export function formatText(r: CheckReport): string {
   if (r.failed !== undefined) return "";
   const f = r.files.length;
   const head =
-    r.findings.length === 0
+    r.findings.length === 0 && r.existing === 0
       ? `CodePlumb check: no findings in ${f} file(s); policy from ${ref12(r.policy)}.`
-      : `CodePlumb check: ${r.findings.length} finding(s), ${r.blocking} blocking, in ${f} file(s); policy from ${ref12(r.policy)}.`;
+      : `CodePlumb check: ${r.findings.length} finding(s), ${r.blocking} blocking, ${r.existing} existing, ${r.waived} waived, in ${f} file(s); policy from ${ref12(r.policy)}.`;
   const lines = r.findings.flatMap((i) => {
-    const blocking = levelOf(i) === "error" ? " (blocking)" : "";
+    const blocking = levelOf(i) === "error" ? " (blocking)" : i.status === "waived" ? " (waived)" : "";
     const out = [
       `${cleanUntrustedText(i.path, MAX_MESSAGE)}:${i.line}: [${i.check}]${blocking} ${i.message}`,
     ];
-    if (i.note !== undefined) out.push(`  ${cleanUntrustedText(i.note, MAX_MESSAGE)}`);
+    // A waived note holds a code span (its reason went through formatReason); cleaning it again would drop the backticks.
+    if (i.note !== undefined)
+      out.push(`  ${i.status === "waived" ? i.note : cleanUntrustedText(i.note, MAX_MESSAGE)}`);
     return out;
   });
   return `${[head, ...lines].join("\n")}\n`;

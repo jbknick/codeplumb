@@ -105,6 +105,36 @@ describe("detectSuppressions: weakened rule files", () => {
     expect(w).not.toMatch(/[\n`]/);
   });
 
+  it("rules.json: a check lowered from block to warn is a hit", () => {
+    const base = rules({
+      version: 2,
+      checks: { cycles: "block", duplicates: "block", suppressions: "block", crossings: "warn" },
+    });
+    const head = rules({ version: 2, checks: { cycles: "warn", suppressions: "block", crossings: "warn" } });
+    expect(whats(base, head, ".codeplumb/rules.json")).toEqual([
+      "rules.json checks.cycles block -> warn",
+      "rules.json checks.duplicates block -> warn",
+    ]);
+  });
+
+  it("rules.json: block to off gives only the off hit", () => {
+    const base = rules({ checks: { suppressions: "block" } });
+    const head = rules({ checks: { suppressions: "off" } });
+    expect(whats(base, head, ".codeplumb/rules.json")).toEqual(["rules.json checks.suppressions off"]);
+  });
+
+  it("rules.json: a group mode lowered from block to warn, or removed, is a hit", () => {
+    const g = (extra: object) => [{ id: "ui", name: "UI", mayUse: [], ...extra }];
+    const base = rules({ groups: g({ mode: "block" }) });
+    expect(whats(base, rules({ groups: g({ mode: "warn" }) }), ".codeplumb/rules.json")).toEqual([
+      "rules.json ui mode block -> warn",
+    ]);
+    expect(whats(base, rules({ groups: g({}) }), ".codeplumb/rules.json")).toEqual([
+      "rules.json ui mode block -> warn",
+    ]);
+    expect(whats(base, rules({ groups: g({ mode: "block" }) }), ".codeplumb/rules.json")).toEqual([]);
+  });
+
   it("eslint: a rule turned off that was not", () => {
     const base = '{ "rules": { "no-console": "error", "eqeqeq": "off" } }';
     const head = '{ "rules": { "no-console": "off", "eqeqeq": "off", "semi": 0 } }';
