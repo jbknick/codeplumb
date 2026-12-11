@@ -121,7 +121,7 @@ export function registerWaive(program: Command): void {
         const r = await waive(process.cwd(), key, opts);
         if (opts.json === true) writeStdout(`${JSON.stringify(r)}\n`);
         else {
-          let text = `Waived ${r.key} (${r.check}) until ${r.expires}. Commit ${WAIVERS_FILE}; a waiver added in a pull request counts once a code owner of .codeplumb/ approves the pull request.\n`;
+          let text = `Waived ${r.key} (${r.check}) until ${r.expires}. Commit ${WAIVERS_FILE}; a waiver counts only after the pull request that adds it is merged to the base branch.\n`;
           if (r.removedExpired > 0) text += `Removed ${r.removedExpired} expired waiver(s).\n`;
           writeStdout(text);
         }
