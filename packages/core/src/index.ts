@@ -1,6 +1,7 @@
 export const name = "@codeplumb/core";
 export * from "./adapters/index.js";
 export * from "./advice/index.js";
+export * from "./baseline/index.js";
 export * from "./catalog/index.js";
 export * from "./catchlog/index.js";
 export * from "./config/index.js";
