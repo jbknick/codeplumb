@@ -31,6 +31,14 @@ export interface FakeCheckRun {
   html_url: string;
 }
 
+export interface FakeReview {
+  id: number;
+  user: { login: string } | null;
+  state: string;
+  commit_id: string;
+  submitted_at: string;
+}
+
 export interface FakeCall {
   method: string;
   path: string;
@@ -50,6 +58,10 @@ export interface FakeGithubOptions {
   failWrites?: number;
   /** Answer every check run create and update with this status, and header `x-accepted-github-permissions: checks=write`. */
   refuseChecks?: number;
+  /** Reviews of the pull request, oldest first; ids and `submitted_at` are added in order. `pageSize` pages the list. */
+  reviews?: { user: { login: string } | null; state: string; commit_id: string }[];
+  /** Answer the reviews list with this status. */
+  refuseReviews?: number;
   token?: string;
   /** Sent as `x-oauth-scopes` on every answer, as GitHub does for a classic personal token. */
   scopes?: string;
@@ -58,6 +70,7 @@ export interface FakeGithubOptions {
 export interface FakeGithub {
   url: string;
   comments: FakeComment[];
+  reviews: FakeReview[];
   checkRuns: FakeCheckRun[];
   calls: FakeCall[];
   close(): Promise<void>;
@@ -79,6 +92,13 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
   let failWrites = opts.failWrites ?? 0;
   const comments: FakeComment[] = [];
   const checkRuns: FakeCheckRun[] = [];
+  const reviews: FakeReview[] = (opts.reviews ?? []).map((r, i) => ({
+    id: 5000 + i,
+    user: r.user,
+    state: r.state,
+    commit_id: r.commit_id,
+    submitted_at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
+  }));
   const calls: FakeCall[] = [];
   let origin = "";
   const add = (body: string, login = "github-actions[bot]"): FakeComment => {
@@ -177,6 +197,22 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
         return send(502, { message: "Bad Gateway" });
       }
     }
+    const reviewList = /^\/repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)\/reviews$/.exec(url.pathname);
+    if (reviewList && req.method === "GET") {
+      if (opts.refuseReviews)
+        return send(
+          opts.refuseReviews,
+          { message: "Resource not accessible by integration" },
+          { "x-accepted-github-permissions": "pull_requests=read" },
+        );
+      const page = Math.max(1, Number(url.searchParams.get("page") ?? "1"));
+      const slice = reviews.slice((page - 1) * pageSize, page * pageSize);
+      const headers: Record<string, string> = {};
+      if (page * pageSize < reviews.length) {
+        headers.link = `<${origin}${url.pathname}?per_page=100&page=${page + 1}>; rel="next"`;
+      }
+      return send(200, slice, headers);
+    }
     if (list && req.method === "GET") {
       if (opts.refuseReads)
         return send(opts.refuseReads, { message: "Resource not accessible by integration" });
@@ -207,6 +243,7 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
   return {
     url: origin,
     comments,
+    reviews,
     checkRuns,
     calls,
     close: () =>

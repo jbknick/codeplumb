@@ -237,8 +237,10 @@ describe("posture", () => {
     expect(calls.length).toBeGreaterThan(0);
     for (const c of calls) {
       expect(endpointFor("check", c.method, c.path), `${c.method} ${c.path}`).toBeDefined();
-      expect(["POST", "PATCH"]).toContain(c.method);
-      expect(c.path).toMatch(/\/check-runs(\/\d+)?$/);
+      // the check run, and the approval's list of reviews (only when .codeplumb/ changed)
+      expect(`${c.method} ${c.path}`).toMatch(
+        /^(?:(?:POST|PATCH) .*\/check-runs(?:\/\d+)?|GET .*\/pulls\/\d+\/reviews)$/,
+      );
     }
     if (process.env.CODEPLUMB_SHOW_REQUESTS === "1")
       process.stdout.write(`check e2e: ${r.requests.join(" | ")}\n`);

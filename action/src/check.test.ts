@@ -45,19 +45,31 @@ interface Call {
   args: string[];
   env: NodeJS.ProcessEnv | undefined;
 }
-/** A stand-in CLI: `check` answers as given, `team boundaries` as given (default: not linked). */
+/** The answer of a stand-in `git`: no changed files under `.codeplumb/`, and no file at the base. */
+const noGit = (args: string[]) =>
+  args[0] === "diff"
+    ? { code: 0, stdout: "", stderr: "" }
+    : { code: 128, stdout: "", stderr: "fatal: path does not exist\n" };
+
+/** A stand-in CLI: `check` answers as given, `team boundaries` as given (default: not linked), `git` as `git` says. */
 function stub(
   check: { code: number; stdout: string; stderr?: string },
   team?: { code: number; stdout: string; stderr?: string },
-): Exec & { calls: Call[] } {
+  git: (args: string[]) => { code: number; stdout: string; stderr: string } = noGit,
+): Exec & { calls: Call[]; gitCalls: string[][] } {
   const calls: Call[] = [];
+  const gitCalls: string[][] = [];
   const exec: Exec = async (file, args, _cwd, env) => {
+    if (file === "git") {
+      gitCalls.push(args);
+      return git(args);
+    }
     calls.push({ file, args, env });
     const a = args[0] === "team" ? team : check;
     if (a === undefined) return { code: 1, stdout: "", stderr: "not linked to a team\n" };
     return { code: a.code, stdout: a.stdout, stderr: a.stderr ?? "" };
   };
-  return Object.assign(exec, { calls });
+  return Object.assign(exec, { calls, gitCalls });
 }
 const ok = (r: unknown, code = 0) => ({ code, stdout: `${JSON.stringify(r, null, 2)}\n` });
 
@@ -530,5 +542,183 @@ describe("check run", () => {
       "::notice title=CodePlumb::No check run created (no github-token or repository to create a check run with). The findings are in the job summary.",
     ]);
     expect(logs.some((l) => l.startsWith("::warning file=src/orders/invoice.ts,line=3"))).toBe(true);
+  });
+});
+
+describe("approval", () => {
+  const TOKEN = "ghs_unit";
+  const HEAD_SHA = "c".repeat(40);
+  let github: FakeGithub | undefined;
+  afterEach(async () => {
+    await github?.close();
+    github = undefined;
+  });
+
+  const BLOCKING = `${JSON.stringify({ version: 2, checks: { crossings: "block" } })}\n`;
+  const WARNING = `${JSON.stringify({ version: 2, checks: { crossings: "warn" } })}\n`;
+  const CLI_ARGS = ["check", "--base", BASE, "--policy-from", BASE, "--json"];
+
+  /** A `git` whose base commit holds the given files and whose diff names the given policy files. */
+  const gitFor =
+    (files: string[], base: Record<string, string>) =>
+    (args: string[]): { code: number; stdout: string; stderr: string } => {
+      if (args[0] === "diff") {
+        return { code: 0, stdout: files.map((f) => `${f}\0`).join(""), stderr: "" };
+      }
+      const text = base[(args[1] ?? "").replace(`${BASE}:`, "")];
+      return text === undefined
+        ? { code: 128, stdout: "", stderr: "fatal" }
+        : { code: 0, stdout: text, stderr: "" };
+    };
+  const LEAD = "/.codeplumb/ @lead-ana\n";
+  const onBase = (rules: string, owners = LEAD) => ({
+    ".codeplumb/rules.json": rules,
+    ".github/CODEOWNERS": owners,
+  });
+  const approve = (login: string, state = "APPROVED", commit_id = HEAD_SHA) => ({
+    user: { login },
+    state,
+    commit_id,
+  });
+
+  async function goApproval(
+    cli: { code: number; stdout: string },
+    git: (args: string[]) => { code: number; stdout: string; stderr: string },
+    fake: Parameters<typeof startFakeGithub>[0] = {},
+    extra: Record<string, string> = {},
+  ) {
+    github = await startFakeGithub({ token: TOKEN, ...fake });
+    const exec = stub(cli, undefined, git);
+    const logs: string[] = [];
+    const r = await runGate(
+      env({
+        CODEPLUMB_MODE: "check",
+        GITHUB_API_URL: github.url,
+        GITHUB_REPOSITORY: "octo/repo",
+        CODEPLUMB_TOKEN: TOKEN,
+        CODEPLUMB_HEAD_SHA: HEAD_SHA,
+        CODEPLUMB_PR_AUTHOR: "sam",
+        GITHUB_STEP_SUMMARY: join(dir, "summary.md"),
+        ...extra,
+      }),
+      { exec, log: (l) => logs.push(l), sleep: async () => undefined },
+    );
+    return { r, exec, logs, github };
+  }
+  const clean = () => ok(report());
+  const approvalFindings = (g: FakeGithub) =>
+    (g.checkRuns[0]?.annotations ?? []).filter((a) => a.title === "codeplumb/approval");
+
+  it("passes the CLI the same arguments whether approved, not needed or unverifiable (no --lead-approved)", async () => {
+    const policy = [".codeplumb/waivers.json"];
+    const cases = [
+      goApproval(clean(), gitFor(policy, onBase(BLOCKING)), { reviews: [approve("lead-ana")] }),
+      goApproval(clean(), gitFor([], onBase(BLOCKING))),
+      goApproval(clean(), gitFor(policy, onBase(WARNING, "/.codeplumb/ @acme/leads\n")), {
+        reviews: [approve("lee")],
+      }),
+    ];
+    for (const c of cases) {
+      const { exec, github: g } = await c;
+      expect(exec.calls.map((x) => x.args)).toEqual([CLI_ARGS]);
+      await g.close();
+    }
+    github = undefined;
+  });
+
+  it("adds no finding and reads no reviews when nothing under .codeplumb/ changed", async () => {
+    const { r, github: g, exec } = await goApproval(clean(), gitFor([], onBase(BLOCKING)));
+    expect(gateExitCode(r)).toBe(0);
+    expect(r.approval).toBeUndefined();
+    expect(approvalFindings(g)).toEqual([]);
+    expect(g.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /repos/octo/repo/check-runs"]);
+    expect(exec.gitCalls[0]).toEqual([
+      "diff",
+      "--name-only",
+      "-z",
+      "--no-renames",
+      `${BASE}...${HEAD}`,
+      "--",
+      ".codeplumb/",
+    ]);
+  });
+
+  it("fails with an error finding under a blocking base policy when the approval is missing, though the CLI exits 0", async () => {
+    const { r, github: g } = await goApproval(
+      clean(),
+      gitFor([".codeplumb/waivers.json"], onBase(BLOCKING)),
+      {
+        reviews: [approve("lead-ana", "APPROVED", BASE)],
+      },
+    );
+    expect(gateExitCode(r)).toBe(1);
+    expect(r).toMatchObject({ conclusion: "failure", blocking: 1 });
+    expect(g.checkRuns[0]?.conclusion).toBe("failure");
+    expect(approvalFindings(g)).toEqual([
+      {
+        path: ".codeplumb/waivers.json",
+        start_line: 1,
+        end_line: 1,
+        annotation_level: "failure",
+        title: "codeplumb/approval",
+        // annotations show code spans as apostrophes (cleanUntrustedText)
+        message: `.codeplumb/ changed: needs an approving review on '${HEAD_SHA.slice(0, 7)}' from a code owner of it: '@lead-ana'`,
+      },
+    ]);
+    expect(g.checkRuns[0]?.output.summary).toContain("### Approval");
+  });
+
+  it("only warns, and exits 0, when the base policy blocks nothing", async () => {
+    const { r, github: g } = await goApproval(clean(), gitFor([".codeplumb/waivers.json"], onBase(WARNING)));
+    expect(gateExitCode(r)).toBe(0);
+    expect(r.conclusion).toBe("success");
+    expect(approvalFindings(g).map((a) => a.annotation_level)).toEqual(["warning"]);
+  });
+
+  it("gives the exact warning for a team owner, and fails under a blocking policy since the approval cannot count", async () => {
+    const team = "/.codeplumb/ @acme/leads\n";
+    const git = (rules: string) => gitFor([".codeplumb/waivers.json"], onBase(rules, team));
+    const warn = await goApproval(clean(), git(WARNING), { reviews: [approve("lee")] });
+    expect(gateExitCode(warn.r)).toBe(0);
+    expect(approvalFindings(warn.github).map((a) => a.message)).toEqual([
+      "cannot verify team owners; require code owner review in branch protection",
+    ]);
+    expect(warn.r.approval).toBe("cannot verify team owners; require code owner review in branch protection");
+    await warn.github.close();
+    const block = await goApproval(clean(), git(BLOCKING), { reviews: [approve("lee")] });
+    expect(gateExitCode(block.r)).toBe(1);
+    expect(approvalFindings(block.github).map((a) => a.annotation_level)).toEqual(["failure", "warning"]);
+  });
+
+  it("logs one warning and adds no finding when the reviews cannot be read", async () => {
+    const {
+      r,
+      logs,
+      github: g,
+    } = await goApproval(clean(), gitFor([".codeplumb/waivers.json"], onBase(BLOCKING)), {
+      refuseReviews: 403,
+    });
+    expect(gateExitCode(r)).toBe(0);
+    expect(r.conclusion).toBe("success");
+    expect(approvalFindings(g)).toEqual([]);
+    const warnings = logs.filter((l) => l.startsWith("::warning"));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(
+      /^::warning title=CodePlumb::cannot read the pull request's reviews \(HTTP 403 .*\); the approval check did not run$/,
+    );
+    expect(r.approval).toBe("Approval not checked: the reviews could not be read.");
+  });
+
+  it("runs in comment mode too: a missing approval fails the job, and gate.json holds the line", async () => {
+    const { r, github: g } = await goApproval(
+      clean(),
+      gitFor([".codeplumb/waivers.json"], onBase(BLOCKING)),
+      { reviews: [approve("lead-ana")] },
+      { CODEPLUMB_MODE: "comment", CODEPLUMB_PR_AUTHOR: "lead-ana" },
+    );
+    expect(gateExitCode(r)).toBe(1);
+    expect(g.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["GET /repos/octo/repo/pulls/7/reviews"]);
+    expect(gateJson().approval).toContain("needs an approving review on `ccccccc` from a code owner of it:");
+    expect(gateJson().conclusion).toBe("failure");
   });
 });

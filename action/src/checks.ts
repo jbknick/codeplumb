@@ -117,6 +117,7 @@ export function buildCheckSummary(report: CheckReport): string {
   if (result.existing > 0)
     lines.push("", `${result.existing} existing ${plural(result.existing)} allowed by the baseline.`);
   if (result.waived > 0) lines.push("", `${result.waived} waived.`);
+  if (result.approval !== undefined) lines.push("", "### Approval", "", result.approval);
   const all = annotated(findings);
   const list = (heading: string, level: "error" | "warning"): void => {
     const own = all.filter((f) => f.level === level);

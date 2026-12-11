@@ -17,6 +17,8 @@ export interface GateRepoOptions {
   baseRules: string;
   /** The `.codeplumb/rules.json` text of the head commit, when the head changes the rules. */
   headRules?: string;
+  /** More files of the base commit (a CODEOWNERS file, say), by repository-relative path. */
+  baseFiles?: Record<string, string>;
   /** Files of the head commit, by repository-relative path. */
   headFiles: Record<string, string>;
   /** The `origin` remote URL (for the repository's name). */
@@ -81,6 +83,7 @@ export function makeGateRepo(o: GateRepoOptions): GateRepo {
   git("config", "commit.gpgsign", "false");
   git("remote", "add", "origin", o.remote ?? "https://github.com/acme/overlay-groups.git");
   write(".codeplumb/rules.json", o.baseRules);
+  for (const [rel, text] of Object.entries(o.baseFiles ?? {})) write(rel, text);
   git("add", "-A", "-f");
   git("commit", "-q", "-m", "base");
   const base = git("rev-parse", "HEAD");

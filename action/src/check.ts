@@ -13,6 +13,7 @@
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { cleanUntrustedText } from "../../packages/core/src/text/untrusted.js";
+import { type ApprovalOutcome, approvalFindings, computeApproval, summaryLine } from "./approval.js";
 import { buildAnnotations, buildCheckSummary, type CheckReport, GithubChecks } from "./checks.js";
 import { GATE_LIST_MAX, type GateBlockingFinding, type GateResult } from "./comment.js";
 import { handOffPath } from "./handoff.js";
@@ -222,7 +223,34 @@ export async function runGate(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promi
     const bin = env.CODEPLUMB_BIN || (env.CODEPLUMB_HOME ? join(env.CODEPLUMB_HOME, "bin", "codeplumb") : "");
     if (bin === "") throw new Error("CODEPLUMB_HOME is not set: the install step of action.yml sets it");
 
-    // 2. The gate: the policy comes from the base commit, never the head.
+    // 2a. The code-owner approval for a change to `.codeplumb/` (approval.ts). It reads the base commit's CODEOWNERS and the
+    // pull request's reviews, and changes no argument of the CLI below: an approval never makes an added waiver count.
+    const prNumber = pr?.number ?? event.number;
+    const headSha = (env.CODEPLUMB_HEAD_SHA || "").trim() || head;
+    let approval: ApprovalOutcome | undefined;
+    if (typeof prNumber === "number" && prNumber > 0) {
+      approval = await computeApproval(env, prNumber, {
+        exec,
+        cwd,
+        gitEnv: plainEnv,
+        base,
+        head,
+        headSha,
+        author: (env.CODEPLUMB_PR_AUTHOR ?? pr?.user?.login ?? "").trim(),
+        fetch: deps.fetch,
+        sleep: deps.sleep,
+      });
+      if (approval.result.status === "unavailable") {
+        const reason = escapeCommand(approval.result.reason ?? "unknown error");
+        log(
+          approval.unavailableOf === "files"
+            ? `::warning title=CodePlumb::cannot list the files changed under .codeplumb/ (${reason}); the approval check did not run`
+            : `::warning title=CodePlumb::cannot read the pull request's reviews (${reason}); the approval check did not run`,
+        );
+      }
+    }
+
+    // 2b. The gate: the policy comes from the base commit, never the head.
     const run = await exec(bin, ["check", "--base", base, "--policy-from", base, "--json"], cwd, plainEnv);
     let parsed: unknown;
     try {
@@ -286,6 +314,13 @@ export async function runGate(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promi
       }
     }
 
+    let approvalBlocking = 0;
+    if (approval !== undefined && approval.result.status !== "unavailable") {
+      const added = approvalFindings(approval.result, headSha, approval.blocks);
+      approvalBlocking = added.filter((f) => f.level === "error").length;
+      findings.push(...added);
+    }
+
     errors = findings
       .filter((f) => f.status === "new" && f.level === "error")
       .sort(
@@ -297,6 +332,7 @@ export async function runGate(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promi
     for (const f of findings) {
       if (f.note?.startsWith(NOTE_PREFIX) && !notes.includes(f.note)) notes.push(f.note);
     }
+    const approvalText = approval === undefined ? undefined : summaryLine(approval.result, headSha);
     const common = {
       teamChecked,
       teamBlocking,
@@ -305,13 +341,14 @@ export async function runGate(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promi
       policy: report.policy,
       warnings,
       notes,
+      ...(approvalText !== undefined ? { approval: approvalText } : {}),
     };
     const listed: GateBlockingFinding[] = errors
       .slice(0, GATE_LIST_MAX)
       .map((f) => ({ path: f.path, line: f.line, check: f.check, message: f.message }));
-    if (run.code === 1 || teamBlocking > 0) {
-      const cli = run.code === 1 ? report.blocking || errors.length - teamBlocking : 0;
-      const n = Math.max(1, cli + teamBlocking);
+    if (run.code === 1 || teamBlocking > 0 || approvalBlocking > 0) {
+      const cli = run.code === 1 ? report.blocking || errors.length - teamBlocking - approvalBlocking : 0;
+      const n = Math.max(1, cli + teamBlocking + approvalBlocking);
       result = {
         conclusion: "failure",
         title: `${n} blocking finding(s)`,

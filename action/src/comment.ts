@@ -123,8 +123,12 @@ export interface GateResult {
   teamChecked?: boolean;
   /** The blocking team crossings the gate counted. */
   teamBlocking?: number;
+  /** The approval line of a change to `.codeplumb/` (approval.ts): one line of markdown made with `code()`. */
+  approval?: string;
 }
 
+/** The longest approval line `gate.json` carries and the comment shows. */
+export const APPROVAL_LINE_MAX = 600;
 /** The most blocking findings `gate.json` carries and the comment lists. */
 export const GATE_LIST_MAX = 20;
 /** The most notes the comment shows under "Not blocking yet". */
@@ -176,6 +180,9 @@ export function parseGateResult(text: string): GateResult | null {
     ...(typeof raw.reason === "string" ? { reason: raw.reason } : {}),
     ...(typeof raw.teamChecked === "boolean" ? { teamChecked: raw.teamChecked } : {}),
     ...(isCount(raw.teamBlocking) ? { teamBlocking: raw.teamBlocking } : {}),
+    ...(typeof raw.approval === "string" && raw.approval.trim() !== ""
+      ? { approval: raw.approval.replace(/[\r\n]+/g, " ").slice(0, APPROVAL_LINE_MAX) }
+      : {}),
   };
 }
 
@@ -209,6 +216,7 @@ function gateSection(input: CommentInput): string {
       );
     if (gate.blockingMore > 0) lines.push(`- and ${gate.blockingMore} more`);
   }
+  if (gate.approval !== undefined) lines.push("", "#### Approval", "", gate.approval);
   if (gate.notes.length > 0) {
     lines.push("", "#### Not blocking yet", "");
     for (const n of gate.notes.slice(0, GATE_NOTES_MAX)) lines.push(`- ${code(n)}`);

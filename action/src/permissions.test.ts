@@ -33,8 +33,14 @@ afterEach(async () => {
 });
 
 /** A stand-in CLI: a gate with one warning, a review, duplicates, `git show` and the team call all answered. */
-const exec: Exec = async (_file, args) => {
+const exec: Exec = async (file, args) => {
   const a = args[0];
+  // git: one file changed under .codeplumb/ and no CODEOWNERS at the base, so the approval reads the reviews
+  if (file === "git") {
+    return args[0] === "diff"
+      ? { code: 0, stdout: ".codeplumb/waivers.json\0", stderr: "" }
+      : { code: 128, stdout: "", stderr: "fatal" };
+  }
   if (a === "check") {
     const finding = {
       rule: "codeplumb/boundary",
@@ -135,7 +141,10 @@ describe("permissions", () => {
   it("makes no GitHub call outside ENDPOINTS in check mode (runGate)", async () => {
     fake = await startFakeGithub({ token: "test-token" });
     await runGate(env("check", fake), deps);
-    expect(requests(fake)).toEqual(["POST /repos/octo/repo/check-runs"]);
+    expect(requests(fake)).toEqual([
+      "GET /repos/octo/repo/pulls/7/reviews",
+      "POST /repos/octo/repo/check-runs",
+    ]);
     for (const c of fake.calls) expect(endpointFor("check", c.method, c.path)).toBeDefined();
   });
 
@@ -149,6 +158,7 @@ describe("permissions", () => {
         expect(endpointFor(mode, c.method, c.path), `${mode}: ${c.method} ${c.path}`).toBeDefined();
       }
       const made = requests(fake);
+      expect(made).toContain("GET /repos/octo/repo/pulls/7/reviews");
       expect(made.some((r) => r.includes("/issues/"))).toBe(true);
       expect(made.some((r) => r.includes("/check-runs"))).toBe(mode === "both");
       if (process.env.CODEPLUMB_SHOW_REQUESTS === "1") process.stdout.write(`${mode}: ${made.join(" | ")}\n`);
