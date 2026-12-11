@@ -20,7 +20,7 @@ How completely the SCIP index that CodePlumb itself generates (precise mode, on 
   - `codeplumb init` (default precise mode: CodePlumb starts the indexer), under `/usr/bin/time`
   - `codeplumb index --dump --scip <data dir>/scip/<repo>/<lang>.scip`, the graph that is scored (Clojure: `codeplumb index --dump`, which runs clj-kondo again)
 - Metrics (spec section 13): edge recall and edge precision of the graph's edges against the edges the index supports, symbol recall, and file coverage (files of the language with a document that is not stale, over the files of the language an indexer can own). Clojure has no SCIP index: its truth is clj-kondo's analysis of every tracked Clojure file (each var usage of a var a repo file defines, from the var it is in or the file, `calls` when the name is called and `references` otherwise), and its documents are the files in the product's clj-kondo cache.
-- Bar (proposed; the maintainer confirms it), per language on its worst repo and worst run: edge recall at least 97%, edge precision at least 97%, file coverage at least 95%, 0 falsely stale documents, and no repo whose indexer failed (it scores 0).
+- Bar (confirmed by the maintainer), per language on its worst repo and worst run: edge recall at least 97%, edge precision at least 97%, file coverage at least 95%, 0 falsely stale documents, and no repo whose indexer failed (it scores 0).
 
 ## Verdicts
 
