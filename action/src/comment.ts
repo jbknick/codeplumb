@@ -119,6 +119,10 @@ export interface GateResult {
   notes: string[];
   /** Why the gate could not check, for a `neutral` result. */
   reason?: string;
+  /** Whether the gate evaluated team boundaries in check mode (the server's mode is `check` and the workflow did not turn it off). */
+  teamChecked?: boolean;
+  /** The blocking team crossings the gate counted. */
+  teamBlocking?: number;
 }
 
 /** The most blocking findings `gate.json` carries and the comment lists. */
@@ -170,6 +174,8 @@ export function parseGateResult(text: string): GateResult | null {
     blockingMore: blockingMore as number,
     notes: notes as string[],
     ...(typeof raw.reason === "string" ? { reason: raw.reason } : {}),
+    ...(typeof raw.teamChecked === "boolean" ? { teamChecked: raw.teamChecked } : {}),
+    ...(isCount(raw.teamBlocking) ? { teamBlocking: raw.teamBlocking } : {}),
   };
 }
 

@@ -912,6 +912,8 @@ describe("gate result in the comment run", () => {
     ],
     blockingMore: 0,
     notes: [],
+    teamChecked: true,
+    teamBlocking: 1,
   };
   const writeGate = (text: string): string => {
     const temp = join(dir, "temp");
@@ -970,6 +972,15 @@ describe("gate result in the comment run", () => {
     expect(readFileSync(join(dir, "summary.md"), "utf8")).toContain("## Boundary check failed");
     // a gate that failed open did not look at the crossing: the boundary check still decides
     writeGate(JSON.stringify({ ...GATE, conclusion: "neutral", reason: "x" }));
+    expect(finishRun(result, e, () => undefined)).toBe(1);
+    // the gate's own team call failed (it never evaluated team boundaries), so a failing check here still fails the job,
+    // whether the gate ended in success or in a failure for another finding
+    writeGate(JSON.stringify({ ...GATE, conclusion: "success", teamChecked: false, teamBlocking: 0 }));
+    expect(finishRun(result, e, () => undefined)).toBe(1);
+    writeGate(JSON.stringify({ ...GATE, teamChecked: false }));
+    expect(finishRun(result, e, () => undefined)).toBe(1);
+    // a gate that evaluated team boundaries and ended in success disagrees with this check: this check decides
+    writeGate(JSON.stringify({ ...GATE, conclusion: "success", teamBlocking: 0 }));
     expect(finishRun(result, e, () => undefined)).toBe(1);
     // without the file it is today's behavior
     expect(finishRun(result, { ...e, RUNNER_TEMP: join(dir, "none") }, () => undefined)).toBe(1);

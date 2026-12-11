@@ -304,6 +304,23 @@ describe("runGate", () => {
     expect(forkExec.calls).toHaveLength(1);
   });
 
+  it("never lets dedup drop a blocking team crossing, and records whether team boundaries were evaluated", async () => {
+    const teamAnswer = ok({ boundary_mode: "check", crossings: [crossing()] });
+    // the CLI reports the same place at warn level: the team crossing still blocks
+    const warnSame = finding({ level: "warning", path: "src/orders/invoice.ts", line: 3 });
+    const a = await go(stub(ok(report({ findings: [warnSame] })), teamAnswer), TEAM);
+    expect(a.r).toMatchObject({ conclusion: "failure", blocking: 1, teamChecked: true, teamBlocking: 1 });
+    expect(gateJson()).toMatchObject({ teamChecked: true, teamBlocking: 1 });
+    // the gate's own team call failed: nothing was evaluated, and gate.json says so
+    const b = await go(stub(ok(report()), { code: 1, stdout: "", stderr: "boom" }), TEAM);
+    expect(b.r.conclusion).toBe("success");
+    expect(b.r.teamChecked).toBe(false);
+    expect(b.logs.some((l) => l.includes("team boundaries unavailable"))).toBe(true);
+    // server mode warn: not evaluated in check mode
+    const c = await go(stub(ok(report()), ok({ boundary_mode: "warn", crossings: [crossing()] })), TEAM);
+    expect(c.r.teamChecked).toBe(false);
+  });
+
   it("prints at most 50 ::error lines for a failure", async () => {
     const many = Array.from({ length: 70 }, (_, i) =>
       finding({ path: `src/f${String(i).padStart(2, "0")}.ts`, key: `k${i}` }),
@@ -355,6 +372,8 @@ describe("runGate", () => {
       ],
       blockingMore: 0,
       notes: [],
+      teamChecked: false,
+      teamBlocking: 0,
     });
     expect(logs.some((l) => l.includes("check runs need a newer version"))).toBe(false);
   });

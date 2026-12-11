@@ -247,14 +247,23 @@ export async function runGate(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promi
       log,
     });
     let teamBlocking = 0;
+    let teamChecked = false;
     if (answer !== null) {
       const blocks =
         answer.mode === "check" && (env.CODEPLUMB_TEAM_BOUNDARY_CHECK ?? "").trim().toLowerCase() !== "off";
       const level = blocks ? "error" : "warning";
-      const seen = new Set(findings.filter((f) => f.check === "boundary").map((f) => `${f.path}\0${f.line}`));
+      teamChecked = blocks;
+      // A crossing the CLI already reports as `boundary` at the same path and line is not added twice, unless the team
+      // crossing blocks and the CLI's finding does not: the stricter level is kept, so dedup never turns a block off.
+      const key = (f: GateFinding): string => `${f.path}\0${f.line}`;
+      const seenAny = new Set(findings.filter((f) => f.check === "boundary").map(key));
+      const seenBlocking = new Set(
+        findings.filter((f) => f.check === "boundary" && f.status === "new" && f.level === "error").map(key),
+      );
       for (const c of answer.crossings.slice(0, TEAM_FINDINGS_MAX)) {
         const line = Math.max(1, c.srcLine);
-        if (seen.has(`${c.srcPath}\0${line}`)) continue;
+        const at = `${c.srcPath}\0${line}`;
+        if (blocks ? seenBlocking.has(at) : seenAny.has(at)) continue;
         findings.push({
           rule: "codeplumb/team-boundary",
           check: "team-boundary",
@@ -281,6 +290,8 @@ export async function runGate(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promi
       if (f.note?.startsWith(NOTE_PREFIX) && !notes.includes(f.note)) notes.push(f.note);
     }
     const common = {
+      teamChecked,
+      teamBlocking,
       existing: report.existing,
       waived: report.waived,
       policy: report.policy,

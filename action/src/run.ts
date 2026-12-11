@@ -492,7 +492,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
  * What the job does after the comment is posted: for a repo on boundary mode `check` it sets the output
  * `boundary-check` (`passed` or `failed`; unset when the check does not apply), and for a failed check writes the
  * `## Boundary check failed` section to the job summary and returns the exit code 1. Every other run returns 0, and so does a failed check when the gate step already failed the job for it (a readable
- * `gate.json` that is not `neutral`). It is
+ * `gate.json` that failed after evaluating team boundaries in check mode itself). It is
  * a returned result and not a thrown error, so the entry point prints no `::error` line for it and no failure comment
  * is posted: the comment is already up when this runs.
  */
@@ -500,12 +500,10 @@ export function finishRun(result: RunResult, env: NodeJS.ProcessEnv, log: (line:
   if (result.boundaryCheck === "off") return 0;
   append(env.GITHUB_OUTPUT, `boundary-check=${result.boundaryCheck}\n`);
   if (result.boundaryCheck === "passed") return 0;
-  // The gate step (check.ts) already failed the job for the same crossing when it ran and checked; the output and the
-  // summary below are still written. A gate that failed open (`neutral`) did not look at the crossing, so this check
-  // still decides.
+  // The job is already failed by the gate step (check.ts) only when that step evaluated team boundaries in check mode
+  // itself and failed. If its own team call failed, or it did not fail, this check still decides.
   const gatePath = handOffPath(env, "gate.json");
-  const gateChecked =
-    gatePath !== undefined && existsSync(gatePath) && gateConclusion(gatePath) !== "neutral";
+  const gateChecked = gatePath !== undefined && existsSync(gatePath) && gateCoversBoundary(gatePath);
   const summary = env.GITHUB_STEP_SUMMARY;
   const started =
     summary !== undefined && summary !== "" && existsSync(summary) && statSync(summary).size > 0;
@@ -517,11 +515,12 @@ export function finishRun(result: RunResult, env: NodeJS.ProcessEnv, log: (line:
   return gateChecked ? 0 : 1;
 }
 
-/** The conclusion in a `gate.json`; a file that cannot be read counts as `neutral` (the gate did not check). */
-function gateConclusion(path: string): GateResult["conclusion"] {
+/** Whether a `gate.json` is a failure that evaluated team boundaries in check mode; unreadable counts as no. */
+function gateCoversBoundary(path: string): boolean {
   try {
-    return parseGateResult(readFileSync(path, "utf8"))?.conclusion ?? "neutral";
+    const g = parseGateResult(readFileSync(path, "utf8"));
+    return g !== null && g.conclusion === "failure" && g.teamChecked === true;
   } catch {
-    return "neutral";
+    return false;
   }
 }
