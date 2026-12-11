@@ -321,15 +321,13 @@ async function runChecks(
   }
 }
 
+/** A policy file as the HEAD commit has it (never the working tree: the Action writes files there before the gate). */
 const readHead = (root: string, rel: string): string | undefined => {
-  try {
-    return fs.readFileSync(path.join(root, rel), "utf8");
-  } catch {
-    return undefined;
-  }
+  const r = git(root, ["show", `HEAD:${rel}`]);
+  return r.ok ? r.out.toString("utf8") : undefined;
 };
 
-/** The waivers added in the working tree (`head`) over the policy commit's file (`base`); the line for a bad head is written here. */
+/** The waivers added at the HEAD commit (`head`) over the policy commit's file (`base`); the line for a bad head is written here. */
 function waiversOf(policy: Policy, root: string, quiet: boolean): { base: Waiver[]; added: Waiver[] } {
   const base = parseWaivers(policy.read(WAIVERS_FILE));
   if (base.error !== undefined && !quiet) process.stderr.write(`check: ${base.error}; no waiver counts\n`);
@@ -343,7 +341,7 @@ function waiversOf(policy: Policy, root: string, quiet: boolean): { base: Waiver
 }
 
 /**
- * The waivers that count: the policy commit's that have not expired. A waiver the working tree adds never counts, so
+ * The waivers that count: the policy commit's that have not expired. A waiver the HEAD commit adds never counts, so
  * it only shows up as a `waiver added` finding until its pull request is merged. Each ignored base waiver is one
  * stderr line.
  */

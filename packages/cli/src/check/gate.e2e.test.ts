@@ -241,6 +241,7 @@ describe("codeplumb check as a gate over suppressions, waivers and the baseline,
     expect(key).toMatch(/^[0-9a-f]{16}$/);
     const w = codeplumb(["waive", key, "--reason", "generated file"]);
     expect(w.code).toBe(0);
+    commitFeature();
     const r = run();
     expect(r.code).toBe(1);
     expect(r.j.waived).toBe(0);

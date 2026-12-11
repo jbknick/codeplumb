@@ -342,6 +342,8 @@ describe("codeplumb check", () => {
     setBaseRules(rulesV2("block"));
     // Head: crossings back to warn and orders may use catalog... the base's rule still decides.
     put(".codeplumb/rules.json", rulesV2("warn", { mayUse: ["catalog"] }));
+    g("add", "-A"); // the gate reads the head's policy files at HEAD
+    g("commit", "-m", "head");
     const r = await cli(["--base", "main", "--json"]);
     const j = JSON.parse(r.out) as {
       blocking: number;

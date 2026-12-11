@@ -47,18 +47,24 @@ function makeRepo(files: Record<string, string>): void {
 
 /** Adds a commit on main (the policy of the next run), then rebases `feature` over it. */
 function onBase(files: Record<string, string>): void {
-  g("stash", "-u");
+  const dirty = g("status", "--porcelain") !== "";
+  if (dirty) g("stash", "-u");
   g("checkout", "main");
   for (const [rel, text] of Object.entries(files)) put(rel, text);
   g("add", "-A");
   g("commit", "-m", "base policy");
   g("checkout", "feature");
   g("rebase", "main");
-  g("stash", "pop");
+  if (dirty) g("stash", "pop");
 }
 
 let stderr: string[];
-async function check(): ReturnType<typeof runCheck> {
+/** Runs the gate on the head. The pull request is committed first (the gate reads policy files at HEAD), unless `commit` is false. */
+async function check(commit = true): ReturnType<typeof runCheck> {
+  if (commit) {
+    g("add", "-A");
+    g("commit", "--allow-empty", "-m", "head");
+  }
   stderr = [];
   vi.spyOn(process.stderr, "write").mockImplementation((s) => {
     stderr.push(String(s));
@@ -193,6 +199,42 @@ describe("the gate and suppressions", () => {
     const res = sarif.runs[0]?.results.find((x) => x.message.text.includes(span));
     expect(res?.level).toBe("note");
     expect(res?.message.text.match(/`/g)).toHaveLength(2);
+  });
+});
+
+describe("policy files are read at HEAD, never from the working tree", () => {
+  const msgs = (r: Awaited<ReturnType<typeof runCheck>>): string[] => messages(r, "policy");
+
+  it("reports no policy finding for rules.json, waivers.json or baseline.json changed only in the working tree", async () => {
+    makeRepo({ ...SUPP_BASE, "src/a.ts": FLAT("a"), "src/b.ts": FLAT("b") });
+    put(".codeplumb/rules.json", rulesOf({ suppressions: "warn" }));
+    put(
+      ".codeplumb/waivers.json",
+      waiversOf([{ key: "0123456789abcdef", check: "suppression", reason: "x", expires: GOOD_DAY }]),
+    );
+    put(
+      ".codeplumb/baseline.json",
+      baselineText({ version: 1, cycles: ["0123456789abcdef"], duplicates: [] }),
+    );
+    expect(msgs(await check(false))).toEqual([]);
+  });
+
+  it("reports each one once it is committed", async () => {
+    makeRepo({ ...SUPP_BASE, "src/a.ts": FLAT("a"), "src/b.ts": FLAT("b") });
+    put(".codeplumb/rules.json", rulesOf({ suppressions: "warn" }));
+    put(
+      ".codeplumb/waivers.json",
+      waiversOf([{ key: "0123456789abcdef", check: "suppression", reason: "x", expires: GOOD_DAY }]),
+    );
+    put(
+      ".codeplumb/baseline.json",
+      baselineText({ version: 1, cycles: ["0123456789abcdef"], duplicates: [] }),
+    );
+    const m = msgs(await check());
+    expect(m).toHaveLength(3);
+    expect(m.some((x) => x.startsWith("rules changed:"))).toBe(true);
+    expect(m.some((x) => x.startsWith("waiver added: 0123456789abcdef"))).toBe(true);
+    expect(m).toContain("baseline changed: +1 cycle(s), +0 duplicate(s)");
   });
 });
 
