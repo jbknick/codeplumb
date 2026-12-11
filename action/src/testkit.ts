@@ -10,6 +10,27 @@ export interface FakeComment {
   html_url: string;
 }
 
+export interface FakeAnnotation {
+  path: string;
+  start_line: number;
+  end_line: number;
+  annotation_level: string;
+  title: string;
+  message: string;
+}
+
+export interface FakeCheckRun {
+  id: number;
+  name: string;
+  head_sha: string;
+  status: string;
+  conclusion: string;
+  output: { title: string; summary: string };
+  /** Appended on every PATCH. */
+  annotations: FakeAnnotation[];
+  html_url: string;
+}
+
 export interface FakeCall {
   method: string;
   path: string;
@@ -27,12 +48,15 @@ export interface FakeGithubOptions {
   refuseReads?: number;
   /** Fail this many writes with 502 before one succeeds. */
   failWrites?: number;
+  /** Answer every check run create and update with this status, and header `x-accepted-github-permissions: checks=write`. */
+  refuseChecks?: number;
   token?: string;
 }
 
 export interface FakeGithub {
   url: string;
   comments: FakeComment[];
+  checkRuns: FakeCheckRun[];
   calls: FakeCall[];
   close(): Promise<void>;
 }
@@ -52,6 +76,7 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
   let nextId = 1000;
   let failWrites = opts.failWrites ?? 0;
   const comments: FakeComment[] = [];
+  const checkRuns: FakeCheckRun[] = [];
   const calls: FakeCall[] = [];
   let origin = "";
   const add = (body: string, login = "github-actions[bot]"): FakeComment => {
@@ -72,6 +97,67 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
     const list = /^\/repos\/([^/]+)\/([^/]+)\/issues\/(\d+)\/comments$/.exec(url.pathname);
     const one = /^\/repos\/([^/]+)\/([^/]+)\/issues\/comments\/(\d+)$/.exec(url.pathname);
     const body = req.method === "GET" ? "" : await readBody(req);
+    const runs = /^\/repos\/([^/]+)\/([^/]+)\/check-runs$/.exec(url.pathname);
+    const oneRun = /^\/repos\/([^/]+)\/([^/]+)\/check-runs\/(\d+)$/.exec(url.pathname);
+    if ((runs && req.method === "POST") || (oneRun && req.method === "PATCH")) {
+      if (opts.refuseChecks) {
+        return send(
+          opts.refuseChecks,
+          { message: "Resource not accessible by integration" },
+          { "x-accepted-github-permissions": "checks=write" },
+        );
+      }
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = JSON.parse(body) as Record<string, unknown>;
+      } catch {
+        return send(422, { message: "Problems parsing JSON" });
+      }
+      const output = parsed.output as
+        | { title?: unknown; summary?: unknown; annotations?: unknown }
+        | undefined;
+      const annotations = output?.annotations === undefined ? [] : output.annotations;
+      if (!Array.isArray(annotations) || annotations.length > 50) {
+        return send(422, { message: "Invalid request. Only 50 annotations are allowed per request." });
+      }
+      const fields = ["path", "start_line", "end_line", "annotation_level", "title", "message"] as const;
+      for (const a of annotations as Record<string, unknown>[]) {
+        if (typeof a !== "object" || a === null || fields.some((f) => a[f] === undefined || a[f] === "")) {
+          return send(422, { message: "Invalid request. An annotation lacks a field." });
+        }
+      }
+      if (typeof output?.title !== "string" || typeof output.summary !== "string") {
+        return send(422, { message: "Invalid request. output needs a title and a summary." });
+      }
+      if (runs) {
+        if (
+          typeof parsed.name !== "string" ||
+          typeof parsed.head_sha !== "string" ||
+          typeof parsed.status !== "string" ||
+          typeof parsed.conclusion !== "string"
+        ) {
+          return send(422, { message: "Invalid request. name, head_sha, status and conclusion are needed." });
+        }
+        const id = nextId++;
+        const run: FakeCheckRun = {
+          id,
+          name: parsed.name,
+          head_sha: parsed.head_sha,
+          status: parsed.status,
+          conclusion: parsed.conclusion,
+          output: { title: output.title, summary: output.summary },
+          annotations: [...(annotations as FakeAnnotation[])],
+          html_url: `${origin}/runs/${id}`,
+        };
+        checkRuns.push(run);
+        return send(201, run);
+      }
+      const found = checkRuns.find((r) => r.id === Number(oneRun?.[3]));
+      if (!found) return send(404, { message: "Not Found" });
+      found.output = { title: output.title, summary: output.summary };
+      found.annotations.push(...(annotations as FakeAnnotation[]));
+      return send(200, found);
+    }
     if (req.method !== "GET") {
       if (opts.refuseWrites) {
         return send(opts.refuseWrites, { message: "Resource not accessible by integration" });
@@ -111,6 +197,7 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
   return {
     url: origin,
     comments,
+    checkRuns,
     calls,
     close: () =>
       new Promise((resolve) => {

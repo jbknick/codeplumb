@@ -5,7 +5,9 @@
 # exceptions are the gate (the `Check the pull request` step runs `codeplumb check` against the base commit's rules in
 # every mode and fails the job on a blocking finding, so branch protection can require the job) and a repo whose team
 # set the boundary mode to check (a pull request that crosses a team boundary fails the job, after the comment is
-# posted). The scripts are bundled into the tarball (dist/check.js, dist/action.js); no JavaScript is committed here.
+# posted). With `mode: check` or `both` the gate step also creates the `CodePlumb` check run (one annotation per new
+# finding; `contents: read`, `checks: write`, `pull-requests: read`), and the comment step runs only in `comment` and
+# `both`. The scripts are bundled into the tarball (dist/check.js, dist/action.js); no JavaScript is committed here.
 # This is not a CI test gate for the CodePlumb repository (which runs the published Action on PRs for informational
 # comments only).
 name: CodePlumb pull request comment
@@ -52,7 +54,7 @@ inputs:
     default: "off"
 
   mode:
-    description: "Where the gate's result shows. comment (the default) puts a Gate section in the pull request comment. check and both are accepted and behave as comment until check runs ship. The gate (codeplumb check, against the base commit's rules) runs in every mode and fails the job on a blocking finding. Any other value fails the job."
+    description: "Where the gate's result shows. comment (the default) puts a Gate section in the pull request comment (needs pull-requests: write). check creates a CodePlumb check run with one annotation per new finding and posts no comment (needs checks: write and pull-requests: read, never contents: write). both does both. The gate (codeplumb check, against the base commit's rules) runs in every mode and fails the job on a blocking finding. Any other value fails the job."
     required: false
     default: "comment"
 
@@ -65,6 +67,9 @@ outputs:
   gate-conclusion:
     description: "success, failure or neutral (CodePlumb could not check), in every mode. Empty when the gate step did not run."
     value: ${{ steps.check.outputs.gate-conclusion }}
+  check-run-url:
+    description: "Link to the CodePlumb check run, empty when none was created and always empty in mode comment."
+    value: ${{ steps.check.outputs.check-run-url }}
   comment:
     description: "created or updated when a comment was posted, summary when the text went to the job summary instead."
     value: ${{ steps.comment.outputs.comment }}
@@ -184,9 +189,11 @@ runs:
 
     # The gate: `codeplumb check` against the policy of the BASE commit (never the head's rules.json), in every mode. The job
     # fails when it reports a blocking finding, so this job can be a required status check. A CodePlumb error is not a
-    # failure: the step logs a warning and exits 0, and the comment says the pull request was not checked. Every event
-    # value reaches the script through the environment, never through the text of the script. It makes no GitHub call;
-    # it leaves check.json and gate.json under $RUNNER_TEMP/codeplumb/ for the comment step.
+    # failure: the step logs a warning and exits 0, and the comment (or the check run) says the pull request was not
+    # checked. Every event value reaches the script through the environment, never through the text of the script. In
+    # mode comment it makes no GitHub call; in check and both it creates the check run (the only call it makes, with
+    # `checks: write`). It leaves check.json and gate.json under $RUNNER_TEMP/codeplumb/ for the comment step. Its
+    # exit code is the gate's own whatever happens to the check run.
     - name: Check the pull request
       id: check
       if: ${{ !cancelled() && github.event.action != 'closed' && github.event_name != 'delete' && (github.event.pull_request || (inputs.base != '' && inputs.head != '')) }}
@@ -212,23 +219,27 @@ runs:
         set -uo pipefail
         # A file left by an earlier job on the same runner is never read as this run's answer.
         rm -f "$RUNNER_TEMP/codeplumb/check.json" "$RUNNER_TEMP/codeplumb/gate.json"
+        CODEPLUMB_FORK=false
+        if [ -n "$CODEPLUMB_HEAD_REPO" ] && [ "$CODEPLUMB_HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then CODEPLUMB_FORK=true; fi
+        export CODEPLUMB_FORK
         if [ -n "$CODEPLUMB_INSTALL_FAILED" ]; then
-          # Nothing installed: the comment step posts the failure notice, and the gate fails open.
+          # Nothing installed, so the gate fails open. In comment mode the comment step posts the failure notice; in check
+          # and both mode this step posts a neutral check run (and in both the comment step posts its own notice).
+          case "$CODEPLUMB_MODE" in
+            check|both) CODEPLUMB_POST=check bash "$GITHUB_ACTION_PATH/post-failure.sh" ;;
+          esac
           exit 0
         fi
         if [ ! -f "$CODEPLUMB_HOME/dist/check.js" ]; then
           echo "::warning title=CodePlumb::the installed CodePlumb version has no gate; use a newer version"
           exit 0
         fi
-        CODEPLUMB_FORK=false
-        if [ -n "$CODEPLUMB_HEAD_REPO" ] && [ "$CODEPLUMB_HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then CODEPLUMB_FORK=true; fi
-        export CODEPLUMB_FORK
         export CODEPLUMB_BIN="$CODEPLUMB_HOME/bin/codeplumb"
         node "$CODEPLUMB_HOME/dist/check.js"
 
     - name: Comment on the pull request
       id: comment
-      if: ${{ !cancelled() && github.event.action != 'closed' && github.event_name != 'delete' && (github.event.pull_request || (inputs.base != '' && inputs.head != '')) }}
+      if: ${{ !cancelled() && (inputs.mode == 'comment' || inputs.mode == 'both') && github.event.action != 'closed' && github.event_name != 'delete' && (github.event.pull_request || (inputs.base != '' && inputs.head != '')) }}
       shell: bash
       env:
         CODEPLUMB_HOME: ${{ steps.install.outputs.home }}

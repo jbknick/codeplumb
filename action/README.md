@@ -43,23 +43,25 @@ Don't add `actions/setup-node`. The Action sets up Node 26 itself.
 
 ## Inputs and outputs
 
-| Input                 | Default        | What it does                                                                                                     |
-| --------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `version`             | required       | CodePlumb release to install                                                                                     |
-| `sha256`              | required       | Checksum of `codeplumb-<version>.tgz`. The install stops on any mismatch                                         |
-| `github-token`        | `github.token` | Token that posts the comment                                                                                     |
-| `embed`               | `false`        | `true` also finds rewritten copies with embeddings. Slow on large repos                                          |
-| `base`, `head`        | the PR's       | Range to review. Check out `head`, because the duplicate check reads `HEAD`                                      |
-| `mode`                | `comment`      | `comment` puts a Gate section in the comment. `check` and `both` are coming with check runs and act as `comment` |
-| `team-server`         | empty          | Team server URL. With `team-org` and `team-token`, turns on uploads                                              |
-| `team-org`            | empty          | Organization slug on the team server                                                                             |
-| `team-token`          | empty          | The team's CI token. Store it as a secret                                                                        |
-| `team-branches`       | `off`          | `push` also uploads pushed branches that have no pull request                                                    |
-| `team-boundary-check` | `auto`         | `auto` lets the server's boundary mode decide whether a crossing fails the job. `off` keeps it a warning         |
+| Input                 | Default        | What it does                                                                                                                                                        |
+| --------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`             | required       | CodePlumb release to install                                                                                                                                        |
+| `sha256`              | required       | Checksum of `codeplumb-<version>.tgz`. The install stops on any mismatch                                                                                            |
+| `github-token`        | `github.token` | Token that posts the comment                                                                                                                                        |
+| `embed`               | `false`        | `true` also finds rewritten copies with embeddings. Slow on large repos                                                                                             |
+| `base`, `head`        | the PR's       | Range to review. Check out `head`, because the duplicate check reads `HEAD`                                                                                         |
+| `mode`                | `comment`      | `comment` puts a Gate section in the comment. `check` creates a `CodePlumb` check run with an annotation on each new finding and posts no comment. `both` does both |
+| `team-server`         | empty          | Team server URL. With `team-org` and `team-token`, turns on uploads                                                                                                 |
+| `team-org`            | empty          | Organization slug on the team server                                                                                                                                |
+| `team-token`          | empty          | The team's CI token. Store it as a secret                                                                                                                           |
+| `team-branches`       | `off`          | `push` also uploads pushed branches that have no pull request                                                                                                       |
+| `team-boundary-check` | `auto`         | `auto` lets the server's boundary mode decide whether a crossing fails the job. `off` keeps it a warning                                                            |
 
-Outputs: `comment` (`created`, `updated` or `summary`), `comment-url`, `boundary-check` (`passed` or `failed` when the repo's boundary mode is `check`), and `gate-conclusion` (`success`, `failure` or `neutral`, in every mode).
+Outputs: `comment` (`created`, `updated` or `summary`), `comment-url`, `boundary-check` (`passed` or `failed` when the repo's boundary mode is `check`), `check-run-url` (the check run's link, empty when none was created and always empty in `comment`), and `gate-conclusion` (`success`, `failure` or `neutral`, in every mode).
 
-In every mode the job fails when `codeplumb check` reports a blocking finding, so the job can be a required status check. The rules come from the base commit, never from the pull request's own `rules.json`. Warnings never fail it. A waiver counts only after the pull request that adds it is merged. If CodePlumb itself fails, the gate is `neutral`, the job stays green and the comment says the pull request was not checked.
+In every mode the job fails when `codeplumb check` reports a blocking finding, so the job can be a required status check. The rules come from the base commit, never from the pull request's own `rules.json`. Warnings never fail it. A waiver counts only after the pull request that adds it is merged. If CodePlumb itself fails, the gate is `neutral`, the job stays green and the comment (or the check run, which is `neutral`) says the pull request was not checked.
+
+With `mode: check` the result shows as one check run named `CodePlumb` on the pull request's head commit, with each new finding as an annotation on its file and line (the first 200, errors first) and a summary. No comment is posted, so the workflow needs `contents: read`, `checks: write` and `pull-requests: read` instead of the default's `pull-requests: write`. In `mode: check` no collisions are computed or uploaded. If no check run can be made (a pull request from a fork, or a token without `checks: write`), the findings go to the job log and the job summary, and the job result does not change.
 
 ## How it works
 

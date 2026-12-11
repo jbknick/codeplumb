@@ -33,19 +33,21 @@ interface ApiComment {
 const MAX_PAGES = 50;
 const RETRIES = 2;
 
-class ApiError extends Error {
+export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The `x-accepted-github-permissions` header of the answer, when GitHub sent one. */
+    readonly permissions = "",
   ) {
     super(message);
   }
 }
 
 /** HTTP statuses that mean "this token may not do that here": the comment goes to the job summary instead. */
-const REFUSED = new Set([401, 403, 404]);
+export const REFUSED = new Set([401, 403, 404]);
 
-function describe(status: number, text: string): string {
+export function describe(status: number, text: string): string {
   let msg = text.trim();
   try {
     const parsed = JSON.parse(text) as { message?: unknown };
@@ -54,6 +56,46 @@ function describe(status: number, text: string): string {
     // not JSON; keep the text
   }
   return `HTTP ${status}${msg ? ` ${msg.slice(0, 200)}` : ""}`;
+}
+
+/**
+ * One GitHub REST call, shared by the comment and the check run: the same headers, and two retries (after 500 ms and
+ * 1 s) on a 5xx answer. A status that is not 2xx after that throws an `ApiError`.
+ */
+export async function githubRequest(
+  doFetch: typeof fetch,
+  sleep: (ms: number) => Promise<void>,
+  token: string,
+  method: string,
+  url: string,
+  body?: unknown,
+): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await doFetch(url, {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+        "user-agent": "codeplumb-action",
+        ...(body !== undefined ? { "content-type": "application/json" } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    if (res.status >= 500 && attempt < RETRIES) {
+      await res.arrayBuffer().catch(() => undefined);
+      await sleep(500 * 2 ** attempt);
+      continue;
+    }
+    if (!res.ok) {
+      throw new ApiError(
+        res.status,
+        describe(res.status, await res.text().catch(() => "")),
+        res.headers.get("x-accepted-github-permissions") ?? "",
+      );
+    }
+    return res;
+  }
 }
 
 export class GithubComments {
@@ -72,27 +114,8 @@ export class GithubComments {
     return `${this.target.apiUrl.replace(/\/+$/, "")}/repos/${this.target.repo}${path}`;
   }
 
-  private async request(method: string, url: string, body?: unknown): Promise<Response> {
-    for (let attempt = 0; ; attempt++) {
-      const res = await this.doFetch(url, {
-        method,
-        headers: {
-          authorization: `Bearer ${this.target.token}`,
-          accept: "application/vnd.github+json",
-          "x-github-api-version": "2022-11-28",
-          "user-agent": "codeplumb-action",
-          ...(body !== undefined ? { "content-type": "application/json" } : {}),
-        },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
-      });
-      if (res.status >= 500 && attempt < RETRIES) {
-        await res.arrayBuffer().catch(() => undefined);
-        await this.sleep(500 * 2 ** attempt);
-        continue;
-      }
-      if (!res.ok) throw new ApiError(res.status, describe(res.status, await res.text().catch(() => "")));
-      return res;
-    }
+  private request(method: string, url: string, body?: unknown): Promise<Response> {
+    return githubRequest(this.doFetch, this.sleep, this.target.token, method, url, body);
   }
 
   /** The earliest comment of this pull request whose body starts with the marker, following `Link: rel="next"`. */

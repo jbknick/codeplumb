@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ERROR_LINES_MAX, escapeCommand, escapeProperty, gateExitCode, runGate } from "./check.js";
 import type { Exec } from "./run.js";
+import { type FakeGithub, startFakeGithub } from "./testkit.js";
 
 let dir: string;
 beforeEach(() => {
@@ -378,9 +379,10 @@ describe("runGate", () => {
     expect(logs.some((l) => l.includes("check runs need a newer version"))).toBe(false);
   });
 
-  it("in check and both mode writes the same files and output, and logs the notice once", async () => {
+  it("in check and both mode writes the same files and output, and no longer logs the notice", async () => {
     for (const mode of ["check", "both"]) {
       rmSync(join(dir, "output.txt"), { force: true });
+      // no token: no check run can be made, and the gate's own result is untouched
       const { r, logs, fetchSpy } = await go(stub(ok(report({ blocking: 1, findings: [finding()] }), 1)), {
         CODEPLUMB_MODE: mode,
       });
@@ -388,14 +390,145 @@ describe("runGate", () => {
       expect(r.conclusion).toBe("failure");
       expect(gateJson().conclusion).toBe("failure");
       expect(existsSync(join(dir, "temp/codeplumb/check.json"))).toBe(true);
-      expect(output()).toBe("gate-conclusion=failure\n");
-      expect(
-        logs.filter(
-          (l) =>
-            l ===
-            "::notice title=CodePlumb::check runs need a newer version; showing the gate in the comment",
-        ),
-      ).toHaveLength(1);
+      expect(output()).toBe("gate-conclusion=failure\ncheck-run-url=\n");
+      expect(logs.some((l) => l.includes("check runs need a newer version"))).toBe(false);
     }
+  });
+});
+
+describe("check run", () => {
+  const TOKEN = "ghs_unit";
+  let github: FakeGithub | undefined;
+  afterEach(async () => {
+    await github?.close();
+    github = undefined;
+  });
+  const HEAD_SHA = "c".repeat(40);
+
+  async function goRun(exec: Exec, extra: Record<string, string> = {}, fake: { refuseChecks?: number } = {}) {
+    github = await startFakeGithub({ token: TOKEN, ...fake });
+    const logs: string[] = [];
+    const e = env({
+      GITHUB_API_URL: github.url,
+      GITHUB_REPOSITORY: "octo/repo",
+      CODEPLUMB_TOKEN: TOKEN,
+      CODEPLUMB_HEAD_SHA: HEAD_SHA,
+      GITHUB_STEP_SUMMARY: join(dir, "summary.md"),
+      ...extra,
+    });
+    const r = await runGate(e, { exec, log: (l) => logs.push(l), sleep: async () => undefined });
+    return { r, logs, github };
+  }
+  const summaryFile = (): string => {
+    try {
+      return readFileSync(join(dir, "summary.md"), "utf8");
+    } catch {
+      return "";
+    }
+  };
+  const blocked = () => stub(ok(report({ blocking: 1, findings: [finding()] }), 1));
+
+  it("creates one run on the head commit in check mode and writes check-run-url, and none in comment mode", async () => {
+    const a = await goRun(blocked(), { CODEPLUMB_MODE: "check" });
+    expect(gateExitCode(a.r)).toBe(1);
+    expect(a.github.checkRuns).toHaveLength(1);
+    const run = a.github.checkRuns[0];
+    expect(run).toMatchObject({
+      name: "CodePlumb",
+      head_sha: HEAD_SHA,
+      status: "completed",
+      conclusion: "failure",
+    });
+    expect(run?.annotations).toEqual([
+      {
+        path: "src/orders/invoice.ts",
+        start_line: 3,
+        end_line: 3,
+        annotation_level: "failure",
+        title: "codeplumb/boundary",
+        message: "Orders must not use Catalog",
+      },
+    ]);
+    expect(a.github.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /repos/octo/repo/check-runs"]);
+    expect(output()).toBe(`gate-conclusion=failure\ncheck-run-url=${run?.html_url}\n`);
+    await a.github.close();
+    rmSync(join(dir, "output.txt"), { force: true });
+
+    const b = await goRun(blocked(), { CODEPLUMB_MODE: "comment" });
+    expect(gateExitCode(b.r)).toBe(1);
+    expect(b.github.calls).toHaveLength(0);
+    expect(output()).toBe("gate-conclusion=failure\n");
+    expect(b.logs.filter((l) => l.startsWith("::error"))).toHaveLength(1);
+  });
+
+  it("creates the run in both mode, still writes gate.json and prints no ::error line", async () => {
+    const { r, logs, github: g } = await goRun(blocked(), { CODEPLUMB_MODE: "both" });
+    expect(gateExitCode(r)).toBe(1);
+    expect(g.checkRuns).toHaveLength(1);
+    expect(gateJson().conclusion).toBe("failure");
+    expect(logs.some((l) => l.startsWith("::error"))).toBe(false);
+    expect(logs.some((l) => l.startsWith("::notice"))).toBe(false);
+  });
+
+  it("makes no run for a fork or a run without a pull request, and prints escaped workflow commands instead", async () => {
+    const hostile = "src/a%0A::warning::x,b:c.ts";
+    const findings = [
+      finding({ path: hostile, message: "bad\n::error::injected %", line: 4 }),
+      finding({ path: "src/w.ts", line: 9, level: "warning", message: "careful" }),
+    ];
+    const exec = () => stub(ok(report({ blocking: 1, findings }), 1));
+    const fork = await goRun(exec(), { CODEPLUMB_MODE: "check", CODEPLUMB_FORK: "true" });
+    expect(gateExitCode(fork.r)).toBe(1);
+    expect(fork.github.calls).toHaveLength(0);
+    expect(fork.logs).toContain(
+      "::error file=src/a%250A%3A%3Awarning%3A%3Ax%2Cb%3Ac.ts,line=4,title=codeplumb/boundary::bad ::error::injected %25",
+    );
+    expect(fork.logs).toContain("::warning file=src/w.ts,line=9,title=codeplumb/boundary::careful");
+    expect(fork.logs.filter((l) => l.startsWith("::notice"))).toEqual([
+      "::notice title=CodePlumb::No check run created (pull request from a fork: its token cannot create check runs). The findings are in the job summary.",
+    ]);
+    expect(summaryFile()).toContain("## CodePlumb: 1 blocking, 1 warnings");
+    expect(summaryFile()).toContain("`src/w.ts:9`");
+    await fork.github.close();
+
+    // no pull request: an event without one, with the base and head inputs set
+    const eventPath = join(dir, "dispatch.json");
+    writeFileSync(eventPath, "{}");
+    rmSync(join(dir, "output.txt"), { force: true });
+    const none = await goRun(exec(), {
+      CODEPLUMB_MODE: "both",
+      GITHUB_EVENT_PATH: eventPath,
+      CODEPLUMB_BASE: BASE,
+      CODEPLUMB_HEAD: HEAD,
+      CODEPLUMB_PR: "",
+    });
+    expect(gateExitCode(none.r)).toBe(1);
+    expect(none.github.calls).toHaveLength(0);
+    expect(none.logs.some((l) => l.includes("this run is not for a pull request"))).toBe(true);
+    expect(output()).toBe("gate-conclusion=failure\ncheck-run-url=\n");
+  });
+
+  it("logs the notice and keeps the exit code when the token is refused with 403", async () => {
+    const { r, logs, github: g } = await goRun(blocked(), { CODEPLUMB_MODE: "check" }, { refuseChecks: 403 });
+    expect(gateExitCode(r)).toBe(1);
+    expect(g.checkRuns).toHaveLength(0);
+    expect(g.calls.map((c) => c.status)).toEqual([403]);
+    const notice = logs.find((l) => l.startsWith("::notice"));
+    expect(notice).toContain("No check run created (the token cannot create check runs (HTTP 403");
+    expect(notice).toContain("needs checks=write");
+    expect(logs.some((l) => l.startsWith("::error file=src/orders/invoice.ts,line=3"))).toBe(true);
+    expect(summaryFile()).toContain("### Blocking");
+    expect(output()).toContain("check-run-url=\n");
+  });
+
+  it("makes no run without a token, logs the reason, and a warning-only gate still exits 0", async () => {
+    const warn = stub(ok(report({ findings: [finding({ level: "warning" })] }), 0));
+    const { r, logs, github: g } = await goRun(warn, { CODEPLUMB_MODE: "check", CODEPLUMB_TOKEN: "" });
+    expect(gateExitCode(r)).toBe(0);
+    expect(g.calls).toHaveLength(0);
+    expect(logs.filter((l) => l.startsWith("::notice"))).toEqual([
+      "::notice title=CodePlumb::No check run created (no github-token or repository to create a check run with). The findings are in the job summary.",
+    ]);
+    expect(logs.some((l) => l.startsWith("::warning file=src/orders/invoice.ts,line=3"))).toBe(true);
   });
 });
