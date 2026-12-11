@@ -20,7 +20,7 @@ The Action never asks for `contents: write`.
 
 ## Inputs
 
-Each input is described in the Action reference. Only `mode` is set in the usage above by default; the rest are optional.
+Each input is described in the Action reference. No input is required; `mode` defaults to `comment`.
 
 - [`version`](https://github.com/jbknick/codeplumb/blob/main/action/README.md)
 - [`sha256`](https://github.com/jbknick/codeplumb/blob/main/action/README.md)
