@@ -81,7 +81,7 @@ import {
 
 export const preciseReposPath = join(repoRoot, "evals/precise/repos.json");
 
-/** The bar of a language (proposed on the issue; the maintainer confirms it). */
+/** The bar of a language (confirmed by the maintainer on 2026-12-10). */
 export const BAR_STALE = 0;
 export const BAR_RECALL_PERCENT = 97;
 export const BAR_PRECISION_PERCENT = 97;
@@ -1144,7 +1144,7 @@ export function formatReport(
     "  - `codeplumb init` (default precise mode: CodePlumb starts the indexer), under `/usr/bin/time`",
     "  - `codeplumb index --dump --scip <data dir>/scip/<repo>/<lang>.scip`, the graph that is scored (Clojure: `codeplumb index --dump`, which runs clj-kondo again)",
     "- Metrics (spec section 13): edge recall and edge precision of the graph's edges against the edges the index supports, symbol recall, and file coverage (files of the language with a document that is not stale, over the files of the language an indexer can own). Clojure has no SCIP index: its truth is clj-kondo's analysis of every tracked Clojure file (each var usage of a var a repo file defines, from the var it is in or the file, `calls` when the name is called and `references` otherwise), and its documents are the files in the product's clj-kondo cache.",
-    `- Bar (proposed; the maintainer confirms it), per language on its worst repo and worst run: edge recall at least ${BAR_RECALL_PERCENT}%, edge precision at least ${BAR_PRECISION_PERCENT}%, file coverage at least ${BAR_FILE_COVERAGE_PERCENT}%, ${BAR_STALE} falsely stale documents, and no repo whose indexer failed (it scores 0).`,
+    `- Bar (confirmed by the maintainer), per language on its worst repo and worst run: edge recall at least ${BAR_RECALL_PERCENT}%, edge precision at least ${BAR_PRECISION_PERCENT}%, file coverage at least ${BAR_FILE_COVERAGE_PERCENT}%, ${BAR_STALE} falsely stale documents, and no repo whose indexer failed (it scores 0).`,
     "",
   );
   out.push("## Verdicts", "");
