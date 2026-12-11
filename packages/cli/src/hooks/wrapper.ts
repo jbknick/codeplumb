@@ -131,7 +131,16 @@ export function capReprompts(
     writeCount(file, 0);
   }
   if (result.kind !== "reprompt") return result;
-  if (count >= MAX_REPROMPTS_PER_TURN) return { kind: "context", text: result.text };
+  if (count >= MAX_REPROMPTS_PER_TURN) {
+    const n = result.required ?? 0;
+    return {
+      kind: "context",
+      text:
+        n >= 1
+          ? `CodePlumb: ${n} finding(s) marked Required in CI will fail this pull request's CodePlumb check until fixed or waived.\n${result.text}`
+          : result.text,
+    };
+  }
   writeCount(file, count + 1);
   return result;
 }

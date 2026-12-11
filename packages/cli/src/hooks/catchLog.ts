@@ -5,7 +5,16 @@ const CHECKS: Record<string, string> = { crossing: "boundary" };
 const BLOCKING = new Set(["crossing", "cycle", "duplicate", "suppression"]);
 
 /** Keys that change without the finding changing (a line number moves when code above it does). */
-const VOLATILE = new Set(["line", "srcLine", "dstLine", "existingLine", "action"]);
+const VOLATILE = new Set([
+  "line",
+  "srcLine",
+  "dstLine",
+  "existingLine",
+  "action",
+  "requiredInCi",
+  "blockNote",
+  "srcGroupId",
+]);
 
 /** Stable text of the fields that say what a finding is. Any new kind works: its non-volatile fields are used. */
 function identity(f: Finding): string {

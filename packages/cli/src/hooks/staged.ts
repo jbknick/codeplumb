@@ -141,7 +141,9 @@ async function stagedFindings(paths: CodePlumbPaths, c: StagedContext): Promise<
   const previous = new Map(rows.map((r) => [r.id, r.exact_hash]));
   const changed = changedSymbols(c.staged, previous);
   const findings: Finding[] = await duplicateFindings(c.scratch, changed, config);
-  const groups = boundaryGroupsWithRules(paths, c.scratch);
+  // `checks.crossings: off` leaves out the crossings of overlay and rules.json groups.
+  const groups =
+    loadRules(paths.root).rules.checks.crossings === "off" ? [] : boundaryGroupsWithRules(paths, c.scratch);
   for (const [p, text] of [...c.sources].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     const head = git(paths.root, ["show", `HEAD:${p}`]);
     const before = head.ok ? parseFile(c.scratch.repo(), p, head.out.toString("utf8")) : undefined;

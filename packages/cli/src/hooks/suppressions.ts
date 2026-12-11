@@ -8,6 +8,7 @@ import {
   ignoredThisTurn,
   isTestFilePath,
   RULES_FILE,
+  type Rules,
   RulesSchema,
 } from "@codeplumb/core";
 import type { SuppressionFinding } from "./findings.js";
@@ -30,7 +31,7 @@ export function suppressionFindings(
 ): SuppressionLookup {
   let reader: ReturnType<typeof baseReader> | undefined;
   let off: boolean | undefined;
-  const lookup: SuppressionLookup = (rel) => {
+  const lookup = ((rel: string) => {
     try {
       reader ??= baseReader(root, config.check?.base);
       if (reader.ref === undefined) return [];
@@ -56,7 +57,7 @@ export function suppressionFindings(
     } catch {
       return [];
     }
-  };
+  }) as SuppressionLookup;
   // One git call for the base copies of the rules file and of the files about to be looked up, not one each.
   lookup.prefetch = (rels) => {
     try {
@@ -65,6 +66,24 @@ export function suppressionFindings(
     } catch {
       // the lookups then read the files one by one
     }
+  };
+  // The base copy of rules.json, parsed, read at most once per lookup (spec section 14, "Required in CI").
+  let rules: { value: Rules | undefined } | undefined;
+  lookup.baseRules = () => {
+    if (rules !== undefined) return rules.value;
+    let value: Rules | undefined;
+    try {
+      reader ??= baseReader(root, config.check?.base);
+      if (reader.ref !== undefined) {
+        const text = reader.read(RULES_FILE);
+        const r = text === undefined ? undefined : RulesSchema.safeParse(JSON.parse(text));
+        value = r?.success === true ? r.data : undefined;
+      }
+    } catch {
+      value = undefined;
+    }
+    rules = { value };
+    return value;
   };
   return lookup;
 }
@@ -92,6 +111,8 @@ function readIgnoreHead(root: string): string | undefined {
 /** The per-file suppression lookup; `prefetch` is optional, and only saves git calls. */
 export type SuppressionLookup = ((rel: string) => SuppressionFinding[]) & {
   prefetch?: (rels: readonly string[]) => void;
+  /** The base copy of `.codeplumb/rules.json`, or undefined (no base, no file, or it does not parse). */
+  baseRules: () => Rules | undefined;
 };
 
 /** True when the base copy of rules.json sets `checks.suppressions` to `off`; missing or invalid counts as `warn`. */
