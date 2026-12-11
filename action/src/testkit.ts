@@ -51,6 +51,8 @@ export interface FakeGithubOptions {
   /** Answer every check run create and update with this status, and header `x-accepted-github-permissions: checks=write`. */
   refuseChecks?: number;
   token?: string;
+  /** Sent as `x-oauth-scopes` on every answer, as GitHub does for a classic personal token. */
+  scopes?: string;
 }
 
 export interface FakeGithub {
@@ -90,7 +92,11 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const send = (status: number, payload: unknown, headers: Record<string, string> = {}): void => {
       calls.push({ method: req.method ?? "", path: url.pathname, status });
-      res.writeHead(status, { "content-type": "application/json", ...headers });
+      res.writeHead(status, {
+        "content-type": "application/json",
+        ...(opts.scopes !== undefined ? { "x-oauth-scopes": opts.scopes } : {}),
+        ...headers,
+      });
       res.end(JSON.stringify(payload));
     };
     if (req.headers.authorization !== `Bearer ${token}`) return send(401, { message: "Bad credentials" });
@@ -160,7 +166,11 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
     }
     if (req.method !== "GET") {
       if (opts.refuseWrites) {
-        return send(opts.refuseWrites, { message: "Resource not accessible by integration" });
+        return send(
+          opts.refuseWrites,
+          { message: "Resource not accessible by integration" },
+          { "x-accepted-github-permissions": "pull_requests=write" },
+        );
       }
       if (failWrites > 0) {
         failWrites--;

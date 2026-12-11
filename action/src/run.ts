@@ -33,6 +33,7 @@ import { type CommentResult, GithubComments } from "./github.js";
 import { handOffPath } from "./handoff.js";
 import { buildRecipeState, NO_RECIPE, parseDrift } from "./recipe.js";
 import { failure, teamBoundaries } from "./team.js";
+import { tokenWatch, withoutGithubTokens } from "./token.js";
 
 export interface ExecResult {
   code: number;
@@ -217,8 +218,8 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
   const head: string = headRef;
 
   // Every child but the team one starts with the step's environment minus the team values, so the team token only
-  // ever reaches the one child that talks to the team server.
-  const plainEnv: NodeJS.ProcessEnv = { ...env };
+  // ever reaches the one child that talks to the team server. No child gets the GitHub token or the runtime token.
+  const plainEnv: NodeJS.ProcessEnv = withoutGithubTokens(env);
   for (const k of [
     "CODEPLUMB_TEAM_SERVER",
     "CODEPLUMB_TEAM_ORG",
@@ -455,6 +456,8 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
   } else if (!env.CODEPLUMB_TOKEN || !env.GITHUB_REPOSITORY) {
     result = { action: "skipped", reason: "no github-token or repository to comment with" };
   } else {
+    const watch = tokenWatch(env.CODEPLUMB_TOKEN, log);
+    watch.start();
     const client = new GithubComments(
       {
         apiUrl: env.GITHUB_API_URL || "https://api.github.com",
@@ -462,7 +465,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
         repo: env.GITHUB_REPOSITORY,
         pr: prNumber,
       },
-      { fetch: deps.fetch, sleep: deps.sleep },
+      { fetch: deps.fetch, sleep: deps.sleep, onHeaders: watch.onHeaders },
     );
     result = await timed("comment", () => client.upsert(body));
   }

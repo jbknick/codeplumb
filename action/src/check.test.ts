@@ -515,7 +515,7 @@ describe("check run", () => {
     expect(g.calls.map((c) => c.status)).toEqual([403]);
     const notice = logs.find((l) => l.startsWith("::notice"));
     expect(notice).toContain("No check run created (the token cannot create check runs (HTTP 403");
-    expect(notice).toContain("needs checks=write");
+    expect(notice).toContain(`add "checks: write" to the job's permissions`);
     expect(logs.some((l) => l.startsWith("::error file=src/orders/invoice.ts,line=3"))).toBe(true);
     expect(summaryFile()).toContain("### Blocking");
     expect(output()).toContain("check-run-url=\n");

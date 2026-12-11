@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fixtureRules, type GateRepo, INVOICE_EDITED, makeGateRepo } from "./gateRepo.js";
+import { endpointFor } from "./permissions.js";
 import { type FakeGithub, startFakeGithub } from "./testkit.js";
 
 interface TestBundle {
@@ -70,10 +71,11 @@ function node(
 async function runJob(
   repo: GateRepo,
   mode: "check" | "both",
-  opts: { refuseChecks?: number; env?: Record<string, string> } = {},
+  opts: { refuseChecks?: number; env?: Record<string, string>; token?: string; scopes?: string } = {},
 ) {
   const id = ++runs;
-  github = await startFakeGithub({ token: GITHUB_TOKEN, refuseChecks: opts.refuseChecks });
+  const token = opts.token ?? GITHUB_TOKEN;
+  github = await startFakeGithub({ token, refuseChecks: opts.refuseChecks, scopes: opts.scopes });
   const eventPath = join(work, `event-${id}.json`);
   writeFileSync(
     eventPath,
@@ -92,7 +94,7 @@ async function runJob(
     CODEPLUMB_HOME: bundle?.home ?? "",
     CODEPLUMB_BIN: join(bundle?.home ?? "", "bin/codeplumb"),
     CODEPLUMB_MODE: mode,
-    CODEPLUMB_TOKEN: GITHUB_TOKEN,
+    CODEPLUMB_TOKEN: token,
     CODEPLUMB_HEAD_SHA: repo.head,
     GITHUB_API_URL: github.url,
     GITHUB_REPOSITORY: REPO,
@@ -117,6 +119,7 @@ async function runJob(
     output: read(outputFile),
     jobSummary: read(summary),
     requests: github.calls.map((c) => `${c.method} ${c.path}`),
+    token,
   };
 }
 
@@ -222,5 +225,47 @@ describe("the check run, end to end", () => {
     expect(github?.checkRuns[0]?.output.summary).toContain("`codeplumb init failed (exit 1)`");
     expect(github?.comments).toHaveLength(0);
     expect(r.output).toContain("gate-conclusion=neutral\n");
+  }, 180_000);
+});
+
+describe("posture", () => {
+  it("posture: the blocked run in mode check makes only calls that ENDPOINTS lists for check", async () => {
+    const repo = blockingRepo();
+    const r = await runJob(repo, "check");
+    expect(r.gate.code).toBe(1);
+    const calls = github?.calls ?? [];
+    expect(calls.length).toBeGreaterThan(0);
+    for (const c of calls) {
+      expect(endpointFor("check", c.method, c.path), `${c.method} ${c.path}`).toBeDefined();
+      expect(["POST", "PATCH"]).toContain(c.method);
+      expect(c.path).toMatch(/\/check-runs(\/\d+)?$/);
+    }
+    if (process.env.CODEPLUMB_SHOW_REQUESTS === "1")
+      process.stdout.write(`check e2e: ${r.requests.join(" | ")}\n`);
+  }, 180_000);
+
+  it("posture: a personal token with write scopes gets exactly two warnings and its secret is in no output", async () => {
+    const repo = blockingRepo();
+    const token = "ghp_e2e-personal-1a2b";
+    const r = await runJob(repo, "check", { token, scopes: "repo, workflow" });
+    expect(r.gate.code).toBe(1);
+    const warnings = r.gate.out.split("\n").filter((l) => l.startsWith("::warning"));
+    expect(warnings).toEqual([
+      "::warning title=CodePlumb::github-token is not the workflow token. Keep the default github.token with the permissions in the Action's README; a personal token can usually write code.",
+      "::warning title=CodePlumb::github-token can write: its scopes include repo, workflow.",
+    ]);
+    if (process.env.CODEPLUMB_SHOW_REQUESTS === "1") process.stdout.write(`${warnings.join("\n")}\n`);
+    expect(github?.checkRuns).toHaveLength(1);
+    const run = github?.checkRuns[0];
+    for (const text of [
+      r.gate.out,
+      r.jobSummary,
+      r.output,
+      run?.output.summary ?? "",
+      run?.output.title ?? "",
+    ]) {
+      expect(text).not.toContain(token);
+    }
+    expect(JSON.stringify(run?.annotations ?? [])).not.toContain(token);
   }, 180_000);
 });

@@ -2,6 +2,7 @@
 // marker and update it, otherwise create one. Only `fetch`, no client library. A token that cannot comment (a pull
 // request from a fork gets a read-only token) is a result, `skipped`, never a thrown error.
 import { MARKER } from "./comment.js";
+import { permissionHint } from "./token.js";
 
 export interface GithubTarget {
   /** `GITHUB_API_URL`, for example `https://api.github.com`. */
@@ -17,6 +18,8 @@ export interface GithubClientOptions {
   fetch?: typeof fetch;
   /** Waits between retries of a server error; tests pass a no-op. */
   sleep?: (ms: number) => Promise<void>;
+  /** Called with the headers of every answer (the token check reads `x-oauth-scopes` from the first one). */
+  onHeaders?: (headers: Headers) => void;
 }
 
 export type CommentResult =
@@ -69,6 +72,7 @@ export async function githubRequest(
   method: string,
   url: string,
   body?: unknown,
+  onHeaders?: (headers: Headers) => void,
 ): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
     const res = await doFetch(url, {
@@ -82,16 +86,19 @@ export async function githubRequest(
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
+    onHeaders?.(res.headers);
     if (res.status >= 500 && attempt < RETRIES) {
       await res.arrayBuffer().catch(() => undefined);
       await sleep(500 * 2 ** attempt);
       continue;
     }
     if (!res.ok) {
+      const accepted = res.headers.get("x-accepted-github-permissions") ?? "";
+      const hint = res.status === 401 || res.status === 403 ? permissionHint(accepted) : undefined;
       throw new ApiError(
         res.status,
-        describe(res.status, await res.text().catch(() => "")),
-        res.headers.get("x-accepted-github-permissions") ?? "",
+        `${describe(res.status, await res.text().catch(() => ""))}${hint ? `; ${hint}` : ""}`,
+        accepted,
       );
     }
     return res;
@@ -101,6 +108,7 @@ export async function githubRequest(
 export class GithubComments {
   private readonly doFetch: typeof fetch;
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly onHeaders: ((headers: Headers) => void) | undefined;
 
   constructor(
     private readonly target: GithubTarget,
@@ -108,6 +116,7 @@ export class GithubComments {
   ) {
     this.doFetch = opts.fetch ?? fetch;
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    this.onHeaders = opts.onHeaders;
   }
 
   private url(path: string): string {
@@ -115,7 +124,7 @@ export class GithubComments {
   }
 
   private request(method: string, url: string, body?: unknown): Promise<Response> {
-    return githubRequest(this.doFetch, this.sleep, this.target.token, method, url, body);
+    return githubRequest(this.doFetch, this.sleep, this.target.token, method, url, body, this.onHeaders);
   }
 
   /** The earliest comment of this pull request whose body starts with the marker, following `Link: rel="next"`. */

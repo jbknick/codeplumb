@@ -123,7 +123,9 @@ describe("team boundaries in the pull request comment run", () => {
     for (const c of others) {
       expect(Object.keys(c.env ?? {}).filter((k) => k.startsWith("CODEPLUMB_TEAM_"))).toEqual([]);
       expect(JSON.stringify(c.env)).not.toContain(TEAM_TOKEN);
-      expect(c.env?.CODEPLUMB_TOKEN).toBe(GITHUB_TOKEN);
+      // No child gets the GitHub token (V3T-10).
+      expect(JSON.stringify(c.env)).not.toContain(GITHUB_TOKEN);
+      expect(c.env).not.toHaveProperty("CODEPLUMB_TOKEN");
     }
     expect(Object.keys(child ?? {}).filter((k) => k.startsWith("CODEPLUMB_TEAM_"))).toEqual([]);
   });
