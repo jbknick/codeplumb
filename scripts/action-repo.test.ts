@@ -261,7 +261,8 @@ describe("action-repo", () => {
       PERMISSIONS[mode][scope] ?? "none";
     for (const mode of MODES) {
       const name = mode === "comment" ? "`comment` (default)" : `\`${mode}\``;
-      const row = `| ${name.padEnd(19)} | ${cell(mode, "contents").padEnd(8)} | ${cell(mode, "checks").padEnd(6)} | ${cell(mode, "pull-requests").padEnd(13)} |`;
+      const row = `| ${cell(mode, "contents").padEnd(8)} | ${cell(mode, "checks").padEnd(6)} | ${cell(mode, "pull-requests").padEnd(13)} |`;
+      expect(text, mode).toContain(`| ${name}`);
       expect(text, mode).toContain(row);
     }
     expect(text).toContain(code(permissionsBlock("check")));

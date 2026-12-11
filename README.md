@@ -455,7 +455,7 @@ jobs:
           sha256: "<checksum from codeplumb-<version>.tgz.sha256>"
 ```
 
-The Action never fails your build because of a CodePlumb error. See [`action/README.md`](action/README.md) for inputs and options.
+The default `comment` mode needs `pull-requests: write`. `mode: check` is the least-privilege setup: a `CodePlumb` check run with `contents: read`, `checks: write` and `pull-requests: read`. The job fails only on a rule your team set to `block` in the base commit's `.codeplumb/rules.json`, in any mode, and never because of a CodePlumb error. See [Gate pull requests in CI](docs/TEAM.md#gate-pull-requests-in-ci) for blocking, baselines, waivers and approval, and [`action/README.md`](action/README.md) for inputs and options.
 
 ## Languages
 

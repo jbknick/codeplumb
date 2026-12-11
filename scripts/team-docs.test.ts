@@ -96,7 +96,7 @@ describe("docs/TEAM.md uploaded-fields tables", () => {
     ]);
   });
 
-  it("has the six sections in order", () => {
+  it("has the seven sections in order", () => {
     const headings = doc
       .split("\n")
       .filter((l) => l.startsWith("## "))
@@ -104,6 +104,7 @@ describe("docs/TEAM.md uploaded-fields tables", () => {
     expect(headings).toEqual([
       "What joining a team adds",
       "Connect",
+      "Gate pull requests in CI",
       "What is uploaded",
       "What is never uploaded",
       "Where state lives",
