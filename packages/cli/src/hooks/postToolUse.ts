@@ -19,6 +19,7 @@ import {
   openTeamCache,
   parseFile,
   pathsForRepo,
+  type Rules,
   readBlobs,
   readOverlay,
   readTeamBoundaryMode,
@@ -1017,6 +1018,7 @@ export function checkContext(
   config: CodePlumbConfig,
   checks: CheckContext["checks"],
   supp: CheckContext["supp"],
+  rules?: Rules,
 ): CheckContext {
   return {
     paths,
@@ -1025,7 +1027,7 @@ export function checkContext(
     checks,
     supp,
     check: diskCheck(paths.root, store, config),
-    groups: withRulesGroups(boundaryGroups(paths, store), paths, store),
+    groups: withRulesGroups(boundaryGroups(paths, store), paths, store, rules),
   };
 }
 
@@ -1105,9 +1107,10 @@ function withRulesGroups(
   g: { local?: Group[]; team: Group[]; required?: boolean },
   paths: CodePlumbPaths,
   store: Store,
+  rules?: Rules,
 ): { local?: Group[]; team: Group[]; required?: boolean } {
   try {
-    const extra = rulesBoundaryGroups(loadRules(paths.root).rules);
+    const extra = rulesBoundaryGroups(rules ?? loadRules(paths.root).rules);
     if (extra.length === 0) return g;
     const local = g.local ?? readOverlay(store).groups;
     const taken = new Set([...local, ...g.team].map((x) => x.id));

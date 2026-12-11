@@ -293,6 +293,7 @@ describe("crossingFindings options", () => {
         srcPath: "src/orders/invoice.ts",
         srcLine: 3,
         srcGroup: "Orders",
+        srcGroupId: "orders",
         dstName: "formatPrice",
         dstPath: "src/catalog/price.ts",
         dstLine: 1,

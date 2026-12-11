@@ -12,6 +12,18 @@ export interface CheckItem {
   message: string;
   /** Stable key (the catch-log key): the same finding has the same key across runs. */
   key: string;
+  /** The mode after the precision bar. Internal: the reports show `level`. */
+  mode: "warn" | "block";
+  /** `new` unless a baseline (`existing`) or a waiver (`waived`) covers the finding. */
+  status: "new" | "existing" | "waived";
+  /** Why a block was not applied, or why a waiver applies. */
+  note?: string;
+}
+
+/** The report level: `error` for a new blocking finding, `note` for a waived one, else `warning`. */
+export function levelOf(item: Pick<CheckItem, "mode" | "status">): "error" | "warning" | "note" {
+  if (item.status === "waived") return "note";
+  return item.mode === "block" && item.status === "new" ? "error" : "warning";
 }
 
 /** The rule ids of the SARIF `tool.driver.rules`, in a fixed order. */
@@ -44,7 +56,7 @@ const uriOf = (p: string): string => p.split("/").map(encodeURIComponent).join("
 
 const SCHEMA_URI = "https://json.schemastore.org/sarif-2.1.0.json";
 
-/** SARIF 2.1.0 for `items`: one run, `level: warning` results, locations repo-relative. Hand-written, no library. */
+/** SARIF 2.1.0 for `items`: one run, `error` results for blocking findings and `warning` for the rest, locations repo-relative. Hand-written, no library. */
 export function toSarif(items: readonly CheckItem[], version: string): object {
   return {
     $schema: SCHEMA_URI,
@@ -66,7 +78,7 @@ export function toSarif(items: readonly CheckItem[], version: string): object {
         results: items.map((i) => ({
           ruleId: i.rule,
           ruleIndex: SARIF_RULES.findIndex((r) => r.id === i.rule),
-          level: "warning",
+          level: levelOf(i),
           message: { text: i.message },
           locations: [
             {
@@ -78,6 +90,26 @@ export function toSarif(items: readonly CheckItem[], version: string): object {
           ],
           partialFingerprints: { "codeplumb/v1": i.key },
         })),
+      },
+    ],
+  };
+}
+
+/** SARIF for a run that failed open: one run with no results and a failed invocation, so an `--output` file stays valid. */
+export function failedSarif(version: string, reason: string): object {
+  const ok = toSarif([], version) as { runs: Record<string, unknown>[] };
+  const run = ok.runs[0] ?? {};
+  return {
+    ...ok,
+    runs: [
+      {
+        ...run,
+        invocations: [
+          {
+            executionSuccessful: false,
+            toolExecutionNotifications: [{ level: "error", message: { text: reason } }],
+          },
+        ],
       },
     ],
   };
