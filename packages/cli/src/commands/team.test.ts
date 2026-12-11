@@ -81,6 +81,9 @@ describe("help", () => {
                                      belongs to
         status [options]             Show the server, organization, user and repo,
                                      whether the server answers, and the team cache
+        pull [options]               Pull team state from the server into the local
+                                     cache; with team.counts on, also send this
+                                     machine's counts
         logout [options]             Remove the stored sign-in for a server
         boundaries [options]         List the edges of the changed functions and files
                                      that break a team group's mayUse (read from the

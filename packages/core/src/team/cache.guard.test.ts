@@ -85,6 +85,7 @@ describe("no hook reaches the network through the team cache", () => {
       .sort();
     expect(importers).toEqual([
       join("core", "src", "team", "cache.ts"),
+      join("core", "src", "team", "counts.ts"),
       join("core", "src", "team", "descriptionSync.ts"),
       join("core", "src", "team", "index.ts"),
     ]);
@@ -294,6 +295,7 @@ describe("the hooks' import graph", () => {
       join("cli", "src", "commands", "upload.ts"),
       join("core", "src", "team", "cache.ts"),
       join("core", "src", "team", "client.ts"),
+      join("core", "src", "team", "counts.ts"),
       join("core", "src", "team", "descriptionSync.ts"),
       join("explorer", "server", "team.ts"),
       join("mcp", "src", "sessionUpload.ts"),
@@ -310,6 +312,7 @@ describe("the hooks' import graph", () => {
       join("cli", "src", "commands", "team-boundaries.ts"),
       join("cli", "src", "commands", "team-collisions.ts"),
       join("cli", "src", "commands", "upload.ts"),
+      join("core", "src", "team", "counts.ts"),
       join("core", "src", "team", "descriptionSync.ts"),
       join("core", "src", "team", "resolve.ts"),
     ]);

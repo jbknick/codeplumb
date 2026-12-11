@@ -1,5 +1,7 @@
 import {
   buildLocalCounts,
+  CodePlumbError,
+  type CodePlumbPaths,
   type DriftCounts,
   installId,
   loadConfig,
@@ -7,11 +9,13 @@ import {
   markStale,
   readCatches,
   resolvePaths,
+  type SendCountsResult,
+  sendDriftCounts,
   serializeDriftCounts,
   teamCountsOn,
 } from "@codeplumb/core";
 import type { Command } from "commander";
-import { EXIT_OK, fail, writeStdout } from "./shared.js";
+import { EXIT_ERROR, EXIT_OK, fail, writeStdout } from "./shared.js";
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 /** A bad option value (as opposed to a failure of the command). */
@@ -49,6 +53,67 @@ export function formatCounts(payload: DriftCounts, countsOn: boolean): string {
     ...rows.map((r) => line(r.check, r.caught, r.fixed, r.stale)),
     `Month: ${payload.month}. Local counts are ${state} for this machine (team.counts). Nothing is sent by this command.`,
   ].join("\n")}\n`;
+}
+
+/** Everything `report send` needs from outside, so a test can run it against the fake server with no process. */
+export interface ReportContext {
+  paths: CodePlumbPaths;
+  env: NodeJS.ProcessEnv;
+  out(text: string): void;
+  err(text: string): void;
+  fetch?: typeof fetch;
+  now?: () => number;
+}
+
+/** The one line a skipped send prints (stdout), or null when counts were sent. */
+export function skippedLine(result: SendCountsResult): string | null {
+  if (!("skipped" in result)) return null;
+  switch (result.skipped) {
+    case "off":
+      return "counts are off (team.counts): nothing sent";
+    case "no_team":
+      return "counts: not sent (no team is linked)";
+    case "no_user_token":
+      return "counts: not sent (needs a signed-in user: codeplumb team login)";
+    case "protocol":
+      return `counts: not sent (server protocol ${result.serverProtocol})`;
+  }
+}
+
+/** `codeplumb report send [--json]`: sends the previous and the current month's counts when `team.counts` is on. */
+export async function reportSend(ctx: ReportContext, opts: { json?: boolean }): Promise<number> {
+  try {
+    const result = await sendDriftCounts(ctx.paths, loadConfig(ctx.paths), {
+      env: ctx.env,
+      ...(ctx.fetch === undefined ? {} : { fetch: ctx.fetch }),
+      ...(ctx.now === undefined ? {} : { now: ctx.now }),
+    });
+    if (opts.json === true) {
+      ctx.out(`${JSON.stringify(result, null, 2)}\n`);
+      return EXIT_OK;
+    }
+    const skipped = skippedLine(result);
+    if (skipped !== null) {
+      ctx.out(`${skipped}\n`);
+      return EXIT_OK;
+    }
+    if ("notSent" in result) {
+      // Each month's line, in month order: the sent ones on stdout, the refused ones on stderr.
+      const months = [...result.sent.map((s) => s.month), ...result.notSent.map((n) => n.month)].sort();
+      for (const month of months) {
+        const sent = result.sent.find((s) => s.month === month);
+        if (sent !== undefined) ctx.out(`sent ${month}: ${sent.rows} rows\n`);
+        else ctx.err(`not sent ${month}: ${result.notSent.find((n) => n.month === month)?.message}\n`);
+      }
+    }
+    return EXIT_OK;
+  } catch (err) {
+    if (err instanceof CodePlumbError) {
+      ctx.err(`codeplumb: ${err.message}\n`);
+      return EXIT_ERROR;
+    }
+    throw err;
+  }
 }
 
 export function registerReport(program: Command): void {
@@ -92,6 +157,27 @@ export function registerReport(program: Command): void {
           );
         }
         process.exitCode = EXIT_OK;
+      } catch (err) {
+        process.exitCode = fail(err);
+      }
+    });
+  report
+    .command("send")
+    .description(
+      "Send last month's and this month's counts to the linked team server (only when team.counts is on)",
+    )
+    .option("--json", "print the result as JSON")
+    .action(async (opts: { json?: boolean }) => {
+      try {
+        process.exitCode = await reportSend(
+          {
+            paths: resolvePaths(process.cwd()),
+            env: process.env,
+            out: writeStdout,
+            err: (text) => process.stderr.write(text),
+          },
+          opts,
+        );
       } catch (err) {
         process.exitCode = fail(err);
       }
