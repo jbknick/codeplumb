@@ -46,6 +46,7 @@ import {
 } from "@codeplumb/protocol";
 import type { Command } from "commander";
 import { EXIT_ERROR, EXIT_OK, fail, resolveCliPaths, writeStdout } from "./shared.js";
+import { type CiCounts, readCountsFile } from "./upload-counts.js";
 
 // `codeplumb upload` is the only command that sends an index to a team server. It sends what the payload builders
 // return (`core/src/team/upload.ts`), cut into parts and serialized by the two functions below, and nothing else.
@@ -114,6 +115,8 @@ export function uploadStart(records: readonly PartRecord[], sha?: string, commit
           ? {}
           : { collisions: records.filter((r) => r.t === "k").length }),
         ...(records.some((r) => r.t === "d") ? { health_delta: 1 } : {}),
+        // exactly when the change set carries a `q` record (one at most)
+        ...(records.some((r) => r.t === "q") ? { drift_counts: 1 } : {}),
       },
     };
   }
@@ -188,6 +191,8 @@ export interface UploadOptions {
   forceMain?: boolean;
   /** `--collisions <file>`: the file the Action's comment step wrote (see `readCollisionsFile`); `--pr` uploads only. */
   collisions?: string;
+  /** `--counts <file>`: the gate's JSON report (`check.json`) the Action's gate step wrote; `--pr` uploads only. */
+  counts?: string;
   dryRun?: boolean;
   summary?: boolean;
   timeout?: string;
@@ -364,6 +369,9 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
   if (opts.collisions !== undefined && (pr === undefined || opts.close === true)) {
     return usage("--collisions only applies to a --pr upload (not --close)");
   }
+  if (opts.counts !== undefined && (pr === undefined || opts.close === true)) {
+    return usage("--counts only applies to a --pr upload (not --close)");
+  }
   const branchMode = opts.branch !== undefined;
   if (branchMode && (pr !== undefined || opts.descriptions === true || opts.forceMain === true)) {
     return usage("--branch cannot be combined with --pr, --descriptions or --force-main");
@@ -534,6 +542,19 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
         }
         return supports(client.serverProtocol(), "collisions") ? found : undefined;
       },
+      // The gate's counts go only to a server that knows them (protocol 6), and only when the file is usable.
+      counts: async () => {
+        const found = countsOf(ctx, opts, base);
+        if (found === undefined) return undefined;
+        try {
+          await client.ready();
+        } catch {
+          return undefined; // the begin request asks again and reports the failure
+        }
+        if (supports(client.serverProtocol(), "drift_counts")) return found;
+        ctx.err(`drift_counts: not sent (server protocol ${client.serverProtocol()})\n`);
+        return undefined;
+      },
     });
     const { warnings, sha, targetId, announce } = loaded;
     let records = loaded.records;
@@ -567,7 +588,8 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
     // for the health records and `committed_at`.
     const outdated = (): boolean =>
       (carriesCollisions(records) && !collisionsKnown(client)) ||
-      (carriesHealth(records, committedAt) && !healthKnown(client));
+      (carriesHealth(records, committedAt) && !healthKnown(client)) ||
+      (carriesDrift(records) && !driftKnown(client));
     let begun: Awaited<ReturnType<typeof begin>> | undefined;
     try {
       begun = await begin(records);
@@ -580,6 +602,7 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
         records = withoutHealth(records);
         committedAt = undefined;
       }
+      if (!driftKnown(client)) records = records.filter((r) => r.t !== "q");
       begun = await begin(records);
     }
     const { parts } = buildUploadParts(records, begun, sha, committedAt);
@@ -644,6 +667,30 @@ interface PrArgs {
   branch?: BranchArgs | undefined;
   /** For a pull request upload: the collisions to send for the change set with this id, or undefined to send none. */
   collisions?: ((changeSetId: string) => Promise<UploadCollisions | undefined>) | undefined;
+  /** For a pull request upload: the gate's counts to send with the change set, or undefined to send none. */
+  counts?: (() => Promise<CiCounts | undefined>) | undefined;
+}
+
+/** Whether the records carry the gate's counts: a `q` record. */
+const carriesDrift = (records: readonly PartRecord[]): boolean => records.some((r) => r.t === "q");
+
+/** Whether the server's latest answer says it takes the gate's counts. */
+const driftKnown = (client: { serverProtocol(): number }): boolean =>
+  supports(client.serverProtocol(), "drift_counts");
+
+/** The counts `--counts` names; an unusable file is one stderr line and no counts. */
+function countsOf(ctx: UploadContext, opts: UploadOptions, base: string | undefined): CiCounts | undefined {
+  if (opts.counts === undefined) return undefined;
+  const found = readCountsFile(opts.counts, {
+    root: ctx.paths.root,
+    base: base ?? "",
+    now: new Date((ctx.now ?? Date.now)()),
+  });
+  if ("reason" in found) {
+    ctx.err(`drift_counts: not sent (${found.reason})\n`);
+    return undefined;
+  }
+  return found.counts;
 }
 
 /** Whether the records carry collisions: a `c` record with `collisions_total`. */
@@ -752,8 +799,12 @@ async function loadRecords(ctx: UploadContext, opts: UploadOptions, a: PrArgs): 
       ...(createdAt === undefined ? {} : { created_at: createdAt }),
     });
     const collisions = a.collisions === undefined ? undefined : await a.collisions(built.changeSet.id);
+    const counts = a.counts === undefined ? undefined : await a.counts();
     return {
-      records: teamChangeSetRecords(built.changeSet, collisions),
+      records: teamChangeSetRecords(
+        counts === undefined ? built.changeSet : { ...built.changeSet, drift_counts: counts },
+        collisions,
+      ),
       warnings: built.warnings,
       sha: undefined,
       targetId: built.changeSet.id,
@@ -874,12 +925,15 @@ async function runDryRun(ctx: UploadContext, opts: UploadOptions, a: PrArgs): Pr
     const { records, warnings, sha, committedAt } = await loadRecords(ctx, opts, {
       ...args,
       collisions: async (id) => collisionsOf(ctx, opts, id),
+      counts: async () => countsOf(ctx, opts, a.base),
     });
     for (const w of new Set(warnings)) ctx.err(`${w}\n`);
     const kind = a.pr === undefined && opts.branch === undefined ? "main" : "change_set";
     const { start, parts } = buildUploadParts(records, DEFAULT_PART_LIMITS, sha, committedAt);
     // The health lines are for the person reading the terminal; stdout stays exactly what would be sent.
     for (const line of healthLines(records, committedAt)) ctx.err(`${line}\n`);
+    const q = records.find((r) => r.t === "q");
+    if (q !== undefined) ctx.err(`drift_counts: ${q.rows.length} rows (month ${q.month})\n`);
     if (parts.length === 0) {
       ctx.err("Nothing to upload.\n");
       return EXIT_ERROR;
@@ -1066,6 +1120,10 @@ export function registerUpload(program: Command): void {
     .option(
       "--collisions <file>",
       "with --pr: also send the collisions in this file (the Action's comment step writes it); only to a server that takes them",
+    )
+    .option(
+      "--counts <file>",
+      "with --pr: also send the gate's counts built from this JSON report (the Action's gate step writes it); only to a server that takes them",
     )
     .option("--force-main", "upload this checkout as main even when it is not on the default branch")
     .option("--dry-run", "print exactly what would be sent and send nothing (needs no server or token)")
