@@ -16,7 +16,7 @@ export class UploadRefused extends Error {
   }
 }
 
-import { MAX_STRING_LENGTH } from "./schemas.js";
+import { DriftCountRowSchema, DriftMonthSchema, InstallIdSchema, MAX_STRING_LENGTH } from "./schemas.js";
 
 /** Keys that are never allowed at any depth, compared after lower-casing and dropping `_` and `-`. */
 const FORBIDDEN_KEYS: ReadonlySet<string> = new Set([
@@ -36,6 +36,43 @@ const SOURCE_VALUES: ReadonlySet<string> = new Set(["pr", "branch", "session"]);
 
 /** Deeper than any payload of the protocol; a value this deep (or one that loops back on itself) is refused. */
 const MAX_DEPTH = 32;
+
+/** The keys of a drift counts payload (and of its `q` record), and of one of its rows. */
+const DRIFT_KEYS: ReadonlySet<string> = new Set(["t", "month", "source", "install", "rows"]);
+const DRIFT_ROW_KEYS: ReadonlySet<string> = new Set(["check", "group", "event", "count"]);
+
+/**
+ * A drift counts payload is an object whose `source` is `local` or `ci` (no other payload uses those values). It may
+ * hold only the counts fields, and every row only the four row fields with valid values, so a path, a name or a user
+ * id cannot ride along under any key.
+ */
+function assertDriftShape(value: object, path: string): void {
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (!DRIFT_KEYS.has(key)) throw new UploadRefused(field(path, key));
+  }
+  if (record.t !== undefined && record.t !== "q") throw new UploadRefused(field(path, "t"));
+  if (!DriftMonthSchema.safeParse(record.month).success) throw new UploadRefused(field(path, "month"));
+  if (record.source === "local" && !InstallIdSchema.safeParse(record.install).success)
+    throw new UploadRefused(field(path, "install"));
+  if (record.source === "ci" && "install" in record) throw new UploadRefused(field(path, "install"));
+  const rows = record.rows;
+  if (!Array.isArray(rows)) throw new UploadRefused(field(path, "rows"));
+  rows.forEach((row: unknown, i) => {
+    const where = `${field(path, "rows")}[${i}]`;
+    if (typeof row !== "object" || row === null || Array.isArray(row)) throw new UploadRefused(where);
+    for (const key of Object.keys(row)) {
+      if (!DRIFT_ROW_KEYS.has(key)) throw new UploadRefused(field(where, key));
+    }
+    if (!DriftCountRowSchema.safeParse(row).success) throw new UploadRefused(where);
+  });
+}
+
+const isDriftPayload = (value: object): boolean => {
+  const descriptor = Object.getOwnPropertyDescriptor(value, "source");
+  const source: unknown = descriptor !== undefined && "value" in descriptor ? descriptor.value : undefined;
+  return source === "local" || source === "ci";
+};
 
 const normaliseKey = (key: string): string => key.toLowerCase().replace(/[_-]/g, "");
 
@@ -77,6 +114,7 @@ function walk(value: unknown, path: string, depth: number): void {
   // Only plain objects: a Map, a Buffer, a Date or a class instance can write something other than what it holds.
   const proto = Object.getPrototypeOf(value);
   if (proto !== Object.prototype && proto !== null) throw new UploadRefused(here);
+  const drift = isDriftPayload(value);
   for (const key of Object.keys(value)) {
     const where = field(path, key);
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
@@ -85,11 +123,13 @@ function walk(value: unknown, path: string, depth: number): void {
     const normal = normaliseKey(key);
     if (key.length > MAX_STRING_LENGTH || FORBIDDEN_KEYS.has(normal)) throw new UploadRefused(where);
     const child: unknown = descriptor.value;
-    if (normal === "source" && !(typeof child === "string" && SOURCE_VALUES.has(child))) {
+    if (normal === "source" && !drift && !(typeof child === "string" && SOURCE_VALUES.has(child))) {
       throw new UploadRefused(where);
     }
     walk(child, where, depth + 1);
   }
+  // After the walk: every value below is known to be plain data, so the shape check reads no getter.
+  if (drift) assertDriftShape(value, path);
 }
 
 /** Throws `UploadRefused` for the first field of `payload` that could carry source; returns when there is none. */

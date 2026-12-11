@@ -76,6 +76,9 @@ interface Repo {
   upload(opts: UploadOptions): Promise<Run>;
 }
 
+/** The protocol version that introduced health; a server below it takes no health numbers. */
+const HEALTH_SINCE = 5;
+
 async function openRepo(fx: Fixture, repo: string, protocolMax?: number): Promise<Repo> {
   const data = mkdtempSync(join(tmpdir(), "codeplumb-health-upload-"));
   const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
@@ -264,11 +267,11 @@ describe("codeplumb upload carries the health snapshot of main", () => {
     r.fake = await startFakeServer({
       tokens: [CI_TOKEN],
       repo: "fixture/pnpm-turbo",
-      protocolMax: PROTOCOL_VERSION - 1,
+      protocolMax: HEALTH_SINCE - 1,
     });
     const run = await r.upload({});
     expect(run).toMatchObject({ code: 0, err: "" });
-    expect(run.out).toContain(`health: not sent (server protocol ${PROTOCOL_VERSION - 1})\n`);
+    expect(run.out).toContain(`health: not sent (server protocol ${HEALTH_SINCE - 1})\n`);
     const begin = JSON.parse(beginOf(run)?.body ?? "{}") as { counts: object };
     expect(Object.keys(begin)).not.toContain("committed_at");
     expect(Object.keys(begin.counts)).not.toContain("health_scopes");
@@ -453,11 +456,11 @@ describe("codeplumb upload carries the health delta of a pull request", () => {
     r.fake = await startFakeServer({
       tokens: [CI_TOKEN],
       repo: "fixture/deep-radius",
-      protocolMax: PROTOCOL_VERSION - 1,
+      protocolMax: HEALTH_SINCE - 1,
     });
     const run = await r.upload(PR);
     expect(run).toMatchObject({ code: 0, err: RADIUS_CUT });
-    expect(run.out).toContain(`health: not sent (server protocol ${PROTOCOL_VERSION - 1})\n`);
+    expect(run.out).toContain(`health: not sent (server protocol ${HEALTH_SINCE - 1})\n`);
     const begin = JSON.parse(beginOf(run)?.body ?? "{}") as { counts: object };
     expect(Object.keys(begin.counts)).not.toContain("health_delta");
     expect(recordsOf(run).some((x) => x.t === "d")).toBe(false);
@@ -476,7 +479,7 @@ describe("codeplumb upload carries the health delta of a pull request", () => {
           status: 400,
           headers: {
             "content-type": "application/json",
-            "x-codeplumb-protocol-max": String(PROTOCOL_VERSION - 1),
+            "x-codeplumb-protocol-max": String(HEALTH_SINCE - 1),
           },
         },
       );

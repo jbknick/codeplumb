@@ -35,6 +35,7 @@ export function resolveTeamTarget(
     org,
     upload: settings.upload,
     hook: config.team?.hook ?? { lines: true },
+    counts: config.team?.counts ?? false,
   };
   return { server, org, token, config: { ...config, team } };
 }

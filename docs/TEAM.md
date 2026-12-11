@@ -136,6 +136,7 @@ Every upload starts with a request that holds counts only, then sends the data b
 | `updated_at`       | `2026-12-05T11:30:00.000Z`    | When the change set was last built                                       |
 | `links`            | `[]`                          | Links to related items; the client sends an empty list today             |
 | `health_delta`     | `{"dup_added": 1, ...}`       | What a pull request changes in health terms (see "Health numbers" below) |
+| `drift_counts`     | `{"month": "2026-12", ...}`   | What the gate counted in a CI run (see "Drift counts" below)             |
 
 ### Collisions (sent with a pull request when the server accepts them)
 
@@ -214,6 +215,22 @@ Once the checkout is linked, `codeplumb config set team.upload.descriptions fals
 | `selectors` | `[{"type": "glob", "glob": "packages/billing/**"}]` | A group only: says which nodes belong to it                        |
 | `mayUse`    | `["core"]`                                          | A group only: the groups it may depend on; null for no rule        |
 | `spec`      | `{"view": "project-map"}`                           | A view only: the view type, level, focus, hidden nodes and filters |
+
+### Drift counts (off by default)
+
+`codeplumb report counts` adds up what the turn-end check caught this month, from the local catch log, and shows it as a table. `codeplumb report counts --dry-run` prints exactly the request body a later send would use, and sends nothing. A machine sends its counts only when `team.counts` is `true` in its own config (`codeplumb config set team.counts true`, which needs a `team` block); it is `false` unless you set it, and no environment variable or flag turns it on. The request has these fields:
+
+| Field          | Type           | What it holds                                                                                   | Example            |
+| -------------- | -------------- | ----------------------------------------------------------------------------------------------- | ------------------ |
+| `month`        | string         | The UTC month the counts are for                                                                | `2026-12`          |
+| `source`       | string         | `local` for a machine                                                                           | `local`            |
+| `install`      | string, 16 hex | A random id of this machine, kept in `~/.codeplumb/install-id`                                  | `3fa9c1d07be2a845` |
+| `rows[].check` | string         | The kind of check: crossings, cycles, duplicates, suppressions, imports or other                | `crossings`        |
+| `rows[].group` | string or null | The id of the group from `rules.json` the finding was in, or null                               | `web`              |
+| `rows[].event` | string         | `caught` (the check found it), `fixed` (the agent fixed it) or `stale` (still open a day later) | `fixed`            |
+| `rows[].count` | integer        | How many, from 0 to 1,000,000                                                                   | `4`                |
+
+A CI run sends the same rows (`source` is `ci`, there is no `install`, and the events are `caught`, `blocked`, `waived` and `existing`) as the last record of a pull request's change set. Never in it: paths, file names, symbol names, the keys of the catch log, session ids, user ids, branch names or code. A group id is the one your `rules.json` already names, and only a valid group id is sent.
 
 ### Session change sets (off by default)
 

@@ -139,7 +139,7 @@ describe("a valid explanation", () => {
   });
 
   it("keeps the protocol version", () => {
-    expect(PROTOCOL_VERSION).toBe(5);
+    expect(PROTOCOL_VERSION).toBe(6);
   });
 });
 

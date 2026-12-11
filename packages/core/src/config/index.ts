@@ -43,6 +43,11 @@ const TeamSchema = z.object({
     .default({ descriptions: true, working: false }),
   /** What the hooks say about the team. `lines: false` turns off the Stop note's team line (spec section 14). */
   hook: z.object({ lines: z.boolean().default(true) }).default({ lines: true }),
+  /**
+   * Whether this machine may send its monthly local drift counts (spec section 5). Off unless a config file of this
+   * machine sets it with `codeplumb config set team.counts true`; no environment variable or flag turns it on.
+   */
+  counts: z.boolean().default(false),
 });
 
 export const CodePlumbConfigSchema = z.object({

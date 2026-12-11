@@ -8,8 +8,8 @@ describe("supports", () => {
     Object.assign(FIELD_SINCE, shipped);
   });
 
-  it("is at version 5, lists the lookup route as introduced by 2, session change sets by 3, collisions by 4 and health by 5", () => {
-    expect(PROTOCOL_VERSION).toBe(5);
+  it("is at version 6, lists the lookup route as introduced by 2, session change sets by 3, collisions by 4, health by 5 and drift counts by 6", () => {
+    expect(PROTOCOL_VERSION).toBe(6);
     expect(HEADER_PROTOCOL).toBe("X-CodePlumb-Protocol");
     expect(FIELD_SINCE).toEqual({
       "POST /v1/descriptions/lookup": 2,
@@ -17,13 +17,15 @@ describe("supports", () => {
       collisions: 4,
       health: 5,
       health_delta: 5,
+      drift_counts: 6,
+      "POST /v1/repos/:repo/counts": 6,
     });
     expect(FIELD_SINCE.collisions).toBe(4);
     expect(supports(3, "collisions")).toBe(false);
     expect(supports(undefined, "collisions")).toBe(false);
     expect(supports(4, "collisions")).toBe(true);
-    expect(FIELD_SINCE.health).toBe(PROTOCOL_VERSION);
-    expect(FIELD_SINCE.health_delta).toBe(PROTOCOL_VERSION);
+    expect(FIELD_SINCE.health).toBe(5);
+    expect(FIELD_SINCE.health_delta).toBe(5);
     expect(supports(4, "health")).toBe(false);
     expect(supports(undefined, "health")).toBe(false);
     expect(supports(5, "health")).toBe(true);
@@ -55,7 +57,7 @@ describe("supports", () => {
 });
 
 describe("ROUTES", () => {
-  it("lists the twelve routes with their methods and auth", () => {
+  it("lists the thirteen routes with their methods and auth", () => {
     const table = Object.values(ROUTES).map((r) => `${r.method} ${r.path} ${r.auth.join("|")}`);
     expect(table).toEqual([
       "GET /v1/whoami ci|user",
@@ -66,6 +68,7 @@ describe("ROUTES", () => {
       "GET /v1/pull ci|user",
       "POST /v1/descriptions user",
       "POST /v1/descriptions/lookup user",
+      "POST /v1/repos/:repo/counts user",
       "PUT /v1/repos/:repo/groups/:id user",
       "DELETE /v1/repos/:repo/groups/:id user",
       "PUT /v1/repos/:repo/views/:id user",

@@ -30,6 +30,8 @@ export const LIMITS = {
   health_scopes: 5_000,
   /** Areas (group ids) a change set's health delta names. */
   health_areas: 500,
+  /** Rows of one drift counts payload. */
+  drift_rows: 500,
   links: 50,
   link_length: 300,
   descriptions: 500,
@@ -62,6 +64,85 @@ export const LangSchema = z.string().regex(NAME_PATTERN);
 export const KindSchema = z.string().regex(NAME_PATTERN);
 export const ContentKeySchema = z.string().regex(/^[0-9a-f]{32}:p[0-9]+$/);
 const nonNegInt = z.number().int().min(0);
+export const GroupIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/);
+
+// ---- drift counts (the monthly counts of what the checks caught; no path, name or code, see `assertNoSource`)
+
+export const DRIFT_CHECKS = [
+  "crossings",
+  "cycles",
+  "duplicates",
+  "suppressions",
+  "imports",
+  "other",
+] as const;
+export const LOCAL_EVENTS = ["caught", "fixed", "stale"] as const;
+export const CI_EVENTS = ["caught", "blocked", "waived", "existing"] as const;
+export const DRIFT_EVENTS = ["caught", "fixed", "stale", "blocked", "waived", "existing"] as const;
+
+export const DriftCountRowSchema = z.strictObject({
+  check: z.enum(DRIFT_CHECKS),
+  group: GroupIdSchema.nullable(),
+  event: z.enum(DRIFT_EVENTS),
+  count: z.number().int().min(0).max(1_000_000),
+});
+
+const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** The rows of a counts payload: sorted by check, then group (null first, then bytewise), then event; no repeats. */
+function driftRows(events: readonly string[]) {
+  return z
+    .array(DriftCountRowSchema)
+    .max(LIMITS.drift_rows)
+    .superRefine((rows, ctx) => {
+      rows.forEach((row, i) => {
+        if (!events.includes(row.event)) {
+          ctx.addIssue({
+            code: "custom",
+            path: [i, "event"],
+            message: `event ${row.event} is not allowed here`,
+          });
+        }
+        const prev = rows[i - 1];
+        if (prev === undefined) return;
+        const order =
+          cmp(prev.check, row.check) ||
+          (prev.group === row.group
+            ? 0
+            : prev.group === null
+              ? -1
+              : row.group === null
+                ? 1
+                : cmp(prev.group, row.group)) ||
+          cmp(prev.event, row.event);
+        if (order === 0)
+          ctx.addIssue({ code: "custom", path: [i], message: "repeated check, group and event" });
+        else if (order > 0) ctx.addIssue({ code: "custom", path: [i], message: "rows are not sorted" });
+      });
+    });
+}
+
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+export const DriftMonthSchema = z.string().regex(MONTH);
+export const InstallIdSchema = z.string().regex(/^[0-9a-f]{16}$/);
+
+/** The counts a CI run sends: no install id. */
+export const DriftCountsCiSchema = z.strictObject({
+  month: DriftMonthSchema,
+  source: z.literal("ci"),
+  rows: driftRows(CI_EVENTS),
+});
+/** The counts one machine sends, with the install id. */
+export const DriftCountsLocalSchema = z.strictObject({
+  month: DriftMonthSchema,
+  source: z.literal("local"),
+  install: InstallIdSchema,
+  rows: driftRows(LOCAL_EVENTS),
+});
+export const DriftCountsSchema = z.discriminatedUnion("source", [
+  DriftCountsLocalSchema,
+  DriftCountsCiSchema,
+]);
 
 // ---- change set ids (the parsing helpers are in ids.ts)
 
@@ -235,6 +316,8 @@ export const ChangeSetSchema = z
     ...changeSetShape,
     /** The in-memory form of the `d` record (not a field of the `c` record). */
     health_delta: HealthDeltaSchema.optional(),
+    /** The in-memory form of the `q` record (the `ci` form; not a field of the `c` record). */
+    drift_counts: DriftCountsCiSchema.optional(),
   })
   .refine(
     (cs) => {
@@ -327,8 +410,6 @@ export const SELECTOR_KINDS = [
   "middleware",
   "table",
 ] as const;
-export const GroupIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/);
-
 function buildOverlay(strict: boolean) {
   const obj = (strict ? z.strictObject : z.object) as typeof z.object;
   const selector = z.discriminatedUnion("type", [
@@ -389,6 +470,8 @@ export const ChangeSetCountsSchema = z.strictObject({
   collisions: z.number().int().min(0).max(LIMITS.collisions).optional(),
   /** The number of `d` records, 0 or 1. Sent only when `supports(serverMax, "health")`. */
   health_delta: z.number().int().min(0).max(1).optional(),
+  /** The number of `q` records, 0 or 1. Sent only when `supports(serverMax, "drift_counts")`. */
+  drift_counts: z.number().int().min(0).max(1).optional(),
 });
 
 /**
@@ -433,6 +516,8 @@ export const ChangeSetRecordSchema = z.discriminatedUnion("t", [
   z.strictObject({ t: z.literal("k"), ...CollisionSchema.shape }),
   // the change set's health delta, at most one, last
   z.strictObject({ t: z.literal("d"), ...HealthDeltaSchema.shape }),
+  // the change set's CI drift counts, at most one, the last record (after `d`)
+  z.strictObject({ t: z.literal("q"), ...DriftCountsCiSchema.shape }),
 ]);
 export const PartRecordSchema = z.discriminatedUnion("t", [
   ...MainRecordSchema.options,
@@ -574,6 +659,8 @@ export type HealthMetrics = z.infer<typeof HealthMetricsSchema>;
 export type HealthScope = z.infer<typeof HealthScopeSchema>;
 export type HealthSnapshot = z.infer<typeof HealthSnapshotSchema>;
 export type HealthDelta = z.infer<typeof HealthDeltaSchema>;
+export type DriftCountRow = z.infer<typeof DriftCountRowSchema>;
+export type DriftCounts = z.infer<typeof DriftCountsSchema>;
 export type Collision = z.infer<typeof CollisionSchema>;
 export type CollisionsFile = z.infer<typeof CollisionsFileSchema>;
 export type Description = z.infer<typeof DescriptionSchema>;

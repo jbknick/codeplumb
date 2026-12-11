@@ -22,6 +22,7 @@ import {
   ChangeSetSchema,
   type Collision,
   type Description,
+  type DriftCounts,
   type ErrorCode,
   type Group,
   type HealthScope,
@@ -95,6 +96,8 @@ export interface FakeState {
    * `counts.collisions` leaves the entry as it was ("unknown" is not "none").
    */
   collisions: Map<string, { records: Collision[]; total: number | undefined }>;
+  /** The bodies of `POST /v1/repos/:repo/counts`, as sent, in order. */
+  counts(): DriftCounts[];
   /** By content key. */
   descriptions: Map<string, Description>;
   /** By repo, then id. */
@@ -153,7 +156,9 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
     max_parts: opts.limits?.max_parts ?? 1000,
   };
   const devices = new Map<string, { userCode: string; approved: boolean }>();
+  const countsSeen: DriftCounts[] = [];
   const state: FakeState = {
+    counts: () => [...countsSeen],
     uploads: new Map(),
     snapshots: new Map(),
     changeSets: new Map(),
@@ -283,12 +288,22 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
       });
       if (deltas.length > 1) return "invalid: more than one health delta";
       if (deltas.length !== (upload.start.counts.health_delta ?? 0)) return "counts differ";
+      const drift = records.flatMap((r) => {
+        if (r.t !== "q") return [];
+        const { t: _q, ...counts } = r;
+        return [counts];
+      });
+      const lastIsQ = records[records.length - 1]?.t === "q";
+      if (drift.length > 1 || (drift.length === 1 && !lastIsQ))
+        return "invalid: one drift counts record, and it must be last";
+      if (drift.length !== (upload.start.counts.drift_counts ?? 0)) return "counts differ";
       const parsed = ChangeSetSchema.safeParse({
         ...rest,
         repo: upload.repo,
         nodes,
         radius,
         ...(deltas[0] === undefined ? {} : { health_delta: deltas[0] }),
+        ...(drift[0] === undefined ? {} : { drift_counts: drift[0] }),
       });
       if (!parsed.success) return `invalid: ${parsed.error.issues[0]?.message ?? "change set"}`;
       state.changeSets.set(parsed.data.id, parsed.data);
@@ -323,6 +338,7 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
       if (!supports(protocolMax, "health") && (record.t === "h" || record.t === "d")) {
         refuse(`unrecognized record tag ${record.t}`);
       }
+      if (!supports(protocolMax, "drift_counts") && record.t === "q") refuse("unrecognized record tag q");
       if (!supports(protocolMax, "collisions")) {
         if (record.t === "k") refuse("unrecognized record tag k");
         if (record.t === "c" && record.collisions_total !== undefined)
@@ -557,6 +573,18 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
           if (start.kind === "change_set" && start.counts.health_delta !== undefined)
             throw new HttpError(400, "invalid", "counts: unrecognized key health_delta");
         }
+        if (
+          start.kind === "change_set" &&
+          start.counts.drift_counts !== undefined &&
+          !supports(protocolMax, "drift_counts")
+        )
+          throw new HttpError(400, "invalid", "counts: unrecognized key drift_counts");
+        if (
+          start.kind === "change_set" &&
+          start.counts.drift_counts !== undefined &&
+          !supports(protocolMax, "drift_counts")
+        )
+          throw new HttpError(400, "invalid", "counts: unrecognized key drift_counts");
         const header = req.headers[HEADER_TARGET.toLowerCase()];
         if (typeof header !== "string") throw new HttpError(400, "invalid", `${HEADER_TARGET} is required`);
         let target: string;
@@ -761,6 +789,16 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
           if (d !== undefined) found.push(d);
         }
         return send(res, 200, { descriptions: found });
+      }
+      case "sendCounts": {
+        // A server below the version that introduced the route does not have it.
+        if (!supports(protocolMax, "POST /v1/repos/:repo/counts"))
+          throw new HttpError(404, "not_found", "no such route");
+        const counts = body as DriftCounts;
+        if (counts.source === "ci")
+          throw new HttpError(400, "invalid", "source: CI counts go in the q record of a change set upload");
+        countsSeen.push(counts);
+        return send(res, 200, { saved: true });
       }
       case "putGroup":
         saveItem(state.groups, repo, params.id ?? "", body as Group, LIMITS.groups_per_repo, "groups");
