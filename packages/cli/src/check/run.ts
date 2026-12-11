@@ -220,6 +220,7 @@ async function runChecks(
       root,
       { ...config, check: { ...config.check, base: baseRef } },
       changed?.moves,
+      checks.suppressions === "off", // the switch comes from the policy commit, not the base
     );
     // The index is the tree as it is, not the base, so the main layer cannot say which crossings are new: every
     // crossing of a changed function or an imported file is collected, then the ones the base already had are

@@ -25,6 +25,8 @@ export function suppressionFindings(
   root: string,
   config: CodePlumbConfig,
   moves?: ReadonlyMap<string, string>,
+  /** The gate's policy commit already decided the `off` switch: use it instead of the base copy of rules.json. */
+  switchOff?: boolean,
 ): SuppressionLookup {
   let reader: ReturnType<typeof baseReader> | undefined;
   let off: boolean | undefined;
@@ -32,7 +34,7 @@ export function suppressionFindings(
     try {
       reader ??= baseReader(root, config.check?.base);
       if (reader.ref === undefined) return [];
-      off ??= baseSwitchIsOff(reader.read(RULES_FILE));
+      off ??= switchOff ?? baseSwitchIsOff(reader.read(RULES_FILE));
       if (off) return [];
       let head: string | undefined;
       try {

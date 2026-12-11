@@ -366,6 +366,45 @@ describe("codeplumb check", () => {
     expect((JSON.parse(r.out) as { findings: unknown[] }).findings.length).toBeGreaterThan(0);
   });
 
+  it("--policy-from decides the suppressions switch, whichever way it differs from the base", async () => {
+    const rulesSupp = (m: string): string =>
+      JSON.stringify({ version: 2, groups: [], checks: { suppressions: m } });
+    const suppCount = async (policy: string): Promise<{ n: number; code: number | undefined }> => {
+      const r = await cli(["--base", "main", "--policy-from", policy, "--json"]);
+      const j = JSON.parse(r.out) as { findings: { check: string }[] };
+      return { n: j.findings.filter((f) => f.check === "suppression").length, code: r.code };
+    };
+    // Base: suppressions off. Policy commit: block.
+    setBaseRules(rulesSupp("off"));
+    g("stash", "-u");
+    g("checkout", "-q", "-b", "policy", "main");
+    put(".codeplumb/rules.json", rulesSupp("block"));
+    g("commit", "-qam", "policy blocks");
+    const blockSha = g("rev-parse", "HEAD");
+    g("checkout", "-q", "feature");
+    g("stash", "pop");
+    expect(await suppCount(blockSha)).toEqual({ n: 1, code: 1 });
+    expect((await suppCount("main")).n).toBe(0);
+  });
+
+  it("--policy-from with suppressions off hides them although the base says block", async () => {
+    const rulesSupp = (m: string): string =>
+      JSON.stringify({ version: 2, groups: [], checks: { suppressions: m } });
+    setBaseRules(rulesSupp("block"));
+    g("stash", "-u");
+    g("checkout", "-q", "-b", "policy", "main");
+    put(".codeplumb/rules.json", rulesSupp("off"));
+    g("commit", "-qam", "policy off");
+    const offSha = g("rev-parse", "HEAD");
+    g("checkout", "-q", "feature");
+    g("stash", "pop");
+    const r = await cli(["--base", "main", "--policy-from", offSha, "--json"]);
+    const found = (JSON.parse(r.out) as { findings: { check: string }[] }).findings;
+    expect(found.some((f) => f.check === "suppression")).toBe(false);
+    expect(r.code).toBe(0);
+    expect((await cli(["--base", "main", "--json"])).code).toBe(1);
+  });
+
   it("an internal error fails open: exit 0, a failed report and one stderr line", async () => {
     seam.heal = () => Promise.reject(new Error("boom\nsecond line"));
     const r = await cli(["--base", "main", "--json"]);
