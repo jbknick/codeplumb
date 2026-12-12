@@ -32,6 +32,7 @@ import { registerTrace } from "./commands/trace.js";
 import { registerUninstall } from "./commands/uninstall.js";
 import { registerUpload } from "./commands/upload.js";
 import { registerUsage } from "./commands/usage.js";
+import { registerWaive } from "./commands/waive.js";
 
 // Bundled to plugin/dist/cli.js, so plugin.json is one level up.
 const pluginJson = join(dirname(fileURLToPath(import.meta.url)), "..", ".claude-plugin", "plugin.json");
@@ -68,4 +69,5 @@ registerTeam(program);
 registerChanges(program);
 registerBaseline(program);
 registerUpload(program);
+registerWaive(program);
 await program.parseAsync();
