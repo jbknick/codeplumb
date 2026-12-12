@@ -11,6 +11,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { handOffPath } from "./handoff.js";
 import type { ExecResult } from "./run.js";
+import { withoutGithubTokens } from "./token.js";
 
 /** Like `Exec` in run.ts, with the environment of the child: the CLI reads the team settings from it. */
 export type UploadExec = (
@@ -204,10 +205,10 @@ export async function runUpload(env: NodeJS.ProcessEnv, deps: UploadDeps = {}): 
 
     const home = val("CODEPLUMB_HOME");
     if (home === "") return warn("CODEPLUMB_HOME is not set");
-    const childEnv: NodeJS.ProcessEnv = { ...env };
+    // The CLI talks to the team server only: no GitHub token and no runtime token, and CODEPLUMB_TOKEN is the team token.
+    const childEnv: NodeJS.ProcessEnv = withoutGithubTokens(env);
     for (const name of CHILD_NAMES) if (env[name] !== undefined) childEnv[name] = env[name];
-    // The CLI talks to the team server only; the GitHub token has no use there.
-    delete childEnv.GITHUB_TOKEN;
+    if (env.CODEPLUMB_TOKEN !== undefined) childEnv.CODEPLUMB_TOKEN = env.CODEPLUMB_TOKEN;
     const r = await exec(`${home}/bin/codeplumb`, args, cwd, childEnv);
     for (const line of r.stdout.split("\n")) if (line.trim() !== "") say(`codeplumb-upload: ${line.trim()}`);
     if (r.code === 0) return { outcome: "uploaded" };

@@ -158,12 +158,16 @@ interface ApiRun {
   html_url?: string;
 }
 
-/** A refusal reason that names the permission GitHub says is missing, as one plain line. */
+/**
+ * A refusal reason as one plain line. A 401 or 403 that names the permission (githubRequest adds `the token lacks ...:
+ * add "..." to the job's permissions`) keeps it; any other refusal says what a check run needs.
+ */
 function refusal(err: ApiError): string {
-  const need = err.permissions.trim();
-  const clean = cleanUntrustedText(need, 80);
   if (REFUSED.has(err.status)) {
-    return `the token cannot create check runs (${err.message}${clean ? `; needs ${clean}` : "; needs checks: write"})`;
+    const hint = err.message.includes("to the job's permissions")
+      ? ""
+      : `; add "checks: write" to the job's permissions`;
+    return `the token cannot create check runs (${err.message}${hint})`;
   }
   return err.message;
 }
@@ -171,6 +175,7 @@ function refusal(err: ApiError): string {
 export class GithubChecks {
   private readonly doFetch: typeof fetch;
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly onHeaders: ((headers: Headers) => void) | undefined;
 
   constructor(
     private readonly target: CheckTarget,
@@ -178,6 +183,7 @@ export class GithubChecks {
   ) {
     this.doFetch = opts.fetch ?? fetch;
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    this.onHeaders = opts.onHeaders;
   }
 
   private url(path: string): string {
@@ -185,7 +191,7 @@ export class GithubChecks {
   }
 
   private request(method: string, url: string, body: unknown): Promise<Response> {
-    return githubRequest(this.doFetch, this.sleep, this.target.token, method, url, body);
+    return githubRequest(this.doFetch, this.sleep, this.target.token, method, url, body, this.onHeaders);
   }
 
   /**

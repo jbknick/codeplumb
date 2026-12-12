@@ -519,7 +519,10 @@ describe("runUpload: pushed branches (team-branches: push)", () => {
       stdout: `sent with ${GH_TOKEN} and ${TOKEN}\n`,
       stderr: `bad ${GH_TOKEN} ${TOKEN}\n`,
     });
-    for (const env of [branchPush(), deleted()]) {
+    for (const env of [
+      { ...branchPush(), ACTIONS_RUNTIME_TOKEN: "runtime-secret" },
+      { ...deleted(), ACTIONS_RUNTIME_TOKEN: "runtime-secret" },
+    ]) {
       await runUpload(env, h.deps);
     }
     expect(h.calls).toHaveLength(2);
@@ -529,6 +532,7 @@ describe("runUpload: pushed branches (team-branches: push)", () => {
         CODEPLUMB_TOKEN: TOKEN,
       });
       expect(call.env.GITHUB_TOKEN).toBeUndefined();
+      expect(call.env.ACTIONS_RUNTIME_TOKEN).toBeUndefined();
       expect(call.args.join(" ")).not.toContain(GH_TOKEN);
       expect(call.args.join(" ")).not.toContain(TOKEN);
     }

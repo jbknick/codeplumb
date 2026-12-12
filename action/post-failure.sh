@@ -62,7 +62,8 @@ if [ "${CODEPLUMB_POST:-}" = "check" ]; then
   api=${api%/}
   summary_json=$(printf '%s' "$summary_text" | awk 'BEGIN { ORS = "\\n" } { print }')
   payload=$(printf '{"name":"CodePlumb","head_sha":"%s","status":"completed","conclusion":"neutral","output":{"title":"%s","summary":"%s"}}' "$CODEPLUMB_HEAD_SHA" "$title" "$summary_json")
-  res=$(curl -sS --max-time 30 -X POST -H "Authorization: Bearer $CODEPLUMB_TOKEN" -H "Accept: application/vnd.github+json" \
+  # The token goes to curl on stdin (-H @-), never as an argument that `ps` would show.
+  res=$(printf 'Authorization: Bearer %s\n' "$CODEPLUMB_TOKEN" | curl -sS --max-time 30 -X POST -H @- -H "Accept: application/vnd.github+json" \
     -H "X-GitHub-Api-Version: 2022-11-28" -H "User-Agent: codeplumb-action" -H "Content-Type: application/json" \
     --data "$payload" -w '\n%{http_code}' "$api/repos/$GITHUB_REPOSITORY/check-runs" 2>/dev/null) || check_summary "the GitHub API could not be reached"
   code=${res##*$'\n'}
@@ -77,7 +78,8 @@ api=${api%/}
 call() { # method url [data]: prints the response body, then the status code on its own line
   local method=$1 url=$2
   shift 2
-  curl -sS --max-time 30 -X "$method" -H "Authorization: Bearer $CODEPLUMB_TOKEN" -H "Accept: application/vnd.github+json" \
+  # The token goes to curl on stdin (-H @-), never as an argument that `ps` would show.
+  printf 'Authorization: Bearer %s\n' "$CODEPLUMB_TOKEN" | curl -sS --max-time 30 -X "$method" -H @- -H "Accept: application/vnd.github+json" \
     -H "X-GitHub-Api-Version: 2022-11-28" -H "User-Agent: codeplumb-action" "$@" -w '\n%{http_code}' "$url" 2>/dev/null
 }
 

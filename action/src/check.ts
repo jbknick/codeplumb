@@ -18,6 +18,7 @@ import { GATE_LIST_MAX, type GateBlockingFinding, type GateResult } from "./comm
 import { handOffPath } from "./handoff.js";
 import { defaultExec, isForkPullRequest, type RunDeps, readEvent } from "./run.js";
 import { teamBoundaries } from "./team.js";
+import { tokenWatch, withoutGithubTokens } from "./token.js";
 
 /** The most `::error` lines the gate prints for a failed job, and the most findings printed when no check run was made. */
 export const ERROR_LINES_MAX = 50;
@@ -201,7 +202,8 @@ export async function runGate(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promi
     }
   }
 
-  const plainEnv: NodeJS.ProcessEnv = { ...env };
+  // No child process (the CLI, git) gets the GitHub token or the runtime token.
+  const plainEnv: NodeJS.ProcessEnv = withoutGithubTokens(env);
   for (const k of [
     "CODEPLUMB_TEAM_SERVER",
     "CODEPLUMB_TEAM_ORG",
@@ -395,6 +397,8 @@ async function publishCheckRun(
       reason = "no github-token or repository to create a check run with";
     else if (!SHA_RE.test(headSha)) reason = "the head is not a commit hash";
     else {
+      const watch = tokenWatch(token, log);
+      watch.start();
       const client = new GithubChecks(
         {
           apiUrl: env.GITHUB_API_URL || "https://api.github.com",
@@ -402,7 +406,7 @@ async function publishCheckRun(
           repo,
           headSha,
         },
-        { fetch: deps.fetch, sleep: deps.sleep },
+        { fetch: deps.fetch, sleep: deps.sleep, onHeaders: watch.onHeaders },
       );
       const made = await client.publish(report);
       if (made.action === "created") {

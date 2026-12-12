@@ -5,6 +5,7 @@ A GitHub Action for your repository. On each pull request it posts one comment w
 ## Contents
 
 - [Add it](#add-it)
+- [Permissions](#permissions)
 - [Inputs and outputs](#inputs-and-outputs)
 - [How it works](#how-it-works)
 - [Uploading to a team server](#uploading-to-a-team-server)
@@ -41,13 +42,55 @@ Those permissions (`contents: read` and `pull-requests: write`) are all the defa
 
 Don't add `actions/setup-node`. The Action sets up Node 26 itself.
 
+## Permissions
+
+Each mode needs a fixed set of permissions for the job's token, and none of them is write access to code.
+
+| Mode                | contents | checks | pull-requests |
+| ------------------- | -------- | ------ | ------------- |
+| `comment` (default) | read     | none   | write         |
+| `check`             | read     | write  | read          |
+| `both`              | read     | write  | write         |
+
+The default comment mode needs pull-requests: write. mode: check is the least-privilege setup: contents: read, checks: write, pull-requests: read.
+
+The Action never asks for `contents: write`, and nothing it does pushes, tags, labels, merges or edits a workflow. It makes only the GitHub calls listed for the mode in `action/src/permissions.ts`, a test checks that, and the [security brief](SECURITY-BRIEF.md) explains it on one page.
+
+`comment`, the default:
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write
+```
+
+`check`:
+
+```yaml
+permissions:
+  contents: read
+  checks: write
+  pull-requests: read
+```
+
+`both`:
+
+```yaml
+permissions:
+  contents: read
+  checks: write
+  pull-requests: write
+```
+
+Use the default `github.token`. If you pass a personal token, the Action warns, because a personal token can usually write code. When GitHub refuses a call, the log says which permission to add to the job. The GitHub token is never passed to a process the Action starts.
+
 ## Inputs and outputs
 
 | Input                 | Default        | What it does                                                                                                                                                        |
 | --------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `version`             | required       | CodePlumb release to install                                                                                                                                        |
 | `sha256`              | required       | Checksum of `codeplumb-<version>.tgz`. The install stops on any mismatch                                                                                            |
-| `github-token`        | `github.token` | Token that posts the comment                                                                                                                                        |
+| `github-token`        | `github.token` | Token for the comment and the check run. Keep the default                                                                                                           |
 | `embed`               | `false`        | `true` also finds rewritten copies with embeddings. Slow on large repos                                                                                             |
 | `base`, `head`        | the PR's       | Range to review. Check out `head`, because the duplicate check reads `HEAD`                                                                                         |
 | `mode`                | `comment`      | `comment` puts a Gate section in the comment. `check` creates a `CodePlumb` check run with an annotation on each new finding and posts no comment. `both` does both |

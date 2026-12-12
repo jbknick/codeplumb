@@ -7,7 +7,9 @@
 # set the boundary mode to check (a pull request that crosses a team boundary fails the job, after the comment is
 # posted). With `mode: check` or `both` the gate step also creates the `CodePlumb` check run (one annotation per new
 # finding; `contents: read`, `checks: write`, `pull-requests: read`), and the comment step runs only in `comment` and
-# `both`. The scripts are bundled into the tarball (dist/check.js, dist/action.js); no JavaScript is committed here.
+# `both`. Permissions per mode (never `contents: write`): comment `contents: read`, `pull-requests: write`; check
+# `contents: read`, `checks: write`, `pull-requests: read`; both `contents: read`, `checks: write`, `pull-requests: write`.
+# The scripts are bundled into the tarball (dist/check.js, dist/action.js); no JavaScript is committed here.
 # This is not a CI test gate for the CodePlumb repository (which runs the published Action on PRs for informational
 # comments only).
 name: CodePlumb pull request comment
@@ -21,7 +23,7 @@ inputs:
     description: "SHA-256 of codeplumb-<version>.tgz, from the release's .sha256 file. The tarball is not used if the download differs."
     required: true
   github-token:
-    description: "Token that posts the comment. The workflow needs `pull-requests: write` for it."
+    description: "Token for the pull request comment (mode comment, the default, needs pull-requests: write) and, with mode check or both, the check run (needs checks: write). mode: check is the least-privilege setup. Keep the default. Never grant contents: write."
     required: false
     default: ${{ github.token }}
   embed:
