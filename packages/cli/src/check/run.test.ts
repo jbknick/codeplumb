@@ -4,6 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const seam = vi.hoisted(() => ({ heal: undefined as undefined | (() => Promise<never>) }));
+vi.mock("@codeplumb/core", async (orig) => {
+  const actual = await orig<typeof import("@codeplumb/core")>();
+  return { ...actual, heal: (...a: Parameters<typeof actual.heal>) => seam.heal?.() ?? actual.heal(...a) };
+});
+
 import { registerCheck } from "../commands/check.js";
 import { assertTempHome } from "../hooks/testkit.js";
 import { CheckUsageError, formatJson, formatSarif, formatText, runCheck } from "./run.js";
@@ -63,18 +70,23 @@ beforeEach(() => {
   put("src/util.ts", "export const one = 1;\n// @ts-ignore\nexport const two: number = 'x';\n");
 });
 afterEach(() => {
+  seam.heal = undefined;
   process.env = { ...saved };
   vi.restoreAllMocks();
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-async function cli(args: string[]): Promise<{ out: string; code: number | undefined }> {
+async function cli(args: string[]): Promise<{ out: string; err: string; code: number | undefined }> {
   const out: string[] = [];
+  const err: string[] = [];
   vi.spyOn(process.stdout, "write").mockImplementation((s) => {
     out.push(String(s));
     return true;
   });
-  vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  vi.spyOn(process.stderr, "write").mockImplementation((s) => {
+    err.push(String(s));
+    return true;
+  });
   const cwd = vi.spyOn(process, "cwd").mockReturnValue(repo);
   process.exitCode = undefined;
   const program = new Command().name("codeplumb").version("9.9.9").exitOverride();
@@ -84,7 +96,47 @@ async function cli(args: string[]): Promise<{ out: string; code: number | undefi
   process.exitCode = undefined;
   cwd.mockRestore();
   vi.restoreAllMocks();
-  return { out: out.join(""), code };
+  return { out: out.join(""), err: err.join(""), code };
+}
+
+const emptyReport = {
+  base: "x",
+  policy: "y",
+  files: [],
+  blocking: 0,
+  existing: 0,
+  existingBy: { cycles: 0, duplicates: 0 },
+  waived: 0,
+  findings: [],
+};
+
+const rulesV2 = (crossings: "warn" | "block", extra: Record<string, unknown> = {}): string =>
+  JSON.stringify({
+    version: 2,
+    groups: [
+      {
+        id: "orders",
+        name: "Orders",
+        selectors: [{ type: "glob", glob: "src/orders/**" }],
+        mayUse: [],
+        ...extra,
+      },
+      { id: "catalog", name: "Catalog", selectors: [{ type: "glob", glob: "src/catalog/**" }], mayUse: [] },
+    ],
+    checks: { crossings },
+  });
+
+/** Rewrites rules.json (or removes it, when `text` is undefined) on main, then brings the feature work back on top. */
+function setBaseRules(text: string | undefined): void {
+  g("stash", "-u");
+  g("checkout", "main");
+  if (text === undefined) fs.rmSync(path.join(repo, ".codeplumb/rules.json"));
+  else put(".codeplumb/rules.json", text);
+  g("add", "-A");
+  g("commit", "-m", "base rules");
+  g("checkout", "feature");
+  g("rebase", "main");
+  g("stash", "pop");
 }
 
 describe("codeplumb check", () => {
@@ -176,7 +228,7 @@ describe("codeplumb check", () => {
   it("text and JSON output", async () => {
     const report = await runCheck(repo, { base: "main" });
     expect(formatText(report)).toMatchInlineSnapshot(`
-      "CodePlumb check: 2 finding(s) in 2 file(s).
+      "CodePlumb check: 2 finding(s), 0 blocking, in 2 file(s); policy from ${g("rev-parse", "main").slice(0, 12)}.
       src/catalog/list.ts:5: [boundary] CodePlumb: catalogCost (src/catalog/list.ts:5) in group 'Catalog' uses orderTotal (src/orders/total.ts:1) in group 'Orders', which 'Catalog' does not list.
       src/util.ts:2: [suppression] added suppression at src/util.ts:2: @ts-ignore
       "
@@ -186,11 +238,20 @@ describe("codeplumb check", () => {
       files: string[];
       findings: Record<string, unknown>[];
     };
-    expect(Object.keys(j)).toEqual(["base", "files", "findings"]);
+    expect(Object.keys(j)).toEqual([
+      "base",
+      "policy",
+      "files",
+      "blocking",
+      "existing",
+      "existingBy",
+      "waived",
+      "findings",
+    ]);
     expect(j.base).toBe(g("rev-parse", "main"));
     expect(j.findings.map((f) => Object.keys(f))).toEqual([
-      ["rule", "check", "path", "line", "message", "key"],
-      ["rule", "check", "path", "line", "message", "key"],
+      ["rule", "check", "path", "line", "message", "key", "level", "status"],
+      ["rule", "check", "path", "line", "message", "key", "level", "status"],
     ]);
     expect(j.findings.map((f) => f.rule)).toEqual(["codeplumb/boundary", "codeplumb/suppression"]);
   });
@@ -258,20 +319,136 @@ describe("codeplumb check", () => {
       line: 1,
       message: "m",
       key: "k",
+      mode: "warn" as const,
+      status: "new" as const,
     };
     const s = toSarif([item], "1") as {
       runs: { results: { locations: { physicalLocation: { artifactLocation: { uri: string } } }[] }[] }[];
     };
     expect(s.runs[0]?.results[0]?.locations[0]?.physicalLocation.artifactLocation.uri).toBe("a%20b/c%23d.ts");
-    const t = formatText({ base: "x", files: ["a"], findings: [{ ...item, path: "a\u001b[31m.ts" }] });
+    const t = formatText({ ...emptyReport, files: ["a"], findings: [{ ...item, path: "a\u001b[31m.ts" }] });
     expect(t).not.toContain("\u001b");
   });
 
-  it("an unknown base or format is a usage error (exit 2); findings never are", async () => {
+  it("an unknown base or format is a usage error (exit 2); findings exit 1 only when blocking", async () => {
     await expect(runCheck(repo, { base: "nope" })).rejects.toBeInstanceOf(CheckUsageError);
     expect((await cli(["--base", "nope"])).code).toBe(2);
     expect((await cli(["--format", "xml"])).code).toBe(2);
     expect((await cli(["--base", "main"])).code).toBe(0);
+  });
+
+  it("a head that loosens rules.json and adds the crossing still fails when the base says block", async () => {
+    setBaseRules(rulesV2("block"));
+    // Head: crossings back to warn and orders may use catalog... the base's rule still decides.
+    put(".codeplumb/rules.json", rulesV2("warn", { mayUse: ["catalog"] }));
+    const r = await cli(["--base", "main", "--json"]);
+    const j = JSON.parse(r.out) as {
+      blocking: number;
+      policy: string;
+      findings: { check: string; level: string }[];
+    };
+    expect(r.code).toBe(1);
+    expect(j.blocking).toBe(1);
+    expect(j.policy).toBe(g("rev-parse", "main"));
+    // The edited rules.json is also a weakened rule file (a warning); the boundary is the blocking one.
+    expect(j.findings.map((f) => [f.check, f.level]).sort()).toEqual([
+      ["boundary", "error"],
+      ["suppression", "warning"],
+      ["suppression", "warning"],
+    ]);
+    expect((await cli(["--base", "main"])).out).toContain("[boundary] (blocking)");
+  });
+
+  it("with no rules file at the base, whatever is found exits 0", async () => {
+    setBaseRules(undefined);
+    const r = await cli(["--base", "main", "--json"]);
+    expect(r.code).toBe(0);
+    expect((JSON.parse(r.out) as { findings: unknown[] }).findings.length).toBeGreaterThan(0);
+  });
+
+  it("--policy-from decides the suppressions switch, whichever way it differs from the base", async () => {
+    const rulesSupp = (m: string): string =>
+      JSON.stringify({ version: 2, groups: [], checks: { suppressions: m } });
+    const suppCount = async (policy: string): Promise<{ n: number; code: number | undefined }> => {
+      const r = await cli(["--base", "main", "--policy-from", policy, "--json"]);
+      const j = JSON.parse(r.out) as { findings: { check: string }[] };
+      return { n: j.findings.filter((f) => f.check === "suppression").length, code: r.code };
+    };
+    // Base: suppressions off. Policy commit: block.
+    setBaseRules(rulesSupp("off"));
+    g("stash", "-u");
+    g("checkout", "-q", "-b", "policy", "main");
+    put(".codeplumb/rules.json", rulesSupp("block"));
+    g("commit", "-qam", "policy blocks");
+    const blockSha = g("rev-parse", "HEAD");
+    g("checkout", "-q", "feature");
+    g("stash", "pop");
+    expect(await suppCount(blockSha)).toEqual({ n: 1, code: 1 });
+    expect((await suppCount("main")).n).toBe(0);
+  });
+
+  it("--policy-from with suppressions off hides them although the base says block", async () => {
+    const rulesSupp = (m: string): string =>
+      JSON.stringify({ version: 2, groups: [], checks: { suppressions: m } });
+    setBaseRules(rulesSupp("block"));
+    g("stash", "-u");
+    g("checkout", "-q", "-b", "policy", "main");
+    put(".codeplumb/rules.json", rulesSupp("off"));
+    g("commit", "-qam", "policy off");
+    const offSha = g("rev-parse", "HEAD");
+    g("checkout", "-q", "feature");
+    g("stash", "pop");
+    const r = await cli(["--base", "main", "--policy-from", offSha, "--json"]);
+    const found = (JSON.parse(r.out) as { findings: { check: string }[] }).findings;
+    expect(found.some((f) => f.check === "suppression")).toBe(false);
+    expect(r.code).toBe(0);
+    expect((await cli(["--base", "main", "--json"])).code).toBe(1);
+  });
+
+  it("an internal error fails open: exit 0, a failed report and one stderr line", async () => {
+    seam.heal = () => Promise.reject(new Error("boom\nsecond line"));
+    const r = await cli(["--base", "main", "--json"]);
+    expect(r.code).toBe(0);
+    const j = JSON.parse(r.out) as Record<string, unknown>;
+    expect(Object.keys(j)).toEqual([
+      "failed",
+      "base",
+      "policy",
+      "files",
+      "blocking",
+      "existing",
+      "existingBy",
+      "waived",
+      "findings",
+    ]);
+    expect(j.failed).toBe("boom second line");
+    expect(j.base).toBe(g("rev-parse", "main"));
+    expect(r.err).toBe("codeplumb: check failed (fail open): boom second line\n");
+    expect((await cli(["--base", "main"])).code).toBe(0);
+  });
+
+  it("--json and --sarif are shorthands, and two different formats are a usage error", async () => {
+    const j = await cli(["--base", "main", "--json"]);
+    expect(JSON.parse(j.out)).toHaveProperty("blocking");
+    const s = await cli(["--base", "main", "--sarif"]);
+    expect(JSON.parse(s.out)).toHaveProperty("runs");
+    expect((await cli(["--json", "--format", "json", "--base", "main"])).code).toBe(0);
+    const two = await cli(["--json", "--sarif", "--base", "main"]);
+    expect(two.code).toBe(2);
+    expect(two.err).toContain("choose one output format");
+    expect(two.out).toBe("");
+  });
+
+  it("a failed SARIF run validates against the schema and says it did not succeed", async () => {
+    seam.heal = () => Promise.reject(new Error("boom"));
+    const r = await cli(["--base", "main", "--sarif"]);
+    expect(r.code).toBe(0);
+    const doc = JSON.parse(r.out) as {
+      runs: { results: unknown[]; invocations: { executionSuccessful: boolean }[] }[];
+    };
+    expect(validateSchema(schema, doc)).toEqual([]);
+    expect(doc.runs[0]?.results).toEqual([]);
+    expect(doc.runs[0]?.invocations[0]?.executionSuccessful).toBe(false);
   });
 
   it("an untrusted message and a line of 0 stay plain and at least 1 in SARIF", () => {
@@ -284,12 +461,14 @@ describe("codeplumb check", () => {
           line: 0,
           message: "m",
           key: "k",
+          mode: "warn",
+          status: "new",
         },
       ],
       "1.0.0",
     ) as { runs: { results: { locations: { physicalLocation: { region: { startLine: number } } }[] }[] }[] };
     expect(s.runs[0]?.results[0]?.locations[0]?.physicalLocation.region.startLine).toBe(1);
-    expect(formatSarif({ base: "x", files: [], findings: [] }, "1")).toContain('"results": []');
+    expect(formatSarif(emptyReport, "1")).toContain('"results": []');
   });
 });
 

@@ -11,7 +11,6 @@ import {
   indexRepo,
   isIndexable,
   loadConfig,
-  loadRules,
   newCyclePaths,
   openStore,
   parseFile,
@@ -29,11 +28,15 @@ import { type CrossingFinding, type Finding, formatFinding } from "../hooks/find
 import { type CheckContext, checkContext, checkFile } from "../hooks/postToolUse.js";
 import { git } from "../hooks/staged.js";
 import { suppressionFindings } from "../hooks/suppressions.js";
-import { type CheckItem, toSarif } from "./sarif.js";
+import { modeOf } from "./levels.js";
+import { loadPolicy, type Policy } from "./policy.js";
+import { type CheckItem, failedSarif, levelOf, toSarif } from "./sarif.js";
 
 export interface CheckOptions {
   /** Branch, tag or commit to compare with. Default: the turn-end check's base (`check.base`, else main/master). */
   base?: string;
+  /** The commit whose policy files are read, taken exactly (no merge-base). Default: the resolved base commit. */
+  policyFrom?: string;
   /** Check exactly these files (paths relative to `cwd`) instead of the files that differ from the base. */
   files?: string[];
   /** Test seam: replaces the base-side crossing lookup (`baseCrossingKeys`). */
@@ -48,13 +51,42 @@ export interface CheckOptions {
 export interface CheckReport {
   /** The base commit the files were compared with. */
   base: string;
+  /** The commit the policy (rules, waivers, baseline) was read from. */
+  policy: string;
   /** The files that were checked, repo-relative, in path order. */
   files: string[];
+  /** Findings that are new and block (`mode: "block"`, `status: "new"`): the run exits 1 when this is not 0. */
+  blocking: number;
+  /** Findings the ratchet baseline already had (wired by the baseline issue; 0 here). */
+  existing: number;
+  existingBy: { cycles: number; duplicates: number };
+  /** Findings a waiver covers (wired by the waivers issue; 0 here). */
+  waived: number;
   findings: CheckItem[];
+  /** Set when rules.json at the policy commit was invalid (nothing blocks). Not part of the JSON output. */
+  rulesError?: string;
+  /** Set on a run that failed open: one line saying why. */
+  failed?: string;
 }
 
 /** A usage error (bad `--base`, a file outside the repo): `codeplumb check` exits 2. */
 export class CheckUsageError extends Error {}
+
+/** An internal error of a run: the command fails open (exit 0) and reports what was computed before it. */
+export class CheckFailure extends Error {
+  constructor(
+    readonly cause: unknown,
+    readonly partial: { base?: string; policy?: string },
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause));
+  }
+}
+
+/** One line (at most 200 characters) for an error message, as the reports and stderr print it. */
+export const oneLine = (err: unknown): string =>
+  cleanUntrustedText(err instanceof Error ? err.message : String(err), 200)
+    .replace(/[\r\n]+/g, " ")
+    .trim();
 
 const CHECK_OF: Record<string, string> = { import: "undeclared-import" };
 const MAX_MESSAGE = 600;
@@ -75,6 +107,8 @@ export function toItem(f: Finding): CheckItem {
     line: lineOf(f),
     message: cleanUntrustedText(formatFinding(f), MAX_MESSAGE),
     key: catchKey(c.check, c.path, c.identity),
+    mode: "warn",
+    status: "new",
   };
 }
 
@@ -128,6 +162,20 @@ function relativeTo(root: string, cwd: string, p: string): string {
  * index refresh; it does not write the catch log (it is not a hook turn).
  */
 export async function runCheck(cwd: string, opts: CheckOptions = {}): Promise<CheckReport> {
+  const seen: { base?: string; policy?: string } = {};
+  try {
+    return await runChecks(cwd, opts, seen);
+  } catch (err) {
+    if (err instanceof CheckUsageError) throw err;
+    throw new CheckFailure(err, seen);
+  }
+}
+
+async function runChecks(
+  cwd: string,
+  opts: CheckOptions,
+  seen: { base?: string; policy?: string },
+): Promise<CheckReport> {
   const paths = resolvePaths(cwd);
   const root = paths.root;
   let explicit: string | undefined;
@@ -139,6 +187,19 @@ export async function runCheck(cwd: string, opts: CheckOptions = {}): Promise<Ch
   if (base.ref === undefined)
     throw new CheckUsageError("no base to compare with: the repository has no commit");
   const baseRef = base.ref;
+  seen.base = baseRef;
+  let policyRef = baseRef;
+  if (opts.policyFrom !== undefined) {
+    const p = opts.policyFrom.startsWith("-")
+      ? { ok: false, out: Buffer.alloc(0) }
+      : git(root, ["rev-parse", "--verify", "--quiet", `${opts.policyFrom}^{commit}`]);
+    const sha = p.out.toString("utf8").trim();
+    if (!p.ok || sha === "") throw new CheckUsageError(`unknown policy ref: ${opts.policyFrom}`);
+    policyRef = sha;
+  }
+  const policy = loadPolicy(root, policyRef);
+  seen.policy = policy.ref;
+  if (policy.rulesError !== undefined) process.stderr.write(`${policy.rulesError}\n`);
 
   resetStaleStore(paths);
   ensureDataDir(paths);
@@ -152,17 +213,19 @@ export async function runCheck(cwd: string, opts: CheckOptions = {}): Promise<Ch
       opts.files !== undefined
         ? [...new Set(opts.files.map((p) => relativeTo(root, cwd, p)))].sort()
         : (changed?.files ?? []);
-    const checks = loadRules(root).rules.checks;
+    const rules = policy.rules;
+    const checks = rules.checks;
     // The same suppression lookup the hook uses; it resolves the base itself, so give it this run's base.
     const supp = suppressionFindings(
       root,
       { ...config, check: { ...config.check, base: baseRef } },
       changed?.moves,
+      checks.suppressions === "off", // the switch comes from the policy commit, not the base
     );
     // The index is the tree as it is, not the base, so the main layer cannot say which crossings are new: every
     // crossing of a changed function or an imported file is collected, then the ones the base already had are
     // dropped (below), from a temporary index of the base commit.
-    const ctx = { ...checkContext(paths, store, config, checks, supp), allEdges: true };
+    const ctx = { ...checkContext(paths, store, config, checks, supp, rules), allEdges: true };
     const found: Finding[] = [];
     const sources: string[] = [];
     for (const rel of files) {
@@ -198,10 +261,47 @@ export async function runCheck(cwd: string, opts: CheckOptions = {}): Promise<Ch
         found.push({ kind: "cycle", files: cycle });
     }
     const kept = await dropExistingCrossings(found, paths, store, baseRef, sources, ctx.groups, opts);
-    return { base: baseRef, files, findings: kept.map(toItem) };
+    // checks.crossings "off" switches off crossings of overlay and rules.json groups; a team group has no switch.
+    const live = kept.filter((f) => f.kind !== "crossing" || f.team === true || checks.crossings !== "off");
+    const findings = live.map((f): CheckItem => {
+      const item = toItem(f);
+      const m = modeOf(item, f, rules);
+      return { ...item, mode: m.mode, ...(m.note === undefined ? {} : { note: m.note }) };
+    });
+    return reportOf(baseRef, policy, files, findings);
   } finally {
     store.close();
   }
+}
+
+/** The report for `findings`: blocking counts the new findings whose mode is `block`. */
+function reportOf(base: string, policy: Policy, files: string[], findings: CheckItem[]): CheckReport {
+  return {
+    base,
+    policy: policy.ref,
+    files,
+    blocking: findings.filter((i) => levelOf(i) === "error").length,
+    existing: 0,
+    existingBy: { cycles: 0, duplicates: 0 },
+    waived: 0,
+    findings,
+    ...(policy.rulesError === undefined ? {} : { rulesError: policy.rulesError }),
+  };
+}
+
+/** The report of a run that failed open: whatever was computed before the error, else null and empty. */
+export function failedReport(reason: string, partial: { base?: string; policy?: string } = {}): CheckReport {
+  return {
+    base: partial.base ?? "",
+    policy: partial.policy ?? "",
+    files: [],
+    blocking: 0,
+    existing: 0,
+    existingBy: { cycles: 0, duplicates: 0 },
+    waived: 0,
+    findings: [],
+    failed: reason,
+  };
 }
 
 const crossingKey = (f: CrossingFinding): string =>
@@ -271,18 +371,54 @@ async function dropExistingCrossings(
   }
 }
 
+const ref12 = (r: string): string => r.slice(0, 12);
+
 export function formatText(r: CheckReport): string {
-  if (r.findings.length === 0) return `CodePlumb check: no findings in ${r.files.length} file(s).\n`;
-  const lines = r.findings.map(
-    (f) => `${cleanUntrustedText(f.path, MAX_MESSAGE)}:${f.line}: [${f.check}] ${f.message}`,
-  );
-  return `CodePlumb check: ${r.findings.length} finding(s) in ${r.files.length} file(s).\n${lines.join("\n")}\n`;
+  if (r.failed !== undefined) return "";
+  const f = r.files.length;
+  const head =
+    r.findings.length === 0
+      ? `CodePlumb check: no findings in ${f} file(s); policy from ${ref12(r.policy)}.`
+      : `CodePlumb check: ${r.findings.length} finding(s), ${r.blocking} blocking, in ${f} file(s); policy from ${ref12(r.policy)}.`;
+  const lines = r.findings.flatMap((i) => {
+    const blocking = levelOf(i) === "error" ? " (blocking)" : "";
+    const out = [
+      `${cleanUntrustedText(i.path, MAX_MESSAGE)}:${i.line}: [${i.check}]${blocking} ${i.message}`,
+    ];
+    if (i.note !== undefined) out.push(`  ${cleanUntrustedText(i.note, MAX_MESSAGE)}`);
+    return out;
+  });
+  return `${[head, ...lines].join("\n")}\n`;
 }
 
 export function formatJson(r: CheckReport): string {
-  return `${JSON.stringify({ base: r.base, files: r.files, findings: r.findings }, null, 2)}\n`;
+  const failed = r.failed !== undefined;
+  const orNull = (v: string): string | null => (v === "" ? null : v);
+  const body = {
+    ...(failed ? { failed: r.failed } : {}),
+    base: failed ? orNull(r.base) : r.base,
+    policy: failed ? orNull(r.policy) : r.policy,
+    files: r.files,
+    blocking: r.blocking,
+    existing: r.existing,
+    existingBy: r.existingBy,
+    waived: r.waived,
+    findings: r.findings.map((i) => ({
+      rule: i.rule,
+      check: i.check,
+      path: i.path,
+      line: i.line,
+      message: i.message,
+      key: i.key,
+      level: levelOf(i),
+      status: i.status,
+      ...(i.note === undefined ? {} : { note: i.note }),
+    })),
+  };
+  return `${JSON.stringify(body, null, 2)}\n`;
 }
 
 export function formatSarif(r: CheckReport, version: string): string {
-  return `${JSON.stringify(toSarif(r.findings, version), null, 2)}\n`;
+  const doc = r.failed === undefined ? toSarif(r.findings, version) : failedSarif(version, r.failed);
+  return `${JSON.stringify(doc, null, 2)}\n`;
 }

@@ -67,6 +67,8 @@ export interface CrossingFinding {
   srcPath: string;
   srcLine: number;
   srcGroup: string;
+  /** The id of the source group (not part of the catch identity). */
+  srcGroupId?: string;
   dstName: string;
   dstPath: string;
   dstLine: number;
