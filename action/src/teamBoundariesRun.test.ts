@@ -228,7 +228,10 @@ describe("action.yml hands the comment step the team values", () => {
     expect(commentStep).not.toMatch(/CODEPLUMB_TOKEN: .*team-token/);
   });
 
-  it("only in the comment step's environment, as three lines in the file", () => {
-    expect(yml.match(/CODEPLUMB_TEAM_(SERVER|ORG|TOKEN)/g)).toHaveLength(3);
+  it("only in the comment step's and the gate step's environment, as six lines in the file", () => {
+    expect(yml.match(/CODEPLUMB_TEAM_(SERVER|ORG|TOKEN)/g)).toHaveLength(6);
+    const gateStep = yml.slice(yml.indexOf("id: check"), yml.indexOf("id: comment"));
+    expect(gateStep.match(/CODEPLUMB_TEAM_(SERVER|ORG|TOKEN)/g)).toHaveLength(3);
+    expect(gateStep).not.toMatch(/CODEPLUMB_TOKEN: .*team-token/);
   });
 });

@@ -9,6 +9,7 @@ import {
   type CrossingFinding,
   code,
   collisionCountLine,
+  type GateResult,
   GITHUB_COMMENT_LIMIT,
   MARKER,
   MAX_BODY,
@@ -640,5 +641,115 @@ describe("the collision count line", () => {
     expect(justAfter).toContain("### Team boundaries");
     expect(justAfter).toContain("### Crossings");
     expect(justAfter).not.toContain("to see them.");
+  });
+});
+
+describe("gate section", () => {
+  const gate = (over: Partial<GateResult> = {}): GateResult => ({
+    conclusion: "failure",
+    title: "2 blocking finding(s)",
+    blocking: 2,
+    warnings: 1,
+    existing: 3,
+    waived: 1,
+    policy: "a".repeat(40),
+    blockingFindings: [
+      { path: "src/orders/invoice.ts", line: 3, check: "boundary", message: "Orders must not use Catalog" },
+      { path: "src/orders/total.ts", line: 8, check: "cycles", message: "new import cycle" },
+    ],
+    blockingMore: 0,
+    notes: [],
+    ...over,
+  });
+  const section = (g: GateResult): string => {
+    const body = buildComment(input({ gate: g }));
+    const start = body.indexOf("### Gate");
+    return body.slice(start, body.indexOf("### Duplicates"));
+  };
+
+  it("shows a failed gate with two blocking findings, after the header and before the duplicates", () => {
+    const body = buildComment(input({ gate: gate() }));
+    expect(section(gate())).toBe(
+      [
+        "### Gate",
+        "",
+        "**Failed:** 2 blocking finding(s).",
+        "",
+        "Policy from `aaaaaaa` (the base commit) · 3 existing (baseline) · 1 waived",
+        "",
+        "#### Blocking",
+        "",
+        "- `src/orders/invoice.ts:3` `codeplumb/boundary`: `Orders must not use Catalog`",
+        "- `src/orders/total.ts:8` `codeplumb/cycles`: `new import cycle`",
+        "",
+        "",
+      ].join("\n"),
+    );
+    expect(body.indexOf("### Gate")).toBeGreaterThan(
+      body.indexOf("## CodePlumb: what this pull request changes"),
+    );
+    expect(body.indexOf("### Gate")).toBeLessThan(body.indexOf("### Duplicates"));
+  });
+
+  it("shows a passed gate with warnings", () => {
+    const s = section(
+      gate({
+        conclusion: "success",
+        title: "No blocking findings (4 warnings)",
+        blocking: 0,
+        warnings: 4,
+        blockingFindings: [],
+      }),
+    );
+    expect(s).toContain("**Passed:** no blocking findings (4 warnings).");
+    expect(s).not.toContain("#### Blocking");
+  });
+
+  it("shows a passed gate with no findings", () => {
+    const s = section(
+      gate({ conclusion: "success", title: "No findings", blocking: 0, warnings: 0, blockingFindings: [] }),
+    );
+    expect(s).toContain("**Passed:** no findings.");
+    // and without a gate result the comment is today's, byte for byte
+    expect(buildComment(input({ gate: null }))).toBe(buildComment(input()));
+    expect(buildComment(input())).not.toContain("### Gate");
+  });
+
+  it("shows a gate that could not check, with a hostile reason in a code span", () => {
+    const reason = "bad `ref`\n## Injected\n[x](http://evil.example) <script>";
+    const s = section(
+      gate({
+        conclusion: "neutral",
+        title: "CodePlumb could not check this pull request",
+        blockingFindings: [],
+        blocking: 0,
+        reason,
+      }),
+    );
+    expect(s).toContain("**Not checked:** CodePlumb could not check this pull request: `");
+    expect(s.split("\n").filter((l) => l.startsWith("##"))).toEqual(["### Gate"]);
+    expect(s).not.toContain("`ref`");
+    expect(s).not.toContain("Policy from");
+  });
+
+  it("lists 20 of 25 blocking findings with `and 5 more`, and each block-not-applied note once", () => {
+    const list = Array.from({ length: 20 }, (_, i) => ({
+      path: `src/f${i}.ts`,
+      line: i + 1,
+      check: "boundary",
+      message: `m${i}`,
+    }));
+    const note = "block not applied: go edge precision 0.91 is below 0.97";
+    const s = section(gate({ blocking: 25, blockingFindings: list, blockingMore: 5, notes: [note] }));
+    expect(s.match(/^- `src\/f/gm)).toHaveLength(20);
+    expect(s).toContain("- and 5 more");
+    expect(s).toContain(
+      "#### Not blocking yet\n\n- `block not applied: go edge precision 0.91 is below 0.97`",
+    );
+    expect(s.split(note)).toHaveLength(2);
+    // bounded, so a tiny size limit still keeps it
+    expect(
+      buildComment(input({ gate: gate({ blocking: 25, blockingFindings: list, blockingMore: 5 }) }), 2000),
+    ).toContain("### Gate");
   });
 });

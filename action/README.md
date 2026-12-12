@@ -37,31 +37,37 @@ jobs:
           sha256: "<checksum>"
 ```
 
+Those permissions (`contents: read` and `pull-requests: write`) are all the default `comment` mode needs. The Action never asks for `contents: write`.
+
 Don't add `actions/setup-node`. The Action sets up Node 26 itself.
 
 ## Inputs and outputs
 
-| Input                 | Default        | What it does                                                                                             |
-| --------------------- | -------------- | -------------------------------------------------------------------------------------------------------- |
-| `version`             | required       | CodePlumb release to install                                                                             |
-| `sha256`              | required       | Checksum of `codeplumb-<version>.tgz`. The install stops on any mismatch                                 |
-| `github-token`        | `github.token` | Token that posts the comment                                                                             |
-| `embed`               | `false`        | `true` also finds rewritten copies with embeddings. Slow on large repos                                  |
-| `base`, `head`        | the PR's       | Range to review. Check out `head`, because the duplicate check reads `HEAD`                              |
-| `team-server`         | empty          | Team server URL. With `team-org` and `team-token`, turns on uploads                                      |
-| `team-org`            | empty          | Organization slug on the team server                                                                     |
-| `team-token`          | empty          | The team's CI token. Store it as a secret                                                                |
-| `team-branches`       | `off`          | `push` also uploads pushed branches that have no pull request                                            |
-| `team-boundary-check` | `auto`         | `auto` lets the server's boundary mode decide whether a crossing fails the job. `off` keeps it a warning |
+| Input                 | Default        | What it does                                                                                                     |
+| --------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `version`             | required       | CodePlumb release to install                                                                                     |
+| `sha256`              | required       | Checksum of `codeplumb-<version>.tgz`. The install stops on any mismatch                                         |
+| `github-token`        | `github.token` | Token that posts the comment                                                                                     |
+| `embed`               | `false`        | `true` also finds rewritten copies with embeddings. Slow on large repos                                          |
+| `base`, `head`        | the PR's       | Range to review. Check out `head`, because the duplicate check reads `HEAD`                                      |
+| `mode`                | `comment`      | `comment` puts a Gate section in the comment. `check` and `both` are coming with check runs and act as `comment` |
+| `team-server`         | empty          | Team server URL. With `team-org` and `team-token`, turns on uploads                                              |
+| `team-org`            | empty          | Organization slug on the team server                                                                             |
+| `team-token`          | empty          | The team's CI token. Store it as a secret                                                                        |
+| `team-branches`       | `off`          | `push` also uploads pushed branches that have no pull request                                                    |
+| `team-boundary-check` | `auto`         | `auto` lets the server's boundary mode decide whether a crossing fails the job. `off` keeps it a warning         |
 
-Outputs: `comment` (`created`, `updated` or `summary`), `comment-url`, and `boundary-check` (`passed` or `failed` when the repo's boundary mode is `check`).
+Outputs: `comment` (`created`, `updated` or `summary`), `comment-url`, `boundary-check` (`passed` or `failed` when the repo's boundary mode is `check`), and `gate-conclusion` (`success`, `failure` or `neutral`, in every mode).
+
+In every mode the job fails when `codeplumb check` reports a blocking finding, so the job can be a required status check. The rules come from the base commit, never from the pull request's own `rules.json`. Warnings never fail it. A waiver counts only after the pull request that adds it is merged. If CodePlumb itself fails, the gate is `neutral`, the job stays green and the comment says the pull request was not checked.
 
 ## How it works
 
 1. Installs the release tarball by tag and checksum with `npm ci`. Nothing else is downloaded.
 2. Indexes the checkout. Plan for about a minute per 1,000 files.
-3. Runs `codeplumb review` and `codeplumb duplicates` and builds a summary under GitHub's comment size limit.
-4. Updates its earlier comment, found by the marker `<!-- codeplumb:pr-comment -->`, or creates one.
+3. Runs `codeplumb check` against the base commit's rules and fails the job on a blocking finding. The result is a `### Gate` section in the comment, with each blocking finding.
+4. Runs `codeplumb review` and `codeplumb duplicates` and builds a summary under GitHub's comment size limit.
+5. Updates its earlier comment, found by the marker `<!-- codeplumb:pr-comment -->`, or creates one.
 
 Without a committed `.codeplumb/recipe.json`, the comment says the blast radius is structural only: it follows imports, calls and renders, but not routes, endpoints or tables. The note also shows when no rule of the recipe is approved.
 
@@ -113,7 +119,7 @@ If the server can't be reached, both are left out and the job stays green.
 
 A team can set a repo's boundary mode to `check` on its server. The job then fails when a pull request crosses a team boundary, after the comment is posted. The job summary lists the crossings.
 
-Nothing else fails the job: not duplicates, not scope notes, not an unreachable server. To require it, run the Action as its own job and add that job under "Require status checks to pass" in your branch rules. Set `team-boundary-check: off` to keep one workflow on warnings.
+Apart from the gate (a rule your base commit's `rules.json` sets to `block`), nothing else fails the job: not duplicates, not scope notes, not an unreachable server. To require it, run the Action as its own job and add that job under "Require status checks to pass" in your branch rules. Set `team-boundary-check: off` to keep one workflow on warnings.
 
 Local hooks never block the user; the turn-end check may send the agent back up to 2 times per turn. On a repo set to `check`, the agent's note ends with `Required check in CI.`
 

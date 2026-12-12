@@ -1,20 +1,30 @@
 // Local end-to-end run of the pull request comment Action (issue #282), with no network and no GitHub:
 // a copy of fixtures/pnpm-turbo gets a branch that adds a copy of `slugify`, the built CLI indexes it, and the built
 // Action script (plugin/dist/action.js) runs twice against a fake GitHub API on node:http.
-// Expected output: `created`, `updated`, `comments: 1`. Run `pnpm build` first; `pnpm action:e2e [--body]` runs this.
+// The gate step's script (plugin/dist/check.js) runs first, as the composite runs it, and its result is the first line.
+// Expected output: `gate: success`, `created`, `updated`, `comments: 1`. Run `pnpm build` first;
+// `pnpm action:e2e [--mode comment] [--body]` runs this (`comment` is the only mode, and the default).
 // `pnpm action:e2e --write-pair <dir>` also writes the review and duplicates JSON of that branch (review.json,
 // duplicates.json) into <dir>; the commits have fixed dates, so the two files are the same bytes on every run. The
 // pair committed under action/testdata/ is made this way and is what the snapshot test renders.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startFakeGithub } from "../action/src/testkit.js";
 
+const USAGE = "usage: pnpm action:e2e [--mode comment] [--body] [--write-pair <dir>]";
+const modeFlag = process.argv.indexOf("--mode");
+if (modeFlag !== -1 && process.argv[modeFlag + 1] !== "comment") {
+  console.error(USAGE);
+  process.exit(2);
+}
+
 const root = join(import.meta.dirname, "..");
 const cli = join(root, "plugin/dist/cli.js");
 const action = join(root, "plugin/dist/action.js");
-for (const f of [cli, action]) {
+const gateScript = join(root, "plugin/dist/check.js");
+for (const f of [cli, action, gateScript]) {
   if (!existsSync(f)) {
     console.error(`${f} is missing: run pnpm build first`);
     process.exit(1);
@@ -32,12 +42,13 @@ const git = (...args: string[]): string =>
     env: { ...process.env, GIT_AUTHOR_DATE: FIXED_DATE, GIT_COMMITTER_DATE: FIXED_DATE },
   }).trim();
 
-function runAction(
+function runScript(
+  script: string,
   cwd: string,
   env: NodeJS.ProcessEnv,
 ): Promise<{ status: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    const child = spawn("node", [action], { cwd, env });
+    const child = spawn("node", [script], { cwd, env });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (b: Buffer) => {
@@ -106,10 +117,25 @@ try {
     GITHUB_EVENT_PATH: eventPath,
     GITHUB_STEP_SUMMARY: summaryPath,
   };
+  // The gate step, as the composite runs it before the comment step. Its conclusion is the first line printed.
+  const outputPath = join(work, "output.txt");
+  const gate = await runScript(gateScript, repo, {
+    ...actionEnv,
+    CODEPLUMB_MODE: "comment",
+    RUNNER_TEMP: join(work, "temp"),
+    GITHUB_OUTPUT: outputPath,
+  });
+  const conclusion = /^gate-conclusion=(.*)$/m.exec(
+    existsSync(outputPath) ? readFileSync(outputPath, "utf8") : "",
+  )?.[1];
+  console.log(`gate: ${conclusion ?? "unknown"}`);
+  if (gate.status !== 0 || conclusion !== "success") {
+    throw new Error(`check.js did not pass (${gate.status}): ${gate.stdout}${gate.stderr}`);
+  }
   const results: string[] = [];
   for (let i = 0; i < 2; i++) {
     // Asynchronous: the fake API answers from this process, so a blocking spawn would deadlock it.
-    const r = await runAction(repo, actionEnv);
+    const r = await runScript(action, repo, { ...actionEnv, RUNNER_TEMP: join(work, "temp") });
     if (r.status !== 0) throw new Error(`action.js failed (${r.status}): ${r.stdout}${r.stderr}`);
     const word = /^codeplumb-action: (created|updated|summary)$/m.exec(r.stdout)?.[1];
     results.push(word ?? "unknown");
