@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -66,21 +66,25 @@ async function countingProxy(target: string) {
   const requests: string[] = [];
   const server: Server = createServer((req, res) => {
     requests.push(`${req.method} ${req.url}`);
+    const t = new URL(target);
     const u = new URL(req.url ?? "/", target);
-    if (u.origin !== new URL(target).origin) {
+    if (u.origin !== t.origin) {
       res.writeHead(400);
       res.end();
       return;
     }
-    fetch(u, { method: req.method })
-      .then(async (up) => {
-        res.writeHead(up.status);
-        res.end(Buffer.from(await up.arrayBuffer()));
-      })
-      .catch(() => {
-        res.writeHead(502);
-        res.end();
-      });
+    const up = httpRequest(
+      { hostname: t.hostname, port: t.port, path: `${u.pathname}${u.search}`, method: req.method },
+      (upRes) => {
+        res.writeHead(upRes.statusCode ?? 502);
+        upRes.pipe(res);
+      },
+    );
+    up.on("error", () => {
+      res.writeHead(502);
+      res.end();
+    });
+    up.end();
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
