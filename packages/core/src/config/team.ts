@@ -47,3 +47,11 @@ export function resolveTeamSettings(
     upload: config.team?.upload ?? { descriptions: true, working: false },
   };
 }
+
+/**
+ * Whether this machine may send its monthly local counts (`team.counts`, spec section 5). True only when a config
+ * file of this machine sets it; the environment and the command line never do. Takes no `env` on purpose.
+ */
+export function teamCountsOn(config: CodePlumbConfig): boolean {
+  return config.team?.counts === true;
+}

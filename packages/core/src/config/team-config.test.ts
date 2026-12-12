@@ -50,6 +50,7 @@ describe("the team block", () => {
       org: "acme",
       upload: { descriptions: true, working: false },
       hook: { lines: true },
+      counts: false,
     });
   });
 

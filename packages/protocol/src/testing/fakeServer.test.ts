@@ -1267,8 +1267,8 @@ describe("health in an upload", () => {
 
   it("refuses committed_at, the counts and the h and d records when it advertises the earlier version", async () => {
     await server.close();
-    await start({ protocolMax: PROTOCOL_VERSION - 1 });
-    const early: Call = { protocol: String(PROTOCOL_VERSION - 1) };
+    await start({ protocolMax: 4 });
+    const early: Call = { protocol: "4" };
     expect((await sendMain(mainSnapshotRecords({ ...snapshot(), health }), {}, early)).started.status).toBe(
       400,
     );

@@ -23,6 +23,7 @@ export * from "./describe/usage.js";
 export * from "./describe/validate.js";
 export * from "./describe/worker.js";
 export * from "./discover/index.js";
+export * from "./driftcounts/index.js";
 export * from "./dup/index.js";
 export * from "./embed/index.js";
 export * from "./errors.js";

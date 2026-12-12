@@ -7,6 +7,7 @@ import {
   DescriptionLookupResponseSchema,
   DescriptionsRequestSchema,
   DescriptionsResponseSchema,
+  DriftCountsSchema,
   type ErrorCode,
   GroupSchema,
   PullResponseSchema,
@@ -20,7 +21,7 @@ import {
 } from "./schemas.js";
 
 /** The wire protocol version this package speaks. Sent as `X-CodePlumb-Protocol`. */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 export const HEADER_PROTOCOL = "X-CodePlumb-Protocol";
 /** On every response: the highest protocol version the server supports. */
@@ -45,6 +46,8 @@ export const FIELD_SINCE: Record<string, number> = {
   collisions: 4,
   health: 5,
   health_delta: 5,
+  drift_counts: 6,
+  "POST /v1/repos/:repo/counts": 6,
 };
 
 /**
@@ -147,6 +150,16 @@ export const ROUTES = {
     request: DescriptionLookupRequestSchema,
     response: DescriptionLookupResponseSchema,
     errors: ["invalid", "unauthorized", "forbidden", "not_found"],
+  },
+  sendCounts: {
+    method: "POST",
+    path: "/v1/repos/:repo/counts",
+    auth: ["user"],
+    query: null,
+    // A server answers 400 `invalid` for `source: "ci"` here: CI counts go in the `q` record.
+    request: DriftCountsSchema,
+    response: SavedResponseSchema,
+    errors: ["invalid", "unauthorized", "forbidden", "not_found", "plan_required"],
   },
   putGroup: {
     method: "PUT",

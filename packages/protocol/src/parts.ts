@@ -37,6 +37,7 @@ const byId = <T extends { id: string }>(a: T, b: T): number => (a.id < b.id ? -1
 function describe(record: PartRecord): string {
   if (record.t === "k") return `k ${record.a} ${record.b}`;
   if (record.t === "d") return "d health delta";
+  if (record.t === "q") return "q drift counts";
   return "id" in record ? `${record.t} ${record.id}` : `${record.t} ${record.from} -> ${record.to}`;
 }
 
@@ -98,10 +99,11 @@ export interface UploadCollisions {
  * sent) and a `k` record follows the radius for each of the first 50 entries, in the order given (the engine's order:
  * tier, then ids). Without it the records are exactly what they were before collisions existed. When
  * `changeSet.health_delta` is set, one `d` record follows the others (only for a server that `supports` the key
- * `health`; a caller that must not send it leaves the field out). The `c` record never carries it.
+ * `health`; a caller that must not send it leaves the field out). The `c` record never carries it. When `changeSet.drift_counts` is set, one `q` record follows the `d` record (only for a
+ * server that `supports` the key `drift_counts`; a caller that must not send it leaves the field out).
  */
 export function changeSetRecords(changeSet: ChangeSet, collisions?: UploadCollisions): PartRecord[] {
-  const { nodes, radius, repo: _repo, health_delta: delta, ...header } = changeSet;
+  const { nodes, radius, repo: _repo, health_delta: delta, drift_counts: drift, ...header } = changeSet;
   const sortedRadius = [...radius].sort(
     (a: RadiusEntry, b: RadiusEntry) => a.hop - b.hop || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
@@ -129,6 +131,9 @@ export function changeSetRecords(changeSet: ChangeSet, collisions?: UploadCollis
             areas: [...delta.areas],
           },
         ]),
+    ...(drift === undefined
+      ? []
+      : [{ t: "q" as const, month: drift.month, source: "ci" as const, rows: drift.rows }]),
   ];
 }
 
