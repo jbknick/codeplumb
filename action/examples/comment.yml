@@ -1,0 +1,20 @@
+# For jbknick/codeplumb-action@v1 from GitHub Marketplace. From jbknick/codeplumb directly, use jbknick/codeplumb/action@v<version> with version and sha256.
+name: codeplumb
+on:
+  pull_request:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  codeplumb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: jbknick/codeplumb-action@v1

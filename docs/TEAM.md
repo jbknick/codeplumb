@@ -52,6 +52,58 @@ The server must be an https URL (http only for `localhost`). The three variables
 
 No team file is committed to the repository. The link, the sign-in and the team cache all live outside your working tree.
 
+## Gate pull requests in CI
+
+The Action's gate runs `codeplumb check` on each pull request, on your own runner, in every mode (`comment`, `check` or `both`; the mode only picks where results show). Copy a workflow: [`comment.yml`](../action/examples/comment.yml) (the default, `pull-requests: write`), [`check.yml`](../action/examples/check.yml) (the least-privilege setup: `contents: read`, `checks: write`, `pull-requests: read`) or [`both.yml`](../action/examples/both.yml). Every check is a warning until your team sets it to `block`, and the policy, waivers, baseline and `CODEOWNERS` are read from the pull request's base commit, so a pull request cannot loosen its own rules.
+
+### Block a rule
+
+```sh
+codeplumb rules mode cycles block
+codeplumb rules mode <group-id> block
+```
+
+The first sets `checks.cycles`; the other checks are `duplicates`, `suppressions` and `crossings`. A group's `block` makes crossings out of that group fail. The command prints `Set checks.cycles to block.` or `Set group <id> mode to block.`, and writes `.codeplumb/rules.json` (version 2). Commit it. A block on a crossing, cycle or duplicate is refused when no indexed language reaches the 0.97 edge precision bar, and a file whose language is below it stays a warning with `block not applied: <lang> edge precision <p> is below 0.97`.
+
+The order is baseline first, then block. With `checks.cycles: block` and no baseline file at the base, every cycle that holds a changed file blocks, so run `codeplumb baseline write` and commit the file before you set `cycles` or `duplicates` to `block`.
+
+### Old findings: the baseline
+
+```sh
+codeplumb baseline write
+```
+
+records the key of every import cycle and duplicate the repo has now in `.codeplumb/baseline.json` (hashes only) and prints `Baseline: <c> cycle(s), <d> duplicate(s) written to .codeplumb/baseline.json.` Add `--dry-run` to print the file and write nothing, or `--json` for a summary. A finding whose key is in the base commit's baseline is counted as existing and never blocks.
+
+### Waive one finding
+
+```sh
+codeplumb check --json
+codeplumb waive <key> --reason "<why>" --days 30
+```
+
+The key is the `key` of the finding in the JSON (16 hex characters). `--reason` is one line of 1 to 200 characters; `--days` is 1 to 90 (default 30). The command adds the waiver to `.codeplumb/waivers.json` and prints `Waived <key> (<check>) until <date>.`, then says to commit the file. A waiver counts only from the base commit's `waivers.json`, so a waiver added in a pull request shows as a warning, `waiver added: <key> (<check>), expires <date>: <reason>; does not count until its pull request is merged to the base branch`, and counts after that pull request is merged. Approval never changes that.
+
+### Who approves rule changes
+
+A pull request that changes a file under `.codeplumb/` needs an approving review, on its current head commit and not by its author, from an owner of `.codeplumb/` in the base commit's `CODEOWNERS`, for example `/.codeplumb/ @lead-ana`. Where the base commit's rules block anything, a missing approval fails the job; otherwise it is a warning. The review re-runs the job when it is submitted or dismissed.
+
+An owner that is a team cannot be checked by the workflow token, and the gate warns `cannot verify team owners; require code owner review in branch protection`. With a team-owned `.codeplumb/` the approval cannot be verified, so require review from code owners in branch protection. This changes nothing for waivers, which count only after merge.
+
+### What the agent sees at turn end
+
+At the end of a turn, the check reads the same base copy of `rules.json`. A finding of a rule set to `block` is marked `(Required in CI)` in the agent's note, and the agent is sent back to fix it at most 2 times per turn. After that the agent is told `CodePlumb: <n> finding(s) marked Required in CI will fail this pull request's CodePlumb check until fixed or waived.` and the turn ends. Edit-path hooks, commits and MCP tools never block, and you are never blocked.
+
+### Exit codes of codeplumb check
+
+| Exit code | Meaning                                                     |
+| --------- | ----------------------------------------------------------- |
+| `0`       | No blocking finding (warnings are allowed)                  |
+| `1`       | At least one blocking finding                               |
+| `2`       | Usage error (an unknown flag or ref, or two output formats) |
+
+An internal CodePlumb error exits `0` and the JSON output has a `"failed"` field, so a CodePlumb problem never fails a job. Add `--json` or `--sarif` to choose the output, and `--base <ref>` or `--policy-from <ref>` to choose the commits.
+
 ## What is uploaded
 
 Nothing is uploaded until you run `codeplumb upload` (or a CI job does), `codeplumb team publish`, or you switch on session uploads (see below). An upload sends the fields in these tables and nothing else. The protocol schemas are strict, so a field that is not in them is refused, and a guard refuses any field that could carry source code.

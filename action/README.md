@@ -1,10 +1,13 @@
 # CodePlumb pull request comment
 
+Also on GitHub Marketplace as CodePlumb Architecture Gate (jbknick/codeplumb-action), once it is listed.
+
 A GitHub Action for your repository. On each pull request it posts one comment with the risk, the symbols the pull request changes, what uses them, the boundaries it crosses, and the duplicates it adds. Each push updates the same comment. No model calls and no account.
 
 ## Contents
 
 - [Add it](#add-it)
+- [Modes](#modes)
 - [Permissions](#permissions)
 - [Inputs and outputs](#inputs-and-outputs)
 - [How it works](#how-it-works)
@@ -47,6 +50,16 @@ The `pull_request_review` trigger re-runs the gate when a review is submitted or
 Those permissions (`contents: read` and `pull-requests: write`) are all the default `comment` mode needs. The Action never asks for `contents: write`.
 
 Don't add `actions/setup-node`. The Action sets up Node 26 itself.
+
+## Modes
+
+The gate runs in every mode; the mode only picks where results show. Whatever the mode, the job fails only on a rule your base commit's `rules.json` sets to `block`.
+
+- `comment` (the default): one comment on the pull request, with a `### Gate` section. Example: [`examples/comment.yml`](examples/comment.yml).
+- `check`: a check run named `CodePlumb` with an annotation on each new finding, and no comment. Example: [`examples/check.yml`](examples/check.yml).
+- `both`: the comment and the check run. Example: [`examples/both.yml`](examples/both.yml).
+
+The default comment mode needs pull-requests: write. mode: check is the least-privilege setup: contents: read, checks: write, pull-requests: read.
 
 ## Permissions
 
@@ -187,9 +200,11 @@ The result shows as an `### Approval` line in the check run's summary and in the
 
 ## Making boundaries a required check
 
-A team can set a repo's boundary mode to `check` on its server. The job then fails when a pull request crosses a team boundary, after the comment is posted. The job summary lists the crossings.
+Blocking comes from the rules file: set `checks.crossings` to `block`, or a group's `mode` to `block` (`codeplumb rules mode <check or group id> block`), commit `.codeplumb/rules.json`, and the job fails when a pull request adds a crossing out of that group. The base commit's rules decide, so a pull request cannot loosen them.
 
-Apart from the gate (a rule your base commit's `rules.json` sets to `block`), nothing else fails the job: not duplicates, not scope notes, not an unreachable server. To require it, run the Action as its own job and add that job under "Require status checks to pass" in your branch rules. Set `team-boundary-check: off` to keep one workflow on warnings.
+A team can also set a repo's boundary mode to `check` on its server. That still works as before: the job then fails when a pull request crosses a team boundary, after the comment is posted. The job summary lists the crossings. Set `team-boundary-check: off` to keep that one a warning.
+
+Apart from the gate and that boundary mode, nothing else fails the job: not duplicates, not scope notes, not an unreachable server. To require it, run the Action as its own job and add that job under "Require status checks to pass" in your branch rules. See the [team docs](../docs/TEAM.md#gate-pull-requests-in-ci) for baselines, waivers and approval.
 
 Local hooks never block the user; the turn-end check may send the agent back up to 2 times per turn. On a repo set to `check`, the agent's note ends with `Required check in CI.`
 

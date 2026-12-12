@@ -1,0 +1,109 @@
+// The workflows under action/examples/ are the ones the docs show. No YAML parser is an approved dependency, so each
+// is read as text, like action-yml.test.ts: the top-level `permissions:` block is the lines from `permissions:` up to
+// the first blank line.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { MODES, type Mode, PERMISSIONS, permissionsBlock } from "./permissions.js";
+
+const actionDir = join(import.meta.dirname, "..");
+const read = (...p: string[]): string => readFileSync(join(actionDir, ...p), "utf8");
+const example = (mode: Mode): string => read("examples", `${mode}.yml`);
+
+/** The top-level `permissions:` block of a workflow, with a trailing newline, as `permissionsBlock` prints it. */
+function topPermissions(text: string): string {
+  const lines = text.split("\n");
+  const start = lines.indexOf("permissions:");
+  if (start < 0) return "";
+  const block = ["permissions:"];
+  for (const l of lines.slice(start + 1)) {
+    if (!l.startsWith("  ")) break;
+    block.push(l);
+  }
+  return `${block.join("\n")}\n`;
+}
+
+describe("action/examples", () => {
+  it("each example's permissions block equals permissionsBlock of its mode", () => {
+    for (const mode of MODES) expect(topPermissions(example(mode)), mode).toBe(permissionsBlock(mode));
+  });
+
+  it("no example asks for contents: write", () => {
+    for (const mode of MODES) expect(example(mode), mode).not.toMatch(/contents:\s*write/);
+  });
+
+  it("comment.yml has no mode, check.yml and both.yml set theirs", () => {
+    expect(example("comment")).not.toMatch(/^\s*mode:/m);
+    expect(example("check")).toMatch(/^ {10}mode: check$/m);
+    expect(example("both")).toMatch(/^ {10}mode: both$/m);
+    for (const mode of MODES) {
+      const text = example(mode);
+      expect(text).toContain("name: codeplumb\n");
+      expect(text).toContain("  codeplumb:\n    runs-on: ubuntu-latest\n");
+      expect(text).toContain("      - uses: jbknick/codeplumb-action@v1\n");
+      expect(text).toContain(
+        "          fetch-depth: 0\n          ref: ${{ github.event.pull_request.head.sha }}\n",
+      );
+      expect(text.split("\n")[0]).toBe(
+        "# For jbknick/codeplumb-action@v1 from GitHub Marketplace. From jbknick/codeplumb directly, use jbknick/codeplumb/action@v<version> with version and sha256.",
+      );
+    }
+    expect(example("check").split("\n")[1]).toBe(
+      "# Least privilege: no write access to pull requests; results show as the CodePlumb check run.",
+    );
+  });
+
+  it("every example re-runs on pull_request_review submitted and dismissed", () => {
+    for (const mode of MODES) {
+      const text = example(mode);
+      expect(text, mode).toContain(
+        "on:\n  pull_request:\n  pull_request_review:\n    types: [submitted, dismissed]\n",
+      );
+    }
+  });
+
+  it("the Usage block of MARKETPLACE.md equals comment.yml", () => {
+    const text = read("MARKETPLACE.md");
+    const m = /^## Usage\n\n```yaml\n([\s\S]*?)\n```\n/m.exec(text);
+    expect(m?.[1]).toBeDefined();
+    const withoutFirstLine = example("comment").split("\n").slice(1).join("\n").trimEnd();
+    expect(m?.[1]).toBe(withoutFirstLine);
+  });
+
+  it("the Modes table of MARKETPLACE.md lists PERMISSIONS for each mode with comment marked default, it holds the least-privilege sentence, and MARKETPLACE.md has only absolute links and no Version heading", () => {
+    const text = read("MARKETPLACE.md");
+    const sections = [...text.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
+    expect(sections).toEqual([
+      "Usage",
+      "Modes",
+      "What fails the job",
+      "Old findings and waivers",
+      "Rule changes need a lead",
+      "Make it required",
+      "Security",
+      "Inputs",
+      "Pinning",
+    ]);
+    const rows = text.split("\n").filter((l) => /^\| `(comment|check|both)`/.test(l));
+    expect(rows).toHaveLength(3);
+    MODES.forEach((mode, i) => {
+      const cells = (rows[i] as string).split("|").map((c) => c.trim());
+      // | mode | what you get | contents | checks | pull-requests |
+      expect(cells[1]).toBe(mode === "comment" ? "`comment` (default)" : `\`${mode}\``);
+      expect(cells.slice(3, 6)).toEqual([
+        PERMISSIONS[mode].contents ?? "none",
+        PERMISSIONS[mode].checks ?? "none",
+        PERMISSIONS[mode]["pull-requests"] ?? "none",
+      ]);
+    });
+    expect(text).toContain(
+      "The gate runs in every mode; the mode only picks where results show. The default comment mode needs pull-requests: write. mode: check is the least-privilege setup: contents: read, checks: write, pull-requests: read.",
+    );
+    for (const m of text.matchAll(/\]\(\s*<?([^)\s>]+)/g)) {
+      const target = m[1] as string;
+      expect(target.startsWith("https://") || target.startsWith("#"), target).toBe(true);
+    }
+    expect(text).not.toMatch(/^#+ Version/m);
+    expect(text).not.toMatch(/^\s*contents:\s*write\s*$/m);
+  });
+});
