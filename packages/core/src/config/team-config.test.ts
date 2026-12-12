@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CodePlumbError } from "../errors.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import { isTeamServerUrl, loadConfig, saveProjectConfig } from "./index.js";
-import { resolveTeamSettings } from "./team.js";
+import { normalizeServer, resolveTeamSettings } from "./team.js";
 
 let tmp: string;
 let p: CodePlumbPaths;
@@ -180,5 +180,19 @@ describe("environment overrides", () => {
     }
     expect(thrown).toBeInstanceOf(CodePlumbError);
     expect((thrown as CodePlumbError).code).toBe("team_config");
+  });
+});
+
+describe("normalizeServer", () => {
+  it("leaves a server with no trailing slash alone", () => {
+    expect(normalizeServer("https://x")).toBe("https://x");
+  });
+
+  it("strips every trailing slash", () => {
+    expect(normalizeServer("https://x///")).toBe("https://x");
+  });
+
+  it("trims whitespace around the server", () => {
+    expect(normalizeServer("  https://x/ ")).toBe("https://x");
   });
 });
