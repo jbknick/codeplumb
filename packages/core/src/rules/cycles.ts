@@ -21,7 +21,7 @@ export interface NewCycle {
 const DEFAULTS = { maxDepth: 50, maxFiles: 5000, maxCycles: 3 };
 
 /** Loads the forward neighborhood of `seeds` (BFS, depth and size capped) as an adjacency map. */
-function neighborhood(
+export function neighborhood(
   adj: ImportAdjacency,
   seeds: readonly string[],
   maxDepth: number,
@@ -49,7 +49,7 @@ function neighborhood(
 }
 
 /** Strongly connected components of `graph` (edges to nodes outside it are ignored), iterative Tarjan. */
-function components(graph: Map<string, string[]>): string[][] {
+export function components(graph: Map<string, string[]>): string[][] {
   const index = new Map<string, number>();
   const low = new Map<string, number>();
   const onStack = new Set<string>();
