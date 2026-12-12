@@ -27,7 +27,15 @@ import {
  * Findings shared by the PostToolUse hook and pre-commit (spec sections 14 and 18). Output carries names,
  * paths, tiers, scores and actions only: never a function body and never a stored description.
  */
-export interface DupFinding {
+/**
+ * Set at turn end from the base copy of rules.json (spec section 14, "Required in CI"): `requiredInCi` when the
+ * effective mode is `block`, `blockNote` when a block was not applied. Never both. Not part of a catch identity.
+ */
+export interface RequiredMark {
+  requiredInCi?: true;
+  blockNote?: string;
+}
+export interface DupFinding extends RequiredMark {
   kind: "duplicate";
   /** Symbol ids of the new function and the match: used by the double-check, never printed. */
   symbolId: string;
@@ -61,7 +69,7 @@ export interface ImportLine {
  * 14). For a file-level `imports` crossing `srcName`/`dstName` are the file paths and both lines are 0.
  * `srcGroup` and `dstGroup` are the groups' display names, as printed.
  */
-export interface CrossingFinding {
+export interface CrossingFinding extends RequiredMark {
   kind: "crossing";
   srcName: string;
   srcPath: string;
@@ -82,12 +90,12 @@ export interface CrossingFinding {
   required?: true;
 }
 /** A new file-level import cycle (spec section 14): `files` are repo-relative paths, the cycle is closed when printed. */
-export interface CycleFinding {
+export interface CycleFinding extends RequiredMark {
   kind: "cycle";
   files: string[];
 }
 /** A suppression the batch adds, or a rule file or test it weakens, against the base branch (spec section 14). `line` 0 is a whole-file hit. */
-export interface SuppressionFinding {
+export interface SuppressionFinding extends RequiredMark {
   kind: "suppression";
   path: string;
   line: number;
@@ -300,8 +308,19 @@ export function quoteName(name: string): string {
   return t === "" ? "`-`" : `\`${t}\``;
 }
 
+/** The closing words of a marked finding: ` (Required in CI)` or ` (<blockNote>)`; empty when it is not marked. */
+function markEnding(f: Finding): string {
+  if (f.kind === "import") return "";
+  if (f.requiredInCi === true) return " (Required in CI)";
+  return f.blockNote === undefined ? "" : ` (${oneLine(cleanUntrustedText(f.blockNote, 200))})`;
+}
+
 /** One finding as one line. */
 export function formatFinding(f: Finding): string {
+  return `${findingText(f)}${markEnding(f)}`;
+}
+
+function findingText(f: Finding): string {
   if (f.kind === "import") return `CodePlumb: ${f.action} (line ${f.line})`;
   if (f.kind === "suppression") {
     const where = oneLine(cleanUntrustedText(f.path, 200));

@@ -45,6 +45,7 @@ import {
   type UncoveredSite,
   uncoveredSiteGained,
 } from "./findings.js";
+import { markRequired } from "./required.js";
 import { type HookResult, PASS } from "./result.js";
 import { git } from "./staged.js";
 import { type SuppressionLookup, suppressionFindings } from "./suppressions.js";
@@ -653,6 +654,8 @@ export async function settleBatch(
         ...opts,
         maxFiles: (opts.maxFiles ?? Number.POSITIVE_INFINITY) - settled,
       });
+      // Required in CI (spec section 14): marked from this repo's base rules.json, before the lines are printed.
+      markRequired(r.findings, r.baseRules?.());
       // At most 3 new-cycle findings per turn, across the repos of the workspace.
       findings.push(...r.findings.filter((f) => f.kind !== "cycle" || cycleCount++ < MAX_CYCLE_FINDINGS));
       teamFindings.push(...r.teamFindings);
@@ -708,9 +711,11 @@ export async function settleBatch(
     (f) => f.kind === "crossing" || f.kind === "cycle" || f.kind === "duplicate" || f.kind === "suppression",
   );
   if (blocking.length === 0) return { kind: "context", text };
+  const required = blocking.filter((f) => f.requiredInCi === true).length;
   return {
     kind: "reprompt",
     text: `CodePlumb turn-end check found ${blocking.length} issue(s). Fix them or say why they are intended:\n${text}`,
+    ...(required > 0 ? { required } : {}),
   };
 }
 
@@ -818,6 +823,8 @@ export interface SettleResult {
   recipeSite?: UncoveredSite;
   /** Files left in the batch: out of time, or the write lock was busy. */
   remaining: number;
+  /** The base copy of rules.json the batch's suppression lookup read (read once): what `markRequired` uses. */
+  baseRules?: () => Rules | undefined;
 }
 
 /**
@@ -882,6 +889,7 @@ export async function settle(
     if (to !== undefined) moves.set(r.path, to);
   }
   const supp = suppressionFindings(paths.root, config, moves);
+  out.baseRules = supp.baseRules;
   const sources = rows.filter((r) => isIndexable(r.path, config));
   // The git reads of the whole batch in two calls (base copies for the suppression check, HEAD copies for the import
   // check) instead of one spawn per file; a file git did not answer is read one by one as before.
@@ -1073,14 +1081,16 @@ export async function checkFile(
     );
   }
   // Group boundaries (spec section 14): reads overlay.db, never writes it; same disk double-check.
-  found.push(
-    ...timed("cf.crossings", () =>
-      crossingFindings(store, changed, [rel], {
-        ...(groups.local ? { groups: groups.local } : {}),
-        ...edges,
-      }).filter(check),
-    ),
-  );
+  // `checks.crossings: off` leaves out the crossings of overlay and rules.json groups; team crossings stay.
+  if (checks.crossings !== "off")
+    found.push(
+      ...timed("cf.crossings", () =>
+        crossingFindings(store, changed, [rel], {
+          ...(groups.local ? { groups: groups.local } : {}),
+          ...edges,
+        }).filter(check),
+      ),
+    );
   // Team groups (spec section 14): from the cache read before the loop, never from a server.
   if (groups.team.length > 0)
     foundTeam.push(
