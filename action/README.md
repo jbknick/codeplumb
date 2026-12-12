@@ -92,6 +92,8 @@ Uploads are off unless `team-server`, `team-org` and `team-token` are all set. N
 
 A failed upload logs one warning and never fails the job.
 
+A pull request's change set also carries the gate's counts for the run, as one `q` record: the month and, per check (crossings, cycles, duplicates, suppressions, imports), group id and outcome (`caught`, `blocked`, `waived`, `existing`), a number. The Action builds it from the gate's report on the runner, so no path, symbol name or login is in it, and only a server that knows the record is sent it. It follows the team upload above and has no switch of its own; a missing report just means no counts. See [Drift counts](../docs/TEAM.md#drift-counts-off-by-default).
+
 ```yaml
 on:
   push:

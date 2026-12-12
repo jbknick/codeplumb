@@ -1,0 +1,68 @@
+{
+  "base": "1111111111111111111111111111111111111111",
+  "policy": "1111111111111111111111111111111111111111",
+  "files": [
+    ".codeplumb/rules.json",
+    "lib/format.ts",
+    "src/catalog/price.ts",
+    "src/orders/invoice.ts",
+    "src/orders/legacy.ts"
+  ],
+  "blocking": 1,
+  "existing": 3,
+  "existingBy": { "cycles": 2, "duplicates": 1 },
+  "waived": 1,
+  "findings": [
+    {
+      "rule": "codeplumb/boundary",
+      "check": "boundary",
+      "path": "src/orders/invoice.ts",
+      "line": 12,
+      "message": "totalDue calls formatPrice in Catalog, which Orders may not use",
+      "key": "boundary:src/orders/invoice.ts:totalDue>formatPrice",
+      "level": "error",
+      "status": "new"
+    },
+    {
+      "rule": "codeplumb/duplicate",
+      "check": "duplicate",
+      "path": "src/catalog/price.ts",
+      "line": 4,
+      "message": "roundPrice duplicates round2",
+      "key": "duplicate:src/catalog/price.ts:roundPrice",
+      "level": "warning",
+      "status": "new"
+    },
+    {
+      "rule": "codeplumb/duplicate",
+      "check": "duplicate",
+      "path": "lib/format.ts",
+      "line": 9,
+      "message": "pad duplicates padStart",
+      "key": "duplicate:lib/format.ts:pad",
+      "level": "warning",
+      "status": "new"
+    },
+    {
+      "rule": "codeplumb/suppression",
+      "check": "suppression",
+      "path": "src/orders/legacy.ts",
+      "line": 3,
+      "message": "adds a ts-ignore",
+      "key": "suppression:src/orders/legacy.ts:ts-ignore",
+      "level": "note",
+      "status": "waived",
+      "note": "waived until 2027-01-31"
+    },
+    {
+      "rule": "codeplumb/policy",
+      "check": "policy",
+      "path": ".codeplumb/rules.json",
+      "line": 1,
+      "message": "rules changed",
+      "key": "policy:rules-changed",
+      "level": "warning",
+      "status": "new"
+    }
+  ]
+}

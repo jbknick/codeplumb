@@ -9,6 +9,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { handOffPath } from "./handoff.js";
 import type { ExecResult } from "./run.js";
 
 /** Like `Exec` in run.ts, with the environment of the child: the CLI reads the team settings from it. */
@@ -156,6 +157,10 @@ export async function runUpload(env: NodeJS.ProcessEnv, deps: UploadDeps = {}): 
         const dir = val("RUNNER_TEMP");
         const collisionsFile = dir === "" ? "" : join(dir, "codeplumb", "collisions.json");
         if (collisionsFile !== "" && existsSync(collisionsFile)) args.push("--collisions", collisionsFile);
+        // The gate step leaves its report here (`action/src/check.ts`, also when it fails the job); its counts ride along
+        // with the change set. No file means no gate ran, so the upload carries none.
+        const checkFile = handOffPath(env, "check.json");
+        if (checkFile !== undefined && existsSync(checkFile)) args.push("--counts", checkFile);
       } else {
         return skip(`upload skipped: pull request action ${action} does not upload`);
       }
