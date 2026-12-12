@@ -1,0 +1,13 @@
+{
+  "bar": 0.97,
+  "languages": {
+    "clojure": 0.9957,
+    "csharp": 0.996,
+    "go": 0.9999,
+    "java": 0.9779,
+    "python": 0.9996,
+    "rust": 0.9966,
+    "typescript": 0.9941
+  },
+  "source": "docs/precise-proof.md Verdicts, 2026-12-10 (#305)"
+}

@@ -2,7 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Group } from "../overlay/types.js";
 import {
+  CHECK_NAMES,
   emptyRules,
+  needsV2,
+  normalizeRules,
   RULES_FILE,
   RULES_MIN_CONFIDENCE,
   type RuleGroup,
@@ -59,12 +62,14 @@ function parse(file: string): LoadedRules {
 
 /** Writes the file with stable key order, 2-space indent and a trailing newline. Throws on an invalid `rules`. */
 export function writeRules(root: string, rules: Rules): void {
-  const r = RulesSchema.parse(rules);
+  const version = needsV2(rules) ? 2 : rules.version;
+  const r = normalizeRules({ ...rules, version });
   const group = (g: RuleGroup) => ({
     id: g.id,
     name: g.name,
     selectors: g.selectors,
     mayUse: g.mayUse,
+    ...(g.mode !== undefined ? { mode: g.mode } : {}),
     ...(g.public !== undefined ? { public: g.public } : {}),
     source: g.source,
     ...(g.confidence !== undefined ? { confidence: g.confidence } : {}),
@@ -76,7 +81,10 @@ export function writeRules(root: string, rules: Rules): void {
   const out = {
     version: r.version,
     groups: r.groups.map(group),
-    checks: { cycles: r.checks.cycles, duplicates: r.checks.duplicates, suppressions: r.checks.suppressions },
+    checks:
+      r.version === 2
+        ? Object.fromEntries(CHECK_NAMES.map((c) => [c, r.checks[c]]))
+        : { cycles: r.checks.cycles, duplicates: r.checks.duplicates, suppressions: r.checks.suppressions },
   };
   const file = rulesPath(root);
   fs.mkdirSync(path.dirname(file), { recursive: true });

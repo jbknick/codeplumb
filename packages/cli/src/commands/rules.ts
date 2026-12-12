@@ -1,15 +1,78 @@
+import fs from "node:fs";
 import {
+  blockNote,
+  blockRefusal,
+  type CheckMode,
   type ImportReport,
   importRules,
+  indexedLangs,
   loadRules,
+  needsV2,
+  openStore,
+  precisionTable,
   type RuleGroup,
   type Rules,
   resolvePaths,
   rulesPath,
+  setRuleMode,
   writeRules,
 } from "@codeplumb/core";
 import type { Command } from "commander";
-import { EXIT_OK, fail, writeStdout } from "./shared.js";
+import { EXIT_ERROR, EXIT_OK, fail, writeStdout } from "./shared.js";
+
+const MODES: readonly string[] = ["off", "warn", "block"];
+
+/** The languages of the repo's index, `[]` when there is no index. */
+function indexedLanguages(paths: ReturnType<typeof resolvePaths>): string[] {
+  if (!fs.existsSync(paths.dbPath)) return [];
+  const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+  try {
+    return indexedLangs(store);
+  } finally {
+    store.close();
+  }
+}
+
+/**
+ * `codeplumb rules mode <target> <mode>`: returns the process exit code. A block that no indexed language could
+ * carry is refused and the file stays as it was.
+ */
+export function runRulesMode(target: string, mode: string): number {
+  if (!MODES.includes(mode)) {
+    process.stderr.write("codeplumb: mode must be off, warn or block\n");
+    return EXIT_ERROR;
+  }
+  const paths = resolvePaths(process.cwd());
+  const current = load(paths.root);
+  let next: Rules;
+  try {
+    next = setRuleMode(current, target, mode as CheckMode);
+  } catch (err) {
+    return fail(err);
+  }
+  if (JSON.stringify(next) === JSON.stringify(current)) {
+    writeStdout("Nothing to change.\n");
+    return EXIT_OK;
+  }
+  if (mode === "block") {
+    const langs = indexedLanguages(paths);
+    const refusal = blockRefusal(langs, precisionTable());
+    if (refusal) {
+      for (const n of refusal) process.stderr.write(`${n}\n`);
+      process.stderr.write(".codeplumb/rules.json not changed.\n");
+      return EXIT_ERROR;
+    }
+    for (const l of langs) {
+      const n = blockNote(l, precisionTable());
+      if (n !== undefined) process.stderr.write(`${n}\n`);
+    }
+  }
+  writeRules(paths.root, next);
+  const isCheck = target in current.checks;
+  writeStdout(isCheck ? `Set checks.${target} to ${mode}.\n` : `Set group ${target} mode to ${mode}.\n`);
+  if (current.version === 1 && needsV2(next)) writeStdout(".codeplumb/rules.json is now version 2.\n");
+  return EXIT_OK;
+}
 
 export interface RuleRow {
   id: string;
@@ -154,6 +217,19 @@ export function registerRules(program: Command): void {
         writeRules(root, current);
         writeStdout(`Rejected ${id}.\n`);
         process.exitCode = EXIT_OK;
+      } catch (err) {
+        process.exitCode = fail(err);
+      }
+    });
+
+  rules
+    .command("mode")
+    .description("Set a check (cycles, duplicates, suppressions, crossings) or a group to off, warn or block")
+    .argument("<target>", "check name or group id")
+    .argument("<mode>", "off, warn or block (a group takes warn or block)")
+    .action((target: string, mode: string) => {
+      try {
+        process.exitCode = runRulesMode(target, mode);
       } catch (err) {
         process.exitCode = fail(err);
       }

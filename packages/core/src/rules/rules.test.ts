@@ -57,7 +57,12 @@ describe("rules.json", () => {
     const back = loadRules(root);
     expect(back.errors).toEqual([]);
     expect(back.rules).toEqual(sample);
-    expect(back.rules.checks).toEqual({ cycles: "off", duplicates: "warn", suppressions: "warn" });
+    expect(back.rules.checks).toEqual({
+      cycles: "off",
+      duplicates: "warn",
+      suppressions: "warn",
+      crossings: "warn",
+    });
   });
 
   it("defaults: manual is approved, others are not", () => {
@@ -75,7 +80,7 @@ describe("rules.json", () => {
   it("rejects invalid JSON and invalid schema without throwing", () => {
     for (const bad of [
       "{nope",
-      '{"version":2}',
+      '{"version":3}',
       '{"version":1,"checks":{"cycles":"block"}}',
       '{"version":1,"groups":[{"id":"A b","name":"x","selectors":[{"type":"glob","glob":"a"}]}]}',
       '{"version":1,"groups":[{"id":"a","name":"x","selectors":[{"type":"glob","glob":"a"}],"confidence":2}]}',

@@ -3,7 +3,7 @@ import { DEFAULT_GROUP_GLOBS } from "../overlay/defaults.js";
 import type { Store } from "../store/index.js";
 import { dirGlobMatcher } from "../workspace/globs.js";
 import { loadRules, writeRules } from "./load.js";
-import { RULES_MIN_CONFIDENCE, type RuleGroup, type Rules, RulesSchema } from "./schema.js";
+import { normalizeRules, RULES_MIN_CONFIDENCE, type RuleGroup, type Rules } from "./schema.js";
 
 /** An import edge pair counts as a probable violation at or below this many edges and below the share next to it. */
 const VIOLATION_MAX_EDGES = 2;
@@ -286,7 +286,7 @@ export function inferAndWriteRules(store: Store, root: string): InferOutcome {
   const merged = mergeInferred(loaded.rules, inferred);
   const mine = merged.groups.filter((g) => g.source === "inferred" && !g.approved);
   // Leave a hand-formatted file alone when nothing changed (both sides go through the schema first).
-  const same = JSON.stringify(RulesSchema.parse(merged)) === JSON.stringify(RulesSchema.parse(loaded.rules));
+  const same = JSON.stringify(normalizeRules(merged)) === JSON.stringify(normalizeRules(loaded.rules));
   if (!same) writeRules(root, merged);
   return {
     inferred: mine.length,

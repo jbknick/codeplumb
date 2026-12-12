@@ -94,7 +94,7 @@ describe("codeplumb_rules_for", () => {
   });
 
   it("reports a broken rules file in rules_errors", async () => {
-    const { client } = await setup({ rules: { version: 2 } });
+    const { client } = await setup({ rules: { version: 3 } });
     const r = await call(client, "codeplumb_rules_for", { path: "apps/web/src/x.ts" });
     expect((r.json.rules_errors as string[]).length).toBe(1);
   });
