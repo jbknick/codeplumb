@@ -66,10 +66,21 @@ async function countingProxy(target: string) {
   const requests: string[] = [];
   const server: Server = createServer((req, res) => {
     requests.push(`${req.method} ${req.url}`);
-    void fetch(`${target}${req.url}`, { method: req.method }).then(async (up) => {
-      res.writeHead(up.status);
-      res.end(Buffer.from(await up.arrayBuffer()));
-    });
+    const u = new URL(req.url ?? "/", target);
+    if (u.origin !== new URL(target).origin) {
+      res.writeHead(400);
+      res.end();
+      return;
+    }
+    fetch(u, { method: req.method })
+      .then(async (up) => {
+        res.writeHead(up.status);
+        res.end(Buffer.from(await up.arrayBuffer()));
+      })
+      .catch(() => {
+        res.writeHead(502);
+        res.end();
+      });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
