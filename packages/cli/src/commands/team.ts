@@ -10,11 +10,14 @@ import {
   readCredential,
   removeCredential,
   resolveTeamSettings,
+  type SendCountsResult,
   saveProjectConfig,
+  sendDriftCounts,
   syncTeamDescriptions,
   type TeamCacheSummary,
   type TeamClient,
   teamClient,
+  teamCountsOn,
   writeCredential,
 } from "@codeplumb/core";
 import type { Command } from "commander";
@@ -291,6 +294,68 @@ export async function teamStatus(
   );
 }
 
+/** Why a send did not (fully) go, as the text after `counts not sent: `; null when both months were sent. */
+function notSentReasons(result: SendCountsResult): string[] {
+  if ("skipped" in result) {
+    switch (result.skipped) {
+      case "off":
+        return [];
+      case "no_team":
+        return ["no team is linked"];
+      case "no_user_token":
+        return ["needs a signed-in user: codeplumb team login"];
+      case "protocol":
+        return [`server protocol ${result.serverProtocol}`];
+    }
+  }
+  return result.notSent.map((n) => `${n.month}: ${n.message}`);
+}
+
+/**
+ * `codeplumb team pull`: pulls the team cache as `team status --pull` does, then, only when `team.counts` is on, sends
+ * the counts (`sendDriftCounts`). A counts problem prints one stderr line and never changes the pull's exit code.
+ */
+export async function teamPull(ctx: TeamContext, opts: { json?: boolean }): Promise<number> {
+  const config = loadConfig(ctx.paths);
+  const pulled = await pullTeamCache(ctx.paths, config, {
+    env: ctx.env,
+    ...(ctx.fetch === undefined ? {} : { fetch: ctx.fetch }),
+    ...(ctx.now === undefined ? {} : { now: ctx.now }),
+  });
+  let code = EXIT_OK;
+  if (opts.json !== true) ctx.out(`pulled: ${pulled.change_sets} open changes\n`);
+  if (pulled.status === "failed") {
+    ctx.err(`codeplumb: ${pulled.error ?? "the pull failed"}\n`);
+    code = EXIT_ERROR;
+  }
+  let counts: SendCountsResult | undefined;
+  const lines: string[] = [];
+  const errors: string[] = [];
+  if (teamCountsOn(config)) {
+    try {
+      counts = await sendDriftCounts(ctx.paths, config, {
+        env: ctx.env,
+        ...(ctx.fetch === undefined ? {} : { fetch: ctx.fetch }),
+        ...(ctx.now === undefined ? {} : { now: ctx.now }),
+      });
+      if ("sent" in counts && "notSent" in counts && counts.sent.length > 0) {
+        lines.push(`counts: sent ${counts.sent.map((s) => s.month).join(" and ")}`);
+      }
+      errors.push(...notSentReasons(counts));
+    } catch (err) {
+      if (!(err instanceof CodePlumbError)) throw err;
+      errors.push(err.message);
+    }
+  }
+  if (opts.json === true) {
+    ctx.out(`${JSON.stringify({ pulled: pulled.change_sets, counts: counts ?? null, errors })}\n`);
+  } else {
+    for (const line of lines) ctx.out(`${line}\n`);
+    for (const reason of errors) ctx.err(`counts not sent: ${reason}\n`);
+  }
+  return code;
+}
+
 export async function teamLogout(ctx: TeamContext, opts: { server?: string }): Promise<number> {
   return guarded(
     ctx,
@@ -401,6 +466,14 @@ export function registerTeam(program: Command): void {
     .option("--json", "print one JSON line")
     .option("--pull", "pull team state from the server first")
     .action((opts: { json?: boolean; pull?: boolean }) => run((ctx) => teamStatus(ctx, opts))());
+
+  team
+    .command("pull")
+    .description(
+      "Pull team state from the server into the local cache; with team.counts on, also send this machine's counts",
+    )
+    .option("--json", "print one JSON line")
+    .action((opts: { json?: boolean }) => run((ctx) => teamPull(ctx, opts))());
 
   team
     .command("logout")

@@ -4,6 +4,7 @@ import {
   buildPath,
   DeviceCodeResponseSchema,
   DeviceTokenResponseSchema,
+  type DriftCounts,
   ErrorSchema,
   encodeTarget,
   HEADER_ORG,
@@ -19,6 +20,7 @@ import {
 import type { z } from "zod";
 import type { CodePlumbConfig } from "../config/index.js";
 import { normalizeServer, resolveTeamSettings } from "../config/team.js";
+import { serializeDriftCounts } from "../driftcounts/serialize.js";
 import { CodePlumbError } from "../errors.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import { clientUserAgent } from "./clientVersion.js";
@@ -59,6 +61,7 @@ const GUARDED_ROUTES: ReadonlySet<string> = new Set([
   "putPart",
   "closeChangeSet",
   "putDescriptions",
+  "sendCounts",
 ]);
 
 /** The most a part may decompress to when it is checked (the protocol's whole-upload raw limit). */
@@ -327,6 +330,9 @@ export function teamClient(paths: CodePlumbPaths, config: CodePlumbConfig, opts:
       };
     },
     putDescriptions: (body: unknown) => call("putDescriptions", { body }),
+    /** Sends one month's counts. The body is the bytes `serializeDriftCounts` writes, the ones `report counts --dry-run` prints. */
+    sendCounts: (repo: string, body: DriftCounts) =>
+      call("sendCounts", { params: { repo }, body: serializeDriftCounts(body) }),
     lookupDescriptions: (body: unknown) => call("lookupDescriptions", { body }),
     putGroup: (repo: string, id: string, body: unknown) => call("putGroup", { params: { repo, id }, body }),
     deleteGroup: (repo: string, id: string) => call("deleteGroup", { params: { repo, id } }),

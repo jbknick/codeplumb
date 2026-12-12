@@ -12,7 +12,10 @@ export interface TeamSettings {
 
 /** Strips trailing slashes, so one server has one key in the credentials file and one base for every path. */
 export function normalizeServer(server: string): string {
-  return server.trim().replace(/\/+$/, "");
+  const s = server.trim();
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 47) end--;
+  return s.slice(0, end);
 }
 
 /** A non-empty environment value, or undefined. */

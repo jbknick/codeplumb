@@ -3,6 +3,7 @@ export * from "./cache.js";
 export * from "./changes.js";
 export * from "./client.js";
 export * from "./collisions.js";
+export * from "./counts.js";
 export * from "./credentials.js";
 export * from "./descriptionSync.js";
 export * from "./descriptionUpload.js";

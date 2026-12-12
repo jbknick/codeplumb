@@ -232,6 +232,10 @@ Once the checkout is linked, `codeplumb config set team.upload.descriptions fals
 
 A CI run sends the same rows (`source` is `ci`, there is no `install`, and the events are `caught`, `blocked`, `waived` and `existing`) as the last record of a pull request's change set. Never in it: paths, file names, symbol names, the keys of the catch log, session ids, user ids, branch names or code. A group id is the one your `rules.json` already names, and only a valid group id is sent.
 
+#### When counts are sent
+
+Counts leave your machine only when you run `codeplumb report send` or `codeplumb team pull`, and only when `team.counts` is `true`. Each sends last month's and this month's counts (the server takes only those two), one request per month, with the same bytes `codeplumb report counts --dry-run --month <m>` prints. It sends nothing when the switch is off, when no team is linked, when you are not signed in as a user (`codeplumb team login`; a CI token does not send local counts) or when the server is too old for the route, and says which. A hook never sends them, `codeplumb team status --pull` never sends them, and neither does the MCP server. A failed send after `team pull` prints `counts not sent: <reason>` and does not change the pull.
+
 ### Session change sets (off by default)
 
 Set `team.upload.working` to `true` (`codeplumb config set team.upload.working true`) and the MCP server uploads an agent session's unpushed work as a change set, at most once a minute, in the background. It sends the same fields as a branch change set above (ids, hops, a branch name, a commit and times), never file text. Leave it at `false` and unpushed work stays on your machine.
