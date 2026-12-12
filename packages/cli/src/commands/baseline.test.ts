@@ -127,8 +127,7 @@ describe("codeplumb baseline write", () => {
   it("records the key `codeplumb check` gives a duplicate once the copy is edited", async () => {
     await baseline([]);
     const b = JSON.parse(fs.readFileSync(FILE(), "utf8")) as { duplicates: string[] };
-    fx.git(["add", "-A"]);
-    fx.git(["commit", "-m", "baseline"]);
+    // The baseline stays uncommitted: the policy ref (HEAD) has none, so the ratchet hides nothing.
     fs.writeFileSync(
       path.join(fx.dir, "src/copy.js"),
       body("summarizeRows").replace("row.price * row.qty * 0.2", "row.price * row.qty * 0.25"),

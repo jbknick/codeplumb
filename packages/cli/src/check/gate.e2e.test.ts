@@ -177,3 +177,148 @@ describe("codeplumb check as a gate, built", () => {
     expect(lines[0]).toMatch(/^codeplumb: check failed \(fail open\): /);
   });
 });
+
+describe("codeplumb check as a gate over suppressions, waivers and the baseline, built", () => {
+  const SUPP = `${JSON.stringify({ version: 2, groups: [], checks: { suppressions: "block" } }, null, 2)}\n`;
+  const SUPP_WARN = `${JSON.stringify({ version: 2, groups: [], checks: { suppressions: "warn" } }, null, 2)}\n`;
+  const CYCLES = `${JSON.stringify({ version: 2, groups: [], checks: { cycles: "block" } }, null, 2)}\n`;
+  const P = `import { q } from "./q.js";\nexport const p = () => q + 1;\n`;
+  const Q = `import { p } from "./p.js";\nexport const q = typeof p === "function" ? 1 : 2;\n`;
+
+  let initial = "";
+  beforeAll(() => {
+    initial = fx.git(["rev-parse", "main"]).trim();
+  });
+
+  /** main (reset to the fixture) gets `files`, committed past .gitignore; the feature branch is cut from it. */
+  function base(files: Record<string, string>): void {
+    fx.git(["checkout", "-qf", "main"]);
+    fx.git(["reset", "-q", "--hard", initial]);
+    fx.git(["clean", "-qfdx"]);
+    try {
+      fx.git(["branch", "-D", "feature"]);
+    } catch {
+      // No feature branch yet.
+    }
+    for (const [rel, text] of Object.entries(files)) write(rel, text);
+    fx.git(["add", "-A", "-f"]);
+    fx.git(["commit", "-q", "--allow-empty", "-m", "base"]);
+    fx.git(["checkout", "-q", "-b", "feature"]);
+  }
+  const commitFeature = (): void => {
+    fx.git(["add", "-A", "-f"]);
+    fx.git(["commit", "-q", "-m", "head"]);
+  };
+  const MATH = (extra: string): string => `export function add(a, b) {\n  return a + b;\n}\n${extra}`;
+  interface Full extends Report {
+    waived: number;
+    existing: number;
+    findings: { check: string; level: string; key: string; message: string; note?: string }[];
+  }
+  const run = (extra: string[] = []) => {
+    const r = codeplumb(["check", "--base", "main", "--json", ...extra]);
+    return { ...r, j: JSON.parse(r.out) as Full };
+  };
+
+  it("fails a head that adds @ts-ignore and lowers suppressions in rules.json: two blocking, one rules changed", () => {
+    base({ ".codeplumb/rules.json": SUPP, "src/math.js": MATH("") });
+    write("src/math.js", MATH("// @ts-ignore\nexport const x = 1;\n"));
+    write(".codeplumb/rules.json", SUPP_WARN);
+    commitFeature();
+    const { code, j } = run();
+    expect(code).toBe(1);
+    expect(j.blocking).toBe(2);
+    expect(j.findings.filter((f) => f.check === "policy").map((f) => f.message)).toEqual([
+      expect.stringContaining("rules changed: the gate used the rules of "),
+    ]);
+  });
+
+  it("a waiver added in the head never counts: exit 1 until it is merged to the base", () => {
+    base({ ".codeplumb/rules.json": SUPP, "src/math.js": MATH("") });
+    write("src/math.js", MATH("// @ts-ignore\nexport const x = 1;\n"));
+    commitFeature();
+    const key = run().j.findings.find((f) => f.check === "suppression")?.key ?? "";
+    expect(key).toMatch(/^[0-9a-f]{16}$/);
+    const w = codeplumb(["waive", key, "--reason", "generated file"]);
+    expect(w.code).toBe(0);
+    commitFeature();
+    const r = run();
+    expect(r.code).toBe(1);
+    expect(r.j.waived).toBe(0);
+    expect(r.j.findings.some((f) => f.message.startsWith(`waiver added: ${key}`))).toBe(true);
+    expect(r.j.findings.some((f) => f.level === "note")).toBe(false);
+    expect(codeplumb(["check", "--base", "main", "--json", "--lead-approved"]).code).toBe(2);
+  });
+
+  it("a waiver present in the policy ref waives the finding: exit 0", () => {
+    base({ ".codeplumb/rules.json": SUPP, "src/math.js": MATH("") });
+    write("src/math.js", MATH("// @ts-ignore\nexport const x = 1;\n"));
+    commitFeature();
+    const key = run().j.findings.find((f) => f.check === "suppression")?.key ?? "";
+    const day = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+    fx.git(["checkout", "-q", "main"]);
+    write(
+      ".codeplumb/waivers.json",
+      JSON.stringify({
+        version: 1,
+        waivers: [{ key, check: "suppression", reason: "generated file", expires: day }],
+      }),
+    );
+    fx.git(["add", "-A", "-f"]);
+    fx.git(["commit", "-q", "-m", "waiver"]);
+    fx.git(["checkout", "-q", "feature"]);
+    fx.git(["rebase", "-q", "main"]);
+    const r = run();
+    expect(r.code).toBe(0);
+    expect(r.j.waived).toBe(1);
+    expect(r.j.findings.find((f) => f.key === key)?.level).toBe("note");
+  });
+
+  it("a waiver on the base that expired yesterday is ignored with one stderr line", () => {
+    base({ ".codeplumb/rules.json": SUPP, "src/math.js": MATH("") });
+    write("src/math.js", MATH("// @ts-ignore\nexport const x = 1;\n"));
+    commitFeature();
+    const key = run().j.findings.find((f) => f.check === "suppression")?.key ?? "";
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    fx.git(["checkout", "-q", "main"]);
+    write(
+      ".codeplumb/waivers.json",
+      JSON.stringify({
+        version: 1,
+        waivers: [{ key, check: "suppression", reason: "old", expires: yesterday }],
+      }),
+    );
+    fx.git(["add", "-A", "-f"]);
+    fx.git(["commit", "-q", "-m", "waiver"]);
+    fx.git(["checkout", "-q", "feature"]);
+    fx.git(["rebase", "-q", "main"]);
+    const r = run();
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(`check: waiver ${key} ignored: expired`);
+  });
+
+  it("a baseline written on the base lets a head edit a file of its cycle pass", () => {
+    base({ ".codeplumb/rules.json": CYCLES, "src/p.js": P, "src/q.js": Q });
+    fx.git(["checkout", "-q", "main"]);
+    const w = codeplumb(["baseline", "write"]);
+    expect(w.code).toBe(0);
+    fx.git(["add", "-A", "-f"]);
+    fx.git(["commit", "-q", "-m", "baseline"]);
+    fx.git(["checkout", "-q", "-B", "feature"]);
+    write("src/p.js", `${P}export const more = 2;\n`);
+    commitFeature();
+    const r = run();
+    expect(r.code).toBe(0);
+    expect(r.j.existing).toBe(1);
+  });
+
+  it("with cycles block and no baseline file, a head that commits a new 2-file cycle fails", () => {
+    base({ ".codeplumb/rules.json": CYCLES });
+    write("src/p.js", P);
+    write("src/q.js", Q);
+    commitFeature();
+    const r = run();
+    expect(r.code).toBe(1);
+    expect(r.j.findings.some((f) => f.check === "cycle" && f.level === "error")).toBe(true);
+  });
+});

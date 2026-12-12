@@ -168,7 +168,9 @@ function parseJson(text: string | undefined): unknown {
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** `.codeplumb/rules.json`: a group removed, a `mayUse` entry added (or a boundary lifted), a check turned `off`. */
+const LOWERABLE_CHECKS = ["cycles", "duplicates", "suppressions", "crossings"] as const;
+
+/** `.codeplumb/rules.json`: a group removed, a check or group mode lowered from block, a `mayUse` entry added (or a boundary lifted), a check turned `off`. */
 function weakenedRules(baseText: string | undefined, headText: string): SuppressionHit[] {
   const b = parseJson(baseText);
   const h = parseJson(headText);
@@ -194,12 +196,19 @@ function weakenedRules(baseText: string | undefined, headText: string): Suppress
     else if (was !== null && is !== null)
       for (const x of is)
         if (typeof x === "string" && !was.includes(x)) hits.push(`rules.json ${id} may now use ${x}`);
+    // A group's `mode` of block that is gone or warn in the head is a block turned down.
+    if (g.mode === "block" && (now.mode === undefined || now.mode === "warn"))
+      hits.push(`rules.json ${id} mode block -> warn`);
   }
   const checks = (v: Record<string, unknown>): Record<string, unknown> => (isObj(v.checks) ? v.checks : {});
   const bc = checks(b);
   const hc = checks(h);
   for (const [k, v] of Object.entries(hc))
     if (v === "off" && bc[k] !== "off") hits.push(`rules.json checks.${k} off`);
+  // Rank off 0, warn 1, block 2, a missing key read as warn: a block turned down to warn (off has its own hit above).
+  for (const k of LOWERABLE_CHECKS)
+    if (bc[k] === "block" && (hc[k] === undefined || hc[k] === "warn"))
+      hits.push(`rules.json checks.${k} block -> warn`);
   return hits.map((what) => ({ line: 0, what: clean(what) }));
 }
 
