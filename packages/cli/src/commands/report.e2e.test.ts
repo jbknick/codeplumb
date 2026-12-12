@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -87,17 +87,34 @@ async function recordingProxy(target: string): Promise<Proxy> {
       for (const [k, v] of Object.entries(req.headers)) {
         if (typeof v === "string" && k !== "host" && k !== "content-length") headers[k] = v;
       }
-      void fetch(`${target}${req.url}`, {
-        method: req.method,
-        headers,
-        ...(body.length > 0 ? { body } : {}),
-      }).then(async (up) => {
-        res.writeHead(up.status, {
-          "content-type": up.headers.get("content-type") ?? "application/json",
-          "x-codeplumb-protocol-max": up.headers.get("x-codeplumb-protocol-max") ?? "1",
-        });
-        res.end(Buffer.from(await up.arrayBuffer()));
+      const t = new URL(target);
+      const u = new URL(req.url ?? "/", target);
+      if (u.origin !== t.origin) {
+        res.writeHead(400);
+        res.end();
+        return;
+      }
+      const up = httpRequest(
+        {
+          hostname: t.hostname,
+          port: t.port,
+          path: `${u.pathname}${u.search}`,
+          method: req.method,
+          headers,
+        },
+        (upRes) => {
+          res.writeHead(upRes.statusCode ?? 502, {
+            "content-type": upRes.headers["content-type"] ?? "application/json",
+            "x-codeplumb-protocol-max": String(upRes.headers["x-codeplumb-protocol-max"] ?? "1"),
+          });
+          upRes.pipe(res);
+        },
+      );
+      up.on("error", () => {
+        res.writeHead(502);
+        res.end();
       });
+      up.end(body.length > 0 ? body : undefined);
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
