@@ -30,7 +30,9 @@ interface Seen {
   env: NodeJS.ProcessEnv | undefined;
 }
 function stub(seen: Seen[] = []): Exec {
-  return async (_file, args, _cwd, childEnv) => {
+  return async (file, args, _cwd, childEnv) => {
+    // git: nothing changed under .codeplumb/
+    if (file === "git") return { code: 0, stdout: "", stderr: "" };
     seen.push({ args, env: childEnv });
     if (args[0] === "check") {
       const report = { policy: BASE, blocking: 0, existing: 0, waived: 0, findings: [] };

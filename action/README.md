@@ -9,6 +9,7 @@ A GitHub Action for your repository. On each pull request it posts one comment w
 - [Inputs and outputs](#inputs-and-outputs)
 - [How it works](#how-it-works)
 - [Uploading to a team server](#uploading-to-a-team-server)
+- [Approving changes to `.codeplumb/`](#approving-changes-to-codeplumb)
 - [Making boundaries a required check](#making-boundaries-a-required-check)
 - [Forks](#forks)
 
@@ -18,7 +19,10 @@ Create `.github/workflows/codeplumb.yml`. Take `version` and `sha256` from a Cod
 
 ```yaml
 name: codeplumb
-on: pull_request
+on:
+  pull_request:
+  pull_request_review:
+    types: [submitted, dismissed]
 
 permissions:
   contents: read
@@ -37,6 +41,8 @@ jobs:
           version: "<version>"
           sha256: "<checksum>"
 ```
+
+The `pull_request_review` trigger re-runs the gate when a review is submitted or dismissed, so a code owner's approval turns a failed check green without a new push (see [Approving changes to `.codeplumb/`](#approving-changes-to-codeplumb)).
 
 Those permissions (`contents: read` and `pull-requests: write`) are all the default `comment` mode needs. The Action never asks for `contents: write`.
 
@@ -102,7 +108,7 @@ Use the default `github.token`. If you pass a personal token, the Action warns, 
 
 Outputs: `comment` (`created`, `updated` or `summary`), `comment-url`, `boundary-check` (`passed` or `failed` when the repo's boundary mode is `check`), `check-run-url` (the check run's link, empty when none was created and always empty in `comment`), and `gate-conclusion` (`success`, `failure` or `neutral`, in every mode).
 
-In every mode the job fails when `codeplumb check` reports a blocking finding, so the job can be a required status check. The rules come from the base commit, never from the pull request's own `rules.json`. Warnings never fail it. A waiver counts only after the pull request that adds it is merged. If CodePlumb itself fails, the gate is `neutral`, the job stays green and the comment (or the check run, which is `neutral`) says the pull request was not checked.
+In every mode the job fails when `codeplumb check` reports a blocking finding, so the job can be a required status check. The rules come from the base commit, never from the pull request's own `rules.json`. Warnings never fail it. A waiver counts only after the pull request that adds it is merged. A change to `.codeplumb/` also needs a code owner's approval (see [Approving changes to `.codeplumb/`](#approving-changes-to-codeplumb)). If CodePlumb itself fails, the gate is `neutral`, the job stays green and the comment (or the check run, which is `neutral`) says the pull request was not checked.
 
 With `mode: check` the result shows as one check run named `CodePlumb` on the pull request's head commit, with each new finding as an annotation on its file and line (the first 200, errors first) and a summary. No comment is posted, so the workflow needs `contents: read`, `checks: write` and `pull-requests: read` instead of the default's `pull-requests: write`. In `mode: check` no collisions are computed or uploaded. If no check run can be made (a pull request from a fork, or a token without `checks: write`), the findings go to the job log and the job summary, and the job result does not change.
 
@@ -162,6 +168,23 @@ With team inputs set, the comment also gets:
 
 If the server can't be reached, both are left out and the job stays green.
 
+## Approving changes to `.codeplumb/`
+
+A pull request that changes any file under `.codeplumb/` (the rules, waivers and baseline) passes the gate only with an approving review, on its current head commit, from a user who owns `.codeplumb/` in the base commit's `CODEOWNERS`. The Action reads `.github/CODEOWNERS`, `CODEOWNERS` or `docs/CODEOWNERS` (the first that exists) from the base commit, never from the pull request, so a pull request cannot make itself an owner. For example:
+
+```
+/.codeplumb/ @lead-ana
+```
+
+- The pull request's author never counts. An approval on an earlier commit, a dismissed approval, and an approval followed by a request for changes do not count either.
+- Where the base commit's `rules.json` blocks anything (version 2, with a check or group set to `block`), a missing approval fails the job. Otherwise it is a warning, like every other finding.
+- A waiver counts only after the pull request that adds it is merged: only the base commit's `waivers.json` counts. An approval never changes that. A waiver added in the pull request is reported as a warning, `waiver added`, and takes effect once the pull request is merged.
+- The workflow token cannot see who is in a team, so an owner that is a team (`@org/team`) or an email gives the warning `cannot verify team owners; require code owner review in branch protection`. Turn on "Require review from Code Owners" in the branch protection rule to enforce a team's review.
+- A path with no owner gives a warning that names the line to add.
+- If the reviews cannot be read (the token lacks `pull-requests: read`, or GitHub is down), the job does not fail and the log says the approval check did not run.
+
+The result shows as an `### Approval` line in the check run's summary and in the comment's `### Gate` section. Reading reviews needs `pull-requests: read`, which every mode already grants.
+
 ## Making boundaries a required check
 
 A team can set a repo's boundary mode to `check` on its server. The job then fails when a pull request crosses a team boundary, after the comment is posted. The job summary lists the crossings.
@@ -172,6 +195,6 @@ Local hooks never block the user; the turn-end check may send the agent back up 
 
 ## Forks
 
-A pull request from a fork gets a read-only token, so the Action writes the comment to the job summary instead and finishes green. Use `pull_request`, not `pull_request_target`, which would give fork code your secrets.
+A pull request from a fork gets a read-only token, so the Action writes the comment to the job summary instead and finishes green. Use `pull_request` (and `pull_request_review`), not `pull_request_target`, which would give fork code your secrets.
 
 To test a tarball hosted elsewhere, set `CODEPLUMB_RELEASE_BASE` in the workflow's `env` to the folder URL that holds the tarball and its `.sha256`.

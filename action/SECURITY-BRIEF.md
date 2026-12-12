@@ -24,6 +24,8 @@ It never asks for contents: write, and nothing it does pushes, tags, labels, mer
 
 - The checkout, to index it.
 - The rules, waivers and baseline of the base commit, with `git show`. A pull request cannot change the policy that judges it.
+- The base commit's `CODEOWNERS`, with `git show`, never the head's.
+- The pull request's reviews (who approved which commit), through the GitHub API with `pull-requests: read`, only when the pull request changes a file under `.codeplumb/`.
 - The pull request event of the workflow.
 
 ## What it writes
@@ -51,7 +53,7 @@ A pull request from a fork gets a read-only token and no secrets, so the Action 
 
 ## When it fails
 
-It fails open: a CodePlumb error never fails the job and is reported as a neutral result. Only a blocking finding, under the policy of the base commit, fails it.
+It fails open: a CodePlumb error never fails the job and is reported as a neutral result. Only a blocking finding, under the policy of the base commit, fails it. That includes a missing code owner approval for a change to `.codeplumb/`, where the base commit's rules block anything.
 
 ## Reporting a problem
 

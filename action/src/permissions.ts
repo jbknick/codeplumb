@@ -68,6 +68,14 @@ export const ENDPOINTS: readonly Endpoint[] = [
     level: "write",
     modes: ["check", "both"],
   },
+  // The approval check's review list (approval.ts, V3T-11), `?per_page=100`, followed by `Link` pages
+  {
+    method: "GET",
+    path: "/repos/{owner}/{repo}/pulls/{n}/reviews",
+    scope: "pull-requests",
+    level: "read",
+    modes: MODES,
+  },
   // The upload step's branch lookup (upload.ts), `?head=<owner>:<branch>&state=open`, with github.token
   { method: "GET", path: "/repos/{owner}/{repo}/pulls", scope: "pull-requests", level: "read", modes: MODES },
 ];
