@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { buildCheckSummary } from "./checks.js";
 import { buildFailureComment, MARKER } from "./comment.js";
 import { type FakeGithub, startFakeGithub } from "./testkit.js";
 
@@ -113,5 +114,86 @@ describe("post-failure.sh", () => {
     const r = await runScript({ CODEPLUMB_FAILURE: reason, CODEPLUMB_PR: "" });
     expect(r.status).toBe(0);
     expect(read("summary.md")).toContain("the analysis failed");
+  });
+
+  describe("check run", () => {
+    const sha = "e".repeat(40);
+
+    it("creates a neutral check run on a failed install in check mode, posts no comment and writes the outputs", async () => {
+      fake = await startFakeGithub();
+      const r = await runScript({
+        CODEPLUMB_FAILURE: reason,
+        GITHUB_API_URL: fake.url,
+        CODEPLUMB_POST: "check",
+        CODEPLUMB_HEAD_SHA: sha,
+      });
+      expect(r.status).toBe(0);
+      expect(fake.comments).toHaveLength(0);
+      expect(fake.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /repos/octo/repo/check-runs"]);
+      const run = fake.checkRuns[0];
+      expect(run).toMatchObject({
+        name: "CodePlumb",
+        head_sha: sha,
+        status: "completed",
+        conclusion: "neutral",
+      });
+      expect(run?.output.title).toBe("CodePlumb could not check this pull request");
+      expect(run?.output.summary).toContain(`\`${reason}\``);
+      // the same text as the TypeScript summary of a neutral result
+      const ts = buildCheckSummary({
+        result: {
+          conclusion: "neutral",
+          title: "CodePlumb could not check this pull request",
+          blocking: 0,
+          warnings: 0,
+          existing: 0,
+          waived: 0,
+          policy: "",
+          blockingFindings: [],
+          blockingMore: 0,
+          notes: [],
+          reason,
+        },
+        findings: [],
+      });
+      expect(run?.output.summary.trimEnd()).toBe(ts.trimEnd());
+      expect(read("output.txt")).toBe(`gate-conclusion=neutral\ncheck-run-url=${run?.html_url}\n`);
+    });
+
+    it("writes the job summary and exits 0 when the token is refused, for a fork, and without a head commit", async () => {
+      fake = await startFakeGithub({ refuseChecks: 403 });
+      const refused = await runScript({
+        CODEPLUMB_FAILURE: reason,
+        GITHUB_API_URL: fake.url,
+        CODEPLUMB_POST: "check",
+        CODEPLUMB_HEAD_SHA: sha,
+      });
+      expect(refused.status).toBe(0);
+      expect(refused.stdout).toContain("No check run created (the token cannot create check runs (HTTP 403)");
+      expect(read("summary.md")).toContain(`\`${reason}\``);
+      expect(read("output.txt")).toBe("gate-conclusion=neutral\ncheck-run-url=\n");
+      const calls = fake.calls.length;
+      const cases: Record<string, string>[] = [{ CODEPLUMB_FORK: "true" }, { CODEPLUMB_HEAD_SHA: "main" }];
+      for (const extra of cases) {
+        const r = await runScript({
+          CODEPLUMB_FAILURE: reason,
+          GITHUB_API_URL: fake.url,
+          CODEPLUMB_POST: "check",
+          CODEPLUMB_HEAD_SHA: sha,
+          ...extra,
+        });
+        expect(r.status).toBe(0);
+        expect(r.stdout).toContain("No check run created");
+      }
+      expect(fake.calls).toHaveLength(calls);
+      expect(fake.comments).toHaveLength(0);
+      const down = await runScript({
+        CODEPLUMB_FAILURE: reason,
+        GITHUB_API_URL: "http://127.0.0.1:1",
+        CODEPLUMB_POST: "check",
+        CODEPLUMB_HEAD_SHA: sha,
+      });
+      expect(down.status).toBe(0);
+    });
   });
 });

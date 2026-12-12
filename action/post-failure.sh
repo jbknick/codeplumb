@@ -5,7 +5,11 @@
 # CodePlumb comment in place when there is one, and otherwise creates it. When no comment can be posted (a pull request
 # from a fork, a refused token, no network) the text goes to the job summary. It always exits 0: it is the fail-open path.
 #
-# Environment: CODEPLUMB_FAILURE (why), CODEPLUMB_TOKEN, GITHUB_REPOSITORY, CODEPLUMB_PR (pull request number, empty when the
+# With CODEPLUMB_POST=check (the gate step of mode check or both, V3T-29) it posts no comment: it creates a completed
+# `neutral` check run named CodePlumb on CODEPLUMB_HEAD_SHA whose summary holds the reason in a code span, and writes
+# gate-conclusion=neutral and check-run-url to GITHUB_OUTPUT. When no run can be made the text goes to the job summary.
+#
+# Environment: CODEPLUMB_FAILURE (why), CODEPLUMB_POST (empty or check), CODEPLUMB_HEAD_SHA (check only), CODEPLUMB_TOKEN, GITHUB_REPOSITORY, CODEPLUMB_PR (pull request number, empty when the
 # run is not for a pull request), CODEPLUMB_FORK ("true" for a pull request from a fork), GITHUB_API_URL (default
 # https://api.github.com), GITHUB_STEP_SUMMARY and GITHUB_OUTPUT when set.
 set -u
@@ -33,13 +37,43 @@ summary() {
 
 echo "::warning title=CodePlumb::The analysis failed: $reason"
 
-if [ -z "${CODEPLUMB_PR:-}" ]; then summary "this run is not for a pull request"; fi
-if [ "${CODEPLUMB_FORK:-}" = "true" ]; then summary "pull request from a fork: its token cannot comment"; fi
-if [ -z "${CODEPLUMB_TOKEN:-}" ] || [ -z "${GITHUB_REPOSITORY:-}" ]; then summary "no github-token or repository to comment with"; fi
+if [ "${CODEPLUMB_POST:-}" = "check" ]; then
+  # The check run of mode check or both: the gate could not run, so the run is neutral (a CodePlumb error never fails a job).
+  title='CodePlumb could not check this pull request'
+  summary_text=$(printf '## CodePlumb: 0 blocking, 0 warnings\n\nCodePlumb could not check this pull request: `%s`\n\nThe pull request itself is not affected.\n' "$reason")
+  check_finish() { # $1 the run's link, empty when none was made
+    if [ -n "${GITHUB_OUTPUT:-}" ]; then printf 'gate-conclusion=neutral\ncheck-run-url=%s\n' "$1" >> "$GITHUB_OUTPUT"; fi
+    echo "codeplumb-action: neutral"
+    exit 0
+  }
+  check_summary() {
+    echo "::notice title=CodePlumb::No check run created ($1). The failure notice is in the job summary."
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then printf '%s\n' "$summary_text" >> "$GITHUB_STEP_SUMMARY"; fi
+    check_finish ""
+  }
+  if [ -z "${CODEPLUMB_PR:-}" ]; then check_summary "this run is not for a pull request"; fi
+  if [ "${CODEPLUMB_FORK:-}" = "true" ]; then check_summary "pull request from a fork: its token cannot create check runs"; fi
+  if [ -z "${CODEPLUMB_TOKEN:-}" ] || [ -z "${GITHUB_REPOSITORY:-}" ]; then check_summary "no github-token or repository to create a check run with"; fi
+  case "${CODEPLUMB_HEAD_SHA:-}" in
+    *[!0-9a-fA-F]*|"") check_summary "the head is not a commit hash" ;;
+  esac
+  [ "${#CODEPLUMB_HEAD_SHA}" -eq 40 ] || check_summary "the head is not a commit hash"
+  api=${GITHUB_API_URL:-https://api.github.com}
+  api=${api%/}
+  summary_json=$(printf '%s' "$summary_text" | awk 'BEGIN { ORS = "\\n" } { print }')
+  payload=$(printf '{"name":"CodePlumb","head_sha":"%s","status":"completed","conclusion":"neutral","output":{"title":"%s","summary":"%s"}}' "$CODEPLUMB_HEAD_SHA" "$title" "$summary_json")
+  res=$(curl -sS --max-time 30 -X POST -H "Authorization: Bearer $CODEPLUMB_TOKEN" -H "Accept: application/vnd.github+json" \
+    -H "X-GitHub-Api-Version: 2022-11-28" -H "User-Agent: codeplumb-action" -H "Content-Type: application/json" \
+    --data "$payload" -w '\n%{http_code}' "$api/repos/$GITHUB_REPOSITORY/check-runs" 2>/dev/null) || check_summary "the GitHub API could not be reached"
+  code=${res##*$'\n'}
+  data=${res%$'\n'*}
+  case "$code" in 2??) ;; *) check_summary "the token cannot create check runs (HTTP $code)" ;; esac
+  link=$(printf '%s' "$data" | sed -n 's/.*"html_url":"\(https\{0,1\}:\/\/[^"]*\)".*/\1/p' | head -n 1)
+  check_finish "$link"
+fi
 
 api=${GITHUB_API_URL:-https://api.github.com}
 api=${api%/}
-json=$(printf '{"body":"%s"}' "$(printf '%s' "$body" | awk 'BEGIN { ORS = "\\n" } { print }')")
 call() { # method url [data]: prints the response body, then the status code on its own line
   local method=$1 url=$2
   shift 2
@@ -47,6 +81,11 @@ call() { # method url [data]: prints the response body, then the status code on 
     -H "X-GitHub-Api-Version: 2022-11-28" -H "User-Agent: codeplumb-action" "$@" -w '\n%{http_code}' "$url" 2>/dev/null
 }
 
+if [ -z "${CODEPLUMB_PR:-}" ]; then summary "this run is not for a pull request"; fi
+if [ "${CODEPLUMB_FORK:-}" = "true" ]; then summary "pull request from a fork: its token cannot comment"; fi
+if [ -z "${CODEPLUMB_TOKEN:-}" ] || [ -z "${GITHUB_REPOSITORY:-}" ]; then summary "no github-token or repository to comment with"; fi
+
+json=$(printf '{"body":"%s"}' "$(printf '%s' "$body" | awk 'BEGIN { ORS = "\\n" } { print }')")
 # The first comment whose body starts with the marker, over at most 50 pages of 100.
 id=""
 page=1

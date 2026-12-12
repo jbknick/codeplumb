@@ -1,21 +1,25 @@
 // The gate step of the Action (V3T-09), bundled into the release tarball as dist/check.js. It runs in every `mode`:
 // `codeplumb check --base <base> --policy-from <base> --json` reads the policy (rules, waivers, baseline) from the BASE
 // commit, never from the head, and the job fails when the report has a blocking finding, so the job can be a required
-// status check. It fails open: a CodePlumb error is a `neutral` result and exit 0. It makes no GitHub call; it hands
-// two files to the later steps (under $RUNNER_TEMP/codeplumb/): `check.json`, the CLI's report as printed, and
-// `gate.json`, the `GateResult` that the comment step renders as its `### Gate` section.
+// status check. It fails open: a CodePlumb error is a `neutral` result and exit 0. In `comment` mode it makes no GitHub
+// call; it hands two files to the later steps (under $RUNNER_TEMP/codeplumb/): `check.json`, the CLI's report as
+// printed, and `gate.json`, the `GateResult` that the comment step renders as its `### Gate` section. In `check` and
+// `both` mode it also creates the `CodePlumb` check run (checks.ts, V3T-29) with an annotation per new finding, and
+// when no run can be made it prints the findings as workflow commands and writes the job summary. The exit code is the
+// gate's own in every case: a check run that fails or cannot be made never changes it.
 //
 // Everything that comes from the reviewed repository (paths, messages) is untrusted. It reaches the log only through
 // `escapeCommand` and `escapeProperty`, so a path holding `%0A::warning::x` stays inside one `::error` line.
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { cleanUntrustedText } from "../../packages/core/src/text/untrusted.js";
+import { buildAnnotations, buildCheckSummary, type CheckReport, GithubChecks } from "./checks.js";
 import { GATE_LIST_MAX, type GateBlockingFinding, type GateResult } from "./comment.js";
 import { handOffPath } from "./handoff.js";
 import { defaultExec, isForkPullRequest, type RunDeps, readEvent } from "./run.js";
 import { teamBoundaries } from "./team.js";
 
-/** The most `::error` lines the gate prints for a failed job. */
+/** The most `::error` lines the gate prints for a failed job, and the most findings printed when no check run was made. */
 export const ERROR_LINES_MAX = 50;
 /** The most team crossings that become findings. */
 const TEAM_FINDINGS_MAX = 200;
@@ -208,6 +212,7 @@ export async function runGate(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promi
 
   let result: GateResult;
   let errors: GateFinding[] = [];
+  let allFindings: GateFinding[] = [];
   try {
     const earlier = (env.CODEPLUMB_FAILURE ?? "").trim();
     // An earlier step (install, index, embed) already failed and said why: the CLI is not run.
@@ -233,6 +238,7 @@ export async function runGate(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promi
     const report = parseReport(parsed, log);
     if (report.failed !== undefined) throw new Error(report.failed);
     const findings = [...report.findings];
+    allFindings = findings;
 
     // 4. Team boundaries (action/src/team.ts): each crossing is a finding; blocking only when the server's mode is
     // `check` and the workflow did not turn the check off.
@@ -324,15 +330,22 @@ export async function runGate(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promi
     }
   } catch (err) {
     errors = [];
+    allFindings = [];
     result = neutral(err instanceof Error ? err.message : String(err));
     log(`::warning title=CodePlumb::the gate failed open: ${escapeCommand(result.reason ?? "")}`);
   }
 
-  // 5. Hand-off files and output: no GitHub call is made here, in any mode.
+  // 5. Hand-off files and output.
   writeFileQuietly(gatePath, `${JSON.stringify(result)}\n`, log);
+  const outputs = [`gate-conclusion=${result.conclusion}`];
+  const wantsCheck = mode === "check" || mode === "both";
+  let checkRunUrl = "";
+  if (wantsCheck)
+    checkRunUrl = await publishCheckRun(env, deps, { result, findings: allFindings }, head, log);
+  if (wantsCheck) outputs.push(`check-run-url=${checkRunUrl}`);
   if (env.GITHUB_OUTPUT) {
     try {
-      appendFileSync(env.GITHUB_OUTPUT, `gate-conclusion=${result.conclusion}\n`);
+      appendFileSync(env.GITHUB_OUTPUT, `${outputs.join("\n")}\n`);
     } catch {
       // an unwritable output file never changes the result
     }
@@ -340,7 +353,8 @@ export async function runGate(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promi
   log(
     `codeplumb-action: gate ${result.conclusion}: ${result.blocking} blocking, ${result.warnings} warnings`,
   );
-  if (result.conclusion === "failure") {
+  // In check and both mode the check run carries the findings; the ::error lines are for the comment mode only.
+  if (!wantsCheck && result.conclusion === "failure") {
     for (const f of errors.slice(0, ERROR_LINES_MAX)) {
       log(
         `::error file=${escapeProperty(f.path)},line=${Math.trunc(f.line)},title=${escapeProperty(`codeplumb/${f.check}`)}::${escapeCommand(f.message)}`,
@@ -349,8 +363,88 @@ export async function runGate(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promi
     if (errors.length > ERROR_LINES_MAX)
       log(`codeplumb-action: and ${errors.length - ERROR_LINES_MAX} more blocking finding(s)`);
   }
-  if (mode === "check" || mode === "both") {
-    log("::notice title=CodePlumb::check runs need a newer version; showing the gate in the comment");
-  }
   return result;
+}
+
+const SHA_RE = /^[0-9a-f]{40}$/i;
+
+/** One bounded line of plain text for a workflow command or a log. */
+const reasonLine = (text: string): string => oneLine(text);
+
+/**
+ * Creates the check run and returns its URL ("" when none was made). Never throws and never changes the exit code. When
+ * no run can be made the findings go to the log as workflow commands and the summary to the job summary.
+ */
+async function publishCheckRun(
+  env: NodeJS.ProcessEnv,
+  deps: RunDeps,
+  report: CheckReport,
+  head: string,
+  log: (line: string) => void,
+): Promise<string> {
+  let reason: string | undefined;
+  try {
+    const pr = readEvent(env.GITHUB_EVENT_PATH).pull_request;
+    const headSha = (env.CODEPLUMB_HEAD_SHA || "").trim() || head;
+    const token = env.CODEPLUMB_TOKEN ?? "";
+    const repo = env.GITHUB_REPOSITORY ?? "";
+    if (!pr && !(env.CODEPLUMB_PR ?? "").trim()) reason = "this run is not for a pull request";
+    else if (env.CODEPLUMB_FORK === "true" || isForkPullRequest(pr))
+      reason = "pull request from a fork: its token cannot create check runs";
+    else if (token === "" || !/^[\w.-]+\/[\w.-]+$/.test(repo))
+      reason = "no github-token or repository to create a check run with";
+    else if (!SHA_RE.test(headSha)) reason = "the head is not a commit hash";
+    else {
+      const client = new GithubChecks(
+        {
+          apiUrl: env.GITHUB_API_URL || "https://api.github.com",
+          token,
+          repo,
+          headSha,
+        },
+        { fetch: deps.fetch, sleep: deps.sleep },
+      );
+      const made = await client.publish(report);
+      if (made.action === "created") {
+        if (made.partial !== undefined) {
+          log(
+            `::warning title=CodePlumb::The check run was created with ${made.annotations} annotations; adding the rest failed: ${escapeCommand(reasonLine(made.partial))}`,
+          );
+        }
+        // the URL is written to the outputs file: keep it to one plain line
+        return /^https?:\/\/[^\s]+$/.test(made.url) ? made.url : "";
+      }
+      reason = made.reason;
+    }
+  } catch (err) {
+    reason = err instanceof Error ? err.message : String(err);
+  }
+  fallback(env, report, reasonLine(reason ?? "unknown error"), log);
+  return "";
+}
+
+/** No check run: the findings as escaped workflow commands, the summary in the job summary, one notice with the reason. */
+function fallback(
+  env: NodeJS.ProcessEnv,
+  report: CheckReport,
+  reason: string,
+  log: (line: string) => void,
+): void {
+  const lines = buildAnnotations(report.findings).slice(0, ERROR_LINES_MAX);
+  for (const a of lines) {
+    const command = a.annotation_level === "failure" ? "error" : "warning";
+    log(
+      `::${command} file=${escapeProperty(a.path)},line=${a.start_line},title=${escapeProperty(a.title)}::${escapeCommand(a.message)}`,
+    );
+  }
+  if (env.GITHUB_STEP_SUMMARY) {
+    try {
+      appendFileSync(env.GITHUB_STEP_SUMMARY, `${buildCheckSummary(report)}\n`);
+    } catch {
+      // an unwritable job summary never changes the result
+    }
+  }
+  log(
+    `::notice title=CodePlumb::${escapeCommand(`No check run created (${reason}). The findings are in the job summary.`)}`,
+  );
 }

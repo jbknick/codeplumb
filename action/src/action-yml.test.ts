@@ -1,7 +1,7 @@
 // The shape of action/action.yml that the upload step depends on. No YAML parser is an approved dependency, so the
 // file is read as text: a step starts at a line `    - name:` and its environment is the `      env:` block.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -178,7 +178,7 @@ describe("action.yml", () => {
     };
     const ran = (ctx: Record<string, string>): string[] =>
       steps()
-        .filter((s) => runs(s, { ...team, ...ctx }))
+        .filter((s) => runs(s, { "inputs.mode": "comment", ...team, ...ctx }))
         .map((s) => s.id || s.name);
 
     it("a push runs install, index and upload, and not the comment: it has nothing to review", () => {
@@ -319,11 +319,51 @@ describe("action.yml", () => {
       expect(order({ ...pull, "inputs.mode": "comment" })).toEqual(["check", "comment"]);
     });
 
-    it("in check and both mode runs the gate step and the comment step too", () => {
-      for (const mode of ["check", "both"]) {
-        expect(order({ ...pull, "inputs.mode": mode }), mode).toEqual(["check", "comment"]);
-      }
+    it("check runs the gate step and not the comment step; both runs both, the gate step first", () => {
+      expect(order({ ...pull, "inputs.mode": "check" })).toEqual(["check"]);
+      expect(order({ ...pull, "inputs.mode": "both" })).toEqual(["check", "comment"]);
       expect(step("check").env.get("CODEPLUMB_MODE")).toBe(expr("inputs.mode"));
+      // the upload step does not depend on the mode
+      expect(step("upload").if).not.toContain("inputs.mode");
+      expect(yml).toContain("check-run-url:");
+      expect(yml).toContain(expr("steps.check.outputs.check-run-url"));
+    });
+
+    it("a failed install in check mode runs post-failure.sh with CODEPLUMB_POST=check", () => {
+      const dirName = mkdtempSync(join(tmpdir(), "codeplumb-yml-"));
+      try {
+        writeFileSync(
+          join(dirName, "post-failure.sh"),
+          'echo "post=${CODEPLUMB_POST:-} fork=${CODEPLUMB_FORK:-} sha=${CODEPLUMB_HEAD_SHA:-}" >> "$MARKER"\n',
+        );
+        const marker = join(dirName, "marker.txt");
+        const run = (mode: string): number | null =>
+          spawnSync("bash", ["-c", scriptOf("check")], {
+            env: {
+              PATH: process.env.PATH ?? "",
+              GITHUB_ACTION_PATH: dirName,
+              GITHUB_REPOSITORY: "octo/repo",
+              RUNNER_TEMP: dirName,
+              MARKER: marker,
+              CODEPLUMB_MODE: mode,
+              CODEPLUMB_INSTALL_FAILED: "download failed",
+              CODEPLUMB_HEAD_REPO: "someone/repo",
+              CODEPLUMB_HEAD_SHA: "f".repeat(40),
+              CODEPLUMB_HOME: "",
+            },
+            encoding: "utf8",
+          }).status;
+        expect(run("comment")).toBe(0);
+        expect(existsSync(marker)).toBe(false);
+        expect(run("check")).toBe(0);
+        expect(run("both")).toBe(0);
+        expect(readFileSync(marker, "utf8").trim().split("\n")).toEqual([
+          `post=check fork=true sha=${"f".repeat(40)}`,
+          `post=check fork=true sha=${"f".repeat(40)}`,
+        ]);
+      } finally {
+        rmSync(dirName, { recursive: true, force: true });
+      }
     });
 
     it("fails the first step with the exact message for an unknown mode, and passes the three modes", () => {
