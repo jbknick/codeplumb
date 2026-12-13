@@ -3,6 +3,7 @@ import {
   BATCH_SIZE,
   BATCHES_PER_ROUND,
   type CodePlumbPaths,
+  cleanUntrustedText,
   detectAndSync,
   detectionLines,
   type Estimate,
@@ -124,6 +125,14 @@ export async function initRepo(
     if (rules.written && rules.inferred > 0) {
       process.stdout.write(
         `Inferred ${rules.inferred} rules (${rules.high} high-confidence). Review: codeplumb rules\n`,
+      );
+    } else if (rules.invalid !== undefined) {
+      process.stdout.write(
+        `No rules inferred: ${cleanUntrustedText(rules.invalid, 200).replace(/\s+/g, " ")}; fix it and run init again.\n`,
+      );
+    } else if (rules.inferred === 0) {
+      process.stdout.write(
+        "No rules could be inferred: fewer than 2 groups of files to compare, or no imports between them.\n",
       );
     }
     const ignoreFile = loadIgnores(paths.root);

@@ -1,4 +1,11 @@
-import { baseReader, cleanUntrustedText, emptyRules, type Rules, RulesSchema } from "@codeplumb/core";
+import {
+  baseReader,
+  cleanUntrustedText,
+  emptyRules,
+  type Rules,
+  RulesSchema,
+  rulesProblem,
+} from "@codeplumb/core";
 
 /** The files the gate reads as policy, always from one commit and never from the working tree. */
 export const POLICY_FILES = [
@@ -26,17 +33,14 @@ export interface Policy {
 }
 
 /** The first problem of an invalid rules file, as one short line. */
-function firstProblem(text: string): string | undefined {
+export function firstProblem(text: string): string | undefined {
   let json: unknown;
   try {
     json = JSON.parse(text);
   } catch {
     return "cannot parse JSON";
   }
-  const r = RulesSchema.safeParse(json);
-  if (r.success) return undefined;
-  const i = r.error.issues[0];
-  return i ? `${i.path.join(".") || "(root)"}: ${i.message}` : "invalid";
+  return rulesProblem(json);
 }
 
 /**

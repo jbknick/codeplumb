@@ -40,6 +40,20 @@ export function recordAntigravity(home: string): void {
   fs.writeFileSync(setupStateFile(home), `${JSON.stringify(state, null, 2)}\n`);
 }
 
+/**
+ * The text `setup.json` holds once setup has recorded what it did: the Antigravity fingerprint (when the plugin is
+ * registered) and the JSON configs where it added the MCP entry. Pure, so a dry run can say whether the file changes.
+ */
+export function plannedStateText(home: string, rec: { antigravity: boolean; mcpFiles: string[] }): string {
+  const { mcp: oldMcp, ...others } = readSetupState(home);
+  const file = antigravityConfigFile(home);
+  const withAg: SetupState = rec.antigravity
+    ? { ...others, antigravity: { file, sha256: fingerprint(file) } }
+    : others;
+  const mcp = [...new Set([...(oldMcp ?? []), ...rec.mcpFiles])];
+  return `${JSON.stringify(mcp.length > 0 ? { ...withAg, mcp } : withAg, null, 2)}\n`;
+}
+
 function writeState(home: string, state: SetupState): void {
   fs.mkdirSync(path.dirname(setupStateFile(home)), { recursive: true });
   fs.writeFileSync(setupStateFile(home), `${JSON.stringify(state, null, 2)}\n`);

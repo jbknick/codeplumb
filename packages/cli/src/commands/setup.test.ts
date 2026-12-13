@@ -67,4 +67,82 @@ describe("codeplumb setup", () => {
     expect(process.exitCode).toBe(1);
     process.exitCode = 0;
   });
+
+  const writtenFiles = (dir: string): Record<string, string> => {
+    const out: Record<string, string> = {};
+    const walk = (d: string): void => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const f = path.join(d, e.name);
+        if (e.isDirectory()) walk(f);
+        else out[f] = fs.readFileSync(f, "utf8");
+      }
+    };
+    walk(dir);
+    return out;
+  };
+  const registerAntigravity = (): void => {
+    const dir = path.join(root, "home", ".gemini", "config");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "plugins.json"), '{"entries":[{"path":"/x/codeplumb"}]}');
+  };
+  const listed = (out: string): string[] =>
+    out
+      .split("\n")
+      .map((l) => /^\s*(?:would write|wrote) (.+)$/.exec(l)?.[1])
+      .filter((f): f is string => f !== undefined)
+      .sort();
+
+  it("--dry-run lists every file setup writes, the Antigravity state file included", async () => {
+    registerAntigravity();
+    const home = path.join(root, "home");
+    const before = writtenFiles(home);
+    const plan = listed(await run("--dry-run", "--harness", "codex,antigravity"));
+    expect(plan).toContain(path.join(home, ".codeplumb", "setup.json"));
+    expect(writtenFiles(home)).toEqual(before);
+    const done = listed(await run("--harness", "codex,antigravity"));
+    expect(done).toEqual(plan);
+    const after = writtenFiles(home);
+    const touched = Object.keys(after).filter((f) => before[f] !== after[f] && !f.endsWith(".codeplumb.bak"));
+    expect(touched.sort()).toEqual(plan);
+    // A second run changes nothing and lists nothing.
+    expect(listed(await run("--harness", "codex,antigravity"))).toEqual([]);
+  });
+
+  it.skipIf(process.getuid?.() === 0)(
+    "on a read-only home names every file it could not write and writes none",
+    async () => {
+      registerAntigravity();
+      const home = path.join(root, "home");
+      const plan = listed(await run("--dry-run", "--harness", "codex,grok,antigravity"));
+      expect(plan.length).toBeGreaterThan(3);
+      const before = writtenFiles(home);
+      const err: string[] = [];
+      vi.spyOn(process.stderr, "write").mockImplementation((s) => {
+        err.push(String(s));
+        return true;
+      });
+      const modes = [
+        home,
+        path.join(home, ".codex"),
+        path.join(home, ".gemini", "config"),
+        path.join(home, ".gemini"),
+      ];
+      for (const d of modes) fs.chmodSync(d, 0o555);
+      try {
+        process.exitCode = undefined;
+        await run("--harness", "codex,grok,antigravity");
+        expect(process.exitCode).toBe(1);
+      } finally {
+        process.exitCode = undefined;
+        for (const d of modes) fs.chmodSync(d, 0o755);
+      }
+      const lines = err
+        .join("")
+        .split("\n")
+        .filter((l) => l.startsWith("codeplumb: cannot write "));
+      for (const f of plan) expect(lines.some((l) => l.includes(f))).toBe(true);
+      expect(lines).toHaveLength(plan.length);
+      expect(writtenFiles(home)).toEqual(before);
+    },
+  );
 });

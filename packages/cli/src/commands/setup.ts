@@ -1,8 +1,8 @@
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import type { Command } from "commander";
-import { makeCtx, parseHarnesses, runSetup } from "../setup/index.js";
-import { EXIT_OK, fail } from "./shared.js";
+import { makeCtx, parseHarnesses, runSetup, SetupWriteError } from "../setup/index.js";
+import { EXIT_ERROR, EXIT_OK, fail } from "./shared.js";
 
 // Bundled to plugin/dist/cli.js, so this file is the CLI the shim must point at.
 const cliPath = fileURLToPath(import.meta.url);
@@ -32,7 +32,10 @@ export function registerSetup(program: Command): void {
         process.stdout.write(`${lines.join("\n")}\n`);
         process.exitCode = EXIT_OK;
       } catch (err) {
-        process.exitCode = fail(err);
+        if (err instanceof SetupWriteError) {
+          for (const line of err.lines) process.stderr.write(`codeplumb: ${line}\n`);
+          process.exitCode = EXIT_ERROR;
+        } else process.exitCode = fail(err);
       }
     });
 }

@@ -153,7 +153,8 @@ describe("copilot setup", () => {
     const t = tempCtx();
     done = t.done;
     const lines = runSetup(t.ctx, { ...opts, dryRun: true });
-    expect(lines.filter((l) => l.includes("would write"))).toHaveLength(3);
+    expect(lines.filter((l) => l.includes("would write"))).toHaveLength(4);
+    expect(lines.join("\n")).toContain(path.join(t.home, ".codeplumb", "setup.json"));
     expect(fs.readdirSync(t.home)).toEqual([]);
   });
 });

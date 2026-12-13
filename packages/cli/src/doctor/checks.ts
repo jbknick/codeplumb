@@ -68,6 +68,23 @@ function readJson(file: string): unknown {
   }
 }
 
+/** True when the file exists, holds text, and that text is not valid JSON (a blank file is not broken). */
+function notJson(file: string): boolean {
+  let text: string | undefined;
+  try {
+    text = readIfExists(file);
+  } catch {
+    return false;
+  }
+  if (text === undefined || text.trim() === "") return false;
+  try {
+    JSON.parse(text);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 /** The program a hook command runs: its first quoted word, else its first word. */
 export function commandProgram(command: string): string {
   const m = /^\s*"([^"]+)"/.exec(command) ?? /^\s*(\S+)/.exec(command);
@@ -82,6 +99,8 @@ interface Located {
   files: string[];
   /** Why nothing was found. */
   missing?: string;
+  /** Hook files that exist but are not valid JSON; reported before anything else about the harness. */
+  broken?: string[];
   fix: string;
 }
 
@@ -105,6 +124,7 @@ function claudeHooks(ctx: Ctx): Located {
       root,
       files: [file],
       fix,
+      ...(notJson(file) ? { broken: [file] } : {}),
       missing: entries.length ? undefined : `no CodePlumb hooks in ${file}`,
     };
   }
@@ -132,8 +152,10 @@ function antigravityHooks(ctx: Ctx): Located {
       if (typeof e.path === "string") roots.push(path.join(e.path, "plugin"), e.path);
     }
   }
+  const broken: string[] = [];
   for (const root of roots) {
     const file = path.join(root, "hooks.json");
+    if (notJson(file)) broken.push(file);
     const entries = hookEntries(readJson(file)).filter(ours);
     if (entries.length) return { entries, root, files: [file], fix };
   }
@@ -142,6 +164,7 @@ function antigravityHooks(ctx: Ctx): Located {
     root: ctx.cwd,
     files: [],
     fix,
+    ...(broken.length > 0 ? { broken } : {}),
     missing: antigravityPluginInstalled(ctx)
       ? "plugin registered but its hooks.json was not found"
       : "the CodePlumb plugin is not registered",
@@ -157,6 +180,7 @@ function shimHooks(ctx: Ctx, files: string[], id: HarnessId): Located {
     root: ctx.cwd,
     files,
     fix: `codeplumb setup --harness ${id}`,
+    ...(files.some(notJson) ? { broken: files.filter(notJson) } : {}),
     missing: entries.length ? undefined : `no CodePlumb hooks in ${files.join(" or ")}`,
   };
 }
@@ -394,6 +418,11 @@ export function checkHarness(id: HarnessId, opts: DoctorOptions): CheckResult[] 
   const { ctx } = opts;
   const bin = SIGNS[id].bins.map((b) => findOnPath(b, ctx.env)).find((p) => p !== undefined);
   const found = locate(ctx, id);
+  // A hooks file that does not parse is a broken config, not an absent one: say so whether or not the binary is there.
+  if (found.broken && found.broken.length > 0)
+    return found.broken.map((f) =>
+      fail(id, "hooks", `${f} is not valid JSON`, `repair or delete the file, then ${found.fix}`),
+    );
   if (!bin && found.missing) return [skip(id, "binary", `${SIGNS[id].bins.join(" or ")} not found on PATH`)];
   const out: CheckResult[] = [
     bin

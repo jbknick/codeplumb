@@ -124,7 +124,7 @@ describe("opencode setup", () => {
     const t = tempCtx({ project: true });
     done = t.done;
     expect(runSetup(t.ctx, { ...opts, dryRun: true }).filter((l) => l.includes("would write"))).toHaveLength(
-      3,
+      4,
     );
     expect(fs.readdirSync(t.home)).toEqual([]);
     runSetup(t.ctx, { ...opts, project: true });

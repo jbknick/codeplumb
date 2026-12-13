@@ -386,6 +386,20 @@ describe("codeplumb check", () => {
     expect((await cli(["--base", "main"])).out).not.toContain("no policy found");
   });
 
+  it("a rules.json committed with an out-of-range confidence is a policy finding that names the rule", async () => {
+    const bad = JSON.parse(rulesV2("warn")) as { groups: Record<string, unknown>[] };
+    bad.groups[0] = { ...bad.groups[0], id: "src-db", confidence: 7 };
+    put(".codeplumb/rules.json", JSON.stringify(bad));
+    g("add", "-A");
+    g("commit", "-m", "bad rules");
+    const r = await cli(["--base", "main", "--json"]);
+    const j = JSON.parse(r.out) as { findings: { check: string; message: string; level: string }[] };
+    const f = j.findings.filter((x) => x.check === "policy" && x.message.startsWith("rules invalid"));
+    expect(f).toHaveLength(1);
+    expect(f[0]?.message).toContain("rule src-db");
+    expect(f[0]?.level).toBe("warning");
+  });
+
   it("--policy-from a commit with an invalid rules.json is found: policyFound true, no 'no policy' line", async () => {
     setBaseRules(JSON.stringify({ version: 2, checks: { crossings: "nope" } }));
     const text = await cli(["--base", "main", "--policy-from", "main"]);

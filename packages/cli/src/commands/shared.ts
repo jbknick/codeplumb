@@ -1,4 +1,10 @@
-import { type CodePlumbPaths, type IndexResult, NotAGitRepoError, resolvePaths } from "@codeplumb/core";
+import {
+  type CodePlumbPaths,
+  cleanUntrustedText,
+  type IndexResult,
+  NotAGitRepoError,
+  resolvePaths,
+} from "@codeplumb/core";
 
 export const EXIT_OK = 0;
 export const EXIT_ERROR = 1;
@@ -31,6 +37,20 @@ function shardNote(p: { shards?: { ok: number; failed: number } }): string {
   return p.shards && total > 1 ? `, ${p.shards.ok} of ${total} shards` : "";
 }
 
+/** At most this many files with a parse error are named under the count; the rest are counted. */
+export const PARSE_ERROR_FILES_SHOWN = 10;
+
+/** One indented line per file that did not parse (first ones only), so the count is never anonymous. */
+function parseErrorLines(r: IndexResult): string[] {
+  const shown = r.parseErrors.slice(0, PARSE_ERROR_FILES_SHOWN);
+  const lines = shown.map(
+    (e) =>
+      `    ${cleanUntrustedText(e.file, 300).replace(/\s+/g, " ")} (${e.errors.length} error${e.errors.length === 1 ? "" : "s"})`,
+  );
+  const more = r.parseErrors.length - shown.length;
+  return more > 0 ? [...lines, `    and ${more} more`] : lines;
+}
+
 export function summaryLines(r: IndexResult, dataDir: string): string[] {
   return [
     `Indexed ${r.files} files in ${r.ms} ms`,
@@ -39,6 +59,7 @@ export function summaryLines(r: IndexResult, dataDir: string): string[] {
     `  edges:         ${r.edges}`,
     `  unresolved:    ${r.unresolved.length}`,
     `  parse errors:  ${r.parseErrors.length}`,
+    ...parseErrorLines(r),
     ...(r.scip
       ? [
           `  scip:          ${r.scip.documents} documents, ${r.scip.edges} edges, ${r.scip.unmapped} unmapped, ${r.scip.otherRefs} other references, ${r.scip.stale} stale${r.scip.overlap > 0 ? `, ${r.scip.overlap} overlapping` : ""}, ${r.scip.memberRefs} member references, ${r.scip.external} external, ${r.scip.unmodeled} unmodeled`,
