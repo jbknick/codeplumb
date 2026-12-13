@@ -54,7 +54,7 @@ import { timed } from "./timing.js";
 
 /** Spec section 14: the per-edit hook and the end-of-batch check each finish inside this budget or print nothing. */
 export const POST_TOOL_BUDGET_MS = 1500;
-const MAX_STDIN = 1024 * 1024;
+export const MAX_STDIN = 1024 * 1024;
 /** Paths read from one Codex `apply_patch` (spec section 14); the rest are dropped with a log line. */
 export const MAX_PATCH_PATHS = 500;
 const PATCH_MARKERS = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "];
@@ -601,11 +601,23 @@ async function postToolUseOne(
     // A batch of one that could not finish is not left behind under its throwaway key.
     store.db.prepare("DELETE FROM pending_files WHERE session_id = ?").run(session);
     // Antigravity's PostToolUse output carries no context; the wrapper prints `{}` for it.
-    const text = formatCapped([...r.findings, ...r.teamFindings], 600);
+    const text = formatCappedWithNote([...r.findings, ...r.teamFindings], settleNotes(r), 600);
     return text === "" ? PASS : { kind: "context", text };
   } finally {
     store.close();
   }
+}
+
+/** Fixed text (no repo-written text) for what a settle could not do: lines for the end of the note. */
+export function settleNotes(r: { rulesUnreadable?: boolean; remaining: number }): string[] {
+  const notes: string[] = [];
+  if (r.rulesUnreadable === true)
+    notes.push("CodePlumb: .codeplumb/rules.json cannot be read, so its rules were not applied this turn.");
+  if (r.remaining > 0)
+    notes.push(
+      `CodePlumb: ${r.remaining} edited file${r.remaining === 1 ? " was" : "s were"} not checked this turn (out of time or the index was busy); the next turn-end check covers ${r.remaining === 1 ? "it" : "them"}.`,
+    );
+  return notes;
 }
 
 /**
@@ -643,6 +655,8 @@ export async function settleBatch(
   let teamLine: { line: string; n: number; path: string } | undefined;
   let recipeSite: UncoveredSite | undefined;
   let settled = 0;
+  let remaining = 0;
+  let rulesUnreadable = false;
   const checked: string[] = [];
   let teamSpentMs = 0;
   for (const repo of repos) {
@@ -661,6 +675,8 @@ export async function settleBatch(
       teamFindings.push(...r.teamFindings);
       recipeSite ??= r.recipeSite;
       settled += r.settled;
+      remaining += r.remaining;
+      rulesUnreadable ||= r.rulesUnreadable === true;
       checked.push(...r.files);
       // The team line (spec section 14): from the files this Stop settled. One 300 ms budget serves every repo of the
       // workspace, and no lookup starts when the hook's deadline has passed or the budget is spent.
@@ -700,7 +716,11 @@ export async function settleBatch(
   timed("catchLog", () => logCatches(paths.logsDir, input.sessionId, all, checked, opts.now?.()));
   const text = formatCappedWithNote(
     all,
-    [recipeSite === undefined ? undefined : formatRecipeLine(recipeSite), teamLine?.line],
+    [
+      ...settleNotes({ rulesUnreadable, remaining }),
+      recipeSite === undefined ? undefined : formatRecipeLine(recipeSite),
+      teamLine?.line,
+    ],
     600,
   );
   if (text === "") return PASS;
@@ -809,6 +829,8 @@ export interface SettleOptions {
   afterRead?: () => void;
   /** Test seam: the clock compared with `deadline`. Default `Date.now`. */
   now?: () => number;
+  /** One line for the hook log (the entry point writes it): what the settle could not do, and why. */
+  log?: (message: string) => void;
 }
 
 export interface SettleResult {
@@ -823,6 +845,8 @@ export interface SettleResult {
   recipeSite?: UncoveredSite;
   /** Files left in the batch: out of time, or the write lock was busy. */
   remaining: number;
+  /** `.codeplumb/rules.json` exists but cannot be read or is invalid, so none of its rules were applied. */
+  rulesUnreadable?: boolean;
   /** The base copy of rules.json the batch's suppression lookup read (read once): what `markRequired` uses. */
   baseRules?: () => Rules | undefined;
 }
@@ -881,7 +905,12 @@ export async function settle(
   const del = store.db.prepare(
     "DELETE FROM pending_files WHERE session_id = ? AND repo = ? AND path = ? AND created_at = ?",
   );
-  const checks = loadRules(paths.root).rules.checks;
+  const loaded = loadRules(paths.root);
+  const checks = loaded.rules.checks;
+  if (loaded.errors.length > 0) {
+    out.rulesUnreadable = true;
+    opts.log?.(`rules file cannot be read, its rules were not applied: ${loaded.errors.join("; ")}`);
+  }
   // A file a patch moved is not a deleted one: the lookup is told where each moved file went.
   const moves = new Map<string, string>();
   for (const r of rows) {

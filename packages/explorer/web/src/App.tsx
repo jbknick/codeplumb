@@ -12,6 +12,7 @@ import { TeamViewBar } from "./components/TeamViewBar.tsx";
 import { Button } from "./components/ui/button.tsx";
 import { ViewErrorBoundary } from "./components/ViewErrorBoundary.tsx";
 import { ViewportBar } from "./components/ViewportBar.tsx";
+import { CONNECTION_LOST } from "./connection.ts";
 import { useViewData } from "./hooks.ts";
 import { useRefresh } from "./refresh.ts";
 import { focusPromptOnError, getCanvas, getFocusPrompt } from "./slots.ts";
@@ -56,7 +57,7 @@ function isInputFocused(target: EventTarget | null): boolean {
 export function App() {
   const store = useStore();
   const { state, view, navigate, selectNode, setFiltersOpen, setHover, setView } = store;
-  const { route, metaError, sideNavOpen, filtersOpen } = state;
+  const { route, meta, metaError, sideNavOpen, filtersOpen } = state;
   const FocusPrompt = view ? getFocusPrompt(view) : null;
   const needsFocus = FocusPrompt !== null && !route.focus;
   const maxRows = useEgoMaxRows();
@@ -126,9 +127,32 @@ export function App() {
     else selectNode(id);
   };
 
+  // A store with no file in it: the repository was never indexed (or its index was cleared). Said in words, with the fix.
+  const notIndexed = meta !== null && meta.counts.files === 0 && meta.counts.symbols === 0;
   let center: ReactNode;
   let padded = false;
-  if (needsFocus && FocusPrompt && view) {
+  if (error === CONNECTION_LOST) {
+    center = (
+      <div className="empty-state" role="alert" data-testid="connection-lost">
+        <h2>The explorer is no longer running</h2>
+        <p>
+          Start it again with <code>codeplumb map</code>, then reload this page. What is shown may be out of
+          date.
+        </p>
+      </div>
+    );
+    padded = true;
+  } else if (notIndexed) {
+    center = (
+      <div className="empty-state" role="status" data-testid="not-indexed">
+        <h2>This repository has no index yet</h2>
+        <p>
+          Run <code>codeplumb init</code> in the repository, then reload this page.
+        </p>
+      </div>
+    );
+    padded = true;
+  } else if (needsFocus && FocusPrompt && view) {
     center = <FocusPrompt viewId={view} />;
     padded = true;
   } else if (error && FocusPrompt && view && route.focus && focusPromptOnError(view)) {

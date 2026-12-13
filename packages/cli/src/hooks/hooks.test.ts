@@ -1017,8 +1017,10 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
       touch(fx, `apps/web/src/lib/copy-${n}.ts`, SLUG.replace("slugify", `slug${n}`));
     expect(pendingPaths(fx)).toHaveLength(3);
     const p = pathsOf(fx.dir);
-    // Out of time before the first file: nothing is lost, everything stays.
-    expect(await settleBatch(p, { sessionId: "s" }, { deadline: 0 })).toEqual({ kind: "pass" });
+    // Out of time before the first file: nothing is lost, everything stays, and the note says so (no finding is silent).
+    expect(ctxOf(await settleBatch(p, { sessionId: "s" }, { deadline: 0 }))).toBe(
+      "CodePlumb: 3 edited files were not checked this turn (out of time or the index was busy); the next turn-end check covers them.",
+    );
     expect(pendingPaths(fx)).toHaveLength(3);
     // One file per Stop: each Stop reports that file and removes it.
     const seen: string[] = [];
@@ -1051,8 +1053,8 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     // The clock runs out after the first chunk: 8 files are re-indexed and kept, nothing is checked yet.
     let calls = 0;
     expect(
-      await settleBatch(p, { sessionId: "s" }, { deadline: 1, now: () => (calls++ < 1 ? 0 : 2) }),
-    ).toEqual({ kind: "pass" });
+      ctxOf(await settleBatch(p, { sessionId: "s" }, { deadline: 1, now: () => (calls++ < 1 ? 0 : 2) })),
+    ).toContain("11 edited files were not checked this turn");
     expect(reindexed()).toBe(8);
     expect(pendingPaths(fx)).toHaveLength(11);
     // The next Stop does the rest and clears the batch.
@@ -1126,7 +1128,7 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
           },
         },
       );
-      expect(out).toEqual({ kind: "pass" });
+      expect(ctxOf(out)).toContain("1 edited file was not checked this turn");
       expect(Date.now() - t0).toBeLessThan(1500);
     } finally {
       other?.db.exec("ROLLBACK");

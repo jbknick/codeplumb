@@ -1,7 +1,14 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ensureDataDir, rebuildIndex, resetStaleStore } from "@codeplumb/core";
+import {
+  type CodePlumbPaths,
+  ensureDataDir,
+  openStore,
+  rebuildIndex,
+  resetStaleStore,
+} from "@codeplumb/core";
 import { startOrReuseExplorer } from "@codeplumb/explorer";
 import { type Command, Option } from "commander";
 import { resolveCliPaths, WORKSPACE_FLAG } from "./shared.js";
@@ -15,6 +22,25 @@ export function openBrowser(url: string): void {
     child.unref();
   } catch {
     // no opener available; the URL is printed anyway
+  }
+}
+
+/** The line `codeplumb map` prints when there is nothing to show; the explorer page says the same. */
+export const NO_INDEX_HINT =
+  "this repository has no index yet. Run `codeplumb init` in it, then reload the explorer page";
+
+/** True when the repo has no index: no database yet, or one that holds no file. Never throws and never creates a database. */
+export function hasNoIndex(paths: CodePlumbPaths): boolean {
+  if (!existsSync(paths.dbPath)) return true;
+  try {
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      return store.db.prepare("SELECT 1 FROM files LIMIT 1").get() === undefined;
+    } finally {
+      store.close();
+    }
+  } catch {
+    return false; // unreadable: the explorer reports it; do not claim there is no index
   }
 }
 
@@ -82,6 +108,7 @@ export function registerMap(program: Command): void {
           process.exitCode = 1;
           return;
         }
+        const noIndex = hasNoIndex(paths);
         let running: Awaited<ReturnType<typeof startOrReuseExplorer>>;
         try {
           running = await startOrReuseExplorer({
@@ -99,6 +126,7 @@ export function registerMap(program: Command): void {
         process.stdout.write(
           opts.url ? `${running.url}\n` : `Explorer listening on http://127.0.0.1:${running.port}/\n`,
         );
+        if (noIndex) process.stderr.write(`codeplumb map: ${NO_INDEX_HINT}\n`);
         if (opts.open) openBrowser(running.url);
         if (running.reused || !running.server) return; // the other process keeps serving
 

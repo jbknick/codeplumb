@@ -93,6 +93,31 @@ describe("codeplumb map (bundled CLI)", () => {
     expect(await exited).toBe(0);
   });
 
+  it("on a repo with no index prints a line naming `codeplumb init` and still serves", async () => {
+    const repo4 = join(tmp, "noindex");
+    execFileSync("git", ["init", "-q", repo4]);
+    const child = spawn("node", [cliJs, "map", "--no-open", "--no-url"], {
+      cwd: repo4,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    try {
+      const err = await new Promise<string>((resolve, reject) => {
+        let text = "";
+        child.stderr?.on("data", (c: Buffer) => {
+          text += c.toString();
+          if (text.includes("\n")) resolve(text);
+        });
+        child.on("exit", (code) => reject(new Error(`exited ${code}: ${text}`)));
+        setTimeout(() => reject(new Error(`no hint: ${text}`)), 8000);
+      });
+      expect(err).toContain("no index yet");
+      expect(err).toContain("`codeplumb init`");
+    } finally {
+      child.kill("SIGINT");
+    }
+  }, 15000);
+
   it("two concurrent starts leave one server; the loser exits 0 and prints no token", async () => {
     const repo2 = join(tmp, "race");
     execFileSync("git", ["init", "-q", repo2]);

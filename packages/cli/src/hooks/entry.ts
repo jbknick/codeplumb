@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import path from "node:path";
 import {
   type CodePlumbPaths,
   heal,
@@ -9,8 +8,10 @@ import {
   resolvePaths,
   StaleStoreError,
 } from "@codeplumb/core";
+import { logHook } from "./log.js";
 import {
   type HookHost,
+  MAX_STDIN,
   POST_TOOL_BUDGET_MS,
   parsePostToolInput,
   parseSessionStartInput,
@@ -22,7 +23,7 @@ import { type HookResult, PASS } from "./result.js";
 import { INIT_REMINDER, sessionStart } from "./sessionStart.js";
 import { describeStaged, git, preCommit } from "./staged.js";
 
-export { preCommit };
+export { logHook, preCommit };
 
 /** Time kept back from the hook budget for formatting and printing after the last file is checked. */
 const STOP_MARGIN_MS = 300;
@@ -46,18 +47,6 @@ function errorLine(err: unknown): string {
   return `error: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`;
 }
 
-export function logHook(paths: CodePlumbPaths, name: string, message: string): void {
-  try {
-    fs.mkdirSync(paths.logsDir, { recursive: true, mode: 0o700 });
-    fs.appendFileSync(
-      path.join(paths.logsDir, "hooks.log"),
-      `${new Date().toISOString()} ${name} ${message.replace(/\n/g, " | ")}\n`,
-    );
-  } catch {
-    // logging must never fail a hook
-  }
-}
-
 /** Number of pending/claimed backlog items, restricted to files changed on the way to the upstream when known. */
 function pushBacklog(paths: CodePlumbPaths): number {
   if (!fs.existsSync(paths.dbPath)) return 0;
@@ -77,6 +66,18 @@ function pushBacklog(paths: CodePlumbPaths): number {
     return rows.filter((r) => pushed.has(pathOfSymId(r.symbol_id) ?? "")).length;
   } finally {
     store.close();
+  }
+}
+
+/** Why a hook's stdin can not be read at all (empty, too long, or not JSON); undefined when it parses. */
+function unusableInput(stdin: string | undefined): string | undefined {
+  if (stdin === undefined || stdin.trim() === "") return "empty input";
+  if (stdin.length > MAX_STDIN) return "input too long";
+  try {
+    JSON.parse(stdin);
+    return undefined;
+  } catch {
+    return "input is not valid JSON";
   }
 }
 
@@ -107,8 +108,19 @@ export async function runHook(
   if (env.CODEPLUMB_WORKER === "1") return PASS;
   const startedAt = Date.now();
   let paths: CodePlumbPaths;
-  if (name === "post-tool-use" && !toolInput) return PASS;
-  if (name === "stop" && !stopInput) return PASS;
+  if ((name === "post-tool-use" && !toolInput) || (name === "stop" && !stopInput)) {
+    // Nothing to check. Input that is empty or not JSON at all is a fault of the host, so it leaves one line in the
+    // hook log (a valid JSON input for a tool that is not an edit is normal and stays silent).
+    const why = unusableInput(stdin);
+    if (why !== undefined) {
+      try {
+        logHook(pre?.paths ?? resolvePaths(cwd, env), name, `${why}: nothing checked`);
+      } catch {
+        // not a repo: nowhere to log
+      }
+    }
+    return PASS;
+  }
   if (toolInput && !toolInput.host && effectiveHost === "antigravity") toolInput.host = "antigravity";
   if (stopInput && !stopInput.host && effectiveHost === "antigravity") stopInput.host = "antigravity";
   if (pre?.paths) paths = pre.paths;
@@ -175,7 +187,10 @@ export async function runHook(
           timer = setTimeout(() => resolve(undefined), ms);
         });
         // Stop no file after this point, so the findings of the files already checked are printed in time.
-        const settleOpts = { deadline: startedAt + ms - Math.min(STOP_MARGIN_MS, ms / 4) };
+        const settleOpts = {
+          deadline: startedAt + ms - Math.min(STOP_MARGIN_MS, ms / 4),
+          log: (message: string) => logHook(paths, name, message),
+        };
         const job =
           name === "stop"
             ? settleBatch(paths, stopInput as NonNullable<typeof stopInput>, settleOpts)

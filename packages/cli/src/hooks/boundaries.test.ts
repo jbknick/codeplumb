@@ -251,10 +251,10 @@ ${readFileSync(join(fx.dir, "src/orders/invoice.ts"), "utf8")}`,
         "many",
       );
     }
-    // No file is started after the deadline: nothing printed, the whole batch stays.
+    // No file is started after the deadline: only the note that 20 files were left is printed, the whole batch stays.
     expect(
       await settleBatch(resolvePaths(fx.dir, env), { sessionId: "many" }, { deadline: Date.now() - 1 }),
-    ).toEqual({ kind: "pass" });
+    ).toMatchObject({ kind: "context", text: expect.stringContaining("20 edited files were not checked") });
     const out = await stop("many");
     const text = stopText(out);
     expect(text).toBeDefined();

@@ -140,3 +140,34 @@ describe("catch log", () => {
     expect(src).not.toMatch(/node:(http|https|net|dgram|tls|dns)|\bfetch\s*\(|from "undici"/);
   });
 });
+
+describe("catch log writes that go wrong", () => {
+  it("starts on a new line after a cut-off last line, so the next catch is still read", () => {
+    recordStop(dir, "s1", [f("boundary", "a.ts"), f("import", "b.ts")], ["a.ts", "b.ts"], T0);
+    const file = path.join(dir, CATCH_LOG);
+    const whole = fs.readFileSync(file);
+    fs.writeFileSync(file, whole.subarray(0, whole.length - 20)); // the second line is cut in half
+    expect(readCatches(dir)).toHaveLength(1);
+
+    recordStop(dir, "s2", [f("duplicate", "c.ts")], ["c.ts"], T0 + 1000);
+    const read = readCatches(dir);
+    expect(read.map((e) => [e.check, e.event])).toEqual([
+      ["boundary", "caught"],
+      ["duplicate", "caught"],
+    ]);
+    // The cut line stays one unreadable line of its own.
+    expect(fs.readFileSync(file, "utf8").split("\n").filter(Boolean)).toHaveLength(3);
+  });
+
+  it("reports a write that fails to onError and does not throw", () => {
+    const file = path.join(dir, CATCH_LOG);
+    fs.writeFileSync(file, "", { mode: 0o400 });
+    if (process.getuid?.() === 0) return; // root writes to a read-only file
+    const messages: string[] = [];
+    expect(() =>
+      recordStop(dir, "s1", [f("boundary", "a.ts")], ["a.ts"], T0, (m) => messages.push(m)),
+    ).not.toThrow();
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatch(/catch log not written \(EACCES\): 1 entry dropped/);
+  });
+});
