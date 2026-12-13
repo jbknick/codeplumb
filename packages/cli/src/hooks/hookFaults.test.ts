@@ -102,6 +102,20 @@ describe("an invalid .codeplumb/rules.json", () => {
     expect(hookLog().filter((l) => l.includes("rules file cannot be read"))).toHaveLength(1);
   });
 
+  it("keeps control characters and escape bytes of the file out of the hook log", async () => {
+    mkdirSync(join(fx.dir, ".codeplumb"), { recursive: true });
+    writeFileSync(
+      join(fx.dir, ".codeplumb/rules.json"),
+      JSON.stringify({ version: 1, groups: [{ id: "bad\r\u001b[31mid\u0007", selectors: 5 }] }),
+    );
+    await edit("export const handle = 1;\n");
+    await stop();
+    const log = readFileSync(join(logsDir(), "hooks.log"), "utf8");
+    expect(log).toContain("rules file cannot be read");
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: the point of the test
+    expect(log).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f]/);
+  });
+
   it("says nothing when the file is valid or missing", async () => {
     await edit("export const handle = 1;\n");
     expect((await stop()).stdout ?? "").not.toContain("rules.json");

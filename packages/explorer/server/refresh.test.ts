@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -164,4 +164,50 @@ describe("singleFlight", () => {
     release();
     expect(await c).toBe(2);
   });
+});
+
+describe("a database swapped while a refresh runs", () => {
+  it("finishes the refresh on the new database without an error and closes the old handle afterwards", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "codeplumb-refresh-swap-"));
+    const repo = join(tmp, "repo");
+    cpSync(join(fixtures, "pnpm-turbo"), repo, { recursive: true });
+    const g = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "ignore" });
+    g("init", "-q", "-b", "main");
+    g("config", "user.name", "CodePlumb Test");
+    g("config", "user.email", "test@example.invalid");
+    g("config", "commit.gpgsign", "false");
+    g("add", "-A");
+    g("commit", "-q", "-m", "fixture");
+    const paths = resolvePaths(repo, { HOME: join(tmp, "home"), CLAUDE_PLUGIN_DATA: join(tmp, "data") });
+    await heal(paths);
+    const srv = await startExplorerServer({
+      paths,
+      writeStateFile: false,
+      getEmbedder: async () => undefined,
+    });
+    const auth = { "x-codeplumb-token": srv.token };
+    try {
+      writeFileSync(join(repo, rel), `${readFileSync(join(repo, rel), "utf8")}\nexport const swapped = 1;\n`);
+      const refresh = call(
+        srv.port,
+        "POST",
+        "/api/refresh",
+        { ...auth, "content-type": "application/json" },
+        "{}",
+      );
+      // The CLI replaces the database file (a new inode with the same content) while the refresh is working.
+      await new Promise((r) => setTimeout(r, 5));
+      const copy = `${paths.dbPath}.copy`;
+      copyFileSync(paths.dbPath, copy);
+      renameSync(copy, paths.dbPath);
+      const meta = await call(srv.port, "GET", "/api/meta", auth);
+      expect(meta.status).toBe(200);
+      const done = await refresh;
+      expect(done.status).toBe(200);
+      expect((await call(srv.port, "GET", "/api/meta", auth)).status).toBe(200);
+    } finally {
+      await srv.close();
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

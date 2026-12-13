@@ -170,7 +170,6 @@ export function SideNav({ nodes }: { nodes: GraphNode[] }) {
       displayOfId(route.focus))
     : null;
   const c: Partial<Meta["counts"]> = meta?.counts ?? {};
-
   const canResetScope = route.focus !== null && view === "project-map";
   const repoCount = meta?.repos?.length ?? 0;
 

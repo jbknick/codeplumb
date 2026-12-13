@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   type CodePlumbConfig,
   type CodePlumbPaths,
+  cleanUntrustedText,
   fileId,
   type Group,
   indexRepo,
@@ -909,7 +910,9 @@ export async function settle(
   const checks = loaded.rules.checks;
   if (loaded.errors.length > 0) {
     out.rulesUnreadable = true;
-    opts.log?.(`rules file cannot be read, its rules were not applied: ${loaded.errors.join("; ")}`);
+    opts.log?.(
+      `rules file cannot be read, its rules were not applied: ${cleanUntrustedText(loaded.errors.join("; "), 300)}`,
+    );
   }
   // A file a patch moved is not a deleted one: the lookup is told where each moved file went.
   const moves = new Map<string, string>();

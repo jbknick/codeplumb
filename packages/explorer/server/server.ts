@@ -239,12 +239,15 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
   const ownsStore = !opts.store;
   if (ownsStore) resetStaleStore(paths);
   const openOwn = (): Store => openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+  const firstKey = ownsStore ? fileKey(paths.dbPath) : undefined; // taken before the open, so a swap in between is seen
   const first = opts.store ?? openOwn();
   const config = opts.config ?? loadConfig(paths);
   const token = randomBytes(32).toString("base64url");
   // `store` is replaced when the database file is deleted or swapped for another one (`ensureCurrentStore`).
   const ctx: ApiContext = { store: first, paths, config, getEmbedder: opts.getEmbedder ?? cachedEmbedder() };
-  let openedKey = ownsStore ? fileKey(paths.dbPath) : undefined;
+  let openedKey = firstKey;
+  /** The refresh in flight, if any: it may still hold the handle that is being replaced. */
+  let refreshing: Promise<unknown> | undefined;
   /**
    * The explorer holds the database open, so a deleted or replaced `codeplumb.db` would keep being served from the old
    * inode while the CLI builds a new one. Before each API request the file is compared with the one that was opened:
@@ -262,27 +265,37 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
     let next: Store;
     try {
       next = openOwn();
-    } catch (err) {
+    } catch {
       throw new HttpError(
         503,
-        `The index database was replaced and cannot be opened (${err instanceof Error ? err.message : String(err)}). Run \`codeplumb map\` again`,
+        "The index database was replaced and cannot be opened. Run `codeplumb map` again",
       );
     }
     const old = ctx.store;
     ctx.store = next;
-    openedKey = fileKey(paths.dbPath);
+    openedKey = now;
     clearReviewCache();
-    try {
-      old.close();
-    } catch {
-      // the old handle points at a deleted file; nothing to save
-    }
+    const closeOld = (): void => {
+      try {
+        old.close();
+      } catch {
+        // the old handle points at a deleted file; nothing to save
+      }
+    };
+    // A refresh that started on the old handle finishes before it is closed.
+    if (refreshing) void refreshing.then(closeOld, closeOld);
+    else closeOld();
   };
   let port = 0;
   // A refresh changes the graph the review view walked, so its cached impacts are dropped too.
-  const refresh = singleFlight<RefreshResult>(() =>
-    runRefresh(paths, ctx.store).finally(() => clearReviewCache()),
-  );
+  const refresh = singleFlight<RefreshResult>(() => {
+    const run = runRefresh(paths, () => ctx.store).finally(() => {
+      clearReviewCache();
+      if (refreshing === run) refreshing = undefined;
+    });
+    refreshing = run;
+    return run;
+  });
   const withStale = (pathname: string, body: unknown): unknown =>
     STALE_ROUTE.test(pathname) && typeof body === "object" && body !== null
       ? { ...body, stale: staleInfo(paths, ctx.store) }
