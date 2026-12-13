@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type CodePlumbPaths, heal, resolvePaths } from "@codeplumb/core";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type CodePlumbPaths, heal, openStore, resolvePaths } from "@codeplumb/core";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type ExplorerServer, startExplorerServer } from "./index.js";
 import { singleFlight } from "./refresh.js";
 
@@ -164,4 +164,70 @@ describe("singleFlight", () => {
     release();
     expect(await c).toBe(2);
   });
+});
+
+describe("a database swapped while a refresh runs", () => {
+  it("keeps the old handle open until the refresh is done, which then finishes without an error", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "codeplumb-refresh-swap-"));
+    const repo = join(tmp, "repo");
+    cpSync(join(fixtures, "pnpm-turbo"), repo, { recursive: true });
+    const g = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "ignore" });
+    g("init", "-q", "-b", "main");
+    g("config", "user.name", "CodePlumb Test");
+    g("config", "user.email", "test@example.invalid");
+    g("config", "commit.gpgsign", "false");
+    g("add", "-A");
+    g("commit", "-q", "-m", "fixture");
+    const paths = resolvePaths(repo, { HOME: join(tmp, "home"), CLAUDE_PLUGIN_DATA: join(tmp, "data") });
+    await heal(paths);
+    let reached!: () => void;
+    let release!: () => void;
+    const reachedP = new Promise<void>((r) => {
+      reached = r;
+    });
+    const releaseP = new Promise<void>((r) => {
+      release = r;
+    });
+    const srv = await startExplorerServer({
+      paths,
+      writeStateFile: false,
+      getEmbedder: async () => undefined,
+      afterWrites: async () => {
+        reached();
+        await releaseP;
+      },
+    });
+    const auth = { "x-codeplumb-token": srv.token };
+    // `close` of the sqlite handles, counted through the prototype of a throwaway store.
+    const probe = openStore(join(tmp, "probe.db"));
+    const closeSpy = vi.spyOn(Object.getPrototypeOf(probe.db) as { close: () => void }, "close");
+    probe.close();
+    try {
+      writeFileSync(join(repo, rel), `${readFileSync(join(repo, rel), "utf8")}\nexport const swapped = 1;\n`);
+      const refresh = call(
+        srv.port,
+        "POST",
+        "/api/refresh",
+        { ...auth, "content-type": "application/json" },
+        "{}",
+      );
+      await reachedP; // the writes are done; the refresh has not read the result yet
+      const copy = `${paths.dbPath}.copy`;
+      copyFileSync(paths.dbPath, copy);
+      renameSync(copy, paths.dbPath); // the CLI replaced the database: a new inode
+      const closesBefore = closeSpy.mock.calls.length;
+      const meta = await call(srv.port, "GET", "/api/meta", auth);
+      expect(meta.status).toBe(200); // the explorer opened the new file
+      expect(closeSpy.mock.calls.length).toBe(closesBefore); // the old handle is still open for the refresh
+      release();
+      const done = await refresh;
+      expect(done.status).toBe(200);
+      expect(closeSpy.mock.calls.length).toBeGreaterThan(closesBefore); // closed once the refresh settled
+    } finally {
+      closeSpy.mockRestore();
+      release();
+      await srv.close();
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

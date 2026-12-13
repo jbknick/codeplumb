@@ -17,6 +17,7 @@ import {
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useEffect, useMemo } from "react";
 import type { GraphNode, Meta, ViewInfo } from "../api.ts";
+import { useConnectionLost } from "../connection.ts";
 import { debugEnabled } from "../debug.ts";
 import { displayOfId } from "../ids.ts";
 import { useStore } from "../store.tsx";
@@ -106,6 +107,7 @@ function isEditable(target: EventTarget | null): boolean {
 export function SideNav({ nodes }: { nodes: GraphNode[] }) {
   const { state, view, setView, navigate, toggleSideNav } = useStore();
   const { meta, route, sideNavOpen } = state;
+  const connectionLost = useConnectionLost();
 
   const visibleViews = useMemo(
     () => (meta?.views ?? []).filter((v) => v.id !== "debug" || v.id === view || debugEnabled()),
@@ -266,8 +268,14 @@ export function SideNav({ nodes }: { nodes: GraphNode[] }) {
 
       <div className="side-nav-rule" aria-hidden="true" />
 
-      <section className="side-nav-index" aria-label="Index totals" data-testid="index-totals">
-        <div className="side-nav-index-title">Index</div>
+      <section
+        className="side-nav-index"
+        aria-label="Index totals"
+        data-testid="index-totals"
+        data-current={connectionLost ? "false" : "true"}
+        style={connectionLost ? { opacity: 0.6 } : undefined}
+      >
+        <div className="side-nav-index-title">{connectionLost ? "Index (not current)" : "Index"}</div>
         {(c.workspaces !== undefined || c.files !== undefined) && (
           <div className="side-nav-index-line">
             {c.workspaces !== undefined && <span>{c.workspaces.toLocaleString("en-US")} workspaces</span>}

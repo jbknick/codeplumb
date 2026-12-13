@@ -27,6 +27,7 @@ import {
   removeStateFile,
 } from "./state.js";
 import { isLastViewWrite, isTeamPublish, MAX_TEAM_BODY_BYTES, putLastView, teamPublish } from "./team.js";
+import type { ApiContext } from "./types.js";
 import { buildExplorerUrl } from "./url.js";
 import { clearReviewCache } from "./views/review.js";
 
@@ -49,6 +50,8 @@ export interface ExplorerServerOptions {
   config?: CodePlumbConfig;
   /** Default: the embedding model if it is already cached. Tests pass a fake or `async () => undefined`. */
   getEmbedder?: () => Promise<Embedder | undefined>;
+  /** Test hook: awaited by a refresh between its writes and its final read of the index. */
+  afterWrites?: () => Promise<void>;
   /** Write `<dataDir>/explorer.json` (default true). */
   writeStateFile?: boolean;
   /**
@@ -223,22 +226,81 @@ export async function startExplorerServer(opts: ExplorerServerOptions): Promise<
   }
 }
 
+/** Identity of the file at `file` (device and inode), or undefined when it does not exist. */
+function fileKey(file: string): string | undefined {
+  try {
+    const st = statSync(file);
+    return `${st.dev}:${st.ino}`;
+  } catch {
+    return undefined;
+  }
+}
+
 async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer> {
   const { paths } = opts;
   const ownsStore = !opts.store;
   if (ownsStore) resetStaleStore(paths);
-  const store = opts.store ?? openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+  const openOwn = (): Store => openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+  const firstKey = ownsStore ? fileKey(paths.dbPath) : undefined; // taken before the open, so a swap in between is seen
+  const first = opts.store ?? openOwn();
   const config = opts.config ?? loadConfig(paths);
   const token = randomBytes(32).toString("base64url");
-  const ctx = { store, paths, config, getEmbedder: opts.getEmbedder ?? cachedEmbedder() };
+  // `store` is replaced when the database file is deleted or swapped for another one (`ensureCurrentStore`).
+  const ctx: ApiContext = { store: first, paths, config, getEmbedder: opts.getEmbedder ?? cachedEmbedder() };
+  let openedKey = firstKey;
+  /** The refresh in flight, if any: it may still hold the handle that is being replaced. */
+  let refreshing: Promise<unknown> | undefined;
+  /**
+   * The explorer holds the database open, so a deleted or replaced `codeplumb.db` would keep being served from the old
+   * inode while the CLI builds a new one. Before each API request the file is compared with the one that was opened:
+   * a deleted file answers 503 with a message (nothing stale is shown as live), a replaced one is opened again.
+   */
+  const ensureCurrentStore = (): void => {
+    if (!ownsStore) return;
+    const now = fileKey(paths.dbPath);
+    if (now === undefined)
+      throw new HttpError(
+        503,
+        "The index database was deleted. Run `codeplumb init` to build it again, then reload this page",
+      );
+    if (now === openedKey) return;
+    let next: Store;
+    try {
+      next = openOwn();
+    } catch {
+      throw new HttpError(
+        503,
+        "The index database was replaced and cannot be opened. Run `codeplumb map` again",
+      );
+    }
+    const old = ctx.store;
+    ctx.store = next;
+    openedKey = now;
+    clearReviewCache();
+    const closeOld = (): void => {
+      try {
+        old.close();
+      } catch {
+        // the old handle points at a deleted file; nothing to save
+      }
+    };
+    // A refresh that started on the old handle finishes before it is closed.
+    if (refreshing) void refreshing.then(closeOld, closeOld);
+    else closeOld();
+  };
   let port = 0;
   // A refresh changes the graph the review view walked, so its cached impacts are dropped too.
-  const refresh = singleFlight<RefreshResult>(() =>
-    runRefresh(paths, store).finally(() => clearReviewCache()),
-  );
+  const refresh = singleFlight<RefreshResult>(() => {
+    const run = runRefresh(paths, () => ctx.store, opts.afterWrites).finally(() => {
+      clearReviewCache();
+      if (refreshing === run) refreshing = undefined;
+    });
+    refreshing = run;
+    return run;
+  });
   const withStale = (pathname: string, body: unknown): unknown =>
     STALE_ROUTE.test(pathname) && typeof body === "object" && body !== null
-      ? { ...body, stale: staleInfo(paths, store) }
+      ? { ...body, stale: staleInfo(paths, ctx.store) }
       : body;
 
   const handler = (req: IncomingMessage, res: ServerResponse): void => {
@@ -277,6 +339,7 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
           (Array.isArray(header) ? header[0] : header) ?? parseCookies(req.headers.cookie)[cookieName(port)];
         if (!supplied || !safeEqual(supplied, token))
           return void sendJson(res, 403, { error: "Missing or bad token" });
+        ensureCurrentStore();
         if (layoutPut || dismissPut || refreshPost || overlayOp || teamOp || lastViewPut) {
           let run: (body: unknown) => unknown;
           let limit: number;
@@ -305,7 +368,7 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
               return void sendJson(res, 400, { error: "Malformed id" });
             }
             limit = MAX_LAYOUT_BODY_BYTES;
-            run = (body) => putLayout(store, view, body);
+            run = (body) => putLayout(ctx.store, view, body);
           }
           const noBody = req.method === "DELETE";
           if (!noBody && !String(req.headers["content-type"] ?? "").startsWith("application/json")) {
@@ -382,7 +445,7 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
       });
     });
   } catch (err) {
-    if (ownsStore) store.close();
+    if (ownsStore) ctx.store.close();
     throw err;
   }
   const addr = server.address();
@@ -407,7 +470,7 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
         server.close(() => resolve());
         server.closeAllConnections();
       });
-      if (ownsStore) store.close();
+      if (ownsStore) ctx.store.close();
       throw err;
     }
   }
@@ -428,7 +491,7 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
           server.close(() => resolve());
           server.closeAllConnections();
         });
-        if (ownsStore) store.close();
+        if (ownsStore) ctx.store.close();
       })();
       return closed;
     },

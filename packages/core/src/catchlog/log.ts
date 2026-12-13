@@ -46,8 +46,34 @@ export const catchSession = (sessionId: string): string => sha16(sessionId);
 export const catchKey = (check: string, filePath: string, identity: string): string =>
   sha16(`${check}\0${filePath}\0${identity}`);
 
-/** Appends lines. Rotates first when the file is over the cap. Never throws (logging must not fail a hook). */
-export function appendCatches(logsDir: string, entries: CatchEntry[]): void {
+/** True when the file is not empty and its last byte is not a newline (a write that was cut off). */
+function endsMidLine(file: string): boolean {
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(file, "r");
+    const size = fs.fstatSync(fd).size;
+    if (size === 0) return false;
+    const last = Buffer.alloc(1);
+    fs.readSync(fd, last, 0, 1, size - 1);
+    return last[0] !== 0x0a;
+  } catch {
+    return false; // no file yet, or one that cannot be read: the append decides
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+/**
+ * Appends lines. Rotates first when the file is over the cap. Never throws (logging must not fail a hook): a failed
+ * write is reported to `onError` (the hook passes one that writes a line to the hook log) and the entries are dropped.
+ * A file whose last line was cut off (a killed process, a full disk) gets a newline first, so the cut line stays one
+ * unreadable line and the new entries are not glued onto it.
+ */
+export function appendCatches(
+  logsDir: string,
+  entries: CatchEntry[],
+  onError?: (message: string) => void,
+): void {
   if (entries.length === 0) return;
   try {
     fs.mkdirSync(logsDir, { recursive: true, mode: 0o700 });
@@ -58,9 +84,18 @@ export function appendCatches(logsDir: string, entries: CatchEntry[]): void {
     } catch {
       // no file yet
     }
-    fs.appendFileSync(file, entries.map((e) => `${JSON.stringify(e)}\n`).join(""), { mode: 0o600 });
-  } catch {
-    // fail open
+    const text = entries.map((e) => `${JSON.stringify(e)}\n`).join("");
+    fs.appendFileSync(file, endsMidLine(file) ? `\n${text}` : text, { mode: 0o600 });
+  } catch (err) {
+    // fail open: the turn goes on, but the dropped entries are reported
+    try {
+      const why = err instanceof Error && "code" in err ? String((err as { code: unknown }).code) : "error";
+      onError?.(
+        `catch log not written (${why}): ${entries.length} entr${entries.length === 1 ? "y" : "ies"} dropped`,
+      );
+    } catch {
+      // reporting must not fail either
+    }
   }
 }
 
@@ -123,6 +158,7 @@ export function recordStop(
   found: CatchInput[],
   checked: Iterable<string>,
   now: number = Date.now(),
+  onError?: (message: string) => void,
 ): void {
   try {
     const file = path.join(logsDir, CATCH_LOG);
@@ -163,7 +199,7 @@ export function recordStop(
         ...(f.members === undefined ? {} : { members: f.members }),
       });
     }
-    appendCatches(logsDir, out);
+    appendCatches(logsDir, out, onError);
   } catch {
     // fail open
   }

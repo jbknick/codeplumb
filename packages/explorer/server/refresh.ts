@@ -77,13 +77,21 @@ function diffMaps(before: Map<string, string>, after: Map<string, string>) {
  * server's lazy refresh. Never calls a model and writes nothing into the repository. `store` is the explorer's own
  * connection, used to read the before and after state; the writes go through core's own connections.
  */
-export async function runRefresh(paths: CodePlumbPaths, store: Store): Promise<RefreshResult> {
+export async function runRefresh(
+  paths: CodePlumbPaths,
+  storeOrGetter: Store | (() => Store),
+  /** Test hook: runs between the writes and the final snapshot. */
+  afterWrites?: () => Promise<void>,
+): Promise<RefreshResult> {
+  const current = (): Store => (typeof storeOrGetter === "function" ? storeOrGetter() : storeOrGetter);
   const t0 = performance.now();
-  const before = snapshot(store);
-  const head = healPending(paths, store);
+  const before = snapshot(current());
+  const head = healPending(paths, current());
   if (head) await heal(paths, { reattach: true });
   await refreshWorking(paths, { reattach: true });
-  const after = snapshot(store);
+  await afterWrites?.();
+  // The explorer may have reopened its database while the writes ran: read the result from the current handle.
+  const after = snapshot(current());
   const fns = diffMaps(before.symbols, after.symbols);
   const fileDiff = diffMaps(before.files, after.files);
   const files = [...fileDiff.added, ...fileDiff.changed, ...fileDiff.removed].sort();

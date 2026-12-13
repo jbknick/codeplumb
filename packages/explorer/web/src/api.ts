@@ -1,5 +1,6 @@
 // The only place that talks to the explorer server (issues #33, #37). If the server contract moves, change it here.
 // Shapes mirror packages/explorer/server/{types,api}.ts.
+import { CONNECTION_LOST, connectionStore } from "./connection.ts";
 
 export interface NodeStats {
   files?: number;
@@ -663,6 +664,23 @@ export interface ViewOptions {
   filters?: Filters;
 }
 
+/**
+ * `fetch` that turns a network failure (the server is gone: the browser's own "Failed to fetch") into an `ApiError`
+ * with a message in words, and records whether the server could be reached. An aborted request passes through.
+ */
+async function request(input: string, init?: RequestInit): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(input, init);
+  } catch (err) {
+    if (init?.signal?.aborted || (err instanceof DOMException && err.name === "AbortError")) throw err;
+    connectionStore.set(true);
+    throw new ApiError(0, CONNECTION_LOST);
+  }
+  connectionStore.set(false);
+  return res;
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -682,7 +700,7 @@ async function getJson<T>(
     if (value !== undefined && value !== "") query.set(key, String(value));
   }
   const qs = query.toString();
-  const res = await fetch(qs ? `${path}?${qs}` : path, { credentials: "same-origin", signal });
+  const res = await request(qs ? `${path}?${qs}` : path, { credentials: "same-origin", signal });
   if (!res.ok) {
     let detail = "";
     try {
@@ -698,7 +716,7 @@ async function getJson<T>(
 
 /** A write to the overlay routes: JSON in, JSON out, the server's message in the error. */
 async function writeJson<T>(method: "PUT" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, {
+  const res = await request(path, {
     method,
     credentials: "same-origin",
     ...(body === undefined
@@ -863,7 +881,7 @@ export const api = {
     ).positions,
 
   saveLayout: async (view: string, positions: Record<string, [number, number]>): Promise<void> => {
-    const res = await fetch(`/api/layout/${encodeURIComponent(view)}`, {
+    const res = await request(`/api/layout/${encodeURIComponent(view)}`, {
       method: "PUT",
       credentials: "same-origin",
       headers: { "content-type": "application/json" },
@@ -874,7 +892,7 @@ export const api = {
 
   /** Re-indexes what changed (heal plus the working layer). One at a time on the server. */
   refresh: async (): Promise<RefreshResult> => {
-    const res = await fetch("/api/refresh", {
+    const res = await request("/api/refresh", {
       method: "POST",
       credentials: "same-origin",
       headers: { "content-type": "application/json" },
@@ -895,7 +913,7 @@ export const api = {
 
   /** Marks two functions as "not a duplicate". Hidden for good, and in the duplicate guard too. */
   dismiss: async (a: string, b: string, reason: string): Promise<DismissResult> => {
-    const res = await fetch("/api/dismiss", {
+    const res = await request("/api/dismiss", {
       method: "PUT",
       credentials: "same-origin",
       headers: { "content-type": "application/json" },

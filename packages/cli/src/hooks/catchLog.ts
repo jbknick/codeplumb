@@ -1,5 +1,6 @@
 import { type CatchInput, recordStop } from "@codeplumb/core";
 import type { Finding } from "./findings.js";
+import { logHook } from "./log.js";
 
 const CHECKS: Record<string, string> = { crossing: "boundary" };
 const BLOCKING = new Set(["crossing", "cycle", "duplicate", "suppression"]);
@@ -66,7 +67,9 @@ export function logCatches(
   now?: number,
 ): void {
   try {
-    recordStop(logsDir, sessionId, findings.map(catchInput), checked, now);
+    recordStop(logsDir, sessionId, findings.map(catchInput), checked, now, (message) =>
+      logHook({ logsDir }, "stop", message),
+    );
   } catch {
     // fail open
   }

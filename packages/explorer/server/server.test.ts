@@ -957,3 +957,57 @@ describe("buildExplorerUrl", () => {
     ).toBe("http://127.0.0.1:1234/?t=tok#/debug?focus=sym%3Aa%23b&kind=hook");
   });
 });
+
+describe("a deleted or replaced index database", () => {
+  const seed = (dbPath: string, files: string[]): void => {
+    const s = openStore(dbPath, { repo: "repo" });
+    s.upsertRepo("repo");
+    for (const f of files) s.replaceFile("main", fileRec(f), [], []);
+    s.close();
+  };
+  const remove = (dbPath: string): void => {
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(`${dbPath}${suffix}`, { force: true });
+  };
+
+  it("answers 503 in words while the file is gone and reads the new file once it exists", async () => {
+    const own = resolvePaths(repo, { HOME: join(tmp, "home"), CLAUDE_PLUGIN_DATA: join(tmp, "own-data") });
+    mkdirSync(own.dataDir, { recursive: true });
+    seed(own.dbPath, ["src/a.ts"]);
+    const s = await startExplorerServer({ paths: own, writeStateFile: false });
+    const meta = async () => get(s.port, "/api/meta", { "x-codeplumb-token": s.token });
+    try {
+      const before = await meta();
+      expect(before.status).toBe(200);
+      expect(before.json().counts.files).toBe(1);
+
+      remove(own.dbPath);
+      const gone = await meta();
+      expect(gone.status).toBe(503);
+      expect(gone.json().error).toMatch(/deleted.*codeplumb init/);
+
+      // The CLI builds a new database (a different inode); the explorer follows it.
+      seed(own.dbPath, ["src/a.ts", "src/b.ts", "src/c.ts"]);
+      const after = await meta();
+      expect(after.status).toBe(200);
+      expect(after.json().counts.files).toBe(3);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it("opens a database that was swapped for another one without a gap", async () => {
+    const own = resolvePaths(repo, { HOME: join(tmp, "home"), CLAUDE_PLUGIN_DATA: join(tmp, "swap-data") });
+    mkdirSync(own.dataDir, { recursive: true });
+    seed(own.dbPath, ["src/a.ts"]);
+    const s = await startExplorerServer({ paths: own, writeStateFile: false });
+    try {
+      remove(own.dbPath);
+      seed(own.dbPath, ["src/a.ts", "src/b.ts"]);
+      const res = await get(s.port, "/api/meta", { "x-codeplumb-token": s.token });
+      expect(res.status).toBe(200);
+      expect(res.json().counts.files).toBe(2);
+    } finally {
+      await s.close();
+    }
+  });
+});

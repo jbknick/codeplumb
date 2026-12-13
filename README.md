@@ -408,6 +408,8 @@ The index is stored outside your repo. CodePlumb writes nothing into your workin
 
 Run `/codeplumb:map` or `codeplumb map` to open the explorer. It serves locally on `127.0.0.1` with a per-run token.
 
+On a repository with no index, `codeplumb map` prints a line naming `codeplumb init` and the page shows the same instead of an empty map. If the index database is deleted while the explorer runs, it answers with an error that says so, and it picks up a rebuilt database on the next request. If the explorer is stopped, the open page says it is no longer running (and how to start it) and marks the index totals as not current.
+
 Alongside the Blast Radius, Duplicates, and Feature Path views above, it includes caller graphs, endpoint/table views, and workspace maps:
 
 |                                                                                                                                      |                                                                                                                                                                                                                                                                                                                       |
@@ -480,6 +482,7 @@ Measured is the edge metric (decision D1): edge recall and precision of the SCIP
 - Files like `.env*`, `*.pem`, `*.key`, and `credentials*` are never read.
 - The explorer listens only on `127.0.0.1` and needs its per-run token.
 - Hooks fail open and never block an edit, commit, or push. At the end of a turn, Claude Code's Stop hook can send the agent back (at most twice) to fix a boundary break, a new import cycle or a new duplicate; you are never blocked.
+- Hooks say what they skipped. If the turn-end check runs out of time it ends its note with how many edited files were not checked (they are checked at the next turn end). An unreadable `.codeplumb/rules.json` is named in the note, a hook given empty or invalid input and a catch log that cannot be written leave a line in `hooks.log` (in the logs folder of the data directory).
 
 ## Teams
 
