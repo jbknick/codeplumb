@@ -19,6 +19,8 @@ export interface Policy {
   rules: Rules;
   /** Set when rules.json at `ref` is invalid: the one-line reason, which says nothing blocks. */
   rulesError?: string;
+  /** False when there is no rules.json at `ref`: the gate is advisory. An invalid file counts as found. */
+  rulesFound: boolean;
   /** The text of a policy file at `ref`, or undefined when it is not there. */
   read(rel: string): string | undefined;
 }
@@ -58,6 +60,7 @@ export function loadPolicy(root: string, ref: string): Policy {
   return {
     ref: at,
     rules,
+    rulesFound: text !== undefined,
     ...(rulesError === undefined ? {} : { rulesError }),
     read: (rel) => reader.read(rel),
   };

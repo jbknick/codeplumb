@@ -83,6 +83,10 @@ export interface CheckReport {
   findings: CheckItem[];
   /** Set when rules.json at the policy commit was invalid (nothing blocks). Not part of the JSON output. */
   rulesError?: string;
+  /** False when there is no rules.json at the policy commit (advisory). Absent on a failed run. */
+  policyFound?: boolean;
+  /** True when the policy commit was named with `--policy-from`; only then does the text output say it found none. */
+  policyNamed?: boolean;
   /** Set on a run that failed open: one line saying why. */
   failed?: string;
 }
@@ -315,7 +319,7 @@ async function runChecks(
       return { ...i, status: "waived", note: `waived until ${w.expires}: ${formatReason(w.reason)}` };
     });
     findings.push(...policyFindings(policy, root, baseline, waivers.added));
-    return reportOf(baseRef, policy, files, findings, existingBy, waived);
+    return reportOf(baseRef, policy, files, findings, existingBy, waived, opts.policyFrom !== undefined);
   } finally {
     store.close();
   }
@@ -400,6 +404,7 @@ function reportOf(
   findings: CheckItem[],
   existingBy: { cycles: number; duplicates: number },
   waived: number,
+  policyNamed: boolean,
 ): CheckReport {
   return {
     base,
@@ -410,6 +415,8 @@ function reportOf(
     existingBy,
     waived,
     findings,
+    policyFound: policy.rulesFound,
+    policyNamed,
     ...(policy.rulesError === undefined ? {} : { rulesError: policy.rulesError }),
   };
 }
@@ -513,7 +520,11 @@ export function formatText(r: CheckReport): string {
       out.push(`  ${i.status === "waived" ? i.note : cleanUntrustedText(i.note, MAX_MESSAGE)}`);
     return out;
   });
-  return `${[head, ...lines].join("\n")}\n`;
+  const none =
+    r.policyNamed === true && r.policyFound === false
+      ? [`no policy found at ${ref12(r.policy)}: advisory`]
+      : [];
+  return `${[head, ...none, ...lines].join("\n")}\n`;
 }
 
 export function formatJson(r: CheckReport): string {
@@ -528,6 +539,7 @@ export function formatJson(r: CheckReport): string {
     existing: r.existing,
     existingBy: r.existingBy,
     waived: r.waived,
+    ...(r.policyFound === undefined ? {} : { policyFound: r.policyFound }),
     findings: r.findings.map((i) => ({
       rule: i.rule,
       check: i.check,

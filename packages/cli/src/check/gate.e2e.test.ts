@@ -124,6 +124,7 @@ function scenario(baseRules: string, headRules: string): string {
 interface Report {
   blocking: number;
   policy: string;
+  policyFound?: boolean;
   failed?: string;
   findings: { check: string; level: string; note?: string }[];
 }
@@ -161,6 +162,19 @@ describe("codeplumb check as a gate, built", () => {
     expect(r.code).toBe(2);
     expect(r.out).toBe("");
     expect(r.err).toContain("unknown policy ref: no-such-ref");
+  });
+
+  it("--policy-from a commit with no rules.json exits 0 and says no policy was found", () => {
+    scenario(rules("block", GROUPS()), rules("block", GROUPS()));
+    const first = fx.git(["rev-list", "--max-parents=0", "HEAD"]).trim().split("\n")[0] ?? "";
+    const text = codeplumb(["check", "--base", "main", "--policy-from", first]);
+    expect(text.code).toBe(0);
+    expect(text.out).toContain(`no policy found at ${first.slice(0, 12)}: advisory`);
+    const json = codeplumb(["check", "--base", "main", "--policy-from", first, "--json"]);
+    expect(json.code).toBe(0);
+    expect((JSON.parse(json.out) as Report).policyFound).toBe(false);
+    const withPolicy = codeplumb(["check", "--base", "main", "--policy-from", "main", "--json"]);
+    expect((JSON.parse(withPolicy.out) as Report).policyFound).toBe(true);
   });
 
   it("a broken data directory fails open: exit 0, a failed report and one stderr line", () => {
