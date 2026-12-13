@@ -247,6 +247,7 @@ describe("codeplumb check", () => {
       "existing",
       "existingBy",
       "waived",
+      "policyFound",
       "findings",
     ]);
     expect(j.base).toBe(g("rev-parse", "main"));
@@ -370,6 +371,37 @@ describe("codeplumb check", () => {
     const r = await cli(["--base", "main", "--json"]);
     expect(r.code).toBe(0);
     expect((JSON.parse(r.out) as { findings: unknown[] }).findings.length).toBeGreaterThan(0);
+  });
+
+  it("--policy-from a commit with no rules.json says so in the text and the JSON, and stays advisory", async () => {
+    setBaseRules(undefined);
+    const sha = g("rev-parse", "main");
+    const text = await cli(["--base", "main", "--policy-from", "main"]);
+    expect(text.code).toBe(0);
+    expect(text.out).toContain(`no policy found at ${sha.slice(0, 12)}: advisory\n`);
+    const json = await cli(["--base", "main", "--policy-from", "main", "--json"]);
+    expect(json.code).toBe(0);
+    expect((JSON.parse(json.out) as { policyFound: boolean }).policyFound).toBe(false);
+    // Without --policy-from the text stays as it was; the JSON field is still there.
+    expect((await cli(["--base", "main"])).out).not.toContain("no policy found");
+  });
+
+  it("--policy-from a commit with an invalid rules.json is found: policyFound true, no 'no policy' line", async () => {
+    setBaseRules(JSON.stringify({ version: 2, checks: { crossings: "nope" } }));
+    const text = await cli(["--base", "main", "--policy-from", "main"]);
+    expect(text.code).toBe(0);
+    expect(text.out).not.toContain("no policy found");
+    expect(text.err).toContain("is invalid");
+    const json = await cli(["--base", "main", "--policy-from", "main", "--json"]);
+    expect((JSON.parse(json.out) as { policyFound: boolean }).policyFound).toBe(true);
+  });
+
+  it("--policy-from a commit with a rules.json prints no 'no policy' line and policyFound is true", async () => {
+    setBaseRules(rulesV2("warn"));
+    const text = await cli(["--base", "main", "--policy-from", "main"]);
+    expect(text.out).not.toContain("no policy found");
+    const json = await cli(["--base", "main", "--policy-from", "main", "--json"]);
+    expect((JSON.parse(json.out) as { policyFound: boolean }).policyFound).toBe(true);
   });
 
   it("--policy-from decides the suppressions switch, whichever way it differs from the base", async () => {
