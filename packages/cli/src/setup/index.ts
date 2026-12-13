@@ -127,6 +127,7 @@ export function runSetup(ctx: Ctx, opts: SetupOptions): string[] {
     }
   }
   const failed: string[] = [];
+  const appliedMcp: string[] = [];
   for (const { id, plan } of plans) {
     lines.push(`${id}:`);
     if (plan.changes.length === 0 && SHIM_HARNESSES.has(id)) lines.push("  already set up, no changes");
@@ -135,6 +136,7 @@ export function runSetup(ctx: Ctx, opts: SetupOptions): string[] {
       if (opts.dryRun) continue;
       try {
         applyChange(c);
+        if (c.mcp) appliedMcp.push(c.file);
       } catch (err) {
         failed.push(
           `cannot write ${c.file} (${err instanceof Error ? err.message.split("\n")[0] : String(err)})`,
@@ -143,7 +145,15 @@ export function runSetup(ctx: Ctx, opts: SetupOptions): string[] {
     }
     for (const n of plan.notes) lines.push(`  ${n}`);
   }
-  if (failed.length > 0) throw new SetupWriteError(failed);
+  if (failed.length > 0) {
+    // Remember the MCP entries that did get written, so uninstall can still remove them.
+    if (!opts.dryRun && (antigravity || appliedMcp.length > 0)) {
+      const partial = plannedStateText(ctx.home, { antigravity, mcpFiles: appliedMcp });
+      fs.mkdirSync(path.dirname(stateFile), { recursive: true });
+      fs.writeFileSync(stateFile, partial);
+    }
+    throw new SetupWriteError(failed);
+  }
   if (writeState) {
     lines.push(`state:`, `  ${verb} ${stateFile}`);
     if (!opts.dryRun) {

@@ -85,6 +85,9 @@ function notJson(file: string): boolean {
   }
 }
 
+/** Only `.json` files are parsed: a hooks directory may sit next to TOML config that is not JSON. */
+const isBrokenJson = (file: string): boolean => file.endsWith(".json") && notJson(file);
+
 /** The program a hook command runs: its first quoted word, else its first word. */
 export function commandProgram(command: string): string {
   const m = /^\s*"([^"]+)"/.exec(command) ?? /^\s*(\S+)/.exec(command);
@@ -180,7 +183,7 @@ function shimHooks(ctx: Ctx, files: string[], id: HarnessId): Located {
     root: ctx.cwd,
     files,
     fix: `codeplumb setup --harness ${id}`,
-    ...(files.some(notJson) ? { broken: files.filter(notJson) } : {}),
+    ...(files.some(isBrokenJson) ? { broken: files.filter(isBrokenJson) } : {}),
     missing: entries.length ? undefined : `no CodePlumb hooks in ${files.join(" or ")}`,
   };
 }

@@ -354,6 +354,17 @@ describe("doctor static checks", () => {
         });
       }
     }
+    for (const withBinary of [true, false]) {
+      it(`grok: a config.toml next to valid hooks files is not read as JSON (binary ${withBinary ? "present" : "absent"})`, () => {
+        t = tempDoctor(withBinary ? ["grok"] : []);
+        setup(t, "grok");
+        const toml = path.join(t.home, ".grok", "config.toml");
+        expect(fs.existsSync(toml)).toBe(true);
+        const rs = checkHarness("grok", { ctx: t.ctx });
+        expect(rs.some((r) => r.status === "FAIL" && r.detail.includes("not valid JSON"))).toBe(false);
+        expect(row(rs, "hooks")?.status).toBe("PASS");
+      });
+    }
     it("keeps checking the other harnesses", () => {
       t = tempDoctor(["codex", "grok"]);
       setup(t, "codex");
