@@ -43,7 +43,7 @@ import { type CheckContext, checkContext, checkFile } from "../hooks/postToolUse
 import { git } from "../hooks/staged.js";
 import { suppressionFindings } from "../hooks/suppressions.js";
 import { modeOf } from "./levels.js";
-import { loadPolicy, type Policy } from "./policy.js";
+import { firstProblem, loadPolicy, type Policy } from "./policy.js";
 import { type CheckItem, failedSarif, levelOf, toSarif } from "./sarif.js";
 
 export interface CheckOptions {
@@ -371,9 +371,19 @@ const policyItem = (file: string, identity: string, message: string): CheckItem 
 function policyFindings(policy: Policy, root: string, baseline: Baseline, added: Waiver[]): CheckItem[] {
   const out: CheckItem[] = [];
   const rulesFile = ".codeplumb/rules.json";
-  if (readHead(root, rulesFile) !== policy.read(rulesFile))
+  const headRules = readHead(root, rulesFile);
+  if (headRules !== policy.read(rulesFile))
     out.push(
       policyItem(rulesFile, "rules", `rules changed: the gate used the rules of ${ref12(policy.ref)}`),
+    );
+  const headProblem = headRules === undefined ? undefined : firstProblem(headRules);
+  if (headProblem !== undefined)
+    out.push(
+      policyItem(
+        rulesFile,
+        "rules-invalid",
+        `rules invalid: ${rulesFile} at HEAD does not parse as rules (${cleanUntrustedText(headProblem, 200).replace(/\s+/g, " ")}); fix it before it becomes policy`,
+      ),
     );
   for (const w of added)
     out.push(

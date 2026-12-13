@@ -271,6 +271,8 @@ export interface InferOutcome {
   /** Of those, the ones at or above `RULES_MIN_CONFIDENCE`. */
   high: number;
   written: boolean;
+  /** The first problem of an existing rules file that is invalid; nothing was inferred or written. */
+  invalid?: string;
 }
 
 /**
@@ -280,7 +282,7 @@ export interface InferOutcome {
 export function inferAndWriteRules(store: Store, root: string): InferOutcome {
   const none: InferOutcome = { inferred: 0, high: 0, written: false };
   const loaded = loadRules(root);
-  if (loaded.errors.length > 0) return none;
+  if (loaded.errors.length > 0) return { ...none, invalid: loaded.errors[0] ?? "invalid" };
   const inferred = inferRules(store);
   if (inferred.length === 0) return none;
   const merged = mergeInferred(loaded.rules, inferred);

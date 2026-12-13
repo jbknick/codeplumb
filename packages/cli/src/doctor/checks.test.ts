@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import type { HarnessId } from "../setup/index.js";
 import { recordAntigravity } from "../setup/state.js";
 import { checkHarness } from "./checks.js";
 import {
@@ -302,6 +303,74 @@ describe("doctor static checks", () => {
       setup(t, "copilot");
       fs.rmSync(path.join(t.home, ".copilot", "mcp-config.json"));
       expect(row(checkHarness("copilot", { ctx: t.ctx }), "mcp")?.status).toBe("FAIL");
+    });
+  });
+
+  describe("a hooks file that is not valid JSON", () => {
+    type Case = { id: HarnessId; file: (t: Temp) => string; prepare: (t: Temp) => void; bins: string[] };
+    const home =
+      (...p: string[]) =>
+      (t: Temp) =>
+        path.join(t.home, ...p);
+    const cases: Case[] = [
+      {
+        id: "claude",
+        bins: ["claude"],
+        prepare: (t) => installClaudePlugin(t),
+        file: (t) =>
+          path.join(t.home, ".claude", "plugins", "cache", "codeplumb", "0.1.0", "hooks", "hooks.json"),
+      },
+      {
+        id: "antigravity",
+        bins: ["agy"],
+        prepare: (t) => installAntigravityPlugin(t),
+        file: home(".gemini", "config", "plugins", "codeplumb", "hooks.json"),
+      },
+      { id: "codex", bins: ["codex"], prepare: (t) => setup(t, "codex"), file: home(".codex", "hooks.json") },
+      {
+        id: "grok",
+        bins: ["grok"],
+        prepare: (t) => setup(t, "grok"),
+        file: home(".grok", "hooks", "codeplumb.json"),
+      },
+      { id: "grok", bins: ["grok"], prepare: (t) => setup(t, "grok"), file: home(".cursor", "hooks.json") },
+    ];
+    for (const c of cases) {
+      for (const withBinary of [true, false]) {
+        it(`${c.id} (${path.basename(path.dirname(c.file({ home: "/h" } as Temp)))}/${path.basename(c.file({ home: "/h" } as Temp))}), binary ${withBinary ? "present" : "absent"}: FAIL naming the file, not SKIP or missing hooks`, () => {
+          t = tempDoctor(withBinary ? c.bins : []);
+          c.prepare(t);
+          fs.appendFileSync(c.file(t), "{");
+          const rs = checkHarness(c.id, { ctx: t.ctx });
+          expect(rs.some((r) => r.status === "SKIP")).toBe(false);
+          const bad = rs.filter((r) => r.status === "FAIL");
+          expect(bad).toHaveLength(1);
+          expect(bad[0]).toMatchObject({
+            harness: c.id,
+            check: "hooks",
+            detail: `${c.file(t)} is not valid JSON`,
+          });
+          expect(bad[0]?.fix).toBeTruthy();
+        });
+      }
+    }
+    for (const withBinary of [true, false]) {
+      it(`grok: a config.toml next to valid hooks files is not read as JSON (binary ${withBinary ? "present" : "absent"})`, () => {
+        t = tempDoctor(withBinary ? ["grok"] : []);
+        setup(t, "grok");
+        const toml = path.join(t.home, ".grok", "config.toml");
+        expect(fs.existsSync(toml)).toBe(true);
+        const rs = checkHarness("grok", { ctx: t.ctx });
+        expect(rs.some((r) => r.status === "FAIL" && r.detail.includes("not valid JSON"))).toBe(false);
+        expect(row(rs, "hooks")?.status).toBe("PASS");
+      });
+    }
+    it("keeps checking the other harnesses", () => {
+      t = tempDoctor(["codex", "grok"]);
+      setup(t, "codex");
+      setup(t, "grok");
+      fs.appendFileSync(path.join(t.home, ".codex", "hooks.json"), "{");
+      expect(row(checkHarness("grok", { ctx: t.ctx }), "hooks")?.status).toBe("PASS");
     });
   });
 });

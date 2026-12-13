@@ -124,13 +124,30 @@ describe("opencode setup", () => {
     const t = tempCtx({ project: true });
     done = t.done;
     expect(runSetup(t.ctx, { ...opts, dryRun: true }).filter((l) => l.includes("would write"))).toHaveLength(
-      3,
+      4,
     );
     expect(fs.readdirSync(t.home)).toEqual([]);
     runSetup(t.ctx, { ...opts, project: true });
     expect(fs.existsSync(path.join(t.cwd, ".opencode", "plugins", "codeplumb.js"))).toBe(true);
     expect(fs.existsSync(path.join(t.cwd, "opencode.json"))).toBe(true);
     expect(fs.existsSync(path.join(t.home, ".config"))).toBe(false);
+  });
+
+  it("records the MCP files already written when a later write fails", () => {
+    const t = tempCtx();
+    done = t.done;
+    const real = fs.writeFileSync;
+    vi.spyOn(fs, "writeFileSync").mockImplementation(((f: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+      if (String(f).includes(`${path.sep}.copilot${path.sep}hooks`)) throw new Error("EIO: forced failure");
+      return (real as (...a: unknown[]) => void)(f, ...rest);
+    }) as typeof fs.writeFileSync);
+    expect(() =>
+      runSetup(t.ctx, { harnesses: ["opencode", "copilot"], cliPath: "/x/cli.js", nodePath: "/x/node" }),
+    ).toThrow(/cannot write .*\.copilot/);
+    vi.restoreAllMocks();
+    const state = JSON.parse(read(path.join(t.home, ".codeplumb", "setup.json"))) as { mcp: string[] };
+    expect(state.mcp).toContain(path.join(configDir(t.home), "opencode.json"));
+    expect(state.mcp.some((f) => f.includes(`${path.sep}hooks${path.sep}`))).toBe(false);
   });
 
   it("generates a plugin that parses and drives the hooks", async () => {

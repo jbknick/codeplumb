@@ -92,6 +92,16 @@ describe("rules.json", () => {
     }
   });
 
+  it("names the rule by id when a group's field is out of range", () => {
+    put(
+      '{"version":1,"groups":[{"id":"ok","name":"x","selectors":[{"type":"glob","glob":"a"}]},{"id":"src-db","name":"x","selectors":[{"type":"glob","glob":"b"}],"confidence":7}]}',
+    );
+    const r = loadRules(root);
+    expect(r.errors).toHaveLength(1);
+    expect(r.errors[0]).toContain("groups.1.confidence");
+    expect(r.errors[0]).toContain("(rule src-db)");
+  });
+
   it("re-reads after the file changes", () => {
     writeRules(root, sample);
     expect(loadRules(root).rules.groups).toHaveLength(2);

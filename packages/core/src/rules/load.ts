@@ -52,12 +52,25 @@ function parse(file: string): LoadedRules {
   } catch (e) {
     return bad(`cannot read or parse (${e instanceof Error ? e.message : String(e)})`);
   }
+  const problem = rulesProblem(json);
+  if (problem !== undefined) return bad(problem);
+  return { rules: RulesSchema.parse(json), errors: [] };
+}
+
+/**
+ * The first schema problem of a parsed rules file as one line, or undefined when it is valid. A problem inside a
+ * group names the group by id (`rule src-db`), since the path alone only holds its position in the array.
+ */
+export function rulesProblem(json: unknown): string | undefined {
   const r = RulesSchema.safeParse(json);
-  if (!r.success) {
-    const i = r.error.issues[0];
-    return bad(i ? `${i.path.join(".") || "(root)"}: ${i.message}` : "invalid");
-  }
-  return { rules: r.data, errors: [] };
+  if (r.success) return undefined;
+  const i = r.error.issues[0];
+  if (!i) return "invalid";
+  const base = `${i.path.join(".") || "(root)"}: ${i.message}`;
+  if (i.path[0] !== "groups" || typeof i.path[1] !== "number") return base;
+  const groups = (json as { groups?: unknown })?.groups;
+  const id = Array.isArray(groups) ? (groups[i.path[1]] as { id?: unknown } | null)?.id : undefined;
+  return typeof id === "string" && id !== "" ? `${base} (rule ${id.slice(0, 80)})` : base;
 }
 
 /** Writes the file with stable key order, 2-space indent and a trailing newline. Throws on an invalid `rules`. */
