@@ -386,6 +386,16 @@ describe("codeplumb check", () => {
     expect((await cli(["--base", "main"])).out).not.toContain("no policy found");
   });
 
+  it("--policy-from a commit with an invalid rules.json is found: policyFound true, no 'no policy' line", async () => {
+    setBaseRules(JSON.stringify({ version: 2, checks: { crossings: "nope" } }));
+    const text = await cli(["--base", "main", "--policy-from", "main"]);
+    expect(text.code).toBe(0);
+    expect(text.out).not.toContain("no policy found");
+    expect(text.err).toContain("is invalid");
+    const json = await cli(["--base", "main", "--policy-from", "main", "--json"]);
+    expect((JSON.parse(json.out) as { policyFound: boolean }).policyFound).toBe(true);
+  });
+
   it("--policy-from a commit with a rules.json prints no 'no policy' line and policyFound is true", async () => {
     setBaseRules(rulesV2("warn"));
     const text = await cli(["--base", "main", "--policy-from", "main"]);
