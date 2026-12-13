@@ -50,6 +50,8 @@ export interface ExplorerServerOptions {
   config?: CodePlumbConfig;
   /** Default: the embedding model if it is already cached. Tests pass a fake or `async () => undefined`. */
   getEmbedder?: () => Promise<Embedder | undefined>;
+  /** Test hook: awaited by a refresh between its writes and its final read of the index. */
+  afterWrites?: () => Promise<void>;
   /** Write `<dataDir>/explorer.json` (default true). */
   writeStateFile?: boolean;
   /**
@@ -289,7 +291,7 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
   let port = 0;
   // A refresh changes the graph the review view walked, so its cached impacts are dropped too.
   const refresh = singleFlight<RefreshResult>(() => {
-    const run = runRefresh(paths, () => ctx.store).finally(() => {
+    const run = runRefresh(paths, () => ctx.store, opts.afterWrites).finally(() => {
       clearReviewCache();
       if (refreshing === run) refreshing = undefined;
     });

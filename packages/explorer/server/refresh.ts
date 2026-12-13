@@ -80,6 +80,8 @@ function diffMaps(before: Map<string, string>, after: Map<string, string>) {
 export async function runRefresh(
   paths: CodePlumbPaths,
   storeOrGetter: Store | (() => Store),
+  /** Test hook: runs between the writes and the final snapshot. */
+  afterWrites?: () => Promise<void>,
 ): Promise<RefreshResult> {
   const current = (): Store => (typeof storeOrGetter === "function" ? storeOrGetter() : storeOrGetter);
   const t0 = performance.now();
@@ -87,6 +89,7 @@ export async function runRefresh(
   const head = healPending(paths, current());
   if (head) await heal(paths, { reattach: true });
   await refreshWorking(paths, { reattach: true });
+  await afterWrites?.();
   // The explorer may have reopened its database while the writes ran: read the result from the current handle.
   const after = snapshot(current());
   const fns = diffMaps(before.symbols, after.symbols);
