@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { HarnessId } from "../setup/index.js";
 import { recordAntigravity } from "../setup/state.js";
-import { checkHarness } from "./checks.js";
+import { checkHarness, runStaticChecks } from "./checks.js";
 import {
   installAntigravityPlugin,
   installClaudePlugin,
@@ -13,7 +13,7 @@ import {
   trustCodex,
   writeExec,
 } from "./fixtures.testkit.js";
-import type { CheckResult } from "./report.js";
+import { type CheckResult, exitCodeOf } from "./report.js";
 
 const row = (rs: CheckResult[], check: string): CheckResult | undefined => rs.find((r) => r.check === check);
 
@@ -62,12 +62,22 @@ describe("doctor static checks", () => {
       fs.rmSync(t.ctx.shim);
       expect(row(checkHarness("codex", { ctx: t.ctx }), "shim")?.status).toBe("FAIL");
     });
-    it("fails untrusted hooks and says how to re-trust", () => {
+    it("warns, not fails, on hooks not trusted yet right after setup, and says how to trust", () => {
       t = tempDoctor(["codex"]);
       setup(t, "codex");
-      const r = row(checkHarness("codex", { ctx: t.ctx }), "trust");
-      expect(r).toMatchObject({ status: "FAIL", detail: "hooks changed and not re-trusted" });
+      const rs = checkHarness("codex", { ctx: t.ctx });
+      const r = row(rs, "trust");
+      expect(r).toMatchObject({ status: "WARN", detail: "hooks not trusted yet" });
       expect(r?.fix).toContain("/hooks");
+      expect(exitCodeOf(rs)).toBe(0);
+    });
+    it("exits 0 on a fresh setup of every shim harness", () => {
+      t = tempDoctor(["codex", "grok", "opencode", "copilot"]);
+      const ids = ["codex", "grok", "opencode", "copilot"] as const;
+      for (const id of ids) setup(t, id);
+      const rs = runStaticChecks(ids, { ctx: t.ctx });
+      expect(rs.filter((r) => r.status === "FAIL")).toEqual([]);
+      expect(exitCodeOf(rs)).toBe(0);
     });
     it("fails trust again when hooks.json changed after it was trusted", () => {
       t = tempDoctor(["codex"]);

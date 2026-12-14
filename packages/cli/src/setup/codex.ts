@@ -21,7 +21,7 @@ import {
 } from "./files.js";
 
 const handler = (ctx: Ctx, name: string, timeout: number): HookEntry["hooks"] => [
-  { type: "command", command: hookCommand(ctx.shim, name, "codex"), timeout },
+  { type: "command", command: hookCommand(ctx, name, "codex"), timeout },
 ];
 
 export function codexDir(ctx: Ctx, project: boolean): string {

@@ -43,7 +43,7 @@ export const copilotMcpFile = (ctx: Ctx, project: boolean): string =>
   project ? path.join(ctx.cwd, ".github", "mcp.json") : path.join(copilotHome(ctx), "mcp-config.json");
 
 const entry = (ctx: Ctx, name: string): Record<string, unknown> => {
-  const command = hookCommand(ctx.shim, name, "copilot");
+  const command = hookCommand(ctx, name, "copilot");
   // `command` is the cross-platform field and `bash` the macOS/Linux one; both run the same shim.
   return { type: "command", bash: command, command, timeoutSec: COPILOT_HOOK_SECONDS };
 };
@@ -70,7 +70,7 @@ export function removeCopilot(ctx: Ctx): Plan["changes"] {
   return [false, true]
     .flatMap((project) => [
       removeFlatHooksFile(copilotHooksFile(ctx, project)),
-      removeJsonMcp(copilotMcpFile(ctx, project), COPILOT_SPEC, ctx.home),
+      removeJsonMcp(copilotMcpFile(ctx, project), COPILOT_SPEC, ctx.home, ctx.cwd),
     ])
     .filter((c) => c !== undefined);
 }

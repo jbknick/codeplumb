@@ -108,7 +108,8 @@ export function crossingFindings(
     }
     return out.sort();
   };
-  const name = (id: string): string => cleanGroupName(groups.find((g) => g.id === id)?.name ?? id);
+  // The finding names the rule (group) id, not its display name.
+  const name = (id: string): string => cleanGroupName(id);
 
   const imports = candidates.filter((e) => e.kind === "imports");
   for (const e of candidates) {

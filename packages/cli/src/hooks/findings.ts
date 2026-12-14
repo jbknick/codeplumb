@@ -67,7 +67,7 @@ export interface ImportLine {
 /**
  * An edit that adds an edge from a member of a boundary group to a member of a group it does not list (spec section
  * 14). For a file-level `imports` crossing `srcName`/`dstName` are the file paths and both lines are 0.
- * `srcGroup` and `dstGroup` are the groups' display names, as printed.
+ * `srcGroup` and `dstGroup` are the groups' rule ids (never the display names), as printed.
  */
 export interface CrossingFinding extends RequiredMark {
   kind: "crossing";

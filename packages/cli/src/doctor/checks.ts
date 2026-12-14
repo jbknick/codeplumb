@@ -7,7 +7,7 @@ import { CLAUDE_INSTALL, claudePluginInstalled } from "../setup/claude.js";
 import { codexDir } from "../setup/codex.js";
 import { COPILOT_HOOK_SECONDS, COPILOT_SPEC, copilotHooksFile, copilotMcpFile } from "../setup/copilot.js";
 import { findOnPath, SIGNS } from "../setup/detect.js";
-import { type Ctx, isOurServer, readIfExists } from "../setup/files.js";
+import { type Ctx, hasOurRaw, isOurServer, PROJECT_HOOK_MARKER, readIfExists } from "../setup/files.js";
 import type { HarnessId } from "../setup/index.js";
 import {
   OPENCODE_EVENTS,
@@ -90,6 +90,8 @@ const isBrokenJson = (file: string): boolean => file.endsWith(".json") && notJso
 
 /** The program a hook command runs: its first quoted word, else its first word. */
 export function commandProgram(command: string): string {
+  // A project hook looks `codeplumb` up on PATH.
+  if (command.includes(PROJECT_HOOK_MARKER)) return "codeplumb";
   const m = /^\s*"([^"]+)"/.exec(command) ?? /^\s*(\S+)/.exec(command);
   return m?.[1] ?? "";
 }
@@ -175,9 +177,7 @@ function antigravityHooks(ctx: Ctx): Located {
 }
 
 function shimHooks(ctx: Ctx, files: string[], id: HarnessId): Located {
-  const entries = files.flatMap((f) =>
-    hookEntries(readJson(f)).filter((e) => e.command.includes(".codeplumb/bin/codeplumb")),
-  );
+  const entries = files.flatMap((f) => hookEntries(readJson(f)).filter((e) => hasOurRaw(e.command)));
   return {
     entries,
     root: ctx.cwd,
@@ -298,16 +298,16 @@ function codexTrust(ctx: Ctx): CheckResult {
       return true;
     }
   })();
-  if (trusted.length === 0 || changed)
-    return fail("codex", "trust", "hooks changed and not re-trusted", `${fix}`);
+  // Never reviewed: the user's step right after setup (only Codex can record trust), so doctor warns instead of failing.
+  if (trusted.length === 0) return warn("codex", "trust", "hooks not trusted yet", fix);
+  if (changed) return fail("codex", "trust", "hooks changed and not re-trusted", fix);
   return pass("codex", "trust", `${trusted.length} hook(s) trusted`);
 }
 
 function grokFileChecks(ctx: Ctx): CheckResult[] {
   const [tui, agents] = grokFiles(ctx) as [string, string];
   const fix = "codeplumb setup --harness grok";
-  const ours = (f: string) =>
-    hookEntries(readJson(f)).filter((e) => e.command.includes(".codeplumb/bin/codeplumb"));
+  const ours = (f: string) => hookEntries(readJson(f)).filter((e) => hasOurRaw(e.command));
   const tuiResult =
     ours(tui).length === 0
       ? fail("grok", "terminal-ui", `no CodePlumb hooks in ${tui}`, fix)
@@ -316,7 +316,7 @@ function grokFileChecks(ctx: Ctx): CheckResult[] {
     (readJson(agents) as { hooks?: Record<string, Record<string, unknown>[]> } | undefined)?.hooks ?? {};
   const open = Object.entries(flat).flatMap(([event, list]) =>
     (Array.isArray(list) ? list : [])
-      .filter((h) => typeof h.command === "string" && h.command.includes(".codeplumb/bin/codeplumb"))
+      .filter((h) => typeof h.command === "string" && hasOurRaw(h.command))
       .filter((h) => h.failClosed !== true)
       .map(() => event),
   );
@@ -359,7 +359,7 @@ function copilotSpeed(ctx: Ctx, found: Located, ms: number | undefined, slowMs: 
     return Object.entries(hooks).flatMap(([event, list]) =>
       (Array.isArray(list) ? list : [])
         .filter((h): h is Record<string, unknown> => h !== null && typeof h === "object")
-        .filter((h) => String(h.command ?? h.bash ?? "").includes(".codeplumb/bin/codeplumb"))
+        .filter((h) => hasOurRaw(String(h.command ?? h.bash ?? "")))
         .filter((h) => !(typeof h.timeoutSec === "number" && h.timeoutSec <= COPILOT_HOOK_SECONDS))
         .map(() => event),
     );
@@ -461,7 +461,11 @@ export function checkHarness(id: HarnessId, opts: DoctorOptions): CheckResult[] 
   if (lacking.length === 0)
     out.push(pass(id, "hooks", `session-start, post-tool-use and stop present in ${found.files.join(", ")}`));
   const gone = [...new Set(found.entries.map((e) => commandProgram(e.command)))].filter(
-    (p) => p !== "" && !fs.existsSync(path.resolve(found.root, p)),
+    (p) =>
+      p !== "" &&
+      (p === "codeplumb"
+        ? findOnPath("codeplumb", ctx.env) === undefined
+        : !fs.existsSync(path.resolve(found.root, p))),
   );
   if (gone.length > 0) {
     out.push(fail(id, "shim", `hook program does not exist: ${gone.join(", ")}`, found.fix));
