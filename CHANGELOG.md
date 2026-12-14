@@ -2,6 +2,12 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.15.1 - 2026-12-14
+
+- Doctor reads project hooks, dedupes Antigravity roots, refresh Action snapshots (#334)
+- Keep the Stop not-checked note when findings fill the cap (#333)
+- Gate policy from the base commit; group name plus rule id; doctor and --output fixes (#332)
+
 ## 0.15.0 - 2026-12-14
 
 - Fix doctor trust, project setup, boundary names, check --output, comment-only edits and saved rules (#330)
