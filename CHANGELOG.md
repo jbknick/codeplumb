@@ -2,6 +2,31 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.15.0 - 2026-12-14
+
+- Fix doctor trust, project setup, boundary names, check --output, comment-only edits and saved rules (#330)
+- Fix silent hook failures and explorer stale-state bugs (#329)
+- Fix CLI feedback gaps in init, setup, doctor and check (#328)
+- check: say when --policy-from finds no rules.json (#326)
+- Gate docs: Marketplace README, three example workflows, TEAM.md gate section (#324)
+- [V3T-12] scripts/action-repo.ts builds the Marketplace repo tree from action/ and checks it meets the listing rules (#319)
+- [V3T-11] Action: a change to .codeplumb/ needs a code owner's approval (#323)
+- [V3T-10] Action posture: least permissions per mode, a token check and a security brief (#322)
+- Action counts: the upload step sends the gate's counts with a pull request's change set (#321)
+- [V3T-15] Opted-in counts are sent by codeplumb report send and team pull, never from a hook (#317)
+- [V3T-14] Counts payload: report counts builds the monthly counts, with a dry run and an opt-in switch (#315)
+- [V3T-29] The Action's check-run mode: a CodePlumb check run with annotations (#320)
+- [V3T-09] Action gate: the job fails on blocking findings in every mode, with a Gate section in the comment (#318)
+- Hooks: mark blocking findings Required in CI at turn end, and add the CI line at the re-prompt cap (#316)
+- [V3T-07] The gate fails an unwaived suppression or lowered rule, and applies the baseline and waivers (#314)
+- [V3T-04] codeplumb check reads policy from the base commit and exits 1 on a blocking finding (#313)
+- [V3T-06] Waivers: codeplumb waive writes an expiring waiver the gate can honor (#312)
+- Baseline: codeplumb baseline write records existing cycles and duplicates as hashed keys (#311)
+- Rules: rules.json version 2 with off, warn or block per check and group, and a bundled precision bar (#310)
+- [V3T-01] Spec: teams may opt a rule into blocking at turn end and in CI (#309)
+- Precise bar and the SPEC changes of #305 are confirmed by the maintainer (#308)
+- Marketplace: point at v0.14.0 (#307)
+
 ## 0.14.0 - 2026-12-10
 
 - Precise accuracy: every language meets the 97% edge bar; Clojure in eval:precise (#305)
