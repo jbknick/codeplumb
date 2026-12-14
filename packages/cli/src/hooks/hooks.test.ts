@@ -1063,16 +1063,36 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
   });
 
   it("many findings plus unchecked files: the note about the unchecked files survives the 600-character cap", async () => {
+    const names = ["a", "b", "c", "d", "e", "f"];
+    const note =
+      "CodePlumb: 2 edited files were not checked this turn (out of time or the index was busy); the next turn-end check covers them.";
+    // The findings of the four files that get checked, with nothing left over: they alone overflow what the cap leaves
+    // after the note, so without the reserved room the note would be dropped.
+    const alone = await indexedFx();
+    for (const n of names.slice(0, 4))
+      touch(alone, `apps/web/src/lib/copy-${n}.ts`, SLUG.replace("slugify", `slug${n}`));
+    const aloneCtx = ctxOf(await settleBatch(pathsOf(alone.dir), { sessionId: "s" }));
+    // More findings than the cap holds: the shown lines plus the count of the hidden ones, each as long as the shortest
+    // shown line at least, are far over the room that is left once the note is counted.
+    const aloneLines = aloneCtx.split("\n");
+    const hidden = Number(/CodePlumb: (\d+) more finding\(s\) not shown\./.exec(aloneCtx)?.[1]);
+    const shown = aloneLines.filter((l) => l.includes(" looks like "));
+    expect(shown.length).toBeGreaterThanOrEqual(1);
+    expect(hidden).toBeGreaterThanOrEqual(1);
+    const shortest = Math.min(...shown.map((l) => l.length));
+    expect((shown.length + hidden) * shortest).toBeGreaterThan(600 - note.length);
+    expect(shown.join("\n").length).toBeLessThanOrEqual(600 - note.length);
     const fx = await indexedFx();
-    for (const n of ["a", "b", "c", "d", "e", "f"])
-      touch(fx, `apps/web/src/lib/copy-${n}.ts`, SLUG.replace("slugify", `slug${n}`));
+    for (const n of names) touch(fx, `apps/web/src/lib/copy-${n}.ts`, SLUG.replace("slugify", `slug${n}`));
     const p = pathsOf(fx.dir);
-    // Three files are checked (their findings alone would fill the cap), three are left over.
-    const ctx = ctxOf(await settleBatch(p, { sessionId: "s" }, { maxFiles: 3 }));
-    expect(ctx).toContain("3 edited files were not checked this turn");
+    // Four files are checked, two are left over.
+    const ctx = ctxOf(await settleBatch(p, { sessionId: "s" }, { maxFiles: 4 }));
+    const lines = ctx.split("\n");
+    expect(lines).toContain(note);
+    expect(lines.filter((l) => l.includes(" looks like ")).length).toBeGreaterThanOrEqual(1);
+    expect(ctx).toMatch(/CodePlumb: \d+ more finding\(s\) not shown\./);
     expect(ctx.length).toBeLessThanOrEqual(600);
-    expect(ctx.startsWith("CodePlumb: ")).toBe(true);
-    expect(pendingPaths(fx)).toHaveLength(3);
+    expect(pendingPaths(fx)).toHaveLength(2);
   });
 
   it("a trigger cut off before its index finished: Stop indexes the file and still reports the duplicate (#131)", async () => {

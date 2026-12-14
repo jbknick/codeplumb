@@ -264,7 +264,8 @@ ${readFileSync(join(fx.dir, "src/orders/invoice.ts"), "utf8")}`,
     expect(lines[0]).toBe(
       "CodePlumb: v0 (src/g0/f.ts:3) in group `G0` (rule `g0`) uses v1 (src/g1/f.ts:3) in group `G1`, which `G0` does not list.",
     );
-    for (const l of lines) expect(l).toMatch(/^CodePlumb: .* list\.$/);
+    // Every line is a crossing, except the count of the crossings the cap left out and the note of the unchecked files.
+    for (const l of lines) expect(l).toMatch(/^CodePlumb: (.* list\.|\d+ more finding\(s\) not shown\.)$/);
   });
 });
 

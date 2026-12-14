@@ -565,8 +565,11 @@ describe("the Stop note", () => {
     const text = stopText(out);
     expect(text.length).toBeLessThanOrEqual(600);
     expect(text).not.toContain("other open change");
-    // Both existing lines are kept whole; the team line would have taken the note past 600, so it is gone.
-    expect(text.split("\n")).toHaveLength(2);
+    // Both findings that fit are kept whole and the count line says how many were left out (4 of the 6); the team line
+    // would have taken the note past 600, so it is gone.
+    const lines = text.split("\n");
+    expect(lines).toHaveLength(3);
+    expect(lines[2]).toBe("CodePlumb: 4 more finding(s) not shown.");
     expect(text.length + 1 + formatTeamLine(names[0] as string, 1, 0).length).toBeGreaterThan(600);
     await expect(out).toMatchFileSnapshot("__snapshots__/stop-note-overflow.txt");
   });
