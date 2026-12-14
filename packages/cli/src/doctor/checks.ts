@@ -147,14 +147,23 @@ function claudeHooks(ctx: Ctx): Located {
 function antigravityHooks(ctx: Ctx): Located {
   const fix = ANTIGRAVITY_INSTALL;
   const cfg = path.join(ctx.home, ".gemini", "config");
-  const roots = [
-    path.join(cfg, "plugins", "codeplumb"),
-    path.join(ctx.cwd, ".agents", "plugins", "codeplumb"),
-  ];
+  const seen = new Set<string>();
+  const roots: string[] = [];
+  const add = (root: string): void => {
+    const key = path.resolve(root);
+    if (seen.has(key)) return;
+    seen.add(key);
+    roots.push(root);
+  };
+  add(path.join(cfg, "plugins", "codeplumb"));
+  add(path.join(ctx.cwd, ".agents", "plugins", "codeplumb"));
   for (const f of [path.join(cfg, "plugins.json"), path.join(ctx.cwd, ".agents", "plugins.json")]) {
     const doc = readJson(f) as { entries?: { path?: unknown }[] } | undefined;
     for (const e of doc?.entries ?? []) {
-      if (typeof e.path === "string") roots.push(path.join(e.path, "plugin"), e.path);
+      if (typeof e.path === "string") {
+        add(path.join(e.path, "plugin"));
+        add(e.path);
+      }
     }
   }
   const broken: string[] = [];
@@ -417,11 +426,37 @@ function opencodeVersion(bin: string, ctx: Ctx): CheckResult | undefined {
   );
 }
 
+/** Harnesses `codeplumb setup --project` writes project files for. */
+const PROJECT_HARNESSES: ReadonlySet<HarnessId> = new Set(["codex", "grok", "opencode", "copilot"]);
+
+/** Where `setup --project` may have run: the git root of `cwd` when inside one, and `cwd` itself. */
+function projectDirs(cwd: string): string[] {
+  const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  const top = r.status === 0 ? r.stdout.trim() : "";
+  const dirs = top ? [top, cwd] : [cwd];
+  return [...new Set(dirs.map((d) => path.resolve(d)))];
+}
+
 /** Static checks of one harness. A harness whose binary is missing is one SKIP line. */
 export function checkHarness(id: HarnessId, opts: DoctorOptions): CheckResult[] {
-  const { ctx } = opts;
+  let ctx = opts.ctx;
   const bin = SIGNS[id].bins.map((b) => findOnPath(b, ctx.env)).find((p) => p !== undefined);
-  const found = locate(ctx, id);
+  let found = locate(ctx, id);
+  // No hooks in HOME: the ones `setup --project` wrote into the current project count as installed.
+  if (found.missing && !found.broken && !ctx.project && PROJECT_HARNESSES.has(id)) {
+    for (const dir of projectDirs(ctx.cwd)) {
+      const pctx: Ctx = { ...ctx, cwd: dir, project: true };
+      const pf = locate(pctx, id);
+      if (pf.missing && !pf.broken) continue;
+      ctx = pctx;
+      found = pf;
+      break;
+    }
+  }
   // A hooks file that does not parse is a broken config, not an absent one: say so whether or not the binary is there.
   if (found.broken && found.broken.length > 0)
     return found.broken.map((f) =>
