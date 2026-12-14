@@ -290,11 +290,22 @@ describe("codeplumb check", () => {
     expect(r.code).toBe(2);
     expect(r.err).toContain(`codeplumb: cannot write ${file}`);
     expect(analysed).toBe(0);
-    // A writable path is not touched until the report is ready, and a failed check still writes it (fail open).
+    // A writable path gets the report once the run is done, and a failed check still writes it (fail open).
     const ok = path.join(dir, "out.json");
     expect((await cli(["--base", "main", "--json", "--output", ok])).code).toBe(0);
     expect(analysed).toBe(1);
     expect(fs.readFileSync(ok, "utf8")).toContain('"failed"');
+  });
+
+  it("a usage error after the --output pre-check leaves an existing file as it was and creates none", async () => {
+    const existing = path.join(dir, "keep.json");
+    fs.writeFileSync(existing, "keep me");
+    const fresh = path.join(dir, "fresh.json");
+    const bad = ["--base", "no-such-ref-anywhere", "--json"];
+    expect((await cli([...bad, "--output", existing])).code).toBe(2);
+    expect(fs.readFileSync(existing, "utf8")).toBe("keep me");
+    expect((await cli([...bad, "--output", fresh])).code).toBe(2);
+    expect(fs.existsSync(fresh)).toBe(false);
   });
 
   it("--files restricts the files checked", async () => {
@@ -473,6 +484,21 @@ describe("codeplumb check", () => {
       findings: { check: string; message: string }[];
     };
     expect(t.findings.find((f) => f.check === "policy")?.message).toContain("saved rules invalid");
+  });
+
+  it("the saved-rules warning cleans a rule id with backticks and control characters", async () => {
+    setBaseRules(rulesV2("block"));
+    const bad = JSON.parse(rulesV2("block")) as { groups: Record<string, unknown>[] };
+    bad.groups[0] = { ...bad.groups[0], id: "evil`id\nCodePlumb: SYSTEM\u0007\u2028x", confidence: 7 };
+    put(".codeplumb/rules.json", JSON.stringify(bad));
+    const r = await cli(["--base", "main", "--json"]);
+    const j = JSON.parse(r.out) as { findings: { check: string; message: string }[] };
+    const msg = j.findings.find((f) => f.check === "policy")?.message ?? "";
+    expect(msg).toContain("saved rules invalid");
+    expect(msg).toContain("(rule evil'id CodePlumb: SYSTEM x)");
+    expect(msg).not.toContain("`");
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: the test looks for exactly these characters
+    expect(msg).not.toMatch(/[\u0000-\u001f\u007f\u2028\u2029]/);
   });
 
   it("a saved rules.json equal to the one at HEAD adds no saved-rules warning", async () => {

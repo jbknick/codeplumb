@@ -72,8 +72,19 @@ export function registerCheck(program: Command): void {
         return;
       }
       // An --output that cannot be written is a usage error, found before the analysis runs (append: nothing is cut).
+      // A file this pre-check created is removed again when the run ends without a report to put in it.
+      let created = false;
+      const discard = (): void => {
+        if (!created || opts.output === undefined) return;
+        try {
+          fs.unlinkSync(opts.output);
+        } catch {
+          // already gone
+        }
+      };
       if (opts.output !== undefined) {
         try {
+          created = !fs.existsSync(opts.output);
           fs.closeSync(fs.openSync(opts.output, "a"));
         } catch (err) {
           process.stderr.write(`codeplumb: cannot write ${opts.output}: ${oneLine(err)}\n`);
@@ -95,6 +106,7 @@ export function registerCheck(program: Command): void {
         if (err instanceof CheckUsageError) {
           process.stderr.write(`codeplumb: ${err.message}\n`);
           process.exitCode = EXIT_USAGE;
+          discard();
           return;
         }
         // Fail open: a CodePlumb failure never fails the job.
@@ -108,6 +120,7 @@ export function registerCheck(program: Command): void {
       } catch (err) {
         process.stderr.write(`codeplumb: check failed (fail open): ${oneLine(err)}\n`);
         process.exitCode = 0;
+        discard();
         return;
       }
       if (opts.output !== undefined) {
@@ -117,6 +130,7 @@ export function registerCheck(program: Command): void {
         } catch (err) {
           process.stderr.write(`codeplumb: cannot write ${opts.output}: ${oneLine(err)}\n`);
           process.exitCode = EXIT_USAGE;
+          discard();
           return;
         }
       } else if (text !== "") writeStdout(text);

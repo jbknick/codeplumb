@@ -94,6 +94,28 @@ describe("doctor static checks", () => {
         p.done();
       }
     });
+    it("still fails a path-based hook program that does not exist when codeplumb is also missing from PATH", () => {
+      const p = tempCtx({ project: true });
+      try {
+        const bin = path.join(p.home, "bin");
+        writeExec(path.join(bin, "codex"), "#!/bin/sh\nexit 0\n");
+        p.ctx.env = { ...p.ctx.env, PATH: `${bin}:/usr/bin:/bin` };
+        runSetup(p.ctx, { harnesses: ["codex"], cliPath: "/nope/cli.js", project: true });
+        const file = path.join(p.cwd, ".codex", "hooks.json");
+        const doc = JSON.parse(fs.readFileSync(file, "utf8")) as { hooks: Record<string, unknown[]> };
+        const stop = JSON.stringify(doc.hooks.Stop);
+        const cmd = /"command":"((?:[^"\\]|\\.)*)"/.exec(stop)?.[1] as string;
+        doc.hooks.Stop = JSON.parse(
+          stop.replace(`"${cmd}"`, '"\\"/nope/.codeplumb/bin/codeplumb\\" hook stop --host codex"'),
+        );
+        fs.writeFileSync(file, JSON.stringify(doc));
+        const rs = checkHarness("codex", { ctx: p.ctx }).filter((r) => r.check === "shim");
+        expect(rs.map((r) => r.status).sort()).toEqual(["FAIL", "WARN"]);
+        expect(rs.find((r) => r.status === "FAIL")?.detail).toContain("/nope/.codeplumb/bin/codeplumb");
+      } finally {
+        p.done();
+      }
+    });
     it("exits 0 on a fresh setup of every shim harness", () => {
       t = tempDoctor(["codex", "grok", "opencode", "copilot"]);
       const ids = ["codex", "grok", "opencode", "copilot"] as const;

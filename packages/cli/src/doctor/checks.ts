@@ -461,6 +461,7 @@ export function checkHarness(id: HarnessId, opts: DoctorOptions): CheckResult[] 
   }
   if (lacking.length === 0)
     out.push(pass(id, "hooks", `session-start, post-tool-use and stop present in ${found.files.join(", ")}`));
+  let missingOnPath = false;
   const programs = [...new Set(found.entries.map((e) => commandProgram(e.command)))];
   // Project hooks look `codeplumb` up on PATH and, when it is missing, print a note and exit 0 (a WARN, not a FAIL).
   if (programs.includes("codeplumb") && findOnPath("codeplumb", ctx.env) === undefined) {
@@ -472,7 +473,7 @@ export function checkHarness(id: HarnessId, opts: DoctorOptions): CheckResult[] 
         "npm i -g codeplumb",
       ),
     );
-    return out;
+    missingOnPath = true;
   }
   const gone = programs.filter(
     (p) => p !== "" && p !== "codeplumb" && !fs.existsSync(path.resolve(found.root, p)),
@@ -481,6 +482,7 @@ export function checkHarness(id: HarnessId, opts: DoctorOptions): CheckResult[] 
     out.push(fail(id, "shim", `hook program does not exist: ${gone.join(", ")}`, found.fix));
     return out;
   }
+  if (missingOnPath) return out;
   out.push(pass(id, "shim", "hook programs exist"));
   // Live parts (hook run, measured Copilot time, OpenCode version) need the harness binary; file checks do not.
   let ms: number | undefined;
