@@ -46,7 +46,7 @@ export function activeWaivers(
 
 /**
  * The active waiver for a finding: both the check and the key must match. `legacyKey` is the key the finding had
- * before boundary findings named rule ids (built from the group display names); a waiver written then still counts.
+ * in v0.15.0, which keyed boundary findings on rule ids (built from the group ids); a waiver written then still counts.
  */
 export function waiverFor(
   active: Waiver[],

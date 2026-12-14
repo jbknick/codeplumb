@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { tempCtx } from "../setup/harness.testkit.js";
 import type { HarnessId } from "../setup/index.js";
+import { runSetup } from "../setup/index.js";
 import { recordAntigravity } from "../setup/state.js";
 import { checkHarness, runStaticChecks } from "./checks.js";
 import {
@@ -67,9 +69,52 @@ describe("doctor static checks", () => {
       setup(t, "codex");
       const rs = checkHarness("codex", { ctx: t.ctx });
       const r = row(rs, "trust");
-      expect(r).toMatchObject({ status: "WARN", detail: "hooks not trusted yet" });
+      expect(r).toMatchObject({ status: "WARN" });
+      expect(r?.detail).toBe("hooks not trusted yet: Codex does not run them until you run /hooks");
       expect(r?.fix).toContain("/hooks");
       expect(exitCodeOf(rs)).toBe(0);
+    });
+    it("warns, not fails, when project hooks are installed but codeplumb is not on PATH", () => {
+      const p = tempCtx({ project: true });
+      try {
+        const bin = path.join(p.home, "bin");
+        writeExec(path.join(bin, "codex"), "#!/bin/sh\nexit 0\n");
+        p.ctx.env = { ...p.ctx.env, PATH: `${bin}:/usr/bin:/bin` };
+        runSetup(p.ctx, { harnesses: ["codex"], cliPath: "/nope/cli.js", project: true });
+        const rs = checkHarness("codex", { ctx: p.ctx });
+        const r = row(rs, "shim");
+        expect(r?.status).toBe("WARN");
+        expect(r?.detail).toContain("codeplumb is not on PATH");
+        expect(rs.filter((x) => x.status === "FAIL")).toEqual([]);
+        expect(exitCodeOf(rs)).toBe(0);
+        // With codeplumb on PATH the same hooks pass.
+        writeExec(path.join(bin, "codeplumb"), "#!/bin/sh\nexit 0\n");
+        expect(row(checkHarness("codex", { ctx: p.ctx }), "shim")?.status).toBe("PASS");
+      } finally {
+        p.done();
+      }
+    });
+    it("still fails a path-based hook program that does not exist when codeplumb is also missing from PATH", () => {
+      const p = tempCtx({ project: true });
+      try {
+        const bin = path.join(p.home, "bin");
+        writeExec(path.join(bin, "codex"), "#!/bin/sh\nexit 0\n");
+        p.ctx.env = { ...p.ctx.env, PATH: `${bin}:/usr/bin:/bin` };
+        runSetup(p.ctx, { harnesses: ["codex"], cliPath: "/nope/cli.js", project: true });
+        const file = path.join(p.cwd, ".codex", "hooks.json");
+        const doc = JSON.parse(fs.readFileSync(file, "utf8")) as { hooks: Record<string, unknown[]> };
+        const stop = JSON.stringify(doc.hooks.Stop);
+        const cmd = /"command":"((?:[^"\\]|\\.)*)"/.exec(stop)?.[1] as string;
+        doc.hooks.Stop = JSON.parse(
+          stop.replace(`"${cmd}"`, '"\\"/nope/.codeplumb/bin/codeplumb\\" hook stop --host codex"'),
+        );
+        fs.writeFileSync(file, JSON.stringify(doc));
+        const rs = checkHarness("codex", { ctx: p.ctx }).filter((r) => r.check === "shim");
+        expect(rs.map((r) => r.status).sort()).toEqual(["FAIL", "WARN"]);
+        expect(rs.find((r) => r.status === "FAIL")?.detail).toContain("/nope/.codeplumb/bin/codeplumb");
+      } finally {
+        p.done();
+      }
     });
     it("exits 0 on a fresh setup of every shim harness", () => {
       t = tempDoctor(["codex", "grok", "opencode", "copilot"]);

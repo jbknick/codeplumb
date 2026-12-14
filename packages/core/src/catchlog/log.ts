@@ -36,7 +36,7 @@ export interface CatchInput {
   path: string;
   /** What makes the finding the same finding next time: group pair, cycle file set, suppression text. */
   identity: string;
-  /** The identity this finding had before it named rule ids (#314); an open catch or waiver under it is the same one. */
+  /** The identity v0.15.0 gave this finding (group rule ids, not names); an open catch or waiver under it is the same one. */
   legacyIdentity?: string;
   reprompted: boolean;
   members?: string[];

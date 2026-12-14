@@ -67,7 +67,7 @@ export interface ImportLine {
 /**
  * An edit that adds an edge from a member of a boundary group to a member of a group it does not list (spec section
  * 14). For a file-level `imports` crossing `srcName`/`dstName` are the file paths and both lines are 0.
- * `srcGroup` and `dstGroup` are the groups' rule ids (never the display names), as printed.
+ * `srcGroup` and `dstGroup` are the groups' display names, as printed; the line also names the source group's rule id.
  */
 export interface CrossingFinding extends RequiredMark {
   kind: "crossing";
@@ -75,11 +75,10 @@ export interface CrossingFinding extends RequiredMark {
   srcPath: string;
   srcLine: number;
   srcGroup: string;
-  /** The id of the source group (not part of the catch identity). */
+  /** The id of the source group (the rule; printed, but not part of the catch identity). */
   srcGroupId?: string;
-  /** The groups' cleaned display names, kept only to rebuild the catch and waiver key of before #314. Never printed. */
-  srcGroupName?: string;
-  dstGroupName?: string;
+  /** The id of the destination group: only to rebuild the catch and waiver key that v0.15.0 wrote (rule ids). Never printed. */
+  dstGroupId?: string;
   dstName: string;
   dstPath: string;
   dstLine: number;
@@ -339,11 +338,12 @@ function findingText(f: Finding): string {
   if (f.kind === "crossing") {
     const word = f.team === true ? "team group" : "group";
     const src = quoteName(f.srcGroup);
+    const rule = f.srcGroupId === undefined ? "" : ` (rule ${quoteName(cleanGroupName(f.srcGroupId))})`;
     const ending = f.team === true && f.required === true ? " Required check in CI." : "";
     const tail = `in ${word} ${quoteName(f.dstGroup)}, which ${src} does not list.${ending}`;
     return f.srcLine === 0 && f.dstLine === 0 && f.srcName === f.srcPath
-      ? `CodePlumb: ${f.srcPath} in ${word} ${src} imports ${f.dstPath} ${tail}`
-      : `CodePlumb: ${f.srcName} (${f.srcPath}:${f.srcLine}) in ${word} ${src} uses ${f.dstName} (${f.dstPath}:${f.dstLine}) ${tail}`;
+      ? `CodePlumb: ${f.srcPath} in ${word} ${src}${rule} imports ${f.dstPath} ${tail}`
+      : `CodePlumb: ${f.srcName} (${f.srcPath}:${f.srcLine}) in ${word} ${src}${rule} uses ${f.dstName} (${f.dstPath}:${f.dstLine}) ${tail}`;
   }
   return (
     `CodePlumb: ${f.name} (${f.path}:${f.line}) looks like ${f.existing} in ${f.existingRepo === undefined ? "" : `${f.existingRepo}:`}${f.existingPath}:${f.existingLine} ` +
