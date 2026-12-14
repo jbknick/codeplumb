@@ -355,6 +355,8 @@ function findingText(f: Finding): string {
 function capLines(findings: Finding[], max: number): { text: string; whole: number } {
   let out = "";
   let whole = 0;
+  // Under 2 characters there is no room for a line (and `slice(0, max - 1)` would count from the end when max is 0).
+  if (max < 2) return { text: out, whole };
   for (const f of findings) {
     const line = formatFinding(f);
     const next = out === "" ? line : `${out}\n${line}`;
@@ -374,22 +376,43 @@ export function formatCapped(findings: Finding[], max = 600): string {
   return capLines(findings, max).text;
 }
 
+/** The line that says how many findings the cap left out. */
+function moreLine(n: number): string {
+  return `CodePlumb: ${n} more finding(s) not shown.`;
+}
+
 /**
- * `formatCapped` plus closing `note` lines (the Stop note's recipe line, then its team line). Notes are printed only
- * when every finding fit whole and each note fits too, in order, so the last is the first thing dropped and no
- * finding is ever cut for them. An empty note is skipped.
+ * `formatCapped` plus closing lines. `must` lines (the Stop note's "not checked" and "rules unreadable" lines) are never
+ * dropped: their room is reserved first and the findings are clipped (whole lines, a first line too long is cut) to
+ * what is left. When findings are clipped, `CodePlumb: N more finding(s) not shown.` follows them and is reserved the
+ * same way. When the room left is under 2 characters no finding is printed and the joined lines are cut to `max`.
+ * `note` lines (the recipe line, then the team line) are printed only when every finding fit whole and each fits too,
+ * in order, so the last is the first thing dropped and no finding is ever cut for them. An empty line is skipped.
+ * Order: findings, the count line, `must`, `note`.
  */
 export function formatCappedWithNote(
   findings: Finding[],
   note: string | readonly (string | undefined)[] | undefined,
   max = 600,
+  must: readonly string[] = [],
 ): string {
-  const { text, whole } = capLines(findings, max);
-  if (whole < findings.length) return text;
+  const musts = must.filter((n) => n !== "");
+  const room = (extra: number): number => max - musts.reduce((sum, n) => sum + n.length + 1, 0) - extra;
+  let { text, whole } = capLines(findings, Math.max(0, room(0)));
+  const lines: string[] = [];
+  if (whole < findings.length) {
+    // The count line's digits can only shrink, so reserving it for all findings is enough.
+    ({ text, whole } = capLines(findings, Math.max(0, room(moreLine(findings.length).length + 1))));
+    lines.push(moreLine(findings.length - whole));
+  }
+  lines.push(...musts);
+  const clipped = findings.length > 0 && whole < findings.length;
+  let out = [text, ...lines].filter((l) => l !== "").join("\n");
+  if (out.length > max) out = max <= 0 ? "" : `${out.slice(0, max - 1)}…`;
+  if (clipped) return out;
   const notes = (typeof note === "string" || note === undefined ? [note] : note).filter(
     (n): n is string => n !== undefined && n !== "",
   );
-  let out = text;
   for (const n of notes) {
     const next = out === "" ? n : `${out}\n${n}`;
     if (next.length > max) break;

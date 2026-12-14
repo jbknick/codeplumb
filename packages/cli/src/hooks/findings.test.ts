@@ -537,8 +537,56 @@ describe("recipe line: a gained probe site no approved rule covers", () => {
     ]);
     // Findings that fill the cap leave no room for either line.
     const full = formatCappedWithNote([dup(1), dup(2), dup(3), dup(4)], [recipe, team], 600);
-    expect(full).toBe(formatCapped([dup(1), dup(2), dup(3), dup(4)], 600));
+    expect(full).toMatch(/\nCodePlumb: \d+ more finding\(s\) not shown\.$/);
+    expect(full).not.toContain(recipe);
+    expect(full.length).toBeLessThanOrEqual(600);
     expect(formatCappedWithNote([], [recipe, undefined], 600)).toBe(recipe);
     expect(formatCappedWithNote([dup(1)], team, 600)).toBe(`${formatFinding(dup(1))}\n${team}`);
+  });
+
+  it("keeps the must-never-be-silent lines when the findings fill the cap, and clips the findings instead", () => {
+    const left =
+      "CodePlumb: 2 edited files were not checked this turn (out of time or the index was busy); the next turn-end check covers them.";
+    const unreadable =
+      "CodePlumb: .codeplumb/rules.json cannot be read, so its rules were not applied this turn.";
+    const many = [dup(1), dup(2), dup(3), dup(4), dup(5), dup(6)];
+    expect(formatCapped(many, 600).length).toBeGreaterThan(600 - left.length - unreadable.length - 2);
+    const text = formatCappedWithNote(many, undefined, 600, [unreadable, left]);
+    const lines = text.split("\n");
+    expect(lines.slice(-2)).toEqual([unreadable, left]);
+    expect(lines[0]).toBe(formatFinding(dup(1)));
+    expect(text.length).toBeLessThanOrEqual(600);
+    // Optional lines still go after them, only when every finding fit.
+    const team = "CodePlumb: team line.";
+    expect(formatCappedWithNote([dup(1)], [team], 600, [left]).split("\n")).toEqual([
+      formatFinding(dup(1)),
+      left,
+      team,
+    ]);
+    expect(formatCappedWithNote(many, [team], 600, [left])).not.toContain(team);
+  });
+
+  it("says how many findings it clipped, reserving that line like a must line", () => {
+    const left = "CodePlumb: 2 edited files were not checked this turn.";
+    const many = [dup(1), dup(2), dup(3), dup(4), dup(5), dup(6)];
+    const lines = formatCappedWithNote(many, ["CodePlumb: team line."], 600, [left]).split("\n");
+    const shown = lines.filter((l) => l.includes(" looks like ")).length;
+    expect(shown).toBeGreaterThan(0);
+    expect(shown).toBeLessThan(many.length);
+    expect(lines.slice(-2)).toEqual([`CodePlumb: ${many.length - shown} more finding(s) not shown.`, left]);
+    expect(lines.join("\n").length).toBeLessThanOrEqual(600);
+    // Nothing clipped: no count line.
+    expect(formatCappedWithNote([dup(1)], undefined, 600, [left])).not.toContain("more finding");
+  });
+
+  it("prints no finding and cuts the joined must lines when they alone reach the cap", () => {
+    const a = "CodePlumb: ".padEnd(100, "a");
+    for (const max of [0, 1, 2, 150, 201, 202, 203]) {
+      const text = formatCappedWithNote([dup(1), dup(2)], ["CodePlumb: team line."], max, [a, a]);
+      expect(text.length).toBeLessThanOrEqual(max);
+      expect(text).not.toContain("looks like");
+    }
+    expect(formatCappedWithNote([dup(1)], undefined, 0)).toBe("");
+    expect(formatCapped([dup(1)], 0)).toBe("");
   });
 });
