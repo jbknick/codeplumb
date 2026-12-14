@@ -35,7 +35,7 @@ const EDIT = readFileSync(
   "utf8",
 );
 const LINE =
-  "CodePlumb: totalDue (src/orders/invoice.ts:3) in group `orders` uses formatPrice (src/catalog/price.ts:1) in group `catalog`, which `orders` does not list.";
+  "CodePlumb: totalDue (src/orders/invoice.ts:3) in group `Orders` (rule `orders`) uses formatPrice (src/catalog/price.ts:1) in group `Catalog`, which `Orders` does not list.";
 const HEADER = (n: number) =>
   `CodePlumb turn-end check found ${n} issue(s). Fix them or say why they are intended:\n`;
 /** The Stop output of a turn-end re-prompt (spec section 14): `n` issues, one per line unless told. */
@@ -217,7 +217,7 @@ ${readFileSync(join(fx.dir, "src/orders/invoice.ts"), "utf8")}`,
     const out = await stop();
     expect(out).toBe(
       STOP(
-        "CodePlumb: src/orders/invoice.ts in group `orders` imports src/catalog/price.ts in group `catalog`, which `orders` does not list.",
+        "CodePlumb: src/orders/invoice.ts in group `Orders` (rule `orders`) imports src/catalog/price.ts in group `Catalog`, which `Orders` does not list.",
       ),
     );
   });
@@ -262,7 +262,7 @@ ${readFileSync(join(fx.dir, "src/orders/invoice.ts"), "utf8")}`,
     const lines = (text ?? "").split("\n");
     expect(lines.length).toBeGreaterThan(1);
     expect(lines[0]).toBe(
-      "CodePlumb: v0 (src/g0/f.ts:3) in group `g0` uses v1 (src/g1/f.ts:3) in group `g1`, which `g0` does not list.",
+      "CodePlumb: v0 (src/g0/f.ts:3) in group `G0` (rule `g0`) uses v1 (src/g1/f.ts:3) in group `G1`, which `G0` does not list.",
     );
     for (const l of lines) expect(l).toMatch(/^CodePlumb: .* list\.$/);
   });
@@ -292,14 +292,13 @@ describe("crossingFindings options", () => {
         srcName: "totalDue",
         srcPath: "src/orders/invoice.ts",
         srcLine: 3,
-        srcGroup: "orders",
+        srcGroup: "Orders",
         srcGroupId: "orders",
-        srcGroupName: "Orders",
-        dstGroupName: "Catalog",
+        dstGroupId: "catalog",
         dstName: "formatPrice",
         dstPath: "src/catalog/price.ts",
         dstLine: 1,
-        dstGroup: "catalog",
+        dstGroup: "Catalog",
       },
     ]);
     const same = await withChanged("src/orders/invoice.ts", (store, changed) =>
@@ -326,7 +325,7 @@ describe("crossingFindings options", () => {
       withChanged(rel, (store) => crossingFindings(store, [], [rel], { groups, allEdges: true }));
     expect(await run("src/com/acme/core/impl/a.ts")).toEqual([]);
     const bad = await run("src/com/acme/core/model/m.ts");
-    expect(bad.map((f) => [f.srcGroup, f.dstGroup])).toEqual([["core-model", "core-impl"]]);
+    expect(bad.map((f) => [f.srcGroup, f.dstGroup])).toEqual([["core/model", "core/impl"]]);
   });
 
   it("opts.groups replaces the groups of the overlay", async () => {
@@ -344,8 +343,10 @@ describe("crossingFindings options", () => {
         ],
       }),
     );
-    // The finding names the rule ids; a display name never appears.
-    expect(renamed.map((f) => [f.srcGroup, f.dstGroup])).toEqual([["orders", "catalog"]]);
+    // The finding names the display names and carries the rule ids (source printed, destination for the old key).
+    expect(renamed.map((f) => [f.srcGroup, f.dstGroup, f.srcGroupId, f.dstGroupId])).toEqual([
+      ["Orders (renamed)", "Catalog (renamed)", "orders", "catalog"],
+    ]);
   });
 
   it("opts.allEdges reports an edge the main layer already has", async () => {

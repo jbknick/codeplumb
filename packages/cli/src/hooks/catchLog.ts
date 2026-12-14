@@ -15,6 +15,7 @@ const VOLATILE = new Set([
   "requiredInCi",
   "blockNote",
   "srcGroupId",
+  "dstGroupId",
 ]);
 
 /** Stable text of the fields that say what a finding is. Any new kind works: its non-volatile fields are used. */
@@ -53,8 +54,9 @@ export function catchInput(f: Finding): CatchInput {
     check: CHECKS[f.kind] ?? f.kind,
     path: pathOf(f),
     identity: identity(f),
-    ...(f.kind === "crossing" && f.srcGroupName !== undefined && f.dstGroupName !== undefined
-      ? { legacyIdentity: `${f.srcGroupName}>${f.dstGroupName}:${f.srcPath}>${f.dstPath}` }
+    // v0.15.0 keyed a crossing on the rule ids; a catch or waiver under that key is the same one.
+    ...(f.kind === "crossing" && f.srcGroupId !== undefined && f.dstGroupId !== undefined
+      ? { legacyIdentity: `${f.srcGroupId}>${f.dstGroupId}:${f.srcPath}>${f.dstPath}` }
       : {}),
     reprompted: BLOCKING.has(f.kind),
     ...(f.kind === "cycle" ? { members: [...f.files].sort() } : {}),

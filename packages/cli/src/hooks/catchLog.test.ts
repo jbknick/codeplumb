@@ -125,6 +125,26 @@ describe("catch log at Stop", () => {
     expect(f("a.ts").identity).not.toBe(f("b.ts").identity);
   });
 
+  it("keys a crossing on the group names, and keeps the rule-id key of v0.15.0 as its legacy identity", () => {
+    const crossing = {
+      kind: "crossing" as const,
+      srcName: "a",
+      srcPath: "src/a.ts",
+      srcLine: 1,
+      srcGroup: "Orders",
+      srcGroupId: "orders",
+      dstGroupId: "catalog",
+      dstName: "b",
+      dstPath: "src/b.ts",
+      dstLine: 2,
+      dstGroup: "Catalog",
+    };
+    expect(catchInput(crossing)).toMatchObject({
+      identity: "Orders>Catalog:src/a.ts>src/b.ts",
+      legacyIdentity: "orders>catalog:src/a.ts>src/b.ts",
+    });
+  });
+
   it("maps any finding kind to a log input", () => {
     expect(catchInput({ kind: "cycle", files: ["b.ts", "a.ts"] })).toMatchObject({
       check: "cycle",

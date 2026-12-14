@@ -299,7 +299,8 @@ function codexTrust(ctx: Ctx): CheckResult {
     }
   })();
   // Never reviewed: the user's step right after setup (only Codex can record trust), so doctor warns instead of failing.
-  if (trusted.length === 0) return warn("codex", "trust", "hooks not trusted yet", fix);
+  if (trusted.length === 0)
+    return warn("codex", "trust", "hooks not trusted yet: Codex does not run them until you run /hooks", fix);
   if (changed) return fail("codex", "trust", "hooks changed and not re-trusted", fix);
   return pass("codex", "trust", `${trusted.length} hook(s) trusted`);
 }
@@ -460,12 +461,21 @@ export function checkHarness(id: HarnessId, opts: DoctorOptions): CheckResult[] 
   }
   if (lacking.length === 0)
     out.push(pass(id, "hooks", `session-start, post-tool-use and stop present in ${found.files.join(", ")}`));
-  const gone = [...new Set(found.entries.map((e) => commandProgram(e.command)))].filter(
-    (p) =>
-      p !== "" &&
-      (p === "codeplumb"
-        ? findOnPath("codeplumb", ctx.env) === undefined
-        : !fs.existsSync(path.resolve(found.root, p))),
+  const programs = [...new Set(found.entries.map((e) => commandProgram(e.command)))];
+  // Project hooks look `codeplumb` up on PATH and, when it is missing, print a note and exit 0 (a WARN, not a FAIL).
+  if (programs.includes("codeplumb") && findOnPath("codeplumb", ctx.env) === undefined) {
+    out.push(
+      warn(
+        id,
+        "shim",
+        "project hooks are installed but codeplumb is not on PATH, so they do nothing",
+        "npm i -g codeplumb",
+      ),
+    );
+    return out;
+  }
+  const gone = programs.filter(
+    (p) => p !== "" && p !== "codeplumb" && !fs.existsSync(path.resolve(found.root, p)),
   );
   if (gone.length > 0) {
     out.push(fail(id, "shim", `hook program does not exist: ${gone.join(", ")}`, found.fix));

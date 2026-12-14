@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { tempCtx } from "../setup/harness.testkit.js";
 import type { HarnessId } from "../setup/index.js";
+import { runSetup } from "../setup/index.js";
 import { recordAntigravity } from "../setup/state.js";
 import { checkHarness, runStaticChecks } from "./checks.js";
 import {
@@ -67,9 +69,30 @@ describe("doctor static checks", () => {
       setup(t, "codex");
       const rs = checkHarness("codex", { ctx: t.ctx });
       const r = row(rs, "trust");
-      expect(r).toMatchObject({ status: "WARN", detail: "hooks not trusted yet" });
+      expect(r).toMatchObject({ status: "WARN" });
+      expect(r?.detail).toBe("hooks not trusted yet: Codex does not run them until you run /hooks");
       expect(r?.fix).toContain("/hooks");
       expect(exitCodeOf(rs)).toBe(0);
+    });
+    it("warns, not fails, when project hooks are installed but codeplumb is not on PATH", () => {
+      const p = tempCtx({ project: true });
+      try {
+        const bin = path.join(p.home, "bin");
+        writeExec(path.join(bin, "codex"), "#!/bin/sh\nexit 0\n");
+        p.ctx.env = { ...p.ctx.env, PATH: `${bin}:/usr/bin:/bin` };
+        runSetup(p.ctx, { harnesses: ["codex"], cliPath: "/nope/cli.js", project: true });
+        const rs = checkHarness("codex", { ctx: p.ctx });
+        const r = row(rs, "shim");
+        expect(r?.status).toBe("WARN");
+        expect(r?.detail).toContain("codeplumb is not on PATH");
+        expect(rs.filter((x) => x.status === "FAIL")).toEqual([]);
+        expect(exitCodeOf(rs)).toBe(0);
+        // With codeplumb on PATH the same hooks pass.
+        writeExec(path.join(bin, "codeplumb"), "#!/bin/sh\nexit 0\n");
+        expect(row(checkHarness("codex", { ctx: p.ctx }), "shim")?.status).toBe("PASS");
+      } finally {
+        p.done();
+      }
     });
     it("exits 0 on a fresh setup of every shim harness", () => {
       t = tempDoctor(["codex", "grok", "opencode", "copilot"]);

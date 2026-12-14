@@ -222,8 +222,7 @@ async function runChecks(
     if (!p.ok || sha === "") throw new CheckUsageError(`unknown policy ref: ${opts.policyFrom}`);
     policyRef = sha;
   }
-  // Without --policy-from the saved rules.json counts; with it (the Action) the rules are exactly that commit's.
-  const policy = loadPolicy(root, policyRef, { workingTree: opts.policyFrom === undefined });
+  const policy = loadPolicy(root, policyRef);
   seen.policy = policy.ref;
   if (policy.rulesError !== undefined) process.stderr.write(`${policy.rulesError}\n`);
 
@@ -327,6 +326,15 @@ async function runChecks(
   }
 }
 
+/** The saved rules.json in the working tree. Only validated for a warning, never used as policy. */
+const readSaved = (root: string, rel: string): string | undefined => {
+  try {
+    return fs.readFileSync(path.join(root, rel), "utf8");
+  } catch {
+    return undefined;
+  }
+};
+
 /** A policy file as the HEAD commit has it (never the working tree: the Action writes files there before the gate). */
 const readHead = (root: string, rel: string): string | undefined => {
   const r = git(root, ["show", `HEAD:${rel}`]);
@@ -374,15 +382,9 @@ function policyFindings(policy: Policy, root: string, baseline: Baseline, added:
   const out: CheckItem[] = [];
   const rulesFile = ".codeplumb/rules.json";
   const headRules = readHead(root, rulesFile);
-  if (headRules !== policy.rulesText)
+  if (headRules !== policy.read(rulesFile))
     out.push(
-      policyItem(
-        rulesFile,
-        "rules",
-        policy.rulesSource === "working-tree"
-          ? "rules changed: the gate used the saved rules.json, which differs from the one at HEAD"
-          : `rules changed: the gate used the rules of ${ref12(policy.ref)}`,
-      ),
+      policyItem(rulesFile, "rules", `rules changed: the gate used the rules of ${ref12(policy.ref)}`),
     );
   const headProblem = headRules === undefined ? undefined : firstProblem(headRules);
   if (headProblem !== undefined)
@@ -393,6 +395,20 @@ function policyFindings(policy: Policy, root: string, baseline: Baseline, added:
         `rules invalid: ${rulesFile} at HEAD does not parse as rules (${cleanUntrustedText(headProblem, 200).replace(/\s+/g, " ")}); fix it before it becomes policy`,
       ),
     );
+  // The saved file in the working tree is only validated, never used: in CI it is the pull request's own head, so the
+  // gate's rules stay those of the policy commit. A hand edit that does not parse is named so it is not a silent no-op.
+  const saved = readSaved(root, rulesFile);
+  if (saved !== undefined && saved !== headRules) {
+    const savedProblem = firstProblem(saved);
+    if (savedProblem !== undefined)
+      out.push(
+        policyItem(
+          rulesFile,
+          "saved-rules-invalid",
+          `saved rules invalid: ${rulesFile} in the working tree does not parse as rules (${cleanUntrustedText(savedProblem, 200).replace(/\s+/g, " ")}); the gate does not read it`,
+        ),
+      );
+  }
   for (const w of added)
     out.push(
       policyItem(

@@ -30,24 +30,24 @@ const f = (check: string, p: string, identity = "x", reprompted = true) => ({
   reprompted,
 });
 
-describe("catch log, keys from before findings named rule ids", () => {
+describe("catch log, keys written by v0.15.0 (group rule ids, not names)", () => {
   const now = (identity: string) => ({
     ...f("boundary", "a.ts", identity),
-    legacyIdentity: "Orders>Catalog:a.ts>b.ts",
+    legacyIdentity: "orders>catalog:a.ts>b.ts",
   });
-  it("an open catch under the legacy identity is the same catch: not logged twice", () => {
-    recordStop(dir, "s1", [f("boundary", "a.ts", "Orders>Catalog:a.ts>b.ts")], ["a.ts"], T0);
-    recordStop(dir, "s1", [now("orders>catalog:a.ts>b.ts")], ["a.ts"], T0 + 1000);
+  it("an open catch under the rule-id identity is the same catch: not logged twice", () => {
+    recordStop(dir, "s1", [f("boundary", "a.ts", "orders>catalog:a.ts>b.ts")], ["a.ts"], T0);
+    recordStop(dir, "s1", [now("Orders>Catalog:a.ts>b.ts")], ["a.ts"], T0 + 1000);
     expect(readCatches(dir).map((x) => x.event)).toEqual(["caught"]);
   });
-  it("an open legacy catch resolves once the finding is gone", () => {
-    recordStop(dir, "s1", [f("boundary", "a.ts", "Orders>Catalog:a.ts>b.ts")], ["a.ts"], T0);
+  it("an open rule-id catch resolves once the finding is gone", () => {
+    recordStop(dir, "s1", [f("boundary", "a.ts", "orders>catalog:a.ts>b.ts")], ["a.ts"], T0);
     recordStop(dir, "s1", [], ["a.ts"], T0 + 1000);
     expect(readCatches(dir).map((x) => x.event)).toEqual(["caught", "fixed"]);
   });
-  it("a legacy catch whose finding is still there is not marked fixed", () => {
-    recordStop(dir, "s1", [f("boundary", "a.ts", "Orders>Catalog:a.ts>b.ts")], ["a.ts"], T0);
-    recordStop(dir, "s1", [now("orders>catalog:a.ts>b.ts")], ["a.ts"], T0 + 1000);
+  it("a rule-id catch whose finding is still there is not marked fixed", () => {
+    recordStop(dir, "s1", [f("boundary", "a.ts", "orders>catalog:a.ts>b.ts")], ["a.ts"], T0);
+    recordStop(dir, "s1", [now("Orders>Catalog:a.ts>b.ts")], ["a.ts"], T0 + 1000);
     expect(readCatches(dir).some((x) => x.event === "fixed")).toBe(false);
   });
 });

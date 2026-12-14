@@ -28,7 +28,8 @@ const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 /** One readable line of a finding: functions with their lines, or file paths for an import. */
 function lineOf(f: CrossingFinding): string {
-  const groups = `${quoteName(f.srcGroup)} -> ${quoteName(f.dstGroup)}`;
+  const rule = f.srcGroupId === undefined ? "" : ` (rule ${quoteName(f.srcGroupId)})`;
+  const groups = `${quoteName(f.srcGroup)}${rule} -> ${quoteName(f.dstGroup)}`;
   if (f.srcLine === 0) return `${groups}: ${f.srcPath} imports ${f.dstPath}`;
   return `${groups}: ${f.srcName} (${f.srcPath}:${f.srcLine}) uses ${f.dstName} (${f.dstPath}:${f.dstLine})`;
 }
@@ -82,9 +83,8 @@ export async function teamBoundaries(
         if (sym !== undefined) changed.push(sym);
       }
       const files = diff.files.filter((f) => f.status !== "D").map((f) => f.path);
-      // The display names only serve the local catch key; they are not part of this output.
       crossings = crossingFindings(store, changed, files, { groups, allEdges: true }).map(
-        ({ srcGroupName: _s, dstGroupName: _d, ...f }) => ({ ...f, team: true as const }),
+        ({ dstGroupId: _d, ...f }) => ({ ...f, team: true as const }),
       );
     } finally {
       store.close();

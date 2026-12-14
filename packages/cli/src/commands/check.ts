@@ -71,6 +71,16 @@ export function registerCheck(program: Command): void {
         process.exitCode = EXIT_USAGE;
         return;
       }
+      // An --output that cannot be written is a usage error, found before the analysis runs (append: nothing is cut).
+      if (opts.output !== undefined) {
+        try {
+          fs.closeSync(fs.openSync(opts.output, "a"));
+        } catch (err) {
+          process.stderr.write(`codeplumb: cannot write ${opts.output}: ${oneLine(err)}\n`);
+          process.exitCode = EXIT_USAGE;
+          return;
+        }
+      }
       const version = cmd.parent?.version() ?? "0.0.0";
       const render = (r: Parameters<typeof formatJson>[0]): string =>
         format === "json" ? formatJson(r) : format === "sarif" ? formatSarif(r, version) : formatText(r);
