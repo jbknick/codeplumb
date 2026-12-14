@@ -1,9 +1,11 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Temp, tempDoctor } from "../doctor/fixtures.testkit.js";
 import { registerDoctor } from "./doctor.js";
+import { registerSetup } from "./setup.js";
 
 describe("codeplumb doctor", () => {
   let t: Temp;
@@ -31,6 +33,20 @@ describe("codeplumb doctor", () => {
     vi.restoreAllMocks();
     t.done();
   });
+
+  const runCli = async (cmd: "setup" | "doctor", ...args: string[]): Promise<string> => {
+    let out = "";
+    vi.spyOn(process.stdout, "write").mockImplementation((s) => {
+      out += String(s);
+      return true;
+    });
+    const program = new Command().exitOverride();
+    registerSetup(program);
+    registerDoctor(program);
+    await program.parseAsync(["node", "codeplumb", cmd, ...args]);
+    vi.restoreAllMocks();
+    return out;
+  };
 
   const run = async (...args: string[]): Promise<string> => {
     let out = "";
@@ -64,5 +80,60 @@ describe("codeplumb doctor", () => {
       expect(out).toContain(h);
     expect(out).toContain("SKIP");
     expect(fs.existsSync(path.join(t.home, ".codeplumb"))).toBe(false);
+  });
+  describe("project hooks written by `setup --project`", () => {
+    const startCwd = process.cwd();
+    afterEach(() => process.chdir(startCwd));
+    const prepare = (bins: string[]): string => {
+      t = tempDoctor(bins);
+      process.env.HOME = t.home;
+      // No `codeplumb` on PATH: only the fake harness binaries.
+      process.env.PATH = t.ctx.env.PATH as string;
+      return fs.realpathSync(t.cwd);
+    };
+
+    it("counts them as installed: WARN about PATH, no FAIL, exit 0", async () => {
+      process.chdir(prepare(["codex", "grok"]));
+      await runCli("setup", "--project", "--harness", "codex,grok");
+      expect(fs.existsSync(path.join(t.home, ".codex"))).toBe(false);
+      process.exitCode = 0;
+      const out = JSON.parse(await runCli("doctor", "--json", "--harness", "codex,grok")) as {
+        results: { harness: string; check: string; status: string; detail: string }[];
+      };
+      expect(out.results.filter((r) => r.status === "FAIL")).toEqual([]);
+      for (const h of ["codex", "grok"]) {
+        const shim = out.results.find((r) => r.harness === h && r.check === "shim");
+        expect(shim?.status).toBe("WARN");
+        expect(shim?.detail).toContain("project hooks are installed but codeplumb is not on PATH");
+      }
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("are found from a subfolder of the git repo", async () => {
+      const root = prepare(["codex"]);
+      process.chdir(root);
+      await runCli("setup", "--project", "--harness", "codex");
+      spawnSync("git", ["init", "-q"], { cwd: root });
+      fs.mkdirSync(path.join(root, "src", "deep"), { recursive: true });
+      process.chdir(path.join(root, "src", "deep"));
+      process.exitCode = 0;
+      const out = JSON.parse(await runCli("doctor", "--json", "--harness", "codex")) as {
+        results: { check: string; status: string }[];
+      };
+      expect(out.results.filter((r) => r.status === "FAIL")).toEqual([]);
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("leave a harness with hooks in neither home nor project as a FAIL", async () => {
+      process.chdir(prepare(["codex", "grok"]));
+      await runCli("setup", "--project", "--harness", "codex");
+      process.exitCode = 0;
+      const out = JSON.parse(await runCli("doctor", "--json", "--harness", "codex,grok")) as {
+        results: { harness: string; check: string; status: string }[];
+      };
+      expect(out.results.find((r) => r.harness === "grok" && r.check === "hooks")?.status).toBe("FAIL");
+      expect(out.results.find((r) => r.harness === "codex" && r.check === "hooks")?.status).toBe("PASS");
+      expect(process.exitCode).toBe(1);
+    });
   });
 });

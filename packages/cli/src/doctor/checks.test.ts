@@ -420,6 +420,20 @@ describe("doctor static checks", () => {
         expect(row(rs, "hooks")?.status).toBe("PASS");
       });
     }
+    it("antigravity: one FAIL row when plugins.json lists the default plugin folder too", () => {
+      t = tempDoctor(["agy"]);
+      installAntigravityPlugin(t);
+      const dir = path.join(t.home, ".gemini", "config", "plugins", "codeplumb");
+      fs.appendFileSync(path.join(dir, "hooks.json"), "{");
+      // The same folder spelled differently (trailing slash, dot segment) is still one root.
+      fs.writeFileSync(
+        path.join(t.home, ".gemini", "config", "plugins.json"),
+        JSON.stringify({ entries: [{ path: dir }, { path: `${dir}/./` }] }),
+      );
+      const bad = checkHarness("antigravity", { ctx: t.ctx }).filter((r) => r.status === "FAIL");
+      expect(bad).toHaveLength(1);
+      expect(bad[0]?.detail).toBe(`${path.join(dir, "hooks.json")} is not valid JSON`);
+    });
     it("keeps checking the other harnesses", () => {
       t = tempDoctor(["codex", "grok"]);
       setup(t, "codex");
