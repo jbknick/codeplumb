@@ -33,7 +33,7 @@ import {
 const EDIT_MATCHER = "Write|Edit|MultiEdit";
 
 const handler = (ctx: Ctx, name: string, timeout: number): HookEntry["hooks"] => [
-  { type: "command", command: hookCommand(ctx.shim, name, "grok"), timeout },
+  { type: "command", command: hookCommand(ctx, name, "grok"), timeout },
 ];
 
 const grokDir = (ctx: Ctx, project: boolean): string => path.join(project ? ctx.cwd : ctx.home, ".grok");
@@ -46,7 +46,7 @@ export function planGrok(ctx: Ctx): Plan {
     timeout: number,
     extra: Record<string, unknown> = {},
   ): Record<string, unknown> => ({
-    command: hookCommand(ctx.shim, name, "grok"),
+    command: hookCommand(ctx, name, "grok"),
     timeout,
     failClosed: true,
     ...extra,

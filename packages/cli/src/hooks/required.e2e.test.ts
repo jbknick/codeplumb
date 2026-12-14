@@ -143,8 +143,11 @@ function hook(name: string, input: object): Promise<{ out: string; ms: number; c
   });
 }
 
+let editNo = 0;
 const edited = () => {
-  writeFileSync(join(fx.dir, "src/orders/invoice.ts"), EDIT);
+  // Each round changes the function (a comment-only edit would add no catch, spec section 14).
+  editNo++;
+  writeFileSync(join(fx.dir, "src/orders/invoice.ts"), EDIT.replace("a + b", `a + b + ${editNo}`));
   return {
     session_id: "req",
     cwd: fx.dir,

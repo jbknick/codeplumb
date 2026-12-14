@@ -71,7 +71,8 @@ async function check(commit = true): ReturnType<typeof runCheck> {
     return true;
   });
   try {
-    return await runCheck(repo, { base: "main", now: NOW });
+    // As the Action runs it: the policy is exactly the base commit's.
+    return await runCheck(repo, { base: "main", policyFrom: "main", now: NOW });
   } finally {
     vi.restoreAllMocks();
   }

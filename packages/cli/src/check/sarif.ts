@@ -12,6 +12,8 @@ export interface CheckItem {
   message: string;
   /** Stable key (the catch-log key): the same finding has the same key across runs. */
   key: string;
+  /** The key before boundary findings named rule ids (#314); a waiver under it still counts. Internal. */
+  legacyKey?: string;
   /** The mode after the precision bar. Internal: the reports show `level`. */
   mode: "warn" | "block";
   /** `new` unless a baseline (`existing`) or a waiver (`waived`) covers the finding. */

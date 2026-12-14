@@ -65,6 +65,8 @@ const REINDEX_CHUNK = 8;
 const MAX_CYCLE_FINDINGS = 3;
 /** Key of a batch row's baseline JSON that holds the path a Codex patch moved the file to (no symbol id looks like it). */
 const MOVED_TO_KEY = "moved_to";
+/** Key of a batch row's baseline JSON that holds the file's imports as the first edit of the batch found them. */
+const IMPORTS_KEY = "imports";
 /** Batch rows older than this belong to sessions that never reached Stop and are pruned. */
 const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -678,7 +680,7 @@ export async function settleBatch(
       settled += r.settled;
       remaining += r.remaining;
       rulesUnreadable ||= r.rulesUnreadable === true;
-      checked.push(...r.files);
+      checked.push(...r.files.filter((f) => !r.untouched?.includes(f)));
       // The team line (spec section 14): from the files this Stop settled. One 300 ms budget serves every repo of the
       // workspace, and no lookup starts when the hook's deadline has passed or the budget is spent.
       if (r.files.length > 0) {
@@ -753,10 +755,13 @@ export function recordEdit(
   manifest: boolean = !source,
   movedTo?: string,
 ): string {
-  const baseline = source
-    ? Object.fromEntries(
-        store.effectiveSymbols({ fileId: fileId(store.repo(), rel) }).map((s) => [s.id, s.exactHash]),
-      )
+  const baseline: Record<string, string> = source
+    ? {
+        ...Object.fromEntries(
+          store.effectiveSymbols({ fileId: fileId(store.repo(), rel) }).map((s) => [s.id, s.exactHash]),
+        ),
+        [IMPORTS_KEY]: importsOf(store, rel),
+      }
     : {};
   const at = stamp();
   store.db
@@ -784,8 +789,47 @@ export function recordEdit(
 
 /** A batch row's baseline text with the path the file was moved to under `MOVED_TO_KEY` (other entries kept). */
 function withMovedTo(baseline: string | undefined, movedTo: string): string {
-  const base = parseBaseline(baseline ?? "{}");
+  let base: Record<string, unknown> = {};
+  try {
+    const j = JSON.parse(baseline ?? "{}") as unknown;
+    if (j !== null && typeof j === "object" && !Array.isArray(j)) base = j as Record<string, unknown>;
+  } catch {
+    // an unreadable baseline starts again
+  }
   return JSON.stringify({ ...base, [MOVED_TO_KEY]: movedTo });
+}
+
+/** The files `rel` imports, as one stable string: what a comment-only edit cannot change. */
+function importsOf(store: Store, rel: string): string {
+  return JSON.stringify(
+    store
+      .effectiveEdges({ src: fileId(store.repo(), rel), kind: ["imports"] })
+      .map((e) => e.dst)
+      .sort(),
+  );
+}
+
+/** True when the file's functions (by exact hash) and imports are what the batch's first edit found. */
+function sameCode(
+  store: Store,
+  rel: string,
+  baseline: Record<string, string>,
+  importsBefore: string | undefined,
+): boolean {
+  if (importsBefore === undefined || importsBefore !== importsOf(store, rel)) return false;
+  const now = store.effectiveSymbols({ fileId: fileId(store.repo(), rel) });
+  if (now.length !== Object.keys(baseline).length) return false;
+  return now.every((s) => baseline[s.id] === s.exactHash);
+}
+
+/** The imports a batch row's baseline recorded at the first edit, or undefined when it recorded none. */
+function parseBaselineImports(text: string): string | undefined {
+  try {
+    const v = (JSON.parse(text) as Record<string, unknown> | null)?.[IMPORTS_KEY];
+    return typeof v === "string" ? v : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The symbol hashes of a batch row's baseline text; `{}` when it is not valid. The move marker is not included. */
@@ -794,7 +838,8 @@ function parseBaseline(text: string): Record<string, string> {
     const j = JSON.parse(text) as unknown;
     if (j === null || typeof j !== "object" || Array.isArray(j)) return {};
     const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(j)) if (k !== MOVED_TO_KEY && typeof v === "string") out[k] = v;
+    for (const [k, v] of Object.entries(j))
+      if (k !== MOVED_TO_KEY && k !== IMPORTS_KEY && typeof v === "string") out[k] = v;
     return out;
   } catch {
     return {};
@@ -842,6 +887,8 @@ export interface SettleResult {
   settled: number;
   /** The source files among them, in path order: what the turn edited, for the team line. */
   files: string[];
+  /** The files of `files` whose functions and imports are as the first edit of the batch found them (a comment-only edit). */
+  untouched?: string[];
   /** The first file of the batch (path order) that gained a probe site no approved rule covers (spec section 14). */
   recipeSite?: UncoveredSite;
   /** Files left in the batch: out of time, or the write lock was busy. */
@@ -1001,12 +1048,10 @@ export async function settle(
     const ok = await step(async () => {
       const baseline = parseBaseline(r.baseline);
       ({ found, foundTeam } = await timed("checkFile", () =>
-        checkFile(
-          ctx,
-          r.path,
-          baseline,
-          headText.has(`HEAD:${r.path}`) ? { before: { text: headText.get(`HEAD:${r.path}`) } } : {},
-        ),
+        checkFile(ctx, r.path, baseline, {
+          ...(headText.has(`HEAD:${r.path}`) ? { before: { text: headText.get(`HEAD:${r.path}`) } } : {}),
+          importsBefore: parseBaselineImports(r.baseline),
+        }),
       ));
       del.run(session, store.repo(), r.path, r.created_at);
     });
@@ -1014,6 +1059,10 @@ export async function settle(
     out.findings.push(...found);
     out.teamFindings.push(...foundTeam);
     out.files.push(r.path);
+    // A comment-only edit leaves every function and import as it was: the file is still settled (team line), but it is
+    // not re-checked as far as the catch log goes, so an earlier catch of it stays open and none is added.
+    if (sameCode(store, r.path, parseBaseline(r.baseline), parseBaselineImports(r.baseline)))
+      (out.untouched ??= []).push(r.path);
     if (out.recipeSite === undefined && !late()) {
       const site = timed("recipeSite", () => uncoveredSiteGained(store, r.path));
       if (site !== undefined) out.recipeSite = site;
@@ -1082,7 +1131,7 @@ export async function checkFile(
   ctx: CheckContext,
   rel: string,
   baseline: Record<string, string>,
-  opts: { before?: { text: string | undefined } } = {},
+  opts: { before?: { text: string | undefined }; importsBefore?: string | undefined } = {},
 ): Promise<{ found: Finding[]; foundTeam: Finding[] }> {
   const { paths, store, config, checks, check, groups, supp } = ctx;
   const edges = ctx.allEdges === true ? { allEdges: true } : {};
@@ -1090,6 +1139,10 @@ export async function checkFile(
   const foundTeam: Finding[] = [];
   const current = timed("cf.symbols", () => store.effectiveSymbols({ fileId: fileId(store.repo(), rel) }));
   const changed = changedSymbols(current, new Map(Object.entries(baseline)));
+  // A file whose imports are what they were when the batch began adds no import edge: a comment-only edit logs no
+  // crossing, whether or not an earlier crossing of the file is still unresolved. The first edit of a batch records them.
+  const edgeFiles =
+    opts.importsBefore !== undefined && opts.importsBefore === importsOf(store, rel) ? [] : [rel];
   if (checks.duplicates !== "off")
     found.push(...(await timed("cf.duplicates", () => duplicateFindings(store, changed, config, check))));
   let text: string | undefined;
@@ -1117,7 +1170,7 @@ export async function checkFile(
   if (checks.crossings !== "off")
     found.push(
       ...timed("cf.crossings", () =>
-        crossingFindings(store, changed, [rel], {
+        crossingFindings(store, changed, edgeFiles, {
           ...(groups.local ? { groups: groups.local } : {}),
           ...edges,
         }).filter(check),
@@ -1126,7 +1179,7 @@ export async function checkFile(
   // Team groups (spec section 14): from the cache read before the loop, never from a server.
   if (groups.team.length > 0)
     foundTeam.push(
-      ...crossingFindings(store, changed, [rel], { groups: groups.team, ...edges })
+      ...crossingFindings(store, changed, edgeFiles, { groups: groups.team, ...edges })
         .map(
           (f): CrossingFinding => ({
             ...f,

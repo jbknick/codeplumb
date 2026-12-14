@@ -12,6 +12,7 @@ import {
   type Ctx,
   dropBackup,
   dropStaleBackup,
+  hasOurRaw,
   type Plan,
   readIfExists,
 } from "./files.js";
@@ -93,17 +94,25 @@ export function runSetup(ctx: Ctx, opts: SetupOptions): string[] {
     return [
       "No supported harness detected (claude, codex, antigravity, grok, opencode, copilot). Use --harness to pick one.",
     ];
-  const needsShim = ids.some((id) => SHIM_HARNESSES.has(id));
+  // Project hooks call `codeplumb` from PATH, and nothing is written under HOME (the shim and state go with user scope).
+  const needsShim = !ctx.project && ids.some((id) => SHIM_HARNESSES.has(id));
   const shimText = shimScript(opts.nodePath ?? process.execPath, opts.cliPath);
   const writeShim = needsShim && readIfExists(ctx.shim) !== shimText;
   // Plan every harness first: a malformed config stops setup before anything is written.
   const plans = ids.map((id) => ({ id, plan: PLANNERS[id](ctx) }));
   const changes = plans.flatMap((p) => p.plan.changes);
   const mcpFiles = changes.filter((c) => c.mcp).map((c) => c.file);
-  const antigravity = ids.includes("antigravity") && antigravityPluginInstalled(ctx);
+  const antigravity = !ctx.project && ids.includes("antigravity") && antigravityPluginInstalled(ctx);
   const recordsState = antigravity || mcpFiles.length > 0;
-  const stateFile = setupStateFile(ctx.home);
-  const stateText = recordsState ? plannedStateText(ctx.home, { antigravity, mcpFiles }) : undefined;
+  // User scope keeps its state under HOME; `--project` keeps it in the project, never in HOME.
+  const stateRoot = ctx.project ? ctx.cwd : ctx.home;
+  const stateFile = setupStateFile(stateRoot);
+  // The project's own record holds paths relative to the project, so it never carries a home path.
+  const recorded = (files: string[]): string[] =>
+    ctx.project ? files.map((f) => path.relative(ctx.cwd, f)) : files;
+  const stateText = recordsState
+    ? plannedStateText(stateRoot, { antigravity, mcpFiles: recorded(mcpFiles) })
+    : undefined;
   const writeState = stateText !== undefined && readIfExists(stateFile) !== stateText;
   const verb = opts.dryRun ? "would write" : "wrote";
   if (!opts.dryRun) {
@@ -148,7 +157,7 @@ export function runSetup(ctx: Ctx, opts: SetupOptions): string[] {
   if (failed.length > 0) {
     // Remember the MCP entries that did get written, so uninstall can still remove them.
     if (!opts.dryRun && (antigravity || appliedMcp.length > 0)) {
-      const partial = plannedStateText(ctx.home, { antigravity, mcpFiles: appliedMcp });
+      const partial = plannedStateText(stateRoot, { antigravity, mcpFiles: recorded(appliedMcp) });
       fs.mkdirSync(path.dirname(stateFile), { recursive: true });
       fs.writeFileSync(stateFile, partial);
     }
@@ -195,11 +204,14 @@ export function runSetupUninstall(ctx: Ctx): string[] {
   for (const c of removalChanges(ctx)) {
     applyChange({ ...c, before: undefined });
     dropBackup(c.file);
-    if (c.mcp) recordMcp(ctx.home, c.file, false);
+    if (c.mcp) {
+      recordMcp(ctx.home, c.file, false);
+      recordMcp(ctx.cwd, path.relative(ctx.cwd, c.file), false);
+    }
     lines.push(`cleaned ${c.file}`);
   }
   for (const f of setupFiles(ctx)) dropStaleBackup(f);
-  const stillCalls = setupFiles(ctx).some((f) => readIfExists(f)?.includes(".codeplumb/bin/codeplumb"));
+  const stillCalls = setupFiles(ctx).some((f) => hasOurRaw(readIfExists(f) ?? ""));
   if (removalChanges(ctx).length === 0 && !stillCalls) {
     for (const f of [ctx.shim, setupStateFile(ctx.home)]) {
       if (fs.existsSync(f)) {

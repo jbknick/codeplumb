@@ -44,9 +44,19 @@ export function activeWaivers(
   return { active, ignored };
 }
 
-/** The active waiver for a finding: both the check and the key must match. */
-export function waiverFor(active: Waiver[], check: string, key: string): Waiver | undefined {
-  return active.find((w) => w.check === check && w.key === key);
+/**
+ * The active waiver for a finding: both the check and the key must match. `legacyKey` is the key the finding had
+ * before boundary findings named rule ids (built from the group display names); a waiver written then still counts.
+ */
+export function waiverFor(
+  active: Waiver[],
+  check: string,
+  key: string,
+  legacyKey?: string,
+): Waiver | undefined {
+  return active.find(
+    (w) => w.check === check && (w.key === key || (legacyKey !== undefined && w.key === legacyKey)),
+  );
 }
 
 /** Head entries with no identical entry (all four fields) on the base: a changed reason or a later expiry counts as added. */

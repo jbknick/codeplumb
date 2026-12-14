@@ -132,7 +132,7 @@ interface Report {
 describe("codeplumb check as a gate, built", () => {
   it("a head that edits rules.json to allow the crossing still fails when the base says block", () => {
     const baseSha = scenario(rules("block", GROUPS()), rules("warn", GROUPS({ mayUse: ["fmt"] })));
-    const r = codeplumb(["check", "--base", "main", "--json"]);
+    const r = codeplumb(["check", "--base", "main", "--policy-from", "main", "--json"]);
     expect(r.code).toBe(1);
     const j = JSON.parse(r.out) as Report;
     expect(j.blocking).toBe(1);
@@ -142,7 +142,7 @@ describe("codeplumb check as a gate, built", () => {
 
   it("the same head with the base at warn exits 0 and the finding is a warning", () => {
     scenario(rules("warn", GROUPS()), rules("warn", GROUPS({ mayUse: ["fmt"] })));
-    const r = codeplumb(["check", "--base", "main", "--json"]);
+    const r = codeplumb(["check", "--base", "main", "--policy-from", "main", "--json"]);
     expect(r.code).toBe(0);
     const j = JSON.parse(r.out) as Report;
     expect(j.blocking).toBe(0);
@@ -151,7 +151,7 @@ describe("codeplumb check as a gate, built", () => {
 
   it("a source group's mode block at the base blocks although checks.crossings is warn", () => {
     scenario(rules("warn", GROUPS({ mode: "block" })), rules("warn", GROUPS()));
-    const r = codeplumb(["check", "--base", "main", "--json"]);
+    const r = codeplumb(["check", "--base", "main", "--policy-from", "main", "--json"]);
     expect(r.code).toBe(1);
     expect((JSON.parse(r.out) as Report).blocking).toBe(1);
   });
@@ -230,7 +230,7 @@ describe("codeplumb check as a gate over suppressions, waivers and the baseline,
     findings: { check: string; level: string; key: string; message: string; note?: string }[];
   }
   const run = (extra: string[] = []) => {
-    const r = codeplumb(["check", "--base", "main", "--json", ...extra]);
+    const r = codeplumb(["check", "--base", "main", "--policy-from", "main", "--json", ...extra]);
     return { ...r, j: JSON.parse(r.out) as Full };
   };
 

@@ -131,6 +131,7 @@ export function toItem(f: Finding): CheckItem {
     line: lineOf(f),
     message: cleanUntrustedText(formatFinding(f), MAX_MESSAGE),
     key: catchKey(c.check, c.path, c.identity),
+    ...(c.legacyIdentity === undefined ? {} : { legacyKey: catchKey(c.check, c.path, c.legacyIdentity) }),
     mode: "warn",
     status: "new",
   };
@@ -221,7 +222,8 @@ async function runChecks(
     if (!p.ok || sha === "") throw new CheckUsageError(`unknown policy ref: ${opts.policyFrom}`);
     policyRef = sha;
   }
-  const policy = loadPolicy(root, policyRef);
+  // Without --policy-from the saved rules.json counts; with it (the Action) the rules are exactly that commit's.
+  const policy = loadPolicy(root, policyRef, { workingTree: opts.policyFrom === undefined });
   seen.policy = policy.ref;
   if (policy.rulesError !== undefined) process.stderr.write(`${policy.rulesError}\n`);
 
@@ -313,7 +315,7 @@ async function runChecks(
     const counting = countingWaivers(waivers.base, opts);
     let waived = 0;
     const findings = fresh.map((i): CheckItem => {
-      const w = waiverFor(counting, i.check, i.key);
+      const w = waiverFor(counting, i.check, i.key, i.legacyKey);
       if (w === undefined) return i;
       waived++;
       return { ...i, status: "waived", note: `waived until ${w.expires}: ${formatReason(w.reason)}` };
@@ -372,9 +374,15 @@ function policyFindings(policy: Policy, root: string, baseline: Baseline, added:
   const out: CheckItem[] = [];
   const rulesFile = ".codeplumb/rules.json";
   const headRules = readHead(root, rulesFile);
-  if (headRules !== policy.read(rulesFile))
+  if (headRules !== policy.rulesText)
     out.push(
-      policyItem(rulesFile, "rules", `rules changed: the gate used the rules of ${ref12(policy.ref)}`),
+      policyItem(
+        rulesFile,
+        "rules",
+        policy.rulesSource === "working-tree"
+          ? "rules changed: the gate used the saved rules.json, which differs from the one at HEAD"
+          : `rules changed: the gate used the rules of ${ref12(policy.ref)}`,
+      ),
     );
   const headProblem = headRules === undefined ? undefined : firstProblem(headRules);
   if (headProblem !== undefined)

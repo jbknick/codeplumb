@@ -123,8 +123,9 @@ describe("opencode setup", () => {
   it("dry run touches nothing; --project writes under the project", () => {
     const t = tempCtx({ project: true });
     done = t.done;
+    // The plugin, opencode.json and the project's own setup.json; no shim, nothing under HOME.
     expect(runSetup(t.ctx, { ...opts, dryRun: true }).filter((l) => l.includes("would write"))).toHaveLength(
-      4,
+      3,
     );
     expect(fs.readdirSync(t.home)).toEqual([]);
     runSetup(t.ctx, { ...opts, project: true });

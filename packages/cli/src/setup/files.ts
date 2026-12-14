@@ -9,7 +9,7 @@ export interface Ctx {
   /** Project root for `--project`. */
   cwd: string;
   project: boolean;
-  /** Absolute path of the `~/.codeplumb/bin/codeplumb` shim the hooks call. */
+  /** Absolute path of the `~/.codeplumb/bin/codeplumb` shim the user-level hooks call (project hooks call `codeplumb` from PATH). */
   shim: string;
   env: NodeJS.ProcessEnv;
 }
@@ -72,9 +72,7 @@ export function dropBackup(file: string): void {
 
 /** True when the text holds nothing of ours: no shim path, no TOML block, no `"codeplumb"` key. */
 export function holdsNothingOfOurs(text: string): boolean {
-  return (
-    !text.includes(".codeplumb/bin/codeplumb") && !text.includes(TOML_START) && !text.includes('"codeplumb"')
-  );
+  return !hasOurRaw(text) && !text.includes(TOML_START) && !text.includes('"codeplumb"');
 }
 
 /** Drops the backup of a file uninstall had nothing to remove from, when the file is gone or holds nothing of ours. */
@@ -90,12 +88,28 @@ function preferBackup(file: string, after: string, same: (a: string, b: string) 
 }
 
 /** `"<shim>" hook <name> --host <host>`: the call every host hook makes. */
-export function hookCommand(shim: string, name: string, host: string): string {
-  return `"${shim}" hook ${name} --host ${host}`;
+export function hookCommand(ctx: Pick<Ctx, "shim" | "project">, name: string, host: string): string {
+  return ctx.project ? projectHookCommand(name, host) : `"${ctx.shim}" hook ${name} --host ${host}`;
 }
 
+/** Project hooks run `codeplumb` from PATH, never a home path; the exit code of a found `codeplumb` passes through (2 blocks). */
+export const PROJECT_HOOK_MARKER = "exec codeplumb hook ";
+/** One-line note a project hook prints (to stderr) when `codeplumb` is not on PATH. It holds no single quote. */
+export const MISSING_NOTE =
+  "codeplumb: not found on PATH, so this hook did nothing; install it with: npm i -g codeplumb";
+
+export function projectHookCommand(name: string, host: string): string {
+  // The note is quoted with single quotes in a shell snippet, so it must hold none.
+  if (MISSING_NOTE.includes("'")) throw new Error("MISSING_NOTE must not contain a single quote");
+  return `command -v codeplumb >/dev/null 2>&1 || { echo '${MISSING_NOTE}' >&2; exit 0; }; ${PROJECT_HOOK_MARKER}${name} --host ${host}`;
+}
+
+/** Raw-text fragments that mark a file as holding a hook of ours (user level shim path, or the project PATH call). */
+export const OUR_RAW_MARKERS = [".codeplumb/bin/codeplumb", PROJECT_HOOK_MARKER] as const;
+export const hasOurRaw = (text: string): boolean => OUR_RAW_MARKERS.some((m) => text.includes(m));
+
 export const isOurCommand = (command: unknown): boolean =>
-  typeof command === "string" && command.includes(HOOK_MARKER);
+  typeof command === "string" && (command.includes(HOOK_MARKER) || command.includes(PROJECT_HOOK_MARKER));
 
 // --- TOML: a delimited block, no parser ---
 
@@ -197,7 +211,7 @@ export function mergeHooksFile(
  * a malformed one is warned about and left alone rather than aborting the uninstall.
  */
 function parseForRemoval(file: string, before: string): HooksFile | undefined {
-  if (!before.includes(".codeplumb/bin/codeplumb")) return undefined;
+  if (!hasOurRaw(before)) return undefined;
   try {
     return parseJsonObject(file, before);
   } catch (err) {
@@ -241,7 +255,7 @@ function stripFlat(hooks: unknown): FlatHooks {
       out[event] = list;
       continue;
     }
-    const kept = list.filter((h) => !isOurCommand(h.command));
+    const kept = list.filter((h) => !isOurCommand(h.command ?? h.bash));
     if (kept.length > 0) out[event] = kept;
   }
   return out;
@@ -337,7 +351,12 @@ function backupLacksServer(file: string, spec: McpJsonSpec): boolean {
 }
 
 /** Removes our `codeplumb` server, only when setup added it (recorded in the setup state, or a backup shows the user lacked it); leaves files without our entry (or malformed ones) alone. */
-export function removeJsonMcp(file: string, spec: McpJsonSpec, home: string): Change | undefined {
+export function removeJsonMcp(
+  file: string,
+  spec: McpJsonSpec,
+  home: string,
+  cwd?: string,
+): Change | undefined {
   const before = readIfExists(file);
   if (before === undefined || !before.includes("codeplumb")) return undefined;
   let doc: Record<string, unknown>;
@@ -348,7 +367,7 @@ export function removeJsonMcp(file: string, spec: McpJsonSpec, home: string): Ch
     return undefined;
   }
   if (!isOurServer(spec, serversOf(doc, spec.keyPath)?.codeplumb)) return undefined;
-  if (!isRecordedMcp(home, file) && !backupLacksServer(file, spec)) return undefined;
+  if (!isRecordedMcp(home, file, cwd) && !backupLacksServer(file, spec)) return undefined;
   const drop = (obj: Record<string, unknown>, keys: string[]): Record<string, unknown> => {
     const [head, ...rest] = keys;
     const { [head as string]: child, ...others } = obj;

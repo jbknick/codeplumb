@@ -11,6 +11,7 @@ vi.mock("@codeplumb/core", async (orig) => {
   return { ...actual, heal: (...a: Parameters<typeof actual.heal>) => seam.heal?.() ?? actual.heal(...a) };
 });
 
+import { catchKey } from "@codeplumb/core";
 import { registerCheck } from "../commands/check.js";
 import { assertTempHome } from "../hooks/testkit.js";
 import { CheckUsageError, formatJson, formatSarif, formatText, runCheck } from "./run.js";
@@ -230,7 +231,7 @@ describe("codeplumb check", () => {
     const report = await runCheck(repo, { base: "main" });
     expect(formatText(report)).toMatchInlineSnapshot(`
       "CodePlumb check: 2 finding(s), 0 blocking, 0 existing, 0 waived, in 2 file(s); policy from ${g("rev-parse", "main").slice(0, 12)}.
-      src/catalog/list.ts:5: [boundary] CodePlumb: catalogCost (src/catalog/list.ts:5) in group 'Catalog' uses orderTotal (src/orders/total.ts:1) in group 'Orders', which 'Catalog' does not list.
+      src/catalog/list.ts:5: [boundary] CodePlumb: catalogCost (src/catalog/list.ts:5) in group 'catalog' uses orderTotal (src/orders/total.ts:1) in group 'orders', which 'catalog' does not list.
       src/util.ts:2: [suppression] added suppression at src/util.ts:2: @ts-ignore
       "
     `);
@@ -266,6 +267,16 @@ describe("codeplumb check", () => {
     expect(JSON.parse(fs.readFileSync(file, "utf8")).version).toBe("2.1.0");
     expect(fs.existsSync(path.join(dir, "data", "logs"))).toBe(false);
     expect(fs.existsSync(path.join(repo, ".codeplumb", "catches.jsonl"))).toBe(false);
+  });
+
+  it("--output to a path it cannot write exits 2 with a clear error, and other errors stay fail-open", async () => {
+    const file = path.join(dir, "no-such-dir", "out.json");
+    const r = await cli(["--base", "main", "--json", "--output", file]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain(`codeplumb: cannot write ${file}`);
+    expect(r.err).not.toContain("fail open");
+    seam.heal = () => Promise.reject(new Error("boom"));
+    expect((await cli(["--base", "main", "--json"])).code).toBe(0);
   });
 
   it("--files restricts the files checked", async () => {
@@ -339,13 +350,13 @@ describe("codeplumb check", () => {
     expect((await cli(["--base", "main"])).code).toBe(0);
   });
 
-  it("a head that loosens rules.json and adds the crossing still fails when the base says block", async () => {
+  it("a head that loosens rules.json and adds the crossing still fails under --policy-from the base (the Action)", async () => {
     setBaseRules(rulesV2("block"));
     // Head: crossings back to warn and orders may use catalog... the base's rule still decides.
     put(".codeplumb/rules.json", rulesV2("warn", { mayUse: ["catalog"] }));
     g("add", "-A"); // the gate reads the head's policy files at HEAD
     g("commit", "-m", "head");
-    const r = await cli(["--base", "main", "--json"]);
+    const r = await cli(["--base", "main", "--policy-from", "main", "--json"]);
     const j = JSON.parse(r.out) as {
       blocking: number;
       policy: string;
@@ -363,7 +374,72 @@ describe("codeplumb check", () => {
       ["suppression", "warning"],
       ["suppression", "warning"],
     ]);
-    expect((await cli(["--base", "main"])).out).toContain("[boundary] (blocking)");
+    expect((await cli(["--base", "main", "--policy-from", "main"])).out).toContain("[boundary] (blocking)");
+    // Without --policy-from the saved (here also committed) rules.json decides: it loosens, so nothing blocks.
+    expect((await cli(["--base", "main"])).code).toBe(0);
+  });
+
+  it("a waiver keyed on the group display names (before #314) still waives the boundary finding", async () => {
+    const legacy = catchKey(
+      "boundary",
+      "src/catalog/list.ts",
+      "Catalog>Orders:src/catalog/list.ts>src/orders/total.ts",
+    );
+    g("stash", "-u");
+    g("checkout", "main");
+    put(
+      ".codeplumb/waivers.json",
+      JSON.stringify({
+        version: 1,
+        waivers: [{ key: legacy, check: "boundary", reason: "legacy key", expires: "2026-12-31" }],
+      }),
+    );
+    g("add", "-A");
+    g("commit", "-m", "waiver");
+    g("checkout", "feature");
+    g("rebase", "main");
+    g("stash", "pop");
+    const r = await runCheck(repo, { base: "main", now: new Date("2026-12-14T00:00:00Z") });
+    const b = r.findings.find((f) => f.check === "boundary");
+    expect(b?.status).toBe("waived");
+    expect(b?.key).not.toBe(legacy);
+  });
+
+  it("reads the saved, uncommitted rules.json over the committed one", async () => {
+    setBaseRules(rulesV2("warn"));
+    expect((await cli(["--base", "main"])).code).toBe(0);
+    put(".codeplumb/rules.json", rulesV2("block")); // a hand edit, never committed
+    const r = await cli(["--base", "main", "--json"]);
+    expect(r.code).toBe(1);
+    expect((JSON.parse(r.out) as { blocking: number }).blocking).toBe(1);
+    // --policy-from names the commit exactly: the saved file is not read.
+    expect((await cli(["--base", "main", "--policy-from", "main"])).code).toBe(0);
+  });
+
+  it("warns 'rules changed' when the saved rules.json is looser than the one at HEAD", async () => {
+    setBaseRules(rulesV2("block"));
+    put(".codeplumb/rules.json", rulesV2("warn", { mayUse: ["catalog"] })); // looser, saved only
+    const r = await cli(["--base", "main", "--json"]);
+    const j = JSON.parse(r.out) as { findings: { check: string; level: string; message: string }[] };
+    const policy = j.findings.filter((f) => f.check === "policy");
+    expect(policy.map((f) => [f.level, f.message])).toEqual([
+      ["warning", "rules changed: the gate used the saved rules.json, which differs from the one at HEAD"],
+    ]);
+    expect(r.code).toBe(0);
+  });
+
+  it("an invalid saved rules.json is reported as such and nothing blocks", async () => {
+    setBaseRules(rulesV2("block"));
+    put(".codeplumb/rules.json", "{ not json");
+    const r = await cli(["--base", "main", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.err).toContain("rules.json (saved, not committed) is invalid");
+  });
+
+  it("falls back to the committed rules.json when none is saved in the working tree", async () => {
+    setBaseRules(rulesV2("block"));
+    fs.rmSync(path.join(repo, ".codeplumb/rules.json"));
+    expect((await cli(["--base", "main"])).code).toBe(1);
   });
 
   it("with no rules file at the base, whatever is found exits 0", async () => {

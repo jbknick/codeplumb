@@ -15,7 +15,7 @@ import { writeStdout } from "./shared.js";
 const FORMATS = ["text", "json", "sarif"] as const;
 type Format = (typeof FORMATS)[number];
 
-/** Exit codes (spec section 14, Gate exit codes): 0 no blocking finding or a CodePlumb failure, 1 a blocking finding, 2 usage. */
+/** Exit codes (spec section 14, Gate exit codes): 0 no blocking finding or a CodePlumb failure, 1 a blocking finding, 2 usage or an `--output` file that cannot be written. */
 const EXIT_BLOCKING = 1;
 const EXIT_USAGE = 2;
 
@@ -92,15 +92,24 @@ export function registerCheck(program: Command): void {
         report = failedReport(why, err instanceof CheckFailure ? err.partial : {});
         process.stderr.write(`codeplumb: check failed (fail open): ${why}\n`);
       }
+      let text: string;
       try {
-        const text = render(report);
-        if (opts.output !== undefined) fs.writeFileSync(opts.output, text);
-        else if (text !== "") writeStdout(text);
+        text = render(report);
       } catch (err) {
         process.stderr.write(`codeplumb: check failed (fail open): ${oneLine(err)}\n`);
         process.exitCode = 0;
         return;
       }
+      if (opts.output !== undefined) {
+        // A report that cannot be saved is an error, not a fail-open: the job would otherwise go on without it.
+        try {
+          fs.writeFileSync(opts.output, text);
+        } catch (err) {
+          process.stderr.write(`codeplumb: cannot write ${opts.output}: ${oneLine(err)}\n`);
+          process.exitCode = EXIT_USAGE;
+          return;
+        }
+      } else if (text !== "") writeStdout(text);
       process.exitCode = report.blocking > 0 ? EXIT_BLOCKING : 0;
     });
 }

@@ -43,9 +43,12 @@ export const copilotMcpFile = (ctx: Ctx, project: boolean): string =>
   project ? path.join(ctx.cwd, ".github", "mcp.json") : path.join(copilotHome(ctx), "mcp-config.json");
 
 const entry = (ctx: Ctx, name: string): Record<string, unknown> => {
-  const command = hookCommand(ctx.shim, name, "copilot");
-  // `command` is the cross-platform field and `bash` the macOS/Linux one; both run the same shim.
-  return { type: "command", bash: command, command, timeoutSec: COPILOT_HOOK_SECONDS };
+  const command = hookCommand(ctx, name, "copilot");
+  // `command` is the cross-platform field and `bash` the macOS/Linux one; both run the same shim. A project hook is a
+  // POSIX shell snippet (`command -v`, `exec`), which would not run from the cross-platform field on Windows: `bash` only.
+  return ctx.project
+    ? { type: "command", bash: command, timeoutSec: COPILOT_HOOK_SECONDS }
+    : { type: "command", bash: command, command, timeoutSec: COPILOT_HOOK_SECONDS };
 };
 
 export function planCopilot(ctx: Ctx): Plan {
@@ -70,7 +73,7 @@ export function removeCopilot(ctx: Ctx): Plan["changes"] {
   return [false, true]
     .flatMap((project) => [
       removeFlatHooksFile(copilotHooksFile(ctx, project)),
-      removeJsonMcp(copilotMcpFile(ctx, project), COPILOT_SPEC, ctx.home),
+      removeJsonMcp(copilotMcpFile(ctx, project), COPILOT_SPEC, ctx.home, ctx.cwd),
     ])
     .filter((c) => c !== undefined);
 }

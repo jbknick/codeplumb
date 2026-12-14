@@ -20,6 +20,7 @@ import {
   type Change,
   type Ctx,
   type McpJsonSpec,
+  MISSING_NOTE,
   type Plan,
   planJsonMcp,
   readIfExists,
@@ -51,12 +52,13 @@ export const opencodeConfigFile = (ctx: Ctx, project: boolean): string =>
   project ? path.join(ctx.cwd, "opencode.json") : path.join(opencodeConfigDir(ctx, false), "opencode.json");
 
 /** The plugin source. Each hook runs with a 5 s cap and any failure is swallowed, so it can never block OpenCode. */
-export function pluginSource(shim: string): string {
+export function pluginSource(shim: string, project = false): string {
   return `${OPENCODE_MARKER} written by \`codeplumb setup --harness opencode\`; setup regenerates it and \`codeplumb uninstall\` removes it.
 // OpenCode plugin API: https://opencode.ai/v1/docs/plugins/
 import { spawnSync } from "node:child_process";
 
-const SHIM = ${JSON.stringify(shim)};
+const SHIM = ${JSON.stringify(project ? "codeplumb" : shim)};
+let noted = false;
 
 function call(name, payload) {
   try {
@@ -66,7 +68,16 @@ function call(name, payload) {
       encoding: "utf8",
       timeout: 5000,
     });
-    return r.status === 0 && r.stdout ? JSON.parse(r.stdout) : {};
+${
+  project
+    ? `    if (r.error && r.error.code === "ENOENT") {
+      if (!noted) console.error(${JSON.stringify(MISSING_NOTE)});
+      noted = true;
+      return {};
+    }
+`
+    : ""
+}    return r.status === 0 && r.stdout ? JSON.parse(r.stdout) : {};
   } catch {
     return {};
   }
@@ -116,7 +127,7 @@ export function planOpencode(ctx: Ctx): Plan {
   const changes: Change[] = [];
   const plugin = opencodePluginFile(ctx, ctx.project);
   const before = readIfExists(plugin);
-  const text = pluginSource(ctx.shim);
+  const text = pluginSource(ctx.shim, ctx.project);
   if (before !== undefined && !isOurPlugin(before)) {
     notes.push(`${plugin} exists and is not CodePlumb's; left alone, so the OpenCode hooks are not set up.`);
   } else if (before !== text) {
@@ -148,7 +159,10 @@ export function removeOpencode(ctx: Ctx): Plan["changes"] {
         ? [{ file: plugin, before: text, after: undefined }]
         : [];
       if (isOurPlugin(text)) fs.rmSync(plugin + BACKUP_SUFFIX, { force: true });
-      return [...removePlugin, removeJsonMcp(opencodeConfigFile(ctx, project), OPENCODE_SPEC, ctx.home)];
+      return [
+        ...removePlugin,
+        removeJsonMcp(opencodeConfigFile(ctx, project), OPENCODE_SPEC, ctx.home, ctx.cwd),
+      ];
     })
     .filter((c) => c !== undefined);
 }
