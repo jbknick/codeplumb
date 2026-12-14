@@ -294,6 +294,8 @@ describe("crossingFindings options", () => {
         srcLine: 3,
         srcGroup: "orders",
         srcGroupId: "orders",
+        srcGroupName: "Orders",
+        dstGroupName: "Catalog",
         dstName: "formatPrice",
         dstPath: "src/catalog/price.ts",
         dstLine: 1,

@@ -108,6 +108,46 @@ describe("setup --project", () => {
     }
   });
 
+  it("the project setup.json holds project-relative paths only, and uninstall deletes it", () => {
+    const t = tempCtx({ project: true });
+    try {
+      runSetup(t.ctx, { ...opts, harnesses: ["copilot", "opencode"] });
+      const file = path.join(t.cwd, ".codeplumb", "setup.json");
+      const text = fs.readFileSync(file, "utf8");
+      expect(JSON.parse(text).mcp).toEqual([".github/mcp.json", "opencode.json"]);
+      expect(text).not.toContain(t.cwd);
+      expect(text).not.toContain(t.home);
+      runSetupUninstall(t.ctx);
+      expect(fs.existsSync(file)).toBe(false);
+    } finally {
+      t.done();
+    }
+  });
+
+  it("Copilot project hooks use the bash field only (no POSIX snippet in the cross-platform field)", () => {
+    const t = tempCtx({ project: true });
+    try {
+      runSetup(t.ctx, { ...opts, harnesses: ["copilot"] });
+      const doc = JSON.parse(
+        fs.readFileSync(path.join(t.cwd, ".github", "hooks", "codeplumb.json"), "utf8"),
+      ) as {
+        hooks: Record<string, Record<string, unknown>[]>;
+      };
+      const entries = Object.values(doc.hooks).flat();
+      expect(entries).toHaveLength(3);
+      for (const e of entries) {
+        expect(e.command).toBeUndefined();
+        expect(String(e.bash)).toContain("exec codeplumb hook ");
+      }
+    } finally {
+      t.done();
+    }
+  });
+
+  it("the install note holds no single quote (it is single-quoted in the hook command)", () => {
+    expect(MISSING_NOTE).not.toContain("'");
+  });
+
   it("keeps the user-level shim command", () => {
     const t = tempCtx();
     try {

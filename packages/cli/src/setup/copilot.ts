@@ -44,8 +44,11 @@ export const copilotMcpFile = (ctx: Ctx, project: boolean): string =>
 
 const entry = (ctx: Ctx, name: string): Record<string, unknown> => {
   const command = hookCommand(ctx, name, "copilot");
-  // `command` is the cross-platform field and `bash` the macOS/Linux one; both run the same shim.
-  return { type: "command", bash: command, command, timeoutSec: COPILOT_HOOK_SECONDS };
+  // `command` is the cross-platform field and `bash` the macOS/Linux one; both run the same shim. A project hook is a
+  // POSIX shell snippet (`command -v`, `exec`), which would not run from the cross-platform field on Windows: `bash` only.
+  return ctx.project
+    ? { type: "command", bash: command, timeoutSec: COPILOT_HOOK_SECONDS }
+    : { type: "command", bash: command, command, timeoutSec: COPILOT_HOOK_SECONDS };
 };
 
 export function planCopilot(ctx: Ctx): Plan {

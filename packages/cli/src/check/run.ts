@@ -131,6 +131,7 @@ export function toItem(f: Finding): CheckItem {
     line: lineOf(f),
     message: cleanUntrustedText(formatFinding(f), MAX_MESSAGE),
     key: catchKey(c.check, c.path, c.identity),
+    ...(c.legacyIdentity === undefined ? {} : { legacyKey: catchKey(c.check, c.path, c.legacyIdentity) }),
     mode: "warn",
     status: "new",
   };
@@ -314,7 +315,7 @@ async function runChecks(
     const counting = countingWaivers(waivers.base, opts);
     let waived = 0;
     const findings = fresh.map((i): CheckItem => {
-      const w = waiverFor(counting, i.check, i.key);
+      const w = waiverFor(counting, i.check, i.key, i.legacyKey);
       if (w === undefined) return i;
       waived++;
       return { ...i, status: "waived", note: `waived until ${w.expires}: ${formatReason(w.reason)}` };

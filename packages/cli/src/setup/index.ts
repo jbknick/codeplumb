@@ -107,7 +107,12 @@ export function runSetup(ctx: Ctx, opts: SetupOptions): string[] {
   // User scope keeps its state under HOME; `--project` keeps it in the project, never in HOME.
   const stateRoot = ctx.project ? ctx.cwd : ctx.home;
   const stateFile = setupStateFile(stateRoot);
-  const stateText = recordsState ? plannedStateText(stateRoot, { antigravity, mcpFiles }) : undefined;
+  // The project's own record holds paths relative to the project, so it never carries a home path.
+  const recorded = (files: string[]): string[] =>
+    ctx.project ? files.map((f) => path.relative(ctx.cwd, f)) : files;
+  const stateText = recordsState
+    ? plannedStateText(stateRoot, { antigravity, mcpFiles: recorded(mcpFiles) })
+    : undefined;
   const writeState = stateText !== undefined && readIfExists(stateFile) !== stateText;
   const verb = opts.dryRun ? "would write" : "wrote";
   if (!opts.dryRun) {
@@ -152,7 +157,7 @@ export function runSetup(ctx: Ctx, opts: SetupOptions): string[] {
   if (failed.length > 0) {
     // Remember the MCP entries that did get written, so uninstall can still remove them.
     if (!opts.dryRun && (antigravity || appliedMcp.length > 0)) {
-      const partial = plannedStateText(stateRoot, { antigravity, mcpFiles: appliedMcp });
+      const partial = plannedStateText(stateRoot, { antigravity, mcpFiles: recorded(appliedMcp) });
       fs.mkdirSync(path.dirname(stateFile), { recursive: true });
       fs.writeFileSync(stateFile, partial);
     }
@@ -199,7 +204,10 @@ export function runSetupUninstall(ctx: Ctx): string[] {
   for (const c of removalChanges(ctx)) {
     applyChange({ ...c, before: undefined });
     dropBackup(c.file);
-    if (c.mcp) for (const root of new Set([ctx.home, ctx.cwd])) recordMcp(root, c.file, false);
+    if (c.mcp) {
+      recordMcp(ctx.home, c.file, false);
+      recordMcp(ctx.cwd, path.relative(ctx.cwd, c.file), false);
+    }
     lines.push(`cleaned ${c.file}`);
   }
   for (const f of setupFiles(ctx)) dropStaleBackup(f);

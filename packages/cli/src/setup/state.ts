@@ -61,7 +61,8 @@ function writeState(home: string, state: SetupState): void {
 
 /** Recorded under HOME (user level) or, for `setup --project`, under the project's own `.codeplumb/setup.json`. */
 export const isRecordedMcp = (home: string, file: string, cwd?: string): boolean =>
-  [home, ...(cwd === undefined ? [] : [cwd])].some((r) => readSetupState(r).mcp?.includes(file) === true);
+  readSetupState(home).mcp?.includes(file) === true ||
+  (cwd !== undefined && readSetupState(cwd).mcp?.includes(path.relative(cwd, file)) === true);
 
 /** Remembers (or forgets) that setup added the MCP entry in `file`. */
 export function recordMcp(home: string, file: string, on: boolean): void {

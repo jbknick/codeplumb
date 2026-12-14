@@ -11,6 +11,7 @@ vi.mock("@codeplumb/core", async (orig) => {
   return { ...actual, heal: (...a: Parameters<typeof actual.heal>) => seam.heal?.() ?? actual.heal(...a) };
 });
 
+import { catchKey } from "@codeplumb/core";
 import { registerCheck } from "../commands/check.js";
 import { assertTempHome } from "../hooks/testkit.js";
 import { CheckUsageError, formatJson, formatSarif, formatText, runCheck } from "./run.js";
@@ -378,6 +379,32 @@ describe("codeplumb check", () => {
     expect((await cli(["--base", "main"])).code).toBe(0);
   });
 
+  it("a waiver keyed on the group display names (before #314) still waives the boundary finding", async () => {
+    const legacy = catchKey(
+      "boundary",
+      "src/catalog/list.ts",
+      "Catalog>Orders:src/catalog/list.ts>src/orders/total.ts",
+    );
+    g("stash", "-u");
+    g("checkout", "main");
+    put(
+      ".codeplumb/waivers.json",
+      JSON.stringify({
+        version: 1,
+        waivers: [{ key: legacy, check: "boundary", reason: "legacy key", expires: "2026-12-31" }],
+      }),
+    );
+    g("add", "-A");
+    g("commit", "-m", "waiver");
+    g("checkout", "feature");
+    g("rebase", "main");
+    g("stash", "pop");
+    const r = await runCheck(repo, { base: "main", now: new Date("2026-12-14T00:00:00Z") });
+    const b = r.findings.find((f) => f.check === "boundary");
+    expect(b?.status).toBe("waived");
+    expect(b?.key).not.toBe(legacy);
+  });
+
   it("reads the saved, uncommitted rules.json over the committed one", async () => {
     setBaseRules(rulesV2("warn"));
     expect((await cli(["--base", "main"])).code).toBe(0);
@@ -387,6 +414,18 @@ describe("codeplumb check", () => {
     expect((JSON.parse(r.out) as { blocking: number }).blocking).toBe(1);
     // --policy-from names the commit exactly: the saved file is not read.
     expect((await cli(["--base", "main", "--policy-from", "main"])).code).toBe(0);
+  });
+
+  it("warns 'rules changed' when the saved rules.json is looser than the one at HEAD", async () => {
+    setBaseRules(rulesV2("block"));
+    put(".codeplumb/rules.json", rulesV2("warn", { mayUse: ["catalog"] })); // looser, saved only
+    const r = await cli(["--base", "main", "--json"]);
+    const j = JSON.parse(r.out) as { findings: { check: string; level: string; message: string }[] };
+    const policy = j.findings.filter((f) => f.check === "policy");
+    expect(policy.map((f) => [f.level, f.message])).toEqual([
+      ["warning", "rules changed: the gate used the saved rules.json, which differs from the one at HEAD"],
+    ]);
+    expect(r.code).toBe(0);
   });
 
   it("an invalid saved rules.json is reported as such and nothing blocks", async () => {

@@ -77,6 +77,9 @@ export interface CrossingFinding extends RequiredMark {
   srcGroup: string;
   /** The id of the source group (not part of the catch identity). */
   srcGroupId?: string;
+  /** The groups' cleaned display names, kept only to rebuild the catch and waiver key of before #314. Never printed. */
+  srcGroupName?: string;
+  dstGroupName?: string;
   dstName: string;
   dstPath: string;
   dstLine: number;

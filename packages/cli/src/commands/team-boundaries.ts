@@ -82,10 +82,10 @@ export async function teamBoundaries(
         if (sym !== undefined) changed.push(sym);
       }
       const files = diff.files.filter((f) => f.status !== "D").map((f) => f.path);
-      crossings = crossingFindings(store, changed, files, { groups, allEdges: true }).map((f) => ({
-        ...f,
-        team: true as const,
-      }));
+      // The display names only serve the local catch key; they are not part of this output.
+      crossings = crossingFindings(store, changed, files, { groups, allEdges: true }).map(
+        ({ srcGroupName: _s, dstGroupName: _d, ...f }) => ({ ...f, team: true as const }),
+      );
     } finally {
       store.close();
     }

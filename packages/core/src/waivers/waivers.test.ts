@@ -51,6 +51,15 @@ describe("activeWaivers", () => {
   });
 });
 
+describe("waiverFor legacy key", () => {
+  it("a waiver under the key built from display names still matches, and only for its check", () => {
+    const list = [w({ key: K2 })];
+    expect(waiverFor(list, "boundary", K1)).toBeUndefined();
+    expect(waiverFor(list, "boundary", K1, K2)).toBe(list[0]);
+    expect(waiverFor(list, "cycle", K1, K2)).toBeUndefined();
+  });
+});
+
 describe("waiverFor", () => {
   it("needs both the check and the key", () => {
     const list = [w()];

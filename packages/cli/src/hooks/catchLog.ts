@@ -53,6 +53,9 @@ export function catchInput(f: Finding): CatchInput {
     check: CHECKS[f.kind] ?? f.kind,
     path: pathOf(f),
     identity: identity(f),
+    ...(f.kind === "crossing" && f.srcGroupName !== undefined && f.dstGroupName !== undefined
+      ? { legacyIdentity: `${f.srcGroupName}>${f.dstGroupName}:${f.srcPath}>${f.dstPath}` }
+      : {}),
     reprompted: BLOCKING.has(f.kind),
     ...(f.kind === "cycle" ? { members: [...f.files].sort() } : {}),
   };

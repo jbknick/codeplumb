@@ -36,6 +36,8 @@ export interface CatchInput {
   path: string;
   /** What makes the finding the same finding next time: group pair, cycle file set, suppression text. */
   identity: string;
+  /** The identity this finding had before it named rule ids (#314); an open catch or waiver under it is the same one. */
+  legacyIdentity?: string;
   reprompted: boolean;
   members?: string[];
 }
@@ -171,7 +173,10 @@ export function recordStop(
     const out: CatchEntry[] = [];
     const open = openCatches(entries);
     const keys = new Set<string>();
-    for (const f of found) keys.add(catchKey(f.check, f.path, f.identity));
+    for (const f of found) {
+      keys.add(catchKey(f.check, f.path, f.identity));
+      if (f.legacyIdentity !== undefined) keys.add(catchKey(f.check, f.path, f.legacyIdentity));
+    }
     for (const [id, e] of open) {
       if (now - Date.parse(e.ts) > CATCH_STALE_MS) out.push({ ...e, ts, event: "stale" });
       else if (
@@ -186,7 +191,13 @@ export function recordStop(
     const seen = new Set<string>();
     for (const f of found) {
       const key = catchKey(f.check, f.path, f.identity);
-      if (seen.has(key) || open.has(`${session}\0${key}`)) continue;
+      const legacy = f.legacyIdentity === undefined ? undefined : catchKey(f.check, f.path, f.legacyIdentity);
+      if (
+        seen.has(key) ||
+        open.has(`${session}\0${key}`) ||
+        (legacy !== undefined && open.has(`${session}\0${legacy}`))
+      )
+        continue;
       seen.add(key);
       out.push({
         ts,

@@ -110,6 +110,8 @@ export function crossingFindings(
   };
   // The finding names the rule (group) id, not its display name.
   const name = (id: string): string => cleanGroupName(id);
+  // The display name, only to rebuild the key a catch or waiver had before the findings named ids.
+  const display = (id: string): string => cleanGroupName(groups.find((g) => g.id === id)?.name ?? id);
 
   const imports = candidates.filter((e) => e.kind === "imports");
   for (const e of candidates) {
@@ -130,6 +132,8 @@ export function crossingFindings(
           srcLine: s.sym.startLine,
           srcGroup: name(g),
           srcGroupId: g,
+          srcGroupName: display(g),
+          dstGroupName: display(h),
           dstName: d.sym ? d.sym.name : d.path,
           dstPath: d.path,
           dstLine: d.sym ? d.sym.startLine : 0,
@@ -155,6 +159,8 @@ export function crossingFindings(
           srcLine: 0,
           srcGroup: name(g),
           srcGroupId: g,
+          srcGroupName: display(g),
+          dstGroupName: display(h),
           dstName: d.path,
           dstPath: d.path,
           dstLine: 0,

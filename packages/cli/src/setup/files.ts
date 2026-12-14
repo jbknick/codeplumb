@@ -94,11 +94,13 @@ export function hookCommand(ctx: Pick<Ctx, "shim" | "project">, name: string, ho
 
 /** Project hooks run `codeplumb` from PATH, never a home path; the exit code of a found `codeplumb` passes through (2 blocks). */
 export const PROJECT_HOOK_MARKER = "exec codeplumb hook ";
-/** One-line note a project hook prints (to stderr) when `codeplumb` is not on PATH. */
+/** One-line note a project hook prints (to stderr) when `codeplumb` is not on PATH. It holds no single quote. */
 export const MISSING_NOTE =
   "codeplumb: not found on PATH, so this hook did nothing; install it with: npm i -g codeplumb";
 
 export function projectHookCommand(name: string, host: string): string {
+  // The note is quoted with single quotes in a shell snippet, so it must hold none.
+  if (MISSING_NOTE.includes("'")) throw new Error("MISSING_NOTE must not contain a single quote");
   return `command -v codeplumb >/dev/null 2>&1 || { echo '${MISSING_NOTE}' >&2; exit 0; }; ${PROJECT_HOOK_MARKER}${name} --host ${host}`;
 }
 
@@ -253,7 +255,7 @@ function stripFlat(hooks: unknown): FlatHooks {
       out[event] = list;
       continue;
     }
-    const kept = list.filter((h) => !isOurCommand(h.command));
+    const kept = list.filter((h) => !isOurCommand(h.command ?? h.bash));
     if (kept.length > 0) out[event] = kept;
   }
   return out;

@@ -223,6 +223,46 @@ describe("team boundaries in the end-of-turn note", () => {
     expect(boundaryCatches()).toBe(before);
   });
 
+  describe("a comment-only edit next to an edit that adds a forbidden import", () => {
+    const COMMENT = "// a note about invoices\n";
+    const read = () => readFileSync(join(fx.dir, "src/orders/invoice.ts"), "utf8");
+    const caught = () =>
+      readCatches(resolvePaths(fx.dir, env).logsDir).filter(
+        (c) => c.check === "boundary" && c.event === "caught",
+      ).length;
+
+    it("comment first, then the import, before one Stop: the crossing is named and caught", async () => {
+      await setup({ team: TEAM });
+      const original = read();
+      await edit("src/orders/invoice.ts", `${COMMENT}${original}`);
+      await edit("src/orders/invoice.ts", `${COMMENT}${IMPORT_EDIT()}`);
+      expect(stopText(await stop())).toBe(TEAM_IMPORT_LINE);
+      expect(caught()).toBe(1);
+    });
+
+    it("the import first, then a comment, before one Stop: the crossing is named and caught", async () => {
+      await setup({ team: TEAM });
+      await edit("src/orders/invoice.ts", IMPORT_EDIT());
+      await edit("src/orders/invoice.ts", `${COMMENT}${read()}`);
+      expect(stopText(await stop())).toBe(TEAM_IMPORT_LINE);
+      expect(caught()).toBe(1);
+    });
+
+    it("an import swapped for a different forbidden one is a new crossing", async () => {
+      await setup({ team: TEAM });
+      await edit("src/orders/invoice.ts", IMPORT_EDIT());
+      expect(stopText(await stop())).toBe(TEAM_IMPORT_LINE);
+      expect(caught()).toBe(1);
+      await edit(
+        "src/orders/invoice.ts",
+        read().replace("formatPrice", "cartTotal").replace("price", "cart"),
+      );
+      const text = stopText(await stop());
+      expect(text).toContain("src/orders/invoice.ts in team group `orders` imports src/catalog/cart.ts");
+      expect(caught()).toBe(2);
+    });
+  });
+
   it("a settled batch of one prints the team line from the after-edit hook", async () => {
     await setup({ team: TEAM });
     writeFileSync(join(fx.dir, "src/orders/invoice.ts"), EDIT);
