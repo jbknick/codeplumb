@@ -1062,6 +1062,19 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     expect(pendingPaths(fx)).toEqual([]);
   });
 
+  it("many findings plus unchecked files: the note about the unchecked files survives the 600-character cap", async () => {
+    const fx = await indexedFx();
+    for (const n of ["a", "b", "c", "d", "e", "f"])
+      touch(fx, `apps/web/src/lib/copy-${n}.ts`, SLUG.replace("slugify", `slug${n}`));
+    const p = pathsOf(fx.dir);
+    // Three files are checked (their findings alone would fill the cap), three are left over.
+    const ctx = ctxOf(await settleBatch(p, { sessionId: "s" }, { maxFiles: 3 }));
+    expect(ctx).toContain("3 edited files were not checked this turn");
+    expect(ctx.length).toBeLessThanOrEqual(600);
+    expect(ctx.startsWith("CodePlumb: ")).toBe(true);
+    expect(pendingPaths(fx)).toHaveLength(3);
+  });
+
   it("a trigger cut off before its index finished: Stop indexes the file and still reports the duplicate (#131)", async () => {
     const fx = await indexedFx();
     const p = pathsOf(fx.dir);

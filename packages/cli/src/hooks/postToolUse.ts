@@ -604,7 +604,7 @@ async function postToolUseOne(
     // A batch of one that could not finish is not left behind under its throwaway key.
     store.db.prepare("DELETE FROM pending_files WHERE session_id = ?").run(session);
     // Antigravity's PostToolUse output carries no context; the wrapper prints `{}` for it.
-    const text = formatCappedWithNote([...r.findings, ...r.teamFindings], settleNotes(r), 600);
+    const text = formatCappedWithNote([...r.findings, ...r.teamFindings], undefined, 600, settleNotes(r));
     return text === "" ? PASS : { kind: "context", text };
   } finally {
     store.close();
@@ -719,12 +719,9 @@ export async function settleBatch(
   timed("catchLog", () => logCatches(paths.logsDir, input.sessionId, all, checked, opts.now?.()));
   const text = formatCappedWithNote(
     all,
-    [
-      ...settleNotes({ rulesUnreadable, remaining }),
-      recipeSite === undefined ? undefined : formatRecipeLine(recipeSite),
-      teamLine?.line,
-    ],
+    [recipeSite === undefined ? undefined : formatRecipeLine(recipeSite), teamLine?.line],
     600,
+    settleNotes({ rulesUnreadable, remaining }),
   );
   if (text === "") return PASS;
   // The turn-end check (spec section 14): a boundary crossing, a new import cycle or a new duplicate sends the agent

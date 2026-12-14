@@ -541,4 +541,26 @@ describe("recipe line: a gained probe site no approved rule covers", () => {
     expect(formatCappedWithNote([], [recipe, undefined], 600)).toBe(recipe);
     expect(formatCappedWithNote([dup(1)], team, 600)).toBe(`${formatFinding(dup(1))}\n${team}`);
   });
+
+  it("keeps the must-never-be-silent lines when the findings fill the cap, and clips the findings instead", () => {
+    const left =
+      "CodePlumb: 2 edited files were not checked this turn (out of time or the index was busy); the next turn-end check covers them.";
+    const unreadable =
+      "CodePlumb: .codeplumb/rules.json cannot be read, so its rules were not applied this turn.";
+    const many = [dup(1), dup(2), dup(3), dup(4), dup(5), dup(6)];
+    expect(formatCapped(many, 600).length).toBeGreaterThan(600 - left.length - unreadable.length - 2);
+    const text = formatCappedWithNote(many, undefined, 600, [unreadable, left]);
+    const lines = text.split("\n");
+    expect(lines.slice(-2)).toEqual([unreadable, left]);
+    expect(lines[0]).toBe(formatFinding(dup(1)));
+    expect(text.length).toBeLessThanOrEqual(600);
+    // Optional lines still go after them, only when every finding fit.
+    const team = "CodePlumb: team line.";
+    expect(formatCappedWithNote([dup(1)], [team], 600, [left]).split("\n")).toEqual([
+      formatFinding(dup(1)),
+      left,
+      team,
+    ]);
+    expect(formatCappedWithNote(many, [team], 600, [left])).not.toContain(team);
+  });
 });

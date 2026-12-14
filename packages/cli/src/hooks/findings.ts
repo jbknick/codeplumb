@@ -375,21 +375,27 @@ export function formatCapped(findings: Finding[], max = 600): string {
 }
 
 /**
- * `formatCapped` plus closing `note` lines (the Stop note's recipe line, then its team line). Notes are printed only
- * when every finding fit whole and each note fits too, in order, so the last is the first thing dropped and no
- * finding is ever cut for them. An empty note is skipped.
+ * `formatCapped` plus closing lines. `must` lines (the Stop note's "not checked" and "rules unreadable" lines) are never
+ * dropped: their room is reserved first and the findings are clipped (whole lines, a first line too long is cut) to
+ * what is left. `note` lines (the recipe line, then the team line) are printed only when every finding fit whole and
+ * each fits too, in order, so the last is the first thing dropped and no finding is ever cut for them. An empty line
+ * is skipped. Order: findings, `must`, `note`.
  */
 export function formatCappedWithNote(
   findings: Finding[],
   note: string | readonly (string | undefined)[] | undefined,
   max = 600,
+  must: readonly string[] = [],
 ): string {
-  const { text, whole } = capLines(findings, max);
-  if (whole < findings.length) return text;
+  const musts = must.filter((n) => n !== "");
+  const reserved = musts.reduce((sum, n) => sum + n.length + 1, 0);
+  const { text, whole } = capLines(findings, Math.max(0, max - reserved));
+  let out = text;
+  for (const n of musts) out = out === "" ? n : `${out}\n${n}`;
+  if (whole < findings.length) return out;
   const notes = (typeof note === "string" || note === undefined ? [note] : note).filter(
     (n): n is string => n !== undefined && n !== "",
   );
-  let out = text;
   for (const n of notes) {
     const next = out === "" ? n : `${out}\n${n}`;
     if (next.length > max) break;
