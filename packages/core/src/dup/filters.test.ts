@@ -89,6 +89,8 @@ describe("signatures", () => {
     expect(asyncHint("(a: string): string")).toBe(false);
     expect(asyncHint("(cb: () => Promise<void>): void")).toBe(false);
     expect(asyncHint("(a: string)")).toBeUndefined();
+    expect(asyncHint("(a: string):")).toBeUndefined();
+    expect(asyncHint("(a: string) :  PromiseLike<void>")).toBe(true);
   });
 
   it("is compatible within one parameter and when async-ness does not contradict", () => {

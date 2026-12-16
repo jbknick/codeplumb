@@ -60,7 +60,19 @@ function splitDots(name: string): string[] {
   return out.filter((t) => t !== "");
 }
 
-const unescapeToken = (t: string): string => t.replace(/\[([^\]]*)\]/g, "$1");
+/** `[x]` becomes `x` (every `[` that has a later `]` opens a group that ends at the first `]` after it). */
+const unescapeToken = (t: string): string => {
+  let out = "";
+  let at = 0;
+  while (at < t.length) {
+    const open = t.indexOf("[", at);
+    const close = open < 0 ? -1 : t.indexOf("]", open + 1);
+    if (close < 0) break;
+    out += t.slice(at, open) + t.slice(open + 1, close);
+    at = close + 1;
+  }
+  return out + t.slice(at);
+};
 const isEscaped = (t: string): boolean => t.includes("[");
 
 /**

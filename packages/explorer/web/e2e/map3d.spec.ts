@@ -198,7 +198,7 @@ for (const [level, file] of [
       const dirs = boxes.filter((b) => b.cls.includes("m3-dir"));
       expect(dirs.length).toBeGreaterThanOrEqual(17);
       for (const d of dirs) {
-        expect(d.text.replace("\n", " ")).toMatch(/ [\d,]+ fn$/);
+        expect(d.text.replaceAll("\n", " ")).toMatch(/ [\d,]+ fn$/);
         expect(d.text.startsWith("src/")).toBe(false);
         expect(d.text).not.toContain("(root)");
         expect(d.text).not.toMatch(/\b0 fn/);

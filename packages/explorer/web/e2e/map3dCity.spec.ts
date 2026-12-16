@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "playwright/test";
+import { escapeRegExp } from "./escapeRegExp";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const shots = resolve(here, "../../../../docs/milestones/screenshots");
@@ -415,9 +416,7 @@ test("city, large scenario, files level: flags are numbered like the list, apart
   await expect(page.getByRole("complementary", { name: "Inspector" })).toBeVisible();
   await page.getByTestId("filters-toggle").click();
   await rows.nth(1).click();
-  await expect(page).toHaveURL(
-    new RegExp(`sel=${encodeURIComponent(listed[1] as string).replace(/\./g, "\\.")}`),
-  );
+  await expect(page).toHaveURL(new RegExp(`sel=${escapeRegExp(encodeURIComponent(listed[1] as string))}`));
 });
 
 test("city, large scenario: districts keep their positions when the level changes in the panel", async ({

@@ -1058,8 +1058,10 @@ export async function settle(
     out.files.push(r.path);
     // A comment-only edit leaves every function and import as it was: the file is still settled (team line), but it is
     // not re-checked as far as the catch log goes, so an earlier catch of it stays open and none is added.
-    if (sameCode(store, r.path, parseBaseline(r.baseline), parseBaselineImports(r.baseline)))
-      (out.untouched ??= []).push(r.path);
+    if (sameCode(store, r.path, parseBaseline(r.baseline), parseBaselineImports(r.baseline))) {
+      out.untouched ??= [];
+      out.untouched.push(r.path);
+    }
     if (out.recipeSite === undefined && !late()) {
       const site = timed("recipeSite", () => uncoveredSiteGained(store, r.path));
       if (site !== undefined) out.recipeSite = site;

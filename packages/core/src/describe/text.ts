@@ -1,3 +1,5 @@
+import { trimEndChars, trimStartChars } from "../text/trim.js";
+
 // Shared text helpers for the description filters.
 
 /** Format characters not in Unicode category Cf that still render as nothing: fillers, joiners, selectors. */
@@ -44,8 +46,8 @@ export function tokenize(text: string): string[] {
   for (const chunk of text.split(/\s+/)) {
     if (chunk === "") continue;
     for (const piece of chunk.split(/[<>()[\],]+/)) {
-      let p = piece.replace(/^'+/, "").replace(/'s$/i, "").replace(/'+$/, "");
-      p = p.replace(/[.:;]+$/, "");
+      let p = trimEndChars(trimStartChars(piece, "'").replace(/'s$/i, ""), "'");
+      p = trimEndChars(p, ".:;");
       if (p !== "") out.push(p);
     }
   }

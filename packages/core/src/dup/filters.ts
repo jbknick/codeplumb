@@ -122,9 +122,9 @@ export function paramCount(signature: string): number | undefined {
 export function asyncHint(signature: string): boolean | undefined {
   const p = paramText(signature.trim());
   if (!p) return undefined;
-  const m = /^\s*:\s*(.+)$/s.exec(p.rest);
-  if (!m) return undefined;
-  return /^(Promise|PromiseLike)\s*</.test((m[1] as string).trim());
+  const afterColon = p.rest.trimStart();
+  if (!afterColon.startsWith(":") || afterColon.length < 2) return undefined;
+  return /^(Promise|PromiseLike)\s*</.test(afterColon.slice(1).trim());
 }
 
 export interface SignatureShape {

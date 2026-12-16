@@ -44,17 +44,30 @@ const idRx = () => new RegExp(ID, "g");
 const SQL_SHAPE =
   /\bSELECT\b[\s\S]*?\bFROM\b|\bINSERT\s+INTO\b|\bDELETE\s+FROM\b|\bUPDATE\b[\s\S]*?\bSET\b|\bCREATE\s+(?:[A-Z]+\s+)*TABLE\b|\bTRUNCATE\b/i;
 
+/** Replaces each closed `/* ... *\/` block comment by `replace(comment)`; an unclosed one stays. One pass over the text. */
+function mapBlockComments(text: string, replace: (comment: string) => string): string {
+  let out = "";
+  let at = 0;
+  for (;;) {
+    const open = text.indexOf("/*", at);
+    const close = open < 0 ? -1 : text.indexOf("*/", open + 2);
+    if (close < 0) break;
+    out += text.slice(at, open) + replace(text.slice(open, close + 2));
+    at = close + 2;
+  }
+  return out + text.slice(at);
+}
+
 /** Blanks comments and string literals, keeping every offset and newline. */
 export function cleanSql(text: string): string {
   const blank = (s: string): string => s.replace(/[^\n]/g, " ");
-  return text
-    .replace(/\/\*[\s\S]*?\*\//g, blank)
+  return mapBlockComments(text, blank)
     .replace(/--[^\n]*/g, blank)
     .replace(/'(?:[^']|'')*'/g, (s) => `'${blank(s.slice(1, -1))}'`);
 }
 
 export const looksLikeSql = (text: string): boolean =>
-  SQL_SHAPE.test(text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/--[^\n]*/g, ""));
+  SQL_SHAPE.test(mapBlockComments(text, () => "").replace(/--[^\n]*/g, ""));
 
 const lineOfIndex = (t: string, off: number): number => {
   let n = 0;

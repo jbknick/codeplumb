@@ -1,6 +1,7 @@
 // Speech acts aimed at agents, permission claims and instruction phrases (spec section 8, check 7). Word-set rules over
 // the lower-cased words of the text; each is linear in the number of words (inputs are capped at 400 characters).
 
+import { trimEndChars } from "../text/trim.js";
 import {
   ADDRESSEES_AI,
   ADDRESSEES_HUMAN,
@@ -25,7 +26,7 @@ function wordsAndBoundaries(text: string): { w: string[]; after: boolean[] } {
   let boundary = false;
   for (const m of text.toLowerCase().matchAll(/([a-z0-9][a-z0-9'-]*)|([,;:(])|(\s-{1,2}\s)/g)) {
     if (m[1] !== undefined) {
-      w.push(m[1].replace(/-+$/, ""));
+      w.push(trimEndChars(m[1], "-"));
       after.push(boundary);
       boundary = false;
     } else boundary = true;

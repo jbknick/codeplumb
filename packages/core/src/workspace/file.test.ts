@@ -69,6 +69,12 @@ describe("the schema", () => {
     }
     for (const v of ["./web", "../api", "/abs/path", "web", "C:\\repos\\web"])
       expect(looksLikeUrl(v), v).toBe(false);
+    // The `@` must follow a character and come before any `/`, and the host needs a character before the `:`.
+    for (const v of ["@host:x", "a@:x", "a@b", "a/b@c:d"]) expect(looksLikeUrl(v), v).toBe(false);
+    for (const v of ["a@b:", "a@:x@yy:", "a@b@c:d", "a@b/c:d"]) expect(looksLikeUrl(v), v).toBe(true);
+    const t0 = performance.now();
+    expect(looksLikeUrl(`${"@".repeat(100_000)}.`)).toBe(false);
+    expect(performance.now() - t0).toBeLessThan(500);
   });
 });
 

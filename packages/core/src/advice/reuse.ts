@@ -92,8 +92,12 @@ function reach(ws: WorkspaceRecord, match: SymbolRecord, store?: Store): Reach |
       for (const v of variants) {
         const m = pattern.exec(v);
         if (!m || m[1] === undefined) continue;
+        const captured = m[1];
         if (!exportsIt(match.fileId)) break;
-        return { path: ws.name + entry.subpath.slice(1).replace("*", m[1]), entryFileId: match.fileId };
+        return {
+          path: ws.name + entry.subpath.slice(1).replaceAll("*", () => captured),
+          entryFileId: match.fileId,
+        };
       }
       continue;
     }

@@ -45,7 +45,7 @@ function exportsTarget(ws: WorkspaceRecord, sub: string): string | null {
     const pre = e.subpath.slice(0, star);
     const post = e.subpath.slice(star + 1);
     if (sub.startsWith(pre) && sub.endsWith(post) && sub.length >= pre.length + post.length) {
-      return e.target.replace("*", sub.slice(pre.length, sub.length - post.length));
+      return e.target.replaceAll("*", () => sub.slice(pre.length, sub.length - post.length));
     }
   }
   return null;

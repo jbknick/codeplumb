@@ -44,6 +44,14 @@ interface Seen {
   path: string;
 }
 
+/** The target URL for a request line, or null when the line is not an origin-form path (`/a/b?c`) on the target. */
+function upstreamUrlFor(target: string, requestLine: string | undefined): URL | null {
+  if (requestLine === undefined || !/^\/(?!\/)[\w\-.~!$&'()*+,;=:@%/?#[\]]*$/.test(requestLine)) return null;
+  const base = new URL(target);
+  const url = new URL(requestLine, base);
+  return url.origin === base.origin ? url : null;
+}
+
 /** Forwards to the fake server and remembers each request's method and path. */
 async function recordingProxy(
   target: string,
@@ -56,7 +64,14 @@ async function recordingProxy(
       const h = req.headers;
       seen.push({ method: req.method ?? "", path: req.url ?? "" });
       const body = Buffer.concat(chunks);
-      const upstream = await fetch(`${target}${req.url}`, {
+      // Only a path on the target is forwarded: an absolute or protocol-relative request line is refused.
+      const upstreamUrl = upstreamUrlFor(target, req.url);
+      if (upstreamUrl === null) {
+        res.writeHead(400);
+        res.end();
+        return;
+      }
+      const upstream = await fetch(upstreamUrl, {
         method: req.method,
         headers: Object.fromEntries(
           Object.entries(h).filter(([k]) => k !== "host" && typeof h[k] === "string"),
