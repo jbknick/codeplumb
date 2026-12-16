@@ -253,6 +253,8 @@ async function runChecks(
     const ctx = { ...checkContext(paths, store, config, checks, supp, rules), allEdges: true };
     const found: Finding[] = [];
     const sources: string[] = [];
+    // Changed files the base does not have: a finding in one of them cannot be in any baseline.
+    const added = new Set<string>();
     for (const rel of files) {
       if (!fs.existsSync(path.join(root, rel))) {
         // Deleted: only the suppression check applies (a removed test file counts, spec section 14).
@@ -264,6 +266,7 @@ async function runChecks(
         continue;
       }
       const text = base.read(rel);
+      if (text === undefined) added.add(rel);
       const baseline: Record<string, string> = {};
       if (text !== undefined) {
         const pf = parseFile(store.repo(), rel, text);
@@ -283,8 +286,9 @@ async function runChecks(
     if (baselineRead.error !== undefined && opts.quiet !== true)
       process.stderr.write(`check: ${baselineRead.error}; cycles and duplicates only warn\n`);
     const baseline: Baseline = baselineRead.baseline;
-    // An unreadable baseline cannot say which cycles and duplicates are old, so the gate cannot judge them: they are
-    // still reported, but as warnings, and never block for this run.
+    // An invalid baseline cannot say which cycles and duplicates are old, so the gate cannot judge them: they are
+    // still reported, but as warnings and do not block for this run, unless the finding is in a file the pull request
+    // adds (no baseline can hold it).
     const baselineBad = baselineRead.error !== undefined;
     if (checks.cycles !== "off" && sources.length > 0) {
       const repo = store.repo();
@@ -303,11 +307,17 @@ async function runChecks(
     const items = live.map((f): CheckItem => {
       const item = toItem(f);
       const m = modeOf(item, f, rules);
-      if (baselineBad && (item.check === "cycle" || item.check === "duplicate") && m.mode === "block")
+      const inAdded = f.kind === "cycle" ? f.files.some((x) => added.has(x)) : added.has(item.path);
+      if (
+        baselineBad &&
+        (item.check === "cycle" || item.check === "duplicate") &&
+        m.mode === "block" &&
+        !inAdded
+      )
         return {
           ...item,
           mode: "warn",
-          note: "baseline.json is unreadable, so this finding is a warning and does not block",
+          note: "baseline.json is invalid, so this finding is a warning and does not block",
         };
       return { ...item, mode: m.mode, ...(m.note === undefined ? {} : { note: m.note }) };
     });
