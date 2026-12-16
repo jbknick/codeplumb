@@ -1,14 +1,12 @@
 import fs from "node:fs";
 import {
-  buildChangeSet,
+  buildChangeSetOfHead,
   CodePlumbError,
   collisions,
   loadConfig,
-  openStore,
   openTeamCache,
   pullTeamCache,
   readChangeSetsFull,
-  resetStaleStore,
   resolveTeamTarget,
 } from "@codeplumb/core";
 import type { Collision } from "@codeplumb/protocol";
@@ -73,23 +71,16 @@ export async function teamCollisions(
     const cached = readChangeSetsFull(cache);
     cache?.close();
 
-    resetStaleStore(ctx.paths);
-    const store = openStore(ctx.paths.dbPath, { overlayPath: ctx.paths.overlayPath, repo: ctx.paths.repo });
-    let own: Awaited<ReturnType<typeof buildChangeSet>>["changeSet"];
-    try {
-      own = (
-        await buildChangeSet(store, ctx.paths, {
-          base: opts.base,
-          head: opts.head,
-          pr: opts.pr,
-          owner: opts.owner,
-          head_ref: opts.headRef,
-          base_branch: opts.baseBranch,
-        })
-      ).changeSet;
-    } finally {
-      store.close();
-    }
+    const own = (
+      await buildChangeSetOfHead(ctx.paths, {
+        base: opts.base,
+        head: opts.head,
+        pr: opts.pr,
+        owner: opts.owner,
+        head_ref: opts.headRef,
+        base_branch: opts.baseBranch,
+      })
+    ).changeSet;
 
     const others = cached.filter((c) => c.id !== own.id);
     const found = collisions([...others, own], { only: own.id });

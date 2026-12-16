@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import {
   branchTip,
-  buildChangeSet,
+  buildChangeSetOfHead,
   buildMainSnapshotOfHead,
   CodePlumbError,
   type CodePlumbPaths,
@@ -14,7 +14,6 @@ import {
   mergeBase,
   openStore,
   readCredential,
-  rebuildIndex,
   resetStaleStore,
   resolveTeamSettings,
   resolveTeamTarget,
@@ -763,15 +762,13 @@ async function loadRecords(ctx: UploadContext, opts: UploadOptions, a: PrArgs): 
       announce: `Uploading main snapshot for ${repo} (${sha.slice(0, 7)})...`,
     };
   }
-  resetStaleStore(ctx.paths);
-  ensureDataDir(ctx.paths);
-  await rebuildIndex(ctx.paths);
-  const store = openStore(ctx.paths.dbPath, { overlayPath: ctx.paths.overlayPath, repo });
-  try {
+  // A change set never comes from the user's own store, whose main layer can hold the working tree: its radius is
+  // computed on a fresh index of HEAD, so an untracked or edited file changes nothing in the body.
+  {
     if (a.branch !== undefined) {
       // `updated_at` is the client's clock; a test moves it with `ctx.now`.
       const now = new Date((ctx.now ?? Date.now)()).toISOString();
-      const built = await buildChangeSet(store, ctx.paths, {
+      const built = await buildChangeSetOfHead(ctx.paths, {
         source: "branch",
         ref: a.branch.name,
         base_branch: a.branch.base,
@@ -788,7 +785,7 @@ async function loadRecords(ctx: UploadContext, opts: UploadOptions, a: PrArgs): 
     }
     const title = pick(opts.title, ctx.env, "CODEPLUMB_PR_TITLE");
     const createdAt = pick(opts.createdAt, ctx.env, "CODEPLUMB_PR_CREATED_AT");
-    const built = await buildChangeSet(store, ctx.paths, {
+    const built = await buildChangeSetOfHead(ctx.paths, {
       base: a.base as string,
       head: a.head as string,
       pr: a.pr as number,
@@ -810,8 +807,6 @@ async function loadRecords(ctx: UploadContext, opts: UploadOptions, a: PrArgs): 
       targetId: built.changeSet.id,
       announce: `Uploading change set for ${repo}#${a.pr}...`,
     };
-  } finally {
-    store.close();
   }
 }
 

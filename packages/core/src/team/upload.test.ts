@@ -18,6 +18,7 @@ import type { ChangeConsumers, Consumer, HubEntry } from "../review/consumers.js
 import { openStore, type Store } from "../store/index.js";
 import {
   buildChangeSet,
+  buildChangeSetOfHead,
   buildMainSnapshot,
   buildMainSnapshotChecked,
   buildMainSnapshotOfHead,
@@ -592,4 +593,66 @@ describe("a main snapshot in a dirty working tree", () => {
     expect(e.fx.git(["worktree", "list"])).toBe(before);
     expect(existsSync(e.paths.dbPath)).toBe(false); // the user's own store was not created or touched
   });
+});
+
+describe("a branch or pull request change set in a dirty checkout", () => {
+  const made: { fx: UploadFixture; data: string }[] = [];
+  afterAll(async () => {
+    for (const m of made) {
+      rmSync(m.data, { recursive: true, force: true });
+      await m.fx.cleanup();
+    }
+  });
+
+  /** The change sets `upload --branch` and `upload --pr` build, from a checkout that is dirty when `dirty` is set. */
+  async function build(dirty: boolean) {
+    const f = await materializeUploadFixture("pnpm-turbo", {
+      dirName: "pnpm-turbo",
+      origin: "https://github.com/fixture/pnpm-turbo.git",
+      branch: "feat/slug-edit",
+      edit: {
+        file: "packages/utils/src/slug.ts",
+        from: 'dashed.replace(/[^a-z0-9-]/g, "")',
+        to: 'dashed.replace(/[^a-z0-9_-]/g, "")',
+      },
+    });
+    const d = mkdtempSync(join(tmpdir(), "codeplumb-data-cs-dirty-"));
+    made.push({ fx: f, data: d });
+    const p = resolvePaths(f.dir, { HOME: join(d, "home"), CLAUDE_PLUGIN_DATA: d });
+    if (dirty) {
+      mkdirSync(join(f.dir, "packages/utils/src/secret"), { recursive: true });
+      writeFileSync(
+        join(f.dir, "packages/utils/src/secret/untracked-only.ts"),
+        'import { slugify } from "../slug";\nexport function neverCommitted(): string {\n  return slugify("x");\n}\n',
+      );
+      writeFileSync(
+        join(f.dir, "packages/utils/src/slug.ts"),
+        `${readFileSync(join(f.dir, "packages/utils/src/slug.ts"), "utf8")}\nexport function uncommittedSecretName(): number {\n  return 1;\n}\n`,
+      );
+    }
+    await rebuildIndex(p); // the user's own store, which holds the working tree (the old path read it)
+    const pr = await buildChangeSetOfHead(p, INPUT);
+    const branch = await buildChangeSetOfHead(p, {
+      source: "branch",
+      ref: "feat/slug-edit",
+      base_branch: "main",
+      owner: "fixture-dev",
+      now: NOW,
+    });
+    return { pr: pr.changeSet, branch: branch.changeSet };
+  }
+
+  it("holds the same nodes and radius as a clean checkout, with no untracked or uncommitted name", async () => {
+    const clean = await build(false);
+    const dirty = await build(true);
+    for (const kind of ["pr", "branch"] as const) {
+      const text = JSON.stringify(dirty[kind]);
+      for (const w of ["untracked-only", "neverCommitted", "uncommittedSecretName"]) {
+        expect(text).not.toContain(w);
+      }
+      expect(dirty[kind].nodes).toEqual(clean[kind].nodes);
+      expect(dirty[kind].radius).toEqual(clean[kind].radius);
+      expect(JSON.stringify(dirty[kind])).toBe(JSON.stringify(clean[kind]));
+    }
+  }, 60_000);
 });
