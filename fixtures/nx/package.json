@@ -1,1 +1,1 @@
-{ "name": "nx-fixture", "private": true, "devDependencies": { "nx": "^21.0.0" } }
+{ "name": "nx-fixture", "private": true, "devDependencies": { "nx": "^22.7.10" } }
