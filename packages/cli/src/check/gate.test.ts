@@ -294,6 +294,37 @@ describe("the gate and the ratchet baseline", () => {
     expect(messages(r, "policy")).toEqual(["baseline changed: +1 cycle(s), +0 duplicate(s)"]);
   });
 
+  it("with an invalid baseline.json on the base, warns and does not block an edit of an existing cycle's file", async () => {
+    makeRepo({
+      ...CYCLE_RULES,
+      ".codeplumb/baseline.json": "{ this is not json",
+      "src/a.ts": ACYC,
+      "src/b.ts": B,
+    });
+    put("src/a.ts", `${ACYC}export const more = 2;\n`);
+    const r = await check();
+    expect(r.blocking).toBe(0);
+    expect(r.findings.every((f) => f.mode !== "block")).toBe(true);
+    expect(stderr.join("")).toContain("baseline.json is invalid: not JSON");
+  });
+
+  it("with an invalid baseline.json on the base, a new cycle is reported as a warning and does not block", async () => {
+    makeRepo({
+      ...CYCLE_RULES,
+      ".codeplumb/baseline.json": "{ this is not json",
+      "src/a.ts": FLAT("a"),
+      "src/b.ts": FLAT("b"),
+    });
+    put("src/a.ts", ACYC);
+    put("src/b.ts", B);
+    const r = await check();
+    expect(r.blocking).toBe(0);
+    const f = r.findings.find((x) => x.check === "cycle");
+    expect(f?.mode).toBe("warn");
+    expect(f?.note).toContain("baseline.json is unreadable");
+    expect(stderr.join("")).toContain("baseline.json is invalid: not JSON");
+  });
+
   it("blocks a new 2-file cycle when the base has cycles block and no baseline.json", async () => {
     makeRepo({ ...CYCLE_RULES, "src/a.ts": FLAT("a"), "src/b.ts": FLAT("b") });
     put("src/a.ts", ACYC);

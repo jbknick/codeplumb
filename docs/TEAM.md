@@ -73,7 +73,7 @@ The order is baseline first, then block. With `checks.cycles: block` and no base
 codeplumb baseline write
 ```
 
-records the key of every import cycle and duplicate the repo has now in `.codeplumb/baseline.json` (hashes only) and prints `Baseline: <c> cycle(s), <d> duplicate(s) written to .codeplumb/baseline.json.` Add `--dry-run` to print the file and write nothing, or `--json` for a summary. A finding whose key is in the base commit's baseline is counted as existing and never blocks.
+records the key of every import cycle and duplicate the repo has now in `.codeplumb/baseline.json` (hashes only) and prints `Baseline: <c> cycle(s), <d> duplicate(s) written to .codeplumb/baseline.json.` Add `--dry-run` to print the file and write nothing, or `--json` for a summary. A finding whose key is in the base commit's baseline is counted as existing and never blocks. If the base's `baseline.json` cannot be read (invalid JSON or the wrong shape), `check` warns on stderr naming the file and does not use it as a ratchet: the gate cannot tell old cycles and duplicates from new ones, so they are reported as warnings and do not block for that run (the run exits 0 unless another check blocks). Fix the file on the base branch to get the ratchet back.
 
 ### Waive one finding
 

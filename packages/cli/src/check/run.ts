@@ -281,8 +281,11 @@ async function runChecks(
     const baselineText = policy.read(BASELINE_FILE);
     const baselineRead = parseBaseline(baselineText);
     if (baselineRead.error !== undefined && opts.quiet !== true)
-      process.stderr.write(`check: ${baselineRead.error}; no finding counts as existing\n`);
+      process.stderr.write(`check: ${baselineRead.error}; cycles and duplicates only warn\n`);
     const baseline: Baseline = baselineRead.baseline;
+    // An unreadable baseline cannot say which cycles and duplicates are old, so the gate cannot judge them: they are
+    // still reported, but as warnings, and never block for this run.
+    const baselineBad = baselineRead.error !== undefined;
     if (checks.cycles !== "off" && sources.length > 0) {
       const repo = store.repo();
       const ids = sources.map((p) => fileId(repo, p));
@@ -300,6 +303,12 @@ async function runChecks(
     const items = live.map((f): CheckItem => {
       const item = toItem(f);
       const m = modeOf(item, f, rules);
+      if (baselineBad && (item.check === "cycle" || item.check === "duplicate") && m.mode === "block")
+        return {
+          ...item,
+          mode: "warn",
+          note: "baseline.json is unreadable, so this finding is a warning and does not block",
+        };
       return { ...item, mode: m.mode, ...(m.note === undefined ? {} : { note: m.note }) };
     });
     // The ratchet: a cycle or duplicate the baseline holds is existing, not a finding.
