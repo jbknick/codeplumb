@@ -8,6 +8,11 @@
     "pnpm": "10.31.0"
   },
   "packageManager": "pnpm@10.31.0",
+  "pnpm": {
+    "overrides": {
+      "cross-spawn": "^7.1.2"
+    }
+  },
   "scripts": {
     "action:e2e": "tsx scripts/action-e2e.ts",
     "action:repo": "tsx scripts/action-repo.ts",
