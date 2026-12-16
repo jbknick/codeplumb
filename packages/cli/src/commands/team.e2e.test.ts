@@ -82,11 +82,11 @@ interface Seen {
 }
 
 /** The target URL for a request line, or null when the line is not an origin-form path (`/a/b?c`) on the target. */
-function upstreamUrlFor(target: string, requestLine: string | undefined): URL | null {
+function upstreamUrlFor(target: string, requestLine: string | undefined): string | null {
   if (requestLine === undefined || !/^\/(?!\/)[\w\-.~!$&'()*+,;=:@%/?#[\]]*$/.test(requestLine)) return null;
   const base = new URL(target);
-  const url = new URL(requestLine, base);
-  return url.origin === base.origin ? url : null;
+  if (new URL(requestLine, base).origin !== base.origin) return null;
+  return `${base.origin}/${requestLine.slice(1)}`;
 }
 
 /** Forwards to the fake server and remembers what each request carried (headers are not otherwise visible). */
