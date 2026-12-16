@@ -426,8 +426,20 @@ describe("splitIdentifier", () => {
     ["useAuth", ["use", "auth"]],
     ["$weird__id", ["weird", "id"]],
     ["", []],
+    ["ABC", ["abc"]],
+    ["ABCd", ["ab", "cd"]],
+    ["Ab", ["ab"]],
+    ["aBc", ["a", "bc"]],
+    ["x2Y", ["x", "2", "y"]],
+    ["IOError", ["io", "error"]],
   ])("%s", (input, expected) => {
     expect(splitIdentifier(input)).toEqual(expected);
+  });
+
+  it("takes linear time on a long run of capitals", () => {
+    const t0 = performance.now();
+    expect(splitIdentifier(`${"A".repeat(200_000)}_`)).toEqual(["a".repeat(200_000)]);
+    expect(performance.now() - t0).toBeLessThan(500);
   });
 });
 

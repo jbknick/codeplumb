@@ -9,11 +9,25 @@ import { repoName } from "../paths/repo-name.js";
 export const WORKSPACE_FILE = "codeplumb-workspace.json";
 
 const URL_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
-const SCP_LIKE = /^[^/]+@[^:]+:/;
+
+/**
+ * `user@host:path`: an `@` after at least one character and before any `/`, then at least one character that is not
+ * `:`, then a `:`. One pass from the right; the pattern `/^[^/]+@[^:]+:/` backtracks quadratically on many `@`.
+ */
+function looksLikeScpAddress(value: string): boolean {
+  const slash = value.indexOf("/");
+  const limit = slash < 0 ? value.length : slash;
+  let nextColon = -1;
+  for (let i = value.length - 1; i >= 1; i--) {
+    if (i < limit && value.charAt(i) === "@" && nextColon >= i + 2) return true;
+    if (value.charAt(i) === ":") nextColon = i;
+  }
+  return false;
+}
 
 /** True for a value that names a remote repository (`https://...`, `git@host:owner/name`), not a local path. */
 export function looksLikeUrl(value: string): boolean {
-  return URL_SCHEME.test(value) || SCP_LIKE.test(value);
+  return URL_SCHEME.test(value) || looksLikeScpAddress(value);
 }
 
 export const WorkspaceFileSchema = z

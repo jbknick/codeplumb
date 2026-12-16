@@ -6,6 +6,7 @@ import { parseWorkspaceId, repoOfId } from "../ids.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import { behaviorMap, type DescribedBy, describedByMap } from "../search/lookup.js";
 import { type Store, safeRepo } from "../store/index.js";
+import { trimEndChars, trimStartChars } from "../text/trim.js";
 import type { FileRecord, SymbolKind, SymbolRecord } from "../types.js";
 
 /** First line of every catalog file (descriptions are untrusted data; spec section 8). */
@@ -321,9 +322,10 @@ export function browse(store: Store, target: string): { items: BrowseItem[]; cat
   }
 
   let dir: string;
-  if (ws) dir = ws.dir === "." ? "" : ws.dir.replace(/\/+$/, "");
+  if (ws) dir = ws.dir === "." ? "" : trimEndChars(ws.dir, "/");
   else {
-    dir = t.replace(/^\.?\/+|\/+$/g, "");
+    dir = trimEndChars(t.startsWith(".") && t.charAt(1) === "/" ? t.slice(1) : t, "/");
+    dir = trimStartChars(dir, "/");
     if (dir === ".") dir = "";
   }
   const prefix = dir === "" ? "" : `${dir}/`;

@@ -37,6 +37,12 @@ describe("sql-text", () => {
       "read:real",
     ]);
     expect(cleanSql("a 'b c' --d\ne")).toHaveLength("a 'b c' --d\ne".length);
+    expect(cleanSql("a /* x\ny */ b /* open")).toBe("a     \n     b /* open");
+    expect(looksLikeSql("/* SELECT x FROM y */ nothing")).toBe(false);
+    expect(looksLikeSql("/* c */ SELECT x FROM y")).toBe(true);
+    const t0 = performance.now();
+    expect(cleanSql("/* a ".repeat(50_000))).toBe("/* a ".repeat(50_000));
+    expect(performance.now() - t0).toBeLessThan(500);
   });
 
   it("keeps schema-qualified and quoted names, and tells the table from a substitution", () => {

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "playwright/test";
+import { escapeRegExp } from "./escapeRegExp";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../../..");
@@ -319,9 +320,7 @@ test("pages: the fixture's three routes show their components and the shared But
   const rows = page.getByRole("listbox", { name: "Graph nodes" }).getByRole("option");
   await page.getByRole("button", { name: "List", exact: true }).click();
   for (const label of ["/", "/posts/$postId", "/settings/profile", "HomePage", "PostPage", "ProfilePage"]) {
-    await expect(
-      rows.filter({ hasText: new RegExp(`^${label.replace(/[$/]/g, "\\$&")}`) }).first(),
-    ).toBeVisible();
+    await expect(rows.filter({ hasText: new RegExp(`^${escapeRegExp(label)}`) }).first()).toBeVisible();
   }
   // Button is one node, drawn once, with two incoming edges (home and profile pages).
   await expect(rows.filter({ hasText: /^Button/ })).toHaveCount(1);
@@ -368,9 +367,7 @@ test("slices: cross-slice imports with their counts, the shared-by list, and imp
     "web /posts",
     "web /settings",
   ]) {
-    await expect(
-      rows.filter({ hasText: new RegExp(`^${label.replace(/\//g, "\\/")}`) }).first(),
-    ).toBeVisible();
+    await expect(rows.filter({ hasText: new RegExp(`^${escapeRegExp(label)}`) }).first()).toBeVisible();
   }
   await page.getByTestId("filters-toggle").click();
   await expect(page.getByText(/6 slices; 4 links between them/)).toBeVisible();

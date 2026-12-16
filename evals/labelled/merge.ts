@@ -39,7 +39,7 @@ candidates.forEach((c, i) => {
   const [, behavior, nameFits, suggestedName] = l;
   const label = nameFits ? { behavior, nameFits } : { behavior, nameFits, suggestedName };
   lines.push(JSON.stringify({ id: c.id, factSheet: c.factSheet, label, stratum: c.stratum }));
-  const esc = (s: string) => s.replace(/\|/g, "\\|");
+  const esc = (s: string) => s.replace(/[\\|]/g, "\\$&");
   table.push(
     `| ${i} | ${c.stratum} | \`${esc(c.id.replace(/^sym:/, ""))}\` | ${esc(behavior)} | ${nameFits} | ${suggestedName ?? ""} |`,
   );

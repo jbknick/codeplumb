@@ -1,5 +1,6 @@
 import { callId, fileId as makeFileId, parseId, repoOfId, symId } from "../ids.js";
 import { isNode, type Node, nodeArray, unwrap, visit } from "../parse/ast.js";
+import { dropQueryAndHash, trimEndChars } from "../text/trim.js";
 import type { EdgeRecord, WorkspaceRecord } from "../types.js";
 import {
   type Adapter,
@@ -145,7 +146,7 @@ interface Client {
 
 /** `[export] const name[: Type] = root.a.b;` on one line. */
 const ALIAS_RE =
-  /^(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*([A-Za-z_$][\w$]*)((?:\.[A-Za-z_$][\w$]*)+)\s*;?[ \t]*$/gm;
+  /^(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*([A-Za-z_$][\w$]*)((?:\.[A-Za-z_$][\w$]*)+)(?:\s*;[ \t]*|\s*)$/gm;
 
 const localKey = (fileId: string, name: string): string => `local:${fileId}#${name}`;
 
@@ -538,15 +539,15 @@ function memberChain(expr: unknown): { root: string; keys: string[]; computed: b
 }
 
 const stripQuery = (u: string): string => {
-  const p = u.replace(/[?#].*$/, "");
-  return p.length > 1 ? p.replace(/\/+$/, "") : p;
+  const p = dropQueryAndHash(u);
+  return p.length > 1 ? trimEndChars(p, "/") : p;
 };
 
 /** A URL text that no instance joins: an absolute URL whole, a path with query and hash dropped, else null. */
 function plainPath(raw: string): string | null {
   // An absolute URL names another origin: kept whole, so it is reported as external and never matched.
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) return raw.replace(/[?#].*$/, "");
-  if (!raw.replace(/[?#].*$/, "").startsWith("/")) return null;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) return dropQueryAndHash(raw);
+  if (!dropQueryAndHash(raw).startsWith("/")) return null;
   return stripQuery(raw);
 }
 
@@ -563,7 +564,7 @@ export function joinUrl(lib: "axios" | "ky", base: string, input: string): strin
   }
   if (base === "") return stripQuery(input);
   if (input.startsWith("/")) return null;
-  return stripQuery(`${base.replace(/\/+$/, "")}/${input}`);
+  return stripQuery(`${trimEndChars(base, "/")}/${input}`);
 }
 
 /** How a call path matches a Hono endpoint path: null for no match, else the number of parameter segments used. */

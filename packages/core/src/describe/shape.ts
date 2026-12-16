@@ -137,6 +137,25 @@ export const ADDRESSING_DROPPED: readonly string[] = [
   "instead",
 ];
 
+/** Drops each `<...>` group that has no `<` or `>` inside (`Map<K,V>` loses `<K,V>`); a nested group keeps its outer brackets. */
+function dropFlatAngleGroups(text: string): string {
+  let out = "";
+  let at = 0;
+  while (at < text.length) {
+    if (text.charAt(at) === "<") {
+      let end = at + 1;
+      while (end < text.length && text.charAt(end) !== "<" && text.charAt(end) !== ">") end++;
+      if (text.charAt(end) === ">") {
+        at = end + 1;
+        continue;
+      }
+    }
+    out += text.charAt(at);
+    at++;
+  }
+  return out;
+}
+
 /** Addressing words and phrases in `text` (deduplicated). Second person and deontic words in any case; `us`, `we`, `i`, `me`, `our` only as written here. */
 export function addressingHits(text: string): string[] {
   const hits: string[] = [];
@@ -327,7 +346,7 @@ export function shapeProblem(behavior: string): ShapeProblem | null {
   const body = text.endsWith(".") ? text.slice(0, -1) : text;
   if (/\.(?:\s|\.|$)/.test(body)) return "multiple-sentences";
   // A comma with no space after it ("evil,com") spells a host without a dot; generics such as Map<K,V> are exempt.
-  if (/,\S/.test(body.replace(/<[^<>]*>/g, ""))) return "characters";
+  if (/,\S/.test(dropFlatAngleGroups(body))) return "characters";
   if (/^[A-Za-z]+\s*:/.test(body)) return "label";
 
   for (const open of ["(", "["] as const) {

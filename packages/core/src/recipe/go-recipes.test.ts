@@ -64,7 +64,7 @@ describe("Go recipes: net/http ServeMux", () => {
       "POST /users | h.create | users.go",
     ]);
     // A host pattern (`shop.example.com/`) is left out by the rule's constraint, not by the engine.
-    expect(graph.nodes.some((n) => n.label.includes("shop.example.com"))).toBe(false);
+    expect(graph.nodes.some((n) => /shop\.example\.com/.test(n.label))).toBe(false);
     expect(handles(graph)).toEqual([
       "ALL / -> index",
       "GET /health -> health",

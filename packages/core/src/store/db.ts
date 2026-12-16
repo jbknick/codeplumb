@@ -108,9 +108,43 @@ export function openStore(dbPath: string, opts: { overlayPath?: string; repo?: s
   return createStore(db, opts.repo);
 }
 
-const WORD = /[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/g;
+const isUpper = (c: string): boolean => c >= "A" && c <= "Z";
+const isLower = (c: string): boolean => c >= "a" && c <= "z";
+const isDigit = (c: string): boolean => c >= "0" && c <= "9";
 
-/** Splits camelCase, PascalCase, snake_case and digits into lowercase words. */
+/** The end of the run from `from` while `ok` holds. */
+function runEnd(id: string, from: number, ok: (c: string) => boolean): number {
+  let end = from;
+  while (end < id.length && ok(id.charAt(end))) end++;
+  return end;
+}
+
+/**
+ * Splits camelCase, PascalCase, snake_case and digits into lowercase words: a run of capitals (without the last
+ * one when a lowercase letter follows it), a capital with its lowercase letters, or a run of digits. One pass; the
+ * equivalent pattern `/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/g` backtracks quadratically on a long run of capitals.
+ */
 export function splitIdentifier(id: string): string[] {
-  return (id.match(WORD) ?? []).map((w) => w.toLowerCase());
+  const words: string[] = [];
+  let at = 0;
+  while (at < id.length) {
+    const c = id.charAt(at);
+    let end = at;
+    if (isUpper(c)) {
+      end = runEnd(id, at, isUpper);
+      if (end < id.length && isLower(id.charAt(end))) {
+        end = end - at > 1 ? end - 1 : runEnd(id, end, isLower);
+      }
+    } else if (isLower(c)) {
+      end = runEnd(id, at, isLower);
+    } else if (isDigit(c)) {
+      end = runEnd(id, at, isDigit);
+    } else {
+      at++;
+      continue;
+    }
+    words.push(id.slice(at, end).toLowerCase());
+    at = end;
+  }
+  return words;
 }

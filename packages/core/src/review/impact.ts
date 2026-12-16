@@ -55,7 +55,11 @@ export const DEFAULT_MAX_HOPS = 3;
 /** The walk stops after this many distinct callers. */
 export const MAX_IMPACT_NODES = 500;
 
-const TEST_FILE_RE = /\.(?:test|spec)\.[^/]*$/;
+/** A file whose name (the part after the last `/`) has a `.test.` or `.spec.` segment. */
+const isTestFile = (p: string): boolean => {
+  const name = p.slice(p.lastIndexOf("/") + 1);
+  return name.includes(".test.") || name.includes(".spec.");
+};
 const FUNCTION_LIKE = new Set(["function", "method", "component", "hook"]);
 const NOTE_LIST = 3;
 
@@ -208,10 +212,10 @@ export function computeImpact(store: Store, changes: SymbolChange[], opts: Impac
   const importedByTest = (path: string): boolean =>
     store
       .effectiveEdges({ dst: makeFileId(store.repo(), path), kind: ["imports"] })
-      .some((e) => TEST_FILE_RE.test(pathOfFileId(e.src)));
+      .some((e) => isTestFile(pathOfFileId(e.src)));
   const functions = sources.filter((c) => {
     const side = c.after ?? c.before;
-    return side !== undefined && FUNCTION_LIKE.has(side.kind) && !TEST_FILE_RE.test(side.path);
+    return side !== undefined && FUNCTION_LIKE.has(side.kind) && !isTestFile(side.path);
   });
   const maxComplexity = Math.max(
     0,

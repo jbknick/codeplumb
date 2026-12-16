@@ -247,7 +247,8 @@ function leadingDoc(src: string, start: number): string | null {
   const open = before.lastIndexOf("/**");
   if (open < 0) return null;
   const doc = before.slice(open);
-  if (doc.includes("*/") && doc.indexOf("*/") !== doc.length - 2) return null;
+  // The text ends with `*/`; an earlier `*/` closes the comment sooner, so this is not one leading comment.
+  if (doc.slice(0, -2).includes("*/")) return null;
   return doc
     .replace(/^\/\*\*|\*\/$/g, "")
     .split("\n")

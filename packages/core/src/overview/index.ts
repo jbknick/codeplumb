@@ -8,6 +8,7 @@ import { scanSecrets } from "../describe/secrets.js";
 import { logUsage } from "../describe/usage.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import type { Store } from "../store/index.js";
+import { trimEndChars } from "../text/trim.js";
 
 /** Longest overview text stored, in characters (spec section 15). */
 export const OVERVIEW_MAX_CHARS = 1200;
@@ -59,7 +60,7 @@ export function overviewTarget(store: Store, rawId: string): OverviewTarget | nu
       const rel = dir.slice(w.id.length + 1);
       dir = w.dir === "." ? rel : rel === "." ? w.dir : `${w.dir}/${rel}`;
     }
-    dir = dir.replace(/\/+$/, "") || ".";
+    dir = trimEndChars(dir, "/") || ".";
     if (dir.split("/").includes("..") || dir.startsWith("/")) return null;
     if (!files.some((f) => underDir(f.path, dir))) return null;
     nodeId = `dir:${dir}`;

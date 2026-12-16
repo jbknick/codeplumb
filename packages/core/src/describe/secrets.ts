@@ -2,6 +2,7 @@
 // ever see rule names. Every regex is linear: repetition is bounded or runs over a character class that the next
 // element of the pattern cannot also match, so no input makes the scan super-linear.
 
+import { trimEndChars } from "../text/trim.js";
 import { stripInvisible } from "./text.js";
 import { isWord } from "./wordlist.js";
 
@@ -158,7 +159,7 @@ function credentialValueAccepted(g: Record<string, string>, redact: boolean): bo
 
 /** Values that are message keys, not secrets: `auth.login_title`, `errors:password`. */
 function looksLikeMessageKey(v: string): boolean {
-  return /^[a-z]+(?:[._:][a-z_]+)+$/.test(v);
+  return /^[a-z]+[._:][a-z_]+(?:[.:][a-z_]+)*$/.test(v);
 }
 
 export const SECRET_RULES: readonly SecretRule[] = [
@@ -507,7 +508,7 @@ function rulesHitting(text: string, rules: readonly SecretRule[], redact = false
 
 /** Decodes a base64/base64url token to text when the result is mostly printable ASCII, else null. */
 function decodePrintable(tok: string): string | null {
-  const clean = tok.replace(/=+$/, "");
+  const clean = trimEndChars(tok, "=");
   if (clean.length < 16 || !/^[A-Za-z0-9+/_-]+$/.test(clean)) return null;
   const decoded = Buffer.from(clean.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("latin1");
   if (decoded.length < 12) return null;

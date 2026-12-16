@@ -6,6 +6,7 @@ import {
   wsName,
 } from "../../adapters/framework.js";
 import { endpointId, middlewareId } from "../../ids.js";
+import { trimEndChars } from "../../text/trim.js";
 import type { EdgeRecord } from "../../types.js";
 import type { PathExpr } from "./const-strings.js";
 
@@ -61,9 +62,9 @@ export function mergePaths(pieces: readonly string[]): string {
   for (const raw of pieces) {
     if (raw === "" || raw === "/") continue;
     const p = raw.startsWith("/") ? raw : `/${raw}`;
-    out = out.replace(/\/+$/, "") + p;
+    out = trimEndChars(out, "/") + p;
   }
-  return out === "" ? "/" : out.replace(/(.)\/+$/, "$1");
+  return out === "" ? "/" : out.slice(0, 1) + trimEndChars(out.slice(1), "/");
 }
 
 /** Does a middleware path pattern (`*`, `/api/*`, `/posts/:id`) cover an endpoint path? */
