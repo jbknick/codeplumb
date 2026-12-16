@@ -35,25 +35,25 @@ How completely the SCIP index that CodePlumb itself generates (precise mode, on 
 
 ## Per repo
 
-| Repo | Language | Worst edge recall | Worst edge precision | Worst file coverage | Documents (stale) | Files without a document | Indexer, worst | Total init, worst | Peak RSS, worst | Verdict |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| formbricks (dangling symlinks removed) | ts | 99.97% (221138/221196) | 99.79% (221138/221602) | 100.00% (6091/6091) | 6098 (0) | 0 of 6091 | 51.1 s | 91.9 s | 5518 MB | met |
-| n8n | ts | 99.73% (840235/842455) | 99.41% (840235/845137) | 100.00% (25265/25265) | 25265 (0) | 0 of 25265 | 118.5 s | 311.4 s | 6575 MB | met |
-| node-express-realworld-example-app | ts | 100.00% (144/144) | 100.00% (144/144) | 100.00% (38/38) | 38 (0) | 0 of 38 | 0.5 s | 0.8 s | 291 MB | met |
-| react-tanstarter | ts | 100.00% (197/197) | 100.00% (197/197) | 100.00% (41/41) | 41 (0) | 0 of 41 | 0.5 s | 1.4 s | 271 MB | met |
-| caddy | go | 99.99% (35616/35617) | 99.99% (35616/35617) | 99.53% (427/429) | 427 (0) | 2 of 429 | 11.3 s | 49.0 s | 2182 MB | met |
-| hugo | go | 99.99% (66088/66091) | 99.99% (66088/66090) | 100.00% (913/913) | 913 (0) | 0 of 913 | 187.3 s | 209.2 s | 1415 MB | met |
-| jackson-databind | java | 99.53% (145483/146169) | 99.51% (145483/146185) | 99.93% (1439/1440) | 1439 (0) | 1 of 1440 | 18.1 s | 69.7 s | 2589 MB | met |
-| mybatis-3 | java | 97.82% (45013/46016) | 97.79% (45013/46030) | 99.92% (1406/1407) | 1406 (0) | 1 of 1407 | 77.5 s | 93.8 s | 1431 MB | met |
-| django | python | 99.95% (156604/156672) | 99.96% (156604/156656) | 99.93% (2941/2943) | 2941 (0) | 2 of 2943 | 47.1 s | 128.6 s | 3996 MB | met |
-| prefect | python | 99.85% (134881/135078) | 99.98% (134881/134905) | 100.00% (1940/1940) | 1940 (0) | 0 of 1940 | 72.8 s | 322.6 s | 4632 MB | met |
-| cleanarchitecture-ardalis | csharp | 98.81% (2844/2878) | 99.96% (2844/2845) | 98.91% (365/369) | 365 (0) | 4 of 369 | 9.0 s | 11.8 s | 367 MB | met |
-| cleanarchitecture-jasontaylordev | csharp | 99.60% (1017/1021) | 99.60% (1017/1021) | 98.18% (108/110) | 108 (0) | 2 of 110 | 6.3 s | 8.0 s | 362 MB | met |
-| axum | rust | 99.28% (13374/13470) | 99.66% (13374/13419) | 100.00% (187/187) | 187 (0) | 0 of 187 | 36.1 s | 43.4 s | 3114 MB | met |
-| ripgrep | rust | 99.88% (25710/25740) | 100.00% (25710/25710) | 100.00% (105/105) | 105 (0) | 0 of 105 | 14.0 s | 22.6 s | 1690 MB | met |
-| clojure-lsp | clojure | 99.56% (16254/16325) | 99.57% (16254/16324) | 98.23% (222/226) | 222 (0) | 4 of 226 | 0.9 s | 4.2 s | 339 MB | met |
-| ring | clojure | 100.00% (1493/1493) | 100.00% (1493/1493) | 100.00% (81/81) | 81 (0) | 0 of 81 | 0.2 s | 1.1 s | 231 MB | met |
-| status-mobile | clojure | 99.12% (41675/42043) | 99.95% (41675/41693) | 99.85% (2037/2040) | 2037 (0) | 3 of 2040 | 3.8 s | 13.7 s | 796 MB | met |
+| Repo                                   | Language | Worst edge recall      | Worst edge precision   | Worst file coverage   | Documents (stale) | Files without a document | Indexer, worst | Total init, worst | Peak RSS, worst | Verdict |
+| -------------------------------------- | -------- | ---------------------- | ---------------------- | --------------------- | ----------------- | ------------------------ | -------------- | ----------------- | --------------- | ------- |
+| formbricks (dangling symlinks removed) | ts       | 99.97% (221138/221196) | 99.79% (221138/221602) | 100.00% (6091/6091)   | 6098 (0)          | 0 of 6091                | 51.1 s         | 91.9 s            | 5518 MB         | met     |
+| n8n                                    | ts       | 99.73% (840235/842455) | 99.41% (840235/845137) | 100.00% (25265/25265) | 25265 (0)         | 0 of 25265               | 118.5 s        | 311.4 s           | 6575 MB         | met     |
+| node-express-realworld-example-app     | ts       | 100.00% (144/144)      | 100.00% (144/144)      | 100.00% (38/38)       | 38 (0)            | 0 of 38                  | 0.5 s          | 0.8 s             | 291 MB          | met     |
+| react-tanstarter                       | ts       | 100.00% (197/197)      | 100.00% (197/197)      | 100.00% (41/41)       | 41 (0)            | 0 of 41                  | 0.5 s          | 1.4 s             | 271 MB          | met     |
+| caddy                                  | go       | 99.99% (35616/35617)   | 99.99% (35616/35617)   | 99.53% (427/429)      | 427 (0)           | 2 of 429                 | 11.3 s         | 49.0 s            | 2182 MB         | met     |
+| hugo                                   | go       | 99.99% (66088/66091)   | 99.99% (66088/66090)   | 100.00% (913/913)     | 913 (0)           | 0 of 913                 | 187.3 s        | 209.2 s           | 1415 MB         | met     |
+| jackson-databind                       | java     | 99.53% (145483/146169) | 99.51% (145483/146185) | 99.93% (1439/1440)    | 1439 (0)          | 1 of 1440                | 18.1 s         | 69.7 s            | 2589 MB         | met     |
+| mybatis-3                              | java     | 97.82% (45013/46016)   | 97.79% (45013/46030)   | 99.92% (1406/1407)    | 1406 (0)          | 1 of 1407                | 77.5 s         | 93.8 s            | 1431 MB         | met     |
+| django                                 | python   | 99.95% (156604/156672) | 99.96% (156604/156656) | 99.93% (2941/2943)    | 2941 (0)          | 2 of 2943                | 47.1 s         | 128.6 s           | 3996 MB         | met     |
+| prefect                                | python   | 99.85% (134881/135078) | 99.98% (134881/134905) | 100.00% (1940/1940)   | 1940 (0)          | 0 of 1940                | 72.8 s         | 322.6 s           | 4632 MB         | met     |
+| cleanarchitecture-ardalis              | csharp   | 98.81% (2844/2878)     | 99.96% (2844/2845)     | 98.91% (365/369)      | 365 (0)           | 4 of 369                 | 9.0 s          | 11.8 s            | 367 MB          | met     |
+| cleanarchitecture-jasontaylordev       | csharp   | 99.60% (1017/1021)     | 99.60% (1017/1021)     | 98.18% (108/110)      | 108 (0)           | 2 of 110                 | 6.3 s          | 8.0 s             | 362 MB          | met     |
+| axum                                   | rust     | 99.28% (13374/13470)   | 99.66% (13374/13419)   | 100.00% (187/187)     | 187 (0)           | 0 of 187                 | 36.1 s         | 43.4 s            | 3114 MB         | met     |
+| ripgrep                                | rust     | 99.88% (25710/25740)   | 100.00% (25710/25710)  | 100.00% (105/105)     | 105 (0)           | 0 of 105                 | 14.0 s         | 22.6 s            | 1690 MB         | met     |
+| clojure-lsp                            | clojure  | 99.56% (16254/16325)   | 99.57% (16254/16324)   | 98.23% (222/226)      | 222 (0)           | 4 of 226                 | 0.9 s          | 4.2 s             | 339 MB          | met     |
+| ring                                   | clojure  | 100.00% (1493/1493)    | 100.00% (1493/1493)    | 100.00% (81/81)       | 81 (0)            | 0 of 81                  | 0.2 s          | 1.1 s             | 231 MB          | met     |
+| status-mobile                          | clojure  | 99.12% (41675/42043)   | 99.95% (41675/41693)   | 99.85% (2037/2040)    | 2037 (0)          | 3 of 2040                | 3.8 s          | 13.7 s            | 796 MB          | met     |
 
 ## Runs
 
@@ -354,16 +354,16 @@ Deviations, recorded as data:
 
 ### Verdict per language (worst repo, bar: edge recall and edge precision at least 97%, file coverage at least 95%, 0 falsely stale documents) and margin above the bar in points
 
-| Language | Edge recall (worst) | Margin | Edge precision (worst) | Margin | File coverage (worst) | Margin | Stale | Met or missed |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| TypeScript (4 repos) | 99.73% n8n | 2.73 | 99.41% n8n | 2.41 | 100.00% (all four) | 5.00 | 0 | met |
-| JavaScript (2 repos with JavaScript edges) | 98.24% formbricks | 1.24 | 100.00% (both) | 3.00 | 100.00% (both) | 5.00 | 0 | met |
-| Go (2) | 99.99% hugo | 2.99 | 99.99% hugo | 2.99 | 99.53% caddy | 4.53 | 0 | met |
-| Java (2) | 97.82% mybatis-3 | 0.82 | 97.79% mybatis-3 | 0.79 | 99.92% mybatis-3 | 4.92 | 0 | met (thinnest margin) |
-| Python (2) | 99.85% prefect | 2.85 | 99.96% django | 2.96 | 99.93% django | 4.93 | 0 | met |
-| C# (2) | 98.81% cleanarchitecture-ardalis | 1.81 | 99.60% cleanarchitecture-jasontaylordev | 2.60 | 98.18% cleanarchitecture-jasontaylordev | 3.18 | 0 | met |
-| Rust (2) | 99.28% axum | 2.28 | 99.66% axum | 2.66 | 100.00% (both) | 5.00 | 0 | met |
-| Clojure (3) | 99.12% status-mobile | 2.12 | 99.57% clojure-lsp | 2.57 | 98.23% clojure-lsp | 3.23 | 0 | met |
+| Language                                   | Edge recall (worst)              | Margin | Edge precision (worst)                  | Margin | File coverage (worst)                   | Margin | Stale | Met or missed         |
+| ------------------------------------------ | -------------------------------- | ------ | --------------------------------------- | ------ | --------------------------------------- | ------ | ----- | --------------------- |
+| TypeScript (4 repos)                       | 99.73% n8n                       | 2.73   | 99.41% n8n                              | 2.41   | 100.00% (all four)                      | 5.00   | 0     | met                   |
+| JavaScript (2 repos with JavaScript edges) | 98.24% formbricks                | 1.24   | 100.00% (both)                          | 3.00   | 100.00% (both)                          | 5.00   | 0     | met                   |
+| Go (2)                                     | 99.99% hugo                      | 2.99   | 99.99% hugo                             | 2.99   | 99.53% caddy                            | 4.53   | 0     | met                   |
+| Java (2)                                   | 97.82% mybatis-3                 | 0.82   | 97.79% mybatis-3                        | 0.79   | 99.92% mybatis-3                        | 4.92   | 0     | met (thinnest margin) |
+| Python (2)                                 | 99.85% prefect                   | 2.85   | 99.96% django                           | 2.96   | 99.93% django                           | 4.93   | 0     | met                   |
+| C# (2)                                     | 98.81% cleanarchitecture-ardalis | 1.81   | 99.60% cleanarchitecture-jasontaylordev | 2.60   | 98.18% cleanarchitecture-jasontaylordev | 3.18   | 0     | met                   |
+| Rust (2)                                   | 99.28% axum                      | 2.28   | 99.66% axum                             | 2.66   | 100.00% (both)                          | 5.00   | 0     | met                   |
+| Clojure (3)                                | 99.12% status-mobile             | 2.12   | 99.57% clojure-lsp                      | 2.57   | 98.23% clojure-lsp                      | 3.23   | 0     | met                   |
 
 All 17 held-out repos are scored, and every language meets the bar.
 
