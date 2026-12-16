@@ -655,4 +655,28 @@ describe("a branch or pull request change set in a dirty checkout", () => {
       expect(JSON.stringify(dirty[kind])).toBe(JSON.stringify(clean[kind]));
     }
   }, 60_000);
+
+  it("a pull request change set built from HEAD carries the duplicate counts of its health delta", async () => {
+    const f = await materializeUploadFixture("pnpm-turbo", {
+      dirName: "pnpm-turbo",
+      origin: "https://github.com/fixture/pnpm-turbo.git",
+    });
+    const d = mkdtempSync(join(tmpdir(), "codeplumb-data-cs-dup-"));
+    made.push({ fx: f, data: d });
+    const p = resolvePaths(f.dir, { HOME: join(d, "home"), CLAUDE_PLUGIN_DATA: d });
+    const slug = join(f.dir, "packages/utils/src/slug.ts");
+    const text = readFileSync(slug, "utf8");
+    const fn = /function slugify[\s\S]*?\n}\n/.exec(text)?.[0];
+    expect(fn).toBeDefined();
+    f.git(["checkout", "-q", "-b", "dup"]);
+    writeFileSync(slug, text + `\n${(fn ?? "").replace("slugify", "slugifyCopy")}`);
+    f.git(["commit", "-qam", "dup"]);
+    const { changeSet } = await buildChangeSetOfHead(p, {
+      ...INPUT,
+      base: "main",
+      head: "dup",
+      head_ref: "dup",
+    });
+    expect(changeSet.health_delta?.dup_added ?? 0).toBeGreaterThan(0);
+  }, 60_000);
 });

@@ -764,50 +764,48 @@ async function loadRecords(ctx: UploadContext, opts: UploadOptions, a: PrArgs): 
   }
   // A change set never comes from the user's own store, whose main layer can hold the working tree: its radius is
   // computed on a fresh index of HEAD, so an untracked or edited file changes nothing in the body.
-  {
-    if (a.branch !== undefined) {
-      // `updated_at` is the client's clock; a test moves it with `ctx.now`.
-      const now = new Date((ctx.now ?? Date.now)()).toISOString();
-      const built = await buildChangeSetOfHead(ctx.paths, {
-        source: "branch",
-        ref: a.branch.name,
-        base_branch: a.branch.base,
-        owner: a.branch.owner,
-        now,
-      });
-      return {
-        records: teamChangeSetRecords(built.changeSet),
-        warnings: built.warnings,
-        sha: undefined,
-        targetId: built.changeSet.id,
-        announce: `Uploading change set for ${repo} branch ${a.branch.name}...`,
-      };
-    }
-    const title = pick(opts.title, ctx.env, "CODEPLUMB_PR_TITLE");
-    const createdAt = pick(opts.createdAt, ctx.env, "CODEPLUMB_PR_CREATED_AT");
+  if (a.branch !== undefined) {
+    // `updated_at` is the client's clock; a test moves it with `ctx.now`.
+    const now = new Date((ctx.now ?? Date.now)()).toISOString();
     const built = await buildChangeSetOfHead(ctx.paths, {
-      base: a.base as string,
-      head: a.head as string,
-      pr: a.pr as number,
-      owner: a.owner as string,
-      head_ref: a.headRef as string,
-      base_branch: a.baseBranch as string,
-      ...(title === undefined ? {} : { title }),
-      ...(createdAt === undefined ? {} : { created_at: createdAt }),
+      source: "branch",
+      ref: a.branch.name,
+      base_branch: a.branch.base,
+      owner: a.branch.owner,
+      now,
     });
-    const collisions = a.collisions === undefined ? undefined : await a.collisions(built.changeSet.id);
-    const counts = a.counts === undefined ? undefined : await a.counts();
     return {
-      records: teamChangeSetRecords(
-        counts === undefined ? built.changeSet : { ...built.changeSet, drift_counts: counts },
-        collisions,
-      ),
+      records: teamChangeSetRecords(built.changeSet),
       warnings: built.warnings,
       sha: undefined,
       targetId: built.changeSet.id,
-      announce: `Uploading change set for ${repo}#${a.pr}...`,
+      announce: `Uploading change set for ${repo} branch ${a.branch.name}...`,
     };
   }
+  const title = pick(opts.title, ctx.env, "CODEPLUMB_PR_TITLE");
+  const createdAt = pick(opts.createdAt, ctx.env, "CODEPLUMB_PR_CREATED_AT");
+  const built = await buildChangeSetOfHead(ctx.paths, {
+    base: a.base as string,
+    head: a.head as string,
+    pr: a.pr as number,
+    owner: a.owner as string,
+    head_ref: a.headRef as string,
+    base_branch: a.baseBranch as string,
+    ...(title === undefined ? {} : { title }),
+    ...(createdAt === undefined ? {} : { created_at: createdAt }),
+  });
+  const collisions = a.collisions === undefined ? undefined : await a.collisions(built.changeSet.id);
+  const counts = a.counts === undefined ? undefined : await a.counts();
+  return {
+    records: teamChangeSetRecords(
+      counts === undefined ? built.changeSet : { ...built.changeSet, drift_counts: counts },
+      collisions,
+    ),
+    warnings: built.warnings,
+    sha: undefined,
+    targetId: built.changeSet.id,
+    announce: `Uploading change set for ${repo}#${a.pr}...`,
+  };
 }
 
 /**

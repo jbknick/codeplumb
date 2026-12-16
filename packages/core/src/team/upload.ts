@@ -228,7 +228,10 @@ export async function buildChangeSetOfHead(
   /** Cut sizes; a test lowers them. The wire values are the defaults. */
   caps: { nodes?: number; near?: number; reachable?: number } = {},
 ): Promise<BuiltChangeSet> {
-  return withHeadStore(paths, {}, (store, tmpPaths) => buildChangeSet(store, tmpPaths, input, caps));
+  // The pull request's health delta reads the duplicate links of the index, so they are built, as for a main upload.
+  return withHeadStore(paths, { health: input.source !== "branch" }, (store, tmpPaths) =>
+    buildChangeSet(store, tmpPaths, input, caps),
+  );
 }
 
 /**
@@ -285,7 +288,7 @@ async function withHeadStore<T>(
         GIT_LFS_SKIP_SMUDGE: "1",
       });
       if (add.status !== 0) {
-        if (mine) throw new Error(`cannot check out HEAD to build the main snapshot: ${add.stderr.trim()}`);
+        if (mine) throw new Error(`cannot check out HEAD to build the index: ${add.stderr.trim()}`);
         continue;
       }
       added.push({ root: r.root, dir });
@@ -293,7 +296,7 @@ async function withHeadStore<T>(
       mapped.push({ name: r.name, root });
       if (mine) own = root;
     }
-    if (own === undefined) throw new Error("cannot check out HEAD to build the main snapshot");
+    if (own === undefined) throw new Error("cannot check out HEAD to build the index");
     const dataDir = path.join(tmp, "data");
     const tmpPaths: CodePlumbPaths = {
       ...paths,
