@@ -1440,6 +1440,26 @@ describe("codeplumb upload --dry-run", () => {
     }
   });
 
+  it("a dirty working tree changes nothing in a pull request body: an untracked importer is not in the radius", async () => {
+    const clean = await upload({ ...PR, dryRun: true }, { env: NO_TEAM });
+    expect(clean.code).toBe(0);
+    const extra = join(fx.dir, "packages/utils/src/untracked-only.ts");
+    try {
+      writeFileSync(
+        extra,
+        'import { slugify } from "./slug";\nexport function neverCommitted(): string {\n  return slugify("x");\n}\n',
+      );
+      const dirty = await upload({ ...PR, dryRun: true }, { env: NO_TEAM });
+      expect(dirty.code).toBe(0);
+      expect(dirty.out).not.toMatch(/neverCommitted|untracked-only/);
+      // The clock is the only part of the body that differs between two runs.
+      const stamp = (t: string): string => t.replace(/"(created|updated)_at":"[^"]*"/g, "");
+      expect(stamp(dirty.out)).toBe(stamp(clean.out));
+    } finally {
+      rmSync(extra, { force: true });
+    }
+  });
+
   it("dry run prints the begin body and each part exactly as the fake server receives them from a real upload", async () => {
     const real = await upload({});
     expect(real.code).toBe(0);

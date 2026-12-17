@@ -213,6 +213,37 @@ export async function buildMainSnapshotOfHead(
   paths: CodePlumbPaths,
   opts: { health?: boolean } = {},
 ): Promise<{ snapshot: MainSnapshot; warnings: string[] }> {
+  return withHeadStore(paths, opts, (store, tmpPaths) => buildMainSnapshotChecked(store, tmpPaths, opts));
+}
+
+/**
+ * A branch or pull request change set built from committed content only. The diff reads the blobs of the two commits;
+ * the blast radius reads a graph, and the user's own store can hold the working tree (an untracked file, an edit), so
+ * the graph is the fresh index of `HEAD` that `buildMainSnapshotOfHead` uses, never the user's store. A checkout with
+ * uncommitted work gives the same change set as a clean one.
+ */
+export async function buildChangeSetOfHead(
+  paths: CodePlumbPaths,
+  input: ChangeSetInput | BranchChangeSetInput,
+  /** Cut sizes; a test lowers them. The wire values are the defaults. */
+  caps: { nodes?: number; near?: number; reachable?: number } = {},
+): Promise<BuiltChangeSet> {
+  // The pull request's health delta reads the duplicate links of the index, so they are built, as for a main upload.
+  return withHeadStore(paths, { health: input.source !== "branch" }, (store, tmpPaths) =>
+    buildChangeSet(store, tmpPaths, input, caps),
+  );
+}
+
+/**
+ * Runs `use` on a store built from a fresh index of `HEAD` of every repo of the workspace, checked out detached in a
+ * temporary directory, and removes the checkouts afterward (also on SIGINT and SIGTERM). `tmpPaths` is `paths` moved to
+ * the temporary checkout; it shares the repository's objects and refs, so git reads of commits and branches agree.
+ */
+async function withHeadStore<T>(
+  paths: CodePlumbPaths,
+  opts: { health?: boolean },
+  use: (store: Store, tmpPaths: CodePlumbPaths) => T | Promise<T>,
+): Promise<T> {
   headSha(paths); // a clear error when there is no commit
   sweepUploadLeftovers(paths.root);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), TEMP_PREFIX));
@@ -257,7 +288,7 @@ export async function buildMainSnapshotOfHead(
         GIT_LFS_SKIP_SMUDGE: "1",
       });
       if (add.status !== 0) {
-        if (mine) throw new Error(`cannot check out HEAD to build the main snapshot: ${add.stderr.trim()}`);
+        if (mine) throw new Error(`cannot check out HEAD to build the index: ${add.stderr.trim()}`);
         continue;
       }
       added.push({ root: r.root, dir });
@@ -265,7 +296,7 @@ export async function buildMainSnapshotOfHead(
       mapped.push({ name: r.name, root });
       if (mine) own = root;
     }
-    if (own === undefined) throw new Error("cannot check out HEAD to build the main snapshot");
+    if (own === undefined) throw new Error("cannot check out HEAD to build the index");
     const dataDir = path.join(tmp, "data");
     const tmpPaths: CodePlumbPaths = {
       ...paths,
@@ -303,7 +334,7 @@ export async function buildMainSnapshotOfHead(
           config: defaultConfig(),
         });
       }
-      return buildMainSnapshotChecked(store, tmpPaths, opts);
+      return await use(store, tmpPaths);
     } finally {
       store.close();
     }
