@@ -441,23 +441,25 @@ Add the GitHub Action to your repo and every pull request gets one comment with 
 
 ```yaml
 name: codeplumb
-on: pull_request
+on:
+  pull_request:
+  pull_request_review:
+    types: [submitted, dismissed]
 permissions:
   contents: read
   pull-requests: write
 jobs:
-  comment:
+  codeplumb:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
-      - uses: jbknick/codeplumb/action@v<version>
-        with:
-          version: "<version>"
-          sha256: "<checksum from codeplumb-<version>.tgz.sha256>"
+      - uses: jbknick/codeplumb-action@v1
 ```
+
+It is on GitHub Marketplace as [CodePlumb Architecture Gate](https://github.com/jbknick/codeplumb-action). To pin another CodePlumb release, use `jbknick/codeplumb/action@v<version>` with its `version` and `sha256` inputs.
 
 The default `comment` mode needs `pull-requests: write`. `mode: check` is the least-privilege setup: a `CodePlumb` check run with `contents: read`, `checks: write` and `pull-requests: read`. The job fails only on a rule your team set to `block` in the base commit's `.codeplumb/rules.json`, in any mode, and never because of a CodePlumb error. See [Gate pull requests in CI](docs/TEAM.md#gate-pull-requests-in-ci) for blocking, baselines, waivers and approval, and [`action/README.md`](action/README.md) for inputs and options.
 
