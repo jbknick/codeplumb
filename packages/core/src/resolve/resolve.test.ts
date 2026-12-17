@@ -77,6 +77,28 @@ function repo(files: Record<string, string>) {
   return load(dir, workspaces);
 }
 
+describe("hermetic resolution", () => {
+  test("NODE_PATH does not make an undeclared package resolve", () => {
+    const outside = mkTmp();
+    mkdirSync(join(outside, "left-pad"), { recursive: true });
+    writeFileSync(join(outside, "left-pad", "package.json"), '{"name":"left-pad","main":"index.js"}');
+    writeFileSync(join(outside, "left-pad", "index.js"), "module.exports = 1;\n");
+    const ctx = repo({
+      "package.json": '{"name":"app","private":true}',
+      "src/a.ts": 'import pad from "left-pad";\nexport const x = pad;\n',
+    });
+    const saved = process.env.NODE_PATH;
+    process.env.NODE_PATH = outside;
+    try {
+      const r = createResolver(ctx);
+      expect(r.resolveSpecifier("file:repo:src/a.ts", "left-pad")).toEqual({ kind: "unresolved" });
+    } finally {
+      if (saved === undefined) delete process.env.NODE_PATH;
+      else process.env.NODE_PATH = saved;
+    }
+  });
+});
+
 describe("pnpm-turbo fixture", () => {
   test("a page importing Button through the @acme/ui barrel gets a renders edge to the original", () => {
     const rel = "apps/web/src/routes/barrel.tsx";

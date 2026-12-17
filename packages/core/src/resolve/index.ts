@@ -318,6 +318,9 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
         }
       }
       r = new ResolverFactory({
+        // The graph must depend on the repo only. By default oxc-resolver also searches the directories of NODE_PATH,
+        // which the pnpm bin shim sets to its own node_modules (for vitest, and for globally installed CLIs alike).
+        nodePath: false,
         extensions: EXTENSIONS,
         extensionAlias: {
           ".js": [".ts", ".tsx", ".js", ".jsx"],

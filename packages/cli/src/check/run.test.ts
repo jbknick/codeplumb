@@ -704,6 +704,16 @@ describe("codeplumb check: only the crossings the diff adds", () => {
     `import { orderTotal } from '../orders/total';\nexport function listNames(): string[] {\n  return ['a', 'b'];\n}\nexport function catalogCost(n: number): number {\n  return orderTotal(n) - ${cost};\n}\n${extra}`;
   const crossings = (r: { findings: { check: string }[] }): number =>
     r.findings.filter((f) => f.check === "boundary").length;
+  // The base index checks out into `os.tmpdir()`. Other test processes (the upload tests of core, other files of this
+  // package) make `codeplumb-upload-head-*` directories in the shared temp dir while these tests run, so a before and
+  // after listing of it would pick up their directories. These tests get a temp dir of their own, inside `dir`. It is
+  // `os.tmpdir` that is replaced, not `process.env.TMPDIR`: the root `afterEach` swaps `process.env` for a plain
+  // object, and `os.tmpdir()` then no longer sees what is assigned to it. `restoreAllMocks` puts it back.
+  beforeEach(() => {
+    const own = path.join(dir, "tmp");
+    fs.mkdirSync(own);
+    vi.spyOn(os, "tmpdir").mockReturnValue(own);
+  });
   const leftovers = (): string[] =>
     fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith("codeplumb-upload-head-"));
 
