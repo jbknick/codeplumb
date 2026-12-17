@@ -62,9 +62,12 @@ describe("action/examples", () => {
     }
   });
 
-  it("the Usage block of MARKETPLACE.md equals comment.yml", () => {
+  it("the Quick start block of MARKETPLACE.md equals comment.yml", () => {
     const text = read("MARKETPLACE.md");
-    const m = /^## Usage\n\n```yaml\n([\s\S]*?)\n```\n/m.exec(text);
+    const m =
+      /^## Quick start\n\nAdd `.github\/workflows\/codeplumb.yml` to your repository:\n\n```yaml\n([\s\S]*?)\n```\n/m.exec(
+        text,
+      );
     expect(m?.[1]).toBeDefined();
     const withoutFirstLine = example("comment").split("\n").slice(1).join("\n").trimEnd();
     expect(m?.[1]).toBe(withoutFirstLine);
@@ -74,13 +77,15 @@ describe("action/examples", () => {
     const text = read("MARKETPLACE.md");
     const sections = [...text.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
     expect(sections).toEqual([
-      "Usage",
+      "Why you might want it",
+      "What it looks like",
+      "Quick start",
+      "What happens in the job",
+      "Make a rule block the merge",
       "Modes",
-      "What fails the job",
-      "Old findings and waivers",
-      "Rule changes need a lead",
-      "Make it required",
-      "Security",
+      "Security and privacy",
+      "Free to use",
+      "More about CodePlumb",
       "Inputs",
       "Pinning",
     ]);

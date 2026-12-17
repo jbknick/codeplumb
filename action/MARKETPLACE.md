@@ -24,11 +24,11 @@ Each pull request gets one comment. Every push updates the same comment instead 
 
 From top to bottom, the comment has:
 
-- a risk score from 0 to 100, which goes up with changed exported signatures, the number of places that call the changed code, and boundary crossings
+- a risk score from 0 to 100, which goes up with changed or removed exports, the number of places that use the changed code, boundary crossings, and complex or untested functions
 - the gate result: whether the pull request breaks a rule your team set to block, and which finding did it
 - new code that copies code you already have
 - each function, class or type the pull request adds, changes or removes, with how many places use it directly and how many more it could reach further out
-- the files that depend on what changed
+- the code that uses what changed, with file and line, and any boundaries the change crosses
 
 In `check` mode the same findings show as a GitHub check run, with an annotation on the line that caused each one:
 
@@ -67,8 +67,8 @@ Out of the box every finding is a warning and the job never fails, so you can se
 ## What happens in the job
 
 1. It installs a pinned CodePlumb release on your runner and checks it against a SHA-256 checksum.
-2. It maps the base commit and the head commit of the pull request.
-3. It compares the two and checks the result against your rules in `.codeplumb/rules.json`, read from the base commit.
+2. It maps the code at the pull request's head and compares it with the base commit.
+3. It checks the result against your rules in `.codeplumb/rules.json`, read from the base commit.
 4. It posts or updates the comment, the check run, or both.
 
 It works with TypeScript, JavaScript, Go, Java, Python, C#, Rust and Clojure. It doesn't call any AI model, and your code never leaves the runner.
@@ -86,8 +86,8 @@ Commit `.codeplumb/baseline.json` and `.codeplumb/rules.json`. You can also set 
 
 How blocking works:
 
-- Only a finding from a check set to `block` fails the job. Everything else stays a warning.
-- The baseline means you're only held to what a pull request adds. Problems that were already in the code when you wrote the baseline never block.
+- Only a finding from a check set to `block` fails the job, along with a missing lead approval (below) and, on a Team plan, a boundary your team set to check. Everything else stays a warning.
+- The baseline means you're only held to what a pull request adds. Problems that were already in the code when you wrote the baseline never block. Commit the baseline before you set `cycles` or `duplicates` to `block`: without one, every cycle that touches a changed file blocks.
 - Rules, waivers, the baseline and `CODEOWNERS` are all read from the base commit, so a pull request can't loosen its own rules.
 - If a language's analysis isn't accurate enough to trust, CodePlumb won't block on it. The finding stays a warning with the note `block not applied: <lang> edge precision <p> is below 0.97`.
 - If CodePlumb itself hits an error, the job doesn't fail. The result is neutral and says the pull request wasn't checked.
@@ -106,7 +106,7 @@ In your branch protection rule, require the job's status check (`codeplumb` in t
 
 ## Modes
 
-The gate runs in every mode; the mode only picks where the results show up. `check` mode asks for the fewest permissions.
+The gate runs in every mode; the mode only picks where results show. The default comment mode needs pull-requests: write. mode: check is the least-privilege setup: contents: read, checks: write, pull-requests: read.
 
 | Mode                | What you get                                                      | contents | checks | pull-requests |
 | ------------------- | ----------------------------------------------------------------- | -------- | ------ | ------------- |
@@ -140,7 +140,7 @@ The [security brief](https://github.com/jbknick/codeplumb/blob/main/action/SECUR
 
 The Action and the gate are free and need no account. CodePlumb is open source under AGPL-3.0.
 
-[CodePlumb Team](https://codeplumb.dev/pricing/) plans add a hosted hub for your team: warnings when open pull requests or branches touch the same code, a shared baseline and trends over time, and a monthly drift report. The `team-*` inputs connect the Action to it.
+[CodePlumb Team](https://codeplumb.dev/pricing/) plans add a hosted hub for your team: warnings when open pull requests or branches touch the same code, a shared baseline, and your repos' health over time. The `team-*` inputs connect the Action to it.
 
 ## More about CodePlumb
 
