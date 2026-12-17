@@ -294,6 +294,105 @@ describe("the gate and the ratchet baseline", () => {
     expect(messages(r, "policy")).toEqual(["baseline changed: +1 cycle(s), +0 duplicate(s)"]);
   });
 
+  it("with an invalid baseline.json on the base, warns and does not block an edit of an existing cycle's file", async () => {
+    makeRepo({
+      ...CYCLE_RULES,
+      ".codeplumb/baseline.json": "{ this is not json",
+      "src/a.ts": ACYC,
+      "src/b.ts": B,
+    });
+    put("src/a.ts", `${ACYC}export const more = 2;\n`);
+    const r = await check();
+    expect(r.blocking).toBe(0);
+    expect(r.findings.every((f) => f.mode !== "block")).toBe(true);
+    expect(stderr.join("")).toContain("baseline.json is invalid: not JSON; cycles and duplicates only warn");
+  });
+
+  it("with an invalid baseline.json, a cycle that holds a file the pull request adds still blocks", async () => {
+    makeRepo({
+      ...CYCLE_RULES,
+      ".codeplumb/baseline.json": "{ this is not json",
+      "src/a.ts": FLAT("a"),
+    });
+    put("src/a.ts", "import { c } from './c';\nexport const a: number = 1 + (c ? 0 : 0);\n");
+    put("src/c.ts", "import { a } from './a';\nexport const c: number = typeof a === 'number' ? 1 : 2;\n");
+    const r = await check();
+    expect(r.blocking).toBe(1);
+    expect(r.findings.find((x) => x.check === "cycle")?.mode).toBe("block");
+    expect(stderr.join("")).toContain("baseline.json is invalid: not JSON");
+  });
+
+  it("with an invalid baseline.json, a cycle made only of files the base has is a warning with a note", async () => {
+    makeRepo({
+      ...CYCLE_RULES,
+      ".codeplumb/baseline.json": "{ this is not json",
+      "src/a.ts": FLAT("a"),
+      "src/b.ts": FLAT("b"),
+    });
+    put("src/a.ts", ACYC);
+    put("src/b.ts", B);
+    const r = await check();
+    expect(r.blocking).toBe(0);
+    const f = r.findings.find((x) => x.check === "cycle");
+    expect(f?.mode).toBe("warn");
+    expect(f?.note).toContain("baseline.json is invalid");
+  });
+
+  it("treats a baseline.json of the wrong shape like invalid JSON", async () => {
+    makeRepo({
+      ...CYCLE_RULES,
+      ".codeplumb/baseline.json": '{"version":1,"cycles":"x"}',
+      "src/a.ts": ACYC,
+      "src/b.ts": B,
+    });
+    put("src/a.ts", `${ACYC}export const more = 2;\n`);
+    const r = await check();
+    expect(r.blocking).toBe(0);
+    expect(stderr.join("")).toMatch(/check: baseline\.json is invalid: .*; cycles and duplicates only warn/);
+  });
+
+  it("with an invalid baseline.json, a suppression at block still blocks", async () => {
+    makeRepo({
+      ".codeplumb/rules.json": rulesOf({ suppressions: "block", cycles: "block" }),
+      ".codeplumb/baseline.json": "{ this is not json",
+      "src/util.ts": FLAT("one"),
+    });
+    put("src/util.ts", SUPP_HEAD);
+    const r = await check();
+    expect(r.blocking).toBe(1);
+    expect(r.findings.find((f) => f.check === "suppression")?.mode).toBe("block");
+  });
+
+  it("with an invalid baseline.json, a duplicate at block in an existing file is a warning; in an added file it blocks", async () => {
+    const SUM = (n: string): string =>
+      `export function ${n}(rows: { id: number; total: number }[]): number {\n  let sum = 0;\n  for (const row of rows) {\n    if (row.total > 0) sum += row.total * 2 + row.id;\n  }\n  return sum;\n}\n`;
+    makeRepo({
+      ".codeplumb/rules.json": rulesOf({ duplicates: "block" }),
+      ".codeplumb/baseline.json": "{ this is not json",
+      "src/rows.ts": SUM("summarizeRows"),
+      "src/orders.ts": FLAT("one"),
+    });
+    put("src/orders.ts", `${FLAT("one")}${SUM("summarizeOrders")}`);
+    const old = await check();
+    const dup = old.findings.find((f) => f.check === "duplicate");
+    expect(dup?.mode).toBe("warn");
+    expect(dup?.note).toContain("baseline.json is invalid");
+    expect(old.blocking).toBe(0);
+    put("src/fresh.ts", SUM("summarizeFresh"));
+    const fresh = await check();
+    expect(fresh.findings.find((f) => f.check === "duplicate" && f.path === "src/fresh.ts")?.mode).toBe(
+      "block",
+    );
+  });
+
+  it("says nothing about the baseline when the file is missing, and still blocks an edit of an old cycle", async () => {
+    makeRepo({ ...CYCLE_RULES, "src/a.ts": ACYC, "src/b.ts": B });
+    put("src/a.ts", `${ACYC}export const more = 2;\n`);
+    const r = await check();
+    expect(r.blocking).toBe(1);
+    expect(stderr.join("")).not.toContain("only warn");
+  });
+
   it("blocks a new 2-file cycle when the base has cycles block and no baseline.json", async () => {
     makeRepo({ ...CYCLE_RULES, "src/a.ts": FLAT("a"), "src/b.ts": FLAT("b") });
     put("src/a.ts", ACYC);
