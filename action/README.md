@@ -1,6 +1,6 @@
 # CodePlumb pull request comment
 
-Also on GitHub Marketplace as CodePlumb Architecture Gate (jbknick/codeplumb-action), once it is listed.
+Also on GitHub Marketplace as CodePlumb Architecture Gate ([jbknick/codeplumb-action](https://github.com/jbknick/codeplumb-action)).
 
 A GitHub Action for your repository. On each pull request it posts one comment with the risk, the symbols the pull request changes, what uses them, the boundaries it crosses, and the duplicates it adds. Each push updates the same comment. No model calls and no account.
 
@@ -18,7 +18,7 @@ A GitHub Action for your repository. On each pull request it posts one comment w
 
 ## Add it
 
-Create `.github/workflows/codeplumb.yml`. Take `version` and `sha256` from a CodePlumb release (the checksum is in `codeplumb-<version>.tgz.sha256`):
+Create `.github/workflows/codeplumb.yml`:
 
 ```yaml
 name: codeplumb
@@ -32,18 +32,17 @@ permissions:
   pull-requests: write
 
 jobs:
-  comment:
+  codeplumb:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # the review needs base and head in history
           ref: ${{ github.event.pull_request.head.sha }}
-      - uses: jbknick/codeplumb/action@v<version>
-        with:
-          version: "<version>"
-          sha256: "<checksum>"
+      - uses: jbknick/codeplumb-action@v1
 ```
+
+`@v1` installs the CodePlumb release it was built for. To pin another release, use `jbknick/codeplumb/action@v<version>` with `version` and `sha256` from that release (the checksum is in `codeplumb-<version>.tgz.sha256`).
 
 The `pull_request_review` trigger re-runs the gate when a review is submitted or dismissed, so a code owner's approval turns a failed check green without a new push (see [Approving changes to `.codeplumb/`](#approving-changes-to-codeplumb)).
 
@@ -163,10 +162,8 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
 # ...
-      - uses: jbknick/codeplumb/action@v<version>
+      - uses: jbknick/codeplumb-action@v1
         with:
-          version: "<version>"
-          sha256: "<checksum>"
           team-server: ${{ secrets.CODEPLUMB_SERVER }}
           team-org: ${{ secrets.CODEPLUMB_ORG }}
           team-token: ${{ secrets.CODEPLUMB_TOKEN }}

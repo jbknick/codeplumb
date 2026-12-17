@@ -33,14 +33,14 @@ codeplumb team status
 In CI, pass the server, organization and a CI token to the GitHub Action:
 
 ```yaml
-- uses: jbknick/codeplumb/action@v<version>
+- uses: jbknick/codeplumb-action@v1
   with:
-    version: "<version>"
-    sha256: "<checksum from codeplumb-<version>.tgz.sha256>"
     team-server: ${{ secrets.CODEPLUMB_SERVER }}
     team-org: ${{ secrets.CODEPLUMB_ORG }}
     team-token: ${{ secrets.CODEPLUMB_TOKEN }}
 ```
+
+To pin another CodePlumb release, use `jbknick/codeplumb/action@v<version>` with its `version` and `sha256` inputs.
 
 Or set the variables for any pipeline that runs `codeplumb upload` itself:
 
