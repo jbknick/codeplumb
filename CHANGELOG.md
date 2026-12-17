@@ -2,6 +2,14 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.15.2 - 2026-12-17
+
+- Fix the adapters snapshot and check cleanup tests (#341)
+- A change set from a dirty checkout holds only committed content (#338)
+- check: an invalid baseline.json warns and does not block (#339)
+- Fix open code scanning and Dependabot alerts (#337)
+- Marketplace: point at the v0.15.1 plugin zip (#336)
+
 ## 0.15.1 - 2026-12-14
 
 - Doctor reads project hooks, dedupes Antigravity roots, refresh Action snapshots (#334)
