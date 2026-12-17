@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { ResolverFactory } from "oxc-resolver";
+import { type NapiResolveOptions, ResolverFactory } from "oxc-resolver";
 import picomatch from "picomatch";
 import { BUILTIN_EXCLUDES } from "../config/index.js";
 import { fileId as makeFileId, pathOfFileId, repoOfId } from "../ids.js";
@@ -10,6 +10,22 @@ import type { EdgeKind, EdgeRecord, WorkspaceRecord } from "../types.js";
 import { readJsonc, workspaceForPath } from "../workspace/index.js";
 import { type BundlerAliases, readBundlerAliases } from "./bundlerAliases.js";
 import type { SiblingRepo } from "./sibling.js";
+
+/**
+ * oxc-resolver reads `NODE_PATH` when it is created and then also looks for bare packages in those directories. The
+ * graph must not depend on what the machine has installed outside the repo (vitest, for one, sets `NODE_PATH` to its
+ * own `node_modules`), so the variable is hidden while the resolver is built.
+ */
+function createOxcResolver(options: NapiResolveOptions): ResolverFactory {
+  const saved = process.env.NODE_PATH;
+  delete process.env.NODE_PATH;
+  try {
+    return new ResolverFactory(options);
+  } finally {
+    if (saved !== undefined) process.env.NODE_PATH = saved;
+  }
+}
+
 import { readTsconfigChain } from "./tsconfigChain.js";
 
 export interface ResolveContext {
@@ -317,7 +333,7 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
           tsconfig = null;
         }
       }
-      r = new ResolverFactory({
+      r = createOxcResolver({
         extensions: EXTENSIONS,
         extensionAlias: {
           ".js": [".ts", ".tsx", ".js", ".jsx"],
