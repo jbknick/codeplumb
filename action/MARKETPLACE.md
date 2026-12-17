@@ -1,8 +1,42 @@
 # CodePlumb Architecture Gate
 
-Checks each pull request against your architecture rules: cycles, duplicates and boundary crossings. It installs a pinned CodePlumb release, indexes your checkout on your own runner, and reports on the pull request as one comment that is updated on each push, as a check run, or both. The job fails only on a rule your team set to block. No model calls.
+Catch the structural problems that slip through code review: copied code, import loops, and code reaching where it shouldn't. On every pull request this Action posts one plain-English comment about what the change really touches, and it can fail the check when a change breaks a rule your team chose.
 
-## Usage
+[Website](https://codeplumb.dev) · [CodePlumb on GitHub](https://github.com/jbknick/codeplumb) · [Install guide](https://codeplumb.dev/install/) · [Pricing](https://codeplumb.dev/pricing/)
+
+## Why you might want it
+
+A diff shows which lines changed. It doesn't show how the change fits into the rest of the code. That gap gets wider when coding agents write a lot of the code, because an agent is quick to write a new helper instead of finding the one you already have.
+
+Three problems tend to get through review:
+
+- Duplicate code: a function that already exists gets written again under another name, and from then on a bug fix has to land in two places.
+- Import cycles: two files end up importing each other, directly or through a chain, which makes the code hard to test, split up or load in the right order.
+- Boundary crossings: code in one part of the app reaches into a part it was meant to stay out of, such as UI code importing database code.
+
+CodePlumb maps your code (its functions, who calls whom, and what imports what) and compares the map before and after each pull request. This Action runs that comparison in your CI.
+
+## What it looks like
+
+Each pull request gets one comment. Every push updates the same comment instead of adding a new one.
+
+![The CodePlumb comment on a pull request that adds an import cycle: a risk score, a failed gate naming the cycle, duplicates, changed symbols and the code that uses them](https://raw.githubusercontent.com/jbknick/codeplumb/main/docs/readme/action-comment.png)
+
+From top to bottom, the comment has:
+
+- a risk score from 0 to 100, which goes up with changed or removed exports, the number of places that use the changed code, boundary crossings, and complex or untested functions
+- the gate result: whether the pull request breaks a rule your team set to block, and which finding did it
+- new code that copies code you already have
+- each function, class or type the pull request adds, changes or removes, with how many places use it directly and how many more it could reach further out
+- the code that uses what changed, with file and line, and any boundaries the change crosses
+
+In `check` mode the same findings show as a GitHub check run, with an annotation on the line that caused each one:
+
+![The CodePlumb check run failing on a new import cycle, with an annotation on src/post.ts](https://raw.githubusercontent.com/jbknick/codeplumb/main/docs/readme/action-check.png)
+
+## Quick start
+
+Add `.github/workflows/codeplumb.yml` to your repository:
 
 ```yaml
 name: codeplumb
@@ -26,7 +60,49 @@ jobs:
       - uses: jbknick/codeplumb-action@v1
 ```
 
-Copy it to `.github/workflows/codeplumb.yml`. The `fetch-depth: 0` checkout gives the Action the base and head commits.
+Open a pull request and the comment shows up. You don't need an account or an API key. `fetch-depth: 0` gives the Action both the base and the head commit, so it can compare them.
+
+Out of the box every finding is a warning and the job never fails, so you can see what CodePlumb finds in your code before you decide what to enforce.
+
+## What happens in the job
+
+1. It installs a pinned CodePlumb release on your runner and checks it against a SHA-256 checksum.
+2. It maps the code at the pull request's head and compares it with the base commit.
+3. It checks the result against your rules in `.codeplumb/rules.json`, read from the base commit.
+4. It posts or updates the comment, the check run, or both.
+
+It works with TypeScript, JavaScript, Go, Java, Python, C#, Rust and Clojure. It doesn't call any AI model, and your code never leaves the runner.
+
+## Make a rule block the merge
+
+Install CodePlumb locally ([install guide](https://codeplumb.dev/install/)), then pick the checks you want to enforce:
+
+```sh
+codeplumb baseline write          # record the cycles and duplicates you already have
+codeplumb rules mode cycles block # new import cycles now fail the check
+```
+
+Commit `.codeplumb/baseline.json` and `.codeplumb/rules.json`. You can also set `duplicates`, `suppressions`, `crossings` or one of your groups to `block`.
+
+How blocking works:
+
+- Only a finding from a check set to `block` fails the job, along with a missing lead approval (below) and, on a Team plan, a boundary your team set to check. Everything else stays a warning.
+- The baseline means you're only held to what a pull request adds. Problems that were already in the code when you wrote the baseline never block. Commit the baseline before you set `cycles` or `duplicates` to `block`: without one, every cycle that touches a changed file blocks.
+- Rules, waivers, the baseline and `CODEOWNERS` are all read from the base commit, so a pull request can't loosen its own rules.
+- If a language's analysis isn't accurate enough to trust, CodePlumb won't block on it. The finding stays a warning with the note `block not applied: <lang> edge precision <p> is below 0.97`.
+- If CodePlumb itself hits an error, the job doesn't fail. The result is neutral and says the pull request wasn't checked.
+
+To let one finding through, `codeplumb waive <key> --reason <text> [--days N]` adds one finding to `.codeplumb/waivers.json` for up to 90 days. The key is the finding's `key` in `codeplumb check --json`. A waiver only counts once it's on the base branch: one added in a pull request shows as a `waiver added` warning and takes effect after that pull request merges.
+
+### Rule changes need a lead's approval
+
+A pull request that changes anything under `.codeplumb/` needs an approving review from an owner of `.codeplumb/` in the base commit's `CODEOWNERS` (for example `/.codeplumb/ @lead-ana`), on the pull request's current head commit. The author's own approval doesn't count. If the base commit's rules block anything, a missing approval fails the job; otherwise it's a warning. The `pull_request_review` trigger in the quick start re-runs the job when a review is submitted or dismissed, so an approval turns the check green without a new push.
+
+If the owner is a team, the workflow token can't see who's in it, and the gate warns `cannot verify team owners; require code owner review in branch protection`. In that case, turn on required code owner review in branch protection.
+
+### Make it a required check
+
+In your branch protection rule, require the job's status check (`codeplumb` in the quick start), or the `CodePlumb` check run if you use `mode: check` or `both`. Turn on required review from code owners too.
 
 ## Modes
 
@@ -38,7 +114,7 @@ The gate runs in every mode; the mode only picks where results show. The default
 | `check`             | A check run named `CodePlumb`, with an annotation on each finding | read     | write  | read          |
 | `both`              | The comment and the check run                                     | read     | write  | write         |
 
-The workflows for [`check`](https://github.com/jbknick/codeplumb/blob/main/action/examples/check.yml) and [`both`](https://github.com/jbknick/codeplumb/blob/main/action/examples/both.yml) differ from the one above in `mode:` and `permissions:`. For `check`:
+The workflows for [`check`](https://github.com/jbknick/codeplumb/blob/main/action/examples/check.yml) and [`both`](https://github.com/jbknick/codeplumb/blob/main/action/examples/both.yml) differ from the quick start only in `mode:` and `permissions:`. For `check`:
 
 ```yaml
 permissions:
@@ -51,53 +127,29 @@ steps:
       mode: check
 ```
 
-## What fails the job
+## Security and privacy
 
-In every mode, the job fails only on a finding of a check set to `block` in the base commit's `.codeplumb/rules.json` (version 2). Everything else is a warning.
+- The Action never asks for `contents: write`. It doesn't push, tag, label, merge or edit workflows.
+- The default comment mode needs `pull-requests: write` to post its comment. `mode: check` is the least-privilege setup.
+- Everything runs on your runner. Nothing is sent anywhere unless you set the `team-server`, `team-org` and `team-token` inputs.
+- It fails open: a CodePlumb error never fails your build.
 
-- A file whose language is below the precision bar keeps its finding as a warning, with the note `block not applied: <lang> edge precision <p> is below 0.97`.
-- Policy, waivers, the baseline and `CODEOWNERS` are read from the base commit, so a pull request cannot loosen its own rules.
-- A CodePlumb error never fails the job: the result is neutral and says the pull request was not checked.
+The [security brief](https://github.com/jbknick/codeplumb/blob/main/action/SECURITY-BRIEF.md) lists everything it runs, reads and writes.
 
-Set a rule to block with `codeplumb rules mode cycles block` (or `duplicates`, `suppressions`, `crossings`, or a group's id) and commit `.codeplumb/rules.json`.
+## Free to use
 
-## Old findings and waivers
+The Action and the gate are free and need no account. CodePlumb is open source under AGPL-3.0.
 
-A check you set to `block` should fail a pull request only for what the pull request adds.
+[CodePlumb Team](https://codeplumb.dev/pricing/) plans add a hosted hub for your team: warnings when open pull requests or branches touch the same code, a shared baseline, and your repos' health over time. The `team-*` inputs connect the Action to it.
 
-- `codeplumb baseline write` records today's cycles and duplicates in `.codeplumb/baseline.json`. Commit it. Findings in the base commit's baseline are counted as existing and never block.
-- `codeplumb waive <key> --reason <text> [--days N]` adds one finding to `.codeplumb/waivers.json` for at most 90 days. The key is the `key` of the finding in `codeplumb check --json`.
-- A waiver counts only from the base commit's `waivers.json`. A waiver added in a pull request shows as a `waiver added` warning and counts after that pull request is merged.
-- The order is baseline first, then block. With `checks.cycles: block` and no baseline file at the base, every cycle that holds a changed file blocks. Run `codeplumb baseline write` and commit the file before you set `cycles` or `duplicates` to `block`.
+## More about CodePlumb
 
-## Rule changes need a lead
-
-A pull request that changes a file under `.codeplumb/` needs an approving review, on its current head commit, from an owner of `.codeplumb/` in the base commit's `CODEOWNERS`, for example `/.codeplumb/ @lead-ana`. The pull request's author never counts. Where the base commit's rules block anything, a missing approval fails the job; otherwise it is a warning.
-
-If an owner is a team, the workflow token cannot see who is in it, and the gate warns `cannot verify team owners; require code owner review in branch protection`. With a team-owned `.codeplumb/` the approval cannot be verified, so require review from code owners in branch protection. This changes nothing for waivers, which count only after merge.
-
-## Make it required
-
-In your branch protection rule:
-
-- Require the job's status check, `codeplumb` in the examples, in any mode, or the `CodePlumb` check run with `mode: check` or `both`.
-- Require review from code owners.
-
-The job runs again when a review is submitted or dismissed; GitHub uses the newest run of the codeplumb job for the head commit.
-
-## Security
-
-- The Action never asks for `contents: write`, and nothing it does pushes, tags, labels, merges or edits a workflow.
-- The default comment mode needs `pull-requests: write`. `mode: check` is the least-privilege setup.
-- Nothing leaves the runner unless you set the `team-server`, `team-org` and `team-token` inputs.
-- It fails open: a CodePlumb error never fails the job.
-
-Read the [security brief](https://github.com/jbknick/codeplumb/blob/main/action/SECURITY-BRIEF.md) for what it runs, reads and writes.
+The Action is one part of [CodePlumb](https://codeplumb.dev). The same checks run on your machine and inside coding agents such as Claude Code and Codex CLI, where an agent hears about a new duplicate or cycle at the end of its turn, before the pull request is opened. The source, the command line tool and the docs are at [github.com/jbknick/codeplumb](https://github.com/jbknick/codeplumb).
 
 ## Inputs
 
-Every input, its default and what it does are in the [Action reference](https://github.com/jbknick/codeplumb/blob/main/action/README.md#inputs-and-outputs). No input is required.
+No input is required. Every input, its default and what it does are in the [Action reference](https://github.com/jbknick/codeplumb/blob/main/action/README.md#inputs-and-outputs).
 
 ## Pinning
 
-`v1` moves with each v1 release. Pin `v1.x.y` or a commit SHA to stop it moving. Set `version` and `sha256` together to install another CodePlumb release.
+`v1` moves with each v1 release. Pin `v1.x.y` or a commit SHA to stop it moving. To install another CodePlumb release, set `version` and `sha256` together.
