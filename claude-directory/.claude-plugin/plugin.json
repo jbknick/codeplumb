@@ -1,6 +1,6 @@
 {
   "name": "codeplumb",
-  "version": "0.15.3",
+  "version": "0.15.4",
   "description": "Local-first skills and agents that catch architecture drift, duplicates, and agent collisions.",
   "author": {
     "name": "jbknick",
