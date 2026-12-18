@@ -9,6 +9,17 @@ export interface CheckResult {
   detail: string;
   /** The command that fixes a WARN or FAIL; doctor prints it and never runs it. */
   fix?: string;
+  /** A pinned command from a fixed table that the doctor skill may run after the user approves it; the CLI never runs it. */
+  install?: Install;
+}
+
+export interface Install {
+  command: string[];
+  /** The registry the command downloads from (npm, proxy.golang.org, nuget, rustup). */
+  source: string;
+  approxMb?: number;
+  /** Tools the command itself needs on PATH. */
+  needs?: string[];
 }
 
 export const pass = (harness: string, check: string, detail: string): CheckResult => ({
@@ -23,12 +34,19 @@ export const skip = (harness: string, check: string, detail: string): CheckResul
   status: "SKIP",
   detail,
 });
-export const warn = (harness: string, check: string, detail: string, fix?: string): CheckResult => ({
+export const warn = (
+  harness: string,
+  check: string,
+  detail: string,
+  fix?: string,
+  install?: Install,
+): CheckResult => ({
   harness,
   check,
   status: "WARN",
   detail,
   ...(fix ? { fix } : {}),
+  ...(install ? { install } : {}),
 });
 export const fail = (harness: string, check: string, detail: string, fix?: string): CheckResult => ({
   harness,
