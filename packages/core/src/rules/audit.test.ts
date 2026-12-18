@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -107,6 +107,26 @@ describe("readInstructionFiles", () => {
       "docs/extra.md",
       "sub/GEMINI.md",
     ]);
+  });
+
+  it("reads an absolute @ import inside the real repo root, also via a symlinked root", () => {
+    const dir = realpathSync(repo({ "CLAUDE.md": "- a\n", "docs/extra.md": "- c\n" }));
+    writeFileSync(join(dir, "CLAUDE.md"), `@${join(dir, "docs/extra.md")}\n- a\n`);
+    expect(readInstructionFiles(dir).map((f) => f.path)).toEqual(["CLAUDE.md", "docs/extra.md"]);
+
+    const parent = mkdtempSync(join(tmpdir(), "codeplumb-audit-link-"));
+    dirs.push(parent);
+    const linked = join(parent, "repo-link");
+    symlinkSync(dir, linked);
+    expect(readInstructionFiles(linked).map((f) => f.path)).toEqual(["CLAUDE.md", "docs/extra.md"]);
+  });
+
+  it("rejects an absolute @ import outside the repo", () => {
+    const outside = mkdtempSync(join(tmpdir(), "codeplumb-audit-out-"));
+    dirs.push(outside);
+    writeFileSync(join(outside, "x.md"), "- outside\n");
+    const dir = repo({ "CLAUDE.md": `@${join(realpathSync(outside), "x.md")}\n- a\n` });
+    expect(readInstructionFiles(dir).map((f) => f.path)).toEqual(["CLAUDE.md"]);
   });
 
   it("skips a file over 256 KiB", () => {
