@@ -243,6 +243,7 @@ describe("every search, browse and node tool", () => {
     expect(TOOLS.filter((t) => t.maxResponseChars !== undefined).map((t) => t.name)).toEqual([
       "codeplumb_claim_batch",
       "codeplumb_recipe_claim",
+      "codeplumb_review_claim",
     ]);
   });
 });

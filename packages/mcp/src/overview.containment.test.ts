@@ -100,6 +100,12 @@ describe("overview containment (#35)", () => {
       ["codeplumb_ignore_submit", { entries: [{ glob: "gen/**", kind: "generated", reason: MARKER }] }],
       ["codeplumb_rules_audit_status", {}],
       ["codeplumb_rules_audit_submit", { proposals: [{ rule_id: MARKER, class: "keep" }] }],
+      ["codeplumb_review_claim", { review_id: "0123456789abcdef" }],
+      ["codeplumb_review_submit", { review_id: "0123456789abcdef", findings: [] }],
+      [
+        "codeplumb_review_dispute",
+        { review_id: "0123456789abcdef", rule_id: "r", path: "a.ts", reason: MARKER },
+      ],
       ["codeplumb_origin", {}],
       ["codeplumb_origin", { base: "no-such-ref", head: "HEAD" }],
       [

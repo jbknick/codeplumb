@@ -122,7 +122,8 @@ export async function runHook(
     return PASS;
   }
   if (toolInput && !toolInput.host && effectiveHost === "antigravity") toolInput.host = "antigravity";
-  if (stopInput && !stopInput.host && effectiveHost === "antigravity") stopInput.host = "antigravity";
+  // The rule review words its request by host (spec section 14), so the Stop input always carries the effective one.
+  if (stopInput && !stopInput.host) stopInput.host = effectiveHost;
   if (pre?.paths) paths = pre.paths;
   else {
     try {
