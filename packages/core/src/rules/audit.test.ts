@@ -155,4 +155,48 @@ describe("staleRefs", () => {
     ]);
     expect(out[0]?.ruleId).toBe(rules[0]?.id);
   });
+
+  describe("linear-time scanning (CodeQL polynomial regex alerts)", () => {
+    const N = 50_000;
+    const timed = (f: () => void): number => {
+      const t0 = performance.now();
+      f();
+      return performance.now() - t0;
+    };
+    const file = (text: string) => ({ path: "AGENTS.md", text });
+
+    it("many spaces on one line", () => {
+      expect(timed(() => splitRules(file(" ".repeat(N) + "x")))).toBeLessThan(50);
+      expect(
+        timed(() => splitRules(file("a" + " ".repeat(N) + "(enforced by codeplumb rule `x`) "))),
+      ).toBeLessThan(50);
+    });
+    it("list marker followed by many double spaces", () => {
+      expect(timed(() => splitRules(file(`* ${"  ".repeat(N)}`)))).toBeLessThan(50);
+      expect(timed(() => splitRules(file(`# ${" ".repeat(N)}x ${"#".repeat(N)} y`)))).toBeLessThan(50);
+    });
+    it("a reference of many slashes", () => {
+      const dir = repo({ "AGENTS.md": "x\n" });
+      const rules = [{ id: "r", path: "AGENTS.md", line: 1, text: `see \`${"/".repeat(N)}\``, section: "" }];
+      expect(timed(() => staleRefs(dir, rules))).toBeLessThan(50);
+      const rules2 = [
+        { id: "r", path: "AGENTS.md", line: 1, text: `see \`a${"/".repeat(N)}b\``, section: "" },
+      ];
+      expect(timed(() => staleRefs(dir, rules2))).toBeLessThan(50);
+    });
+    it("a reference starting with # and many zeros", () => {
+      const dir = repo({ "AGENTS.md": "x\n" });
+      const rules = [
+        { id: "r", path: "AGENTS.md", line: 1, text: `see \`a/b#${"0".repeat(N)}\``, section: "" },
+      ];
+      expect(timed(() => staleRefs(dir, rules))).toBeLessThan(50);
+    });
+    it("keeps the parsed shapes", () => {
+      const r = splitRules(file("## Title ##\n\n  1.  item one (enforced by codeplumb rule `abc`)  \n- b\n"));
+      expect(r.map((c) => [c.section, c.text, c.enforced])).toEqual([
+        ["Title", "item one", "abc"],
+        ["Title", "b", undefined],
+      ]);
+    });
+  });
 });
