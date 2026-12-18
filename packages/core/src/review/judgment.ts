@@ -285,9 +285,25 @@ export function clearReviewFiles(p: ReviewDirs, session: string, repo: string): 
 export interface PrepareOptions {
   /** `catchSession` of the asking session, stored on the review. */
   session?: string;
-  /** Limit for each git read. Default `REVIEW_GIT_TIMEOUT_MS`. */
+  /** Longest each git read may take. Default `REVIEW_GIT_TIMEOUT_MS`; never more than what is left before `deadline`. */
   timeoutMs?: number;
+  /** Epoch ms the caller must be done by. Each git read gets at most what is left; with under `MIN_GIT_LEFT_MS` left the review fails. */
+  deadline?: number;
+  /** The clock for `deadline`; tests pass a fake one. */
+  now?: () => number;
 }
+
+/** A git read is not started with less than this left before the deadline. */
+export const MIN_GIT_LEFT_MS = 50;
+
+/**
+ * What `prepareReviewResult` found. `none` means the question was answered (git ran and the diff is empty, or no rule
+ * matches); `failed` means it could not be (git failed or ran out of time), so nothing may be concluded from it.
+ */
+export type PrepareResult =
+  | { status: "review"; review: ReviewRecord }
+  | { status: "none" }
+  | { status: "failed"; reason: string };
 
 export interface ReviewPaths extends ReviewDirs {
   root: string;
@@ -355,18 +371,32 @@ function cutLines(text: string, max: number): string {
 
 /**
  * Builds the review of `files` (repo-relative) against the judgment rules that match them, and stores it. Sensitive
- * paths, binary files and files over 1 MiB are left out. The diff is `git diff HEAD` (untracked files go in as added
- * text), cut to 16 KB at file boundaries. Returns undefined when there is nothing to review: no rule matches the files
- * of the diff, or the diff is empty. An existing review with the same id is returned as stored.
+ * paths, binary files, symbolic links and files over 1 MiB are left out. The diff is `git diff HEAD` (untracked files go
+ * in as added text), cut to 16 KB at file boundaries. `none` when there is nothing to review: no rule matches the files
+ * of the diff, or the diff is empty. `failed` when a git read failed or the deadline left too little time for one, so the
+ * caller keeps its files and tries again. An existing review with the same id is returned as stored.
  */
-export function prepareReview(
+export function prepareReviewResult(
   paths: ReviewPaths,
   rules: readonly JudgmentRule[],
   files: readonly string[],
   opts: PrepareOptions = {},
-): ReviewRecord | undefined {
-  if (rules.length === 0) return undefined;
-  const timeout = opts.timeoutMs ?? REVIEW_GIT_TIMEOUT_MS;
+): PrepareResult {
+  if (rules.length === 0) return { status: "none" };
+  const clock = opts.now ?? Date.now;
+  const cap = opts.timeoutMs ?? REVIEW_GIT_TIMEOUT_MS;
+  /** One git read with a timeout recomputed from the time left now; undefined when too little is left or git failed. */
+  const run = (args: string[]): Buffer | undefined => {
+    const left = opts.deadline === undefined ? Number.POSITIVE_INFINITY : opts.deadline - clock();
+    if (left < MIN_GIT_LEFT_MS) return undefined;
+    const r = git(paths.root, args, Math.floor(Math.min(cap, left)));
+    return r.ok ? r.out : undefined;
+  };
+  const failed = (what: string): PrepareResult => ({
+    status: "failed",
+    reason: `git ${what} failed or timed out`,
+  });
+
   const candidates = [...new Set(files)]
     .filter((f) => safeRel(f) && !isSensitive(f))
     .filter((f) => {
@@ -378,56 +408,73 @@ export function prepareReview(
       }
     })
     .sort();
-  if (candidates.length === 0) return undefined;
+  if (candidates.length === 0) return { status: "none" };
 
   const tracked = new Set<string>();
-  const ls = git(paths.root, ["ls-files", "-z", "--", ...candidates], timeout);
-  if (ls.ok) for (const f of ls.out.toString("utf8").split("\0")) if (f !== "") tracked.add(f);
+  const ls = run(["ls-files", "-z", "--", ...candidates]);
+  if (ls === undefined) return failed("ls-files");
+  for (const f of ls.toString("utf8").split("\0")) if (f !== "") tracked.add(f);
   const chunks: Chunk[] = [];
   if (tracked.size > 0) {
-    const d = git(
-      paths.root,
-      [
-        "diff",
-        "HEAD",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--no-renames",
-        "--src-prefix=a/",
-        "--dst-prefix=b/",
-        "--",
-        ...[...tracked],
-      ],
-      timeout,
-    );
-    if (d.ok) chunks.push(...splitDiff(d.out.toString("utf8"), tracked));
+    const d = run([
+      "diff",
+      "HEAD",
+      "--no-color",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--no-renames",
+      "--src-prefix=a/",
+      "--dst-prefix=b/",
+      "--",
+      ...[...tracked],
+    ]);
+    if (d === undefined) return failed("diff");
+    chunks.push(...splitDiff(d.toString("utf8"), tracked));
   }
+  const links: string[] = [];
   const untracked = candidates.filter((f) => !tracked.has(f));
   if (untracked.length > 0) {
-    const others = git(
-      paths.root,
-      ["ls-files", "-z", "--others", "--exclude-standard", "--", ...untracked],
-      timeout,
-    );
-    if (others.ok) {
-      for (const f of others.out.toString("utf8").split("\0")) {
-        if (f === "") continue;
-        try {
-          const buf = fs.readFileSync(path.join(paths.root, f));
-          if (buf.length > MAX_REVIEW_FILE_BYTES || looksBinary(buf)) continue;
-          const c = addedChunk(f, buf.toString("utf8"));
-          if (c) chunks.push(c);
-        } catch {
-          // unreadable: left out
+    const others = run(["ls-files", "-z", "--others", "--exclude-standard", "--", ...untracked]);
+    if (others === undefined) return failed("ls-files --others");
+    let realRoot: string | undefined;
+    try {
+      realRoot = fs.realpathSync(paths.root);
+    } catch {
+      realRoot = undefined;
+    }
+    for (const f of others.toString("utf8").split("\0")) {
+      if (f === "") continue;
+      try {
+        const abs = path.join(paths.root, f);
+        // A symbolic link (the file itself or a folder above it) is never followed: it could point out of the repo.
+        const inside =
+          realRoot !== undefined &&
+          fs.realpathSync(abs).startsWith(realRoot + path.sep) &&
+          !fs.lstatSync(abs).isSymbolicLink();
+        if (!inside) {
+          links.push(f);
+          continue;
         }
+        const buf = fs.readFileSync(abs);
+        if (buf.length > MAX_REVIEW_FILE_BYTES || looksBinary(buf)) continue;
+        const c = addedChunk(f, buf.toString("utf8"));
+        if (c) chunks.push(c);
+      } catch {
+        // unreadable: left out
       }
     }
   }
   chunks.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  if (chunks.length === 0) return undefined;
+  if (chunks.length === 0) return { status: "none" };
 
   const notes: string[] = [];
+  if (links.length > 0)
+    notes.push(
+      `left out (symbolic link): ${links
+        .slice(0, 10)
+        .map((d) => cleanUntrustedText(d, 100))
+        .join(", ")}${links.length > 10 ? `, and ${links.length - 10} more` : ""}`,
+    );
   let diff = "";
   const kept: string[] = [];
   const dropped: string[] = [];
@@ -454,7 +501,7 @@ export function prepareReview(
   const seen = new Map<string, JudgmentRule>();
   for (const f of kept)
     for (const r of rulesMatching({ forbid: [], judgment: rules }, f).judgment) seen.set(r.id, r);
-  if (seen.size === 0) return undefined;
+  if (seen.size === 0) return { status: "none" };
   const matched = [...seen.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
   if (matched.length > MAX_REVIEW_RULES)
     notes.push(`${matched.length - MAX_REVIEW_RULES} more rules apply and were not included`);
@@ -471,7 +518,7 @@ export function prepareReview(
     } catch {
       // pruned meanwhile: the next write brings it back
     }
-    return existing;
+    return { status: "review", review: existing };
   }
   const rec: ReviewRecord = {
     id,
@@ -485,5 +532,16 @@ export function prepareReview(
     ...(opts.session === undefined ? {} : { session: opts.session }),
   };
   writeReview(paths, rec);
-  return rec;
+  return { status: "review", review: rec };
+}
+
+/** `prepareReviewResult` for callers that only want the review: undefined for `none` and for `failed` alike. */
+export function prepareReview(
+  paths: ReviewPaths,
+  rules: readonly JudgmentRule[],
+  files: readonly string[],
+  opts: PrepareOptions = {},
+): ReviewRecord | undefined {
+  const r = prepareReviewResult(paths, rules, files, opts);
+  return r.status === "review" ? r.review : undefined;
 }

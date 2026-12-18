@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -12,6 +12,7 @@ import {
   MAX_STORED_REVIEWS,
   markAccepted,
   prepareReview,
+  prepareReviewResult,
   readReview,
   readReviewFiles,
   settleReview,
@@ -101,6 +102,66 @@ describe("prepareReview", () => {
     expect(
       prepareReview(paths(), [{ id: "r", files: ["**"], text: "t" }], ["../x.ts", "/etc/passwd", "a/../b"]),
     ).toBeUndefined();
+  });
+
+  it("answers failed, not none, when git fails or has no time left", () => {
+    write("src/a.ts", "export const a = 2;\n");
+    write("src/new.ts", "export const n = 1;\n");
+    const notRepo = mkdtempSync(join(tmpdir(), "codeplumb-review-norepo-"));
+    try {
+      mkdirSync(join(notRepo, "src"));
+      writeFileSync(join(notRepo, "src/a.ts"), "x\n");
+      expect(
+        prepareReviewResult({ root: notRepo, repo: "r", dataDir: data }, RULES, ["src/a.ts"]).status,
+      ).toBe("failed");
+    } finally {
+      rmSync(notRepo, { recursive: true, force: true });
+    }
+    // 3 git reads (ls-files, diff, ls-files --others): the clock jumps to 10 ms before the deadline before the third.
+    const times = [0, 0, 995];
+    const r = prepareReviewResult(paths(), RULES, ["src/a.ts", "src/new.ts"], {
+      deadline: 1000,
+      now: () => times.shift() ?? 995,
+    });
+    expect(r.status).toBe("failed");
+    expect(prepareReviewResult(paths(), RULES, ["src/a.ts", "src/new.ts"]).status).toBe("review");
+    // none stays none: no diff at all
+    git("checkout", "--", "src/a.ts");
+    expect(prepareReviewResult(paths(), RULES, ["src/a.ts"]).status).toBe("none");
+  });
+
+  it("gives each git read the time that is left, never more than the cap", () => {
+    write("src/a.ts", "export const a = 3;\n");
+    const seen: number[] = [];
+    const times = [0, 400];
+    prepareReviewResult(paths(), RULES, ["src/a.ts"], {
+      deadline: 1000,
+      timeoutMs: 700,
+      now: () => {
+        const t = times.shift() ?? 400;
+        seen.push(1000 - t);
+        return t;
+      },
+    });
+    expect(seen.slice(0, 2)).toEqual([1000, 600]);
+  });
+
+  it("never reads an untracked symbolic link, or a file behind a linked folder", () => {
+    const outside = mkdtempSync(join(tmpdir(), "codeplumb-review-outside-"));
+    try {
+      writeFileSync(join(outside, "secret.txt"), "TOP-SECRET-CONTENT\n");
+      mkdirSync(join(dir, "src"), { recursive: true });
+      symlinkSync(join(outside, "secret.txt"), join(dir, "src/link.ts"));
+      symlinkSync(outside, join(dir, "src/linked"));
+      write("src/a.ts", "export const a = 4;\n");
+      const rec = prepareReview(paths(), RULES, ["src/a.ts", "src/link.ts", "src/linked/secret.txt"]);
+      expect(rec?.diff).not.toContain("TOP-SECRET");
+      expect(rec?.files).toEqual(["src/a.ts"]);
+      expect(rec?.notes.join(" ")).toContain("symbolic link");
+      expect(rec?.notes.join(" ")).toContain("src/link.ts");
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it("keeps the 50 newest reviews", () => {

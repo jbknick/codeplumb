@@ -102,6 +102,63 @@ describe("review tools", () => {
     expect(isAccepted(repo.paths, rec.hash)).toBe(true);
   });
 
+  it("a submit on a review that has findings changes nothing, an empty list included", async () => {
+    const { repo, client, rec } = await setup();
+    const finding = {
+      rule_id: "no-magic",
+      path: "src/math.ts",
+      line: 2,
+      evidence: "Math.min(value, 4242)",
+      fix: "Name it.",
+    };
+    await call(client, "codeplumb_review_submit", { review_id: rec.id, findings: [finding] });
+    for (const findings of [[], [{ ...finding, fix: "Other." }]]) {
+      const r = await call(client, "codeplumb_review_submit", { review_id: rec.id, findings });
+      expect(r.json).toMatchObject({
+        status: "findings",
+        already_has_findings: true,
+        findings: [{ untrusted_fix: "Name it." }],
+      });
+      expect(isAccepted(repo.paths, rec.hash)).toBe(false);
+      expect(readReview(repo.paths, rec.id)?.findings).toHaveLength(1);
+      expect(readReview(repo.paths, rec.id)?.findings?.[0]?.fix).toBe("Name it.");
+    }
+  });
+
+  it("claim fits the limit with every rule when the diff is full of quotes and backslashes", async () => {
+    const repo = makeRepo({});
+    repos.push(repo);
+    const rules = Array.from({ length: 8 }, (_, i) => ({
+      id: `rule-${i}`,
+      files: ["src/**"],
+      text: `Quote "${i}" \\ `.repeat(40).slice(0, 400),
+    }));
+    repo.write(".codeplumb/rules.json", JSON.stringify({ version: 1, judgment: rules }));
+    const line = `const s = "\\"\\"\\\\";`;
+    for (let f = 0; f < 6; f++) repo.write(`src/f${f}.ts`, `${line}\n`.repeat(160));
+    const conn = await connect(repo);
+    conns.push(conn);
+    const list = loadRules(repo.dir).rules.judgment as JudgmentRule[];
+    const rec = prepareReview(
+      repo.paths,
+      list,
+      [0, 1, 2, 3, 4, 5].map((f) => `src/f${f}.ts`),
+    );
+    if (!rec) throw new Error("no review");
+    const r = await call(conn.client, "codeplumb_review_claim", { review_id: rec.id });
+    const j = r.json as {
+      untrusted_diff: string;
+      rules: unknown[];
+      untrusted_notes: string[];
+      truncated?: boolean;
+    };
+    expect(j.truncated).toBeUndefined();
+    expect(j.rules).toHaveLength(8);
+    expect(JSON.stringify(j).length).toBeLessThanOrEqual(24_000);
+    expect(j.untrusted_diff.length).toBeGreaterThan(1000);
+    expect(j.untrusted_notes.join(" ")).toContain("left out to fit the answer");
+  });
+
   it("findings are stored and logged, a dispute resolves them and is logged, and then the hash is accepted", async () => {
     const { repo, client, rec } = await setup();
     const finding = {

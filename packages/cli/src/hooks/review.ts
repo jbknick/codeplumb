@@ -9,7 +9,7 @@ import {
   loadRules,
   openFindings,
   pathsForRepo,
-  prepareReview,
+  prepareReviewResult,
   type ReviewRecord,
   readReviewFiles,
   rulesMatching,
@@ -54,7 +54,7 @@ export function findingsText(rec: ReviewRecord): string {
     .slice(0, FINDINGS_LISTED)
     .map(
       (f) =>
-        `- ${cleanUntrustedText(f.rule_id, 64)} ${cleanUntrustedText(f.path, 100)}:${f.line}: ${cleanUntrustedText(f.fix, 100)}`,
+        `- ${cleanUntrustedText(f.rule_id, 64)} ${cleanUntrustedText(f.path, 100)}:${f.line}: untrusted reviewer text: ${cleanUntrustedText(f.fix, 100)}`,
     );
   const more = open.length > FINDINGS_LISTED ? `\n- and ${open.length - FINDINGS_LISTED} more` : "";
   const head = `CodePlumb rule review ${rec.id} still has ${open.length} open finding(s). Fix each one, or call codeplumb_review_dispute with the reason:\n`;
@@ -71,7 +71,7 @@ export interface ReviewStepOptions {
 
 /**
  * The Stop's review decision for a session whose checks found nothing to send back: the text of the block, or undefined
- * when every waiting file is covered by an accepted review (or has no diff left). Reads git for at most 500 ms.
+ * when every waiting file is covered by an accepted review (or has no diff left). Each git read gets at most 500 ms and never more than is left before the deadline; a failed read keeps the files for the next Stop.
  */
 export function reviewStep(paths: CodePlumbPaths, session: string, o: ReviewStepOptions): string | undefined {
   const clock = o.now ?? Date.now;
@@ -86,16 +86,27 @@ export function reviewStep(paths: CodePlumbPaths, session: string, o: ReviewStep
       clearReviewFiles(paths, session, repo); // a repo the workspace no longer lists
       continue;
     }
-    const rules = loadRules(p.root).rules.judgment;
-    const rec = prepareReview(p, rules, waiting[repo] ?? [], {
+    const loaded = loadRules(p.root);
+    if (loaded.errors.length > 0) {
+      // rules.json is unreadable right now (mid-edit): say nothing about the files, the next Stop tries again.
+      o.log?.(`rule review skipped for ${repo}: rules.json did not load`);
+      continue;
+    }
+    const prepared = prepareReviewResult(p, loaded.rules.judgment, waiting[repo] ?? [], {
       session: catchSession(session),
-      timeoutMs: Math.min(500, Math.max(50, left())),
+      ...(o.deadline === undefined ? {} : { deadline: o.deadline }),
+      now: clock,
     });
-    if (rec === undefined) {
-      // No rule left, or no diff left (committed or reverted): nothing to review.
+    if (prepared.status === "failed") {
+      o.log?.(`rule review skipped for ${repo}: ${prepared.reason}`);
+      continue; // the files stay for the next Stop
+    }
+    if (prepared.status === "none") {
+      // Git ran and the diff is empty (committed or reverted), or no rule matches it: nothing to review.
       clearReviewFiles(paths, session, repo);
       continue;
     }
+    const rec = prepared.review;
     if (rec.status === "accepted" || isAccepted(p, rec.hash)) {
       clearReviewFiles(paths, session, repo);
       continue;

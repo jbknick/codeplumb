@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  addReviewFiles,
   indexRepo,
   readReview,
   readReviewFiles,
@@ -11,6 +12,7 @@ import {
 } from "@codeplumb/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { HookHost } from "./postToolUse.js";
+import { reviewStep } from "./review.js";
 import { runHookText as runHook } from "./testkit.js";
 
 interface MaterializedFixture {
@@ -150,6 +152,51 @@ describe("rule review at Stop", () => {
     for (const f of fresh?.findings ?? []) f.disputed = true;
     if (fresh) settleReview(paths, fresh);
     expect(await stop("s1", undefined, false)).toBeUndefined();
+  });
+
+  it("keeps the waiting files when git has no time left, and the next Stop reviews them", async () => {
+    const paths = await setup();
+    writeFileSync(join(fx.dir, "src/b.ts"), B2);
+    addReviewFiles(paths, "s1", paths.repo, ["src/b.ts"]);
+    // 1000 ms left at the check before the repo, 10 ms when git is about to run: the review fails, it is not "empty".
+    const times = [0, 990, 990, 990];
+    const logs: string[] = [];
+    const out = reviewStep(paths, "s1", {
+      host: "claude",
+      deadline: 1000,
+      now: () => times.shift() ?? 990,
+      log: (m) => logs.push(m),
+    });
+    expect(out).toBeUndefined();
+    expect(readReviewFiles(paths, "s1")).toEqual({ [paths.repo]: ["src/b.ts"] });
+    expect(logs.filter((l) => l.includes("rule review skipped"))).toHaveLength(1);
+    const next = json(await stop());
+    expect(next.decision).toBe("block");
+    expect(next.reason).toContain("rule review");
+  });
+
+  it("keeps the waiting files when rules.json does not load", async () => {
+    const paths = await setup();
+    writeFileSync(join(fx.dir, "src/b.ts"), B2);
+    addReviewFiles(paths, "s1", paths.repo, ["src/b.ts"]);
+    writeFileSync(join(fx.dir, ".codeplumb", "rules.json"), "{ not json");
+    expect(reviewStep(paths, "s1", { host: "claude" })).toBeUndefined();
+    expect(readReviewFiles(paths, "s1")).toEqual({ [paths.repo]: ["src/b.ts"] });
+  });
+
+  it("marks the reviewer's fix as untrusted in the re-block", async () => {
+    const paths = await setup();
+    await edit("src/b.ts", B2);
+    const id = idOf(json(await stop()).reason);
+    const rec = readReview(paths, id);
+    if (!rec) throw new Error("no review");
+    const v = validateFindings(rec, [
+      { rule_id: "small-fns", path: "src/b.ts", line: 4, evidence: "return beta() + 1;", fix: "Inline it." },
+    ]);
+    if (!v.ok) throw new Error("rejected");
+    rec.findings = v.findings;
+    settleReview(paths, rec);
+    expect(json(await stop()).reason).toContain("untrusted reviewer text: Inline it.");
   });
 
   it("words the request for Codex without the subagent", async () => {
