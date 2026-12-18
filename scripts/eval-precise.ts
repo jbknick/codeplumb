@@ -429,6 +429,12 @@ export interface RepoResult {
 export type RepoRole = "tuning" | "held-out";
 export type RoleFlag = RepoRole | "all";
 
+/** The role line of a combined report: the one role of every result, or `all` when they differ (#214). Pure. */
+export const combinedRole = (results: readonly { role?: RepoRole }[]): RoleFlag => {
+  const roles = new Set(results.map((r) => r.role ?? "held-out"));
+  return roles.size === 1 ? ([...roles][0] as RoleFlag) : "all";
+};
+
 /** The repos of `role` (all of them for `all`). */
 export const reposOfRole = <T extends { role: RepoRole }>(repos: T[], role: RoleFlag): T[] =>
   role === "all" ? repos : repos.filter((r) => r.role === role);
@@ -1308,6 +1314,7 @@ async function main(): Promise<number> {
         environment(),
         Math.max(...results.map((r) => r.runs.length)),
         auditSection,
+        combinedRole(results),
       );
       if (args.report) writeFileSync(resolve(args.report), text);
       else process.stdout.write(text);

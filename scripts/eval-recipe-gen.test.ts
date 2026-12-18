@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type CodePlumbConfig,
@@ -15,6 +15,7 @@ import { readRepos } from "./eval-lib.js";
 import {
   addFrac,
   agreement,
+  BLIND,
   CAPS,
   costOf,
   FINALS,
@@ -182,6 +183,17 @@ describe("evals/recipes/repos.json", () => {
     expect(recipeReposSchema.safeParse({ repos: [{ ...one, extra: 1 }] }).success).toBe(false);
     expect(recipeReposSchema.safeParse({ repos: [one, one] }).success).toBe(false);
   });
+  it("every repo labeled without CodePlumb is in BLIND, and no other (#212)", () => {
+    const blind = repos
+      .map((r) => r.name)
+      .filter((n) => {
+        const { labeledBy } = JSON.parse(readFileSync(resolve(`evals/recipes/${n}.labels.json`), "utf8")) as {
+          labeledBy: string;
+        };
+        return labeledBy.includes("WITHOUT CodePlumb");
+      });
+    expect([...BLIND].sort()).toEqual(blind.sort());
+  });
   it("--role filters by role", () => {
     const mixed = [
       { ...(repos[0] as (typeof repos)[number]), name: "t", role: "tuning" as const },
@@ -243,6 +255,20 @@ describe("traceLines", () => {
       ["gate_failed", ["approval_gate"], { wrong: 0, unsure: 1, missed: 0 }],
       ["budget", [], null],
     ]);
+  });
+  it("a draft whose rule review gave no answer is error, not budget (#213)", () => {
+    const [l] = traceLines(
+      "demo",
+      input({
+        items: [
+          draft("shape:aa", { status: "done" }),
+          { ...draft("rule:r1@1"), id: "review:demo:r1", task: "review", status: "claimed" },
+        ],
+        rules: [{ ruleId: "r1", revision: 1, state: "proposed", candidate: "shape:aa", review: null }],
+        errored: ["review:demo:r1"],
+      }),
+    );
+    expect(l?.final).toBe("error");
   });
   it("a rule sent back for revision is not a final rejection", () => {
     const [l] = traceLines(
