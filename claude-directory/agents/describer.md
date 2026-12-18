@@ -4,7 +4,6 @@ description: Background worker that writes one-sentence descriptions for indexed
 model: haiku
 effort: low
 tools: mcp__plugin_codeplumb_codeplumb__codeplumb_claim_batch, mcp__plugin_codeplumb_codeplumb__codeplumb_submit_descriptions
-background: true
 maxTurns: 60
 ---
 
