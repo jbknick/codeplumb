@@ -2,6 +2,16 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.15.3 - 2026-12-18
+
+- Add mcpName to npm package manifest for Official MCP Registry
+- Reframe README and plugin descriptions plugin-first (#353)
+- Eval fixes: BLIND tuning repos, review-no-answer is error, combined report role (#352)
+- doctor --deps: report missing precise-mode indexers with pinned install commands; add doctor skill (#346) (#351)
+- Marketplace: point at the v0.15.2 plugin zip (#343)
+- Point docs and the dogfood workflow at jbknick/codeplumb-action@v1 (V3T-18 follow-up) (#340)
+- Rewrite the Marketplace README for people new to CodePlumb (#344)
+
 ## 0.15.2 - 2026-12-17
 
 - Fix the adapters snapshot and check cleanup tests (#341)
