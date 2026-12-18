@@ -1,7 +1,7 @@
 {
   "name": "codeplumb",
   "version": "0.15.3",
-  "description": "Local-first MCP server & hooks that catch architecture drift, duplicates, and agent collisions.",
+  "description": "Local-first skills and agents that catch architecture drift, duplicates, and agent collisions.",
   "author": {
     "name": "jbknick",
     "email": "hello@codeplumb.dev",

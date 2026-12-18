@@ -1,6 +1,6 @@
 # CodePlumb
 
-Local-first MCP server, skills, and agents that keep your codebase healthy and stop architecture drift, duplicate code, suppressions, and parallel-branch collisions before CI.
+Local-first skills and agents that keep your codebase healthy and stop architecture drift, duplicate code, suppressions, and parallel-branch collisions before CI.
 
 - **Website & Docs:** https://codeplumb.dev/install/
 - **Source:** https://github.com/jbknick/codeplumb
@@ -15,8 +15,7 @@ Local-first MCP server, skills, and agents that keep your codebase healthy and s
 
 ## Requirements
 
-- Node.js 26 (`npx -y codeplumb mcp`)
-- For full turn-end hooks across harnesses, run `npx -y codeplumb setup && codeplumb doctor`.
+- Node.js 26
 
 ## Privacy & Data Handling
 
