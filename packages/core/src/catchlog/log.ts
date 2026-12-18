@@ -15,7 +15,8 @@ export const CATCH_STALE_MS = 24 * 60 * 60 * 1000;
 
 /** The finding kinds map to `boundary`, `cycle`, `duplicate`, `suppression` and `import`; a new kind logs under its own name. */
 export type CatchCheck = "boundary" | "cycle" | "duplicate" | "suppression" | "import" | (string & {});
-export type CatchEvent = "caught" | "fixed" | "stale";
+/** `disputed` is written when the agent disputes a finding (a later change); it is not part of a key's lifecycle and `summarize` skips it. */
+export type CatchEvent = "caught" | "fixed" | "stale" | "disputed";
 
 export interface CatchEntry {
   ts: string;
@@ -28,6 +29,8 @@ export interface CatchEntry {
   reprompted: boolean;
   /** Every file of a cycle; the cycle is fixed once any of them is re-checked and it is gone. */
   members?: string[];
+  /** The id of the rule that fired (a forbid rule); absent for the built-in checks. */
+  rule?: string;
 }
 
 /** A finding as the log sees it. */
@@ -40,6 +43,7 @@ export interface CatchInput {
   legacyIdentity?: string;
   reprompted: boolean;
   members?: string[];
+  rule?: string;
 }
 
 const sha16 = (s: string): string => createHash("sha256").update(s).digest("hex").slice(0, 16);
@@ -134,6 +138,7 @@ export function openCatches(entries: CatchEntry[]): Map<string, CatchEntry> {
   const open = new Map<string, CatchEntry>();
   for (const e of entries) {
     const id = `${e.session}\0${e.key}`;
+    if (e.event === "disputed") continue;
     if (e.event === "caught") open.set(id, e);
     else open.delete(id);
   }
@@ -208,6 +213,7 @@ export function recordStop(
         event: "caught",
         reprompted: f.reprompted,
         ...(f.members === undefined ? {} : { members: f.members }),
+        ...(f.rule === undefined ? {} : { rule: f.rule }),
       });
     }
     appendCatches(logsDir, out, onError);
@@ -249,7 +255,7 @@ export function summarize(entries: CatchEntry[], since?: number): CatchSummary {
   const paths = new Map<string, number>();
   let firstCatch: string | null = null;
   for (const e of inWindow) {
-    if (e.event === "stale") continue;
+    if (e.event === "stale" || e.event === "disputed") continue;
     let c = byCheck.get(e.check);
     if (!c) {
       c = { check: e.check, caught: 0, fixed: 0, fixRate: 0, reprompted: 0 };

@@ -91,6 +91,24 @@ describe("detectSuppressions: weakened rule files", () => {
     expect(whats(base, lifted, ".codeplumb/rules.json")).toContain("rules.json group boundary lifted: db");
   });
 
+  it("rules.json: a forbid or judgment rule removed, or checks.forbid off, is weakening", () => {
+    const f = { id: "no-x", files: ["**/*.ts"], regex: "x", message: "m" };
+    const j = { id: "be-kind", files: ["**/*.ts"], text: "t" };
+    const base = rules({ forbid: [f], judgment: [j] });
+    expect(whats(base, rules({ forbid: [f], judgment: [j] }), ".codeplumb/rules.json")).toEqual([]);
+    expect(whats(base, rules({ judgment: [j] }), ".codeplumb/rules.json")).toEqual([
+      "rules.json rule removed: no-x",
+    ]);
+    expect(whats(base, rules({ forbid: [f] }), ".codeplumb/rules.json")).toEqual([
+      "rules.json rule removed: be-kind",
+    ]);
+    expect(
+      whats(base, rules({ forbid: [f], judgment: [j], checks: { forbid: "off" } }), ".codeplumb/rules.json"),
+    ).toEqual(["rules.json checks.forbid off"]);
+    // adding a rule is not weakening
+    expect(whats(rules({}), base, ".codeplumb/rules.json")).toEqual([]);
+  });
+
   it("rules.json: unchanged, stricter, new or unparsable gives no hit; group ids are cleaned", () => {
     const base = rules({
       groups: [{ id: "ui", name: "UI", mayUse: ["lib", "db"] }],

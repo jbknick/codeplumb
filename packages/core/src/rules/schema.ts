@@ -44,6 +44,7 @@ const V1_CHECKS = z
     cycles: CheckLevelSchema.default("warn"),
     duplicates: CheckLevelSchema.default("warn"),
     suppressions: CheckLevelSchema.default("warn"),
+    forbid: CheckLevelSchema.default("warn"),
   })
   .strict();
 
@@ -53,8 +54,70 @@ export const RuleChecksSchema = z
     duplicates: CheckModeSchema.default("warn"),
     suppressions: CheckModeSchema.default("warn"),
     crossings: CheckModeSchema.default("warn"),
+    /** Forbid rules (`off` or `warn`; never `block`). */
+    forbid: CheckLevelSchema.default("warn"),
   })
   .strict();
+
+/** A rule id: lowercase letters, digits and dashes. Unique across `forbid` and `judgment`. */
+const RuleIdSchema = z.string().regex(/^[a-z0-9-]{1,64}$/);
+const FilesSchema = z.array(z.string().min(1).max(300)).min(1).max(50);
+const SourceTextSchema = z.string().max(200);
+
+function compiles(regex: string, flags: string | undefined): boolean {
+  try {
+    new RegExp(regex, `${flags ?? ""}g`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A deterministic text pattern that sends the agent back at turn end when an edit adds a match. */
+export const ForbidRuleSchema = z
+  .object({
+    id: RuleIdSchema,
+    files: FilesSchema,
+    regex: z.string().min(1).max(500),
+    flags: z
+      .string()
+      .regex(/^[imsu]*$/)
+      .optional(),
+    message: z.string().min(1).max(200),
+    source: SourceTextSchema.optional(),
+  })
+  .strict()
+  .refine((r) => compiles(r.regex, r.flags), { path: ["regex"], message: "does not compile" });
+
+/** Path-scoped prose that a reviewer reads; no deterministic check runs it. */
+export const JudgmentRuleSchema = z
+  .object({
+    id: RuleIdSchema,
+    files: FilesSchema,
+    text: z.string().min(1).max(2000),
+    source: SourceTextSchema.optional(),
+  })
+  .strict();
+
+const ForbidField = z.array(ForbidRuleSchema).max(200).default([]);
+const JudgmentField = z.array(JudgmentRuleSchema).max(200).default([]);
+
+function uniqueRuleIds(
+  r: { forbid: { id: string }[]; judgment: { id: string }[] },
+  ctx: z.RefinementCtx,
+): void {
+  const seen = new Set<string>();
+  const lists = [
+    ["forbid", r.forbid],
+    ["judgment", r.judgment],
+  ] as const;
+  for (const [key, list] of lists)
+    list.forEach((x, i) => {
+      if (seen.has(x.id))
+        ctx.addIssue({ code: "custom", path: [key, i, "id"], message: "duplicate rule id" });
+      seen.add(x.id);
+    });
+}
 
 const GroupsField = z.array(RuleGroupSchema).max(200).default([]);
 
@@ -62,10 +125,13 @@ export const RulesV1Schema = z
   .object({
     version: z.literal(1),
     groups: GroupsField,
-    checks: V1_CHECKS.default({ cycles: "warn", duplicates: "warn", suppressions: "warn" }),
+    forbid: ForbidField,
+    judgment: JudgmentField,
+    checks: V1_CHECKS.default({ cycles: "warn", duplicates: "warn", suppressions: "warn", forbid: "warn" }),
   })
   .strict()
   .superRefine((r, ctx) => {
+    uniqueRuleIds(r, ctx);
     r.groups.forEach((g, i) => {
       if (g.mode !== undefined) {
         ctx.addIssue({ code: "custom", path: ["groups", i, "mode"], message: "needs version 2" });
@@ -78,22 +144,30 @@ export const RulesV2Schema = z
   .object({
     version: z.literal(2),
     groups: GroupsField,
+    forbid: ForbidField,
+    judgment: JudgmentField,
     checks: RuleChecksSchema.default({
       cycles: "warn",
       duplicates: "warn",
       suppressions: "warn",
       crossings: "warn",
+      forbid: "warn",
     }),
   })
-  .strict();
+  .strict()
+  .superRefine(uniqueRuleIds);
 
 export const RulesSchema = z.discriminatedUnion("version", [RulesV1Schema, RulesV2Schema]);
 
 export type RuleGroup = z.output<typeof RuleGroupSchema>;
 export type RuleChecks = z.output<typeof RuleChecksSchema>;
+export type ForbidRule = z.output<typeof ForbidRuleSchema>;
+export type JudgmentRule = z.output<typeof JudgmentRuleSchema>;
 export interface Rules {
   version: 1 | 2;
   groups: RuleGroup[];
+  forbid: ForbidRule[];
+  judgment: JudgmentRule[];
   checks: RuleChecks;
 }
 
@@ -101,7 +175,9 @@ export function emptyRules(): Rules {
   return {
     version: 1,
     groups: [],
-    checks: { cycles: "warn", duplicates: "warn", suppressions: "warn", crossings: "warn" },
+    forbid: [],
+    judgment: [],
+    checks: { cycles: "warn", duplicates: "warn", suppressions: "warn", crossings: "warn", forbid: "warn" },
   };
 }
 

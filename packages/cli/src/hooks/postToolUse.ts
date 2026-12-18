@@ -5,7 +5,10 @@ import {
   type CodePlumbConfig,
   type CodePlumbPaths,
   cleanUntrustedText,
+  type ForbidRule,
+  ForbidRunner,
   fileId,
+  forbidFindings,
   type Group,
   indexRepo,
   isIndexable,
@@ -39,6 +42,7 @@ import {
   diskCheck,
   duplicateFindings,
   type Finding,
+  type ForbidFinding,
   formatCapped,
   formatCappedWithNote,
   formatRecipeLine,
@@ -724,11 +728,16 @@ export async function settleBatch(
     settleNotes({ rulesUnreadable, remaining }),
   );
   if (text === "") return PASS;
-  // The turn-end check (spec section 14): a boundary crossing, a new import cycle or a new duplicate sends the agent
+  // The turn-end check (spec section 14): a boundary crossing, a new import cycle, a new duplicate, a suppression or a forbidden line sends the agent
   // back (the wrapper caps it at 2 per turn); an undeclared import, the recipe line and the team line stay context.
   // `settle` has already left out the findings of a check set to `off` in rules.json.
   const blocking = all.filter(
-    (f) => f.kind === "crossing" || f.kind === "cycle" || f.kind === "duplicate" || f.kind === "suppression",
+    (f) =>
+      f.kind === "crossing" ||
+      f.kind === "cycle" ||
+      f.kind === "duplicate" ||
+      f.kind === "suppression" ||
+      f.kind === "forbid",
   );
   if (blocking.length === 0) return { kind: "context", text };
   const required = blocking.filter((f) => f.requiredInCi === true).length;
@@ -1033,53 +1042,59 @@ export async function settle(
     out.remaining -= taken.length;
   }
 
-  const ctx = timed("context", () => checkContext(paths, store, config, checks, supp));
-  for (const r of sources) {
-    if (
-      late() ||
-      out.settled - manifests.length - queries.length >= (opts.maxFiles ?? Number.POSITIVE_INFINITY)
-    )
-      break;
-    let found: Finding[] = [];
-    let foundTeam: Finding[] = [];
-    const ok = await step(async () => {
-      const baseline = parseBaseline(r.baseline);
-      ({ found, foundTeam } = await timed("checkFile", () =>
-        checkFile(ctx, r.path, baseline, {
-          ...(headText.has(`HEAD:${r.path}`) ? { before: { text: headText.get(`HEAD:${r.path}`) } } : {}),
-          importsBefore: parseBaselineImports(r.baseline),
-        }),
-      ));
-      del.run(session, store.repo(), r.path, r.created_at);
-    });
-    if (!ok) break;
-    out.findings.push(...found);
-    out.teamFindings.push(...foundTeam);
-    out.files.push(r.path);
-    // A comment-only edit leaves every function and import as it was: the file is still settled (team line), but it is
-    // not re-checked as far as the catch log goes, so an earlier catch of it stays open and none is added.
-    if (sameCode(store, r.path, parseBaseline(r.baseline), parseBaselineImports(r.baseline))) {
-      out.untouched ??= [];
-      out.untouched.push(r.path);
+  const ctx = timed("context", () =>
+    checkContext(paths, store, config, checks, supp, loaded.rules, opts.log),
+  );
+  try {
+    for (const r of sources) {
+      if (
+        late() ||
+        out.settled - manifests.length - queries.length >= (opts.maxFiles ?? Number.POSITIVE_INFINITY)
+      )
+        break;
+      let found: Finding[] = [];
+      let foundTeam: Finding[] = [];
+      const ok = await step(async () => {
+        const baseline = parseBaseline(r.baseline);
+        ({ found, foundTeam } = await timed("checkFile", () =>
+          checkFile(ctx, r.path, baseline, {
+            ...(headText.has(`HEAD:${r.path}`) ? { before: { text: headText.get(`HEAD:${r.path}`) } } : {}),
+            importsBefore: parseBaselineImports(r.baseline),
+          }),
+        ));
+        del.run(session, store.repo(), r.path, r.created_at);
+      });
+      if (!ok) break;
+      out.findings.push(...found);
+      out.teamFindings.push(...foundTeam);
+      out.files.push(r.path);
+      // A comment-only edit leaves every function and import as it was: the file is still settled (team line), but it is
+      // not re-checked as far as the catch log goes, so an earlier catch of it stays open and none is added.
+      if (sameCode(store, r.path, parseBaseline(r.baseline), parseBaselineImports(r.baseline))) {
+        out.untouched ??= [];
+        out.untouched.push(r.path);
+      }
+      if (out.recipeSite === undefined && !late()) {
+        const site = timed("recipeSite", () => uncoveredSiteGained(store, r.path));
+        if (site !== undefined) out.recipeSite = site;
+      }
+      out.settled++;
+      out.remaining--;
     }
-    if (out.recipeSite === undefined && !late()) {
-      const site = timed("recipeSite", () => uncoveredSiteGained(store, r.path));
-      if (site !== undefined) out.recipeSite = site;
+    // New import cycles (spec section 14): from the files this settle checked, after the loop so that the whole batch is
+    // in the working layer. Read-only; fails open.
+    if (checks.cycles !== "off" && out.files.length > 0) {
+      const repo = store.repo();
+      for (const files of timed("cycles", () =>
+        newCyclePaths(
+          store,
+          out.files.map((p) => fileId(repo, p)),
+        ),
+      ))
+        out.findings.push({ kind: "cycle", files } satisfies CycleFinding);
     }
-    out.settled++;
-    out.remaining--;
-  }
-  // New import cycles (spec section 14): from the files this settle checked, after the loop so that the whole batch is
-  // in the working layer. Read-only; fails open.
-  if (checks.cycles !== "off" && out.files.length > 0) {
-    const repo = store.repo();
-    for (const files of timed("cycles", () =>
-      newCyclePaths(
-        store,
-        out.files.map((p) => fileId(repo, p)),
-      ),
-    ))
-      out.findings.push({ kind: "cycle", files } satisfies CycleFinding);
+  } finally {
+    closeContext(ctx);
   }
   return out;
 }
@@ -1098,6 +1113,13 @@ export interface CheckContext {
   allEdges?: boolean;
   /** Per-file suppression lookup against the base branch. */
   supp: SuppressionLookup;
+  /** The forbid rules of rules.json and the one lazy regex runner of this run; close it with `closeContext`. */
+  forbid: { rules: ForbidRule[]; runner: ForbidRunner };
+}
+
+/** Ends the run a `CheckContext` was made for (stops the forbid regex worker, if one was started). */
+export function closeContext(ctx: CheckContext): void {
+  ctx.forbid.runner.close();
 }
 
 export function checkContext(
@@ -1107,6 +1129,7 @@ export function checkContext(
   checks: CheckContext["checks"],
   supp: CheckContext["supp"],
   rules?: Rules,
+  log?: (message: string) => void,
 ): CheckContext {
   return {
     paths,
@@ -1116,6 +1139,7 @@ export function checkContext(
     supp,
     check: diskCheck(paths.root, store, config),
     groups: withRulesGroups(boundaryGroups(paths, store), paths, store, rules),
+    forbid: { rules: (rules ?? loadRules(paths.root).rules).forbid, runner: new ForbidRunner(log) },
   };
 }
 
@@ -1157,6 +1181,15 @@ export async function checkFile(
       const head = git(paths.root, ["show", `HEAD:${rel}`]);
       beforeText = head.ok ? head.out.toString("utf8") : undefined;
     }
+    // Forbid rules (spec section 14): a matching line the file did not have at HEAD. `checks.forbid: off` finds nothing.
+    if (checks.forbid !== "off" && ctx.forbid.rules.length > 0)
+      found.push(
+        ...timed("cf.forbid", () =>
+          forbidFindings(ctx.forbid.runner, ctx.forbid.rules, rel, text, beforeText).map(
+            (h): ForbidFinding => ({ kind: "forbid", ...h }),
+          ),
+        ),
+      );
     const before = beforeText !== undefined ? parseFile(store.repo(), rel, beforeText) : undefined;
     found.push(
       ...timed("cf.imports", () =>

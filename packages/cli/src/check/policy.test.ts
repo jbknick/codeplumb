@@ -83,6 +83,7 @@ describe("loadPolicy", () => {
       duplicates: "warn",
       suppressions: "warn",
       crossings: "warn",
+      forbid: "warn",
     });
     expect(p.rulesError).toBeUndefined();
   });

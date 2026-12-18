@@ -1,23 +1,35 @@
 import fs from "node:fs";
 import {
+  BACKTEST_DEFAULT_COMMITS,
+  BACKTEST_MAX_COMMITS,
+  type BacktestResult,
+  backtestForbid,
   blockNote,
   blockRefusal,
   type CheckMode,
+  cleanUntrustedText,
+  type ForbidRule,
+  ForbidRuleSchema,
   type ImportReport,
   importRules,
   indexedLangs,
   loadRules,
   needsV2,
   openStore,
+  plainText,
   precisionTable,
   type RuleGroup,
+  type RuleStats,
   type Rules,
+  readCatches,
   resolvePaths,
+  ruleStats,
   rulesPath,
   setRuleMode,
   writeRules,
 } from "@codeplumb/core";
 import type { Command } from "commander";
+import { table } from "./lookup.js";
 import { EXIT_ERROR, EXIT_OK, fail, writeStdout } from "./shared.js";
 
 const MODES: readonly string[] = ["off", "warn", "block"];
@@ -160,6 +172,88 @@ export function importLines(report: ImportReport, dryRun = false): string[] {
   return out;
 }
 
+export interface BacktestOptions {
+  rule?: string;
+  /** A forbid rule as JSON text, or the path of a file that holds one. */
+  file?: string;
+  commits?: string;
+  json?: boolean;
+}
+
+/** The forbid rule a backtest runs: `--rule <id>` from rules.json, or `--file` (one rule as JSON text, or a file of it). */
+function backtestRule(root: string, o: BacktestOptions): ForbidRule {
+  if ((o.rule === undefined) === (o.file === undefined)) throw new Error("Give --rule <id> or --file <json>");
+  if (o.rule !== undefined) {
+    const found = load(root).forbid.find((r) => r.id === o.rule);
+    if (found === undefined) throw new Error(`Unknown forbid rule: ${cleanUntrustedText(o.rule, 64)}`);
+    return found;
+  }
+  const raw = o.file as string;
+  const text = raw.trimStart().startsWith("{") ? raw : fs.readFileSync(raw, "utf8");
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new Error("--file does not hold valid JSON");
+  }
+  const r = ForbidRuleSchema.safeParse(json);
+  if (!r.success) {
+    const i = r.error.issues[0];
+    throw new Error(
+      `--file is not a forbid rule: ${i ? `${i.path.join(".") || "(root)"}: ${i.message}` : "invalid"}`,
+    );
+  }
+  return r.data;
+}
+
+/** `codeplumb rules backtest`: how often a forbid rule would have fired over the last commits. Returns the exit code. */
+export function runRulesBacktest(o: BacktestOptions, cwd: string = process.cwd()): number {
+  const root = resolvePaths(cwd).root;
+  const rule = backtestRule(root, o);
+  const n = o.commits === undefined ? BACKTEST_DEFAULT_COMMITS : Number(o.commits);
+  if (!Number.isInteger(n) || n < 1 || n > BACKTEST_MAX_COMMITS)
+    throw new Error(`--commits needs a whole number from 1 to ${BACKTEST_MAX_COMMITS}`);
+  const [res] = backtestForbid(root, [rule], n) as [BacktestResult];
+  const { skipped, ...out } = res;
+  if (o.json) writeStdout(`${JSON.stringify(out, null, 2)}\n`);
+  else {
+    const lines = [
+      `Rule ${out.rule}: ${out.hits.length} hit${out.hits.length === 1 ? "" : "s"} in ${out.commitsWithHits} of ${out.commits} commits.`,
+      ...out.hits.slice(0, 50).map((h) => `  ${h.sha.slice(0, 8)}  ${plainText(h.path)}:${h.line}`),
+    ];
+    if (out.hits.length > 50) lines.push(`  ... ${out.hits.length - 50} more (use --json)`);
+    if (skipped !== undefined) lines.push("The rule's regex ran out of time, so the result is partial.");
+    writeStdout(`${lines.join("\n")}\n`);
+  }
+  return EXIT_OK;
+}
+
+/** The text of `codeplumb rules stats`. */
+export function formatRuleStats(rows: readonly RuleStats[]): string {
+  if (rows.length === 0) return "No forbid rules and no catches logged yet.\n";
+  return `${table(
+    ["RULE", "FIRED", "FIXED", "OVERRIDDEN", "DISPUTED"],
+    rows.map((r) => [
+      plainText(r.rule),
+      String(r.fired),
+      String(r.fixed),
+      String(r.overridden),
+      String(r.disputed),
+    ]),
+  )}\n`;
+}
+
+/** `codeplumb rules stats`: per rule, how often it fired, was fixed, left in place or disputed (local catch log). */
+export function runRulesStats(o: { json?: boolean }, cwd: string = process.cwd()): number {
+  const paths = resolvePaths(cwd);
+  const ids = [...loadRules(paths.root).rules.forbid, ...loadRules(paths.root).rules.judgment].map(
+    (r) => r.id,
+  );
+  const rows = ruleStats(readCatches(paths.logsDir), ids);
+  writeStdout(o.json ? `${JSON.stringify(rows, null, 2)}\n` : formatRuleStats(rows));
+  return EXIT_OK;
+}
+
 export function registerRules(program: Command): void {
   const rules = program
     .command("rules")
@@ -230,6 +324,35 @@ export function registerRules(program: Command): void {
     .action((target: string, mode: string) => {
       try {
         process.exitCode = runRulesMode(target, mode);
+      } catch (err) {
+        process.exitCode = fail(err);
+      }
+    });
+
+  rules
+    .command("backtest")
+    .description("Run a forbid rule over the last commits and list where it would have fired")
+    .option("--rule <id>", "a forbid rule of .codeplumb/rules.json")
+    .option("--file <json>", "one forbid rule as JSON text, or the path of a file that holds it")
+    .option("--commits <n>", `first-parent commits to look at (1 to ${BACKTEST_MAX_COMMITS})`)
+    .option("--json", "print JSON")
+    .action((opts: BacktestOptions) => {
+      try {
+        process.exitCode = runRulesBacktest(opts);
+      } catch (err) {
+        process.exitCode = fail(err);
+      }
+    });
+
+  rules
+    .command("stats")
+    .description(
+      "Per rule: how often it fired, was fixed, was left in place or was disputed (local catch log)",
+    )
+    .option("--json", "print JSON")
+    .action((opts: { json?: boolean }) => {
+      try {
+        process.exitCode = runRulesStats(opts);
       } catch (err) {
         process.exitCode = fail(err);
       }

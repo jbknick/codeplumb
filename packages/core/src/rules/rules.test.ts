@@ -62,6 +62,7 @@ describe("rules.json", () => {
       duplicates: "warn",
       suppressions: "warn",
       crossings: "warn",
+      forbid: "warn",
     });
   });
 

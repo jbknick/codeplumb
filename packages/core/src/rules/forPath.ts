@@ -1,6 +1,7 @@
 import { matchAny } from "../overlay/select.js";
 import type { Group } from "../overlay/types.js";
 import { cleanUntrustedText } from "../text/untrusted.js";
+import { rulesMatching } from "./forbid.js";
 import { ruleGroupCounts } from "./load.js";
 import { RULES_FILE, type RuleChecks, type Rules } from "./schema.js";
 
@@ -15,6 +16,15 @@ export interface RulesForGroup {
   origin: RulesForOrigin;
 }
 
+export interface RulesForForbid {
+  id: string;
+  untrusted_message: string;
+}
+export interface RulesForJudgment {
+  id: string;
+  untrusted_text: string;
+}
+
 export interface RulesForResult {
   path: string;
   groups: RulesForGroup[];
@@ -22,6 +32,10 @@ export interface RulesForResult {
   may_not_use: string[];
   public_interfaces_here: string[];
   checks: RuleChecks;
+  /** Forbid rules whose `files` match this path: a matching line an edit adds is sent back at turn end. */
+  forbid: RulesForForbid[];
+  /** Judgment rules whose `files` match this path: prose a reviewer reads. */
+  judgment: RulesForJudgment[];
   rules_errors: string[];
 }
 
@@ -53,6 +67,10 @@ function safeRulesError(e: string): string {
 }
 
 const name = (s: string): string => cleanUntrustedText(s, NAME_MAX);
+/** Longest forbid message and judgment text returned, and the most of each list (the tool response is size capped). */
+const MESSAGE_MAX = 200;
+const TEXT_MAX = 500;
+const LIST_MAX = 10;
 
 interface Entry {
   group: Group;
@@ -133,6 +151,7 @@ export function rulesForPath(path: string, input: RulesForInput): RulesForResult
     }
   }
 
+  const matched = rulesMatching(input.rules, path);
   return {
     path,
     groups: mine.map((e) => ({
@@ -147,6 +166,12 @@ export function rulesForPath(path: string, input: RulesForInput): RulesForResult
     may_not_use,
     public_interfaces_here: [...new Set(mine.flatMap((e) => e.public))],
     checks: input.rules.checks,
+    forbid: matched.forbid
+      .slice(0, LIST_MAX)
+      .map((r) => ({ id: r.id, untrusted_message: cleanUntrustedText(r.message, MESSAGE_MAX) })),
+    judgment: matched.judgment
+      .slice(0, LIST_MAX)
+      .map((r) => ({ id: r.id, untrusted_text: cleanUntrustedText(r.text, TEXT_MAX) })),
     rules_errors: (input.rulesErrors ?? []).map(safeRulesError),
   };
 }

@@ -39,7 +39,7 @@ import {
 import { crossingFindings } from "../hooks/boundaries.js";
 import { catchInput } from "../hooks/catchLog.js";
 import { type CrossingFinding, type Finding, formatFinding } from "../hooks/findings.js";
-import { type CheckContext, checkContext, checkFile } from "../hooks/postToolUse.js";
+import { type CheckContext, checkContext, checkFile, closeContext } from "../hooks/postToolUse.js";
 import { git } from "../hooks/staged.js";
 import { suppressionFindings } from "../hooks/suppressions.js";
 import { modeOf } from "./levels.js";
@@ -255,30 +255,34 @@ async function runChecks(
     const sources: string[] = [];
     // Changed files the base does not have: a finding in one of them cannot be in any baseline.
     const added = new Set<string>();
-    for (const rel of files) {
-      if (!fs.existsSync(path.join(root, rel))) {
-        // Deleted: only the suppression check applies (a removed test file counts, spec section 14).
-        found.push(...supp(rel));
-        continue;
-      }
-      if (!isIndexable(rel, config)) {
-        found.push(...supp(rel));
-        continue;
-      }
-      const text = base.read(rel);
-      if (text === undefined) added.add(rel);
-      const baseline: Record<string, string> = {};
-      if (text !== undefined) {
-        const pf = parseFile(store.repo(), rel, text);
-        for (const s of pf.symbols) {
-          const body = pf.bodies.get(s.id);
-          if (body) baseline[s.id] = hashSymbol(text, body, rel).exactHash;
+    try {
+      for (const rel of files) {
+        if (!fs.existsSync(path.join(root, rel))) {
+          // Deleted: only the suppression check applies (a removed test file counts, spec section 14).
+          found.push(...supp(rel));
+          continue;
         }
+        if (!isIndexable(rel, config)) {
+          found.push(...supp(rel));
+          continue;
+        }
+        const text = base.read(rel);
+        if (text === undefined) added.add(rel);
+        const baseline: Record<string, string> = {};
+        if (text !== undefined) {
+          const pf = parseFile(store.repo(), rel, text);
+          for (const s of pf.symbols) {
+            const body = pf.bodies.get(s.id);
+            if (body) baseline[s.id] = hashSymbol(text, body, rel).exactHash;
+          }
+        }
+        const r = await checkFile(ctx, rel, baseline, { before: { text } });
+        // Team groups are findings like any other here; there is no per-turn cap.
+        found.push(...r.found, ...r.foundTeam);
+        sources.push(rel);
       }
-      const r = await checkFile(ctx, rel, baseline, { before: { text } });
-      // Team groups are findings like any other here; there is no per-turn cap.
-      found.push(...r.found, ...r.foundTeam);
-      sources.push(rel);
+    } finally {
+      closeContext(ctx);
     }
     // The baseline of the policy commit, and whether it makes cycles a component check (below).
     const baselineText = policy.read(BASELINE_FILE);
