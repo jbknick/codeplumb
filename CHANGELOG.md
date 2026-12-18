@@ -2,6 +2,19 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.15.4 - 2026-12-18
+
+- fix(claude-directory): drop MCP install steps flagged by directory review (#363)
+- Haiku rule-reviewer: Stop blocks until judgment-rule findings are fixed or disputed (#362)
+- fix: remove background frontmatter key from remaining claude-directory agents
+- fix: pass all Claude Plugin Directory validation checks and add icon
+- Rules audit: linear-time scanning (CodeQL polynomial regex alerts) (#360)
+- feat: add clean claude-directory subfolder for Claude Plugin Directory (#358)
+- Rules audit: absolute @ imports resolve against the real repo root
+- Rules audit: /codeplumb:rules-audit skill with status and submit MCP tools (#348)
+- chore: add glama.json maintainer manifest
+- docs: add Glama MCP server badge to README
+
 ## 0.15.3 - 2026-12-18
 
 - Add mcpName to npm package manifest for Official MCP Registry
