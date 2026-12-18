@@ -1,5 +1,7 @@
 # CodePlumb
 
+[![CodePlumb MCP server on Glama](https://glama.ai/mcp/servers/jbknick/codeplumb/badges/score.svg)](https://glama.ai/mcp/servers/jbknick/codeplumb)
+
 An AI plugin for coding agents. CodePlumb pairs deterministic tools with your agent to keep a codebase healthy, hold its architecture in place, and help teams running parallel agents stay organized.
 
 **The agent proposes and judges; deterministic checks enforce.** Every decision the agent makes (an ignore, a boundary, a rule) is saved as a committed, reviewable rule, so it is enforced from then on instead of argued again in every prompt.
