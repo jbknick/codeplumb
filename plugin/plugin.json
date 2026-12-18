@@ -1,7 +1,7 @@
 {
   "name": "codeplumb",
   "version": "0.15.2",
-  "description": "CodePlumb: a codebase map, function index and reuse guard for TypeScript, Go, Java, Python, C#, Rust and Clojure repos",
+  "description": "CodePlumb: an AI plugin that pairs your coding agent with deterministic checks to keep a codebase healthy and its architecture in place",
   "author": { "name": "jbknick" },
   "repository": "https://github.com/jbknick/codeplumb"
 }
