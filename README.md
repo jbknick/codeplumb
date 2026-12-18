@@ -191,7 +191,7 @@ This registers the MCP server and the session-start, post-edit (including Codex 
 <details>
 <summary><b>Cursor and Windsurf</b></summary>
 
-Add this to `.cursor/mcp.json` (Cursor) or `~/.codeium/windsurf/mcp_config.json` (Windsurf):
+Cursor's agent is now Grok Build: see the Grok Build section above for hooks. For the MCP tools alone, add this to `.cursor/mcp.json` (Cursor) or `~/.codeium/windsurf/mcp_config.json` (Windsurf):
 
 ```json
 {
