@@ -12,6 +12,7 @@ import {
   cargoCompiled,
   checkAuditRoles,
   collectsErrors,
+  combinedRole,
   type EdgeScores,
   findScipFiles,
   formatReport,
@@ -362,6 +363,10 @@ describe("--role and the audit rule", () => {
     expect(text).toContain("nothing is scored");
     expect(text).not.toMatch(/- go:/i);
     expect(formatReport([], env, 1)).toContain("- Role: held-out");
+    // --combine derives the role line from the results (#214).
+    expect(combinedRole([{ role: "tuning" }, { role: "tuning" }])).toBe("tuning");
+    expect(combinedRole([{}, { role: "held-out" }])).toBe("held-out");
+    expect(combinedRole([{ role: "tuning" }, {}])).toBe("all");
   });
 });
 

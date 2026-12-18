@@ -24,6 +24,7 @@ const MARKDOWN = [
   "agents/describer.md",
   "skills/init/SKILL.md",
   "skills/sync/SKILL.md",
+  "skills/doctor/SKILL.md",
   "skills/reuse-first/SKILL.md",
   "agents/explainer.md",
   "agents/recipe-author.md",

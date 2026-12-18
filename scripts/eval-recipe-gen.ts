@@ -114,7 +114,7 @@ export const leakedNames = (repos: readonly RecipeRepo[]): string[] =>
   repos.filter((r) => r.leaked === true).map((r) => r.name);
 
 /** Repos labeled without the recipe author (R19). */
-export const BLIND: readonly string[] = ["lms-server", "blog-api"];
+export const BLIND: readonly string[] = ["lms-server", "blog-api", "backend_bm", "water-go"];
 export const PROBE_BAR = 90;
 export const CAPS = { workItems: 150, tokens: 1_500_000 } as const;
 
@@ -454,10 +454,18 @@ export function traceLines(repo: string, input: TraceInput): TraceLine[] {
       .sort();
     const open = d.status === "pending" || d.status === "claimed";
 
+    const ownReviewIds = reviewItems
+      .filter((ri) =>
+        input.rules.some((r) => r.candidate === d.target && ri.target === `rule:${r.ruleId}@${r.revision}`),
+      )
+      .map((ri) => ri.id);
+
     let final: Final;
     let gates: string[] = [];
     if (rules.some((r) => r.state === "approved")) final = "approved";
     else if (open && input.errored.includes(d.id)) final = "error";
+    // A review of one of its rules gave no answer (#213).
+    else if (ownReviewIds.some((id) => input.errored.includes(id))) final = "error";
     else if (d.status === "failed") {
       final = "gate_failed";
       gates = failedNames;
@@ -477,11 +485,6 @@ export function traceLines(repo: string, input: TraceInput): TraceLine[] {
     else final = "budget";
 
     // Tokens of the item's own calls and of the reviews of its rules.
-    const ownReviewIds = reviewItems
-      .filter((ri) =>
-        input.rules.some((r) => r.candidate === d.target && ri.target === `rule:${r.ruleId}@${r.revision}`),
-      )
-      .map((ri) => ri.id);
     const tokens = [d.id, ...ownReviewIds].reduce((s, id) => s + (input.tokens[id] ?? 0), 0);
     const r = reasonsOf(d.reasons);
     out.push({
