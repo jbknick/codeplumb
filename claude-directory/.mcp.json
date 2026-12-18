@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "codeplumb": {
+      "command": "npx",
+      "args": ["-y", "codeplumb", "mcp"]
+    }
+  }
+}
