@@ -9,5 +9,6 @@
   },
   "homepage": "https://codeplumb.dev",
   "repository": "https://github.com/jbknick/codeplumb",
-  "license": "AGPL-3.0-only"
+  "license": "AGPL-3.0-only",
+  "icon": "./.claude-plugin/icon.png"
 }
