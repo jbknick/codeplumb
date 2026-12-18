@@ -669,7 +669,7 @@ describe("a branch or pull request change set in a dirty checkout", () => {
     const fn = /function slugify[\s\S]*?\n}\n/.exec(text)?.[0];
     expect(fn).toBeDefined();
     f.git(["checkout", "-q", "-b", "dup"]);
-    writeFileSync(slug, text + `\n${(fn ?? "").replace("slugify", "slugifyCopy")}`);
+    writeFileSync(slug, `${text}\n${(fn ?? "").replace("slugify", "slugifyCopy")}`);
     f.git(["commit", "-qam", "dup"]);
     const { changeSet } = await buildChangeSetOfHead(p, {
       ...INPUT,
