@@ -81,6 +81,43 @@ describe("codeplumb doctor", () => {
     expect(out).toContain("SKIP");
     expect(fs.existsSync(path.join(t.home, ".codeplumb"))).toBe(false);
   });
+  describe("--deps", () => {
+    const startCwd = process.cwd();
+    afterEach(() => process.chdir(startCwd));
+
+    it("prints one error line and exits 1 outside a git repo", async () => {
+      t = tempDoctor([]);
+      process.env.HOME = t.home;
+      process.chdir(fs.realpathSync(t.cwd));
+      let err = "";
+      vi.spyOn(process.stderr, "write").mockImplementation((s) => {
+        err += String(s);
+        return true;
+      });
+      const out = await run("--deps");
+      expect(out).toBe("");
+      expect(err.trim().split("\n")).toHaveLength(1);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("lists only the dependency rows, with install in --json", async () => {
+      t = tempDoctor([]);
+      process.env.HOME = t.home;
+      process.env.PATH = t.ctx.env.PATH as string;
+      const root = fs.realpathSync(t.cwd);
+      spawnSync("git", ["init", "-q"], { cwd: root });
+      fs.writeFileSync(path.join(root, "a.go"), "package a\n");
+      process.chdir(root);
+      const out = JSON.parse(await run("--deps", "--json")) as {
+        ok: boolean;
+        results: { harness: string; check: string; status: string }[];
+      };
+      expect(out.results.every((r) => r.harness === "precise")).toBe(true);
+      expect(out.results.map((r) => r.check)).toEqual(["go", "go-toolchain"]);
+      expect(out.ok).toBe(true);
+      expect(process.exitCode).toBe(0);
+    });
+  });
   describe("project hooks written by `setup --project`", () => {
     const startCwd = process.cwd();
     afterEach(() => process.chdir(startCwd));
