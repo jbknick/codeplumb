@@ -14,6 +14,7 @@ import {
   isIndexable,
   isQueryFile,
   isRuleFile,
+  type JudgmentRule,
   loadConfig,
   loadRecipe,
   loadRules,
@@ -52,6 +53,7 @@ import {
 } from "./findings.js";
 import { markRequired } from "./required.js";
 import { type HookResult, PASS } from "./result.js";
+import { hasReviewWork, reviewStep, trackReviewFiles } from "./review.js";
 import { git } from "./staged.js";
 import { type SuppressionLookup, suppressionFindings } from "./suppressions.js";
 import { TEAM_LINE_BUDGET_MS, teamLineForRepo } from "./teamLines.js";
@@ -685,6 +687,13 @@ export async function settleBatch(
       remaining += r.remaining;
       rulesUnreadable ||= r.rulesUnreadable === true;
       checked.push(...r.files.filter((f) => !r.untouched?.includes(f)));
+      // A settled file a judgment rule covers waits for its review, even when this Stop sends the agent back for
+      // something else (spec section 14).
+      try {
+        trackReviewFiles(p, input.sessionId, r.files, r.judgment);
+      } catch (err) {
+        opts.log?.(`rule review: files not tracked: ${err instanceof Error ? err.message : String(err)}`);
+      }
       // The team line (spec section 14): from the files this Stop settled. One 300 ms budget serves every repo of the
       // workspace, and no lookup starts when the hook's deadline has passed or the budget is spent.
       if (r.files.length > 0) {
@@ -727,7 +736,6 @@ export async function settleBatch(
     600,
     settleNotes({ rulesUnreadable, remaining }),
   );
-  if (text === "") return PASS;
   // The turn-end check (spec section 14): a boundary crossing, a new import cycle, a new duplicate, a suppression or a forbidden line sends the agent
   // back (the wrapper caps it at 2 per turn); an undeclared import, the recipe line and the team line stay context.
   // `settle` has already left out the findings of a check set to `off` in rules.json.
@@ -739,13 +747,31 @@ export async function settleBatch(
       f.kind === "suppression" ||
       f.kind === "forbid",
   );
-  if (blocking.length === 0) return { kind: "context", text };
-  const required = blocking.filter((f) => f.requiredInCi === true).length;
-  return {
-    kind: "reprompt",
-    text: `CodePlumb turn-end check found ${blocking.length} issue(s). Fix them or say why they are intended:\n${text}`,
-    ...(required > 0 ? { required } : {}),
-  };
+  if (text !== "" && blocking.length > 0) {
+    const required = blocking.filter((f) => f.requiredInCi === true).length;
+    return {
+      kind: "reprompt",
+      text: `CodePlumb turn-end check found ${blocking.length} issue(s). Fix them or say why they are intended:\n${text}`,
+      ...(required > 0 ? { required } : {}),
+    };
+  }
+  // The rule review (spec section 14): only when every check passed, the whole batch was settled and there is time
+  // left. It never calls a model: it asks the agent to have the diff reviewed. The wrapper's cap counts it.
+  if (remaining === 0 && hasReviewWork(paths, input.sessionId)) {
+    let ask: string | undefined;
+    try {
+      ask = reviewStep(paths, input.sessionId, {
+        host: input.host,
+        ...(opts.deadline === undefined ? {} : { deadline: opts.deadline }),
+        ...(opts.now === undefined ? {} : { now: opts.now }),
+        ...(opts.log === undefined ? {} : { log: opts.log }),
+      });
+    } catch (err) {
+      opts.log?.(`rule review failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (ask !== undefined) return { kind: "reprompt", text: text === "" ? ask : `${ask}\n${text}` };
+  }
+  return text === "" ? PASS : { kind: "context", text };
 }
 
 /**
@@ -903,6 +929,8 @@ export interface SettleResult {
   rulesUnreadable?: boolean;
   /** The base copy of rules.json the batch's suppression lookup read (read once): what `markRequired` uses. */
   baseRules?: () => Rules | undefined;
+  /** The judgment rules of rules.json (the rule review tracks the settled files they cover). */
+  judgment?: JudgmentRule[];
 }
 
 /**
@@ -961,6 +989,7 @@ export async function settle(
   );
   const loaded = loadRules(paths.root);
   const checks = loaded.rules.checks;
+  out.judgment = loaded.rules.judgment;
   if (loaded.errors.length > 0) {
     out.rulesUnreadable = true;
     opts.log?.(

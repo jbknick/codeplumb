@@ -88,6 +88,9 @@ describe("server skeleton", () => {
       "codeplumb_recipe_review",
       "codeplumb_recipe_status",
       "codeplumb_recipe_submit",
+      "codeplumb_review_claim",
+      "codeplumb_review_dispute",
+      "codeplumb_review_submit",
       "codeplumb_rules_audit_status",
       "codeplumb_rules_audit_submit",
       "codeplumb_rules_for",
@@ -128,6 +131,9 @@ describe("server skeleton", () => {
       "codeplumb_recipe_review",
       "codeplumb_recipe_status",
       "codeplumb_recipe_submit",
+      "codeplumb_review_claim",
+      "codeplumb_review_dispute",
+      "codeplumb_review_submit",
       "codeplumb_rules_audit_status",
       "codeplumb_rules_audit_submit",
       "codeplumb_rules_for",
@@ -151,7 +157,7 @@ describe("server skeleton", () => {
     expect(r.isError).toBe(true);
     expect(r.json).toMatchObject({ error: "not_a_git_repo" });
     expect(r.blocks).toBe(1);
-    expect((await conn.client.listTools()).tools).toHaveLength(24);
+    expect((await conn.client.listTools()).tools).toHaveLength(27);
   });
 
   it("turns a throwing handler into an error payload and survives", async () => {
@@ -638,6 +644,7 @@ describe("codeplumb_claim_batch and codeplumb_submit_descriptions", () => {
     expect(TOOLS.filter((t) => t.maxResponseChars !== undefined).map((t) => t.name)).toEqual([
       "codeplumb_claim_batch",
       "codeplumb_recipe_claim",
+      "codeplumb_review_claim",
     ]);
   });
 

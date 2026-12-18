@@ -14,12 +14,12 @@ Install the plugin, then run `/codeplumb:init` in your agent.
 
 - **Setup is a conversation.** `/codeplumb:init` indexes the repo and proposes boundary rules from your imports for you to approve. It checks what is missing (for example a precise SCIP indexer) and asks before installing anything, then offers the rules audit below. Coming soon: it talks architecture boundaries through with you.
 - **Your CLAUDE.md and AGENTS.md become enforceable.** `/codeplumb:rules-audit` turns prose rules into deterministic checks where it can, backtested on your git history, flags stale rules, and keeps the rest for AI review.
-- **Every task ends with a check.** When the agent finishes, deterministic checks run first: duplicates, boundary crossings, import cycles, new suppressions and undeclared imports. Today they are advisory by default: findings go back to the agent up to twice, and teams can opt a rule into blocking. Coming soon: a small, fast model (Haiku) then reviews the diff against the judgment rules for the touched files, and findings block the agent until it fixes them or disputes them with a reason.
+- **Every task ends with a check.** When the agent finishes, deterministic checks run first: duplicates, boundary crossings, import cycles, new suppressions and undeclared imports. Today they are advisory by default: findings go back to the agent up to twice, and teams can opt a rule into blocking. Then, when a judgment rule in `.codeplumb/rules.json` covers the files the turn changed, the agent is asked to have the diff reviewed against those rules (in Claude Code, by a small, fast Haiku subagent; elsewhere, by itself through the MCP tools). It must fix every finding or dispute it with a reason. The hook itself never calls a model.
 - **Also included:** a codebase map and explorer, a reuse-first duplicate guard, multi-hop blast radius, bug origin, pull request comments, and Team features.
 
 CodePlumb works on monorepos and multi-repo projects. It finds code that was rewritten instead of reused and suggests which copy to keep, traces what a change affects from UI pages through services and APIs to database tables, and flags imports that cross architectural boundaries before they merge.
 
-Indexing and today's checks run locally, with no model calls and no API key. Optional function descriptions are written by your coding agent. Works with Claude Code, Codex CLI, Gemini CLI, Grok Build (formerly Cursor), Windsurf, GitHub Copilot, OpenCode, and Antigravity. Also scriptable for CI. Reads TypeScript, JavaScript (.js, .jsx, .mjs, .cjs), Go, Java, Python, C#, Rust, and Clojure.
+Indexing and the checks run locally, with no model calls and no API key; the rule review is done by your own coding agent. Optional function descriptions are written by your coding agent. Works with Claude Code, Codex CLI, Gemini CLI, Grok Build (formerly Cursor), Windsurf, GitHub Copilot, OpenCode, and Antigravity. Also scriptable for CI. Reads TypeScript, JavaScript (.js, .jsx, .mjs, .cjs), Go, Java, Python, C#, Rust, and Clojure.
 
 ![Blast radius overlaid on the codemap: changed files, directly and potentially affected hops, boundary crossings, and risk score](docs/readme/fixture-review.png)
 
@@ -346,7 +346,7 @@ Skip it with `--no-precise` (on `init` and `index`) or `"precise": { "mode": "of
 
 The MCP server gives your agent tools to check for similar functions, walk blast radius, trace a page to its database tables, search by name or meaning, look up the architecture rules for a path before you write (`codeplumb_rules_for`: its groups, what it may and may not import, and the public entry files), and find where a bug came from (`codeplumb_origin` builds the list of likely causes for a fix; `codeplumb_origin_explain` checks a model's wording for it and stores it next to the index). During `/codeplumb:init` and `/codeplumb:sync` your agent also reads a summary of the folder tree (`codeplumb_ignore_status`) and proposes which committed build, vendored or generated folders to skip (`codeplumb_ignore_submit`); CodePlumb checks them, writes `.codeplumb/ignore.json` for you to review, and refuses a list that would drop over 60% of the files.
 
-All 24 tools:
+All 27 tools:
 
 | Tool                            | What it does                                                                                                 |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -374,6 +374,9 @@ All 24 tools:
 | `codeplumb_recipe_claim`        | Recipe agents only: claim a work item                                                                        |
 | `codeplumb_recipe_submit`       | Recipe author agents only: submit rules for a work item                                                      |
 | `codeplumb_recipe_review`       | Recipe reviewer agents only: submit verdicts                                                                 |
+| `codeplumb_review_claim`        | Rule review only: the diff of the turn and the judgment rules that apply to it                               |
+| `codeplumb_review_submit`       | Rule review only: submit findings (each must quote the diff); none accepts the diff                          |
+| `codeplumb_review_dispute`      | Say a rule review finding is wrong, with the reason, instead of changing code                                |
 
 ## Explorer
 
@@ -503,6 +506,7 @@ Measured is the edge metric (decision D1): edge recall and precision of the SCIP
 
 - Indexing and the explorer run locally and make no model calls.
 - Files like `.env*`, `*.pem`, `*.key`, and `credentials*` are never read.
+- The rule review sends a diff of at most 16 KB (the files a turn changed that a judgment rule covers, never a sensitive file, binary or file over 1 MiB) and the matching rule texts to your coding agent's model, and nowhere else. CodePlumb itself makes no model call; with no judgment rules nothing is sent. Review files are stored in the data directory with mode 0600 (the 50 newest are kept).
 - The explorer listens only on `127.0.0.1` and needs its per-run token.
 - Hooks fail open and never block an edit, commit, or push. At the end of a turn, Claude Code's Stop hook can send the agent back (at most twice) to fix a boundary break, a new import cycle or a new duplicate; you are never blocked.
 - Hooks say what they skipped. If the turn-end check runs out of time it ends its note with how many edited files were not checked (they are checked at the next turn end). An unreadable `.codeplumb/rules.json` is named in the note, a hook given empty or invalid input and a catch log that cannot be written leave a line in `hooks.log` (in the logs folder of the data directory).
