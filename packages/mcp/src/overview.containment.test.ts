@@ -98,6 +98,8 @@ describe("overview containment (#35)", () => {
       ["codeplumb_rules_for", { path: "src/a/clean.ts" }],
       ["codeplumb_ignore_status", {}],
       ["codeplumb_ignore_submit", { entries: [{ glob: "gen/**", kind: "generated", reason: MARKER }] }],
+      ["codeplumb_rules_audit_status", {}],
+      ["codeplumb_rules_audit_submit", { proposals: [{ rule_id: MARKER, class: "keep" }] }],
       ["codeplumb_origin", {}],
       ["codeplumb_origin", { base: "no-such-ref", head: "HEAD" }],
       [

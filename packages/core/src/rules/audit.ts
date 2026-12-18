@@ -1,0 +1,399 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { isSensitive } from "../discover/index.js";
+
+/** Instruction files over this size are not read. */
+export const AUDIT_MAX_FILE_BYTES = 256 * 1024;
+
+/** An instruction file as the audit reads it: a repo-relative posix path and its text. */
+export interface InstructionFile {
+  path: string;
+  text: string;
+}
+
+/** One rule-sized piece of an instruction file: a list item or a paragraph outside code fences. */
+export interface RuleCandidate {
+  /** First 12 hex of sha256(path + text), the text without an "enforced by" suffix. */
+  id: string;
+  path: string;
+  /** 1-based line of the first line of the candidate. */
+  line: number;
+  text: string;
+  /** The nearest heading above, or "" when there is none. */
+  section: string;
+  /** The id of the codeplumb rule the line says it is enforced by. */
+  enforced?: string;
+}
+
+export interface StaleRef {
+  ruleId: string;
+  untrusted_ref: string;
+  kind: "path" | "script";
+}
+
+const ENFORCED_SUFFIX = /\s*\(enforced by codeplumb rule `([a-z0-9-]{1,64})`\)\s*$/;
+const LIST_ITEM = /^(\s*)(?:[-*]|\d+\.)\s+(.*)$/;
+const HEADING = /^#{1,6}\s+(.*?)\s*#*\s*$/;
+const FENCE = /^\s*(```|~~~)/;
+const IMPORT_LINE = /^\s*@(\S+)\s*$/;
+
+function tracked(root: string): string[] {
+  const r = spawnSync("git", ["-c", "core.quotepath=off", "ls-files", "-z", "--cached"], {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 512 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  if (r.error || r.status !== 0) return [];
+  return [...new Set(r.stdout.split("\0").filter((s) => s !== ""))].sort();
+}
+
+function isInstructionPath(p: string): boolean {
+  const base = path.posix.basename(p);
+  return (
+    base === "CLAUDE.md" ||
+    base === "AGENTS.md" ||
+    base === "GEMINI.md" ||
+    p === ".github/copilot-instructions.md" ||
+    p === ".windsurfrules" ||
+    /^\.cursor\/rules\/[^/]+\.mdc$/.test(p)
+  );
+}
+
+function inside(rootReal: string, real: string): boolean {
+  const rel = path.relative(rootReal, real);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+/** The text of one candidate file, or undefined when it escapes the repo, is sensitive, is too big or is no file. */
+function readSafe(rootReal: string, abs: string): { real: string; text: string } | undefined {
+  try {
+    const real = fs.realpathSync(abs);
+    if (!inside(rootReal, real)) return undefined;
+    const rel = path.relative(rootReal, real).split(path.sep).join("/");
+    if (isSensitive(rel) || isSensitive(path.relative(rootReal, abs).split(path.sep).join("/"))) {
+      return undefined;
+    }
+    const st = fs.statSync(real);
+    if (!st.isFile() || st.size > AUDIT_MAX_FILE_BYTES) return undefined;
+    return { real, text: fs.readFileSync(real, "utf8") };
+  } catch {
+    return undefined;
+  }
+}
+
+/** The `@path` import lines of a file, outside code fences. */
+function importLines(text: string): string[] {
+  const out: string[] = [];
+  let fence: string | undefined;
+  for (const line of text.split("\n")) {
+    const f = FENCE.exec(line);
+    if (f) {
+      fence = fence === undefined ? f[1] : fence === f[1] ? undefined : fence;
+      continue;
+    }
+    if (fence !== undefined) continue;
+    const m = IMPORT_LINE.exec(line);
+    if (m?.[1]) out.push(m[1]);
+  }
+  return out;
+}
+
+/**
+ * The tracked instruction files (CLAUDE.md, AGENTS.md, GEMINI.md at any depth, `.github/copilot-instructions.md`,
+ * `.cursor/rules/*.mdc`, `.windsurfrules`) plus the files they import with an `@path` line, one level deep. An import
+ * resolves against the importing file's directory, then the repo root; an absolute one only inside the repo. A path
+ * that leaves the repo once symlinks are resolved, a sensitive file and a file over 256 KiB are left out; a file read
+ * twice (by real path) is returned once. Sorted by path. Never throws.
+ */
+export function readInstructionFiles(root: string): InstructionFile[] {
+  let rootReal: string;
+  try {
+    rootReal = fs.realpathSync(root);
+  } catch {
+    return [];
+  }
+  const seen = new Set<string>();
+  const out: InstructionFile[] = [];
+  const add = (rel: string, abs: string): { text: string } | undefined => {
+    const r = readSafe(rootReal, abs);
+    if (r === undefined || seen.has(r.real)) return undefined;
+    seen.add(r.real);
+    out.push({ path: rel, text: r.text });
+    return r;
+  };
+  const imports: { dir: string; ref: string }[] = [];
+  for (const rel of tracked(root).filter(isInstructionPath)) {
+    const r = add(rel, path.join(root, rel));
+    if (r) for (const ref of importLines(r.text)) imports.push({ dir: path.posix.dirname(rel), ref });
+  }
+  for (const { dir, ref } of imports) {
+    const candidates = path.isAbsolute(ref) ? [ref] : [path.resolve(root, dir, ref), path.resolve(root, ref)];
+    for (const abs of candidates) {
+      const shown = path.relative(path.resolve(root), abs).split(path.sep).join("/");
+      if (shown === "" || shown.startsWith("..") || path.isAbsolute(shown)) continue;
+      if (readSafe(rootReal, abs) === undefined) continue;
+      add(shown, abs);
+      break;
+    }
+  }
+  return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+const candidateId = (p: string, text: string): string =>
+  createHash("sha256").update(`${p}${text}`).digest("hex").slice(0, 12);
+
+/**
+ * Splits an instruction file into candidates: each list item (`-`, `*`, `1.`; a deeper indented line continues it) and
+ * each paragraph outside code fences. A heading is not a candidate but sets `section`; so do not an `@path` import line
+ * and a leading front-matter block. A line that ends with "(enforced by codeplumb rule `<id>`)" carries `enforced`,
+ * and the suffix is not part of its `text` or its id, so marking a line does not change its id. Pure.
+ */
+export function splitRules(file: InstructionFile): RuleCandidate[] {
+  const out: RuleCandidate[] = [];
+  const lines = file.text.split(/\r?\n/);
+  let section = "";
+  let fence: string | undefined;
+  let cur: { line: number; parts: string[]; section: string; indent: number; item: boolean } | undefined;
+  const flush = (): void => {
+    if (cur === undefined) return;
+    let text = cur.parts.join(" ").replace(/\s+/g, " ").trim();
+    const m = ENFORCED_SUFFIX.exec(text);
+    if (m) text = text.slice(0, m.index).trim();
+    if (text !== "") {
+      out.push({
+        id: candidateId(file.path, text),
+        path: file.path,
+        line: cur.line,
+        text,
+        section: cur.section,
+        ...(m?.[1] ? { enforced: m[1] } : {}),
+      });
+    }
+    cur = undefined;
+  };
+  let i = 0;
+  if (lines[0]?.trim() === "---") {
+    const end = lines.findIndex((l, k) => k > 0 && l.trim() === "---");
+    if (end > 0) i = end + 1;
+  }
+  for (; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    const f = FENCE.exec(line);
+    if (f) {
+      flush();
+      fence = fence === undefined ? f[1] : fence === f[1] ? undefined : fence;
+      continue;
+    }
+    if (fence !== undefined) continue;
+    if (line.trim() === "") {
+      flush();
+      continue;
+    }
+    const h = HEADING.exec(line);
+    if (h) {
+      flush();
+      section = (h[1] ?? "").trim();
+      continue;
+    }
+    if (IMPORT_LINE.test(line)) {
+      flush();
+      continue;
+    }
+    const li = LIST_ITEM.exec(line);
+    if (li) {
+      flush();
+      cur = { line: i + 1, parts: [li[2] ?? ""], section, indent: (li[1] ?? "").length, item: true };
+      continue;
+    }
+    if (cur?.item && /^\s/.test(line)) {
+      cur.parts.push(line.trim());
+      continue;
+    }
+    if (cur && !cur.item) {
+      cur.parts.push(line.trim());
+      continue;
+    }
+    flush();
+    cur = { line: i + 1, parts: [line.trim()], section, indent: 0, item: false };
+  }
+  flush();
+  return out;
+}
+
+/** Every candidate of every instruction file of the repo, in file then line order. */
+export function auditCandidates(root: string): { file: InstructionFile; rules: RuleCandidate[] }[] {
+  return readInstructionFiles(root).map((file) => ({ file, rules: splitRules(file) }));
+}
+
+const KNOWN_EXT = new Set([
+  "ts",
+  "tsx",
+  "js",
+  "jsx",
+  "mjs",
+  "cjs",
+  "json",
+  "jsonc",
+  "md",
+  "mdc",
+  "mdx",
+  "go",
+  "java",
+  "py",
+  "cs",
+  "rs",
+  "clj",
+  "cljs",
+  "cljc",
+  "yml",
+  "yaml",
+  "toml",
+  "sh",
+  "sql",
+  "css",
+  "scss",
+  "html",
+  "kt",
+  "rb",
+  "php",
+  "lock",
+]);
+
+/** Pnpm commands that are not scripts of package.json. */
+const PNPM_BUILTIN = new Set([
+  "install",
+  "i",
+  "add",
+  "remove",
+  "rm",
+  "uninstall",
+  "update",
+  "up",
+  "upgrade",
+  "exec",
+  "dlx",
+  "create",
+  "init",
+  "publish",
+  "pack",
+  "link",
+  "unlink",
+  "list",
+  "ls",
+  "store",
+  "audit",
+  "outdated",
+  "why",
+  "rebuild",
+  "prune",
+  "dedupe",
+  "import",
+  "patch",
+  "fetch",
+  "env",
+  "config",
+  "setup",
+  "root",
+  "bin",
+  "licenses",
+  "deploy",
+  "doctor",
+  "approve-builds",
+  "self-update",
+  "run",
+  "help",
+  "x",
+]);
+
+function refPath(token: string): string | undefined {
+  if (/[\s*?{}<>$|;&()[\]\\"'=]/.test(token) || token.includes("://")) return undefined;
+  if (/^[-@~#]/.test(token) || token.startsWith("/")) return undefined;
+  let t = token
+    .replace(/[#:]\d*.*$/, "")
+    .replace(/^\.\//, "")
+    .replace(/\/+$/, "");
+  if (t === "" || t.includes("..")) return undefined;
+  const ext = /\.([A-Za-z0-9]+)$/.exec(t)?.[1];
+  if (!t.includes("/") && !(ext !== undefined && KNOWN_EXT.has(ext.toLowerCase()))) return undefined;
+  t = t.replace(/\/+/g, "/");
+  return t;
+}
+
+function scriptsOf(root: string, fileDir: string): { names: Set<string>; dir: string } | undefined {
+  let dir = fileDir;
+  for (;;) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(root, dir, "package.json"), "utf8")) as {
+        scripts?: Record<string, unknown>;
+      };
+      return { names: new Set(Object.keys(pkg.scripts ?? {})), dir };
+    } catch {
+      // no usable package.json here: look one level up
+    }
+    if (dir === "." || dir === "") return undefined;
+    dir = path.posix.dirname(dir);
+  }
+}
+
+function scriptTokens(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(/\b(?:pnpm|npm run|yarn run)\s+(run\s+)?([A-Za-z0-9][A-Za-z0-9:_.-]*)/g)) {
+    const word = m[2] ?? "";
+    if (m[0].startsWith("pnpm") && !m[1] && PNPM_BUILTIN.has(word)) continue;
+    out.push(word);
+  }
+  return out;
+}
+
+/**
+ * Stale references in the candidates: a backticked token with a `/` or a known source or doc extension that is neither
+ * a tracked file, an existing file or a directory (resolved against the repo root, then the file's directory), and a
+ * `pnpm <x>` or `npm run <x>` whose script the nearest package.json lacks (a binary in `node_modules/.bin` counts as
+ * present). Wildcards, URLs, scoped package names and tokens with spaces are never flagged. Never throws.
+ */
+export function staleRefs(root: string, rules: readonly RuleCandidate[]): StaleRef[] {
+  const files = new Set(tracked(root));
+  const dirs = new Set<string>();
+  for (const f of files)
+    for (let d = path.posix.dirname(f); d !== "." && !dirs.has(d); d = path.posix.dirname(d)) dirs.add(d);
+  const exists = (rel: string): boolean => {
+    if (files.has(rel) || dirs.has(rel)) return true;
+    try {
+      fs.statSync(path.join(root, rel));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const out: StaleRef[] = [];
+  const seen = new Set<string>();
+  const push = (ruleId: string, ref: string, kind: StaleRef["kind"]): void => {
+    const key = `${ruleId}\0${kind}\0${ref}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ ruleId, untrusted_ref: ref.slice(0, 200), kind });
+  };
+  for (const r of rules) {
+    const dir = path.posix.dirname(r.path);
+    for (const m of r.text.matchAll(/`([^`\n]+)`/g)) {
+      const ref = refPath(m[1] ?? "");
+      if (ref === undefined) continue;
+      if (exists(ref) || (dir !== "." && exists(path.posix.join(dir, ref)))) continue;
+      push(r.id, ref, "path");
+    }
+    const wanted = scriptTokens(r.text);
+    if (wanted.length === 0) continue;
+    const scripts = scriptsOf(root, dir);
+    if (scripts === undefined) continue;
+    for (const s of wanted) {
+      if (scripts.names.has(s)) continue;
+      if (fs.existsSync(path.join(root, scripts.dir, "node_modules", ".bin", s))) continue;
+      if (fs.existsSync(path.join(root, "node_modules", ".bin", s))) continue;
+      push(r.id, s, "script");
+    }
+  }
+  return out;
+}

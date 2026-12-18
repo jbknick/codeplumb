@@ -10,8 +10,8 @@ An AI plugin for coding agents. CodePlumb pairs deterministic tools with your ag
 
 Install the plugin, then run `/codeplumb:init` in your agent.
 
-- **Setup is a conversation.** `/codeplumb:init` indexes the repo and proposes boundary rules from your imports for you to approve. Coming soon: it checks what is missing (for example a precise SCIP indexer) and asks before installing anything, talks architecture boundaries through with you, and sets up the rest of your rules.
-- **Your CLAUDE.md and AGENTS.md become enforceable** (coming soon). `/codeplumb:rules-audit` turns prose rules into deterministic checks where it can, backtested on your git history, flags stale rules, and keeps the rest for AI review.
+- **Setup is a conversation.** `/codeplumb:init` indexes the repo and proposes boundary rules from your imports for you to approve. It checks what is missing (for example a precise SCIP indexer) and asks before installing anything, then offers the rules audit below. Coming soon: it talks architecture boundaries through with you.
+- **Your CLAUDE.md and AGENTS.md become enforceable.** `/codeplumb:rules-audit` turns prose rules into deterministic checks where it can, backtested on your git history, flags stale rules, and keeps the rest for AI review.
 - **Every task ends with a check.** When the agent finishes, deterministic checks run first: duplicates, boundary crossings, import cycles, new suppressions and undeclared imports. Today they are advisory by default: findings go back to the agent up to twice, and teams can opt a rule into blocking. Coming soon: a small, fast model (Haiku) then reviews the diff against the judgment rules for the touched files, and findings block the agent until it fixes them or disputes them with a reason.
 - **Also included:** a codebase map and explorer, a reuse-first duplicate guard, multi-hop blast radius, bug origin, pull request comments, and Team features.
 
@@ -329,21 +329,22 @@ Skip it with `--no-precise` (on `init` and `index`) or `"precise": { "mode": "of
 
 ## Agent skills & MCP
 
-| Skill                               | What it does                                                           |
-| ----------------------------------- | ---------------------------------------------------------------------- |
-| `reuse-first`                       | Check for an existing function before writing one (runs automatically) |
-| `/codeplumb:review <base>...<head>` | Review a branch or pull request by its multi-hop blast radius          |
-| `/codeplumb:doctor`                 | Check setup and install missing indexers, asking before each one       |
-| `/codeplumb:init`                   | Index the repo and start background agents that describe functions     |
-| `/codeplumb:sync`                   | Describe whatever is still undescribed                                 |
-| `/codeplumb:explain <target>`       | Explain a function, file or folder in under 200 words                  |
-| `/codeplumb:overview <ws\|dir>`     | Write or show a cached overview of a workspace or folder               |
-| `/codeplumb:origin [pr] [--plain]`  | After a fix, list the earlier changes to check, each with a short why  |
-| `/codeplumb:map [view]`             | Open the local explorer                                                |
+| Skill                               | What it does                                                             |
+| ----------------------------------- | ------------------------------------------------------------------------ |
+| `reuse-first`                       | Check for an existing function before writing one (runs automatically)   |
+| `/codeplumb:review <base>...<head>` | Review a branch or pull request by its multi-hop blast radius            |
+| `/codeplumb:doctor`                 | Check setup and install missing indexers, asking before each one         |
+| `/codeplumb:rules-audit`            | Turn prose rules in CLAUDE.md and AGENTS.md into checks, flag stale ones |
+| `/codeplumb:init`                   | Index the repo and start background agents that describe functions       |
+| `/codeplumb:sync`                   | Describe whatever is still undescribed                                   |
+| `/codeplumb:explain <target>`       | Explain a function, file or folder in under 200 words                    |
+| `/codeplumb:overview <ws\|dir>`     | Write or show a cached overview of a workspace or folder                 |
+| `/codeplumb:origin [pr] [--plain]`  | After a fix, list the earlier changes to check, each with a short why    |
+| `/codeplumb:map [view]`             | Open the local explorer                                                  |
 
 The MCP server gives your agent tools to check for similar functions, walk blast radius, trace a page to its database tables, search by name or meaning, look up the architecture rules for a path before you write (`codeplumb_rules_for`: its groups, what it may and may not import, and the public entry files), and find where a bug came from (`codeplumb_origin` builds the list of likely causes for a fix; `codeplumb_origin_explain` checks a model's wording for it and stores it next to the index). During `/codeplumb:init` and `/codeplumb:sync` your agent also reads a summary of the folder tree (`codeplumb_ignore_status`) and proposes which committed build, vendored or generated folders to skip (`codeplumb_ignore_submit`); CodePlumb checks them, writes `.codeplumb/ignore.json` for you to review, and refuses a list that would drop over 60% of the files.
 
-All 22 tools:
+All 24 tools:
 
 | Tool                            | What it does                                                                                                 |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -358,6 +359,8 @@ All 22 tools:
 | `codeplumb_get_overview`        | Read a cached overview of a workspace or folder                                                              |
 | `codeplumb_save_overview`       | Store an overview you wrote                                                                                  |
 | `codeplumb_rules_for`           | The architecture rules for a path: groups, what it may import, public entry files, forbid and judgment rules |
+| `codeplumb_rules_audit_status`  | Split the instruction files into rules, with stale references and rule stats                                 |
+| `codeplumb_rules_audit_submit`  | Backtest your sorting of those rules; with `apply`, write the accepted ones to `.codeplumb/rules.json`       |
 | `codeplumb_origin`              | Build the list of likely causes for a fix                                                                    |
 | `codeplumb_origin_explain`      | Check a model's wording for that list and store it                                                           |
 | `codeplumb_conventions`         | The approved recipe conventions (routers, endpoints, tables) of a path                                       |
