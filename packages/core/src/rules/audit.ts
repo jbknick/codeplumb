@@ -49,7 +49,7 @@ function parseListItem(line: string): { indent: number; text: string } | undefin
   if (c === "-" || c === "*") i++;
   else {
     let j = i;
-    while (j < line.length && line[j] >= "0" && line[j] <= "9") j++;
+    while (j < line.length && (line[j] ?? "") >= "0" && (line[j] ?? "") <= "9") j++;
     if (j === i || line[j] !== ".") return undefined;
     i = j + 1;
   }
