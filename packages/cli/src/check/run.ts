@@ -250,7 +250,12 @@ async function runChecks(
     // The index is the tree as it is, not the base, so the main layer cannot say which crossings are new: every
     // crossing of a changed function or an imported file is collected, then the ones the base already had are
     // dropped (below), from a temporary index of the base commit.
-    const ctx = { ...checkContext(paths, store, config, checks, supp, rules), allEdges: true };
+    const ctx = {
+      ...checkContext(paths, store, config, checks, supp, rules, (m) => {
+        if (opts.quiet !== true) process.stderr.write(`check: ${m}\n`);
+      }),
+      allEdges: true,
+    };
     const found: Finding[] = [];
     const sources: string[] = [];
     // Changed files the base does not have: a finding in one of them cannot be in any baseline.

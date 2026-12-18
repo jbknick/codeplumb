@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assertTempHome } from "../hooks/testkit.js";
 import { runCheck } from "./run.js";
 import { toSarif } from "./sarif.js";
@@ -70,5 +70,38 @@ describe("codeplumb check with a forbid rule", () => {
     ).runs[0];
     expect(run?.results.map((r) => r.ruleId)).toEqual(["codeplumb/forbid"]);
     expect(run?.tool.driver.rules.map((r) => r.id)).toContain("codeplumb/forbid");
+  });
+});
+
+describe("codeplumb check with a forbid rule whose regex times out", () => {
+  it("writes one check: line, reports no forbid finding and does not throw", async () => {
+    // The policy is read from the base, so the slow rule goes in a base commit and the feature branch is re-cut.
+    g("stash", "-u");
+    g("checkout", "main");
+    put(
+      ".codeplumb/rules.json",
+      JSON.stringify({
+        version: 1,
+        forbid: [{ id: "slow", files: ["**/*.tsx"], regex: "(a+)+$", message: "m" }],
+      }),
+    );
+    g("commit", "-am", "slow rule");
+    g("checkout", "feature");
+    g("rebase", "main");
+    put("src/a.tsx", `export const a = 1;\n// ${"a".repeat(40)}!\n`);
+    const writes: string[] = [];
+    const spy = vi.spyOn(process.stderr, "write").mockImplementation(((s: string | Uint8Array) => {
+      writes.push(String(s));
+      return true;
+    }) as never);
+    let report: Awaited<ReturnType<typeof runCheck>>;
+    try {
+      report = await runCheck(repo, { base: "main" });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(report.findings.filter((f) => f.check === "forbid")).toEqual([]);
+    expect(writes.filter((w) => w.includes("forbid rule slow skipped"))).toHaveLength(1);
+    expect(writes.find((w) => w.includes("forbid rule slow skipped"))).toMatch(/^check: /);
   });
 });

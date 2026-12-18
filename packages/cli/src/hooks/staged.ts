@@ -38,6 +38,7 @@ import {
   importFindings,
   uncoveredSiteGained,
 } from "./findings.js";
+import { logHook } from "./log.js";
 
 const GIT_MAX_BUFFER = 512 * 1024 * 1024;
 
@@ -148,7 +149,7 @@ async function stagedFindings(paths: CodePlumbPaths, c: StagedContext): Promise<
   const groups = rules.checks.crossings === "off" ? [] : boundaryGroupsWithRules(paths, c.scratch);
   // Forbid rules (spec section 14): the staged text against HEAD; one lazy regex runner for the whole commit.
   const forbid = rules.checks.forbid === "off" ? [] : rules.forbid;
-  const runner = new ForbidRunner();
+  const runner = new ForbidRunner((m) => logHook(paths, "pre-commit", m));
   try {
     for (const [p, text] of [...c.sources].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
       const head = git(paths.root, ["show", `HEAD:${p}`]);

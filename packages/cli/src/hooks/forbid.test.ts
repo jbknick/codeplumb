@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { indexRepo, readCatches, resolvePaths } from "@codeplumb/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { preCommit } from "./staged.js";
 import { runHookText as runHook } from "./testkit.js";
 
 interface MaterializedFixture {
@@ -127,5 +128,23 @@ describe("forbid rules at turn end", () => {
     expect(err.join("")).toContain(
       "forbidden by rule no-inner-html at src/page.tsx:5: Render text, not HTML",
     );
+  });
+});
+
+describe("forbid rule whose regex times out at pre-commit", () => {
+  it("logs one line to hooks.log, finds nothing and does not throw", async () => {
+    const paths = await setup({
+      forbid: [{ id: "slow", files: ["**/*.tsx"], regex: "(a+)+$", message: "m" }],
+    });
+    writeFileSync(join(fx.dir, "src/page.tsx"), `${BASE}// ${"a".repeat(40)}!\n`);
+    fx.git(["add", "src/page.tsx"]);
+    const lines: string[] = [];
+    await expect(preCommit(paths, (l) => lines.push(...l))).resolves.toEqual(expect.any(Number));
+    expect(lines.filter((l) => l.includes("forbidden by rule"))).toEqual([]);
+    const log = readFileSync(join(paths.logsDir, "hooks.log"), "utf8")
+      .split("\n")
+      .filter((l) => l.includes("forbid rule slow skipped"));
+    expect(log).toHaveLength(1);
+    expect(log[0]).toContain("pre-commit");
   });
 });
