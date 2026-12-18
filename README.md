@@ -1,6 +1,6 @@
 # CodePlumb
 
-An AI plugin for coding agents. CodePlumb pairs deterministic tools with your agent to keep a codebase healthy, hold its architecture in place, and help AI-native teams stay organized.
+An AI plugin for coding agents. CodePlumb pairs deterministic tools with your agent to keep a codebase healthy, hold its architecture in place, and help teams running parallel agents stay organized.
 
 **The agent proposes and judges; deterministic checks enforce.** Every decision the agent makes (an ignore, a boundary, a rule) is saved as a committed, reviewable rule, so it is enforced from then on instead of argued again in every prompt.
 
@@ -10,14 +10,14 @@ An AI plugin for coding agents. CodePlumb pairs deterministic tools with your ag
 
 Install the plugin, then run `/codeplumb:init` in your agent.
 
-- **Setup is a conversation** (coming soon). `/codeplumb:init` indexes the repo, checks what is missing (for example a precise SCIP indexer) and asks before installing anything, proposes architecture boundaries, and sets up rules with you. Today it indexes the repo and proposes boundary rules from your imports for you to approve.
+- **Setup is a conversation.** `/codeplumb:init` indexes the repo and proposes boundary rules from your imports for you to approve. Coming soon: it checks what is missing (for example a precise SCIP indexer) and asks before installing anything, talks architecture boundaries through with you, and sets up the rest of your rules.
 - **Your CLAUDE.md and AGENTS.md become enforceable** (coming soon). `/codeplumb:rules-audit` turns prose rules into deterministic checks where it can, backtested on your git history, flags stale rules, and keeps the rest for AI review.
-- **Every task ends with a check.** When the agent finishes, deterministic checks run first: duplicates, boundary crossings, import cycles and forbidden patterns such as new suppressions. Coming soon: a small, fast model (Haiku) then reviews the diff against the judgment rules for the touched files, and findings block the agent until it fixes them or disputes them with a reason.
-- **Still in the box:** a codebase map and explorer, a reuse-first duplicate guard, multi-hop blast radius, bug origin, pull request comments, and Team features.
+- **Every task ends with a check.** When the agent finishes, deterministic checks run first: duplicates, boundary crossings, import cycles, new suppressions and undeclared imports. Today they are advisory by default: findings go back to the agent up to twice, and teams can opt a rule into blocking. Coming soon: a small, fast model (Haiku) then reviews the diff against the judgment rules for the touched files, and findings block the agent until it fixes them or disputes them with a reason.
+- **Also included:** a codebase map and explorer, a reuse-first duplicate guard, multi-hop blast radius, bug origin, pull request comments, and Team features.
 
 CodePlumb works on monorepos and multi-repo projects. It finds code that was rewritten instead of reused and suggests which copy to keep, traces what a change affects from UI pages through services and APIs to database tables, and flags imports that cross architectural boundaries before they merge.
 
-Indexing and today's checks run locally, with no model calls and no API key. Optional function descriptions are written by your coding agent. Works with Claude Code, Codex CLI, Gemini CLI, Cursor, Windsurf, GitHub Copilot, OpenCode, Antigravity, and Grok Build. Also scriptable for CI. Reads TypeScript, JavaScript (.js, .jsx, .mjs, .cjs), Go, Java, Python, C#, Rust, and Clojure.
+Indexing and today's checks run locally, with no model calls and no API key. Optional function descriptions are written by your coding agent. Works with Claude Code, Codex CLI, Gemini CLI, Grok Build (formerly Cursor), Windsurf, GitHub Copilot, OpenCode, and Antigravity. Also scriptable for CI. Reads TypeScript, JavaScript (.js, .jsx, .mjs, .cjs), Go, Java, Python, C#, Rust, and Clojure.
 
 ![Blast radius overlaid on the codemap: changed files, directly and potentially affected hops, boundary crossings, and risk score](docs/readme/fixture-review.png)
 
@@ -101,7 +101,7 @@ On every edit, commit, or pull request, CodePlumb flags imports that are missing
 
 ## Installation
 
-You need Node 26. Install the plugin in each agent you use, then run `/codeplumb:init` in your agent (in an agent without plugin commands, ask it to set up CodePlumb). Any MCP client can run the server from npm with `npx -y codeplumb mcp`; the first run installs SQLite and the parsers into `~/.codeplumb/data` (about a minute).
+You need Node 26. Install the plugin in each agent you use, then run `/codeplumb:init` in your agent (in an agent without plugin commands, ask it to run `npx -y codeplumb init`). Any MCP client can run the server from npm with `npx -y codeplumb mcp`; the first run installs SQLite and the parsers into `~/.codeplumb/data` (about a minute).
 
 <details>
 <summary><b>Claude Code</b></summary>
