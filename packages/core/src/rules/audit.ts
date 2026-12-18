@@ -132,10 +132,13 @@ export function readInstructionFiles(root: string): InstructionFile[] {
   for (const { dir, ref } of imports) {
     const candidates = path.isAbsolute(ref) ? [ref] : [path.resolve(root, dir, ref), path.resolve(root, ref)];
     for (const abs of candidates) {
-      const shown = path.relative(path.resolve(root), abs).split(path.sep).join("/");
-      if (shown === "" || shown.startsWith("..") || path.isAbsolute(shown)) continue;
-      if (readSafe(rootReal, abs) === undefined) continue;
-      add(shown, abs);
+      const r = readSafe(rootReal, abs);
+      if (r === undefined) continue;
+      const rel = path.relative(rootReal, r.real).split(path.sep).join("/");
+      const lexical = path.relative(path.resolve(root), abs).split(path.sep).join("/");
+      const inRoot =
+        lexical !== "" && lexical !== ".." && !lexical.startsWith("../") && !path.isAbsolute(lexical);
+      add(inRoot ? lexical : rel, abs);
       break;
     }
   }
