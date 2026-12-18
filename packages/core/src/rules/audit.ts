@@ -33,11 +33,42 @@ export interface StaleRef {
   kind: "path" | "script";
 }
 
-const ENFORCED_SUFFIX = /\s*\(enforced by codeplumb rule `([a-z0-9-]{1,64})`\)\s*$/;
-const LIST_ITEM = /^(\s*)(?:[-*]|\d+\.)\s+(.*)$/;
-const HEADING = /^#{1,6}\s+(.*?)\s*#*\s*$/;
+// Applied to trimmed text only, so no whitespace quantifier is needed around it (keeps matching linear).
+const ENFORCED_SUFFIX = /\(enforced by codeplumb rule `([a-z0-9-]{1,64})`\)$/;
 const FENCE = /^\s*(```|~~~)/;
 const IMPORT_LINE = /^\s*@(\S+)\s*$/;
+
+const isSpace = (c: string): boolean => c.trim() === "";
+
+/** `  - text`, `* text`, `1. text`: the indent width and the text, scanned in one pass (no regex backtracking). */
+function parseListItem(line: string): { indent: number; text: string } | undefined {
+  let i = 0;
+  while (i < line.length && isSpace(line[i] ?? "")) i++;
+  const indent = i;
+  const c = line[i] ?? "";
+  if (c === "-" || c === "*") i++;
+  else {
+    let j = i;
+    while (j < line.length && (line[j] ?? "") >= "0" && (line[j] ?? "") <= "9") j++;
+    if (j === i || line[j] !== ".") return undefined;
+    i = j + 1;
+  }
+  if (i >= line.length || !isSpace(line[i] ?? "")) return undefined;
+  while (i < line.length && isSpace(line[i] ?? "")) i++;
+  return { indent, text: line.slice(i) };
+}
+
+/** An ATX heading (`## Title ##`): its text, or undefined when the line is no heading. */
+function parseHeading(line: string): string | undefined {
+  let n = 0;
+  while (n < line.length && line[n] === "#") n++;
+  if (n < 1 || n > 6 || n >= line.length || !isSpace(line[n] ?? "")) return undefined;
+  let rest = line.slice(n).trim();
+  let end = rest.length;
+  while (end > 0 && rest[end - 1] === "#") end--;
+  rest = rest.slice(0, end).trim();
+  return rest;
+}
 
 function tracked(root: string): string[] {
   const r = spawnSync("git", ["-c", "core.quotepath=off", "ls-files", "-z", "--cached"], {
@@ -195,20 +226,20 @@ export function splitRules(file: InstructionFile): RuleCandidate[] {
       flush();
       continue;
     }
-    const h = HEADING.exec(line);
-    if (h) {
+    const h = parseHeading(line);
+    if (h !== undefined) {
       flush();
-      section = (h[1] ?? "").trim();
+      section = h;
       continue;
     }
     if (IMPORT_LINE.test(line)) {
       flush();
       continue;
     }
-    const li = LIST_ITEM.exec(line);
+    const li = parseListItem(line);
     if (li) {
       flush();
-      cur = { line: i + 1, parts: [li[2] ?? ""], section, indent: (li[1] ?? "").length, item: true };
+      cur = { line: i + 1, parts: [li.text], section, indent: li.indent, item: true };
       continue;
     }
     if (cur?.item && /^\s/.test(line)) {
@@ -311,18 +342,25 @@ const PNPM_BUILTIN = new Set([
   "x",
 ]);
 
+function collapseSlashes(t: string): string {
+  let out = "";
+  for (const c of t) if (c !== "/" || !out.endsWith("/")) out += c;
+  return out;
+}
+
 function refPath(token: string): string | undefined {
   if (/[\s*?{}<>$|;&()[\]\\"'=]/.test(token) || token.includes("://")) return undefined;
   if (/^[-@~#]/.test(token) || token.startsWith("/")) return undefined;
-  let t = token
-    .replace(/[#:]\d*.*$/, "")
-    .replace(/^\.\//, "")
-    .replace(/\/+$/, "");
+  let t = token.replace(/^\.\//, "");
+  const cut = t.search(/[#:]/);
+  if (cut >= 0) t = t.slice(0, cut);
+  let end = t.length;
+  while (end > 0 && t[end - 1] === "/") end--;
+  t = t.slice(0, end);
   if (t === "" || t.includes("..")) return undefined;
   const ext = /\.([A-Za-z0-9]+)$/.exec(t)?.[1];
   if (!t.includes("/") && !(ext !== undefined && KNOWN_EXT.has(ext.toLowerCase()))) return undefined;
-  t = t.replace(/\/+/g, "/");
-  return t;
+  return collapseSlashes(t);
 }
 
 function scriptsOf(root: string, fileDir: string): { names: Set<string>; dir: string } | undefined {
