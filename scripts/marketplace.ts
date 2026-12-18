@@ -28,11 +28,13 @@ export function marketplaceJson(version: string, sha256: string): string {
   const doc = {
     name: MARKETPLACE,
     owner: { name: "jbknick" },
-    description: "CodePlumb: a codebase map, function index and reuse guard for Claude Code",
+    description:
+      "CodePlumb: an AI plugin that pairs Claude Code with deterministic checks to keep a codebase healthy and its architecture in place",
     plugins: [
       {
         name: "codeplumb",
-        description: "A codebase map, function index and reuse guard for Claude Code",
+        description:
+          "Pairs Claude Code with deterministic checks to keep a codebase healthy and its architecture in place",
         source: { source: "archive", url: pluginZipUrl(version), sha256 } satisfies MarketplaceEntrySource,
       },
     ],
