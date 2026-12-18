@@ -1,5 +1,6 @@
 {
   "name": "codeplumb",
+  "mcpName": "dev.codeplumb/codeplumb",
   "description": "Codebase map, function index and reuse guard for coding agents: an MCP server and CLI for Claude Code, Cursor, Windsurf, GitHub Copilot, Codex, Gemini CLI and OpenCode.",
   "keywords": [
     "mcp",
