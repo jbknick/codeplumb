@@ -4,7 +4,6 @@ description: Background worker that drafts recipe rules for uncovered code patte
 model: sonnet
 effort: medium
 tools: mcp__plugin_codeplumb_codeplumb__codeplumb_recipe_claim, mcp__plugin_codeplumb_codeplumb__codeplumb_recipe_submit, Read, Grep, Glob
-background: true
 maxTurns: 40
 ---
 
