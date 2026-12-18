@@ -1,3 +1,4 @@
+export * from "./audit.js";
 export * from "./backtest.js";
 export * from "./cycles.js";
 export * from "./forbid.js";

@@ -16,6 +16,8 @@ import { recipeClaimTool } from "./recipeClaim.js";
 import { recipeReviewTool } from "./recipeReview.js";
 import { recipeStatusTool } from "./recipeStatus.js";
 import { recipeSubmitTool } from "./recipeSubmit.js";
+import { rulesAuditStatusTool } from "./rulesAuditStatus.js";
+import { rulesAuditSubmitTool } from "./rulesAuditSubmit.js";
 import { rulesForTool } from "./rulesFor.js";
 import { searchTool } from "./search.js";
 import { submitTool } from "./submit.js";
@@ -48,4 +50,6 @@ export const TOOLS: Tool[] = [
   rulesForTool,
   ignoreStatusTool,
   ignoreSubmitTool,
+  rulesAuditStatusTool,
+  rulesAuditSubmitTool,
 ];
