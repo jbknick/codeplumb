@@ -206,6 +206,7 @@ describe("codeplumb check", () => {
       "codeplumb/cycle",
       "codeplumb/duplicate",
       "codeplumb/suppression",
+      "codeplumb/forbid",
       "codeplumb/policy",
       "codeplumb/undeclared-import",
     ]);

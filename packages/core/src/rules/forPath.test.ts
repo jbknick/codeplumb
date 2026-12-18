@@ -39,7 +39,9 @@ describe("rulesForPath", () => {
       may_use: [],
       may_not_use: [],
       public_interfaces_here: [],
-      checks: { cycles: "warn", duplicates: "warn", suppressions: "warn", crossings: "warn" },
+      checks: { cycles: "warn", duplicates: "warn", suppressions: "warn", crossings: "warn", forbid: "warn" },
+      forbid: [],
+      judgment: [],
       rules_errors: [],
     });
   });

@@ -103,7 +103,25 @@ export interface SuppressionFinding extends RequiredMark {
   line: number;
   what: string;
 }
-export type Finding = DupFinding | ImportLine | CrossingFinding | CycleFinding | SuppressionFinding;
+/**
+ * An edit adds a line that a `forbid` rule of `.codeplumb/rules.json` matches (spec section 14). `message` is the rule's
+ * text, written in the repo: untrusted, printed through `cleanUntrustedText`.
+ */
+export interface ForbidFinding extends RequiredMark {
+  kind: "forbid";
+  /** The rule id. */
+  rule: string;
+  path: string;
+  line: number;
+  message: string;
+}
+export type Finding =
+  | DupFinding
+  | ImportLine
+  | CrossingFinding
+  | CycleFinding
+  | SuppressionFinding
+  | ForbidFinding;
 
 /** Matches listed per symbol (spec section 14). */
 const PER_SYMBOL = 2;
@@ -245,7 +263,7 @@ export function diskCheck(root: string, store: Store, config: CodePlumbConfig): 
     return manifests.get(m);
   };
   return (f) => {
-    if (f.kind === "cycle" || f.kind === "suppression") return true;
+    if (f.kind === "cycle" || f.kind === "suppression" || f.kind === "forbid") return true;
     if (f.kind === "crossing") return stillImports(read(f.srcPath), f.srcPath, f.dstPath);
     if (f.kind === "import") return !f.manifests.some((m) => declared(m)?.includes(f.pkg));
     const disk = read(f.existingPath, f.existingRepo);
@@ -312,7 +330,7 @@ export function quoteName(name: string): string {
 
 /** The closing words of a marked finding: ` (Required in CI)` or ` (<blockNote>)`; empty when it is not marked. */
 function markEnding(f: Finding): string {
-  if (f.kind === "import") return "";
+  if (f.kind === "import" || f.kind === "forbid") return "";
   if (f.requiredInCi === true) return " (Required in CI)";
   return f.blockNote === undefined ? "" : ` (${oneLine(cleanUntrustedText(f.blockNote, 200))})`;
 }
@@ -324,6 +342,10 @@ export function formatFinding(f: Finding): string {
 
 function findingText(f: Finding): string {
   if (f.kind === "import") return `CodePlumb: ${f.action} (line ${f.line})`;
+  if (f.kind === "forbid") {
+    const where = oneLine(cleanUntrustedText(f.path, 200));
+    return `CodePlumb: forbidden by rule ${f.rule} at ${where}:${f.line}: ${oneLine(cleanUntrustedText(f.message, 200))}`;
+  }
   if (f.kind === "suppression") {
     const where = oneLine(cleanUntrustedText(f.path, 200));
     const what = oneLine(cleanUntrustedText(f.what, 80));

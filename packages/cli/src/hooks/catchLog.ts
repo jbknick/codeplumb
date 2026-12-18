@@ -3,7 +3,7 @@ import type { Finding } from "./findings.js";
 import { logHook } from "./log.js";
 
 const CHECKS: Record<string, string> = { crossing: "boundary" };
-const BLOCKING = new Set(["crossing", "cycle", "duplicate", "suppression"]);
+const BLOCKING = new Set(["crossing", "cycle", "duplicate", "suppression", "forbid"]);
 
 /** Keys that change without the finding changing (a line number moves when code above it does). */
 const VOLATILE = new Set([
@@ -30,6 +30,8 @@ function identity(f: Finding): string {
       return `${f.name}:${f.existingPath}:${f.existing}`;
     case "import":
       return `${f.path}:${f.pkg}`;
+    case "forbid":
+      return f.rule;
     default:
       return JSON.stringify(
         Object.keys(o)
@@ -60,6 +62,7 @@ export function catchInput(f: Finding): CatchInput {
       : {}),
     reprompted: BLOCKING.has(f.kind),
     ...(f.kind === "cycle" ? { members: [...f.files].sort() } : {}),
+    ...(f.kind === "forbid" ? { rule: f.rule } : {}),
   };
 }
 

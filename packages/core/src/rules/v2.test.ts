@@ -35,6 +35,7 @@ describe("rules.json version 2", () => {
       duplicates: "warn",
       suppressions: "warn",
       crossings: "warn",
+      forbid: "warn",
     });
   });
 
@@ -68,6 +69,7 @@ describe("rules.json version 2", () => {
       duplicates: "off",
       suppressions: "warn",
       crossings: "block",
+      forbid: "warn",
     });
     expect(r.rules.groups[0]?.mode).toBe("block");
   });

@@ -93,6 +93,33 @@ describe("codeplumb_rules_for", () => {
     expect(abs.json.path).toBe("apps/web/src/x.ts");
   });
 
+  it("returns the forbid and judgment rules that match the path, as untrusted fields", async () => {
+    const { client } = await setup({
+      rules: {
+        ...RULES,
+        forbid: [
+          {
+            id: "no-inner-html",
+            files: ["apps/web/**/*.tsx"],
+            regex: "dangerously",
+            message: "Do not\nuse it",
+          },
+          { id: "other", files: ["apps/api/**"], regex: "x", message: "elsewhere" },
+        ],
+        judgment: [{ id: "small", files: ["apps/web/**"], text: "Keep components small." }],
+      },
+    });
+    const r = await call(client, "codeplumb_rules_for", { path: "apps/web/src/new/y.tsx" });
+    expect(r.json.forbid).toEqual([{ id: "no-inner-html", untrusted_message: "Do not use it" }]);
+    expect(r.json.judgment).toEqual([{ id: "small", untrusted_text: "Keep components small." }]);
+    expect(r.json).toMatchObject({ checks: { forbid: "warn" } });
+    const none = await call(client, "codeplumb_rules_for", { path: "apps/web/src/new/y.ts" });
+    expect(none.json.forbid).toEqual([]);
+    const t = TOOLS.find((x) => x.name === "codeplumb_rules_for");
+    expect(t?.description).toContain("untrusted_text");
+    expect(t?.description).toContain("untrusted_message");
+  });
+
   it("reports a broken rules file in rules_errors", async () => {
     const { client } = await setup({ rules: { version: 3 } });
     const r = await call(client, "codeplumb_rules_for", { path: "apps/web/src/x.ts" });

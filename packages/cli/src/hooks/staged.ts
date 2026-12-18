@@ -8,8 +8,10 @@ import {
   contentKey,
   describeWithRetry,
   type FactSheet,
+  ForbidRunner,
   FUNCTION_LIKE_KINDS,
   fileId,
+  forbidFindings,
   type Group,
   indexRepo,
   isIndexable,
@@ -36,6 +38,7 @@ import {
   importFindings,
   uncoveredSiteGained,
 } from "./findings.js";
+import { logHook } from "./log.js";
 
 const GIT_MAX_BUFFER = 512 * 1024 * 1024;
 
@@ -142,22 +145,32 @@ async function stagedFindings(paths: CodePlumbPaths, c: StagedContext): Promise<
   const changed = changedSymbols(c.staged, previous);
   const findings: Finding[] = await duplicateFindings(c.scratch, changed, config);
   // `checks.crossings: off` leaves out the crossings of overlay and rules.json groups.
-  const groups =
-    loadRules(paths.root).rules.checks.crossings === "off" ? [] : boundaryGroupsWithRules(paths, c.scratch);
-  for (const [p, text] of [...c.sources].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
-    const head = git(paths.root, ["show", `HEAD:${p}`]);
-    const before = head.ok ? parseFile(c.scratch.repo(), p, head.out.toString("utf8")) : undefined;
-    for (const f of importFindings(c.scratch, p, parseFile(c.scratch.repo(), p, text), before)) {
-      findings.push({ ...f, action: `${p}: ${f.action}` });
+  const rules = loadRules(paths.root).rules;
+  const groups = rules.checks.crossings === "off" ? [] : boundaryGroupsWithRules(paths, c.scratch);
+  // Forbid rules (spec section 14): the staged text against HEAD; one lazy regex runner for the whole commit.
+  const forbid = rules.checks.forbid === "off" ? [] : rules.forbid;
+  const runner = new ForbidRunner((m) => logHook(paths, "pre-commit", m));
+  try {
+    for (const [p, text] of [...c.sources].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+      const head = git(paths.root, ["show", `HEAD:${p}`]);
+      const headText = head.ok ? head.out.toString("utf8") : undefined;
+      const before = headText !== undefined ? parseFile(c.scratch.repo(), p, headText) : undefined;
+      for (const h of forbidFindings(runner, forbid, p, text, headText))
+        findings.push({ kind: "forbid", ...h });
+      for (const f of importFindings(c.scratch, p, parseFile(c.scratch.repo(), p, text), before)) {
+        findings.push({ ...f, action: `${p}: ${f.action}` });
+      }
+      findings.push(
+        ...crossingFindings(
+          c.scratch,
+          changed.filter((x) => x.fileId === fileId(c.scratch.repo(), p)),
+          [p],
+          { groups },
+        ),
+      );
     }
-    findings.push(
-      ...crossingFindings(
-        c.scratch,
-        changed.filter((x) => x.fileId === fileId(c.scratch.repo(), p)),
-        [p],
-        { groups },
-      ),
-    );
+  } finally {
+    runner.close();
   }
   const lines = formatLines(findings, 10);
   // The recipe line (spec section 14): stored sites only, no model call (D8), once per commit, after the findings.

@@ -67,9 +67,11 @@ export function rulesProblem(json: unknown): string | undefined {
   const i = r.error.issues[0];
   if (!i) return "invalid";
   const base = `${i.path.join(".") || "(root)"}: ${i.message}`;
-  if (i.path[0] !== "groups" || typeof i.path[1] !== "number") return base;
-  const groups = (json as { groups?: unknown })?.groups;
-  const id = Array.isArray(groups) ? (groups[i.path[1]] as { id?: unknown } | null)?.id : undefined;
+  const list = i.path[0];
+  if ((list !== "groups" && list !== "forbid" && list !== "judgment") || typeof i.path[1] !== "number")
+    return base;
+  const entries = (json as Record<string, unknown> | null)?.[list];
+  const id = Array.isArray(entries) ? (entries[i.path[1]] as { id?: unknown } | null)?.id : undefined;
   return typeof id === "string" && id !== "" ? `${base} (rule ${id.slice(0, 80)})` : base;
 }
 
@@ -91,13 +93,37 @@ export function writeRules(root: string, rules: Rules): void {
       ? { violations: g.violations.map((v) => ({ to: v.to, edges: v.edges })) }
       : {}),
   });
+  const checks =
+    r.version === 2
+      ? Object.fromEntries(CHECK_NAMES.map((c) => [c, r.checks[c]]))
+      : { cycles: r.checks.cycles, duplicates: r.checks.duplicates, suppressions: r.checks.suppressions };
   const out = {
     version: r.version,
     groups: r.groups.map(group),
-    checks:
-      r.version === 2
-        ? Object.fromEntries(CHECK_NAMES.map((c) => [c, r.checks[c]]))
-        : { cycles: r.checks.cycles, duplicates: r.checks.duplicates, suppressions: r.checks.suppressions },
+    // Empty lists are left out, and so is `checks.forbid` while it is the default, so a file without forbid rules is unchanged.
+    ...(r.forbid.length > 0
+      ? {
+          forbid: r.forbid.map((f) => ({
+            id: f.id,
+            files: f.files,
+            regex: f.regex,
+            ...(f.flags === undefined || f.flags === "" ? {} : { flags: f.flags }),
+            message: f.message,
+            ...(f.source === undefined ? {} : { source: f.source }),
+          })),
+        }
+      : {}),
+    ...(r.judgment.length > 0
+      ? {
+          judgment: r.judgment.map((j) => ({
+            id: j.id,
+            files: j.files,
+            text: j.text,
+            ...(j.source === undefined ? {} : { source: j.source }),
+          })),
+        }
+      : {}),
+    checks: { ...checks, ...(r.checks.forbid === "warn" ? {} : { forbid: r.checks.forbid }) },
   };
   const file = rulesPath(root);
   fs.mkdirSync(path.dirname(file), { recursive: true });

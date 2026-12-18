@@ -47,6 +47,11 @@ export const SARIF_RULES: readonly { id: string; name: string; description: stri
     description: "The change adds a lint or type suppression, or weakens a rule file or test.",
   },
   {
+    id: "codeplumb/forbid",
+    name: "forbid",
+    description: "A change adds a line that a forbid rule of .codeplumb/rules.json matches.",
+  },
+  {
     id: "codeplumb/policy",
     name: "policy",
     description: "A pull request changes a policy file that the gate reads from the base.",
