@@ -190,7 +190,8 @@ A pull request that changes any file under `.codeplumb/` (the rules, waivers and
 - Where the base commit's `rules.json` blocks anything (version 2, with a check or group set to `block`), a missing approval fails the job. Otherwise it is a warning, like every other finding.
 - A waiver counts only after the pull request that adds it is merged: only the base commit's `waivers.json` counts. An approval never changes that. A waiver added in the pull request is reported as a warning, `waiver added`, and takes effect once the pull request is merged.
 - The workflow token cannot see who is in a team, so an owner that is a team (`@org/team`) or an email gives the warning `cannot verify team owners; require code owner review in branch protection`. Turn on "Require review from Code Owners" in the branch protection rule to enforce a team's review.
-- A path with no owner gives a warning that names the line to add.
+- A path with no owner in a `CODEOWNERS` file gives a warning that names the line to add.
+- If the base commit has no `CODEOWNERS` file at all (none of the three places), approval cannot be established, so the change counts as unapproved, like a missing approval: it fails the job where the base commit's `rules.json` blocks anything, and is a warning otherwise. The message says no `CODEOWNERS` file exists and names the line to add, such as `/.codeplumb/ @<lead>`. No review can satisfy it until a `CODEOWNERS` file is merged.
 - If the reviews cannot be read (the token lacks `pull-requests: read`, or GitHub is down), the job does not fail and the log says the approval check did not run.
 
 The result shows as an `### Approval` line in the check run's summary and in the comment's `### Gate` section. Reading reviews needs `pull-requests: read`, which every mode already grants.

@@ -123,17 +123,19 @@ describe("the gate, end to end", () => {
       headFiles: { "src/orders/invoice.ts": INVOICE_EDITED },
     });
     const r = await runJob(repo);
-    // the gate failed the job, with one escaped ::error line that says why
+    // the gate failed the job, with an escaped ::error line for the crossing; the head also changes .codeplumb/ and the
+    // base has no CODEOWNERS, so approval cannot be established and that is a second error
     expect(r.gate.code).toBe(1);
     const errors = r.gate.out.split("\n").filter((l) => l.startsWith("::error"));
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatch(/^::error file=src\/orders\/invoice\.ts,line=\d+,title=codeplumb\/boundary::/);
+    expect(errors).toHaveLength(2);
+    expect(errors[0]).toMatch(/^::error file=\.codeplumb\/rules\.json,line=1,title=codeplumb\/approval::/);
+    expect(errors[1]).toMatch(/^::error file=src\/orders\/invoice\.ts,line=\d+,title=codeplumb\/boundary::/);
     expect(r.output).toContain("gate-conclusion=failure\n");
     // the comment step still posts, and does not fail the job
     expect(r.comment.code).toBe(0);
     expect(github.comments).toHaveLength(1);
     const body = github.comments[0]?.body ?? "";
-    expect(body).toContain("**Failed:** 1 blocking finding(s).");
+    expect(body).toContain("**Failed:** 2 blocking finding(s).");
     expectFixture("comment-gate-blocked.md", gateSectionOf(body));
     // no check run and no GitHub call other than the comment's and the approval's list of reviews (the head changes
     // .codeplumb/rules.json, and the repository has no CODEOWNERS)

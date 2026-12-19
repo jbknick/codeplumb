@@ -95,6 +95,34 @@ describe("evaluateApproval", () => {
     expect(r).toMatchObject({ status: "no-owner", noOwnerPath: ".codeplumb/waivers.json" });
   });
 
+  it("reports no CODEOWNERS file at all, whoever approved", () => {
+    const r = evaluateApproval({
+      files: FILES,
+      rules: [],
+      codeownersFound: false,
+      reviews: [review("lead-ana", "APPROVED")],
+      headSha: HEAD,
+      author: "sam",
+    });
+    expect(r).toMatchObject({ status: "no-codeowners", files: FILES });
+  });
+
+  it("keeps no-owner for a CODEOWNERS file that has no owner for the path", () => {
+    expect(evaluate("# nothing\n", []).status).toBe("no-owner");
+  });
+
+  it("needs nothing without a CODEOWNERS file when no file under .codeplumb/ changed", () => {
+    const r = evaluateApproval({
+      files: [],
+      rules: [],
+      codeownersFound: false,
+      reviews: [],
+      headSha: HEAD,
+      author: "sam",
+    });
+    expect(r.status).toBe("not-needed");
+  });
+
   it("lets missing win over unverifiable", () => {
     const text = "/.codeplumb/rules.json @acme/leads\n/.codeplumb/waivers.json @lead-ana\n";
     const files = [".codeplumb/rules.json", ".codeplumb/waivers.json"];

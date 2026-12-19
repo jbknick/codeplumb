@@ -44,6 +44,7 @@ export type ApprovalStatus =
   | "missing"
   | "unverifiable"
   | "no-owner"
+  | "no-codeowners"
   | "unavailable";
 
 export interface ApprovalResult {
@@ -71,17 +72,20 @@ const oneLine = (text: string): string =>
  * The verdict, pure. Per login, the latest review that is `APPROVED`, `CHANGES_REQUESTED` or `DISMISSED` decides
  * (`COMMENTED` and `PENDING` are ignored, and so is a review with no user). A login approves when that review is
  * `APPROVED` and was made on `headSha`. The author never counts. A file is satisfied when one of its user owners
- * approves. Precedence: missing, unverifiable, no-owner, approved.
+ * approves. Precedence: no-codeowners, missing, unverifiable, no-owner, approved. `codeownersFound` is false when the
+ * base commit has no CODEOWNERS file at all (default true): approval cannot be established, so it is `no-codeowners`.
  */
 export function evaluateApproval(input: {
   files: string[];
   rules: readonly CodeownersRule[];
+  codeownersFound?: boolean;
   reviews: readonly Review[];
   headSha: string;
   author: string;
 }): ApprovalResult {
   const files = [...input.files].sort();
   if (files.length === 0) return { status: "not-needed", files, approvedBy: [], owners: [] };
+  if (input.codeownersFound === false) return { status: "no-codeowners", files, approvedBy: [], owners: [] };
   const decisive = new Map<string, Review>();
   for (const r of input.reviews) {
     if (r.user === null || typeof r.user.login !== "string") continue;
@@ -164,6 +168,8 @@ export function approvalLine(result: ApprovalResult, head: string, wrap: Wrap): 
       return UNVERIFIABLE_MESSAGE;
     case "no-owner":
       return `no code owner for ${wrap(result.noOwnerPath ?? POLICY_DIR)} in the base CODEOWNERS; add a line such as ${wrap("/.codeplumb/ @<lead>")}`;
+    case "no-codeowners":
+      return `${POLICY_DIR} changed, but the base commit has no CODEOWNERS file, so approval cannot be established; add one with a line such as ${wrap("/.codeplumb/ @<lead>")}`;
     case "unavailable":
       return NOT_CHECKED_LINE;
   }
@@ -213,6 +219,9 @@ export function approvalFindings(result: ApprovalResult, head: string, blocks: b
       if (text !== undefined) out.push(make("approval", text, "error"));
     }
     out.push(make(blocks ? "approval:team-owners" : "approval", UNVERIFIABLE_MESSAGE, "warning"));
+  } else if (result.status === "no-codeowners") {
+    const text = approvalLine(result, head, plainSpan);
+    if (text !== undefined) out.push(make("approval", text, level));
   } else if (result.status === "no-owner") {
     const text = approvalLine(result, head, plainSpan);
     if (text !== undefined) out.push(make("approval", text, "warning"));
@@ -279,19 +288,32 @@ async function showAt(
   return r.code === 0 ? r.stdout : undefined;
 }
 
-/** The CODEOWNERS rules of the base commit: the first of the three places that exists (over 3 MB counts as absent). */
+/**
+ * The CODEOWNERS rules of the base commit: the first of the three places that exists (over 3 MB counts as absent).
+ * `found` is false when none of the three exists.
+ */
+export async function loadBaseCodeownersFile(
+  exec: Exec,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  base: string,
+): Promise<{ found: boolean; rules: CodeownersRule[] }> {
+  for (const path of CODEOWNERS_PATHS) {
+    const text = await showAt(exec, cwd, env, base, path);
+    if (text === undefined || Buffer.byteLength(text) > CODEOWNERS_MAX_BYTES) continue;
+    return { found: true, rules: parseCodeowners(text).rules };
+  }
+  return { found: false, rules: [] };
+}
+
+/** The CODEOWNERS rules of the base commit, empty when there is no file. */
 export async function loadBaseCodeowners(
   exec: Exec,
   cwd: string,
   env: NodeJS.ProcessEnv,
   base: string,
 ): Promise<CodeownersRule[]> {
-  for (const path of CODEOWNERS_PATHS) {
-    const text = await showAt(exec, cwd, env, base, path);
-    if (text === undefined || Buffer.byteLength(text) > CODEOWNERS_MAX_BYTES) continue;
-    return parseCodeowners(text).rules;
-  }
-  return [];
+  return (await loadBaseCodeownersFile(exec, cwd, env, base)).rules;
 }
 
 export interface ReviewsTarget {
@@ -387,7 +409,12 @@ export async function computeApproval(
       return unavailable("no github-token or repository to read reviews with");
     const rulesText = (await showAt(ctx.exec, ctx.cwd, ctx.gitEnv, ctx.base, ".codeplumb/rules.json")) ?? "";
     const blocks = blocksAnything(rulesText);
-    const rules = await loadBaseCodeowners(ctx.exec, ctx.cwd, ctx.gitEnv, ctx.base);
+    const { found: codeownersFound, rules } = await loadBaseCodeownersFile(
+      ctx.exec,
+      ctx.cwd,
+      ctx.gitEnv,
+      ctx.base,
+    );
     let reviews: Review[];
     try {
       reviews = await listReviews(
@@ -398,7 +425,14 @@ export async function computeApproval(
       return unavailable(err instanceof ApiError || err instanceof Error ? err.message : String(err));
     }
     return {
-      result: evaluateApproval({ files, rules, reviews, headSha: ctx.headSha, author: ctx.author }),
+      result: evaluateApproval({
+        files,
+        rules,
+        codeownersFound,
+        reviews,
+        headSha: ctx.headSha,
+        author: ctx.author,
+      }),
       blocks,
     };
   } catch (err) {
