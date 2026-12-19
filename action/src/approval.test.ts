@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   type ApprovalContext,
   approvalFindings,
+  approvalLine,
   computeApproval,
   evaluateApproval,
   type Review,
@@ -153,10 +154,12 @@ describe("computeApproval", () => {
       if (args[0] === "diff") return { code: 0, stdout: ".codeplumb/waivers.json\0", stderr: "" };
       if (args[0] === "ls-tree") {
         if (over.lsTreeFails) return { code: 128, stdout: "", stderr: "fatal: unable to read tree" };
+        // a pathspec is only root-relative with --full-tree; without it a non-root cwd would see nothing
+        if (!args.includes("--full-tree")) return { code: 0, stdout: "", stderr: "" };
         const path = args[args.length - 1] ?? "";
         return {
           code: 0,
-          stdout: args[3] === OLD && baseFiles[path] !== undefined ? `${path}\0` : "",
+          stdout: args.includes(OLD) && baseFiles[path] !== undefined ? `${path}\0` : "",
           stderr: "",
         };
       }
@@ -251,6 +254,9 @@ describe("computeApproval", () => {
     const out = await run(gitWith({}, { lsTreeFails: true }), {});
     expect(out.result.status).toBe("unavailable");
     expect(out.unavailableOf).toBe("codeowners");
+    expect(approvalLine(out.result, HEAD, (s) => s)).toBe(
+      "Approval not checked: the base CODEOWNERS file could not be read.",
+    );
     expect(out.blocks).toBe(false);
   });
 

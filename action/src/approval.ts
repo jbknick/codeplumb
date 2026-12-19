@@ -30,6 +30,9 @@ export const UNVERIFIABLE_MESSAGE =
   "cannot verify team owners; require code owner review in branch protection";
 /** The summary line when the reviews could not be read. */
 export const NOT_CHECKED_LINE = "Approval not checked: the reviews could not be read.";
+/** The summary line when the base commit's CODEOWNERS could not be read. */
+export const CODEOWNERS_NOT_CHECKED_LINE =
+  "Approval not checked: the base CODEOWNERS file could not be read.";
 
 /** The part of a pull request review the check reads. */
 export interface Review {
@@ -61,6 +64,8 @@ export interface ApprovalResult {
   noOwnerPath?: string;
   /** For `unavailable`: why, in one line of at most 200 characters. */
   reason?: string;
+  /** For `unavailable`: what could not be read. */
+  unavailableOf?: "reviews" | "files" | "codeowners";
 }
 
 const login = (s: string): string => s.replace(/^@/, "").toLowerCase();
@@ -184,7 +189,7 @@ export function approvalLine(result: ApprovalResult, head: string, wrap: Wrap): 
         ? `${POLICY_DIR} changed, but the base CODEOWNERS file is over 3 MB and was not read, so approval cannot be established; shrink it and keep a line such as ${wrap("/.codeplumb/ @<lead>")}`
         : `${POLICY_DIR} changed, but the base commit has no CODEOWNERS file, so approval cannot be established; add one with a line such as ${wrap("/.codeplumb/ @<lead>")}`;
     case "unavailable":
-      return NOT_CHECKED_LINE;
+      return result.unavailableOf === "codeowners" ? CODEOWNERS_NOT_CHECKED_LINE : NOT_CHECKED_LINE;
   }
 }
 
@@ -309,7 +314,7 @@ async function pathExists(
   ref: string,
   path: string,
 ): Promise<boolean> {
-  const r = await exec("git", ["ls-tree", "--name-only", "-z", ref, "--", path], cwd, env);
+  const r = await exec("git", ["ls-tree", "--full-tree", "--name-only", "-z", ref, "--", path], cwd, env);
   if (r.code !== 0) {
     const detail = r.stderr.trim().split("\n").slice(-1).join(" ");
     throw new Error(`git ls-tree failed (exit ${r.code})${detail ? `: ${detail}` : ""}`);
@@ -429,7 +434,14 @@ export async function computeApproval(
     reason: string,
     of: "reviews" | "files" | "codeowners" = "reviews",
   ): ApprovalOutcome => ({
-    result: { status: "unavailable", files: [], approvedBy: [], owners: [], reason: oneLine(reason) },
+    result: {
+      status: "unavailable",
+      files: [],
+      approvedBy: [],
+      owners: [],
+      reason: oneLine(reason),
+      unavailableOf: of,
+    },
     blocks: false,
     unavailableOf: of,
   });
