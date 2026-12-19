@@ -253,6 +253,12 @@ describe("action-repo", () => {
     expect(checkTree(out)).toEqual([]);
   });
 
+  it("says in the real README that the Action is free to use, near the top", () => {
+    const text = readFileSync(join(realRoot, "action", "MARKETPLACE.md"), "utf8");
+    expect(text.split("\n").slice(0, 8).join("\n")).toMatch(/free to use/i);
+    expect(readme(text, V, SHA)).toMatch(/free to use/i);
+  });
+
   it("keeps the real MARKETPLACE.md equal to the Action's permissions", () => {
     const text = readFileSync(join(realRoot, "action", "MARKETPLACE.md"), "utf8");
     const code = (block: string) => block.trimEnd().split("\n").join("\n");
