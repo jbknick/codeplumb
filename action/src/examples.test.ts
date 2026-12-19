@@ -4,7 +4,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { SARIF_RULES } from "../../packages/cli/src/check/sarif.js";
 import { MODES, type Mode, PERMISSIONS, permissionsBlock } from "./permissions.js";
 
 const actionDir = join(import.meta.dirname, "..");
@@ -121,7 +120,11 @@ describe("action/examples", () => {
       text.indexOf("## Security and privacy"),
     );
     expect(section).not.toBe("");
-    for (const rule of SARIF_RULES) expect(section, rule.id).toContain(`\`${rule.id}\``);
+    // The ids of `SARIF_RULES`, read from its source: the action project cannot import the CLI's files.
+    const source = readFileSync(join(actionDir, "..", "packages", "cli", "src", "check", "sarif.ts"), "utf8");
+    const ids = [...source.matchAll(/\bid: "(codeplumb\/[a-z-]+)"/g)].map((m) => m[1] as string);
+    expect(ids).toHaveLength(7);
+    for (const id of ids) expect(section, id).toContain(`\`${id}\``);
     for (const needle of [
       "--sarif",
       "--output",
