@@ -5,7 +5,7 @@ Local-first skills and agents that keep your codebase healthy and stop architect
 - **Website & Docs:** https://codeplumb.dev/install/
 - **Source:** https://github.com/jbknick/codeplumb
 - **Support:** hello@codeplumb.dev
-- **License:** AGPL-3.0-only
+- **License:** Apache-2.0
 
 ## What it does
 
