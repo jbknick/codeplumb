@@ -138,7 +138,7 @@ name: codeplumb-sarif
 on:
   pull_request:
   push:
-    branches: [main] # a run on the default branch gives code scanning a base to compare with
+    branches: [main] # your default branch
 
 jobs:
   sarif:
@@ -149,7 +149,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          fetch-depth: 0 # the pull request step needs the base commit
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v7
         with:
@@ -168,7 +168,7 @@ jobs:
           category: codeplumb
 ```
 
-- On a pull request the results show on the pull request, as code scanning annotations and a code scanning check. The Security tab lists the results of the run on the default branch, which is why the example also runs on `push`. On the default branch there is no diff to the base, so that run mostly records an empty analysis.
+- Findings show only on the pull request, as code scanning annotations and a code scanning check. The `push` run on your default branch has no base to compare with, so it uploads an empty analysis; it gives the pull request's code scanning check a default-branch analysis to compare against, and it indexes the repository to do so. It puts no findings in the Security tab.
 - `codeplumb check --sarif --output <file>` writes the report as SARIF 2.1.0. `--base <ref>` names the commit to compare with, and the rules are read from that commit.
 - The rule ids are `codeplumb/boundary`, `codeplumb/cycle`, `codeplumb/duplicate`, `codeplumb/suppression`, `codeplumb/forbid`, `codeplumb/policy` and `codeplumb/undeclared-import`. A finding that blocks has the level `error`, any other finding `warning`, and a waived one `note`.
 - Exit codes: 1 when a finding blocks, which fails the job after the upload (add `continue-on-error: true` to the report step if the job should only upload); 2 for a usage error, such as a `--base` ref that does not resolve or an `--output` file that cannot be written, with no report written; 0 otherwise. An internal CodePlumb failure also exits 0 and the report says the run did not complete, so a CodePlumb problem never fails the job.
