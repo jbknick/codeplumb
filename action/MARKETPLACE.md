@@ -129,6 +129,45 @@ steps:
       mode: check
 ```
 
+## Show findings in GitHub code scanning
+
+The Action reports through the comment and the check run. To also list the findings under your repository's Security tab (code scanning), run the CodePlumb command line tool in a second job and upload its SARIF 2.1.0 output with `github/codeql-action/upload-sarif`:
+
+```yaml
+name: codeplumb-sarif
+on:
+  pull_request:
+
+jobs:
+  sarif:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # upload-sarif needs this
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+      - name: Write the SARIF report
+        # Exits 1 when a finding of a check set to block is new, so the upload below must run anyway.
+        run: npx -y codeplumb check --base ${{ github.event.pull_request.base.sha }} --sarif --output codeplumb.sarif
+      - uses: github/codeql-action/upload-sarif@v3
+        if: ${{ !cancelled() && hashFiles('codeplumb.sarif') != '' }}
+        with:
+          sarif_file: codeplumb.sarif
+          category: codeplumb
+```
+
+- `codeplumb check --sarif --output <file>` writes the report as SARIF 2.1.0. `--base <ref>` names the commit to compare with, and the rules are read from that commit.
+- The rule ids are `codeplumb/boundary`, `codeplumb/cycle`, `codeplumb/duplicate`, `codeplumb/suppression`, `codeplumb/policy` and `codeplumb/undeclared-import`. A finding that blocks has the level `error`, any other finding `warning`, and a waived one `note`.
+- The command exits 1 when a finding blocks, which fails this job after the upload. Add `continue-on-error: true` to the report step if this job should only upload.
+- If CodePlumb itself fails, the command exits 0 and the report says the run did not complete, so a CodePlumb problem never fails the job.
+- A pull request from a fork gets a read-only token, so the upload step can't write to code scanning there.
+
 ## Security and privacy
 
 - The Action never asks for `contents: write`. It doesn't push, tag, label, merge or edit workflows.
