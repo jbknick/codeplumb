@@ -176,11 +176,11 @@ export function prependChangelog(root: string, section: string): void {
   const header = "# Changelog\n\nOne section per release, newest first. Written by `pnpm release`.\n\n";
   let old = existsSync(path) ? readFileSync(path, "utf8") : header;
   // A `## Unreleased` section moves into the new section, ahead of the commit subjects, and its heading goes.
-  const unreleased = /^## Unreleased[ \t]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(old);
+  const unreleased = /^## Unreleased[ \t]*\r?\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(old);
   if (unreleased) {
     old = old.slice(0, unreleased.index) + old.slice(unreleased.index + unreleased[0].length);
     const entries = (unreleased[1] as string).trim();
-    if (entries) section = section.replace(/\n\n/, `\n\n${entries}\n`);
+    if (entries) section = section.replace(/\n\n/, () => `\n\n${entries}\n`);
   }
   const at = old.search(/^## /m);
   const next =
