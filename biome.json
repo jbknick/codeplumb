@@ -12,6 +12,8 @@
       "!**/dist",
       "!plugin/agents",
       "!plugin/skills",
+      "!claude-directory/agents",
+      "!claude-directory/skills",
       "!.agents/skills",
       "!.cursor/rules",
       "!**/__snapshots__",
