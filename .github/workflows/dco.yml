@@ -1,0 +1,49 @@
+name: dco
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dco:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      # Rule: every non-merge commit in the PR needs a `Signed-off-by:` trailer
+      # whose name and email match the commit's author (the email compares
+      # case-insensitively). GitHub bots such as dependabot author as
+      # "<name>[bot] <id+name[bot]@users.noreply.github.com>" and sign off as
+      # "<name>[bot] <support@github.com>", so for those a sign-off with the
+      # same name is enough.
+      - name: Check Signed-off-by on each commit
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          lower_email() { awk '{ i = match($0, /<[^<]*>$/); if (i) print substr($0, 1, i - 1) tolower(substr($0, i)); else print }'; }
+          bad=0
+          shas=$(git rev-list --no-merges "$BASE..$HEAD")
+          for sha in $shas; do
+            author=$(git log -1 --format='%an <%ae>' "$sha" | lower_email)
+            name=$(git log -1 --format='%an' "$sha")
+            signoffs=$(git log -1 --format='%(trailers:key=Signed-off-by,valueonly)' "$sha" | lower_email)
+            if printf '%s\n' "$signoffs" | grep -Fxq -e "$author"; then continue; fi
+            case "$author" in
+              *'[bot] <'*'[bot]@users.noreply.github.com>')
+                if printf '%s\n' "$signoffs" | grep -q -e "^$(printf '%s' "$name" | sed 's/[][\.*^$]/\\&/g') <"; then continue; fi;;
+            esac
+            echo "::error::Commit $sha is missing 'Signed-off-by: $(git log -1 --format='%an <%ae>' "$sha")'"
+            git log -1 --format='  %h %s' "$sha"
+            bad=1
+          done
+          if [ "$bad" -ne 0 ]; then
+            echo "Sign off each commit with 'git commit --amend -s' (last commit) or 'git rebase --signoff <base>' (several), then force-push. See CONTRIBUTING.md."
+            exit 1
+          fi
+          echo "All commits are signed off."
