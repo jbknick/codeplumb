@@ -58,7 +58,7 @@ function fake(): string {
   put(
     root,
     "scripts/npm/package.json",
-    '{"name":"codeplumb","license":"AGPL-3.0-only","type":"module","bin":{"codeplumb":"bin/codeplumb.js"}}\n',
+    '{"name":"codeplumb","license":"Apache-2.0","type":"module","bin":{"codeplumb":"bin/codeplumb.js"}}\n',
   );
   put(root, "scripts/npm/codeplumb.js", "#!/usr/bin/env node\n");
   put(root, "README.md", "# CodePlumb\n");
@@ -527,7 +527,7 @@ describe("packNpm", () => {
     expect(JSON.parse(readFileSync(join(out, "package/package.json"), "utf8"))).toEqual({
       name: "codeplumb",
       version: "1.2.3",
-      license: "AGPL-3.0-only",
+      license: "Apache-2.0",
       type: "module",
       bin: { codeplumb: "bin/codeplumb.js" },
     });

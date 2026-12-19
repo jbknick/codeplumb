@@ -565,6 +565,4 @@ pnpm check
 
 ## License
 
-[GNU AGPLv3](LICENSE)
-
-> Running CodePlumb locally or in CI does not affect your codebase's license. AGPLv3 only applies if you modify and host CodePlumb itself as a network service.
+The CodePlumb plugin, CLI, MCP server and GitHub Action are licensed under the Apache License 2.0; see [LICENSE](LICENSE). The hosted Team service at app.codeplumb.dev is a separate product and is not part of this repository or its license. Running CodePlumb locally or in CI does not change the license of your own code.
