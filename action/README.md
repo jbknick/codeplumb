@@ -47,7 +47,7 @@ jobs:
 To pin the Action itself so a tag can never move under you, use the full 40-character commit SHA of the release tag's commit on the Action's repository instead of a tag:
 
 ```yaml
-      - uses: jbknick/codeplumb-action@<full-40-character-sha> # v1.x.y
+- uses: jbknick/codeplumb-action@<full-40-character-sha> # v1.x.y
 ```
 
 The `pull_request_review` trigger re-runs the gate when a review is submitted or dismissed, so a code owner's approval turns a failed check green without a new push (see [Approving changes to `.codeplumb/`](#approving-changes-to-codeplumb)).
