@@ -193,3 +193,4 @@ Interactive session required: it makes real model calls (Sonnet). Use the scratc
 5. `git -C "$FX" status --porcelain` is empty (nothing was written into the repo) and `/agents` shows `explainer` with no `Write`, `Edit` or `Bash` tool.
 
 Clean up with `"$G" uninstall` in `$FX`.
+
