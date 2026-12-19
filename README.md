@@ -565,4 +565,4 @@ pnpm check
 
 ## License
 
-The CodePlumb plugin, CLI, MCP server and GitHub Action are licensed under the Apache License 2.0; see [LICENSE](LICENSE). The hosted Team service at app.codeplumb.dev is a separate product and is not part of this repository or its license. Running CodePlumb locally or in CI does not change the license of your own code.
+The CodePlumb plugin, CLI, MCP server and GitHub Action are licensed under the Apache License 2.0; see [LICENSE](LICENSE). The hosted Team service at app.codeplumb.dev is a separate product and is not part of this repository or its license. It is closed source, its code is not in this repository, and it is not a target for contributions; the client, protocol and test double here cover only its public wire API. Running CodePlumb locally or in CI does not change the license of your own code.
