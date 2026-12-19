@@ -77,7 +77,7 @@ The maintainer reviews each PR against the rules above (spec, `pnpm check`, priv
 
 ## License and sign-off
 
-By contributing you agree that your contribution is licensed under the [Apache License 2.0](LICENSE), like the rest of the project. You certify that you have the right to submit it under that license with the [Developer Certificate of Origin](https://developercertificate.org/) (DCO). There is no CLA. Every commit in a PR needs a `Signed-off-by` line with your name and the email you commit with, and `git commit -s` adds it:
+By contributing you agree that your contribution is licensed under the [Apache License 2.0](LICENSE), like the rest of the project. You certify that you have the right to submit it under that license with the [Developer Certificate of Origin](https://developercertificate.org/) (DCO). There is no CLA. Every commit in a PR needs a `Signed-off-by` line that matches the commit's author (name and email). `git commit -s` signs off with your committer identity, so keep your author and committer identity the same (`git config user.name` and `user.email`):
 
 ```sh
 git commit -s -m "Fix the thing"

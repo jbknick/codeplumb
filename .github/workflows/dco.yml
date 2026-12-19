@@ -24,10 +24,12 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
         run: |
           lower_email() { awk '{ i = match($0, /<[^<]*>$/); if (i) print substr($0, 1, i - 1) tolower(substr($0, i)); else print }'; }
           bad=0
-          for sha in $(git rev-list --no-merges "$BASE..$HEAD"); do
+          shas=$(git rev-list --no-merges "$BASE..$HEAD")
+          for sha in $shas; do
             author=$(git log -1 --format='%an <%ae>' "$sha" | lower_email)
             name=$(git log -1 --format='%an' "$sha")
             signoffs=$(git log -1 --format='%(trailers:key=Signed-off-by,valueonly)' "$sha" | lower_email)
