@@ -170,6 +170,23 @@ describe("release", () => {
     expect(run(root, "status", "--porcelain")).toBe("");
   });
 
+  it("moves an Unreleased CHANGELOG section into the new release section", () => {
+    const root = scratch();
+    writeFileSync(
+      join(root, "CHANGELOG.md"),
+      "# Changelog\n\nOne section per release.\n\n## Unreleased\n\n- License note\n\n## 0.0.1 - 2026-01-01\n\n- old\n",
+    );
+    run(root, "add", "-A");
+    run(root, "commit", "-q", "-m", "changelog");
+    release(root, "minor", "2026-11-16", fakeBuild);
+    const log = readFileSync(join(root, "CHANGELOG.md"), "utf8");
+    expect(log).not.toContain("Unreleased");
+    const section = log.slice(log.indexOf("## 0.1.0"), log.indexOf("## 0.0.1"));
+    expect(section).toContain("- License note");
+    expect(section.indexOf("License note")).toBeLessThan(section.indexOf("changelog"));
+    expect(log).toContain("## 0.0.1 - 2026-01-01\n\n- old");
+  });
+
   it("packs the tarball after tagging and has no remote to push to", () => {
     const root = scratch();
     const { pack, protocol, plugin, npm } = release(root, "minor", "2026-11-16", fakeBuild);
