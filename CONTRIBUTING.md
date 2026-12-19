@@ -71,10 +71,24 @@ The plugin zip holds the same `plugin/` entries and `LICENSE` under one top dire
 
 ## Review
 
-A ruleset protects `main`. Changes land through pull requests, force-pushes and branch deletion are blocked, and PRs merge by squash only. Each PR needs one approving review, and [`.github/CODEOWNERS`](.github/CODEOWNERS) makes the code owner's approval the required one. There is no CI service, so no status checks are required: run `pnpm check` yourself and tick the box in the PR template.
+A ruleset protects `main`. Changes land through pull requests, force-pushes and branch deletion are blocked, and PRs merge by squash only. Each PR needs one approving review, and [`.github/CODEOWNERS`](.github/CODEOWNERS) makes the code owner's approval the required one. The `dco` check (see License and sign-off) runs on every PR. There is no CI service for tests, so run `pnpm check` yourself and tick the box in the PR template.
 
 The maintainer reviews each PR against the rules above (spec, `pnpm check`, private data, dependencies, one issue per PR, README), may ask for changes, and merges when it is ready. Pushing to your PR branch updates the PR, so you do not need to open a new one.
 
-## License
+## License and sign-off
 
-By contributing you agree that your contribution is licensed under the [Apache License 2.0](LICENSE), like the rest of the project. Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+By contributing you agree that your contribution is licensed under the [Apache License 2.0](LICENSE), like the rest of the project. You certify that you have the right to submit it under that license with the [Developer Certificate of Origin](https://developercertificate.org/) (DCO). There is no CLA. Every commit in a PR needs a `Signed-off-by` line with your name and the email you commit with, and `git commit -s` adds it:
+
+```sh
+git commit -s -m "Fix the thing"
+```
+
+The `dco` check on each PR fails and names every commit whose `Signed-off-by` line is missing or does not match its author. To fix it, amend the last commit, or sign off every commit since the branch point, then force-push:
+
+```sh
+git commit --amend -s --no-edit          # the last commit
+git rebase --signoff origin/main         # every commit on your branch
+git push --force-with-lease
+```
+
+Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
