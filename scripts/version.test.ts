@@ -5,7 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { checkContent, checkReleaseDeps, checkSync, nextVersion, release, VERSION_FILES } from "./version.js";
+import {
+  checkContent,
+  checkReleaseDeps,
+  checkSync,
+  nextVersion,
+  prependChangelog,
+  release,
+  VERSION_FILES,
+} from "./version.js";
 
 // Resolve tsx from this repository so the scripts run with a scratch repository as cwd.
 const tsxLoader = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
@@ -185,6 +193,28 @@ describe("release", () => {
     expect(section).toContain("- License note");
     expect(section.indexOf("License note")).toBeLessThan(section.indexOf("changelog"));
     expect(log).toContain("## 0.0.1 - 2026-01-01\n\n- old");
+  });
+
+  it("keeps $ sequences in Unreleased entries literally", () => {
+    const root = mkdtempSync(join(tmpdir(), "codeplumb-changelog-"));
+    dirs.push(root);
+    writeFileSync(join(root, "CHANGELOG.md"), "# Changelog\n\n## Unreleased\n\n- costs $& and $' and $$\n");
+    prependChangelog(root, "## 1.0.0 - 2026-01-01\n\n- subject\n");
+    const log = readFileSync(join(root, "CHANGELOG.md"), "utf8");
+    expect(log).toContain("- costs $& and $' and $$\n- subject");
+  });
+
+  it("moves an Unreleased section written with CRLF line endings", () => {
+    const root = mkdtempSync(join(tmpdir(), "codeplumb-changelog-"));
+    dirs.push(root);
+    writeFileSync(
+      join(root, "CHANGELOG.md"),
+      "# Changelog\r\n\r\n## Unreleased\r\n\r\n- note\r\n\r\n## 0.9.0 - 2025-01-01\r\n\r\n- old\r\n",
+    );
+    prependChangelog(root, "## 1.0.0 - 2026-01-01\n\n- subject\n");
+    const log = readFileSync(join(root, "CHANGELOG.md"), "utf8");
+    expect(log).not.toContain("Unreleased");
+    expect(log.slice(log.indexOf("## 1.0.0"), log.indexOf("## 0.9.0"))).toContain("- note");
   });
 
   it("packs the tarball after tagging and has no remote to push to", () => {
