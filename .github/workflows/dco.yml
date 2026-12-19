@@ -31,10 +31,10 @@ jobs:
             author=$(git log -1 --format='%an <%ae>' "$sha" | lower_email)
             name=$(git log -1 --format='%an' "$sha")
             signoffs=$(git log -1 --format='%(trailers:key=Signed-off-by,valueonly)' "$sha" | lower_email)
-            if printf '%s\n' "$signoffs" | grep -Fxq "$author"; then continue; fi
+            if printf '%s\n' "$signoffs" | grep -Fxq -e "$author"; then continue; fi
             case "$author" in
               *'[bot] <'*'[bot]@users.noreply.github.com>')
-                if printf '%s\n' "$signoffs" | grep -q "^$(printf '%s' "$name" | sed 's/[][\.*^$]/\\&/g') <"; then continue; fi;;
+                if printf '%s\n' "$signoffs" | grep -q -e "^$(printf '%s' "$name" | sed 's/[][\.*^$]/\\&/g') <"; then continue; fi;;
             esac
             echo "::error::Commit $sha is missing 'Signed-off-by: $(git log -1 --format='%an <%ae>' "$sha")'"
             git log -1 --format='  %h %s' "$sha"
