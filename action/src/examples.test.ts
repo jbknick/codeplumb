@@ -83,6 +83,7 @@ describe("action/examples", () => {
       "What happens in the job",
       "Make a rule block the merge",
       "Modes",
+      "Show findings in GitHub code scanning",
       "Security and privacy",
       "Free to use",
       "More about CodePlumb",
@@ -110,5 +111,29 @@ describe("action/examples", () => {
     }
     expect(text).not.toMatch(/^#+ Version/m);
     expect(text).not.toMatch(/^\s*contents:\s*write\s*$/m);
+  });
+
+  it("the code scanning section of MARKETPLACE.md names every SARIF rule id and the flags and permission its workflow uses", () => {
+    const text = read("MARKETPLACE.md");
+    const section = text.slice(
+      text.indexOf("## Show findings in GitHub code scanning"),
+      text.indexOf("## Security and privacy"),
+    );
+    expect(section).not.toBe("");
+    // The ids of `SARIF_RULES`, read from its source: the action project cannot import the CLI's files.
+    const source = readFileSync(join(actionDir, "..", "packages", "cli", "src", "check", "sarif.ts"), "utf8");
+    const ids = [...source.matchAll(/\bid: "(codeplumb\/[a-z-]+)"/g)].map((m) => m[1] as string);
+    expect(ids).toHaveLength(7);
+    for (const id of ids) expect(section, id).toContain(`\`${id}\``);
+    for (const needle of [
+      "--sarif",
+      "--output",
+      "--base",
+      "security-events: write",
+      "github/codeql-action/upload-sarif@v4",
+      "push:",
+    ])
+      expect(section, needle).toContain(needle);
+    expect(section).not.toContain("upload-sarif@v3");
   });
 });

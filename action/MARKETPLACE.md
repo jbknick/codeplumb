@@ -129,6 +129,52 @@ steps:
       mode: check
 ```
 
+## Show findings in GitHub code scanning
+
+The Action reports through the comment and the check run. To also send the findings to GitHub code scanning, run the CodePlumb command line tool in a separate workflow and upload its SARIF 2.1.0 output with `github/codeql-action/upload-sarif`:
+
+```yaml
+name: codeplumb-sarif
+on:
+  pull_request:
+  push:
+    branches: [main] # your default branch
+
+jobs:
+  sarif:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # upload-sarif needs this
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the pull request step needs the base commit
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+      - name: Write the SARIF report (pull request)
+        if: ${{ github.event_name == 'pull_request' }}
+        # Exits 1 when a finding of a check set to block is new, so the upload below must run anyway.
+        run: npx -y codeplumb check --base ${{ github.event.pull_request.base.sha }} --sarif --output codeplumb.sarif
+      - name: Write the SARIF report (default branch)
+        if: ${{ github.event_name == 'push' }}
+        run: npx -y codeplumb check --sarif --output codeplumb.sarif
+      - uses: github/codeql-action/upload-sarif@v4
+        if: ${{ !cancelled() && hashFiles('codeplumb.sarif') != '' }}
+        with:
+          sarif_file: codeplumb.sarif
+          category: codeplumb
+```
+
+- Findings show only on the pull request, as code scanning annotations and a code scanning check. The `push` run on your default branch has no base to compare with, so it uploads an empty analysis; it gives the pull request's code scanning check a default-branch analysis to compare against, and it indexes the repository to do so. It puts no findings in the Security tab.
+- `codeplumb check --sarif --output <file>` writes the report as SARIF 2.1.0. `--base <ref>` names the commit to compare with, and the rules are read from that commit.
+- The rule ids are `codeplumb/boundary`, `codeplumb/cycle`, `codeplumb/duplicate`, `codeplumb/suppression`, `codeplumb/forbid`, `codeplumb/policy` and `codeplumb/undeclared-import`. A finding that blocks has the level `error`, any other finding `warning`, and a waived one `note`.
+- Exit codes: 1 when a finding blocks, which fails the job after the upload (add `continue-on-error: true` to the report step if the job should only upload); 2 for a usage error, such as a `--base` ref that does not resolve or an `--output` file that cannot be written, with no report written; 0 otherwise. An internal CodePlumb failure also exits 0 and the report says the run did not complete, so a CodePlumb problem never fails the job.
+- A pull request from a fork gets a read-only token, so the upload step can't write to code scanning there.
+- The example runs the latest `codeplumb` from npm. To pin it, use `npx -y codeplumb@<version>`.
+
 ## Security and privacy
 
 - The Action never asks for `contents: write`. It doesn't push, tag, label, merge or edit workflows.
