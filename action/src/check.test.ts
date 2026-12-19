@@ -565,6 +565,10 @@ describe("approval", () => {
       if (args[0] === "diff") {
         return { code: 0, stdout: files.map((f) => `${f}\0`).join(""), stderr: "" };
       }
+      if (args[0] === "ls-tree") {
+        const path = args[args.length - 1] ?? "";
+        return { code: 0, stdout: base[path] === undefined ? "" : `${path}\0`, stderr: "" };
+      }
       const text = base[(args[1] ?? "").replace(`${BASE}:`, "")];
       return text === undefined
         ? { code: 128, stdout: "", stderr: "fatal" }
@@ -697,6 +701,17 @@ describe("approval", () => {
         message: NO_CODEOWNERS_MESSAGE,
       },
     ]);
+  });
+
+  it("fails with exit 1 when the base has no CODEOWNERS and a blocking policy, even if the reviews are refused", async () => {
+    const { r, github: g } = await goApproval(
+      clean(),
+      gitFor([".codeplumb/waivers.json"], { ".codeplumb/rules.json": BLOCKING }),
+      { refuseReviews: 403 },
+    );
+    expect(gateExitCode(r)).toBe(1);
+    expect(g.checkRuns[0]?.conclusion).toBe("failure");
+    expect(approvalFindings(g).map((a) => a.message)).toEqual([NO_CODEOWNERS_MESSAGE]);
   });
 
   it("only warns when the base has no CODEOWNERS and its policy blocks nothing", async () => {

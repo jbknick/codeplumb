@@ -137,10 +137,9 @@ describe("the gate, end to end", () => {
     const body = github.comments[0]?.body ?? "";
     expect(body).toContain("**Failed:** 2 blocking finding(s).");
     expectFixture("comment-gate-blocked.md", gateSectionOf(body));
-    // no check run and no GitHub call other than the comment's and the approval's list of reviews (the head changes
-    // .codeplumb/rules.json, and the repository has no CODEOWNERS)
+    // no check run and no GitHub call other than the comment's (the head changes .codeplumb/rules.json and the
+    // repository has no CODEOWNERS, so the reviews are not even read)
     expect(github.calls.map((c) => `${c.method} ${c.path}`)).toEqual([
-      "GET /repos/acme/overlay-groups/pulls/1/reviews",
       "GET /repos/acme/overlay-groups/issues/1/comments",
       "POST /repos/acme/overlay-groups/issues/1/comments",
     ]);

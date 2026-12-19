@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { type ApprovalContext, computeApproval, evaluateApproval, type Review } from "./approval.js";
+import {
+  type ApprovalContext,
+  approvalFindings,
+  computeApproval,
+  evaluateApproval,
+  type Review,
+} from "./approval.js";
 import { parseCodeowners } from "./codeowners.js";
 import type { Exec } from "./run.js";
 import { type FakeGithub, startFakeGithub } from "./testkit.js";
@@ -138,10 +144,22 @@ describe("computeApproval", () => {
   });
 
   /** A `git` that knows the files of the base commit; the head is never asked for a file. */
-  function gitWith(baseFiles: Record<string, string>): Exec & { shown: string[] } {
+  function gitWith(
+    baseFiles: Record<string, string>,
+    over: { lsTreeFails?: boolean } = {},
+  ): Exec & { shown: string[] } {
     const shown: string[] = [];
     const exec: Exec = async (_file, args) => {
       if (args[0] === "diff") return { code: 0, stdout: ".codeplumb/waivers.json\0", stderr: "" };
+      if (args[0] === "ls-tree") {
+        if (over.lsTreeFails) return { code: 128, stdout: "", stderr: "fatal: unable to read tree" };
+        const path = args[args.length - 1] ?? "";
+        return {
+          code: 0,
+          stdout: args[3] === OLD && baseFiles[path] !== undefined ? `${path}\0` : "",
+          stderr: "",
+        };
+      }
       shown.push(args[1] ?? "");
       const [ref, ...rest] = (args[1] ?? "").split(":");
       const text = ref === OLD ? baseFiles[rest.join(":")] : undefined;
@@ -206,6 +224,43 @@ describe("computeApproval", () => {
     expect(github?.calls.map((c) => `${c.method} ${c.path}`)).toEqual(
       Array(3).fill("GET /repos/octo/repo/pulls/7/reviews"),
     );
+  });
+
+  it("is no-codeowners even when the reviews are refused with 403", async () => {
+    const files = { ".codeplumb/rules.json": '{"version":2,"checks":{"crossings":"block"}}' };
+    const out = await run(gitWith(files), { refuseReviews: 403 });
+    expect(out.result.status).toBe("no-codeowners");
+    expect(out.blocks).toBe(true);
+    expect(github?.calls).toHaveLength(0);
+  });
+
+  it("is no-codeowners even with no token or repository", async () => {
+    const out = await computeApproval({}, 7, {
+      exec: gitWith({}),
+      cwd: ".",
+      gitEnv: {},
+      base: OLD,
+      head: HEAD,
+      headSha: HEAD,
+      author: "sam",
+    });
+    expect(out.result.status).toBe("no-codeowners");
+  });
+
+  it("is unavailable, not no-codeowners, when git fails to look for CODEOWNERS", async () => {
+    const out = await run(gitWith({}, { lsTreeFails: true }), {});
+    expect(out.result.status).toBe("unavailable");
+    expect(out.unavailableOf).toBe("codeowners");
+    expect(out.blocks).toBe(false);
+  });
+
+  it("says a CODEOWNERS file over 3 MB was not read, and still gives no-codeowners", async () => {
+    const big = `${LEAD}${"# x\n".repeat(900_000)}`;
+    const out = await run(gitWith({ CODEOWNERS: big }), {});
+    expect(out.result).toMatchObject({ status: "no-codeowners", oversized: true });
+    expect(approvalFindings(out.result, HEAD, true).map((f) => f.message)).toEqual([
+      expect.stringContaining("over 3 MB and was not read"),
+    ]);
   });
 
   it("is unavailable, with a one-line reason, when the reviews are refused with 403", async () => {

@@ -35,11 +35,16 @@ afterEach(async () => {
 /** A stand-in CLI: a gate with one warning, a review, duplicates, `git show` and the team call all answered. */
 const exec: Exec = async (file, args) => {
   const a = args[0];
-  // git: one file changed under .codeplumb/ and no CODEOWNERS at the base, so the approval reads the reviews
+  // git: one file changed under .codeplumb/ and a CODEOWNERS at the base, so the approval reads the reviews
   if (file === "git") {
-    return args[0] === "diff"
-      ? { code: 0, stdout: ".codeplumb/waivers.json\0", stderr: "" }
-      : { code: 128, stdout: "", stderr: "fatal" };
+    if (args[0] === "diff") return { code: 0, stdout: ".codeplumb/waivers.json\0", stderr: "" };
+    if (args[0] === "ls-tree") {
+      const path = args[args.length - 1] ?? "";
+      return { code: 0, stdout: path === ".github/CODEOWNERS" ? `${path}\0` : "", stderr: "" };
+    }
+    if (args[0] === "show" && args[1]?.endsWith(":.github/CODEOWNERS"))
+      return { code: 0, stdout: "/.codeplumb/ @lead-ana\n", stderr: "" };
+    return { code: 128, stdout: "", stderr: "fatal" };
   }
   if (a === "check") {
     const finding = {

@@ -55,6 +55,8 @@ export interface ApprovalResult {
   approvedBy: string[];
   /** For `missing` and `unverifiable`: the owners that could approve, as written in CODEOWNERS. */
   owners: string[];
+  /** For `no-codeowners`: a CODEOWNERS file exists but is over 3 MB and was not read. */
+  oversized?: boolean;
   /** For `no-owner`: the first changed file without an owner. */
   noOwnerPath?: string;
   /** For `unavailable`: why, in one line of at most 200 characters. */
@@ -79,13 +81,22 @@ export function evaluateApproval(input: {
   files: string[];
   rules: readonly CodeownersRule[];
   codeownersFound?: boolean;
+  /** A CODEOWNERS file exists at the base but is over the size limit and was not read. */
+  codeownersOversized?: boolean;
   reviews: readonly Review[];
   headSha: string;
   author: string;
 }): ApprovalResult {
   const files = [...input.files].sort();
   if (files.length === 0) return { status: "not-needed", files, approvedBy: [], owners: [] };
-  if (input.codeownersFound === false) return { status: "no-codeowners", files, approvedBy: [], owners: [] };
+  if (input.codeownersFound === false)
+    return {
+      status: "no-codeowners",
+      files,
+      approvedBy: [],
+      owners: [],
+      ...(input.codeownersOversized === true ? { oversized: true } : {}),
+    };
   const decisive = new Map<string, Review>();
   for (const r of input.reviews) {
     if (r.user === null || typeof r.user.login !== "string") continue;
@@ -169,7 +180,9 @@ export function approvalLine(result: ApprovalResult, head: string, wrap: Wrap): 
     case "no-owner":
       return `no code owner for ${wrap(result.noOwnerPath ?? POLICY_DIR)} in the base CODEOWNERS; add a line such as ${wrap("/.codeplumb/ @<lead>")}`;
     case "no-codeowners":
-      return `${POLICY_DIR} changed, but the base commit has no CODEOWNERS file, so approval cannot be established; add one with a line such as ${wrap("/.codeplumb/ @<lead>")}`;
+      return result.oversized === true
+        ? `${POLICY_DIR} changed, but the base CODEOWNERS file is over 3 MB and was not read, so approval cannot be established; shrink it and keep a line such as ${wrap("/.codeplumb/ @<lead>")}`
+        : `${POLICY_DIR} changed, but the base commit has no CODEOWNERS file, so approval cannot be established; add one with a line such as ${wrap("/.codeplumb/ @<lead>")}`;
     case "unavailable":
       return NOT_CHECKED_LINE;
   }
@@ -288,22 +301,45 @@ async function showAt(
   return r.code === 0 ? r.stdout : undefined;
 }
 
+/** Whether `path` exists in `ref`'s tree. Throws on any git failure, so an error is never read as an absent file. */
+async function pathExists(
+  exec: Exec,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  ref: string,
+  path: string,
+): Promise<boolean> {
+  const r = await exec("git", ["ls-tree", "--name-only", "-z", ref, "--", path], cwd, env);
+  if (r.code !== 0) {
+    const detail = r.stderr.trim().split("\n").slice(-1).join(" ");
+    throw new Error(`git ls-tree failed (exit ${r.code})${detail ? `: ${detail}` : ""}`);
+  }
+  return r.stdout.split("\0").includes(path);
+}
+
 /**
- * The CODEOWNERS rules of the base commit: the first of the three places that exists (over 3 MB counts as absent).
- * `found` is false when none of the three exists.
+ * The CODEOWNERS rules of the base commit: the first of the three places that exists and is at most 3 MB. `found` is
+ * false when none is usable; `oversized` then says a file exists that was over the limit. Throws when git fails for any
+ * reason other than the path being absent.
  */
 export async function loadBaseCodeownersFile(
   exec: Exec,
   cwd: string,
   env: NodeJS.ProcessEnv,
   base: string,
-): Promise<{ found: boolean; rules: CodeownersRule[] }> {
+): Promise<{ found: boolean; oversized: boolean; rules: CodeownersRule[] }> {
+  let oversized = false;
   for (const path of CODEOWNERS_PATHS) {
+    if (!(await pathExists(exec, cwd, env, base, path))) continue;
     const text = await showAt(exec, cwd, env, base, path);
-    if (text === undefined || Buffer.byteLength(text) > CODEOWNERS_MAX_BYTES) continue;
-    return { found: true, rules: parseCodeowners(text).rules };
+    if (text === undefined) throw new Error(`git show failed for ${path} at the base commit`);
+    if (Buffer.byteLength(text) > CODEOWNERS_MAX_BYTES) {
+      oversized = true;
+      continue;
+    }
+    return { found: true, oversized: false, rules: parseCodeowners(text).rules };
   }
-  return { found: false, rules: [] };
+  return { found: false, oversized, rules: [] };
 }
 
 /** The CODEOWNERS rules of the base commit, empty when there is no file. */
@@ -375,7 +411,7 @@ export interface ApprovalContext {
 export interface ApprovalOutcome {
   result: ApprovalResult;
   /** For `unavailable`: what could not be read, the pull request's reviews or the changed files. */
-  unavailableOf?: "reviews" | "files";
+  unavailableOf?: "reviews" | "files" | "codeowners";
   /** Whether the base's rules.json blocks anything. */
   blocks: boolean;
 }
@@ -389,7 +425,10 @@ export async function computeApproval(
   prNumber: number,
   ctx: ApprovalContext,
 ): Promise<ApprovalOutcome> {
-  const unavailable = (reason: string, of: "reviews" | "files" = "reviews"): ApprovalOutcome => ({
+  const unavailable = (
+    reason: string,
+    of: "reviews" | "files" | "codeowners" = "reviews",
+  ): ApprovalOutcome => ({
     result: { status: "unavailable", files: [], approvedBy: [], owners: [], reason: oneLine(reason) },
     blocks: false,
     unavailableOf: of,
@@ -403,18 +442,35 @@ export async function computeApproval(
     }
     if (files.length === 0)
       return { result: { status: "not-needed", files, approvedBy: [], owners: [] }, blocks: false };
+    const rulesText = (await showAt(ctx.exec, ctx.cwd, ctx.gitEnv, ctx.base, ".codeplumb/rules.json")) ?? "";
+    const blocks = blocksAnything(rulesText);
+    let owners: Awaited<ReturnType<typeof loadBaseCodeownersFile>>;
+    try {
+      owners = await loadBaseCodeownersFile(ctx.exec, ctx.cwd, ctx.gitEnv, ctx.base);
+    } catch (err) {
+      return unavailable(err instanceof Error ? err.message : String(err), "codeowners");
+    }
+    // Without a usable CODEOWNERS file approval cannot be established, whatever the reviews say, so the verdict does not
+    // wait for (or depend on) reading them.
+    if (!owners.found) {
+      return {
+        result: evaluateApproval({
+          files,
+          rules: [],
+          codeownersFound: false,
+          codeownersOversized: owners.oversized,
+          reviews: [],
+          headSha: ctx.headSha,
+          author: ctx.author,
+        }),
+        blocks,
+      };
+    }
+    const { rules } = owners;
     const token = env.CODEPLUMB_TOKEN ?? "";
     const repo = env.GITHUB_REPOSITORY ?? "";
     if (token === "" || !/^[\w.-]+\/[\w.-]+$/.test(repo))
       return unavailable("no github-token or repository to read reviews with");
-    const rulesText = (await showAt(ctx.exec, ctx.cwd, ctx.gitEnv, ctx.base, ".codeplumb/rules.json")) ?? "";
-    const blocks = blocksAnything(rulesText);
-    const { found: codeownersFound, rules } = await loadBaseCodeownersFile(
-      ctx.exec,
-      ctx.cwd,
-      ctx.gitEnv,
-      ctx.base,
-    );
     let reviews: Review[];
     try {
       reviews = await listReviews(
@@ -428,7 +484,7 @@ export async function computeApproval(
       result: evaluateApproval({
         files,
         rules,
-        codeownersFound,
+        codeownersFound: true,
         reviews,
         headSha: ctx.headSha,
         author: ctx.author,
