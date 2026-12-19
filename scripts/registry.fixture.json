@@ -1,0 +1,39 @@
+{
+  "server": {
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "name": "dev.codeplumb/codeplumb",
+    "description": "Local-first MCP server & hooks that catch architecture drift, duplicates, and agent collisions.",
+    "repository": {
+      "url": "https://github.com/jbknick/codeplumb",
+      "source": "github"
+    },
+    "version": "0.15.3",
+    "websiteUrl": "https://codeplumb.dev",
+    "packages": [
+      {
+        "registryType": "npm",
+        "identifier": "codeplumb",
+        "version": "0.15.3",
+        "runtimeHint": "npx",
+        "transport": {
+          "type": "stdio"
+        },
+        "packageArguments": [
+          {
+            "type": "positional",
+            "value": "mcp"
+          }
+        ]
+      }
+    ]
+  },
+  "_meta": {
+    "io.modelcontextprotocol.registry/official": {
+      "status": "active",
+      "statusChangedAt": "2026-12-18T09:22:25.30655Z",
+      "publishedAt": "2026-12-18T09:22:25.30655Z",
+      "updatedAt": "2026-12-18T09:22:25.30655Z",
+      "isLatest": true
+    }
+  }
+}

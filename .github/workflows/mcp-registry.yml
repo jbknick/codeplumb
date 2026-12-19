@@ -1,0 +1,95 @@
+name: mcp-registry
+# Publishes dev.codeplumb/codeplumb to the MCP Registry for a release (issue DIST-1). The npm package is published by hand
+# (CONTRIBUTING.md, "Releases"), after `gh release create`, so this waits for that version to appear on npm first.
+# If it times out, publish to npm, then run this workflow again from the Actions tab with the version.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version x.y.z (already published to npm)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mcp-registry
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Not for prereleases: the registry's latest is a stable version.
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    # The key is an environment secret (restrict the environment to tags and main), so only this job can read it.
+    environment: mcp-registry
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # mcp-publisher, pinned. The sha256 is the linux_amd64 line of the release's registry_<version>_checksums.txt.
+      # To upgrade: change both from https://github.com/modelcontextprotocol/registry/releases and read the notes.
+      MCP_PUBLISHER_VERSION: v1.8.40
+      MCP_PUBLISHER_SHA256: aa4fa3c2c7c29013e332b3d965e149ad77433bfb7d1c929236eca6220462b475
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+
+      - name: Read the release version
+        run: |
+          version="${RELEASE_TAG#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$RELEASE_TAG' is not a release version x.y.z"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Install mcp-publisher (checksum verified)
+        run: |
+          set -euo pipefail
+          archive=mcp-publisher_linux_amd64.tar.gz
+          curl --fail --location --silent --show-error --output "$archive" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/${archive}"
+          echo "${MCP_PUBLISHER_SHA256}  ${archive}" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/bin" mcp-publisher
+          rm -f "$archive"
+          "$RUNNER_TEMP/bin/mcp-publisher" --help > /dev/null
+
+      - name: Write server.json for the release
+        run: |
+          mkdir -p "$RUNNER_TEMP/publish"
+          node scripts/registry.ts server-json "$VERSION" "$RUNNER_TEMP/publish/server.json"
+          cat "$RUNNER_TEMP/publish/server.json"
+
+      - name: Wait for the version on npm
+        working-directory: ${{ runner.temp }}/publish
+        run: ${{ runner.temp }}/bin/mcp-publisher wait-for-npm --timeout 20m
+
+      # Login happens after the wait so the registry token does not age while waiting. DNS authentication for the
+      # domain codeplumb.dev (the dev.codeplumb namespace): the Ed25519 private key (hex) is read from the environment.
+      - name: Log in to the MCP Registry
+        env:
+          MCP_PRIVATE_KEY: ${{ secrets.MCP_REGISTRY_PRIVATE_KEY }}
+        run: |
+          if [ -z "$MCP_PRIVATE_KEY" ]; then
+            echo "::error::the environment secret MCP_REGISTRY_PRIVATE_KEY (environment mcp-registry) is not set"
+            exit 1
+          fi
+          "$RUNNER_TEMP/bin/mcp-publisher" login dns --domain codeplumb.dev
+
+      - name: Publish to the MCP Registry
+        working-directory: ${{ runner.temp }}/publish
+        run: ${{ runner.temp }}/bin/mcp-publisher publish --skip-existing
+
+      - name: Check the registry version against npm
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if node scripts/registry.ts check "$VERSION"; then exit 0; fi
+            sleep 20
+          done
+          exit 1
