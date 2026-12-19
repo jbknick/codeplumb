@@ -86,7 +86,7 @@ The key is the `key` of the finding in the JSON (16 hex characters). `--reason` 
 
 ### Who approves rule changes
 
-A pull request that changes a file under `.codeplumb/` needs an approving review, on its current head commit and not by its author, from an owner of `.codeplumb/` in the base commit's `CODEOWNERS`, for example `/.codeplumb/ @lead-ana`. Where the base commit's rules block anything, a missing approval fails the job; otherwise it is a warning. The review re-runs the job when it is submitted or dismissed.
+A pull request that changes a file under `.codeplumb/` needs an approving review, on its current head commit and not by its author, from an owner of `.codeplumb/` in the base commit's `CODEOWNERS`, for example `/.codeplumb/ @lead-ana`. Where the base commit's rules block anything, a missing approval fails the job; otherwise it is a warning. With blocking rules and no `CODEOWNERS` file, a `.codeplumb/` change fails as unapproved. The review re-runs the job when it is submitted or dismissed.
 
 An owner that is a team cannot be checked by the workflow token, and the gate warns `cannot verify team owners; require code owner review in branch protection`. With a team-owned `.codeplumb/` the approval cannot be verified, so require review from code owners in branch protection. This changes nothing for waivers, which count only after merge.
 

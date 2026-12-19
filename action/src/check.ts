@@ -245,7 +245,9 @@ export async function runGate(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promi
         log(
           approval.unavailableOf === "files"
             ? `::warning title=CodePlumb::cannot list the files changed under .codeplumb/ (${reason}); the approval check did not run`
-            : `::warning title=CodePlumb::cannot read the pull request's reviews (${reason}); the approval check did not run`,
+            : approval.unavailableOf === "codeowners"
+              ? `::warning title=CodePlumb::cannot read the base commit's CODEOWNERS (${reason}); the approval check did not run`
+              : `::warning title=CodePlumb::cannot read the pull request's reviews (${reason}); the approval check did not run`,
         );
       }
     }

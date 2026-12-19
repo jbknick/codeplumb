@@ -98,7 +98,7 @@ To let one finding through, `codeplumb waive <key> --reason <text> [--days N]` a
 
 ### Rule changes need a lead's approval
 
-A pull request that changes anything under `.codeplumb/` needs an approving review from an owner of `.codeplumb/` in the base commit's `CODEOWNERS` (for example `/.codeplumb/ @lead-ana`), on the pull request's current head commit. The author's own approval doesn't count. If the base commit's rules block anything, a missing approval fails the job; otherwise it's a warning. The `pull_request_review` trigger in the quick start re-runs the job when a review is submitted or dismissed, so an approval turns the check green without a new push.
+A pull request that changes anything under `.codeplumb/` needs an approving review from an owner of `.codeplumb/` in the base commit's `CODEOWNERS` (for example `/.codeplumb/ @lead-ana`), on the pull request's current head commit. The author's own approval doesn't count. If the base commit's rules block anything, a missing approval fails the job; otherwise it's a warning. With blocking rules and no `CODEOWNERS` file, a `.codeplumb/` change fails as unapproved. The `pull_request_review` trigger in the quick start re-runs the job when a review is submitted or dismissed, so an approval turns the check green without a new push.
 
 If the owner is a team, the workflow token can't see who's in it, and the gate warns `cannot verify team owners; require code owner review in branch protection`. In that case, turn on required code owner review in branch protection.
 
