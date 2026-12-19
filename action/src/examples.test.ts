@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { SARIF_RULES } from "../../packages/cli/src/check/sarif.js";
 import { MODES, type Mode, PERMISSIONS, permissionsBlock } from "./permissions.js";
 
 const actionDir = join(import.meta.dirname, "..");
@@ -111,5 +112,25 @@ describe("action/examples", () => {
     }
     expect(text).not.toMatch(/^#+ Version/m);
     expect(text).not.toMatch(/^\s*contents:\s*write\s*$/m);
+  });
+
+  it("the code scanning section of MARKETPLACE.md names every SARIF rule id and the flags and permission its workflow uses", () => {
+    const text = read("MARKETPLACE.md");
+    const section = text.slice(
+      text.indexOf("## Show findings in GitHub code scanning"),
+      text.indexOf("## Security and privacy"),
+    );
+    expect(section).not.toBe("");
+    for (const rule of SARIF_RULES) expect(section, rule.id).toContain(`\`${rule.id}\``);
+    for (const needle of [
+      "--sarif",
+      "--output",
+      "--base",
+      "security-events: write",
+      "github/codeql-action/upload-sarif@v4",
+      "push:",
+    ])
+      expect(section, needle).toContain(needle);
+    expect(section).not.toContain("upload-sarif@v3");
   });
 });
