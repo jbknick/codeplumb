@@ -47,7 +47,7 @@ The root `package.json` holds the version. `plugin/.claude-plugin/plugin.json` a
 pnpm release <patch|minor|major|x.y.z>   # clean tree required
 ```
 
-It bumps every version file, adds a dated section to `CHANGELOG.md` from the commit subjects since the last `v*` tag, commits `Release v<version>` and tags `v<version>`. It then runs `pnpm build` and packs `dist/codeplumb-<version>.tgz`, `dist/codeplumb-protocol-<version>.tgz`, `dist/codeplumb-plugin-<version>.zip` and the npm package `dist/codeplumb-npm-<version>.tgz`, each with its `.sha256` file (`pnpm release:pack` runs only that step for the current version). It never pushes, uploads or publishes, so review the commit, then push the branch and the tag, create the GitHub release and publish to npm yourself:
+It bumps every version file, adds a dated section to `CHANGELOG.md` from the commit subjects since the last `v*` tag (entries under a `## Unreleased` heading move into that section, ahead of the subjects, and the heading is removed), commits `Release v<version>` and tags `v<version>`. It then runs `pnpm build` and packs `dist/codeplumb-<version>.tgz`, `dist/codeplumb-protocol-<version>.tgz`, `dist/codeplumb-plugin-<version>.zip` and the npm package `dist/codeplumb-npm-<version>.tgz`, each with its `.sha256` file (`pnpm release:pack` runs only that step for the current version). It never pushes, uploads or publishes, so review the commit, then push the branch and the tag, create the GitHub release and publish to npm yourself:
 
 ```sh
 git push -u origin HEAD && gh pr create --fill     # from a release branch; squash-merge the PR
