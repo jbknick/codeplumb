@@ -75,4 +75,10 @@ describe("SECURITY-BRIEF.md", () => {
       "It never asks for contents: write, and nothing it does pushes, tags, labels, merges or edits a workflow.",
     );
   });
+
+  it("says it runs on the customer's runner and how to pin by commit SHA", () => {
+    expect(brief).toContain("runs on your own GitHub runner");
+    expect(brief).toContain("full 40-character commit SHA");
+    expect(readme).toContain("full 40-character commit SHA");
+  });
 });

@@ -8,6 +8,8 @@
 
 It parses the repository and never runs its code, builds or scripts. It makes no model calls.
 
+The Action runs on your own GitHub runner, so the analysis happens there. To pin the Action itself, reference it by its full 40-character commit SHA (`jbknick/codeplumb-action@<sha>`) instead of a tag.
+
 ## Permissions
 
 | Mode                | contents | checks | pull-requests |
