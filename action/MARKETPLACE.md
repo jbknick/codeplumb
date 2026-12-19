@@ -2,6 +2,8 @@
 
 Catch the structural problems that slip through code review: copied code, import loops, and code reaching where it shouldn't. On every pull request this Action posts one plain-English comment about what the change really touches, and it can fail the check when a change breaks a rule your team chose.
 
+The Action is free to use and needs no account.
+
 [Website](https://codeplumb.dev) · [CodePlumb on GitHub](https://github.com/jbknick/codeplumb) · [Install guide](https://codeplumb.dev/install/) · [Pricing](https://codeplumb.dev/pricing/)
 
 ## Why you might want it
