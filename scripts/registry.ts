@@ -9,7 +9,8 @@ import { pathToFileURL } from "node:url";
 
 export const SERVER_NAME = "dev.codeplumb/codeplumb";
 export const NPM_PACKAGE = "codeplumb";
-export const REGISTRY_URL = "https://registry.modelcontextprotocol.io/v0.1/servers?search=codeplumb";
+// The single-entry endpoint, so the answer never depends on paging through a list.
+export const REGISTRY_URL = `https://registry.modelcontextprotocol.io/v0.1/servers/${encodeURIComponent(SERVER_NAME)}/versions/latest`;
 export const NPM_URL = "https://registry.npmjs.org/codeplumb/latest";
 const SCHEMA = "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json";
 const VERSION = /^\d+\.\d+\.\d+$/;
@@ -38,16 +39,26 @@ export function serverJson(version: string): Record<string, unknown> {
   };
 }
 
-/** The version of the latest registry entry named SERVER_NAME in a `/v0.1/servers` response, or null when there is none. */
+type Entry = { server?: { name?: unknown; version?: unknown }; _meta?: unknown };
+
+/** True unless the entry's registry metadata says it is not the latest version. */
+function isLatest(entry: Entry): boolean {
+  const meta = (entry._meta as Record<string, { isLatest?: boolean }> | undefined)?.[
+    "io.modelcontextprotocol.registry/official"
+  ];
+  return meta?.isLatest !== false;
+}
+
+/**
+ * The version of the latest entry named SERVER_NAME, or null when there is none. `body` is the answer of the
+ * `versions/latest` endpoint (one entry) or of a list (`{ servers: [...] }`, in any order, the latest anywhere in it).
+ */
 export function registryVersion(body: unknown): string | null {
-  const servers = (body as { servers?: unknown })?.servers;
-  if (!Array.isArray(servers)) return null;
-  for (const entry of servers as Array<{ server?: { name?: unknown; version?: unknown }; _meta?: unknown }>) {
-    if (entry.server?.name !== SERVER_NAME || typeof entry.server.version !== "string") continue;
-    const meta = (entry._meta as Record<string, { isLatest?: boolean }> | undefined)?.[
-      "io.modelcontextprotocol.registry/official"
-    ];
-    if (meta?.isLatest !== false) return entry.server.version;
+  const list = (body as { servers?: unknown } | null)?.servers;
+  const entries = (Array.isArray(list) ? list : [body]) as Entry[];
+  for (const entry of entries) {
+    if (entry?.server?.name !== SERVER_NAME || typeof entry.server.version !== "string") continue;
+    if (isLatest(entry)) return entry.server.version;
   }
   return null;
 }
