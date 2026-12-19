@@ -21,6 +21,10 @@ concurrency:
 
 jobs:
   publish:
+    # Not for prereleases: the registry's latest is a stable version.
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    # The key is an environment secret (restrict the environment to tags and main), so only this job can read it.
+    environment: mcp-registry
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -63,15 +67,8 @@ jobs:
           cat "$RUNNER_TEMP/publish/server.json"
 
       - name: Wait for the version on npm
-        run: |
-          for i in $(seq 1 80); do
-            found=$(curl --silent --fail "https://registry.npmjs.org/codeplumb/${VERSION}" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).version)}catch{}})' || true)
-            if [ "$found" = "$VERSION" ]; then echo "codeplumb@${VERSION} is on npm"; exit 0; fi
-            echo "codeplumb@${VERSION} is not on npm yet (try $i of 80)"
-            sleep 15
-          done
-          echo "::error::codeplumb@${VERSION} never appeared on npm; publish it, then run this workflow again with the version"
-          exit 1
+        working-directory: ${{ runner.temp }}/publish
+        run: ${{ runner.temp }}/bin/mcp-publisher wait-for-npm --timeout 20m
 
       # Login happens after the wait so the registry token does not age while waiting. DNS authentication for the
       # domain codeplumb.dev (the dev.codeplumb namespace): the Ed25519 private key (hex) is read from the environment.
@@ -87,7 +84,7 @@ jobs:
 
       - name: Publish to the MCP Registry
         working-directory: ${{ runner.temp }}/publish
-        run: ${{ runner.temp }}/bin/mcp-publisher publish
+        run: ${{ runner.temp }}/bin/mcp-publisher publish --skip-existing
 
       - name: Check the registry version against npm
         run: |
