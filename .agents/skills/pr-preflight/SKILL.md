@@ -8,7 +8,7 @@ description: >-
 
 # CodePlumb PR Preflight
 
-Use this workflow before opening or updating a pull request in this repository (there is no CI service).
+Use this workflow before opening or updating a pull request in this repository (there is no CI service for tests; the `dco` check runs on PRs).
 
 ## Steps
 
