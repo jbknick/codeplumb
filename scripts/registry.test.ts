@@ -112,6 +112,8 @@ describe("the release workflow", () => {
   });
   it("never prints the key (echo, printf, cat, set -x, or the value in a run line)", () => {
     expect(wf).not.toMatch(/\b(echo|printf|cat|tee)\b[^\n]*MCP_PRIVATE_KEY/);
+    expect(wf).not.toMatch(/\bprintenv\b/);
+    expect(wf).not.toMatch(/^\s*(env|export -p|set)\s*(\||>|$)/m);
     expect(wf).not.toMatch(/set -[a-z]*x/);
   });
   it("logs in by DNS for codeplumb.dev and publishes with --skip-existing", () => {
@@ -121,6 +123,20 @@ describe("the release workflow", () => {
   it("waits for npm with mcp-publisher, before login", () => {
     expect(wf).toContain("mcp-publisher wait-for-npm");
     expect(wf.indexOf("wait-for-npm")).toBeLessThan(wf.indexOf("login dns"));
+  });
+  it("runs its steps in order, in the publish directory, from the release tag or the input", () => {
+    const order = [
+      "Install mcp-publisher",
+      "Write server.json",
+      "mcp-publisher wait-for-npm",
+      "login dns",
+      "mcp-publisher publish --skip-existing",
+      "scripts/registry.ts check",
+    ].map((m) => wf.indexOf(m));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(wf.match(/working-directory: \$\{\{ runner\.temp \}\}\/publish/g)).toHaveLength(2);
+    expect(wf).toContain("RELEASE_TAG: ${{ github.event.release.tag_name || inputs.version }}");
   });
   it("pins mcp-publisher and verifies its checksum", () => {
     expect(wf).toMatch(/MCP_PUBLISHER_VERSION: v\d+\.\d+\.\d+/);

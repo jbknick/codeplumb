@@ -77,7 +77,7 @@ jobs:
           MCP_PRIVATE_KEY: ${{ secrets.MCP_REGISTRY_PRIVATE_KEY }}
         run: |
           if [ -z "$MCP_PRIVATE_KEY" ]; then
-            echo "::error::the repository secret MCP_REGISTRY_PRIVATE_KEY is not set"
+            echo "::error::the environment secret MCP_REGISTRY_PRIVATE_KEY (environment mcp-registry) is not set"
             exit 1
           fi
           "$RUNNER_TEMP/bin/mcp-publisher" login dns --domain codeplumb.dev
