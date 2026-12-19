@@ -83,6 +83,7 @@ describe("action/examples", () => {
       "What happens in the job",
       "Make a rule block the merge",
       "Modes",
+      "Show findings in GitHub code scanning",
       "Security and privacy",
       "Free to use",
       "More about CodePlumb",
