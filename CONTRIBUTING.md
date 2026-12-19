@@ -87,8 +87,10 @@ The `dco` check on each PR fails and names every commit whose `Signed-off-by` li
 
 ```sh
 git commit --amend -s --no-edit          # the last commit
-git rebase --signoff origin/main         # every commit on your branch
+git rebase --signoff upstream/main       # every commit on your branch
 git push --force-with-lease
 ```
+
+`upstream` is `jbknick/codeplumb` in a fork (`git remote add upstream https://github.com/jbknick/codeplumb.git`); use `origin/main` if you branched from a clone of this repo. The check compares the email case-insensitively. Commits that GitHub bots such as Dependabot author pass when their sign-off has the bot's name.
 
 Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
