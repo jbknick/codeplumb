@@ -57,6 +57,8 @@ gh release create v<version> dist/codeplumb-<version>.tgz dist/codeplumb-<versio
 npm publish ./dist/codeplumb-npm-<version>.tgz        # asks for your npm one-time password; the ./ matters on npm 12
 ```
 
+Publishing the GitHub release starts the `mcp-registry` workflow (`.github/workflows/mcp-registry.yml`). It waits up to 20 minutes for `codeplumb@<version>` to appear on npm, then publishes `dev.codeplumb/codeplumb` at that version to the MCP Registry with `mcp-publisher` and checks that the registry version equals npm's. If the wait times out, run `npm publish` and start the workflow again from the Actions tab with the version. Check by hand any time with `node scripts/registry.ts check` (read-only; exit 1 when the registry and npm differ). The workflow reads the repository secret `MCP_REGISTRY_PRIVATE_KEY` (the hex Ed25519 key for the TXT record on `codeplumb.dev`; see [MCP Registry authentication](https://modelcontextprotocol.io/registry/authentication)); it is passed through the environment only.
+
 Once the assets are uploaded, point the public marketplace at the new plugin zip in its own PR: `pnpm release:marketplace <version>` rewrites `.claude-plugin/marketplace.json` with the zip's URL and SHA-256. Never point it at an asset that is not uploaded yet.
 
 Do not bump versions in ordinary PRs.
