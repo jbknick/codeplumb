@@ -10,7 +10,8 @@ Closes #
 
 ## Checklist
 
-- [ ] `biome check` on changed files, `tsc -b` (if code changed), and the touched vitest suites pass locally (there is no CI service; the maintainer runs full `pnpm check` on `main`)
+- [ ] Every commit is signed off (`git commit -s`); the `dco` check runs on the PR
+- [ ] `biome check` on changed files, `tsc -b` (if code changed), and the touched vitest suites pass locally (there is no CI service for tests; the maintainer runs full `pnpm check` on `main`)
 - [ ] If the PR touches the explorer: `pnpm build && pnpm --filter @codeplumb/explorer e2e` reports 0 failed
 - [ ] Follows `docs/SPEC.md`, or the spec is updated in this PR and the change is called out above
 - [ ] No code, descriptions, graph dumps or screenshots from a private repository
