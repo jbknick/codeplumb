@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { loadRules, RulesSchema, writeRules } from "@codeplumb/core";
 import { Command } from "commander";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { registerRules, ruleTable } from "./rules.js";
+import { registerRules, rejectRule, ruleTable } from "./rules.js";
 
 interface MaterializedFixture {
   dir: string;
@@ -153,5 +153,22 @@ describe("codeplumb rules", () => {
   it("ruleTable says so when there are no rules", () => {
     expect(ruleTable([])[0]).toContain("No rules");
     writeFileSync(join(data, "unused"), "");
+  });
+});
+
+describe("rejectRule", () => {
+  it("removes the group and its id from every mayUse and mayNotUse", () => {
+    const rules = RulesSchema.parse({
+      version: 1,
+      groups: [
+        g("a", { mayUse: ["b", "c"], mayNotUse: ["b", "c"], mayUseMatch: "any" }),
+        g("b", { mayUse: null }),
+        g("c", { mayUse: [] }),
+      ],
+    });
+    rejectRule(rules, "b");
+    expect(rules.groups.map((x) => x.id)).toEqual(["a", "c"]);
+    expect(rules.groups[0]).toMatchObject({ mayUse: ["c"], mayNotUse: ["c"], mayUseMatch: "any" });
+    expect(rules.groups[1]?.mayUse).toEqual([]);
   });
 });

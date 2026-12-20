@@ -236,6 +236,48 @@ export default [
     expect(loadRules(root).rules.groups.filter((g) => g.source === "manual").length).toBe(150);
   });
 
+  it("the 200 group trim also removes dropped ids from mayNotUse", () => {
+    const root = tmp();
+    const manual = Array.from({ length: 150 }, (_, i) => ({
+      id: `m${String(i).padStart(3, "0")}`,
+      name: `M${i}`,
+      selectors: [{ type: "glob", glob: `m${i}/**` }],
+      mayUse: [],
+    }));
+    writeRules(root, RulesSchema.parse({ version: 1, groups: manual }));
+    const tags = Array.from({ length: 100 }, (_, i) => `n${String(i).padStart(3, "0")}`);
+    for (const t of tags) {
+      fs.mkdirSync(path.join(root, "libs", t), { recursive: true });
+      fs.writeFileSync(path.join(root, "libs", t, "project.json"), JSON.stringify({ tags: [t] }));
+    }
+    fs.writeFileSync(
+      path.join(root, ".eslintrc.json"),
+      JSON.stringify({
+        rules: {
+          "@nx/enforce-module-boundaries": [
+            "error",
+            {
+              depConstraints: [
+                { sourceTag: "n000", onlyDependOnLibsWithTags: ["n001"], notDependOnLibsWithTags: ["n099"] },
+                { sourceTag: "n099", onlyDependOnLibsWithTags: ["n099"] },
+                ...tags.slice(1, 99).map((t) => ({ sourceTag: t, onlyDependOnLibsWithTags: [t] })),
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    const report = importRules(root, { from: "nx" });
+    expect(report.rules.groups.length).toBe(200);
+    const ids = new Set(report.rules.groups.map((g) => g.id));
+    expect(ids.has("n099")).toBe(false);
+    const n000 = report.rules.groups.find((g) => g.id === "n000");
+    expect(n000?.mayNotUse ?? []).not.toContain("n099");
+    for (const g of report.rules.groups)
+      for (const id of [...(g.mayUse ?? []), ...(g.mayNotUse ?? [])]) expect(ids.has(id)).toBe(true);
+    expect(loadRules(root).errors).toEqual([]);
+  });
+
   it("keeps an approved inferred group and reports it as skipped", () => {
     const root = repo("eslint-boundaries");
     writeRules(
