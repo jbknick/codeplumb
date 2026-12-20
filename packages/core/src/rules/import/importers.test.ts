@@ -373,6 +373,50 @@ describe("exportedLiteral", () => {
 });
 
 describe("hang and blow-up guards", () => {
+  it("Nx: groups ask for one allowed tag (mayUseMatch any) and keep notDependOnLibsWithTags as mayNotUse", () => {
+    const root = repo("nx");
+    const { rules } = importRules(root, { from: "nx", dryRun: true });
+    const by = new Map(rules.groups.map((g) => [g.id, g]));
+    for (const g of rules.groups) expect(g.mayUseMatch).toBe("any");
+    expect(by.get("type-app")?.mayUse).toEqual(["type-lib", "type-util"]);
+    // The `*` constraint denies type:app to every group but type:app itself.
+    expect(by.get("type-app")?.mayNotUse).toBeUndefined();
+    expect(by.get("scope-shop")?.mayNotUse).toEqual(["type-app"]);
+    expect(by.get("scope-shop")?.mayUse).toEqual(["scope-shared"]);
+  });
+
+  it("Nx: a constraint with no onlyDependOnLibsWithTags accepts any tag, and another importer sets no mayUseMatch", () => {
+    const root = tmp();
+    fs.mkdirSync(path.join(root, "p"));
+    fs.mkdirSync(path.join(root, "q"));
+    fs.writeFileSync(path.join(root, "p", "project.json"), JSON.stringify({ tags: ["a"] }));
+    fs.writeFileSync(path.join(root, "q", "project.json"), JSON.stringify({ tags: ["b"] }));
+    fs.writeFileSync(
+      path.join(root, ".eslintrc.json"),
+      JSON.stringify({
+        rules: {
+          "@nx/enforce-module-boundaries": [
+            "error",
+            {
+              depConstraints: [
+                { sourceTag: "a", notDependOnLibsWithTags: ["b"] },
+                { sourceTag: "b", onlyDependOnLibsWithTags: ["a"] },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    const g = importRules(root, { from: "nx", dryRun: true }).rules.groups;
+    expect(g.find((x) => x.id === "a")).toMatchObject({ mayUse: [], mayUseMatch: "any", mayNotUse: ["b"] });
+    expect(g.find((x) => x.id === "b")).toMatchObject({ mayUse: ["a"], mayUseMatch: "any" });
+    const dc = importRules(repo("dependency-cruiser"), { from: "dependency-cruiser", dryRun: true });
+    for (const x of dc.rules.groups) {
+      expect(x.mayUseMatch).toBeUndefined();
+      expect(x.mayNotUse).toBeUndefined();
+    }
+  });
+
   it("matches Nx tag wildcards without a regex blow-up", () => {
     const root = tmp();
     fs.mkdirSync(path.join(root, "p"));

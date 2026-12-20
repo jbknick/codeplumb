@@ -114,7 +114,14 @@ export function rulesForPath(path: string, input: RulesForInput): RulesForResult
   for (const g of input.rules.groups)
     if (!entries.has(g.id))
       entries.set(g.id, {
-        group: { id: g.id, name: g.name, selectors: g.selectors, mayUse: g.mayUse },
+        group: {
+          id: g.id,
+          name: g.name,
+          selectors: g.selectors,
+          mayUse: g.mayUse,
+          ...(g.mayUseMatch !== undefined ? { mayUseMatch: g.mayUseMatch } : {}),
+          ...(g.mayNotUse !== undefined ? { mayNotUse: g.mayNotUse } : {}),
+        },
         origin: "rules",
         source: g.source,
         confidence: g.confidence ?? null,
@@ -133,13 +140,24 @@ export function rulesForPath(path: string, input: RulesForInput): RulesForResult
   const mineIds = new Set(mine.map((e) => e.group.id));
 
   // A crossing from a boundary group G into H is allowed when H is in G's `mayUse`; with several boundary groups
-  // the target must be allowed by each of them.
+  // the target must be allowed by each of them. A group with `mayUseMatch: "any"` only asks for one of its `mayUse`
+  // (its own check, not an intersection), so its list adds to the set of groups worth using, and its `mayNotUse`
+  // groups are never allowed.
   const boundaries = mine.filter((e) => e.counts && e.group.mayUse !== null);
   let allowed = null as Set<string> | null;
+  const anyUse = new Set<string>();
+  const denied = new Set<string>();
+  let anyMode = false;
   for (const b of boundaries) {
     const list = new Set(b.group.mayUse ?? []);
-    allowed = allowed === null ? list : new Set([...allowed].filter((id) => list.has(id)));
+    if (b.group.mayUseMatch === "any") {
+      anyMode = true;
+      for (const id of list) anyUse.add(id);
+      for (const id of b.group.mayNotUse ?? []) denied.add(id);
+    } else allowed = allowed === null ? list : new Set([...allowed].filter((id) => list.has(id)));
   }
+  if (anyMode) allowed = allowed === null ? anyUse : new Set([...allowed].filter((id) => anyUse.has(id)));
+  if (allowed !== null) for (const id of denied) allowed.delete(id);
   const may_use: RulesForResult["may_use"] = [];
   const may_not_use: string[] = [];
   if (allowed !== null) {

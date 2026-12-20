@@ -153,6 +153,18 @@ describe("detectSuppressions: weakened rule files", () => {
     expect(whats(base, rules({ groups: g({ mode: "block" }) }), ".codeplumb/rules.json")).toEqual([]);
   });
 
+  it("rules.json: a mayNotUse entry dropped, or mayUseMatch any added, is a hit", () => {
+    const g = (extra: object) => [{ id: "ui", name: "UI", mayUse: ["db"], ...extra }];
+    const base = rules({ groups: g({ mayNotUse: ["app"] }) });
+    expect(whats(base, rules({ groups: g({}) }), ".codeplumb/rules.json")).toEqual([
+      "rules.json ui may now use app",
+    ]);
+    expect(
+      whats(base, rules({ groups: g({ mayNotUse: ["app"], mayUseMatch: "any" }) }), ".codeplumb/rules.json"),
+    ).toEqual(["rules.json ui mayUseMatch any"]);
+    expect(whats(base, base, ".codeplumb/rules.json")).toEqual([]);
+  });
+
   it("eslint: a rule turned off that was not", () => {
     const base = '{ "rules": { "no-console": "error", "eqeqeq": "off" } }';
     const head = '{ "rules": { "no-console": "off", "eqeqeq": "off", "semi": 0 } }';

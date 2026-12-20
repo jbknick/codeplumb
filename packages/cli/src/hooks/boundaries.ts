@@ -16,6 +16,29 @@ import { type CrossingFinding, cleanGroupName } from "./findings.js";
 
 const SYMBOL_EDGES: EdgeKind[] = ["calls", "renders", "uses_hook"];
 
+const commonPrefix = (a: string, b: string): number => {
+  let n = 0;
+  while (n < a.length && n < b.length && a[n] === b[n]) n++;
+  return n;
+};
+
+/**
+ * Crossings out of a boundary group `g` with `mayUseMatch: "any"` (an Nx constraint). A target in `g` itself passes.
+ * A target in a group `g` denies (`mayNotUse`) that the source is not also in is a `deny` crossing. Otherwise the
+ * target must be in at least one group `g` lists, else one `list` crossing: a group the source shares with it does not
+ * count unless listed, and the target's groups `g` says nothing about are not asked. The `list` crossing names the
+ * target group whose id is closest to `g`'s (so `scope-shared` is told about `scope-shop`, not `type-lib`).
+ */
+function anyCrossings(g: Group, mine: Set<string>, theirs: Set<string>): { deny: string[]; list?: string } {
+  if (theirs.has(g.id)) return { deny: [] };
+  const deny = (g.mayNotUse ?? []).filter((h) => theirs.has(h) && !mine.has(h));
+  if (deny.length > 0 || theirs.size === 0 || (g.mayUse ?? []).some((h) => theirs.has(h))) return { deny };
+  const near = [...theirs].sort(
+    (a, b) => commonPrefix(b, g.id) - commonPrefix(a, g.id) || (a < b ? -1 : a > b ? 1 : 0),
+  )[0] as string;
+  return { deny, list: near };
+}
+
 /**
  * Crossings of group boundaries added by an edit (spec section 14). A group whose `mayUse` is not null is a
  * boundary. A crossing is an `imports` (file to file), `calls`, `renders` or `uses_hook` edge whose source is a member
@@ -99,13 +122,23 @@ export function crossingFindings(
     const mine = groupsOf(srcId);
     const theirs = groupsOf(dstId);
     const out: [string, string][] = [];
+    const denied = new Map<string, string>();
     for (const g of boundaries) {
       if (!mine.has(g.id)) continue;
+      if (g.mayUseMatch === "any") {
+        const r = anyCrossings(g, mine, theirs);
+        // A deny list is often copied to every group (an Nx `*` constraint): one crossing per denied group, from the
+        // first source group (by id) that denies it.
+        for (const h of r.deny) if ((denied.get(h) ?? g.id) >= g.id) denied.set(h, g.id);
+        if (r.list !== undefined) out.push([g.id, r.list]);
+        continue;
+      }
       for (const h of groups) {
         if (h.id !== g.id && theirs.has(h.id) && !mine.has(h.id) && !(g.mayUse ?? []).includes(h.id))
           out.push([g.id, h.id]);
       }
     }
+    for (const [h, g] of denied) out.push([g, h]);
     return out.sort();
   };
   const name = (id: string): string => cleanGroupName(groups.find((g) => g.id === id)?.name ?? id);

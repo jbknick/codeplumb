@@ -84,6 +84,8 @@ export function writeRules(root: string, rules: Rules): void {
     name: g.name,
     selectors: g.selectors,
     mayUse: g.mayUse,
+    ...(g.mayUseMatch !== undefined ? { mayUseMatch: g.mayUseMatch } : {}),
+    ...(g.mayNotUse !== undefined ? { mayNotUse: g.mayNotUse } : {}),
     ...(g.mode !== undefined ? { mode: g.mode } : {}),
     ...(g.public !== undefined ? { public: g.public } : {}),
     source: g.source,
@@ -138,7 +140,12 @@ export function ruleGroupCounts(g: RuleGroup): boolean {
 
 /** The counting rules groups as overlay-shaped groups (the boundary check's input). */
 export function rulesBoundaryGroups(rules: Rules): Group[] {
-  return rules.groups
-    .filter(ruleGroupCounts)
-    .map((g) => ({ id: g.id, name: g.name, selectors: g.selectors, mayUse: g.mayUse }));
+  return rules.groups.filter(ruleGroupCounts).map((g) => ({
+    id: g.id,
+    name: g.name,
+    selectors: g.selectors,
+    mayUse: g.mayUse,
+    ...(g.mayUseMatch !== undefined ? { mayUseMatch: g.mayUseMatch } : {}),
+    ...(g.mayNotUse !== undefined ? { mayNotUse: g.mayNotUse } : {}),
+  }));
 }

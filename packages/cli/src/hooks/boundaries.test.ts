@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -360,5 +360,117 @@ describe("crossingFindings options", () => {
     expect(await run({ allEdges: false })).toEqual([]);
     const all = await run({ allEdges: true });
     expect(all.map((f) => `${f.srcName}>${f.dstName}`)).toEqual(["cartTotal>totalDue"]);
+  });
+});
+
+describe("Nx tags on two dimensions", () => {
+  const NX = fileURLToPath(new URL("../../../core/src/rules/import/testdata/nx", import.meta.url));
+  /** The Nx importer's testdata (tags `scope:*` and `type:*`) as files, plus the sources the test adds. */
+  function nxFiles(sources: Record<string, string>): Record<string, string> {
+    const out: Record<string, string> = {};
+    const walk = (rel: string): void => {
+      for (const e of readdirSync(join(NX, rel), { withFileTypes: true })) {
+        const r = rel === "" ? e.name : `${rel}/${e.name}`;
+        if (e.isDirectory()) walk(r);
+        else if (e.name !== "expected.rules.json") out[r] = readFileSync(join(NX, r), "utf8");
+      }
+    };
+    walk("");
+    return { ...out, ...sources };
+  }
+  const UTIL = "export function formatPrice(c: number): string {\n  return String(c);\n}\n";
+  const CART = "export function cartTotal(n: number[]): number {\n  return n.length;\n}\n";
+  const imp = (name: string, rel: string) => `import { ${name} } from "${rel}";\nexport const x = ${name};\n`;
+
+  async function run(files: Record<string, string>, rel: string) {
+    await setup("files", [], nxFiles(files));
+    const groups = importRules(fx.dir, { from: "nx", dryRun: true }).rules.groups as Group[];
+    const paths = resolvePaths(fx.dir, env);
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      return crossingFindings(store, [], [rel], { groups, allEdges: true }).map((f) => [
+        f.srcGroupId,
+        f.dstGroupId,
+      ]);
+    } finally {
+      store.close();
+    }
+  }
+
+  it("an import both dimensions allow gives no finding", async () => {
+    const found = await run(
+      {
+        "libs/shared/util/src/index.ts": UTIL,
+        "libs/cart/src/index.ts": CART,
+        "apps/shop/src/main.ts": imp("formatPrice", "../../../libs/shared/util/src/index"),
+      },
+      "apps/shop/src/main.ts",
+    );
+    expect(found).toEqual([]);
+  });
+
+  it("an import inside one project, and into a lib of the same scope the type allows, gives no finding", async () => {
+    const files = {
+      "libs/shared/util/src/index.ts": UTIL,
+      "libs/cart/src/index.ts": CART,
+      "apps/shop/src/a.ts": "export const a = 1;\n",
+      "apps/shop/src/main.ts": `${imp("cartTotal", "../../../libs/cart/src/index")}import { a } from "./a";\nexport const y = a;\n`,
+    };
+    expect(await run(files, "apps/shop/src/main.ts")).toEqual([]);
+  });
+
+  it("an import both dimensions forbid gives one finding per dimension and no cross-dimension noise", async () => {
+    const found = await run(
+      {
+        "libs/shared/util/src/index.ts": imp("cartTotal", "../../../cart/src/index"),
+        "libs/cart/src/index.ts": CART,
+        "apps/shop/src/main.ts": "export const m = 1;\n",
+      },
+      "libs/shared/util/src/index.ts",
+    );
+    expect(found).toEqual([
+      ["scope-shared", "scope-shop"],
+      ["type-util", "type-lib"],
+    ]);
+  });
+
+  it("an import one dimension forbids gives only that dimension's finding", async () => {
+    // type:lib may use type:util, but scope:shared may not use scope:shop.
+    const found = await run(
+      {
+        "libs/shared/util/src/index.ts": UTIL,
+        "libs/cart/src/index.ts": CART,
+        "apps/shop/src/main.ts": "export const m = 1;\n",
+        "libs/extra/project.json": '{ "name": "extra", "tags": ["scope:shared", "type:lib"] }',
+        "libs/extra/src/index.ts": imp("cartTotal", "../../cart/src/index"),
+      },
+      "libs/extra/src/index.ts",
+    );
+    expect(found).toEqual([["scope-shared", "scope-shop"]]);
+  });
+
+  it("notDependOnLibsWithTags is a deny list: a lib importing an app is one finding, even from several groups", async () => {
+    const found = await run(
+      {
+        "libs/shared/util/src/index.ts": UTIL,
+        "libs/cart/src/index.ts": imp("main", "../../../apps/shop/src/main"),
+        "apps/shop/src/main.ts": "export const main = 1;\n",
+      },
+      "libs/cart/src/index.ts",
+    );
+    // scope:shop is shared with the app, so only the type dimension says no.
+    expect(found).toEqual([["type-lib", "type-app"]]);
+  });
+
+  it("a deny list copied to every group of the source gives one finding for the denied group", async () => {
+    const found = await run(
+      {
+        "libs/shared/util/src/index.ts": imp("main", "../../../../apps/shop/src/main"),
+        "libs/cart/src/index.ts": CART,
+        "apps/shop/src/main.ts": "export const main = 1;\n",
+      },
+      "libs/shared/util/src/index.ts",
+    );
+    expect(found).toEqual([["scope-shared", "type-app"]]);
   });
 });
