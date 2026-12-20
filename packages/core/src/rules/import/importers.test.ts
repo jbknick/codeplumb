@@ -39,6 +39,7 @@ describe("importers", () => {
 
   it.each([
     ["eslint-boundaries", "eslint-boundaries"],
+    ["eslint-boundaries-dependencies", "eslint-boundaries"],
     ["dependency-cruiser", "dependency-cruiser"],
     ["nx", "nx"],
     ["import-linter", "import-linter"],
@@ -546,5 +547,193 @@ describe("hang and blow-up guards", () => {
     const report = importRules(root, { from: "dependency-cruiser" });
     expect(report.warnings.join("\n")).toMatch(/pairs, skipped/);
     expect(report.rules.groups).toEqual([]);
+  });
+});
+
+describe("eslint-plugin-boundaries policies", () => {
+  const ELEMENTS = [
+    { type: "app", pattern: "src/app" },
+    { type: "shared", pattern: "src/shared" },
+    { type: "legacy", pattern: "src/legacy" },
+  ];
+  /** Imports a config with the three elements and one rule; returns what each group may use, and the warnings. */
+  function run(rule: string, opts: object, extra: Record<string, unknown> = {}) {
+    const root = tmp();
+    fs.writeFileSync(
+      path.join(root, ".eslintrc.json"),
+      JSON.stringify({
+        settings: { "boundaries/elements": ELEMENTS },
+        rules: { [rule]: ["error", opts] },
+        ...extra,
+      }),
+    );
+    const report = importRules(root, { from: "eslint-boundaries", dryRun: true });
+    return {
+      use: Object.fromEntries(report.rules.groups.map((g) => [g.id, g.mayUse])),
+      warnings: report.warnings.join("\n"),
+    };
+  }
+
+  it("reads object selectors under element-types and rules (the plugin's documented policy form)", () => {
+    const r = run("boundaries/element-types", {
+      default: "disallow",
+      rules: [{ from: { type: "app" }, allow: { to: { type: "shared" } } }],
+    });
+    expect(r.use).toEqual({ app: ["shared"], legacy: [], shared: [] });
+  });
+
+  it("reads boundaries/dependencies with policies and entity selectors", () => {
+    const r = run("boundaries/dependencies", {
+      default: "disallow",
+      policies: [{ from: { element: { type: "app" } }, allow: { to: { element: { type: "shared" } } } }],
+    });
+    expect(r.use).toEqual({ app: ["shared"], legacy: [], shared: [] });
+    expect(r.warnings).toMatch(/shared may use no other element/);
+  });
+
+  it("detects a config that only has boundaries/dependencies", () => {
+    const root = tmp();
+    fs.writeFileSync(
+      path.join(root, ".eslintrc.json"),
+      JSON.stringify({
+        settings: { "boundaries/elements": ELEMENTS },
+        rules: { "boundaries/dependencies": ["error", { default: "allow" }] },
+      }),
+    );
+    expect(importRules(root, { dryRun: true }).files.map((f) => f.tool)).toEqual(["eslint-boundaries"]);
+  });
+
+  it("the last matching policy wins, and a disallow beats an allow in the same policy", () => {
+    const r = run("boundaries/dependencies", {
+      default: "disallow",
+      policies: [
+        { from: { element: { type: "app" } }, allow: { to: { element: { type: "*" } } } },
+        { from: { element: { type: "app" } }, disallow: { to: { element: { type: "legacy" } } } },
+        {
+          from: { element: { type: "shared" } },
+          allow: { to: { element: { type: "legacy" } } },
+          disallow: { to: { element: { type: "legacy" } } },
+        },
+        { from: { element: { type: "legacy" } }, allow: { to: { element: { type: "shared" } } } },
+      ],
+    });
+    expect(r.use).toEqual({ app: ["shared"], legacy: ["shared"], shared: [] });
+  });
+
+  it("policies wins over its deprecated alias rules, and an omitted default differs between the two rules", () => {
+    const both = run("boundaries/dependencies", {
+      default: "disallow",
+      policies: [{ from: "app", allow: ["shared"] }],
+      rules: [{ from: "app", allow: ["legacy"] }],
+    });
+    expect(both.use.app).toEqual(["shared"]);
+    const policy = { from: "app", disallow: ["legacy"] };
+    // boundaries/dependencies disallows what no policy matches; the older rule allowed it.
+    expect(run("boundaries/dependencies", { policies: [policy] }).use).toEqual({
+      app: [],
+      legacy: [],
+      shared: [],
+    });
+    expect(run("boundaries/element-types", { rules: [policy] }).use).toEqual({
+      app: ["shared"],
+      legacy: null,
+      shared: null,
+    });
+  });
+
+  it("maps a captured-values condition in an allow, with a warning that it allows more", () => {
+    const r = run("boundaries/dependencies", {
+      default: "disallow",
+      policies: [
+        {
+          from: { element: { type: "app" } },
+          allow: { to: { element: { type: "shared", captured: { a: "b" } } } },
+        },
+      ],
+    });
+    expect(r.use.app).toEqual(["shared"]);
+    expect(r.warnings).toMatch(/captured condition ignored, so it allows more than the config/);
+  });
+
+  it("does not import limits it cannot read exactly: no silent empty list, no reversed meaning", () => {
+    const cases: object[] = [
+      // a condition on the dependency (kind) or on the file or module side
+      {
+        from: { element: { type: "app" } },
+        allow: { to: { element: { type: "shared" } }, dependency: { kind: "value" } },
+      },
+      { from: { element: { type: "app" } }, allow: { to: { file: { categories: "util" } } } },
+      {
+        from: { element: { type: "app" } },
+        allow: { to: { module: { origin: "external", source: "react" } } },
+      },
+      // a template other than the importer's own type
+      {
+        from: { element: { type: "app" } },
+        allow: { to: { element: { type: "{{ from.element.captured.x }}" } } },
+      },
+      // a narrowing condition in a disallow would make the rule stricter
+      {
+        from: { element: { type: "app" } },
+        disallow: { to: { element: { type: "shared", captured: { a: "b" } } } },
+      },
+    ];
+    for (const policy of cases) {
+      const r = run("boundaries/dependencies", { default: "disallow", policies: [policy] });
+      expect(r.use.app).toBeNull();
+      expect(r.warnings).toMatch(/policy 0 not imported/);
+    }
+  });
+
+  it("an unreadable from selector takes the limits away from every group, and a readable one keeps the rest", () => {
+    const r = run("boundaries/dependencies", {
+      default: "disallow",
+      policies: [
+        { from: { file: { categories: "test" } }, allow: { to: { element: { type: "shared" } } } },
+        { from: { element: { type: "app" } }, allow: { to: { element: { type: "shared" } } } },
+      ],
+    });
+    expect(r.use).toEqual({ app: null, legacy: null, shared: null });
+    expect(r.warnings).toMatch(/policy 0 not imported .*no limits for app, shared, legacy/);
+  });
+
+  it("the plugin's documented configuration example is not imported as empty limits", () => {
+    const root = tmp();
+    fs.writeFileSync(
+      path.join(root, ".eslintrc.json"),
+      JSON.stringify({
+        settings: {
+          "boundaries/elements": [
+            { type: "helper", pattern: "helpers/*", capture: ["family"] },
+            { type: "component", pattern: "components/*/*", capture: ["family", "elementName"] },
+            { type: "module", pattern: "modules/*", capture: ["elementName"] },
+          ],
+        },
+        rules: {
+          "boundaries/dependencies": [
+            2,
+            {
+              default: "disallow",
+              policies: [
+                {
+                  from: { element: { type: "helper" } },
+                  allow: {
+                    to: {
+                      element: { type: "helper" },
+                      file: { categories: { anyOf: ["util"], noneOf: ["internal"] } },
+                    },
+                    dependency: { kind: "value" },
+                  },
+                },
+                { from: { element: { type: "*" } }, disallow: { to: { file: { categories: "test" } } } },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    const report = importRules(root, { from: "eslint-boundaries", dryRun: true });
+    expect(report.rules.groups.map((g) => g.mayUse)).toEqual([null, null, null]);
+    expect(report.warnings.join("\n")).toMatch(/policy 0 not imported/);
   });
 });

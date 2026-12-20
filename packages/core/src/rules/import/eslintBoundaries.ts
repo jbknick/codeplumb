@@ -53,7 +53,7 @@ function readElements(entries: [string, unknown][], warnings: string[]): Element
   return out;
 }
 
-const hasTemplate = (s: string): boolean => s.includes("${");
+const hasTemplate = (s: string): boolean => s.includes("${") || s.includes("{{");
 
 /** The options object of a rule setting `["error", {...}]` or `[2, {...}]`; undefined when it has none or is off. */
 function ruleOptions(setting: unknown): Record<string, unknown> | undefined {
@@ -62,6 +62,244 @@ function ruleOptions(setting: unknown): Record<string, unknown> | undefined {
   if (level === "off" || level === 0) return undefined;
   const opts = setting[1];
   return isObject(opts) ? opts : undefined;
+}
+
+/** A template that names the importing element's own type (`${from.type}`, `{{from.element.type}}`): the same group. */
+const SELF = /^(?:\$\{\s*(?:from|file)\.type\s*\}|\{\{\s*from\.element\.(?:type|types\.\[0\])\s*\}\})$/;
+
+/** `*` globs only, linear: prefix, suffix and the middle pieces in order. */
+function globMatch(pattern: string, s: string): boolean {
+  if (!pattern.includes("*")) return pattern === s;
+  const pieces = pattern.split("*");
+  const prefix = pieces[0] as string;
+  const suffix = pieces[pieces.length - 1] as string;
+  if (s.length < prefix.length + suffix.length || !s.startsWith(prefix) || !s.endsWith(suffix)) return false;
+  const end = s.length - suffix.length;
+  let at = prefix.length;
+  for (const m of pieces.slice(1, -1).filter((x) => x !== "")) {
+    const i = s.indexOf(m, at);
+    if (i < 0 || i + m.length > end) return false;
+    at = i + m.length;
+  }
+  return true;
+}
+
+const SELECTOR_KEYS = ["type", "types", "element", "file", "module", "from", "to", "target", "dependency"];
+/** `["helper", { family: "data" }]`: a type pattern and captured values (an object with selector keys is a selector). */
+const isTuple = (v: unknown): v is [string, Record<string, unknown>] =>
+  Array.isArray(v) &&
+  v.length === 2 &&
+  typeof v[0] === "string" &&
+  isObject(v[1]) &&
+  !SELECTOR_KEYS.some((k) => k in (v[1] as object));
+
+/** What a selector matches, among the element types: all of them (`any`) or a set; `widened` lists conditions ignored. */
+type Res = { types: Set<string> | "any"; widened: string[] } | { fail: string };
+const failed = (r: Res): r is { fail: string } => "fail" in r;
+
+/** Element-selector keys (modern, flat and legacy) that narrow a match by more than the type. */
+const TYPE_KEYS = new Set(["type", "types"]);
+
+/** One type pattern (micromatch: `a|b`, `*`, a leading `!`) against the known types; `from` resolves a self template. */
+function patternTypes(pattern: string, types: string[], from: string, unknown: string[]): Res {
+  if (hasTemplate(pattern)) {
+    return SELF.test(pattern.trim())
+      ? { types: new Set([from]), widened: [] }
+      : { fail: `template ${show(pattern)}` };
+  }
+  const neg = pattern.startsWith("!");
+  const body = neg ? pattern.slice(1) : pattern;
+  if (/[()[\]{}?+@!]/.test(body) || (neg && body.includes("|"))) return { fail: `pattern ${show(pattern)}` };
+  const alts = body.split("|");
+  const hit = new Set(types.filter((t) => alts.some((a) => globMatch(a, t))));
+  for (const a of alts) if (!a.includes("*") && !types.includes(a)) unknown.push(a);
+  return { types: neg ? new Set(types.filter((t) => !hit.has(t))) : hit, widened: [] };
+}
+
+const union = (rs: Res[]): Res => {
+  const types = new Set<string>();
+  const widened: string[] = [];
+  for (const r of rs) {
+    if (failed(r)) return r;
+    widened.push(...r.widened);
+    if (r.types === "any") return { types: "any", widened };
+    for (const t of r.types) types.add(t);
+  }
+  return { types, widened };
+};
+
+/** A selector in any of the plugin's forms: string, tuple, flat element selector, entity selector, or an array of them. */
+function resolve(sel: unknown, types: string[], from: string, unknown: string[]): Res {
+  if (sel === undefined || sel === null) return { types: "any", widened: [] };
+  if (typeof sel === "string") return patternTypes(sel, types, from, unknown);
+  if (Array.isArray(sel)) {
+    if (isTuple(sel)) {
+      const r = patternTypes(sel[0], types, from, unknown);
+      return failed(r) ? r : { types: r.types, widened: ["captured values"] };
+    }
+    return union(sel.map((x) => resolve(x, types, from, unknown)));
+  }
+  if (!isObject(sel)) return { fail: "a selector it cannot read" };
+  const widened: string[] = [];
+  let el: Record<string, unknown> = sel;
+  if ("element" in sel || "file" in sel || "module" in sel) {
+    for (const k of ["file", "module"]) if (k in sel) widened.push(`${k} selector`);
+    if (!isObject(sel.element)) return { fail: "a selector with no element type" };
+    el = sel.element;
+  }
+  for (const k of Object.keys(el)) if (!TYPE_KEYS.has(k)) widened.push(`${k} condition`);
+  const t = el.type ?? el.types;
+  if (t === undefined) {
+    return widened.length === 0 ? { types: "any", widened } : { fail: "a selector with no element type" };
+  }
+  if (typeof t !== "string" && !(Array.isArray(t) && t.every((x) => typeof x === "string")))
+    return { fail: "a type query it cannot read" };
+  const r = union((Array.isArray(t) ? t : [t]).map((x) => patternTypes(x as string, types, from, unknown)));
+  return failed(r) ? r : { types: r.types, widened: [...widened, ...r.widened] };
+}
+
+const has = (r: { types: Set<string> | "any" }, t: string): boolean => r.types === "any" || r.types.has(t);
+const isAny = (v: unknown): boolean =>
+  v === undefined || v === "*" || (isObject(v) && Object.keys(v).length === 0);
+const metadata = (v: unknown): boolean =>
+  !(isAny(v) || (isObject(v) && Object.entries(v).every(([k, x]) => (k === "kind" ? x === "*" : false))));
+
+interface Item {
+  /** Every selector a source must match (policy level and effect level). */
+  from: unknown[];
+  to: unknown[];
+}
+interface Effect {
+  allow: boolean;
+  items: Item[];
+  /** The policy cannot be read for this effect: why. */
+  fail?: string;
+}
+
+/** Splits a policy of `policies` / `rules` into its allow and disallow effects, in the plugin's several forms. */
+function effects(p: Record<string, unknown>): Effect[] {
+  const out: Effect[] = [];
+  const kind = p.importKind;
+  const depFail =
+    !isAny(kind) || metadata(p.dependency)
+      ? "a dependency kind, relationship or source condition"
+      : undefined;
+  for (const allow of [true, false]) {
+    const eff = p[allow ? "allow" : "disallow"];
+    if (eff === undefined) continue;
+    const list = Array.isArray(eff) && !isTuple(eff) ? eff : [eff];
+    const items: Item[] = [];
+    let fail = depFail;
+    for (const it of list) {
+      const dep = isObject(it) && ("from" in it || "to" in it || "target" in it || "dependency" in it);
+      if (dep) {
+        const d = it as Record<string, unknown>;
+        if (metadata(d.dependency)) fail ??= "a dependency kind, relationship or source condition";
+        items.push({
+          from: [p.from, d.from].filter((x) => x !== undefined),
+          to: [p.to ?? p.target, d.to ?? d.target].filter((x) => x !== undefined),
+        });
+      } else {
+        // The legacy form: the effect lists the elements the dependency goes to.
+        items.push({
+          from: [p.from].filter((x) => x !== undefined),
+          to: [p.to ?? p.target, it].filter((x) => x !== undefined),
+        });
+      }
+    }
+    out.push({ allow, items, ...(fail === undefined ? {} : { fail }) });
+  }
+  return out;
+}
+
+/** The groups each source type may use, by one rule's options: `undefined` for a type whose limits cannot be read. */
+function limits(
+  opts: Record<string, unknown>,
+  key: string,
+  types: string[],
+  file: string,
+  warnings: string[],
+): Map<string, Set<string> | null> {
+  const dependencies = key === "boundaries/dependencies";
+  // `boundaries/dependencies` disallows what no policy matches when `default` is omitted; the older rule allowed it.
+  const allowByDefault = dependencies ? opts.default === "allow" : opts.default !== "disallow";
+  const policies = Array.isArray(opts.policies) ? opts.policies : Array.isArray(opts.rules) ? opts.rules : [];
+  const lost = new Set<string>();
+  const unknown: string[] = [];
+  const touched = new Map<string, boolean>(types.map((t) => [t, false]));
+  const state = new Map<string, Map<string, boolean>>(
+    types.map((t) => [t, new Map(types.map((x) => [x, allowByDefault]))]),
+  );
+  policies.forEach((p, n) => {
+    if (!isObject(p)) return;
+    const at = `${file}: ${key} policy ${n}`;
+    const A = new Map<string, Set<string>>();
+    const D = new Map<string, Set<string>>();
+    const loseAll = (why: string, only?: string[]): void => {
+      const gone = (only ?? types).filter((t) => !lost.has(t));
+      for (const t of only ?? types) lost.add(t);
+      if (gone.length > 0)
+        warnings.push(`${at} not imported (${why}); no limits for ${gone.map(show).join(", ")}`);
+    };
+    const effs = effects(p);
+    if (effs.length === 0) {
+      loseAll("it has no allow or disallow");
+      return;
+    }
+    for (const t of types) {
+      for (const e of effs) {
+        const bag = e.allow ? A : D;
+        for (const item of e.items) {
+          const froms = item.from.map((f) => resolve(f, types, t, unknown));
+          const tos = item.to.map((x) => resolve(x, types, t, unknown));
+          const bad = [...froms, ...tos].find(failed) as { fail: string } | undefined;
+          const widened = [...froms, ...tos].flatMap((r) => (failed(r) ? [] : r.widened));
+          if (bad !== undefined || e.fail !== undefined) {
+            // An unreadable `from` could cover any type; an unreadable target only the types that match the `from`.
+            const fromBad = froms.some(failed);
+            if (fromBad || froms.every((f) => failed(f) || has(f, t)))
+              loseAll((bad?.fail ?? e.fail) as string, fromBad ? undefined : [t]);
+            continue;
+          }
+          if (!froms.every((f) => !failed(f) && has(f, t))) continue;
+          if (widened.length > 0) {
+            if (!e.allow) {
+              loseAll(`${[...new Set(widened)].join(", ")} in a disallow`, [t]);
+              continue;
+            }
+            const w = `${at}: ${[...new Set(widened)].join(", ")} ignored, so it allows more than the config`;
+            if (!warnings.includes(w)) warnings.push(w);
+          }
+          const set = bag.get(t) ?? new Set<string>();
+          const joined = tos.every((x) => !failed(x)) ? tos : [];
+          for (const x of types) if (joined.every((r) => !failed(r) && has(r, x))) set.add(x);
+          bag.set(t, set);
+        }
+      }
+    }
+    for (const t of types) {
+      const row = state.get(t) as Map<string, boolean>;
+      for (const x of A.get(t) ?? []) {
+        row.set(x, true);
+        touched.set(t, true);
+      }
+      for (const x of D.get(t) ?? []) {
+        row.set(x, false);
+        touched.set(t, true);
+      }
+    }
+  });
+  for (const u of new Set(unknown)) warnings.push(`${file}: unknown element ${show(u)} in a ${key} policy`);
+  const out = new Map<string, Set<string> | null>();
+  for (const t of types) {
+    if (lost.has(t) || (!touched.get(t) && allowByDefault)) {
+      out.set(t, null);
+      continue;
+    }
+    const row = state.get(t) as Map<string, boolean>;
+    out.set(t, new Set(types.filter((x) => x !== t && row.get(x) === true)));
+  }
+  return out;
 }
 
 function importFile(file: string, root: string): ImportResult {
@@ -86,46 +324,29 @@ function importFile(file: string, root: string): ImportResult {
   for (const e of elements) if (!byType.has(e.type)) byType.set(e.type, e);
   const types = [...byType.keys()];
 
-  const optionSets = findEntries(tree, (k) => k === "boundaries/element-types")
-    .map(([, s]) => ruleOptions(s))
-    .filter((o): o is Record<string, unknown> => o !== undefined);
+  const RULES = ["boundaries/dependencies", "boundaries/element-types"];
+  const optionSets = findEntries(tree, (k) => RULES.includes(k))
+    .map(([k, s]) => [k, ruleOptions(s)] as const)
+    .filter((o): o is readonly [string, Record<string, unknown>] => o[1] !== undefined);
   if (optionSets.length === 0)
-    warnings.push(`${file}: no boundaries/element-types rule, groups have no mayUse`);
+    warnings.push(
+      `${file}: no boundaries/dependencies or boundaries/element-types rule, groups have no mayUse`,
+    );
 
+  // Several rules (the alias and its successor, or per-file overrides): a group may use what every one of them allows.
   const mayUse = new Map<string, Set<string> | null>(types.map((t) => [t, null]));
-  for (const opts of optionSets) {
-    const allowByDefault = opts.default !== "disallow";
-    const rules = Array.isArray(opts.rules) ? opts.rules : [];
+  for (const [key, opts] of optionSets) {
+    const one = limits(opts, key, types, file, warnings);
     for (const t of types) {
-      let cur: Set<string> | null = mayUse.get(t) ?? null;
-      let touched = false;
-      for (const r of rules) {
-        if (!isObject(r)) continue;
-        if (!stringList(r.from).includes(t)) continue;
-        for (const [list, allow] of [
-          [r.allow, true],
-          [r.disallow, false],
-        ] as const) {
-          for (const name of stringList(list)) {
-            if (hasTemplate(name)) {
-              warnings.push(`${file}: template ${show(name)} in a rule for ${show(t)} skipped`);
-              continue;
-            }
-            if (!byType.has(name)) {
-              if (name !== "*")
-                warnings.push(`${file}: unknown element ${show(name)} in a rule for ${show(t)}`);
-              continue;
-            }
-            cur ??= new Set(allowByDefault ? types : []);
-            if (allow) cur.add(name);
-            else cur.delete(name);
-            touched = true;
-          }
-        }
-      }
-      if (!touched && !allowByDefault) cur ??= new Set();
-      mayUse.set(t, cur);
+      const a = mayUse.get(t) ?? null;
+      const b = one.get(t) ?? null;
+      mayUse.set(t, a === null ? b : b === null ? a : new Set([...a].filter((x) => b.has(x))));
     }
+  }
+  if (optionSets.length > 0) {
+    for (const t of types)
+      if (mayUse.get(t)?.size === 0)
+        warnings.push(`${file}: ${show(t)} may use no other element: no policy of the rule allows one`);
   }
 
   const drafts: DraftGroup[] = types.map((t) => ({
@@ -137,16 +358,23 @@ function importFile(file: string, root: string): ImportResult {
   return { groups: buildGroups("eslint-boundaries", drafts, warnings), warnings };
 }
 
-/** eslint-plugin-boundaries: `boundaries/elements` become groups, `boundaries/element-types` becomes `mayUse`. */
+/**
+ * eslint-plugin-boundaries: `boundaries/elements` become groups; `boundaries/dependencies` (and its deprecated alias
+ * `boundaries/element-types`) policies become `mayUse`, when they can be read exactly.
+ */
 export const eslintBoundaries: RuleImporter = {
   id: "eslint-boundaries",
   detect: (root) => [
     ...detectFiles(
       root,
       FILES.slice(0, -1),
-      /boundaries\/(?:elements|element-types)|eslint-plugin-boundaries/,
+      /boundaries\/(?:elements|element-types|dependencies)|eslint-plugin-boundaries/,
     ),
-    ...detectFiles(root, ["package.json"], /"eslintConfig"[\s\S]*boundaries\/(?:elements|element-types)/),
+    ...detectFiles(
+      root,
+      ["package.json"],
+      /"eslintConfig"[\s\S]*boundaries\/(?:elements|element-types|dependencies)/,
+    ),
   ],
   import: importFile,
 };

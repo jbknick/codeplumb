@@ -1,0 +1,31 @@
+{
+  // The policies of the eslint-plugin-boundaries docs (Policies, Rule dependencies): entity selectors, an array of types, a negated type
+  "plugins": ["boundaries"],
+  "settings": {
+    "boundaries/elements": [
+      { "type": "helper", "pattern": "src/helpers/*", "capture": ["family"] },
+      { "type": "component", "pattern": "src/components/*/*", "capture": ["family", "elementName"] },
+      { "type": "module", "pattern": "src/modules/*", "capture": ["elementName"] }
+    ]
+  },
+  "rules": {
+    "boundaries/dependencies": [
+      2,
+      {
+        "default": "disallow",
+        "policies": [
+          { "from": { "element": { "type": "helper" } }, "allow": { "to": { "element": { "type": "helper" } } } },
+          {
+            "from": { "element": { "type": "component" } },
+            "allow": { "to": { "element": { "types": ["helper", "component"] } } }
+          },
+          { "from": { "element": { "type": "helper" } }, "disallow": { "to": { "element": { "type": "!helper" } } } },
+          {
+            "from": { "element": { "type": "module" } },
+            "allow": { "to": { "element": { "type": ["helper", "component", "module"] } } }
+          }
+        ]
+      }
+    ]
+  }
+}
