@@ -8,11 +8,14 @@ import {
   type Group,
   importRules,
   indexRepo,
+  loadRules,
   openStore,
   resolvePaths,
+  rulesBoundaryGroups,
   type Store,
   type SymbolRecord,
   saveGroup,
+  writeRules,
 } from "@codeplumb/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { crossingFindings } from "./boundaries.js";
@@ -530,5 +533,70 @@ describe("Nx tags on two dimensions", () => {
       "libs/cart/src/index.ts",
     );
     expect(found).toEqual([]);
+  });
+});
+
+describe("forbid rules imported as denies", () => {
+  const cruiser = JSON.stringify({
+    forbidden: [
+      { name: "ui-not-db", severity: "error", from: { path: "^src/ui" }, to: { path: "^src/db" } },
+      { name: "db-not-ui", severity: "error", from: { path: "^src/db" }, to: { path: "^src/ui" } },
+    ],
+  });
+  const imp = (name: string, rel: string) => `import { ${name} } from "${rel}";\nexport const x = ${name};\n`;
+  const fn = (name: string) => `export function ${name}(): number {\n  return 1;\n}\n`;
+
+  /** Imports the cruiser rules, adds `extra` to rules.json, and returns [source group, target group] findings of `rel`. */
+  async function run(files: Record<string, string>, extra: Group[], rel: string) {
+    await setup("files", [], { ".dependency-cruiser.json": cruiser, ...files });
+    importRules(fx.dir, { from: "dependency-cruiser" });
+    const { rules } = loadRules(fx.dir);
+    writeRules(fx.dir, {
+      ...rules,
+      groups: [...rules.groups, ...extra.map((g) => ({ ...g, source: "manual" as const, approved: true }))],
+    });
+    const groups = rulesBoundaryGroups(loadRules(fx.dir).rules);
+    const paths = resolvePaths(fx.dir, env);
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      return crossingFindings(store, [], [rel], { groups, allEdges: true }).map((f) => [
+        f.srcGroupId,
+        f.dstGroupId,
+      ]);
+    } finally {
+      store.close();
+    }
+  }
+  const LIB: Group = {
+    id: "lib",
+    name: "Lib",
+    selectors: [{ type: "glob", glob: "src/lib/**" }],
+    mayUse: null,
+  };
+
+  it("an import of a group added after the import is not reported (forbidden rules deny, they do not list)", async () => {
+    const found = await run(
+      {
+        "src/ui/a.ts": imp("lib", "../lib/c"),
+        "src/lib/c.ts": fn("lib"),
+        "src/db/b.ts": fn("b"),
+      },
+      [LIB],
+      "src/ui/a.ts",
+    );
+    expect(found).toEqual([]);
+  });
+
+  it("an import of a forbidden target is still reported, once, with a group added after the import around", async () => {
+    const found = await run(
+      {
+        "src/ui/a.ts": imp("b", "../db/b"),
+        "src/lib/c.ts": fn("lib"),
+        "src/db/b.ts": fn("b"),
+      },
+      [LIB],
+      "src/ui/a.ts",
+    );
+    expect(found).toEqual([["src-ui", "src-db"]]);
   });
 });

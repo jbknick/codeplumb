@@ -27,21 +27,29 @@ const commonPrefix = (a: string, b: string): number => {
  * A target in a group `g` denies (`mayNotUse`) that the source is not also in is a `deny` crossing. Otherwise the
  * target must be in at least one group `g` lists, else one `list` crossing: a group the source shares with it does not
  * count unless listed, and the target's groups `g` says nothing about are not asked. The `list` crossing names the
- * target group whose id is closest to `g`'s (so `scope-shared` is told about `scope-shop`, not `type-lib`).
+ * target group whose id is closest to `g`'s (so `scope-shared` is told about `scope-shop`, not `type-lib`). A group
+ * with `mayUse: null` is deny-only (see `isBoundary`): only the `deny` crossings apply and nothing else is asked.
  */
 function anyCrossings(g: Group, mine: Set<string>, theirs: Set<string>): { deny: string[]; list?: string } {
   if (theirs.has(g.id)) return { deny: [] };
   const deny = (g.mayNotUse ?? []).filter((h) => theirs.has(h) && !mine.has(h));
-  if (deny.length > 0 || theirs.size === 0 || (g.mayUse ?? []).some((h) => theirs.has(h))) return { deny };
+  // A deny-only group (`mayUse: null`, a forbidden rule) allows every target that is not denied.
+  if (g.mayUse === null || deny.length > 0 || theirs.size === 0 || g.mayUse.some((h) => theirs.has(h)))
+    return { deny };
   const near = [...theirs].sort(
     (a, b) => commonPrefix(b, g.id) - commonPrefix(a, g.id) || (a < b ? -1 : a > b ? 1 : 0),
   )[0] as string;
   return { deny, list: near };
 }
 
+/** A boundary: `mayUse` is set, or the group is deny-only (`mayUseMatch: "any"`, `mayUse: null`, a `mayNotUse` list). */
+function isBoundary(g: Group): boolean {
+  return g.mayUse !== null || (g.mayUseMatch === "any" && (g.mayNotUse?.length ?? 0) > 0);
+}
+
 /**
- * Crossings of group boundaries added by an edit (spec section 14). A group whose `mayUse` is not null is a
- * boundary. A crossing is an `imports` (file to file), `calls`, `renders` or `uses_hook` edge whose source is a member
+ * Crossings of group boundaries added by an edit (spec section 14). A group whose `mayUse` is not null (or
+ * that is deny-only, see `isBoundary`) is a boundary. A crossing is an `imports` (file to file), `calls`, `renders` or `uses_hook` edge whose source is a member
  * of a boundary group G and whose target is a member of a group H, with H not G, H not listed in G's `mayUse` and
  * the source not also a member of H. A symbol is a member of a group when it or its file matches a selector.
  * Only edges the main layer does not have are reported: those from `changed` (the batch's new or changed symbols)
@@ -68,7 +76,7 @@ export function crossingFindings(
       return [];
     }
   }
-  const boundaries = groups.filter((g) => g.mayUse !== null);
+  const boundaries = groups.filter(isBoundary);
   if (boundaries.length === 0) return [];
 
   const workspaces = store.listWorkspaces();

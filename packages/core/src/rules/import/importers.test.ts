@@ -8,6 +8,7 @@ import { emptyRules, RULES_FILE, RulesSchema } from "../schema.js";
 import { regexToGlob } from "./depCruiser.js";
 import { IMPORTERS, importRules } from "./index.js";
 import { exportedLiteral } from "./jsliteral.js";
+import { buildGroups, denyOnly } from "./shared.js";
 
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), "testdata");
 const dirs: string[] = [];
@@ -454,9 +455,10 @@ describe("hang and blow-up guards", () => {
     expect(g.find((x) => x.id === "a")).toMatchObject({ mayUse: [], mayUseMatch: "any", mayNotUse: ["b"] });
     expect(g.find((x) => x.id === "b")).toMatchObject({ mayUse: ["a"], mayUseMatch: "any" });
     const dc = importRules(repo("dependency-cruiser"), { from: "dependency-cruiser", dryRun: true });
+    // dependency-cruiser groups are deny-only: no list, so a group added later is allowed.
     for (const x of dc.rules.groups) {
-      expect(x.mayUseMatch).toBeUndefined();
-      expect(x.mayNotUse).toBeUndefined();
+      expect(x.mayUse).toBeNull();
+      if (x.mayNotUse !== undefined) expect(x.mayUseMatch).toBe("any");
     }
   });
 
@@ -974,5 +976,52 @@ describe("eslint-plugin-boundaries policies", () => {
     expect(lines[0]).toMatch(/no limits for app, shared, legacy/);
     expect(report.warnings.join("\n")).toMatch(/element type "?shared"? is described twice/);
     expect(new Set(report.warnings).size).toBe(report.warnings.length);
+  });
+});
+
+describe("forbid rules are denies, not allow-lists", () => {
+  it.each(["dependency-cruiser", "import-linter"])("%s: no group lists what it may use", (tool) => {
+    const { rules } = importRules(repo(tool), { from: tool, dryRun: true });
+    expect(rules.groups.length).toBeGreaterThan(0);
+    for (const g of rules.groups) {
+      expect(g.mayUse).toBeNull();
+      expect(g.mayUseMatch === "any").toBe(g.mayNotUse !== undefined);
+    }
+    // At least one group denies something, so the fixture would fail the old shape (every other group listed).
+    expect(rules.groups.some((g) => (g.mayNotUse?.length ?? 0) > 0)).toBe(true);
+  });
+
+  it("a group the config never named is not in any imported list", () => {
+    const { rules } = importRules(repo("import-linter"), { from: "import-linter", dryRun: true });
+    const ids = new Set(rules.groups.map((g) => g.id));
+    expect(ids.has("later-group")).toBe(false);
+    for (const g of rules.groups) for (const id of g.mayNotUse ?? []) expect(ids.has(id)).toBe(true);
+  });
+
+  it("denyOnly gives mayUse null with no deny for a key no rule names", () => {
+    expect(denyOnly("a", new Map())).toEqual({ mayUse: null });
+    expect(denyOnly("a", new Map([["a", new Set(["c", "b"])]]))).toEqual({
+      mayUse: null,
+      mayUseMatch: "any",
+      mayNotUse: ["b", "c"],
+    });
+  });
+
+  it("buildGroups keeps denies of kept groups only, and a deny-only group left with none is no rule", () => {
+    const warnings: string[] = [];
+    const g = (key: string, denies: string[]) => ({
+      key,
+      name: key,
+      globs: [`${key}/**`],
+      ...denyOnly(key, new Map([[key, new Set(denies)]])),
+    });
+    const out = buildGroups("t", [g("a", ["b", "ghost"]), g("b", ["ghost"]), g("c", [])], warnings);
+    const by = Object.fromEntries(out.map((x) => [x.id, x]));
+    expect(by.a).toMatchObject({ mayUse: null, mayUseMatch: "any", mayNotUse: ["b"] });
+    expect(by.b?.mayNotUse).toBeUndefined();
+    expect(by.b?.mayUseMatch).toBeUndefined();
+    expect(by.b?.mayUse).toBeNull();
+    expect(by.c?.mayUseMatch).toBeUndefined();
+    expect(RulesSchema.safeParse({ version: 1, groups: out, checks: {} }).success).toBe(true);
   });
 });

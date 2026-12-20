@@ -25,7 +25,10 @@ export interface DraftGroup {
   mayUse: string[] | null;
   /** `any` (with `mayNotUse`): the group's `mayUse` asks for one of its entries, not all (see `RuleGroup.mayUseMatch`). */
   mayUseMatch?: "any";
-  /** Keys no target may be in; kept only with a `mayUse`. */
+  /**
+   * Keys no target may be in. With `mayUse: null` and `mayUseMatch: "any"` the group is deny-only: everything else
+   * is allowed, the way a forbidden rule reads. Without `mayUseMatch: "any"` it is kept only with a `mayUse`.
+   */
   mayNotUse?: string[];
 }
 
@@ -66,11 +69,16 @@ export function buildGroups(tool: string, drafts: readonly DraftGroup[], warning
       }
     }
     let mayNotUse: string[] | undefined;
-    if (d.mayNotUse !== undefined && mayUse !== null) {
+    const denyOnly = mayUse === null && d.mayUseMatch === "any";
+    if (d.mayNotUse !== undefined && (mayUse !== null || denyOnly)) {
       const known = d.mayNotUse
         .map((k) => idOf.get(k))
         .filter((x): x is string => x !== undefined && x !== id);
-      mayNotUse = [...new Set(known)].sort(cmp).slice(0, MAX_LIST);
+      mayNotUse = [...new Set(known)].sort(cmp);
+      if (mayNotUse.length > MAX_LIST) {
+        warnings.push(`${id}: kept ${MAX_LIST} of ${mayNotUse.length} mayNotUse entries`);
+        mayNotUse = mayNotUse.slice(0, MAX_LIST);
+      }
     }
     out.push({
       id,
@@ -79,7 +87,9 @@ export function buildGroups(tool: string, drafts: readonly DraftGroup[], warning
       mayUse,
       source: `imported:${tool}`,
       approved: true,
-      ...(d.mayUseMatch !== undefined && mayUse !== null ? { mayUseMatch: d.mayUseMatch } : {}),
+      ...(d.mayUseMatch !== undefined && (mayUse !== null || (mayNotUse?.length ?? 0) > 0)
+        ? { mayUseMatch: d.mayUseMatch }
+        : {}),
       ...(mayNotUse !== undefined && mayNotUse.length > 0 ? { mayNotUse } : {}),
     });
   }
@@ -90,15 +100,18 @@ export function buildGroups(tool: string, drafts: readonly DraftGroup[], warning
   // A kept group's `mayUse` must not name a trimmed one.
   const kept = new Set(out.map((g) => g.id));
   return out
-    .map((g) =>
-      g.mayUse === null
-        ? g
-        : {
-            ...g,
-            mayUse: g.mayUse.filter((m) => kept.has(m)),
-            ...(g.mayNotUse === undefined ? {} : { mayNotUse: g.mayNotUse.filter((m) => kept.has(m)) }),
-          },
-    )
+    .map((g): RuleGroup => {
+      const { mayNotUse, mayUseMatch, ...rest } = g;
+      const deny = mayNotUse?.filter((m) => kept.has(m));
+      const base = g.mayUse === null ? rest : { ...rest, mayUse: g.mayUse.filter((m) => kept.has(m)) };
+      // A deny-only group whose denies were all trimmed is no rule at all.
+      const keepMatch = mayUseMatch !== undefined && (g.mayUse !== null || (deny?.length ?? 0) > 0);
+      return {
+        ...base,
+        ...(keepMatch ? { mayUseMatch } : {}),
+        ...(deny !== undefined && deny.length > 0 ? { mayNotUse: deny } : {}),
+      };
+    })
     .sort((a, b) => cmp(a.id, b.id));
 }
 
@@ -220,6 +233,21 @@ export function forbidTarget(forbid: Map<string, Set<string>>, source: string, t
     forbid.set(source, set);
   }
   set.add(target);
+}
+
+/**
+ * A deny-only draft for a key: `mayUse: null`, `mayUseMatch: "any"` and what the tool forbids it as `mayNotUse`, so a
+ * group the config never named (an approved inferred group, a hand-written one) stays allowed, as in the tool.
+ * `null` mayUse and no deny when no rule names the key.
+ */
+export function denyOnly(
+  key: string,
+  forbid: ReadonlyMap<string, ReadonlySet<string>>,
+): Pick<DraftGroup, "mayUse" | "mayUseMatch" | "mayNotUse"> {
+  const f = forbid.get(key);
+  return f === undefined || f.size === 0
+    ? { mayUse: null }
+    : { mayUse: null, mayUseMatch: "any", mayNotUse: [...f].sort(cmp) };
 }
 
 /** `mayUse` for a key: every other key of the config minus what it may not use; `null` when no rule names it. */
