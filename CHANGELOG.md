@@ -2,6 +2,10 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## Unreleased
+
+- License: from this release the code is Apache-2.0 (see [LICENSE](LICENSE)). Version 0.15.x and earlier remain under AGPL-3.0.
+
 ## 0.15.4 - 2026-12-18
 
 - fix(claude-directory): drop MCP install steps flagged by directory review (#363)
