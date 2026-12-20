@@ -33,7 +33,7 @@ To try the plugin in Claude Code from your clone, follow [`docs/INSTALL.md`](doc
 These come from [`AGENTS.md`](AGENTS.md) (imported by [`CLAUDE.md`](CLAUDE.md)), which the coding agents that work on this repo also follow.
 
 1. Follow the spec. [`docs/SPEC.md`](docs/SPEC.md) defines the contracts. If an issue conflicts with it, follow the spec and say so in the PR. To change a contract, edit the spec in the same PR and say so.
-2. Run `biome check` on the files you changed, `tsc -b` if you changed code, and the vitest folders you touched before you open or update a PR (the maintainer runs the full `pnpm check` on `main`; there is no CI service). If the PR touches `packages/explorer` or the mock data it serves, also run `pnpm build && pnpm --filter @codeplumb/explorer e2e` and make sure it reports 0 failed. `pnpm check` does not run the e2e suite and there is no CI service, so a red e2e test is only noticed if the PR author runs it. Paste the summary line in the PR. Playwright rewrites some tracked images under `docs/milestones/screenshots/`; revert the ones you did not mean to change. `pnpm fmt` applies Biome fixes. Several checkouts or worktrees may run `pnpm check` at the same time, and files that git ignores do not fail it.
+2. Run `biome check` on the files you changed, `tsc -b` if you changed code, and the vitest folders you touched before you open or update a PR (the maintainer runs the full `pnpm check` on `main`; there is no CI service for tests). If the PR touches `packages/explorer` or the mock data it serves, also run `pnpm build && pnpm --filter @codeplumb/explorer e2e` and make sure it reports 0 failed. `pnpm check` does not run the e2e suite and there is no CI service for tests, so a red e2e test is only noticed if the PR author runs it. Paste the summary line in the PR. Playwright rewrites some tracked images under `docs/milestones/screenshots/`; revert the ones you did not mean to change. `pnpm fmt` applies Biome fixes. Several checkouts or worktrees may run `pnpm check` at the same time, and files that git ignores do not fail it.
 3. Keep private code and data out. This repo is public, so never commit code, descriptions, graph dumps or screenshots from a private repository. Tests and screenshots use `fixtures/` and the explorer mock's synthetic scenarios only. Private eval data goes in the git-ignored `evals/private/`.
 4. Add only dependencies listed in section 2 of the spec. If you need another one, propose it in the issue first.
 5. Keep each PR to one issue and put `Closes #<n>` in the description. A branch name like `codeplumb/<issue-number>-<slug>` is welcome but not required on forks.
@@ -71,10 +71,26 @@ The plugin zip holds the same `plugin/` entries and `LICENSE` under one top dire
 
 ## Review
 
-A ruleset protects `main`. Changes land through pull requests, force-pushes and branch deletion are blocked, and PRs merge by squash only. Each PR needs one approving review, and [`.github/CODEOWNERS`](.github/CODEOWNERS) makes the code owner's approval the required one. There is no CI service, so no status checks are required: run `pnpm check` yourself and tick the box in the PR template.
+A ruleset protects `main`. Changes land through pull requests, force-pushes and branch deletion are blocked, and PRs merge by squash only. Each PR needs one approving review, and [`.github/CODEOWNERS`](.github/CODEOWNERS) makes the code owner's approval the required one. The `dco` check (see License and sign-off) runs on every PR. There is no CI service for tests, so run `pnpm check` yourself and tick the box in the PR template.
 
 The maintainer reviews each PR against the rules above (spec, `pnpm check`, private data, dependencies, one issue per PR, README), may ask for changes, and merges when it is ready. Pushing to your PR branch updates the PR, so you do not need to open a new one.
 
-## License
+## License and sign-off
 
-By contributing you agree that your contribution is licensed under the [Apache License 2.0](LICENSE), like the rest of the project. Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+By contributing you agree that your contribution is licensed under the [Apache License 2.0](LICENSE), like the rest of the project. You certify that you have the right to submit it under that license with the [Developer Certificate of Origin](https://developercertificate.org/) (DCO). There is no CLA. Every commit in a PR needs a `Signed-off-by` line that matches the commit's author (name and email). `git commit -s` signs off with your committer identity, so keep your author and committer identity the same (`git config user.name` and `user.email`):
+
+```sh
+git commit -s -m "Fix the thing"
+```
+
+The `dco` check on each PR fails and names every commit whose `Signed-off-by` line is missing or does not match its author. To fix it, amend the last commit, or sign off every commit since the branch point, then force-push:
+
+```sh
+git commit --amend -s --no-edit          # the last commit
+git rebase --signoff upstream/main       # every commit on your branch
+git push --force-with-lease
+```
+
+`upstream` is `jbknick/codeplumb` in a fork (`git remote add upstream https://github.com/jbknick/codeplumb.git`); use `origin/main` if you branched from a clone of this repo. The check compares the email case-insensitively. Commits that GitHub bots such as Dependabot author pass when their sign-off has the bot's name.
+
+Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
