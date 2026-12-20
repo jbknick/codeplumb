@@ -50,6 +50,7 @@ function readElements(entries: [string, unknown][], warnings: string[]): Element
         continue;
       }
       const multi =
+        patterns.length > 1 ||
         patterns.some((p) => /[*{([]/.test(p)) ||
         el.mode === "file" ||
         el.mode === "full" ||
@@ -318,37 +319,51 @@ function limits(
   return out;
 }
 
-// A `files` pattern that picks by extension alone (`*.ts`, a brace list), so it covers the source files the rule checks.
-const BROAD = /^(?:\*\*\/)?\*\.(?:\{[a-z,]+\}|[a-z]+)$/;
+const isOff = (x: unknown): boolean => {
+  const level = Array.isArray(x) ? x[0] : x;
+  return level === "off" || level === 0;
+};
 
 /**
- * The settings of the given rules in a config, document order. Options under `overrides`, or in a flat-config entry
- * with `files`, apply to some files only: unless the patterns pick by extension alone they are not imported (a
- * stricter override would report imports the plugin allows elsewhere), and a warning says so.
+ * The base settings of the given rules in a config. A setting under `overrides`, or in a flat-config entry with
+ * `files`, `excludedFiles` or `ignores`, applies to some files and replaces the base there (also `"off"`, a broad glob
+ * or a later entry): it is not applied, and one warning names its files. Of unscoped settings of one rule the last
+ * wins, as in ESLint; when that one is `"off"` the rule is off and nothing is imported from it.
  */
 function ruleSettings(tree: unknown, keys: string[], file: string, warnings: string[]): [string, unknown][] {
-  const out: [string, unknown][] = [];
-  const visit = (v: unknown, scope: string[] | undefined, depth: number): void => {
+  const base = new Map<string, unknown>();
+  const list = (v: unknown): string[] =>
+    typeof v === "string" ? [v] : Array.isArray(v) ? v.flat(Number.POSITIVE_INFINITY).map(String) : [];
+  const visit = (v: unknown, scope: string | undefined, depth: number): void => {
     if (depth > 20 || v === null || typeof v !== "object") return;
     if (Array.isArray(v)) {
       for (const x of v) visit(x, scope, depth + 1);
       return;
     }
-    const own = (v as Record<string, unknown>).files;
-    const files = typeof own === "string" ? [own] : Array.isArray(own) ? own.flat(1) : undefined;
-    const here = files === undefined ? scope : files.map(String);
-    for (const [k, x] of Object.entries(v)) {
+    const o = v as Record<string, unknown>;
+    let here = scope;
+    if ("files" in o || "excludedFiles" in o || "ignores" in o) {
+      const f = list(o.files).map(show).join(", ");
+      const x = [...list(o.excludedFiles), ...list(o.ignores)].map(show).join(", ");
+      here = `${f === "" ? "all files" : `files ${f}`}${x === "" ? "" : ` (excluding ${x})`}`;
+    }
+    for (const [k, x] of Object.entries(o)) {
       if (keys.includes(k)) {
-        if (here === undefined || here.every((f) => BROAD.test(f))) out.push([k, x]);
-        else if (ruleOptions(x) !== undefined)
+        if (here !== undefined) {
           warnings.push(
-            `${file}: ${k} options for files ${here.map(show).join(", ")} apply to some files only, not imported`,
+            `${file}: ${k} ${isOff(x) ? "turned off" : "options"} for ${here} not applied: it replaces the base setting there, so the limits are the base options only`,
           );
+        } else base.set(k, x);
       }
       visit(x, here, depth + 1);
     }
   };
   visit(tree, undefined, 0);
+  const out: [string, unknown][] = [];
+  for (const [k, x] of base) {
+    if (isOff(x)) warnings.push(`${file}: ${k} is turned off, nothing imported from it`);
+    else out.push([k, x]);
+  }
   return out;
 }
 

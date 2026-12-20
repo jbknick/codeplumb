@@ -869,9 +869,84 @@ describe("eslint-plugin-boundaries policies", () => {
       },
     );
     expect(r.use).toEqual({ app: null, legacy: null, shared: null });
-    expect(r.warnings).toMatch(
-      /boundaries\/dependencies options for files .*src\/legacy.* apply to some files only/,
+    expect(r.warnings).toMatch(/boundaries\/dependencies options for files .*src\/legacy.* not applied/);
+  });
+
+  it("imports the base options only when an override turns the rule off or replaces it, and names the files", () => {
+    const base = { default: "disallow", policies: [{ from: "app", allow: ["shared"] }] };
+    const want = { app: ["shared"], legacy: [], shared: [] };
+    const cases: [object, RegExp][] = [
+      [
+        { files: ["src/legacy/**"], rules: { "boundaries/dependencies": "off" } },
+        /turned off for files .*src\/legacy/,
+      ],
+      [
+        { files: ["**/*.ts"], rules: { "boundaries/dependencies": ["off"] } },
+        /turned off for files .*\*\.ts/,
+      ],
+      [
+        { files: ["*.ts"], rules: { "boundaries/dependencies": [2, { default: "allow" }] } },
+        /options for files .*\*\.ts.* not applied/,
+      ],
+      [
+        {
+          files: ["*.ts"],
+          excludedFiles: ["src/legacy/**"],
+          rules: { "boundaries/dependencies": [2, { default: "disallow" }] },
+        },
+        /excluding .*src\/legacy/,
+      ],
+    ];
+    for (const [override, re] of cases) {
+      const r = run("boundaries/dependencies", base, { overrides: [override] });
+      expect(r.use).toEqual(want);
+      expect(r.warnings).toMatch(re);
+    }
+  });
+
+  it("a flat-config entry with ignores is not applied, and an unscoped later off turns the rule off", () => {
+    const write = (cfg: object) => {
+      const root = tmp();
+      fs.writeFileSync(path.join(root, ".eslintrc.json"), JSON.stringify(cfg));
+      return importRules(root, { from: "eslint-boundaries", dryRun: true });
+    };
+    const opts = ["error", { default: "disallow", policies: [{ from: "app", allow: ["shared"] }] }];
+    const settings = { "boundaries/elements": ELEMENTS };
+    const r = write({
+      settings,
+      rules: { "boundaries/dependencies": opts },
+      configs: [
+        { ignores: ["src/legacy/**"], rules: { "boundaries/dependencies": ["error", { default: "allow" }] } },
+      ],
+    });
+    expect(r.rules.groups.map((g) => g.mayUse)).toEqual([["shared"], [], []]);
+    expect(r.warnings.join("\n")).toMatch(/options for .*src\/legacy.* not applied/);
+    const off = write({ settings, rules: { "boundaries/dependencies": "off" } });
+    expect(off.rules.groups.map((g) => g.mayUse)).toEqual([null, null, null]);
+    expect(off.warnings.join("\n")).toMatch(/turned off, nothing imported/);
+  });
+
+  it("a pattern list is several elements of the type: imports between them are not checked", () => {
+    const root = tmp();
+    fs.writeFileSync(
+      path.join(root, ".eslintrc.json"),
+      JSON.stringify({
+        settings: {
+          "boundaries/elements": [
+            { type: "app", pattern: "src/app" },
+            { type: "shared", pattern: ["src/shared", "src/lib"] },
+          ],
+        },
+        rules: {
+          "boundaries/dependencies": [
+            "error",
+            { default: "disallow", policies: [{ from: "app", allow: ["shared"] }] },
+          ],
+        },
+      }),
     );
+    const report = importRules(root, { from: "eslint-boundaries", dryRun: true });
+    expect(report.warnings.join("\n")).toMatch(/imports between "?shared"? elements are not checked/);
   });
 
   it("warns once per policy for several groups, and about a type described twice", () => {
