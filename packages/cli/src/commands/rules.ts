@@ -145,12 +145,20 @@ export function approveRules(rules: Rules, ids: readonly string[], above?: numbe
   return changed;
 }
 
-/** Removes a group and its id from the other groups' `mayUse`. */
+/** Removes a group and its id from the other groups' `mayUse` and `mayNotUse`. */
 export function rejectRule(rules: Rules, id: string): void {
   if (!rules.groups.some((g) => g.id === id)) throw new Error(`Unknown rule id: ${id}`);
   rules.groups = rules.groups
     .filter((g) => g.id !== id)
-    .map((g) => (g.mayUse?.includes(id) ? { ...g, mayUse: g.mayUse.filter((m) => m !== id) } : g));
+    .map((g) =>
+      g.mayUse?.includes(id) || g.mayNotUse?.includes(id)
+        ? {
+            ...g,
+            mayUse: g.mayUse?.filter((m) => m !== id) ?? null,
+            ...(g.mayNotUse === undefined ? {} : { mayNotUse: g.mayNotUse.filter((m) => m !== id) }),
+          }
+        : g,
+    );
 }
 
 /** The lines `rules import` and `init` print: what was read, the diff, then the warnings. */

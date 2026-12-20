@@ -130,3 +130,78 @@ describe("rulesForPath", () => {
     expect(times[Math.floor(times.length * 0.95)] ?? 0).toBeLessThan(100);
   });
 });
+
+describe("rulesForPath with Nx tags on two dimensions", () => {
+  const nx = RulesSchema.parse({
+    version: 1,
+    groups: [
+      {
+        id: "scope-shared",
+        name: "scope:shared",
+        selectors: glob("libs/shared/**"),
+        mayUse: [],
+        mayUseMatch: "any",
+        mayNotUse: ["type-app"],
+      },
+      {
+        id: "scope-shop",
+        name: "scope:shop",
+        selectors: [...glob("apps/shop/**"), ...glob("libs/cart/**")],
+        mayUse: ["scope-shared"],
+        mayUseMatch: "any",
+        mayNotUse: ["type-app"],
+      },
+      {
+        id: "type-app",
+        name: "type:app",
+        selectors: glob("apps/shop/**"),
+        mayUse: ["type-lib", "type-util"],
+        mayUseMatch: "any",
+      },
+      {
+        id: "type-lib",
+        name: "type:lib",
+        selectors: glob("libs/cart/**"),
+        mayUse: ["type-util"],
+        mayUseMatch: "any",
+        mayNotUse: ["type-app"],
+      },
+      {
+        id: "type-util",
+        name: "type:util",
+        selectors: glob("libs/shared/**"),
+        mayUse: [],
+        mayUseMatch: "any",
+        mayNotUse: ["type-app"],
+      },
+    ],
+  });
+
+  it("lists the groups any dimension allows, not the empty intersection", () => {
+    const r = rulesForPath("apps/shop/src/main.ts", { rules: nx });
+    expect(r.groups.map((g) => g.id)).toEqual(["scope-shop", "type-app"]);
+    expect(r.may_use.map((m) => m.id)).toEqual(["scope-shared", "type-lib", "type-util"]);
+    expect(r.may_not_use).toEqual([]);
+  });
+
+  it("puts a denied group in may_not_use even when another group of the path lists it", () => {
+    const r = rulesForPath("libs/cart/src/index.ts", { rules: nx });
+    expect(r.may_use.map((m) => m.id)).toEqual(["scope-shared", "type-util"]);
+    expect(r.may_not_use).toEqual(["type-app"]);
+  });
+
+  it("keeps the intersection for groups without mayUseMatch", () => {
+    const plain = RulesSchema.parse({
+      version: 1,
+      groups: [
+        { id: "a", name: "A", selectors: glob("src/**"), mayUse: ["b", "c"] },
+        { id: "a2", name: "A2", selectors: glob("src/**"), mayUse: ["b"] },
+        { id: "b", name: "B", selectors: glob("b/**") },
+        { id: "c", name: "C", selectors: glob("c/**") },
+      ],
+    });
+    const r = rulesForPath("src/x.ts", { rules: plain });
+    expect(r.may_use.map((m) => m.id)).toEqual(["b"]);
+    expect(r.may_not_use).toEqual(["c"]);
+  });
+});

@@ -196,6 +196,12 @@ function weakenedRules(baseText: string | undefined, headText: string): Suppress
     else if (was !== null && is !== null)
       for (const x of is)
         if (typeof x === "string" && !was.includes(x)) hits.push(`rules.json ${id} may now use ${x}`);
+    // A `mayNotUse` entry dropped, or `mayUseMatch: any` added, lets more targets through.
+    const deny = g.mayUseMatch === "any" && Array.isArray(g.mayNotUse) ? (g.mayNotUse as unknown[]) : [];
+    const denyNow = Array.isArray(now.mayNotUse) ? (now.mayNotUse as unknown[]) : [];
+    for (const x of deny)
+      if (typeof x === "string" && !denyNow.includes(x)) hits.push(`rules.json ${id} may now use ${x}`);
+    if (g.mayUseMatch !== "any" && now.mayUseMatch === "any") hits.push(`rules.json ${id} mayUseMatch any`);
     // A group's `mode` of block that is gone or warn in the head is a block turned down.
     if (g.mode === "block" && (now.mode === undefined || now.mode === "warn"))
       hits.push(`rules.json ${id} mode block -> warn`);

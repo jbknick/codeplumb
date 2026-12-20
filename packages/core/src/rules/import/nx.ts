@@ -94,7 +94,7 @@ function importFile(file: string, root: string): ImportResult {
     };
   }
   const settings = findEntries(tree, (k) => RULE.test(k));
-  const constraints: Record<string, unknown>[] = [];
+  let constraints: Record<string, unknown>[] = [];
   for (const [, s] of settings) {
     const opts = Array.isArray(s) && s[0] !== "off" && s[0] !== 0 ? s[1] : undefined;
     if (isObject(opts) && Array.isArray(opts.depConstraints)) {
@@ -103,6 +103,14 @@ function importFile(file: string, root: string): ImportResult {
   }
   if (constraints.length === 0) {
     return { groups: [], warnings: [`${file}: no depConstraints found, needs manual import`] };
+  }
+  // `allSourceTags` with several tags applies to a project that has all of them; a group is one tag, so it cannot say that.
+  const multi = constraints.filter((c) => strings(c.allSourceTags).length > 1);
+  if (multi.length > 0) {
+    warnings.push(
+      `${file}: ${multi.length} constraint(s) with several allSourceTags are not imported (a group is one tag), needs manual import`,
+    );
+    constraints = constraints.filter((c) => !multi.includes(c));
   }
 
   const projects = projectTags(root);
@@ -131,27 +139,39 @@ function importFile(file: string, root: string): ImportResult {
     return false;
   });
 
+  // Nx checks a project against every constraint its tags match (all of them must pass), and a constraint passes a
+  // target that has at least one tag of `onlyDependOnLibsWithTags` and none of `notDependOnLibsWithTags`. So a group
+  // is `mayUseMatch: "any"`, `mayUse` holds the tags a constraint accepts and `mayNotUse` the denied ones.
   const drafts: DraftGroup[] = groupTags.map((t) => {
     let allowed = null as Set<string> | null;
+    let matched = false;
+    const denied = new Set<string>();
     for (const c of constraints) {
       const sources = [
         ...strings(c.allSourceTags),
         ...(typeof c.sourceTag === "string" ? [c.sourceTag] : []),
       ];
       if (!sources.some((s) => tagMatcher(s)(t))) continue;
-      const only = Array.isArray(c.onlyDependOnLibsWithTags)
-        ? expand(strings(c.onlyDependOnLibsWithTags))
-        : null;
-      const not = expand(strings(c.notDependOnLibsWithTags));
-      const base: Set<string> = only ?? new Set(allTags);
-      const next = new Set([...base].filter((x) => !not.has(x)));
-      allowed = allowed === null ? next : new Set([...allowed].filter((x) => next.has(x)));
+      matched = true;
+      for (const x of expand(strings(c.notDependOnLibsWithTags))) denied.add(x);
+      // A constraint with no `onlyDependOnLibsWithTags` asks for no tag. Several lists add up: a group holds one list, so
+      // a target passes on any of them (looser than Nx, which wants one tag from each).
+      if (Array.isArray(c.onlyDependOnLibsWithTags)) {
+        const only = expand(strings(c.onlyDependOnLibsWithTags));
+        // A list that expands to every tag (`*`) constrains nothing.
+        if (only.size >= allTags.length) continue;
+        allowed = allowed === null ? only : new Set([...allowed, ...only]);
+      }
     }
+    if (matched && allowed === null) allowed = new Set(allTags);
     return {
       key: t,
       name: t,
       globs: (tagDirs.get(t) as string[]).map((d) => (d === "." ? "**" : `${escapeGlob(d)}/**`)),
-      mayUse: allowed === null ? null : [...allowed].filter((x) => x !== t),
+      mayUse: allowed === null ? null : [...allowed].filter((x) => x !== t && !denied.has(x)),
+      ...(allowed === null
+        ? {}
+        : { mayUseMatch: "any" as const, mayNotUse: [...denied].filter((x) => x !== t) }),
     };
   });
   return { groups: buildGroups("nx", drafts, warnings), warnings };

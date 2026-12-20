@@ -236,6 +236,48 @@ export default [
     expect(loadRules(root).rules.groups.filter((g) => g.source === "manual").length).toBe(150);
   });
 
+  it("the 200 group trim also removes dropped ids from mayNotUse", () => {
+    const root = tmp();
+    const manual = Array.from({ length: 150 }, (_, i) => ({
+      id: `m${String(i).padStart(3, "0")}`,
+      name: `M${i}`,
+      selectors: [{ type: "glob", glob: `m${i}/**` }],
+      mayUse: [],
+    }));
+    writeRules(root, RulesSchema.parse({ version: 1, groups: manual }));
+    const tags = Array.from({ length: 100 }, (_, i) => `n${String(i).padStart(3, "0")}`);
+    for (const t of tags) {
+      fs.mkdirSync(path.join(root, "libs", t), { recursive: true });
+      fs.writeFileSync(path.join(root, "libs", t, "project.json"), JSON.stringify({ tags: [t] }));
+    }
+    fs.writeFileSync(
+      path.join(root, ".eslintrc.json"),
+      JSON.stringify({
+        rules: {
+          "@nx/enforce-module-boundaries": [
+            "error",
+            {
+              depConstraints: [
+                { sourceTag: "n000", onlyDependOnLibsWithTags: ["n001"], notDependOnLibsWithTags: ["n099"] },
+                { sourceTag: "n099", onlyDependOnLibsWithTags: ["n099"] },
+                ...tags.slice(1, 99).map((t) => ({ sourceTag: t, onlyDependOnLibsWithTags: [t] })),
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    const report = importRules(root, { from: "nx" });
+    expect(report.rules.groups.length).toBe(200);
+    const ids = new Set(report.rules.groups.map((g) => g.id));
+    expect(ids.has("n099")).toBe(false);
+    const n000 = report.rules.groups.find((g) => g.id === "n000");
+    expect(n000?.mayNotUse ?? []).not.toContain("n099");
+    for (const g of report.rules.groups)
+      for (const id of [...(g.mayUse ?? []), ...(g.mayNotUse ?? [])]) expect(ids.has(id)).toBe(true);
+    expect(loadRules(root).errors).toEqual([]);
+  });
+
   it("keeps an approved inferred group and reports it as skipped", () => {
     const root = repo("eslint-boundaries");
     writeRules(
@@ -373,6 +415,69 @@ describe("exportedLiteral", () => {
 });
 
 describe("hang and blow-up guards", () => {
+  it("Nx: groups ask for one allowed tag (mayUseMatch any) and keep notDependOnLibsWithTags as mayNotUse", () => {
+    const root = repo("nx");
+    const { rules } = importRules(root, { from: "nx", dryRun: true });
+    const by = new Map(rules.groups.map((g) => [g.id, g]));
+    for (const g of rules.groups) expect(g.mayUseMatch).toBe("any");
+    expect(by.get("type-app")?.mayUse).toEqual(["type-lib", "type-util"]);
+    // The `*` constraint denies type:app to every group but type:app itself.
+    expect(by.get("type-app")?.mayNotUse).toBeUndefined();
+    expect(by.get("scope-shop")?.mayNotUse).toEqual(["type-app"]);
+    expect(by.get("scope-shop")?.mayUse).toEqual(["scope-shared"]);
+  });
+
+  it("Nx: a constraint with no onlyDependOnLibsWithTags accepts any tag, and another importer sets no mayUseMatch", () => {
+    const root = tmp();
+    fs.mkdirSync(path.join(root, "p"));
+    fs.mkdirSync(path.join(root, "q"));
+    fs.writeFileSync(path.join(root, "p", "project.json"), JSON.stringify({ tags: ["a"] }));
+    fs.writeFileSync(path.join(root, "q", "project.json"), JSON.stringify({ tags: ["b"] }));
+    fs.writeFileSync(
+      path.join(root, ".eslintrc.json"),
+      JSON.stringify({
+        rules: {
+          "@nx/enforce-module-boundaries": [
+            "error",
+            {
+              depConstraints: [
+                { sourceTag: "a", notDependOnLibsWithTags: ["b"] },
+                { sourceTag: "b", onlyDependOnLibsWithTags: ["a"] },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    const g = importRules(root, { from: "nx", dryRun: true }).rules.groups;
+    expect(g.find((x) => x.id === "a")).toMatchObject({ mayUse: [], mayUseMatch: "any", mayNotUse: ["b"] });
+    expect(g.find((x) => x.id === "b")).toMatchObject({ mayUse: ["a"], mayUseMatch: "any" });
+    const dc = importRules(repo("dependency-cruiser"), { from: "dependency-cruiser", dryRun: true });
+    for (const x of dc.rules.groups) {
+      expect(x.mayUseMatch).toBeUndefined();
+      expect(x.mayNotUse).toBeUndefined();
+    }
+  });
+
+  it("Nx: a catch-all list adds nothing to mayUse, and a constraint with several allSourceTags is left out with a warning", () => {
+    const root = repo("nx");
+    const f = path.join(root, ".eslintrc.json");
+    const j = JSON.parse(fs.readFileSync(f, "utf8"));
+    j.overrides[0].rules["@nx/enforce-module-boundaries"][1].depConstraints.push(
+      { sourceTag: "*", onlyDependOnLibsWithTags: ["*"] },
+      { allSourceTags: ["scope:shop", "type:app"], notDependOnLibsWithTags: ["type:util"] },
+    );
+    fs.writeFileSync(f, JSON.stringify(j));
+    const report = importRules(root, { from: "nx", dryRun: true });
+    const by = new Map(report.rules.groups.map((g) => [g.id, g]));
+    expect(by.get("scope-shop")?.mayUse).toEqual(["scope-shared"]);
+    expect(by.get("scope-shop")?.mayNotUse).toEqual(["type-app"]);
+    expect(by.get("type-lib")?.mayNotUse).toEqual(["type-app"]);
+    expect(report.warnings.join("\n")).toMatch(
+      /1 constraint\(s\) with several allSourceTags are not imported/,
+    );
+  });
+
   it("matches Nx tag wildcards without a regex blow-up", () => {
     const root = tmp();
     fs.mkdirSync(path.join(root, "p"));

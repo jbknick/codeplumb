@@ -23,6 +23,10 @@ export interface DraftGroup {
   globs: string[];
   /** Keys of the groups it may use; `null` for no rule. */
   mayUse: string[] | null;
+  /** `any` (with `mayNotUse`): the group's `mayUse` asks for one of its entries, not all (see `RuleGroup.mayUseMatch`). */
+  mayUseMatch?: "any";
+  /** Keys no target may be in; kept only with a `mayUse`. */
+  mayNotUse?: string[];
 }
 
 /** Turns drafts into schema-valid groups: ids, cleaned names, deterministic order, limits enforced with warnings. */
@@ -61,6 +65,13 @@ export function buildGroups(tool: string, drafts: readonly DraftGroup[], warning
         mayUse = mayUse.slice(0, MAX_LIST);
       }
     }
+    let mayNotUse: string[] | undefined;
+    if (d.mayNotUse !== undefined && mayUse !== null) {
+      const known = d.mayNotUse
+        .map((k) => idOf.get(k))
+        .filter((x): x is string => x !== undefined && x !== id);
+      mayNotUse = [...new Set(known)].sort(cmp).slice(0, MAX_LIST);
+    }
     out.push({
       id,
       name: cleanUntrustedText(d.name, 80) || id,
@@ -68,6 +79,8 @@ export function buildGroups(tool: string, drafts: readonly DraftGroup[], warning
       mayUse,
       source: `imported:${tool}`,
       approved: true,
+      ...(d.mayUseMatch !== undefined && mayUse !== null ? { mayUseMatch: d.mayUseMatch } : {}),
+      ...(mayNotUse !== undefined && mayNotUse.length > 0 ? { mayNotUse } : {}),
     });
   }
   if (out.length > MAX_GROUPS) {
@@ -77,7 +90,15 @@ export function buildGroups(tool: string, drafts: readonly DraftGroup[], warning
   // A kept group's `mayUse` must not name a trimmed one.
   const kept = new Set(out.map((g) => g.id));
   return out
-    .map((g) => (g.mayUse === null ? g : { ...g, mayUse: g.mayUse.filter((m) => kept.has(m)) }))
+    .map((g) =>
+      g.mayUse === null
+        ? g
+        : {
+            ...g,
+            mayUse: g.mayUse.filter((m) => kept.has(m)),
+            ...(g.mayNotUse === undefined ? {} : { mayNotUse: g.mayNotUse.filter((m) => kept.has(m)) }),
+          },
+    )
     .sort((a, b) => cmp(a.id, b.id));
 }
 

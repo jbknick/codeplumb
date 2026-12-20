@@ -64,7 +64,15 @@ export const LabelSchema = z.object({ nodeId: NodeIdSchema, text: z.string().max
 
 export type Selector = z.infer<typeof SelectorSchema>;
 export type FilterSpec = z.infer<typeof FilterSpecSchema>;
-export type Group = z.infer<typeof GroupSchema>;
+/**
+ * Boundary options only a `.codeplumb/rules.json` group can carry (spec section 14, Group boundaries): the overlay and
+ * the team never store them. `mayUseMatch: "any"` makes `mayUse` a list of which one is enough; `mayNotUse` is a deny list.
+ */
+export interface GroupBoundaryOptions {
+  mayUseMatch?: "any";
+  mayNotUse?: string[];
+}
+export type Group = z.infer<typeof GroupSchema> & GroupBoundaryOptions;
 export type SavedView = z.infer<typeof SavedViewSchema>;
 export type Label = z.infer<typeof LabelSchema>;
 

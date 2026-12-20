@@ -11,6 +11,8 @@
         }
       ],
       "mayUse": [],
+      "mayUseMatch": "any",
+      "mayNotUse": ["type-app"],
       "source": "imported:nx",
       "approved": true
     },
@@ -28,6 +30,8 @@
         }
       ],
       "mayUse": ["scope-shared"],
+      "mayUseMatch": "any",
+      "mayNotUse": ["type-app"],
       "source": "imported:nx",
       "approved": true
     },
@@ -41,6 +45,7 @@
         }
       ],
       "mayUse": ["type-lib", "type-util"],
+      "mayUseMatch": "any",
       "source": "imported:nx",
       "approved": true
     },
@@ -54,6 +59,8 @@
         }
       ],
       "mayUse": ["type-util"],
+      "mayUseMatch": "any",
+      "mayNotUse": ["type-app"],
       "source": "imported:nx",
       "approved": true
     },
@@ -67,6 +74,8 @@
         }
       ],
       "mayUse": [],
+      "mayUseMatch": "any",
+      "mayNotUse": ["type-app"],
       "source": "imported:nx",
       "approved": true
     }

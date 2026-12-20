@@ -25,6 +25,10 @@ export const RuleGroupSchema = GroupSchema.extend({
   approved: z.boolean().optional(),
   /** Inferred groups only: imports into groups left out of `mayUse` as probable violations. */
   violations: z.array(RuleViolationSchema).max(50).optional(),
+  /** `any`: a target passes when it is in at least one group of `mayUse` (default: in every group it has). */
+  mayUseMatch: z.literal("any").optional(),
+  /** With `mayUseMatch: any`: groups no target may be in (the target's other groups are not asked). */
+  mayNotUse: z.array(GroupIdSchema).max(50).optional(),
   /** Version 2 only: replaces `checks.crossings` for crossings out of this group. */
   mode: GroupModeSchema.optional(),
 })
