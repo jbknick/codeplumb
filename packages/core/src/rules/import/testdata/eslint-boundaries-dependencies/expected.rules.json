@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "component",
+      "name": "component",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "src/components/*/*/**"
+        }
+      ],
+      "mayUse": ["helper"],
+      "source": "imported:eslint-boundaries",
+      "approved": true
+    },
+    {
+      "id": "helper",
+      "name": "helper",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "src/helpers/*/**"
+        }
+      ],
+      "mayUse": [],
+      "source": "imported:eslint-boundaries",
+      "approved": true
+    },
+    {
+      "id": "module",
+      "name": "module",
+      "selectors": [
+        {
+          "type": "glob",
+          "glob": "src/modules/*/**"
+        }
+      ],
+      "mayUse": ["component", "helper"],
+      "source": "imported:eslint-boundaries",
+      "approved": true
+    }
+  ],
+  "checks": {
+    "cycles": "warn",
+    "duplicates": "warn",
+    "suppressions": "warn"
+  }
+}
