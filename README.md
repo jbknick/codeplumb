@@ -2,7 +2,7 @@
 
 [![CodePlumb MCP server on Glama](https://glama.ai/mcp/servers/jbknick/codeplumb/badges/score.svg)](https://glama.ai/mcp/servers/jbknick/codeplumb)
 
-An AI plugin for coding agents. CodePlumb pairs deterministic tools with your agent to keep a codebase healthy, hold its architecture in place, and help teams running parallel agents stay organized.
+An AI plugin for coding agents. CodePlumb™ pairs deterministic tools with your agent to keep a codebase healthy, hold its architecture in place, and help teams running parallel agents stay organized.
 
 **The agent proposes and judges; deterministic checks enforce.** Every decision the agent makes (an ignore, a boundary, a rule) is saved as a committed, reviewable rule, so it is enforced from then on instead of argued again in every prompt.
 
@@ -566,3 +566,5 @@ pnpm check
 ## License
 
 The CodePlumb plugin, CLI, MCP server and GitHub Action are licensed under the Apache License 2.0; see [LICENSE](LICENSE). The hosted Team service at app.codeplumb.dev is a separate product and is not part of this repository or its license. It is closed source, its code is not in this repository, and it is not a target for contributions; the client, protocol and test double here cover only its public wire API. Running CodePlumb locally or in CI does not change the license of your own code.
+
+CodePlumb™ is a trademark of Joseph Knickerbocker; the Apache-2.0 license covers the code and gives no right to use the name or logo.
