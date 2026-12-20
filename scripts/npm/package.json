@@ -11,7 +11,7 @@
     "claude-code",
     "cursor"
   ],
-  "license": "AGPL-3.0-only",
+  "license": "Apache-2.0",
   "homepage": "https://github.com/jbknick/codeplumb#readme",
   "repository": {
     "type": "git",

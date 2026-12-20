@@ -58,7 +58,7 @@ function fake(): string {
   put(
     root,
     "scripts/npm/package.json",
-    '{"name":"codeplumb","license":"AGPL-3.0-only","type":"module","bin":{"codeplumb":"bin/codeplumb.js"}}\n',
+    '{"name":"codeplumb","license":"Apache-2.0","type":"module","bin":{"codeplumb":"bin/codeplumb.js"}}\n',
   );
   put(root, "scripts/npm/codeplumb.js", "#!/usr/bin/env node\n");
   put(root, "README.md", "# CodePlumb\n");
@@ -527,7 +527,7 @@ describe("packNpm", () => {
     expect(JSON.parse(readFileSync(join(out, "package/package.json"), "utf8"))).toEqual({
       name: "codeplumb",
       version: "1.2.3",
-      license: "AGPL-3.0-only",
+      license: "Apache-2.0",
       type: "module",
       bin: { codeplumb: "bin/codeplumb.js" },
     });
@@ -538,11 +538,23 @@ describe("packNpm", () => {
 
   it("builds the real manifest: public, Node 26, the JS bin, and no dependencies", () => {
     const manifest = npmManifest(join(import.meta.dirname, ".."), "9.9.9");
-    expect(manifest).toMatchObject({ name: "codeplumb", version: "9.9.9", type: "module" });
+    expect(manifest).toMatchObject({
+      name: "codeplumb",
+      version: "9.9.9",
+      license: "Apache-2.0",
+      type: "module",
+    });
     expect(manifest.engines).toEqual({ node: ">=26 <27" });
     expect(manifest.bin).toEqual({ codeplumb: "bin/codeplumb.js" });
     for (const field of ["private", "dependencies", "optionalDependencies", "scripts"])
       expect(manifest[field]).toBeUndefined();
+  });
+
+  it("ships the Apache License 2.0 as the root LICENSE", () => {
+    const text = readFileSync(join(import.meta.dirname, "..", "LICENSE"), "utf8");
+    expect(
+      text.trimStart().startsWith("Apache License\n                           Version 2.0, January 2004"),
+    ).toBe(true);
   });
 
   it("lets every native set's install scripts run under npm's allowScripts policy", () => {
