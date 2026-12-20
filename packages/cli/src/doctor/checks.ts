@@ -2,12 +2,13 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ANTIGRAVITY_INSTALL, antigravityPluginInstalled } from "../setup/antigravity.js";
+import { ANTIGRAVITY_INSTALL, antigravityMentioned, antigravityRoots } from "../setup/antigravity.js";
 import { CLAUDE_INSTALL, claudePluginInstalled } from "../setup/claude.js";
 import { codexDir } from "../setup/codex.js";
 import { COPILOT_HOOK_SECONDS, COPILOT_SPEC, copilotHooksFile, copilotMcpFile } from "../setup/copilot.js";
 import { findOnPath, SIGNS } from "../setup/detect.js";
 import { type Ctx, hasOurRaw, isOurServer, PROJECT_HOOK_MARKER, readIfExists } from "../setup/files.js";
+import { type Entry, EVENTS, hookEntries, ours, readJson } from "../setup/hooksDoc.js";
 import type { HarnessId } from "../setup/index.js";
 import {
   OPENCODE_EVENTS,
@@ -28,45 +29,7 @@ export interface DoctorOptions {
 }
 
 export const HOOK_TIMEOUT_MS = 1000;
-const EVENTS = ["sessionstart", "posttooluse", "stop"] as const;
-/** Event keys other than the three names above that mean the same hook (Copilot CLI's `agentStop`). */
-const EVENT_ALIASES: Record<string, string> = { agentstop: "stop" };
-
-interface Entry {
-  event: string;
-  command: string;
-}
-
-const normEvent = (key: string): string => key.toLowerCase().replace(/[^a-z]/g, "");
-
-/** Every `command` string in a hooks document, with the nearest ancestor key that names a hook event. */
-export function hookEntries(doc: unknown): Entry[] {
-  const out: Entry[] = [];
-  const walk = (v: unknown, event: string | undefined): void => {
-    if (Array.isArray(v)) {
-      for (const x of v) walk(x, event);
-      return;
-    }
-    if (v === null || typeof v !== "object") return;
-    const o = v as Record<string, unknown>;
-    const command = typeof o.command === "string" ? o.command : o.bash;
-    if (typeof command === "string" && event) out.push({ event, command });
-    for (const [k, x] of Object.entries(o)) {
-      const e = EVENT_ALIASES[normEvent(k)] ?? normEvent(k);
-      walk(x, (EVENTS as readonly string[]).includes(e) ? e : event);
-    }
-  };
-  walk(doc, undefined);
-  return out;
-}
-
-function readJson(file: string): unknown {
-  try {
-    return JSON.parse(readIfExists(file) ?? "");
-  } catch {
-    return undefined;
-  }
-}
+export { hookEntries };
 
 /** True when the file exists, holds text, and that text is not valid JSON (a blank file is not broken). */
 function notJson(file: string): boolean {
@@ -109,8 +72,6 @@ interface Located {
   fix: string;
 }
 
-const ours = (e: Entry): boolean => e.command.includes("codeplumb");
-
 function claudeHooks(ctx: Ctx): Located {
   const fix = CLAUDE_INSTALL;
   const installed = readJson(path.join(ctx.home, ".claude", "plugins", "installed_plugins.json")) as
@@ -146,28 +107,9 @@ function claudeHooks(ctx: Ctx): Located {
 
 function antigravityHooks(ctx: Ctx): Located {
   const fix = ANTIGRAVITY_INSTALL;
-  const cfg = path.join(ctx.home, ".gemini", "config");
-  const seen = new Set<string>();
-  const roots: string[] = [];
-  const add = (root: string): void => {
-    const key = path.resolve(root);
-    if (seen.has(key)) return;
-    seen.add(key);
-    roots.push(root);
-  };
-  add(path.join(cfg, "plugins", "codeplumb"));
-  add(path.join(ctx.cwd, ".agents", "plugins", "codeplumb"));
-  for (const f of [path.join(cfg, "plugins.json"), path.join(ctx.cwd, ".agents", "plugins.json")]) {
-    const doc = readJson(f) as { entries?: { path?: unknown }[] } | undefined;
-    for (const e of doc?.entries ?? []) {
-      if (typeof e.path === "string") {
-        add(path.join(e.path, "plugin"));
-        add(e.path);
-      }
-    }
-  }
+  const roots = antigravityRoots(ctx);
   const broken: string[] = [];
-  for (const root of roots) {
+  for (const { root } of roots) {
     const file = path.join(root, "hooks.json");
     if (notJson(file)) broken.push(file);
     const entries = hookEntries(readJson(file)).filter(ours);
@@ -179,7 +121,7 @@ function antigravityHooks(ctx: Ctx): Located {
     files: [],
     fix,
     ...(broken.length > 0 ? { broken } : {}),
-    missing: antigravityPluginInstalled(ctx)
+    missing: antigravityMentioned(ctx)
       ? "plugin registered but its hooks.json was not found"
       : "the CodePlumb plugin is not registered",
   };

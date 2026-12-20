@@ -253,6 +253,107 @@ describe("doctor static checks", () => {
       t = tempDoctor(["agy"]);
       expect(row(checkHarness("antigravity", { ctx: t.ctx }), "hooks")?.status).toBe("FAIL");
     });
+    /** A clone the user registered in `plugins.json`, at a path that is not named for the project. */
+    const registerClone = (name: string, sub = "plugin"): string => {
+      const clone = path.join(t.home, "work", name);
+      const root = path.join(clone, sub);
+      writeExec(path.join(root, "bin", "codeplumb"), "#!/bin/sh\nexit 0\n");
+      const hook = (n: string): Record<string, unknown> => ({
+        type: "command",
+        command: `./bin/codeplumb hook ${n} --host antigravity`,
+      });
+      fs.writeFileSync(
+        path.join(root, "hooks.json"),
+        JSON.stringify({
+          g: {
+            SessionStart: [hook("session-start")],
+            PostToolUse: [{ matcher: "write_file", hooks: [hook("post-tool-use")] }],
+            Stop: [hook("stop")],
+          },
+        }),
+      );
+      fs.mkdirSync(path.join(t.home, ".gemini", "config"), { recursive: true });
+      fs.writeFileSync(
+        path.join(t.home, ".gemini", "config", "plugins.json"),
+        JSON.stringify({ entries: [{ path: clone, include_only: ["plugin"] }] }),
+      );
+      return clone;
+    };
+    it("setup registers a valid clone whose path does not contain codeplumb, and that clears the fingerprint WARN", () => {
+      t = tempDoctor(["agy"]);
+      registerClone("acme-tools");
+      expect(row(checkHarness("antigravity", { ctx: t.ctx }), "hooks")?.status).toBe("PASS");
+      expect(row(checkHarness("antigravity", { ctx: t.ctx }), "fingerprint")?.status).toBe("WARN");
+      const lines = runSetup(t.ctx, { harnesses: ["antigravity"], cliPath: path.join(t.home, "no-cli.js") });
+      expect(lines.join("\n")).toContain("registered; nothing to write");
+      expect(lines.join("\n")).not.toContain("not registered");
+      expect(row(checkHarness("antigravity", { ctx: t.ctx }), "fingerprint")?.status).toBe("PASS");
+    });
+    it("setup does not call a plugins.json path that holds no plugin registered, even when it contains codeplumb (it says the hooks.json is missing)", () => {
+      t = tempDoctor(["agy"]);
+      fs.mkdirSync(path.join(t.home, ".gemini", "config"), { recursive: true });
+      fs.writeFileSync(
+        path.join(t.home, ".gemini", "config", "plugins.json"),
+        JSON.stringify({
+          entries: [{ path: path.join(t.home, "gone", "codeplumb"), include_only: ["plugin"] }],
+        }),
+      );
+      expect(row(checkHarness("antigravity", { ctx: t.ctx }), "hooks")?.status).toBe("FAIL");
+      const lines = runSetup(t.ctx, { harnesses: ["antigravity"], cliPath: path.join(t.home, "no-cli.js") });
+      expect(lines.join("\n")).toMatch(/registered, but its hooks.json was not found/);
+      expect(row(checkHarness("antigravity", { ctx: t.ctx }), "hooks")?.detail).toContain(
+        "registered but its hooks.json was not found",
+      );
+      expect(lines.join("\n")).not.toContain("registered; nothing to write");
+      expect(fs.existsSync(path.join(t.home, ".codeplumb", "setup.json"))).toBe(false);
+    });
+  });
+  describe("antigravity wording and paths", () => {
+    const cfg = (): string => path.join(t.home, ".gemini", "config");
+    const setupLines = (): string =>
+      runSetup(t.ctx, { harnesses: ["antigravity"], cliPath: path.join(t.home, "no-cli.js") }).join("\n");
+    it("an entry that does not mention codeplumb is just not registered", () => {
+      t = tempDoctor(["agy"]);
+      fs.mkdirSync(cfg(), { recursive: true });
+      fs.writeFileSync(path.join(cfg(), "plugins.json"), JSON.stringify({ entries: [{ path: "/x/other" }] }));
+      expect(row(checkHarness("antigravity", { ctx: t.ctx }), "hooks")?.detail).toContain(
+        "the CodePlumb plugin is not registered",
+      );
+      expect(setupLines()).toContain("The CodePlumb plugin is not registered");
+    });
+    it("an empty plugins/codeplumb folder is registered, but its hooks.json is not found", () => {
+      t = tempDoctor(["agy"]);
+      fs.mkdirSync(path.join(cfg(), "plugins", "codeplumb"), { recursive: true });
+      expect(row(checkHarness("antigravity", { ctx: t.ctx }), "hooks")?.detail).toContain(
+        "registered but its hooks.json was not found",
+      );
+      const text = setupLines();
+      expect(text).toMatch(/registered, but its hooks.json was not found/);
+      expect(text).not.toContain("not registered");
+    });
+    it("an entry path that holds hooks.json itself counts as registered in both", () => {
+      t = tempDoctor(["agy"]);
+      const direct = path.join(t.home, "work", "direct");
+      writeExec(path.join(direct, "bin", "codeplumb"), "#!/bin/sh\nexit 0\n");
+      const hook = (n: string): Record<string, unknown> => ({
+        type: "command",
+        command: `./bin/codeplumb hook ${n} --host antigravity`,
+      });
+      fs.writeFileSync(
+        path.join(direct, "hooks.json"),
+        JSON.stringify({
+          g: {
+            SessionStart: [hook("session-start")],
+            PostToolUse: [{ matcher: "write_file", hooks: [hook("post-tool-use")] }],
+            Stop: [hook("stop")],
+          },
+        }),
+      );
+      fs.mkdirSync(cfg(), { recursive: true });
+      fs.writeFileSync(path.join(cfg(), "plugins.json"), JSON.stringify({ entries: [{ path: direct }] }));
+      expect(row(checkHarness("antigravity", { ctx: t.ctx }), "hooks")?.status).toBe("PASS");
+      expect(setupLines()).toContain("registered; nothing to write");
+    });
   });
   describe("opencode", () => {
     const plugin = (): string => path.join(t.home, ".config", "opencode", "plugins", "codeplumb.js");

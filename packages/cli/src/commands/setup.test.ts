@@ -83,7 +83,16 @@ describe("codeplumb setup", () => {
   const registerAntigravity = (): void => {
     const dir = path.join(root, "home", ".gemini", "config");
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, "plugins.json"), '{"entries":[{"path":"/x/codeplumb"}]}');
+    // A real clone, as doctor resolves it: the entry's path holds `plugin/hooks.json` with a CodePlumb hook.
+    const clone = path.join(root, "work", "clone");
+    fs.mkdirSync(path.join(clone, "plugin"), { recursive: true });
+    fs.writeFileSync(
+      path.join(clone, "plugin", "hooks.json"),
+      JSON.stringify({
+        g: { Stop: [{ type: "command", command: "./bin/codeplumb hook stop --host antigravity" }] },
+      }),
+    );
+    fs.writeFileSync(path.join(dir, "plugins.json"), JSON.stringify({ entries: [{ path: clone }] }));
   };
   const listed = (out: string): string[] =>
     out
