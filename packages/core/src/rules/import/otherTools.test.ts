@@ -126,6 +126,176 @@ describe("import-linter", () => {
     ]);
   });
 
+  const INI_OPTS = [
+    "[importlinter]",
+    "root_package = shop",
+    "",
+    "[importlinter:contract:f]",
+    "name = F",
+    "type = forbidden",
+    "source_modules = shop.a",
+    "forbidden_modules = shop.b",
+    "ignored_imports =",
+    "    shop.a.x -> shop.b.y",
+    "allowed_imports =",
+    "    shop.a.z -> shop.b.api",
+    "allow_indirect_imports = True",
+    "",
+    "[importlinter:contract:l]",
+    "name = L",
+    "type = layers",
+    "layers =",
+    "    high",
+    "    low",
+    "containers = shop",
+    "exhaustive = true",
+    "ignore_imports = shop.low.q -> shop.high.r",
+  ].join("\n");
+
+  it("warns, with the way it differs, for every contract option it does not read", () => {
+    const r = importRules(repoWith({ ".importlinter": INI_OPTS }), { from: "import-linter", dryRun: true });
+    const w = r.warnings.join("\n");
+    expect(w).toMatch(/contract F: ignored_imports is not imported, so CodePlumb also reports the imports/);
+    expect(w).toMatch(/contract F: allowed_imports is not imported, so CodePlumb also reports the imports/);
+    expect(w).toMatch(/contract F: allow_indirect_imports is not read; only direct imports are checked/);
+    expect(w).toMatch(
+      /contract L: exhaustive is not checked, so a module outside the layers is not reported/,
+    );
+    expect(w).toMatch(/contract L: ignore_imports is not imported/);
+  });
+
+  it("warns for the same options in pyproject.toml (booleans included) and importlinter.toml", () => {
+    const body = [
+      'name = "F"',
+      'type = "forbidden"',
+      'source_modules = ["shop.a"]',
+      'forbidden_modules = ["shop.b"]',
+      'ignored_imports = ["shop.a.x -> shop.b.y"]',
+      "allow_indirect_imports = false",
+      "exhaustive = true",
+    ];
+    const py = importRules(
+      repoWith({
+        "pyproject.toml": ["[[tool.importlinter.contracts]]", ...body].join("\n"),
+      }),
+      { from: "import-linter", dryRun: true },
+    );
+    const tl = importRules(
+      repoWith({ "importlinter.toml": ['root_package = "shop"', "", "[[contracts]]", ...body].join("\n") }),
+      { from: "import-linter", dryRun: true },
+    );
+    for (const r of [py, tl]) {
+      const w = r.warnings.join("\n");
+      expect(w).toMatch(/ignored_imports is not imported/);
+      expect(w).toMatch(/allow_indirect_imports is not read/);
+      expect(w).toMatch(/exhaustive is not checked/);
+      expect(r.rules.groups.map((g) => g.id)).toEqual(["shop-a", "shop-b"]);
+    }
+    expect(tl.files.map((f) => f.file)).toEqual(["importlinter.toml"]);
+  });
+
+  it("does not warn for a contract with none of those options", () => {
+    const r = importRules(
+      repoWith({
+        ".importlinter": INI_OPTS.split("\n\n[importlinter:contract:l]")[0]?.split(
+          "ignored_imports",
+        )[0] as string,
+      }),
+      {
+        from: "import-linter",
+        dryRun: true,
+      },
+    );
+    expect(r.warnings).toEqual([]);
+  });
+
+  it("as_packages = false covers the listed modules only, not their descendants", () => {
+    const body = (extra: string) =>
+      [
+        "[importlinter]",
+        "root_package = shop",
+        "",
+        "[importlinter:contract:f]",
+        "type = forbidden",
+        "source_modules = shop.a",
+        "forbidden_modules = shop.b",
+        extra,
+      ].join("\n");
+    const r = importRules(repoWith({ ".importlinter": body("as_packages = False") }), {
+      from: "import-linter",
+      dryRun: true,
+    });
+    expect(r.warnings).toEqual([]);
+    const byId = Object.fromEntries(r.rules.groups.map((g) => [g.id, g]));
+    expect(Object.keys(byId)).toEqual(["shop-a-module-only", "shop-b-module-only"]);
+    expect(byId["shop-a-module-only"]?.selectors).toEqual([
+      { type: "glob", glob: "shop/a/__init__.py" },
+      { type: "glob", glob: "shop/a.py" },
+    ]);
+    expect(byId["shop-a-module-only"]).toMatchObject({ mayUse: null, mayNotUse: ["shop-b-module-only"] });
+    // The default is packages: descendants included.
+    const pkg = importRules(repoWith({ ".importlinter": body("") }), { from: "import-linter", dryRun: true });
+    expect(pkg.rules.groups.map((g) => g.id)).toEqual(["shop-a", "shop-b"]);
+    expect(pkg.rules.groups[0]?.selectors[0]).toEqual({ type: "glob", glob: "shop/a/**" });
+  });
+
+  it("as_packages = false in TOML is read from the boolean", () => {
+    const r = importRules(
+      repoWith({
+        "pyproject.toml": [
+          "[[tool.importlinter.contracts]]",
+          'type = "forbidden"',
+          'source_modules = ["shop.a"]',
+          'forbidden_modules = ["shop.b"]',
+          "as_packages = false",
+        ].join("\n"),
+      }),
+      { from: "import-linter", dryRun: true },
+    );
+    expect(r.rules.groups.map((g) => g.id)).toEqual(["shop-a-module-only", "shop-b-module-only"]);
+  });
+
+  it("uses only the first config file that holds configuration, in import-linter's order", () => {
+    const ini = (m: string) =>
+      `[importlinter]\nroot_package = x\n\n[importlinter:contract:c]\ntype = independence\nmodules =\n    x.${m}1\n    x.${m}2\n`;
+    const toml = (m: string) =>
+      `[tool.importlinter]\nroot_package = "x"\n\n[[tool.importlinter.contracts]]\ntype = "independence"\nmodules = ["x.${m}1", "x.${m}2"]\n`;
+    const ids = (files: Record<string, string>) => {
+      const r = importRules(repoWith(files), { from: "import-linter", dryRun: true });
+      return [r.files.map((f) => f.file), r.rules.groups.map((g) => g.id)];
+    };
+    // setup.cfg without an importlinter section holds none; `.importlinter` is next.
+    expect(ids({ "setup.cfg": "[flake8]\nmax-line-length = 99\n", ".importlinter": ini("b") })).toEqual([
+      [".importlinter"],
+      ["x-b1", "x-b2"],
+    ]);
+    // Everything present: setup.cfg wins, and the others are not read.
+    expect(
+      ids({
+        "importlinter.toml":
+          'root_package = "x"\n[[contracts]]\ntype = "independence"\nmodules = ["x.d1", "x.d2"]\n',
+        "pyproject.toml": toml("c"),
+        ".importlinter": ini("b"),
+        "setup.cfg": ini("a"),
+      }),
+    ).toEqual([["setup.cfg"], ["x-a1", "x-a2"]]);
+    // pyproject.toml beats importlinter.toml; a pyproject.toml without the table is skipped.
+    expect(
+      ids({
+        "importlinter.toml":
+          'root_package = "x"\n[[contracts]]\ntype = "independence"\nmodules = ["x.d1", "x.d2"]\n',
+        "pyproject.toml": toml("c"),
+      }),
+    ).toEqual([["pyproject.toml"], ["x-c1", "x-c2"]]);
+    expect(
+      ids({
+        "importlinter.toml":
+          'root_package = "x"\n[[contracts]]\ntype = "independence"\nmodules = ["x.d1", "x.d2"]\n',
+        "pyproject.toml": "[tool.black]\nline-length = 99\n",
+      }),
+    ).toEqual([["importlinter.toml"], ["x-d1", "x-d2"]]);
+  });
+
   it("maps modules to globs, escaping metacharacters and rejecting odd names", () => {
     expect(moduleGlobs("a.b", "")).toEqual(["a/b/**", "a/b.py"]);
     expect(moduleGlobs("a.*.c", "")).toEqual(["a/*/c/**", "a/*/c.py"]);
