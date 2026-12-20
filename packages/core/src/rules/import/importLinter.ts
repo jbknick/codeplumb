@@ -25,10 +25,10 @@ import type { ImportResult, RuleImporter } from "./types.js";
 const FILES = ["setup.cfg", ".importlinter", "pyproject.toml", "importlinter.toml"];
 /** What makes a file hold import-linter configuration: its section (INI, `pyproject.toml`) or its top-level keys. */
 const HAS_CONFIG: Record<string, RegExp> = {
-  "setup.cfg": /^\[importlinter(?::contract:[^\]]*)?\]/m,
-  ".importlinter": /^\[importlinter(?::contract:[^\]]*)?\]/m,
+  "setup.cfg": /^\[importlinter\]/m,
+  ".importlinter": /^\[importlinter\]/m,
   "pyproject.toml": /^\[\[?tool\.importlinter[.\]]/m,
-  "importlinter.toml": /^(?:root_packages?\s*=|\[\[contracts\]\])/m,
+  "importlinter.toml": /^(?:root_packages?\s*=|\[tool\.importlinter\])/m,
 };
 const MAX_LINE = 5000;
 const MAX_SECTIONS = 1000;
@@ -127,7 +127,7 @@ function scanToml(line: string, depth: number, strings: string[]): number {
  * `pyproject.toml` (`[[tool.importlinter.contracts]]`) and `importlinter.toml` (`[[contracts]]`), with string,
  * string-array and boolean values.
  */
-function parseToml(text: string, contractsTable: string): Parsed {
+function parseToml(text: string, contractsTables: readonly string[]): Parsed {
   const out: Parsed = { contracts: [] };
   let fields: Map<string, string[]> | null = null;
   const all = lines(text);
@@ -141,7 +141,7 @@ function parseToml(text: string, contractsTable: string): Parsed {
       if (sections++ >= MAX_SECTIONS) break;
       const head = t.startsWith("[[") ? t.slice(2).split("]]")[0] : t.slice(1).split("]")[0];
       const name = (head ?? "").trim();
-      if (name === contractsTable) {
+      if (contractsTables.includes(name)) {
         fields = new Map();
         out.contracts.push({ name: String(out.contracts.length + 1), fields });
       } else fields = null;
@@ -220,7 +220,12 @@ function importFile(file: string, root: string): ImportResult {
     return { groups: [], warnings: [`${file}: needs manual import`] };
   }
   const parsed = file.endsWith(".toml")
-    ? parseToml(text, file === "importlinter.toml" ? "contracts" : "tool.importlinter.contracts")
+    ? parseToml(
+        text,
+        file === "importlinter.toml"
+          ? ["contracts", "tool.importlinter.contracts"]
+          : ["tool.importlinter.contracts"],
+      )
     : parseIni(text);
   if (parsed.contracts.length === 0) {
     return { groups: [], warnings: [`${file}: no import-linter contracts found, needs manual import`] };
@@ -252,7 +257,7 @@ function importFile(file: string, root: string): ImportResult {
     }
     if (c.fields.has("allow_indirect_imports")) {
       warnings.push(
-        `${file}: contract ${label}: allow_indirect_imports is not read; only direct imports are checked, whatever its value`,
+        `${file}: contract ${label}: allow_indirect_imports is not read; CodePlumb checks direct imports only, so the indirect chains import-linter reports by default are not reported`,
       );
     }
     const pairs: [string, string][] = [];

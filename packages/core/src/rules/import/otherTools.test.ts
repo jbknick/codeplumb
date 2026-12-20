@@ -157,7 +157,7 @@ describe("import-linter", () => {
     const w = r.warnings.join("\n");
     expect(w).toMatch(/contract F: ignored_imports is not imported, so CodePlumb also reports the imports/);
     expect(w).toMatch(/contract F: allowed_imports is not imported, so CodePlumb also reports the imports/);
-    expect(w).toMatch(/contract F: allow_indirect_imports is not read; only direct imports are checked/);
+    expect(w).toMatch(/contract F: allow_indirect_imports is not read; CodePlumb checks direct imports only/);
     expect(w).toMatch(
       /contract L: exhaustive is not checked, so a module outside the layers is not reported/,
     );
@@ -187,7 +187,7 @@ describe("import-linter", () => {
     for (const r of [py, tl]) {
       const w = r.warnings.join("\n");
       expect(w).toMatch(/ignored_imports is not imported/);
-      expect(w).toMatch(/allow_indirect_imports is not read/);
+      expect(w).toMatch(/allow_indirect_imports is not read; CodePlumb checks direct imports only/);
       expect(w).toMatch(/exhaustive is not checked/);
       expect(r.rules.groups.map((g) => g.id)).toEqual(["shop-a", "shop-b"]);
     }
@@ -296,6 +296,43 @@ describe("import-linter", () => {
     ).toEqual([["importlinter.toml"], ["x-d1", "x-d2"]]);
   });
 
+  it("counts an INI file only when it has an [importlinter] section, as import-linter does", () => {
+    const stale = "[importlinter:contract:stale]\ntype = independence\nmodules =\n    x.s1\n    x.s2\n";
+    const real =
+      "[importlinter]\nroot_package = x\n\n[importlinter:contract:c]\ntype = independence\nmodules =\n    x.r1\n    x.r2\n";
+    const r = importRules(repoWith({ "setup.cfg": stale, ".importlinter": real }), {
+      from: "import-linter",
+      dryRun: true,
+    });
+    expect(r.files.map((f) => f.file)).toEqual([".importlinter"]);
+    expect(r.rules.groups.map((g) => g.id)).toEqual(["x-r1", "x-r2"]);
+  });
+
+  it("reads importlinter.toml written with the [tool.importlinter] tables", () => {
+    const r = importRules(
+      repoWith({
+        "importlinter.toml": [
+          "[tool.importlinter]",
+          'root_package = "x"',
+          "",
+          "[[tool.importlinter.contracts]]",
+          'type = "independence"',
+          'modules = ["x.t1", "x.t2"]',
+        ].join("\n"),
+      }),
+      { from: "import-linter", dryRun: true },
+    );
+    expect(r.rules.groups.map((g) => g.id)).toEqual(["x-t1", "x-t2"]);
+    expect(r.warnings).toEqual([]);
+  });
+
+  it("ignores an importlinter.toml with contracts but no root_package, as import-linter does", () => {
+    const toml = '[[contracts]]\ntype = "independence"\nmodules = ["x.a", "x.b"]\n';
+    const r = importRules(repoWith({ "importlinter.toml": toml }), { from: "import-linter", dryRun: true });
+    expect(r.files).toEqual([]);
+    expect(r.rules.groups).toEqual([]);
+  });
+
   it("maps modules to globs, escaping metacharacters and rejecting odd names", () => {
     expect(moduleGlobs("a.b", "")).toEqual(["a/b/**", "a/b.py"]);
     expect(moduleGlobs("a.*.c", "")).toEqual(["a/*/c/**", "a/*/c.py"]);
@@ -324,7 +361,7 @@ describe("import-linter", () => {
   it("skips a contract over the pair cap with a warning", () => {
     const mods = Array.from({ length: 120 }, (_, i) => `    app.m${i}`).join("\n");
     const root = repoWith({
-      ".importlinter": `[importlinter:contract:1]\nname = Big\ntype = independence\nmodules =\n${mods}\n`,
+      ".importlinter": `[importlinter]\nroot_package = app\n\n[importlinter:contract:1]\nname = Big\ntype = independence\nmodules =\n${mods}\n`,
     });
     const r = importRules(root, { from: "import-linter" });
     expect(r.warnings.some((w) => w.includes("module pairs, not imported"))).toBe(true);
