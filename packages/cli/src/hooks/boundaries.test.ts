@@ -19,6 +19,7 @@ import {
 } from "@codeplumb/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { crossingFindings } from "./boundaries.js";
+import { type CrossingFinding, formatFinding } from "./findings.js";
 import { settleBatch } from "./postToolUse.js";
 import { runHookText as runHook } from "./testkit.js";
 
@@ -547,9 +548,18 @@ describe("forbid rules imported as denies", () => {
   const fn = (name: string) => `export function ${name}(): number {\n  return 1;\n}\n`;
 
   /** Imports the cruiser rules, adds `extra` to rules.json, and returns [source group, target group] findings of `rel`. */
-  async function run(files: Record<string, string>, extra: Group[], rel: string) {
-    await setup("files", [], { ".dependency-cruiser.json": cruiser, ...files });
-    importRules(fx.dir, { from: "dependency-cruiser" });
+  async function run(
+    files: Record<string, string>,
+    extra: Group[],
+    rel: string,
+    from: "dependency-cruiser" | "import-linter" = "dependency-cruiser",
+  ) {
+    await setup(
+      "files",
+      [],
+      from === "dependency-cruiser" ? { ".dependency-cruiser.json": cruiser, ...files } : files,
+    );
+    importRules(fx.dir, { from });
     const { rules } = loadRules(fx.dir);
     writeRules(fx.dir, {
       ...rules,
@@ -559,7 +569,8 @@ describe("forbid rules imported as denies", () => {
     const paths = resolvePaths(fx.dir, env);
     const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
     try {
-      return crossingFindings(store, [], [rel], { groups, allEdges: true }).map((f) => [
+      const changed = store.effectiveSymbols({ fileId: fileId(store.repo(), rel) });
+      return crossingFindings(store, changed, [rel], { groups, allEdges: true }).map((f) => [
         f.srcGroupId,
         f.dstGroupId,
       ]);
@@ -598,5 +609,64 @@ describe("forbid rules imported as denies", () => {
       "src/ui/a.ts",
     );
     expect(found).toEqual([["src-ui", "src-db"]]);
+  });
+
+  it("dependency-cruiser: a source that contains the forbidden path still may not import it, except inside it", async () => {
+    const files = {
+      ".dependency-cruiser.json": JSON.stringify({
+        forbidden: [
+          { name: "no-legacy", severity: "error", from: { path: "^src/" }, to: { path: "^src/legacy" } },
+        ],
+      }),
+      "src/server/old.ts": imp("l", "../legacy/l"),
+      "src/legacy/l.ts": fn("l"),
+      "src/legacy/m.ts": imp("l", "./l"),
+    };
+    expect(await run(files, [], "src/server/old.ts")).toEqual([["src", "src-legacy"]]);
+    // The source is in the denied group too, so the import stays inside it.
+    expect(await run(files, [], "src/legacy/m.ts")).toEqual([]);
+  });
+
+  it("import-linter: forbidden foo from importing foo.legacy reports it from the rest of foo, not inside foo.legacy", async () => {
+    const files = {
+      ".importlinter": [
+        "[importlinter]",
+        "root_package = foo",
+        "",
+        "[importlinter:contract:c]",
+        "name = C",
+        "type = forbidden",
+        "source_modules = foo",
+        "forbidden_modules = foo.legacy",
+      ].join("\n"),
+      "pyproject.toml": '[project]\nname = "foo"\n',
+      "foo/__init__.py": "",
+      "foo/high/__init__.py": "",
+      "foo/high/a.py": "from foo.legacy.l import g\n\n\ndef f():\n    return g()\n",
+      "foo/legacy/__init__.py": "",
+      "foo/legacy/l.py": "def g():\n    return 1\n",
+      "foo/legacy/m.py": "from foo.legacy.l import g\n\n\ndef h():\n    return g()\n",
+    };
+    expect(await run(files, [], "foo/high/a.py", "import-linter")).toEqual([["foo", "foo-legacy"]]);
+    expect(await run(files, [], "foo/legacy/m.py", "import-linter")).toEqual([]);
+  });
+
+  it("says the source group forbids the target, not that it does not list it", async () => {
+    await setup("files", [], {
+      ".dependency-cruiser.json": cruiser,
+      "src/ui/a.ts": imp("b", "../db/b"),
+      "src/db/b.ts": fn("b"),
+    });
+    importRules(fx.dir, { from: "dependency-cruiser" });
+    const groups = rulesBoundaryGroups(loadRules(fx.dir).rules);
+    const paths = resolvePaths(fx.dir, env);
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      const [f] = crossingFindings(store, [], ["src/ui/a.ts"], { groups, allEdges: true });
+      expect(f?.deny).toBe(true);
+      expect(formatFinding(f as CrossingFinding)).toMatch(/which `[^`]*` forbids\.$/);
+    } finally {
+      store.close();
+    }
   });
 });

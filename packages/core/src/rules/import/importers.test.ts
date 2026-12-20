@@ -1024,4 +1024,18 @@ describe("forbid rules are denies, not allow-lists", () => {
     expect(by.c?.mayUseMatch).toBeUndefined();
     expect(RulesSchema.safeParse({ version: 1, groups: out, checks: {} }).success).toBe(true);
   });
+
+  it("buildGroups keeps 50 mayNotUse entries and says so", () => {
+    const warnings: string[] = [];
+    const keys = Array.from({ length: 52 }, (_, n) => `m${String(n).padStart(2, "0")}`);
+    const drafts = keys.map((key) => ({
+      key,
+      name: key,
+      globs: [`${key}/**`],
+      ...denyOnly(key, new Map([[key, new Set(keys.filter((k) => k !== key))]])),
+    }));
+    const out = buildGroups("t", drafts, warnings);
+    expect(out[0]?.mayNotUse).toHaveLength(50);
+    expect(warnings).toContain("m00: kept 50 of 51 mayNotUse entries");
+  });
 });

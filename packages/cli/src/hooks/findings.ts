@@ -83,6 +83,8 @@ export interface CrossingFinding extends RequiredMark {
   dstPath: string;
   dstLine: number;
   dstGroup: string;
+  /** The source group forbids the target group (`mayNotUse`), not merely omits it from a list: printed as `forbids`. */
+  deny?: true;
   /** The rule is a team group's, read from the team cache: printed as `in team group` (spec section 14). */
   team?: true;
   /**
@@ -362,7 +364,7 @@ function findingText(f: Finding): string {
     const src = quoteName(f.srcGroup);
     const rule = f.srcGroupId === undefined ? "" : ` (rule ${quoteName(cleanGroupName(f.srcGroupId))})`;
     const ending = f.team === true && f.required === true ? " Required check in CI." : "";
-    const tail = `in ${word} ${quoteName(f.dstGroup)}, which ${src} does not list.${ending}`;
+    const tail = `in ${word} ${quoteName(f.dstGroup)}, which ${src} ${f.deny === true ? "forbids" : "does not list"}.${ending}`;
     return f.srcLine === 0 && f.dstLine === 0 && f.srcName === f.srcPath
       ? `CodePlumb: ${f.srcPath} in ${word} ${src}${rule} imports ${f.dstPath} ${tail}`
       : `CodePlumb: ${f.srcName} (${f.srcPath}:${f.srcLine}) in ${word} ${src}${rule} uses ${f.dstName} (${f.dstPath}:${f.dstLine}) ${tail}`;
