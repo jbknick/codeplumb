@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
-  allowedAfterForbid,
   buildGroups,
   type DraftGroup,
+  denyOnly,
   detectFiles,
   escapeKeepStars,
   forbidTarget,
@@ -259,7 +259,7 @@ function importFile(file: string, root: string): ImportResult {
       warnings.push(`${file}: module ${show(m)} is not a module name, skipped`);
       continue;
     }
-    drafts.push({ key: m, name: m, globs, mayUse: allowedAfterForbid(m, universe, forbid) });
+    drafts.push({ key: m, name: m, globs, ...denyOnly(m, forbid) });
   }
   return { groups: buildGroups("import-linter", drafts, warnings), warnings };
 }

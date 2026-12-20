@@ -135,13 +135,9 @@ export function importRules(root: string, opts: ImportOptions = {}): ImportRepor
     groups = groups
       .filter((g) => !drop.has(g.id))
       .map((g) =>
-        g.mayUse === null || !(g.mayUse.some((m) => drop.has(m)) || g.mayNotUse?.some((m) => drop.has(m)))
+        !(g.mayUse?.some((m) => drop.has(m)) || g.mayNotUse?.some((m) => drop.has(m)))
           ? g
-          : {
-              ...g,
-              mayUse: g.mayUse.filter((m) => !drop.has(m)),
-              ...(g.mayNotUse === undefined ? {} : { mayNotUse: g.mayNotUse.filter((m) => !drop.has(m)) }),
-            },
+          : dropRefs(g, drop),
       );
     for (const id of drop) added.splice(added.indexOf(id), 1);
     for (const f of files) f.groups = f.groups.filter((id) => !drop.has(id));
@@ -161,4 +157,18 @@ export function importRules(root: string, opts: ImportOptions = {}): ImportRepor
   const written = changed && opts.dryRun !== true;
   if (written) writeRules(root, merged);
   return { files, lines, warnings, added, updated, skipped, rules: merged, changed, written };
+}
+
+/** A group without references to the dropped ids; a deny-only group left with no deny is no rule (`mayUse: null`). */
+function dropRefs(g: RuleGroup, drop: ReadonlySet<string>): RuleGroup {
+  const { mayNotUse, mayUseMatch, ...rest } = g;
+  const deny = mayNotUse?.filter((m) => !drop.has(m)) ?? [];
+  const mayUse = g.mayUse === null ? null : g.mayUse.filter((m) => !drop.has(m));
+  const keepMatch = mayUseMatch !== undefined && (mayUse !== null || deny.length > 0);
+  return {
+    ...rest,
+    mayUse,
+    ...(keepMatch ? { mayUseMatch } : {}),
+    ...(deny.length > 0 ? { mayNotUse: deny } : {}),
+  };
 }

@@ -166,6 +166,18 @@ describe("detectSuppressions: weakened rule files", () => {
     expect(whats(plain, base, ".codeplumb/rules.json")).toEqual(["rules.json ui mayUseMatch any"]);
   });
 
+  it("rules.json: a deny-only group (mayUse null) that loses a deny, or its mayUseMatch, is a hit", () => {
+    const g = (extra: object) => [{ id: "ui", name: "UI", mayUse: null, ...extra }];
+    const base = rules({ groups: g({ mayUseMatch: "any", mayNotUse: ["db", "app"] }) });
+    expect(
+      whats(base, rules({ groups: g({ mayUseMatch: "any", mayNotUse: ["db"] }) }), ".codeplumb/rules.json"),
+    ).toEqual(["rules.json ui may now use app"]);
+    expect(whats(base, rules({ groups: g({ mayNotUse: ["db", "app"] }) }), ".codeplumb/rules.json")).toEqual([
+      "rules.json group boundary lifted: ui",
+    ]);
+    expect(whats(base, base, ".codeplumb/rules.json")).toEqual([]);
+  });
+
   it("eslint: a rule turned off that was not", () => {
     const base = '{ "rules": { "no-console": "error", "eqeqeq": "off" } }';
     const head = '{ "rules": { "no-console": "off", "eqeqeq": "off", "semi": 0 } }';

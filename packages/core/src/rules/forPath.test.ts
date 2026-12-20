@@ -204,4 +204,28 @@ describe("rulesForPath with Nx tags on two dimensions", () => {
     expect(r.may_use.map((m) => m.id)).toEqual(["b"]);
     expect(r.may_not_use).toEqual(["c"]);
   });
+
+  it("a deny-only group (mayUse null) allows every group but the ones it denies, a later one included", () => {
+    const denyOnly = RulesSchema.parse({
+      version: 1,
+      groups: [
+        {
+          id: "ui",
+          name: "UI",
+          selectors: glob("ui/**"),
+          mayUse: null,
+          mayUseMatch: "any",
+          mayNotUse: ["db"],
+        },
+        { id: "db", name: "DB", selectors: glob("db/**") },
+        { id: "lib", name: "Lib", selectors: glob("lib/**"), approved: true },
+      ],
+    });
+    const r = rulesForPath("ui/x.ts", { rules: denyOnly });
+    expect(r.may_use.map((m) => m.id)).toEqual(["lib"]);
+    expect(r.may_not_use).toEqual(["db"]);
+    // No boundary, no lists.
+    const free = rulesForPath("lib/x.ts", { rules: denyOnly });
+    expect([free.may_use, free.may_not_use]).toEqual([[], []]);
+  });
 });

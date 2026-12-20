@@ -143,12 +143,23 @@ export function rulesForPath(path: string, input: RulesForInput): RulesForResult
   // the target must be allowed by each of them. A group with `mayUseMatch: "any"` only asks for one of its `mayUse`
   // (its own check, not an intersection), so its list adds to the set of groups worth using, and its `mayNotUse`
   // groups are never allowed.
-  const boundaries = mine.filter((e) => e.counts && e.group.mayUse !== null);
+  // A deny-only group (`mayUseMatch: "any"`, `mayUse: null`, a `mayNotUse` list) allows every group but those it denies.
+  const boundaries = mine.filter(
+    (e) =>
+      e.counts &&
+      (e.group.mayUse !== null || (e.group.mayUseMatch === "any" && (e.group.mayNotUse?.length ?? 0) > 0)),
+  );
   let allowed = null as Set<string> | null;
   const anyUse = new Set<string>();
   const denied = new Set<string>();
   let anyMode = false;
+  let denyOnly = false;
   for (const b of boundaries) {
+    if (b.group.mayUse === null) {
+      denyOnly = true;
+      for (const id of b.group.mayNotUse ?? []) denied.add(id);
+      continue;
+    }
     const list = new Set(b.group.mayUse ?? []);
     if (b.group.mayUseMatch === "any") {
       anyMode = true;
@@ -157,6 +168,7 @@ export function rulesForPath(path: string, input: RulesForInput): RulesForResult
     } else allowed = allowed === null ? list : new Set([...allowed].filter((id) => list.has(id)));
   }
   if (anyMode) allowed = allowed === null ? anyUse : new Set([...allowed].filter((id) => anyUse.has(id)));
+  if (denyOnly && allowed === null) allowed = new Set(entries.keys());
   if (allowed !== null) for (const id of denied) allowed.delete(id);
   const may_use: RulesForResult["may_use"] = [];
   const may_not_use: string[] = [];

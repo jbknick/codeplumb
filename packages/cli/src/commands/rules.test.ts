@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { loadRules, RulesSchema, writeRules } from "@codeplumb/core";
 import { Command } from "commander";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { registerRules, rejectRule, ruleTable } from "./rules.js";
+import { registerRules, rejectRule, ruleRows, ruleTable } from "./rules.js";
 
 interface MaterializedFixture {
   dir: string;
@@ -148,6 +148,26 @@ describe("codeplumb rules", () => {
     expect(await run("import")).toContain(
       "No boundary-rule config found (eslint-boundaries, dependency-cruiser, Nx, import-linter, ArchUnit, sonar).",
     );
+  });
+
+  it("ruleTable shows a deny-only group by what it may not use", () => {
+    const rows = ruleRows(
+      RulesSchema.parse({
+        version: 1,
+        groups: [
+          g("ui", { mayUse: null, mayUseMatch: "any", mayNotUse: ["db", "app"] }),
+          g("db", { mayUse: null }),
+        ],
+      }),
+    );
+    expect(
+      ruleTable(rows)
+        .slice(1)
+        .map((l) => l.split(/\s+/).slice(0, 2)),
+    ).toEqual([
+      ["ui", "not:db,app"],
+      ["db", "-"],
+    ]);
   });
 
   it("ruleTable says so when there are no rules", () => {

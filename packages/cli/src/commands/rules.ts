@@ -89,6 +89,8 @@ export function runRulesMode(target: string, mode: string): number {
 export interface RuleRow {
   id: string;
   mayUse: string[] | null;
+  /** Set for a deny-only group (`mayUse` null): what it may not use. */
+  mayNotUse?: string[];
   confidence: number | null;
   approved: boolean;
   violations: { to: string; edges: number }[];
@@ -104,6 +106,9 @@ export function ruleRows(rules: Rules): RuleRow[] {
   return rules.groups.map((g) => ({
     id: g.id,
     mayUse: g.mayUse,
+    ...(g.mayUse === null && g.mayNotUse !== undefined && g.mayNotUse.length > 0
+      ? { mayNotUse: g.mayNotUse }
+      : {}),
     confidence: g.confidence ?? null,
     approved: g.approved,
     violations: g.violations ?? [],
@@ -115,7 +120,13 @@ export function ruleTable(rows: readonly RuleRow[]): string[] {
   if (rows.length === 0) return ["No rules. Run codeplumb init to infer them."];
   const cells = rows.map((r) => [
     r.id,
-    r.mayUse === null ? "-" : r.mayUse.length === 0 ? "(none)" : r.mayUse.join(","),
+    r.mayUse === null
+      ? r.mayNotUse === undefined
+        ? "-"
+        : `not:${r.mayNotUse.join(",")}`
+      : r.mayUse.length === 0
+        ? "(none)"
+        : r.mayUse.join(","),
     r.confidence === null ? "-" : r.confidence.toFixed(2),
     r.approved ? "yes" : "no",
     r.violations.length === 0 ? "-" : r.violations.map((v) => `${v.to}(${v.edges})`).join(","),

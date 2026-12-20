@@ -14,7 +14,9 @@
           "glob": "shop/db.py"
         }
       ],
-      "mayUse": [],
+      "mayUse": null,
+      "mayUseMatch": "any",
+      "mayNotUse": ["shop-jobs", "shop-service", "shop-web"],
       "source": "imported:import-linter",
       "approved": true
     },
@@ -31,7 +33,9 @@
           "glob": "shop/jobs.py"
         }
       ],
-      "mayUse": ["shop-db"],
+      "mayUse": null,
+      "mayUseMatch": "any",
+      "mayNotUse": ["shop-service", "shop-web"],
       "source": "imported:import-linter",
       "approved": true
     },
@@ -48,7 +52,9 @@
           "glob": "shop/service.py"
         }
       ],
-      "mayUse": ["shop-db"],
+      "mayUse": null,
+      "mayUseMatch": "any",
+      "mayNotUse": ["shop-jobs", "shop-web"],
       "source": "imported:import-linter",
       "approved": true
     },

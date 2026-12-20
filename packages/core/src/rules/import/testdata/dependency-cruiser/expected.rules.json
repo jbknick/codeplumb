@@ -23,7 +23,9 @@
           "glob": "src/domain/**"
         }
       ],
-      "mayUse": ["src-server"],
+      "mayUse": null,
+      "mayUseMatch": "any",
+      "mayNotUse": ["src-db", "src-ui"],
       "source": "imported:dependency-cruiser",
       "approved": true
     },
@@ -49,7 +51,9 @@
           "glob": "src/ui/**"
         }
       ],
-      "mayUse": ["src-domain"],
+      "mayUse": null,
+      "mayUseMatch": "any",
+      "mayNotUse": ["src-db", "src-server"],
       "source": "imported:dependency-cruiser",
       "approved": true
     }

@@ -201,6 +201,9 @@ function weakenedRules(baseText: string | undefined, headText: string): Suppress
     const denyNow = Array.isArray(now.mayNotUse) ? (now.mayNotUse as unknown[]) : [];
     for (const x of deny)
       if (typeof x === "string" && !denyNow.includes(x)) hits.push(`rules.json ${id} may now use ${x}`);
+    // A deny-only group (`mayUse` null, denies read with `mayUseMatch: any`) that loses `any` stops denying anything.
+    if (was === null && deny.length > 0 && is === null && now.mayUseMatch !== "any")
+      hits.push(`rules.json group boundary lifted: ${id}`);
     if (g.mayUseMatch !== "any" && now.mayUseMatch === "any") hits.push(`rules.json ${id} mayUseMatch any`);
     // A group's `mode` of block that is gone or warn in the head is a block turned down.
     if (g.mode === "block" && (now.mode === undefined || now.mode === "warn"))

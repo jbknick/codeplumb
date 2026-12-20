@@ -102,9 +102,9 @@ describe("import-linter", () => {
     const a = importRules(cfg, { from: "import-linter" });
     const b = importRules(toml, { from: "import-linter" });
     expect(a.rules.groups).toEqual(b.rules.groups);
-    expect(a.rules.groups.map((g) => [g.id, g.mayUse])).toEqual([
-      ["app-a", []],
-      ["app-b", []],
+    expect(a.rules.groups.map((g) => [g.id, g.mayUse, g.mayNotUse])).toEqual([
+      ["app-a", null, ["app-b"]],
+      ["app-b", null, ["app-a"]],
     ]);
   });
 
@@ -120,9 +120,9 @@ describe("import-linter", () => {
       ].join("\n"),
     });
     const r = importRules(root, { from: "import-linter" });
-    expect(r.rules.groups.map((g) => [g.id, g.mayUse, g.selectors[0]])).toEqual([
-      ["pkg-high", null, { type: "glob", glob: "src/pkg/high/**" }],
-      ["pkg-low", [], { type: "glob", glob: "src/pkg/low/**" }],
+    expect(r.rules.groups.map((g) => [g.id, g.mayUse, g.mayNotUse, g.selectors[0]])).toEqual([
+      ["pkg-high", null, undefined, { type: "glob", glob: "src/pkg/high/**" }],
+      ["pkg-low", null, ["pkg-high"], { type: "glob", glob: "src/pkg/low/**" }],
     ]);
   });
 

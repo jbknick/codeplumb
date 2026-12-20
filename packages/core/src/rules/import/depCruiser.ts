@@ -1,4 +1,12 @@
-import { buildGroups, type DraftGroup, detectFiles, isObject, readConfigTree, show } from "./shared.js";
+import {
+  buildGroups,
+  type DraftGroup,
+  denyOnly,
+  detectFiles,
+  isObject,
+  readConfigTree,
+  show,
+} from "./shared.js";
 import type { ImportResult, RuleImporter } from "./types.js";
 
 const FILES = [
@@ -160,14 +168,10 @@ function importFile(file: string, root: string): ImportResult {
     }
   }
 
-  const keys = [...groups.keys()];
-  const drafts = keys.map((k): DraftGroup => {
-    const no = forbids.get(k);
-    return {
-      ...(groups.get(k) as DraftGroup),
-      mayUse: no === undefined ? null : keys.filter((o) => o !== k && !no.has(o)),
-    };
-  });
+  // A `forbidden` rule denies its targets and allows everything else, so a group added after the import is allowed.
+  const drafts = [...groups.keys()].map(
+    (k): DraftGroup => ({ ...(groups.get(k) as DraftGroup), ...denyOnly(k, forbids) }),
+  );
   return {
     groups: buildGroups("dependency-cruiser", drafts, warnings),
     warnings,
@@ -175,7 +179,7 @@ function importFile(file: string, root: string): ImportResult {
   };
 }
 
-/** dependency-cruiser: `forbidden` rules with `from.path` and `to.path` become groups with `mayUse`. */
+/** dependency-cruiser: `forbidden` rules with `from.path` and `to.path` become groups; a group's forbidden targets are its `mayNotUse` (deny-only). */
 export const depCruiser: RuleImporter = {
   id: "dependency-cruiser",
   // By name: a config that is not a literal (`module.exports = require("x")()`) must still be found, to warn.
