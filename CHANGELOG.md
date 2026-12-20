@@ -2,9 +2,27 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
-## Unreleased
+## 0.16.0 - 2026-12-20
 
 - License: from this release the code is Apache-2.0 (see [LICENSE](LICENSE)). Version 0.15.x and earlier remain under AGPL-3.0.
+- import-linter import: warn for dropped options, honor as_packages = false, read importlinter.toml, first config file only (#390)
+- Import: forbid rules become deny lists, not allow-lists of the groups at import time (#389)
+- eslint-boundaries import: read boundaries/dependencies, policies and object selectors (#384)
+- setup: decide Antigravity registration the way doctor does (#386)
+- Nx import: check tags on several dimensions the way Nx does (#381)
+- [LIC-6] Trademark mark and line in the README (#378)
+- [DIST-1] Publish to the MCP Registry on every release (#377)
+- [LIC-5] State that the hosted Team service is closed and not in this repo (#376)
+- [LIC-3] DCO sign-off check for contributions (#374)
+- [DIST-2] Marketplace README: SARIF code-scanning example (#373)
+- [LIC-4] CHANGELOG: 0.15.x and earlier stay AGPL-3.0 (#372)
+- [LIC-2] Relicense to Apache-2.0 (#371)
+- Lint: exclude the claude-directory copies of agents and skills, like the plugin's (#370)
+- Approval: report a .codeplumb/ change as unapproved when the base has no CODEOWNERS (#369)
+- Marketplace README: say at the top that the Action is free (#368)
+- Security brief: say where the analysis runs and how to pin by commit SHA (#367)
+- fix(claude-directory): skills never run downloaded install commands (#366)
+- Marketplace and claude-directory to v0.15.4 (#365)
 
 ## 0.15.4 - 2026-12-18
 

@@ -1,6 +1,6 @@
 {
   "name": "codeplumb",
-  "version": "0.15.4",
+  "version": "0.16.0",
   "description": "CodePlumb: an AI plugin that pairs your coding agent with deterministic checks to keep a codebase healthy and its architecture in place",
   "contextFileName": "rules/AGENTS.md",
   "mcpServers": {
