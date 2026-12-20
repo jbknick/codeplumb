@@ -94,7 +94,7 @@ function importFile(file: string, root: string): ImportResult {
     };
   }
   const settings = findEntries(tree, (k) => RULE.test(k));
-  const constraints: Record<string, unknown>[] = [];
+  let constraints: Record<string, unknown>[] = [];
   for (const [, s] of settings) {
     const opts = Array.isArray(s) && s[0] !== "off" && s[0] !== 0 ? s[1] : undefined;
     if (isObject(opts) && Array.isArray(opts.depConstraints)) {
@@ -103,6 +103,14 @@ function importFile(file: string, root: string): ImportResult {
   }
   if (constraints.length === 0) {
     return { groups: [], warnings: [`${file}: no depConstraints found, needs manual import`] };
+  }
+  // `allSourceTags` with several tags applies to a project that has all of them; a group is one tag, so it cannot say that.
+  const multi = constraints.filter((c) => strings(c.allSourceTags).length > 1);
+  if (multi.length > 0) {
+    warnings.push(
+      `${file}: ${multi.length} constraint(s) with several allSourceTags are not imported (a group is one tag), needs manual import`,
+    );
+    constraints = constraints.filter((c) => !multi.includes(c));
   }
 
   const projects = projectTags(root);
@@ -147,9 +155,11 @@ function importFile(file: string, root: string): ImportResult {
       matched = true;
       for (const x of expand(strings(c.notDependOnLibsWithTags))) denied.add(x);
       // A constraint with no `onlyDependOnLibsWithTags` asks for no tag. Several lists add up: a group holds one list, so
-      // a target passes on any of them (looser than Nx, which wants one tag from each; never a false finding).
+      // a target passes on any of them (looser than Nx, which wants one tag from each).
       if (Array.isArray(c.onlyDependOnLibsWithTags)) {
         const only = expand(strings(c.onlyDependOnLibsWithTags));
+        // A list that expands to every tag (`*`) constrains nothing.
+        if (only.size >= allTags.length) continue;
         allowed = allowed === null ? only : new Set([...allowed, ...only]);
       }
     }

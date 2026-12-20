@@ -197,7 +197,7 @@ function weakenedRules(baseText: string | undefined, headText: string): Suppress
       for (const x of is)
         if (typeof x === "string" && !was.includes(x)) hits.push(`rules.json ${id} may now use ${x}`);
     // A `mayNotUse` entry dropped, or `mayUseMatch: any` added, lets more targets through.
-    const deny = Array.isArray(g.mayNotUse) ? (g.mayNotUse as unknown[]) : [];
+    const deny = g.mayUseMatch === "any" && Array.isArray(g.mayNotUse) ? (g.mayNotUse as unknown[]) : [];
     const denyNow = Array.isArray(now.mayNotUse) ? (now.mayNotUse as unknown[]) : [];
     for (const x of deny)
       if (typeof x === "string" && !denyNow.includes(x)) hits.push(`rules.json ${id} may now use ${x}`);

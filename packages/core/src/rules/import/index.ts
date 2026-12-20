@@ -135,9 +135,13 @@ export function importRules(root: string, opts: ImportOptions = {}): ImportRepor
     groups = groups
       .filter((g) => !drop.has(g.id))
       .map((g) =>
-        g.mayUse === null || !g.mayUse.some((m) => drop.has(m))
+        g.mayUse === null || !(g.mayUse.some((m) => drop.has(m)) || g.mayNotUse?.some((m) => drop.has(m)))
           ? g
-          : { ...g, mayUse: g.mayUse.filter((m) => !drop.has(m)) },
+          : {
+              ...g,
+              mayUse: g.mayUse.filter((m) => !drop.has(m)),
+              ...(g.mayNotUse === undefined ? {} : { mayNotUse: g.mayNotUse.filter((m) => !drop.has(m)) }),
+            },
       );
     for (const id of drop) added.splice(added.indexOf(id), 1);
     for (const f of files) f.groups = f.groups.filter((id) => !drop.has(id));

@@ -417,6 +417,25 @@ describe("hang and blow-up guards", () => {
     }
   });
 
+  it("Nx: a catch-all list adds nothing to mayUse, and a constraint with several allSourceTags is left out with a warning", () => {
+    const root = repo("nx");
+    const f = path.join(root, ".eslintrc.json");
+    const j = JSON.parse(fs.readFileSync(f, "utf8"));
+    j.overrides[0].rules["@nx/enforce-module-boundaries"][1].depConstraints.push(
+      { sourceTag: "*", onlyDependOnLibsWithTags: ["*"] },
+      { allSourceTags: ["scope:shop", "type:app"], notDependOnLibsWithTags: ["type:util"] },
+    );
+    fs.writeFileSync(f, JSON.stringify(j));
+    const report = importRules(root, { from: "nx", dryRun: true });
+    const by = new Map(report.rules.groups.map((g) => [g.id, g]));
+    expect(by.get("scope-shop")?.mayUse).toEqual(["scope-shared"]);
+    expect(by.get("scope-shop")?.mayNotUse).toEqual(["type-app"]);
+    expect(by.get("type-lib")?.mayNotUse).toEqual(["type-app"]);
+    expect(report.warnings.join("\n")).toMatch(
+      /1 constraint\(s\) with several allSourceTags are not imported/,
+    );
+  });
+
   it("matches Nx tag wildcards without a regex blow-up", () => {
     const root = tmp();
     fs.mkdirSync(path.join(root, "p"));

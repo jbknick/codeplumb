@@ -329,6 +329,26 @@ describe("crossingFindings options", () => {
     expect(bad.map((f) => [f.srcGroup, f.dstGroup])).toEqual([["core/model", "core/impl"]]);
   });
 
+  it("a group without mayUseMatch still needs every group of the target listed", async () => {
+    await setup("overlay-groups", [ORDERS, CATALOG]);
+    await edit("src/orders/invoice.ts", EDIT);
+    const groups: Group[] = [
+      { ...ORDERS, mayUse: ["catalog"] },
+      CATALOG,
+      // The target is in `catalog`, which `orders` lists, and in `price`, which it does not.
+      {
+        id: "price",
+        name: "Price",
+        selectors: [{ type: "glob", glob: "src/catalog/price.ts" }],
+        mayUse: null,
+      },
+    ];
+    const found = await withChanged("src/orders/invoice.ts", (store, changed) =>
+      crossingFindings(store, changed, ["src/orders/invoice.ts"], { groups }),
+    );
+    expect(found.map((f) => [f.srcGroupId, f.dstGroupId])).toEqual([["orders", "price"]]);
+  });
+
   it("opts.groups replaces the groups of the overlay", async () => {
     await setup("overlay-groups", [ORDERS, CATALOG]);
     await edit("src/orders/invoice.ts", EDIT);
@@ -381,6 +401,13 @@ describe("Nx tags on two dimensions", () => {
   const UTIL = "export function formatPrice(c: number): string {\n  return String(c);\n}\n";
   const CART = "export function cartTotal(n: number[]): number {\n  return n.length;\n}\n";
   const imp = (name: string, rel: string) => `import { ${name} } from "${rel}";\nexport const x = ${name};\n`;
+
+  /** The testdata's `.eslintrc.json` with more `depConstraints`. */
+  function withConstraints(extra: object[]): Record<string, string> {
+    const j = JSON.parse(readFileSync(join(NX, ".eslintrc.json"), "utf8"));
+    j.overrides[0].rules["@nx/enforce-module-boundaries"][1].depConstraints.push(...extra);
+    return { ".eslintrc.json": JSON.stringify(j) };
+  }
 
   async function run(files: Record<string, string>, rel: string) {
     await setup("files", [], nxFiles(files));
@@ -472,5 +499,36 @@ describe("Nx tags on two dimensions", () => {
       "libs/shared/util/src/index.ts",
     );
     expect(found).toEqual([["scope-shared", "type-app"]]);
+  });
+
+  it("a catch-all constraint (onlyDependOnLibsWithTags: *) constrains nothing, so a forbidden import is still found", async () => {
+    const found = await run(
+      {
+        ...withConstraints([{ sourceTag: "*", onlyDependOnLibsWithTags: ["*"] }]),
+        "libs/shared/util/src/index.ts": imp("cartTotal", "../../../cart/src/index"),
+        "libs/cart/src/index.ts": CART,
+        "apps/shop/src/main.ts": "export const m = 1;\n",
+      },
+      "libs/shared/util/src/index.ts",
+    );
+    expect(found).toEqual([
+      ["scope-shared", "scope-shop"],
+      ["type-util", "type-lib"],
+    ]);
+  });
+
+  it("a deny on allSourceTags with several tags is not applied to a project with only one of them", async () => {
+    const found = await run(
+      {
+        ...withConstraints([
+          { allSourceTags: ["scope:shop", "type:app"], notDependOnLibsWithTags: ["type:util"] },
+        ]),
+        "libs/shared/util/src/index.ts": UTIL,
+        "libs/cart/src/index.ts": imp("formatPrice", "../../shared/util/src/index"),
+        "apps/shop/src/main.ts": "export const m = 1;\n",
+      },
+      "libs/cart/src/index.ts",
+    );
+    expect(found).toEqual([]);
   });
 });

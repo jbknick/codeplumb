@@ -153,16 +153,17 @@ describe("detectSuppressions: weakened rule files", () => {
     expect(whats(base, rules({ groups: g({ mode: "block" }) }), ".codeplumb/rules.json")).toEqual([]);
   });
 
-  it("rules.json: a mayNotUse entry dropped, or mayUseMatch any added, is a hit", () => {
+  it("rules.json: a mayNotUse entry dropped from an any group, or mayUseMatch any added, is a hit", () => {
     const g = (extra: object) => [{ id: "ui", name: "UI", mayUse: ["db"], ...extra }];
-    const base = rules({ groups: g({ mayNotUse: ["app"] }) });
-    expect(whats(base, rules({ groups: g({}) }), ".codeplumb/rules.json")).toEqual([
+    const base = rules({ groups: g({ mayNotUse: ["app"], mayUseMatch: "any" }) });
+    expect(whats(base, rules({ groups: g({ mayUseMatch: "any" }) }), ".codeplumb/rules.json")).toEqual([
       "rules.json ui may now use app",
     ]);
-    expect(
-      whats(base, rules({ groups: g({ mayNotUse: ["app"], mayUseMatch: "any" }) }), ".codeplumb/rules.json"),
-    ).toEqual(["rules.json ui mayUseMatch any"]);
     expect(whats(base, base, ".codeplumb/rules.json")).toEqual([]);
+    const plain = rules({ groups: g({ mayNotUse: ["app"] }) });
+    // `mayNotUse` is not read without `mayUseMatch: any`, so dropping it changes nothing.
+    expect(whats(plain, rules({ groups: g({}) }), ".codeplumb/rules.json")).toEqual([]);
+    expect(whats(plain, base, ".codeplumb/rules.json")).toEqual(["rules.json ui mayUseMatch any"]);
   });
 
   it("eslint: a rule turned off that was not", () => {
