@@ -14,12 +14,18 @@
       {
         "default": "disallow",
         "policies": [
-          { "from": { "element": { "type": "helper" } }, "allow": { "to": { "element": { "type": "helper" } } } },
+          {
+            "from": { "element": { "type": "helper" } },
+            "allow": { "to": { "element": { "type": "helper" } } }
+          },
           {
             "from": { "element": { "type": "component" } },
             "allow": { "to": { "element": { "types": ["helper", "component"] } } }
           },
-          { "from": { "element": { "type": "helper" } }, "disallow": { "to": { "element": { "type": "!helper" } } } },
+          {
+            "from": { "element": { "type": "helper" } },
+            "disallow": { "to": { "element": { "type": "!helper" } } }
+          },
           {
             "from": { "element": { "type": "module" } },
             "allow": { "to": { "element": { "type": ["helper", "component", "module"] } } }

@@ -620,7 +620,7 @@ describe("eslint-plugin-boundaries policies", () => {
     expect(r.use).toEqual({ app: ["shared"], legacy: ["shared"], shared: [] });
   });
 
-  it("policies wins over its deprecated alias rules, and an omitted default differs between the two rules", () => {
+  it("policies wins over its deprecated alias rules, and an omitted default disallows for both rules", () => {
     const both = run("boundaries/dependencies", {
       default: "disallow",
       policies: [{ from: "app", allow: ["shared"] }],
@@ -628,13 +628,16 @@ describe("eslint-plugin-boundaries policies", () => {
     });
     expect(both.use.app).toEqual(["shared"]);
     const policy = { from: "app", disallow: ["legacy"] };
-    // boundaries/dependencies disallows what no policy matches; the older rule allowed it.
-    expect(run("boundaries/dependencies", { policies: [policy] }).use).toEqual({
-      app: [],
-      legacy: [],
-      shared: [],
-    });
-    expect(run("boundaries/element-types", { rules: [policy] }).use).toEqual({
+    // The plugin reads an omitted default as disallow for both rule names (v4, v5 and v7).
+    const none = { app: [], legacy: [], shared: [] };
+    expect(run("boundaries/dependencies", { policies: [policy] }).use).toEqual(none);
+    expect(run("boundaries/element-types", { rules: [policy] }).use).toEqual(none);
+    const allowed = { app: ["shared"], legacy: [], shared: [] };
+    expect(run("boundaries/element-types", { rules: [{ from: "app", allow: ["shared"] }] }).use).toEqual(
+      allowed,
+    );
+    // an explicit allow still means no limits for a type no policy touches
+    expect(run("boundaries/element-types", { default: "allow", rules: [policy] }).use).toEqual({
       app: ["shared"],
       legacy: null,
       shared: null,
@@ -657,11 +660,7 @@ describe("eslint-plugin-boundaries policies", () => {
 
   it("does not import limits it cannot read exactly: no silent empty list, no reversed meaning", () => {
     const cases: object[] = [
-      // a condition on the dependency (kind) or on the file or module side
-      {
-        from: { element: { type: "app" } },
-        allow: { to: { element: { type: "shared" } }, dependency: { kind: "value" } },
-      },
+      // a condition on the file or module side
       { from: { element: { type: "app" } }, allow: { to: { file: { categories: "util" } } } },
       {
         from: { element: { type: "app" } },
@@ -677,6 +676,14 @@ describe("eslint-plugin-boundaries policies", () => {
         from: { element: { type: "app" } },
         disallow: { to: { element: { type: "shared", captured: { a: "b" } } } },
       },
+      // a dependency kind in a disallow
+      {
+        from: { element: { type: "app" } },
+        disallow: { to: { element: { type: "shared" } }, dependency: { kind: "type" } },
+      },
+      // a null type matches only typeless elements
+      { from: { element: { type: "app" } }, disallow: { to: { element: { type: null } } } },
+      { from: { element: { type: "app" } }, allow: { to: { element: { type: null } } } },
     ];
     for (const policy of cases) {
       const r = run("boundaries/dependencies", { default: "disallow", policies: [policy] });
@@ -734,6 +741,163 @@ describe("eslint-plugin-boundaries policies", () => {
     );
     const report = importRules(root, { from: "eslint-boundaries", dryRun: true });
     expect(report.rules.groups.map((g) => g.mayUse)).toEqual([null, null, null]);
-    expect(report.warnings.join("\n")).toMatch(/policy 0 not imported/);
+    const text = report.warnings.join("\n");
+    expect(text).toMatch(/policy 1 not imported/);
+    // the dependency kind of policy 0 is read by type, with a warning that it is looser
+    expect(text).toMatch(/policy 0: .*dependency kind.* ignored, so it allows more than the config/);
+  });
+
+  it("reads a dependency kind in an allow by type, with a warning that it is looser", () => {
+    const r = run("boundaries/dependencies", {
+      default: "disallow",
+      policies: [
+        {
+          from: { element: { type: "app" } },
+          allow: { to: { element: { type: "shared" } }, dependency: { kind: "type" } },
+        },
+      ],
+    });
+    expect(r.use.app).toEqual(["shared"]);
+    expect(r.warnings).toMatch(/dependency kind.* ignored, so it allows more than the config/);
+  });
+
+  it("warns when a disallow names the importer's own type (imports between its elements) and does not drop it silently", () => {
+    const elements = [
+      { type: "features", pattern: "src/features/*" },
+      { type: "shared", pattern: "src/shared" },
+    ];
+    for (const self of ["${from.type}", "{{ from.element.type }}"]) {
+      const rule = self.startsWith("$")
+        ? ["boundaries/element-types", { default: "allow", rules: [{ from: "features", disallow: [self] }] }]
+        : [
+            "boundaries/dependencies",
+            {
+              default: "allow",
+              policies: [
+                { from: { element: { type: "features" } }, disallow: { to: { element: { type: self } } } },
+              ],
+            },
+          ];
+      const root = tmp();
+      fs.writeFileSync(
+        path.join(root, ".eslintrc.json"),
+        JSON.stringify({
+          settings: { "boundaries/elements": elements },
+          rules: { [rule[0] as string]: ["error", rule[1]] },
+        }),
+      );
+      const report = importRules(root, { from: "eslint-boundaries", dryRun: true });
+      expect(report.warnings.join("\n")).toMatch(/imports between "?features"? elements are not checked/);
+    }
+  });
+
+  it("warns that imports between elements of one type are not checked when the rule disallows them", () => {
+    const root = tmp();
+    fs.writeFileSync(
+      path.join(root, ".eslintrc.json"),
+      JSON.stringify({
+        settings: {
+          "boundaries/elements": [
+            { type: "features", pattern: "src/features/*" },
+            { type: "shared", pattern: "src/shared" },
+          ],
+        },
+        rules: {
+          "boundaries/dependencies": [
+            "error",
+            {
+              default: "disallow",
+              policies: [
+                { from: { element: { type: "features" } }, allow: { to: { element: { type: "shared" } } } },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    const report = importRules(root, { from: "eslint-boundaries", dryRun: true });
+    const text = report.warnings.join("\n");
+    expect(text).toMatch(/imports between "?features"? elements are not checked/);
+    // a type that is one folder has no other element of its own type to warn about
+    expect(text).not.toMatch(/imports between "?shared"? elements/);
+    // allowing the type to use itself is the way to say they are fine
+    fs.writeFileSync(
+      path.join(root, ".eslintrc.json"),
+      JSON.stringify({
+        settings: {
+          "boundaries/elements": [
+            { type: "features", pattern: "src/features/*" },
+            { type: "shared", pattern: "src/shared" },
+          ],
+        },
+        rules: {
+          "boundaries/dependencies": [
+            "error",
+            {
+              default: "disallow",
+              policies: [
+                {
+                  from: { element: { type: "features" } },
+                  allow: { to: { element: { type: ["shared", "features"] } } },
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    const again = importRules(root, { from: "eslint-boundaries", dryRun: true });
+    expect(again.warnings.join("\n")).not.toMatch(/imports between/);
+  });
+
+  it("does not import rule options that apply to some files only (overrides), and says so", () => {
+    const r = run(
+      "boundaries/dependencies",
+      { default: "allow", policies: [] },
+      {
+        overrides: [
+          {
+            files: ["src/legacy/**"],
+            rules: {
+              "boundaries/dependencies": [
+                "error",
+                { default: "disallow", policies: [{ from: "legacy", allow: ["shared"] }] },
+              ],
+            },
+          },
+        ],
+      },
+    );
+    expect(r.use).toEqual({ app: null, legacy: null, shared: null });
+    expect(r.warnings).toMatch(
+      /boundaries\/dependencies options for files .*src\/legacy.* apply to some files only/,
+    );
+  });
+
+  it("warns once per policy for several groups, and about a type described twice", () => {
+    const root = tmp();
+    fs.writeFileSync(
+      path.join(root, ".eslintrc.json"),
+      JSON.stringify({
+        settings: {
+          "boundaries/elements": [...ELEMENTS, { type: "shared", pattern: "lib/shared" }],
+        },
+        rules: {
+          "boundaries/dependencies": [
+            "error",
+            {
+              default: "disallow",
+              policies: [{ from: "*", allow: { to: { module: { origin: "external" } } } }],
+            },
+          ],
+        },
+      }),
+    );
+    const report = importRules(root, { from: "eslint-boundaries", dryRun: true });
+    const lines = report.warnings.filter((w) => /policy 0 not imported/.test(w));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/no limits for app, shared, legacy/);
+    expect(report.warnings.join("\n")).toMatch(/element type "?shared"? is described twice/);
+    expect(new Set(report.warnings).size).toBe(report.warnings.length);
   });
 });

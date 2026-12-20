@@ -27,6 +27,8 @@ const FLAT = /^eslint\.config\./;
 interface Element {
   type: string;
   globs: string[];
+  /** The descriptor can match several elements (a `*` in the pattern, `capture`, file mode): imports between them. */
+  multi: boolean;
 }
 
 /** An element pattern is a glob; `folder` mode (the default) matches the folder, so the group takes what is below it. */
@@ -47,7 +49,12 @@ function readElements(entries: [string, unknown][], warnings: string[]): Element
         warnings.push(`element ${show(el.type)}: no pattern, skipped`);
         continue;
       }
-      out.push({ type: el.type, globs: patterns.map((p) => elementGlobs(p, el.mode)) });
+      const multi =
+        patterns.some((p) => /[*{([]/.test(p)) ||
+        el.mode === "file" ||
+        el.mode === "full" ||
+        (Array.isArray(el.capture) && el.capture.length > 0);
+      out.push({ type: el.type, globs: patterns.map((p) => elementGlobs(p, el.mode)), multi });
     }
   }
   return out;
@@ -148,6 +155,7 @@ function resolve(sel: unknown, types: string[], from: string, unknown: string[])
     el = sel.element;
   }
   for (const k of Object.keys(el)) if (!TYPE_KEYS.has(k)) widened.push(`${k} condition`);
+  if (el.type === null || el.types === null) return { fail: "a null element type" };
   const t = el.type ?? el.types;
   if (t === undefined) {
     return widened.length === 0 ? { types: "any", widened } : { fail: "a selector with no element type" };
@@ -172,29 +180,27 @@ interface Item {
 interface Effect {
   allow: boolean;
   items: Item[];
-  /** The policy cannot be read for this effect: why. */
-  fail?: string;
+  /** A condition on the dependency itself (kind, relationship, source) that the groups cannot hold. */
+  dep?: string;
 }
+const DEP = "a dependency kind, relationship or source condition";
 
 /** Splits a policy of `policies` / `rules` into its allow and disallow effects, in the plugin's several forms. */
 function effects(p: Record<string, unknown>): Effect[] {
   const out: Effect[] = [];
   const kind = p.importKind;
-  const depFail =
-    !isAny(kind) || metadata(p.dependency)
-      ? "a dependency kind, relationship or source condition"
-      : undefined;
+  const depFail = !isAny(kind) || metadata(p.dependency) ? DEP : undefined;
   for (const allow of [true, false]) {
     const eff = p[allow ? "allow" : "disallow"];
     if (eff === undefined) continue;
     const list = Array.isArray(eff) && !isTuple(eff) ? eff : [eff];
     const items: Item[] = [];
-    let fail = depFail;
+    let dep = depFail;
     for (const it of list) {
-      const dep = isObject(it) && ("from" in it || "to" in it || "target" in it || "dependency" in it);
-      if (dep) {
+      const nested = isObject(it) && ("from" in it || "to" in it || "target" in it || "dependency" in it);
+      if (nested) {
         const d = it as Record<string, unknown>;
-        if (metadata(d.dependency)) fail ??= "a dependency kind, relationship or source condition";
+        if (metadata(d.dependency)) dep ??= DEP;
         items.push({
           from: [p.from, d.from].filter((x) => x !== undefined),
           to: [p.to ?? p.target, d.to ?? d.target].filter((x) => x !== undefined),
@@ -207,7 +213,7 @@ function effects(p: Record<string, unknown>): Effect[] {
         });
       }
     }
-    out.push({ allow, items, ...(fail === undefined ? {} : { fail }) });
+    out.push({ allow, items, ...(dep === undefined ? {} : { dep }) });
   }
   return out;
 }
@@ -219,10 +225,10 @@ function limits(
   types: string[],
   file: string,
   warnings: string[],
+  multi: Set<string>,
 ): Map<string, Set<string> | null> {
-  const dependencies = key === "boundaries/dependencies";
-  // `boundaries/dependencies` disallows what no policy matches when `default` is omitted; the older rule allowed it.
-  const allowByDefault = dependencies ? opts.default === "allow" : opts.default !== "disallow";
+  // The plugin disallows what no policy matches unless `default` is `allow`, for both rule names.
+  const allowByDefault = opts.default === "allow";
   const policies = Array.isArray(opts.policies) ? opts.policies : Array.isArray(opts.rules) ? opts.rules : [];
   const lost = new Set<string>();
   const unknown: string[] = [];
@@ -235,11 +241,14 @@ function limits(
     const at = `${file}: ${key} policy ${n}`;
     const A = new Map<string, Set<string>>();
     const D = new Map<string, Set<string>>();
+    // One line per reason, listing every group it takes the limits from.
+    const gone = new Map<string, string[]>();
     const loseAll = (why: string, only?: string[]): void => {
-      const gone = (only ?? types).filter((t) => !lost.has(t));
-      for (const t of only ?? types) lost.add(t);
-      if (gone.length > 0)
-        warnings.push(`${at} not imported (${why}); no limits for ${gone.map(show).join(", ")}`);
+      for (const t of only ?? types) {
+        if (lost.has(t)) continue;
+        lost.add(t);
+        gone.set(why, [...(gone.get(why) ?? []), t]);
+      }
     };
     const effs = effects(p);
     if (effs.length === 0) {
@@ -254,21 +263,23 @@ function limits(
           const tos = item.to.map((x) => resolve(x, types, t, unknown));
           const bad = [...froms, ...tos].find(failed) as { fail: string } | undefined;
           const widened = [...froms, ...tos].flatMap((r) => (failed(r) ? [] : r.widened));
-          if (bad !== undefined || e.fail !== undefined) {
+          if (bad !== undefined || (e.dep !== undefined && !e.allow)) {
             // An unreadable `from` could cover any type; an unreadable target only the types that match the `from`.
             const fromBad = froms.some(failed);
             if (fromBad || froms.every((f) => failed(f) || has(f, t)))
-              loseAll((bad?.fail ?? e.fail) as string, fromBad ? undefined : [t]);
+              loseAll(bad?.fail ?? `${e.dep} in a disallow`, fromBad ? undefined : [t]);
             continue;
           }
           if (!froms.every((f) => !failed(f) && has(f, t))) continue;
+          if (e.dep !== undefined) widened.push(e.dep);
           if (widened.length > 0) {
             if (!e.allow) {
               loseAll(`${[...new Set(widened)].join(", ")} in a disallow`, [t]);
               continue;
             }
-            const w = `${at}: ${[...new Set(widened)].join(", ")} ignored, so it allows more than the config`;
-            if (!warnings.includes(w)) warnings.push(w);
+            warnings.push(
+              `${at}: ${[...new Set(widened)].join(", ")} ignored, so it allows more than the config`,
+            );
           }
           const set = bag.get(t) ?? new Set<string>();
           const joined = tos.every((x) => !failed(x)) ? tos : [];
@@ -277,6 +288,8 @@ function limits(
         }
       }
     }
+    for (const [why, ts] of gone)
+      warnings.push(`${at} not imported (${why}); no limits for ${ts.map(show).join(", ")}`);
     for (const t of types) {
       const row = state.get(t) as Map<string, boolean>;
       for (const x of A.get(t) ?? []) {
@@ -297,8 +310,45 @@ function limits(
       continue;
     }
     const row = state.get(t) as Map<string, boolean>;
+    // A group may always use itself, but the plugin checks imports between two elements of one type.
+    if (multi.has(t) && row.get(t) === false)
+      warnings.push(`${file}: imports between ${show(t)} elements are not checked (${key} disallows them)`);
     out.set(t, new Set(types.filter((x) => x !== t && row.get(x) === true)));
   }
+  return out;
+}
+
+// A `files` pattern that picks by extension alone (`*.ts`, a brace list), so it covers the source files the rule checks.
+const BROAD = /^(?:\*\*\/)?\*\.(?:\{[a-z,]+\}|[a-z]+)$/;
+
+/**
+ * The settings of the given rules in a config, document order. Options under `overrides`, or in a flat-config entry
+ * with `files`, apply to some files only: unless the patterns pick by extension alone they are not imported (a
+ * stricter override would report imports the plugin allows elsewhere), and a warning says so.
+ */
+function ruleSettings(tree: unknown, keys: string[], file: string, warnings: string[]): [string, unknown][] {
+  const out: [string, unknown][] = [];
+  const visit = (v: unknown, scope: string[] | undefined, depth: number): void => {
+    if (depth > 20 || v === null || typeof v !== "object") return;
+    if (Array.isArray(v)) {
+      for (const x of v) visit(x, scope, depth + 1);
+      return;
+    }
+    const own = (v as Record<string, unknown>).files;
+    const files = typeof own === "string" ? [own] : Array.isArray(own) ? own.flat(1) : undefined;
+    const here = files === undefined ? scope : files.map(String);
+    for (const [k, x] of Object.entries(v)) {
+      if (keys.includes(k)) {
+        if (here === undefined || here.every((f) => BROAD.test(f))) out.push([k, x]);
+        else if (ruleOptions(x) !== undefined)
+          warnings.push(
+            `${file}: ${k} options for files ${here.map(show).join(", ")} apply to some files only, not imported`,
+          );
+      }
+      visit(x, here, depth + 1);
+    }
+  };
+  visit(tree, undefined, 0);
   return out;
 }
 
@@ -321,11 +371,16 @@ function importFile(file: string, root: string): ImportResult {
   );
   if (elements.length === 0) return manual("no boundaries/elements found");
   const byType = new Map<string, Element>();
-  for (const e of elements) if (!byType.has(e.type)) byType.set(e.type, e);
+  for (const e of elements) {
+    if (byType.has(e.type))
+      warnings.push(`${file}: element type ${show(e.type)} is described twice, only the first is imported`);
+    else byType.set(e.type, e);
+  }
   const types = [...byType.keys()];
+  const multi = new Set(types.filter((t) => byType.get(t)?.multi));
 
   const RULES = ["boundaries/dependencies", "boundaries/element-types"];
-  const optionSets = findEntries(tree, (k) => RULES.includes(k))
+  const optionSets = ruleSettings(tree, RULES, file, warnings)
     .map(([k, s]) => [k, ruleOptions(s)] as const)
     .filter((o): o is readonly [string, Record<string, unknown>] => o[1] !== undefined);
   if (optionSets.length === 0)
@@ -333,10 +388,10 @@ function importFile(file: string, root: string): ImportResult {
       `${file}: no boundaries/dependencies or boundaries/element-types rule, groups have no mayUse`,
     );
 
-  // Several rules (the alias and its successor, or per-file overrides): a group may use what every one of them allows.
+  // Several rules (the alias and its successor): a group may use what every one of them allows.
   const mayUse = new Map<string, Set<string> | null>(types.map((t) => [t, null]));
   for (const [key, opts] of optionSets) {
-    const one = limits(opts, key, types, file, warnings);
+    const one = limits(opts, key, types, file, warnings, multi);
     for (const t of types) {
       const a = mayUse.get(t) ?? null;
       const b = one.get(t) ?? null;
@@ -355,7 +410,8 @@ function importFile(file: string, root: string): ImportResult {
     globs: (byType.get(t) as Element).globs,
     mayUse: mayUse.get(t) === null ? null : [...(mayUse.get(t) as Set<string>)],
   }));
-  return { groups: buildGroups("eslint-boundaries", drafts, warnings), warnings };
+  const groups = buildGroups("eslint-boundaries", drafts, warnings);
+  return { groups, warnings: [...new Set(warnings)] };
 }
 
 /**
