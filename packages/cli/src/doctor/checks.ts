@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ANTIGRAVITY_INSTALL, antigravityRoots } from "../setup/antigravity.js";
+import { ANTIGRAVITY_INSTALL, antigravityMentioned, antigravityRoots } from "../setup/antigravity.js";
 import { CLAUDE_INSTALL, claudePluginInstalled } from "../setup/claude.js";
 import { codexDir } from "../setup/codex.js";
 import { COPILOT_HOOK_SECONDS, COPILOT_SPEC, copilotHooksFile, copilotMcpFile } from "../setup/copilot.js";
@@ -121,7 +121,7 @@ function antigravityHooks(ctx: Ctx): Located {
     files: [],
     fix,
     ...(broken.length > 0 ? { broken } : {}),
-    missing: roots.some((r) => r.entry)
+    missing: antigravityMentioned(ctx)
       ? "plugin registered but its hooks.json was not found"
       : "the CodePlumb plugin is not registered",
   };
