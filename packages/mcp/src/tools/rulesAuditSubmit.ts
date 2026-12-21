@@ -149,6 +149,7 @@ export const rulesAuditSubmitTool = defineTool({
             .slice(0, SAMPLE_HITS)
             .map((h) => `${h.sha.slice(0, 8)} ${h.path}:${h.line}`),
           ...(r?.skipped === undefined ? {} : { skipped: r.skipped }),
+          ...(r?.notScanned === undefined ? {} : { not_scanned: r.notScanned }),
         };
       });
       const build = (backtests: typeof rows) => ({

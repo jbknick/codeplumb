@@ -69,6 +69,24 @@ describe("backtestForbid", () => {
     });
   });
 
+  it("counts changed files the rule's globs match but forbid rules never cover (#392)", () => {
+    const r = RulesSchema.parse({
+      version: 1,
+      forbid: [
+        { id: "no-cursor", files: [".cursor/**", "**/*.md"], regex: "secret", message: "m" },
+        { id: "src-only", files: ["src/**"], regex: "secret", message: "m" },
+      ],
+    }).forbid;
+    put(".cursor/rules/a.mdc", "secret\n");
+    put("docs/a.md", "secret\n");
+    put("src/a.ts", "ok\n");
+    commit("root");
+    const [cursor, srcOnly] = backtestForbid(dir, r, 50);
+    expect(cursor?.hits).toEqual([]);
+    expect(cursor?.notScanned).toBe(2);
+    expect(srcOnly?.notScanned).toBeUndefined();
+  });
+
   it("looks only at the last n commits", () => {
     put("src/a.tsx", "dangerouslySetInnerHTML\n");
     commit("root");
