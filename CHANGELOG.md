@@ -2,6 +2,16 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.16.1 - 2026-12-21
+
+- Backtest: report changed files a rule's globs match that forbid rules never check (#392) (#399)
+- README: reframe as an AI plugin: Quick start, what runs on its own, Skills; CLI and Installation moved below the features (#350) (#400)
+- Backtest: ^ and $ anchor to a line, and a longer run gets more regex time (#391) (#398)
+- Indexers: run one shard at a time by default (#401)
+- Action: pin actions/setup-node to v7.2.0 (#397)
+- README: state the MCP tool list is fixed and what team sync does (#379)
+- Marketplace and claude-directory to v0.16.0 (#396)
+
 ## 0.16.0 - 2026-12-20
 
 - License: from this release the code is Apache-2.0 (see [LICENSE](LICENSE)). Version 0.15.x and earlier remain under AGPL-3.0.
