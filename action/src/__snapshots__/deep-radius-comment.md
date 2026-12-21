@@ -60,4 +60,4 @@ Potentially affected (3):
 
 </details>
 
-<sub>CodePlumb · duplicate tiers: exact and near · no model calls · updated for feature</sub>
+<sub>CodePlumb · duplicate tiers: exact and near · deterministic checks · updated for feature</sub>

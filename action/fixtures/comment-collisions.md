@@ -31,4 +31,4 @@ Directly affected (1):
 
 </details>
 
-<sub>CodePlumb · duplicate tiers: exact and near · no model calls · updated for adeba1e</sub>
+<sub>CodePlumb · duplicate tiers: exact and near · deterministic checks · updated for adeba1e</sub>
