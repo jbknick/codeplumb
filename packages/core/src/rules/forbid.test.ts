@@ -51,6 +51,21 @@ describe("forbidFindings", () => {
     );
   });
 
+  it("anchors ^ and $ to a line without the m flag (#391)", () => {
+    const rules = RulesSchema.parse({
+      version: 1,
+      forbid: [
+        { id: "long", files: ["**/*.java"], regex: "^.{11}$", message: "m" },
+        { id: "todo-end", files: ["**/*.java"], regex: "TODO$", message: "m" },
+      ],
+    }).forbid;
+    const text = "short\nexactly 11c\nsay TODO\nTODO later\n";
+    expect(forbidFindings(runner, rules, "A.java", text, undefined)).toEqual([
+      { rule: "long", path: "A.java", line: 2, message: "m" },
+      { rule: "todo-end", path: "A.java", line: 3, message: "m" },
+    ]);
+  });
+
   it("attributes a multi-line match to the line of its start", () => {
     const rules = RulesSchema.parse({
       version: 1,

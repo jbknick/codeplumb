@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { backtestForbid } from "./backtest.js";
+import { backtestForbid, backtestRunBudgetMs } from "./backtest.js";
 import { RulesSchema } from "./schema.js";
 
 let dir: string;
@@ -67,6 +67,26 @@ describe("backtestForbid", () => {
       hits: [{ sha: c2, path: "src/b.ts", line: 2 }],
       commitsWithHits: 1,
     });
+  });
+
+  it("finds a line of exactly N characters with ^ and no m flag (#391)", () => {
+    const r = RulesSchema.parse({
+      version: 1,
+      forbid: [{ id: "max-20-columns", files: ["**/*.java"], regex: "^.{21}", message: "m" }],
+    }).forbid;
+    put("A.java", `class A {\n  int x;\n}\n`);
+    commit("root");
+    put("A.java", `class A {\n  int x;\n  String s = "${"y".repeat(21)}";\n}\n`);
+    const c2 = commit("long line");
+    const [res] = backtestForbid(dir, r, 50);
+    expect(res?.hits).toEqual([{ sha: c2, path: "A.java", line: 3 }]);
+    expect(res?.skipped).toBeUndefined();
+  });
+
+  it("gives a longer run more regex time, up to a cap", () => {
+    expect(backtestRunBudgetMs(50)).toBe(7500);
+    expect(backtestRunBudgetMs(1000)).toBe(55_000);
+    expect(backtestRunBudgetMs(100_000)).toBe(60_000);
   });
 
   it("looks only at the last n commits", () => {
