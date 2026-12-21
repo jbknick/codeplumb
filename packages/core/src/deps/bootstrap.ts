@@ -1,4 +1,4 @@
-// dist/bootstrap.js, what plugin/bin/codeplumb runs: checks the Node major, makes the core dependency set resolvable
+// dist/bootstrap.js, what plugin/bin/codeplumb runs: checks the Node version, makes the core dependency set resolvable
 // on an installed plugin (spec section 4, "deps/"), then imports dist/cli.js in the same process. Node built-ins only.
 // Hooks never wait for an install: SessionStart starts one in the background and says so, the others exit 0.
 import { spawn } from "node:child_process";

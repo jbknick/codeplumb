@@ -536,7 +536,7 @@ describe("packNpm", () => {
     expect(statSync(join(out, "package/dist/cli.js")).mode & 0o777).toBe(0o644);
   });
 
-  it("builds the real manifest: public, Node 26, the JS bin, and no dependencies", () => {
+  it("builds the real manifest: public, Node 22.14 or newer, the JS bin, and no dependencies", () => {
     const manifest = npmManifest(join(import.meta.dirname, ".."), "9.9.9");
     expect(manifest).toMatchObject({
       name: "codeplumb",
@@ -544,7 +544,7 @@ describe("packNpm", () => {
       license: "Apache-2.0",
       type: "module",
     });
-    expect(manifest.engines).toEqual({ node: ">=26 <27" });
+    expect(manifest.engines).toEqual({ node: ">=22.14" });
     expect(manifest.bin).toEqual({ codeplumb: "bin/codeplumb.js" });
     for (const field of ["private", "dependencies", "optionalDependencies", "scripts"])
       expect(manifest[field]).toBeUndefined();

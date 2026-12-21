@@ -294,7 +294,7 @@ The index is stored outside your repo. CodePlumb writes nothing into your workin
 
 ## Installation
 
-You need Node 26. Install the plugin in each agent you use, then run `/codeplumb:init` in your agent (in an agent without plugin commands, ask it to run `npx -y codeplumb init`). Any MCP client can run the server from npm with `npx -y codeplumb mcp`; the first run installs SQLite and the parsers into `~/.codeplumb/data` (about a minute).
+You need Node 22.14 or newer. Install the plugin in each agent you use, then run `/codeplumb:init` in your agent (in an agent without plugin commands, ask it to run `npx -y codeplumb init`). Any MCP client can run the server from npm with `npx -y codeplumb mcp`; the first run installs SQLite and the parsers into `~/.codeplumb/data` (about a minute).
 
 <details>
 <summary><b>Claude Code</b></summary>

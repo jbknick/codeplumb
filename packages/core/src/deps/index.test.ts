@@ -78,10 +78,14 @@ describe("depsKey", () => {
     expect(usesDepsInstall(path.join(tmp, "plain"))).toBe(true);
   });
 
-  test("nodeVersionProblem accepts Node 26 only", () => {
-    expect(nodeVersionProblem("26.13.0")).toBeUndefined();
-    expect(nodeVersionProblem("24.1.0")).toBe(
-      "CodePlumb needs Node 26 (this is Node 24.1.0); install Node 26 and run again",
+  test("nodeVersionProblem accepts Node 22.14 and newer", () => {
+    for (const ok of ["22.14.0", "22.24.0", "24.1.0", "26.13.0", "27.0.0"])
+      expect(nodeVersionProblem(ok)).toBeUndefined();
+    expect(nodeVersionProblem("22.13.1")).toBe(
+      "CodePlumb needs Node 22.14 or newer (this is Node 22.13.1); install it and run again",
+    );
+    expect(nodeVersionProblem("20.19.0")).toBe(
+      "CodePlumb needs Node 22.14 or newer (this is Node 20.19.0); install it and run again",
     );
   });
 });
