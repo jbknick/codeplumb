@@ -2,6 +2,11 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.16.2 - 2026-12-21
+
+- Run on Node 22.14 or newer instead of Node 26 only (#404)
+- Marketplace and claude-directory to v0.16.1 (#403)
+
 ## 0.16.1 - 2026-12-21
 
 - Backtest: report changed files a rule's globs match that forbid rules never check (#392) (#399)
