@@ -129,12 +129,8 @@ describe("the indexer table", () => {
     expect(args("csharp")).toEqual(["index", "--output", "/o.scip"]);
   });
 
-  it("defaults the concurrency from cores and memory", () => {
-    const gib = 1024 ** 3;
-    expect(defaultConcurrency(16, 32 * gib)).toBe(4);
-    expect(defaultConcurrency(4, 16 * gib)).toBe(2);
-    expect(defaultConcurrency(1, 16 * gib)).toBe(1);
-    expect(defaultConcurrency(16, 4 * gib)).toBe(1);
+  it("runs one shard at a time unless the config says otherwise", () => {
+    expect(defaultConcurrency()).toBe(1);
   });
 });
 
