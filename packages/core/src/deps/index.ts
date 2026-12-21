@@ -17,14 +17,17 @@ export const DEPS_SETS: readonly DepsSet[] = ["core", "embed"];
 /** A package of each set, resolved to tell whether a run from a clone already has the set. */
 const PROBE: Record<DepsSet, string> = { core: "better-sqlite3", embed: "@huggingface/transformers" };
 
-export const REQUIRED_NODE_MAJOR = 26;
+/** The oldest Node CodePlumb runs on: better-sqlite3 crashes (SIGSEGV on open) under Node 22.12 and runs from 22.14. */
+export const MIN_NODE = { major: 22, minor: 14 } as const;
 
-/** The one line printed when the running Node is not the major CodePlumb is built for. */
+/** The one line printed when the running Node is older than the oldest one CodePlumb runs on. */
 export function nodeVersionProblem(version: string = process.versions.node): string | undefined {
-  const major = Number(version.split(".")[0]);
-  return major === REQUIRED_NODE_MAJOR
+  const [major = 0, minor = 0] = version.split(".").map(Number);
+  const ok = major > MIN_NODE.major || (major === MIN_NODE.major && minor >= MIN_NODE.minor);
+  const min = `${MIN_NODE.major}.${MIN_NODE.minor}`;
+  return ok
     ? undefined
-    : `CodePlumb needs Node ${REQUIRED_NODE_MAJOR} (this is Node ${version}); install Node ${REQUIRED_NODE_MAJOR} and run again`;
+    : `CodePlumb needs Node ${min} or newer (this is Node ${version}); install it and run again`;
 }
 
 /** The SessionStart line while the first install runs in the background (spec section 14). */

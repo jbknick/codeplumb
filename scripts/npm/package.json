@@ -23,7 +23,7 @@
     "codeplumb": "bin/codeplumb.js"
   },
   "engines": {
-    "node": ">=26 <27"
+    "node": ">=22.14"
   },
   "os": [
     "darwin",
