@@ -242,6 +242,10 @@ export function runRulesBacktest(o: BacktestOptions, cwd: string = process.cwd()
     ];
     if (out.hits.length > 50) lines.push(`  ... ${out.hits.length - 50} more (use --json)`);
     if (skipped !== undefined) lines.push("The rule's regex ran out of time, so the result is partial.");
+    if (out.notScanned !== undefined)
+      lines.push(
+        `${out.notScanned} changed file${out.notScanned === 1 ? "" : "s"} matching the rule's files ${out.notScanned === 1 ? "is" : "are"} not source files, which forbid rules do not check, so the rule would not fire on ${out.notScanned === 1 ? "it" : "them"}.`,
+      );
     writeStdout(`${lines.join("\n")}\n`);
   }
   return EXIT_OK;

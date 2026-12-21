@@ -41,6 +41,11 @@ export interface BacktestResult {
   commitsWithHits: number;
   /** Set when the rule's regex timed out and the rest of the run skipped it. */
   skipped?: "timeout" | "invalid" | "unavailable";
+  /**
+   * Set when the rule's `files` globs matched files that commits in the window changed but that a forbid rule never
+   * covers (not indexable source files): how many distinct paths. The rule would not fire on them at turn end either (#392).
+   */
+  notScanned?: number;
 }
 
 function git(root: string, args: string[]): string | undefined {
@@ -87,19 +92,28 @@ export function backtestForbid(
   onLog?: (message: string) => void,
 ): BacktestResult[] {
   const n = Math.max(1, Math.min(BACKTEST_MAX_COMMITS, Math.floor(commits)));
-  const results = rules.map((r): BacktestResult & { shas: Set<string> } => ({
+  const results = rules.map((r): BacktestResult & { shas: Set<string>; notCovered: Set<string> } => ({
     rule: r.id,
     commits: 0,
     hits: [],
     commitsWithHits: 0,
-    shas: new Set(),
+    shas: new Set<string>(),
+    notCovered: new Set<string>(),
   }));
   const runner = new ForbidRunner(onLog, BACKTEST_JOB_BUDGET_MS, backtestRunBudgetMs(n));
   try {
     const config = loadConfig(resolvePaths(root));
     const list = firstParentCommits(root, n);
     for (const c of list) {
-      const files = changedFiles(root, c).filter((p) => !isSensitive(p) && isIndexable(p, config));
+      const changed = changedFiles(root, c).filter((p) => !isSensitive(p));
+      for (const p of changed) {
+        if (isIndexable(p, config)) continue;
+        results.forEach((res, i) => {
+          const rule = rules[i];
+          if (rule !== undefined && ruleAppliesTo(rule, p)) res.notCovered.add(p);
+        });
+      }
+      const files = changed.filter((p) => isIndexable(p, config));
       const wanted = files.filter((p) => rules.some((r) => ruleAppliesTo(r, p)));
       const specs = wanted.flatMap((p) => [
         `${c.sha}:${p}`,
@@ -132,5 +146,9 @@ export function backtestForbid(
   } finally {
     runner.close();
   }
-  return results.map(({ shas, ...r }) => ({ ...r, commitsWithHits: shas.size }));
+  return results.map(({ shas, notCovered, ...r }) => ({
+    ...r,
+    commitsWithHits: shas.size,
+    ...(notCovered.size === 0 ? {} : { notScanned: notCovered.size }),
+  }));
 }
