@@ -10,8 +10,8 @@
       "description": "Pairs Claude Code with deterministic checks to keep a codebase healthy and its architecture in place",
       "source": {
         "source": "archive",
-        "url": "https://github.com/jbknick/codeplumb/releases/download/v0.16.1/codeplumb-plugin-0.16.1.zip",
-        "sha256": "c046d174e41c957032aab877e111820f02fcc1dfcd0da019e43574ca07692013"
+        "url": "https://github.com/jbknick/codeplumb/releases/download/v0.16.2/codeplumb-plugin-0.16.2.zip",
+        "sha256": "ba21f4e83b88bfe0d2e3db41b8d35c0be14d23d19438ee6c24b8158f15343429"
       }
     }
   ]
