@@ -572,7 +572,7 @@ function notesSection(input: CommentInput): string {
 function footerSection(input: CommentInput): string {
   const tiers = input.embed ? "exact, near and code-vector" : "exact and near";
   const v = input.version ? `CodePlumb ${sanitize(input.version, 20)} · ` : "CodePlumb · ";
-  return `<sub>${v}duplicate tiers: ${tiers} · no model calls · updated for ${shortRef(sanitize(input.review.head, 60))}</sub>\n`;
+  return `<sub>${v}duplicate tiers: ${tiers} · deterministic checks · updated for ${shortRef(sanitize(input.review.head, 60))}</sub>\n`;
 }
 
 /**

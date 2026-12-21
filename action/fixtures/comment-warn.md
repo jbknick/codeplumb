@@ -42,4 +42,4 @@ Directly affected (1):
 
 </details>
 
-<sub>CodePlumb · duplicate tiers: exact and near · no model calls · updated for adf8875</sub>
+<sub>CodePlumb · duplicate tiers: exact and near · deterministic checks · updated for adf8875</sub>
