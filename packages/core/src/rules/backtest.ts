@@ -10,9 +10,21 @@ export const BACKTEST_DEFAULT_COMMITS = 50;
 export const BACKTEST_MAX_COMMITS = 1000;
 /** Files over this size are skipped. */
 export const BACKTEST_MAX_FILE_BYTES = 1024 * 1024;
-/** All regex runs of one backtest together. */
+/** All regex runs of a backtest together, before the per-commit share is added. */
 export const BACKTEST_RUN_BUDGET_MS = 5000;
-const BACKTEST_JOB_BUDGET_MS = 500;
+/** Regex time added for each commit looked at, so a 1,000-commit run is not cut off by the budget of a 50-commit one (#391). */
+export const BACKTEST_RUN_BUDGET_PER_COMMIT_MS = 50;
+/** The most regex time one backtest may use. */
+export const BACKTEST_RUN_BUDGET_MAX_MS = 60_000;
+const BACKTEST_JOB_BUDGET_MS = 2000;
+
+/** Regex time for a backtest over `commits` commits: 5 s plus 50 ms a commit, at most 60 s. */
+export function backtestRunBudgetMs(commits: number): number {
+  return Math.min(
+    BACKTEST_RUN_BUDGET_MAX_MS,
+    BACKTEST_RUN_BUDGET_MS + BACKTEST_RUN_BUDGET_PER_COMMIT_MS * commits,
+  );
+}
 const GIT_MAX_BUFFER = 256 * 1024 * 1024;
 
 export interface BacktestHit {
@@ -66,7 +78,7 @@ function changedFiles(root: string, c: { sha: string; parent?: string }): string
 /**
  * Runs forbid rules over the last `commits` first-parent commits: for each, the indexable files it changed, the text
  * at the commit against the text at its parent (the root commit against nothing). Sensitive files and files over 1 MiB
- * are skipped. Several rules share one pass and one `RegexRunner` (5 s of regex time in all). Never throws.
+ * are skipped. Several rules share one pass and one `RegexRunner` (`backtestRunBudgetMs`: 5 s of regex time plus 50 ms a commit, at most 60 s). Never throws.
  */
 export function backtestForbid(
   root: string,
@@ -82,7 +94,7 @@ export function backtestForbid(
     commitsWithHits: 0,
     shas: new Set(),
   }));
-  const runner = new ForbidRunner(onLog, BACKTEST_JOB_BUDGET_MS, BACKTEST_RUN_BUDGET_MS);
+  const runner = new ForbidRunner(onLog, BACKTEST_JOB_BUDGET_MS, backtestRunBudgetMs(n));
   try {
     const config = loadConfig(resolvePaths(root));
     const list = firstParentCommits(root, n);
