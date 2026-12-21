@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { backtestForbid } from "./backtest.js";
+import { backtestForbid, backtestRunBudgetMs } from "./backtest.js";
 import { RulesSchema } from "./schema.js";
 
 let dir: string;
@@ -69,22 +69,24 @@ describe("backtestForbid", () => {
     });
   });
 
-  it("counts changed files the rule's globs match but forbid rules never cover (#392)", () => {
+  it("finds a line of exactly N characters with ^ and no m flag (#391)", () => {
     const r = RulesSchema.parse({
       version: 1,
-      forbid: [
-        { id: "no-cursor", files: [".cursor/**", "**/*.md"], regex: "secret", message: "m" },
-        { id: "src-only", files: ["src/**"], regex: "secret", message: "m" },
-      ],
+      forbid: [{ id: "max-20-columns", files: ["**/*.java"], regex: "^.{21}", message: "m" }],
     }).forbid;
-    put(".cursor/rules/a.mdc", "secret\n");
-    put("docs/a.md", "secret\n");
-    put("src/a.ts", "ok\n");
+    put("A.java", `class A {\n  int x;\n}\n`);
     commit("root");
-    const [cursor, srcOnly] = backtestForbid(dir, r, 50);
-    expect(cursor?.hits).toEqual([]);
-    expect(cursor?.notScanned).toBe(2);
-    expect(srcOnly?.notScanned).toBeUndefined();
+    put("A.java", `class A {\n  int x;\n  String s = "${"y".repeat(21)}";\n}\n`);
+    const c2 = commit("long line");
+    const [res] = backtestForbid(dir, r, 50);
+    expect(res?.hits).toEqual([{ sha: c2, path: "A.java", line: 3 }]);
+    expect(res?.skipped).toBeUndefined();
+  });
+
+  it("gives a longer run more regex time, up to a cap", () => {
+    expect(backtestRunBudgetMs(50)).toBe(7500);
+    expect(backtestRunBudgetMs(1000)).toBe(55_000);
+    expect(backtestRunBudgetMs(100_000)).toBe(60_000);
   });
 
   it("looks only at the last n commits", () => {

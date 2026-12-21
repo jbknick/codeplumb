@@ -64,6 +64,12 @@ export class ForbidRunner {
   }
 }
 
+/** `^` and `$` anchor to a line, not to the file: the `m` flag is always on (#391). */
+function lineFlags(flags: string | undefined): string {
+  const f = flags ?? "";
+  return f.includes("m") ? f : `${f}m`;
+}
+
 interface Occurrence {
   line: number;
   text: string;
@@ -71,7 +77,7 @@ interface Occurrence {
 
 /** Every match of the rule in `text`, as the line of its start and the text of that line. Undefined when the regex timed out or is unusable. */
 function occurrences(runner: ForbidRunner, rule: ForbidRule, text: string): Occurrence[] | undefined {
-  const r = runner.get().run(rule.regex, rule.flags ?? "", text);
+  const r = runner.get().run(rule.regex, lineFlags(rule.flags), text);
   if (!r.ok) {
     runner.drop(rule.id, r.reason);
     return undefined;

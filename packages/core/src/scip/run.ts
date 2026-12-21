@@ -25,13 +25,13 @@ export function nodeOptionsWithHeap(parent: string | undefined, heapMb: number):
   return [parent, `--max-old-space-size=${heapMb}`].filter(Boolean).join(" ");
 }
 
-/** Shards of a language that run at the same time when `precise.concurrency` is unset: `min(4, max(1, floor(cores / 2)))`, 1 below 8 GiB of memory. */
-export function defaultConcurrency(
-  cores: number = os.availableParallelism(),
-  totalMemBytes: number = os.totalmem(),
-): number {
-  if (totalMemBytes < 8 * 1024 ** 3) return 1;
-  return Math.min(4, Math.max(1, Math.floor(cores / 2)));
+/**
+ * Shards of a language that run at the same time when `precise.concurrency` is unset: 1. One rust-analyzer pass of
+ * nushell peaks at about 5.6 GB, and four at once on an 18 GB machine all hit the 600 s timeout where one at a time
+ * finishes (#394).
+ */
+export function defaultConcurrency(): number {
+  return 1;
 }
 
 export interface PreciseRun {
