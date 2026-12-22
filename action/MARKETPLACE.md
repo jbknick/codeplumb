@@ -188,7 +188,7 @@ The [security brief](https://github.com/jbknick/codeplumb/blob/main/action/SECUR
 
 The Action and the gate are free and need no account. CodePlumb is open source under Apache-2.0.
 
-[CodePlumb Team](https://codeplumb.dev/pricing/) plans add a hosted hub for your team: warnings when open pull requests or branches touch the same code, a shared baseline, and your repos' health over time. The `team-*` inputs connect the Action to it.
+[CodePlumb Team](https://codeplumb.dev/pricing/) plans add a hosted hub for your team: warnings that reach pushed branches, agent sessions and code that depends on a change, function descriptions shared between machines, and your repos' health over time. The `team-*` inputs connect the Action to it.
 
 ## More about CodePlumb
 
