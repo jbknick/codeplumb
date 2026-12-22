@@ -12,7 +12,9 @@ import {
   readCacheSummary,
   readChangeSets,
   readChangeSetsTouching,
+  readSecondApproval,
   readTeamBoundaryMode,
+  readTeamFeatures,
   readTeamGroups,
   readTeamViews,
   TEAM_CACHE_VERSION,
@@ -531,6 +533,119 @@ describe("readers", () => {
     const cache = openTeamCache(paths, { readonly: true });
     expect(readTeamBoundaryMode(cache)).toBe("warn");
     cache?.close();
+  });
+
+  describe("the features and second approval of the last pull", () => {
+    // A fetch for `pull` whose answers have their settings changed by `edit`. It drops `If-None-Match`, so no answer is a
+    // 304 and the change always reaches the cache.
+    const editingSettings =
+      (edit: (settings: Record<string, unknown>) => void): typeof fetch =>
+      async (input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.delete("if-none-match");
+        const response = await fetch(input, { ...init, headers });
+        if (!String(input).includes("/v1/pull")) return response;
+        const body = (await response.json()) as { settings: Record<string, unknown> };
+        edit(body.settings);
+        const out = new Headers(response.headers);
+        out.delete("content-length");
+        return new Response(JSON.stringify(body), { status: response.status, headers: out });
+      };
+    const readCache = () => openTeamCache(paths, { readonly: true });
+
+    it("are undefined with no cache, and for a pull from an older server that names neither", async () => {
+      expect(readTeamFeatures(undefined)).toBeUndefined();
+      expect(readSecondApproval(undefined)).toBeUndefined();
+      await pull();
+      const cache = readCache();
+      expect(readTeamFeatures(cache)).toBeUndefined();
+      expect(readSecondApproval(cache)).toBeUndefined();
+      cache?.close();
+    });
+
+    it("keep an empty features list (none on) apart from an absent one, and a later pull that drops both removes them", async () => {
+      await pull({
+        fetch: editingSettings((s) =>
+          Object.assign(s, { features: [], second_approval: { threshold: 2, mode: "warn" } }),
+        ),
+      });
+      let cache = readCache();
+      const none = readTeamFeatures(cache);
+      expect(none).toBeInstanceOf(Set);
+      expect(none?.size).toBe(0);
+      expect(readSecondApproval(cache)).toEqual({ threshold: 2, mode: "warn" });
+      cache?.close();
+
+      await pull({
+        fetch: editingSettings((s) => {
+          delete s.features;
+          delete s.second_approval;
+        }),
+      });
+      cache = readCache();
+      expect(readTeamFeatures(cache)).toBeUndefined();
+      expect(readSecondApproval(cache)).toBeUndefined();
+      expect(rows("settings").map((r) => (r as { key: string }).key)).toEqual(["boundary_mode"]);
+      cache?.close();
+    });
+
+    it("keep known and unknown feature names, and a valid second approval", async () => {
+      await pull({
+        fetch: editingSettings((s) =>
+          Object.assign(s, {
+            features: ["deep_collisions", "owners", "a_future_feature"],
+            second_approval: { threshold: 100, mode: "block" },
+          }),
+        ),
+      });
+      const cache = readCache();
+      expect([...(readTeamFeatures(cache) ?? [])].sort()).toEqual([
+        "a_future_feature",
+        "deep_collisions",
+        "owners",
+      ]);
+      expect(readSecondApproval(cache)).toEqual({ threshold: 100, mode: "block" });
+      cache?.close();
+    });
+
+    it("read an invalid value as absent, and the pull still succeeds", async () => {
+      const invalidFeatures = ["owners", [1], {}, null];
+      const invalidApprovals = [
+        { threshold: 0, mode: "warn" },
+        { threshold: 101, mode: "warn" },
+        { threshold: 2, mode: "approve" },
+        "block",
+      ];
+      for (const features of invalidFeatures) {
+        const result = await pull({
+          fetch: editingSettings((s) => Object.assign(s, { features, boundary_mode: "check" })),
+        });
+        expect(result.status).toBe("updated");
+        const cache = readCache();
+        expect(readTeamFeatures(cache)).toBeUndefined();
+        expect(readTeamBoundaryMode(cache)).toBe("check");
+        cache?.close();
+      }
+      for (const second_approval of invalidApprovals) {
+        const result = await pull({ fetch: editingSettings((s) => Object.assign(s, { second_approval })) });
+        expect(result.status).toBe("updated");
+        const cache = readCache();
+        expect(readSecondApproval(cache)).toBeUndefined();
+        cache?.close();
+      }
+    });
+
+    it("read a stored value that is not readable as absent", async () => {
+      await pull();
+      const db = new Database(teamCachePath(paths));
+      db.prepare("INSERT OR REPLACE INTO settings(key, value) VALUES ('features', 'owners')").run();
+      db.prepare("INSERT OR REPLACE INTO settings(key, value) VALUES ('second_approval', '[]')").run();
+      db.close();
+      const cache = readCache();
+      expect(readTeamFeatures(cache)).toBeUndefined();
+      expect(readSecondApproval(cache)).toBeUndefined();
+      cache?.close();
+    });
   });
 
   it("report the age from the last pull", async () => {
