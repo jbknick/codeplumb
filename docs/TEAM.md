@@ -7,7 +7,7 @@ CodePlumb works alone. Everything is local unless you join a team: indexing, sea
 - A shared map of the open pull requests, branches and agent sessions of your teammates, in the explorer's Team layer.
 - Shared views and group boundaries, which every teammate sees.
 - Collisions: open changes that touch the same code, or code that depends on it.
-- Who else is changing a file or function, in `codeplumb changes` and the `codeplumb_changes` tool.
+- Who else is changing a file or function, in `codeplumb changes` and the `codeplumb_changes` tool. When the team server has deep collisions off for the repository, this and the collision views show only direct overlaps (the same code), with no advice on which to merge first.
 - Function descriptions that a teammate already wrote, so your agent does not write them again.
 
 ## Connect

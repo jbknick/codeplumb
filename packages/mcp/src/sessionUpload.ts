@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import {
   buildChangeSet,
   type CodePlumbConfig,
+  CodePlumbError,
   type CodePlumbPaths,
   changeSetRecords,
   currentBranch,
@@ -12,6 +13,7 @@ import {
   type Store,
   type TeamClient,
   teamClient,
+  untrustedText,
 } from "@codeplumb/core";
 import {
   assertNoSource,
@@ -108,6 +110,8 @@ export function createSessionUploader(o: SessionUploaderOptions): SessionUploade
   let uploaded: { repo: string; id: string } | undefined;
   let lastLogAt: number | undefined;
   let unsupportedLogged = false;
+  /** Set by a 402: the server does not take this upload, so this process makes no further one. */
+  let refused = false;
   let closing: Promise<void> | undefined;
 
   /** Where to upload and as whom, or undefined when the key is off, no team is linked or nobody is signed in. */
@@ -159,6 +163,7 @@ export function createSessionUploader(o: SessionUploaderOptions): SessionUploade
   const pause = (ms: number): Promise<void> => new Promise((resolve) => void setTimer(resolve, ms));
 
   async function upload(): Promise<void> {
+    if (refused) return;
     const t = target(true);
     if (t === undefined) return;
     const client = clientFor(t, REQUEST_TIMEOUT_MS);
@@ -241,10 +246,15 @@ export function createSessionUploader(o: SessionUploaderOptions): SessionUploade
       try {
         await upload();
       } catch (err) {
-        logFailure("session upload failed", err);
+        if (err instanceof CodePlumbError && err.answer?.status === 402) {
+          refused = true;
+          o.log.info(
+            `the team server refused the session upload, so no more are sent: ${untrustedText(err.message, 500)}`,
+          );
+        } else logFailure("session upload failed", err);
       } finally {
         running = undefined;
-        if (dirty && !closed) schedule();
+        if (dirty && !closed && !refused) schedule();
       }
     })();
     return running;
@@ -280,7 +290,7 @@ export function createSessionUploader(o: SessionUploaderOptions): SessionUploade
   return {
     sessionId,
     notifyChanged() {
-      if (closed) return;
+      if (closed || refused) return;
       if (target(true) === undefined) return;
       dirty = true;
       if (cancelTimer !== undefined || running !== undefined) return;

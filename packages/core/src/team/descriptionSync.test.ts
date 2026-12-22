@@ -11,6 +11,7 @@ import { cleanupData, fakeSymbol, type Indexed, indexedFixture, putFile } from "
 import type { CodePlumbPaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
 import { resetTeamProtocolCache, teamClient } from "./client.js";
+import { resetDescriptionRefusal } from "./descriptionRefusal.js";
 import { LOOKUP_UNSUPPORTED, syncDescriptions } from "./descriptionSync.js";
 import { uploadDescriptions } from "./descriptionUpload.js";
 
@@ -57,6 +58,7 @@ const clientFor = (server: FakeServer, f?: typeof fetch) =>
 
 beforeEach(async () => {
   resetTeamProtocolCache();
+  resetDescriptionRefusal();
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-desc-sync-"));
   fake = await startFakeServer({ tokens: [USER_TOKEN] });
 });
@@ -239,6 +241,48 @@ describe("syncDescriptions", () => {
         : fetch(input, init);
     await expect(syncDescriptions(ix.store, clientFor(fake, failing), REPO)).rejects.toThrow();
     expect(descriptionRows(ix.store)).toEqual(before);
+  });
+
+  const refusing =
+    (rec: ReturnType<typeof recorder>): typeof fetch =>
+    async (input, init) => {
+      const res = await rec.fetch(input, init);
+      return String(input).includes("/v1/descriptions")
+        ? new Response(JSON.stringify({ error: "plan_required", message: "not for `this` repo" }), {
+            status: 402,
+          })
+        : res;
+    };
+  const requests = (rec: ReturnType<typeof recorder>): number =>
+    rec.calls.filter((c) => c.pathname.startsWith("/v1/descriptions")).length;
+
+  it("a 402 on the lookup logs once, rejects nothing and stops lookup and upload for the process", async () => {
+    const ix = await fixture();
+    const [key] = functionKeys(ix.store) as [string];
+    storeDescriptions(ix.store, [{ contentKey: key, description: SLUG_TEXT, model: "haiku" }]);
+    const before = descriptionRows(ix.store);
+    const rec = recorder();
+    const lines: string[] = [];
+    const client = clientFor(fake, refusing(rec));
+    const first = await syncDescriptions(ix.store, client, REPO, { log: (l) => lines.push(l) });
+    expect(first.filled).toBe(0);
+    await syncDescriptions(ix.store, client, REPO, { log: (l) => lines.push(l) });
+    expect(await uploadDescriptions(ix.store, client, REPO, { enabled: true })).toMatchObject({ sent: 0 });
+    expect(requests(rec)).toBe(1);
+    expect(lines).toEqual(["the team server refused the description request: not for this repo"]);
+    expect(descriptionRows(ix.store)).toEqual(before);
+  });
+
+  it("a 402 on the upload rejects once, and no later description request is made", async () => {
+    const ix = await fixture();
+    const [key] = functionKeys(ix.store) as [string];
+    storeDescriptions(ix.store, [{ contentKey: key, description: SLUG_TEXT, model: "haiku" }]);
+    const rec = recorder();
+    const client = clientFor(fake, refusing(rec));
+    await expect(uploadDescriptions(ix.store, client, REPO, { enabled: true })).rejects.toThrow(/this/);
+    expect(await uploadDescriptions(ix.store, client, REPO, { enabled: true })).toMatchObject({ sent: 0 });
+    expect(await syncDescriptions(ix.store, client, REPO)).toEqual({ asked: 0, filled: 0, dropped: 0 });
+    expect(requests(rec)).toBe(1);
   });
 
   it("(f) a 404 for the route gives filled 0 and the log line", async () => {

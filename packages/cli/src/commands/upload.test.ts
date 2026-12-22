@@ -346,7 +346,7 @@ describe("codeplumb upload: the main snapshot", () => {
             : undefined,
       },
     );
-    expect(run.code).toBe(1);
+    expect(run.code).toBe(3);
     expect(run.err).toBe(`team_rejected: ${message}\n`);
   });
 

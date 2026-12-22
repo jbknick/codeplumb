@@ -100,6 +100,27 @@ describe("codeplumb changes --json", () => {
     expect(answer.collisions.map((c: { own?: boolean }) => c.own)).toEqual([true, undefined, undefined]);
   });
 
+  it("with deep collisions off prints only direct collisions and no radius entry; absent is unchanged", async () => {
+    const at = async (target: string, settings?: Record<string, string>) => {
+      seedTeamCache(cacheFile, FIXTURE, settings);
+      return (await run(target, { json: true })).out;
+    };
+    const absent = await at("pr:138");
+    expect(await at("pr:138", { features: '["deep_collisions"]' })).toBe(absent);
+    expect(JSON.parse(absent).collisions.some((c: object) => "land_first" in c)).toBe(true);
+    const off = JSON.parse(await at("pr:138", { features: "[]" }));
+    expect(off.collisions.length).toBeGreaterThan(0);
+    for (const c of off.collisions) {
+      expect(c.tier).toBe("direct");
+      expect(c).not.toHaveProperty("land_first");
+      expect(c).not.toHaveProperty("land_first_reason");
+    }
+    expect(off.changes.every((c: { touches: string }) => c.touches === "node")).toBe(true);
+    expect(off.changes_total).toBe(off.changes.length);
+    expect(off.collisions_total).toBe(off.collisions.length);
+    expect(off.changes_total).toBeLessThan(JSON.parse(absent).changes_total);
+  });
+
   it("is not cut at 4,000 characters", async () => {
     const sets: ChangeSet[] = Array.from({ length: 200 }, (_, i) => ({
       id: `cs:pr:${R}#${i + 1}`,

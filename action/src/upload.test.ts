@@ -562,3 +562,17 @@ describe("runUpload: pushed branches (team-branches: push)", () => {
     expect([...hosts]).toEqual(["api.github.com"]);
   });
 });
+
+describe("runUpload: an upload the server refuses with a 402", () => {
+  it.each([
+    [
+      "a branch push",
+      push({ CODEPLUMB_BRANCHES: "push", CODEPLUMB_REF_NAME: "feat/x", GITHUB_REF: "refs/heads/feat/x" }),
+    ],
+    ["a pull request", pr("opened")],
+  ])("%s prints one notice with the server's message and no warning", async (_name, env) => {
+    const h = harness({ code: 3, stderr: `some warning\nteam_rejected: not for this repo, ${TOKEN} 100%\n` });
+    expect(await runUpload(env, h.deps)).toEqual({ outcome: "skipped" });
+    expect(h.lines).toEqual(["::notice title=CodePlumb::not uploaded: not for this repo, *** 100%25"]);
+  });
+});

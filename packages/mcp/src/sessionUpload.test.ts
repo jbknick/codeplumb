@@ -443,6 +443,36 @@ describe("session change set upload", () => {
     expect(errors).toEqual(["session upload failed"]);
   });
 
+  it("after a 402 logs the server's message once and makes no further upload request", async () => {
+    let asked = 0;
+    const refusing: typeof fetch = async (input, init) => {
+      if (!/\/uploads$/.test(new URL(String(input)).pathname)) return recording(input, init);
+      asked += 1;
+      return new Response(JSON.stringify({ error: "plan_required", message: "not for `this`\nrepo" }), {
+        status: 402,
+        headers: { "content-type": "application/json", "x-codeplumb-protocol-max": "6" },
+      });
+    };
+    const up = makeUploader({ fetch: refusing });
+    edit(SLUG, "p1");
+    up.notifyChanged();
+    await clock.advance(0);
+    expect(asked).toBe(1);
+    const sent = seen.length;
+    edit(SLUG, "p2");
+    up.notifyChanged();
+    expect(clock.pending()).toBe(0);
+    await clock.advance(10 * UPLOAD_INTERVAL_MS);
+    await up.flush();
+    await up.close();
+    expect(asked).toBe(1);
+    expect(seen).toHaveLength(sent);
+    expect(errors).toEqual([]);
+    expect(infos).toEqual([
+      "the team server refused the session upload, so no more are sent: not for this repo",
+    ]);
+  });
+
   it("no hook imports or names the uploader", () => {
     const hooks = join(dirname(fileURLToPath(import.meta.url)), "../../cli/src/hooks");
     const files = readdirSync(hooks, { recursive: true, withFileTypes: true }).filter(

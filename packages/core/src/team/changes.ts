@@ -4,9 +4,10 @@ import { fileId, fileIdOfSymId, kindOfId, pathOfFileId } from "../ids.js";
 import { nodeInfo } from "../search/node.js";
 import { type Store, safeRepo } from "../store/index.js";
 import { currentBaseBranch, currentBranch } from "./branches.js";
-import { cacheAgeSeconds, readChangeSetsFull, type TeamCache } from "./cache.js";
+import { cacheAgeSeconds, readChangeSetsFull, readTeamFeatures, type TeamCache } from "./cache.js";
 import { collisions } from "./collisions.js";
 import { untrustedText } from "./untrusted.js";
+import { deepCollisionsOn, visibleCollisions } from "./visible.js";
 
 // Which open change sets touch a node, a file or a pull request's change set, and which of them collide. Pure over
 // plain data and a lookup into the local index: the team cache is read by the caller, and nothing here reaches a
@@ -62,6 +63,8 @@ export interface ChangesInput {
   /** The current branch's base; `null` means no filter by base branch. */
   baseBranch: string | null;
   resolve: (target: string) => ResolvedTarget | null;
+  /** The server's feature list (`readTeamFeatures`); `undefined` when it named none. */
+  features?: ReadonlySet<string> | undefined;
 }
 
 export type TargetKind = "own" | "pr" | "node" | "path_line" | "path";
@@ -117,8 +120,37 @@ function listable(
   );
 }
 
+/**
+ * The answer for the entries found: with deep collisions off, without the `radius` entries, and with only the
+ * collisions `visibleCollisions` keeps among the listed change sets (and `own`, when given). Totals count what is left.
+ */
+function answerOf(
+  target: string | null,
+  entries: ChangeEntry[],
+  pool: ChangeSet[],
+  features: ReadonlySet<string> | undefined,
+  own?: ChangeSet,
+): ChangesAnswer {
+  const shown = deepCollisionsOn(features) ? entries : entries.filter((e) => e.touches !== "radius");
+  const listed = new Set(shown.map((e) => e.id));
+  const sets = pool.filter((cs) => listed.has(cs.id));
+  const found = visibleCollisions(collisions(own === undefined ? sets : [own, ...sets]), features);
+  return {
+    target,
+    changes: order(shown),
+    collisions: found,
+    changes_total: shown.length,
+    collisions_total: found.length,
+  };
+}
+
 /** The other change sets that collide with `own`, each with the collision's tier, and the collisions among them. */
-function around(own: ChangeSet, pool: ChangeSet[], target: string | null): ChangesAnswer {
+function around(
+  own: ChangeSet,
+  pool: ChangeSet[],
+  target: string | null,
+  features: ReadonlySet<string> | undefined,
+): ChangesAnswer {
   const others = pool.filter((cs) => cs.id !== own.id);
   const byId = new Map(others.map((cs) => [cs.id, cs]));
   const entries: ChangeEntry[] = [];
@@ -126,15 +158,7 @@ function around(own: ChangeSet, pool: ChangeSet[], target: string | null): Chang
     const other = byId.get(c.a === own.id ? c.b : c.a);
     if (other !== undefined) entries.push(entryOf(other, c.tier === "direct" ? "node" : "radius", c.tier));
   }
-  const listed = new Set(entries.map((e) => e.id));
-  const found = collisions([own, ...others.filter((cs) => listed.has(cs.id))]);
-  return {
-    target,
-    changes: order(entries),
-    collisions: found,
-    changes_total: entries.length,
-    collisions_total: found.length,
-  };
+  return answerOf(target, entries, others, features, own);
 }
 
 /** The open change set of the checked-out branch: its pull request, else its branch, else its session. */
@@ -166,7 +190,7 @@ export function changesFor(input: ChangesInput): ChangesResult {
     const own =
       n === null ? undefined : sets.find((cs) => cs.pr === Number(n[1]) && cs.state === "in_review");
     if (own === undefined) return { error: "no_open_change", target: typed };
-    return around(own, listable(sets, own.base_branch, undefined), typed);
+    return around(own, listable(sets, own.base_branch, undefined), typed, input.features);
   }
 
   if (kind === "own") {
@@ -175,7 +199,7 @@ export function changesFor(input: ChangesInput): ChangesResult {
       return { target: null, changes: [], collisions: [], changes_total: 0, collisions_total: 0 };
     // The same pool as for `pr:<n>`: the collision engine skips the owner's own change sets on this head (pull
     // request, branch and session), and lists another person's session on the same head.
-    return around(own, listable(sets, own.base_branch, undefined), null);
+    return around(own, listable(sets, own.base_branch, undefined), null, input.features);
   }
 
   const resolved = input.resolve(typed);
@@ -207,15 +231,7 @@ export function changesFor(input: ChangesInput): ChangesResult {
     }
   }
 
-  const listed = new Set(entries.map((e) => e.id));
-  const found = collisions(pool.filter((cs) => listed.has(cs.id)));
-  return {
-    target: typed,
-    changes: order(entries),
-    collisions: found,
-    changes_total: entries.length,
-    collisions_total: found.length,
-  };
+  return answerOf(typed, entries, pool, input.features);
 }
 
 /**
@@ -289,6 +305,7 @@ export function changesFromCache(
     ownRef: currentBranch(o.root),
     baseBranch: currentBaseBranch(o.root, sets),
     resolve: o.resolve ?? (() => null),
+    features: readTeamFeatures(o.cache),
   });
   const clean = cleanChanges(answer);
   return "error" in clean ? clean : { ...clean, cache_age_s: cacheAgeSeconds(o.cache, o.now) ?? null };

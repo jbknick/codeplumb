@@ -506,7 +506,7 @@ describe("codeplumb upload carries the health delta of a pull request", () => {
           })
         : undefined,
     );
-    expect(run.code).toBe(1);
+    expect(run.code).toBe(3);
     expect(run.err).toBe(`${RADIUS_CUT}team_rejected: ${message}\n`);
   });
 

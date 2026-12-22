@@ -15,9 +15,10 @@ export const SEEDED_META = {
 
 /**
  * Creates `team-cache.db` at `dbPath` (replacing any file there) with the cache schema, loads the change sets of the
- * JSON file `file` (an array of change sets) and sets `meta` to `SEEDED_META`.
+ * JSON file `file` (an array of change sets) and sets `meta` to `SEEDED_META`. `settings` are rows of the `settings`
+ * table, as a pull stores them (for example `features` as a JSON list).
  */
-export function seedTeamCache(dbPath: string, file: string): void {
+export function seedTeamCache(dbPath: string, file: string, settings: Record<string, string> = {}): void {
   const changeSets = JSON.parse(readFileSync(file, "utf8")) as ChangeSet[];
   mkdirSync(dirname(dbPath), { recursive: true });
   for (const suffix of ["", "-wal", "-shm"]) rmSync(`${dbPath}${suffix}`, { force: true });
@@ -61,6 +62,8 @@ export function seedTeamCache(dbPath: string, file: string): void {
         for (const r of cs.radius) insertReach.run(cs.id, r.id, r.hop, r.tier, r.via_hub ? 1 : 0);
       }
       for (const [key, value] of Object.entries(SEEDED_META)) insertMeta.run(key, value);
+      const insertSetting = db.prepare("INSERT INTO settings(key, value) VALUES (?, ?)");
+      for (const [key, value] of Object.entries(settings)) insertSetting.run(key, value);
     })();
   } finally {
     db.close();

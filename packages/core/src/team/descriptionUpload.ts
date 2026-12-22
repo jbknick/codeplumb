@@ -7,6 +7,7 @@ import {
 } from "@codeplumb/protocol";
 import { CodePlumbError } from "../errors.js";
 import type { Store } from "../store/index.js";
+import { descriptionsRefused, noteDescriptionRefusal } from "./descriptionRefusal.js";
 
 /**
  * The descriptions a developer's agent wrote on this machine, as the wire `Description` records of spec section 20,
@@ -100,7 +101,10 @@ const compact = (payload: { repo: string; descriptions: Description[] }): string
   return JSON.stringify(checked);
 };
 
-/** Sends the model-written descriptions in batches of 500; `stored` is the sum of the server's answers. */
+/**
+ * Sends the model-written descriptions in batches of 500; `stored` is the sum of the server's answers. A 402 rejects,
+ * and every later call in this process sends nothing (`sent: 0`).
+ */
 export async function uploadDescriptions(
   store: Store,
   client: DescriptionsClient,
@@ -110,13 +114,19 @@ export async function uploadDescriptions(
   if (opts.enabled !== true) {
     throw new CodePlumbError("team_config", "Description upload is switched off (team.upload.descriptions).");
   }
+  if (descriptionsRefused()) return { sent: 0, stored: 0, skipped: 0 };
   const serialise = opts.serialise ?? compact;
   const { records, skipped } = descriptionRecords(store);
   let stored = 0;
   for (let i = 0; i < records.length; i += LIMITS.descriptions) {
-    const answer = await client.putDescriptions(
-      serialise({ repo, descriptions: records.slice(i, i + LIMITS.descriptions) }),
-    );
+    const body = serialise({ repo, descriptions: records.slice(i, i + LIMITS.descriptions) });
+    let answer: { stored: number };
+    try {
+      answer = await client.putDescriptions(body);
+    } catch (err) {
+      noteDescriptionRefusal(err);
+      throw err;
+    }
     stored += answer.stored;
     opts.onBatch?.(Math.min(i + LIMITS.descriptions, records.length), stored);
   }

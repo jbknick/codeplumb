@@ -7,13 +7,15 @@ import {
   openTeamCache,
   pullTeamCache,
   readChangeSetsFull,
+  readTeamFeatures,
   resolveTeamTarget,
+  visibleCollisions,
 } from "@codeplumb/core";
 import type { Collision } from "@codeplumb/protocol";
 import { EXIT_ERROR, EXIT_OK } from "./shared.js";
 import type { TeamContext } from "./team.js";
 
-/** What `codeplumb team collisions --json` prints: every collision of this pull request, all tiers, `a` below `b`. */
+/** What `codeplumb team collisions --json` prints: the collisions of this pull request (`visibleCollisions`), `a` below `b`. */
 export interface TeamCollisionsResult {
   collisions: Collision[];
 }
@@ -69,6 +71,7 @@ export async function teamCollisions(
     }
     const cache = openTeamCache(ctx.paths, { readonly: true });
     const cached = readChangeSetsFull(cache);
+    const features = readTeamFeatures(cache);
     cache?.close();
 
     const own = (
@@ -83,7 +86,7 @@ export async function teamCollisions(
     ).changeSet;
 
     const others = cached.filter((c) => c.id !== own.id);
-    const found = collisions([...others, own], { only: own.id });
+    const found = visibleCollisions(collisions([...others, own], { only: own.id }), features);
     const result: TeamCollisionsResult = { collisions: found };
     if (opts.json === true) ctx.out(`${JSON.stringify(result)}\n`);
     else if (found.length === 0) ctx.out("No other open change collides with this pull request.\n");

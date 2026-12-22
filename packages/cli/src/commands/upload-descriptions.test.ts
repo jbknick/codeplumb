@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   type CodePlumbPaths,
   openStore,
+  resetDescriptionRefusal,
   resetTeamProtocolCache,
   resolvePaths,
   storeDescriptions,
@@ -354,6 +355,24 @@ describe("codeplumb upload --descriptions", () => {
     const noToken = await upload({ descriptions: true, json: true }, { CODEPLUMB_TOKEN: "" });
     expect(noToken.code).toBe(1);
     expect(one(noToken)).toMatchObject({ status: "failed", error: expect.stringContaining("No token") });
+  });
+
+  it("a 402 exits 3 with the server's message, cleaned, as the last stderr line", async () => {
+    resetDescriptionRefusal();
+    try {
+      const run = await upload({ descriptions: true }, {}, (url) =>
+        url.includes("/v1/descriptions")
+          ? new Response(JSON.stringify({ error: "plan_required", message: "not for `this`\nrepo" }), {
+              status: 402,
+              headers: { "content-type": "application/json", "x-codeplumb-protocol-max": "1" },
+            })
+          : undefined,
+      );
+      expect(run.code).toBe(3);
+      expect(run.err.trimEnd().split("\n").at(-1)).toBe("team_rejected: not for this repo");
+    } finally {
+      resetDescriptionRefusal();
+    }
   });
 
   it("under --json, a later batch that fails keeps the count stored so far", async () => {

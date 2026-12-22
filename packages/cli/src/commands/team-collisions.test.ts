@@ -157,6 +157,39 @@ describe("codeplumb team collisions", () => {
     expect(direct[1]).toMatchObject({ a: `cs:pr:${REPO}#138`, b: `cs:pr:${REPO}#142` });
   });
 
+  it("follows the pulled feature list: deep collisions off prints only direct ones; absent is unchanged", async () => {
+    await serve();
+    /** The `--json` output of a fresh pull whose settings carry `features` (none when undefined). */
+    const at = async (features?: string[]): Promise<string> => {
+      stdout = [];
+      const editing: typeof fetch = async (input, init) => {
+        // No `If-None-Match`, so no pull answers 304.
+        const sent = new Headers(init?.headers);
+        sent.delete("if-none-match");
+        const response = await fetch(input, { ...init, headers: sent });
+        if (!new URL(String(input)).pathname.endsWith("/v1/pull")) return response;
+        const body = (await response.json()) as { settings: Record<string, unknown> };
+        if (features === undefined) delete body.settings.features;
+        else body.settings.features = features;
+        const headers = new Headers(response.headers);
+        headers.delete("content-length");
+        headers.delete("content-encoding");
+        return new Response(JSON.stringify(body), { status: 200, headers });
+      };
+      expect(
+        await teamCollisions({ ...ctx(), fetch: editing }, { ...opts(), json: true }),
+        stderr.join(""),
+      ).toBe(0);
+      return stdout.join("");
+    };
+    const absent = await at();
+    expect(await at(["deep_collisions"])).toBe(absent);
+    const off = JSON.parse(await at([])) as { collisions: { tier: string }[] };
+    expect(off.collisions).toHaveLength(2);
+    expect(off.collisions.every((c) => c.tier === "direct" && !("land_first" in c))).toBe(true);
+    expect(JSON.parse(absent).collisions.some((c: object) => "land_first" in c)).toBe(true);
+  });
+
   it("prints a count in the readable form", async () => {
     await serve();
     expect(await teamCollisions(ctx(), opts())).toBe(0);
