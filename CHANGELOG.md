@@ -2,6 +2,18 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.17.0 - 2026-12-22
+
+- Changed exit code: `codeplumb upload`, with or without `--descriptions`, now exits 3 instead of 1 when the team server refuses the upload with HTTP 402 (#416)
+- Changed exit code: `codeplumb team sync-descriptions` now exits 0 instead of 1 when the team server refuses the request with HTTP 402; it logs the server's message and reports what it filled (#416)
+- Marketplace: open pull request warnings are not tied to a plan (#417)
+- Follow the server's feature list and stop asking after a 402 (#416)
+- Read the pull's features and second approval from the team server (#415)
+- Action: add a team server example workflow and warn on partly set team inputs (#414)
+- Action: the comment footer says "deterministic checks" instead of "no model calls" (#408)
+- Marketplace and claude-directory to v0.16.2 (#406)
+- README: describe the blend of the agent's model and deterministic tools instead of claiming no model calls (#407)
+
 ## 0.16.2 - 2026-12-21
 
 - Run on Node 22.14 or newer instead of Node 26 only (#404)
