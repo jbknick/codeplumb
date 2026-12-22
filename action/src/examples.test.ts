@@ -62,6 +62,47 @@ describe("action/examples", () => {
     }
   });
 
+  it("team.yml keeps comment.yml's first line, name, job and runner, and its permissions", () => {
+    const text = read("examples", "team.yml");
+    expect(text.split("\n")[0]).toBe(example("comment").split("\n")[0]);
+    expect(text).toContain("name: codeplumb\n");
+    expect(text).toContain("  codeplumb:\n    runs-on: ubuntu-latest\n");
+    expect(topPermissions(text)).toBe(permissionsBlock("comment"));
+    expect(text).not.toMatch(/contents:\s*write/);
+    expect(text).not.toMatch(/^\s*mode:/m);
+  });
+
+  it("team.yml runs on a push to main, on pull requests including closed, and on reviews", () => {
+    expect(read("examples", "team.yml")).toContain(
+      "on:\n  push:\n    branches: [main] # change main if your default branch has another name\n  pull_request:\n    types: [opened, synchronize, reopened, closed]\n  pull_request_review:\n    types: [submitted, dismissed]\n\npermissions:\n",
+    );
+  });
+
+  it("team.yml checks out the pull request head or the pushed commit, and passes the three team secrets", () => {
+    const secret = (name: string): string => `\${{ secrets.${name} }}`;
+    const head = `\${{ github.event.pull_request.head.sha || github.sha }}`;
+    expect(read("examples", "team.yml")).toContain(
+      [
+        "      - uses: actions/checkout@v7",
+        "        with:",
+        "          fetch-depth: 0",
+        `          ref: ${head}`,
+        "      - uses: jbknick/codeplumb-action@v1",
+        "        with:",
+        `          team-server: ${secret("CODEPLUMB_SERVER")}`,
+        `          team-org: ${secret("CODEPLUMB_ORG")}`,
+        `          team-token: ${secret("CODEPLUMB_TOKEN")}`,
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("the team server block of README.md equals team.yml", () => {
+    const section = read("README.md").split("\n## Uploading to a team server\n")[1]?.split("\n## ")[0];
+    const m = /\n```yaml\n([\s\S]*?\n)```\n/.exec(section ?? "");
+    expect(m?.[1]).toBe(read("examples", "team.yml"));
+  });
+
   it("the Quick start block of MARKETPLACE.md equals comment.yml", () => {
     const text = read("MARKETPLACE.md");
     const m =

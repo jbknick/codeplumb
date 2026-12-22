@@ -89,9 +89,16 @@ runs:
       id: inputs
       shell: bash
       # A misconfigured workflow fails here, before anything is installed. The value reaches the script through the
-      # environment, never through the text of the script, and only plain characters are echoed back.
+      # environment, never through the text of the script, and only plain characters are echoed back. Team inputs that
+      # are only partly set get a warning that names the empty ones (never a value); a fork's run has no secrets, so
+      # it gets none.
       env:
         CODEPLUMB_MODE: ${{ inputs.mode }}
+        CODEPLUMB_TEAM_SERVER: ${{ inputs.team-server }}
+        CODEPLUMB_TEAM_ORG: ${{ inputs.team-org }}
+        CODEPLUMB_TEAM_TOKEN: ${{ inputs.team-token }}
+        CODEPLUMB_PR: ${{ github.event.pull_request.number }}
+        CODEPLUMB_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
       run: |
         set -uo pipefail
         case "$CODEPLUMB_MODE" in
@@ -102,6 +109,16 @@ runs:
             exit 1
             ;;
         esac
+        # A pull request whose head repository differs from this one, or is gone, is from a fork.
+        if [ -n "${CODEPLUMB_PR:-}" ] && [ "${CODEPLUMB_HEAD_REPO:-}" != "${GITHUB_REPOSITORY:-}" ]; then exit 0; fi
+        empty=""
+        set_count=0
+        for pair in "team-server:${CODEPLUMB_TEAM_SERVER:-}" "team-org:${CODEPLUMB_TEAM_ORG:-}" "team-token:${CODEPLUMB_TEAM_TOKEN:-}"; do
+          if [ -n "${pair#*:}" ]; then set_count=$((set_count + 1)); else empty="${empty:+$empty, }${pair%%:*}"; fi
+        done
+        if [ "$set_count" -gt 0 ] && [ -n "$empty" ]; then
+          echo "::warning title=CodePlumb::team uploads are off: $empty is empty. Check the repository secrets."
+        fi
 
     - name: Set up Node 26
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
