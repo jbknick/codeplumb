@@ -6,7 +6,6 @@ One section per release, newest first. Written by `pnpm release`.
 
 - Changed exit code: `codeplumb upload`, with or without `--descriptions`, now exits 3 instead of 1 when the team server refuses the upload with HTTP 402 (#416)
 - Changed exit code: `codeplumb team sync-descriptions` now exits 0 instead of 1 when the team server refuses the request with HTTP 402; it logs the server's message and reports what it filled (#416)
-- Changelog: note the exit code changes
 - Marketplace: open pull request warnings are not tied to a plan (#417)
 - Follow the server's feature list and stop asking after a 402 (#416)
 - Read the pull's features and second approval from the team server (#415)
