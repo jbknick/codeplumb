@@ -52,9 +52,14 @@ const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 /** The lookup is a courtesy: a slow answer is the same as no answer, and the branch is uploaded. */
 const LOOKUP_TIMEOUT_MS = 10_000;
 const SHA_RE = /^[0-9a-f]{40}$/;
+/** `codeplumb upload`'s exit code for a 402 (`EXIT_REFUSED` in the CLI): the last stderr line ends with the server's message. */
+const EXIT_REFUSED = 3;
 
 export interface UploadResult {
-  /** What happened: the CLI ran and exited 0, nothing was sent on purpose, or the upload failed (one warning). */
+  /**
+   * What happened: the CLI ran and exited 0, nothing was sent (on purpose, or the server refused it with a 402: one
+   * notice), or the upload failed (one warning).
+   */
   outcome: "uploaded" | "skipped" | "failed";
 }
 
@@ -216,7 +221,14 @@ export async function runUpload(env: NodeJS.ProcessEnv, deps: UploadDeps = {}): 
       .split("\n")
       .map((l) => l.trim())
       .filter((l) => l !== "");
-    return warn(scrub(lines[lines.length - 1] ?? `codeplumb upload exited with code ${r.code}`));
+    const last = lines[lines.length - 1] ?? `codeplumb upload exited with code ${r.code}`;
+    if (r.code === EXIT_REFUSED) {
+      // `%` is the workflow command escape, so the server's text cannot start one of its own.
+      const message = oneLine(scrub(last)).replace(/^team_rejected: /, "");
+      say(`::notice title=CodePlumb::not uploaded: ${message.replaceAll("%", "%25")}`);
+      return { outcome: "skipped" };
+    }
+    return warn(scrub(last));
   } catch (err) {
     return warn(scrub(err instanceof Error ? err.message : String(err)));
   }

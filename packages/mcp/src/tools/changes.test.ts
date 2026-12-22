@@ -83,6 +83,23 @@ describe("codeplumb_changes", () => {
     expect(changesTool.description).toContain("never calls the network");
   });
 
+  it("follows the feature list: deep collisions off answers only direct ones; absent is unchanged", async () => {
+    const { client, repo } = await setup();
+    const at = async (settings?: Record<string, string>) => {
+      seedTeamCache(join(repo.paths.dataDir, "team-cache.db"), FIXTURE, settings);
+      const r = await call(client, "codeplumb_changes", { target: "pr:138" });
+      const { cache_age_s: _age, ...answer } = r.json as Record<string, unknown>;
+      return answer as { changes: { touches: string }[]; collisions: { tier: string }[] };
+    };
+    const absent = await at();
+    expect(JSON.stringify(await at({ features: '["deep_collisions"]' }))).toBe(JSON.stringify(absent));
+    const off = await at({ features: "[]" });
+    expect(off.collisions.length).toBeGreaterThan(0);
+    expect(off.collisions.every((c) => c.tier === "direct" && !("land_first" in c))).toBe(true);
+    expect(off.changes.every((c) => c.touches === "node")).toBe(true);
+    expect(off.changes.length).toBeLessThan(absent.changes.length);
+  });
+
   it("answers for a file with the change sets that touch it by node and their three direct collisions", async () => {
     const { client } = await setup(FIXTURE);
     const r = await call(client, "codeplumb_changes", { target: SLUG });

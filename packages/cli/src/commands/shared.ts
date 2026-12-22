@@ -9,6 +9,8 @@ import {
 export const EXIT_OK = 0;
 export const EXIT_ERROR = 1;
 export const EXIT_NOT_A_REPO = 2;
+/** `codeplumb upload` only: the server refused with a 402; the last stderr line is `<code>: <its message>`. */
+export const EXIT_REFUSED = 3;
 
 /** The `--workspace` option text shared by `init`, `index`, `heal` and `map` (spec section 10). */
 export const WORKSPACE_FLAG: [string, string] = [

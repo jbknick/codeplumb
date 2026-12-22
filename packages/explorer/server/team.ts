@@ -22,11 +22,13 @@ import {
   readCacheRepo,
   readChangeSetDetails,
   readOverlay,
+  readTeamFeatures,
   type Store,
   teamClient,
   unpublishGroup,
   unpublishView,
   untrustedText,
+  visibleCollisions,
 } from "@codeplumb/core";
 import { HttpError } from "./errors.js";
 import type { ApiContext, TeamChangeSet, TeamLayerResponse, TeamViewsResponse } from "./types.js";
@@ -141,7 +143,12 @@ export function teamLayer(ctx: ApiContext): TeamLayerResponse {
       generated_at: readCachePulledAt(cache) ?? null,
       change_sets,
       // Computed here from the cache, never by a server: a pure function of the change sets the cache holds.
-      collisions: collisions(fullChangeSets(details)).map((c) => ({ ...c, names: c.nodes.map(nodeName) })),
+      collisions: visibleCollisions(collisions(fullChangeSets(details)), readTeamFeatures(cache)).map(
+        (c) => ({
+          ...c,
+          names: c.nodes.map(nodeName),
+        }),
+      ),
       people: [...new Set(change_sets.map((c) => c.owner))].sort(),
     };
   } finally {

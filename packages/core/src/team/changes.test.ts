@@ -12,6 +12,7 @@ import {
   targetKind,
 } from "./changes.js";
 import { collisions } from "./collisions.js";
+import { visibleCollisions } from "./visible.js";
 
 const sym = (path: string, name: string) => `sym:${REPO}:${path}#${name}`;
 const file = (path: string) => `file:${REPO}:${path}`;
@@ -511,5 +512,29 @@ describe("over the Team layer fixture", () => {
       ["138", "142", "direct", undefined],
       ["138", "145", "potential", true],
     ]);
+  });
+});
+
+describe("visibleCollisions", () => {
+  const found = collisions([
+    cs(1, [SLUGIFY]),
+    cs(2, [SLUGIFY]),
+    cs(3, [file("src/a.ts")], [radius(SLUGIFY, "potential")]),
+  ]);
+
+  it("returns the input itself with no feature list or with deep_collisions", () => {
+    expect(visibleCollisions(found, undefined)).toBe(found);
+    expect(visibleCollisions(found, new Set(["deep_collisions", "owners"]))).toBe(found);
+  });
+
+  it("keeps only direct collisions, without landing advice, when deep_collisions is off", () => {
+    expect(found.some((c) => c.tier !== "direct")).toBe(true);
+    for (const features of [new Set<string>(), new Set(["owners"])]) {
+      const shown = visibleCollisions(found, features);
+      expect(shown.map((c) => c.tier)).toEqual(["direct"]);
+      expect(shown[0]).not.toHaveProperty("land_first");
+      expect(shown[0]).not.toHaveProperty("land_first_reason");
+    }
+    expect(found[0]).toHaveProperty("land_first");
   });
 });

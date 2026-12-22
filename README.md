@@ -122,7 +122,7 @@ The server offers 27 tools:
 | `codeplumb_review_submit`       | Rule review only: submit findings (each must quote the diff); none accepts the diff                          |
 | `codeplumb_review_dispute`      | Say a rule review finding is wrong, with the reason, instead of changing code                                |
 
-This list is fixed: it is built into the plugin, the server offers no other tools, and it fetches no tool list from anywhere. Every tool reads or writes CodePlumb's own index and files for the current repo. No tool takes a free-form command or code to run, and none passes a request on to another agent, model or server. Teams (below) adds no tools.
+This list is fixed: it is built into the plugin, the server offers no other tools, and it fetches no tool list from anywhere. Every tool reads or writes CodePlumb's own index and files for the current repo. No tool takes a free-form command or code to run, and none passes a request on to another agent, model or server. Teams (below) adds no tools. When a team server has deep collisions off for a repository, `codeplumb_changes` and `codeplumb changes` answer with direct overlaps only.
 
 ## Similar code & refactoring
 

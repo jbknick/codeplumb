@@ -21,6 +21,7 @@ import {
   summarisePayload,
   changeSetRecords as teamChangeSetRecords,
   teamClient,
+  untrustedText,
   uploadDescriptions,
 } from "@codeplumb/core";
 import {
@@ -44,7 +45,7 @@ import {
   UploadStartSchema,
 } from "@codeplumb/protocol";
 import type { Command } from "commander";
-import { EXIT_ERROR, EXIT_OK, fail, resolveCliPaths, writeStdout } from "./shared.js";
+import { EXIT_ERROR, EXIT_OK, EXIT_REFUSED, fail, resolveCliPaths, writeStdout } from "./shared.js";
 import { type CiCounts, readCountsFile } from "./upload-counts.js";
 
 // `codeplumb upload` is the only command that sends an index to a team server. It sends what the payload builders
@@ -327,12 +328,18 @@ const seconds = (ms: number): number => Math.round(ms / 100) / 10;
 
 /** The line a failed request prints; it names the `CodePlumbError` code and never holds the token. */
 function describeFailure(err: CodePlumbError): string {
+  // A 402's message is what the Action shows, so it is cleaned here.
+  if (refusedByServer(err)) return `${err.code}: ${untrustedText(err.message, 500)}`;
   if (err.answer?.error === "budget") return "Daily upload budget used; try again later.";
   if (err.code === "team_unauthorized") {
     return "team_unauthorized: The server did not accept the token. Run codeplumb team login.";
   }
   return `${err.code}: ${err.message}`;
 }
+
+/** A 402: the server does not take this upload. It exits `EXIT_REFUSED`, not `EXIT_ERROR`. */
+const refusedByServer = (err: unknown): boolean =>
+  err instanceof CodePlumbError && err.answer?.status === 402;
 
 /** A part answered 5xx, or not at all, is sent again; everything else the server said is final. */
 function retriable(err: unknown): boolean {
@@ -650,7 +657,7 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
         : `codeplumb: ${scrub(err instanceof Error ? err.message : String(err))}`;
     result("failed", undefined, line.replace(/^codeplumb: /, ""));
     ctx.err(`${line}\n`);
-    return EXIT_ERROR;
+    return refusedByServer(err) ? EXIT_REFUSED : EXIT_ERROR;
   }
 }
 
@@ -1031,7 +1038,8 @@ async function runDescriptionUpload(
     if (err instanceof CodePlumbError) {
       if (err.code === "team_forbidden") return failed(CI_LINE);
       if (err.answer?.status === 404) return failed("The server does not accept descriptions.");
-      return failed(describeFailure(err));
+      const code = failed(describeFailure(err));
+      return refusedByServer(err) ? EXIT_REFUSED : code;
     }
     return failed(`codeplumb: ${err instanceof Error ? err.message : String(err)}`);
   }

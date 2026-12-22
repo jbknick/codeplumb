@@ -72,6 +72,18 @@ describe("GET /api/team/layer collisions", () => {
     expect(r.collisions[3]?.land_first).toBe(`cs:pr:${REPO}#138`);
   });
 
+  it("follows the feature list: deep collisions off leaves the direct ones without landing advice", () => {
+    const layer = (settings?: Record<string, string>) => {
+      seedTeamCache(teamCachePath(paths), join(FIXTURES, "change-sets.json"), settings);
+      return teamLayer(ctx());
+    };
+    const absent = JSON.stringify(layer().collisions);
+    expect(JSON.stringify(layer({ features: '["deep_collisions"]' }).collisions)).toBe(absent);
+    const off = layer({ features: "[]" }).collisions;
+    expect(off.map((c) => c.tier)).toEqual(["direct", "direct", "direct"]);
+    expect(off.some((c) => "land_first" in c || "land_first_reason" in c)).toBe(false);
+  });
+
   it("gives each change set its head_ref, so the panel can name the other change of a collision", () => {
     const r = teamLayer(ctx());
     expect(r.change_sets.map((c) => c.head_ref)).toEqual([

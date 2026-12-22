@@ -19,6 +19,7 @@ import { openStore, type Store } from "../store/index.js";
 import { resetStaleStore } from "../store/stale.js";
 import type { SymbolRecord } from "../types.js";
 import { teamClient } from "./client.js";
+import { descriptionsRefused, noteDescriptionRefusal } from "./descriptionRefusal.js";
 import { resolveTeamTarget } from "./resolve.js";
 
 /**
@@ -130,7 +131,8 @@ function accept(
  * Asks the team for the descriptions of the functions that have none here, in batches of 500 keys, and stores the
  * ones that pass `validateDescription` and carry this prompt version. A local description is never overwritten.
  * A server below protocol 2, or one that answers 404 or 405 for the route, gives `filled: 0` and a log line, and a
- * server error rejects with the store as it was after the batches before it.
+ * server error rejects with the store as it was after the batches before it. A 402 does not reject: it gives one log
+ * line with the server's message and what was filled so far, and no later call in this process asks again.
  */
 export async function syncDescriptions(
   store: Store,
@@ -138,6 +140,7 @@ export async function syncDescriptions(
   repo: string,
   opts: DescriptionSyncOptions = {},
 ): Promise<DescriptionSyncResult> {
+  if (descriptionsRefused()) return { asked: 0, filled: 0, dropped: 0 };
   const wanted = undescribed(store);
   const keys = [...wanted.keys()].slice(0, opts.limit ?? Number.POSITIVE_INFINITY);
   const asked = keys.length;
@@ -147,12 +150,12 @@ export async function syncDescriptions(
     opts.log?.(LOOKUP_UNSUPPORTED);
     return { asked, filled: 0, dropped: 0 };
   };
+  let filled = 0;
+  let dropped = 0;
   try {
     await Promise.race([client.ready(), clock.expired]);
     if (!supports(client.serverProtocol(), LOOKUP_KEY)) return unsupported();
     const files = new Map<string, string | undefined>();
-    let filled = 0;
-    let dropped = 0;
     for (let i = 0; i < keys.length; i += LIMITS.descriptions) {
       const batch = keys.slice(i, i + LIMITS.descriptions);
       let answer: { descriptions: unknown[] };
@@ -187,6 +190,11 @@ export async function syncDescriptions(
       filled += storeDescriptions(store, accepted);
     }
     if (dropped > 0) opts.log?.(`dropped ${dropped} description records that did not fit the format`);
+    return { asked, filled, dropped };
+  } catch (err) {
+    const line = noteDescriptionRefusal(err);
+    if (line === undefined) throw err;
+    opts.log?.(line);
     return { asked, filled, dropped };
   } finally {
     clock.cancel();
