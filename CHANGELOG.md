@@ -2,6 +2,11 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## Unreleased
+
+- Changed exit code: `codeplumb upload`, with or without `--descriptions`, now exits 3 instead of 1 when the team server refuses the upload with HTTP 402 (#416)
+- Changed exit code: `codeplumb team sync-descriptions` now exits 0 instead of 1 when the team server refuses the request with HTTP 402; it logs the server's message and reports what it filled (#416)
+
 ## 0.16.2 - 2026-12-21
 
 - Run on Node 22.14 or newer instead of Node 26 only (#404)
