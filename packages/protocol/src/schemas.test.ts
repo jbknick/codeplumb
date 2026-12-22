@@ -308,6 +308,76 @@ describe("response schemas are tolerant", () => {
     });
   });
 
+  describe("the features and second approval in the pull's settings", () => {
+    const pull = (settings: unknown) => ({
+      change_sets: [],
+      team_views: [],
+      groups: [],
+      settings,
+      pulled_at: "2026-11-20T09:41:00.000Z",
+    });
+    const approval = { threshold: 2, mode: "block" };
+
+    it("an old response without either field parses as before, with neither key", () => {
+      const parsed = PullResponseSchema.parse(pull({ boundary_mode: "check" }));
+      expect(parsed.settings).toEqual({ boundary_mode: "check" });
+      expect("features" in parsed.settings).toBe(false);
+      expect("second_approval" in parsed.settings).toBe(false);
+    });
+
+    it("keeps an empty features array distinct from an absent one", () => {
+      expect(PullResponseSchema.parse(pull({ features: [] })).settings.features).toEqual([]);
+    });
+
+    it("keeps known and unknown feature strings", () => {
+      const features = ["deep_collisions", "owners", "a_future_feature"];
+      expect(PullResponseSchema.parse(pull({ features })).settings.features).toEqual(features);
+    });
+
+    it("reads a features value that is not an array of strings as absent, without failing the pull", () => {
+      for (const features of ["owners", [1], [null], {}, null]) {
+        const parsed = PullResponseSchema.parse(pull({ features, boundary_mode: "check" }));
+        expect(parsed.settings.features).toBeUndefined();
+        expect(parsed.settings.boundary_mode).toBe("check");
+      }
+    });
+
+    it("accepts a second approval with a threshold of 1 and of 100", () => {
+      for (const threshold of [1, 100])
+        expect(
+          PullResponseSchema.parse(pull({ second_approval: { threshold, mode: "warn" } })).settings
+            .second_approval,
+        ).toEqual({
+          threshold,
+          mode: "warn",
+        });
+    });
+
+    it("reads a second approval that does not parse as absent, without failing the pull", () => {
+      const invalid = [
+        { threshold: 0, mode: "warn" },
+        { threshold: 101, mode: "warn" },
+        { threshold: 1.5, mode: "warn" },
+        { threshold: "2", mode: "warn" },
+        { threshold: 2, mode: "approve" },
+        { threshold: 2 },
+        "block",
+        null,
+      ];
+      for (const second_approval of invalid) {
+        const parsed = PullResponseSchema.parse(pull({ second_approval, boundary_mode: "check" }));
+        expect(parsed.settings.second_approval).toBeUndefined();
+        expect(parsed.settings.boundary_mode).toBe("check");
+      }
+    });
+
+    it("accepts a valid second approval", () => {
+      expect(PullResponseSchema.parse(pull({ second_approval: approval })).settings.second_approval).toEqual(
+        approval,
+      );
+    });
+  });
+
   it("a pull drops unknown keys of its nested change sets, views and groups", () => {
     const parsed = PullResponseSchema.parse({
       change_sets: [{ ...changeSet(), extra: 1, radius: [{ ...changeSet().radius[0], extra: 1 }] }],

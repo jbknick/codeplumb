@@ -1,6 +1,12 @@
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { type ChangeSet, type ChangeSetRead, ChangeSetSchema } from "@codeplumb/protocol";
+import {
+  type ChangeSet,
+  type ChangeSetRead,
+  ChangeSetSchema,
+  type SecondApproval,
+  SecondApprovalSchema,
+} from "@codeplumb/protocol";
 import Database from "better-sqlite3";
 import type { CodePlumbConfig } from "../config/index.js";
 import { resolveTeamSettings } from "../config/team.js";
@@ -608,6 +614,38 @@ export function readTeamSetting(cache: TeamCache | undefined, key: string): stri
  */
 export function readTeamBoundaryMode(cache: TeamCache | undefined): "warn" | "check" {
   return readTeamSetting(cache, "boundary_mode") === "check" ? "check" : "warn";
+}
+
+/** A stored setting that holds JSON (`features`, `second_approval`), parsed; `undefined` when absent or not JSON. */
+function storedJson(raw: string | undefined): unknown {
+  if (raw === undefined) return undefined;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The optional features on for the repo, from the last pull (`settings.features`). `undefined` when the last pull named
+ * none (an older server), when there is no cache, or when the stored value is unreadable; an empty set means none are
+ * on. Unknown names stay in the set, and no reader acts on them. Reads the file only.
+ */
+export function readTeamFeatures(cache: TeamCache | undefined): ReadonlySet<string> | undefined {
+  const value = storedJson(readTeamSetting(cache, "features"));
+  return Array.isArray(value) && value.every((v) => typeof v === "string")
+    ? new Set<string>(value)
+    : undefined;
+}
+
+/**
+ * The review threshold for the repo, from the last pull (`settings.second_approval`). `undefined` when the last pull
+ * named none, when there is no cache, or when the stored value does not parse with `SecondApprovalSchema`. Reads the
+ * file only.
+ */
+export function readSecondApproval(cache: TeamCache | undefined): SecondApproval | undefined {
+  const parsed = SecondApprovalSchema.safeParse(storedJson(readTeamSetting(cache, "second_approval")));
+  return parsed.success ? parsed.data : undefined;
 }
 
 /** The repo (`owner/name`) the cache was pulled for (`meta.repo`), or `undefined` when it has none. */

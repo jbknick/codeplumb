@@ -571,6 +571,15 @@ export const CloseResponseSchema = z.object({ closed: z.boolean() });
  */
 export const BoundaryModeSchema = z.enum(["warn", "check"]);
 export type BoundaryMode = z.infer<typeof BoundaryModeSchema>;
+/**
+ * A review threshold the server sets for a repo: `threshold` approvals (1 to 100), with `mode` `warn` or `block`. A
+ * response-only field; a value that does not parse reads as absent (`.catch` in `PullResponseSchema`).
+ */
+export const SecondApprovalSchema = z.object({
+  threshold: z.number().int().min(1).max(100),
+  mode: z.enum(["warn", "block"]),
+});
+export type SecondApproval = z.infer<typeof SecondApprovalSchema>;
 export const PullResponseSchema = z.object({
   change_sets: z.array(ChangeSetReadSchema),
   team_views: z.array(SavedViewReadSchema),
@@ -578,6 +587,12 @@ export const PullResponseSchema = z.object({
   settings: z.object({
     default_view: z.string().optional(),
     boundary_mode: BoundaryModeSchema.default("warn"),
+    /**
+     * The optional features on for the repo. An absent field is an older server; an empty array means none are on.
+     * Strings this version does not know are kept. A value that is not an array of strings reads as absent.
+     */
+    features: z.array(z.string()).optional().catch(undefined),
+    second_approval: SecondApprovalSchema.optional().catch(undefined),
   }),
   next_cursor: z.string().optional(),
   pulled_at: z.string(),
