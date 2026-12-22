@@ -161,13 +161,31 @@ A failed upload logs one warning and never fails the job.
 
 A pull request's change set also carries the gate's counts for the run, as one `q` record: the month and, per check (crossings, cycles, duplicates, suppressions, imports), group id and outcome (`caught`, `blocked`, `waived`, `existing`), a number. The Action builds it from the gate's report on the runner, so no path, symbol name or login is in it, and only a server that knows the record is sent it. It follows the team upload above and has no switch of its own; a missing report just means no counts. See [Drift counts](../docs/TEAM.md#drift-counts-off-by-default).
 
+A complete workflow, [`examples/team.yml`](examples/team.yml):
+
 ```yaml
+# For jbknick/codeplumb-action@v1 from GitHub Marketplace. From jbknick/codeplumb directly, use jbknick/codeplumb/action@v<version> with version and sha256.
+name: codeplumb
 on:
   push:
-    branches: [main] # drop the filter and add `delete:` for team-branches: push
+    branches: [main] # change main if your default branch has another name
   pull_request:
     types: [opened, synchronize, reopened, closed]
-# ...
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  codeplumb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: jbknick/codeplumb-action@v1
         with:
           team-server: ${{ secrets.CODEPLUMB_SERVER }}
@@ -175,7 +193,7 @@ on:
           team-token: ${{ secrets.CODEPLUMB_TOKEN }}
 ```
 
-For pushes, check out with `ref: ${{ github.event.pull_request.head.sha || github.sha }}` and `fetch-depth: 0`.
+The `push` trigger is what uploads the default branch. For `team-branches: push`, drop the `branches` filter and add `delete:`. If only one or two of the three team inputs are set, the job warns and names the empty ones, then goes on. A pull request from a fork gets no warning.
 
 With team inputs set, the comment also gets:
 

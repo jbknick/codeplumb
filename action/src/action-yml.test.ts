@@ -427,6 +427,64 @@ describe("action.yml", () => {
     });
   });
 
+  describe("the team inputs warning", () => {
+    const set = {
+      CODEPLUMB_TEAM_SERVER: "https://team.example.test",
+      CODEPLUMB_TEAM_ORG: "acme-org",
+      CODEPLUMB_TEAM_TOKEN: "secret-token",
+    };
+    const run = (env: Record<string, string>) => {
+      const r = spawnSync("bash", ["-c", scriptOf("inputs")], {
+        env: {
+          PATH: process.env.PATH ?? "",
+          GITHUB_REPOSITORY: "octo/repo",
+          CODEPLUMB_MODE: "comment",
+          CODEPLUMB_PR: "",
+          CODEPLUMB_HEAD_REPO: "",
+          ...env,
+        },
+        encoding: "utf8",
+      });
+      expect(r.status).toBe(0);
+      expect(r.stderr).toBe("");
+      return r.stdout.trim();
+    };
+    const warning = (names: string): string =>
+      `::warning title=CodePlumb::team uploads are off: ${names} is empty. Check the repository secrets.`;
+
+    it("says nothing when none or all of the team inputs are set", () => {
+      expect(run({})).toBe("");
+      expect(run(set)).toBe("");
+    });
+
+    it("names the empty inputs, never a value", () => {
+      expect(run({ ...set, CODEPLUMB_TEAM_TOKEN: "" })).toBe(warning("team-token"));
+      expect(run({ ...set, CODEPLUMB_TEAM_ORG: "", CODEPLUMB_TEAM_TOKEN: "" })).toBe(
+        warning("team-org, team-token"),
+      );
+    });
+
+    it("warns on a pull request from the same repository, not on one from a fork", () => {
+      const partly = { ...set, CODEPLUMB_TEAM_TOKEN: "", CODEPLUMB_PR: "7" };
+      expect(run({ ...partly, CODEPLUMB_HEAD_REPO: "octo/repo" })).toBe(warning("team-token"));
+      expect(run({ ...partly, CODEPLUMB_HEAD_REPO: "someone/repo" })).toBe("");
+      // a fork that was deleted has no head repository
+      expect(run(partly)).toBe("");
+    });
+
+    it("gets every value from the environment, none from the script text", () => {
+      expect(Object.fromEntries(step("inputs").env)).toEqual({
+        CODEPLUMB_MODE: expr("inputs.mode"),
+        CODEPLUMB_TEAM_SERVER: expr("inputs.team-server"),
+        CODEPLUMB_TEAM_ORG: expr("inputs.team-org"),
+        CODEPLUMB_TEAM_TOKEN: expr("inputs.team-token"),
+        CODEPLUMB_PR: expr("github.event.pull_request.number"),
+        CODEPLUMB_HEAD_REPO: expr("github.event.pull_request.head.repo.full_name"),
+      });
+      expect(scriptOf("inputs")).not.toContain(expr("").slice(0, 3));
+    });
+  });
+
   describe("the upload step's script", () => {
     const run = (withFile: string | null) => {
       const dir = mkdtempSync(join(tmpdir(), "codeplumb-upload-step-"));
