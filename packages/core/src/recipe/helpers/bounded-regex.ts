@@ -13,6 +13,8 @@ import { MessageChannel, type MessagePort, receiveMessageOnPort, Worker } from "
 export const REGEX_JOB_BUDGET_MS = 100;
 /** The most time all patterns of one run may use together, including a job that timed out. */
 export const REGEX_RUN_BUDGET_MS = 400;
+/** The part of the run budget that constraint batches (`test`) leave for the other patterns of the recipe. */
+export const REGEX_TEXT_RESERVE_MS = 100;
 /** The longest the worker may take to start; not counted in the run budget. */
 const STARTUP_MS = 500;
 const MAX_MATCHES = 10_000;
@@ -27,7 +29,7 @@ export interface RegexMatch {
 
 export type RegexResult =
   | { ok: true; matches: RegexMatch[] }
-  | { ok: false; reason: "timeout" | "invalid" | "unavailable"; error?: string };
+  | { ok: false; reason: "timeout" | "spent" | "invalid" | "unavailable"; error?: string };
 
 // Plain CommonJS, run with `eval: true`, so nothing has to be shipped as a separate file next to the bundle.
 const WORKER_SOURCE = `
@@ -118,15 +120,17 @@ export class RegexRunner {
     source: string,
     texts: readonly string[],
   ): { ok: true; hits: boolean[] } | Extract<RegexResult, { ok: false }> {
-    const r = this.send({ source, flags: "", texts });
+    const reserve = Math.min(REGEX_TEXT_RESERVE_MS, this.runBudgetMs - this.jobBudgetMs);
+    const r = this.send({ source, flags: "", texts }, this.runBudgetMs - Math.max(0, reserve));
     return r.ok ? { ok: true, hits: r.hits ?? [] } : r;
   }
 
   private send(
     job: { source: string; flags: string } & Record<string, unknown>,
+    limitMs: number = this.runBudgetMs,
   ): (RegexResult & { ok: false }) | { ok: true; matches: RegexMatch[]; hits?: boolean[] } {
-    const left = this.runBudgetMs - this.spentMs;
-    if (left <= 0) return { ok: false, reason: "timeout" };
+    const left = limitMs - this.spentMs;
+    if (left <= 0) return { ok: false, reason: "spent" };
     if (!this.start() || !this.flag || !this.port) return { ok: false, reason: "unavailable" };
     const budget = Math.min(this.jobBudgetMs, left);
     Atomics.store(this.flag, 0, 0);
@@ -137,7 +141,8 @@ export class RegexRunner {
     this.spentMs += performance.now() - t0;
     if (!done) {
       this.stopWorker();
-      return { ok: false, reason: "timeout" };
+      // A job cut short by the run budget never had its own time: the pattern is not the one to blame.
+      return { ok: false, reason: budget < this.jobBudgetMs ? "spent" : "timeout" };
     }
     const msg = receiveMessageOnPort(this.port)?.message as
       | { ok: true; matches: RegexMatch[]; hits?: boolean[] }

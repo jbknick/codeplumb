@@ -7,8 +7,15 @@ import { grammarAvailable } from "../lang/engine/grammar.js";
 import { detectAllWorkspaces } from "../lang/index.js";
 import { goPack } from "../lang/packs/index.js";
 import type { CodePlumbPaths } from "../paths/index.js";
-import { type RegexNeed, settle } from "./clojure-match.js";
-import { commonLanguageOf, commonRulesFor, parseCommon, regexSession, runCommonExamples } from "./common.js";
+import type { RegexNeed } from "./clojure-match.js";
+import {
+  commonLanguageOf,
+  commonRulesFor,
+  constraintQueue,
+  parseCommon,
+  regexSession,
+  runCommonExamples,
+} from "./common.js";
 import { listTextFiles } from "./data-access.js";
 import { astLang, findRule, rulesFor, runExamples } from "./engine.js";
 import { goRulesFor, isGoPath, runGoExamples } from "./go.js";
@@ -70,8 +77,17 @@ export function checkRecipeText(
   const counts = new Map<string, number>(recipe.rules.map((r) => [r.id, 0]));
   const broken = new Map<string, string>();
   const session = regexSession();
-  /** Matches of the common rules, counted after their regex constraints are tested together. */
-  const common: { rule: { id: string }; needs: readonly RegexNeed[]; file: string; line: number }[] = [];
+  /** Matches of the common rules are counted once their regex constraints are tested, a batch of files at a time. */
+  type Pending = { rule: { id: string }; needs?: readonly RegexNeed[] | undefined; line: number };
+  const queue = constraintQueue<string, Pending>(session, (file, matches) => {
+    for (const m of matches) {
+      counts.set(m.rule.id, (counts.get(m.rule.id) ?? 0) + 1);
+      if (!sites) continue;
+      const list = sites.get(m.rule.id) ?? [];
+      list.push({ file, line: m.line });
+      sites.set(m.rule.id, list);
+    }
+  });
   for (const f of files) {
     const ws = f.workspaceId ? wsById.get(f.workspaceId) : undefined;
     if (!ws) continue;
@@ -85,12 +101,14 @@ export function checkRecipeText(
         // deleted since it was discovered
       }
       if (!parsed) continue;
+      const matches: Pending[] = [];
       for (const rule of rules) {
-        if (broken.has(rule.id)) continue;
+        if (broken.has(rule.id) || queue.failed.has(rule.id)) continue;
         const r = parsed.candidates(rule);
         if (r.error) broken.set(rule.id, r.error);
-        for (const m of r.matches) common.push({ rule, needs: m.needs ?? [], file: f.path, line: m.line });
+        for (const m of r.matches) matches.push({ rule, needs: m.needs, line: m.line });
       }
+      queue.add(f.path, matches);
       continue;
     }
     const isGo = isGoPath(f.path);
@@ -118,16 +136,9 @@ export function checkRecipeText(
     }
   }
 
-  const settled = settle(common, session);
+  queue.flush();
   session.runner.close();
-  for (const [id, error] of settled.failed) broken.set(id, error);
-  for (const m of settled.matches) {
-    counts.set(m.rule.id, (counts.get(m.rule.id) ?? 0) + 1);
-    if (!sites) continue;
-    const list = sites.get(m.rule.id) ?? [];
-    list.push({ file: m.file, line: m.line });
-    sites.set(m.rule.id, list);
-  }
+  for (const [id, error] of queue.failed) broken.set(id, error);
 
   for (const rule of recipe.rules) {
     const text = isTextRule(rule);

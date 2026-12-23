@@ -11,8 +11,8 @@ import {
 } from "../adapters/framework.js";
 import { endpointId, fileIdOfSymId, nameOfSymId } from "../ids.js";
 import type { EdgeRecord } from "../types.js";
-import type { CommonFacts } from "./common.js";
-import { type FileOf, type Handler, handlerOf } from "./common-routes.js";
+import { type CommonFacts, commonLanguageOf } from "./common.js";
+import { type FileOf, type Handler, HTTP_METHODS, handlerOf, methodName } from "./common-routes.js";
 import { captureNode, type FileFacts, handlerInfo } from "./engine.js";
 import { type GoFacts, goStringValue, goTypeName, isStringLiteral, topLevelValues } from "./go.js";
 import { goHandlerInfo } from "./go-routes.js";
@@ -32,6 +32,33 @@ interface Site extends Handler {
   line: number;
   rule: string;
   adapter?: string;
+  /** The call or annotation the registration is written as is named after an HTTP method (the gate). */
+  httpNamed: boolean;
+}
+
+/** How far back from a registration's name the opening bracket of its call is looked for. */
+const CALL_WINDOW = 300;
+
+/**
+ * Whether the call, annotation or list that holds `at` (the name, or with a `=text` name the start of the match) is
+ * named after an HTTP method, read as a `method` field is: the word before the bracket, in Clojure the word after it.
+ */
+function namedAsHttp(source: string, at: number, literalName: boolean, clojure: boolean): boolean {
+  let open = -1;
+  if (literalName) open = source.indexOf("(", at);
+  else
+    for (let i = at - 1, depth = 0; i >= 0 && i >= at - CALL_WINDOW; i--) {
+      if (source[i] === ")") depth++;
+      else if (source[i] === "(" && depth-- === 0) {
+        open = i;
+        break;
+      }
+    }
+  if (open < 0) return false;
+  const word = clojure
+    ? /^\s*([^\s()[\]{}"]+)/.exec(source.slice(open + 1, open + 80))?.[1]
+    : /([A-Za-z_]\w*)\s*(?:<[^<>()]*>\s*)?$/.exec(source.slice(Math.max(0, open - 80), open))?.[1];
+  return word !== undefined && HTTP_METHODS.has(methodName(word) ?? "");
 }
 
 const typeText = (raw: string | null | undefined): string =>
@@ -91,6 +118,12 @@ function tsSites(files: readonly (FileFacts | undefined)[], fileOf: FileOf): Sit
         file: model.file,
         line: m.node.range().start.line + 1,
         rule: m.rule.id,
+        httpNamed: namedAsHttp(
+          model.file.source,
+          captureNode(m, emit.name)?.range().start.index ?? start,
+          literal(emit.name) !== null,
+          false,
+        ),
         ...(emit.data?.adapter ? { adapter: emit.data.adapter } : {}),
       });
     }
@@ -138,6 +171,12 @@ function goSites(files: readonly (GoFacts | undefined)[]): Site[] {
         file,
         line: m.node.range().start.line + 1,
         rule: m.rule.id,
+        httpNamed: namedAsHttp(
+          file.source,
+          nodeOf(emit.name)?.range().start.index ?? start,
+          literal(emit.name) !== null,
+          false,
+        ),
         ...(emit.data?.adapter ? { adapter: emit.data.adapter } : {}),
       });
     }
@@ -174,6 +213,12 @@ function commonSites(files: readonly (CommonFacts | undefined)[], fileOf: FileOf
         file: facts.file,
         line: m.line,
         rule: m.rule.id,
+        httpNamed: namedAsHttp(
+          facts.file.source,
+          m.one(emit.name)?.start ?? m.start,
+          literal(emit.name) !== null,
+          commonLanguageOf(facts.file.path) === "clojure",
+        ),
         ...(emit.data?.adapter ? { adapter: emit.data.adapter } : {}),
       });
     }
@@ -197,7 +242,12 @@ export function applyMessages(args: {
   const edges: EdgeRecord[] = [];
   const ids = new Map<string, IdAllocator>();
   const claimed = new Set<string>();
+  const httpNamed: Record<string, string[]> = {};
   for (const s of sites) {
+    if (s.httpNamed) {
+      httpNamed[s.rule] ??= [];
+      httpNamed[s.rule]?.push(`${s.file.path}\0${s.line}`);
+    }
     const label = `${s.type} ${s.name}`;
     // Two rules that match one registration make one node.
     const at = `${s.file.fileId}\0${s.line}\0${label}`;
@@ -238,5 +288,5 @@ export function applyMessages(args: {
       });
     }
   }
-  return { nodes, edges };
+  return { nodes, edges, httpNamed };
 }

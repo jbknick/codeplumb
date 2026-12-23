@@ -148,6 +148,7 @@ export const recipeAdapter: Adapter<Facts> = {
       nodes,
       edges: parts.flatMap((p) => p.edges ?? []),
       routersUsed: commonRoutes.routersUsed ?? {},
+      httpNamed: messages.httpNamed ?? {},
       ruleStats: ruleStatsOf(
         ctx.files.map((f) => (matched.has(f.file.fileId) ? { facts: matched.get(f.file.fileId) } : f)),
         nodes,

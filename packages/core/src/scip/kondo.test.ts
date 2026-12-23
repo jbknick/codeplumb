@@ -230,6 +230,71 @@ describe("the caller of a usage", () => {
   });
 });
 
+describe("a row with more than one top-level form", () => {
+  const lines = [
+    "(ns a)",
+    "(defn greet [x] x)",
+    '(defmethod handle "x" [_]',
+    "  (greet 1)) (greet 2)",
+    '(defmethod handle "b1" [_] (greet 3)) (greet 4) (defmethod handle "b2" [_] (greet 5))',
+  ];
+  const symbol = (name: string, startLine: number, endLine: number) => ({
+    id: `sym:${name}`,
+    name,
+    kind: name === "greet" ? "function" : "method",
+    startLine,
+    endLine,
+  });
+  const symbols = [
+    symbol("greet", 2, 2),
+    symbol('handle."x"', 3, 4),
+    symbol('handle."b1"', 5, 5),
+    symbol('handle."b2"', 5, 5),
+  ] as unknown as Parameters<typeof mapKondo>[1] extends ReadonlyMap<string, { symbols: infer S }>
+    ? S
+    : never;
+  const callersOf = (usages: [number, number | undefined][]) => {
+    const analysis = normalizeAnalysis({
+      analysis: {
+        "namespace-definitions": [{ name: "a", filename: "a.clj", row: 1 }],
+        "var-definitions": [{ ns: "a", name: "greet", filename: "a.clj", row: 2 }],
+        "var-usages": usages.map(([row, col]) => ({
+          from: "a",
+          to: "a",
+          name: "greet",
+          filename: "a.clj",
+          row,
+          ...(col ? { col } : {}),
+        })),
+      },
+    });
+    const { edges } = mapKondo(analysis, new Map([["a.clj", { id: "file:a", symbols, lines }]]));
+    return (edges.get("file:a") ?? []).map((e) => [e.src, e.count]).sort();
+  };
+  const col = (row: number, n: number) => (lines[row - 1] as string).indexOf(`(greet ${n})`) + 1;
+
+  it("places a usage by its column in the form that holds it", () => {
+    expect(
+      callersOf([
+        [4, col(4, 1)],
+        [4, col(4, 2)],
+        [5, col(5, 3)],
+        [5, col(5, 4)],
+        [5, col(5, 5)],
+      ]),
+    ).toEqual([
+      ["file:a", 2],
+      ['sym:handle."b1"', 1],
+      ['sym:handle."b2"', 1],
+      ['sym:handle."x"', 1],
+    ]);
+  });
+
+  it("keeps the file as the caller when there is no column to choose by", () => {
+    expect(callersOf([[5, undefined]])).toEqual([["file:a", 1]]);
+  });
+});
+
 describe("source paths", () => {
   it("reads :paths of deps.edn and :source-paths of project.clj, and ignores escaping paths", () => {
     expect(manifestPaths("deps.edn", '{:paths ["src" "resources"] :deps {}}')).toEqual(["src", "resources"]);

@@ -78,7 +78,7 @@ export interface CommonMatch {
   one(capture: string): Captured | undefined;
   many(capture: string): Captured[];
   /** The regex constraints the match still has to pass (Clojure rules). */
-  needs?: readonly RegexNeed[];
+  needs?: readonly RegexNeed[] | undefined;
 }
 
 /** A string of the file as SQL text reads it: run-time pieces are `\0n\0` placeholders into `exprs`. */
@@ -229,6 +229,10 @@ interface Grammar {
   functionKinds: string[];
   /** The node kinds that bind a parameter or a local inside a function, with the field that holds the name. */
   binders: ReadonlyMap<string, string | null>;
+  /** The node kinds that bind a local constant, or (Python) may change one, beside `binders`. */
+  localKinds: string[];
+  /** Whether the one binding of a name in a function makes it a constant for a use at `at`. */
+  isLocalConstant(binding: SgNode, at: number): boolean;
 }
 
 const kindOf = (n: SgNode): string => String(n.kind());
@@ -328,6 +332,8 @@ const GRAMMARS: Record<Exclude<CommonLanguage, "clojure">, Grammar> = {
       ["inferred_parameters", null],
       ["lambda_expression", "parameters"],
     ]),
+    localKinds: [],
+    isLocalConstant: () => false,
   },
   python: {
     pack: pythonPack,
@@ -369,6 +375,8 @@ const GRAMMARS: Record<Exclude<CommonLanguage, "clojure">, Grammar> = {
       ["as_pattern_target", null],
       ["named_expression", "name"],
     ]),
+    localKinds: ["augmented_assignment"],
+    isLocalConstant: (b, at) => kindOf(b) === "assignment" && b.range().end.index <= at,
   },
   csharp: {
     pack: csharpPack,
@@ -411,6 +419,15 @@ const GRAMMARS: Record<Exclude<CommonLanguage, "clojure">, Grammar> = {
       ["variable_declarator", "name"],
       ["foreach_statement", "left"],
     ]),
+    localKinds: [],
+    isLocalConstant: (b) => {
+      const declaration = b.parent()?.parent();
+      return (
+        declaration !== null &&
+        declaration !== undefined &&
+        named(declaration).some((c) => kindOf(c) === "modifier" && c.text() === "const")
+      );
+    },
   },
   rust: {
     pack: rustPack,
@@ -440,6 +457,8 @@ const GRAMMARS: Record<Exclude<CommonLanguage, "clojure">, Grammar> = {
       ["let_declaration", "pattern"],
       ["for_expression", "pattern"],
     ]),
+    localKinds: ["const_item", "static_item"],
+    isLocalConstant: (b) => kindOf(b) === "const_item" || kindOf(b) === "static_item",
   },
 };
 
@@ -642,20 +661,43 @@ function moduleConstants(g: Grammar, root: SgNode): Map<string, string> {
   return new Map([...values].filter((e): e is [string, string] => e[1] !== null));
 }
 
-/** The names the parameters and locals of a function bind. */
-function boundIn(g: Grammar, fn: SgNode): Set<string> {
-  const out = new Set<string>();
-  const kinds = [...g.binders.keys()].map((kind) => ({ kind }));
-  const nodes = fn.findAll({ rule: { any: kinds } });
-  for (const n of nodes) {
+/** The string a name bound in a function stands for at `at`, when the language makes it a constant there. */
+function localConstant(g: Grammar, bindings: readonly SgNode[], at: number): string | null {
+  const [only, ...more] = bindings;
+  if (!only || more.length > 0 || !g.isLocalConstant(only, at)) return null;
+  const value = only.field("value") ?? only.field("right") ?? named(only).at(-1);
+  return value ? plainValue(partsOf(g, value)) : null;
+}
+
+/** What a function binds itself (not what a function inside it binds): the bindings of each name, in source order. */
+function boundIn(g: Grammar, fn: SgNode): Map<string, SgNode[]> {
+  const out = new Map<string, SgNode[]>();
+  const add = (name: string, node: SgNode): void => {
+    const list = out.get(name);
+    if (list) list.push(node);
+    else out.set(name, [node]);
+  };
+  const functions = new Set(g.functionKinds);
+  const own = (n: SgNode): boolean => {
+    let p = n.parent();
+    while (p && !functions.has(kindOf(p))) p = p.parent();
+    return p !== null && sameRange(p, fn);
+  };
+  const kinds = [...g.binders.keys(), ...g.localKinds].map((kind) => ({ kind }));
+  for (const n of fn.findAll({ rule: { any: kinds } })) {
+    if (!own(n)) continue;
     const field = g.binders.get(kindOf(n));
-    const holders = field ? [n.field(field)] : named(n);
+    const holders = field
+      ? [n.field(field)]
+      : g.localKinds.includes(kindOf(n))
+        ? [n.field("name") ?? n.field("left")]
+        : named(n);
     for (const h of holders) {
       if (!h) continue;
       // A parameter node holds its name in a field, or as its first child; a pattern holds several.
       const inner = h.field("name") ?? h.field("pattern") ?? h;
-      if (kindOf(inner) === "identifier") out.add(inner.text());
-      else for (const c of named(inner)) if (kindOf(c) === "identifier") out.add(c.text());
+      if (kindOf(inner) === "identifier") add(inner.text(), n);
+      else for (const c of named(inner)) if (kindOf(c) === "identifier") add(c.text(), n);
     }
   }
   return out;
@@ -669,7 +711,9 @@ function grammarAdapter(g: Grammar): LangAdapter {
       const root = rootParsers(g, source);
       const cache: Siblings = new Map();
       let consts: Map<string, string> | undefined;
-      let functions: { start: number; end: number; node: SgNode; bound?: Set<string> }[] | undefined;
+      let functions:
+        | { start: number; end: number; node: SgNode; bound?: Map<string, SgNode[]> }[]
+        | undefined;
       const match = (rule: CommonRecipeRule) => {
         const found = findRule(rule as { rule: Record<string, unknown>; constraints?: never }, root);
         return {
@@ -682,18 +726,19 @@ function grammarAdapter(g: Grammar): LangAdapter {
         candidates: match,
         strings: () => sqlStrings(g, root),
         constant(name, at) {
-          consts ??= moduleConstants(g, root);
-          const value = consts.get(name);
-          if (value === undefined) return undefined;
           functions ??= root
             .findAll({ rule: { any: g.functionKinds.map((kind) => ({ kind })) } })
-            .map((node) => ({ start: node.range().start.index, end: node.range().end.index, node }));
+            .map((node) => ({ start: node.range().start.index, end: node.range().end.index, node }))
+            .sort((a, b) => a.end - a.start - (b.end - b.start));
+          // Innermost first: the first function that binds the name decides.
           for (const f of functions) {
             if (at < f.start || at >= f.end) continue;
             f.bound ??= boundIn(g, f.node);
-            if (f.bound.has(name)) return undefined;
+            const bindings = f.bound.get(name);
+            if (bindings) return localConstant(g, bindings, at) ?? undefined;
           }
-          return value;
+          consts ??= moduleConstants(g, root);
+          return consts.get(name);
         },
       };
     },
@@ -765,9 +810,11 @@ function clojureMatchOf(
   };
 }
 
-/** Forms that bind names in pairs, and forms whose vector is a parameter list. */
+/** Forms that bind names in pairs, and forms that take parameters. */
 const PAIR_BINDERS = new Set(["let", "loop", "for", "doseq", "binding", "when-let", "if-let", "with-open"]);
-const PARAM_HEADS = /^(fn\*?|defn-?|defmacro|defmethod|[A-Z]+)$/;
+const FN_HEADS = /^(fn\*?|defn-?|defmacro|defmethod)$/;
+/** A route macro such as `(GET path request body...)`: the form after the path binds. */
+const ROUTE_HEADS = /^[A-Z]+$/;
 
 const mentions = (f: Form, name: string): boolean => {
   const stack = [f];
@@ -779,21 +826,49 @@ const mentions = (f: Form, name: string): boolean => {
   return false;
 };
 
-/** Whether a form around `at` binds `name`: a parameter list or a `let`. */
+const holds = (f: Form, at: number): boolean => f.s <= at && at < f.e;
+
+/** The parameter vector of a `fn` or `def...` form that covers `at`: the first after its name, or its arity's first. */
+function paramsOf(items: readonly Form[], head: string, at: number): Form | undefined {
+  // `defmethod` has a name and a dispatch value first, which can be a vector; `fn` may have no name.
+  let i = head === "defmethod" ? 3 : 1;
+  for (; i < items.length; i++) {
+    const x = items[i] as Form;
+    if (x.t === "vec") return x;
+    if (x.t === "list") {
+      const arity = items.slice(i).find((a) => a.t === "list" && holds(a, at));
+      return arity?.t === "list" && arity.items[0]?.t === "vec" ? arity.items[0] : undefined;
+    }
+  }
+  return undefined;
+}
+
+/** The forms a `let`-like vector binds, those of a `:let` in `for` or `doseq` too. */
+function boundPairs(v: Form): Form[] {
+  if (v.t !== "vec") return [];
+  return v.items.flatMap((x, i) => {
+    if (i % 2 !== 0) return [];
+    if (x.t !== "kw") return [x];
+    const value = v.items[i + 1];
+    return x.text === ":let" && value ? boundPairs(value) : [];
+  });
+}
+
+/** Whether a form around `at` binds `name`: a parameter vector or a `let`. */
 function shadowed(file: ClojureFile, name: string, at: number): boolean {
   let cur: Form | undefined;
-  for (const f of file.nodes) if (f.s <= at && at < f.e) cur = f;
+  for (const f of file.nodes) if (holds(f, at)) cur = f;
   for (; cur; cur = file.parent.get(cur)) {
     if (cur.t !== "list") continue;
     const head = cur.items[0];
-    const pairs = head?.t === "sym" && PAIR_BINDERS.has(head.name);
-    const params = head?.t === "vec" || (head?.t === "sym" && PARAM_HEADS.test(head.name));
-    if (!pairs && !params) continue;
-    for (const v of cur.items) {
-      if (v.t !== "vec") continue;
-      const bound = pairs ? v.items.filter((_, i) => i % 2 === 0) : [v];
-      if (bound.some((b) => mentions(b, name))) return true;
-    }
+    if (head?.t !== "sym") continue;
+    let bound: Form[] = [];
+    if (PAIR_BINDERS.has(head.name)) bound = cur.items[1] ? boundPairs(cur.items[1]) : [];
+    else if (FN_HEADS.test(head.name)) {
+      const params = paramsOf(cur.items, head.name, at);
+      bound = params ? [params] : [];
+    } else if (ROUTE_HEADS.test(head.name)) bound = cur.items[2] ? [cur.items[2]] : [];
+    if (bound.some((b) => mentions(b, name))) return true;
   }
   return false;
 }
@@ -964,40 +1039,93 @@ export interface CommonFacts {
 export const isCommonFacts = (f: unknown): f is CommonFacts =>
   typeof f === "object" && f !== null && (f as { lang?: unknown }).lang === "common";
 
+/** Matches whose regex constraints are still to test are settled once this many wait, so memory stays bounded. */
+export const SETTLE_AT = 5_000;
+/** The answer for a longer text is not kept past the batch it was tested in: the cache would hold whole forms. */
+const CACHED_KEY_MAX = 256;
+
+/**
+ * Collects matches and tests their regex constraints in batches: `add` takes the matches of one file (in one array, so
+ * a batch is as few worker jobs as it can be), `flush` tests what waits. A failed match is dropped at once; one that
+ * passed is handed to `keep` in the order it was added. `failed` names the rules whose regex could not run.
+ */
+export function constraintQueue<
+  G,
+  T extends { rule: { id: string }; needs?: readonly RegexNeed[] | undefined },
+>(session: RegexSession, keep: (group: G, matches: T[]) => void, observe?: (pending: number) => void) {
+  let waiting: { group: G; matches: T[] }[] = [];
+  let pending = 0;
+  const failed = new Map<string, string>();
+  const flush = (): void => {
+    if (waiting.length === 0) return;
+    observe?.(pending);
+    const settled = settle(
+      waiting.flatMap((w) => w.matches),
+      session,
+    );
+    for (const [id, error] of settled.failed) failed.set(id, error);
+    const passed = new Set(settled.matches);
+    for (const w of waiting) {
+      const kept = w.matches.filter((m) => passed.has(m));
+      // What the constraints were tested on is not needed again.
+      for (const m of kept) m.needs = undefined;
+      keep(w.group, kept);
+    }
+    for (const key of session.seen.keys()) if (key.length > CACHED_KEY_MAX) session.seen.delete(key);
+    waiting = [];
+    pending = 0;
+  };
+  return {
+    failed,
+    add(group: G, matches: T[]): void {
+      waiting.push({ group, matches });
+      pending += matches.reduce((n, m) => n + (m.needs?.length ? 1 : 0), 0);
+      if (pending >= SETTLE_AT) flush();
+    },
+    flush,
+  };
+}
+
 /**
  * Runs the common rules over the files. A file no rule applies to is parsed only when `sql-text` reads it. The regex
- * constraints of all files are tested together at the end, in as few worker jobs as they fit in, under the run's
- * budget. A rule that cannot run is skipped with one stderr line (never stdout: hooks print JSON there).
+ * constraints are tested a batch of files at a time, under the run's budget. A rule that cannot run is skipped with one
+ * stderr line (never stdout: hooks print JSON there). `observe` sees how many matches waited for each batch.
  */
 export function matchCommonFiles(
   recipe: Recipe,
   files: readonly AdapterFileContext[],
   runner: RegexRunner,
+  observe?: (pending: number) => void,
 ): { file: AdapterFileContext; facts: CommonFacts | undefined }[] {
   const session = regexSession(runner);
   const broken = new Map<string, string>();
+  const queue = constraintQueue<CommonFacts, CommonMatch>(
+    session,
+    (facts, matches) => {
+      facts.matches = matches;
+    },
+    observe,
+  );
   const read = files.map((file) => {
     const rules = commonRulesFor(recipe, file.ws, file.path, file.workspaces);
     const sql = !isTestFile(file.path) && sqlApplies(recipe, file.path, file.source);
     const parsed = rules.length > 0 || sql ? parseCommon(file.path, file.source, session) : null;
     if (!parsed) return { file, facts: undefined };
+    const facts: CommonFacts = { lang: "common", file, parsed, matches: [] };
     const matches: CommonMatch[] = [];
     for (const rule of rules) {
-      if (broken.has(rule.id)) continue;
+      if (broken.has(rule.id) || queue.failed.has(rule.id)) continue;
       const found = parsed.candidates(rule);
       if (found.error) broken.set(rule.id, found.error);
       for (const m of found.matches) matches.push(m);
     }
-    return { file, facts: { lang: "common" as const, file, parsed, matches } };
+    queue.add(facts, matches);
+    return { file, facts };
   });
-  const settled = settle(
-    read.flatMap((r) => r.facts?.matches ?? []),
-    session,
-  );
-  for (const [id, error] of settled.failed) broken.set(id, error);
-  const kept = new Set(settled.matches);
+  queue.flush();
+  for (const [id, error] of queue.failed) broken.set(id, error);
   for (const r of read) {
-    if (r.facts) r.facts.matches = r.facts.matches.filter((m) => kept.has(m) && !broken.has(m.rule.id));
+    if (r.facts) r.facts.matches = r.facts.matches.filter((m) => !broken.has(m.rule.id));
   }
   for (const [id, error] of broken) process.stderr.write(`CodePlumb: recipe rule ${id} skipped: ${error}\n`);
   return read;

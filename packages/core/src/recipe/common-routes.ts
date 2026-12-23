@@ -294,6 +294,8 @@ function pathsOf(
   });
 }
 
+export const HTTP_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "ALL"]);
+
 /** `GetMapping`, `HttpGet`, `MapGet`, `get`, `:get` and `RequestMethod.GET` are all `GET`; null for anything else. */
 export function methodName(raw: string): string | null {
   const last = raw.replace(/^.*(::|\.|\/)/, "").replace(/^:+/, "");
@@ -473,8 +475,35 @@ export function applyCommonRoutes(args: {
     return target ? declare(fileKey(target), target) : null;
   };
 
+  /** The functions whose body registers something: a call of one gives its own router. */
+  const routed = new Set<string>();
+  for (const model of models.values()) {
+    for (const m of model.matches) {
+      if (!["endpoint", "mount", "middleware", "router"].includes(m.rule.emit.kind)) continue;
+      const sym = functionsAround(model.file, m.decl ?? m, true)[0];
+      if (sym) routed.add(fnKey(sym));
+    }
+  }
+  const isRouter = (key: string): boolean => key.startsWith("router:") || routed.has(key);
+  const routerGiven = (model: Model, c: Captured): string | null => {
+    const key = c.name !== null || c.callee() !== null ? childKey(model, c) : null;
+    return key && isRouter(key) ? key : null;
+  };
+  /** `admin().layer(auth)`: the router the chain starts from. */
+  const chainStart = (model: Model, c: Captured): string | null => {
+    const name = /^([A-Za-z_]\w*(?:(?:::|\.)[A-Za-z_]\w*)*)\(\)\s*\./.exec(c.text)?.[1];
+    if (!name) return null;
+    const sym = routerNamed(model, name, c) ? null : resolveFunction(model.file, name, c, fileOf);
+    const key = sym ? fnKey(sym) : routerNamed(model, name, c);
+    if (!key || !isRouter(key)) return null;
+    const home = sym ? fileOf(fileIdOfSymId(sym) ?? "") : undefined;
+    return home ? declare(key, home) : key;
+  };
+
   // Mounts, so that an endpoint knows whether its own function is mounted.
   const mounted = new Set<string>();
+  /** Routers only handed to a call (`wrap(inner)`), mounted after every mount that names its child. */
+  const handed: { given: string[]; mounts: Omit<Mount, "child">[] }[] = [];
   for (const model of models.values()) {
     const claimed = new Set<string>();
     for (const m of model.matches) {
@@ -494,9 +523,17 @@ export function applyCommonRoutes(args: {
       const prefixes = scope.prefixes
         .flatMap((outer) => (prefix.length > 0 ? prefix.map((p) => [...outer, p]) : [outer]))
         .slice(0, PREFIXES_MAX);
+      const sites = prefixes.map((pieces) => ({
+        app: parent,
+        ref: true,
+        pieces,
+        line: m.line,
+        file: model.file,
+        rule: m.rule.id,
+        via: [...scope.rules, ...own],
+      }));
       for (const c of m.many(emit.child)) {
-        // A child written in place: what is registered inside it is behind the prefix, and so is what a call
-        // around a router (`wrap(inner)`) is given.
+        // A child written in place: what is registered inside it is behind the prefix.
         const inPlace = c.name === null && c.string === null && !model.byRange.has(rangeKey(c));
         if (inPlace && prefix.length > 0 && own.length === 0) {
           model.scopes.push({
@@ -509,27 +546,56 @@ export function applyCommonRoutes(args: {
           });
           model.scopes.sort((a, b) => a.start - b.start || b.end - a.end);
         }
-        const wrapped = inPlace ? c.args().filter((a) => a.name !== null) : [];
-        for (const child of [c, ...wrapped].map((x) => childKey(model, x))) {
-          const id = `${rangeKey(m)}:${child}`;
-          if (!child || child === parent || claimed.has(id)) continue;
-          claimed.add(id);
-          mounted.add(child);
-          for (const pieces of prefixes) {
-            mounts.push({
-              app: parent,
-              ref: true,
-              child,
-              pieces,
-              line: m.line,
-              file: model.file,
-              rule: m.rule.id,
-              via: [...scope.rules, ...own],
-            });
+        let child = childKey(model, c);
+        if (inPlace && !(child && isRouter(child))) {
+          const start = chainStart(model, c);
+          if (start) child = start;
+          else {
+            const given = c.args().map((a) => routerGiven(model, a));
+            const routers = given.filter((k): k is string => k !== null);
+            if (routers.length > 0) {
+              handed.push({ given: routers, mounts: sites });
+              continue;
+            }
           }
         }
+        const id = `${rangeKey(m)}:${child}`;
+        if (!child || child === parent || claimed.has(id)) continue;
+        claimed.add(id);
+        mounted.add(child);
+        for (const site of sites) mounts.push({ ...site, child });
       }
     }
+  }
+
+  /** Whether `key` is `of`, or has it somewhere below: mounting it under `of` would close a circle. */
+  const isAbove = (key: string, of: string): boolean => {
+    const seen = new Set<string>();
+    const stack = [of];
+    while (stack.length > 0) {
+      const next = stack.pop() as string;
+      if (next === key) return true;
+      if (seen.has(next)) continue;
+      seen.add(next);
+      for (const m of mounts) if (m.child === next) stack.push(m.app);
+    }
+    return false;
+  };
+  // A wrong prefix is worse than none, and a circle loses routes: when unsure, nothing is mounted.
+  const named = new Set(mounted);
+  // A router mounted elsewhere, or the parent itself, is not the one the call serves. With two left, or one that two
+  // calls take, there is no telling.
+  const free = handed.flatMap((h) => {
+    const [child, ...others] = h.given.filter((k) => !named.has(k) && k !== h.mounts[0]?.app);
+    return child !== undefined && others.length === 0 ? [{ child, mounts: h.mounts }] : [];
+  });
+  const times = new Map<string, number>();
+  for (const h of free) times.set(h.child, (times.get(h.child) ?? 0) + 1);
+  for (const h of free) {
+    const parent = h.mounts[0]?.app;
+    if (!parent || times.get(h.child) !== 1 || isAbove(h.child, parent)) continue;
+    mounted.add(h.child);
+    for (const site of h.mounts) mounts.push({ ...site, child: h.child });
   }
 
   const routerOf = (model: Model, m: CommonMatch, field: string | undefined): string | null => {

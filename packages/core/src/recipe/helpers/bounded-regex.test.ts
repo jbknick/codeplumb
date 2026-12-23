@@ -50,7 +50,7 @@ describe("bounded-regex", () => {
   it("refuses every job once the run budget is spent", () => {
     const r = new RegexRunner(50, 50);
     expect(r.run("(a+)+$", "gm", hundredKb)).toMatchObject({ ok: false, reason: "timeout" });
-    expect(r.run("a", "g", "a")).toMatchObject({ ok: false, reason: "timeout" });
+    expect(r.run("a", "g", "a")).toMatchObject({ ok: false, reason: "spent" });
     r.close();
   });
 

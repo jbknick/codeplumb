@@ -581,6 +581,55 @@ interface FileIndex {
   byVar: Map<string, KondoSymbol>;
   /** The symbols that make no var, the `defmethod`s: clj-kondo names no `from-var` for the code in one. */
   varless: KondoSymbol[];
+  /** The file's top-level forms, read when a usage needs them. */
+  forms?: TopForm[];
+}
+
+/** A top-level form of a file: where it is in the text, the rows it covers, and whether it is a `defmethod`. */
+interface TopForm {
+  s: number;
+  e: number;
+  startRow: number;
+  endRow: number;
+  method: boolean;
+}
+
+function topForms(lines: readonly string[]): TopForm[] {
+  const text = lines.join("\n");
+  const starts = [0];
+  for (const line of lines) starts.push((starts.at(-1) as number) + line.length + 1);
+  let row = 0;
+  const rowOf = (offset: number): number => {
+    while (row > 0 && (starts[row] as number) > offset) row--;
+    while (row + 1 < starts.length && (starts[row + 1] as number) <= offset) row++;
+    return row + 1;
+  };
+  return readForms(text).forms.map((f) => {
+    const head = f.t === "list" ? f.items[0] : undefined;
+    const method = head?.t === "sym" && head.name.startsWith("defmethod");
+    return { s: f.s, e: f.e, startRow: rowOf(f.s), endRow: rowOf(f.e - 1), method };
+  });
+}
+
+/**
+ * The `defmethod` a usage with no `from-var` is in. By its row, except on a row that holds more than one top-level
+ * form: there the usage's column says which form it is in, and without one the usage stays the file's.
+ */
+function varlessAt(from: FileIndex, row: number, col: number | undefined): KondoSymbol | undefined {
+  const byRow = innermost(from.varless, row);
+  const lines = from.file.lines;
+  if (!byRow || !lines) return byRow;
+  from.forms ??= topForms(lines);
+  const here = from.forms.filter((f) => f.startRow <= row && row <= f.endRow);
+  if (here.length < 2) return byRow;
+  if (col === undefined) return undefined;
+  let offset = col - 1;
+  for (let i = 0; i < row - 1; i++) offset += (lines[i] as string).length + 1;
+  const form = here.find((f) => f.s <= offset && offset < f.e);
+  if (!form?.method) return undefined;
+  // Symbols have rows only: the methods that start on one row are told apart by their order.
+  const nth = from.forms.filter((f) => f.method && f.startRow === form.startRow).indexOf(form);
+  return from.varless.filter((s) => s.startLine === form.startRow)[nth];
 }
 
 /**
@@ -674,7 +723,7 @@ export function mapKondo(analysis: KondoAnalysis, files: ReadonlyMap<string, Kon
         : "references";
     const caller =
       u.fromVar === undefined
-        ? innermost(from.varless, u.row)
+        ? varlessAt(from, u.row, u.col)
         : (from.byVar.get(u.fromVar) ?? innermost(from.file.symbols, u.row));
     if (!caller) {
       add(from.file.id, from.file.id, dstSym.id, kind, evidence);

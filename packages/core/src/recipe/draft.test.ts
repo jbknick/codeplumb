@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { indexRepo } from "../indexer.js";
 import { openStore } from "../store/index.js";
 import { dismissedMetaKey, gapsMetaKey, readRecipeList, submitDraft } from "./draft.js";
@@ -214,4 +214,46 @@ describe("submitDraft", () => {
       store.close();
     }
   });
+
+  it("leaves out stored rules that cannot be read, were taken out of the recipe, or would pass the caps", async () => {
+    const { store, paths, addWork, good } = await setup();
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation((() => true) as never);
+    try {
+      const insert = store.db.prepare(
+        "INSERT INTO recipe_rules(repo, rule_id, revision, body, state, promoted) VALUES (?, ?, 1, ?, ?, ?)",
+      );
+      const add = (id: string, body: string, state = "proposed", promoted = 0) =>
+        insert.run(store.repo(), id, body, state, promoted);
+      add("unreadable", "{not json");
+      // Promoted, then removed from recipe.json by hand: it must not count as what the repo already maps.
+      add("removed", JSON.stringify(good("removed")), "approved", 1);
+      const submit = async (rules: Json[], target: string) => {
+        const id = addWork(target);
+        claimRecipeWork(store, { workerId: "w", role: "author" });
+        return submitDraft(store, paths, id, { rules }, { workerId: "w" });
+      };
+      expect((await submit([good("drafted")], "explore:one")).accepted).toMatchObject([
+        { rule_id: "drafted" },
+      ]);
+
+      const text = (id: string, regex: string) => ({
+        id,
+        language: "text",
+        files: ["**/*.ts"],
+        rule: { regex },
+        emit: { kind: "table", name: "$1" },
+        examples: { match: ["zz_model A", "zz_model B"], noMatch: ["x", "y"] },
+      });
+      for (let i = 0; i < 50; i++) add(`t${i}`, JSON.stringify(text(`t${i}`, "(a+)+$")));
+      stderr.mockClear();
+      await submit([{ ...good("other"), rule: { pattern: "nothing_matches($A)" } }], "explore:two");
+      expect(stderr.mock.calls.join("")).not.toContain("skipped");
+      const res = await submit([text("new-text", "zz_model (\\w+)")], "explore:three");
+      expect(res.rejected.map((r) => r.gate)).not.toContain("schema");
+      expect(stderr.mock.calls.join("")).not.toContain("more than 50 text rules");
+    } finally {
+      stderr.mockRestore();
+      store.close();
+    }
+  }, 60_000);
 });

@@ -41,6 +41,8 @@ export interface AdapterOutput {
   ruleStats?: RuleStatRecord[];
   /** Per `router` rule of a new language: its matches whose router some registration or mount uses (the gate). */
   routersUsed?: Record<string, number>;
+  /** Per `message` rule: the matches (`<path>\0<line>`) written as a call or annotation named after an HTTP method. */
+  httpNamed?: Record<string, string[]>;
 }
 
 export interface AdapterFile {

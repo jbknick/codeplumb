@@ -14,7 +14,7 @@ import {
 import { loadRecipe } from "./load.js";
 import { loadRecipeLock, RECIPE_LOCK_PATH, ruleHash, serializeLock } from "./lock.js";
 import { writeFileAtomic } from "./promote.js";
-import { RecipeShellSchema, ruleSchemaFor } from "./schema.js";
+import { MAX_TEXT_RULES, RecipeShellSchema, ruleSchemaFor } from "./schema.js";
 import { getRecipeWork, MAX_DRAFT_ATTEMPTS } from "./work.js";
 
 /**
@@ -119,6 +119,50 @@ function rejectedFor(report: GateReport | undefined, id: string, resubmit: boole
   return { rule_id: id, gate, fix: GATE_FIX[gate], resubmit };
 }
 
+interface StoredRule {
+  age: number;
+  rule_id: string;
+  body: string;
+  state: string;
+  promoted: number;
+}
+
+const isText = (rule: unknown): boolean => asRecord(rule)?.language === "text";
+
+/**
+ * The stored rules that take part in the gate beside the recipe's (`keep`) and the submitted ones. Left out: a body
+ * that cannot be read; a rule that was promoted and has since been taken out of the recipe file; and the text rules,
+ * unless the submit has some, and then only as many of the newest as the recipe's cap on them still holds.
+ */
+function openRules(
+  stored: readonly StoredRule[],
+  have: Set<string>,
+  keep: readonly unknown[],
+  submitted: readonly unknown[],
+): unknown[] {
+  const open: unknown[] = [];
+  const texts: { age: number; body: unknown }[] = [];
+  for (const s of stored) {
+    // The first row of an id is its latest revision, which decides for all of them.
+    if (have.has(s.rule_id)) continue;
+    have.add(s.rule_id);
+    if (s.state === "approved" && s.promoted === 1) continue;
+    let body: unknown;
+    try {
+      body = JSON.parse(s.body);
+    } catch {
+      continue;
+    }
+    if (isText(body)) texts.push({ age: s.age, body });
+    else open.push(body);
+  }
+  const submittedTexts = submitted.filter(isText).length;
+  if (submittedTexts === 0) return open;
+  const room = Math.max(0, MAX_TEXT_RULES - submittedTexts - keep.filter(isText).length);
+  const newest = texts.sort((a, b) => b.age - a.age).slice(0, room);
+  return [...open, ...newest.map((t) => t.body)];
+}
+
 /**
  * Runs the gate over the submitted rules and stores the passing ones as `proposed` with a `review` item each. 3
  * attempts per item (an attempt is a submit with a rejection), then the item is `failed`. A skip closes the item.
@@ -170,9 +214,9 @@ export async function submitDraft(
   const shellParsed = RecipeShellSchema.safeParse({ version: 1, helpers: [], ...shellIn, rules: [] });
   const stored = store.db
     .prepare(
-      "SELECT rule_id, body FROM recipe_rules WHERE repo = ? AND state IN ('proposed','approved') ORDER BY rule_id, revision DESC",
+      "SELECT rowid AS age, rule_id, body, state, promoted FROM recipe_rules WHERE repo = ? AND state IN ('proposed','approved') ORDER BY rule_id, revision DESC",
     )
-    .all(repo) as { rule_id: string; body: string }[];
+    .all(repo) as StoredRule[];
   const taken = [
     ...new Set([...(existing?.rules.map((r) => r.id) ?? []), ...stored.map((s) => s.rule_id)]),
   ].filter((id) => id !== underUpdate);
@@ -184,12 +228,7 @@ export async function submitDraft(
     // Rules drafted earlier and not promoted yet take part too: two items can cover the same code, and the later rule then
     // makes nothing of its own (`yield`).
     const have = new Set([...ids, ...keep.map((r) => r.id), underUpdate]);
-    const open: unknown[] = [];
-    for (const s of stored) {
-      if (have.has(s.rule_id)) continue;
-      have.add(s.rule_id);
-      open.push(JSON.parse(s.body));
-    }
+    const open = openRules(stored, have, keep, submitted);
     const text = JSON.stringify({ ...shellParsed.data, rules: [...keep, ...open, ...submitted] });
     const shapeKey = item.target.startsWith("shape:") ? item.target.slice("shape:".length) : undefined;
     const sites = probeSites(store, shapeKey);

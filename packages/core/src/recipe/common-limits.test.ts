@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { recipeAdapter } from "../adapters/recipe.js";
 import { matchClojure, readClojure, settle } from "./clojure-match.js";
-import { matchCommonFiles, parseCommon, regexSession } from "./common.js";
+import { matchCommonFiles, parseCommon, regexSession, SETTLE_AT } from "./common.js";
 import { recipeGraph, runGate } from "./gate.js";
 import { RegexRunner } from "./helpers/bounded-regex.js";
+import { runFailure } from "./helpers/text-rules.js";
 import { probeSourceFile } from "./probes.js";
 import { type ClojureRule, type CommonRecipeRule, CommonRuleSchema, type Recipe } from "./schema.js";
 import { indexGraph, makeRepo, pathsFor } from "./testkit.js";
@@ -411,17 +412,34 @@ describe("gate, drafted rules that pass for something they are not", () => {
     "package.json": '{"name":"a"}',
     "src/a.ts": 'function h() {}\napp.get("/users", h);\napp.get("/orders", h);\n',
   };
-  const message = rule("m", "typescript", "$A.get($P, $H)", {
-    kind: "message",
-    name: "$P",
-    type: "=GET",
-    handler: "$H",
-  });
 
-  it("fails a message rule on HTTP sites, and one whose names are paths", async () => {
-    expect(await failedOf(ts, message, [2, 3])).toContain("scope");
-    expect(await failedOf(ts, message)).toContain("scope");
-  }, 30_000);
+  const msg = (language: string, pattern: string, type: string) =>
+    rule("m", language, pattern, { kind: "message", name: "$P", type, handler: "$H" });
+
+  it("fails a message rule with an HTTP method as its type, or on calls named after one", async () => {
+    expect(await failedOf(ts, msg("typescript", "$A.get($P, $H)", "=GET"), [2, 3])).toContain("scope");
+    expect(await failedOf(ts, msg("typescript", "$A.get($P, $H)", "=EVENT"), [2, 3])).toContain("scope");
+    expect(await failedOf(ts, msg("typescript", "$A.get($P, $H)", "=GET"))).toContain("scope");
+    const mixed = {
+      "package.json": '{"name":"a"}',
+      "src/a.ts": 'function h() {}\napp.get("/users", h);\napp.post("/orders", h);\nbus.on("x", h);\n',
+    };
+    expect(await failedOf(mixed, msg("typescript", "$A.$M($P, $H)", "=EVENT"), [2, 3])).toContain("scope");
+  }, 60_000);
+
+  it("passes a message rule whose names start with a slash", async () => {
+    const chat = {
+      "package.json": '{"name":"a"}',
+      "src/a.ts": 'function h() {}\napp.command("/ticket", h);\napp.command("/deploy", h);\n',
+    };
+    const command = msg("typescript", "$A.command($P, $H)", "=COMMAND");
+    expect(await failedOf(chat, command, [2, 3])).not.toContain("scope");
+    const go = {
+      "go.mod": "module a\n",
+      "a.go": 'package a\nfunc f(b B) {\n\tb.Handle("/start", h)\n\tb.Handle("/stop", h)\n}\n',
+    };
+    expect(await failedOf(go, msg("go", "$A.Handle($P, $H)", "=COMMAND"), [3, 4])).not.toContain("scope");
+  }, 60_000);
 
   it("passes names that are not paths", async () => {
     const lsp = {
@@ -440,5 +458,141 @@ describe("gate, drafted rules that pass for something they are not", () => {
     };
     const router = rule("r", "python", "$N = $V", { kind: "router", name: "$N" });
     expect(await failedOf(py, router)).toContain("yield");
+  }, 30_000);
+});
+
+describe("constraint batches", () => {
+  it("settles as matches pile up instead of holding every match of the repo", () => {
+    const source = Array.from({ length: 400 }, (_, i) => `(GET "/r${i}")`).join("\n");
+    const recipe = {
+      version: 1,
+      helpers: [],
+      rules: [
+        rule(
+          "get",
+          "clojure",
+          "(GET $P)",
+          { kind: "endpoint", path: "$P" },
+          { constraints: { P: { regex: '^"/r1' } } },
+        ),
+      ],
+    } as unknown as Recipe;
+    const files = Array.from({ length: 30 }, (_, i) => fileContext(`a${i}.clj`, source));
+    const pending: number[] = [];
+    const runner = new RegexRunner();
+    const out = matchCommonFiles(recipe, files, runner, (n) => pending.push(n));
+    runner.close();
+    expect(pending.length).toBeGreaterThan(1);
+    expect(Math.max(...pending)).toBeLessThan(SETTLE_AT + 400);
+    expect(pending.reduce((a, b) => a + b, 0)).toBe(12_000);
+    // `r1`, `r10` to `r19` and `r100` to `r199`, in every file.
+    expect(out.reduce((n, r) => n + (r.facts?.matches.length ?? 0), 0)).toBe(111 * 30);
+  });
+});
+
+describe("the run's regex budget", () => {
+  it("keeps a share for text rules and blames no pattern that never ran", () => {
+    const runner = new RegexRunner(100, 450);
+    const texts = [`${"a".repeat(30)}!`];
+    const runs = [1, 2, 3, 4].map(() => runner.test("(a+)+$", texts));
+    const text = runner.run("b(\\d)", "g", "b1 b2");
+    const spent = runner.test("x", texts);
+    runner.close();
+    expect(runs.map((r) => (r.ok ? "ok" : r.reason))).toEqual(["timeout", "timeout", "timeout", "spent"]);
+    expect(text.ok && text.matches.length).toBe(2);
+    expect(spent.ok).toBe(false);
+    if (!spent.ok) expect(runFailure(spent, runner)).toBe("the recipes' regex time for this run was used up");
+  });
+});
+
+describe("what binds a name in Clojure", () => {
+  it("is a parameter vector or a let, not any vector of a function body", () => {
+    const source = `(def base "/b")
+(defn a [] [[base {:get h}]])
+(defn b "doc" {:k 1} [x] (use base))
+(defn c ([x] [base]) ([base y] (use base)))
+(let [x [base]] [base])
+(defmethod m [:k base] [x] [base])
+(GET "/x" req [base])
+(for [y ys :let [z 1]] [base y])
+(fn named [base] (use base))`;
+    const { parsed } = parse("a.clj", source);
+    const read = (at: string) => parsed.constant("base", source.indexOf(at) + at.indexOf("base"));
+    for (const at of [
+      "[[base {:get",
+      "(use base))\n(defn c",
+      "([x] [base",
+      "[base])\n(defmethod",
+      "[x] [base]",
+      "req [base",
+      "1]] [base",
+    ])
+      expect(read(at), at).toBe("/b");
+    expect(read("(use base)))\n(let")).toBeUndefined();
+    expect(parsed.constant("base", source.lastIndexOf("(use base)"))).toBeUndefined();
+  });
+});
+
+describe("a constant of the function that uses it", () => {
+  const read = (path: string, source: string, name = "P", at = "use(") =>
+    parse(path, source).parsed.constant(name, source.indexOf(at));
+
+  it("is read in Rust and C# when declared const", () => {
+    expect(read("a.rs", 'fn f() { const P: &str = "/p"; use(P); }')).toBe("/p");
+    expect(read("a.rs", 'fn f() { let P = "/p"; use(P); }')).toBeUndefined();
+    expect(read("a.rs", 'fn g() { const P: &str = "/p"; } fn f() { use(P); }')).toBeUndefined();
+    expect(read("A.cs", 'class A { void F() { const string P = "/p"; use(P); } }')).toBe("/p");
+    expect(read("A.cs", 'class A { void F() { string P = "/p"; use(P); } }')).toBeUndefined();
+  });
+
+  it("is read in Python when assigned exactly once before the use", () => {
+    expect(read("a.py", 'def f():\n    P = "/p"\n    use(P)\n')).toBe("/p");
+    expect(read("a.py", 'def f():\n    use(P)\n    P = "/p"\n')).toBeUndefined();
+    expect(read("a.py", 'def f():\n    P = "/p"\n    P = "/q"\n    use(P)\n')).toBeUndefined();
+    expect(read("a.py", 'def f():\n    P = "/p"\n    P += "/q"\n    use(P)\n')).toBeUndefined();
+    expect(read("a.py", 'def f(P):\n    P = "/p"\n    use(P)\n')).toBeUndefined();
+    expect(read("a.py", 'def g():\n    P = "/p"\ndef f():\n    use(P)\n')).toBeUndefined();
+  });
+});
+
+describe("routers handed to a call in a mount", () => {
+  const rules = [
+    rule("nest", "rust", "$R.nest($P, $C)", { kind: "mount", prefix: "$P", child: "$C" }),
+    rule("merge", "rust", "$R.merge($C)", { kind: "mount", child: "$C" }),
+    rule("route", "rust", "$R.route($P, get($H))", {
+      kind: "endpoint",
+      method: "=GET",
+      path: "$P",
+      handler: "$H",
+    }),
+  ];
+  const routes = async (app: string) =>
+    labelsOf(
+      {
+        "Cargo.toml": CARGO,
+        "src/main.rs": `fn admin() -> Router { Router::new().route("/a", get(h)) }
+fn shared() -> Router { Router::new().route("/s", get(h)) }
+fn app() -> Router { ${app} }
+fn h() {}
+`,
+      },
+      rules,
+    );
+
+  it("keeps the prefix for one router, or a chain that starts at one", async () => {
+    for (const child of ["layer(admin())", "admin().layer(auth)", "admin().with_state(s)"])
+      expect(await routes(`Router::new().nest("/x", ${child})`), child).toContain("GET /x/a");
+  }, 30_000);
+
+  it("leaves alone a router mounted elsewhere, or one of two", async () => {
+    expect(await routes('Router::new().nest("/x", wrap(admin(), shared)).merge(shared())')).toEqual([
+      "GET /s",
+      "GET /x/a",
+    ]);
+    expect(await routes('Router::new().nest("/s", shared()).nest("/x", wrap(admin(), shared))')).toEqual([
+      "GET /s/s",
+      "GET /x/a",
+    ]);
+    expect(await routes('Router::new().nest("/x", wrap(admin(), shared()))')).toEqual(["GET /a", "GET /s"]);
   }, 30_000);
 });

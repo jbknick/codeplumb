@@ -27,7 +27,7 @@ export const textRuleMatches = (rule: TextRuleLike, path: string): boolean =>
 
 export type TextRun =
   | { ok: true; matches: TextMatch[] }
-  | { ok: false; reason: "timeout" | "invalid" | "unavailable"; error?: string };
+  | { ok: false; reason: "timeout" | "spent" | "invalid" | "unavailable"; error?: string };
 
 /**
  * Every match of a rule in a file's text. The regex is the recipe's, so it runs in the runner's worker under a time
@@ -54,8 +54,11 @@ export function matchText(runner: RegexRunner, rule: TextRuleLike, text: string)
 }
 
 /** The reason a run did not finish, as the text of `codeplumb recipe check` and of the skip note. */
-export const runFailure = (r: Extract<TextRun, { ok: false }>, runner: RegexRunner): string =>
-  r.reason === "invalid" ? `invalid regex: ${r.error ?? ""}` : `regex exceeded ${runner.jobBudgetMs} ms`;
+export const runFailure = (r: Extract<TextRun, { ok: false }>, runner: RegexRunner): string => {
+  if (r.reason === "invalid") return `invalid regex: ${r.error ?? ""}`;
+  if (r.reason === "spent") return "the recipes' regex time for this run was used up";
+  return `regex exceeded ${runner.jobBudgetMs} ms`;
+};
 
 /** Checks a rule's examples: each `match` snippet gives at least one match, each `noMatch` snippet none. */
 export function runTextExamples(

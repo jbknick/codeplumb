@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import type { Adapter, AdapterNode } from "../adapters/framework.js";
+import type { Adapter, AdapterOutput } from "../adapters/framework.js";
 import { recipeAdapter } from "../adapters/recipe.js";
 import { BUILTIN_EXCLUDES, loadConfig, matchesAny } from "../config/index.js";
 import type { CodePlumbPaths } from "../paths/index.js";
-import type { EdgeRecord } from "../types.js";
 import { checkRecipeText, type MatchSite, type RuleCheck } from "./check.js";
+import { HTTP_METHODS } from "./common-routes.js";
 import { parseRecipe } from "./load.js";
 import { withRecipeStore } from "./nodes.js";
 import { isCommonRule, isTextRule, ruleSchemaFor } from "./schema.js";
@@ -37,7 +37,8 @@ export const GATE_FIX: Record<GateName, string> = {
     "Change the rule so ast-grep accepts it and its regular expressions finish inside their time budget.",
   min_matches: "Widen the rule so it matches at least the required number of places in this repository.",
   coverage: "Add or widen rules until they cover at least 80% of the candidate sites.",
-  scope: "Narrow the rule so most matches lie on the probe sites of its kind and none in an excluded file.",
+  scope:
+    "Narrow the rule so most matches lie on the probe sites of its kind and none in an excluded file. A message rule must not read HTTP routes (an HTTP method as its type or as the name of the call): emit those as endpoint.",
   yield:
     "Fix the emit so at least half of the matches make a node or an edge that no other rule makes. If other rules already cover the code, leave the rule out or skip the item.",
   unreadable: "Fix the captures so at most 20% of the emitted nodes carry an unreadable reason.",
@@ -105,6 +106,8 @@ export interface GateGraph {
   edges: { key: string; kind: "read" | "write"; rules: string[] }[];
   /** `AdapterOutput.routersUsed`. */
   routersUsed?: Record<string, number>;
+  /** `AdapterOutput.httpNamed`. */
+  httpNamed?: Record<string, string[]>;
 }
 
 export interface GateDeps {
@@ -121,10 +124,11 @@ const UNREADABLE_MAX = 0.2;
 /** The recipe adapter over the working tree, as the gate compares it. */
 export function recipeGraph(paths: CodePlumbPaths, text: string): Promise<GateGraph> {
   // The store keeps one node per id, so what each rule made is read from the adapter's output before it is stored.
-  const made: { nodes: AdapterNode[]; edges: EdgeRecord[]; routersUsed: Record<string, number> } = {
+  const made: Required<Pick<AdapterOutput, "nodes" | "edges" | "routersUsed" | "httpNamed">> = {
     nodes: [],
     edges: [],
     routersUsed: {},
+    httpNamed: {},
   };
   const tap: Adapter<never> = {
     ...(recipeAdapter as Adapter<never>),
@@ -133,6 +137,7 @@ export function recipeGraph(paths: CodePlumbPaths, text: string): Promise<GateGr
       made.nodes.push(...(out.nodes ?? []));
       made.edges.push(...(out.edges ?? []));
       Object.assign(made.routersUsed, out.routersUsed);
+      Object.assign(made.httpNamed, out.httpNamed);
       return out;
     },
   };
@@ -168,7 +173,8 @@ export function recipeGraph(paths: CodePlumbPaths, text: string): Promise<GateGr
             rules: [...(e.rules ?? [])].sort(),
           });
       }
-      return { nodes: [...nodes.values()], edges: [...edges.values()], routersUsed: made.routersUsed };
+      const { routersUsed, httpNamed } = made;
+      return { nodes: [...nodes.values()], edges: [...edges.values()], routersUsed, httpNamed };
     },
     tap,
   );
@@ -337,9 +343,14 @@ export async function runGate(
       // A drafted `message` rule must not pass as a second way to read HTTP routes: client matching skips messages.
       if (kind === "message" && opts.origin === "model") {
         const http = probes?.filter((p) => p.kind === "endpoint") ?? [];
-        const onHttp = mine.filter((s) => http.some((p) => inSite(s, p))).length;
-        const slashed = nodes.filter((n) => n.label.slice(n.label.indexOf(" ") + 1).startsWith("/")).length;
-        if (onHttp * 2 > mine.length || slashed * 2 > nodes.length) failed.add("scope");
+        const verbs = new Set(base.httpNamed?.[id]);
+        const asRoute = mine.filter(
+          (s) => verbs.has(`${s.file}\0${s.line}`) && http.some((p) => inSite(s, p)),
+        );
+        const type = asRecord(raw.emit)?.type;
+        const literalType = typeof type === "string" && type.startsWith("=") ? type.slice(1) : "";
+        const verbType = HTTP_METHODS.has(literalType.replace(/^:+/, "").toUpperCase());
+        if (verbType || asRoute.length * 2 > mine.length) failed.add("scope");
       }
       for (const n of nodes) {
         const other = others.get(n.id);
