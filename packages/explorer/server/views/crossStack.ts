@@ -35,9 +35,14 @@ export interface WorkspaceCount {
 }
 
 /** Endpoint groups of the endpoints view and their filter values. */
-export type EndpointGroup = "rpc" | "http" | "fn";
-export const GROUP_LABEL: Record<EndpointGroup, string> = { rpc: "rpc", http: "http", fn: "server fn" };
-export const GROUP_ORDER: EndpointGroup[] = ["rpc", "http", "fn"];
+export type EndpointGroup = "rpc" | "http" | "fn" | "message";
+export const GROUP_LABEL: Record<EndpointGroup, string> = {
+  rpc: "rpc",
+  http: "http",
+  fn: "server fn",
+  message: "messages",
+};
+export const GROUP_ORDER: EndpointGroup[] = ["rpc", "http", "fn", "message"];
 
 export interface CrossCtx {
   store: Store;
@@ -127,6 +132,7 @@ export function needsKinds(...kinds: string[]): (ctx: ApiContext) => boolean {
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 
 export function endpointGroup(n: AdapterNodeRecord): EndpointGroup {
+  if (n.data.message === true) return "message";
   const a = n.data.adapter;
   return a === "orpc" ? "rpc" : a === "tanstack-start" ? "fn" : "http";
 }

@@ -37,8 +37,11 @@ export type RuleHelpLanguage =
   | "text";
 
 const AST = "rule and constraints are ast-grep rules.";
-const KINDS = "Emit kinds: endpoint, router, mount, middleware, table, read, write, message.";
-const COMMON_KINDS = "Emit kinds: endpoint, scope, router, mount, middleware, table, read, write, message.";
+/** The type is the first word of the node's label, so it says what the code is and is not copied from an example. */
+const MESSAGE =
+  "A message (a handler under a name that is not a URL) has a type for what it is: =REQUEST, =NOTIFICATION, =EVENT, =TOPIC or =COMMAND.";
+const KINDS = `Emit kinds: endpoint, router, mount, middleware, table, read, write, message. ${MESSAGE}`;
+const COMMON_KINDS = `Emit kinds: endpoint, scope, router, mount, middleware, table, read, write, message. ${MESSAGE}`;
 
 const examples = (match: string[], noMatch: string[]) => ({ match, noMatch });
 

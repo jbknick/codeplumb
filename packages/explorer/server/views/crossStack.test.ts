@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HttpError, handleApi } from "../api.js";
 import type { ApiContext, ViewResult } from "../types.js";
 import type { ApiTablesResult } from "./apiTables.js";
-import { adapterCounts } from "./crossStack.js";
+import { adapterCounts, endpointGroup } from "./crossStack.js";
 import type { EndpointsResult } from "./endpoints.js";
 import type { FeaturePathResult } from "./featurePath.js";
 import type { PageApiResult } from "./pageApi.js";
@@ -337,6 +337,15 @@ describe("collapsed services", () => {
     expect(uses.length).toBeGreaterThan(0);
     // Every way into the fixture's database callers is a resolved call, so every collapsed path is high.
     for (const e of uses) expect(e.confidence).toBe("high");
+  });
+});
+
+describe("endpoint groups", () => {
+  it("puts a message handler in its own group, whatever its adapter label", () => {
+    const node = (data: Record<string, unknown>) =>
+      ({ data }) as unknown as Parameters<typeof endpointGroup>[0];
+    expect(endpointGroup(node({ message: true, adapter: "orpc" }))).toBe("message");
+    expect(endpointGroup(node({ adapter: "web" }))).toBe("http");
   });
 });
 

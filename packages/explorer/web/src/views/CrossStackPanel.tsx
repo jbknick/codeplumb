@@ -306,6 +306,7 @@ export function ApiTablesPanel({ data, filters, onFiltersChange }: FilterPanelPr
           { id: "rpc", label: "rpc" },
           { id: "http", label: "http" },
           { id: "fn", label: "server fn" },
+          { id: "message", label: "messages" },
         ]}
       />
       <PrefixInput
