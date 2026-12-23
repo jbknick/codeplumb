@@ -2,6 +2,16 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.18.0 - 2026-12-23
+
+- New by default: the Action's comment lists other open pull requests that change the same files, with one line about CodePlumb Team under the list; `team-hint: off` removes that line (#434, #435)
+- New by default when the three team inputs are set and the team server supports it: the comment names colliding changes and which should land first; `landing-order: off` leaves out the landing order advice (#436)
+- Comment: keep the overlap section beside collisions (#440)
+- Action: landing-order: block keeps a check run red until its turn (#437)
+- Comment: name the open changes that collide with a pull request (#436)
+- Action: team-hint input for the CodePlumb Team line (#435)
+- Comment: list open pull requests that change the same files (#434)
+
 ## 0.17.0 - 2026-12-22
 
 - Changed exit code: `codeplumb upload`, with or without `--descriptions`, now exits 3 instead of 1 when the team server refuses the upload with HTTP 402 (#416)
