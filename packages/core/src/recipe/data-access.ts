@@ -17,6 +17,7 @@ import { fileId, fileIdOfSymId, nameOfSymId, pathOfFileId, tableId } from "../id
 import { isNode, nodeArray, unwrap } from "../parse/ast.js";
 import type { EdgeRecord, WorkspaceRecord } from "../types.js";
 import { workspaceForPath } from "../workspace/index.js";
+import type { Captured, CommonFacts, CommonMatch } from "./common.js";
 import { captureNode, captureNodes, type FileFacts, type RuleMatch, rootOf, whenApplies } from "./engine.js";
 import {
   concatOperands,
@@ -53,6 +54,7 @@ import {
   textRuleMatches,
 } from "./helpers/text-rules.js";
 import {
+  type CommonEmit,
   type GoEmit,
   isTextRule,
   MAX_TEXT_FILES,
@@ -185,6 +187,8 @@ export interface DataAccessArgs {
   files: readonly { file: AdapterFileContext; facts: FileFacts | undefined }[];
   /** The Go files the adapter extracted, with the matches of the Go rules. */
   goFiles: readonly { file: AdapterFileContext; facts: GoFacts | undefined }[];
+  /** The files of the common-rule languages, parsed and matched. */
+  commonFiles?: readonly { file: AdapterFileContext; facts: CommonFacts | undefined }[];
   resolver: AdapterFileContext["resolver"];
   fileOf: (fileId: string) => AdapterFileContext | undefined;
 }
@@ -244,11 +248,13 @@ class DataAccess {
       const sqlRefs = this.sqlCandidates();
       this.tablesFromRules();
       this.tablesFromGoRules();
+      this.tablesFromCommonRules();
       this.tablesFromText();
       this.tablesFromSqlFiles();
       for (const c of sqlRefs) for (const r of c.refs) if (r.kind === "create") this.tableFromSql(c, r);
       this.accessesFromRules();
       this.accessesFromGoRules();
+      this.accessesFromCommonRules();
       this.queriesFromText();
       for (const c of sqlRefs) for (const r of c.refs) if (r.kind !== "create") this.accessFromSql(c, r);
       return { nodes: this.buildNodes(), edges: this.buildEdges() };
@@ -490,7 +496,10 @@ class DataAccess {
     const primary = workspaceForPath([...this.a.workspaces], path);
     const go = this.a.workspaces
       .filter(
-        (w) => w.lang === "go" && w.id !== primary.id && (w.dir === "." || path.startsWith(`${w.dir}/`)),
+        (w) =>
+          (w.lang ?? "typescript") !== "typescript" &&
+          w.id !== primary.id &&
+          (w.dir === "." || path.startsWith(`${w.dir}/`)),
       )
       .sort((x, y) => y.dir.length - x.dir.length);
     return [primary, ...go];
@@ -499,7 +508,7 @@ class DataAccess {
   /** The first extracted file of each workspace: a table declared in a text file belongs to it. */
   private anchors(): Map<string, AdapterFileContext> {
     const out = new Map<string, AdapterFileContext>();
-    for (const { file } of [...this.a.files, ...this.a.goFiles])
+    for (const { file } of [...this.a.files, ...this.a.goFiles, ...(this.a.commonFiles ?? [])])
       if (!out.has(file.ws.id)) out.set(file.ws.id, file);
     return out;
   }
@@ -1027,6 +1036,179 @@ class DataAccess {
   }
 
   // ------------------------------------------------------------------------------------------------------
+  // Common rules (Java, Python, C#, Rust, Clojure)
+
+  private readonly commonConsts = new Map<string, Map<string, string>>();
+
+  private commonConstsOf(facts: CommonFacts): Map<string, string> {
+    let c = this.commonConsts.get(facts.file.fileId);
+    if (!c) {
+      c = facts.parsed.constants();
+      this.commonConsts.set(facts.file.fileId, c);
+    }
+    return c;
+  }
+
+  /** A string literal, or a name (or a concatenation of names and literals) of string constants of the file. */
+  private commonConstText(facts: CommonFacts, c: Captured): string | null {
+    if (c.string !== null) return c.string;
+    const consts = this.commonConstsOf(facts);
+    if (c.name !== null) return consts.get(c.name) ?? null;
+    const parts = c.template()?.map((p) => (typeof p === "string" ? p : consts.get(p.expr)));
+    return parts?.every((p) => p !== undefined) ? parts.join("") : null;
+  }
+
+  /** The text a capture stands for. With `ident`, a name reads as its last segment (`User.class` as `User`). */
+  private commonTextOf(facts: CommonFacts, m: CommonMatch, c: string, ident = false): string | null {
+    if (c.startsWith("=")) return c.slice(1);
+    const n = m.one(c);
+    if (!n) return null;
+    const s = this.commonConstText(facts, n);
+    if (s !== null) return s;
+    // The name of a class or record declaration is the table's or the model's name, not a variable.
+    if (n.isDeclName()) return n.text;
+    return ident && n.name !== null
+      ? (n.name
+          .replace(/\.class$/, "")
+          .split(/[./]/)
+          .pop() ?? null)
+      : null;
+  }
+
+  private commonReason(facts: CommonFacts, expr: string, at: number): string {
+    const body = enclosingSymbol(facts.file.parsed, facts.file.fileId, at);
+    const signature = facts.file.parsed?.symbols.find((s) => s.id === body)?.signature ?? "";
+    return /^[A-Za-z_]\w*$/.test(expr) && new RegExp(`\\b${expr}\\b`).test(signature)
+      ? "table name is a function parameter"
+      : "table name is built at runtime";
+  }
+
+  /** The matches of one kind of the common files, in file and source order, then the recipe's rule order. */
+  private commonMatches(kinds: readonly string[]): { facts: CommonFacts; m: CommonMatch }[] {
+    const order = new Map(this.recipe.rules.map((r, i) => [r.id, i]));
+    return (this.a.commonFiles ?? []).flatMap(({ facts }) =>
+      facts
+        ? facts.matches
+            .filter((m) => kinds.includes(m.rule.emit.kind))
+            .sort((x, y) => x.start - y.start || (order.get(x.rule.id) ?? 0) - (order.get(y.rule.id) ?? 0))
+            .map((m) => ({ facts, m }))
+        : [],
+    );
+  }
+
+  private tablesFromCommonRules(): void {
+    for (const { facts, m } of this.commonMatches(["table"])) {
+      const emit = m.rule.emit as Extract<CommonEmit, { kind: "table" }>;
+      this.cur = m.rule.id;
+      let name: string | null = null;
+      let runtimeExpr: Captured | undefined;
+      for (const c of Array.isArray(emit.name) ? emit.name : [emit.name]) {
+        const t = this.commonTextOf(facts, m, c);
+        if (t !== null) {
+          name = t;
+          break;
+        }
+        runtimeExpr ??= m.one(c);
+      }
+      if (name !== null) {
+        const model = emit.model ? (this.commonTextOf(facts, m, emit.model, true) ?? undefined) : undefined;
+        const ctx: FieldContext = {
+          name,
+          file: facts.file.path,
+          line: m.line,
+          exportName: null,
+          symbol: null,
+          className: null,
+          capture: (c) => {
+            if (!c.startsWith("$")) return c.startsWith("=") ? c.slice(1) : c;
+            const n = m.one(c);
+            return n ? (this.commonConstText(facts, n) ?? n.text) : null;
+          },
+          keys: () => [],
+        };
+        this.addTable(name, facts.file, tableData(emit.data, ctx), { model });
+      } else if (runtimeExpr) {
+        const reason = this.commonReason(facts, runtimeExpr.text, runtimeExpr.start);
+        this.runtimeTable(runtimeExpr.text, reason, facts.file, m.line);
+      }
+      this.cur = undefined;
+    }
+  }
+
+  private accessesFromCommonRules(): void {
+    for (const { facts, m } of this.commonMatches(["read", "write"])) {
+      const emit = m.rule.emit as Extract<CommonEmit, { kind: "read" }>;
+      const kind = (m.rule.emit.kind === "read" ? "read" : "write") as "read" | "write";
+      this.cur = m.rule.id;
+      const { file } = facts;
+      const method = emit.method ? m.one(emit.method) : undefined;
+      if (emit.method) {
+        const name = this.commonTextOf(facts, m, emit.method, true);
+        if (!name || classifyMethod(name, this.recipe.methods) !== kind) continue;
+      }
+      const hits: Hit[] = [];
+      if (emit.table?.startsWith("=")) hits.push(...this.hitsOf(this.resolveTableName(emit.table.slice(1))));
+      if (emit.model?.startsWith("=")) hits.push(...this.hitsOf(this.resolveModel(emit.model.slice(1))));
+      if (emit.table) {
+        for (const n of m.many(emit.table)) {
+          const s = this.commonConstText(facts, n);
+          if (s !== null) hits.push(...this.hitsOf(this.resolveTableName(s)));
+          else if (n.name !== null || n.template() !== null) {
+            const reason = this.commonReason(facts, n.text, n.start);
+            hits.push({ table: this.runtimeTable(n.text, reason, file, n.line), conf: "low" });
+          }
+        }
+      }
+      if (emit.model) {
+        for (const n of m.many(emit.model)) {
+          const name =
+            this.commonTextOf(facts, m, emit.model, true) ??
+            file.resolver.typeNameAt?.(file.fileId, n.start, n.end);
+          if (name) hits.push(...this.hitsOf(this.resolveModel(name)));
+        }
+      }
+      // The code around the match, or the declaration an annotation or decorator is attached to.
+      const src = enclosingSymbol(file.parsed, file.fileId, m.decl?.start ?? m.start);
+      for (const h of hits)
+        this.accesses.push({
+          kind: kind === "read" ? "reads" : "writes",
+          file,
+          src,
+          line: method?.line ?? m.line,
+          table: h.table,
+          conf: h.conf,
+          rule: this.cur,
+        });
+    }
+    this.cur = undefined;
+  }
+
+  private commonSqlCandidates(): SqlCand[] {
+    const out: SqlCand[] = [];
+    for (const { file, facts } of this.a.commonFiles ?? []) {
+      if (!facts || !sqlApplies(this.recipe, file.path, file.source)) continue;
+      for (const s of facts.parsed.strings()) {
+        if (!looksLikeSql(s.text)) continue;
+        const refs = scanSql(s.text);
+        if (refs.length === 0) continue;
+        out.push({
+          file,
+          start: s.start,
+          text: s.text,
+          exprs: [],
+          common: {
+            facts,
+            exprs: s.exprs,
+          },
+          line: s.line,
+          refs,
+        });
+      }
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------------------------------------------
   // SQL text
 
   /** The SQL candidates of the Go files: each string literal, and each `+` chain of strings with names in between. */
@@ -1068,7 +1250,14 @@ class DataAccess {
         if (!looksLikeSql(text)) continue;
         const refs = scanSql(text);
         if (refs.length === 0) continue;
-        out.push({ file, node: top, text, exprs, line: top.range().start.line + 1, refs });
+        out.push({
+          file,
+          start: top.range().start.index,
+          text,
+          exprs,
+          line: top.range().start.line + 1,
+          refs,
+        });
       }
     }
     return out;
@@ -1078,7 +1267,7 @@ class DataAccess {
     const recipe = this.recipe;
     if (!recipe.helpers.includes("sql-text")) return [];
     const tags = new Set(recipe.sql?.tags ?? []);
-    const out: SqlCand[] = this.goSqlCandidates();
+    const out: SqlCand[] = [...this.goSqlCandidates(), ...this.commonSqlCandidates()];
     for (const { file } of this.a.files) {
       if (!sqlApplies(recipe, file.path, file.source)) continue;
       const root = rootOf(file);
@@ -1106,7 +1295,7 @@ class DataAccess {
         if (!tagged && !looksLikeSql(text)) continue;
         const refs = scanSql(text);
         if (refs.length === 0) continue;
-        out.push({ file, node: n, text, exprs, line: n.range().start.line + 1, refs });
+        out.push({ file, start: n.range().start.index, text, exprs, line: n.range().start.line + 1, refs });
       }
     }
     return out;
@@ -1148,10 +1337,16 @@ class DataAccess {
       .join("");
   }
 
-  private nameOfSqlRef(c: SqlCand, ref: SqlRef): { name: string } | { expr: SgNode } | null {
+  private nameOfSqlRef(c: SqlCand, ref: SqlRef): { name: string } | { expr: SgNode | string } | null {
     const t = refTarget(ref.ref);
     if (!t) return null;
     if ("name" in t) return { name: t.name };
+    if (c.common) {
+      const expr = c.common.exprs[t.placeholder];
+      if (expr === undefined) return null;
+      const v = this.commonConstsOf(c.common.facts).get(expr);
+      return v ? { name: v.replace(/^.*\./, "") } : { expr };
+    }
     const expr = c.exprs[t.placeholder];
     if (!expr) return null;
     const v = this.substValue(c.file, expr);
@@ -1169,11 +1364,17 @@ class DataAccess {
     const n = this.nameOfSqlRef(c, ref);
     if (!n) return;
     const line = c.line + lineInText(c.text, ref.offset);
-    const src = enclosingSymbol(c.file.parsed, c.file.fileId, c.node.range().start.index);
+    const src = enclosingSymbol(c.file.parsed, c.file.fileId, c.start);
     const kind = ref.kind === "read" ? "reads" : "writes";
     if ("expr" in n) {
-      const reason = isGoPath(c.file.path) ? goRuntimeReason(n.expr) : runtimeReason(n.expr);
-      const t = this.runtimeTable(n.expr.text(), reason, c.file, line);
+      const expr = typeof n.expr === "string" ? n.expr : n.expr.text();
+      const reason =
+        typeof n.expr === "string"
+          ? this.commonReason((c.common as NonNullable<SqlCand["common"]>).facts, expr, c.start)
+          : isGoPath(c.file.path)
+            ? goRuntimeReason(n.expr)
+            : runtimeReason(n.expr);
+      const t = this.runtimeTable(expr, reason, c.file, line);
       this.accesses.push({ kind, file: c.file, src, line, table: t, conf: "low" });
       return;
     }
@@ -1243,9 +1444,12 @@ class DataAccess {
 
 interface SqlCand {
   file: AdapterFileContext;
-  node: SgNode;
+  /** The offset of the string in the file. */
+  start: number;
   text: string;
   exprs: SgNode[];
+  /** Set for the common-rule languages, whose run-time pieces are texts, not ast-grep nodes. */
+  common?: { facts: CommonFacts; exprs: string[] };
   line: number;
   refs: SqlRef[];
 }

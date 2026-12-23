@@ -1,10 +1,16 @@
+import { type CommonFacts, commonLanguageOf, commonRulesFor, matchCommonFiles } from "../recipe/common.js";
+import { applyCommonRoutes } from "../recipe/common-routes.js";
 import { applyDataAccess, sqlApplies } from "../recipe/data-access.js";
 import { applyRecipe, type FileFacts, matchFile, rulesFor, whenApplies } from "../recipe/engine.js";
 import { type GoFacts, goRulesFor, isGoFacts, isGoPath, matchGoFile } from "../recipe/go.js";
 import { applyGoRoutes } from "../recipe/go-routes.js";
+import { applyMessages } from "../recipe/messages.js";
 import { isTextRule } from "../recipe/schema.js";
 import type { RuleStatRecord } from "../types.js";
 import { type Adapter, type AdapterNode, cmp } from "./framework.js";
+
+/** A common file is matched in `link`, in one regex session; `extract` only marks it. */
+type Facts = FileFacts | GoFacts | { lang: "pending" } | CommonFacts;
 
 /**
  * What each rule did on this run: the matches it made in the files, and the nodes whose emits it made. A rule that
@@ -12,7 +18,7 @@ import { type Adapter, type AdapterNode, cmp } from "./framework.js";
  * a `data.reason` (a name or path the recipe could not read); recipe drift compares its share of `nodes` with 20%.
  */
 function ruleStatsOf(
-  files: readonly { facts: FileFacts | GoFacts | undefined }[],
+  files: readonly { facts: Facts | undefined }[],
   nodes: readonly AdapterNode[],
 ): RuleStatRecord[] {
   const stats = new Map<string, RuleStatRecord>();
@@ -24,7 +30,8 @@ function ruleStatsOf(
     }
     return r;
   };
-  for (const f of files) for (const m of f.facts?.matches ?? []) of(m.rule.id).matches++;
+  for (const f of files)
+    for (const m of f.facts && "matches" in f.facts ? f.facts.matches : []) of(m.rule.id).matches++;
   for (const n of nodes) {
     const unreadable = typeof n.data.reason === "string";
     for (const id of n.rules ?? []) {
@@ -41,11 +48,11 @@ function ruleStatsOf(
  * tables from the repo's `.codeplumb/recipe.json`. It holds no framework or ORM knowledge. `extract` runs the rules of
  * the recipe on each file of a workspace the rules apply to; `link` runs the helpers across files (mounts and base
  * paths, file-system routes, table bindings, models, SQL text) and writes the nodes and edges. With no recipe it
- * does nothing. It reads TypeScript and Go files; a rule's `language` says which.
+ * does nothing. It reads the files of every code language; a rule's `language` says which.
  */
-export const recipeAdapter: Adapter<FileFacts | GoFacts> = {
+export const recipeAdapter: Adapter<Facts> = {
   id: "recipe",
-  languages: ["typescript", "go"],
+  languages: ["typescript", "go", "java", "python", "csharp", "rust", "clojure"],
   appliesTo: (ws, run) => {
     const recipe = run.recipe?.recipe;
     if (!recipe) return false;
@@ -58,25 +65,34 @@ export const recipeAdapter: Adapter<FileFacts | GoFacts> = {
     const recipe = file.recipe?.recipe;
     if (!recipe) return false;
     return (
-      (isGoPath(file.path)
-        ? goRulesFor(recipe, file.ws, file.path, file.workspaces).length > 0
-        : rulesFor(recipe, file.ws, file.path, file.workspaces).length > 0) ||
+      (commonLanguageOf(file.path)
+        ? commonRulesFor(recipe, file.ws, file.path, file.workspaces).length > 0
+        : isGoPath(file.path)
+          ? goRulesFor(recipe, file.ws, file.path, file.workspaces).length > 0
+          : rulesFor(recipe, file.ws, file.path, file.workspaces).length > 0) ||
       recipe.rules.some(isTextRule) ||
       (recipe.helpers.includes("sql-text") && (recipe.sql?.sqlFiles?.length ?? 0) > 0) ||
       sqlApplies(recipe, file.path, file.source)
     );
   },
   extract(ctx) {
+    if (commonLanguageOf(ctx.path)) return { facts: { lang: "pending" } };
     const facts = isGoPath(ctx.path) ? matchGoFile(ctx, ctx.recipe) : matchFile(ctx, ctx.recipe);
     return facts ? { facts } : {};
   },
   link(ctx) {
-    const ts: { file: (typeof ctx.files)[number]["file"]; facts: FileFacts | undefined }[] = [];
-    const go: { file: (typeof ctx.files)[number]["file"]; facts: GoFacts | undefined }[] = [];
+    type File = (typeof ctx.files)[number]["file"];
+    const ts: { file: File; facts: FileFacts | undefined }[] = [];
+    const go: { file: File; facts: GoFacts | undefined }[] = [];
+    const rest: File[] = [];
     for (const f of ctx.files) {
-      if (isGoPath(f.file.path)) go.push({ file: f.file, facts: isGoFacts(f.facts) ? f.facts : undefined });
-      else ts.push({ file: f.file, facts: isGoFacts(f.facts) ? undefined : f.facts });
+      if (commonLanguageOf(f.file.path)) rest.push(f.file);
+      else if (isGoPath(f.file.path))
+        go.push({ file: f.file, facts: isGoFacts(f.facts) ? f.facts : undefined });
+      else ts.push({ file: f.file, facts: f.facts as FileFacts | undefined });
     }
+    const recipe = ctx.recipe?.recipe ?? null;
+    const common = recipe && rest.length > 0 ? matchCommonFiles(recipe, rest) : [];
     const routes = applyRecipe({
       root: ctx.root,
       repo: ctx.repo,
@@ -89,26 +105,40 @@ export const recipeAdapter: Adapter<FileFacts | GoFacts> = {
     });
     const goRoutes = applyGoRoutes({
       repo: ctx.repo,
-      recipe: ctx.recipe?.recipe ?? null,
+      recipe,
       files: go,
       resolver: ctx.resolver,
+      fileOf: ctx.file,
+    });
+    const commonRoutes = applyCommonRoutes({ repo: ctx.repo, recipe, files: common, fileOf: ctx.file });
+    const messages = applyMessages({
+      repo: ctx.repo,
+      ts: ts.map((f) => f.facts),
+      go: go.map((f) => f.facts),
+      common: common.map((f) => f.facts),
       fileOf: ctx.file,
     });
     const data = applyDataAccess({
       repo: ctx.repo,
       root: ctx.root,
       workspaces: ctx.workspaces,
-      recipe: ctx.recipe?.recipe ?? null,
+      recipe,
       files: ts,
       goFiles: go,
+      commonFiles: common,
       resolver: ctx.resolver,
       fileOf: ctx.file,
     });
-    const nodes = [...routes.nodes, ...goRoutes.nodes, ...data.nodes];
+    const parts = [routes, goRoutes, commonRoutes, messages, data];
+    const nodes = parts.flatMap((p) => p.nodes ?? []);
+    const matched = new Map(common.map((f) => [f.file.fileId, f.facts]));
     return {
       nodes,
-      edges: [...routes.edges, ...goRoutes.edges, ...data.edges],
-      ruleStats: ruleStatsOf(ctx.files, nodes),
+      edges: parts.flatMap((p) => p.edges ?? []),
+      ruleStats: ruleStatsOf(
+        ctx.files.map((f) => (matched.has(f.file.fileId) ? { facts: matched.get(f.file.fileId) } : f)),
+        nodes,
+      ),
     };
   },
 };

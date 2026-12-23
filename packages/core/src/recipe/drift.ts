@@ -8,6 +8,7 @@ import { idsByHash, renamedCandidates } from "../overlay/reattach.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import type { Store } from "../store/index.js";
 import type { WorkspaceRecord } from "../types.js";
+import { runCommonExamples } from "./common.js";
 import { anyPathMatches, listRepoPaths } from "./data-access.js";
 import { detectRecipe, type RecipeDetection, syncRecipeWork } from "./detect.js";
 import { dismissedMetaKey, gapsMetaKey, readRecipeList } from "./draft.js";
@@ -17,7 +18,7 @@ import { RegexRunner } from "./helpers/bounded-regex.js";
 import { runTextExamples } from "./helpers/text-rules.js";
 import { loadRecipe, type RecipeSource } from "./load.js";
 import { loadRecipeLock, RECIPE_ENGINE_VERSION, type RecipeLock, ruleHash, shellHash } from "./lock.js";
-import { type AnyRecipeRule, isGoRule, isTextRule, type Recipe } from "./schema.js";
+import { type AnyRecipeRule, isCommonRule, isGoRule, isTextRule, type Recipe } from "./schema.js";
 
 /**
  * Recipe drift (spec section 5, "Recipe drift"): seven deterministic signals that an approved recipe no longer fits the
@@ -121,6 +122,12 @@ function examplesFail(rule: AnyRecipeRule): boolean {
   if (isGoRule(rule)) {
     if (!grammarAvailable(goPack)) return false;
     const r = runGoExamples(rule);
+    return r.error !== undefined || r.failed.length > 0;
+  }
+  if (isCommonRule(rule)) {
+    // A missing grammar says nothing about the rule.
+    const r = runCommonExamples(rule);
+    if (r.error?.includes("grammar is not available")) return false;
     return r.error !== undefined || r.failed.length > 0;
   }
   const r = runExamples(rule);

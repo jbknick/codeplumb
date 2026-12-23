@@ -146,7 +146,7 @@ describe("RecipeSchema", () => {
   it("requires examples, a known language and a recognizable capture", () => {
     const { examples: _e, ...noExamples } = rule;
     expect(RuleSchema.safeParse(noExamples).success).toBe(false);
-    expect(RuleSchema.safeParse({ ...rule, language: "python" }).success).toBe(false);
+    expect(RuleSchema.safeParse({ ...rule, language: "cobol" }).success).toBe(false);
     expect(RuleSchema.safeParse({ ...rule, emit: { ...rule.emit, receiver: "APP" } }).success).toBe(false);
   });
 });

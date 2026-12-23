@@ -7,7 +7,7 @@ import type { EdgeRecord } from "../types.js";
 import { checkRecipeText, type MatchSite, type RuleCheck } from "./check.js";
 import { parseRecipe } from "./load.js";
 import { withRecipeStore } from "./nodes.js";
-import { isTextRule, ruleSchemaFor } from "./schema.js";
+import { isCommonRule, isTextRule, ruleSchemaFor } from "./schema.js";
 
 /**
  * The deterministic recipe gate (spec section 5, "Recipe gate"). It runs on submit, at review time and in CI, and
@@ -289,15 +289,19 @@ export async function runGate(
     // min_matches
     const text = isTextRule(raw as never);
     const kind = asRecord(raw.emit)?.kind;
-    const lenient = text || kind === "router" || kind === "table";
+    const lenient = text || kind === "router" || kind === "table" || kind === "scope";
     const minimum = lenient ? Math.min(opts.minMatches, 1) : opts.minMatches;
     if (!human && report.matches < minimum) failed.add("min_matches");
 
     // scope
     const probes = opts.probeSites;
-    if (probes) {
-      const hint = hintOf(raw);
-      const mineProbes = probes.filter((p) => p.kind === hint);
+    // A prefix, a router or a mount of a common rule is not a site a probe finds; what it adds to is.
+    const structural = isCommonRule(raw as never) && ["scope", "router", "mount"].includes(String(kind));
+    const hint = hintOf(raw);
+    const mineProbes = probes?.filter((p) => p.kind === hint) ?? [];
+    // Not every language has a probe for message handlers: with no site to compare with, only the excluded files count.
+    const unprobed = hint === "message" && mineProbes.length === 0;
+    if (probes && !structural && !unprobed) {
       const outside = mine.filter((s) => !mineProbes.some((p) => inSite(s, p))).length;
       if (mine.length > 0 && outside > mine.length * SCOPE_OUTSIDE_MAX) failed.add("scope");
     }
@@ -313,7 +317,8 @@ export async function runGate(
       for (const n of nodes) report.nodes[n.kind] = (report.nodes[n.kind] ?? 0) + 1;
       for (const e of edges) report.nodes[e.kind] = (report.nodes[e.kind] ?? 0) + 1;
       report.unreadable = nodes.length > 0 ? nodes.filter((n) => n.unreadable).length / nodes.length : 0;
-      // A router is a fact the mount graph reads (`basePath` adds a prefix to one), not a node of its own.
+      // A router is a fact the mount graph reads (`basePath` adds a prefix to one), not a node of its own. A `scope`
+      // or a `mount` has none either, and counts the nodes whose path it is part of.
       if (kind !== "router" && report.emits < report.matches * YIELD_MIN) failed.add("yield");
       if (report.unreadable > UNREADABLE_MAX) failed.add("unreadable");
       for (const n of nodes) {

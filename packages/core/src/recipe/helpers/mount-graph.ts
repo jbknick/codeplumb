@@ -40,6 +40,8 @@ interface Site {
   adapter?: string;
   /** The id of the rule whose match made this site. */
   rule?: string;
+  /** Rules that added to the site's path (a `scope` around it). */
+  via?: readonly string[];
 }
 
 export interface Registration extends Site {
@@ -132,7 +134,7 @@ export function composeMountGraph(input: MountGraphInput): { nodes: AdapterNode[
             root: r.root,
             prefix: [...r.prefix, ...o.values],
             chain: [...r.chain, key],
-            rules: ruleList([...r.rules, m.rule, apps.get(key)?.rule]),
+            rules: ruleList([...r.rules, m.rule, ...(m.via ?? []), apps.get(key)?.rule]),
             ...(reason ? { reason } : {}),
           });
         }
@@ -179,7 +181,7 @@ export function composeMountGraph(input: MountGraphInput): { nodes: AdapterNode[
           ws,
           label: `${method} ${full}`,
           fileId: file.fileId,
-          rules: ruleList([r.rule, ...rc.rules]),
+          rules: ruleList([r.rule, ...(r.via ?? []), ...rc.rules]),
           data: {
             ...(r.adapter ? { adapter: r.adapter } : {}),
             method,
@@ -204,7 +206,7 @@ export function composeMountGraph(input: MountGraphInput): { nodes: AdapterNode[
             count: 1,
             evidence: [`${file.path}:${r.line}`],
             fileId: file.fileId,
-            rules: ruleList([r.rule, ...rc.rules]),
+            rules: ruleList([r.rule, ...(r.via ?? []), ...rc.rules]),
           });
         }
       }
@@ -226,7 +228,7 @@ export function composeMountGraph(input: MountGraphInput): { nodes: AdapterNode[
         ws,
         label: `${m.label} ${pattern}`,
         fileId: file.fileId,
-        rules: ruleList([m.rule, ...rc.rules]),
+        rules: ruleList([m.rule, ...(m.via ?? []), ...rc.rules]),
         data: {
           ...(m.adapter ? { adapter: m.adapter } : {}),
           path: pattern,
@@ -250,7 +252,7 @@ export function composeMountGraph(input: MountGraphInput): { nodes: AdapterNode[
           count: 1,
           evidence: [`${file.path}:${m.line}`],
           fileId: file.fileId,
-          rules: ruleList([m.rule, ...rc.rules]),
+          rules: ruleList([m.rule, ...(m.via ?? []), ...rc.rules]),
         });
       }
     }

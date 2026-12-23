@@ -139,6 +139,22 @@ const accessShape = {
 const hasTableSource = (e: { table?: string; model?: string; receiver?: string; receiverDecl?: string[] }) =>
   Boolean(e.table || e.model || (e.receiver && e.receiverDecl));
 
+/** A capture that reads as text outside a TypeScript table: a capture or a literal. */
+const plainText = z.string().regex(/^(\$[A-Z_][A-Z0-9_]*|=.+)$/, "not a text capture ($NAME or =text)");
+
+/**
+ * A handler registered under a name that is not a URL (spec section 5, "Message emit"): an RPC method, an event, a
+ * topic, a command. One shape for every code language. The node is an `endpoint` with `data.message`.
+ */
+const messageEmit = z.strictObject({
+  kind: z.literal("message"),
+  name: plainText,
+  type: plainText.optional(),
+  handler: capture.optional(),
+  data: emitData,
+});
+export type MessageEmit = z.infer<typeof messageEmit>;
+
 export const EmitSchema = z.discriminatedUnion("kind", [
   /** A router instance (the match is its constructor); `base` is a base path of its own. */
   z.strictObject({ kind: z.literal("router"), base: capture.optional(), data: emitData }),
@@ -214,6 +230,7 @@ export const EmitSchema = z.discriminatedUnion("kind", [
   z
     .strictObject({ kind: z.literal("write"), ...accessShape })
     .refine(hasTableSource, "needs table, model, or receiver with receiverDecl"),
+  messageEmit,
 ]);
 export type Emit = z.infer<typeof EmitSchema>;
 
@@ -305,6 +322,7 @@ export const GoEmitSchema = z.discriminatedUnion("kind", [
       data: emitData,
     })
     .refine((e) => Boolean(e.table || e.model), "needs table or model"),
+  messageEmit,
 ]);
 export type GoEmit = z.infer<typeof GoEmitSchema>;
 
@@ -372,8 +390,132 @@ export const TextRuleSchema = z.strictObject({
 });
 export type TextRecipeRule = z.infer<typeof TextRuleSchema>;
 
-export const RuleSchema = z.union([TsRuleSchema, GoRuleSchema, TextRuleSchema]);
-export type AnyRecipeRule = RecipeRule | GoRecipeRule | TextRecipeRule;
+/** The code languages that have the common rule shape (spec section 5, "Common rules"). */
+export const COMMON_LANGUAGES = ["java", "python", "csharp", "rust", "clojure"] as const;
+export type CommonLanguage = (typeof COMMON_LANGUAGES)[number];
+
+/** A Clojure rule: the same key names as an ast-grep rule, matched on the forms of our own reader. */
+export interface ClojureRule {
+  pattern?: string | undefined;
+  any?: ClojureRule[] | undefined;
+  all?: ClojureRule[] | undefined;
+  not?: ClojureRule | undefined;
+  inside?: ClojureRule | undefined;
+  has?: ClojureRule | undefined;
+}
+
+const clojureRule: z.ZodType<ClojureRule> = z.lazy(() =>
+  z
+    .strictObject({
+      pattern: z.string().min(1).max(MAX_PATTERN_LENGTH).optional(),
+      any: z.array(clojureRule).min(1).optional(),
+      all: z.array(clojureRule).min(1).optional(),
+      not: clojureRule.optional(),
+      inside: clojureRule.optional(),
+      has: clojureRule.optional(),
+    })
+    .refine((r) => Object.keys(r).length > 0, "a rule needs at least one key"),
+);
+
+export const CLOJURE_KINDS = ["list", "vec", "map", "set", "sym", "kw", "str", "num"] as const;
+const clojureConstraints = z.record(
+  z.string(),
+  z.strictObject({
+    regex: z.string().min(1).max(MAX_PATTERN_LENGTH).optional(),
+    kind: z.enum(CLOJURE_KINDS).optional(),
+  }),
+);
+const astConstraints = z.record(z.string(), astRule);
+
+const hasAccessSource = (e: { table?: string | undefined; model?: string | undefined }) =>
+  Boolean(e.table || e.model);
+const commonAccess = {
+  table: capture.optional(),
+  model: capture.optional(),
+  method: capture.optional(),
+  data: emitData,
+};
+
+/** The emits of a common rule (spec section 5, "Common rules"). */
+export const CommonEmitSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("endpoint"),
+    path: plainText,
+    method: plainText.optional(),
+    handler: capture.optional(),
+    receiver: capture.optional(),
+    data: emitData,
+  }),
+  /** A prefix for everything declared inside `body` (default the match, or the declaration it is attached to). */
+  z.strictObject({ kind: z.literal("scope"), prefix: plainText, body: capture.optional(), data: emitData }),
+  z.strictObject({
+    kind: z.literal("router"),
+    name: capture.optional(),
+    base: plainText.optional(),
+    data: emitData,
+  }),
+  z.strictObject({
+    kind: z.literal("mount"),
+    child: capture,
+    prefix: plainText.optional(),
+    parent: capture.optional(),
+    data: emitData,
+  }),
+  z.strictObject({
+    kind: z.literal("middleware"),
+    handler: capture,
+    path: plainText.optional(),
+    receiver: capture.optional(),
+    data: emitData,
+  }),
+  z.strictObject({
+    kind: z.literal("table"),
+    name: z.union([plainText, z.array(plainText).min(1)]),
+    model: plainText.optional(),
+    data: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "not a field name"), z.string()).optional(),
+  }),
+  z
+    .strictObject({ kind: z.literal("read"), ...commonAccess })
+    .refine(hasAccessSource, "needs table or model"),
+  z
+    .strictObject({ kind: z.literal("write"), ...commonAccess })
+    .refine(hasAccessSource, "needs table or model"),
+  messageEmit,
+]);
+export type CommonEmit = z.infer<typeof CommonEmitSchema>;
+
+/** A rule over Java, Python, C#, Rust (ast-grep) or Clojure (form patterns). */
+export const CommonRuleSchema = z
+  .strictObject({
+    id: ruleId,
+    language: z.enum(COMMON_LANGUAGES),
+    when: whenSchema,
+    files: z.array(z.string().min(1)).optional(),
+    rule: z.record(z.string(), z.unknown()),
+    constraints: z.record(z.string(), z.unknown()).optional(),
+    emit: CommonEmitSchema,
+    examples: z.strictObject({ match: z.array(z.string()), noMatch: z.array(z.string()) }),
+  })
+  .superRefine((r, ctx) => {
+    // `rule` and `constraints` depend on the language; they are checked here and kept exactly as written.
+    const clj = r.language === "clojure";
+    const check = (key: "rule" | "constraints", schema: z.ZodType) => {
+      const value = r[key];
+      if (value === undefined) return;
+      const res = schema.safeParse(value);
+      if (res.success) return;
+      for (const issue of res.error.issues)
+        ctx.addIssue({ code: "custom", path: [key, ...issue.path], message: issue.message });
+    };
+    check("rule", clj ? clojureRule : astRule);
+    check("constraints", clj ? clojureConstraints : astConstraints);
+  });
+export type CommonRecipeRule = z.infer<typeof CommonRuleSchema>;
+
+export const RuleSchema = z.union([TsRuleSchema, GoRuleSchema, TextRuleSchema, CommonRuleSchema]);
+export type AnyRecipeRule = RecipeRule | GoRecipeRule | TextRecipeRule | CommonRecipeRule;
+export const isCommonRule = (r: AnyRecipeRule): r is CommonRecipeRule =>
+  (COMMON_LANGUAGES as readonly string[]).includes(r.language);
 export const isTextRule = (r: AnyRecipeRule): r is TextRecipeRule => r.language === "text";
 export const isTsRule = (r: AnyRecipeRule): r is RecipeRule => r.language === "typescript";
 export const isGoRule = (r: AnyRecipeRule): r is GoRecipeRule => r.language === "go";
@@ -381,6 +523,7 @@ export const isGoRule = (r: AnyRecipeRule): r is GoRecipeRule => r.language === 
 /** The schema a raw rule is checked against: its `language` picks one, so an error names that schema's problem. */
 export const ruleSchemaFor = (raw: unknown) => {
   const language = (raw as { language?: unknown } | null)?.language;
+  if ((COMMON_LANGUAGES as readonly unknown[]).includes(language)) return CommonRuleSchema;
   return language === "text" ? TextRuleSchema : language === "go" ? GoRuleSchema : TsRuleSchema;
 };
 

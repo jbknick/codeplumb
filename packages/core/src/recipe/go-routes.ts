@@ -92,6 +92,29 @@ export function applyGoRoutes(args: GoRoutesArgs): AdapterOutput {
   return new GoRoutes(args, recipe).run();
 }
 
+/** The label, symbol and span of a handler expression. */
+export function goHandlerInfo(
+  file: AdapterFileContext,
+  n: SgNode,
+): { handler: string; handlerSymbol: string | null; handlerSpan?: { start: number; end: number } } {
+  const x = unparen(n);
+  const k = kindOf(x);
+  const r = x.range();
+  if (k === "func_literal") {
+    return {
+      handler: "inline",
+      handlerSymbol: enclosingSymbol(file.parsed, file.fileId, r.start.index),
+      handlerSpan: spanOf(file.source, { start: r.start.index, end: r.end.index } as Node),
+    };
+  }
+  const sym =
+    k === "call_expression" || k === "identifier" || k === "selector_expression"
+      ? (file.resolver.targetAt?.(file.fileId, r.start.index, r.end.index) ?? null)
+      : null;
+  const label = k === "call_expression" ? (x.field("function")?.text() ?? x.text()) : x.text();
+  return { handler: label.length > 80 ? "expression" : label, handlerSymbol: sym };
+}
+
 class GoRoutes {
   private readonly passthrough: ReadonlySet<string>;
   private readonly callReturn: boolean;
@@ -311,28 +334,6 @@ class GoRoutes {
   // ------------------------------------------------------------------------------------------------------
   // Handlers and methods
 
-  private handlerInfo(
-    file: AdapterFileContext,
-    n: SgNode,
-  ): { handler: string; handlerSymbol: string | null; handlerSpan?: { start: number; end: number } } {
-    const x = unparen(n);
-    const k = kindOf(x);
-    const r = x.range();
-    if (k === "func_literal") {
-      return {
-        handler: "inline",
-        handlerSymbol: enclosingSymbol(file.parsed, file.fileId, r.start.index),
-        handlerSpan: spanOf(file.source, { start: r.start.index, end: r.end.index } as Node),
-      };
-    }
-    const sym =
-      k === "call_expression" || k === "identifier" || k === "selector_expression"
-        ? (file.resolver.targetAt?.(file.fileId, r.start.index, r.end.index) ?? null)
-        : null;
-    const label = k === "call_expression" ? (x.field("function")?.text() ?? x.text()) : x.text();
-    return { handler: label.length > 80 ? "expression" : label, handlerSymbol: sym };
-  }
-
   private methodOf(m: GoRuleMatch, c: string): string | null {
     if (c.startsWith("=")) return c.slice(1).toUpperCase();
     const n = this.captureNode(m, c);
@@ -481,7 +482,7 @@ class GoRoutes {
           }
           if (!method) continue;
           const last = handlers[handlers.length - 1] as SgNode;
-          const h = this.handlerInfo(file, last);
+          const h = goHandlerInfo(file, last);
           claimed.add(claim);
           registrations.push({
             app: recv.key,
@@ -489,7 +490,7 @@ class GoRoutes {
             methods: [method],
             pieces: [...recv.bases, path],
             ...h,
-            middleware: handlers.slice(0, -1).map((x) => this.handlerInfo(file, x).handler),
+            middleware: handlers.slice(0, -1).map((x) => goHandlerInfo(file, x).handler),
             line,
             file,
             rule: m.rule.id,
@@ -511,7 +512,7 @@ class GoRoutes {
               app: recv.key,
               ref: recv.ref,
               pieces: [...recv.bases, path],
-              label: this.handlerInfo(file, hn).handler,
+              label: goHandlerInfo(file, hn).handler,
               line,
               file,
               rule: m.rule.id,

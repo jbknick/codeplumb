@@ -7,13 +7,14 @@ import { grammarAvailable } from "../lang/engine/grammar.js";
 import { detectAllWorkspaces } from "../lang/index.js";
 import { goPack } from "../lang/packs/index.js";
 import type { CodePlumbPaths } from "../paths/index.js";
+import { commonLanguageOf, commonRulesFor, parseCommon, regexSession, runCommonExamples } from "./common.js";
 import { listTextFiles } from "./data-access.js";
 import { astLang, findRule, rulesFor, runExamples } from "./engine.js";
 import { goRulesFor, isGoPath, runGoExamples } from "./go.js";
 import { RegexRunner } from "./helpers/bounded-regex.js";
 import { matchText, runFailure, runTextExamples } from "./helpers/text-rules.js";
 import { parseRecipe, RECIPE_PATH } from "./load.js";
-import { isGoRule, isTextRule } from "./schema.js";
+import { isCommonRule, isGoRule, isTextRule } from "./schema.js";
 
 /** What `codeplumb recipe check` reports for one rule. */
 export interface RuleCheck {
@@ -61,13 +62,39 @@ export function checkRecipeText(
   const config = loadConfig(paths);
   const workspaces = detectAllWorkspaces(paths.root, config, paths.repo);
   const wsById = new Map(workspaces.map((w) => [w.id, w]));
-  const files = discoverFiles(paths, config, workspaces).filter((f) => /\.(?:[cm]?[jt]sx?|go)$/.test(f.path));
+  const files = discoverFiles(paths, config, workspaces).filter(
+    (f) => /\.(?:[cm]?[jt]sx?|go)$/.test(f.path) || commonLanguageOf(f.path) !== null,
+  );
 
   const counts = new Map<string, number>(recipe.rules.map((r) => [r.id, 0]));
   const broken = new Map<string, string>();
+  const session = regexSession();
   for (const f of files) {
     const ws = f.workspaceId ? wsById.get(f.workspaceId) : undefined;
     if (!ws) continue;
+    if (commonLanguageOf(f.path)) {
+      const rules = commonRulesFor(recipe, ws, f.path, workspaces);
+      if (rules.length === 0) continue;
+      let parsed: ReturnType<typeof parseCommon> = null;
+      try {
+        parsed = parseCommon(f.path, readFileSync(join(paths.root, f.path), "utf8"), session);
+      } catch {
+        // deleted since it was discovered
+      }
+      if (!parsed) continue;
+      for (const rule of rules) {
+        if (broken.has(rule.id)) continue;
+        const r = parsed.match(rule);
+        if (r.error) broken.set(rule.id, r.error);
+        counts.set(rule.id, (counts.get(rule.id) ?? 0) + r.matches.length);
+        if (sites) {
+          const list = sites.get(rule.id) ?? [];
+          for (const m of r.matches) list.push({ file: f.path, line: m.line });
+          sites.set(rule.id, list);
+        }
+      }
+      continue;
+    }
     const isGo = isGoPath(f.path);
     const rules = isGo
       ? goRulesFor(recipe, ws, f.path, workspaces)
@@ -92,6 +119,8 @@ export function checkRecipeText(
       }
     }
   }
+
+  session.runner.close();
 
   for (const rule of recipe.rules) {
     const text = isTextRule(rule);
@@ -121,10 +150,17 @@ export function checkRecipeText(
         }
         if (error) out.errors.push(`recipe rule ${rule.id} skipped: ${error}`);
       } else {
-        const r = isGoRule(rule) ? runGoExamples(rule) : runExamples(rule);
+        const r = isGoRule(rule)
+          ? runGoExamples(rule)
+          : isCommonRule(rule)
+            ? runCommonExamples(rule)
+            : runExamples(rule);
         ex = r;
         error = r.error ?? broken.get(rule.id);
-        if (error) out.errors.push(`recipe rule ${rule.id}: ast-grep rejects the rule: ${error}`);
+        if (error) {
+          const who = rule.language === "clojure" ? "the matcher" : "ast-grep";
+          out.errors.push(`recipe rule ${rule.id}: ${who} rejects the rule: ${error}`);
+        }
         const decls = "receiverDecl" in rule.emit ? (rule.emit.receiverDecl ?? []) : [];
         for (const tpl of decls) {
           for (const snippet of rule.examples.match) {

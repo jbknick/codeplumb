@@ -441,7 +441,7 @@ interface HandlerInfo {
   handlerSpan?: { start: number; end: number };
 }
 
-function handlerInfo(model: FileFacts, n: SgNode): HandlerInfo {
+export function handlerInfo(model: FileFacts, n: SgNode): HandlerInfo {
   const e = parseExpr(n.text());
   const handler = handlerLabel(e);
   if (isFnNode(e)) {

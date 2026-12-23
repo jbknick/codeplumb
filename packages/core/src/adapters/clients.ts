@@ -1128,7 +1128,8 @@ export const clientsAdapter: Adapter<ClientFacts> = {
     const hono: AdapterNode[] = [];
     // The endpoints of the other repos of the workspace are candidates like the repo's own.
     for (const n of [...ctx.nodes, ...ctx.external.nodes]) {
-      if (n.kind !== "endpoint") continue;
+      // A message handler (`data.message`) has a name, not a URL: no call by URL can mean it.
+      if (n.kind !== "endpoint" || n.data.message === true) continue;
       const d = n.data;
       if (d.adapter === "tanstack-start" && typeof d.name === "string" && typeof d.file === "string") {
         const fileId = makeFileId(repoOfId(n.fileId) ?? ctx.repo, d.file);
