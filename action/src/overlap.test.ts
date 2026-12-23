@@ -294,7 +294,8 @@ describe("the overlap in run", () => {
   it("is looked up beside a collisions answer, and when that call failed", async () => {
     const answered = await runWith({ env: TEAM_ENV, team: { code: 0, stdout: '{"collisions":[]}' } });
     expect(answered.section).toEqual(BOTH);
-    expect(answered.result.body).toContain(OVERLAP_BESIDE);
+    // No collisions section, so no line about one.
+    expect(answered.result.body).not.toContain(OVERLAP_BESIDE);
     const failed = await runWith({ env: TEAM_ENV, team: { code: 1, stdout: "" } });
     expect(failed.section).toEqual(BOTH);
     expect(failed.result.body).not.toContain(OVERLAP_BESIDE);
