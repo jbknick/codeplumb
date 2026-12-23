@@ -24,9 +24,13 @@ export async function sessionStart(paths: CodePlumbPaths): Promise<string | unde
     n = (
       store.db.prepare("SELECT COUNT(*) AS n FROM backlog WHERE status != 'failed'").get() as { n: number }
     ).n;
+    // An explore item with no probe site is only an offer to look: most libraries have nothing to find, so it is no reminder.
     recipe = (
       store.db
-        .prepare("SELECT COUNT(*) AS n FROM recipe_work WHERE repo = ? AND status IN ('pending','claimed')")
+        .prepare(
+          `SELECT COUNT(*) AS n FROM recipe_work WHERE repo = ? AND status IN ('pending','claimed')
+             AND NOT (json_valid(reasons) AND json_extract(reasons, '$.sites') IS 0)`,
+        )
         .get(store.repo()) as { n: number }
     ).n;
   } finally {
