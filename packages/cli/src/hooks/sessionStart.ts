@@ -29,7 +29,7 @@ export async function sessionStart(paths: CodePlumbPaths): Promise<string | unde
       store.db
         .prepare(
           `SELECT COUNT(*) AS n FROM recipe_work WHERE repo = ? AND status IN ('pending','claimed')
-             AND NOT (json_valid(reasons) AND json_extract(reasons, '$.sites') IS 0)`,
+             AND NOT (target LIKE 'explore:%' AND json_valid(reasons) AND json_extract(reasons, '$.sites') IS 0)`,
         )
         .get(store.repo()) as { n: number }
     ).n;

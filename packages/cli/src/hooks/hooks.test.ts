@@ -808,6 +808,20 @@ describe("entry points", () => {
     });
   });
 
+  it("session-start leaves out only the explore items with no probe site", async () => {
+    const fx = await indexed();
+    const p = pathsOf(fx.dir);
+    seedRecipeWork(p, ["pending", "pending"]);
+    const s = openStore(p.dbPath);
+    const set = s.db.prepare("UPDATE recipe_work SET target = ?, reasons = '{\"sites\":0}' WHERE id = ?");
+    set.run("drift:r0", "work-0"); // a drift review has no site of its own, and still waits
+    set.run("explore:apps/web", "work-1");
+    s.close();
+    expect(codeplumb(fx.dir, ["hook", "session-start"]).out).toBe(
+      "CodePlumb: 1 recipe items await review, run /codeplumb:sync when convenient\n",
+    );
+  });
+
   it("post-tool-use without usable stdin and unknown hook names fail open", async () => {
     const fx = await indexed();
     expect(codeplumb(fx.dir, ["hook", "post-tool-use"])).toEqual({ code: 0, out: "", err: "" });

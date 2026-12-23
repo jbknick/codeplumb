@@ -295,6 +295,42 @@ describe("a row with more than one top-level form", () => {
   });
 });
 
+describe("a defmethod inside another form, on a row with more than one", () => {
+  it("is found by its row", () => {
+    for (const row2 of [
+      '(do (defmethod handle "d" [_] (greet 1))) (println 1)',
+      '#?(:clj (defmethod handle "d" [_] (greet 1))) #?(:cljs (println 1))',
+    ]) {
+      const analysis = normalizeAnalysis({
+        analysis: {
+          "namespace-definitions": [{ name: "a", filename: "a.clj", row: 1 }],
+          "var-definitions": [{ ns: "a", name: "greet", filename: "a.clj", row: 1 }],
+          "var-usages": [
+            {
+              from: "a",
+              to: "a",
+              name: "greet",
+              filename: "a.clj",
+              row: 2,
+              col: row2.indexOf("(greet") + 1,
+            },
+          ],
+        },
+      });
+      const symbols = [
+        { id: "sym:greet", name: "greet", kind: "function", startLine: 1, endLine: 1 },
+        { id: "sym:d", name: 'handle."d"', kind: "method", startLine: 2, endLine: 2 },
+      ] as never;
+      const lines = ["(defn greet [x] x)", row2];
+      const { edges } = mapKondo(analysis, new Map([["a.clj", { id: "file:a", symbols, lines }]]));
+      expect(
+        edges.get("file:a")?.map((e) => e.src),
+        row2,
+      ).toEqual(["sym:d"]);
+    }
+  });
+});
+
 describe("source paths", () => {
   it("reads :paths of deps.edn and :source-paths of project.clj, and ignores escaping paths", () => {
     expect(manifestPaths("deps.edn", '{:paths ["src" "resources"] :deps {}}')).toEqual(["src", "resources"]);

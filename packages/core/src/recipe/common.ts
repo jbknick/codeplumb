@@ -231,6 +231,8 @@ interface Grammar {
   binders: ReadonlyMap<string, string | null>;
   /** The node kinds that bind a local constant, or (Python) may change one, beside `binders`. */
   localKinds: string[];
+  /** Python: the pattern kinds an assigned name may sit in. Anything else on the left (`a.b`, `a[b]`) binds none. */
+  patternKinds?: ReadonlySet<string>;
   /** Whether the one binding of a name in a function makes it a constant for a use at `at`. */
   isLocalConstant(binding: SgNode, at: number): boolean;
 }
@@ -376,7 +378,23 @@ const GRAMMARS: Record<Exclude<CommonLanguage, "clojure">, Grammar> = {
       ["named_expression", "name"],
     ]),
     localKinds: ["augmented_assignment"],
-    isLocalConstant: (b, at) => kindOf(b) === "assignment" && b.range().end.index <= at,
+    patternKinds: new Set([
+      "pattern_list",
+      "tuple_pattern",
+      "list_pattern",
+      "list_splat_pattern",
+      "dictionary_splat_pattern",
+      "typed_parameter",
+      "tuple",
+      "list",
+      "expression_list",
+      "parenthesized_expression",
+    ]),
+    // A name a tuple binds is never read: its value is not the whole right side.
+    isLocalConstant: (b, at) =>
+      kindOf(b) === "assignment" &&
+      kindOf(b.field("left") as SgNode) === "identifier" &&
+      b.range().end.index <= at,
   },
   csharp: {
     pack: csharpPack,
@@ -638,10 +656,23 @@ function sqlStrings(g: Grammar, root: SgNode): SqlString[] {
   return out;
 }
 
-/** The module, class and static level string constants: nothing a function or a block binds is one. */
-function moduleConstants(g: Grammar, root: SgNode): Map<string, string> {
+/** The names a pattern binds: an identifier, or one directly inside a tuple or a list, however deep. */
+function patternNames(node: SgNode, patterns: ReadonlySet<string>): string[] {
+  if (kindOf(node) === "identifier") return [node.text()];
+  return patterns.has(kindOf(node)) ? named(node).flatMap((c) => patternNames(c, patterns)) : [];
+}
+
+/**
+ * The module, class and static level string constants: nothing a function or a block binds is one. For Python, a name
+ * a `global` statement rebinds or a tuple assigns is unknown, and `inFunction` leaves out class bodies, whose names a
+ * method does not see.
+ */
+function moduleConstants(g: Grammar, root: SgNode, inFunction: boolean): Map<string, string> {
   const values = new Map<string, string | null>();
   const binds = new Set(g.constantKinds);
+  if (g.patternKinds)
+    for (const statement of root.findAll({ rule: { kind: "global_statement" } }))
+      for (const c of named(statement)) values.set(c.text(), null);
   const stack = [root];
   while (stack.length > 0) {
     const n = stack.pop() as SgNode;
@@ -649,12 +680,17 @@ function moduleConstants(g: Grammar, root: SgNode): Map<string, string> {
     if (binds.has(kind)) {
       const name = n.field("name") ?? n.field("left");
       const value = n.field("value") ?? n.field("right") ?? (named(n).length > 1 ? named(n).at(-1) : null);
-      if (!name || !value || !NAME.test(name.text())) continue;
+      if (!name || !value) continue;
+      if (g.patternKinds && kindOf(name) !== "identifier") {
+        for (const bound of patternNames(name, g.patternKinds)) values.set(bound, null);
+        continue;
+      }
+      if (!NAME.test(name.text())) continue;
       const s = plainValue(partsOf(g, value));
       const prev = values.get(name.text());
       // A name given two different values is not a constant.
       values.set(name.text(), prev !== undefined && prev !== s ? null : s);
-    } else if (g.containers.has(kind)) {
+    } else if (g.containers.has(kind) && !(inFunction && g.patternKinds && kind === "class_definition")) {
       for (const c of named(n)) stack.push(c);
     }
   }
@@ -669,7 +705,20 @@ function localConstant(g: Grammar, bindings: readonly SgNode[], at: number): str
   return value ? plainValue(partsOf(g, value)) : null;
 }
 
-/** What a function binds itself (not what a function inside it binds): the bindings of each name, in source order. */
+/** Python: whether a binding is in a class body inside `fn` that a use at `at` is not in, so the use does not see it. */
+function hiddenByClass(binding: SgNode, fn: SgNode, at: number): boolean {
+  for (let p = binding.parent(); p && !sameRange(p, fn); p = p.parent()) {
+    const r = p.range();
+    if (kindOf(p) === "class_definition" && !(r.start.index <= at && at < r.end.index)) return true;
+  }
+  return false;
+}
+
+/**
+ * What a function binds itself (not what a function inside it binds): the bindings of each name, in source order. A
+ * name that a `global` or `nonlocal` statement in it, or in a function inside it, rebinds counts as bound once more, so
+ * that it is never read as a constant.
+ */
 function boundIn(g: Grammar, fn: SgNode): Map<string, SgNode[]> {
   const out = new Map<string, SgNode[]>();
   const add = (name: string, node: SgNode): void => {
@@ -696,9 +745,14 @@ function boundIn(g: Grammar, fn: SgNode): Map<string, SgNode[]> {
       if (!h) continue;
       // A parameter node holds its name in a field, or as its first child; a pattern holds several.
       const inner = h.field("name") ?? h.field("pattern") ?? h;
-      if (kindOf(inner) === "identifier") add(inner.text(), n);
+      if (g.patternKinds) for (const name of patternNames(inner, g.patternKinds)) add(name, n);
+      else if (kindOf(inner) === "identifier") add(inner.text(), n);
       else for (const c of named(inner)) if (kindOf(c) === "identifier") add(c.text(), n);
     }
+  }
+  if (g.patternKinds) {
+    const rebinds = { rule: { any: [{ kind: "global_statement" }, { kind: "nonlocal_statement" }] } };
+    for (const statement of fn.findAll(rebinds)) for (const c of named(statement)) add(c.text(), statement);
   }
   return out;
 }
@@ -711,6 +765,7 @@ function grammarAdapter(g: Grammar): LangAdapter {
       const root = rootParsers(g, source);
       const cache: Siblings = new Map();
       let consts: Map<string, string> | undefined;
+      let seenInFunctions: Map<string, string> | undefined;
       let functions:
         | { start: number; end: number; node: SgNode; bound?: Map<string, SgNode[]> }[]
         | undefined;
@@ -731,13 +786,20 @@ function grammarAdapter(g: Grammar): LangAdapter {
             .map((node) => ({ start: node.range().start.index, end: node.range().end.index, node }))
             .sort((a, b) => a.end - a.start - (b.end - b.start));
           // Innermost first: the first function that binds the name decides.
+          let inFunction = false;
           for (const f of functions) {
             if (at < f.start || at >= f.end) continue;
+            inFunction = true;
             f.bound ??= boundIn(g, f.node);
-            const bindings = f.bound.get(name);
-            if (bindings) return localConstant(g, bindings, at) ?? undefined;
+            const all = f.bound.get(name);
+            const bindings = g.patternKinds ? all?.filter((b) => !hiddenByClass(b, f.node, at)) : all;
+            if (bindings?.length) return localConstant(g, bindings, at) ?? undefined;
           }
-          consts ??= moduleConstants(g, root);
+          if (inFunction) {
+            seenInFunctions ??= moduleConstants(g, root, true);
+            return seenInFunctions.get(name);
+          }
+          consts ??= moduleConstants(g, root, false);
           return consts.get(name);
         },
       };

@@ -475,18 +475,20 @@ export function applyCommonRoutes(args: {
     return target ? declare(fileKey(target), target) : null;
   };
 
-  /** The functions whose body registers something: a call of one gives its own router. */
+  /** The functions and files that register something: a call of such a function gives its own router. */
   const routed = new Set<string>();
   for (const model of models.values()) {
     for (const m of model.matches) {
       if (!["endpoint", "mount", "middleware", "router"].includes(m.rule.emit.kind)) continue;
+      routed.add(fileKey(model.file));
       const sym = functionsAround(model.file, m.decl ?? m, true)[0];
       if (sym) routed.add(fnKey(sym));
     }
   }
   const isRouter = (key: string): boolean => key.startsWith("router:") || routed.has(key);
+  /** The router an argument names: a declared one, a function or var, or a module by its name or a string. */
   const routerGiven = (model: Model, c: Captured): string | null => {
-    const key = c.name !== null || c.callee() !== null ? childKey(model, c) : null;
+    const key = c.name !== null || c.string !== null || c.callee() !== null ? childKey(model, c) : null;
     return key && isRouter(key) ? key : null;
   };
   /** `admin().layer(auth)`: the router the chain starts from. */
@@ -502,8 +504,8 @@ export function applyCommonRoutes(args: {
 
   // Mounts, so that an endpoint knows whether its own function is mounted.
   const mounted = new Set<string>();
-  /** Routers only handed to a call (`wrap(inner)`), mounted after every mount that names its child. */
-  const handed: { given: string[]; mounts: Omit<Mount, "child">[] }[] = [];
+  /** Routers handed to a call (`wrap(inner)`), mounted after every mount that names its child. */
+  const handed: { child: string; own: boolean; mounts: Omit<Mount, "child">[] }[] = [];
   for (const model of models.values()) {
     const claimed = new Set<string>();
     for (const m of model.matches) {
@@ -547,16 +549,15 @@ export function applyCommonRoutes(args: {
           model.scopes.sort((a, b) => a.start - b.start || b.end - a.end);
         }
         let child = childKey(model, c);
-        if (inPlace && !(child && isRouter(child))) {
-          const start = chainStart(model, c);
+        if (inPlace) {
+          // A call of a router of the repo keeps the prefix for what it registers itself.
+          const own = child !== null && isRouter(child);
+          const start = own ? null : chainStart(model, c);
           if (start) child = start;
           else {
-            const given = c.args().map((a) => routerGiven(model, a));
-            const routers = given.filter((k): k is string => k !== null);
-            if (routers.length > 0) {
-              handed.push({ given: routers, mounts: sites });
-              continue;
-            }
+            const given = new Set(c.args().map((a) => routerGiven(model, a)));
+            for (const router of given) if (router) handed.push({ child: router, own, mounts: sites });
+            if (!own) continue;
           }
         }
         const id = `${rangeKey(m)}:${child}`;
@@ -568,6 +569,14 @@ export function applyCommonRoutes(args: {
     }
   }
 
+  /** What each router is mounted under. */
+  const above = new Map<string, string[]>();
+  const hang = (child: string, app: string): void => {
+    const apps = above.get(child);
+    if (apps) apps.push(app);
+    else above.set(child, [app]);
+  };
+  for (const m of mounts) hang(m.child, m.app);
   /** Whether `key` is `of`, or has it somewhere below: mounting it under `of` would close a circle. */
   const isAbove = (key: string, of: string): boolean => {
     const seen = new Set<string>();
@@ -577,24 +586,17 @@ export function applyCommonRoutes(args: {
       if (next === key) return true;
       if (seen.has(next)) continue;
       seen.add(next);
-      for (const m of mounts) if (m.child === next) stack.push(m.app);
+      stack.push(...(above.get(next) ?? []));
     }
     return false;
   };
-  // A wrong prefix is worse than none, and a circle loses routes: when unsure, nothing is mounted.
   const named = new Set(mounted);
-  // A router mounted elsewhere, or the parent itself, is not the one the call serves. With two left, or one that two
-  // calls take, there is no telling.
-  const free = handed.flatMap((h) => {
-    const [child, ...others] = h.given.filter((k) => !named.has(k) && k !== h.mounts[0]?.app);
-    return child !== undefined && others.length === 0 ? [{ child, mounts: h.mounts }] : [];
-  });
-  const times = new Map<string, number>();
-  for (const h of free) times.set(h.child, (times.get(h.child) ?? 0) + 1);
-  for (const h of free) {
+  for (const h of handed) {
     const parent = h.mounts[0]?.app;
-    if (!parent || times.get(h.child) !== 1 || isAbove(h.child, parent)) continue;
+    // What a router of the repo takes and the code also mounts directly is taken as a helper it uses.
+    if (!parent || (h.own && named.has(h.child)) || isAbove(h.child, parent)) continue;
     mounted.add(h.child);
+    hang(h.child, parent);
     for (const site of h.mounts) mounts.push({ ...site, child: h.child });
   }
 

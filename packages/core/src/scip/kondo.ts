@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { readForms } from "../lang/clojure/reader.js";
+import { type Form, readForms } from "../lang/clojure/reader.js";
 import type { EdgeRecord, SymbolRecord } from "../types.js";
 import { DEFAULT_INDEXER_TIMEOUT_MS, STDERR_TAIL_BYTES, scipDirOf } from "./run.js";
 
@@ -592,6 +592,23 @@ interface TopForm {
   startRow: number;
   endRow: number;
   method: boolean;
+  /** A `defmethod` is inside it: in a `do`, a `let` or a reader conditional. */
+  wraps: boolean;
+}
+
+const isMethod = (f: Form): boolean => {
+  const head = f.t === "list" ? f.items[0] : undefined;
+  return head?.t === "sym" && head.name.startsWith("defmethod");
+};
+
+function holdsMethod(f: Form): boolean {
+  const stack = f.t !== "quote" && "items" in f ? [...f.items] : [];
+  while (stack.length > 0) {
+    const x = stack.pop() as Form;
+    if (isMethod(x)) return true;
+    if (x.t !== "quote" && "items" in x) stack.push(...x.items);
+  }
+  return false;
 }
 
 function topForms(lines: readonly string[]): TopForm[] {
@@ -604,16 +621,20 @@ function topForms(lines: readonly string[]): TopForm[] {
     while (row + 1 < starts.length && (starts[row + 1] as number) <= offset) row++;
     return row + 1;
   };
-  return readForms(text).forms.map((f) => {
-    const head = f.t === "list" ? f.items[0] : undefined;
-    const method = head?.t === "sym" && head.name.startsWith("defmethod");
-    return { s: f.s, e: f.e, startRow: rowOf(f.s), endRow: rowOf(f.e - 1), method };
-  });
+  return readForms(text).forms.map((f) => ({
+    s: f.s,
+    e: f.e,
+    startRow: rowOf(f.s),
+    endRow: rowOf(f.e - 1),
+    method: isMethod(f),
+    wraps: !isMethod(f) && holdsMethod(f),
+  }));
 }
 
 /**
  * The `defmethod` a usage with no `from-var` is in. By its row, except on a row that holds more than one top-level
- * form: there the usage's column says which form it is in, and without one the usage stays the file's.
+ * form: there the usage's column says which form it is in, and without one the usage stays the file's. A column in a
+ * form that holds a `defmethod` further in gives it by row again, as symbols have no columns to tell those apart.
  */
 function varlessAt(from: FileIndex, row: number, col: number | undefined): KondoSymbol | undefined {
   const byRow = innermost(from.varless, row);
@@ -626,7 +647,8 @@ function varlessAt(from: FileIndex, row: number, col: number | undefined): Kondo
   let offset = col - 1;
   for (let i = 0; i < row - 1; i++) offset += (lines[i] as string).length + 1;
   const form = here.find((f) => f.s <= offset && offset < f.e);
-  if (!form?.method) return undefined;
+  if (!form || form.wraps) return byRow;
+  if (!form.method) return undefined;
   // Symbols have rows only: the methods that start on one row are told apart by their order.
   const nth = from.forms.filter((f) => f.method && f.startRow === form.startRow).indexOf(form);
   return from.varless.filter((s) => s.startLine === form.startRow)[nth];
