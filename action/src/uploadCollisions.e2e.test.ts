@@ -104,6 +104,7 @@ function commentStep(): Promise<{ code: number; out: string }> {
         base: { sha: base, ref: "main", repo: { full_name: REPO } },
         head: { sha: head, ref: "feat/slug-cache", repo: { full_name: REPO } },
         user: { login: "ana" },
+        created_at: "2026-11-20T09:15:00.000Z",
       },
     }),
   );
@@ -144,7 +145,7 @@ function uploadStep(): Promise<{ code: number; out: string }> {
       CODEPLUMB_PR_TITLE: "Keep underscores in slugs",
       CODEPLUMB_PR_HEAD_REF: "feat/slug-cache",
       CODEPLUMB_PR_BASE_BRANCH: "main",
-      CODEPLUMB_PR_CREATED_AT: "2026-01-01T00:00:00Z",
+      CODEPLUMB_PR_CREATED_AT: "2026-11-20T09:15:00.000Z",
       CODEPLUMB_HEAD_REPO: REPO,
     }),
   );
@@ -231,13 +232,13 @@ describe("the collisions travel with the change set, end to end", () => {
     expect(github.comments).toHaveLength(1);
     const body = github.comments[0]?.body ?? "";
     expect(body).toBe(readFileSync(join(FIXTURES, "comment-collisions.md"), "utf8"));
-    expect(body).toContain("2 other open changes touch the same code as this pull request.");
+    expect(body).toContain("### Collisions with open changes (");
     const file = join(temp, "codeplumb", "collisions.json");
     const written = JSON.parse(readFileSync(file, "utf8")) as {
       collisions: Collision[];
       collisions_total: number;
     };
-    // the list the count line was taken from: its two direct entries, as the fixture has them
+    // the list the comment's section was taken from: its two direct entries, as the fixture has them
     const pairs = (list: Collision[]) =>
       list.map(({ a, b, tier, nodes, nodes_total }) => ({ a, b, tier, nodes, nodes_total }));
     const directOfFixture = UPLOADED.filter((c) => c.tier === "direct");
@@ -269,12 +270,12 @@ describe("the collisions travel with the change set, end to end", () => {
     expect(github.comments[0]?.body).toBe(body);
   }, 180_000);
 
-  it("a server that answers 500 to the pull: no file, an upload with no counts.collisions and no k record, no comment line, both exit 0", async () => {
+  it("a server that answers 500 to the pull: no file, an upload with no counts.collisions and no k record, no comment section, both exit 0", async () => {
     await serve(500);
     const comment = await commentStep();
     expect(comment.code).toBe(0);
     expect(existsSync(join(temp, "codeplumb", "collisions.json"))).toBe(false);
-    expect(github.comments[0]?.body).not.toContain("other open change");
+    expect(github.comments[0]?.body).not.toContain("### Collisions");
     expect(comment.out).not.toContain("::error");
 
     const upload = await uploadStep();

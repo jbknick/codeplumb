@@ -18,7 +18,12 @@
 | --- | --- | --- | ---: | ---: |
 | modified | `slugify` | `packages/utils/src/slug.ts:2` | 1 | 0 |
 
-2 other open changes touch the same code as this pull request. Run `codeplumb changes pr:138` or call the `codeplumb_changes` tool with `pr:138` to see them.
+### Collisions with open changes (2)
+
+- branch `feat/slug-docs` (yours) changes the same code: `slugify`. Land this one first (it is older).
+- **#142** changes the same code: `slugify`. Land this one first (it is older).
+
+<sub>Landing order is advice for each pair.</sub>
 
 ### Consumers
 

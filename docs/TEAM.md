@@ -52,6 +52,22 @@ The server must be an https URL (http only for `localhost`). The three variables
 
 No team file is committed to the repository. The link, the sign-in and the team cache all live outside your working tree.
 
+## Collisions in the pull request comment
+
+With the three team inputs set, the Action's comment names the open changes that collide with the pull request, the shared code and which should land first. Everyone who can read the pull request sees these branch names, an agent session's owner and the names of the shared code:
+
+```
+### Collisions with open changes (3)
+
+- **#412** changes the same code: `slugify`. Land #412 first (less code depends on it).
+- branch `feat/checkout` is linked to this pull request through `parsePrice`. Land `feat/checkout` first (this pull request depends on it).
+- **#430** is linked to this pull request at a distance: `renderCart`.
+
+<sub>Landing order is advice for each pair.</sub>
+```
+
+A warning annotation, with numbers only, says when another person's change should land first. The input `landing-order: off` leaves out the advice and the annotation. See [Collisions with open changes](../action/README.md#collisions-with-open-changes).
+
 ## Gate pull requests in CI
 
 The Action's gate runs `codeplumb check` on each pull request, on your own runner, in every mode (`comment`, `check` or `both`; the mode only picks where results show). Copy a workflow: [`comment.yml`](../action/examples/comment.yml) (the default, `pull-requests: write`), [`check.yml`](../action/examples/check.yml) (the least-privilege setup: `contents: read`, `checks: write`, `pull-requests: read`) or [`both.yml`](../action/examples/both.yml). Every check is a warning until your team sets it to `block`, and the policy, waivers, baseline and `CODEOWNERS` are read from the pull request's base commit, so a pull request cannot loosen its own rules.
@@ -294,7 +310,7 @@ Counts leave your machine only when you run `codeplumb report send` or `codeplum
 
 ### Session change sets (off by default)
 
-Set `team.upload.working` to `true` (`codeplumb config set team.upload.working true`) and the MCP server uploads an agent session's unpushed work as a change set, at most once a minute, in the background. It sends the same fields as a branch change set above (ids, hops, a branch name, a commit and times), never file text. Leave it at `false` and unpushed work stays on your machine.
+Set `team.upload.working` to `true` (`codeplumb config set team.upload.working true`) and the MCP server uploads an agent session's unpushed work as a change set, at most once a minute, in the background. It sends the same fields as a branch change set above (ids, hops, a branch name, a commit and times), never file text. Leave it at `false` and unpushed work stays on your machine. When a session collides with a pull request, the Action's comment shows its owner and the names of the shared code to everyone who can read that pull request (see [Collisions in the pull request comment](#collisions-in-the-pull-request-comment)).
 
 ## What is never uploaded
 

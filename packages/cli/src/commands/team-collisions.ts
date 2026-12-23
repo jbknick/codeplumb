@@ -18,6 +18,8 @@ import type { TeamContext } from "./team.js";
 /** What `codeplumb team collisions --json` prints: the collisions of this pull request (`visibleCollisions`), `a` below `b`. */
 export interface TeamCollisionsResult {
   collisions: Collision[];
+  /** The owner of each listed change whose source is `session`, by change set id. */
+  owners: Record<string, string>;
 }
 
 /** The limit for the pull, every page included (spec section 11). */
@@ -27,7 +29,7 @@ const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 /**
  * `codeplumb team collisions --base <sha> --head <sha> --pr <n> --owner <login> --head-ref <name> --base-branch <name>
- * [--json]` (spec sections 10, 11 and 14). Builds the pull request's own change set from the index as it is (the head
+ * [--created-at <iso>] [--json]` (spec sections 10, 11 and 14). Builds the pull request's own change set from the index as it is (the head
  * checkout, indexed by the caller), pulls the repo's other change sets from the team server (one pull, 5 seconds, into
  * the team cache), and computes `collisions` for the pull request against all of them. The pull's copy of this pull
  * request, if any, is dropped by id first. It is the one place the Action gets collisions from, and it only warns: exit
@@ -43,6 +45,8 @@ export async function teamCollisions(
     owner: string;
     headRef: string;
     baseBranch: string;
+    /** When the pull request was opened (env `CODEPLUMB_PR_CREATED_AT`); without either, now. */
+    createdAt?: string;
     json?: boolean;
   },
 ): Promise<number> {
@@ -74,6 +78,8 @@ export async function teamCollisions(
     const features = readTeamFeatures(cache);
     cache?.close();
 
+    // The same rule as `codeplumb upload --created-at`: it decides which of a tie is the older.
+    const createdAt = opts.createdAt || ctx.env.CODEPLUMB_PR_CREATED_AT || undefined;
     const own = (
       await buildChangeSetOfHead(ctx.paths, {
         base: opts.base,
@@ -82,12 +88,17 @@ export async function teamCollisions(
         owner: opts.owner,
         head_ref: opts.headRef,
         base_branch: opts.baseBranch,
+        ...(createdAt === undefined ? {} : { created_at: createdAt }),
       })
     ).changeSet;
 
     const others = cached.filter((c) => c.id !== own.id);
     const found = visibleCollisions(collisions([...others, own], { only: own.id }), features);
-    const result: TeamCollisionsResult = { collisions: found };
+    const listed = new Set(found.flatMap((c) => [c.a, c.b]));
+    const owners = Object.fromEntries(
+      others.filter((c) => c.source === "session" && listed.has(c.id)).map((c) => [c.id, c.owner]),
+    );
+    const result: TeamCollisionsResult = { collisions: found, owners };
     if (opts.json === true) ctx.out(`${JSON.stringify(result)}\n`);
     else if (found.length === 0) ctx.out("No other open change collides with this pull request.\n");
     else {

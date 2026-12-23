@@ -125,6 +125,7 @@ Use the default `github.token`. If you pass a personal token, the Action warns, 
 | `team-branches`       | `off`          | `push` also uploads pushed branches that have no pull request                                                                                                       |
 | `team-boundary-check` | `auto`         | `auto` lets the server's boundary mode decide whether a crossing fails the job. `off` keeps it a warning                                                            |
 | `team-hint`           | `on`           | `off` removes the CodePlumb Team line under the overlap section. Any other value counts as `on`                                                                     |
+| `landing-order`       | `warn`         | With the team inputs, `warn` says which colliding change should land first and adds a warning annotation. `off` does neither. Any other value counts as `warn`      |
 
 Outputs: `comment` (`created`, `updated` or `summary`), `comment-url`, `boundary-check` (`passed` or `failed` when the repo's boundary mode is `check`), `check-run-url` (the check run's link, empty when none was created and always empty in `comment`), and `gate-conclusion` (`success`, `failure` or `neutral`, in every mode).
 
@@ -159,7 +160,7 @@ The comment lists the other open pull requests against the same base branch that
 
 It reads the 20 most recently updated open pull requests and shows at most 10, with at most 3 paths each. Lockfiles, `CHANGELOG` files, paths matched by `.codeplumb/ignore.json`, and pull requests by Dependabot or Renovate are left out. A rename counts under both names.
 
-The files come from one `git fetch`. On a shallow checkout, or when the fetch fails, they come from the GitHub API, which reads up to 100 files per pull request and cannot leave out stacked pull requests. No section appears when nothing overlaps, for a pull request from a fork, in `mode: check`, or when the team server answered with its collision count. It never fails the job, and it stops after 20 seconds. It is not updated when another pull request closes; the next run corrects it.
+The files come from one `git fetch`. On a shallow checkout, or when the fetch fails, they come from the GitHub API, which reads up to 100 files per pull request and cannot leave out stacked pull requests. No section appears when nothing overlaps, for a pull request from a fork, in `mode: check`, or when the team server answered with its collisions (the [collisions section](#collisions-with-open-changes) covers them). It never fails the job, and it stops after 20 seconds. It is not updated when another pull request closes; the next run corrects it.
 
 Under the section, one line describes CodePlumb Team with a link. It is not shown when the three team inputs are set, for a pull request from a fork, or in `mode: check`. Set `team-hint: off` to remove it. It is the first line dropped when the comment is too long.
 
@@ -217,9 +218,27 @@ The `push` trigger is what uploads the default branch. For `team-branches: push`
 With team inputs set, the comment also gets:
 
 - A `Team boundaries` section listing places where changed code uses a group its team group doesn't allow.
-- One line counting other open changes that touch the same code, with the command to list them (`codeplumb changes pr:<n>`). It names no people or branches.
+- A [`Collisions with open changes`](#collisions-with-open-changes) section.
 
-If the server can't be reached, both are left out and the job stays green.
+If the server can't be reached, both are left out, the comment has the [overlap section](#overlap-with-open-pull-requests) instead (without the CodePlumb Team line), and the job stays green.
+
+### Collisions with open changes
+
+The section names the open pull requests, branches and agent sessions that collide with this pull request, the code they share and which change should land first:
+
+```
+### Collisions with open changes (3)
+
+- **#412** changes the same code: `slugify`. Land #412 first (less code depends on it).
+- branch `feat/checkout` is linked to this pull request through `parsePrice`. Land `feat/checkout` first (this pull request depends on it).
+- **#430** is linked to this pull request at a distance: `renderCart`.
+
+<sub>Landing order is advice for each pair.</sub>
+```
+
+It shows at most 10 changes, with at most 3 shared names each. Your own other changes are listed too, marked `(yours)`; an agent session is named by its owner, and no titles are shown. Everyone who can read the pull request sees the branch names, the session owners and the names of the shared code. When the team server has deep collisions off for the repository, only changes to the same code are listed, with no landing order.
+
+When another person's change should land first, the job also prints one warning annotation (`CodePlumb landing order`) with pull request numbers and counts only. It never fails the job and needs no extra permission. Set `landing-order: off` to leave out the advice and the annotation.
 
 ## Approving changes to `.codeplumb/`
 

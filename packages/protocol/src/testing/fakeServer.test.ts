@@ -730,6 +730,15 @@ describe("pull settings", () => {
     await start({ pullStatus: 500 });
     expect((await call(ROUTES.pull, {}, {}, q)).status).toBe(500);
   });
+
+  it("puts the features option into the settings of the pull, and nothing without it", async () => {
+    const settings = async (): Promise<unknown> =>
+      ((await call(ROUTES.pull, {}, {}, q)).json as { settings: unknown }).settings;
+    expect(await settings()).toEqual({ boundary_mode: "warn" });
+    await server.close();
+    await start({ features: [] });
+    expect(await settings()).toEqual({ boundary_mode: "warn", features: [] });
+  });
 });
 
 describe("pull ETag and 304", () => {
