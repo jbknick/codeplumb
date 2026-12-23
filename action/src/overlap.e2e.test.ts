@@ -111,8 +111,10 @@ interface GitServer {
 async function gitServer(): Promise<GitServer> {
   const auth: (string | undefined)[] = [];
   const server = createServer((req, res) => {
-    auth.push(req.headers.authorization);
-    if (req.headers.authorization !== BASIC) {
+    // actions/checkout writes the scheme in lower case.
+    const given = req.headers.authorization?.replace(/^basic /, "Basic ");
+    auth.push(given);
+    if (given !== BASIC) {
       res.writeHead(401, { "www-authenticate": 'Basic realm="git"' });
       res.end();
       return;
@@ -359,6 +361,22 @@ describe("the open pull request overlap, end to end", () => {
     expect(listed(r.body)).toEqual([412, 418, 421, 423]);
     expect(fileCalls(r.api)).toBe(0);
     expect(server.auth).toContain(BASIC);
+  }, 60_000);
+
+  it("fetches with the credentials actions/checkout persists (http.<server>/.extraheader)", async () => {
+    const server = await gitServer();
+    const key = `http.${server.url}/.extraheader`;
+    git(dir, "config", key, BASIC.replace("Basic", "AUTHORIZATION: basic"));
+    try {
+      const r = await runAction({ pulls: pulls(...ALL) }, { server: server.url });
+      expect(listed(r.body)).toEqual([412, 418, 421, 423]);
+      expect(fileCalls(r.api)).toBe(0);
+      // Git sent the persisted header from the first request on, so no request was refused.
+      expect(server.auth.length).toBeGreaterThan(0);
+      expect(server.auth.every((a) => a === BASIC)).toBe(true);
+    } finally {
+      git(dir, "config", "--unset", key);
+    }
   }, 60_000);
 
   it("gives the token to GITHUB_SERVER_URL only, whatever the git config names", async () => {

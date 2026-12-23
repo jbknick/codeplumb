@@ -29,6 +29,8 @@ export interface OverlapContext {
   log: (line: string) => void;
   fetch?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
+  /** Called with the headers of every API answer (the token check). */
+  onHeaders?: (headers: Headers) => void;
   /** The time limit for the whole lookup. */
   limitMs?: number;
 }
@@ -85,8 +87,7 @@ export async function findOverlap(ctx: OverlapContext): Promise<Overlap[]> {
   const checkTime = (): void => {
     if (expired()) throw new Error("time limit");
   };
-  const gitEnv: NodeJS.ProcessEnv = { ...ctx.plainEnv };
-  delete gitEnv.GH_TOKEN;
+  const gitEnv = ctx.plainEnv;
 
   const git = async (args: string[], env = gitEnv): Promise<ExecResult> => {
     checkTime();
@@ -109,6 +110,7 @@ export async function findOverlap(ctx: OverlapContext): Promise<Overlap[]> {
       `${apiUrl}/repos/${ctx.repo}${path}`,
       undefined,
       (headers) => {
+        ctx.onHeaders?.(headers);
         const left = headers.get("x-ratelimit-remaining");
         if (left !== null) remaining = Number(left);
       },
@@ -202,7 +204,10 @@ export async function findOverlap(ctx: OverlapContext): Promise<Overlap[]> {
             .filter((p): p is string => typeof p === "string");
           results[i] = overlapOf(n, shared(names), own);
         } catch (err) {
-          if (expired() || (err instanceof ApiError && err.status === 429)) throw err;
+          const limited = err instanceof ApiError && err.status === 429;
+          // The other workers take no further pull request.
+          if (limited) next = numbers.length;
+          if (limited || expired()) throw err;
         }
       }
     };

@@ -258,7 +258,8 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
   const head: string = headRef;
 
   // Every child but the team one starts with the step's environment minus the team values, so the team token only
-  // ever reaches the one child that talks to the team server. No child gets the GitHub token or the runtime token.
+  // ever reaches the one child that talks to the team server. No child gets the GitHub token or the runtime token,
+  // except the one `git fetch` of the overlap section (overlap.ts).
   const plainEnv: NodeJS.ProcessEnv = withoutGithubTokens(env);
   for (const k of [
     "CODEPLUMB_TEAM_SERVER",
@@ -267,6 +268,16 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
     "CODEPLUMB_TEAM_BOUNDARY_CHECK",
   ])
     delete plainEnv[k];
+
+  // One token check per run, started before the first GitHub call: the overlap lookup, else the comment.
+  let watch: ReturnType<typeof tokenWatch> | undefined;
+  const watchToken = (token: string): ReturnType<typeof tokenWatch> => {
+    if (watch === undefined) {
+      watch = tokenWatch(token, log);
+      watch.start();
+    }
+    return watch;
+  };
 
   const timed = async <T>(label: string, f: () => Promise<T>): Promise<T> => {
     const t0 = now();
@@ -457,6 +468,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
         log,
         fetch: deps.fetch,
         sleep: deps.sleep,
+        onHeaders: watchToken(env.CODEPLUMB_TOKEN).onHeaders,
         limitMs: deps.overlapLimitMs,
       });
     }
@@ -527,8 +539,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
   } else if (!env.CODEPLUMB_TOKEN || !env.GITHUB_REPOSITORY) {
     result = { action: "skipped", reason: "no github-token or repository to comment with" };
   } else {
-    const watch = tokenWatch(env.CODEPLUMB_TOKEN, log);
-    watch.start();
+    const { onHeaders } = watchToken(env.CODEPLUMB_TOKEN);
     const client = new GithubComments(
       {
         apiUrl: env.GITHUB_API_URL || "https://api.github.com",
@@ -536,7 +547,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
         repo: env.GITHUB_REPOSITORY,
         pr: prNumber,
       },
-      { fetch: deps.fetch, sleep: deps.sleep, onHeaders: watch.onHeaders },
+      { fetch: deps.fetch, sleep: deps.sleep, onHeaders },
     );
     result = await timed("comment", () => client.upsert(body));
   }

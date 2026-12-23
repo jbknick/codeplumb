@@ -45,7 +45,7 @@ Nothing, unless `team-server`, `team-org` and `team-token` are all set. Then the
 
 ## Tokens
 
-- The workflow token (`github.token`) is used for the GitHub calls above and goes only to the GitHub API address of the run.
+- The workflow token (`github.token`) is used for the GitHub calls above and goes only to the run's GitHub API and server addresses.
 - It is never logged or passed as a command argument. It is removed from the environment of every process the Action starts, except one `git fetch` from the repository's own address, which gets it through its environment.
 - The team token reaches only the one call that talks to the team server, through that process's environment.
 - The Action warns when the token is a personal token, or a classic token with a write scope. When GitHub refuses a call, the log names the permission to add to the job.

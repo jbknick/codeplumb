@@ -163,7 +163,11 @@ describe("the token check", () => {
 
   it("no child environment of run() or runGate() holds the GitHub token", async () => {
     const seen: Seen[] = [];
-    const secrets = { GITHUB_TOKEN: "ghs_extra-1", ACTIONS_RUNTIME_TOKEN: "runtime-secret-2" };
+    const secrets = {
+      GITHUB_TOKEN: "ghs_extra-1",
+      GH_TOKEN: "ghs_extra-4",
+      ACTIONS_RUNTIME_TOKEN: "runtime-secret-2",
+    };
     const team = {
       CODEPLUMB_TEAM_SERVER: "https://team.example.test",
       CODEPLUMB_TEAM_ORG: "acme",
@@ -180,10 +184,11 @@ describe("the token check", () => {
     for (const s of seen) {
       expect(s.env).toBeDefined();
       const values = Object.values(s.env ?? {});
-      for (const secret of [WORKFLOW, secrets.GITHUB_TOKEN, secrets.ACTIONS_RUNTIME_TOKEN]) {
+      for (const secret of [WORKFLOW, ...Object.values(secrets)]) {
         expect(values).not.toContain(secret);
       }
       expect(s.env).not.toHaveProperty("GITHUB_TOKEN");
+      expect(s.env).not.toHaveProperty("GH_TOKEN");
       expect(s.env).not.toHaveProperty("ACTIONS_RUNTIME_TOKEN");
       if (s.args[0] === "team") expect(s.env?.CODEPLUMB_TOKEN).toBe(team.CODEPLUMB_TEAM_TOKEN);
       else expect(s.env).not.toHaveProperty("CODEPLUMB_TOKEN");

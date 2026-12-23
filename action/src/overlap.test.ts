@@ -111,6 +111,8 @@ interface Options {
   headRepo?: string;
   team?: { code: number; stdout: string };
   limitMs?: number;
+  /** Milliseconds to hold back a GitHub answer. */
+  delay?: (path: string) => number;
 }
 
 async function runWith(options: Options = {}) {
@@ -162,6 +164,14 @@ async function runWith(options: Options = {}) {
       cwd: dir,
       log: (l) => lines.push(l),
       sleep: async () => undefined,
+      fetch: async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        lines.push(`${init?.method} ${path}`);
+        const res = await fetch(url, init);
+        const ms = options.delay?.(path) ?? 0;
+        if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
+        return res;
+      },
       overlapLimitMs: options.limitMs,
     },
   );
@@ -172,7 +182,7 @@ async function runWith(options: Options = {}) {
     .filter((l) => /^- #\d/.test(l))
     .map((l) => l.slice(2));
   const overlapLines = lines.filter((l) => l.includes("overlap"));
-  return { result, api, children, section, overlapLines };
+  return { result, api, children, section, lines, overlapLines };
 }
 
 const BOTH = [
@@ -201,15 +211,40 @@ describe("the overlap in run", () => {
     for (const c of children) {
       expect(c.args.join(" ")).not.toContain(TOKEN);
       const holds = Object.values(c.env).some((v) => v?.includes(TOKEN));
-      // A token the workflow itself put in GH_TOKEN stays with the children that had it before this feature.
-      const overlaps = c.file === "git" && c.args[0] !== "show";
-      if (overlaps) expect(holds, c.args.join(" ")).toBe(fetches.includes(c));
+      // Also with the token in the workflow's own GITHUB_TOKEN and GH_TOKEN, as `runWith` sets them.
+      expect(holds, `${c.file} ${c.args.join(" ")}`).toBe(fetches.includes(c));
     }
-    const clean = await runWith({ env: { GH_TOKEN: "" } });
-    for (const c of clean.children) {
-      const holds = Object.values(c.env).some((v) => v?.includes(TOKEN));
-      expect(holds, c.args.join(" ")).toBe(c.args.includes("fetch"));
-    }
+  });
+
+  it("warns once about a personal token, before the first GitHub call, and checks the first answer's scopes", async () => {
+    const token = "ghp_unit-personal-430c";
+    const r = await runWith({ github: { token, scopes: "repo" }, env: { CODEPLUMB_TOKEN: token } });
+    expect(r.section).toEqual(BOTH);
+    const at = (text: string) => r.lines.flatMap((l, i) => (l.includes(text) ? [i] : []));
+    const personal = at("is not the workflow token");
+    const scopes = at("github-token can write");
+    expect(personal).toHaveLength(1);
+    expect(scopes).toHaveLength(1);
+    expect(personal[0]).toBeLessThan(at("GET /repos/octo/repo/pulls")[0] as number);
+    // The overlap's list answer is the one checked: the warning is there before the comment calls.
+    expect(scopes[0]).toBeLessThan(at("GET /repos/octo/repo/issues")[0] as number);
+
+    const none = await runWith({ env: { CODEPLUMB_TOKEN: "" }, github: { scopes: "repo" } });
+    expect(none.lines.filter((l) => l.startsWith("::warning"))).toEqual([]);
+  });
+
+  it("sends no further file request after a 429", async () => {
+    const pulls = Array.from({ length: 12 }, (_, i) => ({ number: i + 2, files: [{ filename: "b.ts" }] }));
+    const r = await runWith({
+      github: { pulls, refuseFiles: { 2: 429 } },
+      env: { GITHUB_SERVER_URL: "" },
+      // The other answers arrive after the 429.
+      delay: (path) => (path.endsWith("/files") && !path.endsWith("/pulls/2/files") ? 200 : 0),
+    });
+    expect(r.section).toEqual([]);
+    expect(r.overlapLines).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(pullCalls(r.api).filter((p) => p.endsWith("/files"))).toHaveLength(5);
   });
 
   it("asks the API when the fetch is refused, and skips a pull request whose files cannot be read", async () => {
