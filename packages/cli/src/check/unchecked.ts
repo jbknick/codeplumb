@@ -130,12 +130,14 @@ export function uncheckedReason(
 /**
  * The mode of every `unchecked` finding of a run: `block` when the policy can block anything at all, since a file the
  * gate did not analyze can be either end of what a check would report. The precision bar is per language of a finding
- * and is not applied: that a file was not analyzed is certain.
+ * and is not applied: that a file was not analyzed is certain. `requiredTeam` says a team boundary crossing blocks.
  */
-export function uncheckedMode(rules: Rules): "warn" | "block" {
+export function uncheckedMode(rules: Rules, requiredTeam = false): "warn" | "block" {
   // `checks.crossings: off` drops every rules.json crossing, a group's own mode included.
   const groupBlocks = rules.checks.crossings !== "off" && rules.groups.some((g) => g.mode === "block");
-  return groupBlocks || CHECK_NAMES.some((check) => rules.checks[check] === "block") ? "block" : "warn";
+  return requiredTeam || groupBlocks || CHECK_NAMES.some((check) => rules.checks[check] === "block")
+    ? "block"
+    : "warn";
 }
 
 const item = (file: string, identity: string, why: string, mode: "warn" | "block"): CheckItem => ({

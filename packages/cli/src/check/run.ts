@@ -287,7 +287,7 @@ async function runChecks(
     const policyConfig = { ...config, ignored: ignore.globs };
     const movedFrom = new Map([...(changed?.moves ?? [])].map(([from, to]) => [to, from]));
     const unchecked: CheckItem[] = [];
-    const unparsedMode = uncheckedMode(rules);
+    const unparsedMode = uncheckedMode(rules, ctx.groups.required === true);
     const found: Finding[] = [];
     const sources: string[] = [];
     // Changed files the base does not have: a finding in one of them cannot be in any baseline.

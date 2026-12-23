@@ -11,9 +11,10 @@ vi.mock("@codeplumb/core", async (orig) => {
   return { ...actual, heal: (...a: Parameters<typeof actual.heal>) => seam.heal?.() ?? actual.heal(...a) };
 });
 
-import { catchKey } from "@codeplumb/core";
+import { catchKey, type Group, resolvePaths } from "@codeplumb/core";
 import { registerCheck } from "../commands/check.js";
 import { assertTempHome } from "../hooks/testkit.js";
+import { seedTeamCache } from "../testing/teamCacheSeed.js";
 import { CheckUsageError, formatJson, formatSarif, formatText, runCheck } from "./run.js";
 import { toSarif } from "./sarif.js";
 import { validateSchema } from "./schemaCheck.js";
@@ -912,5 +913,23 @@ describe("runCheck over changed files it does not analyze", () => {
     const r = await runCheck(repo, { base: "main" });
     expect(r.findings.map((f) => f.check)).toContain("suppression");
     expect(err.mock.calls.join("")).toContain("no ignore glob counts");
+  });
+
+  it("blocks when the team cache says a team boundary crossing is required", async () => {
+    put("src/made.ts", GENERATED);
+    const group = (id: string): Group => ({
+      id,
+      name: id,
+      selectors: [{ type: "glob", glob: `src/${id}/**` }],
+      mayUse: [],
+    });
+    const paths = resolvePaths(repo);
+    for (const [mode, expected] of [
+      ["warn", "warn"],
+      ["check", "block"],
+    ] as const) {
+      seedTeamCache(paths, [group("orders")], paths.repo, mode);
+      expect((await unchecked()).map((f) => f.mode)).toEqual([expected]);
+    }
   });
 });

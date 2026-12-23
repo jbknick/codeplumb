@@ -331,7 +331,7 @@ The result shows as an `### Approval` line in the check run's summary and in the
 
 Blocking comes from the rules file: set `checks.crossings` to `block`, or a group's `mode` to `block` (`codeplumb rules mode <check or group id> block`), commit `.codeplumb/rules.json`, and the job fails when a pull request adds a crossing out of that group. The base commit's rules decide, so a pull request cannot loosen them.
 
-A team can also set a repo's boundary mode to `check` on its server. That still works as before: the job then fails when a pull request crosses a team boundary, after the comment is posted. The job summary lists the crossings. Set `team-boundary-check: off` to keep that one a warning.
+A team can also set a repo's boundary mode to `check` on its server. That still works as before: the job then fails when a pull request crosses a team boundary, after the comment is posted. The job summary lists the crossings. Such a required team boundary also makes a not-checked file (`codeplumb/unchecked`) block. Set `team-boundary-check: off` to keep that one a warning.
 
 Apart from the gate and that boundary mode, nothing else fails the job: not duplicates, not scope notes, not an unreachable server. To require it, run the Action as its own job and add that job under "Require status checks to pass" in your branch rules. See the [team docs](../docs/TEAM.md#gate-pull-requests-in-ci) for baselines, waivers and approval.
 

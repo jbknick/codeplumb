@@ -314,6 +314,14 @@ export async function runGate(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promi
         });
         if (blocks) teamBlocking++;
       }
+      // A file the gate did not analyze can be either end of a required team boundary crossing, so it blocks too.
+      if (blocks) {
+        for (const [i, f] of findings.entries()) {
+          if (f.check !== "unchecked" || f.status !== "new" || f.level !== "warning") continue;
+          findings[i] = { ...f, level: "error" };
+          teamBlocking++;
+        }
+      }
     }
 
     let approvalBlocking = 0;
