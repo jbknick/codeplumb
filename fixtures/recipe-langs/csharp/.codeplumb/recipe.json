@@ -1,0 +1,236 @@
+{
+  "version": 1,
+  "helpers": [
+    "sql-text"
+  ],
+  "rules": [
+    {
+      "id": "class-route",
+      "language": "csharp",
+      "rule": {
+        "pattern": {
+          "context": "[Route($P)] class C {}",
+          "selector": "attribute"
+        },
+        "inside": {
+          "kind": "attribute_list",
+          "inside": {
+            "kind": "class_declaration"
+          }
+        }
+      },
+      "emit": {
+        "kind": "scope",
+        "prefix": "$P"
+      },
+      "examples": {
+        "match": [
+          "[Route(\"a\")] class A {}"
+        ],
+        "noMatch": [
+          "class A { [Route(\"a\")] void F() {} }"
+        ]
+      }
+    },
+    {
+      "id": "http-attribute",
+      "language": "csharp",
+      "rule": {
+        "pattern": {
+          "context": "class C { [$M($P)] void F() {} }",
+          "selector": "attribute"
+        },
+        "inside": {
+          "kind": "attribute_list",
+          "inside": {
+            "kind": "method_declaration"
+          }
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^Http"
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "method": "$M",
+        "path": "$P",
+        "data": {
+          "adapter": "web"
+        }
+      },
+      "examples": {
+        "match": [
+          "[HttpGet(\"a\")] public void F() {}"
+        ],
+        "noMatch": [
+          "[Obsolete(\"x\")] public void F() {}"
+        ]
+      }
+    },
+    {
+      "id": "http-bare",
+      "language": "csharp",
+      "rule": {
+        "kind": "attribute",
+        "regex": "^Http[A-Za-z]+$",
+        "has": {
+          "field": "name",
+          "pattern": "$M"
+        },
+        "inside": {
+          "kind": "attribute_list",
+          "inside": {
+            "kind": "method_declaration"
+          }
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "method": "$M",
+        "path": "=/",
+        "data": {
+          "adapter": "web"
+        }
+      },
+      "examples": {
+        "match": [
+          "[HttpPost] public void F() {}"
+        ],
+        "noMatch": [
+          "[Obsolete] public void F() {}"
+        ]
+      }
+    },
+    {
+      "id": "app",
+      "language": "csharp",
+      "rule": {
+        "pattern": {
+          "context": "var $N = $B.Build();",
+          "selector": "variable_declarator"
+        }
+      },
+      "emit": {
+        "kind": "router",
+        "name": "$N"
+      },
+      "examples": {
+        "match": [
+          "var app = builder.Build();"
+        ],
+        "noMatch": [
+          "var app = builder.Make();"
+        ]
+      }
+    },
+    {
+      "id": "group",
+      "language": "csharp",
+      "rule": {
+        "pattern": {
+          "context": "var $N = $A.MapGroup($P);",
+          "selector": "variable_declarator"
+        }
+      },
+      "emit": {
+        "kind": "router",
+        "name": "$N",
+        "base": "$P"
+      },
+      "examples": {
+        "match": [
+          "var g = app.MapGroup(\"/a\");"
+        ],
+        "noMatch": [
+          "var g = app.MapGet(\"/a\", H);"
+        ]
+      }
+    },
+    {
+      "id": "minimal",
+      "language": "csharp",
+      "rule": {
+        "pattern": "$R.$M($P, $H)"
+      },
+      "constraints": {
+        "M": {
+          "regex": "^Map(Get|Post|Put|Delete)$"
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$R",
+        "method": "$M",
+        "path": "$P",
+        "handler": "$H",
+        "data": {
+          "adapter": "web"
+        }
+      },
+      "examples": {
+        "match": [
+          "app.MapGet(\"/a\", H);"
+        ],
+        "noMatch": [
+          "app.Other(\"/a\", H);"
+        ]
+      }
+    },
+    {
+      "id": "subscribe",
+      "language": "csharp",
+      "rule": {
+        "pattern": "$B.Subscribe($N, $H)"
+      },
+      "emit": {
+        "kind": "message",
+        "name": "$N",
+        "handler": "$H",
+        "type": "=EVENT"
+      },
+      "examples": {
+        "match": [
+          "bus.Subscribe(\"a\", F);"
+        ],
+        "noMatch": [
+          "bus.Publish(\"a\", F);"
+        ]
+      }
+    },
+    {
+      "id": "table",
+      "language": "csharp",
+      "rule": {
+        "pattern": {
+          "context": "[Table($N)] class C {}",
+          "selector": "attribute"
+        },
+        "inside": {
+          "kind": "attribute_list",
+          "inside": {
+            "kind": "class_declaration",
+            "has": {
+              "field": "name",
+              "pattern": "$C"
+            }
+          }
+        }
+      },
+      "emit": {
+        "kind": "table",
+        "name": "$N",
+        "model": "$C"
+      },
+      "examples": {
+        "match": [
+          "[Table(\"a\")] class A {}"
+        ],
+        "noMatch": [
+          "class A {}"
+        ]
+      }
+    }
+  ]
+}

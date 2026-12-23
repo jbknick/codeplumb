@@ -1,0 +1,250 @@
+{
+  "version": 1,
+  "helpers": [
+    "sql-text"
+  ],
+  "rules": [
+    {
+      "id": "router-prefix",
+      "language": "python",
+      "rule": {
+        "pattern": "$N = APIRouter(prefix=$B)"
+      },
+      "emit": {
+        "kind": "router",
+        "name": "$N",
+        "base": "$B"
+      },
+      "examples": {
+        "match": [
+          "router = APIRouter(prefix=\"/a\")"
+        ],
+        "noMatch": [
+          "router = APIRouter()"
+        ]
+      }
+    },
+    {
+      "id": "router-plain",
+      "language": "python",
+      "rule": {
+        "any": [
+          {
+            "pattern": "$N = APIRouter()"
+          },
+          {
+            "pattern": "$N = FastAPI()"
+          }
+        ]
+      },
+      "emit": {
+        "kind": "router",
+        "name": "$N"
+      },
+      "examples": {
+        "match": [
+          "app = FastAPI()"
+        ],
+        "noMatch": [
+          "app = Other()"
+        ]
+      }
+    },
+    {
+      "id": "include",
+      "language": "python",
+      "rule": {
+        "pattern": "$P.include_router($C, prefix=$X)"
+      },
+      "emit": {
+        "kind": "mount",
+        "parent": "$P",
+        "child": "$C",
+        "prefix": "$X"
+      },
+      "examples": {
+        "match": [
+          "app.include_router(a.router, prefix=\"/x\")"
+        ],
+        "noMatch": [
+          "app.include_router(a.router)"
+        ]
+      }
+    },
+    {
+      "id": "include-plain",
+      "language": "python",
+      "rule": {
+        "pattern": "$P.include_router($C)"
+      },
+      "emit": {
+        "kind": "mount",
+        "parent": "$P",
+        "child": "$C"
+      },
+      "examples": {
+        "match": [
+          "app.include_router(r)"
+        ],
+        "noMatch": [
+          "app.other(r)"
+        ]
+      }
+    },
+    {
+      "id": "route",
+      "language": "python",
+      "rule": {
+        "pattern": "$R.$M($P)",
+        "inside": {
+          "kind": "decorator"
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(get|post|put|delete)$"
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$R",
+        "method": "$M",
+        "path": "$P",
+        "data": {
+          "adapter": "web"
+        }
+      },
+      "examples": {
+        "match": [
+          "@router.get(\"/a\")\ndef f():\n    pass"
+        ],
+        "noMatch": [
+          "router.get(\"/a\")"
+        ]
+      }
+    },
+    {
+      "id": "api-route",
+      "language": "python",
+      "rule": {
+        "pattern": "$R.api_route($P, methods=$M)",
+        "inside": {
+          "kind": "decorator"
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$R",
+        "method": "$M",
+        "path": "$P",
+        "data": {
+          "adapter": "web"
+        }
+      },
+      "examples": {
+        "match": [
+          "@router.api_route(\"/a\", methods=[\"GET\"])\ndef f():\n    pass"
+        ],
+        "noMatch": [
+          "@router.get(\"/a\")\ndef f():\n    pass"
+        ]
+      }
+    },
+    {
+      "id": "url-include",
+      "language": "python",
+      "rule": {
+        "pattern": "path($P, include($C))"
+      },
+      "emit": {
+        "kind": "mount",
+        "prefix": "$P",
+        "child": "$C"
+      },
+      "examples": {
+        "match": [
+          "urlpatterns = [path(\"a/\", include(\"a.urls\"))]"
+        ],
+        "noMatch": [
+          "urlpatterns = [path(\"a/\", views.a)]"
+        ]
+      }
+    },
+    {
+      "id": "url",
+      "language": "python",
+      "rule": {
+        "pattern": "path($P, $H)"
+      },
+      "constraints": {
+        "H": {
+          "regex": "^views\\."
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "path": "$P",
+        "handler": "$H",
+        "data": {
+          "adapter": "urls"
+        }
+      },
+      "examples": {
+        "match": [
+          "urlpatterns = [path(\"a/\", views.a)]"
+        ],
+        "noMatch": [
+          "urlpatterns = [path(\"a/\", include(\"a.urls\"))]"
+        ]
+      }
+    },
+    {
+      "id": "subscribe",
+      "language": "python",
+      "rule": {
+        "pattern": "$B.subscribe($N, $H)"
+      },
+      "emit": {
+        "kind": "message",
+        "name": "$N",
+        "handler": "$H"
+      },
+      "examples": {
+        "match": [
+          "bus.subscribe(\"a\", f)"
+        ],
+        "noMatch": [
+          "bus.publish(\"a\", f)"
+        ]
+      }
+    },
+    {
+      "id": "tablename",
+      "language": "python",
+      "rule": {
+        "pattern": "__tablename__ = $N",
+        "inside": {
+          "kind": "class_definition",
+          "stopBy": "end",
+          "has": {
+            "field": "name",
+            "pattern": "$C"
+          }
+        }
+      },
+      "emit": {
+        "kind": "table",
+        "name": "$N",
+        "model": "$C"
+      },
+      "examples": {
+        "match": [
+          "class A:\n    __tablename__ = \"a\""
+        ],
+        "noMatch": [
+          "class A:\n    name = \"a\""
+        ]
+      }
+    }
+  ]
+}

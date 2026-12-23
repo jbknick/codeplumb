@@ -1,0 +1,244 @@
+{
+  "version": 1,
+  "helpers": [
+    "sql-text"
+  ],
+  "sql": {
+    "sqlFiles": [
+      "resources/*.sql"
+    ]
+  },
+  "rules": [
+    {
+      "id": "context-mount",
+      "language": "clojure",
+      "rule": {
+        "pattern": "(context $P $_ $C)"
+      },
+      "constraints": {
+        "C": {
+          "kind": "sym"
+        }
+      },
+      "emit": {
+        "kind": "mount",
+        "prefix": "$P",
+        "child": "$C"
+      },
+      "examples": {
+        "match": [
+          "(context \"/a\" [] other)"
+        ],
+        "noMatch": [
+          "(context \"/a\" [] (GET \"/\" [] x))"
+        ]
+      }
+    },
+    {
+      "id": "context",
+      "language": "clojure",
+      "rule": {
+        "pattern": "(context $P $$$)"
+      },
+      "emit": {
+        "kind": "scope",
+        "prefix": "$P"
+      },
+      "examples": {
+        "match": [
+          "(context \"/a\" [] (GET \"/\" [] x))"
+        ],
+        "noMatch": [
+          "(other \"/a\")"
+        ]
+      }
+    },
+    {
+      "id": "get",
+      "language": "clojure",
+      "rule": {
+        "pattern": "(GET $P $_ $H)"
+      },
+      "constraints": {
+        "P": {
+          "kind": "str",
+          "regex": "^\"/"
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "method": "=GET",
+        "path": "$P",
+        "handler": "$H",
+        "data": {
+          "adapter": "web"
+        }
+      },
+      "examples": {
+        "match": [
+          "(GET \"/a\" [] h)"
+        ],
+        "noMatch": [
+          "'(GET \"/a\" [] h)",
+          "(client/GET \"/a\" [] h)"
+        ]
+      }
+    },
+    {
+      "id": "post",
+      "language": "clojure",
+      "rule": {
+        "pattern": "(POST $P $_ $H)"
+      },
+      "constraints": {
+        "P": {
+          "kind": "str",
+          "regex": "^\"/"
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "method": "=POST",
+        "path": "$P",
+        "handler": "$H",
+        "data": {
+          "adapter": "web"
+        }
+      },
+      "examples": {
+        "match": [
+          "(POST \"/a\" req h)"
+        ],
+        "noMatch": [
+          "(GET \"/a\" [] h)"
+        ]
+      }
+    },
+    {
+      "id": "vector-prefix",
+      "language": "clojure",
+      "rule": {
+        "pattern": "[$P $$$]"
+      },
+      "constraints": {
+        "P": {
+          "kind": "str",
+          "regex": "^\"/"
+        }
+      },
+      "emit": {
+        "kind": "scope",
+        "prefix": "$P"
+      },
+      "examples": {
+        "match": [
+          "[\"/a\" [\"/b\" {:get h}]]"
+        ],
+        "noMatch": [
+          "[\"a\" 1]"
+        ]
+      }
+    },
+    {
+      "id": "vector-get",
+      "language": "clojure",
+      "rule": {
+        "pattern": "[$P {:get $H}]"
+      },
+      "constraints": {
+        "P": {
+          "kind": "str",
+          "regex": "^\"/"
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "method": "=GET",
+        "path": "$P",
+        "handler": "$H",
+        "data": {
+          "adapter": "routes"
+        }
+      },
+      "examples": {
+        "match": [
+          "[\"/a\" {:post p :get h}]"
+        ],
+        "noMatch": [
+          "[\"/a\" {:post p}]"
+        ]
+      }
+    },
+    {
+      "id": "vector-post",
+      "language": "clojure",
+      "rule": {
+        "pattern": "[$P {:post $H}]"
+      },
+      "constraints": {
+        "P": {
+          "kind": "str",
+          "regex": "^\"/"
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "method": "=POST",
+        "path": "$P",
+        "handler": "$H",
+        "data": {
+          "adapter": "routes"
+        }
+      },
+      "examples": {
+        "match": [
+          "[\"/a\" {:post p}]"
+        ],
+        "noMatch": [
+          "[\"/a\" {:get h}]"
+        ]
+      }
+    },
+    {
+      "id": "request",
+      "language": "clojure",
+      "rule": {
+        "pattern": "(defmethod jsonrpc.server/receive-request $N $$$)"
+      },
+      "emit": {
+        "kind": "message",
+        "name": "$N",
+        "type": "=REQUEST"
+      },
+      "examples": {
+        "match": [
+          "(ns a (:require [jsonrpc.server :as server]))\n(defmethod server/receive-request \"a\" [_] nil)"
+        ],
+        "noMatch": [
+          "(ns a (:require [jsonrpc.server :as server]))\n(defmethod server/receive-notification \"a\" [_] nil)",
+          "(defmethod receive-request \"a\" [_] nil)"
+        ]
+      }
+    },
+    {
+      "id": "notification",
+      "language": "clojure",
+      "rule": {
+        "pattern": "(defmethod jsonrpc.server/receive-notification $N $$$)"
+      },
+      "emit": {
+        "kind": "message",
+        "name": "$N",
+        "type": "=NOTIFICATION"
+      },
+      "examples": {
+        "match": [
+          "(ns a (:require [jsonrpc.server :as server]))\n(defmethod server/receive-notification \"a\" [_] nil)"
+        ],
+        "noMatch": [
+          "(ns a (:require [jsonrpc.server :as server]))\n(defmethod server/receive-request \"a\" [_] nil)"
+        ]
+      }
+    }
+  ]
+}

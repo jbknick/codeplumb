@@ -27,7 +27,12 @@ export type FixtureName =
   | "go-recipes/nethttp"
   | "go-recipes/chi"
   | "go-recipes/gin"
-  | "go-recipes/sql";
+  | "go-recipes/sql"
+  | "recipe-langs/java"
+  | "recipe-langs/python"
+  | "recipe-langs/csharp"
+  | "recipe-langs/rust"
+  | "recipe-langs/clojure";
 
 export interface MaterializeOptions {
   /**

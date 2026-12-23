@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "helpers": [
+    "sql-text"
+  ],
+  "sql": {
+    "sqlFiles": [
+      "migrations/*.sql"
+    ]
+  },
+  "rules": [
+    {
+      "id": "nest",
+      "language": "rust",
+      "rule": {
+        "pattern": "$R.nest($P, $C)"
+      },
+      "emit": {
+        "kind": "mount",
+        "prefix": "$P",
+        "child": "$C"
+      },
+      "examples": {
+        "match": [
+          "r.nest(\"/a\", a::router())"
+        ],
+        "noMatch": [
+          "r.route(\"/a\", get(h))"
+        ]
+      }
+    },
+    {
+      "id": "merge",
+      "language": "rust",
+      "rule": {
+        "pattern": "$R.merge($C)"
+      },
+      "emit": {
+        "kind": "mount",
+        "child": "$C"
+      },
+      "examples": {
+        "match": [
+          "r.merge(a())"
+        ],
+        "noMatch": [
+          "r.nest(\"/a\", a())"
+        ]
+      }
+    },
+    {
+      "id": "route",
+      "language": "rust",
+      "rule": {
+        "pattern": "$M($H)",
+        "inside": {
+          "pattern": "$R.route($P, $$$)",
+          "stopBy": "end"
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(get|post|put|delete)$"
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "method": "$M",
+        "path": "$P",
+        "handler": "$H",
+        "data": {
+          "adapter": "web"
+        }
+      },
+      "examples": {
+        "match": [
+          "r.route(\"/a\", get(h))"
+        ],
+        "noMatch": [
+          "get(h)"
+        ]
+      }
+    },
+    {
+      "id": "route-chain",
+      "language": "rust",
+      "rule": {
+        "pattern": "$A.$M($H)",
+        "inside": {
+          "pattern": "$R.route($P, $$$)",
+          "stopBy": "end"
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(get|post|put|delete)$"
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "method": "$M",
+        "path": "$P",
+        "handler": "$H",
+        "data": {
+          "adapter": "web"
+        }
+      },
+      "examples": {
+        "match": [
+          "r.route(\"/a\", get(h).delete(d))"
+        ],
+        "noMatch": [
+          "r.delete(d)"
+        ]
+      }
+    },
+    {
+      "id": "attribute",
+      "language": "rust",
+      "rule": {
+        "kind": "attribute_item",
+        "has": {
+          "kind": "attribute",
+          "all": [
+            {
+              "has": {
+                "kind": "identifier",
+                "pattern": "$M"
+              }
+            },
+            {
+              "has": {
+                "kind": "token_tree",
+                "has": {
+                  "kind": "string_literal",
+                  "pattern": "$P"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(get|post|put|delete)$"
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "method": "$M",
+        "path": "$P",
+        "data": {
+          "adapter": "macro"
+        }
+      },
+      "examples": {
+        "match": [
+          "#[get(\"/a\")]\nfn f() {}"
+        ],
+        "noMatch": [
+          "#[derive(Debug)]\nstruct S;"
+        ]
+      }
+    },
+    {
+      "id": "on",
+      "language": "rust",
+      "rule": {
+        "pattern": "$B.on($N, $H)"
+      },
+      "emit": {
+        "kind": "message",
+        "name": "$N",
+        "handler": "$H"
+      },
+      "examples": {
+        "match": [
+          "bus.on(\"a\", f);"
+        ],
+        "noMatch": [
+          "bus.emit(\"a\", f);"
+        ]
+      }
+    }
+  ]
+}

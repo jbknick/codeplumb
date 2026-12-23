@@ -1,0 +1,163 @@
+{
+  "dismissed": [],
+  "engine": 1,
+  "rules": {
+    "bare-mapping": {
+      "drafted": {},
+      "evidence": {
+        "matches": 1,
+        "nodes": {
+          "endpoint": 1
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "dac5ad5a7629e7af48be2fa383e4701be7f1213dc49e4850a8289798e3d54c5e",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "bus": {
+      "drafted": {},
+      "evidence": {
+        "matches": 1,
+        "nodes": {
+          "endpoint": 1
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "73cb66f85dd74da6d8b302ca17a2f5926e704d48021c3f97c2f88cb993f7692b",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "class-prefix": {
+      "drafted": {},
+      "evidence": {
+        "matches": 1,
+        "nodes": {
+          "endpoint": 3
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "3f5214bd796e530b50fb44bc260856935d639b839a9b9efb44d13630964354cc",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "entity": {
+      "drafted": {},
+      "evidence": {
+        "matches": 2,
+        "nodes": {
+          "table": 2
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "e98d2ac3a6a254d62f4a51c45576799a88368d3b11ac54e85d483dbabe4205de",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "mapping": {
+      "drafted": {},
+      "evidence": {
+        "matches": 1,
+        "nodes": {
+          "endpoint": 1
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "122fd1b788fd61842105aeecdb4583532c1362641a72f18e28429f805027f96f",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "repo-read": {
+      "drafted": {},
+      "evidence": {
+        "matches": 2,
+        "nodes": {
+          "read": 1
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "f88a78098c6465511579c013b6e27d4a15fa314189732c8f19d23d619f950785",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "repo-write": {
+      "drafted": {},
+      "evidence": {
+        "matches": 2,
+        "nodes": {
+          "write": 1
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "bc2efdea802a5264575417cf9d83b8b1902b8cb856e3e790a27fca6d3b4aa400",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "request-mapping": {
+      "drafted": {},
+      "evidence": {
+        "matches": 1,
+        "nodes": {
+          "endpoint": 1
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "6ecdb0f104ab13bd277ec95935aac4ff898c2724e267a40a96ae42ceb9b233b1",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    }
+  },
+  "shell": {
+    "hash": "f80dbd8fa00b7c021aad831570b3d8eeb87f034e06ffcfd8dfce75f8c220d333",
+    "revision": 1
+  },
+  "version": 1
+}
