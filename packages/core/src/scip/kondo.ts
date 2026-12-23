@@ -579,13 +579,15 @@ function innermost(symbols: readonly KondoSymbol[], row: number): KondoSymbol | 
 interface FileIndex {
   file: KondoFile;
   byVar: Map<string, KondoSymbol>;
+  /** The symbols that make no var, the `defmethod`s: clj-kondo names no `from-var` for the code in one. */
+  varless: KondoSymbol[];
 }
 
 /**
  * Maps an analysis to edges. `files` holds the indexed Clojure files by repo-relative path (the ones whose content
  * still matches the analysis). A `var-usage` of a var that a repo file defines is a `calls` edge from the var it sits
- * in (`from-var`, else the innermost symbol holding its row) to the symbol of the target var, or a `references` edge
- * from the file when it has no `from-var` (a top-level form); a usage of a var outside the repo is dropped. A
+ * in (`from-var`, else the innermost symbol holding its row) to the symbol of the target var. A usage with no `from-var`
+ * is the `defmethod`'s whose rows hold it, else the file's (a top-level form); a usage of a var outside the repo is dropped. A
  * `namespace-usage` of a namespace a repo file defines is an `imports` edge between the two files. Edges are `high`,
  * `source: "scip"`, and are returned for every analyzed file, an empty list included, so the file's inferred `calls`
  * and `references` edges are replaced. A `.cljc` file is analyzed once per platform; equal edges merge.
@@ -596,11 +598,13 @@ export function mapKondo(analysis: KondoAnalysis, files: ReadonlyMap<string, Kon
   for (const [p, file] of files) {
     const interfaces = new Set(file.symbols.filter((s) => s.kind === "interface").map((s) => s.name));
     const byVar = new Map<string, KondoSymbol>();
+    const varless: KondoSymbol[] = [];
     for (const s of [...file.symbols].sort((a, b) => a.startLine - b.startLine)) {
       const v = varName(s, interfaces);
-      if (v !== null && !byVar.has(v)) byVar.set(v, s);
+      if (v === null) varless.push(s);
+      else if (!byVar.has(v)) byVar.set(v, s);
     }
-    index.set(p, { file, byVar });
+    index.set(p, { file, byVar, varless });
   }
   const analyzed = new Set(analysis.nsDefinitions.map((d) => d.filename));
   const out = new Map<string, Map<string, EdgeRecord>>();
@@ -670,7 +674,7 @@ export function mapKondo(analysis: KondoAnalysis, files: ReadonlyMap<string, Kon
         : "references";
     const caller =
       u.fromVar === undefined
-        ? undefined
+        ? innermost(from.varless, u.row)
         : (from.byVar.get(u.fromVar) ?? innermost(from.file.symbols, u.row));
     if (!caller) {
       add(from.file.id, from.file.id, dstSym.id, kind, evidence);

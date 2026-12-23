@@ -13,6 +13,7 @@ import {
   KONDO_MAX_ENTRIES,
   kondoSourcePaths,
   manifestPaths,
+  mapKondo,
   normalizeAnalysis,
   parseKondoOutput,
   readKondoCache,
@@ -189,6 +190,43 @@ describe("a call or a use as a value", () => {
     expect(called("(def handler #'f)")).toBe(false);
     expect(called('(str "(f" f)')).toBe(false);
     expect(called("(defn g [] ; (f\n  f)")).toBe(false);
+  });
+});
+
+describe("the caller of a usage", () => {
+  it("is the defmethod that holds it, since clj-kondo names no from-var there, and else the file", () => {
+    const analysis = normalizeAnalysis({
+      analysis: {
+        "namespace-definitions": [{ name: "a", filename: "a.clj", row: 1 }],
+        "var-definitions": [
+          { ns: "a", name: "greet", filename: "a.clj", row: 2 },
+          { ns: "a", name: "handle", filename: "a.clj", row: 3 },
+        ],
+        "var-usages": [
+          { from: "a", to: "a", name: "greet", filename: "a.clj", row: 5 },
+          { from: "a", to: "a", name: "greet", filename: "a.clj", row: 9 },
+        ],
+      },
+    });
+    const symbol = (name: string, kind: string, startLine: number, endLine: number) => ({
+      id: `sym:${name}`,
+      name,
+      kind,
+      startLine,
+      endLine,
+    });
+    const symbols = [
+      symbol("greet", "function", 2, 2),
+      symbol("handle", "function", 3, 3),
+      symbol('handle."hi"', "method", 4, 6),
+    ] as unknown as Parameters<typeof mapKondo>[1] extends ReadonlyMap<string, { symbols: infer S }>
+      ? S
+      : never;
+    const { edges } = mapKondo(analysis, new Map([["a.clj", { id: "file:a", symbols }]]));
+    expect((edges.get("file:a") ?? []).map((e) => [e.src, e.dst, e.kind])).toEqual([
+      ["file:a", "sym:greet", "calls"],
+      ['sym:handle."hi"', "sym:greet", "calls"],
+    ]);
   });
 });
 
