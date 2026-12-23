@@ -307,7 +307,7 @@ You need Node 22.14 or newer. Install the plugin in each agent you use, then run
 
 Then run `/codeplumb:init` in a git repository. The first session installs SQLite and the parsers with your Node's `npm` ([details](docs/INSTALL.md#first-run)).
 
-`/codeplumb:init` and `/codeplumb:sync` also offer to draft recipes for your stack: a `recipe-author` and a `recipe-reviewer` agent write and check rules in the background, then `codeplumb recipe promote` writes the approved ones to `.codeplumb/recipe.json` and `.codeplumb/recipe.lock.json`. Commit both files.
+`/codeplumb:init` and `/codeplumb:sync` also offer to draft recipes for your stack: a `recipe-author` and a `recipe-reviewer` agent write and check rules in the background, then `codeplumb recipe promote` writes the approved ones to `.codeplumb/recipe.json` and `.codeplumb/recipe.lock.json`. Commit both files. Recipes are drafted for every indexed language (TypeScript, Go, Java, Python, C#, Rust and Clojure), also when no known pattern is found: the author then searches the code itself.
 
 To update:
 
