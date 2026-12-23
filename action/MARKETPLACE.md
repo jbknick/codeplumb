@@ -30,6 +30,7 @@ From top to bottom, the comment has:
 - the gate result: whether the pull request breaks a rule your team set to block, and which finding did it
 - new code that copies code you already have
 - each function, class or type the pull request adds, changes or removes, with how many places use it directly and how many more it could reach further out
+- other open pull requests against the same base branch that change the same files
 - the code that uses what changed, with file and line, and any boundaries the change crosses
 
 In `check` mode the same findings show as a GitHub check run, with an annotation on the line that caused each one:
@@ -188,7 +189,9 @@ The [security brief](https://github.com/jbknick/codeplumb/blob/main/action/SECUR
 
 The Action and the gate are free and need no account. CodePlumb is open source under Apache-2.0.
 
-[CodePlumb Team](https://codeplumb.dev/pricing/) plans add a hosted hub for your team: warnings that reach pushed branches, agent sessions and code that depends on a change, function descriptions shared between machines, and your repos' health over time. The `team-*` inputs connect the Action to it.
+[CodePlumb Team](https://codeplumb.dev/pricing/) plans add a hosted hub for your team: warnings that reach pushed branches, agent sessions and code that depends on a change, function descriptions shared between machines, and your repos' health over time. The `team-server`, `team-org` and `team-token` inputs connect the Action to it. Under the list of overlapping pull requests, the comment has one line about CodePlumb Team; `team-hint: off` removes it.
+
+With a team server that supports it, the comment also names the changes that collide with the pull request and says which should land first. That advice never fails the job, and `landing-order: off` leaves it out. To hold a pull request back until its turn, see the [landing order check](https://github.com/jbknick/codeplumb/blob/main/action/README.md#landing-order-check).
 
 ## More about CodePlumb
 
