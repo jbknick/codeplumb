@@ -13,30 +13,41 @@ export const ANTIGRAVITY_STOP_COMMAND = "./bin/codeplumb hook stop --host antigr
 /**
  * Where Antigravity can find the plugin's `hooks.json`, in the order `codeplumb doctor` and `setup` both look: the
  * plugin folders named `codeplumb`, then each `path` of a `plugins.json` entry (global, then the project's) as
- * `<path>/plugin` and as `<path>`.
+ * `<path>/plugin` and as `<path>`. `origin` says who registered the folder: `global` is the person's config under
+ * HOME; `project` is `<cwd>/.agents`, or a relative `path`, which resolves against the current directory.
  */
-export function antigravityRoots(ctx: Ctx): { root: string }[] {
+export interface AntigravityRoot {
+  root: string;
+  origin: "global" | "project";
+}
+
+export function antigravityRoots(ctx: Ctx): AntigravityRoot[] {
   const cfg = path.join(ctx.home, ".gemini", "config");
-  const seen = new Set<string>();
-  const roots: { root: string }[] = [];
-  const add = (root: string): void => {
+  const local = path.join(ctx.cwd, ".agents");
+  const seen = new Map<string, AntigravityRoot>();
+  const add = (root: string, origin: AntigravityRoot["origin"]): void => {
     const key = path.resolve(root);
-    if (seen.has(key)) return;
-    seen.add(key);
-    roots.push({ root });
+    const known = seen.get(key);
+    if (!known) seen.set(key, { root, origin });
+    // A folder the person registered stays theirs when the project lists it too.
+    else if (origin === "global") known.origin = origin;
   };
-  add(path.join(cfg, "plugins", "codeplumb"));
-  add(path.join(ctx.cwd, ".agents", "plugins", "codeplumb"));
-  for (const f of [path.join(cfg, "plugins.json"), path.join(ctx.cwd, ".agents", "plugins.json")]) {
+  add(path.join(cfg, "plugins", "codeplumb"), "global");
+  add(path.join(local, "plugins", "codeplumb"), "project");
+  for (const [f, from] of [
+    [path.join(cfg, "plugins.json"), "global"],
+    [path.join(local, "plugins.json"), "project"],
+  ] as const) {
     const doc = readJson(f) as { entries?: { path?: unknown }[] } | undefined;
     for (const e of doc?.entries ?? []) {
       if (typeof e.path === "string") {
-        add(path.join(e.path, "plugin"));
-        add(e.path);
+        const origin = path.isAbsolute(e.path) ? from : "project";
+        add(path.join(e.path, "plugin"), origin);
+        add(e.path, origin);
       }
     }
   }
-  return roots;
+  return [...seen.values()];
 }
 
 /** True when a root of `antigravityRoots` holds a `hooks.json` with a CodePlumb hook (what doctor checks). */

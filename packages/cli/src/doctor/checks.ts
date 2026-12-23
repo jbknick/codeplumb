@@ -79,6 +79,8 @@ interface Located {
   /** Directory commands run from and relative programs resolve against. */
   root: string;
   files: string[];
+  /** The plugin folder comes from the project, so its hook is not test-run. */
+  fromProject?: boolean;
   /** Why nothing was found. */
   missing?: string;
   /** Hook files that exist but are not valid JSON; reported before anything else about the harness. */
@@ -119,15 +121,37 @@ function claudeHooks(ctx: Ctx): Located {
   };
 }
 
+/** True when the folder, with symlinks resolved, is inside the current project (or cannot be resolved). */
+function insideProject(dir: string, ctx: Ctx): boolean {
+  const within = (parent: string, child: string): boolean => {
+    const rel = path.relative(parent, child);
+    return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+  };
+  try {
+    const real = fs.realpathSync.native(dir);
+    const home = fs.realpathSync.native(ctx.home);
+    return projectDirs(ctx.cwd).some((d) => {
+      const project = fs.realpathSync.native(d);
+      // A directory that holds HOME (doctor run from there) is not a project; it holds every global install.
+      return !within(project, home) && within(project, real);
+    });
+  } catch {
+    return true;
+  }
+}
+
 function antigravityHooks(ctx: Ctx): Located {
   const fix = ANTIGRAVITY_INSTALL;
   const roots = antigravityRoots(ctx);
   const broken: string[] = [];
-  for (const { root } of roots) {
+  for (const { root, origin } of roots) {
     const file = path.join(root, "hooks.json");
     if (notJson(file)) broken.push(file);
     const entries = hookEntries(readJson(file)).filter(ours);
-    if (entries.length) return { entries, root, files: [file], fix };
+    if (entries.length) {
+      const fromProject = origin === "project" || insideProject(root, ctx);
+      return { entries, root, files: [file], fix, fromProject };
+    }
   }
   return {
     entries: [],
@@ -511,7 +535,9 @@ export function checkHarness(id: HarnessId, opts: DoctorOptions): CheckResult[] 
     const limit = id === "copilot" ? slowMs + 5000 : (opts.hookTimeoutMs ?? HOOK_TIMEOUT_MS);
     // The command text comes from a file that may be part of a cloned repository: run it only when it is ours.
     const own = installedStopCommands(ctx, id, found.root).find((c) => c.command === stop.command.trim());
-    if (own) {
+    if (found.fromProject) {
+      out.push(warn(id, "hook-run", "hook stop not run: the plugin is registered by the project", found.fix));
+    } else if (own) {
       const r = runHookCommand(own, HOST_OF[id], found.root, ctx, limit);
       ms = r.ms;
       out.push(r.ok ? pass(id, "hook-run", r.detail) : fail(id, "hook-run", r.detail, found.fix));

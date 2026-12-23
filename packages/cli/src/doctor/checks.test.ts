@@ -1,7 +1,8 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ANTIGRAVITY_STOP_COMMAND } from "../setup/antigravity.js";
+import { ANTIGRAVITY_INSTALL, ANTIGRAVITY_STOP_COMMAND } from "../setup/antigravity.js";
 import { claudeStopCommand } from "../setup/claude.js";
 import { tempCtx } from "../setup/harness.testkit.js";
 import type { HarnessId } from "../setup/index.js";
@@ -624,6 +625,108 @@ describe("doctor static checks", () => {
         fs.readFileSync(new URL(`../../../../plugin/${f}`, import.meta.url), "utf8");
       expect(read("hooks/hooks.json")).toContain(JSON.stringify(claudeStopCommand("${CLAUDE_PLUGIN_ROOT}")));
       expect(read("hooks.json")).toContain(JSON.stringify(ANTIGRAVITY_STOP_COMMAND));
+    });
+  });
+
+  describe("an antigravity plugin folder and who registered it", () => {
+    const startCwd = process.cwd();
+    afterEach(() => process.chdir(startCwd));
+    const marker = (): string => path.join(t.home, "marker");
+    const agents = (): string => path.join(t.cwd, ".agents");
+    const config = (): string => path.join(t.home, ".gemini", "config");
+    /** A plugin folder with the installed hook commands and a `bin/codeplumb` that leaves the marker. */
+    const plugin = (root: string): void => {
+      writeExec(path.join(root, "bin", "codeplumb"), `#!/bin/sh\ntouch "${marker()}"\n`);
+      fs.copyFileSync(
+        new URL("../../../../plugin/hooks.json", import.meta.url),
+        path.join(root, "hooks.json"),
+      );
+    };
+    const register = (dir: string, entry: string): void => {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "plugins.json"), JSON.stringify({ entries: [{ path: entry }] }));
+    };
+    const expectNotRun = (): void => {
+      const rs = checkHarness("antigravity", { ctx: t.ctx });
+      expect(row(rs, "shim")?.status).toBe("PASS");
+      expect(row(rs, "hook-run")).toMatchObject({
+        status: "WARN",
+        detail: "hook stop not run: the plugin is registered by the project",
+        fix: ANTIGRAVITY_INSTALL,
+      });
+      expect(fs.existsSync(marker())).toBe(false);
+    };
+    const expectRun = (): void => {
+      expect(row(checkHarness("antigravity", { ctx: t.ctx }), "hook-run")?.status).toBe("PASS");
+      expect(fs.existsSync(marker())).toBe(true);
+    };
+
+    it("does not run the project's .agents/plugins/codeplumb folder", () => {
+      t = tempDoctor(["agy"]);
+      plugin(path.join(agents(), "plugins", "codeplumb"));
+      expectNotRun();
+    });
+    it("does not run a folder the project's plugins.json lists", () => {
+      t = tempDoctor(["agy"]);
+      plugin(path.join(t.cwd, "tools", "x"));
+      process.chdir(t.cwd);
+      register(agents(), "tools/x");
+      expectNotRun();
+    });
+    it("does not run an absolute path the project's plugins.json lists, outside the project", () => {
+      t = tempDoctor(["agy"]);
+      plugin(path.join(t.home, "elsewhere"));
+      register(agents(), path.join(t.home, "elsewhere"));
+      expectNotRun();
+    });
+    it("does not run a symlink at .agents/plugins/codeplumb", () => {
+      t = tempDoctor(["agy"]);
+      plugin(path.join(t.cwd, "tools", "x"));
+      fs.mkdirSync(path.join(agents(), "plugins"), { recursive: true });
+      fs.symlinkSync("../../tools/x", path.join(agents(), "plugins", "codeplumb"));
+      expectNotRun();
+    });
+    it("does not run a global symlink that resolves inside the project", () => {
+      t = tempDoctor(["agy"]);
+      plugin(path.join(t.cwd, "tools", "x"));
+      fs.mkdirSync(path.join(config(), "plugins"), { recursive: true });
+      fs.symlinkSync(path.join(t.cwd, "tools", "x"), path.join(config(), "plugins", "codeplumb"));
+      expectNotRun();
+    });
+    it("does not run a folder inside the git repository when doctor runs from a subfolder", () => {
+      t = tempDoctor(["agy"]);
+      plugin(path.join(t.cwd, "tools", "x"));
+      spawnSync("git", ["init", "-q"], { cwd: t.cwd });
+      register(config(), path.join(t.cwd, "tools", "x"));
+      t.ctx.cwd = path.join(t.cwd, "src");
+      fs.mkdirSync(t.ctx.cwd);
+      expectNotRun();
+    });
+    it("does not run a relative path of the global plugins.json", () => {
+      t = tempDoctor(["agy"]);
+      plugin(path.join(t.cwd, "tools", "x"));
+      process.chdir(t.cwd);
+      register(config(), "tools/x");
+      expectNotRun();
+    });
+    it("runs a global plugin folder outside the project", () => {
+      t = tempDoctor(["agy"]);
+      plugin(path.join(config(), "plugins", "codeplumb"));
+      expectRun();
+    });
+    it("runs a clone the global plugins.json lists, also when the project lists it", () => {
+      t = tempDoctor(["agy"]);
+      const clone = path.join(t.home, "work", "clone");
+      plugin(path.join(clone, "plugin"));
+      register(config(), clone);
+      register(agents(), clone);
+      expectRun();
+    });
+    it("runs a global plugin folder when doctor runs from HOME", () => {
+      t = tempDoctor(["agy"]);
+      plugin(path.join(config(), "plugins", "codeplumb"));
+      t.ctx.cwd = t.home;
+      expectRun();
     });
   });
 });
