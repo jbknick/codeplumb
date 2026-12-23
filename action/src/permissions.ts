@@ -101,6 +101,8 @@ export const LANDING_PERMISSIONS: Readonly<Partial<Record<Scope, Level>>> = {
 export const LANDING_ENDPOINTS: readonly Omit<Endpoint, "modes">[] = [
   // `?state=open&per_page=100&page=<n>`, at most 10 pages
   { method: "GET", path: "/repos/{owner}/{repo}/pulls", scope: "pull-requests", level: "read" },
+  // A blocker that is missing from a list of more than one page, at most 20
+  { method: "GET", path: "/repos/{owner}/{repo}/pulls/{n}", scope: "pull-requests", level: "read" },
   // `?check_name=CodePlumb%20landing%20order&per_page=100`
   { method: "GET", path: "/repos/{owner}/{repo}/commits/{sha}/check-runs", scope: "checks", level: "read" },
   { method: "POST", path: "/repos/{owner}/{repo}/check-runs", scope: "checks", level: "write" },

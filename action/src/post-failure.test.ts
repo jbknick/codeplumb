@@ -196,4 +196,48 @@ describe("post-failure.sh", () => {
       expect(down.status).toBe(0);
     });
   });
+
+  it("with CODEPLUMB_POST=landing makes the check of the head neutral, updating the one that is there", async () => {
+    fake = await startFakeGithub();
+    const env = {
+      CODEPLUMB_POST: "landing",
+      CODEPLUMB_HEAD_SHA: "c".repeat(40),
+      GITHUB_API_URL: fake.url,
+    };
+    const first = await runScript(env);
+    expect(first.status).toBe(0);
+    // The install step has already warned.
+    expect(first.stdout).not.toContain("::warning");
+    expect(fake.checkRuns).toMatchObject([
+      {
+        name: "CodePlumb landing order",
+        head_sha: "c".repeat(40),
+        conclusion: "neutral",
+        output: { title: "Could not check the landing order" },
+      },
+    ]);
+    const run = fake.checkRuns[0];
+    if (run) run.conclusion = "failure";
+    await runScript(env);
+    expect(fake.checkRuns).toHaveLength(1);
+    expect(fake.checkRuns[0]?.conclusion).toBe("neutral");
+    expect(fake.comments).toHaveLength(0);
+  });
+
+  it("with CODEPLUMB_POST=landing creates its own run when the update is refused, and never fails", async () => {
+    let refused = 0;
+    fake = await startFakeGithub({
+      fail: (method) => (method === "PATCH" && ++refused ? { status: 403 } : undefined),
+    });
+    const env = { CODEPLUMB_POST: "landing", CODEPLUMB_HEAD_SHA: "c".repeat(40), GITHUB_API_URL: fake.url };
+    await runScript(env);
+    expect((await runScript(env)).status).toBe(0);
+    expect(refused).toBe(1);
+    expect(fake.checkRuns).toHaveLength(2);
+    await fake.close();
+    fake = await startFakeGithub({ refuseChecks: 403 });
+    const r = await runScript({ ...env, GITHUB_API_URL: fake.url });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("No landing order check written (HTTP 403)");
+  });
 });

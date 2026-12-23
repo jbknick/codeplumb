@@ -1,7 +1,9 @@
 // The landing order check (issue #433): with `landing-order: block` the Action does this and nothing else. It lists the
 // open pull requests, asks the installed CLI who waits for whom (`codeplumb team landing-order`) and keeps one check run
 // named `CodePlumb landing order` on each head: red while the pull request waits. Every run recomputes every open pull
-// request from live state, so the job runs one at a time (a concurrency group) and a replaced run loses nothing.
+// request from live state, so the job runs one at a time (a concurrency group); only runs that can write enter it (the
+// job's condition), so a replaced pending run loses nothing. The check must never stay pending or red because of
+// CodePlumb: every open pull request gets one on its current head, `neutral` when it cannot be judged.
 //
 // It never fails the job. Everything from the server or GitHub is untrusted: numbers and shas are checked before they
 // go into a URL, names reach a check run only through `code()`, and none of it goes into a workflow command.
@@ -18,6 +20,9 @@ export const LANDING_CHECK_NAME = "CodePlumb landing order";
 const PER_PAGE = 100;
 const MAX_PAGES = 10;
 const PARALLEL = 5;
+/** The most blockers missing from a list of more than one page that are read one by one. */
+const MAX_READS = 20;
+const REQUEST_TIMEOUT_MS = 15_000;
 /** The most blockers a summary lists. */
 const LISTED = 20;
 const SHA_RE = /^[0-9a-f]{40}$/;
@@ -58,9 +63,14 @@ const UNKNOWN = neutral(
   UNCHECKED,
   "The team server has no change set for this pull request. This does not block merging.",
 );
+const NOT_RUN = neutral(UNCHECKED, "This run could not check. This does not block merging.");
 const UNAVAILABLE = neutral(
   "Landing order is not available for this repository",
   "The team server does not offer the landing order for this repository. This does not block merging.",
+);
+const FORK = neutral(
+  "Landing order is not checked for pull requests from forks",
+  "This does not block merging.",
 );
 const CLEAR: LandingCheck = {
   conclusion: "success",
@@ -87,23 +97,18 @@ export function waitingCheck(blockers: LandingBlocker[]): LandingCheck {
   const one = names.length === 1 ? names[0] : undefined;
   lines.push(
     "",
-    `This check updates when ${one ?? "one of them"} closes. If ${one ?? "it"} has a merge conflict when it closes, re-run this job. A repository admin can merge anyway.`,
+    `This check updates when ${one ?? "one of them"} closes. If ${one ?? "it"} has a merge conflict when it closes, re-run the \`landing-order\` job of the latest workflow run. A repository admin can merge anyway.`,
   );
   return { conclusion: "failure", title, summary: lines.join("\n") };
 }
 
-/** The check a pull request should have, or null to leave it as it is. `own` marks the pull request of this run. */
-export function wantedCheck(
-  pr: number,
-  state: LandingState,
-  own: boolean,
-  existing: ExistingCheck | undefined,
-): LandingCheck | null {
-  const red = existing?.conclusion === "failure";
-  if (state === null) return own || red ? UNREACHABLE : null;
-  if (!state.available) return red ? UNAVAILABLE : null;
+/** The check a pull request should have. */
+export function wantedCheck(pr: number, state: LandingState, fork: boolean): LandingCheck {
+  if (fork) return FORK;
+  if (state === null) return UNREACHABLE;
+  if (!state.available) return UNAVAILABLE;
   const blockers = state.waits.get(pr);
-  if (blockers === undefined) return existing === undefined ? null : UNKNOWN;
+  if (blockers === undefined) return UNKNOWN;
   return blockers.length === 0 ? CLEAR : waitingCheck(blockers);
 }
 
@@ -139,12 +144,18 @@ interface OpenPull {
   number: number;
   sha: string;
   fork: boolean;
+  draft: boolean;
+  base: string;
+  updated: string;
 }
 
 interface ApiPull {
   number?: unknown;
+  state?: unknown;
+  draft?: unknown;
+  updated_at?: unknown;
   head?: { sha?: unknown; repo?: { full_name?: string } | null };
-  base?: { repo?: { full_name?: string } | null };
+  base?: { ref?: unknown; repo?: { full_name?: string } | null };
 }
 
 interface ApiRun {
@@ -185,12 +196,6 @@ export async function runLandingOrder(env: NodeJS.ProcessEnv, deps: LandingDeps 
     log("pull request from a fork: landing order not checked; the next run updates the others");
     return;
   }
-  const server = val("CODEPLUMB_TEAM_SERVER");
-  const org = val("CODEPLUMB_TEAM_ORG");
-  if (server === "" || org === "" || teamToken === "") {
-    warn("landing order not checked: team-server, team-org and team-token are all needed");
-    return;
-  }
   if (token === "" || !REPO_RE.test(repo)) {
     warn("landing order not checked: no github-token or repository");
     return;
@@ -199,15 +204,93 @@ export async function runLandingOrder(env: NodeJS.ProcessEnv, deps: LandingDeps 
   const watch = tokenWatch(token, log);
   watch.start();
   const api = (val("GITHUB_API_URL") || "https://api.github.com").replace(/\/+$/, "");
+  const timed: typeof fetch = (input, init) =>
+    doFetch(input, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   const request = (method: string, path: string, body?: unknown): Promise<Response> =>
-    githubRequest(doFetch, sleep, token, method, `${api}/repos/${repo}${path}`, body, watch.onHeaders);
+    githubRequest(timed, sleep, token, method, `${api}/repos/${repo}${path}`, body, watch.onHeaders);
+
+  let limited = false;
+  /** Whether `err` is GitHub's rate limit, which stops the step; it warns once. */
+  const stops = (err: unknown): boolean => {
+    if (!(err instanceof ApiError) || !err.rateLimited) return false;
+    if (!limited) {
+      warn(
+        "GitHub's rate limit was reached; the landing order checks not reached keep their last state until the next run",
+      );
+      detail("rate limit", err);
+    }
+    limited = true;
+    return true;
+  };
+
+  /**
+   * Makes the newest check run of this name on the head say `wanted`. A run that cannot be updated (another app's, or
+   * gone) is replaced by a new one of our own, which is then the newest.
+   */
+  const publish = async (sha: string, wanted: LandingCheck): Promise<void> => {
+    const query = `check_name=${encodeURIComponent(LANDING_CHECK_NAME)}&per_page=100`;
+    const res = await request("GET", `/commits/${sha}/check-runs?${query}`);
+    const found = (await res.json()) as { check_runs?: ApiRun[] };
+    let existing: ExistingCheck | undefined;
+    for (const r of found.check_runs ?? []) {
+      if (r.name !== LANDING_CHECK_NAME || typeof r.id !== "number" || !Number.isSafeInteger(r.id)) continue;
+      if (r.id <= (existing?.id ?? 0)) continue;
+      existing = {
+        id: r.id,
+        conclusion: text(r.conclusion),
+        title: text(r.output?.title),
+        summary: text(r.output?.summary),
+      };
+    }
+    if (
+      existing?.conclusion === wanted.conclusion &&
+      existing.title === wanted.title &&
+      existing.summary === wanted.summary
+    ) {
+      return;
+    }
+    const fields = {
+      status: "completed",
+      conclusion: wanted.conclusion,
+      output: { title: wanted.title, summary: wanted.summary },
+    };
+    if (existing) {
+      try {
+        await request("PATCH", `/check-runs/${existing.id}`, fields);
+        return;
+      } catch (err) {
+        if (!(err instanceof ApiError) || err.rateLimited || ![403, 404, 422].includes(err.status)) throw err;
+      }
+    }
+    await request("POST", "/check-runs", { name: LANDING_CHECK_NAME, head_sha: sha, ...fields });
+  };
+
+  /** When nothing can be computed, the run's own head still gets a check, as far as the token allows. */
+  const ownUnchecked = async (): Promise<void> => {
+    const sha = val("CODEPLUMB_HEAD_SHA");
+    if (!SHA_RE.test(sha)) return;
+    try {
+      await publish(sha, NOT_RUN);
+    } catch (err) {
+      if (!stops(err)) detail("check run of this pull request", err);
+    }
+  };
+
+  const server = val("CODEPLUMB_TEAM_SERVER");
+  const org = val("CODEPLUMB_TEAM_ORG");
+  if (server === "" || org === "" || teamToken === "") {
+    warn("landing order not checked: team-server, team-org and team-token are all needed");
+    await ownUnchecked();
+    return;
+  }
 
   // 1. The open pull requests.
   const pulls: OpenPull[] = [];
-  let cut = false;
+  let pages = 0;
   try {
     for (let page = 1; page <= MAX_PAGES; page++) {
       const res = await request("GET", `/pulls?state=open&per_page=${PER_PAGE}&page=${page}`);
+      pages = page;
       for (const p of (await res.json()) as ApiPull[]) {
         const sha = text(p.head?.sha);
         if (!isNumber(p.number) || !SHA_RE.test(sha)) continue;
@@ -215,93 +298,108 @@ export async function runLandingOrder(env: NodeJS.ProcessEnv, deps: LandingDeps 
           head: { repo: { full_name: p.head?.repo?.full_name } },
           base: { repo: { full_name: p.base?.repo?.full_name } },
         });
-        pulls.push({ number: p.number, sha, fork });
+        pulls.push({
+          number: p.number,
+          sha,
+          fork,
+          draft: p.draft === true,
+          base: text(p.base?.ref),
+          updated: text(p.updated_at),
+        });
       }
-      cut = /rel="next"/.test(res.headers.get("link") ?? "");
-      if (!cut) break;
+      if (!/rel="next"/.test(res.headers.get("link") ?? "")) break;
     }
   } catch (err) {
+    if (stops(err)) return;
     warn(
       err instanceof ApiError && err.status === 403
         ? 'landing order not checked: add "pull-requests: read" to the job\'s permissions'
         : "landing order not checked: the open pull requests could not be listed",
     );
     detail("pull request list", err);
+    await ownUnchecked();
     return;
   }
 
-  // 2. Who waits for whom.
+  // 2. Who waits for whom. The CLI is asked twice before the server counts as unreachable.
   let state: LandingState = null;
-  try {
-    const childEnv = withoutGithubTokens(env);
-    for (const name of ["CODEPLUMB_TEAM_SERVER", "CODEPLUMB_TEAM_ORG", "CODEPLUMB_TEAM_TOKEN"]) {
-      delete childEnv[name];
+  const childEnv = withoutGithubTokens(env);
+  for (const name of ["CODEPLUMB_TEAM_SERVER", "CODEPLUMB_TEAM_ORG", "CODEPLUMB_TEAM_TOKEN"]) {
+    delete childEnv[name];
+  }
+  childEnv.CODEPLUMB_SERVER = server;
+  childEnv.CODEPLUMB_ORG = org;
+  childEnv.CODEPLUMB_TOKEN = teamToken;
+  for (let attempt = 1; attempt <= 2 && state === null; attempt++) {
+    try {
+      const run = await exec(
+        val("CODEPLUMB_BIN") || "codeplumb",
+        ["team", "landing-order", "--json"],
+        deps.cwd ?? process.cwd(),
+        childEnv,
+      );
+      if (run.code !== 0) throw new Error(run.stderr.trim() || `exit ${run.code}`);
+      state = parseLandingOrder(run.stdout);
+    } catch (err) {
+      if (attempt < 2) continue;
+      warn("could not ask the team server for the landing order, so no pull request is blocked");
+      detail("team landing-order", err);
     }
-    childEnv.CODEPLUMB_SERVER = server;
-    childEnv.CODEPLUMB_ORG = org;
-    childEnv.CODEPLUMB_TOKEN = teamToken;
-    const run = await exec(
-      val("CODEPLUMB_BIN") || "codeplumb",
-      ["team", "landing-order", "--json"],
-      deps.cwd ?? process.cwd(),
-      childEnv,
-    );
-    if (run.code !== 0) throw new Error(run.stderr.trim() || `exit ${run.code}`);
-    state = parseLandingOrder(run.stdout);
-  } catch (err) {
-    warn("could not ask the team server for the landing order, so no pull request is blocked");
-    detail("team landing-order", err);
   }
 
-  // 3. A blocker that closed on GitHub can still be open on the server (GitHub starts no run when a pull request with a
-  // merge conflict closes). With a list cut at the last page, a blocker that is not in it may still be open.
-  if (state !== null && !cut) {
-    const open = new Set(pulls.map((p) => p.number));
+  // The run's own pull request first, then those that wait, then the rest; the most recently updated first in each.
+  const own = Number(val("CODEPLUMB_PR"));
+  const rank = (p: OpenPull): number =>
+    p.number === own ? 0 : (state?.waits.get(p.number)?.length ?? 0) > 0 ? 1 : 2;
+  const inOrder = (): OpenPull[] =>
+    [...pulls].sort((a, b) => rank(a) - rank(b) || b.updated.localeCompare(a.updated));
+
+  // 3. Blockers that cannot land here: closed, a draft, or on another base branch. A blocker can be closed on GitHub and
+  // still open on the server (GitHub starts no run when a pull request with a merge conflict closes). One that is
+  // missing from a list of more than one page may only have moved between pages, so it is read by number; unread, it
+  // stays.
+  if (state !== null) {
+    const open = new Map(pulls.map((p) => [p.number, p]));
+    const read = new Map<number, { closed: boolean; draft: boolean; base: string } | undefined>();
+    if (pages > 1) {
+      const missing = new Set(
+        inOrder()
+          .filter((p) => !p.fork)
+          .flatMap((p) => state?.waits.get(p.number) ?? [])
+          .map((b) => b.pr)
+          .filter((pr) => !open.has(pr)),
+      );
+      for (const pr of [...missing].slice(0, MAX_READS)) {
+        try {
+          const p = (await (await request("GET", `/pulls/${pr}`)).json()) as ApiPull;
+          read.set(pr, { closed: p.state === "closed", draft: p.draft === true, base: text(p.base?.ref) });
+        } catch (err) {
+          if (stops(err)) return;
+          detail(`pull request #${pr}`, err);
+        }
+      }
+    }
     for (const [pr, blockers] of state.waits) {
+      const waiting = open.get(pr);
       state.waits.set(
         pr,
-        blockers.filter((b) => open.has(b.pr)),
+        blockers.filter((b) => {
+          const at = open.get(b.pr) ?? read.get(b.pr);
+          if (at === undefined) return pages > 1;
+          if ("closed" in at && at.closed) return false;
+          return !at.draft && (waiting === undefined || at.base === waiting.base);
+        }),
       );
     }
   }
 
   // 4. One check run per head.
-  const own = Number(val("CODEPLUMB_PR"));
   let denied = false;
   const one = async (pull: OpenPull): Promise<void> => {
     try {
-      const query = `check_name=${encodeURIComponent(LANDING_CHECK_NAME)}&per_page=100`;
-      const res = await request("GET", `/commits/${pull.sha}/check-runs?${query}`);
-      const found = (await res.json()) as { check_runs?: ApiRun[] };
-      let existing: ExistingCheck | undefined;
-      for (const r of found.check_runs ?? []) {
-        if (r.name !== LANDING_CHECK_NAME || typeof r.id !== "number" || !Number.isSafeInteger(r.id))
-          continue;
-        if (r.id <= (existing?.id ?? 0)) continue;
-        existing = {
-          id: r.id,
-          conclusion: text(r.conclusion),
-          title: text(r.output?.title),
-          summary: text(r.output?.summary),
-        };
-      }
-      const wanted = wantedCheck(pull.number, state, pull.number === own, existing);
-      if (wanted === null) return;
-      if (
-        existing?.conclusion === wanted.conclusion &&
-        existing.title === wanted.title &&
-        existing.summary === wanted.summary
-      ) {
-        return;
-      }
-      const fields = {
-        status: "completed",
-        conclusion: wanted.conclusion,
-        output: { title: wanted.title, summary: wanted.summary },
-      };
-      if (existing) await request("PATCH", `/check-runs/${existing.id}`, fields);
-      else await request("POST", "/check-runs", { name: LANDING_CHECK_NAME, head_sha: pull.sha, ...fields });
+      await publish(pull.sha, wantedCheck(pull.number, state, pull.fork));
     } catch (err) {
+      if (stops(err)) return;
       if (err instanceof ApiError && err.status === 403) {
         if (!denied) warn('a landing order check was refused: add "checks: write" to the job\'s permissions');
         denied = true;
@@ -311,10 +409,15 @@ export async function runLandingOrder(env: NodeJS.ProcessEnv, deps: LandingDeps 
       detail(`check run of #${pull.number}`, err);
     }
   };
-  const queue = pulls.filter((p) => !p.fork);
+  const queue = inOrder();
+  if (queue[0]?.number === own) await one(queue.shift() as OpenPull);
   await Promise.all(
     Array.from({ length: PARALLEL }, async () => {
-      for (let pull = queue.shift(); pull !== undefined; pull = queue.shift()) await one(pull);
+      while (!limited) {
+        const pull = queue.shift();
+        if (pull === undefined) return;
+        await one(pull);
+      }
     }),
   );
 }

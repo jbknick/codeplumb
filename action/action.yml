@@ -13,7 +13,8 @@
 # This is not a CI test gate for the CodePlumb repository (which runs the published Action on PRs for informational
 # comments only).
 # With `landing-order: block` none of the above runs: the Action installs CodePlumb and updates the landing order check
-# runs (dist/landing-order.js; `contents: read`, `checks: write`, `pull-requests: read`).
+# runs (dist/landing-order.js; `contents: read`, `checks: write`, `pull-requests: read`). When the install fails,
+# post-failure.sh makes the check of the run's own head neutral.
 name: CodePlumb pull request comment
 description: Comment on each pull request with the symbols it changes, what consumes them and the duplicates it adds.
 
@@ -157,7 +158,7 @@ runs:
         fail() {
           reason=$(printf '%s' "$1" | tr -c 'A-Za-z0-9 ._:,;()/=@+-' ' ' | tr -s ' ' | cut -c1-200)
           then_what="the pull request comment will say so"
-          if [ "${CODEPLUMB_LANDING_ORDER:-}" = "block" ]; then then_what="no landing order check was changed"; fi
+          if [ "${CODEPLUMB_LANDING_ORDER:-}" = "block" ]; then then_what="the landing order check of this pull request will be neutral"; fi
           echo "::warning title=CodePlumb::Install failed, $then_what: $reason"
           echo "failed=$reason" >> "$GITHUB_OUTPUT"
           exit 0
@@ -360,10 +361,11 @@ runs:
 
     # With landing-order: block this is all the Action does: one check run named `CodePlumb landing order` on the head of
     # each open pull request, recomputed from the team server and the GitHub API. It needs `checks: write` and
-    # `pull-requests: read`. It never fails the job. A failed install has already said so, and changes no check.
+    # `pull-requests: read`. It never fails the job. After a failed install (which has already said so) post-failure.sh
+    # makes the check of the run's own head neutral, so a required check does not stay pending.
     - name: Update the landing order checks
       id: landing
-      if: ${{ !cancelled() && inputs.landing-order == 'block' && steps.install.outputs.failed == '' }}
+      if: ${{ !cancelled() && inputs.landing-order == 'block' }}
       shell: bash
       env:
         CODEPLUMB_HOME: ${{ steps.install.outputs.home }}
@@ -372,14 +374,24 @@ runs:
         CODEPLUMB_EVENT: ${{ github.event_name }}
         CODEPLUMB_PR: ${{ github.event.pull_request.number }}
         CODEPLUMB_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        CODEPLUMB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        CODEPLUMB_INSTALL_FAILED: ${{ steps.install.outputs.failed }}
         CODEPLUMB_TEAM_SERVER: ${{ inputs.team-server }}
         CODEPLUMB_TEAM_ORG: ${{ inputs.team-org }}
         CODEPLUMB_TEAM_TOKEN: ${{ inputs.team-token }}
       run: |
         set -uo pipefail
+        # Without a script the run's own head still gets a neutral check, unless it cannot write (a fork).
+        unchecked() {
+          if [ "$CODEPLUMB_EVENT" = "pull_request" ] && [ "$CODEPLUMB_HEAD_REPO" = "$GITHUB_REPOSITORY" ]; then
+            CODEPLUMB_POST=landing bash "$GITHUB_ACTION_PATH/post-failure.sh"
+          fi
+          exit 0
+        }
+        if [ -n "$CODEPLUMB_INSTALL_FAILED" ]; then unchecked; fi
         if [ ! -f "$CODEPLUMB_HOME/dist/landing-order.js" ]; then
           echo "::warning title=CodePlumb::the installed CodePlumb version has no landing order step; use a newer version"
-          exit 0
+          unchecked
         fi
         export CODEPLUMB_BIN="$CODEPLUMB_HOME/bin/codeplumb"
         node "$CODEPLUMB_HOME/dist/landing-order.js" || echo "::warning title=CodePlumb::the landing order step exited with an error"

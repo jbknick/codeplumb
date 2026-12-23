@@ -42,6 +42,8 @@ export class ApiError extends Error {
     message: string,
     /** The `x-accepted-github-permissions` header of the answer, when GitHub sent one. */
     readonly permissions = "",
+    /** A 429, or a 403 that says the request limit is used up. */
+    readonly rateLimited = false,
   ) {
     super(message);
   }
@@ -99,6 +101,9 @@ export async function githubRequest(
         res.status,
         `${describe(res.status, await res.text().catch(() => ""))}${hint ? `; ${hint}` : ""}`,
         accepted,
+        res.status === 429 ||
+          (res.status === 403 &&
+            (res.headers.get("x-ratelimit-remaining") === "0" || res.headers.has("retry-after"))),
       );
     }
     return res;

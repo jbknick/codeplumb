@@ -247,14 +247,15 @@ When another person's change should land first, the job also prints one warning 
 
 A team can stop a pull request from merging until the one that should land first has closed. A check run named `CodePlumb landing order` is red while the pull request waits. It waits for another open pull request when both change the same code, the other should land first and another person owns it. Branches, agent sessions, your own pull requests and code that only depends on a change never block.
 
-Add a second job after the job that uploads, as in [`examples/landing-order.yml`](examples/landing-order.yml) (the [team workflow](#uploading-to-a-team-server) plus this job):
+Add a second job after the job that uploads, as in [`examples/landing-order.yml`](examples/landing-order.yml) (the [team workflow](#uploading-to-a-team-server) plus this job). Also add `ready_for_review` and `converted_to_draft` to its `pull_request` types:
 
 ```yaml
 jobs:
   landing-order:
     needs: codeplumb
-    if: ${{ always() && github.event_name == 'pull_request' }}
+    if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     concurrency:
       group: codeplumb-landing-order
       cancel-in-progress: false
@@ -272,15 +273,24 @@ jobs:
           team-token: ${{ secrets.CODEPLUMB_TOKEN }}
 ```
 
-With `landing-order: block` the Action installs CodePlumb and only updates these check runs: it does not index, gate, comment or upload. Every run recomputes every open pull request (up to 1,000) from the team server and GitHub. Keep the `concurrency` group, so two runs never write at once; a run it replaces shows as canceled and nothing is lost.
+With `landing-order: block` the Action installs CodePlumb and only updates these check runs: it does not index, gate, comment or upload. Every run gives each open pull request (up to 1,000) a check on its current head, recomputed from the team server and GitHub. It is `neutral` when it cannot be judged: the server cannot be reached or does not offer the landing order, it has no change set for the pull request, or the pull request is from a fork. A draft, or a pull request on another base branch, blocks nothing. Keep the `concurrency` group, so two runs never write at once, and keep the job's `if`, so only a run that can write enters the group: then a run it replaces shows as canceled and nothing is lost.
 
 - The check blocks merging only when branch protection requires it. Require the check run `CodePlumb landing order`, not the `landing-order` job, which shows as canceled when a newer run replaces it.
 - A repository admin can bypass it.
 - To stop using it, remove the requirement **before** you remove the job: a required check that is never created stays pending.
-- `neutral` counts as passed, so a team server outage does not block merging.
-- A pull request the team server has no change set for, and every new head while the server has deep collisions off for the repository, gets no check. A required check then stays pending.
-- If a pull request with a merge conflict closes, GitHub starts no run: re-run this job on a waiting pull request.
-- A pull request from a fork gets no check, and its own run does nothing.
+- `neutral` counts as passed, so a team server outage does not block merging. A new pull request can show `neutral` until its first upload and landing order job finish.
+- The comment is written only by its own pull request's runs, so it can be older than the check, which is the current answer.
+- If a pull request with a merge conflict closes, GitHub starts no run: re-run the `landing-order` job of the latest workflow run.
+- A pull request that was retargeted is compared with its new base only after its next push.
+- A run makes about one request per open pull request, and `GITHUB_TOKEN` has 1,000 an hour per repository, shared with other workflows. A busy repository with more than about 100 open pull requests should pass a GitHub App token as `github-token`.
+
+A check can still stay pending, or keep an old result, in these cases:
+
+- A check run could not be written.
+- GitHub's rate limit was reached: the step stops with a warning, and the checks not reached keep their last state until the next run.
+- A head from a fork or from Dependabot has no check until the next run of another pull request.
+- The job failed before CodePlumb could run, was canceled or reached its 10 minutes.
+- More than 1,000 pull requests are open, or more than 20 blockers had to be read one by one.
 
 The job never fails because of CodePlumb. When GitHub refuses a call, the log names the permission to add.
 

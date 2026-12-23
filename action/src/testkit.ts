@@ -51,7 +51,11 @@ export interface FakePull {
   files?: { filename: string; previous_filename?: string }[];
   /** Listed as `head` and `base` when given (the landing order step reads the sha and the repositories). */
   head?: { sha: string; repo: { full_name: string } | null };
-  base?: { repo: { full_name: string } };
+  base?: { ref?: string; repo: { full_name: string } };
+  draft?: boolean;
+  updated_at?: string;
+  /** Answered by the single pull request read; `open` when absent. */
+  state?: "open" | "closed";
 }
 
 export interface FakeGithubOptions {
@@ -76,6 +80,10 @@ export interface FakeGithubOptions {
    * array is read on every request, so a test can close or push to one. `pageSize` pages the list.
    */
   pulls?: FakePull[];
+  /** Pull requests the single read knows and the list leaves out. */
+  otherPulls?: FakePull[];
+  /** Answer a request with this status and headers instead; asked before anything else. */
+  fail?: (method: string, path: string) => { status: number; headers?: Record<string, string> } | undefined;
   /** Answer the pull request list with this status. */
   refusePulls?: number;
   /** Answer the file list of these pull requests with this status. */
@@ -143,6 +151,16 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
       res.end(JSON.stringify(payload));
     };
     if (req.headers.authorization !== `Bearer ${token}`) return send(401, { message: "Bad credentials" });
+    const failed = opts.fail?.(req.method ?? "", url.pathname);
+    if (failed) return send(failed.status, { message: "Refused" }, failed.headers);
+    const single = /^\/repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)$/.exec(url.pathname);
+    if (single && req.method === "GET") {
+      const pull = [...(opts.pulls ?? []), ...(opts.otherPulls ?? [])].find(
+        (p) => p.number === Number(single[3]),
+      );
+      if (!pull) return send(404, { message: "Not Found" });
+      return send(200, { ...pull, state: pull.state ?? "open" });
+    }
     const list = /^\/repos\/([^/]+)\/([^/]+)\/issues\/(\d+)\/comments$/.exec(url.pathname);
     const one = /^\/repos\/([^/]+)\/([^/]+)\/issues\/comments\/(\d+)$/.exec(url.pathname);
     const body = req.method === "GET" ? "" : await readBody(req);
@@ -264,6 +282,8 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
           user: p.user ?? null,
           ...(p.head === undefined ? {} : { head: p.head }),
           ...(p.base === undefined ? {} : { base: p.base }),
+          ...(p.draft === undefined ? {} : { draft: p.draft }),
+          ...(p.updated_at === undefined ? {} : { updated_at: p.updated_at }),
         }));
         if (page * pageSize < all.length) {
           headers.link = `<${origin}${url.pathname}?page=${page + 1}>; rel="next"`;

@@ -181,7 +181,7 @@ describe("the landing order step, end to end", () => {
         `- #${B} and this pull request both change \`slugify\`. Land #${B} first (less code depends on it).`,
         `- #${C} and this pull request both change \`price\`. Land #${C} first (less code depends on it).`,
         "",
-        "This check updates when one of them closes. If it has a merge conflict when it closes, re-run this job. A repository admin can merge anyway.",
+        "This check updates when one of them closes. If it has a merge conflict when it closes, re-run the `landing-order` job of the latest workflow run. A repository admin can merge anyway.",
       ].join("\n"),
     );
 
@@ -195,7 +195,7 @@ describe("the landing order step, end to end", () => {
     await step();
     expect([check(A), check(B)]).toEqual([RED_B, GREEN]);
     expect(github.checkRuns.find((r) => r.head_sha === sha(A))?.output.summary).toContain(
-      `This check updates when #${B} closes. If #${B} has a merge conflict when it closes, re-run this job.`,
+      `This check updates when #${B} closes. If #${B} has a merge conflict when it closes, re-run the \`landing-order\` job of the latest workflow run.`,
     );
 
     close(B);
@@ -244,7 +244,7 @@ describe("the landing order step, end to end", () => {
     expect(checks()).toEqual([GREEN, `failure: Waiting for #${A}`, `failure: Waiting for #${A}`]);
   }, 120_000);
 
-  it("skips pull requests from forks, and stops in a fork's own run", async () => {
+  it("stops in a fork's own run; the next run gives the fork's head a neutral check", async () => {
     pulls.push(openPull(14, "someone/shop"));
     await start();
     const out = await step({ CODEPLUMB_HEAD_REPO: "someone/shop", CODEPLUMB_PR: "14" });
@@ -252,14 +252,15 @@ describe("the landing order step, end to end", () => {
     expect(out).toContain("fork");
     expect(github.calls).toEqual([]);
     await step();
-    expect(github.checkRuns.map((r) => r.head_sha).sort()).toEqual([sha(A), sha(B), sha(C)]);
+    expect(check(14)).toBe("neutral: Landing order is not checked for pull requests from forks");
+    expect(checks()).toEqual([RED_BOTH, GREEN, GREEN]);
   }, 120_000);
 
-  it("gives a pull request the server does not know no check, and makes an existing one neutral", async () => {
+  it("gives a pull request the server does not know a neutral check", async () => {
     await start();
     fake.state.changeSets.delete(`cs:pr:${REPO}#${B}`);
     await step();
-    expect(checks()).toEqual([`failure: Waiting for #${C}`, undefined, GREEN]);
+    expect(checks()).toEqual([`failure: Waiting for #${C}`, UNCHECKED, GREEN]);
     fake.state.changeSets.delete(`cs:pr:${REPO}#${C}`);
     await step();
     expect(check(C)).toBe(UNCHECKED);
@@ -273,24 +274,26 @@ describe("the landing order step, end to end", () => {
     expect(github.calls.filter((c) => c.method === "POST")).toHaveLength(3);
   }, 120_000);
 
-  it("turns red checks neutral when the server is down, and recomputes them when it is back", async () => {
+  it("is neutral on every head when the server is down, and recomputes when it is back", async () => {
     await start();
-    await step();
-    const out = await step({ CODEPLUMB_TEAM_SERVER: "http://127.0.0.1:1", CODEPLUMB_PR: String(B) });
-    // The red one and this pull request's; the other green one stays.
-    expect(checks()).toEqual([UNCHECKED, UNCHECKED, GREEN]);
+    const down = { CODEPLUMB_TEAM_SERVER: "http://127.0.0.1:1", CODEPLUMB_PR: String(B) };
+    // No head has a check yet.
+    const out = await step(down);
+    expect(checks()).toEqual([UNCHECKED, UNCHECKED, UNCHECKED]);
     expect(out).toContain("::warning title=CodePlumb::could not ask the team server");
     expect(out).not.toContain(TEAM_TOKEN);
     await step();
     expect(checks()).toEqual([RED_BOTH, GREEN, GREEN]);
+    await step(down);
+    expect(checks()).toEqual([UNCHECKED, UNCHECKED, UNCHECKED]);
   }, 120_000);
 
-  it("turns only the red checks neutral with deep collisions off", async () => {
+  it("is neutral on every head with deep collisions off, also one with no check yet", async () => {
     await start();
     await step();
     serverOptions.features = [];
     pulls[2] = { ...openPull(C), head: { sha: sha(C, 1), repo: { full_name: REPO } } };
     await step();
-    expect(checks()).toEqual([UNAVAILABLE, GREEN, undefined]);
+    expect(checks()).toEqual([UNAVAILABLE, UNAVAILABLE, UNAVAILABLE]);
   }, 120_000);
 });

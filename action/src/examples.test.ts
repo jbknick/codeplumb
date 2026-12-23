@@ -97,10 +97,18 @@ describe("action/examples", () => {
     );
   });
 
-  it("landing-order.yml is team.yml plus the landing order job, with that job's permissions", () => {
+  it("landing-order.yml is team.yml, with two more pull request types, plus the landing order job", () => {
     const text = read("examples", "landing-order.yml");
-    const team = read("examples", "team.yml");
+    const team = read("examples", "team.yml").replace(
+      "reopened, closed]",
+      "reopened, closed, ready_for_review, converted_to_draft]",
+    );
     expect(text.startsWith(team)).toBe(true);
+    // only a run that can write enters the concurrency group
+    expect(text).toContain(
+      "    if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}\n",
+    );
+    expect(text).toContain("    timeout-minutes: 10\n");
     const job = text.slice(team.length);
     const permissions = landingPermissionsBlock().replace(/^(?=.)/gm, "    ");
     expect(job).toContain(`  landing-order:\n    needs: codeplumb\n`);

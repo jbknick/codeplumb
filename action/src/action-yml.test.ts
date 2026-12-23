@@ -360,7 +360,9 @@ describe("action.yml", () => {
           "CLAUDE_PLUGIN_DATA",
           "CODEPLUMB_EVENT",
           "CODEPLUMB_HEAD_REPO",
+          "CODEPLUMB_HEAD_SHA",
           "CODEPLUMB_HOME",
+          "CODEPLUMB_INSTALL_FAILED",
           "CODEPLUMB_PR",
           "CODEPLUMB_TEAM_ORG",
           "CODEPLUMB_TEAM_SERVER",
@@ -373,15 +375,51 @@ describe("action.yml", () => {
       expect(scriptOf("landing")).not.toContain(expr("").slice(0, 3));
     });
 
-    it("warns once and exits 0 when the installed version has no landing order script", () => {
-      const r = spawnSync("bash", ["-c", scriptOf("landing")], {
-        env: { PATH: process.env.PATH ?? "", CODEPLUMB_HOME: join(tmpdir(), "codeplumb-none") },
-        encoding: "utf8",
-      });
+    const script = (env: Record<string, string>) => {
+      const dir = mkdtempSync(join(tmpdir(), "codeplumb-yml-landing-"));
+      try {
+        writeFileSync(join(dir, "post-failure.sh"), 'echo "post=$CODEPLUMB_POST"\n');
+        return spawnSync("bash", ["-c", scriptOf("landing")], {
+          env: {
+            PATH: process.env.PATH ?? "",
+            GITHUB_ACTION_PATH: dir,
+            GITHUB_REPOSITORY: "octo/repo",
+            CODEPLUMB_HOME: join(dir, "none"),
+            CODEPLUMB_EVENT: "pull_request",
+            CODEPLUMB_HEAD_REPO: "octo/repo",
+            CODEPLUMB_INSTALL_FAILED: "",
+            ...env,
+          },
+          encoding: "utf8",
+        });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+
+    it("runs after a failed install too, and leaves the run's own check to post-failure.sh", () => {
+      expect(step("landing").if).not.toContain("steps.install");
+      const r = script({ CODEPLUMB_INSTALL_FAILED: "download failed" });
+      expect([r.status, r.stdout.trim()]).toEqual([0, "post=landing"]);
+    });
+
+    it("warns once, and does the same, when the installed version has no landing order script", () => {
+      const r = script({});
       expect(r.status).toBe(0);
       expect(r.stdout.trim().split("\n")).toEqual([
         expect.stringMatching(/^::warning .*no landing order step/),
+        "post=landing",
       ]);
+    });
+
+    it("writes nothing in a fork's run or outside a pull_request event", () => {
+      for (const env of [{ CODEPLUMB_HEAD_REPO: "someone/repo" }, { CODEPLUMB_EVENT: "push" }] as Record<
+        string,
+        string
+      >[]) {
+        const r = script({ CODEPLUMB_INSTALL_FAILED: "download failed", ...env });
+        expect([r.status, r.stdout.trim()]).toEqual([0, ""]);
+      }
     });
   });
 

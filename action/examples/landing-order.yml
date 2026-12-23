@@ -4,7 +4,7 @@ on:
   push:
     branches: [main] # change main if your default branch has another name
   pull_request:
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, synchronize, reopened, closed, ready_for_review, converted_to_draft]
   pull_request_review:
     types: [submitted, dismissed]
 
@@ -27,11 +27,13 @@ jobs:
           team-token: ${{ secrets.CODEPLUMB_TOKEN }}
 
   # One check run named `CodePlumb landing order` per open pull request, red while it waits for another one. Require the
-  # check run, not this job, in branch protection.
+  # check run, not this job, in branch protection. Only a run that can write enters the group: a fork's or Dependabot's
+  # would replace a pending one and then write nothing.
   landing-order:
     needs: codeplumb
-    if: ${{ always() && github.event_name == 'pull_request' }}
+    if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     concurrency:
       group: codeplumb-landing-order
       cancel-in-progress: false

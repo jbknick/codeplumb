@@ -9,7 +9,11 @@
 # `neutral` check run named CodePlumb on CODEPLUMB_HEAD_SHA whose summary holds the reason in a code span, and writes
 # gate-conclusion=neutral and check-run-url to GITHUB_OUTPUT. When no run can be made the text goes to the job summary.
 #
-# Environment: CODEPLUMB_FAILURE (why), CODEPLUMB_POST (empty or check), CODEPLUMB_HEAD_SHA (check only), CODEPLUMB_TOKEN, GITHUB_REPOSITORY, CODEPLUMB_PR (pull request number, empty when the
+# With CODEPLUMB_POST=landing (the landing order step of landing-order: block, issue #433) it makes the check run named
+# `CodePlumb landing order` on CODEPLUMB_HEAD_SHA `neutral`, so that a required check does not stay pending: it updates
+# the newest one, or creates one. The caller has already warned.
+#
+# Environment: CODEPLUMB_FAILURE (why), CODEPLUMB_POST (empty, check or landing), CODEPLUMB_HEAD_SHA (check and landing), CODEPLUMB_TOKEN, GITHUB_REPOSITORY, CODEPLUMB_PR (pull request number, empty when the
 # run is not for a pull request), CODEPLUMB_FORK ("true" for a pull request from a fork), GITHUB_API_URL (default
 # https://api.github.com), GITHUB_STEP_SUMMARY and GITHUB_OUTPUT when set.
 set -u
@@ -34,6 +38,37 @@ summary() {
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then printf '%s\n' "$body" >> "$GITHUB_STEP_SUMMARY"; fi
   finish summary ""
 }
+
+if [ "${CODEPLUMB_POST:-}" = "landing" ]; then
+  none() { echo "::notice title=CodePlumb::No landing order check written ($1)."; exit 0; }
+  if [ -z "${CODEPLUMB_TOKEN:-}" ] || [ -z "${GITHUB_REPOSITORY:-}" ]; then none "no github-token or repository"; fi
+  case "${CODEPLUMB_HEAD_SHA:-}" in
+    *[!0-9a-fA-F]*|"") none "the head is not a commit hash" ;;
+  esac
+  [ "${#CODEPLUMB_HEAD_SHA}" -eq 40 ] || none "the head is not a commit hash"
+  api=${GITHUB_API_URL:-https://api.github.com}
+  api=${api%/}
+  send() { # method url [data]: prints the response body, then the status code on its own line
+    local method=$1 url=$2
+    shift 2
+    printf 'Authorization: Bearer %s\n' "$CODEPLUMB_TOKEN" | curl -sS --max-time 15 -X "$method" -H @- -H "Accept: application/vnd.github+json" \
+      -H "X-GitHub-Api-Version: 2022-11-28" -H "User-Agent: codeplumb-action" "$@" -w '\n%{http_code}' "$url" 2>/dev/null
+  }
+  fields='"status":"completed","conclusion":"neutral","output":{"title":"Could not check the landing order","summary":"This run could not check. This does not block merging."}'
+  res=$(send GET "$api/repos/$GITHUB_REPOSITORY/commits/$CODEPLUMB_HEAD_SHA/check-runs?check_name=CodePlumb%20landing%20order&per_page=100") || none "the GitHub API could not be reached"
+  id=$(printf '%s' "${res%$'\n'*}" | node -e '
+    let s = ""; process.stdin.on("data", (c) => { s += c; }).on("end", () => {
+      const ids = (JSON.parse(s).check_runs ?? []).map((r) => r.id).filter(Number.isSafeInteger);
+      if (ids.length > 0) console.log(Math.max(...ids));
+    });' 2>/dev/null) || id=""
+  if [ -n "$id" ]; then
+    res=$(send PATCH "$api/repos/$GITHUB_REPOSITORY/check-runs/$id" -H "Content-Type: application/json" --data "{$fields}") || res=000
+    case "${res##*$'\n'}" in 2??) exit 0 ;; esac
+  fi
+  res=$(send POST "$api/repos/$GITHUB_REPOSITORY/check-runs" -H "Content-Type: application/json" \
+    --data "{\"name\":\"CodePlumb landing order\",\"head_sha\":\"$CODEPLUMB_HEAD_SHA\",$fields}") || none "the GitHub API could not be reached"
+  case "${res##*$'\n'}" in 2??) exit 0 ;; *) none "HTTP ${res##*$'\n'}" ;; esac
+fi
 
 echo "::warning title=CodePlumb::The analysis failed: $reason"
 
