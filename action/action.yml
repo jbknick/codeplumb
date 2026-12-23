@@ -34,7 +34,7 @@ inputs:
     required: false
     default: "false"
   precise:
-    description: "off (the default) starts no precise indexer. on starts the indexers installed on the runner, as the CodePlumb config says; those for Java, .NET and Rust run the repository's build, so turn it on only for pull requests from people you trust (not forks). Any other value counts as off and logs a warning."
+    description: "off (the default) starts no precise indexer. on starts the indexers installed on the runner, as the CodePlumb config says; those for Java, .NET and Rust run the repository's build and clj-kondo (Clojure) runs the hooks in its .clj-kondo folder, so turn it on only for pull requests from people you trust (not forks). Any other value counts as off and logs a warning."
     required: false
     default: "off"
   base:
@@ -151,8 +151,17 @@ runs:
 
     - name: Set up Node 26
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      env:
+        # setup-node runs `yarn --version` in the checkout: these keep the checkout's files from choosing which yarn
+        # program or plugin that starts (Yarn 1 and later, and Corepack).
+        YARN_IGNORE_PATH: "1"
+        YARN_RC_FILENAME: .git/codeplumb-no-yarnrc
+        COREPACK_ENABLE_PROJECT_SPEC: "0"
+        COREPACK_ENV_FILE: "0"
       with:
         node-version: "26"
+        # Its npm cache would take the cache folder from the checkout's .npmrc; the Action has no use for it.
+        package-manager-cache: false
 
     # Every CodePlumb step below fails open: on an error it logs a warning, writes `failed=<one sanitized line>` to its
     # outputs and exits 0, and the later CodePlumb steps are skipped. The last step still runs and posts a comment that

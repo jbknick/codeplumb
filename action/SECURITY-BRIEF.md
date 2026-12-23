@@ -2,12 +2,12 @@
 
 ## What it runs
 
-- The CodePlumb release tarball, checked against its SHA-256 checksum. On a mismatch it is never run.
+- The CodePlumb release tarball, run only if its SHA-256 checksum matches.
 - `actions/setup-node`, pinned by commit.
-- `codeplumb init` (indexes the checkout), `codeplumb check`, `codeplumb review` and `codeplumb duplicates`.
+- `codeplumb init`, `check`, `review`, `duplicates`, `recipe drift`, `embed` if asked, and with the team inputs `upload`, `team boundaries` and `team collisions`.
 - With `landing-order: block`, only `codeplumb team landing-order`.
 
-With the default `precise: off`, no indexer of the runner is started and nothing of the repository is run: no code, build or script. `precise: on` starts the runner's precise indexers; those for Java, .NET and Rust run the repository's build, so turn it on only for pull requests from people you trust (not forks). No model calls.
+With the default `precise: off`, no indexer of the runner is started and nothing of the repository is run: no code, build or script. `precise: on` starts the runner's precise indexers; those for Java, .NET and Rust run the repository's build, and clj-kondo runs its `.clj-kondo` hooks, so turn it on only for pull requests from people you trust (not forks). No model calls.
 
 The Action runs on your own GitHub runner. Pin it by its full 40-character commit SHA (`jbknick/codeplumb-action@<sha>`), not a tag.
 
@@ -29,9 +29,9 @@ It never asks for contents: write, and nothing it does pushes, tags, labels, mer
 
 - The checkout, to index it.
 - The base commit's rules, waivers, baseline and `CODEOWNERS`, with `git show`, never the head's. A pull request cannot change its own policy.
-- The pull request's reviews (who approved which commit), only when it changes a file under `.codeplumb/`.
+- The pull request's reviews (who approved which commit), with `pull-requests: read`, only when it changes a file under `.codeplumb/`.
 - The workflow's pull request event.
-- For the overlap section: the changed file names of up to 20 open pull requests on the same base branch, by one `git fetch`, or the GitHub API on a shallow checkout.
+- For the overlap section: changed file names of up to 20 open pull requests on the same base, by one `git fetch`, or the GitHub API on a shallow checkout.
 
 ## What it writes
 
@@ -49,8 +49,8 @@ Nothing, unless `team-server`, `team-org` and `team-token` are all set. Then the
 ## Tokens
 
 - The workflow token (`github.token`) goes only to the run's GitHub API and server addresses.
-- It is never logged or passed as a command argument. It is removed from the environment of every process the Action starts, except one `git fetch` from the repository's own address, which gets it through its environment.
-- The team token reaches only the one call that talks to the team server, through that process's environment.
+- It is never logged or passed as an argument, and is removed from the environment of every process the Action starts, except one `git fetch` from the repository's own address.
+- The team token reaches only calls to the team server, through their environment.
 - The Action warns about a personal token or a write scope. When GitHub refuses a call, the log names the missing permission.
 
 ## Forks
