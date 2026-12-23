@@ -12,6 +12,8 @@
 # The scripts are bundled into the tarball (dist/check.js, dist/action.js); no JavaScript is committed here.
 # This is not a CI test gate for the CodePlumb repository (which runs the published Action on PRs for informational
 # comments only).
+# With `landing-order: block` none of the above runs: the Action installs CodePlumb and updates the landing order check
+# runs (dist/landing-order.js; `contents: read`, `checks: write`, `pull-requests: read`).
 name: CodePlumb pull request comment
 description: Comment on each pull request with the symbols it changes, what consumes them and the duplicates it adds.
 
@@ -71,7 +73,7 @@ inputs:
     default: "on"
 
   landing-order:
-    description: "With team-server, team-org and team-token set, the comment names the open changes that collide with this pull request. warn (the default) also says which should land first, and prints a warning annotation when another person's change should land before this one. off leaves out both. It never fails the job. Any other value counts as warn and logs a notice."
+    description: "With team-server, team-org and team-token set, the comment names the open changes that collide with this pull request. warn (the default) also says which should land first, and prints a warning annotation when another person's change should land before this one. off leaves out both. block runs one thing only: a check run named CodePlumb landing order on each open pull request, red while it waits (no index, gate, comment or upload; needs contents: read, checks: write and pull-requests: read, in a job of its own). It never fails the job. Any other value counts as warn and logs a notice."
     required: false
     default: "warn"
 
@@ -109,6 +111,7 @@ runs:
         CODEPLUMB_TEAM_TOKEN: ${{ inputs.team-token }}
         CODEPLUMB_PR: ${{ github.event.pull_request.number }}
         CODEPLUMB_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        CODEPLUMB_LANDING_ORDER: ${{ inputs.landing-order }}
       run: |
         set -uo pipefail
         case "$CODEPLUMB_MODE" in
@@ -121,6 +124,8 @@ runs:
         esac
         # A pull request whose head repository differs from this one, or is gone, is from a fork.
         if [ -n "${CODEPLUMB_PR:-}" ] && [ "${CODEPLUMB_HEAD_REPO:-}" != "${GITHUB_REPOSITORY:-}" ]; then exit 0; fi
+        # With landing-order: block nothing uploads; the landing order step warns about an empty input itself.
+        if [ "${CODEPLUMB_LANDING_ORDER:-}" = "block" ]; then exit 0; fi
         empty=""
         set_count=0
         for pair in "team-server:${CODEPLUMB_TEAM_SERVER:-}" "team-org:${CODEPLUMB_TEAM_ORG:-}" "team-token:${CODEPLUMB_TEAM_TOKEN:-}"; do
@@ -146,11 +151,14 @@ runs:
         CODEPLUMB_SHA256: ${{ inputs.sha256 }}
         # Where the tarball is downloaded from; set it in the workflow's env only to try a build from another place.
         CODEPLUMB_RELEASE_BASE: ${{ env.CODEPLUMB_RELEASE_BASE }}
+        CODEPLUMB_LANDING_ORDER: ${{ inputs.landing-order }}
       run: |
         set -uo pipefail
         fail() {
           reason=$(printf '%s' "$1" | tr -c 'A-Za-z0-9 ._:,;()/=@+-' ' ' | tr -s ' ' | cut -c1-200)
-          echo "::warning title=CodePlumb::Install failed, the pull request comment will say so: $reason"
+          then_what="the pull request comment will say so"
+          if [ "${CODEPLUMB_LANDING_ORDER:-}" = "block" ]; then then_what="no landing order check was changed"; fi
+          echo "::warning title=CodePlumb::Install failed, $then_what: $reason"
           echo "failed=$reason" >> "$GITHUB_OUTPUT"
           exit 0
         }
@@ -186,7 +194,7 @@ runs:
 
     - name: Index the checkout
       id: index
-      if: steps.install.outputs.failed == '' && github.event.action != 'closed' && github.event_name != 'delete'
+      if: inputs.landing-order != 'block' && steps.install.outputs.failed == '' && github.event.action != 'closed' && github.event_name != 'delete'
       shell: bash
       env:
         CODEPLUMB_HOME: ${{ steps.install.outputs.home }}
@@ -202,7 +210,7 @@ runs:
 
     - name: Embed code vectors
       id: embed
-      if: inputs.embed == 'true' && steps.install.outputs.failed == '' && steps.index.outputs.failed == '' && github.event.action != 'closed' && github.event_name != 'delete' && (github.event.pull_request || (inputs.base != '' && inputs.head != ''))
+      if: inputs.landing-order != 'block' && inputs.embed == 'true' && steps.install.outputs.failed == '' && steps.index.outputs.failed == '' && github.event.action != 'closed' && github.event_name != 'delete' && (github.event.pull_request || (inputs.base != '' && inputs.head != ''))
       shell: bash
       env:
         CODEPLUMB_HOME: ${{ steps.install.outputs.home }}
@@ -225,7 +233,7 @@ runs:
     # exit code is the gate's own whatever happens to the check run.
     - name: Check the pull request
       id: check
-      if: ${{ !cancelled() && github.event.action != 'closed' && github.event_name != 'delete' && (github.event.pull_request || (inputs.base != '' && inputs.head != '')) }}
+      if: ${{ !cancelled() && inputs.landing-order != 'block' && github.event.action != 'closed' && github.event_name != 'delete' && (github.event.pull_request || (inputs.base != '' && inputs.head != '')) }}
       shell: bash
       env:
         CODEPLUMB_HOME: ${{ steps.install.outputs.home }}
@@ -268,7 +276,7 @@ runs:
 
     - name: Comment on the pull request
       id: comment
-      if: ${{ !cancelled() && (inputs.mode == 'comment' || inputs.mode == 'both') && github.event.action != 'closed' && github.event_name != 'delete' && (github.event.pull_request || (inputs.base != '' && inputs.head != '')) }}
+      if: ${{ !cancelled() && inputs.landing-order != 'block' && (inputs.mode == 'comment' || inputs.mode == 'both') && github.event.action != 'closed' && github.event_name != 'delete' && (github.event.pull_request || (inputs.base != '' && inputs.head != '')) }}
       shell: bash
       env:
         CODEPLUMB_HOME: ${{ steps.install.outputs.home }}
@@ -292,7 +300,7 @@ runs:
         CODEPLUMB_TEAM_BOUNDARY_CHECK: ${{ inputs.team-boundary-check }}
         # on or off. off removes the CodePlumb Team line under the overlap section.
         CODEPLUMB_TEAM_HINT: ${{ inputs.team-hint }}
-        # off or warn. off leaves the landing order advice and its warning out of the collisions.
+        # off or warn (block skips this step). off leaves the landing order advice and its warning out of the collisions.
         CODEPLUMB_LANDING_ORDER: ${{ inputs.landing-order }}
       run: |
         set -uo pipefail
@@ -312,7 +320,7 @@ runs:
     # warning line. Pull requests from forks upload nothing (decided in upload.ts, before anything is run).
     - name: Upload to the team server
       id: upload
-      if: ${{ !cancelled() && inputs.team-server != '' && inputs.team-org != '' && inputs.team-token != '' && steps.install.outputs.failed == '' }}
+      if: ${{ !cancelled() && inputs.landing-order != 'block' && inputs.team-server != '' && inputs.team-org != '' && inputs.team-token != '' && steps.install.outputs.failed == '' }}
       shell: bash
       env:
         CODEPLUMB_HOME: ${{ steps.install.outputs.home }}
@@ -348,4 +356,31 @@ runs:
           exit 0
         fi
         node "$CODEPLUMB_HOME/dist/upload.js" || echo "::warning title=CodePlumb::upload failed: the upload script exited with an error"
+        exit 0
+
+    # With landing-order: block this is all the Action does: one check run named `CodePlumb landing order` on the head of
+    # each open pull request, recomputed from the team server and the GitHub API. It needs `checks: write` and
+    # `pull-requests: read`. It never fails the job. A failed install has already said so, and changes no check.
+    - name: Update the landing order checks
+      id: landing
+      if: ${{ !cancelled() && inputs.landing-order == 'block' && steps.install.outputs.failed == '' }}
+      shell: bash
+      env:
+        CODEPLUMB_HOME: ${{ steps.install.outputs.home }}
+        CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/codeplumb-data
+        CODEPLUMB_TOKEN: ${{ inputs.github-token }}
+        CODEPLUMB_EVENT: ${{ github.event_name }}
+        CODEPLUMB_PR: ${{ github.event.pull_request.number }}
+        CODEPLUMB_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        CODEPLUMB_TEAM_SERVER: ${{ inputs.team-server }}
+        CODEPLUMB_TEAM_ORG: ${{ inputs.team-org }}
+        CODEPLUMB_TEAM_TOKEN: ${{ inputs.team-token }}
+      run: |
+        set -uo pipefail
+        if [ ! -f "$CODEPLUMB_HOME/dist/landing-order.js" ]; then
+          echo "::warning title=CodePlumb::the installed CodePlumb version has no landing order step; use a newer version"
+          exit 0
+        fi
+        export CODEPLUMB_BIN="$CODEPLUMB_HOME/bin/codeplumb"
+        node "$CODEPLUMB_HOME/dist/landing-order.js" || echo "::warning title=CodePlumb::the landing order step exited with an error"
         exit 0

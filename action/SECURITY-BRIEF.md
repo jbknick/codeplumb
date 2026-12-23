@@ -5,10 +5,11 @@
 - The CodePlumb release tarball, downloaded by version and checked against its SHA-256 checksum. A mismatch stops the install and the tarball is never run.
 - `actions/setup-node`, pinned by commit.
 - `codeplumb init` (indexes the checkout), `codeplumb check`, `codeplumb review` and `codeplumb duplicates`.
+- With `landing-order: block`, only `codeplumb team landing-order`.
 
-It parses the repository and never runs its code, builds or scripts. It makes no model calls.
+It never runs the repository's code, builds or scripts, and makes no model calls.
 
-The Action runs on your own GitHub runner. To pin the Action itself, reference it by its full 40-character commit SHA (`jbknick/codeplumb-action@<sha>`) instead of a tag.
+The Action runs on your own GitHub runner. To pin it, use its full 40-character commit SHA (`jbknick/codeplumb-action@<sha>`), not a tag.
 
 ## Permissions
 
@@ -20,13 +21,14 @@ The Action runs on your own GitHub runner. To pin the Action itself, reference i
 
 The default comment mode needs pull-requests: write. mode: check is the least-privilege setup: contents: read, checks: write, pull-requests: read.
 
-It never asks for contents: write, and nothing it does pushes, tags, labels, merges or edits a workflow. A test runs each mode against a fake GitHub API and fails on any call outside the list in `src/permissions.ts`.
+A `landing-order: block` job needs `contents: read`, `checks: write` and `pull-requests: read`. It lists open pull requests and keeps one `CodePlumb landing order` check run on each.
+
+It never asks for contents: write, and nothing it does pushes, tags, labels, merges or edits a workflow. Tests fail on any call outside the lists in `src/permissions.ts`.
 
 ## What it reads
 
 - The checkout, to index it.
-- The rules, waivers and baseline of the base commit, with `git show`. A pull request cannot change the policy that judges it.
-- The base commit's `CODEOWNERS`, with `git show`, never the head's.
+- The base commit's rules, waivers, baseline and `CODEOWNERS`, with `git show`, never the head's. A pull request cannot change the policy that judges it.
 - The pull request's reviews (who approved which commit), through the GitHub API with `pull-requests: read`, only when the pull request changes a file under `.codeplumb/`.
 - The pull request event of the workflow.
 - For the overlap section: up to 20 open pull requests on the same base branch and the names of the files they change, by one `git fetch`, or the GitHub API on a shallow checkout.
@@ -52,7 +54,7 @@ Nothing, unless `team-server`, `team-org` and `team-token` are all set. Then the
 
 ## Forks
 
-A pull request from a fork gets a read-only token and no secrets, so the Action creates no comment or check run and uploads nothing. Use the `pull_request` event, never `pull_request_target`.
+A pull request from a fork gets a read-only token and no secrets: no comment, check run or upload. Use the `pull_request` event, never `pull_request_target`.
 
 ## When it fails
 

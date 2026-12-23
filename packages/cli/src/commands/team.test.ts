@@ -91,6 +91,8 @@ describe("help", () => {
         collisions [options]         List the open change sets that collide with a
                                      pull request (its own change set, built here,
                                      against the team's pull)
+        landing-order [options]      List which open pull requests should wait for
+                                     another one to land first
         sync-descriptions [options]  Fill in the descriptions the team already has for
                                      functions this machine has none for
         publish                      Send a local view or group to the team

@@ -96,7 +96,7 @@ describe("action.yml", () => {
     expect(all.indexOf("upload")).toBeGreaterThan(all.indexOf("comment"));
     expect(step("upload").if).toBe(
       expr(
-        "!cancelled() && inputs.team-server != '' && inputs.team-org != '' && inputs.team-token != '' && steps.install.outputs.failed == ''",
+        "!cancelled() && inputs.landing-order != 'block' && inputs.team-server != '' && inputs.team-org != '' && inputs.team-token != '' && steps.install.outputs.failed == ''",
       ),
     );
     expect(step("upload").name).toBe("Upload to the team server");
@@ -308,6 +308,83 @@ describe("action.yml", () => {
     });
   });
 
+  describe("landing-order: block", () => {
+    const block = {
+      "github.event_name": "pull_request",
+      "github.event.pull_request": "{}",
+      "github.event.action": "opened",
+      "inputs.landing-order": "block",
+      "inputs.embed": "true",
+      "inputs.team-server": "https://team.example.test",
+      "inputs.team-org": "acme",
+      "inputs.team-token": "t",
+    };
+    const ran = (ctx: Record<string, string>): string[] =>
+      steps()
+        .filter((s) => {
+          if (s.if === "") return true;
+          const code = s.if
+            .replace(/^\$\{\{\s*|\s*\}\}$/g, "")
+            .replace(/cancelled\(\)/g, "false")
+            .replace(/\b(?:inputs|steps|github)\.[A-Za-z0-9_.-]+/g, (path) =>
+              JSON.stringify(ctx[path] ?? ""),
+            );
+          return new Function(`return (${code});`)() as boolean;
+        })
+        .map((s) => s.id || s.name);
+
+    it.each(["comment", "check", "both"])(
+      "runs no index, gate, comment or upload step in mode %s",
+      (mode) => {
+        for (const action of ["opened", "synchronize", "closed"]) {
+          expect(ran({ ...block, "inputs.mode": mode, "github.event.action": action })).toEqual([
+            "inputs",
+            "Set up Node 26",
+            "install",
+            "landing",
+          ]);
+        }
+      },
+    );
+
+    it("runs the landing order step with no other value", () => {
+      for (const value of ["off", "warn", ""]) {
+        expect(ran({ ...block, "inputs.landing-order": value })).not.toContain("landing");
+      }
+    });
+
+    it("gives the step the environment it reads, with no workflow expression in its script", () => {
+      const s = step("landing");
+      expect([...s.env.keys()].sort()).toEqual(
+        [
+          "CLAUDE_PLUGIN_DATA",
+          "CODEPLUMB_EVENT",
+          "CODEPLUMB_HEAD_REPO",
+          "CODEPLUMB_HOME",
+          "CODEPLUMB_PR",
+          "CODEPLUMB_TEAM_ORG",
+          "CODEPLUMB_TEAM_SERVER",
+          "CODEPLUMB_TEAM_TOKEN",
+          "CODEPLUMB_TOKEN",
+        ].sort(),
+      );
+      expect(s.env.get("CODEPLUMB_TOKEN")).toBe(expr("inputs.github-token"));
+      expect(scriptOf("landing")).toContain('node "$CODEPLUMB_HOME/dist/landing-order.js"');
+      expect(scriptOf("landing")).not.toContain(expr("").slice(0, 3));
+    });
+
+    it("warns once and exits 0 when the installed version has no landing order script", () => {
+      const r = spawnSync("bash", ["-c", scriptOf("landing")], {
+        env: { PATH: process.env.PATH ?? "", CODEPLUMB_HOME: join(tmpdir(), "codeplumb-none") },
+        encoding: "utf8",
+      });
+      expect(r.status).toBe(0);
+      expect(r.stdout.trim().split("\n")).toEqual([
+        expect.stringMatching(/^::warning .*no landing order step/),
+      ]);
+    });
+  });
+
   describe("mode", () => {
     const pull = {
       "github.event_name": "pull_request",
@@ -408,7 +485,7 @@ describe("action.yml", () => {
       expect(s.name).toBe("Check the pull request");
       expect(s.if).toBe(
         expr(
-          "!cancelled() && github.event.action != 'closed' && github.event_name != 'delete' && (github.event.pull_request || (inputs.base != '' && inputs.head != ''))",
+          "!cancelled() && inputs.landing-order != 'block' && github.event.action != 'closed' && github.event_name != 'delete' && (github.event.pull_request || (inputs.base != '' && inputs.head != ''))",
         ),
       );
       expect(s.if).not.toContain("mode");
@@ -482,6 +559,10 @@ describe("action.yml", () => {
       );
     });
 
+    it("leaves the warning to the landing order step with landing-order: block", () => {
+      expect(run({ ...set, CODEPLUMB_TEAM_TOKEN: "", CODEPLUMB_LANDING_ORDER: "block" })).toBe("");
+    });
+
     it("warns on a pull request from the same repository, not on one from a fork", () => {
       const partly = { ...set, CODEPLUMB_TEAM_TOKEN: "", CODEPLUMB_PR: "7" };
       expect(run({ ...partly, CODEPLUMB_HEAD_REPO: "octo/repo" })).toBe(warning("team-token"));
@@ -498,6 +579,7 @@ describe("action.yml", () => {
         CODEPLUMB_TEAM_TOKEN: expr("inputs.team-token"),
         CODEPLUMB_PR: expr("github.event.pull_request.number"),
         CODEPLUMB_HEAD_REPO: expr("github.event.pull_request.head.repo.full_name"),
+        CODEPLUMB_LANDING_ORDER: expr("inputs.landing-order"),
       });
       expect(scriptOf("inputs")).not.toContain(expr("").slice(0, 3));
     });

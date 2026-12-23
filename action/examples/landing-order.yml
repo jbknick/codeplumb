@@ -1,0 +1,49 @@
+# For jbknick/codeplumb-action@v1 from GitHub Marketplace. From jbknick/codeplumb directly, use jbknick/codeplumb/action@v<version> with version and sha256.
+name: codeplumb
+on:
+  push:
+    branches: [main] # change main if your default branch has another name
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  codeplumb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: jbknick/codeplumb-action@v1
+        with:
+          team-server: ${{ secrets.CODEPLUMB_SERVER }}
+          team-org: ${{ secrets.CODEPLUMB_ORG }}
+          team-token: ${{ secrets.CODEPLUMB_TOKEN }}
+
+  # One check run named `CodePlumb landing order` per open pull request, red while it waits for another one. Require the
+  # check run, not this job, in branch protection.
+  landing-order:
+    needs: codeplumb
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: codeplumb-landing-order
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      checks: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jbknick/codeplumb-action@v1
+        with:
+          landing-order: block
+          team-server: ${{ secrets.CODEPLUMB_SERVER }}
+          team-org: ${{ secrets.CODEPLUMB_ORG }}
+          team-token: ${{ secrets.CODEPLUMB_TOKEN }}

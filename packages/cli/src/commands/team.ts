@@ -24,6 +24,7 @@ import type { Command } from "commander";
 import { EXIT_ERROR, EXIT_OK, fail, resolveCliPaths, writeStdout } from "./shared.js";
 import { teamBoundaries } from "./team-boundaries.js";
 import { teamCollisions } from "./team-collisions.js";
+import { teamLandingOrder } from "./team-landing-order.js";
 import { type PublishKind, teamPublish } from "./team-publish.js";
 
 /** Everything a team command needs from outside, so a test can run it against the fake server with no process. */
@@ -540,6 +541,12 @@ export function registerTeam(program: Command): void {
           });
         })(),
     );
+
+  team
+    .command("landing-order")
+    .description("List which open pull requests should wait for another one to land first")
+    .option("--json", "print { available, pulls } as JSON")
+    .action((opts: { json?: boolean }) => run((ctx) => teamLandingOrder(ctx, opts))());
 
   team
     .command("sync-descriptions")
