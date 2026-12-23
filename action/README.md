@@ -2,7 +2,7 @@
 
 Also on GitHub Marketplace as CodePlumb Architecture Gate ([jbknick/codeplumb-action](https://github.com/jbknick/codeplumb-action)).
 
-A GitHub Action for your repository. On each pull request it posts one comment with the risk, the symbols the pull request changes, what uses them, the boundaries it crosses, and the duplicates it adds. Each push updates the same comment. No model calls and no account.
+A GitHub Action for your repository. On each pull request it posts one comment with the risk, the symbols the pull request changes, what uses them, the boundaries it crosses, the duplicates it adds, and the other open pull requests that change the same files. Each push updates the same comment. No model calls and no account.
 
 ## Contents
 
@@ -11,6 +11,7 @@ A GitHub Action for your repository. On each pull request it posts one comment w
 - [Permissions](#permissions)
 - [Inputs and outputs](#inputs-and-outputs)
 - [How it works](#how-it-works)
+- [Overlap with open pull requests](#overlap-with-open-pull-requests)
 - [Uploading to a team server](#uploading-to-a-team-server)
 - [Approving changes to `.codeplumb/`](#approving-changes-to-codeplumb)
 - [Making boundaries a required check](#making-boundaries-a-required-check)
@@ -106,7 +107,7 @@ permissions:
   pull-requests: write
 ```
 
-Use the default `github.token`. If you pass a personal token, the Action warns, because a personal token can usually write code. When GitHub refuses a call, the log says which permission to add to the job. The GitHub token is never passed to a process the Action starts.
+Use the default `github.token`. If you pass a personal token, the Action warns, because a personal token can usually write code. When GitHub refuses a call, the log says which permission to add to the job. The GitHub token reaches only one process the Action starts: the `git fetch` of the [overlap section](#overlap-with-open-pull-requests), from the repository's own address (`GITHUB_SERVER_URL`), through its environment.
 
 ## Inputs and outputs
 
@@ -143,6 +144,21 @@ Without a committed `.codeplumb/recipe.json`, the comment says the blast radius 
 With a recipe, the Action runs `codeplumb recipe drift --base <base> --head <head> --json` and reads the recipe and lock of both commits with `git show`. A `### Recipe` section appears when a rule is unapproved or stale, a site is not covered by any rule, or a rule changed between the commits. It shows the state (`approved`, `stale` or `unapproved`), the counts, whether the head lock verifies (the same deterministic drift check, never a model), and at most 5 rule ids or `path:line` sites per list with the total. Only ids, paths and counts appear, all inside code spans. The section never fails the job; if the drift command cannot run, the section is built from the files alone and says the lock could not be checked.
 
 The Action fails open. If the install, index or review fails, the step logs a warning, exits 0, and the comment says what went wrong. A checksum mismatch logs an error and the tarball is never run.
+
+## Overlap with open pull requests
+
+The comment lists the other open pull requests against the same base branch that change the same files. It needs no account and no team server.
+
+```
+### Overlap with open pull requests (2)
+
+- #412 changes `packages/core/src/base.ts`, which this pull request also changes
+- #418 changes `a.ts`, `b.ts`, `c.ts` and 2 more files that this pull request also changes
+```
+
+It reads the 20 most recently updated open pull requests and shows at most 10, with at most 3 paths each. Lockfiles, `CHANGELOG` files, paths matched by `.codeplumb/ignore.json`, and pull requests by Dependabot or Renovate are left out. A rename counts under both names.
+
+The files come from one `git fetch`. On a shallow checkout, or when the fetch fails, they come from the GitHub API, which reads up to 100 files per pull request and cannot leave out stacked pull requests. No section appears when nothing overlaps, for a pull request from a fork, in `mode: check`, or when the team server answered with its collision count. It never fails the job, and it stops after 20 seconds. It is not updated when another pull request closes; the next run corrects it.
 
 ## Uploading to a team server
 
