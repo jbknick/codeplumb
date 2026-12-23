@@ -233,11 +233,21 @@ export async function runRecipeWorker(
     if (opts.role !== "reviewer") {
       const author = workerId("author");
       result.workers.author = author;
+      /** Items with no site: this worker has no tools to search with, so they stay queued for an agent that does. */
+      const needSearch: RecipeWorkItem[] = [];
+      const holder = `${author}-held`;
       for (let n = 0; n < limit && !stop; n++) {
         const item = claimRecipeWork(store, { workerId: author, role: "author" });
         if (!item) break;
-        result.drafted++;
         const sheet = buildWorkSheet(store, paths, item);
+        if (sheet.task === "draft" && sheet.note !== undefined) {
+          // Held under another id until the loop ends: the author's own claim would be handed out again.
+          store.db.prepare("UPDATE recipe_work SET claimed_by = ? WHERE id = ?").run(holder, item.id);
+          needSearch.push(item);
+          n--;
+          continue;
+        }
+        result.drafted++;
         let rejected: DraftRejected[] = [];
         for (let attempt = 0; attempt < MAX_DRAFT_ATTEMPTS; attempt++) {
           const payload = parseAuthorPayload(
@@ -264,6 +274,7 @@ export async function runRecipeWorker(
           rejected = r.rejected.filter((x) => x.resubmit);
         }
       }
+      for (const item of needSearch) release(store, item, holder);
     }
     if (opts.role !== "author" && !stop) {
       const reviewer = workerId("reviewer");

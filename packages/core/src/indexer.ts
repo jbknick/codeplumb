@@ -968,7 +968,7 @@ async function indexOneRepo(
     // copy is still in the store); one that only the old working row had is gone for good.
     const old = rebuildFts ? [] : oldFtsIds(layer, e.id);
     store.replaceFile(layer, file, symbols, edges, routeNodes.get(e.id) ?? []);
-    // Probe sites (spec section 9) are written for every TypeScript and Go file, recipe or not, and replaced with it.
+    // Probe sites (spec section 9) are written for every source file, recipe or not, and replaced with it.
     const ws = workspaceById.get(e.workspaceId);
     store.replaceSites(
       layer,

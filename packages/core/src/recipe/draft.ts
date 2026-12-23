@@ -75,12 +75,13 @@ const MAX_RULES = 20;
 
 /** Probe id to the node kinds a probe site may stand for (the gate's `scope` compares kinds). */
 const KINDS_OF_PROBE: Record<string, string[]> = {
-  "http-call": ["endpoint", "router", "middleware"],
-  "http-decorator": ["endpoint", "router", "middleware"],
+  "http-call": ["endpoint", "router", "middleware", "mount", "scope"],
+  "http-decorator": ["endpoint", "router", "middleware", "mount", "scope"],
   "http-export": ["endpoint", "route"],
   "sql-text": ["table", "read", "write"],
   "access-call": ["read", "write", "table"],
   "schema-block": ["table"],
+  "message-handler": ["message"],
 };
 
 const asRecord = (v: unknown): Record<string, unknown> | undefined =>
@@ -191,7 +192,8 @@ export async function submitDraft(
       ruleIds: ids,
       origin: "model",
       candidateSites: sites.candidate,
-      probeSites: sites.all,
+      // A repository with no probe site at all has nothing for `scope` to compare the matches with.
+      ...(sites.all.length > 0 ? { probeSites: sites.all } : {}),
       otherNodes: nodes,
       takenIds: taken,
       minMatches: opts.minMatches ?? 2,
