@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { indexRepo } from "../indexer.js";
 import { openStore } from "../store/index.js";
+import { dismissedMetaKey } from "./draft.js";
 import type { GateDeps } from "./gate.js";
 import { loadRecipe, RECIPE_NO_LOCK_NOTE, recipeNotes } from "./load.js";
 import { parseRecipeLock, RECIPE_LOCK_PATH } from "./lock.js";
@@ -298,6 +299,16 @@ describe("recipe promote", () => {
     expect(r.wrote).toBe(false);
     expect(r.errors[0]).toMatch(/mode.*rule b.*rule a/);
     expect(() => read(repo.dir, ".codeplumb/recipe.json")).toThrow();
+    store.close();
+  });
+
+  it("writes the shapes dismissed before there was a lock, and no other key", async () => {
+    const { repo, paths, store } = await storeWith([
+      { id: "a", rule: rule("a"), shell: { version: 1, helpers: [] } },
+    ]);
+    store.setMeta(dismissedMetaKey(store.repo()), JSON.stringify(["beef", "ws:repo:app", "abcd"]));
+    promoteRecipe(paths);
+    expect(parseRecipeLock(read(repo.dir, RECIPE_LOCK_PATH)).lock?.dismissed).toEqual(["abcd", "beef"]);
     store.close();
   });
 

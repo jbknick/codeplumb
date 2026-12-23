@@ -169,8 +169,10 @@ export async function submitDraft(
   const shellIn = asRecord(input.shell) ?? (existing ? { ...existing, rules: [] } : undefined);
   const shellParsed = RecipeShellSchema.safeParse({ version: 1, helpers: [], ...shellIn, rules: [] });
   const stored = store.db
-    .prepare("SELECT rule_id FROM recipe_rules WHERE repo = ? AND state IN ('proposed','approved')")
-    .all(repo) as { rule_id: string }[];
+    .prepare(
+      "SELECT rule_id, body FROM recipe_rules WHERE repo = ? AND state IN ('proposed','approved') ORDER BY rule_id, revision DESC",
+    )
+    .all(repo) as { rule_id: string; body: string }[];
   const taken = [
     ...new Set([...(existing?.rules.map((r) => r.id) ?? []), ...stored.map((s) => s.rule_id)]),
   ].filter((id) => id !== underUpdate);
@@ -179,7 +181,16 @@ export async function submitDraft(
   let passing = new Set<string>();
   if (shellParsed.success && submitted.length > 0) {
     const keep = (existing?.rules ?? []).filter((r) => !ids.includes(r.id));
-    const text = JSON.stringify({ ...shellParsed.data, rules: [...keep, ...submitted] });
+    // Rules drafted earlier and not promoted yet take part too: two items can cover the same code, and the later rule then
+    // makes nothing of its own (`yield`).
+    const have = new Set([...ids, ...keep.map((r) => r.id), underUpdate]);
+    const open: unknown[] = [];
+    for (const s of stored) {
+      if (have.has(s.rule_id)) continue;
+      have.add(s.rule_id);
+      open.push(JSON.parse(s.body));
+    }
+    const text = JSON.stringify({ ...shellParsed.data, rules: [...keep, ...open, ...submitted] });
     const shapeKey = item.target.startsWith("shape:") ? item.target.slice("shape:".length) : undefined;
     const sites = probeSites(store, shapeKey);
     const nodes = store.mainAdapterNodes().map((n) => ({

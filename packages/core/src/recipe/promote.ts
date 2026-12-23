@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { loadConfig } from "../config/index.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
+import { dismissedMetaKey, readRecipeList } from "./draft.js";
 import { type GateDeps, type GateReport, runGate } from "./gate.js";
 import { parseRecipe, RECIPE_PATH } from "./load.js";
 import {
@@ -25,6 +26,12 @@ export function writeFileAtomic(file: string, text: string): void {
   writeFileSync(tmp, text, { flag: "wx" });
   renameSync(tmp, file);
 }
+
+/** The shape keys a worker dismissed, as the lock keeps them (its list holds shape keys only, no workspace ids). */
+const dismissedShapes = (store: Store): string[] =>
+  readRecipeList(store, dismissedMetaKey(store.repo()))
+    .filter((k) => /^[0-9a-f]+$/.test(k))
+    .sort();
 
 function headSha(root: string): string {
   try {
@@ -416,7 +423,8 @@ export function promoteRecipe(paths: CodePlumbPaths, opts: { dryRun?: boolean } 
           .sort()
           .map((id) => [id, lockRules[id]]),
       ) as RecipeLock["rules"],
-      dismissed: prevLock?.dismissed ?? [],
+      // With no lock yet, a skip had only the store to be recorded in; a later one is written to the lock by the submit.
+      dismissed: prevLock?.dismissed ?? dismissedShapes(store),
     };
     const afterLock = serializeLock(lockOut);
     result.unlocked = recipe.rules.map((r) => r.id).filter((id) => lockOut.rules[id] === undefined);

@@ -127,6 +127,32 @@ describe("submitDraft", () => {
     }
   });
 
+  it("rejects a rule that makes nothing a drafted rule does not make already", async () => {
+    const { store, paths, addWork, good } = await setup();
+    try {
+      const first = addWork("explore:one");
+      claimRecipeWork(store, { workerId: "w", role: "author" });
+      // Two copies in one submit: the first is kept.
+      const both = await submitDraft(
+        store,
+        paths,
+        first,
+        { rules: [good("a"), good("b")] },
+        { workerId: "w" },
+      );
+      expect(both.accepted.map((a) => a.rule_id)).toEqual(["a"]);
+      expect(both.rejected).toMatchObject([{ rule_id: "b", gate: "yield" }]);
+      await submitDraft(store, paths, first, { skip: "not_a_pattern" }, { workerId: "w" });
+      const second = addWork("explore:two");
+      claimRecipeWork(store, { workerId: "w", role: "author" });
+      const again = await submitDraft(store, paths, second, { rules: [good("c")] }, { workerId: "w" });
+      expect(again.accepted).toEqual([]);
+      expect(again.rejected).toMatchObject([{ rule_id: "c", gate: "yield", resubmit: true }]);
+    } finally {
+      store.close();
+    }
+  });
+
   it("refuses a worker that holds no claim, and a taken id", async () => {
     const { store, paths, addWork, good } = await setup();
     try {

@@ -38,7 +38,8 @@ export const GATE_FIX: Record<GateName, string> = {
   min_matches: "Widen the rule so it matches at least the required number of places in this repository.",
   coverage: "Add or widen rules until they cover at least 80% of the candidate sites.",
   scope: "Narrow the rule so most matches lie on the probe sites of its kind and none in an excluded file.",
-  yield: "Fix the emit so at least half of the matches make a node or an edge.",
+  yield:
+    "Fix the emit so at least half of the matches make a node or an edge that no other rule makes. If other rules already cover the code, leave the rule out or skip the item.",
   unreadable: "Fix the captures so at most 20% of the emitted nodes carry an unreadable reason.",
   conflict:
     "Change the rule so it does not make a node that another approved rule already makes differently.",
