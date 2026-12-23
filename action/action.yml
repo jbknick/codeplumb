@@ -74,7 +74,7 @@ inputs:
     default: "on"
 
   landing-order:
-    description: "With team-server, team-org and team-token set, the comment names the open changes that collide with this pull request. warn (the default) also says which should land first, and prints a warning annotation when another person's change should land before this one. off leaves out both. block runs one thing only: a check run named CodePlumb landing order on each open pull request, red while it waits (no index, gate, comment or upload; needs contents: read, checks: write and pull-requests: read, in a job of its own). It never fails the job. Any other value counts as warn and logs a notice."
+    description: "With team-server, team-org and team-token set, the comment names the open changes that collide with this pull request. warn (the default) also says which should land first, and prints a warning annotation when another person's change should land before this one. off leaves out both. block runs one thing only: a check run named CodePlumb landing order on each open pull request's head commit, red while a pull request on it waits (no index, gate, comment or upload; needs contents: read, checks: write and pull-requests: read, in a job of its own). It never fails the job. Any other value counts as warn and logs a notice."
     required: false
     default: "warn"
 
@@ -359,8 +359,8 @@ runs:
         node "$CODEPLUMB_HOME/dist/upload.js" || echo "::warning title=CodePlumb::upload failed: the upload script exited with an error"
         exit 0
 
-    # With landing-order: block this is all the Action does: one check run named `CodePlumb landing order` on the head of
-    # each open pull request, recomputed from the team server and the GitHub API. It needs `checks: write` and
+    # With landing-order: block this is all the Action does: one check run named `CodePlumb landing order` on each head
+    # commit of the open pull requests, recomputed from the team server and the GitHub API. It needs `checks: write` and
     # `pull-requests: read`. It never fails the job. After a failed install (which has already said so) post-failure.sh
     # makes the check of the run's own head neutral, so a required check does not stay pending.
     - name: Update the landing order checks

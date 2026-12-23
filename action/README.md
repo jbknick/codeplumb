@@ -273,16 +273,17 @@ jobs:
           team-token: ${{ secrets.CODEPLUMB_TOKEN }}
 ```
 
-With `landing-order: block` the Action installs CodePlumb and only updates these check runs: it does not index, gate, comment or upload. Every run gives each open pull request (up to 1,000) a check on its current head, recomputed from the team server and GitHub. It is `neutral` when it cannot be judged: the server cannot be reached or does not offer the landing order, it has no change set for the pull request, or the pull request is from a fork. A draft, or a pull request on another base branch, blocks nothing. Keep the `concurrency` group, so two runs never write at once, and keep the job's `if`, so only a run that can write enters the group: then a run it replaces shows as canceled and nothing is lost.
+With `landing-order: block` the Action installs CodePlumb and only updates these check runs: it does not index, gate, comment or upload. Every run gives the current head commit of each open pull request (up to 1,000) a check, recomputed from the team server and GitHub. A check run belongs to a commit, so pull requests on the same commit share the check, which shows the strictest of their results: red, then green, then `neutral`. It is `neutral` when it cannot be judged: the server cannot be reached or does not offer the landing order, it has no change set for the pull request, the pull request is from a fork, or the run could not check (a failed install, an empty team input or an unreadable list, which make only its own check `neutral`). A draft, or a pull request on another base branch, blocks nothing. Keep the `concurrency` group, so two runs never write at once, and keep the job's `if`, so only a run that can write enters the group: then a run it replaces shows as canceled and nothing is lost.
 
 - The check blocks merging only when branch protection requires it. Require the check run `CodePlumb landing order`, not the `landing-order` job, which shows as canceled when a newer run replaces it.
 - A repository admin can bypass it.
 - To stop using it, remove the requirement **before** you remove the job: a required check that is never created stays pending.
 - `neutral` counts as passed, so a team server outage does not block merging. A new pull request can show `neutral` until its first upload and landing order job finish.
 - The comment is written only by its own pull request's runs, so it can be older than the check, which is the current answer.
-- If a pull request with a merge conflict closes, GitHub starts no run: re-run the `landing-order` job of the latest workflow run.
+- If a pull request with a merge conflict closes, GitHub starts no run: re-run the `landing-order` job of the latest workflow run. Closing or merging with `GITHUB_TOKEN` (a stale bot, an auto-merge workflow) also starts no run, so waiting pull requests stay red until the next one: re-run the job then too.
+- After a push, a check can briefly show the result of the previous upload.
 - A pull request that was retargeted is compared with its new base only after its next push.
-- A run makes about one request per open pull request, and `GITHUB_TOKEN` has 1,000 an hour per repository, shared with other workflows. A busy repository with more than about 100 open pull requests should pass a GitHub App token as `github-token`.
+- A run makes about one request per open head commit, and `GITHUB_TOKEN` has 1,000 an hour per repository, shared with other workflows. A busy repository with more than about 100 open pull requests should pass a GitHub App token as `github-token`.
 
 A check can still stay pending, or keep an old result, in these cases:
 

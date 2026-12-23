@@ -238,6 +238,8 @@ describe("post-failure.sh", () => {
     fake = await startFakeGithub({ refuseChecks: 403 });
     const r = await runScript({ ...env, GITHUB_API_URL: fake.url });
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain("No landing order check written (HTTP 403)");
+    expect(r.stdout).toContain(
+      'No landing order check written (HTTP 403; add "checks: write" to the job\'s permissions)',
+    );
   });
 });

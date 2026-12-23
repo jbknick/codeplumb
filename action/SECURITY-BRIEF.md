@@ -21,7 +21,7 @@ The Action runs on your own GitHub runner. To pin it, use its full 40-character 
 
 The default comment mode needs pull-requests: write. mode: check is the least-privilege setup: contents: read, checks: write, pull-requests: read.
 
-A `landing-order: block` job needs `contents: read`, `checks: write` and `pull-requests: read`. It lists and reads open pull requests and keeps a `CodePlumb landing order` check run on each.
+A `landing-order: block` job needs `contents: read`, `checks: write` and `pull-requests: read`. It lists and reads open pull requests and keeps a `CodePlumb landing order` check run on each head commit.
 
 It never asks for contents: write, and nothing it does pushes, tags, labels, merges or edits a workflow. Tests fail on any call outside the lists in `src/permissions.ts`.
 

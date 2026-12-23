@@ -1,9 +1,9 @@
 // The landing order check (issue #433): with `landing-order: block` the Action does this and nothing else. It lists the
 // open pull requests, asks the installed CLI who waits for whom (`codeplumb team landing-order`) and keeps one check run
-// named `CodePlumb landing order` on each head: red while the pull request waits. Every run recomputes every open pull
+// named `CodePlumb landing order` on each head commit: red while a pull request on it waits. Every run recomputes every open pull
 // request from live state, so the job runs one at a time (a concurrency group); only runs that can write enter it (the
 // job's condition), so a replaced pending run loses nothing. The check must never stay pending or red because of
-// CodePlumb: every open pull request gets one on its current head, `neutral` when it cannot be judged.
+// CodePlumb: every open pull request's current head commit gets one, `neutral` when it cannot be judged.
 //
 // It never fails the job. Everything from the server or GitHub is untrusted: numbers and shas are checked before they
 // go into a URL, names reach a check run only through `code()`, and none of it goes into a workflow command.
@@ -77,6 +77,8 @@ const CLEAR: LandingCheck = {
   title: "Nothing to wait for",
   summary: "No open pull request of another person has to land before this one.",
 };
+
+const STRICTNESS = { failure: 0, success: 1, neutral: 2 } as const;
 
 const listed = (prs: string[]): string =>
   prs.length < 2 ? (prs[0] ?? "") : `${prs.slice(0, -1).join(", ")} and ${prs.at(-1)}`;
@@ -347,76 +349,98 @@ export async function runLandingOrder(env: NodeJS.ProcessEnv, deps: LandingDeps 
     }
   }
 
-  // The run's own pull request first, then those that wait, then the rest; the most recently updated first in each.
+  // A check run belongs to a commit, so pull requests with the same head commit share one: group them, forks included.
+  // Within a group, forks last and then by number, so that the same member speaks for it in every run.
+  const commits = new Map<string, OpenPull[]>();
+  for (const p of [...pulls].sort((a, b) => Number(a.fork) - Number(b.fork) || a.number - b.number)) {
+    commits.set(p.sha, [...(commits.get(p.sha) ?? []), p]);
+  }
+  // The run's own commit first, then those on which a pull request waits, then the rest; the most recently updated
+  // first in each.
   const own = Number(val("CODEPLUMB_PR"));
-  const rank = (p: OpenPull): number =>
-    p.number === own ? 0 : (state?.waits.get(p.number)?.length ?? 0) > 0 ? 1 : 2;
-  const inOrder = (): OpenPull[] =>
-    [...pulls].sort((a, b) => rank(a) - rank(b) || b.updated.localeCompare(a.updated));
+  const isOwn = (group: OpenPull[]): boolean => group.some((p) => p.number === own);
+  const rank = (group: OpenPull[]): number =>
+    isOwn(group) ? 0 : group.some((p) => (state?.waits.get(p.number)?.length ?? 0) > 0) ? 1 : 2;
+  const updated = (group: OpenPull[]): string =>
+    group
+      .map((p) => p.updated)
+      .sort()
+      .at(-1) ?? "";
+  const inOrder = (groups: OpenPull[][]): OpenPull[][] =>
+    [...groups].sort((a, b) => rank(a) - rank(b) || updated(b).localeCompare(updated(a)));
 
   // 3. Blockers that cannot land here: closed, a draft, or on another base branch. A blocker can be closed on GitHub and
   // still open on the server (GitHub starts no run when a pull request with a merge conflict closes). One that is
   // missing from a list of more than one page may only have moved between pages, so it is read by number; unread, it
   // stays.
-  if (state !== null) {
-    const open = new Map(pulls.map((p) => [p.number, p]));
-    const read = new Map<number, { closed: boolean; draft: boolean; base: string } | undefined>();
-    if (pages > 1) {
-      const missing = new Set(
-        inOrder()
-          .filter((p) => !p.fork)
-          .flatMap((p) => state?.waits.get(p.number) ?? [])
-          .map((b) => b.pr)
-          .filter((pr) => !open.has(pr)),
-      );
-      for (const pr of [...missing].slice(0, MAX_READS)) {
+  const open = new Map(pulls.map((p) => [p.number, p]));
+  const read = new Map<number, { closed: boolean; draft: boolean; base: string } | undefined>();
+  /** Drops those blockers of these pull requests; false when the rate limit stops the step. */
+  const resolve = async (waiting: OpenPull[]): Promise<boolean> => {
+    if (state === null) return true;
+    for (const pull of waiting.filter((p) => !p.fork)) {
+      const blockers = state.waits.get(pull.number);
+      if (blockers === undefined) continue;
+      for (const b of blockers) {
+        if (pages === 1 || open.has(b.pr) || read.has(b.pr) || read.size >= MAX_READS) continue;
+        read.set(b.pr, undefined);
         try {
-          const p = (await (await request("GET", `/pulls/${pr}`)).json()) as ApiPull;
-          read.set(pr, { closed: p.state === "closed", draft: p.draft === true, base: text(p.base?.ref) });
+          const p = (await (await request("GET", `/pulls/${b.pr}`)).json()) as ApiPull;
+          read.set(b.pr, { closed: p.state === "closed", draft: p.draft === true, base: text(p.base?.ref) });
         } catch (err) {
-          if (stops(err)) return;
-          detail(`pull request #${pr}`, err);
+          if (stops(err)) return false;
+          detail(`pull request #${b.pr}`, err);
         }
       }
-    }
-    for (const [pr, blockers] of state.waits) {
-      const waiting = open.get(pr);
       state.waits.set(
-        pr,
+        pull.number,
         blockers.filter((b) => {
           const at = open.get(b.pr) ?? read.get(b.pr);
           if (at === undefined) return pages > 1;
           if ("closed" in at && at.closed) return false;
-          return !at.draft && (waiting === undefined || at.base === waiting.base);
+          return !at.draft && at.base === pull.base;
         }),
       );
     }
-  }
+    return true;
+  };
 
-  // 4. One check run per head.
+  // 4. One check run per head commit, with the strictest result of the pull requests on it.
   let denied = false;
-  const one = async (pull: OpenPull): Promise<void> => {
+  const one = async (group: OpenPull[]): Promise<void> => {
+    const [first] = group as [OpenPull];
+    const [wanted] = group
+      .map((p) => wantedCheck(p.number, state, p.fork))
+      .sort((a, b) => STRICTNESS[a.conclusion] - STRICTNESS[b.conclusion]) as [LandingCheck];
     try {
-      await publish(pull.sha, wantedCheck(pull.number, state, pull.fork));
+      await publish(first.sha, wanted);
     } catch (err) {
       if (stops(err)) return;
       if (err instanceof ApiError && err.status === 403) {
         if (!denied) warn('a landing order check was refused: add "checks: write" to the job\'s permissions');
         denied = true;
       } else {
-        warn(`the landing order check of #${pull.number} could not be updated`);
+        warn(`the landing order check of #${first.number} could not be updated`);
       }
-      detail(`check run of #${pull.number}`, err);
+      detail(`check run of #${first.number}`, err);
     }
   };
-  const queue = inOrder();
-  if (queue[0]?.number === own) await one(queue.shift() as OpenPull);
+  // The run's own commit is resolved and written before the blockers of others are read.
+  const groups = [...commits.values()];
+  const mine = groups.find(isOwn);
+  if (mine !== undefined) {
+    if (!(await resolve(mine))) return;
+    await one(mine);
+  }
+  const others = groups.filter((group) => group !== mine);
+  if (limited || !(await resolve(inOrder(others).flat()))) return;
+  const queue = inOrder(others);
   await Promise.all(
     Array.from({ length: PARALLEL }, async () => {
       while (!limited) {
-        const pull = queue.shift();
-        if (pull === undefined) return;
-        await one(pull);
+        const group = queue.shift();
+        if (group === undefined) return;
+        await one(group);
       }
     }),
   );

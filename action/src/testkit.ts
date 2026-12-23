@@ -83,7 +83,10 @@ export interface FakeGithubOptions {
   /** Pull requests the single read knows and the list leaves out. */
   otherPulls?: FakePull[];
   /** Answer a request with this status and headers instead; asked before anything else. */
-  fail?: (method: string, path: string) => { status: number; headers?: Record<string, string> } | undefined;
+  fail?: (
+    method: string,
+    path: string,
+  ) => { status: number; headers?: Record<string, string>; message?: string } | undefined;
   /** Answer the pull request list with this status. */
   refusePulls?: number;
   /** Answer the file list of these pull requests with this status. */
@@ -152,7 +155,7 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
     };
     if (req.headers.authorization !== `Bearer ${token}`) return send(401, { message: "Bad credentials" });
     const failed = opts.fail?.(req.method ?? "", url.pathname);
-    if (failed) return send(failed.status, { message: "Refused" }, failed.headers);
+    if (failed) return send(failed.status, { message: failed.message ?? "Refused" }, failed.headers);
     const single = /^\/repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)$/.exec(url.pathname);
     if (single && req.method === "GET") {
       const pull = [...(opts.pulls ?? []), ...(opts.otherPulls ?? [])].find(

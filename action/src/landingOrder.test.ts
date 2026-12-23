@@ -228,6 +228,7 @@ describe("the landing order step", () => {
     ["429", { status: 429 }],
     ["403 with no requests left", { status: 403, headers: { "x-ratelimit-remaining": "0" } }],
     ["403 with retry-after", { status: 403, headers: { "retry-after": "60" } }],
+    ["403 that says so", { status: 403, message: "You have exceeded a secondary Rate Limit." }],
   ])(
     "stops at a rate limit (%s) with one warning, its own pull request done first",
     async (_name, answer) => {
@@ -247,6 +248,51 @@ describe("the landing order step", () => {
       expect(writes).toBeLessThanOrEqual(7);
     },
   );
+
+  describe.each([
+    ["inside", "1"],
+    ["outside", "9"],
+  ])("pull requests on one commit, the run's own one %s the group", (_name, own) => {
+    const on = (n: number, ref = "main", repo = REPO): FakePull => ({
+      number: n,
+      head: { sha: sha(1), repo: { full_name: repo } },
+      base: { ref, repo: { full_name: REPO } },
+    });
+    it.each([
+      ["a fork on a waiting pull request's commit", [on(1), on(2, "main", "someone/repo")]],
+      ["one branch open into two bases", [on(2, "release"), on(1)]],
+    ])("share one red check: %s", async (_case, group) => {
+      await run(
+        // #4 is what #1 waits for, on the same base; #9 is a run's own pull request outside the group.
+        { pulls: [...group, { ...on(4), head: pull(4).head }, pull(9)] },
+        {
+          env: { CODEPLUMB_PR: own },
+          exec: answering([
+            { pr: 1, waits_for: [blocker(4)] },
+            { pr: 2, waits_for: [] },
+          ]),
+        },
+      );
+      const shared = github?.checkRuns.filter((r) => r.head_sha === sha(1));
+      expect(shared?.map((r) => [r.conclusion, r.output.title])).toEqual([["failure", "Waiting for #4"]]);
+      expect(github?.calls.filter((c) => c.path.includes(`/commits/${sha(1)}/`))).toHaveLength(1);
+    });
+  });
+
+  it("writes its own commit before it reads the blockers of others", async () => {
+    await run(
+      { pulls: [pull(1), pull(2)], pageSize: 1, otherPulls: [pull(90), pull(91)] },
+      {
+        exec: answering([
+          { pr: 1, waits_for: [blocker(90)] },
+          { pr: 2, waits_for: [blocker(91)] },
+        ]),
+      },
+    );
+    const calls = github?.calls.map((c) => `${c.method} ${c.path.replace(`/repos/${REPO}`, "")}`) ?? [];
+    expect(calls.indexOf("GET /pulls/90")).toBeLessThan(calls.indexOf("POST /check-runs"));
+    expect(calls.indexOf("POST /check-runs")).toBeLessThan(calls.indexOf("GET /pulls/91"));
+  });
 
   it("goes from its own to those that wait, then the most recently updated", async () => {
     const order: string[] = [];

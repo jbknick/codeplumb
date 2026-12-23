@@ -67,7 +67,11 @@ if [ "${CODEPLUMB_POST:-}" = "landing" ]; then
   fi
   res=$(send POST "$api/repos/$GITHUB_REPOSITORY/check-runs" -H "Content-Type: application/json" \
     --data "{\"name\":\"CodePlumb landing order\",\"head_sha\":\"$CODEPLUMB_HEAD_SHA\",$fields}") || none "the GitHub API could not be reached"
-  case "${res##*$'\n'}" in 2??) exit 0 ;; *) none "HTTP ${res##*$'\n'}" ;; esac
+  case "${res##*$'\n'}" in
+    2??) exit 0 ;;
+    403) none "HTTP 403; add \"checks: write\" to the job's permissions" ;;
+    *) none "HTTP ${res##*$'\n'}" ;;
+  esac
 fi
 
 echo "::warning title=CodePlumb::The analysis failed: $reason"
