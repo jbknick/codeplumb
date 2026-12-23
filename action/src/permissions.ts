@@ -76,8 +76,17 @@ export const ENDPOINTS: readonly Endpoint[] = [
     level: "read",
     modes: MODES,
   },
-  // The upload step's branch lookup (upload.ts), `?head=<owner>:<branch>&state=open`, with github.token
+  // The upload step's branch lookup (upload.ts), `?head=<owner>:<branch>&state=open`, and the comment's list of open
+  // pull requests on the same base (overlap.ts), both with github.token
   { method: "GET", path: "/repos/{owner}/{repo}/pulls", scope: "pull-requests", level: "read", modes: MODES },
+  // overlap.ts, on a shallow checkout or when its fetch fails, `?per_page=100`
+  {
+    method: "GET",
+    path: "/repos/{owner}/{repo}/pulls/{n}/files",
+    scope: "pull-requests",
+    level: "read",
+    modes: ["comment", "both"],
+  },
 ];
 
 const pattern = (path: string): RegExp =>

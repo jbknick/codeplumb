@@ -238,7 +238,7 @@ jobs:
       - uses: jbknick/codeplumb-action@v1
 ```
 
-It is on GitHub Marketplace as [CodePlumb Architecture Gate](https://github.com/jbknick/codeplumb-action). To pin another CodePlumb release, use `jbknick/codeplumb/action@v<version>` with its `version` and `sha256` inputs.
+The comment also lists the other open pull requests that change the same files, with no account or team server ([details](action/README.md#overlap-with-open-pull-requests)). It is on GitHub Marketplace as [CodePlumb Architecture Gate](https://github.com/jbknick/codeplumb-action). To pin another CodePlumb release, use `jbknick/codeplumb/action@v<version>` with its `version` and `sha256` inputs.
 
 The default `comment` mode needs `pull-requests: write`. `mode: check` is the least-privilege setup: a `CodePlumb` check run with `contents: read`, `checks: write` and `pull-requests: read`. The job fails only on a rule your team set to `block` in the base commit's `.codeplumb/rules.json`, in any mode, and never because of a CodePlumb error. See [Gate pull requests in CI](docs/TEAM.md#gate-pull-requests-in-ci) for blocking, baselines, waivers and approval, and [`action/README.md`](action/README.md) for inputs and options.
 

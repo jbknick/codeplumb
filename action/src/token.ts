@@ -92,6 +92,6 @@ export function permissionHint(header: string): string | undefined {
 /** The environment for a child process: the GitHub token and the Actions runtime token removed. */
 export function withoutGithubTokens(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = { ...env };
-  for (const k of ["CODEPLUMB_TOKEN", "GITHUB_TOKEN", "ACTIONS_RUNTIME_TOKEN"]) delete out[k];
+  for (const k of ["CODEPLUMB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN", "ACTIONS_RUNTIME_TOKEN"]) delete out[k];
   return out;
 }

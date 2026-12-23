@@ -8,7 +8,7 @@
 
 It parses the repository and never runs its code, builds or scripts. It makes no model calls.
 
-The Action runs on your own GitHub runner, so the analysis happens there. To pin the Action itself, reference it by its full 40-character commit SHA (`jbknick/codeplumb-action@<sha>`) instead of a tag.
+The Action runs on your own GitHub runner. To pin the Action itself, reference it by its full 40-character commit SHA (`jbknick/codeplumb-action@<sha>`) instead of a tag.
 
 ## Permissions
 
@@ -29,6 +29,7 @@ It never asks for contents: write, and nothing it does pushes, tags, labels, mer
 - The base commit's `CODEOWNERS`, with `git show`, never the head's.
 - The pull request's reviews (who approved which commit), through the GitHub API with `pull-requests: read`, only when the pull request changes a file under `.codeplumb/`.
 - The pull request event of the workflow.
+- For the overlap section: up to 20 open pull requests on the same base branch and the names of the files they change, by one `git fetch`, or the GitHub API on a shallow checkout.
 
 ## What it writes
 
@@ -44,8 +45,8 @@ Nothing, unless `team-server`, `team-org` and `team-token` are all set. Then the
 
 ## Tokens
 
-- The workflow token (`github.token`) is used for the GitHub calls above and goes only to the GitHub API address of the run.
-- It is never logged and never passed as a command argument. It is removed from the environment of every process the Action starts (the CLI and `git`).
+- The workflow token (`github.token`) is used for the GitHub calls above and goes only to the run's GitHub API and server addresses.
+- It is never logged or passed as a command argument. It is removed from the environment of every process the Action starts, except one `git fetch` from the repository's own address, which gets it through its environment.
 - The team token reaches only the one call that talks to the team server, through that process's environment.
 - The Action warns when the token is a personal token, or a classic token with a write scope. When GitHub refuses a call, the log names the permission to add to the job.
 

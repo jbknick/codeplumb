@@ -10,6 +10,7 @@
 import type { ChangeConsumers, Consumer, Impact, ReviewDiff } from "../../packages/core/src/index.js";
 import { cleanUntrustedText } from "../../packages/core/src/text/untrusted.js";
 import type { DupCluster, DuplicatesResult } from "../../packages/explorer/src/index.js";
+import type { Overlap } from "./overlap.js";
 
 /** Hidden first line of the comment; the script finds its earlier comment by it. */
 export const MARKER = "<!-- codeplumb:pr-comment -->";
@@ -90,6 +91,8 @@ export interface CommentInput {
    * (from the event). Only the `direct` ones are counted, in one neutral line; absent or none direct: no line.
    */
   collisions?: { list: CollisionFinding[]; pr: number } | null;
+  /** The other open pull requests that change the same files (`overlap.ts`); absent or empty: no section. */
+  overlap?: Overlap[] | null;
   /** The gate's result (`gate.json` of the gate step, action/src/check.ts); absent or null: no gate section. */
   gate?: GateResult | null;
 }
@@ -241,6 +244,8 @@ export const CAPS = {
   notes: 10,
   hubs: 3,
   recipeList: 5,
+  overlaps: 10,
+  overlapPaths: 3,
 } as const;
 const LINE_MAX = 200;
 const CELL_MAX = 80;
@@ -402,6 +407,24 @@ function crossingsSection(review: ReviewJson): string {
   for (const x of crossings.slice(0, CAPS.crossings))
     lines.push(`- ${x.kind}: ${code(nameOfId(x.from))} is used from ${code(nameOfId(x.to))}`);
   if (crossings.length > CAPS.crossings) lines.push(`- and ${crossings.length - CAPS.crossings} more`);
+  return `${lines.join("\n")}\n`;
+}
+
+/** Other open pull requests on the same files: numbers and paths only, no titles and no names of people. */
+function overlapSection(overlap: Overlap[]): string {
+  if (overlap.length === 0) return "";
+  const lines = [`### Overlap with open pull requests (${overlap.length})`, ""];
+  for (const o of overlap.slice(0, CAPS.overlaps)) {
+    const shown = o.paths.slice(0, CAPS.overlapPaths).map((p) => code(p));
+    const more = o.paths.length - shown.length;
+    const last = shown.length > 1 && more === 0 ? ` and ${shown.pop()}` : "";
+    const tail =
+      more > 0
+        ? ` and ${plural(more, "more file")} that this pull request also changes`
+        : ", which this pull request also changes";
+    lines.push(`- #${o.number} changes ${shown.join(", ")}${last}${tail}`);
+  }
+  if (overlap.length > CAPS.overlaps) lines.push(`- and ${overlap.length - CAPS.overlaps} more`);
   return `${lines.join("\n")}\n`;
 }
 
@@ -597,9 +620,9 @@ export const FAILURE_MAX = 200;
 const OMITTED = "\n_Part of this comment was left out to stay under GitHub's comment size limit._\n";
 
 /**
- * The comment body: a hidden marker, then risk, the gate section (when the gate step ran), duplicates, changed symbols, crossings, team boundaries, the collision count line, consumers, notes and a footer.
+ * The comment body: a hidden marker, then risk, the gate section (when the gate step ran), duplicates, changed symbols, crossings, overlap with open pull requests, team boundaries, the collision count line, consumers, notes and a footer.
  * Never longer than `MAX_BODY` characters: when the sections together are too long, the least important are dropped
- * first (consumers, notes, the collision count line, team boundaries, crossings, then the changed-symbol table) and a last resort cuts the text.
+ * first (consumers, notes, the overlap section, the collision count line, team boundaries, crossings, then the changed-symbol table) and a last resort cuts the text.
  */
 export function buildComment(input: CommentInput, limit = MAX_BODY): string {
   const sections = {
@@ -609,6 +632,7 @@ export function buildComment(input: CommentInput, limit = MAX_BODY): string {
     recipe: recipeSection(input),
     changed: changedSection(input.review),
     crossings: crossingsSection(input.review),
+    overlap: overlapSection(input.overlap ?? []),
     teamBoundaries: teamBoundariesSection(input),
     collisions: input.collisions ? collisionCountLine(input.collisions.list, input.collisions.pr) : "",
     consumers: consumersSection(input.review),
@@ -622,13 +646,22 @@ export function buildComment(input: CommentInput, limit = MAX_BODY): string {
     "recipe",
     "changed",
     "crossings",
+    "overlap",
     "teamBoundaries",
     "collisions",
     "consumers",
     "notes",
     "footer",
   ] as const;
-  const dropOrder = ["consumers", "notes", "collisions", "teamBoundaries", "crossings", "changed"] as const;
+  const dropOrder = [
+    "consumers",
+    "notes",
+    "overlap",
+    "collisions",
+    "teamBoundaries",
+    "crossings",
+    "changed",
+  ] as const;
   const join = (): string =>
     order
       .map((k) => sections[k])

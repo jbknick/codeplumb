@@ -31,6 +31,7 @@ import {
 } from "./comment.js";
 import { type CommentResult, GithubComments } from "./github.js";
 import { handOffPath } from "./handoff.js";
+import { findOverlap } from "./overlap.js";
 import { buildRecipeState, NO_RECIPE, parseDrift } from "./recipe.js";
 import { failure, teamBoundaries } from "./team.js";
 import { tokenWatch, withoutGithubTokens } from "./token.js";
@@ -39,6 +40,8 @@ export interface ExecResult {
   code: number;
   stdout: string;
   stderr: string;
+  /** The time limit passed and the child was killed. */
+  timedOut?: true;
 }
 /** `env` replaces the child's whole environment; without it the child inherits this process's. */
 export type Exec = (
@@ -46,19 +49,54 @@ export type Exec = (
   args: string[],
   cwd: string,
   env?: NodeJS.ProcessEnv,
+  timeoutMs?: number,
 ) => Promise<ExecResult>;
 
-/** Runs a program and collects its output; a program that cannot start is a result with code 127, not a throw. */
-export const defaultExec: Exec = (file, args, cwd, env) =>
+/**
+ * Runs a program and collects its output; a program that cannot start is a result with code 127, not a throw. With a
+ * time limit the child leads its own process group, which is killed when the limit passes (git's helpers go with it).
+ */
+export const defaultExec: Exec = (file, args, cwd, env, timeoutMs) =>
   new Promise((resolve) => {
-    const child = spawn(file, args, { cwd, stdio: ["ignore", "pipe", "pipe"], ...(env ? { env } : {}) });
+    const limited = timeoutMs !== undefined;
+    const child = spawn(file, args, {
+      cwd,
+      stdio: ["ignore", "pipe", "pipe"],
+      ...(env ? { env } : {}),
+      ...(limited ? { detached: true } : {}),
+    });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
+    let timedOut = false;
+    let timer: NodeJS.Timeout | undefined;
+    const kill = (signal: NodeJS.Signals): void => {
+      try {
+        if (child.pid !== undefined) process.kill(-child.pid, signal);
+      } catch {
+        child.kill(signal);
+      }
+    };
+    if (limited) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        // SIGTERM lets git remove its lock files; whatever is left after that is killed.
+        kill("SIGTERM");
+        timer = setTimeout(() => {
+          kill("SIGKILL");
+          child.stdout.destroy();
+          child.stderr.destroy();
+        }, 500);
+      }, timeoutMs);
+    }
+    const done = (result: ExecResult): void => {
+      clearTimeout(timer);
+      resolve(timedOut ? { ...result, timedOut: true } : result);
+    };
     child.stdout.on("data", (b: Buffer) => out.push(b));
     child.stderr.on("data", (b: Buffer) => err.push(b));
-    child.on("error", (e) => resolve({ code: 127, stdout: "", stderr: String(e.message) }));
+    child.on("error", (e) => done({ code: 127, stdout: "", stderr: String(e.message) }));
     child.on("close", (code) =>
-      resolve({
+      done({
         code: code ?? 1,
         stdout: Buffer.concat(out).toString("utf8"),
         stderr: Buffer.concat(err).toString("utf8"),
@@ -75,6 +113,8 @@ export interface RunDeps {
   /** Milliseconds clock for the timings in the log. */
   now?: () => number;
   cwd?: string;
+  /** The time limit of the open pull request lookup (`overlap.ts`); 20 s without it. */
+  overlapLimitMs?: number;
 }
 
 export interface RunResult {
@@ -218,7 +258,8 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
   const head: string = headRef;
 
   // Every child but the team one starts with the step's environment minus the team values, so the team token only
-  // ever reaches the one child that talks to the team server. No child gets the GitHub token or the runtime token.
+  // ever reaches the one child that talks to the team server. No child gets the GitHub token or the runtime token,
+  // except the one `git fetch` of the overlap section (overlap.ts).
   const plainEnv: NodeJS.ProcessEnv = withoutGithubTokens(env);
   for (const k of [
     "CODEPLUMB_TEAM_SERVER",
@@ -227,6 +268,16 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
     "CODEPLUMB_TEAM_BOUNDARY_CHECK",
   ])
     delete plainEnv[k];
+
+  // One token check per run, started before the first GitHub call: the overlap lookup, else the comment.
+  let watch: ReturnType<typeof tokenWatch> | undefined;
+  const watchToken = (token: string): ReturnType<typeof tokenWatch> => {
+    if (watch === undefined) {
+      watch = tokenWatch(token, log);
+      watch.start();
+    }
+    return watch;
+  };
 
   const timed = async <T>(label: string, f: () => Promise<T>): Promise<T> => {
     const t0 = now();
@@ -391,6 +442,37 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       }
     }
 
+    // Other open pull requests on the same files (overlap.ts), only for a comment that will be posted. A collisions
+    // answer from the team server covers the repo, so there is none then.
+    let overlap: CommentInput["overlap"];
+    if (
+      !collisionsKnown &&
+      (env.CODEPLUMB_MODE ?? "") !== "check" &&
+      !isForkPullRequest(pr) &&
+      prNumberOk &&
+      baseBranch !== "" &&
+      env.CODEPLUMB_TOKEN &&
+      env.GITHUB_REPOSITORY
+    ) {
+      overlap = await findOverlap({
+        env,
+        exec,
+        cwd,
+        plainEnv,
+        token: env.CODEPLUMB_TOKEN,
+        repo: env.GITHUB_REPOSITORY,
+        pr: Number(prNumber),
+        baseBranch,
+        base,
+        head,
+        log,
+        fetch: deps.fetch,
+        sleep: deps.sleep,
+        onHeaders: watchToken(env.CODEPLUMB_TOKEN).onHeaders,
+        limitMs: deps.overlapLimitMs,
+      });
+    }
+
     // The recipe state: the drift between the two commits plus the recipe and lock files read from git, never from
     // disk. Nothing here can fail the job: a drift that cannot run leaves the state to the files alone.
     const gitShow = async (ref: string, file: string): Promise<string | null> => {
@@ -427,6 +509,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       ...(statusLine === undefined ? {} : { boundaryCheck: statusLine }),
       ...(collisionInput === undefined ? {} : { collisions: collisionInput }),
       ...(gate === null ? {} : { gate }),
+      ...(overlap === undefined ? {} : { overlap }),
     });
   }
 
@@ -456,8 +539,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
   } else if (!env.CODEPLUMB_TOKEN || !env.GITHUB_REPOSITORY) {
     result = { action: "skipped", reason: "no github-token or repository to comment with" };
   } else {
-    const watch = tokenWatch(env.CODEPLUMB_TOKEN, log);
-    watch.start();
+    const { onHeaders } = watchToken(env.CODEPLUMB_TOKEN);
     const client = new GithubComments(
       {
         apiUrl: env.GITHUB_API_URL || "https://api.github.com",
@@ -465,7 +547,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
         repo: env.GITHUB_REPOSITORY,
         pr: prNumber,
       },
-      { fetch: deps.fetch, sleep: deps.sleep, onHeaders: watch.onHeaders },
+      { fetch: deps.fetch, sleep: deps.sleep, onHeaders },
     );
     result = await timed("comment", () => client.upsert(body));
   }

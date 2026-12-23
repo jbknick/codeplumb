@@ -1,5 +1,5 @@
-// A fake GitHub API on node:http for the Action's tests and for scripts/action-e2e.ts: just the pull request comment
-// endpoints. Nothing here makes a real network call; it listens on 127.0.0.1 only.
+// A fake GitHub API on node:http for the Action's tests and for scripts/action-e2e.ts: the pull request comment, check
+// run, review, pull request list and pull request file endpoints. Nothing here makes a real network call; it listens on 127.0.0.1 only.
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -45,6 +45,12 @@ export interface FakeCall {
   status: number;
 }
 
+export interface FakePull {
+  number: number;
+  user?: { login: string; type: string } | null;
+  files?: { filename: string; previous_filename?: string }[];
+}
+
 export interface FakeGithubOptions {
   /** Comments already on the pull request, oldest first. */
   comments?: { body: string; login?: string }[];
@@ -62,6 +68,14 @@ export interface FakeGithubOptions {
   reviews?: { user: { login: string } | null; state: string; commit_id: string }[];
   /** Answer the reviews list with this status. */
   refuseReviews?: number;
+  /** Open pull requests of the base branch, most recently updated first, with the files the API lists for each. */
+  pulls?: FakePull[];
+  /** Answer the pull request list with this status. */
+  refusePulls?: number;
+  /** Answer the file list of these pull requests with this status. */
+  refuseFiles?: Record<number, number>;
+  /** Sent as `x-ratelimit-remaining` on the pull request list and file answers. */
+  rateLimitRemaining?: number;
   token?: string;
   /** Sent as `x-oauth-scopes` on every answer, as GitHub does for a classic personal token. */
   scopes?: string;
@@ -73,6 +87,8 @@ export interface FakeGithub {
   reviews: FakeReview[];
   checkRuns: FakeCheckRun[];
   calls: FakeCall[];
+  /** The query string of each pull request list and file request. */
+  pullQueries: string[];
   close(): Promise<void>;
 }
 
@@ -100,6 +116,7 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
     submitted_at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
   }));
   const calls: FakeCall[] = [];
+  const pullQueries: string[] = [];
   let origin = "";
   const add = (body: string, login = "github-actions[bot]"): FakeComment => {
     const id = nextId++;
@@ -213,6 +230,24 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
       }
       return send(200, slice, headers);
     }
+    const pullList = /^\/repos\/([^/]+)\/([^/]+)\/pulls$/.exec(url.pathname);
+    const fileList = /^\/repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)\/files$/.exec(url.pathname);
+    if ((pullList || fileList) && req.method === "GET") {
+      pullQueries.push(url.search);
+      const headers: Record<string, string> =
+        opts.rateLimitRemaining === undefined
+          ? {}
+          : { "x-ratelimit-remaining": String(opts.rateLimitRemaining) };
+      const refused = fileList ? opts.refuseFiles?.[Number(fileList[3])] : opts.refusePulls;
+      if (refused) return send(refused, { message: "Resource not accessible by integration" }, headers);
+      if (!fileList) {
+        const pulls = (opts.pulls ?? []).map((p) => ({ number: p.number, user: p.user ?? null }));
+        return send(200, pulls, headers);
+      }
+      const found = opts.pulls?.find((p) => p.number === Number(fileList[3]));
+      if (!found) return send(404, { message: "Not Found" }, headers);
+      return send(200, found.files ?? [], headers);
+    }
     if (list && req.method === "GET") {
       if (opts.refuseReads)
         return send(opts.refuseReads, { message: "Resource not accessible by integration" });
@@ -246,6 +281,7 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
     reviews,
     checkRuns,
     calls,
+    pullQueries,
     close: () =>
       new Promise((resolve) => {
         server.closeAllConnections();
