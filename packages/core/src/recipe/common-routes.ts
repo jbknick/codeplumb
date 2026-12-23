@@ -483,12 +483,17 @@ export function applyCommonRoutes(args: {
       routed.add(fileKey(model.file));
       const sym = functionsAround(model.file, m.decl ?? m, true)[0];
       if (sym) routed.add(fnKey(sym));
+      // A function that is itself a route, by a decorator, annotation or attribute on it.
+      const own = m.rule.emit.kind === "endpoint" && m.decl ? declaredFunction(model.file, m.decl) : null;
+      if (own) routed.add(fnKey(own));
     }
   }
   const isRouter = (key: string): boolean => key.startsWith("router:") || routed.has(key);
-  /** The router an argument names: a declared one, a function or var, or a module by its name or a string. */
+  /** The router an argument names: a declared one, a function or var, or a module by its name or a dotted string. */
   const routerGiven = (model: Model, c: Captured): string | null => {
-    const key = c.name !== null || c.string !== null || c.callee() !== null ? childKey(model, c) : null;
+    // A plain word in a string is as likely a name or a path as a module.
+    const spelled = c.string?.includes(".") === true;
+    const key = c.name !== null || spelled || c.callee() !== null ? childKey(model, c) : null;
     return key && isRouter(key) ? key : null;
   };
   /** `admin().layer(auth)`: the router the chain starts from. */
@@ -505,7 +510,7 @@ export function applyCommonRoutes(args: {
   // Mounts, so that an endpoint knows whether its own function is mounted.
   const mounted = new Set<string>();
   /** Routers handed to a call (`wrap(inner)`), mounted after every mount that names its child. */
-  const handed: { child: string; own: boolean; mounts: Omit<Mount, "child">[] }[] = [];
+  const handed: { child: string; helper: boolean; mounts: Omit<Mount, "child">[] }[] = [];
   for (const model of models.values()) {
     const claimed = new Set<string>();
     for (const m of model.matches) {
@@ -555,8 +560,14 @@ export function applyCommonRoutes(args: {
           const start = own ? null : chainStart(model, c);
           if (start) child = start;
           else {
-            const given = new Set(c.args().map((a) => routerGiven(model, a)));
-            for (const router of given) if (router) handed.push({ child: router, own, mounts: sites });
+            // Each router once, and as a call only when every mention of it is one.
+            const given = new Map<string, boolean>();
+            for (const a of c.args()) {
+              const router = routerGiven(model, a);
+              if (router) given.set(router, (given.get(router) ?? true) && a.callee() !== null);
+            }
+            for (const [router, call] of given)
+              handed.push({ child: router, helper: own && call, mounts: sites });
             if (!own) continue;
           }
         }
@@ -586,15 +597,15 @@ export function applyCommonRoutes(args: {
       if (next === key) return true;
       if (seen.has(next)) continue;
       seen.add(next);
-      stack.push(...(above.get(next) ?? []));
+      for (const app of above.get(next) ?? []) stack.push(app);
     }
     return false;
   };
   const named = new Set(mounted);
   for (const h of handed) {
     const parent = h.mounts[0]?.app;
-    // What a router of the repo takes and the code also mounts directly is taken as a helper it uses.
-    if (!parent || (h.own && named.has(h.child)) || isAbove(h.child, parent)) continue;
+    // What a router of the repo is handed as a call, and the code also mounts directly, is a helper it uses.
+    if (!parent || (h.helper && named.has(h.child)) || isAbove(h.child, parent)) continue;
     mounted.add(h.child);
     hang(h.child, parent);
     for (const site of h.mounts) mounts.push({ ...site, child: h.child });

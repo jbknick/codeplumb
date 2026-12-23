@@ -331,6 +331,28 @@ describe("a defmethod inside another form, on a row with more than one", () => {
   });
 });
 
+describe("a large literal beside a defmethod", () => {
+  it("does not overflow the call stack", () => {
+    const row = `(def d [${"1 ".repeat(200_000)}]) (defmethod h :a [_] (greet 1))`;
+    const analysis = normalizeAnalysis({
+      analysis: {
+        "namespace-definitions": [{ name: "a", filename: "a.clj", row: 1 }],
+        "var-definitions": [{ ns: "a", name: "greet", filename: "a.clj", row: 1 }],
+        "var-usages": [
+          { from: "a", to: "a", name: "greet", filename: "a.clj", row: 2, col: row.indexOf("(greet") + 1 },
+        ],
+      },
+    });
+    const symbols = [
+      { id: "sym:greet", name: "greet", kind: "function", startLine: 1, endLine: 1 },
+      { id: "sym:h", name: "h.:a", kind: "method", startLine: 2, endLine: 2 },
+    ] as never;
+    const lines = ["(defn greet [x] x)", row];
+    const { edges } = mapKondo(analysis, new Map([["a.clj", { id: "file:a", symbols, lines }]]));
+    expect(edges.get("file:a")?.map((e) => e.src)).toEqual(["sym:h"]);
+  });
+});
+
 describe("source paths", () => {
   it("reads :paths of deps.edn and :source-paths of project.clj, and ignores escaping paths", () => {
     expect(manifestPaths("deps.edn", '{:paths ["src" "resources"] :deps {}}')).toEqual(["src", "resources"]);

@@ -602,11 +602,12 @@ const isMethod = (f: Form): boolean => {
 };
 
 function holdsMethod(f: Form): boolean {
-  const stack = f.t !== "quote" && "items" in f ? [...f.items] : [];
+  const stack = [f];
   while (stack.length > 0) {
     const x = stack.pop() as Form;
-    if (isMethod(x)) return true;
-    if (x.t !== "quote" && "items" in x) stack.push(...x.items);
+    if (x !== f && isMethod(x)) return true;
+    // One at a time: a spread of a large literal overflows the call stack.
+    if (x.t !== "quote" && "items" in x) for (const item of x.items) stack.push(item);
   }
   return false;
 }
