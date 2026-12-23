@@ -279,6 +279,32 @@ describe("the landing order step", () => {
     });
   });
 
+  describe("two pull requests on one commit, one waiting for the other", () => {
+    const shared = (n: number): FakePull => ({ ...pull(n), head: pull(1).head });
+    const titles = async (waits: { pr: number; waits_for: LandingBlocker[] }[], pageSize = 100) => {
+      // With one pull request a page, #2 is left out of the list and read by number.
+      await run(
+        pageSize === 1
+          ? { pulls: [shared(1), pull(3)], otherPulls: [shared(2)], pageSize }
+          : { pulls: [shared(1), shared(2), pull(3)] },
+        { exec: answering(waits) },
+      );
+      return github?.checkRuns.filter((r) => r.head_sha === sha(1)).map((r) => r.output.title);
+    };
+
+    it.each([100, 1])("do not hold each other (%i a page)", async (pageSize) => {
+      expect(await titles([{ pr: 1, waits_for: [blocker(2)] }], pageSize)).toEqual(["Nothing to wait for"]);
+    });
+
+    it.each([1, 2])("are red when a third one blocks #%i", async (n) => {
+      const waits = [
+        { pr: 1, waits_for: n === 1 ? [blocker(2), blocker(3)] : [blocker(2)] },
+        { pr: 2, waits_for: n === 2 ? [blocker(3)] : [] },
+      ];
+      expect(await titles(waits)).toEqual(["Waiting for #3"]);
+    });
+  });
+
   it("writes its own commit before it reads the blockers of others", async () => {
     await run(
       { pulls: [pull(1), pull(2)], pageSize: 1, otherPulls: [pull(90), pull(91)] },

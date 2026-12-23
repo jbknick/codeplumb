@@ -273,7 +273,7 @@ jobs:
           team-token: ${{ secrets.CODEPLUMB_TOKEN }}
 ```
 
-With `landing-order: block` the Action installs CodePlumb and only updates these check runs: it does not index, gate, comment or upload. Every run gives the current head commit of each open pull request (up to 1,000) a check, recomputed from the team server and GitHub. A check run belongs to a commit, so pull requests on the same commit share the check, which shows the strictest of their results: red, then green, then `neutral`. It is `neutral` when it cannot be judged: the server cannot be reached or does not offer the landing order, it has no change set for the pull request, the pull request is from a fork, or the run could not check (a failed install, an empty team input or an unreadable list, which make only its own check `neutral`). A draft, or a pull request on another base branch, blocks nothing. Keep the `concurrency` group, so two runs never write at once, and keep the job's `if`, so only a run that can write enters the group: then a run it replaces shows as canceled and nothing is lost.
+With `landing-order: block` the Action installs CodePlumb and only updates these check runs: it does not index, gate, comment or upload. Every run gives the current head commit of each open pull request (up to 1,000) a check, recomputed from the team server and GitHub. A check run belongs to a commit, so pull requests on the same commit share the check, which shows the strictest of their results: red, then green, then `neutral`. It is `neutral` when it cannot be judged: the server cannot be reached or does not offer the landing order, it has no change set for the pull request, the pull request is from a fork, or the run could not check (a failed install, an empty team input or an unreadable list, which make only its own check `neutral`). A draft, a pull request on another base branch, or one with the same head commit blocks nothing. Keep the `concurrency` group, so two runs never write at once, and keep the job's `if`, so only a run that can write enters the group: then a run it replaces shows as canceled and nothing is lost.
 
 - The check blocks merging only when branch protection requires it. Require the check run `CodePlumb landing order`, not the `landing-order` job, which shows as canceled when a newer run replaces it.
 - A repository admin can bypass it.
@@ -291,6 +291,7 @@ A check can still stay pending, or keep an old result, in these cases:
 - GitHub's rate limit was reached: the step stops with a warning, and the checks not reached keep their last state until the next run.
 - A head from a fork or from Dependabot has no check until the next run of another pull request.
 - The job failed before CodePlumb could run, was canceled or reached its 10 minutes.
+- A run that cannot check (a failed install, an empty team input or an unreadable list) makes its own head commit's check `neutral` on purpose. This also applies to the other pull requests on that commit, until the next run.
 - More than 1,000 pull requests are open, or more than 20 blockers had to be read one by one.
 
 The job never fails because of CodePlumb. When GitHub refuses a call, the log names the permission to add.

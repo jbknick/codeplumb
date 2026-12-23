@@ -369,12 +369,13 @@ export async function runLandingOrder(env: NodeJS.ProcessEnv, deps: LandingDeps 
   const inOrder = (groups: OpenPull[][]): OpenPull[][] =>
     [...groups].sort((a, b) => rank(a) - rank(b) || updated(b).localeCompare(updated(a)));
 
-  // 3. Blockers that cannot land here: closed, a draft, or on another base branch. A blocker can be closed on GitHub and
+  // 3. Blockers that cannot land here: closed, a draft, on another base branch, or with the same head commit (the two
+  // share one check, so a red one would hold both). A blocker can be closed on GitHub and
   // still open on the server (GitHub starts no run when a pull request with a merge conflict closes). One that is
   // missing from a list of more than one page may only have moved between pages, so it is read by number; unread, it
   // stays.
   const open = new Map(pulls.map((p) => [p.number, p]));
-  const read = new Map<number, { closed: boolean; draft: boolean; base: string } | undefined>();
+  const read = new Map<number, { closed: boolean; draft: boolean; base: string; sha: string } | undefined>();
   /** Drops those blockers of these pull requests; false when the rate limit stops the step. */
   const resolve = async (waiting: OpenPull[]): Promise<boolean> => {
     if (state === null) return true;
@@ -386,7 +387,12 @@ export async function runLandingOrder(env: NodeJS.ProcessEnv, deps: LandingDeps 
         read.set(b.pr, undefined);
         try {
           const p = (await (await request("GET", `/pulls/${b.pr}`)).json()) as ApiPull;
-          read.set(b.pr, { closed: p.state === "closed", draft: p.draft === true, base: text(p.base?.ref) });
+          read.set(b.pr, {
+            closed: p.state === "closed",
+            draft: p.draft === true,
+            base: text(p.base?.ref),
+            sha: text(p.head?.sha),
+          });
         } catch (err) {
           if (stops(err)) return false;
           detail(`pull request #${b.pr}`, err);
@@ -398,7 +404,7 @@ export async function runLandingOrder(env: NodeJS.ProcessEnv, deps: LandingDeps 
           const at = open.get(b.pr) ?? read.get(b.pr);
           if (at === undefined) return pages > 1;
           if ("closed" in at && at.closed) return false;
-          return !at.draft && at.base === pull.base;
+          return !at.draft && at.base === pull.base && at.sha !== pull.sha;
         }),
       );
     }
