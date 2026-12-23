@@ -437,8 +437,15 @@ function crossingsSection(review: ReviewJson): string {
 export const TEAM_HINT =
   "<sub>File-level overlap between open pull requests. CodePlumb Team also warns before a pull request opens, finds code that depends on what another change touches, and gives a landing order: [codeplumb.dev/team/](https://codeplumb.dev/team/?utm_source=github&utm_medium=product&utm_campaign=pr-comment)</sub>\n";
 
-/** Other open pull requests on the same files: numbers and paths only, no titles and no names of people. */
-function overlapSection(overlap: Overlap[]): string {
+/** The line under the overlap section when the comment also has a collisions section. */
+export const OVERLAP_BESIDE =
+  "<sub>File-level overlap. Collisions in indexed code are in their own section.</sub>";
+
+/**
+ * Other open pull requests on the same files: numbers and paths only, no titles and no names of people. `beside` is
+ * true when the comment also has a collisions section, which may list the same pull requests.
+ */
+function overlapSection(overlap: Overlap[], beside: boolean): string {
   if (overlap.length === 0) return "";
   const lines = [`### Overlap with open pull requests (${overlap.length})`, ""];
   for (const o of overlap.slice(0, CAPS.overlaps)) {
@@ -452,6 +459,7 @@ function overlapSection(overlap: Overlap[]): string {
     lines.push(`- #${o.number} changes ${shown.join(", ")}${last}${tail}`);
   }
   if (overlap.length > CAPS.overlaps) lines.push(`- and ${overlap.length - CAPS.overlaps} more`);
+  if (beside) lines.push("", OVERLAP_BESIDE);
   return `${lines.join("\n")}\n`;
 }
 
@@ -769,7 +777,8 @@ const OMITTED = "\n_Part of this comment was left out to stay under GitHub's com
  * first (the team line, consumers, notes, the overlap section, the collisions section, team boundaries, crossings, then the changed-symbol table) and a last resort cuts the text.
  */
 export function buildComment(input: CommentInput, limit = MAX_BODY): string {
-  const overlap = overlapSection(input.overlap ?? []);
+  const collisions = collisionsSection(input.collisions);
+  const overlap = overlapSection(input.overlap ?? [], collisions !== "");
   const sections = {
     header: headerSection(input),
     gate: gateSection(input),
@@ -780,7 +789,7 @@ export function buildComment(input: CommentInput, limit = MAX_BODY): string {
     overlap,
     teamHint: input.teamHint === true && overlap !== "" ? TEAM_HINT : "",
     teamBoundaries: teamBoundariesSection(input),
-    collisions: collisionsSection(input.collisions),
+    collisions,
     consumers: consumersSection(input.review),
     notes: notesSection(input),
     footer: footerSection(input),

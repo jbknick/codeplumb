@@ -163,7 +163,9 @@ The comment lists the other open pull requests against the same base branch that
 
 It reads the 20 most recently updated open pull requests and shows at most 10, with at most 3 paths each. Lockfiles, `CHANGELOG` files, paths matched by `.codeplumb/ignore.json`, and pull requests by Dependabot or Renovate are left out. A rename counts under both names.
 
-The files come from one `git fetch`. On a shallow checkout, or when the fetch fails, they come from the GitHub API, which reads up to 100 files per pull request and cannot leave out stacked pull requests. No section appears when nothing overlaps, for a pull request from a fork, in `mode: check`, or when the team server answered with its collisions (the [collisions section](#collisions-with-open-changes) covers them). It never fails the job, and it stops after 20 seconds. It is not updated when another pull request closes; the next run corrects it.
+The files come from one `git fetch`. On a shallow checkout, or when the fetch fails, they come from the GitHub API, which reads up to 100 files per pull request and cannot leave out stacked pull requests. No section appears when nothing overlaps, for a pull request from a fork, or in `mode: check`.
+
+When the team server answers about collisions, the section is unchanged, because collisions cover indexed source code only. A pull request can be in both sections: the overlap line names the shared files, and the [collisions section](#collisions-with-open-changes) the shared code. It never fails the job, and it stops after 20 seconds. It is not updated when another pull request closes; the next run corrects it.
 
 Under the section, one line describes CodePlumb Team with a link. It is not shown when the three team inputs are set, for a pull request from a fork, or in `mode: check`. Set `team-hint: off` to remove it. It is the first line dropped when the comment is too long.
 
@@ -223,7 +225,7 @@ With team inputs set, the comment also gets:
 - A `Team boundaries` section listing places where changed code uses a group its team group doesn't allow.
 - A [`Collisions with open changes`](#collisions-with-open-changes) section.
 
-If the server can't be reached, both are left out, the comment has the [overlap section](#overlap-with-open-pull-requests) instead (without the CodePlumb Team line), and the job stays green.
+The comment also keeps the [overlap section](#overlap-with-open-pull-requests) (without the CodePlumb Team line). A pull request can be in both sections. If the server can't be reached, the two team sections are left out, and the job stays green.
 
 ### Collisions with open changes
 
@@ -280,6 +282,8 @@ With `landing-order: block` the Action installs CodePlumb and only updates these
 - To stop using it, remove the requirement **before** you remove the job: a required check that is never created stays pending.
 - `neutral` counts as passed, so a team server outage does not block merging. A new pull request can show `neutral` until its first upload and landing order job finish.
 - The comment is written only by its own pull request's runs, so it can be older than the check, which is the current answer.
+- Any job with `checks: write` can post a check run named `CodePlumb landing order` on the same commit. GitHub then shows the newest one, so a red result can be hidden until the next landing order run. Give `checks: write` only to jobs that need it.
+- GitHub may start no run for `ready_for_review` on a pull request with a merge conflict (seen once), as it does for `closed`. Waiting pull requests then keep an old result: re-run the `landing-order` job.
 - If a pull request with a merge conflict closes, GitHub starts no run: re-run the `landing-order` job of the latest workflow run. Closing or merging with `GITHUB_TOKEN` (a stale bot, an auto-merge workflow) also starts no run, so waiting pull requests stay red until the next one: re-run the job then too.
 - After a push, a check can briefly show the result of the previous upload.
 - A pull request that was retargeted is compared with its new base only after its next push.

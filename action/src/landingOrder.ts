@@ -214,6 +214,25 @@ export async function runLandingOrder(env: NodeJS.ProcessEnv, deps: LandingDeps 
   const request = (method: string, path: string, body?: unknown): Promise<Response> =>
     githubRequest(timed, sleep, token, method, `${api}/repos/${repo}${path}`, body, watch.onHeaders);
 
+  /**
+   * The error's message. Reading a head's check runs needs `checks: read`, which the permission hint then names; this
+   * job needs `checks: write`, so that hint is left out.
+   */
+  const reason = (err: unknown): string =>
+    (err instanceof Error ? err.message : String(err)).replace(/; the token lacks checks=read:.*/s, "");
+
+  let denied = false;
+  /** A check run call that failed: a 403 is one warning that names the permission, then the plain reason. */
+  const refused = (what: string, err: unknown, otherwise?: string): void => {
+    if (err instanceof ApiError && err.status === 403) {
+      if (!denied) warn('a landing order check was refused: add "checks: write" to the job\'s permissions');
+      denied = true;
+    } else if (otherwise !== undefined) {
+      warn(otherwise);
+    }
+    detail(what, reason(err));
+  };
+
   let limited = false;
   /** Whether `err` is GitHub's rate limit, which stops the step; it warns once. */
   const stops = (err: unknown): boolean => {
@@ -222,7 +241,7 @@ export async function runLandingOrder(env: NodeJS.ProcessEnv, deps: LandingDeps 
       warn(
         "GitHub's rate limit was reached; the landing order checks not reached keep their last state until the next run",
       );
-      detail("rate limit", err);
+      detail("rate limit", reason(err));
     }
     limited = true;
     return true;
@@ -277,7 +296,7 @@ export async function runLandingOrder(env: NodeJS.ProcessEnv, deps: LandingDeps 
     try {
       await publish(sha, NOT_RUN);
     } catch (err) {
-      if (!stops(err)) detail("check run of this pull request", err);
+      if (!stops(err)) refused("check run of this pull request", err);
     }
   };
 
@@ -415,7 +434,6 @@ export async function runLandingOrder(env: NodeJS.ProcessEnv, deps: LandingDeps 
   };
 
   // 4. One check run per head commit, with the strictest result of the pull requests on it.
-  let denied = false;
   const one = async (group: OpenPull[]): Promise<void> => {
     const [first] = group as [OpenPull];
     const [wanted] = group
@@ -425,13 +443,8 @@ export async function runLandingOrder(env: NodeJS.ProcessEnv, deps: LandingDeps 
       await publish(first.sha, wanted);
     } catch (err) {
       if (stops(err)) return;
-      if (err instanceof ApiError && err.status === 403) {
-        if (!denied) warn('a landing order check was refused: add "checks: write" to the job\'s permissions');
-        denied = true;
-      } else {
-        warn(`the landing order check of #${first.number} could not be updated`);
-      }
-      detail(`check run of #${first.number}`, err);
+      const other = `the landing order check of #${first.number} could not be updated`;
+      refused(`check run of #${first.number}`, err, other);
     }
   };
   // The run's own commit is resolved and written before the blockers of others are read.

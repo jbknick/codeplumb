@@ -16,6 +16,7 @@ import {
   MARKER,
   MAX_BODY,
   nameOfId,
+  OVERLAP_BESIDE,
   type RecipeState,
   type ReviewJson,
   TEAM_HINT,
@@ -525,6 +526,42 @@ describe("the collisions section", () => {
     expect(buildComment(input({ collisions: null }))).toBe(plain);
     expect(buildComment(input({ collisions: { list: [], pr: PR } }))).toBe(plain);
     expect(landingWarning([], PR)).toBeNull();
+  });
+
+  describe("with the overlap section beside it", () => {
+    const rows = [412, 413].map((number) => ({ number, paths: ["guide.md", "src/a.ts"] }));
+    const overlapOf = (collisions?: CommentInput["collisions"]): string => {
+      const body = buildComment(
+        input({ overlap: rows, ...(collisions === undefined ? {} : { collisions }) }),
+      );
+      const at = body.indexOf("### Overlap");
+      return body.slice(at, body.indexOf("\n### ", at + 1)).trimEnd();
+    };
+    const plain = overlapOf();
+
+    it("is the same with no answer, `null` and an empty one, with no line under it", () => {
+      expect(plain).toContain("### Overlap with open pull requests (2)\n");
+      expect(plain).not.toContain(OVERLAP_BESIDE);
+      expect(overlapOf(null)).toBe(plain);
+      expect(overlapOf({ list: [], pr: PR })).toBe(plain);
+    });
+
+    it.each(["direct", "potential", "reachable"] as const)(
+      "keeps the heading and rows beside %s collisions with the same pull requests, and adds one line",
+      (tier) => {
+        const list = [collision(pr(412), { tier }), collision(pr(413), { tier })];
+        expect(overlapOf({ list, pr: PR })).toBe(`${plain}\n\n${OVERLAP_BESIDE}`);
+      },
+    );
+
+    it("is gone, with the left-out note, before the collisions section is dropped", () => {
+      const sized = input({ overlap: rows, collisions: { list: many(3), pr: PR } });
+      let limit = buildComment(sized).length;
+      while (buildComment(sized, limit).includes("### Collisions")) limit -= 20;
+      const cut = buildComment(sized, limit);
+      expect(cut).not.toContain("### Overlap");
+      expect(cut).toContain("Part of this comment was left out");
+    });
   });
 
   it("is the heading, one line per change and the note on the advice, before the consumers", () => {

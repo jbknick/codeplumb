@@ -1,13 +1,13 @@
 // The open pull request overlap (issue #430): the section's text, and `run` on a small git repository with a stand-in
 // CLI, a bare repository that serves `refs/pull/*/head` and the fake GitHub API. No network beyond 127.0.0.1.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildComment, type CommentInput } from "./comment.js";
+import { buildComment, type CommentInput, OVERLAP_BESIDE } from "./comment.js";
 import { NO_RECIPE } from "./recipe.js";
 import { defaultExec, type Exec, run } from "./run.js";
 import { sampleDuplicates, sampleReview } from "./sample.js";
@@ -285,16 +285,68 @@ describe("the overlap in run", () => {
     }
   });
 
-  it("is left out when the team collisions answered, and looked up when that call failed", async () => {
-    const env = {
-      CODEPLUMB_TEAM_SERVER: "http://127.0.0.1:1",
-      CODEPLUMB_TEAM_ORG: "acme",
-      CODEPLUMB_TEAM_TOKEN: "team-token",
-    };
-    const answered = await runWith({ env, team: { code: 0, stdout: '{"collisions":[]}' } });
-    expect(pullCalls(answered.api)).toEqual([]);
-    const failed = await runWith({ env, team: { code: 1, stdout: "" } });
+  const TEAM_ENV = {
+    CODEPLUMB_TEAM_SERVER: "http://127.0.0.1:1",
+    CODEPLUMB_TEAM_ORG: "acme",
+    CODEPLUMB_TEAM_TOKEN: "team-token",
+  };
+
+  it("is looked up beside a collisions answer, and when that call failed", async () => {
+    const answered = await runWith({ env: TEAM_ENV, team: { code: 0, stdout: '{"collisions":[]}' } });
+    expect(answered.section).toEqual(BOTH);
+    // No collisions section, so no line about one.
+    expect(answered.result.body).not.toContain(OVERLAP_BESIDE);
+    const failed = await runWith({ env: TEAM_ENV, team: { code: 1, stdout: "" } });
     expect(failed.section).toEqual(BOTH);
+    expect(failed.result.body).not.toContain(OVERLAP_BESIDE);
+  });
+
+  it("prints the section for a shared Markdown file under an empty collisions answer", async () => {
+    git(dir, "checkout", "-q", "feature");
+    touch("guide.md");
+    head = commit("guide");
+    pullRequest(4, "guide.md");
+    const r = await runWith({
+      env: TEAM_ENV,
+      team: { code: 0, stdout: '{"collisions":[]}' },
+      github: { pulls: [{ number: 4, files: [{ filename: "guide.md" }] }] },
+    });
+    expect(r.section).toEqual(["#4 changes `guide.md`, which this pull request also changes"]);
+    expect(r.result.body).not.toContain("### Collisions");
+  });
+
+  it("keeps the collisions section, the hand-over file and the result when the lookup fails beside it", async () => {
+    const row = {
+      a: "cs:pr:octo/repo#2",
+      b: "cs:pr:octo/repo#7",
+      tier: "direct",
+      nodes: ["file:octo/repo:a.ts"],
+      nodes_total: 1,
+    };
+    const env = { ...TEAM_ENV, RUNNER_TEMP: join(work, "temp") };
+    const team = { code: 0, stdout: JSON.stringify({ collisions: [row] }) };
+    const r = await runWith({ env, team, github: { refusePulls: 403 } });
+    expect(r.overlapLines).toHaveLength(1);
+    expect(r.result.body).toContain("### Collisions with open changes (1)");
+    expect(r.result.body).not.toContain("### Overlap");
+    expect(r.result.comment).toBe("created");
+    expect(r.result.boundaryCheck).toBe("off");
+    const file = readFileSync(join(work, "temp", "codeplumb", "collisions.json"), "utf8");
+    expect(JSON.parse(file)).toEqual({ collisions: [row], collisions_total: 1 });
+  });
+
+  it("gives no child of git the team token, also with the team values set", async () => {
+    const { children, section } = await runWith({
+      env: TEAM_ENV,
+      team: { code: 0, stdout: '{"collisions":[]}' },
+    });
+    expect(section).toEqual(BOTH);
+    const gits = children.filter((c) => c.file === "git");
+    expect(gits.filter((c) => c.args.includes("fetch"))).toHaveLength(1);
+    for (const c of gits) {
+      expect(Object.values(c.env), c.args.join(" ")).not.toContain("team-token");
+      expect(c.args.join(" ")).not.toContain("team-token");
+    }
   });
 
   it("kills a fetch that hangs at the time limit, and still posts the comment", async () => {
