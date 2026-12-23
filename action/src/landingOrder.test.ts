@@ -112,6 +112,20 @@ describe("the landing order step", () => {
     expect(github?.calls.map((c) => c.method)).toEqual(["GET", "POST"]);
   });
 
+  it.each([
+    ["one head is read", { pulls: [pull(1)] }, {}],
+    ["its own head alone is written", { pulls: [pull(1)] }, { CODEPLUMB_TEAM_TOKEN: "" }],
+  ])("suggests `checks: write`, never `checks: read`, when %s without it", async (_case, opts, extra) => {
+    const fail = (_method: string, path: string) =>
+      path.includes("check-runs")
+        ? { status: 403, headers: { "x-accepted-github-permissions": "checks=read" } }
+        : undefined;
+    const lines = await run({ ...opts, fail }, { env: extra });
+    expect(lines.filter((l) => l.includes('add "checks: write"'))).toHaveLength(1);
+    expect(lines.join("\n")).not.toContain("checks: read");
+    expect(lines.join("\n")).not.toContain("checks=read");
+  });
+
   it("stops with one warning when the pull request list is refused", async () => {
     let asked = false;
     const lines = await run(

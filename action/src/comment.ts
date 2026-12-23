@@ -106,7 +106,10 @@ export interface CommentInput {
     owners?: ReadonlyMap<string, string>;
     landingOrder?: LandingOrder;
   } | null;
-  /** The other open pull requests that change the same files (`overlap.ts`); absent or empty: no section. */
+  /**
+   * The other open pull requests that change the same files (`overlap.ts`); those a line of the collisions section
+   * names are left out of the section. None left: no section.
+   */
   overlap?: Overlap[] | null;
   /** Whether the line about CodePlumb Team follows the overlap section (issue #431, the input `team-hint`, run.ts). */
   teamHint?: boolean;
@@ -437,8 +440,15 @@ function crossingsSection(review: ReviewJson): string {
 export const TEAM_HINT =
   "<sub>File-level overlap between open pull requests. CodePlumb Team also warns before a pull request opens, finds code that depends on what another change touches, and gives a landing order: [codeplumb.dev/team/](https://codeplumb.dev/team/?utm_source=github&utm_medium=product&utm_campaign=pr-comment)</sub>\n";
 
-/** Other open pull requests on the same files: numbers and paths only, no titles and no names of people. */
-function overlapSection(overlap: Overlap[]): string {
+/** True also for a pull request the collisions section only counts, in "and N more". */
+export const OVERLAP_BESIDE =
+  "<sub>Each pull request here changes the same files. No collision in indexed code is listed for it.</sub>";
+
+/**
+ * Other open pull requests on the same files: numbers and paths only, no titles and no names of people. `beside` is
+ * true when the team server answered about collisions, so the section says why these are not listed there.
+ */
+function overlapSection(overlap: Overlap[], beside: boolean): string {
   if (overlap.length === 0) return "";
   const lines = [`### Overlap with open pull requests (${overlap.length})`, ""];
   for (const o of overlap.slice(0, CAPS.overlaps)) {
@@ -452,6 +462,7 @@ function overlapSection(overlap: Overlap[]): string {
     lines.push(`- #${o.number} changes ${shown.join(", ")}${last}${tail}`);
   }
   if (overlap.length > CAPS.overlaps) lines.push(`- and ${overlap.length - CAPS.overlaps} more`);
+  if (beside) lines.push("", OVERLAP_BESIDE);
   return `${lines.join("\n")}\n`;
 }
 
@@ -585,13 +596,25 @@ function landingAdvice({ row, other, first }: Pair): string {
   return `Land ${target} first${reason === "" ? "" : ` (${reason})`}.`;
 }
 
+/** Every collision of the answer, and those the section prints a line for; the rest are in "and N more". */
+function printedPairs(found: NonNullable<CommentInput["collisions"]>): { pairs: Pair[]; printed: Pair[] } {
+  const pairs = pairsOf(found.list, found.pr);
+  return { pairs, printed: pairs.slice(0, CAPS.collisions) };
+}
+
+/** The pull requests that a printed line of the collisions section names. */
+function namedPulls(found: CommentInput["collisions"]): Set<number> {
+  const printed = found ? printedPairs(found).printed : [];
+  return new Set(printed.flatMap((p) => (p.other?.source === "pr" ? [p.other.pr] : [])));
+}
+
 /** The open changes that collide with this pull request: who, the shared code and which should land first. */
 function collisionsSection(found: CommentInput["collisions"]): string {
   if (!found || found.list.length === 0) return "";
-  const pairs = pairsOf(found.list, found.pr);
+  const { pairs, printed } = printedPairs(found);
   const lines = [`### Collisions with open changes (${pairs.length})`, ""];
   let advised = false;
-  for (const pair of pairs.slice(0, CAPS.collisions)) {
+  for (const pair of printed) {
     const advice = found.landingOrder === "off" ? "" : landingAdvice(pair);
     if (advice !== "") advised = true;
     const yours = pair.row.own === true ? " (yours)" : "";
@@ -769,7 +792,11 @@ const OMITTED = "\n_Part of this comment was left out to stay under GitHub's com
  * first (the team line, consumers, notes, the overlap section, the collisions section, team boundaries, crossings, then the changed-symbol table) and a last resort cuts the text.
  */
 export function buildComment(input: CommentInput, limit = MAX_BODY): string {
-  const overlap = overlapSection(input.overlap ?? []);
+  const named = namedPulls(input.collisions);
+  const overlap = overlapSection(
+    (input.overlap ?? []).filter((o) => !named.has(o.number)),
+    input.collisions !== undefined,
+  );
   const sections = {
     header: headerSection(input),
     gate: gateSection(input),

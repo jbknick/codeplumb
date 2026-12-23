@@ -66,6 +66,8 @@ With the three team inputs set, the Action's comment names the open changes that
 <sub>Landing order is advice for each pair.</sub>
 ```
 
+Collisions cover indexed source code only, so the comment also keeps the [overlap section](../action/README.md#overlap-with-open-pull-requests) for other open pull requests that change the same files and are not named here.
+
 A warning annotation, with numbers only, says when another person's change should land first. The input `landing-order: off` leaves out the advice and the annotation. See [Collisions with open changes](../action/README.md#collisions-with-open-changes).
 
 To hold a pull request until the one that should land first has closed, run the Action a second time with `landing-order: block` and require its check run `CodePlumb landing order`. `codeplumb team landing-order` prints the same answer from a linked checkout. See [Landing order check](../action/README.md#landing-order-check).

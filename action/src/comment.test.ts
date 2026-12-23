@@ -16,6 +16,7 @@ import {
   MARKER,
   MAX_BODY,
   nameOfId,
+  OVERLAP_BESIDE,
   type RecipeState,
   type ReviewJson,
   TEAM_HINT,
@@ -525,6 +526,46 @@ describe("the collisions section", () => {
     expect(buildComment(input({ collisions: null }))).toBe(plain);
     expect(buildComment(input({ collisions: { list: [], pr: PR } }))).toBe(plain);
     expect(landingWarning([], PR)).toBeNull();
+  });
+
+  describe("with the overlap section beside it", () => {
+    const shares = (...numbers: number[]) => numbers.map((number) => ({ number, paths: ["a.ts"] }));
+    const listedPulls = (body: string): string[] =>
+      body.split("\n").flatMap((l) => /^- #(\d+) changes /.exec(l)?.[1] ?? []);
+
+    it("says why, under an answer with no collision", () => {
+      const body = buildComment(input({ overlap: shares(5), collisions: { list: [], pr: PR } }));
+      expect(body).toContain(`which this pull request also changes\n\n${OVERLAP_BESIDE}\n`);
+      expect(buildComment(input({ overlap: shares(5) }))).not.toContain(OVERLAP_BESIDE);
+    });
+
+    it("leaves out what a printed line names, and keeps what is only counted in 'and N more'", () => {
+      // #200 to #209 get a line; #210 and #211 are behind "and 2 more".
+      const found = { list: many(12), pr: PR };
+      const body = buildComment(input({ overlap: shares(200, 209, 210, 999), collisions: found }));
+      expect(body).toContain("- and 2 more\n");
+      expect(listedPulls(body)).toEqual(["210", "999"]);
+      expect(body).toContain("### Overlap with open pull requests (2)\n");
+    });
+
+    it("has no section when every one is named, and drops nothing for a branch", () => {
+      const named = buildComment(
+        input({ overlap: shares(412), collisions: { list: [collision(pr(412))], pr: PR }, teamHint: true }),
+      );
+      expect(named).not.toContain("### Overlap");
+      expect(named).not.toContain(OVERLAP_BESIDE);
+      const other = { list: [collision(branch("feat/412")), collision(SESSION)], pr: PR };
+      expect(listedPulls(buildComment(input({ overlap: shares(412), collisions: other })))).toEqual(["412"]);
+    });
+
+    it("is gone, with the left-out note, before the collisions section is dropped", () => {
+      const sized = input({ overlap: shares(5), collisions: { list: many(3), pr: PR } });
+      let limit = buildComment(sized).length;
+      while (buildComment(sized, limit).includes("### Collisions")) limit -= 20;
+      const cut = buildComment(sized, limit);
+      expect(cut).not.toContain("### Overlap");
+      expect(cut).toContain("Part of this comment was left out");
+    });
   });
 
   it("is the heading, one line per change and the note on the advice, before the consumers", () => {
