@@ -178,6 +178,46 @@ fn h() {}
   });
 });
 
+describe("test files of the new languages", () => {
+  it("give no endpoint and no table", async () => {
+    const source =
+      'import web\n\napp = web.App()\n\n@app.get("/x")\ndef x():\n    return db.run("SELECT id FROM users")\n';
+    const { dir } = await makeRepo({
+      "pyproject.toml": '[project]\nname = "x"\nversion = "0.1.0"\n',
+      "app/main.py": source.replace("/x", "/real"),
+      "app/test_main.py": source.replace("users", "test_rows"),
+      "tests/helpers.py": source.replace("users", "test_rows"),
+      ".codeplumb/recipe.json": JSON.stringify({
+        version: 1,
+        helpers: ["sql-text"],
+        rules: [
+          {
+            id: "get",
+            language: "python",
+            rule: {
+              pattern: { context: "@$A.get($P)\ndef f(): pass", selector: "decorator" },
+            },
+            emit: { kind: "endpoint", path: "$P", method: "=GET" },
+            examples: { match: [], noMatch: [] },
+          },
+          {
+            id: "tables",
+            language: "text",
+            files: ["schema.sql"],
+            rule: { regex: "CREATE TABLE (\\w+)" },
+            emit: { kind: "table", name: "$1" },
+            examples: { match: [], noMatch: [] },
+          },
+        ],
+      }),
+      "schema.sql": "CREATE TABLE users (id int);\nCREATE TABLE test_rows (id int);\n",
+    });
+    const g = await indexGraph(dir);
+    expect(g.nodes.filter((n) => n.kind === "endpoint").map((n) => n.label)).toEqual(["GET /real"]);
+    expect(g.edges.filter((e) => e.kind === "reads").map((e) => e.dst.split(":").pop())).toEqual(["users"]);
+  });
+});
+
 describe("message emit in TypeScript and Go", () => {
   const message = (language: string, pattern: string) =>
     rule("on", language, pattern, { kind: "message", name: "$N", type: "=event", handler: "$H" });

@@ -22,6 +22,7 @@ import {
 import { type ExampleResult, findRule, whenApplies } from "./engine.js";
 import { RegexRunner } from "./helpers/bounded-regex.js";
 import { placeholder } from "./helpers/sql-text.js";
+import { isTestFile } from "./probes.js";
 import {
   type ClojureRule,
   COMMON_LANGUAGES,
@@ -641,7 +642,9 @@ export function commonRulesFor(
   workspaces: readonly WorkspaceRecord[] = [ws],
 ): CommonRecipeRule[] {
   const lang = commonLanguageOf(path);
-  if (!lang) return [];
+  // A handler or a table in a test is not one of the repository's: the adapter framework's own filter knows only the
+  // TypeScript and Go names of a test file.
+  if (!lang || isTestFile(path)) return [];
   return recipe.rules.filter(isCommonRule).filter((r) => {
     if (r.language !== lang || !whenApplies(r.when, ws, workspaces)) return false;
     return !r.files || picomatch.isMatch(path, r.files, { dot: true });
@@ -689,6 +692,7 @@ export function matchCommonFiles(
   const broken = new Set<string>();
   try {
     return files.map((file) => {
+      if (isTestFile(file.path)) return { file, facts: undefined };
       const rules = commonRulesFor(recipe, file.ws, file.path, file.workspaces);
       // Without rules a file is still parsed when SQL text reads its strings.
       const parsed = parseCommon(file.path, file.source, session);
