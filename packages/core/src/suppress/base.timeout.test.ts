@@ -10,8 +10,10 @@ vi.mock("node:child_process", () => ({
     calls.push({ args, opts });
     if (overflows !== undefined && args.includes(overflows))
       return { status: null, stdout: null, error: Object.assign(new Error("ENOBUFS"), { code: "ENOBUFS" }) };
-    if (args.includes("ls-tree"))
-      return { status: 0, stdout: `100644 blob abc123      12\t${args.at(-1)}\0` };
+    if (args.includes("ls-tree")) {
+      const asked = args.slice(args.indexOf("--") + 1);
+      return { status: 0, stdout: asked.map((p) => `100644 blob abc123\t${p}\0`).join("") };
+    }
     return timedOut
       ? { status: null, stdout: null, error: Object.assign(new Error("ETIMEDOUT"), { code: "ETIMEDOUT" }) }
       : { status: 0, stdout: "abc123\n" };
@@ -90,15 +92,42 @@ describe("output larger than the buffer", () => {
 });
 
 describe("base reads of many files", () => {
-  it("asks git about all of them in one call, then reads each once", () => {
+  const listings = (): string[][] => calls.map((c) => c.args).filter((a) => a.includes("ls-tree"));
+
+  it("asks git about all of them in one call, never for sizes, then reads each once", () => {
     const paths = Array.from({ length: 500 }, (_, i) => `f${i}.ts`);
     const r = baseReader("/x", "main", GATE_GIT_TIMEOUT_MS);
     calls.length = 0;
-    // The mock answers the last path of the call only, so that one is read.
+    r.prefetch(["p.ts"]);
     r.lookUp(paths);
-    r.read("f499.ts");
-    r.read("f499.ts");
+    for (const p of paths) r.read(p);
     r.read("f0.ts");
-    expect(calls.map((c) => c.args[c.args.includes("ls-tree") ? 3 : 2])).toEqual(["ls-tree", "cat-file"]);
+    expect(listings()).toHaveLength(2);
+    expect(calls.filter((c) => c.args.includes("blob"))).toHaveLength(500);
+    for (const c of calls) {
+      expect(c.args).not.toContain("-l");
+      expect(c.args).not.toContain("--long");
+      expect(c.args.join(" ")).not.toMatch(/batch-check|objectsize|cat-file -s/);
+    }
+  });
+
+  it("splits long paths into calls that fit a command line, and answers every one", () => {
+    const paths = Array.from({ length: 1000 }, (_, i) => `${"d/".repeat(520)}f${i}.ts`);
+    const r = baseReader("/x", "main", GATE_GIT_TIMEOUT_MS);
+    calls.length = 0;
+    r.lookUp(paths);
+    expect(listings().length).toBeGreaterThan(1);
+    const asked = listings().map((a) => a.slice(a.indexOf("--") + 1));
+    expect(asked.flat()).toEqual(paths);
+    for (const chunk of asked) expect(Buffer.byteLength(chunk.join("\0"))).toBeLessThanOrEqual(100_000);
+    for (const p of paths) expect(r.read(p)).toBe("abc123\n");
+    expect(listings()).toHaveLength(asked.length);
+  });
+
+  it("gives a path longer than the byte cap a call of its own", () => {
+    const r = baseReader("/x", "main", GATE_GIT_TIMEOUT_MS);
+    calls.length = 0;
+    r.lookUp(["a.ts", "x".repeat(200_000), "b.ts"]);
+    expect(listings().map((a) => a.length - a.indexOf("--") - 1)).toEqual([1, 1, 1]);
   });
 });

@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "tsup";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -79,9 +79,9 @@ afterAll(async () => {
   await fx?.cleanup();
 });
 
-function codeplumb(args: string[], dataDir = data, env: Record<string, string> = {}) {
+function codeplumb(args: string[], dataDir = data, env: Record<string, string> = {}, cwd = fx.dir) {
   const r = spawnSync("node", [cli, ...args], {
-    cwd: fx.dir,
+    cwd,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
     env: { ...process.env, HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: dataDir, ...env },
@@ -231,6 +231,28 @@ describe("codeplumb check as a gate, built", () => {
       }
     },
   );
+
+  it("a blocking finding is reported in a blobless clone", () => {
+    scenario(rules("block", GROUPS()), rules("block", GROUPS()));
+    fx.git(["config", "uploadpack.allowFilter", "true"]);
+    const clone = join(mkdtempSync(join(data, "blobless-")), "repo");
+    const source = pathToFileURL(fx.dir).href;
+    const cloned = spawnSync("git", ["clone", "-q", "--filter=blob:none", source, clone], {
+      encoding: "utf8",
+    });
+    expect(cloned.status).toBe(0);
+    // The base blobs the head does not share are not in the clone until something reads them.
+    const missing = spawnSync("git", ["rev-list", "--objects", "--all", "--missing=print"], {
+      cwd: clone,
+      encoding: "utf8",
+    });
+    expect(missing.stdout).toContain("\n?");
+    const r = codeplumb(["check", "--base", "origin/main", "--json"], join(data, "blobless-data"), {}, clone);
+    expect(r.code).toBe(1);
+    const j = JSON.parse(r.out) as Report;
+    expect(j.failed).toBeUndefined();
+    expect(j.findings.find((f) => f.check === "boundary")?.level).toBe("error");
+  });
 
   it("a broken data directory fails open: exit 0, a failed report and one stderr line", () => {
     scenario(rules("block", GROUPS()), rules("block", GROUPS()));

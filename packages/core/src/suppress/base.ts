@@ -3,8 +3,9 @@ import { spawnSync } from "node:child_process";
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 /** A reader of the gate keeps a text it read up to this size, so a file asked for again costs no second git call. */
 const KEEP_BYTES = 1024 * 1024;
-/** Paths given to one `git ls-tree`, so that the command line stays within the system's limit. */
+/** The most paths, and about the most bytes of paths, one `git ls-tree` is given: a command line has a limit. */
 const PATHS_PER_CALL = 1000;
+const PATH_BYTES_PER_CALL = process.platform === "win32" ? 30_000 : 100_000;
 /** Every git call of a hook is capped; a timeout or error counts as "no base" and the check fails open. */
 export const GIT_TIMEOUT_MS = 500;
 /**
@@ -37,6 +38,25 @@ function git(root: string, args: string[], timeoutMs?: number): { ok: boolean; o
   if (timeoutMs !== undefined && (r.error !== undefined || (r.status !== 0 && r.status !== 1)))
     throw gitError(args[0] ?? "", r.error, timeoutMs);
   return { ok: r.status === 0, out: (r.stdout ?? "").trim() };
+}
+
+/** `paths` in runs that each fit one command line; a path longer than the byte cap goes alone. */
+function chunks(paths: readonly string[]): string[][] {
+  const out: string[][] = [];
+  let chunk: string[] = [];
+  let bytes = 0;
+  for (const p of paths) {
+    const size = Buffer.byteLength(p) + 1;
+    if (chunk.length > 0 && (chunk.length === PATHS_PER_CALL || bytes + size > PATH_BYTES_PER_CALL)) {
+      out.push(chunk);
+      chunk = [];
+      bytes = 0;
+    }
+    chunk.push(p);
+    bytes += size;
+  }
+  if (chunk.length > 0) out.push(chunk);
+  return out;
 }
 
 /** The output of a git call that has to exit 0, or a `GitError`; undefined when it is more than the buffer holds. */
@@ -172,32 +192,28 @@ export function readBlobs(
 export function baseReader(root: string, configBase?: string, timeoutMs?: number): BaseReader {
   const ref = resolveBaseRef(root, configBase, timeoutMs);
   const fetched = new Map<string, string | undefined>();
-  // With a `timeoutMs` the tree says whether a file is there and how large it is, before anything is read: `git show`
-  // exits the same way for an absent path and for a failure, and `cat-file --batch` answers "missing" for an object it
-  // cannot read. `null`: the base has no file at the path.
-  const entries = new Map<string, { oid: string; size: number } | null>();
+  // With a `timeoutMs` the tree says whether a file is there, before it is read: `git show` exits the same way for an
+  // absent path and for a failure, and `cat-file --batch` answers "missing" for an object it cannot read. The tree is
+  // never asked for sizes: in a blobless clone that fetches every blob. `null`: the base has no file at the path.
+  const oids = new Map<string, string | null>();
   const overflows = new Set<string>();
   const lookUp = (relPaths: readonly string[], ms: number): void => {
-    const asked = [...new Set(relPaths)].filter((p) => !entries.has(p));
-    for (let i = 0; i < asked.length; i += PATHS_PER_CALL) {
-      const chunk = asked.slice(i, i + PATHS_PER_CALL);
-      const args = ["--literal-pathspecs", "ls-tree", "-l", "-z", ref as string, "--", ...chunk];
+    for (const chunk of chunks([...new Set(relPaths)].filter((p) => !oids.has(p)))) {
+      const args = ["--literal-pathspecs", "ls-tree", "-z", ref as string, "--", ...chunk];
       const out = gitOutput(root, args, "ls-tree", ms);
       if (out === undefined) throw new GitError("git ls-tree failed");
-      for (const p of chunk) entries.set(p, null);
+      for (const p of chunk) oids.set(p, null);
       for (const entry of out.split("\0")) {
-        // The size of an object git cannot read is "BAD": reading it then fails.
-        const m = /^\d+ blob ([0-9a-f]+) +(\d+|BAD)\t([\s\S]+)$/.exec(entry);
-        if (m !== null) entries.set(m[3] as string, { oid: m[1] as string, size: Number(m[2]) || 0 });
+        const m = /^\d+ blob ([0-9a-f]+)\t([\s\S]+)$/.exec(entry);
+        if (m !== null) oids.set(m[2] as string, m[1] as string);
       }
     }
   };
   const fromTree = (relPath: string, ms: number): string | undefined => {
     lookUp([relPath], ms);
-    const e = entries.get(relPath);
-    if (e === null || e === undefined) return undefined;
-    const text =
-      e.size > GIT_MAX_BUFFER ? undefined : gitOutput(root, ["cat-file", "blob", e.oid], "cat-file", ms);
+    const oid = oids.get(relPath);
+    if (oid === null || oid === undefined) return undefined;
+    const text = gitOutput(root, ["cat-file", "blob", oid], "cat-file", ms);
     if (text === undefined) overflows.add(relPath);
     return text;
   };
@@ -216,7 +232,7 @@ export function baseReader(root: string, configBase?: string, timeoutMs?: number
       let wanted = relPaths;
       if (timeoutMs !== undefined) {
         lookUp(relPaths, timeoutMs);
-        wanted = relPaths.filter((p) => (entries.get(p)?.size ?? Number.POSITIVE_INFINITY) <= GIT_MAX_BUFFER);
+        wanted = relPaths.filter((p) => oids.get(p) !== null);
       }
       // With a `timeoutMs` a "missing" answer for a file the tree lists is left to `read`, which fails on it.
       for (const [spec, text] of readBlobs(
@@ -232,7 +248,7 @@ export function baseReader(root: string, configBase?: string, timeoutMs?: number
       if (fetched.has(spec)) return fetched.get(spec);
       if (timeoutMs !== undefined) {
         const text = overflows.has(relPath) ? undefined : fromTree(relPath, timeoutMs);
-        if ((entries.get(relPath)?.size ?? 0) <= KEEP_BYTES) fetched.set(spec, text);
+        if ((text?.length ?? 0) <= KEEP_BYTES) fetched.set(spec, text);
         return text;
       }
       const r = spawnSync("git", ["-c", "core.quotepath=off", "show", `${ref}:${relPath}`], {
