@@ -167,22 +167,6 @@ fn app() -> Router { Router::new().nest("/x", with_auth(admin)).nest("/y", admin
     ["GET /s", "GET /x/a", "GET /y/a"],
   ],
   [
-    "a router's wrapper of a call, the router also mounted",
-    "rust",
-    rust(`fn with_auth(r: Router) -> Router { r.layer(auth) }
-fn app() -> Router { Router::new().nest("/x", with_auth(admin())).nest("/y", admin()) }`),
-    rsLayer,
-    ["GET /s", "GET /y/a"],
-  ],
-  [
-    "a router takes a router that is mounted elsewhere",
-    "rust",
-    rust(`fn make_admin(r: Router) -> Router { r.route("/health", get(h)) }
-fn app() -> Router { Router::new().nest("/admin", make_admin(shared())).nest("/pub", shared()) }`),
-    rs,
-    ["GET /a", "GET /admin/health", "GET /pub/s"],
-  ],
-  [
     "a router takes a router",
     "rust",
     rust(`fn make_admin(r: Router) -> Router { r.route("/health", get(h)) }
@@ -236,6 +220,24 @@ fn app() -> Router { Router::new().nest("/one", w(m1())).nest("/two", w(m2())) }
 ];
 
 const rustLimits: Row[] = [
+  // At run time GET /x/a is served too.
+  [
+    "a router's wrapper of a call, the router also mounted",
+    "rust",
+    rust(`fn with_auth(r: Router) -> Router { r.layer(auth) }
+fn app() -> Router { Router::new().nest("/x", with_auth(admin())).nest("/y", admin()) }`),
+    rsLayer,
+    ["GET /s", "GET /y/a"],
+  ],
+  // At run time GET /admin/s is served too.
+  [
+    "a router takes a router that is mounted elsewhere",
+    "rust",
+    rust(`fn make_admin(r: Router) -> Router { r.route("/health", get(h)) }
+fn app() -> Router { Router::new().nest("/admin", make_admin(shared())).nest("/pub", shared()) }`),
+    rs,
+    ["GET /a", "GET /admin/health", "GET /pub/s"],
+  ],
   ["nested a(b(x))", "rust", nest("a(b(admin()))"), rs, unprefixed],
   ["nested a(b(x)) by name", "rust", nest("a(b(admin))"), rs, unprefixed],
   ["a local alias", "rust", app('let r = admin(); Router::new().nest("/x", wrap(r))'), rs, unprefixed],

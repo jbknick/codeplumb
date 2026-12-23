@@ -725,29 +725,32 @@ function moduleConstants(g: Grammar, root: SgNode, inFunction: boolean): Map<str
 }
 
 /** The string a name bound in a function stands for at `at`, when the language makes it a constant there. */
-function localConstant(g: Grammar, bindings: readonly SgNode[], at: number): string | null {
-  const [only, ...more] = bindings;
-  if (!only || more.length > 0 || !g.isLocalConstant(only, at)) return null;
+function localConstant(g: Grammar, bindings: readonly Binding[], at: number): string | null {
+  const only = bindings.length === 1 ? bindings[0]?.node : undefined;
+  if (!only || !g.isLocalConstant(only, at)) return null;
   const value = only.field("value") ?? only.field("right") ?? named(only).at(-1);
   return value ? plainValue(partsOf(g, value)) : null;
 }
 
-/** Whether a binding is in a block inside `fn` that `at` is not in. */
-function outOfBlock(binding: SgNode, fn: SgNode, block: string, at: number): boolean {
-  for (let p = binding.parent(); p && !sameRange(p, fn); p = p.parent()) {
-    const r = p.range();
-    if (kindOf(p) === block && !(r.start.index <= at && at < r.end.index)) return true;
-  }
-  return false;
+/** A binding in a function, and the range of the innermost block or class body in the function that limits it. */
+interface Binding {
+  node: SgNode;
+  start: number;
+  end: number;
 }
 
-/** Python: whether a binding is in a class body inside `fn` that a use at `at` is not in, so the use does not see it. */
-function hiddenByClass(binding: SgNode, fn: SgNode, at: number): boolean {
-  for (let p = binding.parent(); p && !sameRange(p, fn); p = p.parent()) {
+/**
+ * Where the uses that see a binding are: in its innermost block (Rust, C#) or class body (Python) inside `fn`, else
+ * anywhere. Found once per binding, because a function can bind and use one name thousands of times.
+ */
+function scoped(g: Grammar, fn: SgNode, node: SgNode): Binding {
+  const limit = g.blockKind ?? (g.patternKinds ? "class_definition" : undefined);
+  for (let p = limit ? node.parent() : null; p && !sameRange(p, fn); p = p.parent()) {
+    if (kindOf(p) !== limit) continue;
     const r = p.range();
-    if (kindOf(p) === "class_definition" && !(r.start.index <= at && at < r.end.index)) return true;
+    return { node, start: r.start.index, end: r.end.index };
   }
-  return false;
+  return { node, start: 0, end: Number.POSITIVE_INFINITY };
 }
 
 /** What a function binds itself (not what a function inside it binds): the bindings of each name, in source order. */
@@ -815,7 +818,7 @@ function grammarAdapter(g: Grammar): LangAdapter {
       let consts: Map<string, string> | undefined;
       let seenInFunctions: Map<string, string> | undefined;
       let functions:
-        | { start: number; end: number; node: SgNode; bound?: Map<string, SgNode[]> }[]
+        | { start: number; end: number; node: SgNode; bound?: Map<string, Binding[]> }[]
         | undefined;
       const match = (rule: CommonRecipeRule) => {
         const found = findRule(rule as { rule: Record<string, unknown>; constraints?: never }, root);
@@ -842,13 +845,10 @@ function grammarAdapter(g: Grammar): LangAdapter {
           for (const f of functions) {
             if (at < f.start || at >= f.end) continue;
             inFunction = true;
-            f.bound ??= boundIn(g, f.node);
-            const all = f.bound.get(name);
-            const bindings = all?.filter(
-              (b) =>
-                !(g.patternKinds && hiddenByClass(b, f.node, at)) &&
-                !(g.blockKind && outOfBlock(b, f.node, g.blockKind, at)),
+            f.bound ??= new Map(
+              [...boundIn(g, f.node)].map(([n, nodes]) => [n, nodes.map((b) => scoped(g, f.node, b))]),
             );
+            const bindings = f.bound.get(name)?.filter((b) => b.start <= at && at < b.end);
             if (bindings?.length) return localConstant(g, bindings, at) ?? undefined;
           }
           if (inFunction) {

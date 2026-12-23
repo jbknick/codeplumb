@@ -54,6 +54,29 @@ const fileContext = (path: string, source: string) =>
 const CARGO = '[package]\nname = "x"\nversion = "0.1.0"\n';
 const PYPROJECT = '[project]\nname = "x"\nversion = "0.1.0"\n';
 
+describe("one name bound many times in a function", () => {
+  const N = 2_000;
+  const lines = (line: (i: number) => string): string =>
+    Array.from({ length: N }, (_, i) => line(i)).join("\n");
+  it.each([
+    ["python", "a.py", `def f():\n${lines((i) => `    P = "/p${i}"\n    use(P)`)}\n`],
+    ["rust", "a.rs", `fn f() {\n${lines((i) => `let P = "/p${i}"; use(P);`)}\n}\n`],
+    ["csharp", "A.cs", `class A { void F() {\n${lines((i) => `{ var P = "/p${i}"; use(P); }`)}\n} }\n`],
+  ])("looks up every use quickly: %s", (_language, path, source) => {
+    const { parsed, session } = parse(path, source);
+    let uses = 0;
+    const ms = elapsed(() => {
+      for (let at = source.indexOf("use(P"); at >= 0; at = source.indexOf("use(P", at + 1)) {
+        parsed.constant("P", at + 4);
+        uses++;
+      }
+    });
+    session.runner.close();
+    expect(uses).toBe(N);
+    expect(ms).toBeLessThan(10_000);
+  });
+});
+
 describe("long concatenations", () => {
   it("indexes a chain of 10,000 terms instead of overflowing the stack", async () => {
     const terms = "+1".repeat(10_000);
