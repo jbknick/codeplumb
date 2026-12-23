@@ -46,7 +46,13 @@ import { suppressionFindings } from "../hooks/suppressions.js";
 import { modeOf } from "./levels.js";
 import { firstProblem, loadPolicy, type Policy } from "./policy.js";
 import { type CheckItem, failedSarif, levelOf, toSarif } from "./sarif.js";
-import { addedGlobItems, policyIgnoreGlobs, uncheckedItem, uncheckedReason } from "./unchecked.js";
+import {
+  addedGlobItems,
+  policyIgnoreGlobs,
+  uncheckedItem,
+  uncheckedMode,
+  uncheckedReason,
+} from "./unchecked.js";
 
 export interface CheckOptions {
   /** Print none of the `check:` stderr lines (ignored waivers, bad baseline or waivers file). For callers that only read the report. */
@@ -281,6 +287,7 @@ async function runChecks(
     const policyConfig = { ...config, ignored: ignore.globs };
     const movedFrom = new Map([...(changed?.moves ?? [])].map(([from, to]) => [to, from]));
     const unchecked: CheckItem[] = [];
+    const unparsedMode = uncheckedMode(rules);
     const found: Finding[] = [];
     const sources: string[] = [];
     // Changed files the base does not have: a finding in one of them cannot be in any baseline.
@@ -298,7 +305,7 @@ async function runChecks(
           text: () => base.read(from),
           isLink: (p) => linkAt(root, baseRef, p),
         });
-        if (why !== undefined) unchecked.push(uncheckedItem(rules, store, rel, why));
+        if (why !== undefined) unchecked.push(uncheckedItem(unparsedMode, rel, why));
         if (!isIndexable(rel, policyConfig)) {
           found.push(...supp(rel));
           continue;
@@ -362,7 +369,7 @@ async function runChecks(
         };
       return { ...item, mode: m.mode, ...(m.note === undefined ? {} : { note: m.note }) };
     });
-    items.push(...unchecked, ...addedGlobItems(root, rules, store, config, policyConfig, ref12(policy.ref)));
+    items.push(...unchecked, ...addedGlobItems(root, unparsedMode, config, policyConfig, ref12(policy.ref)));
     // The ratchet: a cycle or duplicate the baseline holds is existing, not a finding.
     const existingBy = { cycles: 0, duplicates: 0 };
     const fresh = items.filter((i) => {

@@ -857,7 +857,7 @@ describe("runCheck over changed files it does not analyze", () => {
     g("stash", "pop");
   };
 
-  it("is a warning with every check at warn, and blocks when a check or the file's group blocks", async () => {
+  it("is a warning with every check at warn, and blocks when a check or any rules.json group blocks", async () => {
     put("src/made.ts", GENERATED);
     expect((await unchecked()).map((f) => [f.path, f.mode])).toEqual([["src/made.ts", "warn"]]);
     rulesWith({ crossings: "warn" }, "block");

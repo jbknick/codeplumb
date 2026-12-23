@@ -440,6 +440,36 @@ describe("codeplumb check as a gate over suppressions, waivers and the baseline,
 
   const notChecked = (why: string): string => `not checked: ${why}. ${CLOSING}`;
 
+  /** Only the group of the new file blocks; the file it uses, which the change hides, is in another group. */
+  const SOURCE_BLOCKS = rules("warn", [CALC[0] ?? {}, { ...CALC[1], mode: "block" }]);
+  const FORMAT = "export function formatTotal(values) {\n  return String(values);\n}\n";
+  const hides: [string, () => void][] = [
+    ["an added glob", () => write(".codeplumb/ignore.json", ignoreFile("src/format.js"))],
+    ["a @generated header", () => write("src/format.js", `// @generated\n${FORMAT}`)],
+    ...(process.platform === "win32"
+      ? []
+      : [
+          [
+            "a symbolic link",
+            () => {
+              write("src/impl.txt", FORMAT);
+              rmSync(join(fx.dir, "src/format.js"));
+              symlinkSync("impl.txt", join(fx.dir, "src/format.js"));
+            },
+          ] as [string, () => void],
+        ]),
+  ];
+
+  it.each(hides)("hiding the target of a blocking group's crossing with %s blocks", (_name, hide) => {
+    base({ ".codeplumb/rules.json": SOURCE_BLOCKS, "src/format.js": FORMAT });
+    write("src/extra.js", CROSSING);
+    hide();
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(1);
+    expect(uncheckedOf(j).map((f) => f.level)).toEqual(["error"]);
+  });
+
   it.skipIf(process.platform === "win32")("a new source file that is a symbolic link blocks", () => {
     base({ ".codeplumb/rules.json": calcRules("block") });
     write("src/impl.txt", CROSSING);
@@ -473,6 +503,7 @@ describe("codeplumb check as a gate over suppressions, waivers and the baseline,
 
   it.skipIf(process.platform === "win32")("a new link to a directory of sources blocks", () => {
     base({ ".codeplumb/rules.json": calcRules("block") });
+    write("dist/a.d.ts", "export declare const a: number;\n");
     write("dist/a.js", "export const a = 1;\n");
     symlinkSync("../dist", join(fx.dir, "src/linked"));
     commitFeature();

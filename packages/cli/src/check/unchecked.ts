@@ -6,25 +6,18 @@ import {
   catchKey,
   cleanUntrustedText,
   type DiscoverySkip,
-  effectiveMode,
-  fileId,
   globRefusal,
   IGNORE_FILE,
   isIndexable,
   isMinifiedName,
-  languageOfPath,
   listRepoFiles,
-  matchAny,
   matchesAny,
   parseIgnores,
   type Rules,
-  rulesBoundaryGroups,
-  type Store,
   skippedByName,
   skipReasonOfFile,
   skipReasonsOfText,
   symlinkOf,
-  workspaceForPath,
 } from "@codeplumb/core";
 import type { CheckItem } from "./sarif.js";
 
@@ -39,8 +32,6 @@ const WHY: Record<UncheckedReason, string> = {
   "too-large": "larger than 1 MB",
 };
 
-/** How many of a glob's files decide the mode of its finding. */
-const GLOB_MODE_FILES = 500;
 /** How many entries of a linked directory are looked at for a source file. */
 const LINK_ENTRIES = 2000;
 
@@ -55,8 +46,6 @@ export function policyIgnoreGlobs(text: string | undefined): { globs: string[]; 
 export interface Unchecked {
   reason: UncheckedReason;
   why: string;
-  /** The path whose rules decide the mode, when it is not the finding's own. */
-  modeAt?: string;
 }
 
 /** The file at the base, as the run sees it. */
@@ -69,9 +58,19 @@ export interface BaseSide {
   isLink: (rel: string) => boolean;
 }
 
-/** A source file under the directory, looking at no more than `LINK_ENTRIES` entries and following no link. */
-function sourceUnder(dir: string): string | undefined {
-  const queue = [dir];
+/**
+ * True for a changed path that is itself a link to a directory holding a path-indexable file, as named under the link.
+ * The walk follows no further link and stops at `LINK_ENTRIES` entries, where the directory counts as holding one.
+ */
+function linksSources(root: string, rel: string, policyConfig: CodePlumbConfig): boolean {
+  const abs = path.join(root, rel);
+  try {
+    if (!fs.lstatSync(abs).isSymbolicLink() || !fs.statSync(abs).isDirectory()) return false;
+  } catch {
+    return false;
+  }
+  // `readdirSync` follows the link it is given, so the walk starts in the target.
+  const queue = [abs];
   let seen = 0;
   for (let at = queue.pop(); at !== undefined; at = queue.pop()) {
     let entries: fs.Dirent[];
@@ -81,30 +80,17 @@ function sourceUnder(dir: string): string | undefined {
       continue;
     }
     for (const e of entries) {
-      if (++seen > LINK_ENTRIES) return undefined;
-      if (e.isDirectory() && e.name !== "node_modules") queue.push(path.join(at, e.name));
-      else if (e.isFile() && languageOfPath(e.name) !== undefined) return path.join(at, e.name);
+      // A link at an excluded path stays out, however large its target.
+      if (++seen > LINK_ENTRIES) return isIndexable(`${rel}/index.ts`, policyConfig);
+      const full = path.join(at, e.name);
+      if (e.isDirectory() && e.name !== "node_modules") queue.push(full);
+      else if (e.isFile()) {
+        const under = `${rel}/${path.relative(abs, full).split(path.sep).join("/")}`;
+        if (isIndexable(under, policyConfig)) return true;
+      }
     }
   }
-  return undefined;
-}
-
-/**
- * For a changed path that is itself a link to a directory, a source file as it would be named under the link, or
- * undefined: the link's own path has no language, so that file decides the mode.
- */
-function linkedSource(root: string, rel: string, policyConfig: CodePlumbConfig): string | undefined {
-  const abs = path.join(root, rel);
-  try {
-    if (!fs.lstatSync(abs).isSymbolicLink() || !fs.statSync(abs).isDirectory()) return undefined;
-  } catch {
-    return undefined;
-  }
-  // `readdirSync` follows the link it is given, so the walk starts in the target.
-  const found = sourceUnder(abs);
-  if (found === undefined) return undefined;
-  const under = `${rel}/${path.relative(abs, found).split(path.sep).join("/")}`;
-  return isIndexable(under, policyConfig) ? under : undefined;
+  return false;
 }
 
 /**
@@ -124,10 +110,8 @@ export function uncheckedReason(
     const wasNamed = base.path === rel ? base.text() !== undefined : isMinifiedName(base.path);
     return wasNamed ? undefined : as("minified-name");
   }
-  if (!isIndexable(rel, policyConfig)) {
-    const under = linkedSource(root, rel, policyConfig);
-    return under === undefined || base.isLink(rel) ? undefined : { ...as("symlink"), modeAt: under };
-  }
+  if (!isIndexable(rel, policyConfig))
+    return linksSources(root, rel, policyConfig) && !base.isLink(rel) ? as("symlink") : undefined;
   if (config.ignored !== undefined && matchesAny(config.ignored, rel)) return undefined;
   const reason = skipReasonOfFile(root, rel);
   if (reason === undefined) return undefined;
@@ -143,48 +127,31 @@ export function uncheckedReason(
   return skipReasonsOfText(base.path, text).includes(reason) ? undefined : as(reason);
 }
 
-/** `block` when the policy's rules block any of the four checks for this path (a file not analyzed could break it). */
-function uncheckedMode(rules: Rules, store: Store, rel: string): { mode: "warn" | "block"; note?: string } {
-  const workspaces = store.listWorkspaces();
-  const node = {
-    id: fileId(store.repo(), rel),
-    kind: "file",
-    path: rel,
-    ...(workspaces.length > 0 ? { workspace: workspaceForPath(workspaces, rel).id } : {}),
-  };
+/**
+ * The mode of every `unchecked` finding of a run: `block` when the policy can block anything at all, since a file the
+ * gate did not analyze can be either end of what a check would report. The precision bar is per language of a finding
+ * and is not applied: that a file was not analyzed is certain.
+ */
+export function uncheckedMode(rules: Rules): "warn" | "block" {
   // `checks.crossings: off` drops every rules.json crossing, a group's own mode included.
-  const groups =
-    rules.checks.crossings === "off"
-      ? []
-      : rulesBoundaryGroups(rules).filter((g) => matchAny(g.selectors, node));
-  const modes = [
-    ...CHECK_NAMES.map((check) => effectiveMode(rules, check, { path: rel })),
-    ...groups.map((g) => effectiveMode(rules, "crossings", { path: rel, groupId: g.id })),
-  ];
-  if (modes.some((m) => m.mode === "block")) return { mode: "block" };
-  const note = modes.find((m) => m.note !== undefined)?.note;
-  return { mode: "warn", ...(note === undefined ? {} : { note }) };
+  const groupBlocks = rules.checks.crossings !== "off" && rules.groups.some((g) => g.mode === "block");
+  return groupBlocks || CHECK_NAMES.some((check) => rules.checks[check] === "block") ? "block" : "warn";
 }
 
-const item = (
-  file: string,
-  identity: string,
-  why: string,
-  mode: { mode: "warn" | "block"; note?: string },
-): CheckItem => ({
+const item = (file: string, identity: string, why: string, mode: "warn" | "block"): CheckItem => ({
   rule: "codeplumb/unchecked",
   check: "unchecked",
   path: file,
   line: 1,
   message: `not checked: ${why}. The gate did not analyze this file. If that is intended, add its path to ${IGNORE_FILE} on the base branch.`,
   key: catchKey("unchecked", file, identity),
-  ...mode,
+  mode,
   status: "new",
 });
 
 /** The `unchecked` finding of one file. */
-export function uncheckedItem(rules: Rules, store: Store, rel: string, found: Unchecked): CheckItem {
-  return item(rel, found.reason, found.why, uncheckedMode(rules, store, found.modeAt ?? rel));
+export function uncheckedItem(mode: "warn" | "block", rel: string, found: Unchecked): CheckItem {
+  return item(rel, found.reason, found.why, mode);
 }
 
 /**
@@ -193,8 +160,7 @@ export function uncheckedItem(rules: Rules, store: Store, rel: string, found: Un
  */
 export function addedGlobItems(
   root: string,
-  rules: Rules,
-  store: Store,
+  mode: "warn" | "block",
   config: CodePlumbConfig,
   policyConfig: CodePlumbConfig,
   policyRef: string,
@@ -209,12 +175,6 @@ export function addedGlobItems(
   for (const glob of added) {
     const hidden = files.filter((p) => matchesAny([glob], p));
     if (hidden.length === 0) continue;
-    let mode: { mode: "warn" | "block"; note?: string } = { mode: "warn" };
-    for (const p of hidden.slice(0, GLOB_MODE_FILES)) {
-      const m = uncheckedMode(rules, store, p);
-      if (m.mode === "block" || mode.note === undefined) mode = m;
-      if (mode.mode === "block") break;
-    }
     const examples = hidden
       .slice(0, 3)
       .map((p) => cleanUntrustedText(p, 120))
