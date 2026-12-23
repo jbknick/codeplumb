@@ -164,6 +164,27 @@ export function readEvent(path: string | undefined): EventPayload {
   }
 }
 
+/**
+ * The input `team-hint` (issue #431): `off`, trimmed and in any case, hides the CodePlumb Team line. Any other value
+ * is on, and anything but `on` or empty logs one notice (the value itself is never printed).
+ */
+export function teamHintInput(value: string | undefined, log: (line: string) => void): boolean {
+  const v = (value ?? "").trim().toLowerCase();
+  if (v === "off") return false;
+  if (v !== "" && v !== "on") log("::notice title=CodePlumb::team-hint must be on or off; using on");
+  return true;
+}
+
+/** Whether the comment shows the CodePlumb Team line under the overlap section: never with `off`, the three team values, a fork or mode check. */
+export function teamHintShown(parts: {
+  on: boolean;
+  teamsSet: boolean;
+  fork: boolean;
+  check: boolean;
+}): boolean {
+  return parts.on && !parts.teamsSet && !parts.fork && !parts.check;
+}
+
 /** A pull request whose head lives in another repository (or in a deleted one) is a fork's. */
 export function isForkPullRequest(pr: PullRequestPayload | undefined): boolean {
   if (!pr) return false;
@@ -291,6 +312,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
   // The boundary check applies only when the team asked for it on the server (mode `check`) and the workflow did not
   // turn it off (`team-boundary-check: off`). Anything that goes wrong before the answer is known leaves it `off`.
   const checkAllowed = (env.CODEPLUMB_TEAM_BOUNDARY_CHECK ?? "").trim().toLowerCase() !== "off";
+  const teamHintOn = teamHintInput(env.CODEPLUMB_TEAM_HINT, log);
   let boundaryCheck: BoundaryCheck = "off";
   let boundaryCrossings: CrossingFinding[] = [];
   let collisions: CollisionFinding[] = [];
@@ -510,6 +532,12 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       ...(collisionInput === undefined ? {} : { collisions: collisionInput }),
       ...(gate === null ? {} : { gate }),
       ...(overlap === undefined ? {} : { overlap }),
+      teamHint: teamHintShown({
+        on: teamHintOn,
+        teamsSet: teamServer !== "" && teamOrg !== "" && teamToken !== "",
+        fork: isForkPullRequest(pr),
+        check: (env.CODEPLUMB_MODE ?? "") === "check",
+      }),
     });
   }
 

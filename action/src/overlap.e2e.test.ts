@@ -19,6 +19,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { TEAM_HINT } from "./comment.js";
 import { type FakeGithub, type FakeGithubOptions, type FakePull, startFakeGithub } from "./testkit.js";
 
 interface TestBundle {
@@ -170,7 +171,7 @@ function childEnv(data: string, extra: Record<string, string>): Record<string, s
 let runs = 0;
 async function runAction(
   options: FakeGithubOptions,
-  over: { cwd?: string; server?: string; headRepo?: string } = {},
+  over: { cwd?: string; server?: string; headRepo?: string; env?: Record<string, string> } = {},
 ): Promise<{ code: number; out: string; body: string; api: FakeGithub }> {
   await github?.close();
   const api = await startFakeGithub({ token: TOKEN, ...options });
@@ -204,6 +205,7 @@ async function runAction(
         GITHUB_EVENT_PATH: eventPath,
         GITHUB_OUTPUT: join(work, `output-${run}.txt`),
         GITHUB_STEP_SUMMARY: join(work, `summary-${run}.md`),
+        ...over.env,
       }),
     });
     let out = "";
@@ -300,6 +302,7 @@ afterAll(() => {
 });
 
 const HEADING = "### Overlap with open pull requests";
+const TEAM_LINE = TEAM_HINT.slice(0, -1);
 const section = (body: string): string[] =>
   body
     .slice(body.indexOf(HEADING))
@@ -319,6 +322,32 @@ describe("the open pull request overlap, end to end", () => {
     expect(listed(r.body)).toEqual([412, 418, 421, 423]);
     expect(r.api.pullQueries).toEqual(["?state=open&base=main&sort=updated&direction=desc&per_page=20"]);
     expect(fileCalls(r.api)).toBe(0);
+  }, 60_000);
+
+  it("hides the CodePlumb Team line with team-hint: off, and keeps the section", async () => {
+    const full = readFileSync(join(root, "action/fixtures/comment-overlap.md"), "utf8");
+    const r = await runAction({ pulls: pulls(...ALL) }, { env: { CODEPLUMB_TEAM_HINT: "off" } });
+    expect(r.code).toBe(0);
+    expect(listed(r.body)).toEqual([412, 418, 421, 423]);
+    expect(r.body).not.toContain("codeplumb.dev/team/");
+    expect(r.body).toBe(full.replace(`${TEAM_LINE}\n\n`, ""));
+  }, 60_000);
+
+  it("hides the CodePlumb Team line with the three team inputs set, also when the server is down", async () => {
+    const r = await runAction(
+      { pulls: pulls(...ALL) },
+      {
+        env: {
+          CODEPLUMB_TEAM_SERVER: "http://127.0.0.1:1",
+          CODEPLUMB_TEAM_ORG: "acme",
+          CODEPLUMB_TEAM_TOKEN: "gct_unit-team-430",
+        },
+      },
+    );
+    expect(r.code).toBe(0);
+    expect(listed(r.body)).toEqual([412, 418, 421, 423]);
+    expect(r.body).not.toContain("codeplumb.dev/team/");
+    expect(r.out).not.toContain("gct_unit-team-430");
   }, 60_000);
 
   it("has no section, and the same comment as with no pull request, when only dependency bots or lockfiles overlap", async () => {

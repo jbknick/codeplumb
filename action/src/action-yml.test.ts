@@ -73,6 +73,15 @@ describe("action.yml", () => {
     expect(yml.match(/^ {2}(team-server|team-org|team-token):/gm)).toHaveLength(3);
   });
 
+  it("has the team-hint input, on by default, and passes it to the comment step", () => {
+    const at = yml.indexOf("\n  team-hint:\n");
+    expect(at).toBeGreaterThan(-1);
+    const block = yml.slice(at, yml.indexOf("\n\n", at));
+    expect(block).toContain("required: false");
+    expect(block).toContain('default: "on"');
+    expect(step("comment").env.get("CODEPLUMB_TEAM_HINT")).toBe(expr("inputs.team-hint"));
+  });
+
   it("runs the upload step after the comment step, only with all three inputs set", () => {
     const all = steps().map((s) => s.id);
     expect(all.indexOf("upload")).toBeGreaterThan(all.indexOf("comment"));

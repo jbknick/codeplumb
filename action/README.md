@@ -124,6 +124,7 @@ Use the default `github.token`. If you pass a personal token, the Action warns, 
 | `team-token`          | empty          | The team's CI token. Store it as a secret                                                                                                                           |
 | `team-branches`       | `off`          | `push` also uploads pushed branches that have no pull request                                                                                                       |
 | `team-boundary-check` | `auto`         | `auto` lets the server's boundary mode decide whether a crossing fails the job. `off` keeps it a warning                                                            |
+| `team-hint`           | `on`           | `off` removes the CodePlumb Team line under the overlap section. Any other value counts as `on`                                                                    |
 
 Outputs: `comment` (`created`, `updated` or `summary`), `comment-url`, `boundary-check` (`passed` or `failed` when the repo's boundary mode is `check`), `check-run-url` (the check run's link, empty when none was created and always empty in `comment`), and `gate-conclusion` (`success`, `failure` or `neutral`, in every mode).
 
@@ -159,6 +160,8 @@ The comment lists the other open pull requests against the same base branch that
 It reads the 20 most recently updated open pull requests and shows at most 10, with at most 3 paths each. Lockfiles, `CHANGELOG` files, paths matched by `.codeplumb/ignore.json`, and pull requests by Dependabot or Renovate are left out. A rename counts under both names.
 
 The files come from one `git fetch`. On a shallow checkout, or when the fetch fails, they come from the GitHub API, which reads up to 100 files per pull request and cannot leave out stacked pull requests. No section appears when nothing overlaps, for a pull request from a fork, in `mode: check`, or when the team server answered with its collision count. It never fails the job, and it stops after 20 seconds. It is not updated when another pull request closes; the next run corrects it.
+
+Under the section, one line describes CodePlumb Team with a link. It is not shown when the three team inputs are set, for a pull request from a fork, or in `mode: check`. Set `team-hint: off` to remove it. It is the first line dropped when the comment is too long.
 
 ## Uploading to a team server
 

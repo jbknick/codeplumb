@@ -65,6 +65,11 @@ inputs:
     required: false
     default: "auto"
 
+  team-hint:
+    description: "on (the default) adds one line under the overlap section that describes CodePlumb Team, with a link. off removes that line. The line is never shown when the three team inputs are set, on a pull request from a fork, or in mode check. Any other value counts as on and logs a notice."
+    required: false
+    default: "on"
+
 outputs:
   gate-conclusion:
     description: "success, failure or neutral (CodePlumb could not check), in every mode. Empty when the gate step did not run."
@@ -280,6 +285,8 @@ runs:
         CODEPLUMB_TEAM_TOKEN: ${{ inputs.team-token }}
         # auto or off. off makes the team's boundary check a warning for this workflow, whatever the server's mode is.
         CODEPLUMB_TEAM_BOUNDARY_CHECK: ${{ inputs.team-boundary-check }}
+        # on or off. off removes the CodePlumb Team line under the overlap section.
+        CODEPLUMB_TEAM_HINT: ${{ inputs.team-hint }}
       run: |
         set -uo pipefail
         if [ -n "$CODEPLUMB_INSTALL_FAILED" ]; then

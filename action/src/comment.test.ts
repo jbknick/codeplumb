@@ -16,6 +16,7 @@ import {
   nameOfId,
   type RecipeState,
   type ReviewJson,
+  TEAM_HINT,
 } from "./comment.js";
 import { APPROVED, NO_RECIPE } from "./recipe.js";
 import { sampleDuplicates, sampleReview } from "./sample.js";
@@ -751,5 +752,60 @@ describe("gate section", () => {
     expect(
       buildComment(input({ gate: gate({ blocking: 25, blockingFindings: list, blockingMore: 5 }) }), 2000),
     ).toContain("### Gate");
+  });
+});
+
+describe("the CodePlumb Team line under the overlap section (issue #431)", () => {
+  const overlap = [{ number: 412, paths: ["a.ts"] }];
+  const LINE = TEAM_HINT.slice(0, -1);
+  const withHint = (over: Partial<CommentInput> = {}) => input({ overlap, teamHint: true, ...over });
+
+  it("pins the exact line, with no currency sign, no trial and no card", () => {
+    expect(LINE).toBe(
+      "<sub>File-level overlap between open pull requests. CodePlumb Team also warns before a pull request opens, finds code that depends on what another change touches, and gives a landing order: [codeplumb.dev/team/](https://codeplumb.dev/team/?utm_source=github&utm_medium=product&utm_campaign=pr-comment)</sub>",
+    );
+    expect(LINE).not.toMatch(/[$€£¥]/);
+    expect(LINE.toLowerCase()).not.toContain("trial");
+    expect(LINE.toLowerCase()).not.toContain("card");
+  });
+
+  it("is shown directly after the overlap section, with a blank line on each side", () => {
+    const body = buildComment(withHint());
+    const at = body.indexOf(LINE);
+    expect(at).toBeGreaterThan(body.indexOf("### Overlap with open pull requests"));
+    expect(body.slice(at - 2, at)).toBe("\n\n");
+    expect(body.slice(at + LINE.length, at + LINE.length + 2)).toBe("\n\n");
+    expect(body.split(LINE)).toHaveLength(2);
+  });
+
+  it("is hidden with no overlap, and when the flag is off or absent", () => {
+    expect(buildComment(input({ teamHint: true }))).not.toContain(LINE);
+    expect(buildComment(input({ overlap: [], teamHint: true }))).not.toContain(LINE);
+    expect(buildComment(input({ overlap }))).not.toContain(LINE);
+    expect(buildComment(input({ overlap, teamHint: false }))).not.toContain(LINE);
+  });
+
+  it("is the only change to the body, and the footer is the same", () => {
+    const plain = buildComment(input({ overlap }));
+    const hinted = buildComment(withHint());
+    expect(hinted.replace(`${LINE}\n\n`, "")).toBe(plain);
+  });
+
+  it("is dropped first at the size limit, with no left-out note", () => {
+    const full = buildComment(withHint());
+    const without = buildComment(input({ overlap }));
+    // Just under the full length, only the line goes: the body is the one without it, and has no note.
+    const cut = buildComment(withHint(), full.length - 1);
+    expect(cut).toBe(without);
+    expect(cut).toContain("### Overlap with open pull requests");
+    expect(cut).not.toContain("Part of this comment was left out");
+    expect(cut).not.toContain(LINE);
+  });
+
+  it("goes with the overlap section when that is dropped", () => {
+    const sized = input({ review: sampleReview({ symbols: 20, consumersPer: 5 }), overlap, teamHint: true });
+    const limit = largestLimitWithout(sized, buildComment(sized).length, "### Overlap");
+    expect(limit).toBeGreaterThan(0);
+    expect(buildComment(sized, limit)).not.toContain(LINE);
   });
 });
