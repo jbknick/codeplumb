@@ -63,13 +63,14 @@ describe("no hook reaches the network through the team cache", () => {
     });
   }
 
-  it("only the cache itself, the MCP server, codeplumb team, codeplumb team collisions and the explorer's publish routes call pullTeamCache", () => {
+  it("only the cache itself, the MCP server, codeplumb team, team collisions, team landing-order and the explorer's publish routes call pullTeamCache", () => {
     const callers = all
       .filter((f) => /\bpullTeamCache\b/.test(readFileSync(f, "utf8")))
       .map(rel)
       .sort();
     expect(callers).toEqual([
       join("cli", "src", "commands", "team-collisions.ts"),
+      join("cli", "src", "commands", "team-landing-order.ts"),
       join("cli", "src", "commands", "team-publish.ts"),
       join("cli", "src", "commands", "team.ts"),
       join("core", "src", "team", "cache.ts"),
@@ -302,7 +303,7 @@ describe("the hooks' import graph", () => {
     ]);
   });
 
-  it("only resolve.ts, codeplumb upload, codeplumb team boundaries and codeplumb team collisions mention resolveTeamTarget, and only main.ts registers the command", () => {
+  it("only resolve.ts, codeplumb upload, codeplumb team boundaries, team collisions and team landing-order mention resolveTeamTarget, and only main.ts registers the command", () => {
     const mentions = (name: RegExp): string[] =>
       all
         .filter((f) => name.test(readFileSync(f, "utf8")))
@@ -311,6 +312,7 @@ describe("the hooks' import graph", () => {
     expect(mentions(/\bresolveTeamTarget\b/)).toEqual([
       join("cli", "src", "commands", "team-boundaries.ts"),
       join("cli", "src", "commands", "team-collisions.ts"),
+      join("cli", "src", "commands", "team-landing-order.ts"),
       join("cli", "src", "commands", "upload.ts"),
       join("core", "src", "team", "counts.ts"),
       join("core", "src", "team", "descriptionSync.ts"),

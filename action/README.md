@@ -13,6 +13,7 @@ A GitHub Action for your repository. On each pull request it posts one comment w
 - [How it works](#how-it-works)
 - [Overlap with open pull requests](#overlap-with-open-pull-requests)
 - [Uploading to a team server](#uploading-to-a-team-server)
+- [Landing order check](#landing-order-check)
 - [Approving changes to `.codeplumb/`](#approving-changes-to-codeplumb)
 - [Making boundaries a required check](#making-boundaries-a-required-check)
 - [Forks](#forks)
@@ -107,25 +108,27 @@ permissions:
   pull-requests: write
 ```
 
+The job that runs with `landing-order: block` is not a mode: it needs `contents: read`, `checks: write` and `pull-requests: read` (see [Landing order check](#landing-order-check)).
+
 Use the default `github.token`. If you pass a personal token, the Action warns, because a personal token can usually write code. When GitHub refuses a call, the log says which permission to add to the job. The GitHub token reaches only one process the Action starts: the `git fetch` of the [overlap section](#overlap-with-open-pull-requests), from the repository's own address (`GITHUB_SERVER_URL`), through its environment.
 
 ## Inputs and outputs
 
-| Input                 | Default        | What it does                                                                                                                                                        |
-| --------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`             | required       | CodePlumb release to install                                                                                                                                        |
-| `sha256`              | required       | Checksum of `codeplumb-<version>.tgz`. The install stops on any mismatch                                                                                            |
-| `github-token`        | `github.token` | Token for the comment and the check run. Keep the default                                                                                                           |
-| `embed`               | `false`        | `true` also finds rewritten copies with embeddings. Slow on large repos                                                                                             |
-| `base`, `head`        | the PR's       | Range to review. Check out `head`, because the duplicate check reads `HEAD`                                                                                         |
-| `mode`                | `comment`      | `comment` puts a Gate section in the comment. `check` creates a `CodePlumb` check run with an annotation on each new finding and posts no comment. `both` does both |
-| `team-server`         | empty          | Team server URL. With `team-org` and `team-token`, turns on uploads                                                                                                 |
-| `team-org`            | empty          | Organization slug on the team server                                                                                                                                |
-| `team-token`          | empty          | The team's CI token. Store it as a secret                                                                                                                           |
-| `team-branches`       | `off`          | `push` also uploads pushed branches that have no pull request                                                                                                       |
-| `team-boundary-check` | `auto`         | `auto` lets the server's boundary mode decide whether a crossing fails the job. `off` keeps it a warning                                                            |
-| `team-hint`           | `on`           | `off` removes the CodePlumb Team line under the overlap section. Any other value counts as `on`                                                                     |
-| `landing-order`       | `warn`         | With the team inputs, `warn` says which colliding change should land first and adds a warning annotation. `off` does neither. Any other value counts as `warn`      |
+| Input                 | Default        | What it does                                                                                                                                                                                                                         |
+| --------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `version`             | required       | CodePlumb release to install                                                                                                                                                                                                         |
+| `sha256`              | required       | Checksum of `codeplumb-<version>.tgz`. The install stops on any mismatch                                                                                                                                                             |
+| `github-token`        | `github.token` | Token for the comment and the check run. Keep the default                                                                                                                                                                            |
+| `embed`               | `false`        | `true` also finds rewritten copies with embeddings. Slow on large repos                                                                                                                                                              |
+| `base`, `head`        | the PR's       | Range to review. Check out `head`, because the duplicate check reads `HEAD`                                                                                                                                                          |
+| `mode`                | `comment`      | `comment` puts a Gate section in the comment. `check` creates a `CodePlumb` check run with an annotation on each new finding and posts no comment. `both` does both                                                                  |
+| `team-server`         | empty          | Team server URL. With `team-org` and `team-token`, turns on uploads                                                                                                                                                                  |
+| `team-org`            | empty          | Organization slug on the team server                                                                                                                                                                                                 |
+| `team-token`          | empty          | The team's CI token. Store it as a secret                                                                                                                                                                                            |
+| `team-branches`       | `off`          | `push` also uploads pushed branches that have no pull request                                                                                                                                                                        |
+| `team-boundary-check` | `auto`         | `auto` lets the server's boundary mode decide whether a crossing fails the job. `off` keeps it a warning                                                                                                                             |
+| `team-hint`           | `on`           | `off` removes the CodePlumb Team line under the overlap section. Any other value counts as `on`                                                                                                                                      |
+| `landing-order`       | `warn`         | With the team inputs, `warn` says which colliding change should land first and adds a warning annotation. `off` does neither. `block` only updates the [landing order check](#landing-order-check). Any other value counts as `warn` |
 
 Outputs: `comment` (`created`, `updated` or `summary`), `comment-url`, `boundary-check` (`passed` or `failed` when the repo's boundary mode is `check`), `check-run-url` (the check run's link, empty when none was created and always empty in `comment`), and `gate-conclusion` (`success`, `failure` or `neutral`, in every mode).
 
@@ -239,6 +242,59 @@ The section names the open pull requests, branches and agent sessions that colli
 It shows at most 10 changes, with at most 3 shared names each. Your own other changes are listed too, marked `(yours)`; an agent session is named by its owner, and no titles are shown. Everyone who can read the pull request sees the branch names, the session owners and the names of the shared code. When the team server has deep collisions off for the repository, only changes to the same code are listed, with no landing order.
 
 When another person's change should land first, the job also prints one warning annotation (`CodePlumb landing order`) with pull request numbers and counts only. It never fails the job and needs no extra permission. Set `landing-order: off` to leave out the advice and the annotation.
+
+## Landing order check
+
+A team can stop a pull request from merging until the one that should land first has closed. A check run named `CodePlumb landing order` is red while the pull request waits. It waits for another open pull request when both change the same code, the other should land first and another person owns it. Branches, agent sessions, your own pull requests and code that only depends on a change never block.
+
+Add a second job after the job that uploads, as in [`examples/landing-order.yml`](examples/landing-order.yml) (the [team workflow](#uploading-to-a-team-server) plus this job). Also add `ready_for_review` and `converted_to_draft` to its `pull_request` types:
+
+```yaml
+jobs:
+  landing-order:
+    needs: codeplumb
+    if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: codeplumb-landing-order
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      checks: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jbknick/codeplumb-action@v1
+        with:
+          landing-order: block
+          team-server: ${{ secrets.CODEPLUMB_SERVER }}
+          team-org: ${{ secrets.CODEPLUMB_ORG }}
+          team-token: ${{ secrets.CODEPLUMB_TOKEN }}
+```
+
+With `landing-order: block` the Action installs CodePlumb and only updates these check runs: it does not index, gate, comment or upload. Every run gives the current head commit of each open pull request (up to 1,000) a check, recomputed from the team server and GitHub. A check run belongs to a commit, so pull requests on the same commit share the check, which shows the strictest of their results: red, then green, then `neutral`. It is `neutral` when it cannot be judged: the server cannot be reached or does not offer the landing order, it has no change set for the pull request, the pull request is from a fork, or the run could not check (a failed install, an empty team input or an unreadable list, which make only its own check `neutral`). A draft, a pull request on another base branch, or one with the same head commit blocks nothing. Keep the `concurrency` group, so two runs never write at once, and keep the job's `if`, so only a run that can write enters the group: then a run it replaces shows as canceled and nothing is lost.
+
+- The check blocks merging only when branch protection requires it. Require the check run `CodePlumb landing order`, not the `landing-order` job, which shows as canceled when a newer run replaces it.
+- A repository admin can bypass it.
+- To stop using it, remove the requirement **before** you remove the job: a required check that is never created stays pending.
+- `neutral` counts as passed, so a team server outage does not block merging. A new pull request can show `neutral` until its first upload and landing order job finish.
+- The comment is written only by its own pull request's runs, so it can be older than the check, which is the current answer.
+- If a pull request with a merge conflict closes, GitHub starts no run: re-run the `landing-order` job of the latest workflow run. Closing or merging with `GITHUB_TOKEN` (a stale bot, an auto-merge workflow) also starts no run, so waiting pull requests stay red until the next one: re-run the job then too.
+- After a push, a check can briefly show the result of the previous upload.
+- A pull request that was retargeted is compared with its new base only after its next push.
+- A run makes about one request per open head commit, and `GITHUB_TOKEN` has 1,000 an hour per repository, shared with other workflows. A busy repository with more than about 100 open pull requests should pass a GitHub App token as `github-token`.
+
+A check can still stay pending, or keep an old result, in these cases:
+
+- A check run could not be written.
+- GitHub's rate limit was reached: the step stops with a warning, and the checks not reached keep their last state until the next run.
+- A head from a fork or from Dependabot has no check until the next run of another pull request.
+- The job failed before CodePlumb could run, was canceled or reached its 10 minutes.
+- A run that cannot check (a failed install, an empty team input or an unreadable list) makes its own head commit's check `neutral` on purpose. This also applies to the other pull requests on that commit, until the next run.
+- More than 1,000 pull requests are open, or more than 20 blockers had to be read one by one.
+
+The job never fails because of CodePlumb. When GitHub refuses a call, the log names the permission to add.
 
 ## Approving changes to `.codeplumb/`
 

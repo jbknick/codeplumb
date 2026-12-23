@@ -15,6 +15,8 @@ export const entry = {
   upload: "action/src/upload-main.ts",
   // The gate step of the Action: `codeplumb check` against the base commit's policy; its exit code is the job's result.
   check: "action/src/check-main.ts",
+  // The landing order step of the Action (`landing-order: block`): one check run per open head commit.
+  "landing-order": "action/src/landing-order-main.ts",
 };
 
 /** The headless worker reads its system prompt from <bundle dir>/prompts/ (same relative path as in the source tree). */

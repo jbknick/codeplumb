@@ -179,14 +179,14 @@ export function teamHintInput(value: string | undefined, log: (line: string) => 
 }
 
 /**
- * The input `landing-order`: `off` or `warn` (the default), trimmed and in any case. Any other value counts as `warn`
- * and logs one notice (the value itself is never printed).
+ * The input `landing-order`: `off`, `warn` (the default) or `block`, trimmed and in any case. Any other value counts as
+ * `warn` and logs one notice (the value itself is never printed).
  */
 export function landingOrderInput(value: string | undefined, log: (line: string) => void): LandingOrder {
   const v = (value ?? "").trim().toLowerCase();
-  if (v === "off") return "off";
+  if (v === "off" || v === "block") return v;
   if (v !== "" && v !== "warn")
-    log("::notice title=CodePlumb::landing-order must be off or warn; using warn");
+    log("::notice title=CodePlumb::landing-order must be off, warn or block; using warn");
   return "warn";
 }
 

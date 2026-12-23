@@ -762,7 +762,7 @@ describe("collisions in the pull request comment run", () => {
     const other = await go("@evil");
     expect(other.body).toBe(warn.body);
     expect(other.logs.filter((l) => l.startsWith("::notice"))).toEqual([
-      "::notice title=CodePlumb::landing-order must be off or warn; using warn",
+      "::notice title=CodePlumb::landing-order must be off, warn or block; using warn",
     ]);
   });
 

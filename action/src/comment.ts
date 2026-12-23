@@ -59,8 +59,11 @@ export interface CollisionFinding {
   land_first_reason?: string;
 }
 
-/** The input `landing-order`: `off` leaves the landing advice and the warning out. */
-export type LandingOrder = "off" | "warn";
+/**
+ * The input `landing-order`: `off` leaves the landing advice and the warning out; `block` runs the landing order step
+ * only (landingOrder.ts), so the comment step does not run.
+ */
+export type LandingOrder = "off" | "warn" | "block";
 
 /** What the comment says about the recipe: ids, paths and counts only (all untrusted text, shown in code spans). */
 export interface RecipeState {
@@ -531,7 +534,10 @@ function changeName({ row, other }: Pair, owners: ReadonlyMap<string, string> | 
 const afterRepo = (id: string): string => id.slice(id.indexOf(":", id.indexOf(":") + 1) + 1);
 
 /** The shared code: symbol names when there are any, else the paths, at most 3, then how many more. */
-function sharedCode(row: CollisionFinding): { files: boolean; text: string } {
+export function sharedCode(row: Pick<CollisionFinding, "nodes" | "nodes_total">): {
+  files: boolean;
+  text: string;
+} {
   const symbols = row.nodes.filter((id) => id.startsWith("sym:"));
   const ids = symbols.length > 0 ? symbols : row.nodes;
   const files = ids.length > 0 && ids.every((id) => id.startsWith("file:"));
@@ -557,6 +563,14 @@ function collisionText({ row }: Pair): string {
   return `is linked to this pull request${text === "" ? "" : ` through ${text}`}.`;
 }
 
+/** Why one change lands first, in words, for the change `first`; empty for an unknown reason. */
+export function landingReason(reason: string | undefined, first: "other" | "this"): string {
+  if (reason === "smaller_radius") return "less code depends on it";
+  if (reason === "older") return "it is older";
+  if (reason !== "upstream") return "";
+  return first === "other" ? "this pull request depends on it" : "the other change depends on it";
+}
+
 /** `Land ... first (<reason>).`, or empty without advice. */
 function landingAdvice({ row, other, first }: Pair): string {
   if (first === undefined) return "";
@@ -567,11 +581,7 @@ function landingAdvice({ row, other, first }: Pair): string {
     else if (other.source === "branch") target = code(other.name, CELL_MAX);
     else target = "that session's change";
   }
-  let reason = "";
-  if (row.land_first_reason === "smaller_radius") reason = "less code depends on it";
-  else if (row.land_first_reason === "older") reason = "it is older";
-  else if (row.land_first_reason === "upstream")
-    reason = first === "other" ? "this pull request depends on it" : "the other change depends on it";
+  const reason = landingReason(row.land_first_reason, first);
   return `Land ${target} first${reason === "" ? "" : ` (${reason})`}.`;
 }
 

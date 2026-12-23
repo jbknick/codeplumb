@@ -1,5 +1,5 @@
 // A fake GitHub API on node:http for the Action's tests and for scripts/action-e2e.ts: the pull request comment, check
-// run, review, pull request list and pull request file endpoints. Nothing here makes a real network call; it listens on 127.0.0.1 only.
+// run (also by commit), review, pull request list and pull request file endpoints. Nothing here makes a real network call; it listens on 127.0.0.1 only.
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -49,6 +49,13 @@ export interface FakePull {
   number: number;
   user?: { login: string; type: string } | null;
   files?: { filename: string; previous_filename?: string }[];
+  /** Listed as `head` and `base` when given (the landing order step reads the sha and the repositories). */
+  head?: { sha: string; repo: { full_name: string } | null };
+  base?: { ref?: string; repo: { full_name: string } };
+  draft?: boolean;
+  updated_at?: string;
+  /** Answered by the single pull request read; `open` when absent. */
+  state?: "open" | "closed";
 }
 
 export interface FakeGithubOptions {
@@ -68,8 +75,18 @@ export interface FakeGithubOptions {
   reviews?: { user: { login: string } | null; state: string; commit_id: string }[];
   /** Answer the reviews list with this status. */
   refuseReviews?: number;
-  /** Open pull requests of the base branch, most recently updated first, with the files the API lists for each. */
+  /**
+   * Open pull requests of the base branch, most recently updated first, with the files the API lists for each. The
+   * array is read on every request, so a test can close or push to one. `pageSize` pages the list.
+   */
   pulls?: FakePull[];
+  /** Pull requests the single read knows and the list leaves out. */
+  otherPulls?: FakePull[];
+  /** Answer a request with this status and headers instead; asked before anything else. */
+  fail?: (
+    method: string,
+    path: string,
+  ) => { status: number; headers?: Record<string, string>; message?: string } | undefined;
   /** Answer the pull request list with this status. */
   refusePulls?: number;
   /** Answer the file list of these pull requests with this status. */
@@ -137,6 +154,16 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
       res.end(JSON.stringify(payload));
     };
     if (req.headers.authorization !== `Bearer ${token}`) return send(401, { message: "Bad credentials" });
+    const failed = opts.fail?.(req.method ?? "", url.pathname);
+    if (failed) return send(failed.status, { message: failed.message ?? "Refused" }, failed.headers);
+    const single = /^\/repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)$/.exec(url.pathname);
+    if (single && req.method === "GET") {
+      const pull = [...(opts.pulls ?? []), ...(opts.otherPulls ?? [])].find(
+        (p) => p.number === Number(single[3]),
+      );
+      if (!pull) return send(404, { message: "Not Found" });
+      return send(200, { ...pull, state: pull.state ?? "open" });
+    }
     const list = /^\/repos\/([^/]+)\/([^/]+)\/issues\/(\d+)\/comments$/.exec(url.pathname);
     const one = /^\/repos\/([^/]+)\/([^/]+)\/issues\/comments\/(\d+)$/.exec(url.pathname);
     const body = req.method === "GET" ? "" : await readBody(req);
@@ -197,6 +224,8 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
       }
       const found = checkRuns.find((r) => r.id === Number(oneRun?.[3]));
       if (!found) return send(404, { message: "Not Found" });
+      if (typeof parsed.conclusion === "string") found.conclusion = parsed.conclusion;
+      if (typeof parsed.status === "string") found.status = parsed.status;
       found.output = { title: output.title, summary: output.summary };
       found.annotations.push(...(annotations as FakeAnnotation[]));
       return send(200, found);
@@ -213,6 +242,14 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
         failWrites--;
         return send(502, { message: "Bad Gateway" });
       }
+    }
+    const commitRuns = /^\/repos\/([^/]+)\/([^/]+)\/commits\/([0-9a-f]+)\/check-runs$/.exec(url.pathname);
+    if (commitRuns && req.method === "GET") {
+      const name = url.searchParams.get("check_name");
+      const found = checkRuns.filter(
+        (r) => r.head_sha === commitRuns[3] && (name === null || r.name === name),
+      );
+      return send(200, { total_count: found.length, check_runs: found });
     }
     const reviewList = /^\/repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)\/reviews$/.exec(url.pathname);
     if (reviewList && req.method === "GET") {
@@ -241,7 +278,19 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
       const refused = fileList ? opts.refuseFiles?.[Number(fileList[3])] : opts.refusePulls;
       if (refused) return send(refused, { message: "Resource not accessible by integration" }, headers);
       if (!fileList) {
-        const pulls = (opts.pulls ?? []).map((p) => ({ number: p.number, user: p.user ?? null }));
+        const page = Math.max(1, Number(url.searchParams.get("page") ?? "1"));
+        const all = opts.pulls ?? [];
+        const pulls = all.slice((page - 1) * pageSize, page * pageSize).map((p) => ({
+          number: p.number,
+          user: p.user ?? null,
+          ...(p.head === undefined ? {} : { head: p.head }),
+          ...(p.base === undefined ? {} : { base: p.base }),
+          ...(p.draft === undefined ? {} : { draft: p.draft }),
+          ...(p.updated_at === undefined ? {} : { updated_at: p.updated_at }),
+        }));
+        if (page * pageSize < all.length) {
+          headers.link = `<${origin}${url.pathname}?page=${page + 1}>; rel="next"`;
+        }
         return send(200, pulls, headers);
       }
       const found = opts.pulls?.find((p) => p.number === Number(fileList[3]));

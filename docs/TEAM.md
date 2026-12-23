@@ -68,6 +68,8 @@ With the three team inputs set, the Action's comment names the open changes that
 
 A warning annotation, with numbers only, says when another person's change should land first. The input `landing-order: off` leaves out the advice and the annotation. See [Collisions with open changes](../action/README.md#collisions-with-open-changes).
 
+To hold a pull request until the one that should land first has closed, run the Action a second time with `landing-order: block` and require its check run `CodePlumb landing order`. `codeplumb team landing-order` prints the same answer from a linked checkout. See [Landing order check](../action/README.md#landing-order-check).
+
 ## Gate pull requests in CI
 
 The Action's gate runs `codeplumb check` on each pull request, on your own runner, in every mode (`comment`, `check` or `both`; the mode only picks where results show). Copy a workflow: [`comment.yml`](../action/examples/comment.yml) (the default, `pull-requests: write`), [`check.yml`](../action/examples/check.yml) (the least-privilege setup: `contents: read`, `checks: write`, `pull-requests: read`) or [`both.yml`](../action/examples/both.yml). Every check is a warning until your team sets it to `block`, and the policy, waivers, baseline and `CODEOWNERS` are read from the pull request's base commit, so a pull request cannot loosen its own rules.

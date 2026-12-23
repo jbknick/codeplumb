@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { MODES, type Mode, PERMISSIONS, permissionsBlock } from "./permissions.js";
+import { landingPermissionsBlock, MODES, type Mode, PERMISSIONS, permissionsBlock } from "./permissions.js";
 
 const actionDir = join(import.meta.dirname, "..");
 const read = (...p: string[]): string => readFileSync(join(actionDir, ...p), "utf8");
@@ -95,6 +95,30 @@ describe("action/examples", () => {
         "",
       ].join("\n"),
     );
+  });
+
+  it("landing-order.yml is team.yml, with two more pull request types, plus the landing order job", () => {
+    const text = read("examples", "landing-order.yml");
+    const team = read("examples", "team.yml").replace(
+      "reopened, closed]",
+      "reopened, closed, ready_for_review, converted_to_draft]",
+    );
+    expect(text.startsWith(team)).toBe(true);
+    // only a run that can write enters the concurrency group
+    expect(text).toContain(
+      "    if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}\n",
+    );
+    expect(text).toContain("    timeout-minutes: 10\n");
+    const job = text.slice(team.length);
+    const permissions = landingPermissionsBlock().replace(/^(?=.)/gm, "    ");
+    expect(job).toContain(`  landing-order:\n    needs: codeplumb\n`);
+    expect(job).toContain(`${permissions}    steps:\n`);
+    expect(job).toContain("      group: codeplumb-landing-order\n      cancel-in-progress: false\n");
+    expect(job).toContain("          landing-order: block\n");
+    // no other job asks for checks: write
+    expect(team).not.toContain("checks:");
+    // the README shows the same job
+    expect(read("README.md")).toContain(job.slice(job.indexOf("  landing-order:\n")));
   });
 
   it("the team server block of README.md equals team.yml", () => {

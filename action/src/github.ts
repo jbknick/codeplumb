@@ -42,6 +42,8 @@ export class ApiError extends Error {
     message: string,
     /** The `x-accepted-github-permissions` header of the answer, when GitHub sent one. */
     readonly permissions = "",
+    /** A 429, or a 403 that says the request limit is used up, in a header or in its message. */
+    readonly rateLimited = false,
   ) {
     super(message);
   }
@@ -95,10 +97,16 @@ export async function githubRequest(
     if (!res.ok) {
       const accepted = res.headers.get("x-accepted-github-permissions") ?? "";
       const hint = res.status === 401 || res.status === 403 ? permissionHint(accepted) : undefined;
+      const text = await res.text().catch(() => "");
       throw new ApiError(
         res.status,
-        `${describe(res.status, await res.text().catch(() => ""))}${hint ? `; ${hint}` : ""}`,
+        `${describe(res.status, text)}${hint ? `; ${hint}` : ""}`,
         accepted,
+        res.status === 429 ||
+          (res.status === 403 &&
+            (res.headers.get("x-ratelimit-remaining") === "0" ||
+              res.headers.has("retry-after") ||
+              /rate limit/i.test(text))),
       );
     }
     return res;
