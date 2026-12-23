@@ -11,11 +11,20 @@ import { goPack } from "../lang/packs/index.js";
 import { isNode, type Node, nodeArray, unwrap, visit } from "../parse/ast.js";
 import type { ParsedFile } from "../parse/index.js";
 import type { AdapterNodeRecord, EdgeRecord, RecipeSiteRecord, WorkspaceRecord } from "../types.js";
-import { looksLikeSql, scanSql } from "./helpers/sql-text.js";
+import {
+  CALL_METHODS,
+  HTTP_METHODS,
+  Lines,
+  METHOD_PATH,
+  SQL_WORD,
+  sqlClass,
+  verbClass,
+} from "./probe-kit.js";
+import { type CommonLanguage, probeClojure, probeGrammar } from "./probes-langs.js";
 import { MAX_TEXT_FILES } from "./schema.js";
 
 /**
- * Recipe probes (spec section 9): six deterministic, per-file scans that record where a pattern MAY be (a call whose
+ * Recipe probes (spec section 9): seven deterministic, per-file scans that record where a pattern MAY be (a call whose
  * first argument is a path, a decorator, an exported method-named function, SQL text, a verb call on an imported
  * receiver, a block-shaped schema file). A probe finds a candidate site and says nothing about what it is; the
  * recipe decides that. The vocabulary is protocol vocabulary only (HTTP method names, SQL statement shapes, generic
@@ -23,6 +32,7 @@ import { MAX_TEXT_FILES } from "./schema.js";
  */
 
 export type ProbeId =
+  | "message-handler"
   | "http-call"
   | "http-decorator"
   | "http-export"
@@ -30,30 +40,14 @@ export type ProbeId =
   | "access-call"
   | "schema-block";
 
-export type ProbeLanguage = "typescript" | "go" | "text";
+export type ProbeLanguage = "typescript" | "go" | "text" | CommonLanguage;
 
 /** One candidate site of a file (one `recipe_sites` row). Lines are 1-based and inclusive. */
 export interface RecipeSite extends RecipeSiteRecord {
   probe: ProbeId;
 }
 
-const HTTP_METHODS = ["get", "post", "put", "patch", "delete", "head", "options"];
-const CALL_METHODS = new Set([
-  ...HTTP_METHODS,
-  "all",
-  "any",
-  "use",
-  "route",
-  "group",
-  "handle",
-  "handlefunc",
-]);
 const EXPORT_NAMES = new Set(HTTP_METHODS.map((m) => m.toUpperCase()));
-const METHOD_PATH = /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\//i;
-const READ_VERBS = /^(?:find|get)|^(?:select|query|first|where)$/;
-const WRITE_VERBS = /^(?:create|update|delete)|^(?:insert|upsert|remove|save|exec)$/;
-const SQL_WORD = /\b(?:select|insert|update|delete|create|truncate)\b/i;
-const MAX_STRING = 20000;
 const MIN_BLOCKS = 3;
 const SCHEMA_BLOCK = /^[ \t]*([A-Za-z_]\w*)[ \t]+([A-Za-z_]\w*)[ \t]*\{[ \t]*$/gm;
 const CONTROL_WORDS = new Set([
@@ -79,24 +73,6 @@ export const shapeKeyOf = (
   createHash("sha256")
     .update([probe, language, wsId, dependency || "local", cls].join("\0"))
     .digest("hex");
-
-/** Offsets of line starts, for 1-based line lookups. */
-class Lines {
-  private readonly starts: number[] = [0];
-  constructor(text: string) {
-    for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) this.starts.push(i + 1);
-  }
-  lineOf(offset: number): number {
-    let lo = 0;
-    let hi = this.starts.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if ((this.starts[mid] as number) <= offset) lo = mid;
-      else hi = mid - 1;
-    }
-    return lo + 1;
-  }
-}
 
 export interface ProbeFileInput {
   fileId: string;
@@ -143,21 +119,7 @@ function dependencyOfName(input: ProbeFileInput, name: string): string {
 const reachesDependency = (input: ProbeFileInput, name: string): boolean =>
   dependencyOfName(input, name) !== "local";
 
-function verbClass(method: string): "read" | "write" | null {
-  const name = method.toLowerCase();
-  if (WRITE_VERBS.test(name)) return "write";
-  if (READ_VERBS.test(name)) return "read";
-  return null;
-}
-
-function sqlClass(text: string): string | null {
-  if (text.length < 12 || text.length > MAX_STRING || !SQL_WORD.test(text) || !looksLikeSql(text))
-    return null;
-  const kinds = new Set(scanSql(text).map((r) => (r.kind === "create" ? "table" : r.kind)));
-  return kinds.size === 0 ? null : [...kinds].sort().join("+");
-}
-
-interface Collector {
+export interface Collector {
   sites: RecipeSite[];
   add(
     probe: ProbeId,
@@ -383,19 +345,21 @@ function probeGo(input: ProbeFileInput, out: Collector): void {
 // ---------------------------------------------------------------------------------------------------------
 // Entry points
 
-const isTestFile = (path: string): boolean =>
+export const isTestFile = (path: string): boolean =>
   /(?:^|\/)(?:__tests__|tests?)\//.test(path) ||
   /\.(?:test|spec)\.[a-z]+$/.test(path) ||
-  path.endsWith("_test.go");
+  path.endsWith("_test.go") ||
+  /_test\.(?:clj[sc]?|py)$|(?:^|\/)test_[^/]*\.py$|Tests\.cs$|\.Tests\/.*\.cs$/.test(path);
 
-/** The sites of one TypeScript or Go file, sorted by line. Test files and other languages have none. */
+/** The sites of one source file, sorted by line. Test files have none. */
 export function probeSourceFile(input: ProbeFileInput): RecipeSite[] {
   if (isTestFile(input.path)) return [];
   const lang = input.path.endsWith(".go") ? "go" : langIdByExtension(input.path);
-  if (lang !== "go" && lang !== "typescript") return [];
   const out = collector(input.fileId, input.ws.id);
   if (lang === "go") probeGo(input, out);
-  else probeTypeScript(input, out);
+  else if (lang === "typescript") probeTypeScript(input, out);
+  else if (lang === "clojure") probeClojure(input, out);
+  else probeGrammar(input, lang as Exclude<CommonLanguage, "clojure">, out);
   return out.done();
 }
 
