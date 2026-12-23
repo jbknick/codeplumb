@@ -199,7 +199,7 @@ The Action is one part of [CodePlumb](https://codeplumb.dev). The same checks ru
 
 ## Inputs
 
-No input is required. Every input, its default and what it does are in the [Action reference](https://github.com/jbknick/codeplumb/blob/main/action/README.md#inputs-and-outputs).
+No input is required. `precise` is `off` by default; `on` starts the runner's precise indexers, and those for Java, .NET and Rust run the repository's build, so turn it on only for pull requests from people you trust (not forks). Every input, its default and what it does are in the [Action reference](https://github.com/jbknick/codeplumb/blob/main/action/README.md#inputs-and-outputs).
 
 ## Pinning
 
