@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -6,9 +6,11 @@ import { defaultConfig, loadConfig } from "../config/index.js";
 import {
   discoverFiles,
   isIndexable,
+  skippedByName,
   skipReasonOfFile,
   skipReasonOfText,
   skipReasonsOfText,
+  symlinkOf,
 } from "../discover/index.js";
 import { dumpGraph, indexRepo } from "../indexer.js";
 import { resolvePaths } from "../paths/index.js";
@@ -256,6 +258,39 @@ describe("skip reasons", () => {
     ]);
     expect(skipReasonsOfText("a.py", "# @generated\n")).toEqual([]);
     expect(skipReasonOfText("a.py", `# ${big}${big}`)).toBe("too-large");
+  });
+});
+
+describe.skipIf(process.platform === "win32")("skip reason symlink", () => {
+  it("names a link, and a file under a linked directory", () => {
+    const root = mkdtempSync(join(tmpdir(), "codeplumb-link-"));
+    mkdirSync(join(root, "impl"));
+    writeFileSync(join(root, "impl/a.ts"), "export const a = 1;\n");
+    symlinkSync("impl/a.ts", join(root, "file.ts"));
+    symlinkSync("impl", join(root, "src"));
+    symlinkSync("nowhere.ts", join(root, "gone.ts"));
+    for (const [rel, link] of [
+      ["file.ts", "file.ts"],
+      ["src/a.ts", "src"],
+      ["gone.ts", "gone.ts"],
+    ] as const) {
+      expect(skipReasonOfFile(root, rel)).toBe("symlink");
+      expect(symlinkOf(root, rel)).toBe(link);
+    }
+    expect(skipReasonOfFile(root, "impl/a.ts")).toBeUndefined();
+    expect(symlinkOf(root, "impl/a.ts")).toBeUndefined();
+    expect(symlinkOf(root, "src/none.ts")).toBeUndefined();
+    rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe("skippedByName", () => {
+  it("is true only when the minified name is the one path rule that keeps a file out", () => {
+    const config = defaultConfig();
+    expect(skippedByName("src/a.min.js", config)).toBe(true);
+    expect(skippedByName("src/a.js", config)).toBe(false);
+    expect(skippedByName("dist/a.min.js", config)).toBe(false);
+    expect(skippedByName("src/a.min.css", config)).toBe(false);
   });
 });
 

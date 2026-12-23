@@ -132,7 +132,13 @@ Use the default `github.token`. If you pass a personal token, the Action warns, 
 
 Outputs: `comment` (`created`, `updated` or `summary`), `comment-url`, `boundary-check` (`passed` or `failed` when the repo's boundary mode is `check`), `check-run-url` (the check run's link, empty when none was created and always empty in `comment`), and `gate-conclusion` (`success`, `failure` or `neutral`, in every mode).
 
-The gate also reports a changed source file it did not analyze, as `codeplumb/unchecked`: a file the pull request newly ignores in `.codeplumb/ignore.json`, marks as generated (`@generated` or `DO NOT EDIT` in its first lines), writes as minified (a line of 2,000 characters in its first 4 KB) or grows past 1 MB. Which files are ignored comes from the base commit's `ignore.json`, so a glob added by the pull request counts only after it is merged, and the change to the list is a `codeplumb/policy` warning. An `unchecked` finding blocks where the base `rules.json` sets crossings, cycles, duplicates or suppressions to `block` for that file, and is a warning otherwise. A file that was already ignored, generated, minified or over 1 MB at the base is not reported.
+The gate also reports sources it did not analyze, as `codeplumb/unchecked`:
+
+- a changed source file that is marked as generated (`@generated` or `DO NOT EDIT` in its first lines), reads as minified (a line of 2,000 characters in its first 4 KB), is over 1 MB, or is a symbolic link or under one;
+- a new file with a minified name (`*.min.*`);
+- a glob in `.codeplumb/ignore.json` that the base commit's list does not have and that covers a source file, changed or not.
+
+It does not report files left out by the built-in or user excludes, by a language's skip paths (such as `storybook-static/`) or for a sensitive name, nor what the base already had: an ignore glob that was there, or a file that was already generated, minified, over 1 MB or a link. Which files are ignored comes from the base commit's `ignore.json`, and a change to the list is also a `codeplumb/policy` warning. An `unchecked` finding blocks where the base `rules.json` sets crossings, cycles, duplicates or suppressions to `block` for the file, and is a warning otherwise.
 
 In every mode the job fails when `codeplumb check` reports a blocking finding, so the job can be a required status check. The rules come from the base commit, never from the pull request's own `rules.json`. Warnings never fail it. A waiver counts only after the pull request that adds it is merged. A change to `.codeplumb/` also needs a code owner's approval (see [Approving changes to `.codeplumb/`](#approving-changes-to-codeplumb)). If CodePlumb itself fails, the gate is `neutral`, the job stays green and the comment (or the check run, which is `neutral`) says the pull request was not checked.
 

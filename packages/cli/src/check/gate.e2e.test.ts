@@ -387,23 +387,116 @@ describe("codeplumb check as a gate over suppressions, waivers and the baseline,
     expect(uncheckedOf(j)).toEqual([]);
   });
 
-  it("a glob this change adds to ignore.json is not used, and the changed list is a policy warning", () => {
+  const globFindings = (j: Full) => uncheckedOf(j).map((f) => [f.level, f.message]);
+  const CLOSING =
+    "The gate did not analyze this file. If that is intended, add its path to .codeplumb/ignore.json on the base branch.";
+  const hidden = (j: Full, glob: string, files: string) =>
+    `not checked: 1 file(s) ignored by the glob \`${glob}\`, which is not in the ignore list of ${j.policy.slice(0, 12)} (for example ${files}). ${CLOSING}`;
+
+  it("an added glob that covers the new file is one finding on ignore.json, with the policy warning", () => {
     base({ ".codeplumb/rules.json": calcRules("block") });
     write("src/extra.js", CROSSING);
     write(".codeplumb/ignore.json", ignoreFile("src/extra.js"));
     commitFeature();
     const { code, j } = runFresh();
     expect(code).toBe(1);
-    expect(uncheckedOf(j)).toEqual([
-      expect.objectContaining({
-        path: "src/extra.js",
-        level: "error",
-        message: expect.stringContaining("ignored by a glob this change adds to .codeplumb/ignore.json"),
-      }),
-    ]);
+    expect(globFindings(j)).toEqual([["error", hidden(j, "src/extra.js", "src/extra.js")]]);
+    expect(uncheckedOf(j)[0]).toMatchObject({ path: ".codeplumb/ignore.json" });
     expect(j.findings.filter((f) => f.check === "policy").map((f) => f.message)).toEqual([
       `ignore list changed: the gate used the list of ${j.policy.slice(0, 12)}`,
     ]);
+  });
+
+  it("an added glob that hides an unchanged file the new file uses blocks", () => {
+    base({ ".codeplumb/rules.json": calcRules("block") });
+    write("src/extra.js", CROSSING);
+    write(".codeplumb/ignore.json", ignoreFile("src/format.js"));
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(1);
+    expect(globFindings(j)).toEqual([["error", hidden(j, "src/format.js", "src/format.js")]]);
+  });
+
+  it("an added glob that hides an unchanged member of a cycle blocks", () => {
+    const CYCLE_RULES = `${JSON.stringify({ version: 2, groups: [], checks: { cycles: "block" } })}\n`;
+    base({ ".codeplumb/rules.json": CYCLE_RULES, "src/q.js": Q });
+    write("src/p.js", P);
+    write(".codeplumb/ignore.json", ignoreFile("src/q.js"));
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(1);
+    expect(globFindings(j)).toEqual([["error", hidden(j, "src/q.js", "src/q.js")]]);
+  });
+
+  it("an added glob that matches no indexable file gives no unchecked finding", () => {
+    base({ ".codeplumb/rules.json": calcRules("block") });
+    write(".codeplumb/ignore.json", ignoreFile("docs/**"));
+    write("docs/note.md", "note\n");
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(0);
+    expect(uncheckedOf(j)).toEqual([]);
+  });
+
+  const notChecked = (why: string): string => `not checked: ${why}. ${CLOSING}`;
+
+  it.skipIf(process.platform === "win32")("a new source file that is a symbolic link blocks", () => {
+    base({ ".codeplumb/rules.json": calcRules("block") });
+    write("src/impl.txt", CROSSING);
+    symlinkSync("impl.txt", join(fx.dir, "src/extra.js"));
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(1);
+    expect(globFindings(j)).toEqual([["error", notChecked("it is a symbolic link")]]);
+  });
+
+  it.skipIf(process.platform === "win32")("a source file replaced by a symbolic link blocks", () => {
+    base({ ".codeplumb/rules.json": calcRules("block"), "src/extra.js": CROSSING });
+    write("src/impl.txt", CROSSING);
+    rmSync(join(fx.dir, "src/extra.js"));
+    symlinkSync("impl.txt", join(fx.dir, "src/extra.js"));
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(1);
+    expect(globFindings(j)).toEqual([["error", notChecked("it is a symbolic link")]]);
+  });
+
+  it.skipIf(process.platform === "win32")("a source directory that became a symbolic link blocks", () => {
+    base({ ".codeplumb/rules.json": calcRules("block"), "lib/a.js": "export const a = 1;\n" });
+    fx.git(["mv", "lib", "dist"]);
+    symlinkSync("dist", join(fx.dir, "lib"));
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(1);
+    expect(uncheckedOf(j).map((f) => f.message)).toContain(notChecked("it is under a symbolic link"));
+  });
+
+  it.skipIf(process.platform === "win32")("a new link to a directory of sources blocks", () => {
+    base({ ".codeplumb/rules.json": calcRules("block") });
+    write("dist/a.js", "export const a = 1;\n");
+    symlinkSync("../dist", join(fx.dir, "src/linked"));
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(1);
+    expect(uncheckedOf(j)).toEqual([expect.objectContaining({ path: "src/linked", level: "error" })]);
+  });
+
+  it("a new file with a minified name blocks", () => {
+    base({ ".codeplumb/rules.json": calcRules("block") });
+    write("src/extra.min.js", CROSSING);
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(1);
+    expect(globFindings(j)).toEqual([["error", notChecked("its name marks it as minified")]]);
+  });
+
+  it("an edit to a file that already had a minified name gives no finding", () => {
+    base({ ".codeplumb/rules.json": calcRules("block"), "src/extra.min.js": CROSSING });
+    write("src/extra.min.js", `${CROSSING}export const more = 2;\n`);
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(0);
+    expect(uncheckedOf(j)).toEqual([]);
   });
 
   it("a glob the base's ignore.json already has gives no finding for the file", () => {

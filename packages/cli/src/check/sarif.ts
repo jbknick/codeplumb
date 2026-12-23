@@ -64,7 +64,8 @@ export const SARIF_RULES: readonly { id: string; name: string; description: stri
   {
     id: "codeplumb/unchecked",
     name: "unchecked",
-    description: "A changed source file that the gate did not analyze.",
+    description:
+      "A source file the gate did not analyze: a changed one that is marked generated, minified by content or name, over 1 MB or a symbolic link, or files under an added ignore glob.",
   },
 ];
 

@@ -46,7 +46,7 @@ import { suppressionFindings } from "../hooks/suppressions.js";
 import { modeOf } from "./levels.js";
 import { firstProblem, loadPolicy, type Policy } from "./policy.js";
 import { type CheckItem, failedSarif, levelOf, toSarif } from "./sarif.js";
-import { policyIgnoreGlobs, uncheckedItem, uncheckedReason } from "./unchecked.js";
+import { addedGlobItems, policyIgnoreGlobs, uncheckedItem, uncheckedReason } from "./unchecked.js";
 
 export interface CheckOptions {
   /** Print none of the `check:` stderr lines (ignored waivers, bad baseline or waivers file). For callers that only read the report. */
@@ -151,7 +151,7 @@ function listChanged(root: string, base: string): { files: string[]; moves: Map<
   };
   const files = new Set<string>();
   const moves = new Map<string, string>();
-  const parts = out(["diff", "--name-status", "-M", "-z", "--diff-filter=ACMRD", base]);
+  const parts = out(["diff", "--name-status", "-M", "-z", "--diff-filter=ACMRTD", base]);
   for (let i = 0; i < parts.length; ) {
     const status = parts[i++] ?? "";
     if (status === "") continue;
@@ -172,6 +172,22 @@ function listChanged(root: string, base: string): { files: string[]; moves: Map<
   for (const p of out(["ls-files", "--others", "--exclude-standard", "-z"])) if (p !== "") files.add(p);
   return { files: [...files].sort(), moves };
 }
+
+/** True when something is at `abs`, a symbolic link whose target is missing included. */
+const present = (abs: string): boolean => {
+  try {
+    fs.lstatSync(abs);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** True when the tree of `ref` has a symbolic link at `rel`. */
+const linkAt = (root: string, ref: string, rel: string): boolean => {
+  const r = git(root, ["--literal-pathspecs", "ls-tree", ref, "--", rel]);
+  return r.ok && r.out.toString("utf8").startsWith("120000 ");
+};
 
 /** Repo-relative form of a `--files` entry (relative to `cwd`); a CheckUsageError when it is outside the repo. */
 function relativeTo(root: string, cwd: string, p: string): string {
@@ -271,22 +287,24 @@ async function runChecks(
     const added = new Set<string>();
     try {
       for (const rel of files) {
-        if (!fs.existsSync(path.join(root, rel))) {
+        if (!present(path.join(root, rel))) {
           // Deleted: only the suppression check applies (a removed test file counts, spec section 14).
           found.push(...supp(rel));
           continue;
         }
+        const from = movedFrom.get(rel) ?? rel;
+        const why = uncheckedReason(root, rel, config, policyConfig, {
+          path: from,
+          text: () => base.read(from),
+          isLink: (p) => linkAt(root, baseRef, p),
+        });
+        if (why !== undefined) unchecked.push(uncheckedItem(rules, store, rel, why));
         if (!isIndexable(rel, policyConfig)) {
           found.push(...supp(rel));
           continue;
         }
         const text = base.read(rel);
         if (text === undefined) added.add(rel);
-        const reason = uncheckedReason(root, rel, config, () => {
-          const from = movedFrom.get(rel);
-          return from === undefined ? { path: rel, text } : { path: from, text: base.read(from) };
-        });
-        if (reason !== undefined) unchecked.push(uncheckedItem(rules, store, rel, reason));
         const baseline: Record<string, string> = {};
         if (text !== undefined) {
           const pf = parseFile(store.repo(), rel, text);
@@ -344,7 +362,7 @@ async function runChecks(
         };
       return { ...item, mode: m.mode, ...(m.note === undefined ? {} : { note: m.note }) };
     });
-    items.push(...unchecked);
+    items.push(...unchecked, ...addedGlobItems(root, rules, store, config, policyConfig, ref12(policy.ref)));
     // The ratchet: a cycle or duplicate the baseline holds is existing, not a finding.
     const existingBy = { cycles: 0, duplicates: 0 };
     const fresh = items.filter((i) => {
