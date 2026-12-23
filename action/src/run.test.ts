@@ -579,6 +579,17 @@ describe("collisions in the pull request comment run", () => {
     expect(JSON.stringify(child)).not.toContain(GITHUB_TOKEN);
   });
 
+  it("passes no --created-at when the event has no created_at", async () => {
+    const api = await start();
+    const exec = stub(answer());
+    const e = event();
+    const { created_at: _, ...pullRequest } = e.pull_request;
+    await run(env(api, { ...e, pull_request: pullRequest }, { ...gh(), ...TEAM }), deps(exec));
+    const args = collisionCalls(exec)[0]?.args ?? [];
+    expect(args).toContain("--json");
+    expect(args.filter((a) => a.startsWith("--created-at"))).toEqual([]);
+  });
+
   it("gives the CLI the event's own commits, not a custom base or head input, and falls back to the inputs when the event has none", async () => {
     const api = await start();
     const range = (e: { calls: Call[] }): string[] => {

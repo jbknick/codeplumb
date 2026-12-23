@@ -2,14 +2,12 @@
 // builds plugin/dist/action.js) runs the real CLI (plugin/bin/codeplumb) on a copy of fixtures/pnpm-turbo indexed at a
 // head commit that edits `slugify` (pull request 138, head branch feat/slug-cache), against the fake protocol server
 // holding fixtures/team-changesets (where pull request 142, feat/slug-rename, and the branch feat/slug-docs change the same function) and the fake
-// GitHub API. The server's feature list is set by a proxy in front of it. Each comment is compared byte for byte with
+// GitHub API. The server's feature list is an option of the fake. Each comment is compared byte for byte with
 // action/fixtures/comment-collisions*.md: no feature list (the unsuffixed one), deep collisions on and off, and the
 // server down (UPDATE_ACTION_SNAPSHOT=1 rewrites them; review the diff). The commits have fixed dates, so their short hashes in the comment are the same
 // every time. No network beyond 127.0.0.1.
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -114,13 +112,13 @@ function runAction(extra: Record<string, string>): Promise<{ code: number; out: 
   });
 }
 
-/** The fake team server holding the fixture's change sets, answering every pull with `pullStatus` when given. */
-async function serve(pullStatus?: number): Promise<void> {
+/** The fake team server holding the fixture's change sets, answering the pull as `opts` says. */
+async function serve(opts: { pullStatus?: number; features?: string[] } = {}): Promise<void> {
   fake = await startFakeServer({
     tokens: [TEAM_TOKEN],
     repo: REPO,
     org: "acme",
-    ...(pullStatus === undefined ? {} : { pullStatus }),
+    ...opts,
   });
   for (const cs of CHANGE_SETS) fake.state.changeSets.set(cs.id, cs);
 }
@@ -170,34 +168,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await fake?.close().catch(() => undefined);
   await github.close();
-  proxy?.close();
-  proxy = undefined;
 });
-
-let proxy: Server | undefined;
-/** A proxy of the fake server that puts `features` into the settings of the pull. Returns its address. */
-async function withFeatures(features: string[]): Promise<string> {
-  const upstream = fake?.url ?? "";
-  proxy = createServer(async (req, res) => {
-    const headers = new Headers();
-    // No `If-None-Match` and no compression, so the answer is a body to edit.
-    for (const [k, v] of Object.entries(req.headers))
-      if (!["host", "connection", "if-none-match", "accept-encoding"].includes(k)) headers.set(k, String(v));
-    const answer = await fetch(new URL(req.url ?? "/", upstream), { headers });
-    let text = await answer.text();
-    if (answer.ok && (req.url ?? "").includes("/v1/pull")) {
-      const body = JSON.parse(text) as { settings: Record<string, unknown> };
-      body.settings.features = features;
-      text = JSON.stringify(body);
-    }
-    const out = new Headers(answer.headers);
-    for (const k of ["content-length", "content-encoding", "transfer-encoding", "connection"]) out.delete(k);
-    res.writeHead(answer.status, Object.fromEntries(out));
-    res.end(text);
-  });
-  await new Promise<void>((resolve) => proxy?.listen(0, "127.0.0.1", resolve));
-  return `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
-}
 
 const warnings = (out: string): string[] => out.split("\n").filter((l) => l.startsWith("::warning"));
 const teamEnv = (): Record<string, string> => ({
@@ -238,14 +209,14 @@ describe("the collisions section, end to end", () => {
   }, 120_000);
 
   it("with deep collisions on the comment is the one with no feature list", async () => {
-    await serve();
-    const { body } = await compare("comment-collisions-deep.md", await withFeatures(["deep_collisions"]));
+    await serve({ features: ["deep_collisions"] });
+    const { body } = await compare("comment-collisions-deep.md", fake?.url ?? "");
     expect(body).toBe(readFileSync(join(FIXTURES, "comment-collisions.md"), "utf8"));
   }, 120_000);
 
   it("with deep collisions off only the direct ones are listed, without advice", async () => {
-    await serve();
-    const { body, out } = await compare("comment-collisions-direct.md", await withFeatures([]));
+    await serve({ features: [] });
+    const { body, out } = await compare("comment-collisions-direct.md", fake?.url ?? "");
     expect(body).toContain("### Collisions with open changes (2)");
     expect(body).not.toContain("Land ");
     expect(warnings(out)).toEqual([]);
@@ -257,7 +228,7 @@ describe("the collisions section, end to end", () => {
       token: GITHUB_TOKEN,
       pulls: [{ number: 142, files: [{ filename: "packages/utils/src/slug.ts" }] }],
     });
-    await serve(500);
+    await serve({ pullStatus: 500 });
     const { body, out } = await compare("comment-collisions-down.md", fake?.url ?? "");
     expect(body).toContain("### Overlap with open pull requests (1)");
     expect(body).not.toContain("### Collisions");

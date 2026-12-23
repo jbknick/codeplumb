@@ -65,6 +65,8 @@ export interface FakeServerOptions {
   pullDelayMs?: number;
   /** Answer every `GET /v1/pull` with this HTTP status (for example 500) and an error body. */
   pullStatus?: number;
+  /** `settings.features` of every `GET /v1/pull` answer; left out by default. */
+  features?: string[];
   /** Wait this long before answering `POST /v1/descriptions/lookup` (default 0), to stand in for a server that hangs. */
   lookupDelayMs?: number;
   /** Leave `verification_uri_complete` out of the device code answer (RFC 8628 makes it optional). */
@@ -727,7 +729,10 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
         const all = open.slice(0, LIMITS.pull_change_sets);
         const views = [...(state.views.get(q.repo)?.values() ?? [])];
         const groups = [...(state.groups.get(q.repo)?.values() ?? [])];
-        const settings = { boundary_mode: state.boundaryModes.get(q.repo) ?? "warn" };
+        const settings = {
+          boundary_mode: state.boundaryModes.get(q.repo) ?? "warn",
+          ...(opts.features === undefined ? {} : { features: opts.features }),
+        };
         // The ETag hashes the ordered (id, updated_at) of every change set the whole pull returns, plus the views,
         // groups and settings, so every page carries the same one and `pulled_at` is not part of it.
         const etag = `"${createHash("sha256")
