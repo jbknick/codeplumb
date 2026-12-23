@@ -2,6 +2,7 @@ import { type Coll, type Form, readForms, type Sym } from "../lang/clojure/reade
 import { grammarAvailable, parseTree, type SyntaxNode } from "../lang/engine/grammar.js";
 import { csharpPack, javaPack, pythonPack, rustPack } from "../lang/packs/index.js";
 import type { ParsedImport } from "../parse/index.js";
+import { isInert } from "./clojure-match.js";
 import {
   CALL_METHODS,
   HTTP_METHODS,
@@ -302,7 +303,7 @@ const HINT = new RegExp(
     SQL_WORD.source,
     "[\"'](?:\\^|/)",
     "/[\"']",
-    "\\b(?:on|handle|register|subscribe|command|onrequest|onnotification|path)\\b\\s*(?:<[^<>]*>)?\\s*\\(",
+    "\\b(?:on|handle|register|subscribe|command|onrequest|onnotification|path)\\b\\s*(?:<[^<>]*>\\s*)?\\(",
     "(?:@|\\[|#\\[|,)\\s*[\\w.:]*(?:get|post|put|patch|delete|head|options|route|mapping|path)",
     "(?:\\.|::)\\s*(?:find|get|select|query|first|where|create|update|delete|insert|upsert|remove|save|exec)\\w*\\s*[(<]",
   ].join("|"),
@@ -428,7 +429,10 @@ export function probeClojure(input: ProbeFileInput, out: Collector): void {
       CLOJURE_ROUTE_HEADS.has(head.name) ||
       (head.ns !== undefined && HTTP_METHODS.includes(head.name) && f.items.length >= 3);
     if (route && path?.startsWith("/")) add("http-call", dependencyOf(ns), lower, f);
-    const cls = verbClass(head.name.replace(/[!*]+$/, ""));
+    // Trimmed by hand: a `[!*]+$` regex is quadratic on a long run of them.
+    let end = head.name.length;
+    while (end > 0 && (head.name[end - 1] === "!" || head.name[end - 1] === "*")) end--;
+    const cls = verbClass(head.name.slice(0, end));
     if (cls && dependencyOf(ns) !== "local") add("access-call", dependencyOf(ns), cls, f);
   };
 
@@ -440,6 +444,8 @@ export function probeClojure(input: ProbeFileInput, out: Collector): void {
       return;
     }
     if (f.t !== "list" && f.t !== "vec" && f.t !== "map" && f.t !== "set" && f.t !== "rcond") return;
+    // A `(comment ...)` holds code that never runs.
+    if (f.t === "list" && isInert(f)) return;
     if (f.t === "list") list(f);
     else if (f.t === "vec") {
       const [first, second] = f.items;

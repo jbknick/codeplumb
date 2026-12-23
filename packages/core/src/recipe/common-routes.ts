@@ -264,14 +264,15 @@ function unread(file: AdapterFileContext, expr: string, at: number): { name: str
 }
 
 /** The path a capture stands for; null when it is not a path (a number, a function). */
-function pathOf(file: AdapterFileContext, consts: ReadonlyMap<string, string>, c: Captured): PathExpr | null {
+function pathOf(file: AdapterFileContext, parsed: ParsedCommon, c: Captured): PathExpr | null {
   if (c.string !== null) return [c.string];
+  const constant = (name: string): string | undefined => parsed.constant(name, c.start);
   const template = c.template();
   if (template)
     return template.map((p) =>
-      typeof p === "string" ? p : (consts.get(p.expr) ?? unread(file, p.expr, c.start)),
+      typeof p === "string" ? p : (constant(p.expr) ?? unread(file, p.expr, c.start)),
     );
-  if (c.name !== null) return [consts.get(c.name) ?? unread(file, c.name, c.start)];
+  if (c.name !== null) return [constant(c.name) ?? unread(file, c.name, c.start)];
   const callee = c.callee();
   return callee ? [unread(file, `${callee}()`, c.start)] : null;
 }
@@ -279,7 +280,7 @@ function pathOf(file: AdapterFileContext, consts: ReadonlyMap<string, string>, c
 /** The paths of a `path`-like emit field: a literal, each element of a list, or the one path. */
 function pathsOf(
   file: AdapterFileContext,
-  consts: ReadonlyMap<string, string>,
+  parsed: ParsedCommon,
   m: CommonMatch,
   field: string | undefined,
 ): PathExpr[] {
@@ -289,7 +290,7 @@ function pathsOf(
     const items = c.items();
     // A list of strings is several paths. A Clojure form such as `(str a b)` is one.
     const list = items.length > 0 && c.callee() === null;
-    return (list ? items : [c]).map((x) => pathOf(file, consts, x)).filter((p): p is PathExpr => p !== null);
+    return (list ? items : [c]).map((x) => pathOf(file, parsed, x)).filter((p): p is PathExpr => p !== null);
   });
 }
 
@@ -325,12 +326,29 @@ interface Model {
   file: AdapterFileContext;
   parsed: ParsedCommon;
   matches: CommonMatch[];
-  consts: Map<string, string>;
   /** Routers by the range of the match that declares them, and by `<function>\0<name>` ("" at top level). */
   byRange: Map<string, string>;
   byName: Map<string, string>;
-  scopes: { start: number; end: number; own: string; pieces: PathExpr; rule: string }[];
+  scopes: {
+    start: number;
+    end: number;
+    own: string;
+    paths: PathExpr[];
+    rule: string;
+    /** The source of a mount's child written in place: a registration that is all of it is inside it. */
+    inPlace?: boolean;
+  }[];
 }
+
+/** The most paths one registration gets from lists of prefixes around it. */
+const PREFIXES_MAX = 32;
+
+/** Every way to take one path of each list, outermost first. */
+const combine = (lists: readonly PathExpr[][]): PathExpr[][] =>
+  lists.reduce<PathExpr[][]>(
+    (acc, list) => acc.flatMap((a) => list.map((p) => [...a, p])).slice(0, PREFIXES_MAX),
+    [[]],
+  );
 
 const rangeKey = (r: Range): string => `${r.start}:${r.end}`;
 const fileKey = (file: AdapterFileContext): string => `file:${file.fileId}`;
@@ -361,7 +379,6 @@ export function applyCommonRoutes(args: {
       file,
       parsed: facts.parsed,
       matches,
-      consts: facts.parsed.constants(),
       byRange: new Map(),
       byName: new Map(),
       scopes: [],
@@ -385,19 +402,19 @@ export function applyCommonRoutes(args: {
         model.byRange.set(rangeKey(m), key);
         if (name?.name) model.byName.set(`${scope}\0${name.name}`, key);
         if (!apps.has(key)) {
-          const base = pathsOf(file, model.consts, m, emit.base)[0];
+          const base = pathsOf(file, model.parsed, m, emit.base)[0];
           apps.set(key, { key, base: base ? [base] : [], file, rule: m.rule.id });
         }
       } else if (emit.kind === "scope") {
-        const pieces = pathsOf(file, model.consts, m, emit.prefix)[0];
+        const paths = pathsOf(file, model.parsed, m, emit.prefix);
         const body = emit.body ? m.one(emit.body) : undefined;
         const range = body ?? m.decl ?? m;
         if (
-          !pieces ||
+          paths.length === 0 ||
           model.scopes.some((s) => s.own === rangeKey(m) || (s.start === range.start && s.end === range.end))
         )
           continue;
-        model.scopes.push({ start: range.start, end: range.end, own: rangeKey(m), pieces, rule: m.rule.id });
+        model.scopes.push({ start: range.start, end: range.end, own: rangeKey(m), paths, rule: m.rule.id });
       }
     }
     // Outermost first.
@@ -405,12 +422,12 @@ export function applyCommonRoutes(args: {
   }
 
   /** The prefixes of the scopes around a match. A match is not inside the scope it makes itself. */
-  const around = (model: Model, m: CommonMatch): { pieces: PathExpr[]; rules: string[] } => {
+  const around = (model: Model, m: CommonMatch): { prefixes: PathExpr[][]; rules: string[] } => {
     const own = rangeKey(m);
     const hit = model.scopes.filter(
-      (s) => s.start <= m.start && m.end <= s.end && s.own !== own && rangeKey(s) !== own,
+      (s) => s.start <= m.start && m.end <= s.end && s.own !== own && (s.inPlace || rangeKey(s) !== own),
     );
-    return { pieces: hit.map((s) => s.pieces), rules: hit.map((s) => s.rule) };
+    return { prefixes: combine(hit.map((s) => s.paths)), rules: hit.map((s) => s.rule) };
   };
 
   /** A router of the file that `name` used at `at` is bound to, else one another file declares at top level. */
@@ -470,26 +487,47 @@ export function applyCommonRoutes(args: {
       } else parent = implicit(model, m);
       if (!parent) continue;
       const scope = around(model, m);
-      const prefix = emit.prefix ? pathsOf(model.file, model.consts, m, emit.prefix)[0] : undefined;
-      if (emit.prefix && !prefix) continue;
+      const prefix = emit.prefix ? pathsOf(model.file, model.parsed, m, emit.prefix) : [];
+      if (emit.prefix && prefix.length === 0) continue;
       // A scope rule written for the mount itself gives the same prefix, so it is not added again; it is credited.
       const own = model.scopes.filter((s) => s.own === rangeKey(m)).map((s) => s.rule);
+      const prefixes = scope.prefixes
+        .flatMap((outer) => (prefix.length > 0 ? prefix.map((p) => [...outer, p]) : [outer]))
+        .slice(0, PREFIXES_MAX);
       for (const c of m.many(emit.child)) {
-        const child = childKey(model, c);
-        const id = `${rangeKey(m)}:${child}`;
-        if (!child || child === parent || claimed.has(id)) continue;
-        claimed.add(id);
-        mounted.add(child);
-        mounts.push({
-          app: parent,
-          ref: true,
-          child,
-          pieces: [...scope.pieces, ...(prefix ? [prefix] : [])],
-          line: m.line,
-          file: model.file,
-          rule: m.rule.id,
-          via: [...scope.rules, ...own],
-        });
+        // A child written in place: what is registered inside it is behind the prefix, and so is what a call
+        // around a router (`wrap(inner)`) is given.
+        const inPlace = c.name === null && c.string === null && !model.byRange.has(rangeKey(c));
+        if (inPlace && prefix.length > 0 && own.length === 0) {
+          model.scopes.push({
+            start: c.start,
+            end: c.end,
+            own: rangeKey(m),
+            paths: prefix,
+            rule: m.rule.id,
+            inPlace: true,
+          });
+          model.scopes.sort((a, b) => a.start - b.start || b.end - a.end);
+        }
+        const wrapped = inPlace ? c.args().filter((a) => a.name !== null) : [];
+        for (const child of [c, ...wrapped].map((x) => childKey(model, x))) {
+          const id = `${rangeKey(m)}:${child}`;
+          if (!child || child === parent || claimed.has(id)) continue;
+          claimed.add(id);
+          mounted.add(child);
+          for (const pieces of prefixes) {
+            mounts.push({
+              app: parent,
+              ref: true,
+              child,
+              pieces,
+              line: m.line,
+              file: model.file,
+              rule: m.rule.id,
+              via: [...scope.rules, ...own],
+            });
+          }
+        }
       }
     }
   }
@@ -515,20 +553,24 @@ export function applyCommonRoutes(args: {
         const app = routerOf(model, m, e.receiver);
         if (!app) continue;
         const methods = methodsOf(m, e.method);
-        const paths = pathsOf(file, model.consts, m, e.path);
+        const paths = pathsOf(file, model.parsed, m, e.path);
         if (methods.length === 0 || paths.length === 0) continue;
         const h = handlerOf(file, m, e.handler ? m.one(e.handler) : undefined, fileOf);
         const scope = around(model, m);
-        for (const path of paths) {
+        const full = scope.prefixes
+          .flatMap((outer) => paths.map((p) => [...outer, p]))
+          .slice(0, PREFIXES_MAX);
+        for (const pieces of full) {
+          const path = JSON.stringify(pieces);
           // The recipe's rule order decides which rule claims the same registration.
-          const fresh = methods.filter((x) => !claimed.has(`${rangeKey(m)} ${x} ${JSON.stringify(path)}`));
+          const fresh = methods.filter((x) => !claimed.has(`${rangeKey(m)} ${x} ${path}`));
           if (fresh.length === 0) continue;
-          for (const x of fresh) claimed.add(`${rangeKey(m)} ${x} ${JSON.stringify(path)}`);
+          for (const x of fresh) claimed.add(`${rangeKey(m)} ${x} ${path}`);
           registrations.push({
             app,
             ref: true,
             methods: fresh,
-            pieces: [...scope.pieces, path],
+            pieces,
             ...h,
             middleware: [],
             line: m.line,
@@ -542,24 +584,41 @@ export function applyCommonRoutes(args: {
         const e = emit as Emit<"middleware">;
         const app = routerOf(model, m, e.receiver);
         const handlers = m.many(e.handler);
-        const path = e.path ? pathsOf(file, model.consts, m, e.path)[0] : ["*"];
+        const paths = e.path ? pathsOf(file, model.parsed, m, e.path) : [["*"]];
+        const path = paths[0];
         if (!app || !path || handlers.length === 0 || claimed.has(`w${rangeKey(m)}`)) continue;
         claimed.add(`w${rangeKey(m)}`);
         const scope = around(model, m);
+        const full = scope.prefixes
+          .flatMap((outer) => paths.map((p) => [...outer, p]))
+          .slice(0, PREFIXES_MAX);
         for (const c of handlers) {
-          middleware.push({
-            app,
-            ref: true,
-            pieces: [...scope.pieces, path],
-            label: handlerOf(file, m, c, fileOf).handler,
-            line: m.line,
-            file,
-            rule: m.rule.id,
-            via: scope.rules,
-            ...(e.data?.adapter ? { adapter: e.data.adapter } : {}),
-          });
+          for (const pieces of full) {
+            middleware.push({
+              app,
+              ref: true,
+              pieces,
+              label: handlerOf(file, m, c, fileOf).handler,
+              line: m.line,
+              file,
+              rule: m.rule.id,
+              via: scope.rules,
+              ...(e.data?.adapter ? { adapter: e.data.adapter } : {}),
+            });
+          }
         }
       }
+    }
+  }
+
+  const used = new Set(
+    [...registrations, ...middleware, ...mounts].map((x) => x.app).concat(mounts.map((x) => x.child)),
+  );
+  const routersUsed: Record<string, number> = {};
+  for (const model of models.values()) {
+    for (const m of model.matches) {
+      if (m.rule.emit.kind !== "router" || !used.has(model.byRange.get(rangeKey(m)) ?? "")) continue;
+      routersUsed[m.rule.id] = (routersUsed[m.rule.id] ?? 0) + 1;
     }
   }
 
@@ -573,5 +632,5 @@ export function applyCommonRoutes(args: {
     middleware,
     read: makeReader(fileOf),
   });
-  return { nodes: out.nodes, edges: out.edges };
+  return { nodes: out.nodes, edges: out.edges, routersUsed };
 }

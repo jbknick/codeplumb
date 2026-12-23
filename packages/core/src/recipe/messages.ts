@@ -149,7 +149,6 @@ function commonSites(files: readonly (CommonFacts | undefined)[], fileOf: FileOf
   const out: Site[] = [];
   for (const facts of files) {
     if (!facts?.matches.some((m) => m.rule.emit.kind === "message")) continue;
-    const consts = facts.parsed.constants();
     for (const m of facts.matches) {
       const emit = m.rule.emit as MessageEmit;
       if (emit.kind !== "message") continue;
@@ -160,7 +159,9 @@ function commonSites(files: readonly (CommonFacts | undefined)[], fileOf: FileOf
         if (!c) return null;
         if (c.string !== null) return c.string;
         const parts = c.template() ?? (c.name !== null ? [{ expr: c.name }] : null);
-        const values = parts?.map((p) => (typeof p === "string" ? p : consts.get(p.expr)));
+        const values = parts?.map((p) =>
+          typeof p === "string" ? p : facts.parsed.constant(p.expr, c.start),
+        );
         return values?.every((v) => v !== undefined) ? values.join("") : null;
       };
       const name = text(emit.name);

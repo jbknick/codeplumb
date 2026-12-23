@@ -106,7 +106,7 @@ export const RULE_HELP: Record<RuleHelpLanguage, { text: string; example: Record
     },
   },
   csharp: {
-    text: `${AST} An attribute pattern needs {context, selector}. A class route is a second rule that emits scope with prefix. ${COMMON_KINDS}`,
+    text: `${AST} An attribute pattern needs {context, selector}. A class route is a second rule that emits scope with prefix. A nested group is also a mount rule on the same match (parent $A, child $N). ${COMMON_KINDS}`,
     example: {
       id: "http-get",
       language: "csharp",

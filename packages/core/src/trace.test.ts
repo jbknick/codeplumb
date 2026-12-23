@@ -120,6 +120,22 @@ describe("trace up from a table", () => {
   });
 });
 
+describe("a message handler", () => {
+  it("is not reported as never called by a client", () => {
+    const id = "ep:adapters:@demo/api:rpc posts.create";
+    const mark = (value: number) =>
+      store.db
+        .prepare("UPDATE adapter_nodes SET data = json_set(data, '$.message', json(?)) WHERE id = ?")
+        .run(value ? "true" : "false", id);
+    mark(1);
+    try {
+      expect(trace(store, "table:adapters:posts")?.gaps).not.toContain(`no client call found for ${id}`);
+    } finally {
+      mark(0);
+    }
+  });
+});
+
 describe("inline handlers that share a const (handlerSpan)", () => {
   it("the shared router const holds every sibling's calls", () => {
     const callees = store

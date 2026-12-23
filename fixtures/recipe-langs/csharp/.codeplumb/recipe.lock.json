@@ -7,7 +7,7 @@
       "evidence": {
         "matches": 1,
         "nodes": {
-          "endpoint": 1
+          "endpoint": 4
         },
         "sha": "0000000000000000000000000000000000000000"
       },
@@ -43,13 +43,32 @@
     "group": {
       "drafted": {},
       "evidence": {
-        "matches": 1,
+        "matches": 3,
         "nodes": {
-          "endpoint": 2
+          "endpoint": 3
         },
         "sha": "0000000000000000000000000000000000000000"
       },
       "hash": "0ddc100c53818011be39bd7e039274a1725d8427e8c691698a97c8f3e5f14167",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "group-mount": {
+      "drafted": {},
+      "evidence": {
+        "matches": 3,
+        "nodes": {
+          "endpoint": 3
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "a80f326ae0d861670976f4b6488349b07c71f4acea2e9738afb9e29832970642",
       "origin": "human",
       "review": {
         "by": "human",
@@ -100,9 +119,9 @@
     "minimal": {
       "drafted": {},
       "evidence": {
-        "matches": 3,
+        "matches": 4,
         "nodes": {
-          "endpoint": 3
+          "endpoint": 4
         },
         "sha": "0000000000000000000000000000000000000000"
       },

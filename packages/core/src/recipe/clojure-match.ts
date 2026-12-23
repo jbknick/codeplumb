@@ -24,10 +24,15 @@ export interface ClojureFile {
   parent: Map<Form, Form>;
 }
 
+/** A `(quote ...)` holds data and a `(comment ...)` code that never runs. */
+export const isInert = (f: Form): boolean => {
+  const head = f.t === "list" ? headOf(f) : undefined;
+  return head?.name === "quote" || (head?.name === "comment" && head.ns === undefined);
+};
+
 /** The forms a matcher walks into: a quoted form is data and is not entered. */
 const childrenOf = (f: Form): Form[] => {
-  if (f.t === "quote") return [];
-  if (f.t === "list" && headOf(f)?.name === "quote") return [];
+  if (f.t === "quote" || isInert(f)) return [];
   return "items" in f ? f.items : [];
 };
 
@@ -37,7 +42,7 @@ export function readClojure(source: string): ClojureFile {
   const nodes: Form[] = [];
   const parent = new Map<Form, Form>();
   const walk = (f: Form): void => {
-    if (f.t === "quote" || (f.t === "list" && headOf(f)?.name === "quote")) return;
+    if (f.t === "quote" || isInert(f)) return;
     if (f.t !== "rcond") nodes.push(f);
     for (const c of childrenOf(f)) {
       parent.set(c, f);
@@ -231,6 +236,7 @@ function hasMatch(c: Ctx, rule: ClojureRule, f: Form, b: Bindings): boolean {
 
 /** All the keys of a rule object hold for the form; `b` is only changed by a match. */
 function matchRule(c: Ctx, rule: ClojureRule, f: Form, b: Bindings): boolean {
+  tick(c);
   const next = copy(b);
   if (rule.pattern !== undefined) {
     const p = patternOf(rule.pattern);
@@ -274,26 +280,75 @@ function patternError(rule: ClojureRule): string | undefined {
   return undefined;
 }
 
-/** What the constraints of a run share: the regex worker, its answers, and the rules it has given up on. */
+/** What the constraints of a run share: the regex worker and its answer for each (regex, text). */
 export interface RegexSession {
   runner: RegexRunner;
   seen: Map<string, boolean>;
 }
 
-/** Runs the regex once per text; a string is the reason it could not run. */
-function regexHolds(session: RegexSession, regex: string, text: string): boolean | string {
-  const key = `${regex}\0${text}`;
-  const hit = session.seen.get(key);
-  if (hit !== undefined) return hit;
-  const r = session.runner.run(regex, "", text, true);
-  if (!r.ok) return runFailure(r, session.runner);
-  session.seen.set(key, r.matches.length > 0);
-  return r.matches.length > 0;
+export interface RegexNeed {
+  regex: string;
+  text: string;
+}
+
+const keyOf = (regex: string, text: string): string => `${regex}\0${text}`;
+
+/** The texts one worker job tests: small enough that honest ones are far inside the job budget. */
+const BATCH_TEXTS = 500;
+const BATCH_CHARS = 65_536;
+
+/**
+ * The matches whose regex constraints hold. The texts of one regex are tested together, so a run of many files costs
+ * few worker jobs; `failed` names each rule whose regex could not run, with the reason.
+ */
+export function settle<T extends { rule: { id: string }; needs?: readonly RegexNeed[] }>(
+  matches: readonly T[],
+  session: RegexSession,
+): { matches: T[]; failed: Map<string, string> } {
+  const wanted = new Map<string, Set<string>>();
+  for (const m of matches) {
+    for (const n of m.needs ?? []) {
+      if (session.seen.has(keyOf(n.regex, n.text))) continue;
+      const texts = wanted.get(n.regex) ?? new Set();
+      wanted.set(n.regex, texts.add(n.text));
+    }
+  }
+  const errors = new Map<string, string>();
+  for (const [regex, texts] of wanted) {
+    let batch: string[] = [];
+    let size = 0;
+    const flush = (): void => {
+      if (batch.length === 0 || errors.has(regex)) return;
+      const r = session.runner.test(regex, batch);
+      if (!r.ok) errors.set(regex, runFailure(r, session.runner));
+      else for (const [i, t] of batch.entries()) session.seen.set(keyOf(regex, t), r.hits[i] === true);
+      batch = [];
+      size = 0;
+    };
+    for (const text of texts) {
+      if (batch.length >= BATCH_TEXTS || size + text.length > BATCH_CHARS) flush();
+      batch.push(text);
+      size += text.length;
+    }
+    flush();
+  }
+  const failed = new Map<string, string>();
+  const out = matches.filter((m) => {
+    for (const n of m.needs ?? []) {
+      const error = errors.get(n.regex);
+      if (error !== undefined) failed.set(m.rule.id, error);
+      if (session.seen.get(keyOf(n.regex, n.text)) !== true) return false;
+    }
+    return true;
+  });
+  return { matches: out.filter((m) => !failed.has(m.rule.id)), failed };
 }
 
 export interface ClojureMatch {
   form: Form;
   bindings: Bindings;
+  /** The regex constraints still to test. */
+  needs: RegexNeed[];
 }
 
 /** Every form of the file the rule matches, in source order; `error` when the rule cannot run. */
@@ -301,7 +356,6 @@ export function matchClojure(
   file: ClojureFile,
   rule: ClojureRule,
   constraints: Record<string, ClojureConstraint> | undefined,
-  session: RegexSession,
 ): { matches: ClojureMatch[]; error?: string } {
   const bad = patternError(rule);
   if (bad) return { matches: [], error: bad };
@@ -313,22 +367,19 @@ export function matchClojure(
       const bindings: Bindings = { one: new Map(), many: new Map() };
       if (!matchRule(ctx, rule, form, bindings)) continue;
       let ok = true;
+      const needs: RegexNeed[] = [];
       for (const [name, k] of Object.entries(constraints ?? {})) {
         const bound = bindings.one.has(name)
           ? [bindings.one.get(name) as Form]
           : (bindings.many.get(name) ?? []);
         for (const f of bound) {
           if (k.kind !== undefined && clojureKind(file, f) !== k.kind) ok = false;
-          if (ok && k.regex !== undefined) {
-            const holds = regexHolds(session, k.regex, textOf(file, f));
-            if (typeof holds === "string") return { matches: [], error: holds };
-            ok = holds;
-          }
           if (!ok) break;
+          if (k.regex !== undefined) needs.push({ regex: k.regex, text: textOf(file, f) });
         }
         if (!ok) break;
       }
-      if (ok) out.push({ form, bindings });
+      if (ok) out.push({ form, bindings, needs });
     }
   } catch (err) {
     if (err instanceof BudgetSpent)

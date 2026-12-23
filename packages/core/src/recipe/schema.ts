@@ -417,6 +417,29 @@ const clojureRule: z.ZodType<ClojureRule> = z.lazy(() =>
     .refine((r) => Object.keys(r).length > 0, "a rule needs at least one key"),
 );
 
+/** The deepest a Clojure rule may nest: each level of `inside` or `has` walks forms again. */
+const CLOJURE_RULE_DEPTH = 16;
+
+/** Without recursion, and before the schema's own walk, which a rule of thousands of levels would overflow. */
+function shallow(rule: unknown): boolean {
+  const stack: [unknown, number][] = [[rule, 1]];
+  while (stack.length > 0) {
+    const [value, depth] = stack.pop() as [unknown, number];
+    if (depth > CLOJURE_RULE_DEPTH) return false;
+    if (value === null || typeof value !== "object") continue;
+    for (const [key, child] of Object.entries(value)) {
+      if (key === "pattern") continue;
+      // The list of `any` or `all` is not a level of its own.
+      for (const c of Array.isArray(child) ? child : [child]) stack.push([c, depth + 1]);
+    }
+  }
+  return true;
+}
+
+const clojureTopRule = z
+  .custom<unknown>(shallow, `a rule nests at most ${CLOJURE_RULE_DEPTH} rules deep`)
+  .pipe(clojureRule);
+
 export const CLOJURE_KINDS = ["list", "vec", "map", "set", "sym", "kw", "str", "num"] as const;
 const clojureConstraints = z.record(
   z.string(),
@@ -507,7 +530,7 @@ export const CommonRuleSchema = z
       for (const issue of res.error.issues)
         ctx.addIssue({ code: "custom", path: [key, ...issue.path], message: issue.message });
     };
-    check("rule", clj ? clojureRule : astRule);
+    check("rule", clj ? clojureTopRule : astRule);
     check("constraints", clj ? clojureConstraints : astConstraints);
   });
 export type CommonRecipeRule = z.infer<typeof CommonRuleSchema>;

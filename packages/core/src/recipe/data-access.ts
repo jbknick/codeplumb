@@ -189,6 +189,8 @@ export interface DataAccessArgs {
   goFiles: readonly { file: AdapterFileContext; facts: GoFacts | undefined }[];
   /** The files of the common-rule languages, parsed and matched. */
   commonFiles?: readonly { file: AdapterFileContext; facts: CommonFacts | undefined }[];
+  /** The index run's regex worker, whose budget text rules share with the rest of the recipe. */
+  runner?: RegexRunner;
   resolver: AdapterFileContext["resolver"];
   fileOf: (fileId: string) => AdapterFileContext | undefined;
 }
@@ -227,7 +229,7 @@ class DataAccess {
   private readonly alloc = new IdAllocator();
   private readonly accesses: Access[] = [];
   private readonly consts = new Map<string, Map<string, string>>();
-  private readonly runner = new RegexRunner();
+  private readonly runner: RegexRunner;
   /** Rules skipped for the rest of the run (a recipe regex that timed out or did not compile). */
   private readonly skipped = new Set<string>();
   private readonly naming: ModelNaming | undefined;
@@ -239,6 +241,7 @@ class DataAccess {
     private readonly a: DataAccessArgs,
     private readonly recipe: Recipe,
   ) {
+    this.runner = a.runner ?? new RegexRunner();
     this.naming = recipe.models;
     this.passthrough = new Set(recipe.tablePassthrough ?? []);
   }
@@ -259,7 +262,7 @@ class DataAccess {
       for (const c of sqlRefs) for (const r of c.refs) if (r.kind !== "create") this.accessFromSql(c, r);
       return { nodes: this.buildNodes(), edges: this.buildEdges() };
     } finally {
-      this.runner.close();
+      if (!this.a.runner) this.runner.close();
     }
   }
 
@@ -1038,23 +1041,12 @@ class DataAccess {
   // ------------------------------------------------------------------------------------------------------
   // Common rules (Java, Python, C#, Rust, Clojure)
 
-  private readonly commonConsts = new Map<string, Map<string, string>>();
-
-  private commonConstsOf(facts: CommonFacts): Map<string, string> {
-    let c = this.commonConsts.get(facts.file.fileId);
-    if (!c) {
-      c = facts.parsed.constants();
-      this.commonConsts.set(facts.file.fileId, c);
-    }
-    return c;
-  }
-
   /** A string literal, or a name (or a concatenation of names and literals) of string constants of the file. */
   private commonConstText(facts: CommonFacts, c: Captured): string | null {
     if (c.string !== null) return c.string;
-    const consts = this.commonConstsOf(facts);
-    if (c.name !== null) return consts.get(c.name) ?? null;
-    const parts = c.template()?.map((p) => (typeof p === "string" ? p : consts.get(p.expr)));
+    const constant = (name: string): string | undefined => facts.parsed.constant(name, c.start);
+    if (c.name !== null) return constant(c.name) ?? null;
+    const parts = c.template()?.map((p) => (typeof p === "string" ? p : constant(p.expr)));
     return parts?.every((p) => p !== undefined) ? parts.join("") : null;
   }
 
@@ -1344,7 +1336,7 @@ class DataAccess {
     if (c.common) {
       const expr = c.common.exprs[t.placeholder];
       if (expr === undefined) return null;
-      const v = this.commonConstsOf(c.common.facts).get(expr);
+      const v = c.common.facts.parsed.constant(expr, c.start);
       return v ? { name: v.replace(/^.*\./, "") } : { expr };
     }
     const expr = c.exprs[t.placeholder];

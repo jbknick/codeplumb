@@ -39,6 +39,8 @@ export interface AdapterOutput {
   edges: EdgeRecord[];
   /** What each rule of the recipe did on this run (the recipe adapter's `link`); stored as `recipe_rule_stats`. */
   ruleStats?: RuleStatRecord[];
+  /** Per `router` rule of a new language: its matches whose router some registration or mount uses (the gate). */
+  routersUsed?: Record<string, number>;
 }
 
 export interface AdapterFile {

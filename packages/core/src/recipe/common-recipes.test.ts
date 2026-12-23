@@ -110,6 +110,7 @@ const EXPECTED: Record<string, Expected> = {
     endpoints: [
       "EVENT user.created",
       "GET /api/users/{id}",
+      "GET /api/v1/status",
       "GET /health",
       "GET /todos",
       "POST /api/users",
@@ -119,6 +120,7 @@ const EXPECTED: Record<string, Expected> = {
       "EVENT user.created -> Controllers/UsersController.cs#UsersController.OnCreated",
       "GET /api/users/{id} -> Controllers/UsersController.cs#UsersController.Get",
       // A lambda in top-level statements has no symbol of its own.
+      "GET /api/v1/status -> TodoHandlers.cs#TodoHandlers.List",
       "GET /health -> Program.cs",
       "GET /todos -> TodoHandlers.cs#TodoHandlers.List",
       "POST /api/users -> Controllers/UsersController.cs#UsersController.Create",

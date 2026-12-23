@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { recipeAdapter } from "../adapters/recipe.js";
 import { indexRepo } from "../indexer.js";
 import { openStore } from "../store/index.js";
-import { type ClojureFile, matchClojure, readClojure } from "./clojure-match.js";
+import { type ClojureFile, matchClojure, readClojure, settle } from "./clojure-match.js";
 import { parseCommon, regexSession, runCommonExamples } from "./common.js";
 import { recipeGraph, runGate } from "./gate.js";
 import { adoptRecipe, checkRecipeText } from "./index.js";
@@ -22,9 +22,13 @@ const found = (
   const session = regexSession();
   try {
     const f = file(source);
-    const r = matchClojure(f, rule, constraints, session);
+    const r = matchClojure(f, rule, constraints);
     if (r.error) throw new Error(r.error);
-    return r.matches.map((m) => source.slice(m.form.s, m.form.e));
+    const kept = settle(
+      r.matches.map((m) => ({ ...m, rule: { id: "r" } })),
+      session,
+    );
+    return kept.matches.map((m) => source.slice(m.form.s, m.form.e));
   } finally {
     session.runner.close();
   }
@@ -81,13 +85,17 @@ describe("Clojure patterns", () => {
     const session = regexSession();
     try {
       const f = file(`(b "${"a".repeat(40)}!")`);
-      const r = matchClojure(f, { pattern: "(b $X)" }, { X: { regex: '^"(a+)+$' } }, session);
-      expect(r.matches).toEqual([]);
-      expect(r.error).toMatch(/^regex exceeded/);
+      const r = matchClojure(f, { pattern: "(b $X)" }, { X: { regex: '^"(a+)+$' } });
+      const settled = settle(
+        r.matches.map((m) => ({ ...m, rule: { id: "r" } })),
+        session,
+      );
+      expect(settled.matches).toEqual([]);
+      expect(settled.failed.get("r")).toMatch(/^regex exceeded/);
       const deep = file(`(${"x ".repeat(3000)})`);
-      expect(
-        matchClojure(deep, { pattern: "x", inside: { has: { pattern: "y" } } }, undefined, session).error,
-      ).toBe("the rule takes too many steps on one file");
+      expect(matchClojure(deep, { pattern: "x", inside: { has: { pattern: "y" } } }, undefined).error).toBe(
+        "the rule takes too many steps on one file",
+      );
     } finally {
       session.runner.close();
     }

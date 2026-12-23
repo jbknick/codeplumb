@@ -202,6 +202,18 @@ describe("page -> API view", () => {
     const all = run<PageApiResult>("page-api", "filters=all=true");
     expect(ids(all, "endpoint")).toHaveLength(20);
   });
+
+  it("leaves message handlers out: no page can request one", async () => {
+    // Its own store: a view's context is cached per store.
+    const own = await indexed("adapters");
+    const mark = (value: string) =>
+      own.store.db
+        .prepare("UPDATE adapter_nodes SET data = json_set(data, '$.message', json(?)) WHERE id = ?")
+        .run(value, GET);
+    mark("true");
+    const all = run<PageApiResult>("page-api", "filters=all=true", own.ctx);
+    expect(all.totals.endpoints).toBe(19);
+  });
 });
 
 describe("API -> tables view", () => {

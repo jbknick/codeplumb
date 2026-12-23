@@ -7,6 +7,7 @@ import { grammarAvailable } from "../lang/engine/grammar.js";
 import { detectAllWorkspaces } from "../lang/index.js";
 import { goPack } from "../lang/packs/index.js";
 import type { CodePlumbPaths } from "../paths/index.js";
+import { type RegexNeed, settle } from "./clojure-match.js";
 import { commonLanguageOf, commonRulesFor, parseCommon, regexSession, runCommonExamples } from "./common.js";
 import { listTextFiles } from "./data-access.js";
 import { astLang, findRule, rulesFor, runExamples } from "./engine.js";
@@ -69,6 +70,8 @@ export function checkRecipeText(
   const counts = new Map<string, number>(recipe.rules.map((r) => [r.id, 0]));
   const broken = new Map<string, string>();
   const session = regexSession();
+  /** Matches of the common rules, counted after their regex constraints are tested together. */
+  const common: { rule: { id: string }; needs: readonly RegexNeed[]; file: string; line: number }[] = [];
   for (const f of files) {
     const ws = f.workspaceId ? wsById.get(f.workspaceId) : undefined;
     if (!ws) continue;
@@ -84,14 +87,9 @@ export function checkRecipeText(
       if (!parsed) continue;
       for (const rule of rules) {
         if (broken.has(rule.id)) continue;
-        const r = parsed.match(rule);
+        const r = parsed.candidates(rule);
         if (r.error) broken.set(rule.id, r.error);
-        counts.set(rule.id, (counts.get(rule.id) ?? 0) + r.matches.length);
-        if (sites) {
-          const list = sites.get(rule.id) ?? [];
-          for (const m of r.matches) list.push({ file: f.path, line: m.line });
-          sites.set(rule.id, list);
-        }
+        for (const m of r.matches) common.push({ rule, needs: m.needs ?? [], file: f.path, line: m.line });
       }
       continue;
     }
@@ -120,7 +118,16 @@ export function checkRecipeText(
     }
   }
 
+  const settled = settle(common, session);
   session.runner.close();
+  for (const [id, error] of settled.failed) broken.set(id, error);
+  for (const m of settled.matches) {
+    counts.set(m.rule.id, (counts.get(m.rule.id) ?? 0) + 1);
+    if (!sites) continue;
+    const list = sites.get(m.rule.id) ?? [];
+    list.push({ file: m.file, line: m.line });
+    sites.set(m.rule.id, list);
+  }
 
   for (const rule of recipe.rules) {
     const text = isTextRule(rule);

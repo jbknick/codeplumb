@@ -149,6 +149,29 @@
       }
     },
     {
+      "id": "group-mount",
+      "language": "csharp",
+      "rule": {
+        "pattern": {
+          "context": "var $N = $A.MapGroup($P);",
+          "selector": "variable_declarator"
+        }
+      },
+      "emit": {
+        "kind": "mount",
+        "parent": "$A",
+        "child": "$N"
+      },
+      "examples": {
+        "match": [
+          "var v = g.MapGroup(\"/a\");"
+        ],
+        "noMatch": [
+          "var v = g.MapGet(\"/a\", H);"
+        ]
+      }
+    },
+    {
       "id": "minimal",
       "language": "csharp",
       "rule": {

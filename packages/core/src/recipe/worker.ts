@@ -236,45 +236,53 @@ export async function runRecipeWorker(
       /** Items with no site: this worker has no tools to search with, so they stay queued for an agent that does. */
       const needSearch: RecipeWorkItem[] = [];
       const holder = `${author}-held`;
-      for (let n = 0; n < limit && !stop; n++) {
-        const item = claimRecipeWork(store, { workerId: author, role: "author" });
-        if (!item) break;
-        const sheet = buildWorkSheet(store, paths, item);
-        if (sheet.task === "draft" && sheet.note !== undefined) {
-          // Held under another id until the loop ends: the author's own claim would be handed out again.
-          store.db.prepare("UPDATE recipe_work SET claimed_by = ? WHERE id = ?").run(holder, item.id);
-          needSearch.push(item);
-          n--;
-          continue;
-        }
-        result.drafted++;
-        let rejected: DraftRejected[] = [];
-        for (let attempt = 0; attempt < MAX_DRAFT_ATTEMPTS; attempt++) {
-          const payload = parseAuthorPayload(
-            await call("recipe.draft", authorPrompt, AUTHOR_JSON_SCHEMA, renderAuthorSheet(sheet, rejected)),
-          );
-          if (!payload) {
-            release(store, item, author);
-            result.failedCalls++;
-            stop = true;
-            break;
+      try {
+        for (let n = 0; n < limit && !stop; n++) {
+          const item = claimRecipeWork(store, { workerId: author, role: "author" });
+          if (!item) break;
+          const sheet = buildWorkSheet(store, paths, item);
+          if (sheet.task === "draft" && sheet.note !== undefined) {
+            // Held under another id until the loop ends: the author's own claim would be handed out again.
+            store.db.prepare("UPDATE recipe_work SET claimed_by = ? WHERE id = ?").run(holder, item.id);
+            needSearch.push(item);
+            n--;
+            continue;
           }
-          const r = await submitDraft(store, paths, item.id, payload, {
-            workerId: author,
-            ...(opts.minMatches !== undefined ? { minMatches: opts.minMatches } : {}),
-          });
-          result.accepted += r.accepted.length;
-          result.rejected += r.rejected.length;
-          if (r.skipped) result.skipped++;
-          if (r.error) {
-            release(store, item, author);
-            break;
+          result.drafted++;
+          let rejected: DraftRejected[] = [];
+          for (let attempt = 0; attempt < MAX_DRAFT_ATTEMPTS; attempt++) {
+            const payload = parseAuthorPayload(
+              await call(
+                "recipe.draft",
+                authorPrompt,
+                AUTHOR_JSON_SCHEMA,
+                renderAuthorSheet(sheet, rejected),
+              ),
+            );
+            if (!payload) {
+              release(store, item, author);
+              result.failedCalls++;
+              stop = true;
+              break;
+            }
+            const r = await submitDraft(store, paths, item.id, payload, {
+              workerId: author,
+              ...(opts.minMatches !== undefined ? { minMatches: opts.minMatches } : {}),
+            });
+            result.accepted += r.accepted.length;
+            result.rejected += r.rejected.length;
+            if (r.skipped) result.skipped++;
+            if (r.error) {
+              release(store, item, author);
+              break;
+            }
+            if (r.status !== "claimed") break;
+            rejected = r.rejected.filter((x) => x.resubmit);
           }
-          if (r.status !== "claimed") break;
-          rejected = r.rejected.filter((x) => x.resubmit);
         }
+      } finally {
+        for (const item of needSearch) release(store, item, holder);
       }
-      for (const item of needSearch) release(store, item, holder);
     }
     if (opts.role !== "author" && !stop) {
       const reviewer = workerId("reviewer");

@@ -99,7 +99,9 @@ export const pageApiView: ViewModule = {
         if (routeUnmatched > 0) n.badges = [...(n.badges ?? []), `${routeUnmatched} unmatched`];
       }
     }
-    if (all) for (const ep of c.byKind.get("endpoint") ?? []) b.node(ep.id, 1);
+    // A message handler has a name, not a URL: no page can request it.
+    const byUrl = (c.byKind.get("endpoint") ?? []).filter((ep) => ep.data.message !== true);
+    if (all) for (const ep of byUrl) b.node(ep.id, 1);
     const { nodes, edges } = b.result();
     for (const e of edges) {
       const places = [...(via.get(e.id) ?? [])].sort(cmp);
@@ -120,7 +122,7 @@ export const pageApiView: ViewModule = {
     if (nodes.every((n) => n.lane !== 0)) labelRanks(nodes, 1);
     const linkedRoutes = new Set(edges.map((e) => e.src));
     const linkedEps = new Set(edges.map((e) => e.dst));
-    const epTotal = (c.byKind.get("endpoint") ?? []).length;
+    const epTotal = byUrl.length;
     return {
       nodes,
       edges,

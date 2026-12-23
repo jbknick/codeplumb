@@ -356,7 +356,12 @@ export function trace(store: Store, target: string, opts: TraceOptions = {}): Tr
           if (reach(r, id, "serves", false)) record({ src: r, dst: id, kind: "serves", confidence: "high" });
         }
       }
-      if (node?.kind === "endpoint" && store.effectiveEdges({ dst: id, kind: ["requests"] }).length === 0) {
+      // A message handler is called by name, never by URL: no client call can be looked for.
+      if (
+        node?.kind === "endpoint" &&
+        node.data.message !== true &&
+        store.effectiveEdges({ dst: id, kind: ["requests"] }).length === 0
+      ) {
         gaps.add(`no client call found for ${id}`);
       }
       if (truncated) break;

@@ -103,6 +103,8 @@ export interface GateGraph {
   /** `rules`: the ids of the rules whose emits made the node or edge (a node two rules make lists both). */
   nodes: { id: string; kind: string; label: string; file: string; unreadable: boolean; rules: string[] }[];
   edges: { key: string; kind: "read" | "write"; rules: string[] }[];
+  /** `AdapterOutput.routersUsed`. */
+  routersUsed?: Record<string, number>;
 }
 
 export interface GateDeps {
@@ -119,13 +121,18 @@ const UNREADABLE_MAX = 0.2;
 /** The recipe adapter over the working tree, as the gate compares it. */
 export function recipeGraph(paths: CodePlumbPaths, text: string): Promise<GateGraph> {
   // The store keeps one node per id, so what each rule made is read from the adapter's output before it is stored.
-  const made: { nodes: AdapterNode[]; edges: EdgeRecord[] } = { nodes: [], edges: [] };
+  const made: { nodes: AdapterNode[]; edges: EdgeRecord[]; routersUsed: Record<string, number> } = {
+    nodes: [],
+    edges: [],
+    routersUsed: {},
+  };
   const tap: Adapter<never> = {
     ...(recipeAdapter as Adapter<never>),
     link(ctx) {
       const out = (recipeAdapter as Adapter<never>).link?.(ctx) ?? {};
       made.nodes.push(...(out.nodes ?? []));
       made.edges.push(...(out.edges ?? []));
+      Object.assign(made.routersUsed, out.routersUsed);
       return out;
     },
   };
@@ -161,7 +168,7 @@ export function recipeGraph(paths: CodePlumbPaths, text: string): Promise<GateGr
             rules: [...(e.rules ?? [])].sort(),
           });
       }
-      return { nodes: [...nodes.values()], edges: [...edges.values()] };
+      return { nodes: [...nodes.values()], edges: [...edges.values()], routersUsed: made.routersUsed };
     },
     tap,
   );
@@ -322,6 +329,18 @@ export async function runGate(
       // or a `mount` has none either, and counts the nodes whose path it is part of.
       if (kind !== "router" && report.emits < report.matches * YIELD_MIN) failed.add("yield");
       if (report.unreadable > UNREADABLE_MAX) failed.add("unreadable");
+      // A router of a new language has no probe site of its own, so what shows that it is one is that it is used.
+      if (kind === "router" && !human && isCommonRule(raw as never) && base.routersUsed) {
+        const used = base.routersUsed[id] ?? 0;
+        if (used === 0 || used * 2 < report.matches) failed.add("yield");
+      }
+      // A drafted `message` rule must not pass as a second way to read HTTP routes: client matching skips messages.
+      if (kind === "message" && opts.origin === "model") {
+        const http = probes?.filter((p) => p.kind === "endpoint") ?? [];
+        const onHttp = mine.filter((s) => http.some((p) => inSite(s, p))).length;
+        const slashed = nodes.filter((n) => n.label.slice(n.label.indexOf(" ") + 1).startsWith("/")).length;
+        if (onHttp * 2 > mine.length || slashed * 2 > nodes.length) failed.add("scope");
+      }
       for (const n of nodes) {
         const other = others.get(n.id);
         if (other && (other.label !== n.label || other.kind !== n.kind || other.file !== n.file)) {

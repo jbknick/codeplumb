@@ -15,10 +15,13 @@ import {
   type ClojureFile,
   clojureKind,
   matchClojure,
+  type RegexNeed,
   type RegexSession,
   readClojure,
+  settle,
   textOf,
 } from "./clojure-match.js";
+import { sqlApplies } from "./data-access.js";
 import { type ExampleResult, findRule, whenApplies } from "./engine.js";
 import { RegexRunner } from "./helpers/bounded-regex.js";
 import { placeholder } from "./helpers/sql-text.js";
@@ -55,6 +58,8 @@ export interface Captured {
   items(): Captured[];
   /** The name of the function a call calls. */
   callee(): string | null;
+  /** The arguments of a call; empty for anything else. */
+  args(): Captured[];
   isFunction(): boolean;
   /** The node is the name of the declaration it is in (a class name read as a table or model name). */
   isDeclName(): boolean;
@@ -72,6 +77,8 @@ export interface CommonMatch {
   decl: { start: number; end: number } | null;
   one(capture: string): Captured | undefined;
   many(capture: string): Captured[];
+  /** The regex constraints the match still has to pass (Clojure rules). */
+  needs?: readonly RegexNeed[];
 }
 
 /** A string of the file as SQL text reads it: run-time pieces are `\0n\0` placeholders into `exprs`. */
@@ -84,9 +91,14 @@ export interface SqlString {
 
 export interface ParsedCommon {
   match(rule: CommonRecipeRule): { matches: CommonMatch[]; error?: string };
+  /** The matches before the regex constraints are tested: a match carries what it still has to pass. */
+  candidates(rule: CommonRecipeRule): { matches: CommonMatch[]; error?: string };
   strings(): SqlString[];
-  /** String constants of the file: name to value. */
-  constants(): Map<string, string>;
+  /**
+   * The string a name stands for where it is used at `at`: a module, class or static level constant of the file that
+   * no parameter or local of a function around `at` shadows.
+   */
+  constant(name: string, at: number): string | undefined;
 }
 
 interface LangAdapter {
@@ -174,10 +186,16 @@ const csharpString: ReadString = (kind, text) => {
     return [textBlock(text.slice(quotes, -quotes))];
   }
   if (kind !== "interpolated_string_expression") return null;
-  const m = /^([$@]+)("+)([\s\S]*)\2$/.exec(text);
-  if (!m) return null;
-  const verbatim = (m[1] as string).includes("@") || (m[2] as string).length >= 3;
-  return interpolate(m[3] as string, verbatim ? (s) => s.replaceAll('""', '"') : decodeEscapes);
+  // The quotes are counted by hand: a back-reference would backtrack over a long run of them.
+  const prefix = /^[$@]+/.exec(text)?.[0];
+  if (!prefix) return null;
+  let quotes = 0;
+  while (text[prefix.length + quotes] === '"') quotes++;
+  const end = text.length - quotes;
+  if (quotes === 0 || end < prefix.length + quotes || !text.endsWith('"'.repeat(quotes))) return null;
+  const verbatim = prefix.includes("@") || quotes >= 3;
+  const body = text.slice(prefix.length + quotes, end);
+  return interpolate(body, verbatim ? (s) => s.replaceAll('""', '"') : decodeEscapes);
 };
 
 const rustString: ReadString = (kind, text) => {
@@ -199,11 +217,18 @@ interface Grammar {
   pack: LanguagePack;
   string: ReadString;
   /** The declaration an annotation, attribute or decorator around (or at) `n` is attached to. */
-  attached(n: SgNode): SgNode | null;
+  attached(n: SgNode, cache: Siblings): SgNode | null;
   wraps(snippet: string): string[];
   concat: string;
+  /** The node kinds of a string literal. */
+  stringKinds: string[];
   /** The node kinds that bind a name to a value. */
   constantKinds: string[];
+  /** The node kinds that hold module, class or static level bindings. No function or block of one is in the list. */
+  containers: ReadonlySet<string>;
+  functionKinds: string[];
+  /** The node kinds that bind a parameter or a local inside a function, with the field that holds the name. */
+  binders: ReadonlyMap<string, string | null>;
 }
 
 const kindOf = (n: SgNode): string => String(n.kind());
@@ -220,6 +245,22 @@ function holder(n: SgNode, kinds: ReadonlySet<string>): SgNode | null {
     if (k === "block" || k.endsWith("_body") || k === "declaration_list") return null;
   }
   return null;
+}
+
+/** For each parent of an attribute: the item each of its children belongs to, listed once per parsed file. */
+type Siblings = Map<string, Map<number, SgNode | null>>;
+
+/** The first sibling after each child that is not itself an attribute, by the child's start. */
+function attributedItems(parent: SgNode): Map<number, SgNode | null> {
+  const out = new Map<number, SgNode | null>();
+  const siblings = named(parent);
+  let item: SgNode | null = null;
+  for (let i = siblings.length - 1; i >= 0; i--) {
+    const s = siblings[i] as SgNode;
+    out.set(s.range().start.index, item);
+    if (kindOf(s) !== "attribute_item") item = s;
+  }
+  return out;
 }
 
 const JAVA_ANNOTATIONS = new Set(["annotation", "marker_annotation"]);
@@ -264,6 +305,29 @@ const GRAMMARS: Record<Exclude<CommonLanguage, "clojure">, Grammar> = {
     wraps: (s) => [s, `class _C {\n${s}\n}`, `class _C {\nvoid _m() {\n${s}\n}\n}`],
     concat: "binary_expression",
     constantKinds: ["variable_declarator"],
+    stringKinds: ["string_literal"],
+    containers: new Set([
+      "program",
+      "class_declaration",
+      "interface_declaration",
+      "enum_declaration",
+      "record_declaration",
+      "class_body",
+      "interface_body",
+      "enum_body",
+      "enum_body_declarations",
+      "field_declaration",
+      "constant_declaration",
+    ]),
+    functionKinds: ["method_declaration", "constructor_declaration", "lambda_expression"],
+    binders: new Map([
+      ["formal_parameter", "name"],
+      ["variable_declarator", "name"],
+      ["enhanced_for_statement", "name"],
+      ["catch_formal_parameter", "name"],
+      ["inferred_parameters", null],
+      ["lambda_expression", "parameters"],
+    ]),
   },
   python: {
     pack: pythonPack,
@@ -280,6 +344,31 @@ const GRAMMARS: Record<Exclude<CommonLanguage, "clojure">, Grammar> = {
     },
     concat: "binary_operator",
     constantKinds: ["assignment"],
+    stringKinds: ["string", "concatenated_string"],
+    containers: new Set([
+      "module",
+      "class_definition",
+      "block",
+      "decorated_definition",
+      "expression_statement",
+      "if_statement",
+      "elif_clause",
+      "else_clause",
+      "try_statement",
+      "except_clause",
+      "finally_clause",
+      "with_statement",
+    ]),
+    functionKinds: ["function_definition", "lambda"],
+    binders: new Map([
+      ["parameters", null],
+      ["lambda_parameters", null],
+      ["assignment", "left"],
+      ["for_statement", "left"],
+      ["for_in_clause", "left"],
+      ["as_pattern_target", null],
+      ["named_expression", "name"],
+    ]),
   },
   csharp: {
     pack: csharpPack,
@@ -288,41 +377,112 @@ const GRAMMARS: Record<Exclude<CommonLanguage, "clojure">, Grammar> = {
     wraps: (s) => [s, `class _C {\n${s}\n}`, `class _C {\nvoid _M() {\n${s}\n}\n}`],
     concat: "binary_expression",
     constantKinds: ["variable_declarator"],
+    stringKinds: [
+      "string_literal",
+      "verbatim_string_literal",
+      "raw_string_literal",
+      "interpolated_string_expression",
+    ],
+    containers: new Set([
+      "compilation_unit",
+      "global_statement",
+      "local_declaration_statement",
+      "namespace_declaration",
+      "file_scoped_namespace_declaration",
+      "declaration_list",
+      "class_declaration",
+      "struct_declaration",
+      "record_declaration",
+      "interface_declaration",
+      "field_declaration",
+      "variable_declaration",
+    ]),
+    functionKinds: [
+      "method_declaration",
+      "constructor_declaration",
+      "local_function_statement",
+      "lambda_expression",
+      "anonymous_method_expression",
+      "accessor_declaration",
+    ],
+    binders: new Map([
+      ["parameter", "name"],
+      ["implicit_parameter", null],
+      ["variable_declarator", "name"],
+      ["foreach_statement", "left"],
+    ]),
   },
   rust: {
     pack: rustPack,
     string: rustString,
-    attached: (n) => {
+    attached: (n, cache) => {
       const item = holder(n, RUST_ATTRIBUTES);
       const around = item?.parent();
       if (!item || !around) return null;
-      // The attributed item is the next sibling that is not itself an attribute.
-      const siblings = named(around);
-      let i = siblings.findIndex((c) => sameRange(c, item));
-      if (i < 0) return null;
-      while (siblings[i] && kindOf(siblings[i] as SgNode) === "attribute_item") i++;
-      return siblings[i] ?? null;
+      const range = around.range();
+      const key = `${range.start.index}:${range.end.index}`;
+      let items = cache.get(key);
+      if (!items) {
+        items = attributedItems(around);
+        cache.set(key, items);
+      }
+      return items.get(item.range().start.index) ?? null;
     },
     wraps: (s) => [s, `fn _f() {\n${s}\n}`, `impl _S {\n${s}\n}`],
     concat: "binary_expression",
     constantKinds: ["const_item", "static_item"],
+    stringKinds: ["string_literal", "raw_string_literal"],
+    containers: new Set(["source_file", "mod_item", "impl_item", "trait_item", "declaration_list"]),
+    functionKinds: ["function_item", "closure_expression"],
+    binders: new Map([
+      ["parameter", "pattern"],
+      ["closure_parameters", null],
+      ["let_declaration", "pattern"],
+      ["for_expression", "pattern"],
+    ]),
   },
 };
 
 const rootParsers = (g: Grammar, source: string): SgNode => parseTree(g.pack, source) as unknown as SgNode;
 
-/** `+` operands of a (nested) concatenation, left to right. */
-function operands(g: Grammar, n: SgNode, depth = 0): SgNode[] {
-  if (kindOf(n) === "parenthesized_expression") {
-    const inner = named(n)[0];
-    if (inner && depth < 64) return operands(g, inner, depth + 1);
+const rangeOf = (n: SgNode): string => {
+  const r = n.range();
+  return `${r.start.index}:${r.end.index}`;
+};
+
+const isPlus = (g: Grammar, n: SgNode): boolean =>
+  kindOf(n) === g.concat && n.field("operator")?.text() === "+";
+
+/** The most operands read of one concatenation: far above real code, and only the end is lost past it. */
+const OPERANDS_MAX = 20_000;
+
+/**
+ * `+` operands of a (nested) concatenation, left to right, without recursion: a chain is as deep as it is long.
+ * `seen` collects the ranges of every node of the chain.
+ */
+function operands(g: Grammar, n: SgNode, seen?: Set<string>): SgNode[] {
+  const out: SgNode[] = [];
+  const stack = [n];
+  while (stack.length > 0 && out.length < OPERANDS_MAX) {
+    const next = stack.pop() as SgNode;
+    seen?.add(rangeOf(next));
+    if (kindOf(next) === "parenthesized_expression") {
+      const inner = named(next)[0];
+      if (inner) {
+        stack.push(inner);
+        continue;
+      }
+    } else if (isPlus(g, next)) {
+      const l = next.field("left");
+      const r = next.field("right");
+      if (l && r) {
+        stack.push(r, l);
+        continue;
+      }
+    }
+    out.push(next);
   }
-  if (kindOf(n) === g.concat && n.field("operator")?.text() === "+" && depth < 64) {
-    const l = n.field("left");
-    const r = n.field("right");
-    if (l && r) return [...operands(g, l, depth + 1), ...operands(g, r, depth + 1)];
-  }
-  return [n];
+  return out;
 }
 
 /** The string node's parts, also of adjacent Python literals. */
@@ -377,6 +537,10 @@ function captured(g: Grammar, node: SgNode): Captured {
       const fn = n.field("function");
       return fn ? nameOf(fn.text()) : null;
     },
+    args: () => {
+      const list = CALL_KINDS.has(kind) ? n.field("arguments") : null;
+      return list ? named(list).map((c) => captured(g, c)) : [];
+    },
     isFunction: () => FUNCTION_KINDS.has(kind),
     isDeclName: () => {
       const p = n.parent();
@@ -398,9 +562,9 @@ function callLine(n: SgNode): number | null {
   return name ? name.range().start.line + 1 : null;
 }
 
-function grammarMatch(g: Grammar, rule: CommonRecipeRule, node: SgNode): CommonMatch {
+function grammarMatch(g: Grammar, rule: CommonRecipeRule, node: SgNode, cache: Siblings): CommonMatch {
   const r = node.range();
-  const attached = g.attached(node);
+  const attached = g.attached(node, cache);
   const at = attached?.range();
   const many = (c: string): Captured[] => {
     if (!c || c.startsWith("=")) return [];
@@ -423,67 +587,113 @@ function grammarMatch(g: Grammar, rule: CommonRecipeRule, node: SgNode): CommonM
   };
 }
 
+/** The strings of a file as SQL text reads them: each literal, or the whole `+` chain it is a part of, once. */
+function sqlStrings(g: Grammar, root: SgNode): SqlString[] {
+  const out: SqlString[] = [];
+  const seen = new Set<string>();
+  // In source order an outer node comes before the nodes in it, so a chain is read from its top, once.
+  for (const n of root.findAll({ rule: { any: [g.concat, ...g.stringKinds].map((kind) => ({ kind })) } })) {
+    const key = rangeOf(n);
+    if (seen.has(key)) continue;
+    const chain = kindOf(n) === g.concat;
+    if (chain && !isPlus(g, n)) continue;
+    let ops = [n];
+    if (chain) ops = operands(g, n, seen);
+    else if (kindOf(n) === "concatenated_string") for (const c of named(n)) seen.add(rangeOf(c));
+    const parts = ops.map((o) => partsOf(g, o));
+    if (parts.every((p) => p === null)) continue;
+    let text = "";
+    const exprs: string[] = [];
+    for (let i = 0; i < ops.length; i++) {
+      for (const part of parts[i] ?? [{ expr: (ops[i] as SgNode).text() }]) {
+        if (typeof part === "string") text += part;
+        else {
+          exprs.push(part.expr);
+          text += placeholder(exprs.length - 1);
+        }
+      }
+    }
+    const start = n.range().start;
+    out.push({ start: start.index, line: start.line + 1, text, exprs });
+  }
+  return out;
+}
+
+/** The module, class and static level string constants: nothing a function or a block binds is one. */
+function moduleConstants(g: Grammar, root: SgNode): Map<string, string> {
+  const values = new Map<string, string | null>();
+  const binds = new Set(g.constantKinds);
+  const stack = [root];
+  while (stack.length > 0) {
+    const n = stack.pop() as SgNode;
+    const kind = kindOf(n);
+    if (binds.has(kind)) {
+      const name = n.field("name") ?? n.field("left");
+      const value = n.field("value") ?? n.field("right") ?? (named(n).length > 1 ? named(n).at(-1) : null);
+      if (!name || !value || !NAME.test(name.text())) continue;
+      const s = plainValue(partsOf(g, value));
+      const prev = values.get(name.text());
+      // A name given two different values is not a constant.
+      values.set(name.text(), prev !== undefined && prev !== s ? null : s);
+    } else if (g.containers.has(kind)) {
+      for (const c of named(n)) stack.push(c);
+    }
+  }
+  return new Map([...values].filter((e): e is [string, string] => e[1] !== null));
+}
+
+/** The names the parameters and locals of a function bind. */
+function boundIn(g: Grammar, fn: SgNode): Set<string> {
+  const out = new Set<string>();
+  const kinds = [...g.binders.keys()].map((kind) => ({ kind }));
+  const nodes = fn.findAll({ rule: { any: kinds } });
+  for (const n of nodes) {
+    const field = g.binders.get(kindOf(n));
+    const holders = field ? [n.field(field)] : named(n);
+    for (const h of holders) {
+      if (!h) continue;
+      // A parameter node holds its name in a field, or as its first child; a pattern holds several.
+      const inner = h.field("name") ?? h.field("pattern") ?? h;
+      if (kindOf(inner) === "identifier") out.add(inner.text());
+      else for (const c of named(inner)) if (kindOf(c) === "identifier") out.add(c.text());
+    }
+  }
+  return out;
+}
+
 function grammarAdapter(g: Grammar): LangAdapter {
   return {
     available: () => grammarAvailable(g.pack),
     snippets: (s) => g.wraps(s),
     parse(source) {
       const root = rootParsers(g, source);
+      const cache: Siblings = new Map();
+      let consts: Map<string, string> | undefined;
+      let functions: { start: number; end: number; node: SgNode; bound?: Set<string> }[] | undefined;
+      const match = (rule: CommonRecipeRule) => {
+        const found = findRule(rule as { rule: Record<string, unknown>; constraints?: never }, root);
+        return {
+          matches: found.nodes.map((n) => grammarMatch(g, rule, n, cache)),
+          ...(found.error ? { error: found.error } : {}),
+        };
+      };
       return {
-        match(rule) {
-          const found = findRule(rule as { rule: Record<string, unknown>; constraints?: never }, root);
-          return {
-            matches: found.nodes.map((n) => grammarMatch(g, rule, n)),
-            ...(found.error ? { error: found.error } : {}),
-          };
-        },
-        strings() {
-          const out: SqlString[] = [];
-          const seen = new Set<string>();
-          const visit = (n: SgNode): void => {
-            const parts = partsOf(g, n);
-            if (!parts) {
-              for (const c of named(n)) visit(c);
-              return;
-            }
-            // The outermost `+` chain around the literal is one text.
-            let top = n;
-            for (let p = n.parent(); p; p = p.parent()) {
-              const chain = kindOf(p) === g.concat && p.field("operator")?.text() === "+";
-              if (!chain && kindOf(p) !== "parenthesized_expression") break;
-              top = p;
-            }
-            const range = top.range();
-            const key = `${range.start.index}:${range.end.index}`;
-            if (seen.has(key)) return;
-            seen.add(key);
-            let text = "";
-            const exprs: string[] = [];
-            for (const part of templateOf(g, top) ?? []) {
-              if (typeof part === "string") text += part;
-              else {
-                exprs.push(part.expr);
-                text += placeholder(exprs.length - 1);
-              }
-            }
-            out.push({ start: range.start.index, line: range.start.line + 1, text, exprs });
-          };
-          visit(root);
-          return out;
-        },
-        constants() {
-          const values = new Map<string, string | null>();
-          for (const n of root.findAll({ rule: { any: g.constantKinds.map((kind) => ({ kind })) } })) {
-            const name = n.field("name") ?? n.field("left");
-            const value =
-              n.field("value") ?? n.field("right") ?? (named(n).length > 1 ? named(n).at(-1) : null);
-            if (!name || !value || !NAME.test(name.text())) continue;
-            const s = plainValue(partsOf(g, value));
-            const prev = values.get(name.text());
-            // A name given two different values is not a constant.
-            values.set(name.text(), prev !== undefined && prev !== s ? null : s);
+        match,
+        candidates: match,
+        strings: () => sqlStrings(g, root),
+        constant(name, at) {
+          consts ??= moduleConstants(g, root);
+          const value = consts.get(name);
+          if (value === undefined) return undefined;
+          functions ??= root
+            .findAll({ rule: { any: g.functionKinds.map((kind) => ({ kind })) } })
+            .map((node) => ({ start: node.range().start.index, end: node.range().end.index, node }));
+          for (const f of functions) {
+            if (at < f.start || at >= f.end) continue;
+            f.bound ??= boundIn(g, f.node);
+            if (f.bound.has(name)) return undefined;
           }
-          return new Map([...values].filter((e): e is [string, string] => e[1] !== null));
+          return value;
         },
       };
     },
@@ -521,6 +731,7 @@ function clojureCaptured(file: ClojureFile, f: Form): Captured {
     items: () =>
       f.t === "vec" || f.t === "set" || f.t === "list" ? itemsOf(f).map((x) => clojureCaptured(file, x)) : [],
     callee: () => headText,
+    args: () => (f.t === "list" ? f.items.slice(1).map((x) => clojureCaptured(file, x)) : []),
     isFunction: () => f.t === "list" && (f.anon === true || headText === "fn" || headText === "fn*"),
     isDeclName: () => {
       const p = file.parent.get(f);
@@ -554,23 +765,92 @@ function clojureMatchOf(
   };
 }
 
+/** Forms that bind names in pairs, and forms whose vector is a parameter list. */
+const PAIR_BINDERS = new Set(["let", "loop", "for", "doseq", "binding", "when-let", "if-let", "with-open"]);
+const PARAM_HEADS = /^(fn\*?|defn-?|defmacro|defmethod|[A-Z]+)$/;
+
+const mentions = (f: Form, name: string): boolean => {
+  const stack = [f];
+  while (stack.length > 0) {
+    const x = stack.pop() as Form;
+    if (x.t === "sym" && x.ns === undefined && x.name === name) return true;
+    if ("items" in x) stack.push(...x.items);
+  }
+  return false;
+};
+
+/** Whether a form around `at` binds `name`: a parameter list or a `let`. */
+function shadowed(file: ClojureFile, name: string, at: number): boolean {
+  let cur: Form | undefined;
+  for (const f of file.nodes) if (f.s <= at && at < f.e) cur = f;
+  for (; cur; cur = file.parent.get(cur)) {
+    if (cur.t !== "list") continue;
+    const head = cur.items[0];
+    const pairs = head?.t === "sym" && PAIR_BINDERS.has(head.name);
+    const params = head?.t === "vec" || (head?.t === "sym" && PARAM_HEADS.test(head.name));
+    if (!pairs && !params) continue;
+    for (const v of cur.items) {
+      if (v.t !== "vec") continue;
+      const bound = pairs ? v.items.filter((_, i) => i % 2 === 0) : [v];
+      if (bound.some((b) => mentions(b, name))) return true;
+    }
+  }
+  return false;
+}
+
 const clojureAdapter: LangAdapter = {
   available: () => true,
   snippets: (s) => [s],
   parse(source, session) {
     const file = readClojure(source);
+    let consts: Map<string, string> | undefined;
+    const candidates = (rule: CommonRecipeRule) => {
+      const found = matchClojure(
+        file,
+        rule.rule as ClojureRule,
+        rule.constraints as Record<string, ClojureConstraint> | undefined,
+      );
+      return {
+        matches: found.matches.map((m) => ({
+          ...clojureMatchOf(file, rule, m.form, m.bindings),
+          needs: m.needs,
+        })),
+        ...(found.error ? { error: found.error } : {}),
+      };
+    };
+    const constants = (): Map<string, string> => {
+      const out = new Map<string, string>();
+      // What a `(comment ...)` or a quote holds is not among the nodes.
+      const live = new Set(file.nodes.map((f) => f.s));
+      for (const d of file.facts.definitions) {
+        const h = d.form.items[0];
+        if (
+          !live.has(d.form.s) ||
+          d.role !== "def" ||
+          !isSym(h) ||
+          (h.name !== "def" && h.name !== "defonce")
+        )
+          continue;
+        // `(def name "x")`, or with a docstring `(def name "doc" "x")`.
+        if (d.form.items.length < 3 || d.form.items.length > 4) continue;
+        const value = d.form.items.at(-1) as Form;
+        const s = clojureString(file, value);
+        if (s !== null) out.set(d.var, s);
+      }
+      return out;
+    };
     return {
+      candidates,
       match(rule) {
-        const found = matchClojure(
-          file,
-          rule.rule as ClojureRule,
-          rule.constraints as Record<string, ClojureConstraint> | undefined,
-          session,
-        );
-        return {
-          matches: found.matches.map((m) => clojureMatchOf(file, rule, m.form, m.bindings)),
-          ...(found.error ? { error: found.error } : {}),
-        };
+        const found = candidates(rule);
+        const settled = settle(found.matches, session);
+        const error = found.error ?? settled.failed.get(rule.id);
+        return { matches: settled.matches, ...(error ? { error } : {}) };
+      },
+      constant(name, at) {
+        consts ??= constants();
+        const value = consts.get(name);
+        return value === undefined || shadowed(file, name, at) ? undefined : value;
       },
       strings() {
         const out: SqlString[] = [];
@@ -596,19 +876,6 @@ const clojureAdapter: LangAdapter = {
           }
           const s = joined.has(f) ? null : clojureString(file, f);
           if (s !== null) add(f, [s]);
-        }
-        return out;
-      },
-      constants() {
-        const out = new Map<string, string>();
-        for (const d of file.facts.definitions) {
-          const h = d.form.items[0];
-          if (d.role !== "def" || !isSym(h) || (h.name !== "def" && h.name !== "defonce")) continue;
-          // `(def name "x")`, or with a docstring `(def name "doc" "x")`.
-          if (d.form.items.length < 3 || d.form.items.length > 4) continue;
-          const value = d.form.items.at(-1) as Form;
-          const s = clojureString(file, value);
-          if (s !== null) out.set(d.var, s);
         }
         return out;
       },
@@ -651,19 +918,36 @@ export function commonRulesFor(
   });
 }
 
-/** One run's regex worker for Clojure constraints. Close it when the run is over. */
-export const regexSession = (): RegexSession => ({
-  // The run budget is wide because one run tests many short texts; one job still has the usual budget.
-  runner: new RegexRunner(undefined, 10_000),
+/** One run's regex worker for Clojure constraints; `runner` is the run's, when it has one already. Close it after. */
+export const regexSession = (runner: RegexRunner = new RegexRunner()): RegexSession => ({
+  runner,
   seen: new Map(),
 });
+
+/** A file that breaks a reader or a walker costs that file only, never the run. */
+function guarded(path: string, parsed: ParsedCommon): ParsedCommon {
+  const safe = <T>(run: () => T, empty: T): T => {
+    try {
+      return run();
+    } catch (err) {
+      process.stderr.write(`CodePlumb: recipe skipped ${path}: ${(err as Error).message}\n`);
+      return empty;
+    }
+  };
+  return {
+    match: (rule) => safe(() => parsed.match(rule), { matches: [] }),
+    candidates: (rule) => safe(() => parsed.candidates(rule), { matches: [] }),
+    strings: () => safe(() => parsed.strings(), []),
+    constant: (name, at) => safe(() => parsed.constant(name, at), undefined),
+  };
+}
 
 /** Parses a file for matching; null when its grammar is missing or it does not parse. */
 export function parseCommon(path: string, source: string, session: RegexSession): ParsedCommon | null {
   const lang = commonLanguageOf(path);
   if (!lang || !ADAPTERS[lang].available()) return null;
   try {
-    return ADAPTERS[lang].parse(source, session);
+    return guarded(path, ADAPTERS[lang].parse(source, session));
   } catch {
     return null;
   }
@@ -681,37 +965,42 @@ export const isCommonFacts = (f: unknown): f is CommonFacts =>
   typeof f === "object" && f !== null && (f as { lang?: unknown }).lang === "common";
 
 /**
- * Runs the common rules over the files, in one regex session. A rule that cannot run is skipped for the rest of the
- * run with one stderr line (never stdout: hooks print JSON there).
+ * Runs the common rules over the files. A file no rule applies to is parsed only when `sql-text` reads it. The regex
+ * constraints of all files are tested together at the end, in as few worker jobs as they fit in, under the run's
+ * budget. A rule that cannot run is skipped with one stderr line (never stdout: hooks print JSON there).
  */
 export function matchCommonFiles(
   recipe: Recipe,
   files: readonly AdapterFileContext[],
+  runner: RegexRunner,
 ): { file: AdapterFileContext; facts: CommonFacts | undefined }[] {
-  const session = regexSession();
-  const broken = new Set<string>();
-  try {
-    return files.map((file) => {
-      if (isTestFile(file.path)) return { file, facts: undefined };
-      const rules = commonRulesFor(recipe, file.ws, file.path, file.workspaces);
-      // Without rules a file is still parsed when SQL text reads its strings.
-      const parsed = parseCommon(file.path, file.source, session);
-      if (!parsed) return { file, facts: undefined };
-      const matches: CommonMatch[] = [];
-      for (const rule of rules) {
-        if (broken.has(rule.id)) continue;
-        const found = parsed.match(rule);
-        if (found.error) {
-          broken.add(rule.id);
-          process.stderr.write(`CodePlumb: recipe rule ${rule.id} skipped: ${found.error}\n`);
-        }
-        matches.push(...found.matches);
-      }
-      return { file, facts: { lang: "common" as const, file, parsed, matches } };
-    });
-  } finally {
-    session.runner.close();
+  const session = regexSession(runner);
+  const broken = new Map<string, string>();
+  const read = files.map((file) => {
+    const rules = commonRulesFor(recipe, file.ws, file.path, file.workspaces);
+    const sql = !isTestFile(file.path) && sqlApplies(recipe, file.path, file.source);
+    const parsed = rules.length > 0 || sql ? parseCommon(file.path, file.source, session) : null;
+    if (!parsed) return { file, facts: undefined };
+    const matches: CommonMatch[] = [];
+    for (const rule of rules) {
+      if (broken.has(rule.id)) continue;
+      const found = parsed.candidates(rule);
+      if (found.error) broken.set(rule.id, found.error);
+      for (const m of found.matches) matches.push(m);
+    }
+    return { file, facts: { lang: "common" as const, file, parsed, matches } };
+  });
+  const settled = settle(
+    read.flatMap((r) => r.facts?.matches ?? []),
+    session,
+  );
+  for (const [id, error] of settled.failed) broken.set(id, error);
+  const kept = new Set(settled.matches);
+  for (const r of read) {
+    if (r.facts) r.facts.matches = r.facts.matches.filter((m) => kept.has(m) && !broken.has(m.rule.id));
   }
+  for (const [id, error] of broken) process.stderr.write(`CodePlumb: recipe rule ${id} skipped: ${error}\n`);
+  return read;
 }
 
 /** Checks a rule's examples: each `match` snippet gives at least one match, each `noMatch` snippet none. */

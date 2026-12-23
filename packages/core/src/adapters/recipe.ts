@@ -4,6 +4,7 @@ import { applyDataAccess, sqlApplies } from "../recipe/data-access.js";
 import { applyRecipe, type FileFacts, matchFile, rulesFor, whenApplies } from "../recipe/engine.js";
 import { type GoFacts, goRulesFor, isGoFacts, isGoPath, matchGoFile } from "../recipe/go.js";
 import { applyGoRoutes } from "../recipe/go-routes.js";
+import { RegexRunner } from "../recipe/helpers/bounded-regex.js";
 import { applyMessages } from "../recipe/messages.js";
 import { isTextRule } from "../recipe/schema.js";
 import type { RuleStatRecord } from "../types.js";
@@ -76,7 +77,14 @@ export const recipeAdapter: Adapter<Facts> = {
     );
   },
   extract(ctx) {
-    if (commonLanguageOf(ctx.path)) return { facts: { lang: "pending" } };
+    if (commonLanguageOf(ctx.path)) {
+      const recipe = ctx.recipe?.recipe;
+      const read =
+        recipe &&
+        (commonRulesFor(recipe, ctx.ws, ctx.path, ctx.workspaces).length > 0 ||
+          sqlApplies(recipe, ctx.path, ctx.source));
+      return read ? { facts: { lang: "pending" } } : {};
+    }
     const facts = isGoPath(ctx.path) ? matchGoFile(ctx, ctx.recipe) : matchFile(ctx, ctx.recipe);
     return facts ? { facts } : {};
   },
@@ -92,7 +100,9 @@ export const recipeAdapter: Adapter<Facts> = {
       else ts.push({ file: f.file, facts: f.facts as FileFacts | undefined });
     }
     const recipe = ctx.recipe?.recipe ?? null;
-    const common = recipe && rest.length > 0 ? matchCommonFiles(recipe, rest) : [];
+    // Every regular expression a recipe brings runs under this one budget, whatever supplies it.
+    const runner = new RegexRunner();
+    const common = recipe && rest.length > 0 ? matchCommonFiles(recipe, rest, runner) : [];
     const routes = applyRecipe({
       root: ctx.root,
       repo: ctx.repo,
@@ -128,13 +138,16 @@ export const recipeAdapter: Adapter<Facts> = {
       commonFiles: common,
       resolver: ctx.resolver,
       fileOf: ctx.file,
+      runner,
     });
+    runner.close();
     const parts = [routes, goRoutes, commonRoutes, messages, data];
     const nodes = parts.flatMap((p) => p.nodes ?? []);
     const matched = new Map(common.map((f) => [f.file.fileId, f.facts]));
     return {
       nodes,
       edges: parts.flatMap((p) => p.edges ?? []),
+      routersUsed: commonRoutes.routersUsed ?? {},
       ruleStats: ruleStatsOf(
         ctx.files.map((f) => (matched.has(f.file.fileId) ? { facts: matched.get(f.file.fileId) } : f)),
         nodes,

@@ -44,7 +44,9 @@ port.on("message", (job) => {
   try {
     const rx = new RegExp(job.source, job.flags.includes("d") ? job.flags : job.flags + "d");
     const out = [];
-    if (job.first) {
+    if (job.texts) {
+      res = { ok: true, matches: [], hits: job.texts.map((t) => new RegExp(job.source).test(t)) };
+    } else if (job.first) {
       const m = rx.exec(job.text);
       if (m) out.push(rows(m));
     } else {
@@ -53,7 +55,7 @@ port.on("message", (job) => {
         if (out.length >= job.max) break;
       }
     }
-    res = { ok: true, matches: out };
+    res = res || { ok: true, matches: out };
   } catch (e) {
     res = { ok: false, error: String((e && e.message) || e) };
   }
@@ -107,12 +109,26 @@ export class RegexRunner {
 
   /** Runs `new RegExp(source, flags)` over `text`: every match, or with `first` only the first. */
   run(source: string, flags: string, text: string, first = false): RegexResult {
+    const f = flags.replace(/[gy]/g, "");
+    return this.send({ source, flags: first ? f : `${f}g`, text, first, max: MAX_MATCHES });
+  }
+
+  /** Whether `new RegExp(source)` matches each text, as one job under the same budgets as `run`. */
+  test(
+    source: string,
+    texts: readonly string[],
+  ): { ok: true; hits: boolean[] } | Extract<RegexResult, { ok: false }> {
+    const r = this.send({ source, flags: "", texts });
+    return r.ok ? { ok: true, hits: r.hits ?? [] } : r;
+  }
+
+  private send(
+    job: { source: string; flags: string } & Record<string, unknown>,
+  ): (RegexResult & { ok: false }) | { ok: true; matches: RegexMatch[]; hits?: boolean[] } {
     const left = this.runBudgetMs - this.spentMs;
     if (left <= 0) return { ok: false, reason: "timeout" };
     if (!this.start() || !this.flag || !this.port) return { ok: false, reason: "unavailable" };
     const budget = Math.min(this.jobBudgetMs, left);
-    const f = flags.replace(/[gy]/g, "");
-    const job = { source, flags: first ? f : `${f}g`, text, first, max: MAX_MATCHES };
     Atomics.store(this.flag, 0, 0);
     this.port.postMessage(job);
     const t0 = performance.now();
@@ -124,7 +140,7 @@ export class RegexRunner {
       return { ok: false, reason: "timeout" };
     }
     const msg = receiveMessageOnPort(this.port)?.message as
-      | { ok: true; matches: RegexMatch[] }
+      | { ok: true; matches: RegexMatch[]; hits?: boolean[] }
       | { ok: false; error: string }
       | undefined;
     if (!msg) return { ok: false, reason: "unavailable" };
