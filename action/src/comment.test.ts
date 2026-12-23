@@ -624,15 +624,15 @@ describe("the collisions section", () => {
   };
 
   it("reads right for a potential row of collide(), whichever side changed the shared code", () => {
-    // #9 changes parsePrice, which this pull request's radius holds: #9 lands first.
-    const theirs = found(changeSet(PR, "total", ["parsePrice"]), changeSet(9, "parsePrice"));
+    // A radius holds what depends on a change. Here total, changed by this pull request, depends on the code of #9.
+    const theirs = found(changeSet(PR, "total"), changeSet(9, "parsePrice", ["total"]));
     expect(lineOf(theirs)).toBe(
-      "- **#9** is linked to this pull request through `parsePrice`. Land #9 first (this pull request depends on it).",
+      "- **#9** is linked to this pull request through `total`. Land #9 first (this pull request depends on it).",
     );
-    // This pull request changes parsePrice, which the radius of #9 holds: this one lands first.
-    const mine = found(changeSet(PR, "parsePrice"), changeSet(9, "total", ["parsePrice"]));
+    // Here total, changed by #9, depends on the code of this pull request.
+    const mine = found(changeSet(PR, "parsePrice", ["total"]), changeSet(9, "total"));
     expect(lineOf(mine)).toBe(
-      "- **#9** is linked to this pull request through `parsePrice`. Land this one first (the other change depends on it).",
+      "- **#9** is linked to this pull request through `total`. Land this one first (the other change depends on it).",
     );
   });
 
