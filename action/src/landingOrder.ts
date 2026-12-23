@@ -214,6 +214,13 @@ export async function runLandingOrder(env: NodeJS.ProcessEnv, deps: LandingDeps 
   const request = (method: string, path: string, body?: unknown): Promise<Response> =>
     githubRequest(timed, sleep, token, method, `${api}/repos/${repo}${path}`, body, watch.onHeaders);
 
+  /**
+   * The error's message. Reading a head's check runs needs `checks: read`, which the permission hint then names; this
+   * job needs `checks: write`, so that hint is left out.
+   */
+  const reason = (err: unknown): string =>
+    (err instanceof Error ? err.message : String(err)).replace(/; the token lacks checks=read:.*/s, "");
+
   let denied = false;
   /** A check run call that failed: a 403 is one warning that names the permission, then the plain reason. */
   const refused = (what: string, err: unknown, otherwise?: string): void => {
@@ -223,9 +230,7 @@ export async function runLandingOrder(env: NodeJS.ProcessEnv, deps: LandingDeps 
     } else if (otherwise !== undefined) {
       warn(otherwise);
     }
-    // Reading a head's check runs needs `checks: read`, which the hint then names; this job needs `checks: write`.
-    const message = err instanceof Error ? err.message : String(err);
-    detail(what, message.replace(/; the token lacks checks=read:.*/s, ""));
+    detail(what, reason(err));
   };
 
   let limited = false;
@@ -236,7 +241,7 @@ export async function runLandingOrder(env: NodeJS.ProcessEnv, deps: LandingDeps 
       warn(
         "GitHub's rate limit was reached; the landing order checks not reached keep their last state until the next run",
       );
-      detail("rate limit", err);
+      detail("rate limit", reason(err));
     }
     limited = true;
     return true;

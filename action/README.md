@@ -165,7 +165,7 @@ It reads the 20 most recently updated open pull requests and shows at most 10, w
 
 The files come from one `git fetch`. On a shallow checkout, or when the fetch fails, they come from the GitHub API, which reads up to 100 files per pull request and cannot leave out stacked pull requests. No section appears when nothing overlaps, for a pull request from a fork, or in `mode: check`.
 
-When the team server answers about collisions, the section is still there, because collisions cover indexed source code only: it leaves out the pull requests that the [collisions section](#collisions-with-open-changes) names, and says that no collision is listed for the rest. It never fails the job, and it stops after 20 seconds. It is not updated when another pull request closes; the next run corrects it.
+When the team server answers about collisions, the section is still there, because collisions cover indexed source code only: it leaves out a pull request only when the [collisions section](#collisions-with-open-changes) names a direct collision with it that covers every file the two share. A shared Markdown or JSON file keeps it in both sections. It never fails the job, and it stops after 20 seconds. It is not updated when another pull request closes; the next run corrects it.
 
 Under the section, one line describes CodePlumb Team with a link. It is not shown when the three team inputs are set, for a pull request from a fork, or in `mode: check`. Set `team-hint: off` to remove it. It is the first line dropped when the comment is too long.
 
@@ -225,7 +225,7 @@ With team inputs set, the comment also gets:
 - A `Team boundaries` section listing places where changed code uses a group its team group doesn't allow.
 - A [`Collisions with open changes`](#collisions-with-open-changes) section.
 
-The comment also keeps the [overlap section](#overlap-with-open-pull-requests) (without the CodePlumb Team line) for pull requests that the collisions section does not name. If the server can't be reached, the two team sections are left out, and the job stays green.
+The comment also keeps the [overlap section](#overlap-with-open-pull-requests) (without the CodePlumb Team line) for shared files that the collisions section does not cover. If the server can't be reached, the two team sections are left out, and the job stays green.
 
 ### Collisions with open changes
 

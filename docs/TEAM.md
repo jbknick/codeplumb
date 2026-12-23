@@ -66,7 +66,7 @@ With the three team inputs set, the Action's comment names the open changes that
 <sub>Landing order is advice for each pair.</sub>
 ```
 
-Collisions cover indexed source code only, so the comment also keeps the [overlap section](../action/README.md#overlap-with-open-pull-requests) for other open pull requests that change the same files and are not named here.
+Collisions cover indexed source code only, so the comment also keeps the [overlap section](../action/README.md#overlap-with-open-pull-requests) for other open pull requests that change the same files, unless a direct collision here covers every file the two share.
 
 A warning annotation, with numbers only, says when another person's change should land first. The input `landing-order: off` leaves out the advice and the annotation. See [Collisions with open changes](../action/README.md#collisions-with-open-changes).
 

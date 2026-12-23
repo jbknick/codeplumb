@@ -126,6 +126,22 @@ describe("the landing order step", () => {
     expect(lines.join("\n")).not.toContain("checks=read");
   });
 
+  it("leaves the `checks: read` hint out of the rate limit line of a check run call", async () => {
+    const lines = await run({
+      pulls: [pull(1)],
+      fail: (_method, path) =>
+        path.includes("check-runs")
+          ? {
+              status: 403,
+              headers: { "x-accepted-github-permissions": "checks=read", "retry-after": "60" },
+            }
+          : undefined,
+    });
+    expect(lines.filter((l) => l.startsWith("codeplumb-action: rate limit:"))).toHaveLength(1);
+    expect(lines.join("\n")).not.toContain("checks=read");
+    expect(lines.join("\n")).not.toContain("checks: read");
+  });
+
   it("stops with one warning when the pull request list is refused", async () => {
     let asked = false;
     const lines = await run(

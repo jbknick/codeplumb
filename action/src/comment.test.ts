@@ -529,7 +529,8 @@ describe("the collisions section", () => {
   });
 
   describe("with the overlap section beside it", () => {
-    const shares = (...numbers: number[]) => numbers.map((number) => ({ number, paths: ["a.ts"] }));
+    // `collision` rows share src/a.ts: the file and a symbol in it.
+    const shares = (...numbers: number[]) => numbers.map((number) => ({ number, paths: ["src/a.ts"] }));
     const listedPulls = (body: string): string[] =>
       body.split("\n").flatMap((l) => /^- #(\d+) changes /.exec(l)?.[1] ?? []);
 
@@ -539,16 +540,45 @@ describe("the collisions section", () => {
       expect(buildComment(input({ overlap: shares(5) }))).not.toContain(OVERLAP_BESIDE);
     });
 
-    it("leaves out what a printed line names, and keeps what is only counted in 'and N more'", () => {
+    const withRows = (paths: string[], over: Partial<CollisionFinding> = {}): string =>
+      buildComment(
+        input({
+          overlap: [{ number: 412, paths }],
+          collisions: { list: [collision(pr(412), over)], pr: PR },
+        }),
+      );
+
+    it("keeps a pull request with a file its direct collision does not cover, with all its files", () => {
+      const body = withRows(["guide.md", "src/a.ts"]);
+      expect(body).toContain(
+        "- #412 changes `guide.md` and `src/a.ts`, which this pull request also changes\n",
+      );
+      expect(body).toContain("- **#412** changes the same code: `slugify`.");
+    });
+
+    it("counts the file of a symbol node, and nothing for a node without a path", () => {
+      expect(withRows(["src/a.ts"], { nodes: [sym("slugify")] })).not.toContain("### Overlap");
+      expect(withRows(["src/a.ts"], { nodes: ["table:acme/app:src/a.ts"] })).toContain("### Overlap");
+    });
+
+    it.each(["potential", "reachable"] as const)("keeps the row beside a %s collision", (tier) => {
+      expect(listedPulls(withRows(["src/a.ts"], { tier }))).toEqual(["412"]);
+    });
+
+    it("leaves out what a printed line covers, and keeps what is only counted in 'and N more'", () => {
       // #200 to #209 get a line; #210 and #211 are behind "and 2 more".
       const found = { list: many(12), pr: PR };
       const body = buildComment(input({ overlap: shares(200, 209, 210, 999), collisions: found }));
       expect(body).toContain("- and 2 more\n");
       expect(listedPulls(body)).toEqual(["210", "999"]);
+      // The same rows without an answer are all listed, and `null` is no answer.
+      const none = buildComment(input({ overlap: shares(200), collisions: null }));
+      expect(none).toBe(buildComment(input({ overlap: shares(200) })));
+      expect(none).not.toContain(OVERLAP_BESIDE);
       expect(body).toContain("### Overlap with open pull requests (2)\n");
     });
 
-    it("has no section when every one is named, and drops nothing for a branch", () => {
+    it("has no section when every one is covered, and drops nothing for a branch", () => {
       const named = buildComment(
         input({ overlap: shares(412), collisions: { list: [collision(pr(412))], pr: PR }, teamHint: true }),
       );

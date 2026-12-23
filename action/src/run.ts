@@ -494,7 +494,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
     }
 
     // Other open pull requests on the same files (overlap.ts), only for a comment that will be posted. Also beside a
-    // collisions answer, which covers indexed code only; the comment leaves out those its collisions lines name.
+    // collisions answer, which covers indexed code only; the comment leaves out what its collisions lines cover.
     let overlap: CommentInput["overlap"];
     if (
       (env.CODEPLUMB_MODE ?? "") !== "check" &&
