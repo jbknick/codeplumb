@@ -18,6 +18,8 @@ import type { TeamContext } from "./team.js";
 /** What `codeplumb team collisions --json` prints: the collisions of this pull request (`visibleCollisions`), `a` below `b`. */
 export interface TeamCollisionsResult {
   collisions: Collision[];
+  /** The owner of each listed change whose source is `session`, by change set id. */
+  owners: Record<string, string>;
 }
 
 /** The limit for the pull, every page included (spec section 11). */
@@ -87,7 +89,11 @@ export async function teamCollisions(
 
     const others = cached.filter((c) => c.id !== own.id);
     const found = visibleCollisions(collisions([...others, own], { only: own.id }), features);
-    const result: TeamCollisionsResult = { collisions: found };
+    const listed = new Set(found.flatMap((c) => [c.a, c.b]));
+    const owners = Object.fromEntries(
+      others.filter((c) => c.source === "session" && listed.has(c.id)).map((c) => [c.id, c.owner]),
+    );
+    const result: TeamCollisionsResult = { collisions: found, owners };
     if (opts.json === true) ctx.out(`${JSON.stringify(result)}\n`);
     else if (found.length === 0) ctx.out("No other open change collides with this pull request.\n");
     else {

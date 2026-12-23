@@ -475,21 +475,17 @@ describe("the boundary check", () => {
   });
 });
 
-// The count line of the comment (collisions with the other open change sets). The CLI is a stand-in here, answering
-// with what `codeplumb team collisions --json` prints for the Team layer fixture (the pull request whose head branch is
+// The collisions section of the comment (the other open change sets). The CLI is a stand-in here, answering with what
+// `codeplumb team collisions --json` prints for the Team layer fixture (the pull request whose head branch is
 // `feat/slug-cache`: two direct collisions, with `feat/slug-rename` and with `feat/slug-docs` (both by the same
 // person, so it is marked own), and one potential with `feat/queries`); the real CLI is in collisionsComment.e2e.test.ts.
-describe("collision count line in the pull request comment run", () => {
+describe("collisions in the pull request comment run", () => {
   const FIXTURES = join(import.meta.dirname, "../../fixtures/team-changesets");
   const readJson = <T>(file: string): T => JSON.parse(readFileSync(join(FIXTURES, file), "utf8")) as T;
   // The CLI answers only for the pull request it was asked about (`only`): the fixture's collisions of pull request 138.
   const COLLISIONS = readJson<{ a: string; b: string; tier: string; own?: boolean }[]>(
     "expected-collisions.json",
   ).filter((c) => c.a.endsWith("#138") || c.b.endsWith("#138"));
-  const CHANGE_SETS =
-    readJson<{ id: string; head_ref: string; owner: string; title?: string; nodes: string[] }[]>(
-      "change-sets.json",
-    );
   const GITHUB_TOKEN = "ghs_github-token-41b7";
   const TEAM_TOKEN = "gct_team-token-9d2e";
   const TEAM = {
@@ -536,18 +532,18 @@ describe("collision count line in the pull request comment run", () => {
     fake = await startFakeGithub({ token: GITHUB_TOKEN });
     return fake;
   };
-  const LINE =
-    "2 other open changes touch the same code as this pull request. Run `codeplumb changes pr:138` or call the `codeplumb_changes` tool with `pr:138` to see them.";
+  const HEADING = "### Collisions with open changes (3)";
+  const SLUG_DOCS = "- branch `feat/slug-docs` (yours) changes the same code: `slugify`.";
 
-  it("(a) the comment of the pull request for feat/slug-cache holds the plural line (2, one of them its own person's), between Team boundaries and Consumers, and nothing else is changed", async () => {
+  it("(a) the comment holds the collisions section before the consumers, and nothing else is changed", async () => {
     const api = await start();
     const plain = await run(env(api, event(), gh()), deps(stub(answer())));
     const withTeam = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer())));
-    expect(plain.body).not.toContain("other open change");
-    expect(withTeam.body.split("\n").filter((l) => l.includes("other open change"))).toEqual([LINE]);
-    // The potential collision (feat/queries) is not counted. The line is the only difference from the comment without
-    // team values: it sits straight before the consumers, as a paragraph of its own.
-    expect(withTeam.body).toBe(plain.body.replace("### Consumers", `${LINE}\n\n### Consumers`));
+    expect(plain.body).not.toContain("### Collisions");
+    const at = withTeam.body.indexOf(HEADING);
+    const section = withTeam.body.slice(at, withTeam.body.indexOf("### Consumers"));
+    expect(section).toContain(SLUG_DOCS);
+    expect(withTeam.body).toBe(plain.body.replace("### Consumers", `${section}### Consumers`));
     expect(withTeam.collisions).toEqual(COLLISIONS);
     expect(withTeam.comment).toBe("updated");
   });
@@ -610,13 +606,9 @@ describe("collision count line in the pull request comment run", () => {
     expect(range(fallback)).toEqual(["c".repeat(40), "d".repeat(40)]);
   });
 
-  it("(b) a pull request with no direct collision has no line, and the comment is the one it was", async () => {
+  it("(b) a pull request with no collision has no section, and the comment is the one it was", async () => {
     const api = await start();
     const plain = await run(env(api, event(), gh()), deps(stub(answer())));
-    const potentialOnly = COLLISIONS.filter((c) => c.tier !== "direct");
-    const none = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer(potentialOnly))));
-    expect(none.body).toBe(plain.body);
-    expect(none.collisions).toEqual(potentialOnly);
     const empty = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer([]))));
     expect(empty.body).toBe(plain.body);
   });
@@ -661,7 +653,7 @@ describe("collision count line in the pull request comment run", () => {
     const exec = stub(answer());
     const r = await run(env(api, event("mallory/repo"), { ...gh(), ...TEAM }), deps(exec));
     expect(collisionCalls(exec)).toEqual([]);
-    expect(r.body).not.toContain("other open change");
+    expect(r.body).not.toContain("### Collisions");
     expect(r.collisions).toEqual([]);
   });
 
@@ -677,7 +669,7 @@ describe("collision count line in the pull request comment run", () => {
     ];
     for (const ev of cases) {
       const r = await run(env(api, ev, { ...gh(), ...TEAM }), deps(exec));
-      expect(r.body).not.toContain("other open change");
+      expect(r.body).not.toContain("### Collisions");
     }
     expect(collisionCalls(exec)).toEqual([]);
   });
@@ -697,58 +689,79 @@ describe("collision count line in the pull request comment run", () => {
     expect(refused.comment).toBe("summary");
   });
 
-  it("(g) the comment holds no head branch, owner, title or node name from the fixture", async () => {
+  it("(g) a row with a wrong field is dropped and the rest printed, from an older CLI with no owners", async () => {
     const api = await start();
-    const r = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer())));
-    const others = CHANGE_SETS.filter((c) => !c.id.endsWith("#138"));
-    for (const c of CHANGE_SETS) {
-      expect(r.body).not.toContain(c.head_ref);
-      expect(r.body).not.toContain(c.id);
-      if (c.title !== undefined) expect(r.body).not.toContain(c.title);
-      expect(r.body).not.toMatch(new RegExp(`\\b${c.owner}\\b`));
-    }
-    for (const n of others.flatMap((c) => c.nodes))
-      expect(r.body).not.toContain(n.slice(n.indexOf(":", 4) + 1));
-    expect(r.body).not.toMatch(/\bdirect collision|\bpotential collision|\bcollides\b/);
+    const good = {
+      a: "cs:pr:fixture/pnpm-turbo#138",
+      b: "cs:session:fixture/pnpm-turbo:0123456789ab",
+      tier: "direct",
+      nodes: [],
+      nodes_total: 0,
+    };
+    const bad = [
+      { ...good, tier: "near" },
+      { ...good, nodes: [1] },
+      { ...good, nodes_total: "1" },
+      { ...good, land_first: 4 },
+      { ...good, own: "yes" },
+      { ...good, a: undefined },
+    ];
+    const r = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer([...bad, good]))));
+    expect(r.body).toContain("### Collisions with open changes (1)\n\n- an agent session changes");
+    expect(r.collisions).toEqual([good]);
   });
 
-  it("(h) the line names pr:138, and its count is the number of direct collisions the fixture has for that pull request", async () => {
+  it("(h) names the owner of a session, and warns once about the landing order unless it is off", async () => {
     const api = await start();
-    const r = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer())));
-    const line = r.body.split("\n").find((l) => l.includes("other open change"));
-    expect(line?.match(/pr:138/g)).toHaveLength(2);
-    // The Verify of the command and the tool (`codeplumb changes pr:138`) records the same number: the entries with
-    // `touches: "node"`, which are the direct pairs of the fixture's expected collisions for that pull request.
-    const direct = COLLISIONS.filter(
-      (c) => c.tier === "direct" && (c.a.endsWith("#138") || c.b.endsWith("#138")),
-    );
-    expect(direct).toHaveLength(2);
-    expect(line?.startsWith(`${direct.length} other open changes touch`)).toBe(true);
-    // The line carries no own mark: it is a count of other open changes, one's own among them.
-    expect(line).not.toMatch(/\bown\b|\byour\b|\byours\b/i);
-  });
-
-  it("counts every direct collision, the own ones among them, and keeps the whole list (all tiers) for the upload step", async () => {
-    const api = await start();
-    const more = [
-      ...COLLISIONS,
+    const session = "cs:session:fixture/pnpm-turbo:0123456789ab";
+    const rows = [
       {
         a: "cs:pr:fixture/pnpm-turbo#138",
-        b: "cs:pr:fixture/pnpm-turbo#150",
+        b: session,
         tier: "direct",
         nodes: [],
         nodes_total: 0,
+        land_first: session,
+        land_first_reason: "older",
       },
-      {
-        a: "cs:pr:fixture/pnpm-turbo#138",
-        b: "cs:branch:fixture/pnpm-turbo:x",
-        tier: "reachable",
-        nodes: [],
-        nodes_total: 0,
-      },
+    ];
+    const printed = ok(
+      JSON.stringify({ collisions: rows, owners: { [session]: "sam\n::error::`x`</sub>" } }),
+    );
+    const go = async (order: string) => {
+      const logs: string[] = [];
+      const r = await run(env(api, event(), { ...gh(), ...TEAM, CODEPLUMB_LANDING_ORDER: order }), {
+        ...deps(stub(printed)),
+        log: (l) => logs.push(l),
+      });
+      return { body: r.body, logs };
+    };
+    const warn = await go("");
+    expect(warn.body).toContain("- agent session of `sam ::error::'x'</sub>` changes the same code.");
+    expect(warn.body).toContain("Land that session's change first (it was opened first).");
+    expect(warn.logs.filter((l) => l.startsWith("::"))).toEqual([
+      "::warning title=CodePlumb landing order::This pull request should land after 1 other open change. The CodePlumb comment has the reasons.",
+    ]);
+    expect(warn.logs.join("\n")).not.toContain("sam");
+    const off = await go(" OFF ");
+    expect(off.body).not.toContain("Land ");
+    expect(off.logs.filter((l) => l.startsWith("::"))).toEqual([]);
+    const other = await go("@evil");
+    expect(other.body).toBe(warn.body);
+    expect(other.logs.filter((l) => l.startsWith("::notice"))).toEqual([
+      "::notice title=CodePlumb::landing-order must be off or warn; using warn",
+    ]);
+  });
+
+  it("keeps the whole list (all tiers) for the upload step", async () => {
+    const api = await start();
+    const more = [
+      ...COLLISIONS,
+      { a: "cs:pr:fixture/pnpm-turbo#138", b: "cs:pr:fixture/pnpm-turbo#150", tier: "direct" },
+      { a: "cs:pr:fixture/pnpm-turbo#138", b: "cs:branch:fixture/pnpm-turbo:x", tier: "reachable" },
     ].map((c) => ({ nodes: [], nodes_total: 0, ...c }));
     const r = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer(more))));
-    expect(r.body).toContain("3 other open changes touch the same code as this pull request.");
+    expect(r.body).toContain("### Collisions with open changes (5)");
     expect(r.collisions).toHaveLength(5);
   });
 
@@ -777,15 +790,14 @@ describe("collision count line in the pull request comment run", () => {
         nodes_total: 0,
       }));
 
-    it("(a) holds the list the count line was taken from, all tiers, own and land_first included, and its total", async () => {
+    it("(a) holds the list the comment's section was taken from, all tiers, own and land_first included, and its total", async () => {
       const api = await start();
       const t = temp();
       const r = await run(env(api, event(), withTemp(t)), deps(stub(answer())));
       expect(readFile(t)).toEqual({ collisions: COLLISIONS, collisions_total: 3 });
       expect(readFile(t).collisions).toEqual(r.collisions);
-      // the same list gives the comment's count: its number of direct entries
-      const direct = COLLISIONS.filter((c) => c.tier === "direct").length;
-      expect(r.body).toContain(`${direct} other open changes touch the same code`);
+      // the same list gives the comment's section
+      expect(r.body).toContain(`### Collisions with open changes (${COLLISIONS.length})`);
       expect(COLLISIONS.map((c) => c.own)).toContain(true);
       expect(COLLISIONS.map((c) => (c as { land_first_reason?: string }).land_first_reason)).toContain(
         "upstream",
@@ -813,7 +825,7 @@ describe("collision count line in the pull request comment run", () => {
         const r = await run(env(api, event(), withTemp(t)), { ...deps(stub(bad)), log: (l) => logs.push(l) });
         expect(existsSync(FILE(t))).toBe(false);
         expect(r.comment).not.toBe("summary");
-        expect(r.body).not.toContain("other open change");
+        expect(r.body).not.toContain("### Collisions");
       }
       expect(logs.filter((l) => l.startsWith("::warning"))).toEqual([]);
     });
@@ -827,7 +839,7 @@ describe("collision count line in the pull request comment run", () => {
       expect(file.collisions).toEqual(sixty.slice(0, 50));
       expect(file.collisions_total).toBe(60);
       // the comment counts the whole list, not the file's cut
-      expect(r.body).toContain("60 other open changes touch the same code");
+      expect(r.body).toContain("### Collisions with open changes (60)");
       expect(r.collisions).toHaveLength(60);
     });
 
@@ -866,7 +878,7 @@ describe("collision count line in the pull request comment run", () => {
       const api = await start();
       const r = await run(env(api, event(), { ...gh(), ...TEAM }), deps(stub(answer())));
       expect(r.collisions).toEqual(COLLISIONS);
-      expect(r.body).toContain("2 other open changes");
+      expect(r.body).toContain("### Collisions with open changes (3)");
     });
 
     it("an unwritable RUNNER_TEMP is one plain log line: the comment and its result are unchanged", async () => {
@@ -881,7 +893,10 @@ describe("collision count line in the pull request comment run", () => {
       });
       expect(r.body).toBe(plain.body);
       expect(r.comment).not.toBe("summary");
-      expect(logs.filter((l) => l.startsWith("::warning"))).toEqual([]);
+      // the fixture's pull request 142 should land first: the only warning of the run
+      expect(logs.filter((l) => l.startsWith("::warning"))).toEqual([
+        expect.stringContaining("title=CodePlumb landing order::"),
+      ]);
       expect(
         logs.some((l) => l.startsWith("codeplumb-action: collisions not handed to the upload step")),
       ).toBe(true);

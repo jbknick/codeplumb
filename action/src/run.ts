@@ -26,6 +26,8 @@ import {
   type CrossingFinding,
   type DuplicatesJson,
   type GateResult,
+  type LandingOrder,
+  landingWarning,
   parseGateResult,
   type ReviewJson,
 } from "./comment.js";
@@ -135,7 +137,7 @@ export interface RunResult {
   /**
    * The collisions of this pull request with the other open change sets, as `codeplumb team collisions --json` printed
    * them (all tiers, in its order), for the upload step to hand over. Empty when they were not asked for, the pull
-   * failed or the run is a fork's. The comment counts only the `direct` ones.
+   * failed or the run is a fork's.
    */
   collisions: CollisionFinding[];
 }
@@ -175,6 +177,18 @@ export function teamHintInput(value: string | undefined, log: (line: string) => 
   return true;
 }
 
+/**
+ * The input `landing-order`: `off` or `warn` (the default), trimmed and in any case. Any other value counts as `warn`
+ * and logs one notice (the value itself is never printed).
+ */
+export function landingOrderInput(value: string | undefined, log: (line: string) => void): LandingOrder {
+  const v = (value ?? "").trim().toLowerCase();
+  if (v === "off") return "off";
+  if (v !== "" && v !== "warn")
+    log("::notice title=CodePlumb::landing-order must be off or warn; using warn");
+  return "warn";
+}
+
 /** Whether the comment shows the CodePlumb Team line under the overlap section: never with `off`, the three team values, a fork or mode check. */
 export function teamHintShown(parts: {
   on: boolean;
@@ -195,20 +209,22 @@ export function isForkPullRequest(pr: PullRequestPayload | undefined): boolean {
 
 const TIERS = new Set(["direct", "potential", "reachable"]);
 
+const optional = (v: unknown, type: "string" | "boolean"): boolean => v === undefined || typeof v === type;
+
 /**
- * The collisions that `codeplumb team collisions --json` printed, or why they cannot be used. An entry that lacks string
- * ids, a known tier or a node list is dropped, so the count never reads a missing field. Nothing in an entry is printed.
+ * The collisions and session owners that `codeplumb team collisions --json` printed, or why they cannot be used. A row
+ * with a missing or wrong field is dropped, so nothing reads a missing field. An older CLI prints no `owners`.
  */
-function parseTeamCollisions(text: string): CollisionFinding[] {
+function parseTeamCollisions(text: string): { list: CollisionFinding[]; owners: Map<string, string> } {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch {
     throw new Error("the answer was not JSON");
   }
-  const list = (raw as { collisions?: unknown } | null)?.collisions;
-  if (!Array.isArray(list)) throw new Error("the answer has no collisions");
-  return list.filter((c): c is CollisionFinding => {
+  const answer = raw as { collisions?: unknown; owners?: unknown } | null;
+  if (!Array.isArray(answer?.collisions)) throw new Error("the answer has no collisions");
+  const list = answer.collisions.filter((c): c is CollisionFinding => {
     if (typeof c !== "object" || c === null) return false;
     const o = c as Record<string, unknown>;
     return (
@@ -217,9 +233,18 @@ function parseTeamCollisions(text: string): CollisionFinding[] {
       typeof o.tier === "string" &&
       TIERS.has(o.tier) &&
       Array.isArray(o.nodes) &&
-      typeof o.nodes_total === "number"
+      o.nodes.every((n) => typeof n === "string") &&
+      typeof o.nodes_total === "number" &&
+      optional(o.own, "boolean") &&
+      optional(o.land_first, "string") &&
+      optional(o.land_first_reason, "string")
     );
   });
+  const owners = new Map<string, string>();
+  if (typeof answer.owners === "object" && answer.owners !== null)
+    for (const [id, owner] of Object.entries(answer.owners))
+      if (typeof owner === "string") owners.set(id, owner);
+  return { list, owners };
 }
 
 /** The most collisions the hand-over file (and so the upload) carries; the rest is counted in `collisions_total`. */
@@ -313,6 +338,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
   // turn it off (`team-boundary-check: off`). Anything that goes wrong before the answer is known leaves it `off`.
   const checkAllowed = (env.CODEPLUMB_TEAM_BOUNDARY_CHECK ?? "").trim().toLowerCase() !== "off";
   const teamHintOn = teamHintInput(env.CODEPLUMB_TEAM_HINT, log);
+  const landingOrder = landingOrderInput(env.CODEPLUMB_LANDING_ORDER, log);
   let boundaryCheck: BoundaryCheck = "off";
   let boundaryCrossings: CrossingFinding[] = [];
   let collisions: CollisionFinding[] = [];
@@ -404,9 +430,9 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
     }
 
     // Collisions: the same gate as the team section, and only for a pull request whose number, head branch, base
-    // branch and author the event names (the CLI builds this pull request's change set from them). The answer is a
-    // count in one neutral line and a list kept for the upload step; nothing the server sent is ever printed. It fails
-    // open: no answer is no line, and one plain log line (not a warning, the team section already warns).
+    // branch and author the event names (the CLI builds this pull request's change set from them). The answer is the
+    // comment's section and a list kept for the upload step. It fails open: no answer is no section, and one plain log
+    // line (not a warning, the team section already warns).
     let collisionInput: CommentInput["collisions"];
     const prNumberOk = prNumber !== undefined && PR_RE.test(String(prNumber));
     const headBranch = pr?.head?.ref ?? "";
@@ -451,9 +477,10 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
           ),
         );
         if (collisionRun.code !== 0) throw failure("codeplumb team collisions", collisionRun);
-        collisions = parseTeamCollisions(collisionRun.stdout);
+        const found = parseTeamCollisions(collisionRun.stdout);
+        collisions = found.list;
         collisionsKnown = true;
-        collisionInput = { list: collisions, pr: prNumber as number };
+        collisionInput = { list: collisions, owners: found.owners, pr: prNumber as number, landingOrder };
       } catch (err) {
         const reason = (err instanceof Error ? err.message : String(err))
           .split(teamToken)
@@ -541,7 +568,13 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
     });
   }
 
-  // The upload step reads this file (`codeplumb upload --collisions`): the list the comment's count line was taken from,
+  // Never fails the job: a warning annotation that names the changes to merge first, by number only.
+  if (collisionsKnown && landingOrder === "warn") {
+    const warning = landingWarning(collisions, prNumber as number);
+    if (warning !== null) log(warning);
+  }
+
+  // The upload step reads this file (`codeplumb upload --collisions`): the list the comment's section was taken from,
   // all tiers, the first 50 in the CLI's order, with the full count. No file means "unknown", not "none". A file that
   // cannot be written is one plain log line and never changes the comment or the exit code.
   if (collisionsKnown && handOver !== undefined) {

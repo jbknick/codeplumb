@@ -144,6 +144,32 @@ describe("codeplumb team collisions", () => {
     );
   });
 
+  it("prints the owner of each listed agent session, and of nothing else", async () => {
+    await serve();
+    // A session on another branch that changes the same function as the pull request.
+    const listed = "cs:session:fixture/pnpm-turbo:aaaaaaaaaaaa";
+    const other = fake.state.changeSets.get(`cs:pr:${REPO}#142`) as ChangeSet;
+    const { pr: _pr, ...rest } = other;
+    fake.state.changeSets.set(listed, {
+      ...rest,
+      id: listed,
+      source: "session",
+      state: "in_progress",
+      ref: "aaaaaaaaaaaa",
+      head_ref: "feat/session-work",
+      owner: "lee",
+    });
+    expect(await teamCollisions(ctx(), { ...opts(), json: true })).toBe(0);
+    const out = JSON.parse(stdout.join("")) as {
+      collisions: { a: string; b: string }[];
+      owners: Record<string, string>;
+    };
+    const ids = out.collisions.flatMap((c) => [c.a, c.b]);
+    expect(ids).toContain(listed);
+    expect(out.owners).toEqual({ [listed]: "lee" });
+    for (const c of out.collisions) expect(c).not.toHaveProperty("owner");
+  });
+
   it("drops the pull's own copy of the pull request by id, even a stale one with no nodes", async () => {
     await serve();
     // The server's copy of pull request 138 is out of date: an earlier head branch (which sorts first, so the engine's

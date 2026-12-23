@@ -10,6 +10,7 @@
 import type { ChangeConsumers, Consumer, Impact, ReviewDiff } from "../../packages/core/src/index.js";
 import { cleanUntrustedText } from "../../packages/core/src/text/untrusted.js";
 import type { DupCluster, DuplicatesResult } from "../../packages/explorer/src/index.js";
+import { type ParsedChangeSetId, parseChangeSetId } from "../../packages/protocol/src/ids.js";
 import type { Overlap } from "./overlap.js";
 
 /** Hidden first line of the comment; the script finds its earlier comment by it. */
@@ -43,7 +44,7 @@ export interface CrossingFinding {
 
 /**
  * One collision of `codeplumb team collisions --json` (the fields of the protocol's `Collision` that the Action reads).
- * Everything but `tier` is data from the server and is never printed: the comment says a number only.
+ * Ids, node ids and the reason come from the server: they are untrusted.
  */
 export interface CollisionFinding {
   a: string;
@@ -51,9 +52,15 @@ export interface CollisionFinding {
   tier: "direct" | "potential" | "reachable";
   nodes: string[];
   nodes_total: number;
-  /** `true` when both change sets have one owner. Kept for the upload; the comment is a count and carries no mark. */
+  /** `true` when both change sets have one owner. */
   own?: boolean;
+  /** The change set of the pair that should merge first, and why (`landFirst` in core). */
+  land_first?: string;
+  land_first_reason?: string;
 }
+
+/** The input `landing-order`: `off` leaves the landing advice and the warning out. */
+export type LandingOrder = "off" | "warn";
 
 /** What the comment says about the recipe: ids, paths and counts only (all untrusted text, shown in code spans). */
 export interface RecipeState {
@@ -87,10 +94,15 @@ export interface CommentInput {
    */
   boundaryCheck?: "passed" | "failed";
   /**
-   * The collisions of this pull request with the other open change sets, all tiers, and the pull request's own number
-   * (from the event). Only the `direct` ones are counted, in one neutral line; absent or none direct: no line.
+   * The collisions of this pull request with the other open change sets, all tiers, the pull request's own number
+   * (from the event) and the owners of the listed agent sessions; absent or none: no section.
    */
-  collisions?: { list: CollisionFinding[]; pr: number } | null;
+  collisions?: {
+    list: CollisionFinding[];
+    pr: number;
+    owners?: ReadonlyMap<string, string>;
+    landingOrder?: LandingOrder;
+  } | null;
   /** The other open pull requests that change the same files (`overlap.ts`); absent or empty: no section. */
   overlap?: Overlap[] | null;
   /** Whether the line about CodePlumb Team follows the overlap section (issue #431, the input `team-hint`, run.ts). */
@@ -248,6 +260,9 @@ export const CAPS = {
   recipeList: 5,
   overlaps: 10,
   overlapPaths: 3,
+  collisions: 10,
+  collisionNames: 3,
+  landingPrs: 3,
 } as const;
 const LINE_MAX = 200;
 const CELL_MAX = 80;
@@ -473,19 +488,133 @@ function teamBoundariesSection(input: CommentInput): string {
   return `${lines.join("\n").trimEnd()}\n`;
 }
 
+const TIER_ORDER = { direct: 0, potential: 1, reachable: 2 } as const;
+
+/** One collision seen from this pull request. */
+interface Pair {
+  row: CollisionFinding;
+  /** The other change; undefined when its id cannot be parsed. */
+  other: ParsedChangeSetId | undefined;
+  /** Which of the two should land first; undefined without advice. */
+  first?: "other" | "this";
+}
+
+/** The collisions as pairs, `direct` first, then `potential`, then `reachable`, each in the CLI's order. */
+function pairsOf(list: CollisionFinding[], pr: number): Pair[] {
+  const isSelf = (id: string): boolean => {
+    const p = parseChangeSetId(id);
+    return p?.source === "pr" && p.pr === pr;
+  };
+  return [...list]
+    .sort((x, y) => TIER_ORDER[x.tier] - TIER_ORDER[y.tier])
+    .map((row) => {
+      const self = isSelf(row.a) ? row.a : isSelf(row.b) ? row.b : undefined;
+      if (self === undefined) return { row, other: undefined };
+      const id = self === row.a ? row.b : row.a;
+      const pair: Pair = { row, other: parseChangeSetId(id) };
+      if (row.land_first === id) pair.first = "other";
+      else if (row.land_first === self) pair.first = "this";
+      return pair;
+    });
+}
+
+function changeName({ row, other }: Pair, owners: ReadonlyMap<string, string> | undefined): string {
+  if (other === undefined) return "another open change";
+  if (other.source === "pr") return `**#${other.pr}**`;
+  if (other.source === "branch") return `branch ${code(other.name, CELL_MAX)}`;
+  const id = parseChangeSetId(row.a)?.source === "session" ? row.a : row.b;
+  const owner = (owners?.get(id) ?? "").trim();
+  return owner === "" ? "an agent session" : `agent session of ${code(owner, CELL_MAX)}`;
+}
+
+/** A node id without its kind and repository: the path of a `file:` id. */
+const afterRepo = (id: string): string => id.slice(id.indexOf(":", id.indexOf(":") + 1) + 1);
+
+/** The shared code: symbol names when there are any, else the paths, at most 3, then how many more. */
+function sharedCode(row: CollisionFinding): { files: boolean; text: string } {
+  const symbols = row.nodes.filter((id) => id.startsWith("sym:"));
+  const ids = symbols.length > 0 ? symbols : row.nodes;
+  const files = ids.length > 0 && ids.every((id) => id.startsWith("file:"));
+  if (ids.length === 0) return { files, text: "" };
+  const shown = ids
+    .slice(0, CAPS.collisionNames)
+    .map((id) => (symbols.length > 0 ? code(nameOfId(id), CELL_MAX) : code(afterRepo(id))));
+  // With nodes left out of the list, the kind of the missing ones is not known, so no number.
+  const rest = ids.length - shown.length;
+  const more = row.nodes_total !== row.nodes.length ? " and more" : rest > 0 ? ` and ${rest} more` : "";
+  return { files, text: `${shown.join(", ")}${more}` };
+}
+
+function collisionText(pair: Pair): string {
+  const { row, first } = pair;
+  const { files, text } = sharedCode(row);
+  const what = text === "" ? "" : `: ${text}`;
+  if (row.tier === "reachable") return `is linked to this pull request at a distance${what}.`;
+  if (row.tier === "direct") {
+    const noun = !files ? "code" : row.nodes_total === 1 ? "file" : "files";
+    return `changes the same ${noun}${what}.`;
+  }
+  if (row.land_first_reason === "upstream" && first === "other")
+    return `changes code this pull request depends on${what}.`;
+  if (row.land_first_reason === "upstream" && first === "this")
+    return `depends on code this pull request changes${what}.`;
+  return `changes code linked to this pull request${what}.`;
+}
+
+/** `Land ... first (<reason>).`, or empty without advice. */
+function landingAdvice({ row, other, first }: Pair): string {
+  if (first === undefined) return "";
+  let target = "this one";
+  if (first === "other") {
+    if (other === undefined) target = "that change";
+    else if (other.source === "pr") target = `#${other.pr}`;
+    else if (other.source === "branch") target = code(other.name, CELL_MAX);
+    else target = "that session's change";
+  }
+  let reason = "";
+  if (row.land_first_reason === "smaller_radius") reason = "less code depends on it";
+  else if (row.land_first_reason === "older") reason = "it was opened first";
+  else if (row.land_first_reason === "upstream")
+    reason = first === "other" ? "this pull request depends on it" : "the other change depends on it";
+  return `Land ${target} first${reason === "" ? "" : ` (${reason})`}.`;
+}
+
+/** The open changes that collide with this pull request: who, the shared code and which should land first. */
+function collisionsSection(found: CommentInput["collisions"]): string {
+  if (!found || found.list.length === 0) return "";
+  const pairs = pairsOf(found.list, found.pr);
+  const lines = [`### Collisions with open changes (${pairs.length})`, ""];
+  let advised = false;
+  for (const pair of pairs.slice(0, CAPS.collisions)) {
+    const advice = found.landingOrder === "off" ? "" : landingAdvice(pair);
+    if (advice !== "") advised = true;
+    const yours = pair.row.own === true ? " (yours)" : "";
+    lines.push(
+      `- ${changeName(pair, found.owners)}${yours} ${collisionText(pair)}${advice === "" ? "" : ` ${advice}`}`,
+    );
+  }
+  if (pairs.length > CAPS.collisions) lines.push(`- and ${pairs.length - CAPS.collisions} more`);
+  if (advised) lines.push("", "<sub>Landing order is advice for each pair.</sub>");
+  return `${lines.join("\n")}\n`;
+}
+
 /**
- * The one line that says how many other open changes touch the same code as this pull request and where to look.
- * It counts the collisions of tier `direct` (one pair is one other change; one's own count) and names nothing from the
- * server: the only values in it are the count and the pull request's own number. Empty when there are none.
+ * The warning annotation when a change that is not the person's own should land first, else null. It is a workflow
+ * command, so it holds numbers only: nothing else from the server.
  */
-export function collisionCountLine(list: CollisionFinding[] | null | undefined, pr: number): string {
-  const n = (list ?? []).filter((c) => c.tier === "direct").length;
-  if (n === 0) return "";
-  const opening =
-    n === 1
-      ? "1 other open change touches the same code as this pull request."
-      : `${n} other open changes touch the same code as this pull request.`;
-  return `${opening} Run \`codeplumb changes pr:${pr}\` or call the \`codeplumb_changes\` tool with \`pr:${pr}\` to see ${n === 1 ? "it" : "them"}.\n`;
+export function landingWarning(list: CollisionFinding[], pr: number): string | null {
+  const before = pairsOf(list, pr).filter((p) => p.first === "other" && p.row.own !== true);
+  if (before.length === 0) return null;
+  const prs = before
+    .flatMap((p) => (p.other?.source === "pr" ? [`#${p.other.pr}`] : []))
+    .slice(0, CAPS.landingPrs);
+  const rest = before.length - prs.length;
+  const changes = rest === 1 ? "change" : "changes";
+  let after: string;
+  if (prs.length === 0) after = `${rest} other open ${changes}`;
+  else if (rest > 0) after = `${prs.join(", ")} and ${rest} more open ${changes}`;
+  else after = prs.length === 1 ? `${prs[0]}` : `${prs.slice(0, -1).join(", ")} and ${prs.at(-1)}`;
+  return `::warning title=CodePlumb landing order::This pull request should land after ${after}. The CodePlumb comment has the reasons.`;
 }
 
 /** Untrusted text as plain text for the job summary: cleaned, cut, and every Markdown character escaped. */
@@ -629,9 +758,9 @@ export const FAILURE_MAX = 200;
 const OMITTED = "\n_Part of this comment was left out to stay under GitHub's comment size limit._\n";
 
 /**
- * The comment body: a hidden marker, then risk, the gate section (when the gate step ran), duplicates, changed symbols, crossings, overlap with open pull requests, team boundaries, the collision count line, consumers, notes and a footer.
+ * The comment body: a hidden marker, then risk, the gate section (when the gate step ran), duplicates, changed symbols, crossings, overlap with open pull requests, team boundaries, the collisions section, consumers, notes and a footer.
  * Never longer than `MAX_BODY` characters: when the sections together are too long, the least important are dropped
- * first (the team line, consumers, notes, the overlap section, the collision count line, team boundaries, crossings, then the changed-symbol table) and a last resort cuts the text.
+ * first (the team line, consumers, notes, the overlap section, the collisions section, team boundaries, crossings, then the changed-symbol table) and a last resort cuts the text.
  */
 export function buildComment(input: CommentInput, limit = MAX_BODY): string {
   const overlap = overlapSection(input.overlap ?? []);
@@ -645,7 +774,7 @@ export function buildComment(input: CommentInput, limit = MAX_BODY): string {
     overlap,
     teamHint: input.teamHint === true && overlap !== "" ? TEAM_HINT : "",
     teamBoundaries: teamBoundariesSection(input),
-    collisions: input.collisions ? collisionCountLine(input.collisions.list, input.collisions.pr) : "",
+    collisions: collisionsSection(input.collisions),
     consumers: consumersSection(input.review),
     notes: notesSection(input),
     footer: footerSection(input),

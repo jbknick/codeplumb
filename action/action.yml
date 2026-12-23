@@ -70,6 +70,11 @@ inputs:
     required: false
     default: "on"
 
+  landing-order:
+    description: "With team-server, team-org and team-token set, the comment names the open changes that collide with this pull request. warn (the default) also says which should land first, and prints a warning annotation when another person's change should land before this one. off leaves out both. It never fails the job. Any other value counts as warn and logs a notice."
+    required: false
+    default: "warn"
+
 outputs:
   gate-conclusion:
     description: "success, failure or neutral (CodePlumb could not check), in every mode. Empty when the gate step did not run."
@@ -287,6 +292,8 @@ runs:
         CODEPLUMB_TEAM_BOUNDARY_CHECK: ${{ inputs.team-boundary-check }}
         # on or off. off removes the CodePlumb Team line under the overlap section.
         CODEPLUMB_TEAM_HINT: ${{ inputs.team-hint }}
+        # off or warn. off leaves the landing order advice and its warning out of the collisions.
+        CODEPLUMB_LANDING_ORDER: ${{ inputs.landing-order }}
       run: |
         set -uo pipefail
         if [ -n "$CODEPLUMB_INSTALL_FAILED" ]; then

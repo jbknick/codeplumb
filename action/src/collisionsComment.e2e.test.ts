@@ -1,12 +1,15 @@
-// End to end for the collision count line of the comment: the script (action/src/main.ts, bundled here the way tsup
+// End to end for the collisions section of the comment: the script (action/src/main.ts, bundled here the way tsup
 // builds plugin/dist/action.js) runs the real CLI (plugin/bin/codeplumb) on a copy of fixtures/pnpm-turbo indexed at a
 // head commit that edits `slugify` (pull request 138, head branch feat/slug-cache), against the fake protocol server
 // holding fixtures/team-changesets (where pull request 142, feat/slug-rename, and the branch feat/slug-docs change the same function) and the fake
-// GitHub API. The comment is compared byte for byte with action/fixtures/comment-collisions.md (UPDATE_ACTION_SNAPSHOT=1
-// rewrites it; review the diff). The commits have fixed dates, so their short hashes in the comment are the same
+// GitHub API. The server's feature list is set by a proxy in front of it. Each comment is compared byte for byte with
+// action/fixtures/comment-collisions*.md: no feature list (the unsuffixed one), deep collisions on and off, and the
+// server down (UPDATE_ACTION_SNAPSHOT=1 rewrites them; review the diff). The commits have fixed dates, so their short hashes in the comment are the same
 // every time. No network beyond 127.0.0.1.
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -165,7 +168,34 @@ beforeEach(async () => {
 afterEach(async () => {
   await fake?.close().catch(() => undefined);
   await github.close();
+  proxy?.close();
+  proxy = undefined;
 });
+
+let proxy: Server | undefined;
+/** A proxy of the fake server that puts `features` into the settings of the pull. Returns its address. */
+async function withFeatures(features: string[]): Promise<string> {
+  const upstream = fake?.url ?? "";
+  proxy = createServer(async (req, res) => {
+    const headers = new Headers();
+    // No `If-None-Match` and no compression, so the answer is a body to edit.
+    for (const [k, v] of Object.entries(req.headers))
+      if (!["host", "connection", "if-none-match", "accept-encoding"].includes(k)) headers.set(k, String(v));
+    const answer = await fetch(new URL(req.url ?? "/", upstream), { headers });
+    let text = await answer.text();
+    if (answer.ok && (req.url ?? "").includes("/v1/pull")) {
+      const body = JSON.parse(text) as { settings: Record<string, unknown> };
+      body.settings.features = features;
+      text = JSON.stringify(body);
+    }
+    const out = new Headers(answer.headers);
+    for (const k of ["content-length", "content-encoding", "transfer-encoding", "connection"]) out.delete(k);
+    res.writeHead(answer.status, Object.fromEntries(out));
+    res.end(text);
+  });
+  await new Promise<void>((resolve) => proxy?.listen(0, "127.0.0.1", resolve));
+  return `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+}
 
 const warnings = (out: string): string[] => out.split("\n").filter((l) => l.startsWith("::warning"));
 const teamEnv = (): Record<string, string> => ({
@@ -180,50 +210,66 @@ function expectFixture(name: string, actual: string): void {
   expect(actual).toBe(readFileSync(path, "utf8"));
 }
 
-describe("the collision count line, end to end", () => {
-  it("the posted comment is the committed one with the plural line (2 other open changes, one of them the same person's), and the job exits 0", async () => {
+/** Runs the Action against `server` and compares the posted comment with the fixture `name`. */
+async function compare(name: string, server: string): Promise<{ body: string; out: string }> {
+  const r = await runAction({ ...teamEnv(), CODEPLUMB_TEAM_SERVER: server });
+  expect(r.code).toBe(0);
+  expect(github.comments).toHaveLength(1);
+  const body = github.comments[0]?.body ?? "";
+  expectFixture(name, body);
+  expect(r.out).not.toContain("::error");
+  expect(r.out).not.toContain(TEAM_TOKEN);
+  expect(body).not.toContain(TEAM_TOKEN);
+  expect(JSON.stringify(github.calls)).not.toContain(TEAM_TOKEN);
+  return { body, out: r.out };
+}
+
+describe("the collisions section, end to end", () => {
+  it("with no feature list every tier is listed, with the landing advice", async () => {
     await serve();
-    const r = await runAction(teamEnv());
-    expect(r.code).toBe(0);
-    expect(github.comments).toHaveLength(1);
-    const body = github.comments[0]?.body ?? "";
-    expectFixture("comment-collisions.md", body);
-    expect(body).toContain(
-      "2 other open changes touch the same code as this pull request. Run `codeplumb changes pr:138` or call the `codeplumb_changes` tool with `pr:138` to see them.\n",
-    );
-    // The comment names no change, owner, function or tier from the server.
-    for (const cs of CHANGE_SETS.filter((c) => !c.id.endsWith("#138"))) {
-      expect(body).not.toContain(cs.head_ref);
-      expect(body).not.toMatch(new RegExp(`\\b${cs.owner}\\b`));
-    }
-    expect(warnings(r.out)).toEqual([]);
-    expect(r.out).not.toContain("::error");
-    expect(r.out).not.toContain(TEAM_TOKEN);
-    expect(body).not.toContain(TEAM_TOKEN);
-    expect(JSON.stringify(github.calls)).not.toContain(TEAM_TOKEN);
+    const { body, out } = await compare("comment-collisions.md", fake?.url ?? "");
+    expect(warnings(out)).toEqual([
+      "::warning title=CodePlumb landing order::This pull request should land after #142. The CodePlumb comment has the reasons.",
+    ]);
+    expect(body).toContain("branch `feat/slug-docs` (yours) changes the same code: `slugify`.");
+    expect(body).toContain("**#142** changes the same code: `slugify`.");
+    for (const cs of CHANGE_SETS) expect(body).not.toContain(cs.title ?? cs.id);
   }, 120_000);
 
-  it("with the pull answering 500 the comment is the one without team values, and the job exits 0", async () => {
-    // The comment of a run with no team values is the comment this feature must leave alone.
-    const plain = await runAction({});
-    expect(plain.code).toBe(0);
-    const without = github.comments[0]?.body ?? "";
-    expect(without).not.toContain("other open change");
+  it("with deep collisions on the comment is the one with no feature list", async () => {
+    await serve();
+    const { body } = await compare("comment-collisions-deep.md", await withFeatures(["deep_collisions"]));
+    expect(body).toBe(readFileSync(join(FIXTURES, "comment-collisions.md"), "utf8"));
+  }, 120_000);
 
+  it("with deep collisions off only the direct ones are listed, without advice", async () => {
+    await serve();
+    const { body, out } = await compare("comment-collisions-direct.md", await withFeatures([]));
+    expect(body).toContain("### Collisions with open changes (2)");
+    expect(body).not.toContain("Land ");
+    expect(warnings(out)).toEqual([]);
+  }, 120_000);
+
+  it("with the server down the comment has the overlap section, no collisions and no Team line", async () => {
+    await github.close();
+    github = await startFakeGithub({
+      token: GITHUB_TOKEN,
+      pulls: [{ number: 142, files: [{ filename: "packages/utils/src/slug.ts" }] }],
+    });
     await serve(500);
-    const r = await runAction(teamEnv());
-    expect(r.code).toBe(0);
-    expect(github.comments).toHaveLength(1);
-    expect(github.comments[0]?.body).toBe(without);
-    expect(r.out).not.toContain("::error");
-    expect(r.out).not.toContain(TEAM_TOKEN);
+    const { body, out } = await compare("comment-collisions-down.md", fake?.url ?? "");
+    expect(body).toContain("### Overlap with open pull requests (1)");
+    expect(body).not.toContain("### Collisions");
+    expect(body).not.toContain("CodePlumb Team");
+    // The team boundaries call says so itself; nothing is said about the landing order.
+    expect(warnings(out)).toEqual([expect.stringContaining("team boundaries unavailable")]);
   }, 120_000);
 
-  it("without the team values the comment has no line and no warning", async () => {
+  it("without the team values the comment has no section and no warning", async () => {
     await serve();
     const r = await runAction({});
     expect(r.code).toBe(0);
-    expect(github.comments[0]?.body).not.toContain("other open change");
+    expect(github.comments[0]?.body).not.toContain("### Collisions");
     expect(warnings(r.out)).toEqual([]);
   }, 120_000);
 });
