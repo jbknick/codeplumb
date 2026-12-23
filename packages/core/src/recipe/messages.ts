@@ -21,7 +21,7 @@ import type { MessageEmit } from "./schema.js";
 
 /**
  * The `message` emit of every code language (spec section 5, "Message emit"): a handler registered under a name that
- * is not a URL. The node is an `endpoint` labelled `<TYPE> <name>` with `data.message`; the name is kept as written
+ * is not a URL. The node is an `endpoint` labeled `<TYPE> <name>` with `data.message`; the name is kept as written
  * and nothing is composed onto it. A name that is not readable text makes nothing.
  */
 
