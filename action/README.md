@@ -293,6 +293,7 @@ A check can still stay pending, or keep an old result, in these cases:
 - The job failed before CodePlumb could run, was canceled or reached its 10 minutes.
 - A run that cannot check (a failed install, an empty team input or an unreadable list) makes its own head commit's check `neutral` on purpose. This also applies to the other pull requests on that commit, until the next run.
 - More than 1,000 pull requests are open, or more than 20 blockers had to be read one by one.
+- Two people each open one branch into two base branches and both change the same code: the two checks can wait for each other. Close one of those pull requests or make it a draft.
 
 The job never fails because of CodePlumb. When GitHub refuses a call, the log names the permission to add.
 

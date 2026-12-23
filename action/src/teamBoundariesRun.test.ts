@@ -230,13 +230,18 @@ describe("action.yml hands the comment step the team values", () => {
     expect(commentStep).not.toMatch(/CODEPLUMB_TOKEN: .*team-token/);
   });
 
-  it("only in the inputs, check and comment steps, and the inputs step prints no value", () => {
+  it("only in the inputs, check, comment and landing steps, and no script prints a value", () => {
     const team = /CODEPLUMB_TEAM_(SERVER|ORG|TOKEN)/g;
     // One chunk for each step, after the part of the file that comes before the first.
     const chunks = yml.split(/^(?= {4}- )/m);
     const using = chunks.filter((c) => c.match(team));
-    expect(using.map((c) => c.match(/^ {6}id: (\S+)/m)?.[1])).toEqual(["inputs", "check", "comment"]);
-    const [inputsStep = "", gateStep = ""] = using;
+    expect(using.map((c) => c.match(/^ {6}id: (\S+)/m)?.[1])).toEqual([
+      "inputs",
+      "check",
+      "comment",
+      "landing",
+    ]);
+    const [inputsStep = "", gateStep = "", , landingStep = ""] = using;
 
     const lines = inputsStep.split("\n").map((l) => l.trim());
     // Three env entries, and the loop that finds which of them are empty. Nothing else reads them.
@@ -253,5 +258,15 @@ describe("action.yml hands the comment step the team values", () => {
     expect(gateStep.match(team)).toHaveLength(3);
     expect(commentStep.match(team)).toHaveLength(3);
     expect(gateStep).not.toMatch(/CODEPLUMB_TOKEN: .*team-token/);
+    // The values arrive through env only: no other line of these steps names them, so no script here prints them.
+    for (const step of [gateStep, commentStep, landingStep]) {
+      const named = step.split("\n").map((l) => l.trim());
+      expect(named.filter((l) => l.match(team))).toEqual([
+        `CODEPLUMB_TEAM_SERVER: ${expr("inputs.team-server")}`,
+        `CODEPLUMB_TEAM_ORG: ${expr("inputs.team-org")}`,
+        `CODEPLUMB_TEAM_TOKEN: ${expr("inputs.team-token")}`,
+      ]);
+    }
+    expect(landingStep).not.toMatch(/CODEPLUMB_TOKEN: .*team-token/);
   });
 });
