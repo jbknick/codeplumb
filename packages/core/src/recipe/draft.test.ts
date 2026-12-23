@@ -229,8 +229,11 @@ describe("submitDraft", () => {
       add("removed", JSON.stringify(good("removed")), "approved", 1);
       const submit = async (rules: Json[], target: string) => {
         const id = addWork(target);
-        claimRecipeWork(store, { workerId: "w", role: "author" });
-        return submitDraft(store, paths, id, { rules }, { workerId: "w" });
+        // One worker per item: a worker is handed the item it still holds first.
+        claimRecipeWork(store, { workerId: target, role: "author" });
+        const res = await submitDraft(store, paths, id, { rules }, { workerId: target });
+        expect(res.error).toBeUndefined();
+        return res;
       };
       expect((await submit([good("drafted")], "explore:one")).accepted).toMatchObject([
         { rule_id: "drafted" },
@@ -245,6 +248,8 @@ describe("submitDraft", () => {
         examples: { match: ["zz_model A", "zz_model B"], noMatch: ["x", "y"] },
       });
       for (let i = 0; i < 50; i++) add(`t${i}`, JSON.stringify(text(`t${i}`, "(a+)+$")));
+      // A line on which the stored patterns backtrack.
+      writeFileSync(join(paths.root, "src-slow.ts"), `// ${"a".repeat(40)}!\n`);
       stderr.mockClear();
       await submit([{ ...good("other"), rule: { pattern: "nothing_matches($A)" } }], "explore:two");
       expect(stderr.mock.calls.join("")).not.toContain("skipped");
