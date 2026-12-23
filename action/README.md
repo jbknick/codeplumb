@@ -124,7 +124,7 @@ Use the default `github.token`. If you pass a personal token, the Action warns, 
 | `team-token`          | empty          | The team's CI token. Store it as a secret                                                                                                                           |
 | `team-branches`       | `off`          | `push` also uploads pushed branches that have no pull request                                                                                                       |
 | `team-boundary-check` | `auto`         | `auto` lets the server's boundary mode decide whether a crossing fails the job. `off` keeps it a warning                                                            |
-| `team-hint`           | `on`           | `off` removes the CodePlumb Team line under the overlap section. Any other value counts as `on`                                                                    |
+| `team-hint`           | `on`           | `off` removes the CodePlumb Team line under the overlap section. Any other value counts as `on`                                                                     |
 
 Outputs: `comment` (`created`, `updated` or `summary`), `comment-url`, `boundary-check` (`passed` or `failed` when the repo's boundary mode is `check`), `check-run-url` (the check run's link, empty when none was created and always empty in `comment`), and `gate-conclusion` (`success`, `failure` or `neutral`, in every mode).
 
