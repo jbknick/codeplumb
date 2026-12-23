@@ -1,23 +1,52 @@
 import { spawnSync } from "node:child_process";
 
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
-/** Every git call here is capped; a timeout or error counts as "no base" and the check fails open. */
+/** Every git call of a hook is capped; a timeout or error counts as "no base" and the check fails open. */
 export const GIT_TIMEOUT_MS = 500;
+/**
+ * The cap of the gate's git calls. A caller that passes a `timeoutMs` to the functions here also gets a `GitError`
+ * for a git call that fails or times out, instead of "no base" or "no file".
+ */
+export const GATE_GIT_TIMEOUT_MS = 30_000;
 
-function git(root: string, args: string[]): { ok: boolean; out: string } {
+/** A git call that failed or ran out of time. Only thrown to callers that pass a `timeoutMs`. */
+export class GitError extends Error {}
+
+function gitError(command: string, error: Error | undefined, timeoutMs: number): GitError {
+  const timedOut = (error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
+  return new GitError(`git ${command} ${timedOut ? `timed out after ${timeoutMs / 1000} s` : "failed"}`);
+}
+
+/** For `rev-parse --verify`, `merge-base` and `symbolic-ref`: exit 1 is git's "there is none", not a failure. */
+function git(root: string, args: string[], timeoutMs?: number): { ok: boolean; out: string } {
   const r = spawnSync("git", ["-c", "core.quotepath=off", ...args], {
     cwd: root,
     maxBuffer: GIT_MAX_BUFFER,
-    timeout: GIT_TIMEOUT_MS,
+    timeout: timeoutMs ?? GIT_TIMEOUT_MS,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
   });
+  if (timeoutMs !== undefined && (r.error !== undefined || (r.status !== 0 && r.status !== 1)))
+    throw gitError(args[0] ?? "", r.error, timeoutMs);
   return { ok: r.status === 0, out: (r.stdout ?? "").trim() };
 }
 
-const commitOf = (root: string, ref: string): string | undefined => {
+/** The output of a git call that has to exit 0, or a `GitError`. */
+function gitOutput(root: string, args: string[], command: string, timeoutMs: number): string {
+  const r = spawnSync("git", ["-c", "core.quotepath=off", ...args], {
+    cwd: root,
+    maxBuffer: GIT_MAX_BUFFER,
+    timeout: timeoutMs,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  if (r.error !== undefined || r.status !== 0) throw gitError(command, r.error, timeoutMs);
+  return r.stdout;
+}
+
+const commitOf = (root: string, ref: string, timeoutMs?: number): string | undefined => {
   if (ref === "" || ref.startsWith("-")) return undefined;
-  const r = git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  const r = git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], timeoutMs);
   return r.ok && r.out !== "" ? r.out : undefined;
 };
 
@@ -26,20 +55,20 @@ const commitOf = (root: string, ref: string): string | undefined => {
  * commit; else the merge-base of HEAD with `origin/<default branch>`; else `main` or `master`; else HEAD. Undefined
  * when the directory is no git repository with a commit.
  */
-export function resolveBaseRef(root: string, configBase?: string): string | undefined {
-  const head = commitOf(root, "HEAD");
+export function resolveBaseRef(root: string, configBase?: string, timeoutMs?: number): string | undefined {
+  const head = commitOf(root, "HEAD", timeoutMs);
   if (head === undefined) return undefined;
   const mergeBase = (ref: string): string | undefined => {
-    const c = commitOf(root, ref);
+    const c = commitOf(root, ref, timeoutMs);
     if (c === undefined) return undefined;
-    const m = git(root, ["merge-base", "HEAD", c]);
+    const m = git(root, ["merge-base", "HEAD", c], timeoutMs);
     return m.ok && m.out !== "" ? m.out : c;
   };
   if (configBase !== undefined) {
-    const c = commitOf(root, configBase);
+    const c = commitOf(root, configBase, timeoutMs);
     if (c !== undefined) return c;
   }
-  const sym = git(root, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
+  const sym = git(root, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], timeoutMs);
   if (sym.ok && sym.out.startsWith("refs/remotes/")) {
     const m = mergeBase(sym.out);
     if (m !== undefined) return m;
@@ -55,11 +84,11 @@ export function resolveBaseRef(root: string, configBase?: string): string | unde
  * The merge-base of HEAD with `ref` (a branch, tag or commit named by the caller, as `codeplumb check --base`), or
  * undefined when `ref` is no commit of this repository. Unlike `resolveBaseRef` it never falls back to another base.
  */
-export function resolveExplicitBase(root: string, ref: string): string | undefined {
-  const head = commitOf(root, "HEAD");
-  const c = commitOf(root, ref);
+export function resolveExplicitBase(root: string, ref: string, timeoutMs?: number): string | undefined {
+  const head = commitOf(root, "HEAD", timeoutMs);
+  const c = commitOf(root, ref, timeoutMs);
   if (head === undefined || c === undefined) return undefined;
-  const m = git(root, ["merge-base", head, c]);
+  const m = git(root, ["merge-base", head, c], timeoutMs);
   return m.ok && m.out !== "" ? m.out : c;
 }
 
@@ -77,7 +106,11 @@ export interface BaseReader {
  * each. A spec maps to its text, or to undefined when git has no such object. A spec that git did not answer as a
  * plain blob (a tree, an ambiguous name, a timeout) is absent from the map: the caller reads it the old way.
  */
-export function readBlobs(root: string, specs: readonly string[]): Map<string, string | undefined> {
+export function readBlobs(
+  root: string,
+  specs: readonly string[],
+  timeoutMs?: number,
+): Map<string, string | undefined> {
   const out = new Map<string, string | undefined>();
   const asked = specs.filter((s) => !/[\n\r]/.test(s));
   if (asked.length === 0) return out;
@@ -85,9 +118,11 @@ export function readBlobs(root: string, specs: readonly string[]): Map<string, s
     cwd: root,
     input: `${asked.join("\n")}\n`,
     maxBuffer: GIT_MAX_BUFFER,
-    timeout: GIT_TIMEOUT_MS,
+    timeout: timeoutMs ?? GIT_TIMEOUT_MS,
     stdio: ["pipe", "pipe", "ignore"],
   });
+  if (timeoutMs !== undefined && (r.error !== undefined || r.status !== 0))
+    throw gitError("cat-file", r.error, timeoutMs);
   if (r.status !== 0 || !Buffer.isBuffer(r.stdout)) return out;
   const buf = r.stdout;
   let at = 0;
@@ -113,22 +148,52 @@ export function readBlobs(root: string, specs: readonly string[]): Map<string, s
 }
 
 /** Resolves the base once and reads files at it through git. Make one per Stop. */
-export function baseReader(root: string, configBase?: string): BaseReader {
-  const ref = resolveBaseRef(root, configBase);
+export function baseReader(root: string, configBase?: string, timeoutMs?: number): BaseReader {
+  const ref = resolveBaseRef(root, configBase, timeoutMs);
   const fetched = new Map<string, string | undefined>();
+  // The tree says whether the file is there: `git show` exits the same way for an absent path and for a failure,
+  // and `cat-file --batch` answers "missing" for an object it cannot read.
+  const filesIn = (relPaths: readonly string[], ms: number): Map<string, string> => {
+    const args = ["--literal-pathspecs", "ls-tree", "-z", ref as string, "--", ...relPaths];
+    const files = new Map<string, string>();
+    for (const entry of gitOutput(root, args, "ls-tree", ms).split("\0")) {
+      const m = /^\d+ blob ([0-9a-f]+)\t([\s\S]+)$/.exec(entry);
+      if (m !== null) files.set(m[2] as string, m[1] as string);
+    }
+    return files;
+  };
+  const fromTree = (relPath: string, ms: number): string | undefined => {
+    const oid = filesIn([relPath], ms).get(relPath);
+    return oid === undefined ? undefined : gitOutput(root, ["cat-file", "blob", oid], "cat-file", ms);
+  };
   return {
     ref,
     prefetch(relPaths) {
       if (ref === undefined) return;
-      for (const [spec, text] of readBlobs(
+      const got = readBlobs(
         root,
         relPaths.map((p) => `${ref}:${p}`),
-      ))
-        fetched.set(spec, text);
+        timeoutMs,
+      );
+      // With a `timeoutMs` a "missing" answer is kept only for a path the tree has no file at, asked in one call; the
+      // others are left to `read`, which fails on them.
+      if (timeoutMs !== undefined) {
+        const missing = relPaths.filter((p) => got.get(`${ref}:${p}`) === undefined);
+        if (missing.length > 0)
+          for (const p of filesIn(missing, timeoutMs).keys())
+            if (missing.includes(p)) got.delete(`${ref}:${p}`);
+      }
+      for (const [spec, text] of got) fetched.set(spec, text);
     },
     read(relPath) {
       if (ref === undefined) return undefined;
-      if (fetched.has(`${ref}:${relPath}`)) return fetched.get(`${ref}:${relPath}`);
+      const spec = `${ref}:${relPath}`;
+      if (fetched.has(spec)) return fetched.get(spec);
+      if (timeoutMs !== undefined) {
+        const text = readBlobs(root, [spec], timeoutMs).get(spec) ?? fromTree(relPath, timeoutMs);
+        fetched.set(spec, text);
+        return text;
+      }
       const r = spawnSync("git", ["-c", "core.quotepath=off", "show", `${ref}:${relPath}`], {
         cwd: root,
         maxBuffer: GIT_MAX_BUFFER,

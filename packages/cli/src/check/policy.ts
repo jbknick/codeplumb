@@ -2,6 +2,7 @@ import {
   baseReader,
   cleanUntrustedText,
   emptyRules,
+  GATE_GIT_TIMEOUT_MS,
   type Rules,
   RulesSchema,
   rulesProblem,
@@ -49,7 +50,7 @@ export function firstProblem(text: string): string | undefined {
  * file gives empty rules; an invalid one gives empty rules and `rulesError`. Never reads the working tree.
  */
 export function loadPolicy(root: string, ref: string): Policy {
-  const reader = baseReader(root, ref);
+  const reader = baseReader(root, ref, GATE_GIT_TIMEOUT_MS);
   const at = reader.ref ?? ref;
   reader.prefetch(POLICY_FILES);
   const ref12 = at.slice(0, 12);

@@ -15,7 +15,7 @@ import { catchKey, type Group, resolvePaths } from "@codeplumb/core";
 import { registerCheck } from "../commands/check.js";
 import { assertTempHome } from "../hooks/testkit.js";
 import { seedTeamCache } from "../testing/teamCacheSeed.js";
-import { CheckUsageError, formatJson, formatSarif, formatText, runCheck } from "./run.js";
+import { CheckFailure, CheckUsageError, formatJson, formatSarif, formatText, runCheck } from "./run.js";
 import { toSarif } from "./sarif.js";
 import { validateSchema } from "./schemaCheck.js";
 
@@ -26,6 +26,12 @@ const schema = JSON.parse(
 let dir: string;
 let repo: string;
 const saved = { ...process.env };
+// The object the process started with: a child is looked up with its PATH, also after `process.env` is replaced below.
+const startEnv = process.env;
+const setPath = (value: string | undefined): void => {
+  startEnv.PATH = value;
+  process.env.PATH = value;
+};
 
 const g = (...a: string[]): string =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], {
@@ -140,6 +146,52 @@ function setBaseRules(text: string | undefined): void {
   g("rebase", "main");
   g("stash", "pop");
 }
+
+/** Puts a `git` first on PATH that exits 1 when `fails` (a shell test of its arguments) holds. */
+function breakGit(fails: string): void {
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const bin = path.join(dir, "broken-bin");
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(
+    path.join(bin, "git"),
+    `#!/bin/sh\nargs=" $* "\nif ${fails}; then exit 1; fi\nexec '${real}' "$@"\n`,
+    {
+      mode: 0o755,
+    },
+  );
+  setPath(`${bin}${path.delimiter}${saved.PATH ?? ""}`);
+}
+
+const has = (word: string): string => `[ "\${args#* ${word} }" != "$args" ]`;
+
+describe("codeplumb check when git fails", () => {
+  afterEach(() => {
+    setPath(saved.PATH);
+  });
+
+  it.each([
+    ["git diff", has("diff"), /^git diff against [0-9a-f]{12} failed$/],
+    ["git ls-files", `${has("ls-files")} && ! ${has("--cached")}`, /^git ls-files failed$/],
+    ["git status", has("status"), /^git status failed$/],
+    ["git cat-file", has("cat-file"), /^git cat-file failed$/],
+  ])("a failing %s is a failed run, never one with no findings", async (_name, fails, why) => {
+    breakGit(fails);
+    const failure = await runCheck(repo, { base: "main" }).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(CheckFailure);
+    expect((failure as CheckFailure).message).toMatch(why);
+
+    const text = await cli(["--base", "main"]);
+    expect(text.code).toBe(0);
+    expect(text.out).toBe("");
+    expect(text.err).toContain("codeplumb: check failed (fail open): git ");
+    expect(`${text.out}${text.err}`).not.toContain("no findings");
+
+    const json = await cli(["--base", "main", "--json"]);
+    expect((JSON.parse(json.out) as { failed?: string }).failed).toMatch(why);
+    const sarif = await cli(["--base", "main", "--sarif"]);
+    expect(JSON.parse(sarif.out).runs[0].invocations[0].executionSuccessful).toBe(false);
+  });
+});
 
 describe("codeplumb check", () => {
   it("finds the boundary break and the added suppression against main", async () => {

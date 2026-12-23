@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "tsup";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -70,12 +70,12 @@ afterAll(async () => {
   await fx?.cleanup();
 });
 
-function codeplumb(args: string[], dataDir = data) {
+function codeplumb(args: string[], dataDir = data, env: Record<string, string> = {}) {
   const r = spawnSync("node", [cli, ...args], {
     cwd: fx.dir,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: dataDir },
+    env: { ...process.env, HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: dataDir, ...env },
   });
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
@@ -175,6 +175,25 @@ describe("codeplumb check as a gate, built", () => {
     expect((JSON.parse(json.out) as Report).policyFound).toBe(false);
     const withPolicy = codeplumb(["check", "--base", "main", "--policy-from", "main", "--json"]);
     expect((JSON.parse(withPolicy.out) as Report).policyFound).toBe(true);
+  });
+
+  it("a git diff that fails after the base is resolved is a failed run, not one with no findings", () => {
+    scenario(rules("block", GROUPS()), rules("block", GROUPS()));
+    const real = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    const bin = mkdtempSync(join(data, "broken-git-"));
+    writeFileSync(
+      join(bin, "git"),
+      `#!/bin/sh\nfor a in "$@"; do [ "$a" = diff ] && exit 1; done\nexec '${real}' "$@"\n`,
+      { mode: 0o755 },
+    );
+    const PATH = `${bin}${delimiter}${process.env.PATH ?? ""}`;
+    const text = codeplumb(["check", "--base", "main"], data, { PATH });
+    expect(text.code).toBe(0);
+    expect(text.err).toMatch(/codeplumb: check failed \(fail open\): git diff against [0-9a-f]{12} failed/);
+    expect(`${text.out}${text.err}`).not.toContain("no findings");
+    const json = codeplumb(["check", "--base", "main", "--json"], data, { PATH });
+    expect(json.code).toBe(0);
+    expect((JSON.parse(json.out) as Report).failed).toMatch(/^git diff against /);
   });
 
   it("a broken data directory fails open: exit 0, a failed report and one stderr line", () => {

@@ -42,13 +42,19 @@ import { logHook } from "./log.js";
 
 const GIT_MAX_BUFFER = 512 * 1024 * 1024;
 
-export function git(root: string, args: string[]): { ok: boolean; out: Buffer } {
+/** `status` is null when git did not run to an exit, a `timeoutMs` expiry included. */
+export function git(
+  root: string,
+  args: string[],
+  timeoutMs?: number,
+): { ok: boolean; out: Buffer; status: number | null } {
   const r = spawnSync("git", ["-c", "core.quotepath=off", ...args], {
     cwd: root,
     maxBuffer: GIT_MAX_BUFFER,
     stdio: ["ignore", "pipe", "ignore"],
+    ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
   });
-  return { ok: r.status === 0, out: r.stdout ?? Buffer.alloc(0) };
+  return { ok: r.status === 0, out: r.stdout ?? Buffer.alloc(0), status: r.error ? null : r.status };
 }
 
 function stagedPaths(root: string): string[] {

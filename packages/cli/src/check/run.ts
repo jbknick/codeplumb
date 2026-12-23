@@ -5,6 +5,7 @@ import {
   addedWaivers,
   BASELINE_FILE,
   type Baseline,
+  type BaseReader,
   baselineGrowth,
   baseReader,
   catchKey,
@@ -14,6 +15,7 @@ import {
   ensureDataDir,
   fileId,
   formatReason,
+  GATE_GIT_TIMEOUT_MS,
   hashSymbol,
   heal,
   IGNORE_FILE,
@@ -146,18 +148,34 @@ export function toItem(f: Finding): CheckItem {
 }
 
 /**
+ * A git call of the gate. One that times out, or exits with a status not in `answers`, throws "<what> failed", so the
+ * run is reported as failed and never as one with nothing to report.
+ */
+function gateGit(
+  root: string,
+  args: string[],
+  what: string,
+  answers: number[] = [0],
+): ReturnType<typeof git> {
+  const r = git(root, args, GATE_GIT_TIMEOUT_MS);
+  if (r.status === null || !answers.includes(r.status)) throw new Error(`${what} failed`);
+  return r;
+}
+
+/**
  * The files that differ from the base, and the renames among them (old to new path). Rename detection is asked for
  * explicitly (`-M`), so the result does not depend on the user's `diff.renames` setting. A renamed file is listed
  * under both names: the old path then reaches the suppression check, which ignores it when the new path is a test.
  */
 function listChanged(root: string, base: string): { files: string[]; moves: Map<string, string> } {
-  const out = (args: string[]): string[] => {
-    const r = git(root, args);
-    return r.ok ? r.out.toString("utf8").split("\0") : [];
-  };
+  const out = (args: string[], what: string): string[] =>
+    gateGit(root, args, what).out.toString("utf8").split("\0");
   const files = new Set<string>();
   const moves = new Map<string, string>();
-  const parts = out(["diff", "--name-status", "-M", "-z", "--diff-filter=ACMRTD", base]);
+  const parts = out(
+    ["diff", "--name-status", "-M", "-z", "--diff-filter=ACMRTD", base],
+    `git diff against ${ref12(base)}`,
+  );
   for (let i = 0; i < parts.length; ) {
     const status = parts[i++] ?? "";
     if (status === "") continue;
@@ -175,7 +193,8 @@ function listChanged(root: string, base: string): { files: string[]; moves: Map<
       if (p !== "") files.add(p);
     }
   }
-  for (const p of out(["ls-files", "--others", "--exclude-standard", "-z"])) if (p !== "") files.add(p);
+  const untracked = out(["ls-files", "--others", "--exclude-standard", "-z"], "git ls-files");
+  for (const p of untracked) if (p !== "") files.add(p);
   return { files: [...files].sort(), moves };
 }
 
@@ -190,10 +209,10 @@ const present = (abs: string): boolean => {
 };
 
 /** True when the tree of `ref` has a symbolic link at `rel`. */
-const linkAt = (root: string, ref: string, rel: string): boolean => {
-  const r = git(root, ["--literal-pathspecs", "ls-tree", ref, "--", rel]);
-  return r.ok && r.out.toString("utf8").startsWith("120000 ");
-};
+const linkAt = (root: string, ref: string, rel: string): boolean =>
+  gateGit(root, ["--literal-pathspecs", "ls-tree", ref, "--", rel], "git ls-tree")
+    .out.toString("utf8")
+    .startsWith("120000 ");
 
 /** Repo-relative form of a `--files` entry (relative to `cwd`); a CheckUsageError when it is outside the repo. */
 function relativeTo(root: string, cwd: string, p: string): string {
@@ -229,21 +248,28 @@ async function runChecks(
   const root = paths.root;
   let explicit: string | undefined;
   if (opts.base !== undefined) {
-    explicit = resolveExplicitBase(root, opts.base);
+    explicit = resolveExplicitBase(root, opts.base, GATE_GIT_TIMEOUT_MS);
     if (explicit === undefined) throw new CheckUsageError(`unknown base ref: ${opts.base}`);
   }
-  const base = baseReader(root, explicit ?? loadConfig(paths).check?.base);
+  const base = baseReader(root, explicit ?? loadConfig(paths).check?.base, GATE_GIT_TIMEOUT_MS);
   if (base.ref === undefined)
     throw new CheckUsageError("no base to compare with: the repository has no commit");
   const baseRef = base.ref;
   seen.base = baseRef;
   let policyRef = baseRef;
   if (opts.policyFrom !== undefined) {
-    const p = opts.policyFrom.startsWith("-")
-      ? { ok: false, out: Buffer.alloc(0) }
-      : git(root, ["rev-parse", "--verify", "--quiet", `${opts.policyFrom}^{commit}`]);
-    const sha = p.out.toString("utf8").trim();
-    if (!p.ok || sha === "") throw new CheckUsageError(`unknown policy ref: ${opts.policyFrom}`);
+    // Exit 1 is `rev-parse --verify` for "no such commit": a usage error, unlike a git that fails.
+    const sha = opts.policyFrom.startsWith("-")
+      ? ""
+      : gateGit(
+          root,
+          ["rev-parse", "--verify", "--quiet", `${opts.policyFrom}^{commit}`],
+          "git rev-parse",
+          [0, 1],
+        )
+          .out.toString("utf8")
+          .trim();
+    if (sha === "") throw new CheckUsageError(`unknown policy ref: ${opts.policyFrom}`);
     policyRef = sha;
   }
   const policy = loadPolicy(root, policyRef);
@@ -252,8 +278,8 @@ async function runChecks(
 
   resetStaleStore(paths);
   ensureDataDir(paths);
-  await heal(paths);
-  await refreshWorking(paths);
+  await heal(paths, { gitTimeoutMs: GATE_GIT_TIMEOUT_MS });
+  await refreshWorking(paths, { gitTimeoutMs: GATE_GIT_TIMEOUT_MS });
   const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
   try {
     const config = loadConfig(paths);
@@ -270,6 +296,7 @@ async function runChecks(
       { ...config, check: { ...config.check, base: baseRef } },
       changed?.moves,
       checks.suppressions === "off", // the switch comes from the policy commit, not the base
+      GATE_GIT_TIMEOUT_MS,
     );
     // The index is the tree as it is, not the base, so the main layer cannot say which crossings are new: every
     // crossing of a changed function or an imported file is collected, then the ones the base already had are
@@ -378,7 +405,9 @@ async function runChecks(
       else existingBy.duplicates++;
       return false;
     });
-    const waivers = waiversOf(policy, root, opts.quiet === true);
+    // Policy files as the HEAD commit has them (never the working tree: the Action writes files there before the gate).
+    const head = baseReader(root, "HEAD", GATE_GIT_TIMEOUT_MS);
+    const waivers = waiversOf(policy, head, opts.quiet === true);
     const counting = countingWaivers(waivers.base, opts);
     let waived = 0;
     const findings = fresh.map((i): CheckItem => {
@@ -387,7 +416,7 @@ async function runChecks(
       waived++;
       return { ...i, status: "waived", note: `waived until ${w.expires}: ${formatReason(w.reason)}` };
     });
-    findings.push(...policyFindings(policy, root, baseline, waivers.added));
+    findings.push(...policyFindings(policy, head, root, baseline, waivers.added));
     return reportOf(baseRef, policy, files, findings, existingBy, waived, opts.policyFrom !== undefined);
   } finally {
     store.close();
@@ -403,17 +432,15 @@ const readSaved = (root: string, rel: string): string | undefined => {
   }
 };
 
-/** A policy file as the HEAD commit has it (never the working tree: the Action writes files there before the gate). */
-const readHead = (root: string, rel: string): string | undefined => {
-  const r = git(root, ["show", `HEAD:${rel}`]);
-  return r.ok ? r.out.toString("utf8") : undefined;
-};
-
 /** The waivers added at the HEAD commit (`head`) over the policy commit's file (`base`); the line for a bad head is written here. */
-function waiversOf(policy: Policy, root: string, quiet: boolean): { base: Waiver[]; added: Waiver[] } {
+function waiversOf(
+  policy: Policy,
+  headFiles: BaseReader,
+  quiet: boolean,
+): { base: Waiver[]; added: Waiver[] } {
   const base = parseWaivers(policy.read(WAIVERS_FILE));
   if (base.error !== undefined && !quiet) process.stderr.write(`check: ${base.error}; no waiver counts\n`);
-  const head = parseWaivers(readHead(root, WAIVERS_FILE));
+  const head = parseWaivers(headFiles.read(WAIVERS_FILE));
   if (head.error !== undefined && !quiet)
     process.stderr.write(`check: ${head.error}; added waivers ignored\n`);
   return {
@@ -446,15 +473,21 @@ const policyItem = (file: string, identity: string, message: string): CheckItem 
 });
 
 /** Warnings for the changes a pull request makes to the policy files the gate reads from the policy commit. */
-function policyFindings(policy: Policy, root: string, baseline: Baseline, added: Waiver[]): CheckItem[] {
+function policyFindings(
+  policy: Policy,
+  headFiles: BaseReader,
+  root: string,
+  baseline: Baseline,
+  added: Waiver[],
+): CheckItem[] {
   const out: CheckItem[] = [];
   const rulesFile = ".codeplumb/rules.json";
-  const headRules = readHead(root, rulesFile);
+  const headRules = headFiles.read(rulesFile);
   if (headRules !== policy.read(rulesFile))
     out.push(
       policyItem(rulesFile, "rules", `rules changed: the gate used the rules of ${ref12(policy.ref)}`),
     );
-  if (readHead(root, IGNORE_FILE) !== policy.read(IGNORE_FILE))
+  if (headFiles.read(IGNORE_FILE) !== policy.read(IGNORE_FILE))
     out.push(
       policyItem(
         IGNORE_FILE,
@@ -493,7 +526,7 @@ function policyFindings(policy: Policy, root: string, baseline: Baseline, added:
         `waiver added: ${w.key} (${w.check}), expires ${w.expires}: ${formatReason(w.reason)}; does not count until its pull request is merged to the base branch`,
       ),
     );
-  const head = parseBaseline(readHead(root, BASELINE_FILE));
+  const head = parseBaseline(headFiles.read(BASELINE_FILE));
   const grew = baselineGrowth(baseline, head.error === undefined ? head.baseline : baseline);
   if (grew.cycles.length + grew.duplicates.length > 0)
     out.push(
