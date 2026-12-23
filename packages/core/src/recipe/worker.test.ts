@@ -166,6 +166,20 @@ describe("runRecipeWorker", () => {
     }
   });
 
+  it("leaves an item with no site in the queue: it has no tools to search with", async () => {
+    const { store, paths, config, workId } = await setup();
+    store.db.prepare("UPDATE recipe_work SET reasons = '{\"sites\":0}' WHERE id = ?").run(workId);
+    const fake = writeFakeRecipeClaude(fakeDir, {});
+    try {
+      const r = await runRecipeWorker(store, paths, { config: config(fake.bin), role: "author" });
+      expect(r).toMatchObject({ drafted: 0, skipped: 0 });
+      expect(fake.runCalls().length).toBe(0);
+      expect(getRecipeWork(store, workId)).toMatchObject({ status: "pending", claimedBy: null });
+    } finally {
+      store.close();
+    }
+  });
+
   it("answers no worker when the binary does not exist", async () => {
     const { store, paths, config } = await setup();
     try {

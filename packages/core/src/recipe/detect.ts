@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { isFixturePath } from "../dup/filters.js";
 import { pathOfFileId } from "../ids.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
@@ -7,7 +8,7 @@ import { dismissedMetaKey, gapsMetaKey, readRecipeList } from "./draft.js";
 import { recipeDrift, staleRuleIds } from "./drift.js";
 import { loadRecipe } from "./load.js";
 import { loadRecipeLock, RECIPE_ENGINE_VERSION, type RecipeLock, ruleStates } from "./lock.js";
-import { coveredSites, type RecipeSite } from "./probes.js";
+import { coveredSites, isTestFile, type RecipeSite } from "./probes.js";
 
 /**
  * Recipe detection (spec section 10, `codeplumb recipe detect`): turns the probe sites no recipe node covers into
@@ -30,7 +31,10 @@ export interface RecipeCandidate {
   examples: string[];
 }
 
-/** One per workspace with any site: its declared dependencies and site totals per probe. */
+/**
+ * One per workspace with any site: its declared dependencies and site totals per probe. With no probe site in the whole
+ * repository, one for each of the workspaces with the most functions, with `sites: 0`.
+ */
 export interface ExploreCandidate {
   workspace: string;
   name: string;
@@ -132,7 +136,40 @@ export function detectCandidates(
   return out.sort((a, b) => b.sites - a.sites || a.shapeKey.localeCompare(b.shapeKey));
 }
 
-/** One explore candidate per workspace that has any probe site (covered or not). */
+/** The most workspaces a repository with no probe site is explored in. */
+const EXPLORE_FALLBACK = 3;
+/** Workspaces that hold tests, samples or fixtures rather than the product. */
+const NOT_PRODUCT =
+  /(?:^|\/)(?:tests?|__tests__|samples?|examples?|fixtures?|testdata|test-data)(?:\/|$)|[._-](?:tests?|samples?)$/i;
+
+/** The workspaces with the most functions, so a stack no probe knows still gets one recipe attempt. */
+function busiestWorkspaces(store: Store): string[] {
+  const dirs = new Map(store.listWorkspaces().map((w) => [w.id, norm(w.dir)]));
+  const wsOfFile = new Map(
+    store
+      .mainFiles()
+      .filter(
+        (f) =>
+          !isTestFile(f.path) &&
+          !isFixturePath(f.path) &&
+          !NOT_PRODUCT.test(dirs.get(f.workspaceId ?? "") ?? ""),
+      )
+      .map((f) => [f.id as string, f.workspaceId ?? ""]),
+  );
+  const counts = new Map<string, number>();
+  for (const s of store.mainSymbols()) {
+    const ws = wsOfFile.get(s.fileId ?? "");
+    if (ws === undefined || (s.kind !== "function" && s.kind !== "method" && s.kind !== "component"))
+      continue;
+    counts.set(ws, (counts.get(ws) ?? 0) + 1);
+  }
+  return [...counts]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, EXPLORE_FALLBACK)
+    .map(([id]) => id);
+}
+
+/** One explore candidate per workspace that has any probe site (covered or not), else the fallback ones. */
 export function detectExplore(
   store: Store,
   scan: { sites: SiteInfo[]; all: SiteInfo[] } = uncoveredSites(store),
@@ -144,6 +181,7 @@ export function detectExplore(
     p[s.probe] = (p[s.probe] ?? 0) + 1;
     byWs.set(s.workspace, p);
   }
+  if (all.length === 0) for (const id of busiestWorkspaces(store)) byWs.set(id, {});
   const wsById = new Map(store.listWorkspaces().map((w) => [w.id, w]));
   return [...byWs.entries()]
     .map(([id, probes]) => ({
@@ -256,7 +294,8 @@ export function detectionLines(d: RecipeDetection): string[] {
   }
   for (const e of d.explore) {
     const deps = e.dependencies.length === 0 ? "no dependencies" : e.dependencies.join(", ");
-    lines.push(`recipe explore: ${e.name || e.workspace || "."}, ${e.sites} sites; dependencies: ${deps}`);
+    const found = e.sites === 0 ? "no probe site" : `${e.sites} sites`;
+    lines.push(`recipe explore: ${e.name || e.workspace || "."}, ${found}; dependencies: ${deps}`);
   }
   return lines;
 }

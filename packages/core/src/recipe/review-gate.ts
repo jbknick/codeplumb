@@ -371,7 +371,8 @@ export async function submitReview(
         ruleIds: [row.rule_id],
         origin: row.origin,
         candidateSites: run.candidate,
-        probeSites: run.all,
+        // As at submit: with no probe site in the repository, `scope` has nothing to compare with.
+        ...(run.all.length > 0 ? { probeSites: run.all } : {}),
         takenIds: run.taken,
         otherNodes: store.mainAdapterNodes().map((n) => ({
           id: n.id,

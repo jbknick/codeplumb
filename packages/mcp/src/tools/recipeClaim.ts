@@ -7,7 +7,6 @@ import {
   parseReasons,
   REVIEW_REASONS,
   type RecipeWorkItem,
-  RULE_SHAPE_TEXT,
   releaseExpiredRecipeClaims,
   type SheetSite,
   type Store,
@@ -60,6 +59,7 @@ interface Payload {
   drift?: Record<string, unknown>;
   sites: SheetSite[];
   unmatched?: SheetSite[];
+  rule_help: string;
 }
 
 /** Shortens snippets (600, 300, 150, 80 characters), then drops sites from the end, until the answer fits. */
@@ -68,7 +68,6 @@ function fit(p: Payload): Record<string, unknown> {
     ...p,
     sites: sites.map((s) => toSite(s, snippet)),
     ...(unmatched === undefined ? {} : { unmatched: unmatched.map((s) => toSite(s, snippet)) }),
-    rule_help: RULE_SHAPE_TEXT,
   });
   let sites = p.sites;
   let unmatched = p.unmatched;
@@ -173,6 +172,7 @@ export const recipeClaimTool = defineTool({
     if (sheet.task === "review") {
       return fit({
         ...base,
+        rule_help: sheet.rule_shape,
         rule: sheet.rule,
         gate: sheet.gate,
         sites: sheet.sample.filter((s) => s.group !== "unmatched"),
@@ -182,12 +182,14 @@ export const recipeClaimTool = defineTool({
     const drift = driftOf(item);
     return fit({
       ...base,
+      rule_help: sheet.rule_shape,
       candidate: {
         kind_hint: sheet.kind_hint,
         language: sheet.language,
         site_count: sheet.site_count,
         untrusted_workspace: sheet.workspace,
         untrusted_dependency: sheet.dependency,
+        ...(sheet.note ? { note: sheet.note } : {}),
       },
       ...(drift ? { drift } : {}),
       sites: sheet.sites,
