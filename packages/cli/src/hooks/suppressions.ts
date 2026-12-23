@@ -21,8 +21,9 @@ import type { SuppressionFinding } from "./findings.js";
  * BASE copy of rules.json (a missing or invalid base file counts as `warn`), so turning it off in the same turn
  * cannot hide anything; fails open (a git or read error finds nothing). `moves` (old to new repo-relative path, from a
  * Codex `apply_patch` rename) turns a gone test file into no finding when its new path is a test file that exists;
- * a move to a non-test name, or a moved file deleted again, still reports. The gate passes `gitTimeoutMs`: a git call
- * that fails or times out then throws (`GitError`) instead of finding nothing.
+ * a move to a non-test name, or a moved file deleted again, still reports. The gate passes its own `gateReader`: the
+ * lookup reads the base through it, and a git call that fails or times out then throws (`GitError`) instead of finding
+ * nothing.
  */
 export function suppressionFindings(
   root: string,
@@ -30,13 +31,13 @@ export function suppressionFindings(
   moves?: ReadonlyMap<string, string>,
   /** The gate's policy commit already decided the `off` switch: use it instead of the base copy of rules.json. */
   switchOff?: boolean,
-  gitTimeoutMs?: number,
+  gateReader?: ReturnType<typeof baseReader>,
 ): SuppressionLookup {
   let reader: ReturnType<typeof baseReader> | undefined;
   let off: boolean | undefined;
   const lookup = ((rel: string) => {
     try {
-      reader ??= baseReader(root, config.check?.base, gitTimeoutMs);
+      reader ??= gateReader ?? baseReader(root, config.check?.base);
       if (reader.ref === undefined) return [];
       off ??= switchOff ?? baseSwitchIsOff(reader.read(RULES_FILE));
       if (off) return [];
@@ -47,10 +48,8 @@ export function suppressionFindings(
         head = undefined;
       }
       if (head === undefined && movedToTest(root, rel, moves)) return [];
-      // A base copy too large to read still counts as a file that was there, so deleting a test file is seen.
-      const before = reader.read(rel) ?? (head === undefined && reader.tooLarge(rel) ? "" : undefined);
       const hits = [
-        ...detectSuppressions(before, head, rel),
+        ...detectSuppressions(reader.read(rel), head, rel),
         ...ignoredThisTurn(reader.read(IGNORE_FILE), readIgnoreHead(root), rel),
       ];
       return hits.map((h) => ({
@@ -67,7 +66,7 @@ export function suppressionFindings(
   // One git call for the base copies of the rules file and of the files about to be looked up, not one each.
   lookup.prefetch = (rels) => {
     try {
-      reader ??= baseReader(root, config.check?.base, gitTimeoutMs);
+      reader ??= gateReader ?? baseReader(root, config.check?.base);
       reader.prefetch([RULES_FILE, IGNORE_FILE, ...rels]);
     } catch (err) {
       if (err instanceof GitError) throw err;
@@ -80,7 +79,7 @@ export function suppressionFindings(
     if (rules !== undefined) return rules.value;
     let value: Rules | undefined;
     try {
-      reader ??= baseReader(root, config.check?.base, gitTimeoutMs);
+      reader ??= gateReader ?? baseReader(root, config.check?.base);
       if (reader.ref !== undefined) {
         const text = reader.read(RULES_FILE);
         const r = text === undefined ? undefined : RulesSchema.safeParse(JSON.parse(text));

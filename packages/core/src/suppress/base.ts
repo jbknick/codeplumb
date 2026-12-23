@@ -1,8 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { MAX_FILE_BYTES } from "../discover/index.js";
-import { isRuleFile } from "./detect.js";
 
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
+/** A reader of the gate keeps a text it read up to this size, so a file asked for again costs no second git call. */
+const KEEP_BYTES = 1024 * 1024;
+/** Paths given to one `git ls-tree`, so that the command line stays within the system's limit. */
+const PATHS_PER_CALL = 1000;
 /** Every git call of a hook is capped; a timeout or error counts as "no base" and the check fails open. */
 export const GIT_TIMEOUT_MS = 500;
 /**
@@ -17,13 +19,6 @@ export class GitError extends Error {}
 /** Git wrote more than the buffer holds: what it was asked for is too large to read, which is not a failure of git. */
 const overflowed = (error: Error | undefined): boolean =>
   (error as NodeJS.ErrnoException | undefined)?.code === "ENOBUFS";
-
-/**
- * The files the size limit of the checks applies to. The policy files and the rule files the suppression check
- * compares are read whatever their size.
- */
-const sizeLimited = (relPath: string): boolean =>
-  !(relPath.startsWith(".codeplumb/") || relPath.endsWith("CODEOWNERS") || isRuleFile(relPath));
 
 function gitError(command: string, error: Error | undefined, timeoutMs: number): GitError {
   const timedOut = (error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
@@ -112,10 +107,15 @@ export interface BaseReader {
   /** The text of `relPath` at the base; undefined when the file is not there (or there is no base). */
   read(relPath: string): string | undefined;
   /**
-   * True when the base has the file and `read` gives no text because of its size. Only a reader made with a
-   * `timeoutMs` answers true: it reads no source over `MAX_FILE_BYTES`, the limit of the checks.
+   * True when the base has the file and `read` gives no text because it is more than the buffer holds. Only a reader
+   * made with a `timeoutMs` answers true.
    */
   tooLarge(relPath: string): boolean;
+  /**
+   * Asks git about these paths in one call, so a later `read` of each needs no lookup of its own. Does nothing on a
+   * reader made without a `timeoutMs`.
+   */
+  lookUp(relPaths: readonly string[]): void;
   /** Reads these files at the base in one git call, so the next `read` of each is answered without a spawn. */
   prefetch(relPaths: readonly string[]): void;
 }
@@ -178,27 +178,26 @@ export function baseReader(root: string, configBase?: string, timeoutMs?: number
   const entries = new Map<string, { oid: string; size: number } | null>();
   const overflows = new Set<string>();
   const lookUp = (relPaths: readonly string[], ms: number): void => {
-    const asked = relPaths.filter((p) => !entries.has(p));
-    if (asked.length === 0) return;
-    const args = ["--literal-pathspecs", "ls-tree", "-l", "-z", ref as string, "--", ...asked];
-    const out = gitOutput(root, args, "ls-tree", ms);
-    if (out === undefined) throw new GitError("git ls-tree failed");
-    for (const p of asked) entries.set(p, null);
-    for (const entry of out.split("\0")) {
-      // The size of an object git cannot read is "BAD": reading it then fails.
-      const m = /^\d+ blob ([0-9a-f]+) +(\d+|BAD)\t([\s\S]+)$/.exec(entry);
-      if (m !== null) entries.set(m[3] as string, { oid: m[1] as string, size: Number(m[2]) || 0 });
+    const asked = [...new Set(relPaths)].filter((p) => !entries.has(p));
+    for (let i = 0; i < asked.length; i += PATHS_PER_CALL) {
+      const chunk = asked.slice(i, i + PATHS_PER_CALL);
+      const args = ["--literal-pathspecs", "ls-tree", "-l", "-z", ref as string, "--", ...chunk];
+      const out = gitOutput(root, args, "ls-tree", ms);
+      if (out === undefined) throw new GitError("git ls-tree failed");
+      for (const p of chunk) entries.set(p, null);
+      for (const entry of out.split("\0")) {
+        // The size of an object git cannot read is "BAD": reading it then fails.
+        const m = /^\d+ blob ([0-9a-f]+) +(\d+|BAD)\t([\s\S]+)$/.exec(entry);
+        if (m !== null) entries.set(m[3] as string, { oid: m[1] as string, size: Number(m[2]) || 0 });
+      }
     }
-  };
-  const overLimit = (relPath: string): boolean => {
-    const e = entries.get(relPath);
-    return e !== null && e !== undefined && sizeLimited(relPath) && e.size > MAX_FILE_BYTES;
   };
   const fromTree = (relPath: string, ms: number): string | undefined => {
     lookUp([relPath], ms);
     const e = entries.get(relPath);
-    if (e === null || e === undefined || overLimit(relPath)) return undefined;
-    const text = gitOutput(root, ["cat-file", "blob", e.oid], "cat-file", ms);
+    if (e === null || e === undefined) return undefined;
+    const text =
+      e.size > GIT_MAX_BUFFER ? undefined : gitOutput(root, ["cat-file", "blob", e.oid], "cat-file", ms);
     if (text === undefined) overflows.add(relPath);
     return text;
   };
@@ -207,14 +206,17 @@ export function baseReader(root: string, configBase?: string, timeoutMs?: number
     tooLarge(relPath) {
       if (ref === undefined || timeoutMs === undefined) return false;
       this.read(relPath);
-      return overLimit(relPath) || overflows.has(relPath);
+      return overflows.has(relPath);
+    },
+    lookUp(relPaths) {
+      if (ref !== undefined && timeoutMs !== undefined) lookUp(relPaths, timeoutMs);
     },
     prefetch(relPaths) {
       if (ref === undefined) return;
       let wanted = relPaths;
       if (timeoutMs !== undefined) {
         lookUp(relPaths, timeoutMs);
-        wanted = relPaths.filter((p) => entries.get(p) !== null && !overLimit(p));
+        wanted = relPaths.filter((p) => (entries.get(p)?.size ?? Number.POSITIVE_INFINITY) <= GIT_MAX_BUFFER);
       }
       // With a `timeoutMs` a "missing" answer for a file the tree lists is left to `read`, which fails on it.
       for (const [spec, text] of readBlobs(
@@ -229,8 +231,8 @@ export function baseReader(root: string, configBase?: string, timeoutMs?: number
       const spec = `${ref}:${relPath}`;
       if (fetched.has(spec)) return fetched.get(spec);
       if (timeoutMs !== undefined) {
-        const text = fromTree(relPath, timeoutMs);
-        fetched.set(spec, text);
+        const text = overflows.has(relPath) ? undefined : fromTree(relPath, timeoutMs);
+        if ((entries.get(relPath)?.size ?? 0) <= KEEP_BYTES) fetched.set(spec, text);
         return text;
       }
       const r = spawnSync("git", ["-c", "core.quotepath=off", "show", `${ref}:${relPath}`], {

@@ -88,3 +88,17 @@ describe("output larger than the buffer", () => {
     expect(baseReader("/x", "main").tooLarge("a.bin")).toBe(false);
   });
 });
+
+describe("base reads of many files", () => {
+  it("asks git about all of them in one call, then reads each once", () => {
+    const paths = Array.from({ length: 500 }, (_, i) => `f${i}.ts`);
+    const r = baseReader("/x", "main", GATE_GIT_TIMEOUT_MS);
+    calls.length = 0;
+    // The mock answers the last path of the call only, so that one is read.
+    r.lookUp(paths);
+    r.read("f499.ts");
+    r.read("f499.ts");
+    r.read("f0.ts");
+    expect(calls.map((c) => c.args[c.args.includes("ls-tree") ? 3 : 2])).toEqual(["ls-tree", "cat-file"]);
+  });
+});

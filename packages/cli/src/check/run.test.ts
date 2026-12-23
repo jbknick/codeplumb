@@ -193,10 +193,10 @@ describe("codeplumb check when git fails", () => {
   });
 });
 
-describe("codeplumb check over a base copy too large to read", () => {
-  const big = `export const a = 1;\n${"// filler\n".repeat(120_000)}`;
+describe("codeplumb check over a base copy above the 1 MB limit", () => {
+  const big = `// @ts-ignore\nexport const a = 1;\n${"// filler\n".repeat(120_000)}`;
 
-  it("says nothing new of a source that was too large already, and sees a large test file deleted", async () => {
+  it("compares it: an edit reports no existing suppression comment as added, and nothing as too large", async () => {
     g("stash", "-u");
     g("checkout", "main");
     put("src/big.ts", big);

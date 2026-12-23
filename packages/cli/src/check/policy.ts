@@ -54,7 +54,14 @@ export function loadPolicy(root: string, ref: string): Policy {
   const at = reader.ref ?? ref;
   reader.prefetch(POLICY_FILES);
   const ref12 = at.slice(0, 12);
-  const text = reader.read(RULES_PATH);
+  // A policy file git cannot hand over for its size is not a missing one: the run fails.
+  const read = (rel: string): string | undefined => {
+    const found = reader.read(rel);
+    if (found === undefined && reader.tooLarge(rel))
+      throw new Error(`${rel} at ${ref12} is too large to read`);
+    return found;
+  };
+  const text = read(RULES_PATH);
   let rules = emptyRules();
   let rulesError: string | undefined;
   if (text !== undefined) {
@@ -68,6 +75,6 @@ export function loadPolicy(root: string, ref: string): Policy {
     rules,
     rulesFound: text !== undefined,
     ...(rulesError === undefined ? {} : { rulesError }),
-    read: (rel) => reader.read(rel),
+    read,
   };
 }

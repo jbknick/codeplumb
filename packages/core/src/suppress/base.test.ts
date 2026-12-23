@@ -168,20 +168,17 @@ describe("a reader of the gate (with a timeout)", () => {
 });
 
 describe("a reader of the gate and large files", () => {
-  it("does not read a source over the size limit, but reads policy and rule files whatever their size", () => {
+  it("reads a file up to the buffer size and calls a larger one too large", () => {
     const d = repo();
     g(d, "init", "-b", "main");
-    const big = "x".repeat(1024 * 1024 + 1);
-    for (const f of ["big.ts", "tsconfig.json", ".codeplumb/baseline.json"]) commit(d, f, big);
-    commit(d, "small.ts", "one\n");
+    const big = "x".repeat(2 * 1024 * 1024);
+    commit(d, "big.ts", big);
+    commit(d, "huge.bin", "\0".repeat(64 * 1024 * 1024 + 1));
     const r = baseReader(d, "main", GATE_GIT_TIMEOUT_MS);
-    r.prefetch(["big.ts", "small.ts", "gone.ts"]);
-    expect(r.read("big.ts")).toBeUndefined();
-    expect(r.tooLarge("big.ts")).toBe(true);
-    for (const f of ["small.ts", "gone.ts"]) expect(r.tooLarge(f)).toBe(false);
-    expect(r.read("small.ts")).toBe("one\n");
-    expect(r.read("tsconfig.json")).toBe(big);
-    expect(r.read(".codeplumb/baseline.json")).toBe(big);
-    expect(baseReader(d, "main").read("big.ts")).toBe(big);
+    r.lookUp(["big.ts", "huge.bin", "gone.ts"]);
+    expect(r.read("big.ts")).toBe(big);
+    expect(r.read("huge.bin")).toBeUndefined();
+    expect(r.tooLarge("huge.bin")).toBe(true);
+    for (const f of ["big.ts", "gone.ts"]) expect(r.tooLarge(f)).toBe(false);
   });
 });

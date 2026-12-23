@@ -296,8 +296,10 @@ async function runChecks(
       { ...config, check: { ...config.check, base: baseRef } },
       changed?.moves,
       checks.suppressions === "off", // the switch comes from the policy commit, not the base
-      GATE_GIT_TIMEOUT_MS,
+      base,
     );
+    // One git call for what the base has at the changed paths; each file is then read once.
+    base.lookUp([...files, IGNORE_FILE]);
     // The index is the tree as it is, not the base, so the main layer cannot say which crossings are new: every
     // crossing of a changed function or an imported file is collected, then the ones the base already had are
     // dropped (below), from a temporary index of the base commit.
@@ -330,7 +332,6 @@ async function runChecks(
         const why = uncheckedReason(root, rel, config, policyConfig, {
           path: from,
           text: () => base.read(from),
-          tooLarge: () => base.tooLarge(from),
           isLink: (p) => linkAt(root, baseRef, p),
         });
         if (why !== undefined) unchecked.push(uncheckedItem(unparsedMode, rel, why));
@@ -339,7 +340,7 @@ async function runChecks(
           continue;
         }
         const text = base.read(rel);
-        if (text === undefined && !base.tooLarge(rel)) added.add(rel);
+        if (text === undefined) added.add(rel);
         const baseline: Record<string, string> = {};
         if (text !== undefined) {
           const pf = parseFile(store.repo(), rel, text);
