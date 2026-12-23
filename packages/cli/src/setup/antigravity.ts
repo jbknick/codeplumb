@@ -7,6 +7,9 @@ import { hookEntries, ours, readJson } from "./hooksDoc.js";
 export const ANTIGRAVITY_INSTALL =
   'add {"entries":[{"path":"<clone>","include_only":["plugin"]}]} to ~/.gemini/config/plugins.json (README: Installation, Antigravity)';
 
+/** The Stop command of the plugin's `hooks.json`; it runs from the plugin folder. */
+export const ANTIGRAVITY_STOP_COMMAND = "./bin/codeplumb hook stop --host antigravity";
+
 /**
  * Where Antigravity can find the plugin's `hooks.json`, in the order `codeplumb doctor` and `setup` both look: the
  * plugin folders named `codeplumb`, then each `path` of a `plugins.json` entry (global, then the project's) as

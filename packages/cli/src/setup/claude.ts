@@ -10,6 +10,9 @@ import type { Ctx, Plan } from "./files.js";
 export const CLAUDE_INSTALL =
   "/plugin marketplace add jbknick/codeplumb, then /plugin install codeplumb@codeplumb";
 
+/** The Stop command of the plugin's `hooks/hooks.json`, as it reads once Claude Code has filled in the plugin root. */
+export const claudeStopCommand = (root: string): string => `"${root}/bin/codeplumb" hook stop`;
+
 function mentionsPlugin(file: string): boolean {
   try {
     return fs.readFileSync(file, "utf8").includes('"codeplumb@');

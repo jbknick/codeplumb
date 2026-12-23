@@ -2,12 +2,25 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ANTIGRAVITY_INSTALL, antigravityMentioned, antigravityRoots } from "../setup/antigravity.js";
-import { CLAUDE_INSTALL, claudePluginInstalled } from "../setup/claude.js";
+import { cleanUntrustedText } from "@codeplumb/core";
+import {
+  ANTIGRAVITY_INSTALL,
+  ANTIGRAVITY_STOP_COMMAND,
+  antigravityMentioned,
+  antigravityRoots,
+} from "../setup/antigravity.js";
+import { CLAUDE_INSTALL, claudePluginInstalled, claudeStopCommand } from "../setup/claude.js";
 import { codexDir } from "../setup/codex.js";
 import { COPILOT_HOOK_SECONDS, COPILOT_SPEC, copilotHooksFile, copilotMcpFile } from "../setup/copilot.js";
 import { findOnPath, SIGNS } from "../setup/detect.js";
-import { type Ctx, hasOurRaw, isOurServer, PROJECT_HOOK_MARKER, readIfExists } from "../setup/files.js";
+import {
+  type Ctx,
+  hasOurRaw,
+  hookCommand,
+  isOurServer,
+  PROJECT_HOOK_MARKER,
+  readIfExists,
+} from "../setup/files.js";
 import { type Entry, EVENTS, hookEntries, ours, readJson } from "../setup/hooksDoc.js";
 import type { HarnessId } from "../setup/index.js";
 import {
@@ -16,6 +29,7 @@ import {
   OPENCODE_SPEC,
   opencodeConfigFile,
   opencodePluginFile,
+  opencodeProgram,
 } from "../setup/opencode.js";
 import { antigravityConfigFile, fingerprint, readSetupState } from "../setup/state.js";
 import { type CheckResult, fail, pass, skip, warn } from "./report.js";
@@ -201,8 +215,33 @@ export function cannedStopInput(host: string, cwd: string): string {
   return JSON.stringify({ session_id: "doctor", cwd, hook_event_name: "Stop", stop_hook_active: true });
 }
 
+/** One form of the Stop command CodePlumb installs: the text in the hooks file and the program call it stands for. */
+interface InstalledCommand {
+  command: string;
+  argv: [string, ...string[]];
+}
+
+/** Every Stop command CodePlumb installs for `host`; `root` is the plugin folder (Claude Code, Antigravity). */
+function installedStopCommands(ctx: Ctx, host: HarnessId, root: string): InstalledCommand[] {
+  if (host === "claude")
+    return [{ command: claudeStopCommand(root), argv: [`${root}/bin/codeplumb`, "hook", "stop"] }];
+  const args = ["hook", "stop", "--host", host];
+  if (host === "antigravity")
+    return [{ command: ANTIGRAVITY_STOP_COMMAND, argv: ["./bin/codeplumb", ...args] }];
+  // User and project scope both count: a hooks file of either may be the one found.
+  return [false, true].map((project) => {
+    if (host !== "opencode") {
+      const command = hookCommand({ shim: ctx.shim, project }, "stop", host);
+      return { command, argv: [project ? "codeplumb" : ctx.shim, ...args] };
+    }
+    // OpenCode has no command text of its own: this is the one `opencodeHooks` builds from the plugin's program.
+    const program = opencodeProgram(ctx.shim, project);
+    return { command: `"${program}" hook stop --host opencode`, argv: [program, ...args] };
+  });
+}
+
 function runHookCommand(
-  command: string,
+  { command, argv: [program, ...args] }: InstalledCommand,
   host: string,
   root: string,
   ctx: Ctx,
@@ -214,7 +253,9 @@ function runHookCommand(
     delete env.CODEPLUMB_CANARY;
     delete env.CODEPLUMB_CANARY_DIR;
     const started = Date.now();
-    const r = spawnSync("sh", ["-c", command], {
+    // No shell reads the command. Windows cannot start the `sh` script behind these commands by itself, so it keeps one.
+    const [file, argv] = process.platform === "win32" ? ["sh", ["-c", command]] : ([program, args] as const);
+    const r = spawnSync(file, argv, {
       cwd: fs.existsSync(root) ? root : cwd,
       env,
       input: cannedStopInput(host, cwd),
@@ -468,9 +509,23 @@ export function checkHarness(id: HarnessId, opts: DoctorOptions): CheckResult[] 
     // Copilot CLI's limit is 5 s, not the 1 s of the others: run up to 5 s past that and warn on a slow one.
     const slowMs = opts.slowHookMs ?? SLOW_HOOK_MS;
     const limit = id === "copilot" ? slowMs + 5000 : (opts.hookTimeoutMs ?? HOOK_TIMEOUT_MS);
-    const r = runHookCommand(stop.command, HOST_OF[id], found.root, ctx, limit);
-    ms = r.ms;
-    out.push(r.ok ? pass(id, "hook-run", r.detail) : fail(id, "hook-run", r.detail, found.fix));
+    // The command text comes from a file that may be part of a cloned repository: run it only when it is ours.
+    const own = installedStopCommands(ctx, id, found.root).find((c) => c.command === stop.command.trim());
+    if (own) {
+      const r = runHookCommand(own, HOST_OF[id], found.root, ctx, limit);
+      ms = r.ms;
+      out.push(r.ok ? pass(id, "hook-run", r.detail) : fail(id, "hook-run", r.detail, found.fix));
+    } else {
+      const plugin = id === "claude" || id === "antigravity";
+      out.push(
+        warn(
+          id,
+          "hook-run",
+          `hook stop not run: the command is not the one CodePlumb installs (${cleanUntrustedText(stop.command, 80)})`,
+          plugin ? `reinstall the plugin: ${found.fix}` : `run ${found.fix} to reinstall the hooks`,
+        ),
+      );
+    }
   } else out.push(skip(id, "hook-run", "binary not on PATH"));
   if (id === "copilot") out.push(...copilotSpeed(ctx, found, ms, opts.slowHookMs ?? SLOW_HOOK_MS));
   if (id === "copilot" || id === "opencode") out.push(mcpCheck(id, ctx));
