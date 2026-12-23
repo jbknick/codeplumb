@@ -503,6 +503,7 @@ describe("collisions in the pull request comment run", () => {
       base: { sha: "a".repeat(40), ref: "main", repo: { full_name: "octo/repo" } },
       head: { sha: "b".repeat(40), ref: "feat/slug-cache", repo: { full_name: headRepo } },
       user: { login: "ana" },
+      created_at: "2026-01-02T03:04:05Z",
     },
   });
 
@@ -566,6 +567,7 @@ describe("collisions in the pull request comment run", () => {
         "--owner=ana",
         "--head-ref=feat/slug-cache",
         "--base-branch=main",
+        "--created-at=2026-01-02T03:04:05Z",
         "--json",
       ],
     ]);
@@ -738,7 +740,7 @@ describe("collisions in the pull request comment run", () => {
     };
     const warn = await go("");
     expect(warn.body).toContain("- agent session of `sam ::error::'x'</sub>` changes the same code.");
-    expect(warn.body).toContain("Land that session's change first (it was opened first).");
+    expect(warn.body).toContain("Land that session's change first (it is older).");
     expect(warn.logs.filter((l) => l.startsWith("::"))).toEqual([
       "::warning title=CodePlumb landing order::This pull request should land after 1 other open change. The CodePlumb comment has the reasons.",
     ]);

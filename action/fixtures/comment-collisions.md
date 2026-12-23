@@ -20,8 +20,8 @@
 
 ### Collisions with open changes (2)
 
-- branch `feat/slug-docs` (yours) changes the same code: `slugify`. Land `feat/slug-docs` first (it was opened first).
-- **#142** changes the same code: `slugify`. Land #142 first (it was opened first).
+- branch `feat/slug-docs` (yours) changes the same code: `slugify`. Land this one first (it is older).
+- **#142** changes the same code: `slugify`. Land this one first (it is older).
 
 <sub>Landing order is advice for each pair.</sub>
 

@@ -54,13 +54,13 @@ No team file is committed to the repository. The link, the sign-in and the team 
 
 ## Collisions in the pull request comment
 
-With the three team inputs set, the Action's comment names the open changes that collide with the pull request, the shared code and which should land first:
+With the three team inputs set, the Action's comment names the open changes that collide with the pull request, the shared code and which should land first. Everyone who can read the pull request sees these branch names, an agent session's owner and the names of the shared code:
 
 ```
 ### Collisions with open changes (3)
 
 - **#412** changes the same code: `slugify`. Land #412 first (less code depends on it).
-- branch `feat/checkout` changes code this pull request depends on: `parsePrice`. Land `feat/checkout` first (this pull request depends on it).
+- branch `feat/checkout` is linked to this pull request through `parsePrice`. Land `feat/checkout` first (this pull request depends on it).
 - **#430** is linked to this pull request at a distance: `renderCart`.
 
 <sub>Landing order is advice for each pair.</sub>
@@ -310,7 +310,7 @@ Counts leave your machine only when you run `codeplumb report send` or `codeplum
 
 ### Session change sets (off by default)
 
-Set `team.upload.working` to `true` (`codeplumb config set team.upload.working true`) and the MCP server uploads an agent session's unpushed work as a change set, at most once a minute, in the background. It sends the same fields as a branch change set above (ids, hops, a branch name, a commit and times), never file text. Leave it at `false` and unpushed work stays on your machine.
+Set `team.upload.working` to `true` (`codeplumb config set team.upload.working true`) and the MCP server uploads an agent session's unpushed work as a change set, at most once a minute, in the background. It sends the same fields as a branch change set above (ids, hops, a branch name, a commit and times), never file text. Leave it at `false` and unpushed work stays on your machine. When a session collides with a pull request, the Action's comment shows its owner and the names of the shared code to everyone who can read that pull request (see [Collisions in the pull request comment](#collisions-in-the-pull-request-comment)).
 
 ## What is never uploaded
 

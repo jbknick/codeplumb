@@ -545,8 +545,7 @@ function sharedCode(row: CollisionFinding): { files: boolean; text: string } {
   return { files, text: `${shown.join(", ")}${more}` };
 }
 
-function collisionText(pair: Pair): string {
-  const { row, first } = pair;
+function collisionText({ row }: Pair): string {
   const { files, text } = sharedCode(row);
   const what = text === "" ? "" : `: ${text}`;
   if (row.tier === "reachable") return `is linked to this pull request at a distance${what}.`;
@@ -554,11 +553,8 @@ function collisionText(pair: Pair): string {
     const noun = !files ? "code" : row.nodes_total === 1 ? "file" : "files";
     return `changes the same ${noun}${what}.`;
   }
-  if (row.land_first_reason === "upstream" && first === "other")
-    return `changes code this pull request depends on${what}.`;
-  if (row.land_first_reason === "upstream" && first === "this")
-    return `depends on code this pull request changes${what}.`;
-  return `changes code linked to this pull request${what}.`;
+  // The shared nodes of a potential row are changed by one side only, and the row does not say which.
+  return `is linked to this pull request${text === "" ? "" : ` through ${text}`}.`;
 }
 
 /** `Land ... first (<reason>).`, or empty without advice. */
@@ -573,7 +569,7 @@ function landingAdvice({ row, other, first }: Pair): string {
   }
   let reason = "";
   if (row.land_first_reason === "smaller_radius") reason = "less code depends on it";
-  else if (row.land_first_reason === "older") reason = "it was opened first";
+  else if (row.land_first_reason === "older") reason = "it is older";
   else if (row.land_first_reason === "upstream")
     reason = first === "other" ? "this pull request depends on it" : "the other change depends on it";
   return `Land ${target} first${reason === "" ? "" : ` (${reason})`}.`;

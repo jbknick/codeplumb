@@ -230,13 +230,13 @@ The section names the open pull requests, branches and agent sessions that colli
 ### Collisions with open changes (3)
 
 - **#412** changes the same code: `slugify`. Land #412 first (less code depends on it).
-- branch `feat/checkout` changes code this pull request depends on: `parsePrice`. Land `feat/checkout` first (this pull request depends on it).
+- branch `feat/checkout` is linked to this pull request through `parsePrice`. Land `feat/checkout` first (this pull request depends on it).
 - **#430** is linked to this pull request at a distance: `renderCart`.
 
 <sub>Landing order is advice for each pair.</sub>
 ```
 
-It shows at most 10 changes, with at most 3 shared names each. Your own other changes are listed too, marked `(yours)`; an agent session is named by its owner, and no titles are shown. When the team server has deep collisions off for the repository, only changes to the same code are listed, with no landing order.
+It shows at most 10 changes, with at most 3 shared names each. Your own other changes are listed too, marked `(yours)`; an agent session is named by its owner, and no titles are shown. Everyone who can read the pull request sees the branch names, the session owners and the names of the shared code. When the team server has deep collisions off for the repository, only changes to the same code are listed, with no landing order.
 
 When another person's change should land first, the job also prints one warning annotation (`CodePlumb landing order`) with pull request numbers and counts only. It never fails the job and needs no extra permission. Set `landing-order: off` to leave out the advice and the annotation.
 

@@ -149,6 +149,7 @@ export interface PullRequestPayload {
   base?: { sha?: string; ref?: string; repo?: { full_name?: string } | null };
   head?: { sha?: string; ref?: string; repo?: { full_name?: string } | null };
   user?: { login?: string } | null;
+  created_at?: string;
 }
 export interface EventPayload {
   pull_request?: PullRequestPayload;
@@ -470,6 +471,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
               `--owner=${author}`,
               `--head-ref=${headBranch}`,
               `--base-branch=${baseBranch}`,
+              ...(pr?.created_at ? [`--created-at=${pr.created_at}`] : []),
               "--json",
             ],
             cwd,

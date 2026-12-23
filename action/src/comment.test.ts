@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { collide } from "../../packages/core/src/team/collisions.js";
+import type { ChangeSet } from "../../packages/protocol/src/index.js";
 import {
   buildBoundarySummary,
   buildComment,
@@ -541,7 +543,7 @@ describe("the collisions section", () => {
         "### Collisions with open changes (3)",
         "",
         "- **#412** changes the same code: `slugify`. Land #412 first (less code depends on it).",
-        "- branch `feat/checkout` changes code this pull request depends on: `parsePrice`. Land `feat/checkout` first (this pull request depends on it).",
+        "- branch `feat/checkout` is linked to this pull request through `parsePrice`. Land `feat/checkout` first (this pull request depends on it).",
         "- **#430** is linked to this pull request at a distance: `renderCart`.",
         "",
         "<sub>Landing order is advice for each pair.</sub>",
@@ -554,26 +556,17 @@ describe("the collisions section", () => {
   it("has a text for every kind of row", () => {
     const n = { nodes: [sym("parsePrice")] };
     const potential = { tier: "potential", ...n } as const;
-    const upstream = { ...potential, land_first_reason: "upstream" } as const;
-    expect(lineOf(collision(pr(9), n))).toBe("- **#9** changes the same code: `parsePrice`.");
-    expect(lineOf(collision(pr(9), { nodes: [file("src/a.ts")] }))).toBe(
-      "- **#9** changes the same file: `src/a.ts`.",
+    for (const reason of ["upstream", "older", "smaller_radius"])
+      for (const first of [pr(9), own])
+        expect(
+          lineOf(collision(pr(9), { ...potential, land_first: first, land_first_reason: reason })),
+        ).toContain("**#9** is linked to this pull request through `parsePrice`. Land ");
+    expect(lineOf(collision(pr(9), potential))).toBe(
+      "- **#9** is linked to this pull request through `parsePrice`.",
     );
-    expect(lineOf(collision(pr(9), { nodes: [file("src/a.ts"), file("src/b.ts")] }))).toBe(
-      "- **#9** changes the same files: `src/a.ts`, `src/b.ts`.",
+    expect(lineOf(collision(pr(9), { tier: "potential", nodes: [] }))).toBe(
+      "- **#9** is linked to this pull request.",
     );
-    expect(lineOf(collision(pr(9), { ...upstream, land_first: pr(9) }))).toContain(
-      "**#9** changes code this pull request depends on: `parsePrice`.",
-    );
-    expect(lineOf(collision(pr(9), { ...upstream, land_first: own }))).toContain(
-      "**#9** depends on code this pull request changes: `parsePrice`.",
-    );
-    for (const row of [
-      collision(pr(9), potential),
-      collision(pr(9), upstream),
-      collision(pr(9), { ...potential, land_first: pr(9), land_first_reason: "older" }),
-    ])
-      expect(lineOf(row)).toContain("**#9** changes code linked to this pull request: `parsePrice`.");
     expect(lineOf(collision(pr(9), { tier: "reachable", ...n }))).toBe(
       "- **#9** is linked to this pull request at a distance: `parsePrice`.",
     );
@@ -597,18 +590,56 @@ describe("the collisions section", () => {
       lineOf(collision(other, { land_first: first, land_first_reason: reason })).split("`slugify`.")[1];
     expect(advice(pr(9), pr(9), "smaller_radius")).toBe(" Land #9 first (less code depends on it).");
     expect(advice(pr(9), own, "smaller_radius")).toBe(" Land this one first (less code depends on it).");
-    expect(advice(pr(9), pr(9), "older")).toBe(" Land #9 first (it was opened first).");
-    expect(advice(pr(9), own, "older")).toBe(" Land this one first (it was opened first).");
+    expect(advice(pr(9), pr(9), "older")).toBe(" Land #9 first (it is older).");
+    expect(advice(pr(9), own, "older")).toBe(" Land this one first (it is older).");
     expect(advice(pr(9), pr(9), "upstream")).toBe(" Land #9 first (this pull request depends on it).");
     expect(advice(pr(9), own, "upstream")).toBe(" Land this one first (the other change depends on it).");
     expect(advice(pr(9), pr(9), "constructor")).toBe(" Land #9 first.");
-    expect(advice(branch("feat/x"), branch("feat/x"), "older")).toBe(
-      " Land `feat/x` first (it was opened first).",
-    );
-    expect(advice(SESSION, SESSION, "older")).toBe(
-      " Land that session's change first (it was opened first).",
-    );
+    expect(advice(branch("feat/x"), branch("feat/x"), "older")).toBe(" Land `feat/x` first (it is older).");
+    expect(advice(SESSION, SESSION, "older")).toBe(" Land that session's change first (it is older).");
     expect(advice(pr(9), pr(1000), "older")).toBe("");
+  });
+
+  const changeSet = (n: number, changed: string, radius: string[] = [], day = 1): ChangeSet => ({
+    id: pr(n),
+    repo: "acme/app",
+    source: "pr",
+    state: "in_review",
+    ref: `#${n}`,
+    head_ref: `feat/${n}`,
+    base_branch: "main",
+    nodes: [sym(changed)],
+    radius: radius.map((name) => ({ id: sym(name), hop: 1, tier: "direct", via_hub: false })),
+    estimated: false,
+    owner: `user${n}`,
+    head_sha: "a".repeat(40),
+    created_at: `2026-01-0${day}T00:00:00Z`,
+    updated_at: "2026-01-09T00:00:00Z",
+    links: [],
+  });
+  const found = (mine: ChangeSet, theirs: ChangeSet): CollisionFinding => {
+    const row = collide(mine, theirs);
+    if (row === null) throw new Error("no collision");
+    return row;
+  };
+
+  it("reads right for a potential row of collide(), whichever side changed the shared code", () => {
+    // #9 changes parsePrice, which this pull request's radius holds: #9 lands first.
+    const theirs = found(changeSet(PR, "total", ["parsePrice"]), changeSet(9, "parsePrice"));
+    expect(lineOf(theirs)).toBe(
+      "- **#9** is linked to this pull request through `parsePrice`. Land #9 first (this pull request depends on it).",
+    );
+    // This pull request changes parsePrice, which the radius of #9 holds: this one lands first.
+    const mine = found(changeSet(PR, "parsePrice"), changeSet(9, "total", ["parsePrice"]));
+    expect(lineOf(mine)).toBe(
+      "- **#9** is linked to this pull request through `parsePrice`. Land this one first (the other change depends on it).",
+    );
+  });
+
+  it("says this pull request lands first when it is the older one of a tie, with no warning", () => {
+    const row = found(changeSet(PR, "slugify", [], 1), changeSet(9, "slugify", [], 2));
+    expect(lineOf(row)).toBe("- **#9** changes the same code: `slugify`. Land this one first (it is older).");
+    expect(landingWarning([row], PR)).toBeNull();
   });
 
   it("marks the person's own changes", () => {

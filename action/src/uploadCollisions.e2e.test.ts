@@ -104,6 +104,7 @@ function commentStep(): Promise<{ code: number; out: string }> {
         base: { sha: base, ref: "main", repo: { full_name: REPO } },
         head: { sha: head, ref: "feat/slug-cache", repo: { full_name: REPO } },
         user: { login: "ana" },
+        created_at: "2026-11-20T09:15:00.000Z",
       },
     }),
   );
@@ -144,7 +145,7 @@ function uploadStep(): Promise<{ code: number; out: string }> {
       CODEPLUMB_PR_TITLE: "Keep underscores in slugs",
       CODEPLUMB_PR_HEAD_REF: "feat/slug-cache",
       CODEPLUMB_PR_BASE_BRANCH: "main",
-      CODEPLUMB_PR_CREATED_AT: "2026-01-01T00:00:00Z",
+      CODEPLUMB_PR_CREATED_AT: "2026-11-20T09:15:00.000Z",
       CODEPLUMB_HEAD_REPO: REPO,
     }),
   );

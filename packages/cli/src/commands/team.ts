@@ -510,7 +510,8 @@ export function registerTeam(program: Command): void {
     .requiredOption("--owner <login>", "the pull request's author")
     .requiredOption("--head-ref <name>", "the pull request's head branch")
     .requiredOption("--base-branch <name>", "the branch it targets")
-    .option("--json", "print { collisions } as JSON")
+    .option("--created-at <iso>", "when the pull request was opened (env CODEPLUMB_PR_CREATED_AT)")
+    .option("--json", "print { collisions, owners } as JSON")
     .action(
       (opts: {
         base: string;
@@ -519,6 +520,7 @@ export function registerTeam(program: Command): void {
         owner: string;
         headRef: string;
         baseBranch: string;
+        createdAt?: string;
         json?: boolean;
       }) =>
         run((ctx) => {
@@ -533,6 +535,7 @@ export function registerTeam(program: Command): void {
             owner: opts.owner,
             headRef: opts.headRef,
             baseBranch: opts.baseBranch,
+            ...(opts.createdAt === undefined ? {} : { createdAt: opts.createdAt }),
             ...(opts.json === true ? { json: true } : {}),
           });
         })(),

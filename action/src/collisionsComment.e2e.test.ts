@@ -83,6 +83,8 @@ function runAction(extra: Record<string, string>): Promise<{ code: number; out: 
         base: { sha: base, ref: "main", repo: { full_name: REPO } },
         head: { sha: head, ref: "feat/slug-cache", repo: { full_name: REPO } },
         user: { login: "ana" },
+        // The date the fixture gives pull request 138: older than pull request 142.
+        created_at: "2026-11-20T09:15:00.000Z",
       },
     }),
   );
@@ -228,11 +230,10 @@ describe("the collisions section, end to end", () => {
   it("with no feature list every tier is listed, with the landing advice", async () => {
     await serve();
     const { body, out } = await compare("comment-collisions.md", fake?.url ?? "");
-    expect(warnings(out)).toEqual([
-      "::warning title=CodePlumb landing order::This pull request should land after #142. The CodePlumb comment has the reasons.",
-    ]);
+    // Nothing of another person's lands before this one.
+    expect(warnings(out)).toEqual([]);
     expect(body).toContain("branch `feat/slug-docs` (yours) changes the same code: `slugify`.");
-    expect(body).toContain("**#142** changes the same code: `slugify`.");
+    expect(body).toContain("**#142** changes the same code: `slugify`. Land this one first (it is older).");
     for (const cs of CHANGE_SETS) expect(body).not.toContain(cs.title ?? cs.id);
   }, 120_000);
 
