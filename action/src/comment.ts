@@ -93,6 +93,8 @@ export interface CommentInput {
   collisions?: { list: CollisionFinding[]; pr: number } | null;
   /** The other open pull requests that change the same files (`overlap.ts`); absent or empty: no section. */
   overlap?: Overlap[] | null;
+  /** Whether the line about CodePlumb Team follows the overlap section (issue #431, the input `team-hint`, run.ts). */
+  teamHint?: boolean;
   /** The gate's result (`gate.json` of the gate step, action/src/check.ts); absent or null: no gate section. */
   gate?: GateResult | null;
 }
@@ -410,6 +412,13 @@ function crossingsSection(review: ReviewJson): string {
   return `${lines.join("\n")}\n`;
 }
 
+/**
+ * The line under the overlap section (issue #431). It is the only text about CodePlumb Team in the comment: changing it
+ * changes docs/SPEC.md section 10 too.
+ */
+export const TEAM_HINT =
+  "<sub>File-level overlap between open pull requests. CodePlumb Team also warns before a pull request opens, finds code that depends on what another change touches, and gives a landing order: [codeplumb.dev/team/](https://codeplumb.dev/team/?utm_source=github&utm_medium=product&utm_campaign=pr-comment)</sub>\n";
+
 /** Other open pull requests on the same files: numbers and paths only, no titles and no names of people. */
 function overlapSection(overlap: Overlap[]): string {
   if (overlap.length === 0) return "";
@@ -622,9 +631,10 @@ const OMITTED = "\n_Part of this comment was left out to stay under GitHub's com
 /**
  * The comment body: a hidden marker, then risk, the gate section (when the gate step ran), duplicates, changed symbols, crossings, overlap with open pull requests, team boundaries, the collision count line, consumers, notes and a footer.
  * Never longer than `MAX_BODY` characters: when the sections together are too long, the least important are dropped
- * first (consumers, notes, the overlap section, the collision count line, team boundaries, crossings, then the changed-symbol table) and a last resort cuts the text.
+ * first (the team line, consumers, notes, the overlap section, the collision count line, team boundaries, crossings, then the changed-symbol table) and a last resort cuts the text.
  */
 export function buildComment(input: CommentInput, limit = MAX_BODY): string {
+  const overlap = overlapSection(input.overlap ?? []);
   const sections = {
     header: headerSection(input),
     gate: gateSection(input),
@@ -632,7 +642,8 @@ export function buildComment(input: CommentInput, limit = MAX_BODY): string {
     recipe: recipeSection(input),
     changed: changedSection(input.review),
     crossings: crossingsSection(input.review),
-    overlap: overlapSection(input.overlap ?? []),
+    overlap,
+    teamHint: input.teamHint === true && overlap !== "" ? TEAM_HINT : "",
     teamBoundaries: teamBoundariesSection(input),
     collisions: input.collisions ? collisionCountLine(input.collisions.list, input.collisions.pr) : "",
     consumers: consumersSection(input.review),
@@ -647,13 +658,16 @@ export function buildComment(input: CommentInput, limit = MAX_BODY): string {
     "changed",
     "crossings",
     "overlap",
+    "teamHint",
     "teamBoundaries",
     "collisions",
     "consumers",
     "notes",
     "footer",
   ] as const;
+  // The team line goes first and adds no "left out" note: it is a line of the overlap section, not a section of its own.
   const dropOrder = [
+    "teamHint",
     "consumers",
     "notes",
     "overlap",
@@ -672,7 +686,7 @@ export function buildComment(input: CommentInput, limit = MAX_BODY): string {
   for (const k of dropOrder) {
     if (body.length <= limit) break;
     sections[k] = "";
-    omitted = true;
+    if (k !== "teamHint") omitted = true;
     body = join();
   }
   if (omitted) body = `${body.trimEnd()}\n${OMITTED}`;

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildComment, type CrossingFinding, MARKER, MAX_BODY } from "./comment.js";
 import { APPROVED } from "./recipe.js";
-import { type Exec, finishRun, isForkPullRequest, run } from "./run.js";
+import { type Exec, finishRun, isForkPullRequest, run, teamHintInput, teamHintShown } from "./run.js";
 import { sampleDuplicates, sampleReview } from "./sample.js";
 import { type FakeGithub, startFakeGithub } from "./testkit.js";
 
@@ -984,5 +984,38 @@ describe("gate result in the comment run", () => {
     expect(finishRun(result, e, () => undefined)).toBe(1);
     // without the file it is today's behavior
     expect(finishRun(result, { ...e, RUNNER_TEMP: join(dir, "none") }, () => undefined)).toBe(1);
+  });
+});
+
+describe("team-hint (issue #431)", () => {
+  const notices = (value: string | undefined) => {
+    const lines: string[] = [];
+    const on = teamHintInput(value, (l) => lines.push(l));
+    return { on, lines };
+  };
+
+  it("is on by default, and off only for off, whatever the case or the spaces", () => {
+    expect(notices(undefined)).toEqual({ on: true, lines: [] });
+    expect(notices("")).toEqual({ on: true, lines: [] });
+    expect(notices("on")).toEqual({ on: true, lines: [] });
+    expect(notices(" ON ")).toEqual({ on: true, lines: [] });
+    expect(notices("off").on).toBe(false);
+    expect(notices("  Off\n").on).toBe(false);
+  });
+
+  it("keeps the line for a typo and logs one notice that does not echo the value", () => {
+    const r = notices("offf");
+    expect(r.on).toBe(true);
+    expect(r.lines).toEqual(["::notice title=CodePlumb::team-hint must be on or off; using on"]);
+    expect(r.lines.join("\n")).not.toContain("offf");
+  });
+
+  it("is shown unless off, the three team values, a fork or mode check hold", () => {
+    const shown = { on: true, teamsSet: false, fork: false, check: false };
+    expect(teamHintShown(shown)).toBe(true);
+    expect(teamHintShown({ ...shown, on: false })).toBe(false);
+    expect(teamHintShown({ ...shown, teamsSet: true })).toBe(false);
+    expect(teamHintShown({ ...shown, fork: true })).toBe(false);
+    expect(teamHintShown({ ...shown, check: true })).toBe(false);
   });
 });
