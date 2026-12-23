@@ -188,7 +188,7 @@ describe("action/examples", () => {
     // The ids of `SARIF_RULES`, read from its source: the action project cannot import the CLI's files.
     const source = readFileSync(join(actionDir, "..", "packages", "cli", "src", "check", "sarif.ts"), "utf8");
     const ids = [...source.matchAll(/\bid: "(codeplumb\/[a-z-]+)"/g)].map((m) => m[1] as string);
-    expect(ids).toHaveLength(7);
+    expect(ids).toHaveLength(8);
     for (const id of ids) expect(section, id).toContain(`\`${id}\``);
     for (const needle of [
       "--sarif",

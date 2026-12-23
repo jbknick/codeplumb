@@ -40,16 +40,29 @@ export function loadIgnores(root: string): LoadedIgnores {
   return result;
 }
 
+const bad = (msg: string): LoadedIgnores => ({
+  ignores: emptyIgnores(),
+  errors: [`${IGNORE_FILE}: ${msg}`],
+});
+
+const unreadable = (e: unknown): LoadedIgnores =>
+  bad(`cannot read or parse (${e instanceof Error ? e.message : String(e)})`);
+
 function parse(file: string): LoadedIgnores {
-  const bad = (msg: string): LoadedIgnores => ({
-    ignores: emptyIgnores(),
-    errors: [`${IGNORE_FILE}: ${msg}`],
-  });
+  try {
+    return parseIgnores(fs.readFileSync(file, "utf8"));
+  } catch (e) {
+    return unreadable(e);
+  }
+}
+
+/** The entries of an ignore file given as text (a committed copy); invalid text gives no entries and one error. */
+export function parseIgnores(text: string): LoadedIgnores {
   let json: unknown;
   try {
-    json = JSON.parse(fs.readFileSync(file, "utf8"));
+    json = JSON.parse(text);
   } catch (e) {
-    return bad(`cannot read or parse (${e instanceof Error ? e.message : String(e)})`);
+    return unreadable(e);
   }
   const r = IgnoresSchema.safeParse(json);
   if (!r.success) {

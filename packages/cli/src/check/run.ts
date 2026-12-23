@@ -16,6 +16,7 @@ import {
   formatReason,
   hashSymbol,
   heal,
+  IGNORE_FILE,
   inBaseline,
   indexRepo,
   isIndexable,
@@ -45,6 +46,7 @@ import { suppressionFindings } from "../hooks/suppressions.js";
 import { modeOf } from "./levels.js";
 import { firstProblem, loadPolicy, type Policy } from "./policy.js";
 import { type CheckItem, failedSarif, levelOf, toSarif } from "./sarif.js";
+import { policyIgnoreGlobs, uncheckedItem, uncheckedReason } from "./unchecked.js";
 
 export interface CheckOptions {
   /** Print none of the `check:` stderr lines (ignored waivers, bad baseline or waivers file). For callers that only read the report. */
@@ -256,6 +258,13 @@ async function runChecks(
       }),
       allEdges: true,
     };
+    // Which changed files are left out is policy: the ignore list of the policy commit, not the working tree's.
+    const ignore = policyIgnoreGlobs(policy.read(IGNORE_FILE));
+    if (ignore.error !== undefined && opts.quiet !== true)
+      process.stderr.write(`check: ${ignore.error}; no ignore glob counts\n`);
+    const policyConfig = { ...config, ignored: ignore.globs };
+    const movedFrom = new Map([...(changed?.moves ?? [])].map(([from, to]) => [to, from]));
+    const unchecked: CheckItem[] = [];
     const found: Finding[] = [];
     const sources: string[] = [];
     // Changed files the base does not have: a finding in one of them cannot be in any baseline.
@@ -267,12 +276,17 @@ async function runChecks(
           found.push(...supp(rel));
           continue;
         }
-        if (!isIndexable(rel, config)) {
+        if (!isIndexable(rel, policyConfig)) {
           found.push(...supp(rel));
           continue;
         }
         const text = base.read(rel);
         if (text === undefined) added.add(rel);
+        const reason = uncheckedReason(root, rel, config, () => {
+          const from = movedFrom.get(rel);
+          return from === undefined ? { path: rel, text } : { path: from, text: base.read(from) };
+        });
+        if (reason !== undefined) unchecked.push(uncheckedItem(rules, store, rel, reason));
         const baseline: Record<string, string> = {};
         if (text !== undefined) {
           const pf = parseFile(store.repo(), rel, text);
@@ -330,6 +344,7 @@ async function runChecks(
         };
       return { ...item, mode: m.mode, ...(m.note === undefined ? {} : { note: m.note }) };
     });
+    items.push(...unchecked);
     // The ratchet: a cycle or duplicate the baseline holds is existing, not a finding.
     const existingBy = { cycles: 0, duplicates: 0 };
     const fresh = items.filter((i) => {
@@ -413,6 +428,14 @@ function policyFindings(policy: Policy, root: string, baseline: Baseline, added:
   if (headRules !== policy.read(rulesFile))
     out.push(
       policyItem(rulesFile, "rules", `rules changed: the gate used the rules of ${ref12(policy.ref)}`),
+    );
+  if (readHead(root, IGNORE_FILE) !== policy.read(IGNORE_FILE))
+    out.push(
+      policyItem(
+        IGNORE_FILE,
+        "ignore",
+        `ignore list changed: the gate used the list of ${ref12(policy.ref)}`,
+      ),
     );
   const headProblem = headRules === undefined ? undefined : firstProblem(headRules);
   if (headProblem !== undefined)

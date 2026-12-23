@@ -12,6 +12,7 @@ export const POLICY_FILES = [
   ".codeplumb/rules.json",
   ".codeplumb/waivers.json",
   ".codeplumb/baseline.json",
+  ".codeplumb/ignore.json",
   ".github/CODEOWNERS",
   "CODEOWNERS",
   "docs/CODEOWNERS",

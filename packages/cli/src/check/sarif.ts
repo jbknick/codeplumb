@@ -2,7 +2,7 @@
 export interface CheckItem {
   /** SARIF rule id, `codeplumb/<check>`. */
   rule: string;
-  /** The turn-end check: boundary, cycle, duplicate, suppression or undeclared-import. */
+  /** The turn-end check: boundary, cycle, duplicate, suppression or undeclared-import; or forbid, policy, unchecked. */
   check: string;
   /** Repo-relative path, forward slashes. */
   path: string;
@@ -60,6 +60,11 @@ export const SARIF_RULES: readonly { id: string; name: string; description: stri
     id: "codeplumb/undeclared-import",
     name: "undeclared-import",
     description: "The change imports a package that no package.json declares.",
+  },
+  {
+    id: "codeplumb/unchecked",
+    name: "unchecked",
+    description: "A changed source file that the gate did not analyze.",
   },
 ];
 

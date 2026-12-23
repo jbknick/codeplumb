@@ -335,4 +335,96 @@ describe("codeplumb check as a gate over suppressions, waivers and the baseline,
     expect(r.code).toBe(1);
     expect(r.j.findings.some((f) => f.check === "cycle" && f.level === "error")).toBe(true);
   });
+
+  const CALC = [group("fmt", "src/format.js"), group("calc", "src/{math,extra}.js")];
+  const calcRules = (crossings: string): string => rules(crossings, CALC);
+  /** A new file of group calc that uses group fmt: a crossing, when the gate analyzes the file. */
+  const CROSSING = `import { formatTotal } from "./format.js";\n\nexport function show(values) {\n  return formatTotal(values);\n}\n`;
+  const ignoreFile = (glob: string): string =>
+    `${JSON.stringify({ version: 1, entries: [{ glob, kind: "generated", reason: "r", source: "user" }] })}\n`;
+  const uncheckedOf = (j: Full) => j.findings.filter((f) => f.check === "unchecked");
+  /** As CI runs it, with no index yet: discovery alone decides what is analyzed. */
+  const fresh = (extra: string[] = ["--json"]) =>
+    codeplumb(
+      ["check", "--base", "main", "--policy-from", "main", ...extra],
+      mkdtempSync(join(data, "fresh-")),
+    );
+  const runFresh = () => {
+    const r = fresh();
+    return { ...r, j: JSON.parse(r.out) as Full };
+  };
+
+  it.each([
+    ["a @generated header", `// @generated\n${CROSSING}`, "its first lines mark it as generated"],
+    ["a DO NOT EDIT header", `// DO NOT EDIT\n${CROSSING}`, "its first lines mark it as generated"],
+    ["a 2,100-character first line", `// ${"x".repeat(2100)}\n${CROSSING}`, "it reads as minified"],
+    ["more than 1 MB", `${CROSSING}${"// padding\n".repeat(100_000)}`, "larger than 1 MB"],
+  ])("a new file with %s is a blocking unchecked finding under crossings block", (_name, text, why) => {
+    base({ ".codeplumb/rules.json": calcRules("block") });
+    write("src/extra.js", text);
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(1);
+    expect(j.blocking).toBe(1);
+    expect(uncheckedOf(j)).toEqual([
+      expect.objectContaining({
+        path: "src/extra.js",
+        level: "error",
+        message: `not checked: ${why}. The gate did not analyze this file. If that is intended, add its path to .codeplumb/ignore.json on the base branch.`,
+      }),
+    ]);
+    const shown = fresh([]);
+    expect(shown.out).toContain("src/extra.js:1: [unchecked] (blocking) not checked: ");
+    expect(shown.out).not.toContain("no findings in");
+  });
+
+  it("a file that already had the @generated header at the base gives no unchecked finding", () => {
+    base({ ".codeplumb/rules.json": calcRules("block"), "src/extra.js": `// @generated\n${CROSSING}` });
+    write("src/extra.js", `// @generated\n${CROSSING}export const more = 2;\n`);
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(0);
+    expect(uncheckedOf(j)).toEqual([]);
+  });
+
+  it("a glob this change adds to ignore.json is not used, and the changed list is a policy warning", () => {
+    base({ ".codeplumb/rules.json": calcRules("block") });
+    write("src/extra.js", CROSSING);
+    write(".codeplumb/ignore.json", ignoreFile("src/extra.js"));
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(1);
+    expect(uncheckedOf(j)).toEqual([
+      expect.objectContaining({
+        path: "src/extra.js",
+        level: "error",
+        message: expect.stringContaining("ignored by a glob this change adds to .codeplumb/ignore.json"),
+      }),
+    ]);
+    expect(j.findings.filter((f) => f.check === "policy").map((f) => f.message)).toEqual([
+      `ignore list changed: the gate used the list of ${j.policy.slice(0, 12)}`,
+    ]);
+  });
+
+  it("a glob the base's ignore.json already has gives no finding for the file", () => {
+    base({
+      ".codeplumb/rules.json": calcRules("block"),
+      ".codeplumb/ignore.json": ignoreFile("src/extra.js"),
+    });
+    write("src/extra.js", `// @generated\n${CROSSING}`);
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(0);
+    expect(j.findings).toEqual([]);
+  });
+
+  it("with every check at warn the unchecked finding is a warning and the run exits 0", () => {
+    const WARN = `${JSON.stringify({ version: 2, groups: CALC, checks: { cycles: "warn", duplicates: "warn", suppressions: "warn", crossings: "warn" } })}\n`;
+    base({ ".codeplumb/rules.json": WARN });
+    write("src/extra.js", `// @generated\n${CROSSING}`);
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(0);
+    expect(uncheckedOf(j).map((f) => f.level)).toEqual(["warning"]);
+  });
 });

@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { BUILTIN_EXCLUDES, type CodePlumbConfig, matchesAny } from "../config/index.js";
-import { HEAD_BYTES, isMinifiedName } from "../ignore/signals.js";
+import { HEAD_BYTES, hasGeneratedHeader, isMinifiedName, looksMinified } from "../ignore/signals.js";
 import { languageOfPath } from "../lang/index.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import type { WorkspaceRecord } from "../types.js";
@@ -103,6 +103,45 @@ function skippedByContent(root: string, rel: string): boolean {
   if (check === undefined) return false;
   const head = readHead(path.join(root, rel));
   return head !== undefined && check(head);
+}
+
+/** Why discovery leaves a file that passes the path rules unparsed. */
+export type DiscoverySkip = "generated-header" | "minified" | "too-large";
+
+/** The content signals `head` shows, for a language that has a head check; empty when discovery would keep the file. */
+function contentReasons(rel: string, head: string): DiscoverySkip[] {
+  if (languageOfPath(rel)?.skipHead?.(head) !== true) return [];
+  const out: DiscoverySkip[] = [];
+  if (hasGeneratedHeader(head)) out.push("generated-header");
+  if (looksMinified(head)) out.push("minified");
+  return out;
+}
+
+/** Every reason discovery would skip a file of this path holding `text`, the one it acts on first. */
+export function skipReasonsOfText(rel: string, text: string): DiscoverySkip[] {
+  // No character is shorter than one byte, so the first HEAD_BYTES characters cover the first HEAD_BYTES bytes.
+  const head = Buffer.from(text.slice(0, HEAD_BYTES), "utf8").toString("utf8", 0, HEAD_BYTES);
+  const content = contentReasons(rel, head);
+  return Buffer.byteLength(text, "utf8") > MAX_FILE_BYTES ? ["too-large", ...content] : content;
+}
+
+/** Why discovery would skip a file of this path holding `text`, or undefined. */
+export function skipReasonOfText(rel: string, text: string): DiscoverySkip | undefined {
+  return skipReasonsOfText(rel, text)[0];
+}
+
+/** Why discovery would skip the file on disk (the path rules are `isIndexable`'s), or undefined. */
+export function skipReasonOfFile(root: string, rel: string): DiscoverySkip | undefined {
+  const abs = path.join(root, rel);
+  try {
+    const st = fs.statSync(abs);
+    if (!st.isFile()) return undefined;
+    if (st.size > MAX_FILE_BYTES) return "too-large";
+  } catch {
+    return undefined;
+  }
+  const head = readHead(abs);
+  return head === undefined ? undefined : contentReasons(rel, head)[0];
 }
 
 /** Every path git knows in the work tree (tracked, plus untracked and not ignored), unfiltered. */

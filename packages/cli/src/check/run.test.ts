@@ -209,6 +209,7 @@ describe("codeplumb check", () => {
       "codeplumb/forbid",
       "codeplumb/policy",
       "codeplumb/undeclared-import",
+      "codeplumb/unchecked",
     ]);
     const results = [...(run?.results ?? [])].sort((a, b) => (a.ruleId < b.ruleId ? -1 : 1));
     expect(results.map((x) => [x.ruleId, x.level])).toEqual([
@@ -824,5 +825,92 @@ describe("codeplumb check: only the crossings the diff adds", () => {
     ).rejects.toThrow("index failed");
     expect(g("worktree", "list", "--porcelain").match(/^worktree /gm)?.length).toBe(1);
     expect(leftovers()).toEqual(before);
+  });
+});
+
+describe("runCheck over changed files it does not analyze", () => {
+  const GENERATED = "// @generated\nexport const made = 1;\n";
+  const unchecked = async () =>
+    (await runCheck(repo, { base: "main" })).findings.filter((f) => f.check === "unchecked");
+  const rulesWith = (checks: Record<string, string>, groupMode?: string): void => {
+    g("stash", "-u");
+    g("checkout", "main");
+    put(
+      ".codeplumb/rules.json",
+      JSON.stringify({
+        version: 2,
+        groups: [
+          {
+            id: "made",
+            name: "Made",
+            selectors: [{ type: "glob", glob: "src/made.ts" }],
+            mayUse: [],
+            ...(groupMode === undefined ? {} : { mode: groupMode }),
+          },
+        ],
+        checks,
+      }),
+    );
+    g("add", "-A");
+    g("commit", "-m", "rules");
+    g("checkout", "-B", "feature");
+    g("stash", "pop");
+  };
+
+  it("is a warning with every check at warn, and blocks when a check or the file's group blocks", async () => {
+    put("src/made.ts", GENERATED);
+    expect((await unchecked()).map((f) => [f.path, f.mode])).toEqual([["src/made.ts", "warn"]]);
+    rulesWith({ crossings: "warn" }, "block");
+    expect((await unchecked()).map((f) => f.mode)).toEqual(["block"]);
+    rulesWith({ crossings: "off" }, "block");
+    expect((await unchecked()).map((f) => f.mode)).toEqual(["warn"]);
+    rulesWith({ suppressions: "block" });
+    expect((await unchecked()).map((f) => f.mode)).toEqual(["block"]);
+  });
+
+  it("is keyed by path and reason, and a waiver at the policy commit covers it", async () => {
+    put("src/made.ts", GENERATED);
+    const [item] = await unchecked();
+    expect(item?.key).toBe(catchKey("unchecked", "src/made.ts", "generated-header"));
+    g("stash", "-u");
+    g("checkout", "main");
+    const expires = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+    put(
+      ".codeplumb/waivers.json",
+      JSON.stringify({
+        version: 1,
+        waivers: [{ key: item?.key, check: "unchecked", reason: "made by a tool", expires }],
+      }),
+    );
+    g("add", "-A");
+    g("commit", "-m", "waiver");
+    g("checkout", "-B", "feature");
+    g("stash", "pop");
+    expect((await unchecked()).map((f) => f.status)).toEqual(["waived"]);
+  });
+
+  it("gives nothing for a renamed file the base already skipped", async () => {
+    g("stash", "-u");
+    g("checkout", "main");
+    put("src/made.ts", GENERATED);
+    g("add", "-A");
+    g("commit", "-m", "made");
+    g("checkout", "-B", "feature");
+    g("mv", "src/made.ts", "src/moved.ts");
+    expect(await unchecked()).toEqual([]);
+  });
+
+  it("an invalid ignore list at the policy commit ignores nothing", async () => {
+    g("stash", "-u");
+    g("checkout", "main");
+    put(".codeplumb/ignore.json", "{ not json");
+    g("add", "-A");
+    g("commit", "-m", "bad ignore list");
+    g("checkout", "-B", "feature");
+    put("src/util.ts", "export const one = 1;\n// @ts-ignore\nexport const two: number = 'x';\n");
+    const err = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const r = await runCheck(repo, { base: "main" });
+    expect(r.findings.map((f) => f.check)).toContain("suppression");
+    expect(err.mock.calls.join("")).toContain("no ignore glob counts");
   });
 });
