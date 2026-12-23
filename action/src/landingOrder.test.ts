@@ -296,6 +296,13 @@ describe("the landing order step", () => {
       expect(await titles([{ pr: 1, waits_for: [blocker(2)] }], pageSize)).toEqual(["Nothing to wait for"]);
     });
 
+    it("name the one that waits in the summary", async () => {
+      await titles([{ pr: 1, waits_for: [blocker(3)] }]);
+      const red = github?.checkRuns.find((r) => r.head_sha === sha(1));
+      expect(red?.output.summary).toContain("- #3 and #1 both change ");
+      expect(red?.output.summary).not.toContain("this pull request both");
+    });
+
     it.each([1, 2])("are red when a third one blocks #%i", async (n) => {
       const waits = [
         { pr: 1, waits_for: n === 1 ? [blocker(2), blocker(3)] : [blocker(2)] },

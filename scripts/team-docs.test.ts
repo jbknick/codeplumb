@@ -17,9 +17,19 @@ import {
 
 const doc = readFileSync(resolve(import.meta.dirname, "../docs/TEAM.md"), "utf8");
 
+/** The page's lines, with those of fenced code blocks left out: an example's heading is not a heading of the page. */
+function unfenced(): string[] {
+  let fenced = false;
+  return doc.split("\n").filter((l) => {
+    const fence = l.trimStart().startsWith("```");
+    if (fence) fenced = !fenced;
+    return !fence && !fenced;
+  });
+}
+
 /** The first cell of every row of the table under the `###` heading that starts with `heading`. */
 function tableFields(heading: string): string[] {
-  const lines = doc.split("\n");
+  const lines = unfenced();
   const start = lines.findIndex((l) => l.startsWith("### ") && l.slice(4).startsWith(heading));
   if (start < 0) throw new Error(`docs/TEAM.md has no "### ${heading}" section`);
   const fields: string[] = [];
@@ -96,14 +106,14 @@ describe("docs/TEAM.md uploaded-fields tables", () => {
     ]);
   });
 
-  it("has the seven sections in order", () => {
-    const headings = doc
-      .split("\n")
+  it("has the eight sections in order", () => {
+    const headings = unfenced()
       .filter((l) => l.startsWith("## "))
       .map((l) => l.slice(3));
     expect(headings).toEqual([
       "What joining a team adds",
       "Connect",
+      "Collisions in the pull request comment",
       "Gate pull requests in CI",
       "What is uploaded",
       "What is never uploaded",

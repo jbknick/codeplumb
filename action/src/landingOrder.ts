@@ -83,8 +83,11 @@ const STRICTNESS = { failure: 0, success: 1, neutral: 2 } as const;
 const listed = (prs: string[]): string =>
   prs.length < 2 ? (prs[0] ?? "") : `${prs.slice(0, -1).join(", ")} and ${prs.at(-1)}`;
 
-/** The red check of a pull request that waits for `blockers` (not empty, lowest number first). */
-export function waitingCheck(blockers: LandingBlocker[]): LandingCheck {
+/**
+ * The red check of a pull request that waits for `blockers` (not empty, lowest number first). `who` names it: its
+ * number when the commit has more than one pull request, since all of them show the one check.
+ */
+export function waitingCheck(blockers: LandingBlocker[], who = "this pull request"): LandingCheck {
   const names = blockers.map((b) => `#${b.pr}`);
   const title =
     names.length <= 2
@@ -93,7 +96,7 @@ export function waitingCheck(blockers: LandingBlocker[]): LandingCheck {
   const lines = blockers.slice(0, LISTED).map((b) => {
     const shared = sharedCode(b).text || "the same code";
     const reason = landingReason(b.reason, "other");
-    return `- #${b.pr} and this pull request both change ${shared}. Land #${b.pr} first${reason === "" ? "" : ` (${reason})`}.`;
+    return `- #${b.pr} and ${who} both change ${shared}. Land #${b.pr} first${reason === "" ? "" : ` (${reason})`}.`;
   });
   if (blockers.length > LISTED) lines.push(`- and ${blockers.length - LISTED} more`);
   const one = names.length === 1 ? names[0] : undefined;
@@ -105,13 +108,13 @@ export function waitingCheck(blockers: LandingBlocker[]): LandingCheck {
 }
 
 /** The check a pull request should have. */
-export function wantedCheck(pr: number, state: LandingState, fork: boolean): LandingCheck {
+export function wantedCheck(pr: number, state: LandingState, fork: boolean, who?: string): LandingCheck {
   if (fork) return FORK;
   if (state === null) return UNREACHABLE;
   if (!state.available) return UNAVAILABLE;
   const blockers = state.waits.get(pr);
   if (blockers === undefined) return UNKNOWN;
-  return blockers.length === 0 ? CLEAR : waitingCheck(blockers);
+  return blockers.length === 0 ? CLEAR : waitingCheck(blockers, who);
 }
 
 const isNumber = (v: unknown): v is number =>
@@ -416,7 +419,7 @@ export async function runLandingOrder(env: NodeJS.ProcessEnv, deps: LandingDeps 
   const one = async (group: OpenPull[]): Promise<void> => {
     const [first] = group as [OpenPull];
     const [wanted] = group
-      .map((p) => wantedCheck(p.number, state, p.fork))
+      .map((p) => wantedCheck(p.number, state, p.fork, group.length > 1 ? `#${p.number}` : undefined))
       .sort((a, b) => STRICTNESS[a.conclusion] - STRICTNESS[b.conclusion]) as [LandingCheck];
     try {
       await publish(first.sha, wanted);
