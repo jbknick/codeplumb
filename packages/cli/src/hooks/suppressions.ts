@@ -47,8 +47,10 @@ export function suppressionFindings(
         head = undefined;
       }
       if (head === undefined && movedToTest(root, rel, moves)) return [];
+      // A base copy too large to read still counts as a file that was there, so deleting a test file is seen.
+      const before = reader.read(rel) ?? (head === undefined && reader.tooLarge(rel) ? "" : undefined);
       const hits = [
-        ...detectSuppressions(reader.read(rel), head, rel),
+        ...detectSuppressions(before, head, rel),
         ...ignoredThisTurn(reader.read(IGNORE_FILE), readIgnoreHead(root), rel),
       ];
       return hits.map((h) => ({

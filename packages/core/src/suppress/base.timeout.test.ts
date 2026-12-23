@@ -2,10 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: { args: string[]; opts: { timeout?: number } }[] = [];
 let timedOut = false;
+/** The git subcommand whose output is more than the buffer holds. */
+let overflows: string | undefined;
 
 vi.mock("node:child_process", () => ({
   spawnSync: (_cmd: string, args: string[], opts: { timeout?: number }) => {
     calls.push({ args, opts });
+    if (overflows !== undefined && args.includes(overflows))
+      return { status: null, stdout: null, error: Object.assign(new Error("ENOBUFS"), { code: "ENOBUFS" }) };
+    if (args.includes("ls-tree"))
+      return { status: 0, stdout: `100644 blob abc123      12\t${args.at(-1)}\0` };
     return timedOut
       ? { status: null, stdout: null, error: Object.assign(new Error("ETIMEDOUT"), { code: "ETIMEDOUT" }) }
       : { status: 0, stdout: "abc123\n" };
@@ -25,6 +31,7 @@ const {
 beforeEach(() => {
   calls.length = 0;
   timedOut = false;
+  overflows = undefined;
 });
 
 describe("git timeouts", () => {
@@ -66,5 +73,18 @@ describe("git timeouts of the gate", () => {
     expect(() => readBlobs("/x", ["HEAD:a.ts"], GATE_GIT_TIMEOUT_MS)).toThrow(
       "git cat-file timed out after 30 s",
     );
+  });
+});
+
+describe("output larger than the buffer", () => {
+  it("is a file too large to read, not a git failure", () => {
+    overflows = "cat-file";
+    expect(readBlobs("/x", ["HEAD:a.bin"], GATE_GIT_TIMEOUT_MS).size).toBe(0);
+    const r = baseReader("/x", "main", GATE_GIT_TIMEOUT_MS);
+    r.prefetch(["a.bin"]);
+    expect(r.read("a.bin")).toBeUndefined();
+    expect(r.tooLarge("a.bin")).toBe(true);
+    // A hook reader says nothing about sizes.
+    expect(baseReader("/x", "main").tooLarge("a.bin")).toBe(false);
   });
 });

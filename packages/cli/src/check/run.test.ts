@@ -193,6 +193,28 @@ describe("codeplumb check when git fails", () => {
   });
 });
 
+describe("codeplumb check over a base copy too large to read", () => {
+  const big = `export const a = 1;\n${"// filler\n".repeat(120_000)}`;
+
+  it("says nothing new of a source that was too large already, and sees a large test file deleted", async () => {
+    g("stash", "-u");
+    g("checkout", "main");
+    put("src/big.ts", big);
+    put("src/big.test.ts", big);
+    g("add", "-A");
+    g("commit", "-m", "large files");
+    g("checkout", "feature");
+    g("rebase", "main");
+    g("stash", "pop");
+    put("src/big.ts", `${big}export const b = 2;\n`);
+    fs.rmSync(path.join(repo, "src/big.test.ts"));
+    const r = await runCheck(repo, { base: "main" });
+    const of = (file: string): string[] => r.findings.filter((f) => f.path === file).map((f) => f.check);
+    expect(of("src/big.ts")).toEqual([]);
+    expect(of("src/big.test.ts")).toEqual(["suppression"]);
+  });
+});
+
 describe("codeplumb check", () => {
   it("finds the boundary break and the added suppression against main", async () => {
     const r = await runCheck(repo, { base: "main" });

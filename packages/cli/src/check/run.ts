@@ -330,6 +330,7 @@ async function runChecks(
         const why = uncheckedReason(root, rel, config, policyConfig, {
           path: from,
           text: () => base.read(from),
+          tooLarge: () => base.tooLarge(from),
           isLink: (p) => linkAt(root, baseRef, p),
         });
         if (why !== undefined) unchecked.push(uncheckedItem(unparsedMode, rel, why));
@@ -338,7 +339,7 @@ async function runChecks(
           continue;
         }
         const text = base.read(rel);
-        if (text === undefined) added.add(rel);
+        if (text === undefined && !base.tooLarge(rel)) added.add(rel);
         const baseline: Record<string, string> = {};
         if (text !== undefined) {
           const pf = parseFile(store.repo(), rel, text);

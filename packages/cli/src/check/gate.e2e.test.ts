@@ -1,5 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -195,6 +204,33 @@ describe("codeplumb check as a gate, built", () => {
     expect(json.code).toBe(0);
     expect((JSON.parse(json.out) as Report).failed).toMatch(/^git diff against /);
   });
+
+  it.each(["modifies", "renames"])(
+    "a blocking finding stays when the pull request %s a 65 MB binary",
+    (how) => {
+      fx.git(["checkout", "-qf", "main"]);
+      // Larger than the 64 MB the gate's git calls buffer; zeros, so git stores it quickly.
+      write("assets/model.bin", "");
+      truncateSync(join(fx.dir, "assets/model.bin"), 65 * 1024 * 1024);
+      scenario(rules("block", GROUPS()), rules("block", GROUPS()));
+      if (how === "renames") fx.git(["mv", "assets/model.bin", "assets/model-v2.bin"]);
+      else appendFileSync(join(fx.dir, "assets/model.bin"), "x");
+      fx.git(["add", "-A", "-f"]);
+      fx.git(["commit", "-q", "-m", how]);
+      try {
+        const r = codeplumb(["check", "--base", "main", "--json"]);
+        expect(r.err).not.toContain("check failed");
+        expect(r.code).toBe(1);
+        const j = JSON.parse(r.out) as Report;
+        expect(j.failed).toBeUndefined();
+        expect(j.findings.find((f) => f.check === "boundary")?.level).toBe("error");
+      } finally {
+        fx.git(["checkout", "-qf", "main"]);
+        fx.git(["rm", "-q", "assets/model.bin"]);
+        fx.git(["commit", "-q", "-m", "drop the binary"]);
+      }
+    },
+  );
 
   it("a broken data directory fails open: exit 0, a failed report and one stderr line", () => {
     scenario(rules("block", GROUPS()), rules("block", GROUPS()));

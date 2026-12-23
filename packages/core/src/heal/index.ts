@@ -36,7 +36,7 @@ function git(
   args: string[],
   input?: string,
   timeoutMs?: number,
-): { ok: boolean; out: Buffer; status: number | null } {
+): { ok: boolean; out: Buffer; status: number | null; overflow: boolean } {
   const r = spawnSync("git", ["--no-optional-locks", "-c", "core.quotepath=off", ...args], {
     cwd: root,
     input,
@@ -44,7 +44,13 @@ function git(
     stdio: ["pipe", "pipe", "ignore"],
     ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
   });
-  return { ok: r.status === 0, out: r.stdout ?? Buffer.alloc(0), status: r.error ? null : r.status };
+  const overflow = (r.error as NodeJS.ErrnoException | undefined)?.code === "ENOBUFS";
+  return {
+    ok: r.status === 0,
+    out: r.stdout ?? Buffer.alloc(0),
+    status: r.error ? null : r.status,
+    overflow,
+  };
 }
 
 /** With a `timeoutMs` (the gate), a git that fails or times out throws; a repo with no commit is still undefined. */
@@ -78,7 +84,8 @@ function readBlobs(root: string, rev: string, paths: string[], timeoutMs?: numbe
   if (usable.length === 0) return out;
   const specs = `${usable.map((p) => `${rev}:${p}`).join("\n")}\n`;
   const r = git(root, ["cat-file", "--batch"], specs, timeoutMs);
-  if (!r.ok && timeoutMs !== undefined) throw new GitError("git cat-file failed");
+  // More than the buffer holds is not a failure: the files it cut off are read from disk, as ghosts.
+  if (!r.ok && !r.overflow && timeoutMs !== undefined) throw new GitError("git cat-file failed");
   const buf = r.out;
   let pos = 0;
   for (const p of usable) {

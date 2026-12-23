@@ -166,3 +166,22 @@ describe("a reader of the gate (with a timeout)", () => {
     expect(resolveExplicitBase(d, "HEAD:a.ts", GATE_GIT_TIMEOUT_MS)).toBeUndefined();
   });
 });
+
+describe("a reader of the gate and large files", () => {
+  it("does not read a source over the size limit, but reads policy and rule files whatever their size", () => {
+    const d = repo();
+    g(d, "init", "-b", "main");
+    const big = "x".repeat(1024 * 1024 + 1);
+    for (const f of ["big.ts", "tsconfig.json", ".codeplumb/baseline.json"]) commit(d, f, big);
+    commit(d, "small.ts", "one\n");
+    const r = baseReader(d, "main", GATE_GIT_TIMEOUT_MS);
+    r.prefetch(["big.ts", "small.ts", "gone.ts"]);
+    expect(r.read("big.ts")).toBeUndefined();
+    expect(r.tooLarge("big.ts")).toBe(true);
+    for (const f of ["small.ts", "gone.ts"]) expect(r.tooLarge(f)).toBe(false);
+    expect(r.read("small.ts")).toBe("one\n");
+    expect(r.read("tsconfig.json")).toBe(big);
+    expect(r.read(".codeplumb/baseline.json")).toBe(big);
+    expect(baseReader(d, "main").read("big.ts")).toBe(big);
+  });
+});

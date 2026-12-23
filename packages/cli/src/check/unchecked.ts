@@ -52,8 +52,10 @@ export interface Unchecked {
 export interface BaseSide {
   /** The path the file had at the base: the old one when it was renamed. */
   path: string;
-  /** Its text there; undefined when the base does not have it. */
+  /** Its text there; undefined when the base does not have it, or it is too large to read (`tooLarge`). */
   text: () => string | undefined;
+  /** True when the base has the file but it is over the size limit, so it was not read. */
+  tooLarge: () => boolean;
   /** True when the base tree has a symbolic link at this path. */
   isLink: (rel: string) => boolean;
 }
@@ -107,7 +109,8 @@ export function uncheckedReason(
 ): Unchecked | undefined {
   const as = (reason: UncheckedReason, why: string = WHY[reason]): Unchecked => ({ reason, why });
   if (skippedByName(rel, policyConfig)) {
-    const wasNamed = base.path === rel ? base.text() !== undefined : isMinifiedName(base.path);
+    const wasNamed =
+      base.path === rel ? base.text() !== undefined || base.tooLarge() : isMinifiedName(base.path);
     return wasNamed ? undefined : as("minified-name");
   }
   if (!isIndexable(rel, policyConfig))
@@ -123,6 +126,8 @@ export function uncheckedReason(
   const text = base.text();
   // A base copy at an excluded path (a renamed file) was never analyzed by path, so its content says nothing.
   const { ignored: _ignored, ...bare } = config;
+  // A base copy over the size limit is not read; it was left out for its size, as this one is.
+  if (reason === "too-large" && base.tooLarge() && isIndexable(base.path, bare)) return undefined;
   if (text === undefined || !isIndexable(base.path, bare)) return as(reason);
   return skipReasonsOfText(base.path, text).includes(reason) ? undefined : as(reason);
 }
