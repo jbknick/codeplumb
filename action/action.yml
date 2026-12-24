@@ -33,6 +33,10 @@ inputs:
     description: "Set to true to also run `codeplumb embed`, which adds the code-vector tier to the duplicate check (slow on a large repository). Exact and near tiers always run."
     required: false
     default: "false"
+  precise:
+    description: "off (the default) starts no precise indexer. on starts the indexers installed on the runner, as the CodePlumb config says; those for Java, .NET and Rust run the repository's build and clj-kondo (Clojure) runs the hooks in its .clj-kondo folder, so turn it on only for pull requests from people you trust (not forks). Any other value counts as off and logs a warning."
+    required: false
+    default: "off"
   base:
     description: "Base of the range to review. Default: the pull request's base commit."
     required: false
@@ -113,6 +117,7 @@ runs:
         CODEPLUMB_PR: ${{ github.event.pull_request.number }}
         CODEPLUMB_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         CODEPLUMB_LANDING_ORDER: ${{ inputs.landing-order }}
+        CODEPLUMB_PRECISE_INPUT: ${{ inputs.precise }}
       run: |
         set -uo pipefail
         case "$CODEPLUMB_MODE" in
@@ -121,6 +126,14 @@ runs:
             got=$(printf '%s' "$CODEPLUMB_MODE" | tr -c 'A-Za-z0-9 ._:,;()/=@+-' ' ' | cut -c1-60)
             echo "::error title=CodePlumb::mode must be comment, check or both (got $got)"
             exit 1
+            ;;
+        esac
+        # The later steps compare with 'on' in a workflow expression, which ignores case, so this does too.
+        case "$(printf '%s' "${CODEPLUMB_PRECISE_INPUT-off}" | tr 'A-Z' 'a-z')" in
+          on|off) ;;
+          *)
+            got=$(printf '%s' "$CODEPLUMB_PRECISE_INPUT" | tr -c 'A-Za-z0-9 ._:,;()/=@+-' ' ' | cut -c1-60)
+            echo "::warning title=CodePlumb::precise must be off or on, so it counts as off (got $got)"
             ;;
         esac
         # A pull request whose head repository differs from this one, or is gone, is from a fork.
@@ -138,8 +151,17 @@ runs:
 
     - name: Set up Node 26
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      env:
+        # setup-node runs `yarn --version` in the checkout: these keep the checkout's files from choosing which yarn
+        # program or plugin that starts (Yarn 1 and later, and Corepack).
+        YARN_IGNORE_PATH: "1"
+        YARN_RC_FILENAME: .git/codeplumb-no-yarnrc
+        COREPACK_ENABLE_PROJECT_SPEC: "0"
+        COREPACK_ENV_FILE: "0"
       with:
         node-version: "26"
+        # Its npm cache would take the cache folder from the checkout's .npmrc; the Action has no use for it.
+        package-manager-cache: false
 
     # Every CodePlumb step below fails open: on an error it logs a warning, writes `failed=<one sanitized line>` to its
     # outputs and exits 0, and the later CodePlumb steps are skipped. The last step still runs and posts a comment that
@@ -150,6 +172,7 @@ runs:
       env:
         CODEPLUMB_VERSION: ${{ inputs.version }}
         CODEPLUMB_SHA256: ${{ inputs.sha256 }}
+        CODEPLUMB_PRECISE: ${{ inputs.precise == 'on' && 'on' || 'off' }}
         # Where the tarball is downloaded from; set it in the workflow's env only to try a build from another place.
         CODEPLUMB_RELEASE_BASE: ${{ env.CODEPLUMB_RELEASE_BASE }}
         CODEPLUMB_LANDING_ORDER: ${{ inputs.landing-order }}
@@ -199,6 +222,7 @@ runs:
       shell: bash
       env:
         CODEPLUMB_HOME: ${{ steps.install.outputs.home }}
+        CODEPLUMB_PRECISE: ${{ inputs.precise == 'on' && 'on' || 'off' }}
         CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/codeplumb-data
       run: |
         set -uo pipefail
@@ -215,6 +239,7 @@ runs:
       shell: bash
       env:
         CODEPLUMB_HOME: ${{ steps.install.outputs.home }}
+        CODEPLUMB_PRECISE: ${{ inputs.precise == 'on' && 'on' || 'off' }}
         CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/codeplumb-data
       run: |
         set -uo pipefail
@@ -238,6 +263,7 @@ runs:
       shell: bash
       env:
         CODEPLUMB_HOME: ${{ steps.install.outputs.home }}
+        CODEPLUMB_PRECISE: ${{ inputs.precise == 'on' && 'on' || 'off' }}
         CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/codeplumb-data
         CODEPLUMB_MODE: ${{ inputs.mode }}
         CODEPLUMB_TOKEN: ${{ inputs.github-token }}
@@ -281,6 +307,7 @@ runs:
       shell: bash
       env:
         CODEPLUMB_HOME: ${{ steps.install.outputs.home }}
+        CODEPLUMB_PRECISE: ${{ inputs.precise == 'on' && 'on' || 'off' }}
         CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/codeplumb-data
         CODEPLUMB_TOKEN: ${{ inputs.github-token }}
         CODEPLUMB_BASE: ${{ inputs.base }}
@@ -325,6 +352,7 @@ runs:
       shell: bash
       env:
         CODEPLUMB_HOME: ${{ steps.install.outputs.home }}
+        CODEPLUMB_PRECISE: ${{ inputs.precise == 'on' && 'on' || 'off' }}
         CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/codeplumb-data
         CODEPLUMB_SERVER: ${{ inputs.team-server }}
         CODEPLUMB_ORG: ${{ inputs.team-org }}
@@ -369,6 +397,7 @@ runs:
       shell: bash
       env:
         CODEPLUMB_HOME: ${{ steps.install.outputs.home }}
+        CODEPLUMB_PRECISE: ${{ inputs.precise == 'on' && 'on' || 'off' }}
         CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/codeplumb-data
         CODEPLUMB_TOKEN: ${{ inputs.github-token }}
         CODEPLUMB_EVENT: ${{ github.event_name }}
