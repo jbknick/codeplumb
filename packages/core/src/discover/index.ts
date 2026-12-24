@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { BUILTIN_EXCLUDES, type CodePlumbConfig, matchesAny } from "../config/index.js";
-import { HEAD_BYTES, isMinifiedName } from "../ignore/signals.js";
+import { HEAD_BYTES, hasGeneratedHeader, isMinifiedName, looksMinified } from "../ignore/signals.js";
 import { languageOfPath } from "../lang/index.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import type { WorkspaceRecord } from "../types.js";
@@ -61,6 +61,16 @@ export function isSensitive(repoRelPath: string): boolean {
  * `discoverFiles` additionally applies filesystem rules (nested git dirs, size).
  */
 export function isIndexable(repoRelPath: string, config: CodePlumbConfig): boolean {
+  return passesPathRules(repoRelPath, config) && !isMinifiedName(normalize(repoRelPath));
+}
+
+/** True when the minified name is the only path rule that keeps this file out. */
+export function skippedByName(repoRelPath: string, config: CodePlumbConfig): boolean {
+  return passesPathRules(repoRelPath, config) && isMinifiedName(normalize(repoRelPath));
+}
+
+/** Every path rule of `isIndexable` but the minified name. */
+function passesPathRules(repoRelPath: string, config: CodePlumbConfig): boolean {
   const p = safeNormalize(repoRelPath);
   if (p === null) return false;
   const mod = languageOfPath(p); // file rules of the language modules
@@ -68,7 +78,6 @@ export function isIndexable(repoRelPath: string, config: CodePlumbConfig): boole
   if (isSensitive(p)) return false;
   if (matchesAny(BUILTIN_EXCLUDES, p)) return false;
   if (matchesAny(config.exclude, p)) return false;
-  if (isMinifiedName(p)) return false;
   if (config.ignored !== undefined && matchesAny(config.ignored, p)) return false;
   return true;
 }
@@ -103,6 +112,97 @@ function skippedByContent(root: string, rel: string): boolean {
   if (check === undefined) return false;
   const head = readHead(path.join(root, rel));
   return head !== undefined && check(head);
+}
+
+/** Why discovery leaves a file that passes the path rules unparsed. */
+export type DiscoverySkip = "symlink" | "too-large" | "generated-header" | "minified";
+
+/** The content signals `head` shows, for a language that has a head check; empty when discovery would keep the file. */
+function contentReasons(rel: string, head: string): DiscoverySkip[] {
+  if (languageOfPath(rel)?.skipHead?.(head) !== true) return [];
+  const out: DiscoverySkip[] = [];
+  if (hasGeneratedHeader(head)) out.push("generated-header");
+  if (looksMinified(head)) out.push("minified");
+  return out;
+}
+
+/** Every reason discovery would skip a file of this path holding `text`, the one it acts on first. */
+export function skipReasonsOfText(rel: string, text: string): DiscoverySkip[] {
+  // No character is shorter than one byte, so the first HEAD_BYTES characters cover the first HEAD_BYTES bytes.
+  const head = Buffer.from(text.slice(0, HEAD_BYTES), "utf8").toString("utf8", 0, HEAD_BYTES);
+  const content = contentReasons(rel, head);
+  return Buffer.byteLength(text, "utf8") > MAX_FILE_BYTES ? ["too-large", ...content] : content;
+}
+
+/** Why discovery would skip a file of this path holding `text`, or undefined. */
+export function skipReasonOfText(rel: string, text: string): DiscoverySkip | undefined {
+  return skipReasonsOfText(rel, text)[0];
+}
+
+/**
+ * The directory rule of discovery: for a repo-relative directory ("" is the root), the outermost of it and its
+ * ancestors that discovery does not enter (a symbolic link, one that resolves outside the root, or one that cannot be
+ * read), or undefined. Answers are cached.
+ */
+function directoryRule(root: string): (dir: string) => string | undefined {
+  let realRoot: string | undefined;
+  try {
+    realRoot = fs.realpathSync(root);
+  } catch {
+    realRoot = undefined;
+  }
+  const cache = new Map<string, string | undefined>([["", undefined]]);
+  const check = (dir: string): string | undefined => {
+    if (cache.has(dir)) return cache.get(dir);
+    const parent = dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : "";
+    let out = check(parent);
+    if (out === undefined) {
+      let ok = false;
+      try {
+        const abs = path.join(root, dir);
+        if (!fs.lstatSync(abs).isSymbolicLink()) {
+          const real = fs.realpathSync(abs);
+          ok = real === realRoot || real.startsWith(realRoot + path.sep);
+        }
+      } catch {
+        ok = false;
+      }
+      if (!ok) out = dir;
+    }
+    cache.set(dir, out);
+    return out;
+  };
+  return check;
+}
+
+const parentOf = (rel: string): string => (rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "");
+
+/**
+ * The symbolic link discovery stops at on the way to `rel`: a directory above it, or `rel` itself. Undefined when there
+ * is none, or nothing is there.
+ */
+export function symlinkOf(root: string, rel: string): string | undefined {
+  try {
+    const st = fs.lstatSync(path.join(root, rel));
+    return directoryRule(root)(parentOf(rel)) ?? (st.isSymbolicLink() ? rel : undefined);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Why discovery would skip the file on disk (the path rules are `isIndexable`'s), or undefined. */
+export function skipReasonOfFile(root: string, rel: string): DiscoverySkip | undefined {
+  const abs = path.join(root, rel);
+  if (symlinkOf(root, rel) !== undefined) return "symlink";
+  try {
+    const st = fs.lstatSync(abs);
+    if (!st.isFile()) return undefined;
+    if (st.size > MAX_FILE_BYTES) return "too-large";
+  } catch {
+    return undefined;
+  }
+  const head = readHead(abs);
+  return head === undefined ? undefined : contentReasons(rel, head)[0];
 }
 
 /** Every path git knows in the work tree (tracked, plus untracked and not ignored), unfiltered. */
@@ -142,40 +242,19 @@ export function discoverFiles(
   };
 
   // A candidate is rejected when any ancestor directory is a symlink or resolves outside the root.
-  let realRoot: string;
   try {
-    realRoot = fs.realpathSync(root);
+    fs.realpathSync(root);
   } catch {
     return [];
   }
-  const dirCache = new Map<string, boolean>([["", true]]);
-  const dirSafe = (dir: string): boolean => {
-    const cached = dirCache.get(dir);
-    if (cached !== undefined) return cached;
-    let ok = false;
-    const parent = dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : "";
-    if (dirSafe(parent)) {
-      try {
-        const abs = path.join(root, dir);
-        if (!fs.lstatSync(abs).isSymbolicLink()) {
-          const real = fs.realpathSync(abs);
-          ok = real === realRoot || real.startsWith(realRoot + path.sep);
-        }
-      } catch {
-        ok = false;
-      }
-    }
-    dirCache.set(dir, ok);
-    return ok;
-  };
+  const rejectedDir = directoryRule(root);
 
   const out: DiscoveredFile[] = [];
   let tooLarge = 0;
   for (const rel of listRepoFiles(root)) {
     if (!isIndexable(rel, config)) continue;
     if (inNestedRepo(rel)) continue;
-    const dir = path.posix.dirname(rel);
-    if (!dirSafe(dir === "." ? "" : dir)) continue;
+    if (rejectedDir(parentOf(rel)) !== undefined) continue;
     let st: fs.Stats;
     try {
       st = fs.lstatSync(path.join(root, rel));

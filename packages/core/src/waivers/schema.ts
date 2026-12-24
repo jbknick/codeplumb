@@ -3,7 +3,7 @@ import { z } from "zod";
 export const WAIVERS_FILE = ".codeplumb/waivers.json";
 export const WAIVER_MAX_DAYS = 90;
 export const WAIVER_REASON_MAX = 200;
-export const WAIVABLE_CHECKS = ["boundary", "cycle", "duplicate", "suppression"] as const;
+export const WAIVABLE_CHECKS = ["boundary", "cycle", "duplicate", "suppression", "unchecked"] as const;
 
 /** True for `YYYY-MM-DD` that is a real calendar date. */
 export function isCalendarDate(s: string): boolean {

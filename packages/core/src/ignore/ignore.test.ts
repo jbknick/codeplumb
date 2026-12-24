@@ -1,15 +1,23 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { defaultConfig, loadConfig } from "../config/index.js";
-import { discoverFiles, isIndexable } from "../discover/index.js";
+import {
+  discoverFiles,
+  isIndexable,
+  skippedByName,
+  skipReasonOfFile,
+  skipReasonOfText,
+  skipReasonsOfText,
+  symlinkOf,
+} from "../discover/index.js";
 import { dumpGraph, indexRepo } from "../indexer.js";
 import { resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
 import type { FileRecord, WorkspaceRecord } from "../types.js";
 import { addIgnore, removeIgnore } from "./edit.js";
-import { ignorePath, loadIgnores, writeIgnores } from "./load.js";
+import { ignorePath, loadIgnores, parseIgnores, writeIgnores } from "./load.js";
 import { type IgnoreEntry, IgnoresSchema } from "./schema.js";
 import { hasGeneratedHeader, isMinifiedName, looksMinified } from "./signals.js";
 import { checkIgnoreSet, globRefusal } from "./validate.js";
@@ -217,5 +225,83 @@ describe("loadIgnores, addIgnore and removeIgnore", () => {
     const r = loadIgnores(fx.dir);
     expect(r.ignores.entries).toEqual([]);
     expect(r.errors).toHaveLength(1);
+  });
+});
+
+describe("skip reasons", () => {
+  const long = `export const m = "${"x".repeat(2100)}";\n`;
+  const big = "// padding\n".repeat(100_000);
+
+  it("names each signal of a text and a file on disk", () => {
+    const root = mkdtempSync(join(tmpdir(), "codeplumb-skip-"));
+    const cases: [string, string | undefined][] = [
+      ["// @generated\nexport {};\n", "generated-header"],
+      ["// DO NOT EDIT\nexport {};\n", "generated-header"],
+      [long, "minified"],
+      [big, "too-large"],
+      ["export const a = 1;\n", undefined],
+    ];
+    for (const [text, reason] of cases) {
+      expect(skipReasonOfText("src/a.ts", text)).toBe(reason);
+      writeFileSync(join(root, "a.ts"), text);
+      expect(skipReasonOfFile(root, "a.ts")).toBe(reason);
+    }
+    expect(skipReasonOfFile(root, "gone.ts")).toBeUndefined();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("lists every reason, the size first; a language with no head check has only the size", () => {
+    expect(skipReasonsOfText("a.ts", `// @generated\n${long}${big}`)).toEqual([
+      "too-large",
+      "generated-header",
+      "minified",
+    ]);
+    expect(skipReasonsOfText("a.py", "# @generated\n")).toEqual([]);
+    expect(skipReasonOfText("a.py", `# ${big}${big}`)).toBe("too-large");
+  });
+});
+
+describe.skipIf(process.platform === "win32")("skip reason symlink", () => {
+  it("names a link, and a file under a linked directory", () => {
+    const root = mkdtempSync(join(tmpdir(), "codeplumb-link-"));
+    mkdirSync(join(root, "impl"));
+    writeFileSync(join(root, "impl/a.ts"), "export const a = 1;\n");
+    symlinkSync("impl/a.ts", join(root, "file.ts"));
+    symlinkSync("impl", join(root, "src"));
+    symlinkSync("nowhere.ts", join(root, "gone.ts"));
+    for (const [rel, link] of [
+      ["file.ts", "file.ts"],
+      ["src/a.ts", "src"],
+      ["gone.ts", "gone.ts"],
+    ] as const) {
+      expect(skipReasonOfFile(root, rel)).toBe("symlink");
+      expect(symlinkOf(root, rel)).toBe(link);
+    }
+    expect(skipReasonOfFile(root, "impl/a.ts")).toBeUndefined();
+    expect(symlinkOf(root, "impl/a.ts")).toBeUndefined();
+    expect(symlinkOf(root, "src/none.ts")).toBeUndefined();
+    rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe("skippedByName", () => {
+  it("is true only when the minified name is the one path rule that keeps a file out", () => {
+    const config = defaultConfig();
+    expect(skippedByName("src/a.min.js", config)).toBe(true);
+    expect(skippedByName("src/a.js", config)).toBe(false);
+    expect(skippedByName("dist/a.min.js", config)).toBe(false);
+    expect(skippedByName("src/a.min.css", config)).toBe(false);
+  });
+});
+
+describe("parseIgnores", () => {
+  it("reads the entries of a text, and gives none with one error for invalid text", () => {
+    const text = JSON.stringify({ version: 1, entries: [entry("a/**")] });
+    expect(parseIgnores(text)).toEqual({ ignores: { version: 1, entries: [entry("a/**")] }, errors: [] });
+    for (const bad of ["{ not json", '{"version":2,"entries":[]}']) {
+      const r = parseIgnores(bad);
+      expect(r.ignores.entries).toEqual([]);
+      expect(r.errors).toHaveLength(1);
+    }
   });
 });

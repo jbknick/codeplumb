@@ -11,10 +11,11 @@ vi.mock("@codeplumb/core", async (orig) => {
   return { ...actual, heal: (...a: Parameters<typeof actual.heal>) => seam.heal?.() ?? actual.heal(...a) };
 });
 
-import { catchKey } from "@codeplumb/core";
+import { catchKey, type Group, resolvePaths } from "@codeplumb/core";
 import { registerCheck } from "../commands/check.js";
 import { assertTempHome } from "../hooks/testkit.js";
-import { CheckUsageError, formatJson, formatSarif, formatText, runCheck } from "./run.js";
+import { seedTeamCache } from "../testing/teamCacheSeed.js";
+import { CheckFailure, CheckUsageError, formatJson, formatSarif, formatText, runCheck } from "./run.js";
 import { toSarif } from "./sarif.js";
 import { validateSchema } from "./schemaCheck.js";
 
@@ -25,6 +26,12 @@ const schema = JSON.parse(
 let dir: string;
 let repo: string;
 const saved = { ...process.env };
+// The object the process started with: a child is looked up with its PATH, also after `process.env` is replaced below.
+const startEnv = process.env;
+const setPath = (value: string | undefined): void => {
+  startEnv.PATH = value;
+  process.env.PATH = value;
+};
 
 const g = (...a: string[]): string =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], {
@@ -140,6 +147,74 @@ function setBaseRules(text: string | undefined): void {
   g("stash", "pop");
 }
 
+/** Puts a `git` first on PATH that exits 1 when `fails` (a shell test of its arguments) holds. */
+function breakGit(fails: string): void {
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const bin = path.join(dir, "broken-bin");
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(
+    path.join(bin, "git"),
+    `#!/bin/sh\nargs=" $* "\nif ${fails}; then exit 1; fi\nexec '${real}' "$@"\n`,
+    {
+      mode: 0o755,
+    },
+  );
+  setPath(`${bin}${path.delimiter}${saved.PATH ?? ""}`);
+}
+
+const has = (word: string): string => `[ "\${args#* ${word} }" != "$args" ]`;
+
+describe("codeplumb check when git fails", () => {
+  afterEach(() => {
+    setPath(saved.PATH);
+  });
+
+  it.each([
+    ["git diff", has("diff"), /^git diff against [0-9a-f]{12} failed$/],
+    ["git ls-files", `${has("ls-files")} && ! ${has("--cached")}`, /^git ls-files failed$/],
+    ["git status", has("status"), /^git status failed$/],
+    ["git cat-file", has("cat-file"), /^git cat-file failed$/],
+  ])("a failing %s is a failed run, never one with no findings", async (_name, fails, why) => {
+    breakGit(fails);
+    const failure = await runCheck(repo, { base: "main" }).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(CheckFailure);
+    expect((failure as CheckFailure).message).toMatch(why);
+
+    const text = await cli(["--base", "main"]);
+    expect(text.code).toBe(0);
+    expect(text.out).toBe("");
+    expect(text.err).toContain("codeplumb: check failed (fail open): git ");
+    expect(`${text.out}${text.err}`).not.toContain("no findings");
+
+    const json = await cli(["--base", "main", "--json"]);
+    expect((JSON.parse(json.out) as { failed?: string }).failed).toMatch(why);
+    const sarif = await cli(["--base", "main", "--sarif"]);
+    expect(JSON.parse(sarif.out).runs[0].invocations[0].executionSuccessful).toBe(false);
+  });
+});
+
+describe("codeplumb check over a base copy above the 1 MB limit", () => {
+  const big = `// @ts-ignore\nexport const a = 1;\n${"// filler\n".repeat(120_000)}`;
+
+  it("compares it: an edit reports no existing suppression comment as added, and nothing as too large", async () => {
+    g("stash", "-u");
+    g("checkout", "main");
+    put("src/big.ts", big);
+    put("src/big.test.ts", big);
+    g("add", "-A");
+    g("commit", "-m", "large files");
+    g("checkout", "feature");
+    g("rebase", "main");
+    g("stash", "pop");
+    put("src/big.ts", `${big}export const b = 2;\n`);
+    fs.rmSync(path.join(repo, "src/big.test.ts"));
+    const r = await runCheck(repo, { base: "main" });
+    const of = (file: string): string[] => r.findings.filter((f) => f.path === file).map((f) => f.check);
+    expect(of("src/big.ts")).toEqual([]);
+    expect(of("src/big.test.ts")).toEqual(["suppression"]);
+  });
+});
+
 describe("codeplumb check", () => {
   it("finds the boundary break and the added suppression against main", async () => {
     const r = await runCheck(repo, { base: "main" });
@@ -209,6 +284,7 @@ describe("codeplumb check", () => {
       "codeplumb/forbid",
       "codeplumb/policy",
       "codeplumb/undeclared-import",
+      "codeplumb/unchecked",
     ]);
     const results = [...(run?.results ?? [])].sort((a, b) => (a.ruleId < b.ruleId ? -1 : 1));
     expect(results.map((x) => [x.ruleId, x.level])).toEqual([
@@ -824,5 +900,110 @@ describe("codeplumb check: only the crossings the diff adds", () => {
     ).rejects.toThrow("index failed");
     expect(g("worktree", "list", "--porcelain").match(/^worktree /gm)?.length).toBe(1);
     expect(leftovers()).toEqual(before);
+  });
+});
+
+describe("runCheck over changed files it does not analyze", () => {
+  const GENERATED = "// @generated\nexport const made = 1;\n";
+  const unchecked = async () =>
+    (await runCheck(repo, { base: "main" })).findings.filter((f) => f.check === "unchecked");
+  const rulesWith = (checks: Record<string, string>, groupMode?: string): void => {
+    g("stash", "-u");
+    g("checkout", "main");
+    put(
+      ".codeplumb/rules.json",
+      JSON.stringify({
+        version: 2,
+        groups: [
+          {
+            id: "made",
+            name: "Made",
+            selectors: [{ type: "glob", glob: "src/made.ts" }],
+            mayUse: [],
+            ...(groupMode === undefined ? {} : { mode: groupMode }),
+          },
+        ],
+        checks,
+      }),
+    );
+    g("add", "-A");
+    g("commit", "-m", "rules");
+    g("checkout", "-B", "feature");
+    g("stash", "pop");
+  };
+
+  it("is a warning with every check at warn, and blocks when a check or any rules.json group blocks", async () => {
+    put("src/made.ts", GENERATED);
+    expect((await unchecked()).map((f) => [f.path, f.mode])).toEqual([["src/made.ts", "warn"]]);
+    rulesWith({ crossings: "warn" }, "block");
+    expect((await unchecked()).map((f) => f.mode)).toEqual(["block"]);
+    rulesWith({ crossings: "off" }, "block");
+    expect((await unchecked()).map((f) => f.mode)).toEqual(["warn"]);
+    rulesWith({ suppressions: "block" });
+    expect((await unchecked()).map((f) => f.mode)).toEqual(["block"]);
+  });
+
+  it("is keyed by path and reason, and a waiver at the policy commit covers it", async () => {
+    put("src/made.ts", GENERATED);
+    const [item] = await unchecked();
+    expect(item?.key).toBe(catchKey("unchecked", "src/made.ts", "generated-header"));
+    g("stash", "-u");
+    g("checkout", "main");
+    const expires = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+    put(
+      ".codeplumb/waivers.json",
+      JSON.stringify({
+        version: 1,
+        waivers: [{ key: item?.key, check: "unchecked", reason: "made by a tool", expires }],
+      }),
+    );
+    g("add", "-A");
+    g("commit", "-m", "waiver");
+    g("checkout", "-B", "feature");
+    g("stash", "pop");
+    expect((await unchecked()).map((f) => f.status)).toEqual(["waived"]);
+  });
+
+  it("gives nothing for a renamed file the base already skipped", async () => {
+    g("stash", "-u");
+    g("checkout", "main");
+    put("src/made.ts", GENERATED);
+    g("add", "-A");
+    g("commit", "-m", "made");
+    g("checkout", "-B", "feature");
+    g("mv", "src/made.ts", "src/moved.ts");
+    expect(await unchecked()).toEqual([]);
+  });
+
+  it("an invalid ignore list at the policy commit ignores nothing", async () => {
+    g("stash", "-u");
+    g("checkout", "main");
+    put(".codeplumb/ignore.json", "{ not json");
+    g("add", "-A");
+    g("commit", "-m", "bad ignore list");
+    g("checkout", "-B", "feature");
+    put("src/util.ts", "export const one = 1;\n// @ts-ignore\nexport const two: number = 'x';\n");
+    const err = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const r = await runCheck(repo, { base: "main" });
+    expect(r.findings.map((f) => f.check)).toContain("suppression");
+    expect(err.mock.calls.join("")).toContain("no ignore glob counts");
+  });
+
+  it("blocks when the team cache says a team boundary crossing is required", async () => {
+    put("src/made.ts", GENERATED);
+    const group = (id: string): Group => ({
+      id,
+      name: id,
+      selectors: [{ type: "glob", glob: `src/${id}/**` }],
+      mayUse: [],
+    });
+    const paths = resolvePaths(repo);
+    for (const [mode, expected] of [
+      ["warn", "warn"],
+      ["check", "block"],
+    ] as const) {
+      seedTeamCache(paths, [group("orders")], paths.repo, mode);
+      expect((await unchecked()).map((f) => f.mode)).toEqual([expected]);
+    }
   });
 });

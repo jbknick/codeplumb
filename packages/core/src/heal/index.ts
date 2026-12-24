@@ -16,6 +16,7 @@ import { RECIPE_LOCK_PATH } from "../recipe/lock.js";
 import { isQueryFile } from "../recipe/query-files.js";
 import { refreshDescriptionFts } from "../search/descfts.js";
 import { openStore, type Store } from "../store/index.js";
+import { GitError } from "../suppress/base.js";
 
 /** Above this share of indexed files touched by a diff, a full main re-index is cheaper than patching. */
 const FULL_REINDEX_RATIO = 0.3;
@@ -30,24 +31,44 @@ const sha256 = (b: Buffer | string): string => createHash("sha256").update(b).di
  * Every git call here only reads. `--no-optional-locks` keeps `git status` from taking `.git/index.lock` to refresh
  * the index, so the explorer's stale check (on every request) never collides with the user's own commit or rebase.
  */
-function git(root: string, args: string[], input?: string): { ok: boolean; out: Buffer } {
+function git(
+  root: string,
+  args: string[],
+  input?: string,
+  timeoutMs?: number,
+): { ok: boolean; out: Buffer; status: number | null; overflow: boolean } {
   const r = spawnSync("git", ["--no-optional-locks", "-c", "core.quotepath=off", ...args], {
     cwd: root,
     input,
     maxBuffer: GIT_MAX_BUFFER,
     stdio: ["pipe", "pipe", "ignore"],
+    ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
   });
-  return { ok: r.status === 0, out: r.stdout ?? Buffer.alloc(0) };
+  const overflow = (r.error as NodeJS.ErrnoException | undefined)?.code === "ENOBUFS";
+  return {
+    ok: r.status === 0,
+    out: r.stdout ?? Buffer.alloc(0),
+    status: r.error ? null : r.status,
+    overflow,
+  };
 }
 
-function revParseHead(root: string): string | undefined {
-  const r = git(root, ["rev-parse", "HEAD"]);
+/** With a `timeoutMs` (the gate), a git that fails or times out throws; a repo with no commit is still undefined. */
+function revParseHead(root: string, timeoutMs?: number): string | undefined {
+  const args = timeoutMs === undefined ? ["rev-parse", "HEAD"] : ["rev-parse", "--verify", "--quiet", "HEAD"];
+  const r = git(root, args, undefined, timeoutMs);
+  if (timeoutMs !== undefined && r.status !== 0 && r.status !== 1) throw new GitError("git rev-parse failed");
   return r.ok ? r.out.toString("utf8").trim() || undefined : undefined;
 }
 
 /** `git diff --name-status -z --no-renames old new` as [status letter, path] pairs. */
-function diffNameStatus(root: string, from: string, to: string): [string, string][] | undefined {
-  const r = git(root, ["diff", "--name-status", "-z", "--no-renames", from, to]);
+function diffNameStatus(
+  root: string,
+  from: string,
+  to: string,
+  timeoutMs?: number,
+): [string, string][] | undefined {
+  const r = git(root, ["diff", "--name-status", "-z", "--no-renames", from, to], undefined, timeoutMs);
   if (!r.ok) return undefined;
   const tok = r.out.toString("utf8").split("\0");
   const out: [string, string][] = [];
@@ -57,11 +78,14 @@ function diffNameStatus(root: string, from: string, to: string): [string, string
 }
 
 /** Blob text at `rev:<path>` for many paths in one `git cat-file --batch` process. Missing paths are omitted. */
-function readBlobs(root: string, rev: string, paths: string[]): Map<string, string> {
+function readBlobs(root: string, rev: string, paths: string[], timeoutMs?: number): Map<string, string> {
   const out = new Map<string, string>();
   const usable = paths.filter((p) => !p.includes("\n"));
   if (usable.length === 0) return out;
-  const r = git(root, ["cat-file", "--batch"], `${usable.map((p) => `${rev}:${p}`).join("\n")}\n`);
+  const specs = `${usable.map((p) => `${rev}:${p}`).join("\n")}\n`;
+  const r = git(root, ["cat-file", "--batch"], specs, timeoutMs);
+  // More than the buffer holds is not a failure: the files it cut off are read from disk, as ghosts.
+  if (!r.ok && !r.overflow && timeoutMs !== undefined) throw new GitError("git cat-file failed");
   const buf = r.out;
   let pos = 0;
   for (const p of usable) {
@@ -185,11 +209,12 @@ function targets(paths: CodePlumbPaths, repo: string | undefined): CodePlumbPath
 
 /**
  * Brings the main layer to `HEAD` (spec section 11), repo by repo. With `opts.repo` only that repo is healed; without it
- * every repo of the workspace is, in turn. Rows of the other repos are never deleted or rewritten.
+ * every repo of the workspace is, in turn. Rows of the other repos are never deleted or rewritten. `gitTimeoutMs`
+ * (the gate) caps each git call and makes a `HEAD` that cannot be read an error instead of nothing to heal.
  */
 export async function heal(
   paths: CodePlumbPaths,
-  opts?: { from?: string; reattach?: boolean; repo?: string },
+  opts?: { from?: string; reattach?: boolean; repo?: string; gitTimeoutMs?: number },
 ): Promise<{ changed: number; full: boolean; ms: number }> {
   const t0 = performance.now();
   if (opts?.from !== undefined && opts.repo === undefined && paths.workspace.repos.length > 1) {
@@ -198,7 +223,11 @@ export async function heal(
   let changed = 0;
   let full = false;
   for (const p of targets(paths, opts?.repo)) {
-    const r = await healRepo(p, { from: opts?.from, reattach: opts?.reattach });
+    const r = await healRepo(p, {
+      from: opts?.from,
+      reattach: opts?.reattach,
+      gitTimeoutMs: opts?.gitTimeoutMs,
+    });
     changed += r.changed;
     full ||= r.full;
   }
@@ -212,7 +241,7 @@ export async function heal(
  */
 async function healRepo(
   paths: CodePlumbPaths,
-  opts?: { from?: string; reattach?: boolean },
+  opts?: { from?: string; reattach?: boolean; gitTimeoutMs?: number },
 ): Promise<{ changed: number; full: boolean; ms: number }> {
   const t0 = performance.now();
   const done = (changed: number, full: boolean) => ({
@@ -225,7 +254,8 @@ async function healRepo(
   return withWriteLock(paths, async (store) => {
     // Read after taking the lock: a concurrent heal that finished first leaves head_sha == HEAD.
     const oldSha = opts?.from ?? store.headSha(paths.repo);
-    const newSha = revParseHead(root);
+    const ms = opts?.gitTimeoutMs;
+    const newSha = revParseHead(root, ms);
     if (!newSha) return done(0, false);
     if (oldSha === newSha) {
       // Nothing to heal, but a hook may have healed this commit without re-attaching (hooks never do).
@@ -240,9 +270,10 @@ async function healRepo(
       // drift is advisory
     }
 
-    const reachable = oldSha !== undefined && git(root, ["cat-file", "-e", `${oldSha}^{commit}`]).ok;
+    const reachable =
+      oldSha !== undefined && git(root, ["cat-file", "-e", `${oldSha}^{commit}`], undefined, ms).ok;
     const config = loadConfig(paths);
-    const diff = reachable ? diffNameStatus(root, oldSha as string, newSha) : undefined;
+    const diff = reachable ? diffNameStatus(root, oldSha as string, newSha, ms) : undefined;
     const total = indexedFileCount(store, paths.repo);
 
     // A query file (read by a recipe's `query` rule) is not indexable but its edit changes the edges of Go files.
@@ -267,7 +298,7 @@ async function healRepo(
       changed = changedPaths.length;
       if (changed > 0) {
         // Blobs, not the working tree: main must equal HEAD whatever the tree looks like.
-        const sources = readBlobs(root, newSha, live);
+        const sources = readBlobs(root, newSha, live, ms);
         const ghosts = live.filter((p) => !sources.has(p)); // not a blob at `new` (e.g. a submodule)
         await indexRepo(paths, {
           layer: "main",
@@ -320,8 +351,9 @@ async function healRepo(
 }
 
 /** Paths from `git status --porcelain=v1 -z --untracked-files=all`, renames contributing both names. */
-function statusPaths(root: string): string[] {
-  const r = git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
+function statusPaths(root: string, timeoutMs?: number): string[] {
+  const r = git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"], undefined, timeoutMs);
+  if (!r.ok && timeoutMs !== undefined) throw new GitError("git status failed");
   if (!r.ok) return [];
   const tok = r.out.toString("utf8").split("\0");
   const out: string[] = [];
@@ -339,17 +371,18 @@ function statusPaths(root: string): string[] {
 
 /**
  * Makes the working layer equal the working tree: re-indexes dirty files whose mtime differs from the
- * stored one, marks removed files deleted, and drops working rows for files that match main again.
+ * stored one, marks removed files deleted, and drops working rows for files that match main again. `gitTimeoutMs`
+ * (the gate) caps the `git status` and makes one that fails an error instead of a clean tree.
  */
 export async function refreshWorking(
   paths: CodePlumbPaths,
-  opts?: { reattach?: boolean; repo?: string },
+  opts?: { reattach?: boolean; repo?: string; gitTimeoutMs?: number },
 ): Promise<{ reindexed: number; cleared: number; ms: number }> {
   const t0 = performance.now();
   let reindexed = 0;
   let cleared = 0;
   for (const p of targets(paths, opts?.repo)) {
-    const r = await refreshWorkingRepo(p, opts?.reattach);
+    const r = await refreshWorkingRepo(p, opts?.reattach, opts?.gitTimeoutMs);
     reindexed += r.reindexed;
     cleared += r.cleared;
   }
@@ -359,13 +392,14 @@ export async function refreshWorking(
 async function refreshWorkingRepo(
   paths: CodePlumbPaths,
   reattach: boolean | undefined,
+  gitTimeoutMs: number | undefined,
 ): Promise<{ reindexed: number; cleared: number; ms: number }> {
   const t0 = performance.now();
   const root = paths.root;
   const config = loadConfig(paths);
 
   return withWriteLock(paths, async (store) => {
-    const dirty = new Set(statusPaths(root).filter((p) => isIndexable(p, config)));
+    const dirty = new Set(statusPaths(root, gitTimeoutMs).filter((p) => isIndexable(p, config)));
     const working = layerRows(store, "working", paths.repo);
     const main = layerRows(store, "main", paths.repo);
     const before = new Set(working.keys());

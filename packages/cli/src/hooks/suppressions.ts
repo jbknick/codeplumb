@@ -4,6 +4,7 @@ import {
   baseReader,
   type CodePlumbConfig,
   detectSuppressions,
+  GitError,
   IGNORE_FILE,
   ignoredThisTurn,
   isTestFilePath,
@@ -20,7 +21,9 @@ import type { SuppressionFinding } from "./findings.js";
  * BASE copy of rules.json (a missing or invalid base file counts as `warn`), so turning it off in the same turn
  * cannot hide anything; fails open (a git or read error finds nothing). `moves` (old to new repo-relative path, from a
  * Codex `apply_patch` rename) turns a gone test file into no finding when its new path is a test file that exists;
- * a move to a non-test name, or a moved file deleted again, still reports.
+ * a move to a non-test name, or a moved file deleted again, still reports. The gate passes its own `gateReader`: the
+ * lookup reads the base through it, and a git call that fails or times out then throws (`GitError`) instead of finding
+ * nothing.
  */
 export function suppressionFindings(
   root: string,
@@ -28,12 +31,13 @@ export function suppressionFindings(
   moves?: ReadonlyMap<string, string>,
   /** The gate's policy commit already decided the `off` switch: use it instead of the base copy of rules.json. */
   switchOff?: boolean,
+  gateReader?: ReturnType<typeof baseReader>,
 ): SuppressionLookup {
   let reader: ReturnType<typeof baseReader> | undefined;
   let off: boolean | undefined;
   const lookup = ((rel: string) => {
     try {
-      reader ??= baseReader(root, config.check?.base);
+      reader ??= gateReader ?? baseReader(root, config.check?.base);
       if (reader.ref === undefined) return [];
       off ??= switchOff ?? baseSwitchIsOff(reader.read(RULES_FILE));
       if (off) return [];
@@ -54,16 +58,18 @@ export function suppressionFindings(
         line: h.line,
         what: h.what,
       }));
-    } catch {
+    } catch (err) {
+      if (err instanceof GitError) throw err;
       return [];
     }
   }) as SuppressionLookup;
   // One git call for the base copies of the rules file and of the files about to be looked up, not one each.
   lookup.prefetch = (rels) => {
     try {
-      reader ??= baseReader(root, config.check?.base);
+      reader ??= gateReader ?? baseReader(root, config.check?.base);
       reader.prefetch([RULES_FILE, IGNORE_FILE, ...rels]);
-    } catch {
+    } catch (err) {
+      if (err instanceof GitError) throw err;
       // the lookups then read the files one by one
     }
   };
@@ -73,13 +79,14 @@ export function suppressionFindings(
     if (rules !== undefined) return rules.value;
     let value: Rules | undefined;
     try {
-      reader ??= baseReader(root, config.check?.base);
+      reader ??= gateReader ?? baseReader(root, config.check?.base);
       if (reader.ref !== undefined) {
         const text = reader.read(RULES_FILE);
         const r = text === undefined ? undefined : RulesSchema.safeParse(JSON.parse(text));
         value = r?.success === true ? r.data : undefined;
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof GitError) throw err;
       value = undefined;
     }
     rules = { value };

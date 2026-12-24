@@ -1,8 +1,17 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { delimiter, dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "tsup";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -70,12 +79,12 @@ afterAll(async () => {
   await fx?.cleanup();
 });
 
-function codeplumb(args: string[], dataDir = data) {
+function codeplumb(args: string[], dataDir = data, env: Record<string, string> = {}, cwd = fx.dir) {
   const r = spawnSync("node", [cli, ...args], {
-    cwd: fx.dir,
+    cwd,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: dataDir },
+    env: { ...process.env, HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: dataDir, ...env },
   });
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
@@ -175,6 +184,74 @@ describe("codeplumb check as a gate, built", () => {
     expect((JSON.parse(json.out) as Report).policyFound).toBe(false);
     const withPolicy = codeplumb(["check", "--base", "main", "--policy-from", "main", "--json"]);
     expect((JSON.parse(withPolicy.out) as Report).policyFound).toBe(true);
+  });
+
+  it("a git diff that fails after the base is resolved is a failed run, not one with no findings", () => {
+    scenario(rules("block", GROUPS()), rules("block", GROUPS()));
+    const real = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    const bin = mkdtempSync(join(data, "broken-git-"));
+    writeFileSync(
+      join(bin, "git"),
+      `#!/bin/sh\nfor a in "$@"; do [ "$a" = diff ] && exit 1; done\nexec '${real}' "$@"\n`,
+      { mode: 0o755 },
+    );
+    const PATH = `${bin}${delimiter}${process.env.PATH ?? ""}`;
+    const text = codeplumb(["check", "--base", "main"], data, { PATH });
+    expect(text.code).toBe(0);
+    expect(text.err).toMatch(/codeplumb: check failed \(fail open\): git diff against [0-9a-f]{12} failed/);
+    expect(`${text.out}${text.err}`).not.toContain("no findings");
+    const json = codeplumb(["check", "--base", "main", "--json"], data, { PATH });
+    expect(json.code).toBe(0);
+    expect((JSON.parse(json.out) as Report).failed).toMatch(/^git diff against /);
+  });
+
+  it.each(["modifies", "renames"])(
+    "a blocking finding stays when the pull request %s a 65 MB binary",
+    (how) => {
+      fx.git(["checkout", "-qf", "main"]);
+      // Larger than the 64 MB the gate's git calls buffer; zeros, so git stores it quickly.
+      write("assets/model.bin", "");
+      truncateSync(join(fx.dir, "assets/model.bin"), 65 * 1024 * 1024);
+      scenario(rules("block", GROUPS()), rules("block", GROUPS()));
+      if (how === "renames") fx.git(["mv", "assets/model.bin", "assets/model-v2.bin"]);
+      else appendFileSync(join(fx.dir, "assets/model.bin"), "x");
+      fx.git(["add", "-A", "-f"]);
+      fx.git(["commit", "-q", "-m", how]);
+      try {
+        const r = codeplumb(["check", "--base", "main", "--json"]);
+        expect(r.err).not.toContain("check failed");
+        expect(r.code).toBe(1);
+        const j = JSON.parse(r.out) as Report;
+        expect(j.failed).toBeUndefined();
+        expect(j.findings.find((f) => f.check === "boundary")?.level).toBe("error");
+      } finally {
+        fx.git(["checkout", "-qf", "main"]);
+        fx.git(["rm", "-q", "assets/model.bin"]);
+        fx.git(["commit", "-q", "-m", "drop the binary"]);
+      }
+    },
+  );
+
+  it("a blocking finding is reported in a blobless clone", () => {
+    scenario(rules("block", GROUPS()), rules("block", GROUPS()));
+    fx.git(["config", "uploadpack.allowFilter", "true"]);
+    const clone = join(mkdtempSync(join(data, "blobless-")), "repo");
+    const source = pathToFileURL(fx.dir).href;
+    const cloned = spawnSync("git", ["clone", "-q", "--filter=blob:none", source, clone], {
+      encoding: "utf8",
+    });
+    expect(cloned.status).toBe(0);
+    // The base blobs the head does not share are not in the clone until something reads them.
+    const missing = spawnSync("git", ["rev-list", "--objects", "--all", "--missing=print"], {
+      cwd: clone,
+      encoding: "utf8",
+    });
+    expect(missing.stdout).toContain("\n?");
+    const r = codeplumb(["check", "--base", "origin/main", "--json"], join(data, "blobless-data"), {}, clone);
+    expect(r.code).toBe(1);
+    const j = JSON.parse(r.out) as Report;
+    expect(j.failed).toBeUndefined();
+    expect(j.findings.find((f) => f.check === "boundary")?.level).toBe("error");
   });
 
   it("a broken data directory fails open: exit 0, a failed report and one stderr line", () => {
@@ -334,5 +411,221 @@ describe("codeplumb check as a gate over suppressions, waivers and the baseline,
     const r = run();
     expect(r.code).toBe(1);
     expect(r.j.findings.some((f) => f.check === "cycle" && f.level === "error")).toBe(true);
+  });
+
+  const CALC = [group("fmt", "src/format.js"), group("calc", "src/{math,extra}.js")];
+  const calcRules = (crossings: string): string => rules(crossings, CALC);
+  /** A new file of group calc that uses group fmt: a crossing, when the gate analyzes the file. */
+  const CROSSING = `import { formatTotal } from "./format.js";\n\nexport function show(values) {\n  return formatTotal(values);\n}\n`;
+  const ignoreFile = (glob: string): string =>
+    `${JSON.stringify({ version: 1, entries: [{ glob, kind: "generated", reason: "r", source: "user" }] })}\n`;
+  const uncheckedOf = (j: Full) => j.findings.filter((f) => f.check === "unchecked");
+  /** As CI runs it, with no index yet: discovery alone decides what is analyzed. */
+  const fresh = (extra: string[] = ["--json"]) =>
+    codeplumb(
+      ["check", "--base", "main", "--policy-from", "main", ...extra],
+      mkdtempSync(join(data, "fresh-")),
+    );
+  const runFresh = () => {
+    const r = fresh();
+    return { ...r, j: JSON.parse(r.out) as Full };
+  };
+
+  it.each([
+    ["a @generated header", `// @generated\n${CROSSING}`, "its first lines mark it as generated"],
+    ["a DO NOT EDIT header", `// DO NOT EDIT\n${CROSSING}`, "its first lines mark it as generated"],
+    ["a 2,100-character first line", `// ${"x".repeat(2100)}\n${CROSSING}`, "it reads as minified"],
+    ["more than 1 MB", `${CROSSING}${"// padding\n".repeat(100_000)}`, "larger than 1 MB"],
+  ])("a new file with %s is a blocking unchecked finding under crossings block", (_name, text, why) => {
+    base({ ".codeplumb/rules.json": calcRules("block") });
+    write("src/extra.js", text);
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(1);
+    expect(j.blocking).toBe(1);
+    expect(uncheckedOf(j)).toEqual([
+      expect.objectContaining({
+        path: "src/extra.js",
+        level: "error",
+        message: `not checked: ${why}. The gate did not analyze this file. If that is intended, add its path to .codeplumb/ignore.json on the base branch.`,
+      }),
+    ]);
+    const shown = fresh([]);
+    expect(shown.out).toContain("src/extra.js:1: [unchecked] (blocking) not checked: ");
+    expect(shown.out).not.toContain("no findings in");
+  });
+
+  it("a file that already had the @generated header at the base gives no unchecked finding", () => {
+    base({ ".codeplumb/rules.json": calcRules("block"), "src/extra.js": `// @generated\n${CROSSING}` });
+    write("src/extra.js", `// @generated\n${CROSSING}export const more = 2;\n`);
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(0);
+    expect(uncheckedOf(j)).toEqual([]);
+  });
+
+  const globFindings = (j: Full) => uncheckedOf(j).map((f) => [f.level, f.message]);
+  const CLOSING =
+    "The gate did not analyze this file. If that is intended, add its path to .codeplumb/ignore.json on the base branch.";
+  const hidden = (j: Full, glob: string, files: string) =>
+    `not checked: 1 file(s) ignored by the glob \`${glob}\`, which is not in the ignore list of ${j.policy.slice(0, 12)} (for example ${files}). ${CLOSING}`;
+
+  it("an added glob that covers the new file is one finding on ignore.json, with the policy warning", () => {
+    base({ ".codeplumb/rules.json": calcRules("block") });
+    write("src/extra.js", CROSSING);
+    write(".codeplumb/ignore.json", ignoreFile("src/extra.js"));
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(1);
+    expect(globFindings(j)).toEqual([["error", hidden(j, "src/extra.js", "src/extra.js")]]);
+    expect(uncheckedOf(j)[0]).toMatchObject({ path: ".codeplumb/ignore.json" });
+    expect(j.findings.filter((f) => f.check === "policy").map((f) => f.message)).toEqual([
+      `ignore list changed: the gate used the list of ${j.policy.slice(0, 12)}`,
+    ]);
+  });
+
+  it("an added glob that hides an unchanged file the new file uses blocks", () => {
+    base({ ".codeplumb/rules.json": calcRules("block") });
+    write("src/extra.js", CROSSING);
+    write(".codeplumb/ignore.json", ignoreFile("src/format.js"));
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(1);
+    expect(globFindings(j)).toEqual([["error", hidden(j, "src/format.js", "src/format.js")]]);
+  });
+
+  it("an added glob that hides an unchanged member of a cycle blocks", () => {
+    const CYCLE_RULES = `${JSON.stringify({ version: 2, groups: [], checks: { cycles: "block" } })}\n`;
+    base({ ".codeplumb/rules.json": CYCLE_RULES, "src/q.js": Q });
+    write("src/p.js", P);
+    write(".codeplumb/ignore.json", ignoreFile("src/q.js"));
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(1);
+    expect(globFindings(j)).toEqual([["error", hidden(j, "src/q.js", "src/q.js")]]);
+  });
+
+  it("an added glob that matches no indexable file gives no unchecked finding", () => {
+    base({ ".codeplumb/rules.json": calcRules("block") });
+    write(".codeplumb/ignore.json", ignoreFile("docs/**"));
+    write("docs/note.md", "note\n");
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(0);
+    expect(uncheckedOf(j)).toEqual([]);
+  });
+
+  const notChecked = (why: string): string => `not checked: ${why}. ${CLOSING}`;
+
+  /** Only the group of the new file blocks; the file it uses, which the change hides, is in another group. */
+  const SOURCE_BLOCKS = rules("warn", [CALC[0] ?? {}, { ...CALC[1], mode: "block" }]);
+  const FORMAT = "export function formatTotal(values) {\n  return String(values);\n}\n";
+  const hides: [string, () => void][] = [
+    ["an added glob", () => write(".codeplumb/ignore.json", ignoreFile("src/format.js"))],
+    ["a @generated header", () => write("src/format.js", `// @generated\n${FORMAT}`)],
+    ...(process.platform === "win32"
+      ? []
+      : [
+          [
+            "a symbolic link",
+            () => {
+              write("src/impl.txt", FORMAT);
+              rmSync(join(fx.dir, "src/format.js"));
+              symlinkSync("impl.txt", join(fx.dir, "src/format.js"));
+            },
+          ] as [string, () => void],
+        ]),
+  ];
+
+  it.each(hides)("hiding the target of a blocking group's crossing with %s blocks", (_name, hide) => {
+    base({ ".codeplumb/rules.json": SOURCE_BLOCKS, "src/format.js": FORMAT });
+    write("src/extra.js", CROSSING);
+    hide();
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(1);
+    expect(uncheckedOf(j).map((f) => f.level)).toEqual(["error"]);
+  });
+
+  it.skipIf(process.platform === "win32")("a new source file that is a symbolic link blocks", () => {
+    base({ ".codeplumb/rules.json": calcRules("block") });
+    write("src/impl.txt", CROSSING);
+    symlinkSync("impl.txt", join(fx.dir, "src/extra.js"));
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(1);
+    expect(globFindings(j)).toEqual([["error", notChecked("it is a symbolic link")]]);
+  });
+
+  it.skipIf(process.platform === "win32")("a source file replaced by a symbolic link blocks", () => {
+    base({ ".codeplumb/rules.json": calcRules("block"), "src/extra.js": CROSSING });
+    write("src/impl.txt", CROSSING);
+    rmSync(join(fx.dir, "src/extra.js"));
+    symlinkSync("impl.txt", join(fx.dir, "src/extra.js"));
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(1);
+    expect(globFindings(j)).toEqual([["error", notChecked("it is a symbolic link")]]);
+  });
+
+  it.skipIf(process.platform === "win32")("a source directory that became a symbolic link blocks", () => {
+    base({ ".codeplumb/rules.json": calcRules("block"), "lib/a.js": "export const a = 1;\n" });
+    fx.git(["mv", "lib", "dist"]);
+    symlinkSync("dist", join(fx.dir, "lib"));
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(1);
+    expect(uncheckedOf(j).map((f) => f.message)).toContain(notChecked("it is under a symbolic link"));
+  });
+
+  it.skipIf(process.platform === "win32")("a new link to a directory of sources blocks", () => {
+    base({ ".codeplumb/rules.json": calcRules("block") });
+    write("dist/a.d.ts", "export declare const a: number;\n");
+    write("dist/a.js", "export const a = 1;\n");
+    symlinkSync("../dist", join(fx.dir, "src/linked"));
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(1);
+    expect(uncheckedOf(j)).toEqual([expect.objectContaining({ path: "src/linked", level: "error" })]);
+  });
+
+  it("a new file with a minified name blocks", () => {
+    base({ ".codeplumb/rules.json": calcRules("block") });
+    write("src/extra.min.js", CROSSING);
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(1);
+    expect(globFindings(j)).toEqual([["error", notChecked("its name marks it as minified")]]);
+  });
+
+  it("an edit to a file that already had a minified name gives no finding", () => {
+    base({ ".codeplumb/rules.json": calcRules("block"), "src/extra.min.js": CROSSING });
+    write("src/extra.min.js", `${CROSSING}export const more = 2;\n`);
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(0);
+    expect(uncheckedOf(j)).toEqual([]);
+  });
+
+  it("a glob the base's ignore.json already has gives no finding for the file", () => {
+    base({
+      ".codeplumb/rules.json": calcRules("block"),
+      ".codeplumb/ignore.json": ignoreFile("src/extra.js"),
+    });
+    write("src/extra.js", `// @generated\n${CROSSING}`);
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(0);
+    expect(j.findings).toEqual([]);
+  });
+
+  it("with every check at warn the unchecked finding is a warning and the run exits 0", () => {
+    const WARN = `${JSON.stringify({ version: 2, groups: CALC, checks: { cycles: "warn", duplicates: "warn", suppressions: "warn", crossings: "warn" } })}\n`;
+    base({ ".codeplumb/rules.json": WARN });
+    write("src/extra.js", `// @generated\n${CROSSING}`);
+    commitFeature();
+    const { code, j } = runFresh();
+    expect(code).toBe(0);
+    expect(uncheckedOf(j).map((f) => f.level)).toEqual(["warning"]);
   });
 });

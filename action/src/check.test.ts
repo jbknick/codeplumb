@@ -334,6 +334,41 @@ describe("runGate", () => {
     expect(c.r.teamChecked).toBe(false);
   });
 
+  it("raises a not-checked file to a block when team boundaries block, and only then", async () => {
+    const hidden = finding({
+      rule: "codeplumb/unchecked",
+      check: "unchecked",
+      path: "src/catalog/price.ts",
+      line: 1,
+      message: "not checked: it reads as minified.",
+      level: "warning",
+    });
+    const run = (mode: "warn" | "check", findings = [hidden], extra: Record<string, string> = {}) =>
+      go(stub(ok(report({ findings })), ok({ boundary_mode: mode, crossings: [] })), { ...TEAM, ...extra });
+
+    const blocked = await run("check");
+    expect(blocked.r).toMatchObject({ conclusion: "failure", blocking: 1, warnings: 0, teamBlocking: 1 });
+    expect(gateExitCode(blocked.r)).toBe(1);
+    expect(blocked.r.blockingFindings.map((f) => [f.check, f.path])).toEqual([
+      ["unchecked", "src/catalog/price.ts"],
+    ]);
+    expect(blocked.logs.filter((l) => l.startsWith("::error"))).toEqual([
+      expect.stringContaining("title=codeplumb/unchecked::not checked: "),
+    ]);
+    // the check run is made from the same list (here printed, as no run can be made without a token)
+    const asCheck = await run("check", [hidden], { CODEPLUMB_MODE: "check" });
+    expect(asCheck.logs.some((l) => /^::error .*title=codeplumb\/unchecked::/.test(l))).toBe(true);
+
+    for (const r of [
+      await run("warn"),
+      await run("check", [hidden], { CODEPLUMB_TEAM_BOUNDARY_CHECK: "off" }),
+    ]) {
+      expect(r.r).toMatchObject({ conclusion: "success", blocking: 0, warnings: 1 });
+    }
+    const waived = await run("check", [{ ...hidden, level: "note", status: "waived" }]);
+    expect(waived.r).toMatchObject({ conclusion: "success", blocking: 0, warnings: 0, teamBlocking: 0 });
+  });
+
   it("prints at most 50 ::error lines for a failure", async () => {
     const many = Array.from({ length: 70 }, (_, i) =>
       finding({ path: `src/f${String(i).padStart(2, "0")}.ts`, key: `k${i}` }),

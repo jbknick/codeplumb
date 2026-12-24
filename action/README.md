@@ -133,6 +133,14 @@ Use the default `github.token`. If you pass a personal token, the Action warns, 
 
 Outputs: `comment` (`created`, `updated` or `summary`), `comment-url`, `boundary-check` (`passed` or `failed` when the repo's boundary mode is `check`), `check-run-url` (the check run's link, empty when none was created and always empty in `comment`), and `gate-conclusion` (`success`, `failure` or `neutral`, in every mode).
 
+The gate also reports sources it did not analyze, as `codeplumb/unchecked`:
+
+- a changed source file that is marked as generated (`@generated` or `DO NOT EDIT` in its first lines), reads as minified (a line of 2,000 characters in its first 4 KB), is over 1 MB, or is a symbolic link or under one;
+- a new file with a minified name (`*.min.*`);
+- a glob in `.codeplumb/ignore.json` that the base commit's list does not have and that covers a source file, changed or not.
+
+It does not report files left out by the built-in or user excludes, by a language's skip paths (such as `storybook-static/`) or for a sensitive name, a link that was already a link at the base and now points elsewhere, a file replaced by a submodule, nor what else the base already had: an ignore glob that was there, or a file that was already generated, minified, over 1 MB or a link. Which files are ignored comes from the base commit's `ignore.json`, and a change to the list is also a `codeplumb/policy` warning. An `unchecked` finding blocks when the base `rules.json` sets crossings, cycles, duplicates or suppressions to `block`, or has a group with `mode: block` while crossings are not `off`, and is a warning otherwise.
+
 In every mode the job fails when `codeplumb check` reports a blocking finding, so the job can be a required status check. The rules come from the base commit, never from the pull request's own `rules.json`. Warnings never fail it. A waiver counts only after the pull request that adds it is merged. A change to `.codeplumb/` also needs a code owner's approval (see [Approving changes to `.codeplumb/`](#approving-changes-to-codeplumb)). If CodePlumb itself fails, the gate is `neutral`, the job stays green and the comment (or the check run, which is `neutral`) says the pull request was not checked.
 
 With `mode: check` the result shows as one check run named `CodePlumb` on the pull request's head commit, with each new finding as an annotation on its file and line (the first 200, errors first) and a summary. No comment is posted, so the workflow needs `contents: read`, `checks: write` and `pull-requests: read` instead of the default's `pull-requests: write`. In `mode: check` no collisions are computed or uploaded. If no check run can be made (a pull request from a fork, or a token without `checks: write`), the findings go to the job log and the job summary, and the job result does not change.
@@ -324,7 +332,7 @@ The result shows as an `### Approval` line in the check run's summary and in the
 
 Blocking comes from the rules file: set `checks.crossings` to `block`, or a group's `mode` to `block` (`codeplumb rules mode <check or group id> block`), commit `.codeplumb/rules.json`, and the job fails when a pull request adds a crossing out of that group. The base commit's rules decide, so a pull request cannot loosen them.
 
-A team can also set a repo's boundary mode to `check` on its server. That still works as before: the job then fails when a pull request crosses a team boundary, after the comment is posted. The job summary lists the crossings. Set `team-boundary-check: off` to keep that one a warning.
+A team can also set a repo's boundary mode to `check` on its server. That still works as before: the job then fails when a pull request crosses a team boundary, after the comment is posted. The job summary lists the crossings. Such a required team boundary also makes a not-checked file (`codeplumb/unchecked`) block. With `team-boundary-check: off`, the team boundary does not make a not-checked file block.
 
 Apart from the gate and that boundary mode, nothing else fails the job: not duplicates, not scope notes, not an unreachable server. To require it, run the Action as its own job and add that job under "Require status checks to pass" in your branch rules. See the [team docs](../docs/TEAM.md#gate-pull-requests-in-ci) for baselines, waivers and approval.
 

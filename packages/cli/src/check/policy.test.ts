@@ -100,6 +100,14 @@ describe("loadPolicy", () => {
     expect(p.rulesError).not.toContain("\n");
   });
 
+  it("a rules file too large to read fails instead of reading as absent", () => {
+    put(".codeplumb/rules.json", " ".repeat(64 * 1024 * 1024 + 1));
+    g("commit", "-am", "huge");
+    expect(() => loadPolicy(repo, g("rev-parse", "HEAD"))).toThrow(
+      /^\.codeplumb\/rules\.json at [0-9a-f]{12} is too large to read$/,
+    );
+  });
+
   it("reads every policy file with one git cat-file call", () => {
     spawned.calls.length = 0;
     const p = loadPolicy(repo, base);

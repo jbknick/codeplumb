@@ -3,7 +3,14 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { baseReader, readBlobs, resolveBaseRef, resolveExplicitBase } from "./base.js";
+import {
+  baseReader,
+  GATE_GIT_TIMEOUT_MS,
+  GitError,
+  readBlobs,
+  resolveBaseRef,
+  resolveExplicitBase,
+} from "./base.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -127,5 +134,51 @@ describe("readBlobs and prefetch", () => {
     fetched.prefetch(["a.ts", "gone.ts"]);
     for (const f of ["a.ts", "gone.ts", "other.ts"]) expect(fetched.read(f)).toBe(plain.read(f));
     expect(fetched.read("a.ts")).toBe("one\n");
+  });
+});
+
+describe("a reader of the gate (with a timeout)", () => {
+  it("reads a file, gives undefined for an absent one and throws for one git cannot read", () => {
+    const d = repo();
+    g(d, "init", "-b", "main");
+    commit(d, "a.ts", "one\n");
+    commit(d, "dir/b.ts", "two\n");
+    const r = baseReader(d, "main", GATE_GIT_TIMEOUT_MS);
+    r.prefetch(["a.ts", "gone.ts"]);
+    expect(r.read("a.ts")).toBe("one\n");
+    expect(r.read("dir/b.ts")).toBe("two\n");
+    for (const absent of ["gone.ts", "dir/gone.ts", "dir"]) expect(r.read(absent)).toBeUndefined();
+
+    // The tree lists the file but its object is gone: `cat-file --batch` calls that "missing".
+    const oid = g(d, "rev-parse", "main:a.ts");
+    rmSync(join(d, ".git/objects", oid.slice(0, 2), oid.slice(2)));
+    const broken = baseReader(d, "main", GATE_GIT_TIMEOUT_MS);
+    broken.prefetch(["a.ts"]);
+    expect(() => broken.read("a.ts")).toThrow(GitError);
+    expect(baseReader(d, "main").read("a.ts")).toBeUndefined();
+  });
+
+  it("an unknown ref is still no base, not a failure", () => {
+    const d = repo();
+    g(d, "init", "-b", "main");
+    commit(d, "a.ts", "one\n");
+    expect(resolveExplicitBase(d, "nope", GATE_GIT_TIMEOUT_MS)).toBeUndefined();
+    expect(resolveExplicitBase(d, "HEAD:a.ts", GATE_GIT_TIMEOUT_MS)).toBeUndefined();
+  });
+});
+
+describe("a reader of the gate and large files", () => {
+  it("reads a file up to the buffer size and calls a larger one too large", () => {
+    const d = repo();
+    g(d, "init", "-b", "main");
+    const big = "x".repeat(2 * 1024 * 1024);
+    commit(d, "big.ts", big);
+    commit(d, "huge.bin", "\0".repeat(64 * 1024 * 1024 + 1));
+    const r = baseReader(d, "main", GATE_GIT_TIMEOUT_MS);
+    r.lookUp(["big.ts", "huge.bin", "gone.ts"]);
+    expect(r.read("big.ts")).toBe(big);
+    expect(r.read("huge.bin")).toBeUndefined();
+    expect(r.tooLarge("huge.bin")).toBe(true);
+    for (const f of ["big.ts", "gone.ts"]) expect(r.tooLarge(f)).toBe(false);
   });
 });
