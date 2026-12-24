@@ -651,7 +651,7 @@ describe("doctor static checks", () => {
       expect(row(rs, "shim")?.status).toBe("PASS");
       expect(row(rs, "hook-run")).toMatchObject({
         status: "WARN",
-        detail: "hook stop not run: the plugin is registered by the project",
+        detail: "hook stop not run: the plugin is inside or registered by the project",
         fix: ANTIGRAVITY_INSTALL,
       });
       expect(fs.existsSync(marker())).toBe(false);

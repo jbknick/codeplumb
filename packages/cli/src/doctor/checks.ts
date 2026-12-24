@@ -536,7 +536,14 @@ export function checkHarness(id: HarnessId, opts: DoctorOptions): CheckResult[] 
     // The command text comes from a file that may be part of a cloned repository: run it only when it is ours.
     const own = installedStopCommands(ctx, id, found.root).find((c) => c.command === stop.command.trim());
     if (found.fromProject) {
-      out.push(warn(id, "hook-run", "hook stop not run: the plugin is registered by the project", found.fix));
+      out.push(
+        warn(
+          id,
+          "hook-run",
+          "hook stop not run: the plugin is inside or registered by the project",
+          found.fix,
+        ),
+      );
     } else if (own) {
       const r = runHookCommand(own, HOST_OF[id], found.root, ctx, limit);
       ms = r.ms;
