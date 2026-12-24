@@ -51,13 +51,16 @@ export const opencodePluginFile = (ctx: Ctx, project: boolean): string =>
 export const opencodeConfigFile = (ctx: Ctx, project: boolean): string =>
   project ? path.join(ctx.cwd, "opencode.json") : path.join(opencodeConfigDir(ctx, false), "opencode.json");
 
+/** The program the plugin calls: a project plugin looks `codeplumb` up on PATH and holds no home path. */
+export const opencodeProgram = (shim: string, project: boolean): string => (project ? "codeplumb" : shim);
+
 /** The plugin source. Each hook runs with a 5 s cap and any failure is swallowed, so it can never block OpenCode. */
 export function pluginSource(shim: string, project = false): string {
   return `${OPENCODE_MARKER} written by \`codeplumb setup --harness opencode\`; setup regenerates it and \`codeplumb uninstall\` removes it.
 // OpenCode plugin API: https://opencode.ai/v1/docs/plugins/
 import { spawnSync } from "node:child_process";
 
-const SHIM = ${JSON.stringify(project ? "codeplumb" : shim)};
+const SHIM = ${JSON.stringify(opencodeProgram(shim, project))};
 let noted = false;
 
 function call(name, payload) {
