@@ -19,28 +19,45 @@ interface Step {
   run: string;
 }
 
-function steps(): Step[] {
-  const body = yml.slice(yml.indexOf("\n  steps:\n") + "\n  steps:\n".length);
+function steps(text: string = yml): Step[] {
+  const body = text.slice(text.indexOf("\n  steps:\n") + "\n  steps:\n".length);
   const out: Step[] = [];
-  for (const chunk of body.split(/\n(?= {4}- name: )/)) {
-    const lines = chunk.split("\n");
+  for (const chunk of body.split(/\n(?= {4}- )/)) {
+    // The first key of a step follows its dash, so it is indented like the others once the dash is a space.
+    const lines = chunk.replace(/^ {4}- /, "      ").split("\n");
     const field = (key: string): string => {
-      const prefix = key === "name" ? "    - name: " : `      ${key}: `;
+      const prefix = `      ${key}: `;
       return lines.find((l) => l.startsWith(prefix))?.slice(prefix.length) ?? "";
     };
     const env = new Map<string, string>();
     const at = lines.indexOf("      env:");
     if (at !== -1) {
       for (const l of lines.slice(at + 1)) {
-        const m = /^ {8}([A-Z_]+): (.*)$/.exec(l);
+        const m = /^ {8}([A-Z0-9_]+): (.*)$/.exec(l);
         if (m) env.set(m[1] as string, m[2] as string);
         else if (!/^ {8}#|^\s*$/.test(l)) break;
       }
     }
-    out.push({ name: field("name"), id: field("id"), if: field("if"), env, run: field("run") });
+    let run = field("run");
+    if (run === "|") {
+      const rest = lines.slice(lines.indexOf("      run: |") + 1);
+      const end = rest.findIndex((l) => l !== "" && !l.startsWith("        "));
+      run = (end === -1 ? rest : rest.slice(0, end)).map((l) => l.slice(8)).join("\n");
+    }
+    out.push({ name: field("name"), id: field("id"), if: field("if"), env, run });
   }
   return out;
 }
+
+/** True when a step's script starts the CodePlumb CLI or one of the scripts that start it. */
+const callsCli = (s: Step): boolean =>
+  /bin\/codeplumb|CODEPLUMB_BIN\b|CODEPLUMB_HOME\}?\/dist\/|^\s*codeplumb\s/m.test(s.run);
+
+const PRECISE = expr("inputs.precise == 'on' && 'on' || 'off'");
+
+/** The steps that start the CLI without the precise switch in their environment. */
+const withoutPrecise = (all: Step[]): Step[] =>
+  all.filter((s) => callsCli(s) && s.env.get("CODEPLUMB_PRECISE") !== PRECISE);
 
 /** The `run: |` script of a step (by id), without its indentation, up to the next step. */
 function scriptOf(id: string): string {
@@ -91,6 +108,60 @@ describe("action.yml", () => {
     expect(step("comment").env.get("CODEPLUMB_LANDING_ORDER")).toBe(expr("inputs.landing-order"));
   });
 
+  it("has the precise input, off by default, and passes it to every step that runs codeplumb", () => {
+    const at = yml.indexOf("\n  precise:\n");
+    expect(at).toBeGreaterThan(-1);
+    const block = yml.slice(at, yml.indexOf("\n  base:\n", at));
+    expect(block).toContain("required: false");
+    expect(block).toContain('default: "off"');
+    expect(
+      steps()
+        .filter(callsCli)
+        .map((x) => x.id),
+    ).toEqual(["install", "index", "embed", "check", "comment", "upload", "landing"]);
+    expect(withoutPrecise(steps())).toEqual([]);
+  });
+
+  it("finds a step that runs codeplumb without the precise switch, with or without an id", () => {
+    const text = `runs:
+  steps:
+    - name: Set up
+      uses: actions/setup-node@v7
+    - name: No id
+      shell: bash
+      run: |
+        "$CODEPLUMB_HOME/bin/codeplumb" init
+    - run: codeplumb check
+      shell: bash
+`;
+    expect(withoutPrecise(steps(text)).map((x) => x.name)).toEqual(["No id", ""]);
+  });
+
+  it("keeps the checkout's files from choosing what setup-node starts", () => {
+    const setup = steps().find((x) => x.name === "Set up Node 26");
+    expect(Object.fromEntries(setup?.env ?? [])).toEqual({
+      YARN_IGNORE_PATH: '"1"',
+      YARN_RC_FILENAME: ".git/codeplumb-no-yarnrc",
+      COREPACK_ENABLE_PROJECT_SPEC: '"0"',
+      COREPACK_ENV_FILE: '"0"',
+    });
+    expect(yml).toContain("\n        package-manager-cache: false\n");
+  });
+
+  it("warns once about a precise value that is neither off nor on", () => {
+    const run = (value: string) =>
+      spawnSync("bash", ["-c", scriptOf("inputs")], {
+        env: { PATH: process.env.PATH ?? "", CODEPLUMB_MODE: "comment", CODEPLUMB_PRECISE_INPUT: value },
+        encoding: "utf8",
+      });
+    for (const ok of ["off", "on", "On"]) expect(run(ok).stdout, ok).toBe("");
+    const bad = run("true\n::error::x");
+    expect(bad.status).toBe(0);
+    expect(bad.stdout.trim().split("\n")).toEqual([
+      expect.stringMatching(/^::warning title=CodePlumb::precise must be off or on, so it counts as off/),
+    ]);
+  });
+
   it("runs the upload step after the comment step, only with all three inputs set", () => {
     const all = steps().map((s) => s.id);
     expect(all.indexOf("upload")).toBeGreaterThan(all.indexOf("comment"));
@@ -117,6 +188,7 @@ describe("action.yml", () => {
         "CODEPLUMB_INDEX_FAILED",
         "CODEPLUMB_ORG",
         "CODEPLUMB_PR",
+        "CODEPLUMB_PRECISE",
         "CODEPLUMB_PR_BASE_BRANCH",
         "CODEPLUMB_PR_BASE_SHA",
         "CODEPLUMB_PR_CREATED_AT",
@@ -364,6 +436,7 @@ describe("action.yml", () => {
           "CODEPLUMB_HOME",
           "CODEPLUMB_INSTALL_FAILED",
           "CODEPLUMB_PR",
+          "CODEPLUMB_PRECISE",
           "CODEPLUMB_TEAM_ORG",
           "CODEPLUMB_TEAM_SERVER",
           "CODEPLUMB_TEAM_TOKEN",
@@ -544,6 +617,7 @@ describe("action.yml", () => {
           "CODEPLUMB_INSTALL_FAILED",
           "CODEPLUMB_MODE",
           "CODEPLUMB_PR",
+          "CODEPLUMB_PRECISE",
           "CODEPLUMB_PR_AUTHOR",
           "CODEPLUMB_TEAM_BOUNDARY_CHECK",
           "CODEPLUMB_TEAM_ORG",
@@ -618,6 +692,7 @@ describe("action.yml", () => {
         CODEPLUMB_PR: expr("github.event.pull_request.number"),
         CODEPLUMB_HEAD_REPO: expr("github.event.pull_request.head.repo.full_name"),
         CODEPLUMB_LANDING_ORDER: expr("inputs.landing-order"),
+        CODEPLUMB_PRECISE_INPUT: expr("inputs.precise"),
       });
       expect(scriptOf("inputs")).not.toContain(expr("").slice(0, 3));
     });
