@@ -349,7 +349,8 @@ export const isTestFile = (path: string): boolean =>
   /(?:^|\/)(?:__tests__|tests?)\//.test(path) ||
   /\.(?:test|spec)\.[a-z]+$/.test(path) ||
   path.endsWith("_test.go") ||
-  /_test\.(?:clj[sc]?|py)$|(?:^|\/)test_[^/]*\.py$|Tests\.cs$|\.Tests\/.*\.cs$/.test(path);
+  (path.endsWith(".cs") && path.includes(".Tests/")) ||
+  /_test\.(?:clj[sc]?|py)$|(?:^|\/)test_[^/]*\.py$|Tests\.cs$/.test(path);
 
 /** The sites of one source file, sorted by line. Test files have none. */
 export function probeSourceFile(input: ProbeFileInput): RecipeSite[] {
