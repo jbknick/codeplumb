@@ -481,17 +481,34 @@ describe("request sites", () => {
 });
 
 describe("findFunction", () => {
-  it("reads a file once for every name, and finds none for a name declared as a function twice", () => {
+  it("reads the top level only: exported forms found, a name declared twice or only nested is none", () => {
     const root = parse(
       Lang.TypeScript,
-      "function a() {}\nconst b = () => 1;\nconst c = 5;\nfunction a() { return 2; }\nexport const d = function () {};",
+      [
+        "function a() {}",
+        "const b = () => 1;",
+        "const c = 5;",
+        "function a() { return 2; }",
+        "export const d = function () {};",
+        "export function e() {}",
+        "export default function f() {}",
+        "function outer() { const g = () => 1; function h() {} }",
+        "function sig(x: string): void;",
+        "function sig(x?: string): void {}",
+        "function t() {}",
+        "function w() { const t = () => 2; }",
+      ].join("\n"),
     ).root();
-    const spy = vi.spyOn(root, "findAll");
     expect(findFunction(root, "a")).toBeNull();
     expect(findFunction(root, "b")?.text()).toBe("() => 1");
     expect(findFunction(root, "c")).toBeNull();
     expect(findFunction(root, "d")?.text()).toBe("function () {}");
+    expect(findFunction(root, "e")?.text()).toBe("function e() {}");
+    expect(findFunction(root, "f")?.text()).toBe("function f() {}");
+    expect(findFunction(root, "g")).toBeNull();
+    expect(findFunction(root, "h")).toBeNull();
+    expect(findFunction(root, "sig")?.text()).toBe("function sig(x?: string): void {}");
+    expect(findFunction(root, "t")?.text()).toBe("function t() {}");
     expect(findFunction(root, "missing")).toBeNull();
-    expect(spy).toHaveBeenCalledTimes(1);
   });
 });

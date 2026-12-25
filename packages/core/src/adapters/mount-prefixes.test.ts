@@ -192,6 +192,14 @@ describe("mount prefixes: no prefix an endpoint does not have", () => {
       ["GET /one", "GET /two"],
     ],
     [
+      "a top-level factory and a nested function of the same name, nested first and last",
+      {
+        "t.ts": `${hono}export function other() {\n  const make = () => 1;\n  return make();\n}\nexport function make() {\n  const app = new Hono();\n  app.get("/t", ${handler});\n  return app;\n}\nexport function later() {\n  const make = () => 2;\n  return make();\n}\n`,
+        "app.ts": `${hono}import { make } from "./t";\nconst root = new Hono();\nroot.route("/p", make());\n`,
+      },
+      ["GET /p/t"],
+    ],
+    [
       "a function with TypeScript overloads is still one function",
       {
         "ov.ts": `${hono}export function make(a: string): Hono;\nexport function make(a?: string): Hono;\nexport function make(a?: string): Hono {\n  const app = new Hono();\n  app.get("/ov", ${handler});\n  return app;\n}\n`,

@@ -154,7 +154,7 @@ class FileReader {
   private readonly declCount = new Map<string, number>();
   /** Functions declared at the top level of the file, by name. */
   private readonly functions = new Set<string>();
-  /** How many times each name is declared as a function in the file (any scope); more than once is no factory. */
+  /** How many times each name is declared as a function in the file (top level, exported or not); more than once is no factory. */
   private readonly fnCount = new Map<string, number>();
   /** Names bound to an app by a statement of the top level of the file. */
   private readonly topApps = new Set<string>();
@@ -516,19 +516,22 @@ class FileReader {
       }
       return undefined;
     });
-    visit(this.program, (n) => {
-      const nm =
-        n.type === "FunctionDeclaration" && isNode(n.id)
-          ? (n.id.name as string)
-          : n.type === "VariableDeclarator" &&
-              isNode(unwrap(n.id)) &&
-              isNode(unwrap(n.init)) &&
-              FUNCTION_TYPES.has((unwrap(n.init) as Node).type)
-            ? ((unwrap(n.id) as Node).name as string | undefined)
-            : undefined;
-      if (nm) this.fnCount.set(nm, (this.fnCount.get(nm) ?? 0) + 1);
-      return undefined;
-    });
+    for (const st of this.program) {
+      const d = unwrap(
+        st.type === "ExportNamedDeclaration" || st.type === "ExportDefaultDeclaration" ? st.declaration : st,
+      );
+      const decls =
+        isNode(d) && d.type === "VariableDeclaration"
+          ? nodeArray(d.declarations)
+              .filter((x) => FUNCTION_TYPES.has((unwrap(x.init) as Node | undefined)?.type ?? ""))
+              .map((x) => unwrap(x.id))
+          : isNode(d) && d.type === "FunctionDeclaration"
+            ? [d.id]
+            : [];
+      for (const id of decls)
+        if (isNode(id) && typeof id.name === "string")
+          this.fnCount.set(id.name, (this.fnCount.get(id.name) ?? 0) + 1);
+    }
     visit(this.program, (n) => {
       const bind = (target: unknown): void => {
         visit(target, (x) => {

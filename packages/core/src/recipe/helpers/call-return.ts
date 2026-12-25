@@ -17,17 +17,36 @@ export interface ModelLike {
 const functionIndex = new WeakMap<SgNode, Map<string, SgNode | null>>();
 
 /**
- * The function node declared as `name` in a file: `function name() {}` or `const name = () => {}`. A name
- * declared as a function more than once in the file is none; the file is read once for all names.
+ * The function nodes and declarators a top-level statement declares: `function f() {}`, `const f = ...`, and the
+ * `export` and `export default` forms of both. Nothing inside a function or a block is a top-level declaration.
+ */
+function topLevelDeclarations(root: SgNode): SgNode[] {
+  const out: SgNode[] = [];
+  const take = (d: SgNode | null): void => {
+    if (!d) return;
+    const k = String(d.kind());
+    if (k === "function_declaration") out.push(d);
+    else if (k === "lexical_declaration" || k === "variable_declaration")
+      for (const c of d.children()) if (String(c.kind()) === "variable_declarator") out.push(c);
+  };
+  for (const st of root.children()) {
+    if (String(st.kind()) === "export_statement") take(st.field("declaration") ?? st.field("value"));
+    else take(st);
+  }
+  return out;
+}
+
+/**
+ * The function node declared as `name` at the top level of a file: `function name() {}` or `const name = () => {}`,
+ * exported or not. A name declared as a function more than once there is none; a function nested inside another is
+ * not a top-level symbol and is never found. The file is read once for all names.
  */
 export function findFunction(root: SgNode, name: string): SgNode | null {
   let index = functionIndex.get(root);
   if (!index) {
     index = new Map();
     const functions = new Map<string, number>();
-    for (const decl of root.findAll({
-      rule: { any: [{ kind: "function_declaration" }, { kind: "variable_declarator" }] },
-    })) {
+    for (const decl of topLevelDeclarations(root)) {
       const id = decl.field("name");
       if (!id) continue;
       const nm = id.text();
@@ -37,7 +56,6 @@ export function findFunction(root: SgNode, name: string): SgNode | null {
       if (fn) functions.set(nm, (functions.get(nm) ?? 0) + 1);
       if (!index.has(nm)) index.set(nm, fn);
     }
-    // A name declared as a function more than once (legal in a `.js` file) is not one function: never guess.
     for (const [nm, count] of functions) if (count > 1) index.set(nm, null);
     functionIndex.set(root, index);
   }
