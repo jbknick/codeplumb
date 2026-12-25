@@ -1,6 +1,6 @@
 import { callId, fileId as makeFileId, parseId, repoOfId, symId } from "../ids.js";
 import { isNode, type Node, nodeArray, unwrap, visit } from "../parse/ast.js";
-import { whenApplies } from "../recipe/engine.js";
+import { type RequestSite, whenApplies } from "../recipe/engine.js";
 import { isTextRule } from "../recipe/schema.js";
 import { dropQueryAndHash, trimEndChars } from "../text/trim.js";
 import type { EdgeRecord, WorkspaceRecord } from "../types.js";
@@ -84,9 +84,10 @@ import {
  * `ambiguous` gap instead).
  *
  * A request site of a recipe `request` rule (`AdapterLinkContext.requestSites`) goes through the same matcher, with
- * rule name `recipe`: a site is a file and a line, and a rule that covers one replaces the `fetch`, `instance` and
- * `wrapper` records of it. The host of an absolute URL is dropped before matching and never stored; a site with no
- * readable path is a `dynamic_url` gap. Edges and nodes made from a rule carry `rules: [<rule id>]` in memory.
+ * rule name `recipe`: a site is one call (the node the rule matched), and a rule that covers one replaces the
+ * `fetch`, `instance` and `wrapper` records of that same call and of no other call on its line. An absolute URL is
+ * kept whole and recorded as `external_url`, exactly as for a built-in call; a site with no readable path is a
+ * `dynamic_url` gap. Edges and nodes made from a rule carry `rules: [<rule id>]` in memory.
  *
  * A client call that matches nothing (rule 2 or 3 without an endpoint, a fetch URL the evaluator cannot read or that
  * matches no route, `useServerFn` of something that is no server function) is not guessed: it becomes a
@@ -745,8 +746,8 @@ const MAX_URL_COMBINATIONS = 16;
 
 export const clientsAdapter: Adapter<ClientFacts> = {
   id: "clients",
-  // Apps, and packages that use a client library or a framework whose functions are called from the client.
-  // Apps, packages that use a client library, and any workspace a `request` rule of the recipe applies to.
+  // Apps, and packages that use a client library or a framework whose functions are called from the client; also any
+  // workspace a `request` rule of the recipe applies to, where only the request sites are linked (see `extract`).
   appliesTo: (ws, run) =>
     ws.kind === "app" ||
     hasDependency(ws, CLIENT_DEPS) ||
@@ -756,6 +757,8 @@ export const clientsAdapter: Adapter<ClientFacts> = {
   extract(ctx) {
     const pf = ctx.parsed;
     if (!pf) return {};
+    // A workspace admitted only by a `request` rule keeps the built-in scan off: its sites are linked from the rule.
+    if (!(ctx.ws.kind === "app" || hasDependency(ctx.ws, CLIENT_DEPS))) return {};
     const roots = new Set<string>();
     const idCalls: ClientFacts["idCalls"] = [];
     let fetchLike = false;
@@ -1266,7 +1269,18 @@ export const clientsAdapter: Adapter<ClientFacts> = {
     const hasServerFns = fnBySym.size > 0 || fnByName.size > 0 || fnByLocal.size > 0;
     const routeFiles = new Set(ctx.nodes.filter((n) => n.kind === "route").map((n) => n.fileId));
     const hits: { file: AdapterFileContext; hit: Hit }[] = [];
-    const ruleSites = new Set(ctx.requestSites.map((q) => `${q.file}\0${q.line}`));
+    // Of two rules on one call (the same file and start offset) the first in recipe order makes the only record.
+    const sites: RequestSite[] = [];
+    const siteAt = new Map<string, number>();
+    for (const q of [...ctx.requestSites].sort((a, b) => a.order - b.order)) {
+      const k = `${q.file}\0${q.start}`;
+      if (siteAt.has(k)) continue;
+      siteAt.set(k, sites.length);
+      sites.push(q);
+    }
+    sites.sort((a, b) => cmp(a.file, b.file) || a.line - b.line || a.start - b.start || a.order - b.order);
+    // A built-in hit is replaced only when its call is the very node a rule matched.
+    const ruleSites = new Set(sites.map((q) => `${q.file}\0${q.start}`));
     for (const { file, facts } of ctx.files) {
       if (!facts) continue;
       const pf = file.parsed;
@@ -1346,7 +1360,7 @@ export const clientsAdapter: Adapter<ClientFacts> = {
         const from = enclosingSymbol(pf, file.fileId, n.start);
         const at = line(n.start);
         // A call a `request` rule covers is recorded from the rule alone.
-        const covered = ruleSites.has(`${file.path}\0${at}`);
+        const covered = ruleSites.has(`${file.path}\0${n.start}`);
         const push = (h: Omit<Hit, "from" | "line">) => {
           if (covered && (h.rule === "fetch" || h.rule === "instance" || h.rule === "wrapper")) return;
           hits.push({ file, hit: { ...h, from, line: at } });
@@ -1523,11 +1537,24 @@ export const clientsAdapter: Adapter<ClientFacts> = {
 
     // The request sites of the recipe: a path read goes through the matcher of the calls above, so an absolute URL
     // (a constant that holds one keeps it) is kept whole by `plainPath` and ends as `external_url`, never matched.
-    for (const q of ctx.requestSites) {
+    for (const q of sites) {
       const file = ctx.file(makeFileId(ctx.repo, q.file));
       if (!file) continue;
       const push = (h: Omit<Hit, "from" | "line">) =>
         hits.push({ file, hit: { ...h, from: q.caller, line: q.line, ruleId: q.rule } });
+      // The body of a wrapper makes the request its callers make: the site stands in the wrapper's gap, as a built-in call.
+      const own = wrappers.get(q.caller);
+      if (own !== undefined && (own.all || own.starts.has(q.start))) {
+        push({
+          rule: "wrapper",
+          label: `wrapper ${own.name}`,
+          dsts: [],
+          confidence: "low",
+          reason: "wrapper_body",
+          wrapper: own.symbol,
+        });
+        continue;
+      }
       const dynamic = (method: string | null) =>
         push({
           rule: "recipe",

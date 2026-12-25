@@ -812,3 +812,263 @@ describe("request sites of a recipe rule", () => {
     expect(gapsOf(g, "withInit")).toEqual([["fetch", "no_endpoint", "POST /api/other"]]);
   });
 });
+
+describe("request sites are single calls", () => {
+  const rule = (
+    id: string,
+    pattern: string,
+    emit: Record<string, unknown>,
+    ex: [string, string],
+    extra = {},
+  ) => ({
+    id,
+    language: "typescript",
+    rule: { pattern },
+    ...extra,
+    emit: { kind: "request", ...emit },
+    examples: { match: [ex[0]], noMatch: [ex[1]] },
+  });
+  const envUrl = { URL: { regex: "^`\\$\\{process\\.env\\.[A-Z_]+\\}/" } };
+  const recipe = {
+    version: 1,
+    helpers: ["leading-base"],
+    rules: [
+      rule(
+        "env-base-fetch",
+        "fetch($URL)",
+        { method: "=GET", path: "$URL" },
+        ["fetch(`${process.env.A}/a`);", 'fetch("/a");'],
+        {
+          constraints: envUrl,
+        },
+      ),
+      rule("log-delete", "console.log($URL)", { method: "=DELETE", path: "=/api/admin" }, [
+        'console.log("x");',
+        'print("x");',
+      ]),
+      rule(
+        "env-put",
+        "fetch($URL)",
+        { method: "=PUT", path: "$URL" },
+        ["fetch(`${process.env.A}/a`);", 'fetch("/a");'],
+        {
+          constraints: envUrl,
+        },
+      ),
+      rule("axios-get", "axios.get($URL)", { method: "=GET", path: "$URL" }, [
+        'axios.get("/a");',
+        'ky.get("/a");',
+      ]),
+      rule("multi", "req($M, $URL)", { method: "$M", path: "$URL" }, [
+        'req(["get"], "/a");',
+        'run(["get"], "/a");',
+      ]),
+      rule("rel-get", "rel($URL)", { method: "=GET", path: "$URL" }, ['rel("a");', 'run("a");']),
+    ],
+  };
+  const files: Record<string, string> = {
+    "package.json": JSON.stringify({ name: "web", dependencies: { hono: "^4.0.0", axios: "^1.0.0" } }),
+    ".codeplumb/recipe.json": JSON.stringify(recipe),
+    "src/server.ts": [
+      'import { Hono } from "hono";',
+      "export const app = new Hono();",
+      'app.get("/api/users", (c) => c.json([]));',
+      'app.get("/api/a", (c) => c.json([]));',
+      'app.delete("/api/admin", (c) => c.json([]));',
+      "",
+    ].join("\n"),
+    "src/calls.ts": [
+      'import axios from "axios";',
+      'export const both = () => Promise.all([fetch("/api/a"), fetch(`${process.env.API_URL}/api/users`)]);',
+      'export const hostile = () => { console.log("x"); return fetch("/api/users"); };',
+      "export const dup = () => fetch(`${process.env.API_URL}/api/users`);",
+      'export const ax = () => axios.get("/api/users");',
+      'export const multi = () => req(["get", "post"], "/api/users");',
+      'export const relative = () => rel("users");',
+      "",
+    ].join("\n"),
+  };
+  const call = (name: string) => `sym:repo:src/calls.ts#${name}`;
+  const gapsOf = (g: Graph, name: string) =>
+    g.nodes
+      .filter((n) => n.kind === "client_call" && n.data.caller === call(name))
+      .map((n) => [n.data.rule, n.data.reason, n.label]);
+  const edgesOf = (g: Graph, name: string) =>
+    g.edges
+      .filter((e) => e.kind === "requests" && e.src === call(name))
+      .map((e) => [e.dst, e.confidence, e.count])
+      .sort();
+  let g: Graph;
+  beforeAll(async () => {
+    g = await indexDir(repo(files));
+  });
+
+  it("keeps the built-in call on the line of a rule site", () => {
+    expect(edgesOf(g, "both")).toEqual([
+      ["ep:repo:.:GET /api/a", "high", 1],
+      ["ep:repo:.:GET /api/users", "high", 1],
+    ]);
+    expect(gapsOf(g, "both")).toEqual([]);
+  });
+
+  it("a rule that matches another node of the line suppresses nothing", () => {
+    expect(edgesOf(g, "hostile")).toEqual([
+      ["ep:repo:.:DELETE /api/admin", "high", 1],
+      ["ep:repo:.:GET /api/users", "high", 1],
+    ]);
+  });
+
+  it("two rules on one call make one record, the first in recipe order", () => {
+    expect(edgesOf(g, "dup")).toEqual([["ep:repo:.:GET /api/users", "high", 1]]);
+    expect(gapsOf(g, "dup")).toEqual([]);
+  });
+
+  it("a rule on an instance call replaces the built-in record of that call only", () => {
+    expect(edgesOf(g, "ax")).toEqual([["ep:repo:.:GET /api/users", "high", 1]]);
+    expect(gapsOf(g, "ax")).toEqual([]);
+  });
+
+  it("a site with several methods gives one record per method", () => {
+    expect(edgesOf(g, "multi")).toEqual([["ep:repo:.:GET /api/users", "high", 1]]);
+    expect(gapsOf(g, "multi")).toEqual([["recipe", "no_endpoint", "POST /api/users"]]);
+  });
+
+  it("a readable path that does not start with a slash is recorded as dynamic_url", () => {
+    expect(edgesOf(g, "relative")).toEqual([]);
+    expect(gapsOf(g, "relative")).toEqual([["recipe", "dynamic_url", "GET <dynamic>"]]);
+  });
+});
+
+describe("a workspace admitted only by a request rule", () => {
+  const recipe = {
+    version: 1,
+    helpers: ["leading-base"],
+    rules: [
+      {
+        id: "env-base-fetch",
+        language: "typescript",
+        rule: { pattern: "fetch($URL)" },
+        constraints: { URL: { regex: "^`\\$\\{process\\.env\\.[A-Z_]+\\}/" } },
+        emit: { kind: "request", method: "=GET", path: "$URL" },
+        examples: { match: ["fetch(`${process.env.A}/a`);"], noMatch: ['fetch("/a");'] },
+      },
+    ],
+  };
+  const calls = [
+    'export const plain = () => fetch("/api/a");',
+    'export const abs = () => fetch("https://x.example.org/q");',
+    "export const env = () => fetch(`${process.env.API_URL}/api/b`);",
+    "",
+  ].join("\n");
+  const files = (withRecipe: boolean): Record<string, string> => ({
+    "package.json": JSON.stringify({ name: "root", private: true }),
+    "pnpm-workspace.yaml": "packages:\n  - 'packages/*'\n",
+    ...(withRecipe ? { ".codeplumb/recipe.json": JSON.stringify(recipe) } : {}),
+    "packages/sdk/package.json": JSON.stringify({ name: "sdk", version: "1.0.0" }),
+    "packages/sdk/src/api.ts": calls,
+    "packages/client/package.json": JSON.stringify({ name: "client", dependencies: { axios: "^1.0.0" } }),
+    "packages/client/src/api.ts": calls,
+  });
+  const gaps = (g: Graph, ws: string) =>
+    g.nodes
+      .filter((n) => n.kind === "client_call" && n.data.file === `packages/${ws}/src/api.ts`)
+      .map((n) => [n.data.rule, n.data.reason, n.label])
+      .sort();
+
+  it("links only its request sites there, and leaves a workspace with the built-in scan as it was", async () => {
+    const without = await indexDir(repo(files(false)));
+    const withRule = await indexDir(repo(files(true)));
+    expect(gaps(without, "sdk")).toEqual([]);
+    expect(gaps(withRule, "sdk")).toEqual([["recipe", "no_endpoint", "GET /api/b"]]);
+    // The workspace that had the scan keeps its records; the rule only replaces the call it covers.
+    const had = gaps(without, "client");
+    expect(had.length).toBeGreaterThan(0);
+    expect(gaps(withRule, "client")).toEqual(
+      [...had.filter((r) => r[2] !== "GET <dynamic>"), ["recipe", "no_endpoint", "GET /api/b"]].sort(),
+    );
+  });
+});
+
+describe("request sites in a wrapper body and in a route loader", () => {
+  const recipe = {
+    version: 1,
+    helpers: ["leading-base", "resolve-names", "const-strings", "fs-routes"],
+    rules: [
+      {
+        id: "env-base-fetch",
+        language: "typescript",
+        rule: { pattern: "fetch($URL)" },
+        constraints: { URL: { regex: "^`\\$\\{process\\.env\\.[A-Z_]+\\}/" } },
+        emit: { kind: "request", method: "=GET", path: "$URL" },
+        examples: { match: ["fetch(`${process.env.A}/a`);"], noMatch: ['fetch("/a");'] },
+      },
+    ],
+  };
+  const files: Record<string, string> = {
+    "package.json": JSON.stringify({ name: "web", dependencies: { hono: "^4.0.0" } }),
+    ".codeplumb/recipe.json": JSON.stringify(recipe),
+    "src/server.ts":
+      'import { Hono } from "hono";\nexport const app = new Hono();\napp.get("/api/users", (c) => c.json([]));\n',
+    "src/wrap.ts": [
+      "export const api = (p: string) => fetch(`${process.env.API_URL}/${p}`);",
+      'export const useIt = () => api("api/users");',
+      "",
+    ].join("\n"),
+  };
+  it("a site in the body of a wrapper keeps the wrapper_body gap and is not recorded itself", async () => {
+    const g = await indexDir(repo(files));
+    const gaps = g.nodes
+      .filter((n) => n.kind === "client_call" && n.data.file === "src/wrap.ts")
+      .map((n) => [n.data.rule, n.data.reason, n.data.caller]);
+    expect(gaps).toEqual([["wrapper", "wrapper_body", "sym:repo:src/wrap.ts#api"]]);
+    expect(
+      g.edges
+        .filter((e) => e.kind === "requests" && e.src === "sym:repo:src/wrap.ts#useIt")
+        .map((e) => e.dst),
+    ).toEqual(["ep:repo:.:GET /api/users"]);
+  });
+
+  it("pins current behavior: a site in a route's loader is linked like any other (no route-definition exclusion)", async () => {
+    const routeRecipe = {
+      ...recipe,
+      rules: [
+        {
+          id: "tanstack-file-route",
+          language: "typescript",
+          when: { dependency: ["@tanstack/react-router"] },
+          rule: { pattern: "createFileRoute($ID)($OPTS)" },
+          emit: { kind: "fileRoute", convention: "tanstack-router", id: "$ID", options: "$OPTS" },
+          examples: {
+            match: ['export const Route = createFileRoute("/posts")({ component: P });'],
+            noMatch: ["const r = createRootRoute({ component: R });"],
+          },
+        },
+        ...recipe.rules,
+      ],
+    };
+    const g = await indexDir(
+      repo({
+        ...files,
+        "package.json": JSON.stringify({
+          name: "web",
+          dependencies: { hono: "^4.0.0", "@tanstack/react-router": "^1.0.0" },
+        }),
+        ".codeplumb/recipe.json": JSON.stringify(routeRecipe),
+        "src/routes/posts.tsx": [
+          'import { createFileRoute } from "@tanstack/react-router";',
+          'export const Route = createFileRoute("/posts")({ loader: () => fetch(`${process.env.API_URL}/api/users`) });',
+          "",
+        ].join("\n"),
+      }),
+    );
+    const out = [
+      ...g.edges
+        .filter((e) => e.kind === "requests" && e.src.includes("routes/posts.tsx"))
+        .map((e) => `edge ${e.dst}`),
+      ...g.nodes
+        .filter((n) => n.kind === "client_call" && n.data.file === "src/routes/posts.tsx")
+        .map((n) => `gap ${n.data.rule} ${n.data.reason}`),
+    ];
+    expect(out).toEqual(["edge ep:repo:.:GET /api/users"]);
+  });
+});
