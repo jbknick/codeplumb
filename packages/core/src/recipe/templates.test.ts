@@ -58,6 +58,7 @@ describe("recipe templates", () => {
       "adapters/.codeplumb/recipe.json",
       ...["chi", "gin", "nethttp", "sql"].map((n) => `go-recipes/${n}/.codeplumb/recipe.json`),
       ...["fetch", "axios", "ky"].map((n) => `requests-${n}/.codeplumb/recipe.json`),
+      "openapi-routes/.codeplumb/recipe.json",
     ].flatMap((f) => (JSON.parse(readFileSync(join(fixtures, f), "utf8")) as { rules: unknown[] }).rules);
     const reference = new Set(sources.map((r) => JSON.stringify(r)));
     const heldOnly = new Set([...held].filter((r) => !reference.has(r)));

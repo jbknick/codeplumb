@@ -1,7 +1,7 @@
 import { loadConfig } from "../config/index.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import type { Store } from "../store/index.js";
-import { type GateDeps, type GateReport, runGate } from "./gate.js";
+import { type GateDeps, type GateName, type GateReport, runGate } from "./gate.js";
 import { loadRecipe, parseRecipe } from "./load.js";
 import { loadRecipeLock, ruleHash, ruleStates } from "./lock.js";
 import { HELPER_NAMES } from "./schema.js";
@@ -10,6 +10,7 @@ import chi from "./templates/chi.json" with { type: "json" };
 import drizzle from "./templates/drizzle.json" with { type: "json" };
 import gin from "./templates/gin.json" with { type: "json" };
 import hono from "./templates/hono.json" with { type: "json" };
+import honoOpenapi from "./templates/hono-openapi.json" with { type: "json" };
 import ky from "./templates/ky.json" with { type: "json" };
 import platformFetch from "./templates/platform-fetch.json" with { type: "json" };
 import tanstack from "./templates/tanstack.json" with { type: "json" };
@@ -34,6 +35,7 @@ export interface RecipeTemplate {
 
 export const RECIPE_TEMPLATES: readonly RecipeTemplate[] = [
   hono,
+  honoOpenapi,
   tanstack,
   drizzle,
   chi,
@@ -55,6 +57,20 @@ export interface TemplateProposal {
   proposed: Record<string, string[]>;
   /** Rule ids that failed the gate and were dropped. */
   dropped: string[];
+  /** Why each dropped rule failed, in the gate's terms: the template, the failed gates and the counts the gate read. */
+  droppedWhy: DroppedRule[];
+}
+
+export interface DroppedRule {
+  rule: string;
+  template: string;
+  failed: GateName[];
+  /** The places the rule matched in this repository. */
+  matches: number;
+  /** The matches that made a record (a node, an edge or a request site with a readable path). */
+  emits: number;
+  /** `init` names the rule: it matched somewhere, or its template is the repository's own dependency and proposed nothing. */
+  named: boolean;
 }
 
 /** The recipe text of one template: its shell and the given rules. */
@@ -64,7 +80,7 @@ const templateText = (t: RecipeTemplate, rules: Record<string, unknown>[]): stri
 /**
  * For each workspace dependency of the repo that has a template and that no approved rule names in `when.dependency`
  * (and, for a template with no dependency, when the repo has an app workspace), runs the template's rules through the gate (origin `template`) and stores the passing ones as `proposed` rules of
- * origin `template`, each with a `review` work item. Failing rules are dropped silently. A rule id that already has a
+ * origin `template`, each with a `review` work item. A failing rule is dropped (`templateLines` says so). A rule id that already has a
  * row (proposed, approved or rejected) is left alone, so a second run adds nothing. Calls no model.
  */
 export async function proposeFromTemplates(
@@ -72,7 +88,7 @@ export async function proposeFromTemplates(
   paths: CodePlumbPaths,
   deps: GateDeps = {},
 ): Promise<TemplateProposal> {
-  const out: TemplateProposal = { proposed: {}, dropped: [] };
+  const out: TemplateProposal = { proposed: {}, dropped: [], droppedWhy: [] };
   const workspaces = store.listWorkspaces();
   const have = new Set(workspaces.flatMap((w) => w.deps));
   // An app workspace, or the one workspace of a single-package repo that is not a library.
@@ -122,7 +138,18 @@ export async function proposeFromTemplates(
       deps,
     );
     const passed = report.rules.filter((g) => g.passed);
-    for (const g of report.rules) if (!g.passed) out.dropped.push(g.id);
+    for (const g of report.rules) {
+      if (g.passed) continue;
+      out.dropped.push(g.id);
+      out.droppedWhy.push({
+        rule: g.id,
+        template: t.id,
+        failed: g.failed,
+        matches: g.matches,
+        emits: g.emits,
+        named: g.matches > 0 || (t.dependency.length > 0 && passed.length === 0),
+      });
+    }
     if (passed.length === 0) continue;
     const insertRule = store.db.prepare(
       `INSERT OR IGNORE INTO recipe_rules(repo, rule_id, revision, rule_hash, body, shell, state, origin, gate, drafted_by, promoted)
@@ -159,11 +186,38 @@ export async function proposeFromTemplates(
   return out;
 }
 
-/** One line per template that proposed rules; empty when none. */
-export const templateLines = (p: TemplateProposal): string[] =>
-  Object.entries(p.proposed).map(
+/** The dropped rules `templateLines` names; the rest are counted. */
+const DROPPED_LINES = 5;
+
+/** The counts behind one failed gate, in the gate's terms. Fixed text and numbers only. */
+function failedText(d: DroppedRule, gate: GateName): string {
+  const n = (c: number, one: string, many: string) => `${c} ${c === 1 ? one : many}`;
+  if (gate === "min_matches") return `min_matches (${n(d.matches, "match", "matches")}, at least 1 needed)`;
+  if (gate === "yield")
+    return `yield (${n(d.matches, "match", "matches")}, ${n(d.emits, "record", "records")}, at least half of the matches must make one)`;
+  return gate;
+}
+
+/**
+ * One line per template that proposed rules, then one per dropped rule (the rule, the failed gates and the counts the
+ * gate read; at most `DROPPED_LINES`, then a count of the rest). A rule is named when it matched somewhere in this
+ * repository, or when its template is keyed on a dependency of the repository and proposed nothing (an axios instance
+ * whose base comes from the environment matches no rule). A rule with no match in a template that proposed others, and
+ * a rule of a platform-function template that matched nowhere, are not named: most repositories never call `fetch`.
+ */
+export const templateLines = (p: TemplateProposal): string[] => {
+  const lines = Object.entries(p.proposed).map(
     ([id, ids]) => `recipe template: ${id}, ${ids.length} ${ids.length === 1 ? "rule" : "rules"} proposed`,
   );
+  const why = (p.droppedWhy ?? []).filter((d) => d.named);
+  for (const d of why.slice(0, DROPPED_LINES))
+    lines.push(
+      `recipe template: ${d.template}, rule ${d.rule} dropped: ${d.failed.map((g) => failedText(d, g)).join("; ")}`,
+    );
+  if (why.length > DROPPED_LINES)
+    lines.push(`recipe template: ${why.length - DROPPED_LINES} more rules dropped`);
+  return lines;
+};
 
 /**
  * The recipe text the proposed template rules make together: the union of their shells (arrays are merged, the helpers

@@ -1,0 +1,5 @@
+{
+  "name": "@oa/api",
+  "private": true,
+  "dependencies": { "hono": "^4.0.0", "@hono/zod-openapi": "^0.18.0" }
+}

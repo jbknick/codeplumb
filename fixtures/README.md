@@ -148,6 +148,12 @@ Three workspaces (`apps/*`) for the request templates (`platform-fetch`, `axios`
 - `requests-axios`: `axios.create({ baseURL })` instances (exported, a nested config, an environment base, no base, a `const` and a class property that are not exported), every method, `request({ url, method })`, a `baseURL` set per call, the default import with absolute URLs, and a `Map.get("/users")`.
 - `requests-ky`: `ky.create({ prefixUrl })` with and without a trailing slash, `extend`, an environment prefix, an instance that is not exported, and the default import for every method.
 
+## openapi-routes
+Two workspaces (`apps/*`) for the `hono-openapi` template (spec section 5). `apps/api` lists `hono` and `@hono/zod-openapi` as dependencies (nothing is installed: the fixture is source only) and `apps/web` calls it with `fetch`. A committed reference recipe and lock (`hono-route` and the four `openapi-*` rules, adopted with the all-zero evidence sha).
+- `apps/api/src/app.ts`: an inline route (`app.openapi(createRoute({ ... }), handler)`), two routes declared apart and registered in the same file (`getUser` with a `{id}` path, `createUser`), a route declared and never registered (`unused`), two routes declared in `orders.ts` and registered here (a limit: no endpoint), a plain `app.get`, and `app.route("/admin", admin)`.
+- `apps/api/src/admin.ts`: a second `OpenAPIHono` with two declared and registered routes (`/stats`, `/purge/{scope}`), mounted under `/admin`.
+- `apps/web/src/calls.ts`: one call per route, including the two it cannot link (`/orders`, `/internal/unused`).
+
 ## ts-references
 A repo with no workspace tool: no `pnpm-workspace.yaml`, no `workspaces` field, no `project.json`, no `node_modules`. The packages are tied together only by tsconfig project references.
 - Root: `package.json` (`ts-references-root`) and `tsconfig.json` with `"files": []` and `references` to `./packages/core`, `./packages/util` and `./apps/cli`.

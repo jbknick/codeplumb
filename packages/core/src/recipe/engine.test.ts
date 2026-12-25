@@ -264,7 +264,7 @@ describe("request sites", () => {
     expect(sites.map((x) => [x.line, x.paths])).toEqual([[4, [["/api", "/users"]]]]);
   });
 
-  it("joins a prefix and a path that has no leading slash with one slash, and leaves other pairs as written", async () => {
+  it("joins a prefix and a path with one slash at the seam: adds a missing one, collapses a doubled one", async () => {
     const rule = requestRule("instance-get", "$API.get($PATH)", {
       method: "=GET",
       path: "$PATH",
@@ -279,6 +279,15 @@ describe("request sites", () => {
         'export const a = api.get("users");',
         'export const b = slashed.get("users");',
         'export const c = api.get("/users");',
+        'const root = makeClient({ baseURL: "/" });',
+        'const abs = makeClient({ baseURL: "https://h.example/" });',
+        'const none = makeClient({ baseURL: "" });',
+        'export const d = slashed.get("/users");',
+        'export const e = root.get("/users");',
+        'export const f = abs.get("/users");',
+        'export const g = none.get("/users");',
+        'export const h = root.get("users");',
+        "export const i = (id: string) => slashed.get(`/users/${id}`);",
         "",
       ].join("\n"),
     });
@@ -286,6 +295,14 @@ describe("request sites", () => {
       [4, [["/api/", "users"]]],
       [5, [["/api/", "users"]]],
       [6, [["/api", "/users"]]],
+      // A prefix that ends in a slash and a path that starts with one: one slash, not two.
+      [10, [["/api/users"]]],
+      [11, [["/users"]]],
+      [12, [["https://h.example/users"]]],
+      // An empty prefix is no join.
+      [13, [["/users"]]],
+      [14, [["/", "users"]]],
+      [15, [["/api/users/", { name: "id", param: true }]]],
     ]);
   });
 

@@ -16,43 +16,261 @@
           },
           {
             "not": {
-              "inside": {
-                "kind": "program",
-                "stopBy": "end",
-                "has": {
-                  "stopBy": "end",
-                  "any": [
-                    {
-                      "kind": "function_declaration",
-                      "has": {
-                        "field": "name",
-                        "regex": "^fetch$"
+              "any": [
+                {
+                  "inside": {
+                    "stopBy": "end",
+                    "any": [
+                      {
+                        "any": [
+                          {
+                            "kind": "function_declaration"
+                          },
+                          {
+                            "kind": "function_expression"
+                          },
+                          {
+                            "kind": "generator_function"
+                          },
+                          {
+                            "kind": "generator_function_declaration"
+                          },
+                          {
+                            "kind": "arrow_function"
+                          },
+                          {
+                            "kind": "method_definition"
+                          }
+                        ],
+                        "has": {
+                          "field": "parameters",
+                          "has": {
+                            "any": [
+                              {
+                                "kind": "required_parameter",
+                                "has": {
+                                  "field": "pattern",
+                                  "any": [
+                                    {
+                                      "regex": "^fetch$",
+                                      "kind": "identifier"
+                                    },
+                                    {
+                                      "kind": "object_pattern",
+                                      "has": {
+                                        "any": [
+                                          {
+                                            "kind": "shorthand_property_identifier_pattern",
+                                            "regex": "^fetch$"
+                                          },
+                                          {
+                                            "kind": "pair_pattern",
+                                            "has": {
+                                              "field": "value",
+                                              "regex": "^fetch$"
+                                            }
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                }
+                              },
+                              {
+                                "kind": "optional_parameter",
+                                "has": {
+                                  "field": "pattern",
+                                  "regex": "^fetch$"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "kind": "arrow_function",
+                        "has": {
+                          "field": "parameter",
+                          "regex": "^fetch$"
+                        }
                       }
-                    },
-                    {
-                      "kind": "variable_declarator",
-                      "has": {
-                        "field": "name",
-                        "regex": "^fetch$"
+                    ]
+                  }
+                },
+                {
+                  "inside": {
+                    "stopBy": "end",
+                    "any": [
+                      {
+                        "kind": "program"
+                      },
+                      {
+                        "kind": "statement_block"
                       }
-                    },
-                    {
-                      "kind": "required_parameter",
-                      "has": {
-                        "field": "pattern",
-                        "regex": "^fetch$"
-                      }
-                    },
-                    {
-                      "kind": "optional_parameter",
-                      "has": {
-                        "field": "pattern",
-                        "regex": "^fetch$"
-                      }
+                    ],
+                    "has": {
+                      "any": [
+                        {
+                          "kind": "function_declaration",
+                          "has": {
+                            "field": "name",
+                            "regex": "^fetch$"
+                          }
+                        },
+                        {
+                          "kind": "class_declaration",
+                          "has": {
+                            "field": "name",
+                            "regex": "^fetch$"
+                          }
+                        },
+                        {
+                          "any": [
+                            {
+                              "kind": "lexical_declaration"
+                            },
+                            {
+                              "kind": "variable_declaration"
+                            }
+                          ],
+                          "has": {
+                            "kind": "variable_declarator",
+                            "has": {
+                              "field": "name",
+                              "any": [
+                                {
+                                  "regex": "^fetch$",
+                                  "kind": "identifier"
+                                },
+                                {
+                                  "kind": "object_pattern",
+                                  "has": {
+                                    "any": [
+                                      {
+                                        "kind": "shorthand_property_identifier_pattern",
+                                        "regex": "^fetch$"
+                                      },
+                                      {
+                                        "kind": "pair_pattern",
+                                        "has": {
+                                          "field": "value",
+                                          "regex": "^fetch$"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "kind": "export_statement",
+                          "has": {
+                            "field": "declaration",
+                            "any": [
+                              {
+                                "kind": "function_declaration",
+                                "has": {
+                                  "field": "name",
+                                  "regex": "^fetch$"
+                                }
+                              },
+                              {
+                                "any": [
+                                  {
+                                    "kind": "lexical_declaration"
+                                  },
+                                  {
+                                    "kind": "variable_declaration"
+                                  }
+                                ],
+                                "has": {
+                                  "kind": "variable_declarator",
+                                  "has": {
+                                    "field": "name",
+                                    "any": [
+                                      {
+                                        "regex": "^fetch$",
+                                        "kind": "identifier"
+                                      },
+                                      {
+                                        "kind": "object_pattern",
+                                        "has": {
+                                          "any": [
+                                            {
+                                              "kind": "shorthand_property_identifier_pattern",
+                                              "regex": "^fetch$"
+                                            },
+                                            {
+                                              "kind": "pair_pattern",
+                                              "has": {
+                                                "field": "value",
+                                                "regex": "^fetch$"
+                                              }
+                                            }
+                                          ]
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "kind": "import_statement",
+                          "has": {
+                            "kind": "import_clause",
+                            "has": {
+                              "any": [
+                                {
+                                  "kind": "identifier",
+                                  "regex": "^fetch$"
+                                },
+                                {
+                                  "kind": "namespace_import",
+                                  "has": {
+                                    "kind": "identifier",
+                                    "regex": "^fetch$"
+                                  }
+                                },
+                                {
+                                  "kind": "named_imports",
+                                  "has": {
+                                    "kind": "import_specifier",
+                                    "any": [
+                                      {
+                                        "has": {
+                                          "field": "alias",
+                                          "regex": "^fetch$"
+                                        }
+                                      },
+                                      {
+                                        "not": {
+                                          "has": {
+                                            "field": "alias",
+                                            "kind": "identifier"
+                                          }
+                                        },
+                                        "has": {
+                                          "field": "name",
+                                          "regex": "^fetch$"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
                     }
-                  ]
+                  }
                 }
-              }
+              ]
             }
           }
         ]
@@ -107,7 +325,13 @@
           "fetch(url);",
           "client.fetch(\"/api/users\");",
           "fetch(`${base}/users`);",
-          "function fetch(p: string) { return p; }\nfetch(\"/api/users\");"
+          "function fetch(p: string) { return p; }\nfetch(\"/api/users\");",
+          "import { fetch } from \"./myfetch\";\nfetch(\"/api/users\");",
+          "import fetch from \"./myfetch\";\nfetch(\"/api/users\");",
+          "import * as fetch from \"./myfetch\";\nfetch(\"/api/users\");",
+          "const { fetch } = require(\"./myfetch\");\nfetch(\"/api/users\");",
+          "function load(fetch: Fetcher) {\n  fetch(\"/api/users\");\n}",
+          "const load = (fetch) => fetch(\"/api/users\");"
         ]
       }
     },
@@ -146,43 +370,261 @@
           },
           {
             "not": {
-              "inside": {
-                "kind": "program",
-                "stopBy": "end",
-                "has": {
-                  "stopBy": "end",
-                  "any": [
-                    {
-                      "kind": "function_declaration",
-                      "has": {
-                        "field": "name",
-                        "regex": "^fetch$"
+              "any": [
+                {
+                  "inside": {
+                    "stopBy": "end",
+                    "any": [
+                      {
+                        "any": [
+                          {
+                            "kind": "function_declaration"
+                          },
+                          {
+                            "kind": "function_expression"
+                          },
+                          {
+                            "kind": "generator_function"
+                          },
+                          {
+                            "kind": "generator_function_declaration"
+                          },
+                          {
+                            "kind": "arrow_function"
+                          },
+                          {
+                            "kind": "method_definition"
+                          }
+                        ],
+                        "has": {
+                          "field": "parameters",
+                          "has": {
+                            "any": [
+                              {
+                                "kind": "required_parameter",
+                                "has": {
+                                  "field": "pattern",
+                                  "any": [
+                                    {
+                                      "regex": "^fetch$",
+                                      "kind": "identifier"
+                                    },
+                                    {
+                                      "kind": "object_pattern",
+                                      "has": {
+                                        "any": [
+                                          {
+                                            "kind": "shorthand_property_identifier_pattern",
+                                            "regex": "^fetch$"
+                                          },
+                                          {
+                                            "kind": "pair_pattern",
+                                            "has": {
+                                              "field": "value",
+                                              "regex": "^fetch$"
+                                            }
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                }
+                              },
+                              {
+                                "kind": "optional_parameter",
+                                "has": {
+                                  "field": "pattern",
+                                  "regex": "^fetch$"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "kind": "arrow_function",
+                        "has": {
+                          "field": "parameter",
+                          "regex": "^fetch$"
+                        }
                       }
-                    },
-                    {
-                      "kind": "variable_declarator",
-                      "has": {
-                        "field": "name",
-                        "regex": "^fetch$"
+                    ]
+                  }
+                },
+                {
+                  "inside": {
+                    "stopBy": "end",
+                    "any": [
+                      {
+                        "kind": "program"
+                      },
+                      {
+                        "kind": "statement_block"
                       }
-                    },
-                    {
-                      "kind": "required_parameter",
-                      "has": {
-                        "field": "pattern",
-                        "regex": "^fetch$"
-                      }
-                    },
-                    {
-                      "kind": "optional_parameter",
-                      "has": {
-                        "field": "pattern",
-                        "regex": "^fetch$"
-                      }
+                    ],
+                    "has": {
+                      "any": [
+                        {
+                          "kind": "function_declaration",
+                          "has": {
+                            "field": "name",
+                            "regex": "^fetch$"
+                          }
+                        },
+                        {
+                          "kind": "class_declaration",
+                          "has": {
+                            "field": "name",
+                            "regex": "^fetch$"
+                          }
+                        },
+                        {
+                          "any": [
+                            {
+                              "kind": "lexical_declaration"
+                            },
+                            {
+                              "kind": "variable_declaration"
+                            }
+                          ],
+                          "has": {
+                            "kind": "variable_declarator",
+                            "has": {
+                              "field": "name",
+                              "any": [
+                                {
+                                  "regex": "^fetch$",
+                                  "kind": "identifier"
+                                },
+                                {
+                                  "kind": "object_pattern",
+                                  "has": {
+                                    "any": [
+                                      {
+                                        "kind": "shorthand_property_identifier_pattern",
+                                        "regex": "^fetch$"
+                                      },
+                                      {
+                                        "kind": "pair_pattern",
+                                        "has": {
+                                          "field": "value",
+                                          "regex": "^fetch$"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "kind": "export_statement",
+                          "has": {
+                            "field": "declaration",
+                            "any": [
+                              {
+                                "kind": "function_declaration",
+                                "has": {
+                                  "field": "name",
+                                  "regex": "^fetch$"
+                                }
+                              },
+                              {
+                                "any": [
+                                  {
+                                    "kind": "lexical_declaration"
+                                  },
+                                  {
+                                    "kind": "variable_declaration"
+                                  }
+                                ],
+                                "has": {
+                                  "kind": "variable_declarator",
+                                  "has": {
+                                    "field": "name",
+                                    "any": [
+                                      {
+                                        "regex": "^fetch$",
+                                        "kind": "identifier"
+                                      },
+                                      {
+                                        "kind": "object_pattern",
+                                        "has": {
+                                          "any": [
+                                            {
+                                              "kind": "shorthand_property_identifier_pattern",
+                                              "regex": "^fetch$"
+                                            },
+                                            {
+                                              "kind": "pair_pattern",
+                                              "has": {
+                                                "field": "value",
+                                                "regex": "^fetch$"
+                                              }
+                                            }
+                                          ]
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "kind": "import_statement",
+                          "has": {
+                            "kind": "import_clause",
+                            "has": {
+                              "any": [
+                                {
+                                  "kind": "identifier",
+                                  "regex": "^fetch$"
+                                },
+                                {
+                                  "kind": "namespace_import",
+                                  "has": {
+                                    "kind": "identifier",
+                                    "regex": "^fetch$"
+                                  }
+                                },
+                                {
+                                  "kind": "named_imports",
+                                  "has": {
+                                    "kind": "import_specifier",
+                                    "any": [
+                                      {
+                                        "has": {
+                                          "field": "alias",
+                                          "regex": "^fetch$"
+                                        }
+                                      },
+                                      {
+                                        "not": {
+                                          "has": {
+                                            "field": "alias",
+                                            "kind": "identifier"
+                                          }
+                                        },
+                                        "has": {
+                                          "field": "name",
+                                          "regex": "^fetch$"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
                     }
-                  ]
+                  }
                 }
-              }
+              ]
             }
           }
         ]
@@ -238,7 +680,14 @@
         "noMatch": [
           "fetch(\"/api/users\", { headers });",
           "fetch(\"/api/users\", { method });",
-          "fetch(url, { method: \"POST\" });"
+          "fetch(url, { method: \"POST\" });",
+          "function fetch(p: string) { return p; }\nfetch(\"/api/users\", { method: \"POST\" });",
+          "import { fetch } from \"./myfetch\";\nfetch(\"/api/users\", { method: \"POST\" });",
+          "import fetch from \"./myfetch\";\nfetch(\"/api/users\", { method: \"POST\" });",
+          "import * as fetch from \"./myfetch\";\nfetch(\"/api/users\", { method: \"POST\" });",
+          "const { fetch } = require(\"./myfetch\");\nfetch(\"/api/users\", { method: \"POST\" });",
+          "function load(fetch: Fetcher) {\n  fetch(\"/api/users\", { method: \"POST\" });\n}",
+          "const load = (fetch) => fetch(\"/api/users\", { method: \"POST\" });"
         ]
       }
     }

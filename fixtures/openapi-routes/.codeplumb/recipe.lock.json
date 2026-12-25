@@ -1,0 +1,106 @@
+{
+  "dismissed": [],
+  "engine": 1,
+  "rules": {
+    "hono-route": {
+      "drafted": {},
+      "evidence": {
+        "matches": 1,
+        "nodes": {
+          "endpoint": 1
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "27a70598c34fc5c8ffdb7271e7d64fc22913b3de3ff43358ced7813a09681254",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "openapi-app": {
+      "drafted": {},
+      "evidence": {
+        "matches": 2,
+        "nodes": {
+          "endpoint": 6
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "4282c715f9729fc2f8332b5eb89a92685851869683adbb1143b83d8ba17d4eb2",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "openapi-mount": {
+      "drafted": {},
+      "evidence": {
+        "matches": 1,
+        "nodes": {
+          "endpoint": 2
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "34232c0e81c75b04cf46d371a5db3a03124f0a31b7e3e39c352ee5b8453e5620",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "openapi-route-declared": {
+      "drafted": {},
+      "evidence": {
+        "matches": 4,
+        "nodes": {
+          "endpoint": 4
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "88f3cace4e81b9838390ed3ff4ca5f7f521fd4ebafee3bf226aa2d92cbc3edcb",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "openapi-route-inline": {
+      "drafted": {},
+      "evidence": {
+        "matches": 1,
+        "nodes": {
+          "endpoint": 1
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "00f64c97303190acb6b74cdd5021412c3d9c3a528d25c91cc23c0c06365e83a6",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    }
+  },
+  "shell": {
+    "hash": "5266886e7a6abe66f5d9165fe4c0cf50af5844b88e3a3fa598164336d948db13",
+    "revision": 1
+  },
+  "version": 1
+}

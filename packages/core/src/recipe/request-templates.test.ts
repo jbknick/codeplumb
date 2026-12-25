@@ -12,13 +12,15 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { Lang, parse } from "@ast-grep/napi";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { dumpGraph, indexRepo } from "../indexer.js";
 import { resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
 import { RegexRunner } from "./helpers/bounded-regex.js";
-import { RECIPE_TEMPLATES } from "./templates.js";
-import { type Graph, indexGraph, makeRepo } from "./testkit.js";
+import { adoptRecipe } from "./promote.js";
+import { proposeFromTemplates, RECIPE_TEMPLATES, templateLines } from "./templates.js";
+import { type Graph, indexGraph, makeRepo, pathsFor } from "./testkit.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = join(here, "../../../../fixtures");
@@ -33,6 +35,10 @@ function readTree(root: string, dir = root, out: Record<string, string> = {}): R
 }
 const withoutRecipe = (files: Record<string, string>): Record<string, string> =>
   Object.fromEntries(Object.entries(files).filter(([p]) => !p.startsWith(".codeplumb/")));
+
+// A test that indexes several repositories (the linking-repos one: six git repos, six indexRepo calls) takes seconds
+// alone and longer when other test files run beside it.
+vi.setConfig({ testTimeout: 15_000 });
 
 const cleanups: (() => void)[] = [];
 afterAll(() => {
@@ -342,6 +348,12 @@ describe("template regular expressions", () => {
       `const api = axios.create({ baseURL: "${"/a".repeat(30000)}`,
       `${"api = ky.create(".repeat(4000)} prefixUrl`,
       `${"api = axios.create(".repeat(4000)} baseURL`,
+      // The whole-value and spread checks of the base: a long config after the literal, many spreads, a value that never closes.
+      `const api = axios.create({ baseURL: "/a", ${"x: 1, ".repeat(20000)}`,
+      `const api = ky.create({ prefixUrl: "/a", ${"...a, ".repeat(10000)}`,
+      `const api = axios.create({ ${"...a, ".repeat(10000)}baseURL: "/a" }`,
+      `const api = axios.create({ ${"baseURL ".repeat(8000)}`,
+      `const api = ky.create({ prefixUrl: "${"/a".repeat(30000)}" + `,
     ];
     try {
       for (const [id, re] of decls) {
@@ -355,5 +367,520 @@ describe("template regular expressions", () => {
     } finally {
       runner.close();
     }
+  });
+});
+
+/** The template rules of the given templates as one recipe, the way `init` writes them once adopted. */
+function templateRecipe(...ids: string[]): string {
+  const ts = RECIPE_TEMPLATES.filter((t) => ids.includes(t.id));
+  const helpers = [...new Set(ts.flatMap((t) => (t.shell.helpers as string[] | undefined) ?? []))];
+  return JSON.stringify({ version: 1, helpers, rules: ts.flatMap((t) => t.rules) });
+}
+
+const REQUESTS_PKG = {
+  root: '{ "name": "x", "private": true }',
+  workspace: 'packages:\n  - "apps/*"\n',
+  web: '{ "name": "@rq/web", "private": true, "type": "module", "dependencies": { "axios": "^1.7.0", "ky": "^1.0.0" } }',
+  api: '{ "name": "@rq/api", "private": true, "type": "module", "dependencies": { "hono": "^4.0.0" } }',
+};
+const SERVER = `import { Hono } from "hono";
+const users = new Hono();
+users.get("/users", (c) => c.json([]));
+users.post("/users", (c) => c.json({}));
+users.get("/v2/users", (c) => c.json([]));
+users.get("/v1/charges", (c) => c.json([]));
+export const app = new Hono();
+app.route("/api", users);
+app.get("/users", (c) => c.json([]));
+app.get("/v1/charges", (c) => c.json([]));
+`;
+
+/**
+ * The records of a web workspace (files under `apps/web/src/`) and a Hono server, with the built-in rules alone and
+ * with the request templates adopted. The test of every case below: where the built-in rules gave a record, the
+ * template does not give a different one.
+ */
+async function sideBySide(
+  web: Record<string, string>,
+  api: Record<string, string> = {},
+  templates: string[] = ["platform-fetch", "axios", "ky"],
+): Promise<{ base: string[]; tpl: string[]; baseGraph: Graph; tplGraph: Graph }> {
+  const files: Record<string, string> = {
+    "package.json": REQUESTS_PKG.root,
+    "pnpm-workspace.yaml": REQUESTS_PKG.workspace,
+    "apps/web/package.json": REQUESTS_PKG.web,
+    "apps/api/package.json": REQUESTS_PKG.api,
+    "apps/api/src/app.ts": SERVER,
+    ...Object.fromEntries(Object.entries(api).map(([k, v]) => [`apps/api/src/${k}`, v])),
+    ...Object.fromEntries(Object.entries(web).map(([k, v]) => [`apps/web/src/${k}`, v])),
+  };
+  const baseGraph = await indexGraph((await makeRepo(files)).dir);
+  const tplGraph = await indexGraph(
+    (await makeRepo({ ...files, ".codeplumb/recipe.json": templateRecipe(...templates) })).dir,
+  );
+  return { base: records(baseGraph), tpl: records(tplGraph), baseGraph, tplGraph };
+}
+/** The record lines of one caller, without its name. */
+const of = (rs: string[], caller: string): string[] => on(rs, caller);
+
+describe("a template does not replace a record the built-in rules made correctly", () => {
+  const API = "ep:repo:@rq/api:";
+
+  it("a fetch that the file imports or declares is not the platform fetch", async () => {
+    const wrapper = 'export const fetch = (p: string) => globalThis.fetch("/api" + p);\n';
+    const f = (name: string, head: string, call = 'fetch("/users")') =>
+      `${head}\nexport const ${name} = () => ${call};\n`;
+    const web: Record<string, string> = {
+      "features/myfetch.ts": wrapper,
+      "features/myfetchd.ts": "const f = (p: string) => globalThis.fetch(`/api${p}`);\nexport default f;\n",
+      "features/named.ts": f("named", 'import { fetch } from "./myfetch";'),
+      "features/namedMethod.ts": f(
+        "namedMethod",
+        'import { fetch } from "./myfetch";',
+        'fetch("/users", { method: "POST" })',
+      ),
+      "features/renamed.ts": f(
+        "renamed",
+        'import { fetch as nodeFetch } from "./myfetch";',
+        'nodeFetch("/users")',
+      ),
+      "features/aliased.ts": f("aliased", 'import { fetch as fetch } from "./myfetch";'),
+      "features/dflt.ts": f("dflt", 'import fetch from "./myfetchd";'),
+      "features/ns.ts": f("ns", 'import * as fetch from "./myfetchd";'),
+      "features/req.ts": f("req", 'const { fetch } = require("./myfetch");'),
+      "features/reqAlias.ts": f("reqAlias", 'const { wrapped: fetch } = require("./myfetch");'),
+      "features/reqWhole.ts": f("reqWhole", 'const fetch = require("./myfetch");'),
+      "features/local.ts": f("local", "function fetch(p: string) { return globalThis.fetch(`/api${p}`); }"),
+      "features/param.ts": 'export const param = (fetch: typeof globalThis.fetch) => fetch("/users");\n',
+      "features/inner.ts":
+        'export const inner = () => { const fetch = (p: string) => globalThis.fetch("/api" + p); return fetch("/users"); };\n',
+      // The control: the platform fetch, read by the template.
+      "features/plain.ts": f("plain", ""),
+    };
+    const { base, tpl, tplGraph } = await sideBySide(web);
+    for (const name of [
+      "named",
+      "namedMethod",
+      "renamed",
+      "aliased",
+      "dflt",
+      "ns",
+      "req",
+      "reqAlias",
+      "reqWhole",
+      "local",
+      "param",
+      "inner",
+    ]) {
+      expect(of(tpl, name), name).toEqual(of(base, name));
+      expect(
+        ruleOf(tplGraph, name).filter((r) => r.startsWith("recipe/")),
+        name,
+      ).toEqual([]);
+    }
+    // The imported wrapper adds "/api": the record is the built-in one, and it is the right one.
+    expect(of(tpl, "named")).toEqual([`edge -> ${API}GET /api/users high apps/web/src/features/named.ts:2`]);
+    expect(of(tpl, "namedMethod")).toEqual(of(base, "namedMethod"));
+    // `fetch` as the platform function is still the template's: `/users` is read as it is written.
+    expect(of(tpl, "plain")).toEqual([`edge -> ${API}GET /users high apps/web/src/features/plain.ts:2`]);
+  });
+
+  const libs = (decl: string, call: string) =>
+    `import axios from "axios";\nimport ky from "ky";\nconst VERSION = "/v2";\nconst common = { baseURL: "/api" };\ndeclare const flag: boolean;\ndeclare function getBase(): string;\n${decl}\n${call}\n`;
+
+  it("an instance whose base is more than one string literal is left to the built-in rules", async () => {
+    const cases: [string, string, string][] = [
+      [
+        "concat",
+        'export const inst = axios.create({ baseURL: "/api" + VERSION });',
+        'export const concat = () => inst.get("/users");',
+      ],
+      [
+        "concatAfter",
+        'export const inst2 = axios.create({ baseURL: VERSION + "/api" });',
+        'export const concatAfter = () => inst2.get("/users");',
+      ],
+      [
+        "tplSub",
+        "export const inst3 = axios.create({ baseURL: `/api${VERSION}` });",
+        'export const tplSub = () => inst3.get("/users");',
+      ],
+      [
+        "called",
+        "export const inst4 = axios.create({ baseURL: getBase() });",
+        'export const called = () => inst4.get("/users");',
+      ],
+      [
+        "cond",
+        'export const inst5 = axios.create({ baseURL: flag ? "/api" : "/api/v2" });',
+        'export const cond = () => inst5.get("/users");',
+      ],
+      [
+        "spread",
+        "export const inst6 = axios.create({ ...common });",
+        'export const spread = () => inst6.get("/users");',
+      ],
+      [
+        "spreadAfter",
+        'export const inst7 = axios.create({ baseURL: "/api", ...common });',
+        'export const spreadAfter = () => inst7.get("/users");',
+      ],
+      [
+        "spreadBefore",
+        'export const inst8 = axios.create({ ...common, baseURL: "/x" });',
+        'export const spreadBefore = () => inst8.get("/users");',
+      ],
+      [
+        "spreadOnly",
+        "export const inst9 = axios.create({ ...common, timeout: 1 });",
+        'export const spreadOnly = () => inst9.get("/users");',
+      ],
+      [
+        "kyConcat",
+        'export const k1 = ky.create({ prefixUrl: "/api" + VERSION });',
+        'export const kyConcat = () => k1.get("users");',
+      ],
+      [
+        "kyTpl",
+        "export const k2 = ky.create({ prefixUrl: `/api${VERSION}` });",
+        'export const kyTpl = () => k2.get("users");',
+      ],
+      [
+        "kyCalled",
+        "export const k3 = ky.create({ prefixUrl: getBase() });",
+        'export const kyCalled = () => k3.get("users");',
+      ],
+      [
+        "kySpread",
+        "export const k4 = ky.create({ ...common });",
+        'export const kySpread = () => k4.get("users");',
+      ],
+      [
+        "kySpreadAfter",
+        'export const k5 = ky.create({ prefixUrl: "/api", ...common });',
+        'export const kySpreadAfter = () => k5.get("users");',
+      ],
+      [
+        "kyNone",
+        "export const k6 = ky.create({ timeout: 1 });",
+        'export const kyNone = () => k6.get("users");',
+      ],
+    ];
+    const web = Object.fromEntries(
+      cases.map(([name, decl, call]) => [`features/${name}.ts`, libs(decl, call)]),
+    );
+    const { base, tpl, tplGraph } = await sideBySide(web);
+    for (const [name] of cases) {
+      expect(of(tpl, name), name).toEqual(of(base, name));
+      expect(
+        ruleOf(tplGraph, name).filter((r) => r.startsWith("recipe/")),
+        name,
+      ).toEqual([]);
+    }
+    // The built-in rules read the concatenation, so a wrong template record would have shown against them.
+    expect(of(base, "concat")).toEqual([
+      `edge -> ${API}GET /api/v2/users high apps/web/src/features/concat.ts:8`,
+    ]);
+    expect(of(base, "kyConcat")).toEqual([
+      `edge -> ${API}GET /api/v2/users high apps/web/src/features/kyConcat.ts:8`,
+    ]);
+  });
+
+  it("an instance that is not exported and whose base is not one literal gets no record from a template either", async () => {
+    const web = {
+      "features/local.ts": `import axios from "axios";
+import ky from "ky";
+const VERSION = "/v2";
+const a = axios.create({ baseURL: "/api" + VERSION });
+const b = axios.create({ ...{ baseURL: "/api" } });
+const c = ky.create({ prefixUrl: "/api" + VERSION });
+export const concat = () => a.get("/users");
+export const spread = () => b.get("/users");
+export const kyConcat = () => c.get("users");
+`,
+    };
+    const { tpl } = await sideBySide(web);
+    for (const name of ["concat", "spread", "kyConcat"]) expect(of(tpl, name), name).toEqual([]);
+  });
+
+  it("an instance whose base is the whole literal is read, whatever else its config holds", async () => {
+    const web = {
+      "features/ok.ts": `import axios from "axios";
+import ky from "ky";
+const a = axios.create({ timeout: 1, baseURL: "/api", headers: "x" });
+const b = axios.create({ baseURL: "/api", timeout: 1, });
+const c = axios.create({ baseURL: "/api" });
+const d = ky.create({ timeout: 1, prefixUrl: "/api" });
+export const one = () => a.get("/users");
+export const two = () => b.get("/users");
+export const three = () => c.get("/users");
+export const four = () => d.get("users");
+`,
+    };
+    const { tpl } = await sideBySide(web);
+    for (const [name, line] of [
+      ["one", 7],
+      ["two", 8],
+      ["three", 9],
+      ["four", 10],
+    ] as const)
+      expect(of(tpl, name), name).toEqual([
+        `edge -> ${API}GET /api/users high apps/web/src/features/ok.ts:${line}`,
+      ]);
+  });
+
+  it("pins what a template reads in server code: an environment base is read without its base (specified)", async () => {
+    // This is the behavior the spec asks for, so a later change is a decision: once adopted, `platform-fetch` has no
+    // `when`, so it runs in every workspace, and `leading-base` drops a base that comes from the environment. A call
+    // in server code that is made to another service is read as a path of this repository.
+    const api = {
+      "upstream.ts": `export const callStripe = () => fetch(\`\${process.env.STRIPE_URL}/v1/charges\`);
+export const callAuth = () => fetch(\`\${process.env.AUTH_URL}/users\`, { method: "PUT" });
+`,
+    };
+    const { base, tpl } = await sideBySide({}, api);
+    // Built-in rules: the base is unknown, the call is a gap.
+    expect(of(base, "callStripe")).toEqual(["gap dynamic_url GET <dynamic>"]);
+    expect(of(base, "callAuth")).toEqual(["gap dynamic_url PUT <dynamic>"]);
+    // Template: the path after the base is read. It links to this repository's endpoint of the same path, or is a
+    // call to an endpoint that does not exist.
+    expect(of(tpl, "callStripe")).toEqual([`edge -> ${API}GET /v1/charges high apps/api/src/upstream.ts:1`]);
+    expect(of(tpl, "callAuth")).toEqual(["gap no_endpoint PUT /users"]);
+  });
+
+  it("pins a receiver declared in another scope: a later module-level Map named like an instance (a limit)", async () => {
+    // `receiverDecl` reads the declaration of the name nearest before the call, in any scope of the file. An instance
+    // declared inside a function is taken for a later module-level `api` that is really a Map. It is a limit of the
+    // helper (spec section 5); this test pins it so that a fix is deliberate.
+    const web = {
+      "features/scope.ts": `import axios from "axios";
+function make() { const api = axios.create({ baseURL: "/api" }); return api; }
+export const early = () => api.get("/users");
+const api = new Map<string, string>();
+export const late = () => api.get("/users");
+export const used = make;
+`,
+    };
+    const { tpl } = await sideBySide(web);
+    expect(of(tpl, "early")).toEqual([`edge -> ${API}GET /api/users high apps/web/src/features/scope.ts:3`]);
+    expect(of(tpl, "late")).toEqual([]);
+  });
+});
+
+describe("the shadow check of platform-fetch does not search the whole file for each call", () => {
+  const rules = RECIPE_TEMPLATES.find((t) => t.id === "platform-fetch")?.rules ?? [];
+  const rule = (id: string) => rules.find((r) => r.id === id)?.rule as Record<string, unknown>;
+  const calls = (n: number, per: number): string => {
+    const one = (i: number) => `fetch("/api/u${i}", { method: "POST" });`;
+    if (per === 0) return Array.from({ length: n }, (_, i) => one(i)).join("\n");
+    const fns: string[] = [];
+    for (let f = 0; f < n / per; f++)
+      fns.push(
+        `function f${f}() {\n${Array.from({ length: per }, (_, i) => one(f * per + i)).join("\n")}\n}`,
+      );
+    return fns.join("\n");
+  };
+  const time = (src: string, id: string): { ms: number; n: number } => {
+    const root = parse(Lang.TypeScript, src).root();
+    const t0 = performance.now();
+    const n = root.findAll({ rule: rule(id) as never }).length;
+    return { ms: performance.now() - t0, n };
+  };
+
+  // The check reads the statements of the enclosing blocks and of the file, not the whole file for each call: 10,000
+  // calls in functions of 50 take about 0.7 s alone (a rule that searched the whole file per call took 102 s), 2,500
+  // take about 0.2 s. A flat file of thousands of top-level statements is not covered: its cost grows with the number
+  // of statements (10,000 flat calls: about 6.5 s), as spec section 5 says. The bounds are loose on purpose, since the
+  // suite runs beside other test files: a loaded machine took 6 s for the 10,000 calls.
+  it("2,500 and 10,000 calls in one file, in functions of 50 calls", () => {
+    const small = time(calls(2500, 50), "fetch-method");
+    const large = time(calls(10_000, 50), "fetch-method");
+    expect(small.n).toBe(2500);
+    expect(large.n).toBe(10_000);
+    expect(small.ms).toBeLessThan(10_000);
+    expect(large.ms).toBeLessThan(20_000);
+  });
+
+  it("fetch-get is as cheap as fetch-method", () => {
+    const src = calls(5000, 50).replaceAll(', { method: "POST" }', "");
+    const r = time(src, "fetch-get");
+    expect(r.n).toBe(5000);
+    expect(r.ms).toBeLessThan(20_000);
+  });
+
+  it("finds the shadows in the same files", () => {
+    const body = calls(20, 0);
+    for (const head of [
+      'import { fetch } from "./x";',
+      "function fetch() {}",
+      'const { fetch } = require("x");',
+    ])
+      expect(time(`${head}\n${body}`, "fetch-method").n, head).toBe(0);
+    expect(time(body, "fetch-method").n).toBe(20);
+  });
+});
+
+describe("hono-openapi template on fixtures/openapi-routes", () => {
+  const files = readTree(join(fixtures, "openapi-routes"));
+  const API = "ep:repo:@oa/api:";
+  const endpoints = (g: Graph): string[] =>
+    g.nodes
+      .filter((n) => n.kind === "endpoint")
+      .map((n) => n.id.slice(API.length))
+      .sort();
+
+  it("every createRoute route that is registered in its file is an endpoint with its method and path", async () => {
+    const g = await indexGraph((await makeRepo(files)).dir);
+    // Inline (`app.openapi(createRoute({...}), h)`): GET /users. Declared apart and registered in the same file:
+    // POST /users, GET /users/{id}, and the two routes of the sub app, under its mount prefix. A plain Hono route
+    // next to them is read by the Hono rules. The `{id}` segment is kept as written: the linker reads `{name}` and
+    // `:name` alike.
+    expect(endpoints(g)).toEqual([
+      "GET /admin/stats",
+      "GET /health",
+      "GET /users",
+      "GET /users/{id}",
+      "POST /admin/purge/{scope}",
+      "POST /users",
+    ]);
+    // One node per route: no rule made a second one.
+    expect(new Set(g.nodes.filter((n) => n.kind === "endpoint").map((n) => n.id)).size).toBe(6);
+  });
+
+  it("leaves out a route that is never registered, and a route declared in another file (a limit)", async () => {
+    const g = await indexGraph((await makeRepo(files)).dir);
+    const got = endpoints(g).join("\n");
+    // `unused` is declared and never given to `.openapi(...)`.
+    expect(got).not.toContain("/internal/unused");
+    // `listOrders` and `getOrder` are declared in orders.ts and registered in app.ts: one match cannot read both files.
+    expect(got).not.toContain("/orders");
+  });
+
+  it("client calls link to the endpoints, and the calls to the routes it leaves out are gaps", async () => {
+    const g = await indexGraph((await makeRepo(files)).dir);
+    const rs = records(g);
+    const f = "apps/web/src/calls.ts";
+    expect(on(rs, "listUsers")).toEqual([`edge -> ${API}GET /users high ${f}:1`]);
+    expect(on(rs, "getUser")).toEqual([`edge -> ${API}GET /users/{id} high ${f}:2`]);
+    expect(on(rs, "createUser")).toEqual([`edge -> ${API}POST /users high ${f}:3`]);
+    expect(on(rs, "adminStats")).toEqual([`edge -> ${API}GET /admin/stats high ${f}:6`]);
+    expect(on(rs, "purge")).toEqual([`edge -> ${API}POST /admin/purge/{scope} high ${f}:7`]);
+    expect(on(rs, "health")).toEqual([`edge -> ${API}GET /health high ${f}:8`]);
+    expect(on(rs, "listOrders")).toEqual(["gap no_endpoint GET /orders"]);
+    expect(on(rs, "removeInternal")).toEqual(["gap no_endpoint DELETE /internal/unused"]);
+    expect(doubled(g)).toEqual([]);
+  });
+
+  it("a repo with approved Hono rules is still offered hono-openapi", async () => {
+    const stripped = Object.fromEntries(Object.entries(files).filter(([p]) => !p.startsWith(".codeplumb/")));
+    const repo = await makeRepo(stripped);
+    const paths = pathsFor(repo.dir);
+    await indexRepo(paths, { layer: "main" });
+    // Approve the Hono template's rules, as a repo that ran `init` on Hono code before would have.
+    const hono = RECIPE_TEMPLATES.find((t) => t.id === "hono");
+    mkdirSync(join(repo.dir, ".codeplumb"), { recursive: true });
+    writeFileSync(
+      join(repo.dir, ".codeplumb/recipe.json"),
+      JSON.stringify({ ...hono?.shell, rules: hono?.rules }),
+    );
+    expect((await adoptRecipe(paths)).wrote).toBe(true);
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      const got = await proposeFromTemplates(store, paths);
+      // The `hono` template is skipped (its rules are approved); `hono-openapi` is keyed on `@hono/zod-openapi`.
+      expect(Object.keys(got.proposed).sort()).toEqual(["hono-openapi", "platform-fetch"]);
+      expect(got.proposed["hono-openapi"]).toEqual([
+        "openapi-app",
+        "openapi-mount",
+        "openapi-route-inline",
+        "openapi-route-declared",
+      ]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("its same-file rule finishes quickly on a file with hundreds of routes (about 0.15 s alone; the bound is loose for a loaded machine), declared before or beside their registration", () => {
+    const rules = RECIPE_TEMPLATES.find((t) => t.id === "hono-openapi")?.rules ?? [];
+    const declared = rules.find((r) => r.id === "openapi-route-declared")?.rule as never;
+    const n = 500;
+    const decl = (i: number) =>
+      `const r${i} = createRoute({ method: "get", path: "/u${i}/{id}", responses: {} });`;
+    const reg = (i: number) => `app.openapi(r${i}, (c) => c.json({}));`;
+    const head =
+      'import { createRoute, OpenAPIHono } from "@hono/zod-openapi";\nconst app = new OpenAPIHono();\n';
+    const range = Array.from({ length: n }, (_, i) => i);
+    const layouts = {
+      beside: head + range.map((i) => `${decl(i)}\n${reg(i)}`).join("\n"),
+      "all declared, then all registered": `${head + range.map(decl).join("\n")}\n${range.map(reg).join("\n")}`,
+      "never registered": head + range.map(decl).join("\n"),
+    };
+    for (const [name, src] of Object.entries(layouts)) {
+      const root = parse(Lang.TypeScript, src).root();
+      const t0 = performance.now();
+      const matches = root.findAll({ rule: declared }).length;
+      expect(matches, name).toBe(name === "never registered" ? 0 : n);
+      expect(performance.now() - t0, name).toBeLessThan(10_000);
+    }
+  });
+});
+
+describe("init says which template rules the gate dropped", () => {
+  const pkg = (deps: string) => `{ "name": "@t/web", "private": true, "dependencies": { ${deps} } }`;
+  const base = {
+    "package.json": '{ "name": "x", "private": true }',
+    "pnpm-workspace.yaml": 'packages:\n  - "apps/*"\n',
+  };
+  async function lines(files: Record<string, string>): Promise<{ lines: string[]; dropped: string[] }> {
+    const repo = await makeRepo({ ...base, ...files });
+    const paths = pathsFor(repo.dir);
+    await indexRepo(paths, { layer: "main" });
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      const got = await proposeFromTemplates(store, paths);
+      return { lines: templateLines(got), dropped: got.dropped };
+    } finally {
+      store.close();
+    }
+  }
+
+  it("names every rule of a template for the repository's own dependency that proposed nothing", async () => {
+    // The base comes from the environment: the one call matches `axios-instance-get` and makes no record (its base is
+    // not a literal), and no other axios rule matches. Without these lines the repo would hear nothing.
+    const got = await lines({
+      "apps/web/package.json": pkg('"axios": "^1.7.0"'),
+      "apps/web/src/calls.ts": `import axios from "axios";
+const api = axios.create({ baseURL: process.env.API_URL });
+export const list = () => api.get("/users");
+`,
+    });
+    expect(got.lines).toEqual([
+      "recipe template: axios, rule axios-instance-get dropped: yield (1 match, 0 records, at least half of the matches must make one)",
+      "recipe template: axios, rule axios-instance-delete dropped: min_matches (0 matches, at least 1 needed)",
+      "recipe template: axios, rule axios-instance-head dropped: min_matches (0 matches, at least 1 needed)",
+      "recipe template: axios, rule axios-instance-options dropped: min_matches (0 matches, at least 1 needed)",
+      "recipe template: axios, rule axios-instance-post dropped: min_matches (0 matches, at least 1 needed)",
+      "recipe template: 10 more rules dropped",
+    ]);
+    // The same rules that no `fetch` call needs are not named: `platform-fetch` is offered to every repository.
+    expect(got.dropped).toEqual(expect.arrayContaining(["fetch-get", "fetch-method"]));
+    expect(got.lines.some((l) => l.includes("fetch-"))).toBe(false);
+  });
+
+  it("names at most five dropped rules and counts the rest", () => {
+    const droppedWhy = Array.from({ length: 8 }, (_, i) => ({
+      rule: `r${i}`,
+      template: "t",
+      failed: ["yield" as const],
+      matches: 2,
+      emits: 0,
+      named: true,
+    }));
+    const lines = templateLines({ proposed: {}, dropped: droppedWhy.map((d) => d.rule), droppedWhy });
+    expect(lines).toHaveLength(6);
+    expect(lines[0]).toBe(
+      "recipe template: t, rule r0 dropped: yield (2 matches, 0 records, at least half of the matches must make one)",
+    );
+    expect(lines[5]).toBe("recipe template: 3 more rules dropped");
   });
 });

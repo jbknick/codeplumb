@@ -471,12 +471,17 @@ function requestMethodsOf(m: RuleMatch, c: string): string[] {
 }
 
 /**
- * The slash a receiver prefix needs before a path: a prefix that does not end in `/` followed by text that does not
- * start with one (`"/api"` and `"users"`) is joined with one. Every other pair is joined as written.
+ * A receiver prefix and a request path joined with one `/` at the seam: a prefix that does not end in `/` and text that
+ * does not start with one (`"/api"` and `"users"`) get one; a prefix that ends in `/` and text that starts with one
+ * (`"/api/"` and `"/users"`) lose the doubled one. An empty prefix is no join, and every other pair is joined as written.
  */
-function slashBetween(prefix: string, path: PathExpr): string {
+function joinPrefix(prefix: string, path: PathExpr): PathExpr {
+  if (!prefix) return path;
   const first = path[0];
-  return typeof first === "string" && !prefix.endsWith("/") && !first.startsWith("/") ? "/" : "";
+  if (typeof first !== "string") return [prefix, ...path];
+  if (prefix.endsWith("/") && first.startsWith("/")) return [prefix + first.slice(1), ...path.slice(1)];
+  if (!prefix.endsWith("/") && !first.startsWith("/")) return [`${prefix}/`, ...path];
+  return [prefix, ...path];
 }
 
 /** A path expression with every constant the reader can resolve (of this or an imported file) replaced by its text. */
@@ -852,7 +857,7 @@ export function applyRecipe(args: {
           } else if (typeof p[0] !== "string") {
             q = null;
           }
-          if (q) paths.push(prefix ? [prefix + slashBetween(prefix, q), ...q] : q);
+          if (q) paths.push(joinPrefix(prefix, q));
         }
         requestSeen.add(seenKey);
         const unreadable =
