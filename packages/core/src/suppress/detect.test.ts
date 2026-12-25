@@ -18,6 +18,8 @@ const CASES: [string, string, string][] = [
   ["a.test.ts", "it.only('x', () => {});", "it.only"],
   ["a.test.ts", "describe.only('x', () => {});", "describe.only"],
   ["a.test.ts", "xit('x', () => {});", "xit("],
+  ["a.ts", "const a = b as any;", "as any"],
+  ["a.ts", "const a = b as unknown as T;", "as unknown as"],
   ["a.py", "x = 1  # type: ignore", "# type: ignore"],
   ["a.py", "import x  # noqa: F401", "# noqa"],
   ["a.py", "x = 1  # pyright: ignore", "# pyright: ignore"],
@@ -63,6 +65,56 @@ describe("detectSuppressions: source suppressions", () => {
       expect(detectSuppressions("x", undefined, p)).toEqual([{ line: 0, what: "test file deleted" }]);
     expect(detectSuppressions("x", undefined, "a.ts")).toEqual([]);
     expect(detectSuppressions(undefined, undefined, "a.test.ts")).toEqual([]);
+  });
+});
+
+describe("detectSuppressions: type escapes and removed tests (soft hits)", () => {
+  const T = "a.test.ts";
+  it("a cast added is a soft hit; one the base has is none; a test file is skipped", () => {
+    expect(detectSuppressions("const a = 1;\n", "const a = b as any;\n", "a.ts")).toEqual([
+      { line: 1, what: "as any", soft: true },
+    ]);
+    expect(whats("const a = b as any;\n", "x\nconst a = b as any;\n", "a.ts")).toEqual([]);
+    expect(whats("", "const a = b as any;\nconst c = d as unknown as E;\n", T)).toEqual([]);
+    expect(whats("", "const a = b as anyone;\n", "a.ts")).toEqual([]);
+  });
+
+  it("a test case removed is one soft hit at line 0", () => {
+    const base = "it('a', () => { expect(1).toBe(1); });\ntest('b', () => { expect(2).toBe(2); });\n";
+    const head = "it('a', () => { expect(1).toBe(1); });\n";
+    expect(detectSuppressions(base, head, T)).toEqual([
+      { line: 0, what: "1 test cases removed", soft: true },
+    ]);
+    expect(whats("it.each([1])('a', () => {});\ntest.each([1])('b', () => {});\n", "", T)).toEqual([
+      "2 test cases removed",
+    ]);
+  });
+
+  it("an assertion removed with the same number of test cases is a hit; more cases is none", () => {
+    const base = "it('a', () => {\n  expect(1).toBe(1);\n  assert.equal(2, 2);\n  assert(true);\n});\n";
+    const head = "it('a', () => {\n  expect(1).toBe(1);\n});\n";
+    expect(detectSuppressions(base, head, T)).toEqual([
+      { line: 0, what: "2 assertions removed", soft: true },
+    ]);
+    expect(whats(base, `${base}it('b', () => {});\n`, T)).toEqual([]);
+  });
+
+  it("a commented-out it( counts as removed, and a commented-out one at the base does not", () => {
+    expect(whats("it('a', () => {});\n", "// it('a', () => {});\n", T)).toEqual(["1 test cases removed"]);
+    expect(whats("// it('a', () => {});\n", "", T)).toEqual([]);
+  });
+
+  it("a new test file, a deleted one and a non-test file give no removed-tests hit", () => {
+    expect(whats(undefined, "it('a', () => {});\n", T)).toEqual([]);
+    expect(whats("it('a', () => {});\n", "", "a.ts")).toEqual([]);
+    expect(whats("it('a', () => {});\n", "", "a.test.py")).toEqual([]);
+  });
+
+  it("a very long line does not make the counts slow", () => {
+    const long = `${"it( ".repeat(50_000)}\n`;
+    const t = Date.now();
+    detectSuppressions(long, "", T);
+    expect(Date.now() - t).toBeLessThan(1000);
   });
 });
 

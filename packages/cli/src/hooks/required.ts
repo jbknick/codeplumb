@@ -11,6 +11,8 @@ function target(f: Finding): { check: CheckName; at: { path: string; groupId?: s
       return first === undefined ? undefined : { check: "cycles", at: { path: first } };
     }
     case "suppression":
+      // A soft hit never blocks, so it is never required in CI.
+      if (f.soft === true) return undefined;
       return { check: "suppressions", at: { path: f.path } };
     case "crossing":
       // A team crossing keeps its own ending (`Required check in CI.`, from the team's boundary mode).

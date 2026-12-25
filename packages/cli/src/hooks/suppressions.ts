@@ -57,6 +57,7 @@ export function suppressionFindings(
         path: rel,
         line: h.line,
         what: h.what,
+        ...(h.soft === true ? { soft: true as const } : {}),
       }));
     } catch (err) {
       if (err instanceof GitError) throw err;

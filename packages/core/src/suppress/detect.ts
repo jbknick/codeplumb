@@ -9,6 +9,8 @@ import { cleanUntrustedText } from "../text/untrusted.js";
 export interface SuppressionHit {
   line: number;
   what: string;
+  /** Set on a type escape or removed tests: a warning that never blocks, whatever `checks.suppressions` says. */
+  soft?: true;
 }
 
 const WHAT_MAX = 80;
@@ -26,6 +28,10 @@ interface Pattern {
   re: RegExp;
   /** Label of the hit; default is the matched text with white space squeezed. */
   label?: string;
+  /** A hit that never blocks (`soft`). */
+  soft?: true;
+  /** The pattern skips test files, where it is normal. */
+  skipTests?: true;
 }
 interface Family {
   files: RegExp;
@@ -44,6 +50,9 @@ const FAMILIES: Family[] = [
       { re: /\b(?:it|describe|test)\.skip\(/g },
       { re: /\bxit\(/g },
       { re: /\bxdescribe\(/g },
+      // Type escapes: soft hits, and normal in test files.
+      { re: /\bas any\b/g, label: "as any", soft: true, skipTests: true },
+      { re: /\bas unknown as\b/g, label: "as unknown as", soft: true, skipTests: true },
     ],
   },
   {
@@ -100,23 +109,54 @@ interface Occurrence {
   what: string;
   line: number;
   text: string;
+  soft: boolean;
 }
 
 function occurrences(text: string, path: string): Occurrence[] {
   const fams = FAMILIES.filter((f) => f.files.test(path));
   if (fams.length === 0) return [];
   const out: Occurrence[] = [];
+  const inTest = isTestFilePath(path);
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i] ?? "";
     for (const fam of fams)
       for (const p of fam.patterns) {
+        if (p.skipTests === true && inTest) continue;
         p.re.lastIndex = 0;
         for (const m of l.matchAll(p.re))
-          out.push({ what: p.label ?? m[0].replace(/\s+/g, " "), line: i + 1, text: l.trim() });
+          out.push({
+            what: p.label ?? m[0].replace(/\s+/g, " "),
+            line: i + 1,
+            text: l.trim(),
+            soft: p.soft === true,
+          });
       }
   }
   return out;
+}
+
+// Test cases and assertions: anchored on a call, no nested quantifiers, so a long line cannot make them backtrack.
+const TEST_CASE = /(?<![\w.$])(?:it|test)(?:\.each)?\(/g;
+const ASSERTION = /(?<![\w.$])(?:expect|assert(?:\.\w{1,40})?)\(/g;
+
+function countCalls(text: string, re: RegExp): number {
+  let n = 0;
+  for (const l of text.split("\n")) {
+    if (l.trimStart().startsWith("//")) continue;
+    re.lastIndex = 0;
+    for (const _ of l.matchAll(re)) n++;
+  }
+  return n;
+}
+
+/** A test file that exists at the base and the head with fewer test cases (else fewer assertions): one soft hit. */
+function removedTests(baseText: string | undefined, headText: string, path: string): SuppressionHit[] {
+  if (baseText === undefined || !JS.test(path) || !isTestFilePath(path)) return [];
+  const cases = countCalls(baseText, TEST_CASE) - countCalls(headText, TEST_CASE);
+  if (cases > 0) return [{ line: 0, what: `${cases} test cases removed`, soft: true }];
+  const asserts = countCalls(baseText, ASSERTION) - countCalls(headText, ASSERTION);
+  return asserts > 0 ? [{ line: 0, what: `${asserts} assertions removed`, soft: true }] : [];
 }
 
 /** Occurrences whose count per `what` is higher than at the base; the ones on lines the base does not have come first. */
@@ -150,7 +190,7 @@ function addedOccurrences(baseText: string | undefined, headText: string, path: 
       } else fresh.push(o);
     }
     for (const o of [...fresh, ...old.reverse()].slice(0, extra))
-      hits.push({ line: o.line, what: clean(what) });
+      hits.push({ line: o.line, what: clean(what), ...(o.soft ? { soft: true as const } : {}) });
   }
   return hits.sort((a, b) => a.line - b.line);
 }
@@ -416,5 +456,9 @@ export function detectSuppressions(
 ): SuppressionHit[] {
   if (headText === undefined)
     return baseText !== undefined && isTestFilePath(path) ? [{ line: 0, what: "test file deleted" }] : [];
-  return [...addedOccurrences(baseText, headText, path), ...weakened(baseText, headText, path)];
+  return [
+    ...addedOccurrences(baseText, headText, path),
+    ...weakened(baseText, headText, path),
+    ...removedTests(baseText, headText, path),
+  ];
 }

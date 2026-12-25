@@ -658,6 +658,50 @@ describe("codeplumb check", () => {
     expect((await suppCount("main")).n).toBe(0);
   });
 
+  it("with suppressions at block, a type escape and removed tests warn (exit 0) while a new @ts-ignore blocks", async () => {
+    const rulesSupp = (m: string): string =>
+      JSON.stringify({ version: 2, groups: [], checks: { suppressions: m } });
+    put("src/a.test.ts", "it('a', () => { expect(1).toBe(1); });\nit('b', () => { expect(2).toBe(2); });\n");
+    g("add", "-A");
+    g("commit", "-m", "tests");
+    g("checkout", "-q", "main");
+    g("merge", "-q", "feature");
+    put(".codeplumb/rules.json", rulesSupp("block"));
+    g("add", "-A");
+    g("commit", "-m", "base rules");
+    g("checkout", "-q", "-b", "soft");
+    put("src/util.ts", "export const one = 1;\nexport const two = 'x' as any;\n");
+    put("src/a.test.ts", "it('a', () => { expect(1).toBe(1); });\n");
+    const soft = async (): Promise<{
+      code: number | undefined;
+      found: { check: string; level: string; message: string }[];
+    }> => {
+      const r = await cli(["--base", "main", "--json"]);
+      const j = JSON.parse(r.out) as { findings: { check: string; level: string; message: string }[] };
+      return { code: r.code, found: j.findings.filter((f) => f.check === "suppression") };
+    };
+    const first = await soft();
+    expect(first.found.map((f) => [f.level, f.message])).toEqual([
+      ["warning", "1 test cases removed in src/a.test.ts"],
+      ["warning", "added as any at src/util.ts:2"],
+    ]);
+    expect(first.code).toBe(0);
+    put("src/other.ts", "// @ts-ignore\nexport const three: number = 'x';\n");
+    const second = await soft();
+    expect(second.found.map((f) => f.level).sort()).toEqual(["error", "warning", "warning"]);
+    expect(second.code).toBe(1);
+    // Off hides them all.
+    put(".codeplumb/rules.json", rulesSupp("off"));
+    g("add", "-A");
+    g("commit", "-m", "off");
+    const r = await cli(["--base", "main", "--policy-from", "HEAD", "--json"]);
+    expect(
+      (JSON.parse(r.out) as { findings: { check: string }[] }).findings.some(
+        (f) => f.check === "suppression",
+      ),
+    ).toBe(false);
+  });
+
   it("--policy-from with suppressions off hides them although the base says block", async () => {
     const rulesSupp = (m: string): string =>
       JSON.stringify({ version: 2, groups: [], checks: { suppressions: m } });
