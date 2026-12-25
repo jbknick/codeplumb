@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { recipeAdapter } from "../adapters/recipe.js";
 import type { WorkspaceRecord } from "../types.js";
 import { checkRecipeText, recipeCheckOk } from "./check.js";
@@ -277,10 +277,102 @@ describe("request sites", () => {
     expect(nested.sites).toHaveLength(1);
   });
 
-  it("reads a method capture upper-cased", async () => {
+  it("reads a string method upper-cased, and a method that is not text as unreadable", async () => {
     const rule = requestRule("by-method", "send($M, $URL)", { method: "$M", path: "$URL" });
     const { sites } = await sitesOf([rule], { "src/a.ts": 'send("post", "/a");\nsend(m, "/b");\n' });
     expect(sites[0]?.methods).toEqual(["POST"]);
-    expect(sites[1]?.unreadable).toBeUndefined();
+    expect(sites[0]?.unreadable).toBeUndefined();
+    expect(sites[1]?.methods).toEqual([]);
+    expect(sites[1]?.unreadable).toBe("method is not readable");
+  });
+
+  describe("constants", () => {
+    const consts = {
+      "src/c.ts": 'export const API = "/api/v1";\nexport const USERS = "/api/users";\n',
+    };
+    const imp = 'import { API, USERS, MISSING } from "./c";\n';
+
+    it("reads an imported constant as the base of a template, with or without the helper", async () => {
+      const files = { ...consts, "src/a.ts": `${imp}fetch(\`\${API}/users\`);\n` };
+      for (const helpers of [[], ["leading-base"]]) {
+        const { sites } = await sitesOf([fetchOne], files, helpers);
+        expect(sites[0]?.paths).toEqual([["/api/v1/users"]]);
+        expect(sites[0]?.baseDropped).toBe(false);
+        expect(sites[0]?.unreadable).toBeUndefined();
+      }
+    });
+
+    it("reads an imported constant as the whole path", async () => {
+      const files = { ...consts, "src/a.ts": `${imp}fetch(USERS);\n` };
+      for (const helpers of [[], ["leading-base"]]) {
+        const { sites } = await sitesOf([fetchOne], files, helpers);
+        expect(sites[0]?.paths).toEqual([["/api/users"]]);
+        expect(sites[0]?.baseDropped).toBe(false);
+      }
+    });
+
+    it("drops an imported name the reader cannot resolve only with the helper", async () => {
+      const files = { ...consts, "src/a.ts": `${imp}fetch(\`\${MISSING}/users\`);\n` };
+      const without = await sitesOf([fetchOne], files);
+      expect(without.sites[0]?.unreadable).toBe("path is not text");
+      expect(without.sites[0]?.baseDropped).toBe(false);
+      const withHelper = await sitesOf([fetchOne], files, ["leading-base"]);
+      expect(withHelper.sites[0]?.paths).toEqual([["/users"]]);
+      expect(withHelper.sites[0]?.baseDropped).toBe(true);
+    });
+  });
+
+  it("does not read a concatenated path", async () => {
+    const files = { "src/a.ts": 'const API_URL = "/api";\nfetch(API_URL + "/users");\n' };
+    for (const helpers of [[], ["leading-base"]]) {
+      const { sites } = await sitesOf([fetchOne], files, helpers);
+      expect(sites).toHaveLength(1);
+      expect(sites[0]?.paths).toEqual([]);
+      expect(sites[0]?.unreadable).toBe("path is not text");
+    }
+  });
+
+  it("skips a rule whose receiverDecl regex is invalid or over budget, like a data-access rule", async () => {
+    const files = {
+      "src/a.ts": 'declare const api: { get(p: string): unknown };\nexport const a = api.get("/users");\n',
+    };
+    const make = (receiverDecl: string[]) =>
+      requestRule("bad-decl", "$API.get($PATH)", {
+        method: "=GET",
+        path: "$PATH",
+        receiver: "$API",
+        receiverDecl,
+      });
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      for (const pattern of ["(", "(a+)+$"]) {
+        const { sites } = await sitesOf([make([pattern])], files);
+        expect(sites).toEqual([]);
+      }
+      expect(stderr.mock.calls.some((c) => String(c[0]).includes("recipe rule bad-decl skipped"))).toBe(true);
+    } finally {
+      stderr.mockRestore();
+    }
+  });
+
+  it("reads the enclosing class for a this.client receiver", async () => {
+    const rule = requestRule("this-get", "$API.get($PATH)", {
+      method: "=GET",
+      path: "$PATH",
+      receiver: "$API",
+      receiverDecl: ["\\b{prop}\\s*=\\s*makeClient\\(\\{[^}]*baseURL:\\s*[\"']([^\"']*)"],
+    });
+    const { sites } = await sitesOf([rule], {
+      "src/a.ts": [
+        "declare function makeClient(o: object): { get(p: string): unknown };",
+        "export class Svc {",
+        '  client = makeClient({ baseURL: "/api" });',
+        '  load() { return this.client.get("/users"); }',
+        '  other() { return this.nope.get("/x"); }',
+        "}",
+        "",
+      ].join("\n"),
+    });
+    expect(sites.map((x) => [x.line, x.paths])).toEqual([[4, [["/api", "/users"]]]]);
   });
 });

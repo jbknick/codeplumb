@@ -440,6 +440,41 @@ function methodsOf(m: RuleMatch, c: string): string[] {
   return list.map((x) => x.toUpperCase()).filter((x) => /^[A-Z]+$/.test(x));
 }
 
+/**
+ * The methods of a request site. Unlike an endpoint's, a method capture that is not string text (an identifier, a
+ * call) is not readable: it gives no method rather than its source text upper-cased.
+ */
+function requestMethodsOf(m: RuleMatch, c: string): string[] {
+  if (c.startsWith("=")) return methodsOf(m, c);
+  const n = captureNode(m, c);
+  if (!n) return [];
+  const e = parseExpr(n.text());
+  const list =
+    isNode(e) && e.type === "ArrayExpression"
+      ? nodeArray(e.elements).map((x) => stringValue(x))
+      : [stringValue(e)];
+  return list
+    .filter((x): x is string => x !== null)
+    .map((x) => x.toUpperCase())
+    .filter((x) => /^[A-Z]+$/.test(x));
+}
+
+/** A path expression with every constant the reader can resolve (of this or an imported file) replaced by its text. */
+function resolveConstParts(expr: PathExpr, read: ReturnType<typeof makeReader>): PathExpr {
+  const out: PathExpr = [];
+  for (const part of expr) {
+    let piece = part;
+    if (typeof part !== "string" && part.sym) {
+      const r = read([[part]]);
+      if (!r.reason && r.values[0] !== undefined) piece = r.values[0];
+    }
+    const last = out[out.length - 1];
+    if (typeof piece === "string" && typeof last === "string") out[out.length - 1] = last + piece;
+    else out.push(piece);
+  }
+  return out;
+}
+
 /** A place where the code makes an HTTP request, found by a `request` rule. The engine makes no node or edge for it. */
 export interface RequestSite {
   /** The rule id. */
@@ -535,6 +570,7 @@ export function applyRecipe(args: {
 
   const requestSites: RequestSite[] = [];
   const requestSeen = new Set<string>();
+  const requestRead = makeReader(args.fileOf);
   const leadingBase = recipe.helpers.includes("leading-base");
   let runner: RegexRunner | undefined;
   const skippedRequests = new Set<string>();
@@ -777,11 +813,11 @@ export function applyRecipe(args: {
             if (!matched) continue;
           }
         }
-        const methods = methodsOf(m, emit.method);
+        const methods = requestMethodsOf(m, emit.method);
         const pathNode = captureNode(m, emit.path);
-        const written: PathExpr[] = emit.path.startsWith("=")
-          ? [[emit.path.slice(1)]]
-          : pathsOfCapture(model, pathNode);
+        const written: PathExpr[] = (
+          emit.path.startsWith("=") ? [[emit.path.slice(1)]] : pathsOfCapture(model, pathNode)
+        ).map((p) => resolveConstParts(p, requestRead));
         let baseDropped = false;
         const paths: PathExpr[] = [];
         for (const p of written) {
@@ -857,8 +893,14 @@ export function applyRecipe(args: {
   runner?.close();
   requestSites.sort((a, b) => cmp(a.file, b.file) || a.line - b.line || cmp(a.rule, b.rule));
 
-  const read = makeReader(args.fileOf);
-  const out = composeMountGraph({ repo: args.repo, apps, registrations, mounts, middleware, read });
+  const out = composeMountGraph({
+    repo: args.repo,
+    apps,
+    registrations,
+    mounts,
+    middleware,
+    read: requestRead,
+  });
   const nodes: AdapterNode[] = [...out.nodes];
   const edges = [...out.edges];
   nodes.push(...fileEndpointNodes);
