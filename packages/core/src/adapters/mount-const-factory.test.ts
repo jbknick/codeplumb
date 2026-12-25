@@ -330,6 +330,43 @@ const shadowCases: Case[] = [
   ],
 ];
 
+const shadowImported: Case[] = [
+  [
+    "an imported const shadowed by a parameter at the mount",
+    {
+      "f.ts": fx,
+      "c.ts": 'import { make } from "./f";\nexport const slack = make();\n',
+      "app.ts": `${hono}import { slack } from "./c";\nconst root = new Hono();\nexport function mountIt(slack: Hono) {\n  root.route("/wrong", slack);\n}\n`,
+    },
+    ["GET /x"],
+  ],
+  [
+    "an imported plain router shadowed by a parameter at the mount (a wrong prefix on main)",
+    {
+      "f.ts": `${hono}export const slack = new Hono();\nslack.get("/x", ${h});\n`,
+      "app.ts": `${hono}import { slack } from "./f";\nconst root = new Hono();\nexport function mountIt(slack: Hono) {\n  root.route("/wrong", slack);\n}\n`,
+    },
+    ["GET /x"],
+  ],
+  [
+    "a const of the same name only inside a function nested beside the mount does not shadow",
+    {
+      "f.ts": fx,
+      "app.ts": `${hono}import { make } from "./f";\nconst slack = make();\nconst root = new Hono();\nexport function setup() {\n  const helper = () => {\n    const slack = 1;\n    return slack;\n  };\n  root.route("/s", slack);\n  return helper;\n}\n`,
+    },
+    ["GET /s/x"],
+  ],
+  [
+    "a const exported as the default and imported under another name",
+    {
+      "f.ts": fx,
+      "c.ts": 'import { make } from "./f";\nconst a = make();\nexport default a;\n',
+      "app.ts": `${hono}import d from "./c";\nconst root = new Hono();\nroot.route("/d", d);\n`,
+    },
+    ["GET /d/x"],
+  ],
+];
+
 // An export alias is a name for an importer only, never for a name of the file that exports it.
 const aliasCases: Case[] = [
   [
@@ -370,6 +407,7 @@ const all = [
   ...methodCases,
   ...noHonoCases,
   ...shadowCases,
+  ...shadowImported,
   ...aliasCases,
   ...purgeCases,
 ];

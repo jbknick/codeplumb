@@ -568,7 +568,10 @@ function receiver(
       const held = constCallKey(env, model, name, depth);
       if (held && !bindsAround(n, name)) return { key: held, ref: true, bases };
     }
-    let key = declaredKey ?? importedKey(model.file, name);
+    // An import is not the name where a function or block around the use binds the same name.
+    let key =
+      declaredKey ??
+      (importedKey(model.file, name) && !bindsAround(n, name) ? importedKey(model.file, name) : null);
     const raw = key;
     // An export alias applies to a name that came from an import, never to a name declared in this file.
     if (key && !declaredKey) key = env.aliases.get(key) ?? key;
@@ -646,7 +649,8 @@ function bindsAround(node: SgNode, name: string): boolean {
     if (ik === "function_declaration" || ik === "class_declaration")
       return inner.field("name")?.text() === name;
     if (ik !== "lexical_declaration" && ik !== "variable_declaration") return false;
-    return inner.findAll({ rule: { kind: "variable_declarator" } }).some((d) => {
+    return inner.children().some((d) => {
+      if (kindOf(d) !== "variable_declarator") return false;
       const id = d.field("name");
       return (
         !!id &&
@@ -666,7 +670,7 @@ function bindsAround(node: SgNode, name: string): boolean {
       if (a.children().some((st) => st.isNamed() && declares(st))) return true;
     } else if (k === "catch_clause") {
       const p = a.field("parameter");
-      if (p && p.findAll({ rule: { kind: "identifier" } }).some((x) => x.text() === name)) return true;
+      if (p?.findAll({ rule: { kind: "identifier" } }).some((x) => x.text() === name)) return true;
     } else if (k === "for_statement") {
       const i = a.field("initializer");
       if (i && declares(i)) return true;

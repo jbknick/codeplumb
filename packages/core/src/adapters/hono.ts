@@ -381,9 +381,10 @@ class FileReader {
     if (!isNode(v)) return null;
     if (v.type === "Identifier") {
       const name = v.name as string;
+      // A name a function or block around the mount binds is not the top-level one (a name bound to an app is read by key).
+      if (!this.declared.has(name) && this.shadowed(name, v.start)) return null;
       // A top-level `const` that holds a call (`const slack = createSlack()`): the link reads it as that call.
-      if (!this.declared.has(name) && this.constCalls.has(name) && !this.shadowed(name, v.start))
-        return `${CONST_PREFIX}${this.key(name)}`;
+      if (!this.declared.has(name) && this.constCalls.has(name)) return `${CONST_PREFIX}${this.key(name)}`;
       return this.refOf(name);
     }
     const { base, calls } = flattenChain(v);
@@ -599,6 +600,13 @@ class FileReader {
       }
     };
     for (const st of this.program) {
+      if (st.type === "ExportDefaultDeclaration") {
+        const d = unwrap(st.declaration);
+        const child =
+          isNode(d) && d.type === "Identifier" ? this.constCalls.get(d.name as string) : undefined;
+        if (child) this.facts.constCalls.push({ key: this.key("default"), child, exported: true });
+        continue;
+      }
       if (st.type === "ExportNamedDeclaration") {
         declarations(st.declaration, true);
         if (st.source) continue;
