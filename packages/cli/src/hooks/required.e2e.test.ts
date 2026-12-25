@@ -15,6 +15,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { indexRepo, resolvePaths } from "@codeplumb/core";
 import { build } from "tsup";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { expectWithinHookBudget } from "./testkit.js";
 
 interface MaterializedFixture {
   dir: string;
@@ -104,7 +105,7 @@ beforeAll(async () => {
     config: false,
   });
   cli = join(bundleDir, "dist/cli.js");
-}, 60_000);
+}, 120_000);
 afterAll(() => rmSync(bundleDir, { recursive: true, force: true }));
 beforeEach(async () => {
   work = mkdtempSync(join(tmpdir(), "codeplumb-required-e2e-"));
@@ -160,12 +161,12 @@ function budgetOverruns(): string[] {
 }
 
 let editNo = 0;
-const edited = () => {
+const edited = (session: string) => {
   // Each round changes the function (a comment-only edit would add no catch, spec section 14).
   editNo++;
   writeFileSync(join(fx.dir, "src/orders/invoice.ts"), EDIT.replace("a + b", `a + b + ${editNo}`));
   return {
-    session_id: "req",
+    session_id: session,
     cwd: fx.dir,
     tool_name: "Write",
     tool_input: { file_path: join(fx.dir, "src/orders/invoice.ts") },
@@ -173,15 +174,25 @@ const edited = () => {
 };
 
 /** The agent edits again and the turn ends, three times in one turn: the third Stop is past the re-prompt cap. */
-async function threeStops(): Promise<{ out: string; ms: number; code: number | null }[]> {
+async function threeStops(session = "req"): Promise<{ out: string; ms: number; code: number | null }[]> {
   const stops: { out: string; ms: number; code: number | null }[] = [];
   for (const active of [false, true, true]) {
-    const post = await hook("post-tool-use", edited());
+    const post = await hook("post-tool-use", edited(session));
     expect(post.code).toBe(0);
     expect(post.out).toBe("");
-    stops.push(await hook("stop", { session_id: "req", cwd: fx.dir, stop_hook_active: active }));
+    stops.push(await hook("stop", { session_id: session, cwd: fx.dir, stop_hook_active: active }));
   }
   return stops;
+}
+
+/** The wall-time limit of the hook, asserted at each of the three stops: best of three whole turns, no-op start-up off. */
+async function expectStopsInBudget(first: { ms: number }[]): Promise<void> {
+  const runs = [first, await threeStops("req-b"), await threeStops("req-c")];
+  for (const [i] of first.entries())
+    await expectWithinHookBudget(
+      runs.map((r) => r[i]?.ms ?? Number.POSITIVE_INFINITY),
+      async () => (await hook("stop", {})).ms,
+    );
 }
 
 const LINE = /^CodePlumb: .* does not list\.( \(Required in CI\))?$/;
@@ -210,10 +221,11 @@ describe("Required in CI in the built hooks", () => {
         "CodePlumb: 1 finding(s) marked Required in CI will fail this pull request's CodePlumb check until fixed or waived.\n",
       ),
     ).toBe(true);
+    await expectStopsInBudget([s1, s2, s3] as { ms: number }[]);
     expect(budgetOverruns()).toEqual([]);
     expect(existsSync(netLog)).toBe(false);
     process.stdout.write(`E2E stops:\n${[s1, s2, s3].map((s) => s?.out.trim()).join("\n")}\n`);
-  }, 60_000);
+  }, 120_000);
 
   it("no mode: no marker, no CI line", async () => {
     withMode = false;
@@ -226,6 +238,7 @@ describe("Required in CI in the built hooks", () => {
     }
     expect(stops[0]?.out).toContain('"decision":"block"');
     expect(stops[2]?.out).not.toContain('"decision"');
+    await expectStopsInBudget(stops);
     expect(budgetOverruns()).toEqual([]);
-  }, 60_000);
+  }, 120_000);
 });

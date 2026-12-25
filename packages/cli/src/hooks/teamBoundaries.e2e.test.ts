@@ -16,6 +16,7 @@ import { type Group, indexRepo, resolvePaths } from "@codeplumb/core";
 import { build } from "tsup";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { seedTeamCache } from "../testing/teamCacheSeed.js";
+import { expectWithinHookBudget } from "./testkit.js";
 
 interface MaterializedFixture {
   dir: string;
@@ -145,9 +146,14 @@ function budgetOverruns(): string[] {
   }
 }
 
-const edited = () => {
-  writeFileSync(join(fx.dir, "src/orders/invoice.ts"), EDIT);
+const edited = (attempt = 0, session = false) => {
+  // Each attempt is new work (a changed file, its own session), so a repeat does not skip what the first one did.
+  writeFileSync(
+    join(fx.dir, "src/orders/invoice.ts"),
+    attempt === 0 ? EDIT : `${EDIT}// attempt ${attempt}\n`,
+  );
   return {
+    ...(session ? { session_id: `e2e-${attempt}` } : {}),
     cwd: fx.dir,
     tool_name: "Write",
     tool_input: { file_path: join(fx.dir, "src/orders/invoice.ts") },
@@ -177,23 +183,35 @@ describe("team boundaries in the built hooks, with the network off", () => {
   });
 
   it("post-tool-use prints the exact team line inside the budget", async () => {
-    const r = await hook("post-tool-use", edited());
-    expect(JSON.parse(r.out)).toEqual({
-      hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: TEAM_LINE },
-    });
+    const attempts: number[] = [];
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const r = await hook("post-tool-use", edited(attempt));
+      if (attempt === 0)
+        expect(JSON.parse(r.out)).toEqual({
+          hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: TEAM_LINE },
+        });
+      attempts.push(r.ms);
+    }
+    await expectWithinHookBudget(attempts, async () => (await hook("post-tool-use", {})).ms);
     expect(budgetOverruns()).toEqual([]);
     expect(existsSync(netLog)).toBe(false);
   });
 
   it("stop prints the exact team line inside the budget", async () => {
-    const input = edited();
-    const trigger = await hook("post-tool-use", { ...input, session_id: "e2e" });
-    expect(trigger.out).toBe("");
-    const r = await hook("stop", { session_id: "e2e", cwd: fx.dir });
-    expect(JSON.parse(r.out)).toEqual({
-      decision: "block",
-      reason: `CodePlumb turn-end check found 1 issue(s). Fix them or say why they are intended:\n${TEAM_LINE}`,
-    });
+    const attempts: number[] = [];
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const input = edited(attempt, true);
+      const trigger = await hook("post-tool-use", input);
+      expect(trigger.out).toBe("");
+      const r = await hook("stop", { session_id: input.session_id, cwd: fx.dir });
+      if (attempt === 0)
+        expect(JSON.parse(r.out)).toEqual({
+          decision: "block",
+          reason: `CodePlumb turn-end check found 1 issue(s). Fix them or say why they are intended:\n${TEAM_LINE}`,
+        });
+      attempts.push(r.ms);
+    }
+    await expectWithinHookBudget(attempts, async () => (await hook("stop", {})).ms);
     expect(budgetOverruns()).toEqual([]);
     expect(existsSync(netLog)).toBe(false);
   });

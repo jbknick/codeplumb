@@ -280,6 +280,10 @@ describe("reviewDiff on fixtures/pnpm-turbo branches", () => {
     commit(fx, "base gen");
     // A branch that changes 2 of the files and one that changes all 20: the review of the second costs no more than a
     // linear path over the first (a busy machine slows both; a quadratic path would cost 100 times as much).
+    // The measure is the CPU time of this process, which does not include the `git` child processes it starts (no
+    // cheap child-inclusive CPU measure exists in Node), so it covers this code's parsing and comparing, which is where
+    // a quadratic path would live, and not the cost of the git calls, which grow with the number of files and are left
+    // to the number of spawns the code makes.
     fx.git(["checkout", "-b", "small"]);
     for (let f = 0; f < 2; f++) write(fx, `packages/utils/src/gen/g${f}.ts`, file(f, "2"));
     commit(fx, "change two");

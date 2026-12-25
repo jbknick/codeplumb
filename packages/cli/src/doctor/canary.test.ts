@@ -59,12 +59,25 @@ describe("doctor live canary", () => {
 
   it("kills the whole process group on timeout", async () => {
     t = tempDoctor([]);
-    const marker = path.join(t.home, "orphan.txt");
-    writeExec(path.join(t.bin, "agy"), `#!/bin/sh\n(sleep 1; echo x > "${marker}") &\nsleep 5\n`);
-    const [r] = await runLive(["antigravity"], { ctx: t.ctx, timeoutMs: 200 });
+    // The orphan would outlive the shell by 30 s; its pid is written first, so the check asks the system whether it is
+    // gone instead of waiting a fixed time for a marker (a busy machine stretches both the timeout and the wait).
+    const pidFile = path.join(t.home, "orphan.pid");
+    writeExec(path.join(t.bin, "agy"), `#!/bin/sh\nsleep 30 &\necho $! > "${pidFile}"\nsleep 5\n`);
+    const [r] = await runLive(["antigravity"], { ctx: t.ctx, timeoutMs: 1000 });
     expect(r?.detail).toBe("timed out");
-    await new Promise((res) => setTimeout(res, 1500));
-    expect(fs.existsSync(marker)).toBe(false);
+    const pid = Number(fs.readFileSync(pidFile, "utf8").trim());
+    const alive = (): boolean => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    for (let i = 0; i < 100 && alive(); i++) await new Promise((res) => setTimeout(res, 50));
+    const survived = alive();
+    if (survived) process.kill(pid, "SIGKILL"); // do not leave the orphan behind when the test fails
+    expect(survived).toBe(false);
   });
 
   it("ignores records of another nonce", () => {

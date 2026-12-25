@@ -319,8 +319,14 @@ describe("scale", () => {
     return r;
   };
 
-  // The cost of a view is compared between a store and one an eighth of its size, so a busy machine slows both; a
-  // quadratic path would cost 64 times, and the bound allows 24 times plus 5 ms of CPU time.
+  // The cost of a view is compared between a store and one an eighth of its size, so a busy machine slows both. The
+  // views cost a little more than 8 times as much on the larger store (measured over 10 runs of 4 views each: the
+  // ratio of CPU time is 7.7 to 13.5 for project-map and 8.4 to 10.4 for ego), so the factor is set just above
+  // that, not at 8: a bound of `3 * factor` times the small cost plus 5 ms is 16.5 times for project-map and
+  // 13.5 times for ego, which a quadratic path (64 times) and an ordinary slowdown of the code (a list scan in place
+  // of a Set made project-map cost 1.5 times as much) both exceed, while the honest ratio stays inside.
+  const PROJECT_MAP_FACTOR = 5.5;
+  const EGO_FACTOR = 4.5;
   it("project map answers a 42k-edge store in time proportional to its size", () => {
     expect(big.effectiveEdges().length).toBeGreaterThanOrEqual(41000);
     for (const qs of ["", "level=symbols", "level=workspaces"]) {
@@ -330,7 +336,7 @@ describe("scale", () => {
       expectProportional(
         () => run(small, "project-map", qs),
         () => run(big, "project-map", qs),
-        8,
+        PROJECT_MAP_FACTOR,
       );
     }
   }, 120_000); // the wall-clock guard only has to survive a loaded machine
@@ -341,7 +347,7 @@ describe("scale", () => {
     expectProportional(
       () => run(small, "ego", qs),
       () => run(big, "ego", qs),
-      8,
+      EGO_FACTOR,
     );
     expect(r.nodes.length).toBeLessThanOrEqual(EGO_MAX_NODES);
     // Past the cap the ring is grouped (and, if still too big, collapsed into "+K more" nodes).

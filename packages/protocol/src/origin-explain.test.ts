@@ -961,8 +961,11 @@ describe("checkExplanation never throws", () => {
     expect((await checkExplanation(report(), hostile)).ok).toBe(false);
   });
 
-  // The text fields are capped before they are scanned, so these cost no more for eight times the text (factor 1);
-  // the texts at the caps cost no more than a linear path would over their first eighth (factor 8).
+  // The text fields are capped before they are scanned, so these cost no more for eight times the text (factor 1).
+  // The two tests of the longest allowed text (400 characters) are NOT cost tests: at 400 characters a quadratic scan
+  // costs microseconds next to the fixed work of a check (hashing the report, parsing), so no ratio can see it, and
+  // they stay as checks that the longest allowed hostile text is answered (not ok, no throw, finishes) and, on a
+  // path that goes wrong by orders of magnitude (a backtracking scan), as a ratio that would fail then.
   const RATIO = { timeout: 120_000, retry: 2 } as const;
   const checkAll = (cases: BugOriginExplanation[]) => async () => {
     const r = report();
