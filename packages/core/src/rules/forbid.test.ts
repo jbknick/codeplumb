@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ForbidRunner, forbidFindings, rulesMatching } from "./forbid.js";
+import { ForbidRunner, forbidFindings, forbidUses, rulesMatching } from "./forbid.js";
 import { loadRules, rulesPath, writeRules } from "./load.js";
 import { RulesSchema } from "./schema.js";
 
@@ -324,5 +324,117 @@ describe("use and imports", () => {
       },
     ]);
     expect(hits(`// x\n${text}`, text)).toEqual([]);
+  });
+});
+
+describe("forbidUses", () => {
+  const rules = RulesSchema.parse({
+    version: 2,
+    forbid: [
+      { id: "html", files: ["**/*.tsx"], regex: "dangerouslySetInnerHTML", message: "m" },
+      { id: "no-moment", files: ["src/**"], imports: ["moment"], message: "m" },
+    ],
+  }).forbid;
+  const uses = (files: { path: string; text: string }[], r = rules, run = runner) =>
+    forbidUses(run, r, files);
+
+  it("counts uses and files per rule, and only in files the rule's globs match", () => {
+    const rows = uses([
+      { path: "src/a.tsx", text: "<p dangerouslySetInnerHTML={x} />\n<p dangerouslySetInnerHTML={y} />\n" },
+      { path: "src/b.tsx", text: "<p dangerouslySetInnerHTML={x} />\n" },
+      { path: "src/c.tsx", text: "const clean = 1;\n" },
+      { path: "lib/d.ts", text: "// dangerouslySetInnerHTML\n" },
+    ]);
+    expect(rows[0]).toEqual({ rule: "html", uses: 3, files: 2, timedOut: false });
+  });
+
+  it("counts an imports rule through the same path as a regex rule", () => {
+    const imp = rules.slice(1);
+    const asRegex = RulesSchema.parse({
+      version: 1,
+      forbid: [{ id: "no-moment", files: ["src/**"], regex: imp[0] ? 'from "moment"' : "", message: "m" }],
+    }).forbid;
+    const files = [
+      { path: "src/a.ts", text: 'import m from "moment";\nconst x = require("moment/locale/de");\n' },
+      { path: "src/b.ts", text: 'import t from "moment-timezone";\n' },
+    ];
+    expect(uses(files, imp)).toEqual([{ rule: "no-moment", uses: 2, files: 1, timedOut: false }]);
+    // the same function the turn-end check uses sees the same lines
+    expect(
+      forbidFindings(runner, imp, "src/a.ts", files[0]?.text ?? "", undefined).map((h) => h.line),
+    ).toEqual([1, 2]);
+    expect(uses(files.slice(0, 1), asRegex)[0]).toMatchObject({ uses: 1, files: 1 });
+  });
+
+  it("a rule that times out has no numbers and the other rules still do", () => {
+    const rs = RulesSchema.parse({
+      version: 1,
+      forbid: [
+        { id: "slow", files: ["**/*.ts"], regex: "(a+)+$", message: "m" },
+        { id: "fast", files: ["**/*.ts"], regex: "TODO", message: "m" },
+      ],
+    }).forbid;
+    const slow = new ForbidRunner(undefined, 50, 2000);
+    try {
+      const rows = forbidUses(slow, rs, [
+        { path: "a.ts", text: `${"a".repeat(40)}!\n// TODO\n` },
+        { path: "b.ts", text: "// TODO\n" },
+      ]);
+      expect(rows).toEqual([
+        { rule: "slow", uses: 0, files: 0, timedOut: true },
+        { rule: "fast", uses: 2, files: 2, timedOut: false },
+      ]);
+    } finally {
+      slow.close();
+    }
+  });
+
+  it("2,000 small files with 5 rules take time in proportion to the work", {
+    timeout: 120_000,
+    retry: 2,
+  }, () => {
+    const five = RulesSchema.parse({
+      version: 1,
+      forbid: ["TODO", "FIXME", "console\\.log", "debugger", "XXX"].map((regex, i) => ({
+        id: `r${i}`,
+        files: ["**/*.ts"],
+        regex,
+        message: "m",
+      })),
+    }).forbid;
+    const make = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        path: `src/f${i}.ts`,
+        text: `const a = ${i};\n// TODO ${i}\nconsole.log(a);\n`,
+      }));
+    const run = (n: number): number => {
+      const r = new ForbidRunner(undefined, 2000, 60_000);
+      const files = make(n);
+      const t = performance.now();
+      try {
+        const rows = forbidUses(r, five, files);
+        expect(rows.filter((x) => x.timedOut)).toEqual([]);
+      } finally {
+        r.close();
+      }
+      return performance.now() - t;
+    };
+    run(20); // starts the worker
+    let small = Number.POSITIVE_INFINITY;
+    let big = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 3; i++) {
+      small = Math.min(small, run(500));
+      big = Math.min(big, run(2000));
+    }
+    expect(big).toBeLessThan(small * 12 + 1000);
+    const last = new ForbidRunner(undefined, 2000, 60_000);
+    try {
+      const rows = forbidUses(last, five, make(2000));
+      expect(rows.filter((x) => x.timedOut)).toEqual([]);
+      expect(rows[0]).toMatchObject({ uses: 2000, files: 2000, timedOut: false });
+      expect(rows[2]).toMatchObject({ uses: 2000 });
+    } finally {
+      last.close();
+    }
   });
 });

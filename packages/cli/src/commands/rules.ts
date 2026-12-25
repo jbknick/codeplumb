@@ -8,8 +8,10 @@ import {
   blockRefusal,
   type CheckMode,
   cleanUntrustedText,
+  existingUses,
   type ForbidRule,
   ForbidRuleSchema,
+  type ForbidUses,
   type ImportReport,
   importRules,
   indexedLangs,
@@ -252,27 +254,43 @@ export function runRulesBacktest(o: BacktestOptions, cwd: string = process.cwd()
 }
 
 /** The text of `codeplumb rules stats`. */
-export function formatRuleStats(rows: readonly RuleStats[]): string {
+/** A rule's row plus, for a forbid rule, how many uses it still has in the repository. */
+export type RuleStatsRow = RuleStats & { uses?: number | null; files?: number | null; timed_out?: boolean };
+
+export function formatRuleStats(rows: readonly RuleStatsRow[]): string {
   if (rows.length === 0) return "No forbid rules and no catches logged yet.\n";
+  const counted = rows.some((r) => r.timed_out !== undefined);
+  const num = (n: number | null | undefined): string => (n === null || n === undefined ? "-" : String(n));
   return `${table(
-    ["RULE", "FIRED", "FIXED", "OVERRIDDEN", "DISPUTED"],
+    ["RULE", "FIRED", "FIXED", "OVERRIDDEN", "DISPUTED", ...(counted ? ["USES", "FILES"] : [])],
     rows.map((r) => [
       plainText(r.rule),
       String(r.fired),
       String(r.fixed),
       String(r.overridden),
       String(r.disputed),
+      ...(counted ? [num(r.uses), num(r.files)] : []),
     ]),
   )}\n`;
 }
 
-/** `codeplumb rules stats`: per rule, how often it fired, was fixed, left in place or disputed (local catch log). */
+/**
+ * `codeplumb rules stats`: per rule, how often it fired, was fixed, left in place or disputed (local catch log), and
+ * for each forbid rule the uses it still has in the work tree (`uses`, `files`; `timed_out` when its regex ran out of time).
+ */
 export function runRulesStats(o: { json?: boolean }, cwd: string = process.cwd()): number {
   const paths = resolvePaths(cwd);
-  const ids = [...loadRules(paths.root).rules.forbid, ...loadRules(paths.root).rules.judgment].map(
-    (r) => r.id,
-  );
-  const rows = ruleStats(readCatches(paths.logsDir), ids);
+  const { rules } = loadRules(paths.root);
+  const ids = [...rules.forbid, ...rules.judgment].map((r) => r.id);
+  const base = ruleStats(readCatches(paths.logsDir), ids);
+  const counts = new Map<string, ForbidUses>(existingUses(paths.root, rules.forbid).map((u) => [u.rule, u]));
+  const rows: RuleStatsRow[] = base.map((r) => {
+    const u = counts.get(r.rule);
+    if (u === undefined) return r;
+    return u.timedOut
+      ? { ...r, uses: null, files: null, timed_out: true }
+      : { ...r, uses: u.uses, files: u.files, timed_out: false };
+  });
   writeStdout(o.json ? `${JSON.stringify(rows, null, 2)}\n` : formatRuleStats(rows));
   return EXIT_OK;
 }

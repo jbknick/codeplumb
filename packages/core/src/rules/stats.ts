@@ -1,4 +1,12 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { CatchEntry } from "../catchlog/log.js";
+import { loadConfig } from "../config/index.js";
+import { isIndexable, listRepoFiles } from "../discover/index.js";
+import { resolvePaths } from "../paths/index.js";
+import { BACKTEST_MAX_FILE_BYTES } from "./backtest.js";
+import { ForbidRunner, type ForbidUses, forbidUses, ruleAppliesTo } from "./forbid.js";
+import type { ForbidRule } from "./schema.js";
 
 export interface RuleStats {
   rule: string;
@@ -41,4 +49,51 @@ export function ruleStats(entries: readonly CatchEntry[], ids: readonly string[]
   }
   for (const { rule, event } of last.values()) if (event !== "fixed") get(rule).overridden++;
   return [...by.values()].sort((a, b) => (a.rule < b.rule ? -1 : a.rule > b.rule ? 1 : 0));
+}
+
+/** Regex time for the count of existing uses: per rule and file, and for the whole run. */
+const USES_JOB_BUDGET_MS = 2000;
+const USES_RUN_BUDGET_MS = 60_000;
+
+/**
+ * The text of every file in the work tree that a forbid rule covers: the files git knows that are indexable and not
+ * excluded by the configuration (`isIndexable`, as for the turn-end check), that at least one rule's `files` globs
+ * match, that are regular files (no symlinks) and at most 1 MiB. Each file is read when the caller asks for it.
+ */
+function* coveredFiles(
+  root: string,
+  rules: readonly ForbidRule[],
+): Generator<{ path: string; text: string }> {
+  const config = loadConfig(resolvePaths(root));
+  for (const rel of listRepoFiles(root)) {
+    if (!isIndexable(rel, config) || !rules.some((r) => ruleAppliesTo(r, rel))) continue;
+    const abs = path.join(root, rel);
+    try {
+      const st = fs.lstatSync(abs);
+      if (!st.isFile() || st.size > BACKTEST_MAX_FILE_BYTES) continue;
+      yield { path: rel, text: fs.readFileSync(abs, "utf8") };
+    } catch {
+      // deleted since git listed it, or unreadable: not counted
+    }
+  }
+}
+
+/**
+ * How many uses each forbid rule still has in the work tree (`forbidUses` over `coveredFiles`), one pass, one bounded
+ * runner. Reads files only when `rules` is not empty. Never throws: if the file list cannot be read, every rule is
+ * reported as timed out.
+ */
+export function existingUses(
+  root: string,
+  rules: readonly ForbidRule[],
+  runner: ForbidRunner = new ForbidRunner(undefined, USES_JOB_BUDGET_MS, USES_RUN_BUDGET_MS),
+): ForbidUses[] {
+  if (rules.length === 0) return [];
+  try {
+    return forbidUses(runner, rules, coveredFiles(root, rules));
+  } catch {
+    return rules.map((r) => ({ rule: r.id, uses: 0, files: 0, timedOut: true }));
+  } finally {
+    runner.close();
+  }
 }
