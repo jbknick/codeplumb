@@ -793,8 +793,9 @@ describe("request sites of a recipe rule", () => {
   it("links a site to its endpoint, gives one record per site, and leaves the calls no rule covers as they were", async () => {
     const g = await indexDir(repo(files));
     const users = "ep:repo:.:GET /api/users";
-    // The built-in rules read `${process.env.API_URL}/...` as dynamic; the rule links it, and only the rule records it.
-    expect(requests(g, call("fromEnv")).map((r) => r.slice(0, 2))).toEqual([[users, "high"]]);
+    // The rule links `${process.env.API_URL}/...`, and only the rule records it. The host is not known and this
+    // workspace serves the path itself, so the edge is `low`.
+    expect(requests(g, call("fromEnv")).map((r) => r.slice(0, 2))).toEqual([[users, "low"]]);
     expect(gapsOf(g, "fromEnv")).toEqual([]);
     // A constant that holds an absolute URL names another host: the same `external_url` gap as the built-in fetch rule
     // makes, never a link to an endpoint that shares the path.
@@ -916,7 +917,7 @@ describe("request sites are single calls", () => {
   it("keeps the built-in call on the line of a rule site", () => {
     expect(edgesOf(g, "both")).toEqual([
       ["ep:repo:.:GET /api/a", "high", 1],
-      ["ep:repo:.:GET /api/users", "high", 1],
+      ["ep:repo:.:GET /api/users", "low", 1],
     ]);
     expect(gapsOf(g, "both")).toEqual([]);
   });
@@ -929,7 +930,7 @@ describe("request sites are single calls", () => {
   });
 
   it("two rules on one call make one record, the first in recipe order", () => {
-    expect(edgesOf(g, "dup")).toEqual([["ep:repo:.:GET /api/users", "high", 1]]);
+    expect(edgesOf(g, "dup")).toEqual([["ep:repo:.:GET /api/users", "low", 1]]);
     expect(gapsOf(g, "dup")).toEqual([]);
   });
 

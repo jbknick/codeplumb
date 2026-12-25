@@ -299,3 +299,153 @@ describe("cost", () => {
     expectProportional(small, big, 8);
   });
 });
+
+describe("a default is a development host only", () => {
+  const dev = (host: string) =>
+    urlTexts(
+      evalUrl(
+        lastExpr(`const B = process.env.A ?? "${host}";\n\`\${B}/v1/users\`;`),
+        scopeOf(`const B = process.env.A ?? "${host}";`),
+      ) ?? [],
+      false,
+    );
+  it.each([
+    "http://localhost:3000",
+    "http://localhost",
+    "https://127.0.0.1:8443",
+    "http://0.0.0.0:80",
+    "http://[::1]:8080",
+  ])("%s is dropped and the call is an environment base", (host) => {
+    expect(dev(host)).toEqual([{ text: "/v1/users", full: true, lead: "env" }]);
+  });
+  it.each(["https://api.stripe.com", "https://localhost.example.com", "https://api.stripe.com/v1"])(
+    "%s is a host the call may request: the environment alternative goes and the URL stays absolute",
+    (host) => {
+      const t = dev(host);
+      expect(t).toHaveLength(1);
+      expect(t[0]?.lead).toBeUndefined();
+      expect(t[0]?.text.startsWith(host)).toBe(true);
+    },
+  );
+});
+
+function lastExpr(code: string): Node {
+  const body = parseSync("x.ts", code, { sourceType: "module", lang: "ts" }).program
+    .body as unknown as Node[];
+  return (body[body.length - 1] as unknown as { expression: Node }).expression;
+}
+function scopeOf(code: string) {
+  const body = parseSync("x.ts", code, { sourceType: "module", lang: "ts" }).program
+    .body as unknown as Node[];
+  return moduleScope(body);
+}
+
+/** A repository of the given files with the Hono server of `fixtures/request-bases` beside them. */
+async function recordsOf(extra: Record<string, string>, server = true): Promise<Map<string, string[]>> {
+  const base: Record<string, string> = {
+    "package.json": JSON.stringify({ name: "root", private: true }),
+    "pnpm-workspace.yaml": 'packages:\n  - "apps/*"\n',
+    "apps/web/package.json": JSON.stringify({
+      name: "@rb/web",
+      dependencies: { axios: "^1.7.0", react: "^19.0.0" },
+    }),
+    ...(server
+      ? {
+          "apps/api/package.json": JSON.stringify({ name: "@rb/api", dependencies: { hono: "^4.0.0" } }),
+          "apps/api/src/app.ts":
+            'import { Hono } from "hono";\nexport const app = new Hono();\napp.get("/api/users", (c) => c.json([]));\napp.post("/v1/charges", (c) => c.json({}));\n',
+        }
+      : {}),
+    ...extra,
+  };
+  return records(await indexGraph((await makeRepo(base)).dir));
+}
+
+describe("wrong high edges", () => {
+  it("an absolute default for another host stays an external_url gap", async () => {
+    const r = await recordsOf({
+      "apps/web/src/a.ts": [
+        'const STRIPE = process.env.STRIPE_URL ?? "https://api.stripe.com";',
+        'export const charge = () => fetch(`${STRIPE}/v1/charges`, { method: "POST" });',
+        'const V1 = process.env.STRIPE_URL || "https://api.stripe.com/v1";',
+        'export const charge2 = () => fetch(`${V1}/charges`, { method: "POST" });',
+      ].join("\n"),
+    });
+    expect(r.get("charge")).toEqual(["gap external_url POST https://api.stripe.com/v1/charges"]);
+    expect(r.get("charge2")).toEqual(["gap external_url POST https://api.stripe.com/v1/charges"]);
+  });
+
+  it("a factory with more than one return, or a base from its own parameter, has no readable base", async () => {
+    const r = await recordsOf({
+      "apps/web/src/lib.ts": [
+        'import axios from "axios";',
+        'export function makeApi(f: boolean) { if (f) return axios.create({ baseURL: "/v1" }); return axios.create({ baseURL: "/api" }); }',
+        'export function makeParam(base = "/api") { return axios.create({ baseURL: base }); }',
+        'export function makeOne() { return axios.create({ baseURL: "/api" }); }',
+        "export const multi = makeApi(true);",
+        'export const param = makeParam("/v1");',
+        "export const one = makeOne();",
+      ].join("\n"),
+      "apps/web/src/use.ts": [
+        'import { multi, param, one } from "./lib";',
+        'export const m = () => multi.get("/users");',
+        'export const p = () => param.get("/users");',
+        'export const o = () => one.get("/users");',
+      ].join("\n"),
+    });
+    expect(r.get("m")).toBeUndefined();
+    // The default of the parameter is not the base.
+    expect(r.get("p")).toEqual(["edge GET /api/users low"]);
+    expect(r.get("o")).toEqual(["edge GET /api/users high"]);
+  });
+
+  it("an environment base links at high to another workspace and at low to the caller's own", async () => {
+    const r = await recordsOf({
+      "apps/web/src/a.ts": "export const front = () => fetch(`${import.meta.env.VITE_API_URL}/api/users`);",
+      "apps/api/src/b.ts":
+        'export const charge = () => fetch(`${process.env.STRIPE_URL}/v1/charges`, { method: "POST" });\nexport const own = () => fetch(`${process.env.SELF_URL}/api/users`);',
+    });
+    expect(r.get("front")).toEqual(["edge GET /api/users high"]);
+    expect(r.get("charge")).toEqual(["edge POST /v1/charges low"]);
+    expect(r.get("own")).toEqual(["edge GET /api/users low"]);
+    // One workspace that serves the path itself.
+    const single = records(
+      await indexGraph(
+        (
+          await makeRepo({
+            "package.json": JSON.stringify({
+              name: "app",
+              dependencies: { hono: "^4.0.0", react: "^19.0.0" },
+            }),
+            "src/app.ts":
+              'import { Hono } from "hono";\nexport const app = new Hono();\napp.get("/api/users", (c) => c.json([]));\nexport const one = () => fetch(`${process.env.API_URL}/api/users`);\n',
+          })
+        ).dir,
+      ),
+    );
+    expect(single.get("one")).toEqual(["edge ep:repo:.:GET /api/users low"]);
+  });
+
+  it("a catch parameter named like an instance is not the instance", async () => {
+    const r = await recordsOf({
+      "apps/web/src/lib.ts":
+        'import axios from "axios";\nexport const api = axios.create({ baseURL: "/api" });',
+      "apps/web/src/use.ts":
+        'import { api } from "./lib";\nexport const f = () => { try { return 1; } catch (api: any) { return api.get("/users"); } };\nexport const g = () => api.get("/users");',
+    });
+    expect(r.get("f")).toBeUndefined();
+    expect(r.get("g")).toEqual(["edge GET /api/users high"]);
+  });
+
+  it("`new URL(path, base)` with an absolute path is matched whole, never by its end", async () => {
+    const r = await recordsOf({
+      "apps/web/src/a.ts": [
+        "const ENV_BASE = process.env.API_URL;",
+        "export const abs = (id: string) => fetch(new URL(`/users/${id}`, ENV_BASE));",
+        'export const absOk = () => fetch(new URL("/api/users", ENV_BASE));',
+      ].join("\n"),
+    });
+    expect(r.get("abs")).toEqual(["gap no_endpoint GET /users/:param"]);
+    expect(r.get("absOk")).toEqual(["edge GET /api/users high"]);
+  });
+});

@@ -190,6 +190,8 @@ interface FactoryDecl {
   symbol: string;
   lib: "axios" | "ky";
   base: number | null;
+  /** The base is one of the factory's own parameters or locals. */
+  unread?: true;
 }
 
 /**
@@ -367,11 +369,42 @@ function readInstances(ctx: AdapterFileContext): Pick<ClientFacts, "instances" |
     const baseNode = isObject ? propOf(opts, lib === "axios" ? "baseURL" : "prefixUrl") : opts;
     return { lib, base: isNode(baseNode) ? baseNode.start : null };
   };
-  /** What a function returns when its body is one expression or its first top-level statement returns one. */
+  /** What a function returns: its one expression, or the one `return` of its body (nested functions are not counted). */
   const returnedOf = (fn: Node): unknown => {
     const body = unwrap(fn.body);
     if (!isNode(body) || body.type !== "BlockStatement") return body;
-    return nodeArray(body.body).find((st) => st.type === "ReturnStatement")?.argument;
+    let returns = 0;
+    let argument: unknown;
+    visit(body, (n) => {
+      if (FUNCTION_TYPES.has(n.type)) return false;
+      if (n.type === "ReturnStatement") {
+        returns++;
+        argument = n.argument;
+      }
+      return undefined;
+    });
+    return returns === 1 ? argument : undefined;
+  };
+  /** The names a function binds: its parameters and every variable declared in its body. */
+  const boundNames = (fn: Node): Set<string> => {
+    const out = new Set<string>();
+    const pattern = (p: unknown): void => {
+      const v = unwrap(p);
+      if (!isNode(v)) return;
+      if (v.type === "Identifier") out.add(v.name as string);
+      else if (v.type === "AssignmentPattern") pattern(v.left);
+      else if (v.type === "RestElement") pattern(v.argument);
+      else if (v.type === "ArrayPattern")
+        for (const e of Array.isArray(v.elements) ? v.elements : []) pattern(e);
+      else if (v.type === "ObjectPattern")
+        for (const prop of nodeArray(v.properties)) pattern(prop.type === "Property" ? prop.value : prop);
+    };
+    for (const p of nodeArray(fn.params)) pattern(p);
+    visit(fn.body, (n) => {
+      if (n.type === "VariableDeclarator") pattern(n.id);
+      return undefined;
+    });
+    return out;
   };
   // A name declared more than once (a function and a const, two functions) is no factory: it is not known which one runs.
   const declared = new Map<string, number>();
@@ -399,7 +432,23 @@ function readInstances(ctx: AdapterFileContext): Pick<ClientFacts, "instances" |
     for (const { name, fn } of functions) {
       const made = createOf(returnedOf(fn));
       const symbol = local(name);
-      if (made && symbol && declared.get(name) === 1) factories.push({ symbol, ...made });
+      if (made && symbol && declared.get(name) === 1) {
+        // A base the factory takes from its own parameters or locals has no value to read here, whatever a default says.
+        let local = false;
+        const bound = boundNames(fn);
+        const baseNode = made.base === null ? null : nodeAt(program, made.base);
+        if (baseNode)
+          visit(baseNode, (n) => {
+            if (n.type === "Identifier" && bound.has(n.name as string)) local = true;
+            return undefined;
+          });
+        factories.push({
+          symbol,
+          lib: made.lib,
+          base: made.base,
+          ...(local ? { unread: true as const } : {}),
+        });
+      }
     }
   }
   for (const st of program) {
@@ -1044,7 +1093,13 @@ export const clientsAdapter: Adapter<ClientFacts> = {
         if (!i.factory || instances.has(i.symbol)) continue;
         const sym = symbolForName(file.parsed, file.fileId, i.factory, ctx.resolver);
         const made = sym ? factoryBySym.get(sym) : undefined;
-        if (made) instances.set(i.symbol, { lib: made.f.lib, bases: baseTexts(made.file, made.f.base) });
+        if (made)
+          instances.set(i.symbol, {
+            lib: made.f.lib,
+            bases: made.f.unread
+              ? [{ text: "", full: true, lead: "unread" }]
+              : baseTexts(made.file, made.f.base),
+          });
       }
     }
     for (let pass = 0; pass < 4; pass++) {
@@ -1095,7 +1150,25 @@ export const clientsAdapter: Adapter<ClientFacts> = {
       return l;
     };
     /** `name` is declared in a function around `at` (a parameter, a local): it is not the top-level binding. */
+    const catchCache = new Map<string, { start: number; end: number; name: string }[]>();
+    /** The `catch (name)` clauses of a file: the parameter is a local of the clause, whatever is outside it. */
+    const catchesOf = (file: AdapterFileContext) => {
+      let list = catchCache.get(file.fileId);
+      if (!list) {
+        list = [];
+        const found = list;
+        visit(file.program(), (n) => {
+          const param = n.type === "CatchClause" ? unwrap(n.param) : null;
+          if (isNode(param) && param.type === "Identifier")
+            found.push({ start: n.start, end: n.end, name: param.name as string });
+          return undefined;
+        });
+        catchCache.set(file.fileId, list);
+      }
+      return list;
+    };
     const shadowed = (file: AdapterFileContext, at: number, name: string): boolean => {
+      if (catchesOf(file).some((c) => c.name === name && c.start <= at && at < c.end)) return true;
       const here = scopeAt(file, at)?.lookup(name) ?? null;
       return here !== null && here !== (moduleScopeOf(file)?.lookup(name) ?? null);
     };
@@ -1316,7 +1389,7 @@ export const clientsAdapter: Adapter<ClientFacts> = {
         const gap = (label: string, reason: NonNullable<Hit["reason"]>) =>
           push({ rule, label, dsts: [], confidence: "low", reason });
         /** Each path the call may request, whether it is fully evaluated, and what stands before it if not text. */
-        const paths = new Map<string, { full: boolean; lead?: BaseLead }>();
+        const paths = new Map<string, { full: boolean; lead?: BaseLead; whole?: true }>();
         let refused: string | null = null;
         for (const u of urls) {
           for (const b of via ? via.bases : [null]) {
@@ -1337,6 +1410,7 @@ export const clientsAdapter: Adapter<ClientFacts> = {
             const known = paths.get(path);
             paths.set(path, {
               full: (known?.full ?? true) && u.full && (b?.full ?? true),
+              ...((known ? known.whole === true : true) && u.whole === true ? { whole: true as const } : {}),
               ...(joinLeads(known?.lead, lead) ? { lead: joinLeads(known?.lead, lead) as BaseLead } : {}),
             });
           }
@@ -1377,20 +1451,25 @@ export const clientsAdapter: Adapter<ClientFacts> = {
         const found = new Set<string>();
         let matched: string | null = null;
         let full = true;
+        let confidence: "high" | "low" = "high";
         // A path after a base that is not text fits an endpoint whose path ends with it (the base may hold a prefix).
         // Those are consulted only when no path fits whole, and a call that links this way is never above `low`.
         const weak = new Map<string, boolean>();
         for (const [path, p] of matchable) {
           const cands = p.lead === "unread" ? [] : fit(path, pathScore);
           if (cands.length === 0) {
-            if (p.lead !== undefined && path !== "/") weak.set(path, p.full);
+            if (p.lead !== undefined && !p.whole && path !== "/") weak.set(path, p.full);
             continue;
           }
-          for (const d of narrow(cands, file.ws).dsts) found.add(d);
+          const dsts = narrow(cands, file.ws).dsts;
+          for (const d of dsts) found.add(d);
+          // The host of an environment base is not known: a path that the workspace of the call itself serves may be
+          // a call to another service, so it links at `high` only to an endpoint of another workspace.
+          if (p.lead === "env" && cands.some((c) => dsts.includes(c.id) && c.ws === file.ws.id))
+            confidence = "low";
           matched ??= path;
           full &&= p.full;
         }
-        let confidence: "high" | "low" = "high";
         if (matched === null) {
           for (const [path, isFull] of weak) {
             const cands = fit(path, suffixScore);

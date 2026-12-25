@@ -646,12 +646,13 @@ export const callAuth = () => fetch(\`\${process.env.AUTH_URL}/users\`, { method
 `,
     };
     const { base, tpl } = await sideBySide({}, api);
-    // Built-in rules: the same, since the host of an environment base is not known and the path is the call's.
-    expect(of(base, "callStripe")).toEqual([`edge -> ${API}GET /v1/charges high apps/api/src/upstream.ts:1`]);
+    // Built-in rules: the same. The host of an environment base is not known, and this workspace serves the path
+    // itself, so the call may be to another service: the edge is `low`.
+    expect(of(base, "callStripe")).toEqual([`edge -> ${API}GET /v1/charges low apps/api/src/upstream.ts:1`]);
     expect(of(base, "callAuth")).toEqual(["gap no_endpoint PUT /users"]);
     // Template: the path after the base is read. It links to this repository's endpoint of the same path, or is a
     // call to an endpoint that does not exist.
-    expect(of(tpl, "callStripe")).toEqual([`edge -> ${API}GET /v1/charges high apps/api/src/upstream.ts:1`]);
+    expect(of(tpl, "callStripe")).toEqual([`edge -> ${API}GET /v1/charges low apps/api/src/upstream.ts:1`]);
     expect(of(tpl, "callAuth")).toEqual(["gap no_endpoint PUT /users"]);
   });
 

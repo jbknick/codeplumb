@@ -21,9 +21,14 @@ export interface UrlText {
   full: boolean;
   /** The alternative started with a base that is not text; `text` is what follows it. */
   lead?: BaseLead;
+  /** The path is the whole path of the request (`new URL("/x", base)`): never matched by its end. */
+  whole?: true;
 }
 
 const ORIGIN = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i;
+/** The origin of a development machine: `localhost`, `127.0.0.1`, `0.0.0.0` or `[::1]`, with a port. */
+const DEV_HOST =
+  /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#@]*@)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?$/i;
 
 /** The more doubtful of two leads: `unread` over `env` over none. */
 export function joinLeads(a: BaseLead | undefined, b: BaseLead | undefined): BaseLead | undefined {
@@ -53,14 +58,16 @@ export function urlText(alt: UrlAlt, base: boolean): UrlText | null {
   const [first, ...rest] = alt.parts;
   if (first === undefined) return base ? { text: "", full: true } : null;
   if (typeof first === "string") return textOf(alt.parts);
-  const lead: BaseLead = "env" in first ? "env" : "unread";
+  const whole = "whole" in first && first.whole === true;
+  // A base that `new URL` kept before an absolute path has an unknown host and a known path.
+  const lead: BaseLead = "env" in first || whole ? "env" : "unread";
   const next = rest[0];
   if (rest.length === 0) return base ? { text: "", full: true, lead } : null;
   if (typeof next !== "string" || !next.startsWith("/")) {
     // An instance base such as `${HOST}v1` has no path that can be told from the host.
     return base ? { text: "", full: true, lead: "unread" } : null;
   }
-  return { ...textOf(rest), lead };
+  return { ...textOf(rest), lead, ...(whole ? { whole: true as const } : {}) };
 }
 
 /**
@@ -77,18 +84,24 @@ export function urlTexts(alts: UrlAlt[], base: boolean): UrlText[] {
   };
   const texts = alts.map((a) => urlText(a, base));
   const hasEnv = texts.some((t) => t?.lead === "env");
-  const stripped = (t: UrlText): UrlText | null => {
+  // Only the origin of a development machine is a default: `?? "http://localhost:3000"`. Any other absolute URL named
+  // beside an environment read is a host the call may really request, and stays an absolute URL.
+  const devOrigin = (t: UrlText): number | null => {
     const origin = ORIGIN.exec(t.text)?.[0];
-    return hasEnv && origin !== undefined && t.lead === undefined
-      ? { ...t, text: t.text.slice(origin.length) }
-      : null;
+    return origin !== undefined && t.lead === undefined && DEV_HOST.test(origin) ? origin.length : null;
   };
-  const defaults = texts.flatMap((t) => (t ? [stripped(t)] : [])).filter((t) => t !== null);
-  const sameAsDefault = (t: UrlText) => defaults.every((d) => d.text === t.text);
+  const foreign = texts.some(
+    (t) => t && t.lead === undefined && ORIGIN.test(t.text) && devOrigin(t) === null,
+  );
+  const defaults = texts.flatMap((t) =>
+    t && hasEnv && devOrigin(t) !== null ? [t.text.slice(devOrigin(t) ?? 0)] : [],
+  );
   for (const t of texts) {
     if (!t) continue;
-    if (stripped(t)) continue;
-    if (t.lead === "env" && !sameAsDefault(t)) add({ ...t, lead: "unread" });
+    if (hasEnv && devOrigin(t) !== null) continue;
+    // The environment alternative is dropped beside an absolute URL for another host, as it always was.
+    if (t.lead === "env" && foreign) continue;
+    if (t.lead === "env" && !defaults.every((d) => d === t.text)) add({ ...t, lead: "unread" });
     else add(t);
   }
   return out;
