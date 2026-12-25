@@ -79,6 +79,8 @@ const MAX_CYCLE_FINDINGS = 3;
 const MOVED_TO_KEY = "moved_to";
 /** Key of a batch row's baseline JSON that holds the file's imports as the first edit of the batch found them. */
 const IMPORTS_KEY = "imports";
+/** Key of a batch row's baseline JSON that holds the file's line count as the first edit of the batch found it (0: a file the index did not have). */
+const LINES_KEY = "lines";
 /** Batch rows older than this belong to sessions that never reached Stop and are pruned. */
 const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -624,10 +626,18 @@ async function postToolUseOne(
 }
 
 /** Fixed text (no repo-written text) for what a settle could not do: lines for the end of the note. */
-export function settleNotes(r: { rulesUnreadable?: boolean; remaining: number }): string[] {
+export function settleNotes(r: {
+  rulesUnreadable?: boolean;
+  remaining: number;
+  baseNotCompared?: number;
+}): string[] {
   const notes: string[] = [];
   if (r.rulesUnreadable === true)
     notes.push("CodePlumb: .codeplumb/rules.json cannot be read, so its rules were not applied this turn.");
+  if (r.baseNotCompared !== undefined && r.baseNotCompared > 0)
+    notes.push(
+      `CodePlumb: ${r.baseNotCompared} file${r.baseNotCompared === 1 ? " was" : "s were"} not compared with the base branch this turn (git could not read ${r.baseNotCompared === 1 ? "its base copy" : "their base copies"} in time).`,
+    );
   if (r.remaining > 0)
     notes.push(
       `CodePlumb: ${r.remaining} edited file${r.remaining === 1 ? " was" : "s were"} not checked this turn (out of time or the index was busy); the next turn-end check covers ${r.remaining === 1 ? "it" : "them"}.`,
@@ -672,7 +682,9 @@ export async function settleBatch(
   let settled = 0;
   let remaining = 0;
   let rulesUnreadable = false;
+  let baseNotCompared = 0;
   const checked: string[] = [];
+  const sizeNotRun: { check: string; path: string }[] = [];
   let teamSpentMs = 0;
   for (const repo of repos) {
     const p = pathsForRepo(paths, repo);
@@ -692,7 +704,10 @@ export async function settleBatch(
       settled += r.settled;
       remaining += r.remaining;
       rulesUnreadable ||= r.rulesUnreadable === true;
+      baseNotCompared += r.baseNotCompared ?? 0;
       checked.push(...r.files.filter((f) => !r.untouched?.includes(f)));
+      for (const f of r.sizeNotRun ?? []) sizeNotRun.push({ check: "size", path: f });
+      sizeNotRun.push(...(r.notRun ?? []));
       // A settled file a judgment rule covers waits for its review, even when this Stop sends the agent back for
       // something else (spec section 14).
       try {
@@ -735,12 +750,12 @@ export async function settleBatch(
   // then the team line come last of all.
   const all = [...findings, ...teamFindings];
   // The catch log (spec section 14, #234): marks earlier catches of the re-checked files fixed, records the new ones.
-  timed("catchLog", () => logCatches(paths.logsDir, input.sessionId, all, checked, opts.now?.()));
+  timed("catchLog", () => logCatches(paths.logsDir, input.sessionId, all, checked, opts.now?.(), sizeNotRun));
   const text = formatCappedWithNote(
     all,
     [recipeSite === undefined ? undefined : formatRecipeLine(recipeSite), teamLine?.line],
     600,
-    settleNotes({ rulesUnreadable, remaining }),
+    settleNotes({ rulesUnreadable, remaining, baseNotCompared }),
   );
   // The turn-end check (spec section 14): a boundary crossing, a new import cycle, a new duplicate, a suppression or a forbidden line sends the agent
   // back (the wrapper caps it at 2 per turn); an undeclared import, the recipe line and the team line stay context.
@@ -793,12 +808,13 @@ export function recordEdit(
   manifest: boolean = !source,
   movedTo?: string,
 ): string {
-  const baseline: Record<string, string> = source
+  const baseline: Record<string, string | number> = source
     ? {
         ...Object.fromEntries(
           store.effectiveSymbols({ fileId: fileId(store.repo(), rel) }).map((s) => [s.id, s.exactHash]),
         ),
         [IMPORTS_KEY]: importsOf(store, rel),
+        ...turnStartLines(store, rel),
       }
     : {};
   const at = stamp();
@@ -823,6 +839,17 @@ export function recordEdit(
       .run(session, store.repo());
   }
   return at;
+}
+
+/**
+ * `{ lines }` for a batch row's baseline: the file's line count in the index before this edit is indexed (so the count
+ * at the start of the turn), 0 for a file the index does not have yet (created this turn), nothing when the index has
+ * the file without a count (the size check then compares with the base only, as it always did).
+ */
+function turnStartLines(store: Store, rel: string): { [LINES_KEY]?: number } {
+  const f = store.effectiveFile(fileId(store.repo(), rel));
+  if (f === undefined) return { [LINES_KEY]: 0 };
+  return f.lines === undefined ? {} : { [LINES_KEY]: f.lines };
 }
 
 /** A batch row's baseline text with the path the file was moved to under `MOVED_TO_KEY` (other entries kept). */
@@ -870,6 +897,16 @@ function parseBaselineImports(text: string): string | undefined {
   }
 }
 
+/** The line count a batch row's baseline recorded at the first edit, or undefined when it recorded none. */
+function parseBaselineLines(text: string): number | undefined {
+  try {
+    const v = (JSON.parse(text) as Record<string, unknown> | null)?.[LINES_KEY];
+    return typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The symbol hashes of a batch row's baseline text; `{}` when it is not valid. The move marker is not included. */
 function parseBaseline(text: string): Record<string, string> {
   try {
@@ -877,7 +914,7 @@ function parseBaseline(text: string): Record<string, string> {
     if (j === null || typeof j !== "object" || Array.isArray(j)) return {};
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(j))
-      if (k !== MOVED_TO_KEY && k !== IMPORTS_KEY && typeof v === "string") out[k] = v;
+      if (k !== MOVED_TO_KEY && k !== IMPORTS_KEY && k !== LINES_KEY && typeof v === "string") out[k] = v;
     return out;
   } catch {
     return {};
@@ -931,6 +968,12 @@ export interface SettleResult {
   recipeSite?: UncoveredSite;
   /** Files left in the batch: out of time, or the write lock was busy. */
   remaining: number;
+  /** Files not compared with the base branch because git could not read their base copy quickly enough. */
+  baseNotCompared?: number;
+  /** The files whose size check did not run this turn (check off, rules unreadable, base unreadable) or was held back (the file did not grow): an earlier size catch of them stays open. */
+  sizeNotRun?: string[];
+  /** Other checks that did not evaluate a file because a base copy could not be read: an earlier catch of the pair stays open. */
+  notRun?: { check: string; path: string }[];
   /** `.codeplumb/rules.json` exists but cannot be read or is invalid, so none of its rules were applied. */
   rulesUnreadable?: boolean;
   /** The base copy of rules.json the batch's suppression lookup read (read once): what `markRequired` uses. */
@@ -1013,6 +1056,14 @@ export async function settle(
   const sources = rows.filter((r) => isIndexable(r.path, config));
   // A file a patch moved is compared with HEAD's copy at its old path: the same single batched read.
   const headPathOf = (p: string): string => supp.baseOf?.(p) ?? p;
+  // The size check's turn-start line count of a file: from its own row, or for a moved file from the row of its old path
+  // (the new path had no copy in the index). Undefined: not recorded, the check then compares with the base only.
+  const turnStartLinesOf = (r: { path: string; baseline: string }): number | undefined => {
+    const old = headPathOf(r.path);
+    if (old === r.path) return parseBaselineLines(r.baseline);
+    const from = rows.find((x) => x.path === old);
+    return from === undefined ? undefined : parseBaselineLines(from.baseline);
+  };
   // The git reads of the whole batch in two calls (base copies for the suppression check, HEAD copies for the import
   // check) instead of one spawn per file; a file git did not answer is read one by one as before.
   timed("gitBlobs", () => supp.prefetch?.(rows.map((r) => r.path)));
@@ -1093,14 +1144,26 @@ export async function settle(
       let foundTeam: Finding[] = [];
       const ok = await step(async () => {
         const baseline = parseBaseline(r.baseline);
-        ({ found, foundTeam } = await timed("checkFile", () =>
+        const startLines = turnStartLinesOf(r);
+        let sizeNotRun: boolean | undefined;
+        let notRun: string[] | undefined;
+        ({ found, foundTeam, sizeNotRun, notRun } = await timed("checkFile", () =>
           checkFile(ctx, r.path, baseline, {
             ...(headText.has(`HEAD:${headPathOf(r.path)}`)
               ? { before: { text: headText.get(`HEAD:${headPathOf(r.path)}`) } }
               : {}),
             importsBefore: parseBaselineImports(r.baseline),
+            ...(startLines === undefined ? {} : { turnStartLines: startLines }),
           }),
         ));
+        for (const check of notRun ?? []) {
+          out.notRun ??= [];
+          out.notRun.push({ check, path: r.path });
+        }
+        if (sizeNotRun === true) {
+          out.sizeNotRun ??= [];
+          out.sizeNotRun.push(r.path);
+        }
         del.run(session, store.repo(), r.path, r.created_at);
       });
       if (!ok) break;
@@ -1134,6 +1197,8 @@ export async function settle(
     }
   } finally {
     closeContext(ctx);
+    const notCompared = supp.notCompared?.() ?? 0;
+    if (notCompared > 0) out.baseNotCompared = notCompared;
   }
   return out;
 }
@@ -1206,12 +1271,17 @@ export async function checkFile(
     /** The path `before` was read at, when the file was renamed (default: `rel`). */
     beforePath?: string;
     importsBefore?: string | undefined;
+    /** The file's line count when the turn began (0: created this turn): a size finding needs the file to be longer now. Absent: not known. */
+    turnStartLines?: number;
   } = {},
-): Promise<{ found: Finding[]; foundTeam: Finding[] }> {
+): Promise<{ found: Finding[]; foundTeam: Finding[]; sizeNotRun?: boolean; notRun?: string[] }> {
   const { paths, store, config, checks, check, groups, supp } = ctx;
   const edges = ctx.allEdges === true ? { allEdges: true } : {};
   const found: Finding[] = [];
   const foundTeam: Finding[] = [];
+  let sizeNotRun = false;
+  // Checks that could not compare the file with a copy that exists but could not be read (not the same as a new file).
+  const notRun: string[] = [];
   const current = timed("cf.symbols", () => store.effectiveSymbols({ fileId: fileId(store.repo(), rel) }));
   const changed = changedSymbols(current, new Map(Object.entries(baseline)));
   // A file whose imports are what they were when the batch began adds no import edge: a comment-only edit logs no
@@ -1228,14 +1298,22 @@ export async function checkFile(
   }
   if (text !== undefined) {
     let beforeText: string | undefined;
+    let beforeUnreadable = false;
     if (opts.before !== undefined) beforeText = opts.before.text;
     else {
       // A file the patch moved is compared with its old copy (the same one git call, at the old path).
-      const head = git(paths.root, ["show", `HEAD:${supp.baseOf?.(rel) ?? rel}`]);
+      const old = supp.baseOf?.(rel) ?? rel;
+      const head = git(paths.root, ["show", `HEAD:${old}`]);
       beforeText = head.ok ? head.out.toString("utf8") : undefined;
+      // `git show` fails the same way for an absent path and for a copy it cannot read: HEAD's tree says which.
+      if (!head.ok) {
+        const listed = git(paths.root, ["--literal-pathspecs", "ls-tree", "-z", "HEAD", "--", old]);
+        beforeUnreadable = listed.ok && listed.out.length > 0;
+      }
     }
     // Forbid rules (spec section 14): a matching line the file did not have at HEAD. `checks.forbid: off` finds nothing.
-    if (checks.forbid !== "off" && ctx.forbid.rules.length > 0)
+    if (beforeUnreadable) notRun.push("forbid", "import");
+    if (checks.forbid !== "off" && ctx.forbid.rules.length > 0 && !beforeUnreadable)
       found.push(
         ...timed("cf.forbid", () =>
           forbidFindings(
@@ -1249,23 +1327,27 @@ export async function checkFile(
         ),
       );
     // Size (spec section 14): a source file over the limit that this change made larger. Not a test file or a generated one.
-    if (ctx.size !== undefined && !isTestPath(rel) && !isGeneratedPath(rel)) {
-      const base = supp.baseText?.(rel);
-      if (base !== undefined && base !== "unreadable") {
-        const v = sizeFinding(
-          base.text === undefined ? undefined : countLines(base.text),
-          countLines(text),
-          ctx.size,
-        );
-        if (v !== undefined) found.push({ kind: "size", path: rel, line: 0, ...v });
+    // `sizeNotRun`: the check did not evaluate the file (off, no or unreadable base) or held its finding back because the
+    // turn did not make the file longer; an earlier size catch of the file is then not closed.
+    if (!isTestPath(rel) && !isGeneratedPath(rel)) {
+      const base = ctx.size === undefined ? undefined : supp.baseText?.(rel);
+      if (ctx.size === undefined || base === undefined) sizeNotRun = true;
+      else {
+        const lines = countLines(text);
+        const v = sizeFinding(base.text === undefined ? undefined : countLines(base.text), lines, ctx.size);
+        if (v !== undefined) {
+          if (opts.turnStartLines !== undefined && lines <= opts.turnStartLines) sizeNotRun = true;
+          else found.push({ kind: "size", path: rel, line: 0, ...v });
+        }
       }
     }
     const before = beforeText !== undefined ? parseFile(store.repo(), rel, beforeText) : undefined;
-    found.push(
-      ...timed("cf.imports", () =>
-        importFindings(store, rel, parseFile(store.repo(), rel, text), before).filter(check),
-      ),
-    );
+    if (!beforeUnreadable)
+      found.push(
+        ...timed("cf.imports", () =>
+          importFindings(store, rel, parseFile(store.repo(), rel, text), before).filter(check),
+        ),
+      );
   }
   // Group boundaries (spec section 14): reads overlay.db, never writes it; same disk double-check.
   // `checks.crossings: off` leaves out the crossings of overlay and rules.json groups; team crossings stay.
@@ -1292,7 +1374,13 @@ export async function checkFile(
         .filter(check),
     );
   found.push(...timed("cf.supp", () => supp(rel)));
-  return { found, foundTeam };
+  if (supp.unreadable?.(rel) === true) notRun.push("suppression");
+  return {
+    found,
+    foundTeam,
+    ...(sizeNotRun ? { sizeNotRun } : {}),
+    ...(notRun.length > 0 ? { notRun } : {}),
+  };
 }
 
 /**

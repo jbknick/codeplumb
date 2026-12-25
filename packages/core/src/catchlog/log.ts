@@ -164,7 +164,9 @@ export function markStale(logsDir: string, now: number = Date.now(), entries?: C
 /**
  * One Stop of `sessionId`. `found` are the findings of this check, `checked` the files it re-checked. An earlier
  * open key of this session whose file was re-checked and whose finding is gone is `fixed`; a finding with no open key
- * is `caught`; stale keys of every session are marked on the way. Never throws.
+ * is `caught`; stale keys of every session are marked on the way. `notRun` names the (check, path) pairs this Stop did
+ * not evaluate (the check was off, its rules or its base could not be read): a gone finding of such a pair is not a
+ * fix, so its open key stays open. Never throws.
  */
 export function recordStop(
   logsDir: string,
@@ -173,10 +175,12 @@ export function recordStop(
   checked: Iterable<string>,
   now: number = Date.now(),
   onError?: (message: string) => void,
+  notRun: Iterable<{ check: string; path: string }> = [],
 ): void {
   try {
     const file = path.join(logsDir, CATCH_LOG);
     const checkedSet = new Set(checked);
+    const notRunSet = new Set([...notRun].map((n) => `${n.check}\0${n.path}`));
     if (found.length === 0 && checkedSet.size === 0) return;
     if (found.length === 0 && !fs.existsSync(file)) return;
     const session = catchSession(sessionId);
@@ -194,7 +198,8 @@ export function recordStop(
       else if (
         e.session === session &&
         (checkedSet.has(e.path) || e.members?.some((m) => checkedSet.has(m))) &&
-        !keys.has(e.key)
+        !keys.has(e.key) &&
+        !notRunSet.has(`${e.check}\0${e.path}`)
       )
         out.push({ ...e, ts, event: "fixed" });
       else continue;

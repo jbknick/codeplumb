@@ -10,6 +10,7 @@ const fake = (outcome: ReturnType<Reader["readOutcome"]>): Reader =>
     tooLarge: () => false,
     lookUp: () => undefined,
     prefetch: () => undefined,
+    notCompared: () => 0,
     readOutcome: () => outcome,
   }) as Reader;
 
@@ -23,8 +24,8 @@ describe("SuppressionLookup.baseText", () => {
   it("a base with the file gives its text", () => {
     expect(look(fake({ ok: true, text: "x\n" }))?.("src/a.ts")).toEqual({ text: "x\n" });
   });
-  it("a read that failed or timed out is unreadable, not an absent file", () => {
-    expect(look(fake({ ok: false }))?.("src/a.ts")).toBe("unreadable");
+  it("a read that failed or timed out gives nothing to compare with, not an absent file", () => {
+    expect(look(fake({ ok: false }))?.("src/a.ts")).toBeUndefined();
   });
   it("no base gives nothing to compare with", () => {
     const none = { ...fake({ ok: true, text: undefined }), ref: undefined } as Reader;

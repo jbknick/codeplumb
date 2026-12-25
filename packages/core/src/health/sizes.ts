@@ -1,12 +1,12 @@
 import { isGeneratedPath, isTestPath } from "../dup/filters.js";
-import { parseWorkspaceId, repoOfId } from "../ids.js";
-import { defaultGroups } from "../overlay/defaults.js";
+import { repoOfId } from "../ids.js";
 import { effectiveGroups } from "../overlay/repo.js";
 import type { Group } from "../overlay/types.js";
 import { loadRules } from "../rules/load.js";
 import { DEFAULT_SIZE_LIMITS } from "../rules/schema.js";
 import type { Store } from "../store/index.js";
 import { groupOfFileOrdered, matchOrder } from "./group-of-file.js";
+import { repoWorkspaceIds } from "./scopes.js";
 import type { HealthScope, LocalSizeMetrics } from "./types.js";
 
 /** The key of a scope in the map `computeFileSizes` returns. */
@@ -25,12 +25,7 @@ export function computeFileSizes(
   groups: Group[],
   opts: { repo: string; maxLines: number },
 ): Map<string, LocalSizeMetrics> {
-  const repoWorkspaces = new Set(
-    store
-      .listWorkspaces()
-      .filter((w) => parseWorkspaceId(w.id)?.repo === opts.repo)
-      .map((w) => w.id),
-  );
+  const repoWorkspaces = repoWorkspaceIds(store, opts.repo);
   const out = new Map<string, LocalSizeMetrics>();
   const scope = (kind: HealthScope["kind"], id: string): LocalSizeMetrics => {
     const key = scopeKey({ kind, id });
@@ -68,15 +63,25 @@ export function computeFileSizes(
 }
 
 /**
- * The file sizes of the checkout at `root`, for the scopes of `healthOfCheckout` (same groups, same `opts.shared`),
- * with the limit of the rules file (`size.maxLines`, default 600), whether or not `checks.size` is on.
+ * The size limit of the checkout at `root`: `size.maxLines` of its rules file, 600 when there is no rules file or no
+ * `size` block, whether or not `checks.size` is on. `rulesUnreadable` is true when the rules file exists but cannot be
+ * read or is invalid (`loadRules` reports an error): the default limit is then used, and the caller says so.
  */
-export function fileSizesOfCheckout(
-  store: Store,
-  root: string,
-  opts: { shared?: boolean } = {},
-): Map<string, LocalSizeMetrics> {
-  const groups = opts.shared === true ? defaultGroups(store.effectiveFiles()) : effectiveGroups(store);
-  const maxLines = (loadRules(root).rules.size ?? DEFAULT_SIZE_LIMITS).maxLines;
-  return computeFileSizes(store, groups, { repo: store.repo(), maxLines });
+export function sizeLimitOfCheckout(root: string): { maxLines: number; rulesUnreadable: boolean } {
+  const loaded = loadRules(root);
+  return {
+    maxLines: (loaded.rules.size ?? DEFAULT_SIZE_LIMITS).maxLines,
+    rulesUnreadable: loaded.errors.length > 0,
+  };
+}
+
+/**
+ * The file sizes of the checkout at `root`, for the scopes of `healthOfCheckout` (the groups of `effectiveGroups`), with
+ * the limit of `sizeLimitOfCheckout`.
+ */
+export function fileSizesOfCheckout(store: Store, root: string): Map<string, LocalSizeMetrics> {
+  return computeFileSizes(store, effectiveGroups(store), {
+    repo: store.repo(),
+    maxLines: sizeLimitOfCheckout(root).maxLines,
+  });
 }

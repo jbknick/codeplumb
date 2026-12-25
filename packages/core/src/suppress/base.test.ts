@@ -137,6 +137,42 @@ describe("readBlobs and prefetch", () => {
   });
 });
 
+describe("the batched read and the one-by-one read agree", () => {
+  it("on new, changed, renamed, deleted and absent files and on a directory", () => {
+    const d = repo();
+    g(d, "init", "-b", "main");
+    commit(d, "changed.ts", "one\n");
+    commit(d, "old-name.ts", "kept\n");
+    commit(d, "deleted.ts", "bye\n");
+    commit(d, "dir/x.ts", "x\n");
+    g(d, "checkout", "-b", "feature");
+    commit(d, "changed.ts", "two\nthree\n");
+    g(d, "mv", "old-name.ts", "new-name.ts");
+    g(d, "rm", "-q", "deleted.ts");
+    commit(d, "brand-new.ts", "n\n");
+    // The size and suppression checks ask for the base copy at the old path of a renamed file.
+    const asked = [
+      "changed.ts",
+      "old-name.ts",
+      "new-name.ts",
+      "deleted.ts",
+      "brand-new.ts",
+      "dir",
+      "nope/x.ts",
+    ];
+    const plain = baseReader(d, "main");
+    const batched = baseReader(d, "main");
+    batched.prefetch(asked);
+    for (const f of asked) {
+      expect(batched.readOutcome(f)).toEqual(plain.readOutcome(f));
+      expect(batched.read(f)).toBe(plain.read(f));
+    }
+    expect(batched.readOutcome("old-name.ts")).toEqual({ ok: true, text: "kept\n" });
+    expect(batched.readOutcome("brand-new.ts")).toEqual({ ok: true, text: undefined });
+    expect(batched.notCompared()).toBe(0);
+  });
+});
+
 describe("a reader of the gate (with a timeout)", () => {
   it("reads a file, gives undefined for an absent one and throws for one git cannot read", () => {
     const d = repo();

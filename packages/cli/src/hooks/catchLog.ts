@@ -76,10 +76,18 @@ export function logCatches(
   findings: Finding[],
   checked: string[],
   now?: number,
+  /** The (check, path) pairs this Stop did not evaluate: an open catch of them is not marked fixed. */
+  notRun: readonly { check: string; path: string }[] = [],
 ): void {
   try {
-    recordStop(logsDir, sessionId, findings.map(catchInput), checked, now, (message) =>
-      logHook({ logsDir }, "stop", message),
+    recordStop(
+      logsDir,
+      sessionId,
+      findings.map(catchInput),
+      checked,
+      now,
+      (message) => logHook({ logsDir }, "stop", message),
+      notRun,
     );
   } catch {
     // fail open
