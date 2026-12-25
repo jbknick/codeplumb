@@ -63,10 +63,11 @@ describe("newCycles", () => {
       edges.f2 = ["f0"];
       return graph(edges);
     };
-    const [small, big] = [make(2500), make(20_000)];
-    const found = newCycles(big, graph({}), ["f0"]);
+    const found = newCycles(make(20_000), graph({}), ["f0"]);
     expect(found).toHaveLength(1);
     expect(found[0]?.files).toEqual(["f0", "f2"]);
+    // `newCycles` reads at most `maxFiles` (5,000) files around the batch, so the two sizes stay under that cap.
+    const [small, big] = [make(600), make(4800)];
     expectProportional(
       () => newCycles(small, graph({}), ["f0"]),
       () => newCycles(big, graph({}), ["f0"]),

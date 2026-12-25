@@ -41,7 +41,12 @@ function expectLinear(
   filesOf: (text: string) => Record<string, string>,
   shape: (bytes: number) => string,
 ): void {
-  const roots = [BIG / SIZE_FACTOR, BIG].map((bytes) => repoWith(filesOf(shape(bytes))));
+  const roots = [BIG / SIZE_FACTOR, BIG].map((bytes) => {
+    const files = filesOf(shape(bytes));
+    // The importers skip a config over the cap without reading it, which would make the test pass for nothing.
+    for (const text of Object.values(files)) expect(Buffer.byteLength(text)).toBeLessThan(1_000_000);
+    return repoWith(files);
+  });
   const [smallRoot, bigRoot] = roots as [string, string];
   const call = (root: string) => () => importRules(root, { from });
   expectProportional(call(smallRoot), call(bigRoot), SIZE_FACTOR);
@@ -610,7 +615,7 @@ describe("sonar-architecture.json", () => {
     const shapes = [
       (n: number) => "[".repeat(n),
       (n: number) =>
-        `{"perspectives":[{"groups":[${'{"label":"a","patterns":["x.**"]},'.repeat(n / 30)}{}]}]}`,
+        `{"perspectives":[{"groups":[${'{"label":"a","patterns":["x.**"]},'.repeat(n / 35)}{}]}]}`,
       (n: number) => `{"perspectives":[{"constraints":[${'{"from":"a","to":"b"},'.repeat(n / 22)}{}]}]}`,
       (n: number) => `{"perspectives":[{"groups":[{"label":"a","patterns":["${"*".repeat(n)}"]}]}]}`,
       (n: number) => `{"a":"${'\\"'.repeat(n / 2)}`,

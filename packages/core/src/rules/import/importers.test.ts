@@ -392,7 +392,11 @@ describe("exportedLiteral", () => {
     ];
     const good = "module.exports = { a: { b: [1, 2, { c: 'x' }] }, d: 4 };";
     for (let i = 5; i < good.length; i++) inputs.push(good.slice(0, i), `${good.slice(0, i)})]`);
-    for (const text of inputs) exportedLiteral(text);
+    const literals = inputs.map((text) => exportedLiteral(text));
+    // Closers it cannot use give up on the whole config; a config cut short keeps what it read so far.
+    expect(literals.slice(0, 5).every((v) => v === undefined)).toBe(true);
+    expect(literals.slice(5, 11)).toEqual([{}, {}, {}, {}, {}, {}]);
+    expect(exportedLiteral(`module.exports = ${"{a:[{b:1}.x".repeat(60)}`)).toEqual({ a: [undefined] });
     // Shapes that grow: 8 times the input takes about 8 times as long, not 64.
     const shapes = [
       (n: number) => `module.exports = ${"{a:".repeat(n)}`,
@@ -416,6 +420,7 @@ describe("exportedLiteral", () => {
   it("scans an adversarial file for a named const in linear time", { timeout: 120_000, retry: 2 }, () => {
     const text = (n: number) => `export default cfg;\n${"const cfg: x ".repeat(n)}`;
     expect(exportedLiteral(text(10_000))).toBeUndefined();
+    expect(exportedLiteral(text(80_000))).toBeUndefined();
     expectProportional(
       () => exportedLiteral(text(10_000)),
       () => exportedLiteral(text(80_000)),

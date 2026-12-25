@@ -27,13 +27,16 @@ function timed(fn: () => unknown, reps: number): number {
  * Fails when `big` (which works on an input `factor` times the size of the one `small` works on) costs more than a
  * linear path would, with room for a busy machine: for `factor` 8 the bound is 24 times the small cost plus 5 ms, and
  * a quadratic path costs 64 times. Each side is the best of three samples taken in turns after one warm-up of each,
- * and a sample is as many calls as it takes to last a few ms. A hang is caught by the test timeout: give a test that
+ * and a sample is as many calls as it takes for the small side to last at least 4 ms. A hang is caught by the test timeout: give a test that
  * uses this `{ timeout: 120_000, retry: 2 }`.
  */
 export function expectProportional(small: () => unknown, big: () => unknown, factor: number): void {
-  const warm = timed(small, 1);
+  timed(small, 1);
   timed(big, 1);
-  const reps = Math.min(MAX_REPS, Math.max(1, Math.ceil(MIN_SAMPLE_MS / Math.max(warm, 0.01))));
+  // The repeat count comes from warm timings (the first calls pay for compiling the code), doubled until a sample of
+  // the small side lasts MIN_SAMPLE_MS of CPU time, and is the same for both sides.
+  let reps = 1;
+  while (reps < MAX_REPS && timed(small, reps) < MIN_SAMPLE_MS) reps *= 2;
   const best = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
   for (let round = 0; round < 3; round++)
     [small, big].forEach((fn, i) => {
