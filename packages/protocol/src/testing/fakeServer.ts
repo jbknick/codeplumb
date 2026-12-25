@@ -21,8 +21,11 @@ import {
   type ChangeSet,
   ChangeSetSchema,
   type Collision,
+  type CrossRepoKey,
+  type CrossRepoMatch,
   type Description,
   type DriftCounts,
+  type EndpointRecord,
   type ErrorCode,
   type Group,
   type HealthScope,
@@ -110,6 +113,22 @@ export interface FakeState {
   /** Sets the boundary mode the pull of `repo` reports. */
   setBoundaryMode(repo: string, mode: BoundaryMode): void;
   closed: { id: string; repo: string; merged: boolean; head_sha?: string }[];
+  /**
+   * The endpoint records each repo has, by repo: those of its latest finished `main` upload and those of each open
+   * pull request's change set (by number). An upload to this server fills the entry of the fixture repo; `seedEndpoints`
+   * fills the others, which stand for repos that uploaded earlier.
+   */
+  endpoints: Map<string, { main: EndpointRecord[]; prs: Map<number, EndpointRecord[]> }>;
+  /** Puts records in the entry of `repo` (replacing what it had) and, with `org`, places the repo in that organization. */
+  seedEndpoints(
+    repo: string,
+    seed: { main?: EndpointRecord[]; prs?: Record<number, EndpointRecord[]>; org?: string },
+  ): void;
+  /**
+   * Turns sharing between two repos on or off, in both directions. It is off for every pair until turned on, and a
+   * lookup answers nothing for a repo of another organization whatever the switch says.
+   */
+  setSharing(a: string, b: string, on: boolean): void;
   /** Approves a pending device sign-in by its user code; false when there is none. */
   approveDevice(userCode: string): boolean;
 }
@@ -132,6 +151,17 @@ const USER_LOGIN = "octo-dev";
 /** The order of health scopes in a main upload: the repo, its workspaces, then its groups. */
 const HEALTH_KIND_ORDER = { repo: 0, workspace: 1, group: 2 } as const;
 const MAIN_TAGS = { w: "workspaces", f: "files", s: "symbols", e: "edges", a: "adapter_nodes" } as const;
+
+const cmpString = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Two records meet when their methods agree (`*` agrees with any) and their paths have the same length and segments (`{}` agrees with any). */
+function pathMeets(a: { method: string; segs: string[] }, b: { method: string; segs: string[] }): boolean {
+  if (a.method !== b.method && a.method !== "*" && b.method !== "*") return false;
+  return (
+    a.segs.length === b.segs.length &&
+    a.segs.every((s, i) => s === b.segs[i] || s === "{}" || b.segs[i] === "{}")
+  );
+}
 
 class HttpError extends Error {
   constructor(
@@ -159,6 +189,8 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
   };
   const devices = new Map<string, { userCode: string; approved: boolean }>();
   const countsSeen: DriftCounts[] = [];
+  const repoOrgs = new Map<string, string>();
+  const sharing = new Set<string>();
   const state: FakeState = {
     counts: () => [...countsSeen],
     uploads: new Map(),
@@ -173,6 +205,18 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
       state.boundaryModes.set(repo, mode);
     },
     closed: [],
+    endpoints: new Map(),
+    seedEndpoints(repo, seed) {
+      const entry = endpointsOf(repo);
+      entry.main = seed.main ?? [];
+      entry.prs = new Map(Object.entries(seed.prs ?? {}).map(([n, records]) => [Number(n), records]));
+      if (seed.org !== undefined) repoOrgs.set(repo, seed.org);
+    },
+    setSharing(a, b, on) {
+      const pair = JSON.stringify([a, b].sort());
+      if (on) sharing.add(pair);
+      else sharing.delete(pair);
+    },
     approveDevice(userCode) {
       for (const d of devices.values()) {
         if (d.userCode === userCode) {
@@ -183,6 +227,16 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
       return false;
     },
   };
+
+  const endpointsOf = (repo: string): { main: EndpointRecord[]; prs: Map<number, EndpointRecord[]> } => {
+    let entry = state.endpoints.get(repo);
+    if (entry === undefined) {
+      entry = { main: [], prs: new Map() };
+      state.endpoints.set(repo, entry);
+    }
+    return entry;
+  };
+  const orgOf = (repo: string): string => repoOrgs.get(repo) ?? org;
 
   const send = (
     res: ServerResponse,
@@ -208,7 +262,13 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
         adapter_nodes: [],
       };
       const scopes: HealthScope[] = [];
+      const endpoints: EndpointRecord[] = [];
       for (const record of records) {
+        if (record.t === "x") {
+          const { t: _x, ...endpoint } = record;
+          endpoints.push(endpoint);
+          continue;
+        }
         if (record.t === "h") {
           const { t: _h, ...scope } = record;
           scopes.push(scope);
@@ -228,6 +288,7 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
         return "invalid: committed_at and counts.health_scopes go together";
       }
       if (scopes.length !== (expected.health_scopes ?? 0)) return "counts differ";
+      if (endpoints.length !== (expected.endpoint_records ?? 0)) return "counts differ";
       const ordered = scopes.every(
         (s, i) =>
           i === 0 ||
@@ -252,9 +313,11 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
         sha: upload.start.sha,
         ...snapshot,
         ...health,
+        ...(endpoints.length === 0 ? {} : { endpoints }),
       });
       if (!parsed.success) return `invalid: ${parsed.error.issues[0]?.message ?? "snapshot"}`;
       state.snapshots.set(upload.repo, parsed.data);
+      endpointsOf(upload.repo).main = endpoints;
     } else {
       const headers = records.filter((r) => r.t === "c");
       if (headers.length === 0) return "change set header missing";
@@ -295,6 +358,12 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
         const { t: _q, ...counts } = r;
         return [counts];
       });
+      const endpoints = records.flatMap((r) => {
+        if (r.t !== "x") return [];
+        const { t: _x, ...endpoint } = r;
+        return [endpoint];
+      });
+      if (endpoints.length !== (upload.start.counts.endpoint_records ?? 0)) return "counts differ";
       const lastIsQ = records[records.length - 1]?.t === "q";
       if (drift.length > 1 || (drift.length === 1 && !lastIsQ))
         return "invalid: one drift counts record, and it must be last";
@@ -306,12 +375,38 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
         radius,
         ...(deltas[0] === undefined ? {} : { health_delta: deltas[0] }),
         ...(drift[0] === undefined ? {} : { drift_counts: drift[0] }),
+        ...(endpoints.length === 0 ? {} : { endpoints }),
       });
       if (!parsed.success) return `invalid: ${parsed.error.issues[0]?.message ?? "change set"}`;
       state.changeSets.set(parsed.data.id, parsed.data);
+      if (parsed.data.source === "pr" && parsed.data.pr !== undefined)
+        endpointsOf(upload.repo).prs.set(parsed.data.pr, endpoints);
       if (expected !== undefined) state.collisions.set(parsed.data.id, { records: found, total });
     }
     return undefined;
+  }
+
+  /** The other repos of the organization that share with `repo`, with records that meet each key. */
+  function crossRepoMatches(repo: string, keys: CrossRepoKey[]): CrossRepoMatch[] {
+    const matches: CrossRepoMatch[] = [];
+    const mine = orgOf(repo);
+    for (const [other, entry] of [...state.endpoints.entries()].sort((a, b) => cmpString(a[0], b[0]))) {
+      if (other === repo || orgOf(other) !== mine) continue;
+      if (!sharing.has(JSON.stringify([repo, other].sort()))) continue;
+      const places: { pr: number | null; records: EndpointRecord[] }[] = [
+        { pr: null, records: entry.main },
+        ...[...entry.prs.entries()].sort((a, b) => a[0] - b[0]).map(([pr, records]) => ({ pr, records })),
+      ];
+      keys.forEach((k, key) => {
+        // The key is the asking repo's own record; its counterpart is on the other side.
+        const role = k.side === "serves" ? "calls" : "serves";
+        for (const place of places) {
+          const hit = place.records.find((r) => r.side === role && pathMeets(r, k));
+          if (hit !== undefined) matches.push({ repo: other, pr: place.pr, role, method: hit.method, key });
+        }
+      });
+    }
+    return matches;
   }
 
   function finalise(upload: FakeUpload): void {
@@ -341,6 +436,7 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
         refuse(`unrecognized record tag ${record.t}`);
       }
       if (!supports(protocolMax, "drift_counts") && record.t === "q") refuse("unrecognized record tag q");
+      if (!supports(protocolMax, "endpoints") && record.t === "x") refuse("unrecognized record tag x");
       if (!supports(protocolMax, "collisions")) {
         if (record.t === "k") refuse("unrecognized record tag k");
         if (record.t === "c" && record.collisions_total !== undefined)
@@ -587,6 +683,8 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
           !supports(protocolMax, "drift_counts")
         )
           throw new HttpError(400, "invalid", "counts: unrecognized key drift_counts");
+        if (start.counts.endpoint_records !== undefined && !supports(protocolMax, "endpoints"))
+          throw new HttpError(400, "invalid", "counts: unrecognized key endpoint_records");
         const header = req.headers[HEADER_TARGET.toLowerCase()];
         if (typeof header !== "string") throw new HttpError(400, "invalid", `${HEADER_TARGET} is required`);
         let target: string;
@@ -702,6 +800,8 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
           merged: close.merged,
           ...(close.head_sha === undefined ? {} : { head_sha: close.head_sha }),
         });
+        if (existing.source === "pr" && existing.pr !== undefined)
+          state.endpoints.get(repo)?.prs.delete(existing.pr);
         if (close.merged) state.changeSets.set(existing.id, { ...existing, state: "merged" });
         else state.changeSets.delete(existing.id);
         return send(res, 200, { closed: true });
@@ -794,6 +894,14 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
           if (d !== undefined) found.push(d);
         }
         return send(res, 200, { descriptions: found });
+      }
+      case "crossRepo": {
+        if (!supports(protocolMax, "POST /v1/cross-repo"))
+          throw new HttpError(404, "not_found", "no such route");
+        const lookup = body as { repo: string; keys: CrossRepoKey[] };
+        if (kind === "ci" && lookup.repo !== ciRepo)
+          throw new HttpError(403, "forbidden", "a CI token is for one repo");
+        return send(res, 200, { matches: crossRepoMatches(lookup.repo, lookup.keys) });
       }
       case "sendCounts": {
         // A server below the version that introduced the route does not have it.

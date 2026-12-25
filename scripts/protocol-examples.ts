@@ -107,6 +107,19 @@ async function main(): Promise<void> {
   rmSync(OUT, { recursive: true, force: true });
   mkdirSync(OUT, { recursive: true });
   const snap = await snapshot();
+  const endpointFile = snap.files[0]?.id;
+  if (endpointFile === undefined) throw new Error("the fixture has no file for the endpoint examples");
+  // Illustrative records: one the repo serves and one it calls.
+  snap.endpoints = [
+    { side: "serves", method: "GET", segs: ["api", "users", "{}"], file_id: endpointFile, symbol_id: null },
+    {
+      side: "calls",
+      method: "POST",
+      segs: ["v1", "orders"],
+      file_id: endpointFile,
+      symbol_id: snap.symbols[0]?.id ?? null,
+    },
+  ];
 
   const parts = splitIntoParts(mainSnapshotRecords(snap), LIMITS);
   for (const [i, p] of parts.entries()) writeFileSync(join(OUT, `main-snapshot.part-${i + 1}.ndjson.gz`), p);
@@ -119,6 +132,7 @@ async function main(): Promise<void> {
       symbols: snap.symbols.length,
       edges: snap.edges.length,
       adapter_nodes: snap.adapter_nodes.length,
+      endpoint_records: snap.endpoints.length,
     },
   });
   json("upload-begun.json", { upload_id: "5f3a9c1e7b2d4a60918c3e7d", ...LIMITS, max_parts: 1000 });
@@ -208,6 +222,13 @@ async function main(): Promise<void> {
   json("descriptions-request.json", descriptions);
   json("description-lookup-request.json", { repo: REPO, content_keys: [slugSymbol.content_key ?? ""] });
   json("description-lookup-response.json", { descriptions: descriptions.descriptions });
+  json("cross-repo-request.json", {
+    repo: REPO,
+    keys: [{ side: "serves", method: "GET", segs: ["api", "users", "{}"] }],
+  });
+  json("cross-repo-response.json", {
+    matches: [{ repo: "acme/storefront", pr: 12, role: "calls", method: "GET", key: 0 }],
+  });
   json("whoami-ci.json", {
     kind: "ci",
     org: "acme",

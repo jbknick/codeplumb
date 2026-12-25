@@ -1,0 +1,11 @@
+{
+  "matches": [
+    {
+      "repo": "acme/storefront",
+      "pr": 12,
+      "role": "calls",
+      "method": "GET",
+      "key": 0
+    }
+  ]
+}

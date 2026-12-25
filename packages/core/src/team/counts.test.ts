@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { PROTOCOL_VERSION } from "@codeplumb/protocol";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { appendCatches, type CatchEntry } from "../catchlog/log.js";
@@ -11,6 +10,9 @@ import { CodePlumbError } from "../errors.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import { resetTeamProtocolCache } from "./client.js";
 import { sendDriftCounts, sendMonths } from "./counts.js";
+
+/** One below the protocol version that introduced drift counts (`FIELD_SINCE.drift_counts`): an older server. */
+const BELOW_COUNTS = 5;
 
 const REPO = "acme/storefront";
 const USER_TOKEN = "tok-user-9f3a";
@@ -140,9 +142,9 @@ describe("sendDriftCounts", () => {
 
   it("sends nothing to a server below the counts protocol and names its version", async () => {
     await fake.close();
-    fake = await startFakeServer({ tokens: [USER_TOKEN], repo: REPO, protocolMax: PROTOCOL_VERSION - 1 });
+    fake = await startFakeServer({ tokens: [USER_TOKEN], repo: REPO, protocolMax: BELOW_COUNTS });
     const r = await sendDriftCounts(paths, configFor(fake.url, true), opts());
-    expect(r).toEqual({ sent: [], skipped: "protocol", serverProtocol: PROTOCOL_VERSION - 1 });
+    expect(r).toEqual({ sent: [], skipped: "protocol", serverProtocol: BELOW_COUNTS });
     expect(fake.state.counts()).toEqual([]);
   });
 

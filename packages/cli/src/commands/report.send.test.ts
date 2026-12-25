@@ -2,10 +2,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { appendCatches, type CatchEntry, type CodePlumbPaths, resetTeamProtocolCache } from "@codeplumb/core";
-import { PROTOCOL_VERSION } from "@codeplumb/protocol";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type ReportContext, reportSend, skippedLine } from "./report.js";
+
+/** One below the protocol version that introduced drift counts (`FIELD_SINCE.drift_counts`): an older server. */
+const BELOW_COUNTS = 5;
 
 const REPO = "acme/storefront";
 const USER_TOKEN = "tok-user-9f3a";
@@ -98,10 +100,10 @@ describe("codeplumb report send", () => {
 
   it("names the server protocol when the server is too old", async () => {
     await fake.close();
-    fake = await startFakeServer({ tokens: [USER_TOKEN], repo: REPO, protocolMax: PROTOCOL_VERSION - 1 });
+    fake = await startFakeServer({ tokens: [USER_TOKEN], repo: REPO, protocolMax: BELOW_COUNTS });
     linked();
     expect(await reportSend(ctx(), {})).toBe(0);
-    expect(stdout.join("")).toBe(`counts: not sent (server protocol ${PROTOCOL_VERSION - 1})\n`);
+    expect(stdout.join("")).toBe(`counts: not sent (server protocol ${BELOW_COUNTS})\n`);
     expect(fake.state.counts()).toEqual([]);
   });
 

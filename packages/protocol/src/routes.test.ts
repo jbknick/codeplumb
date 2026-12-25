@@ -8,8 +8,8 @@ describe("supports", () => {
     Object.assign(FIELD_SINCE, shipped);
   });
 
-  it("is at version 6, lists the lookup route as introduced by 2, session change sets by 3, collisions by 4, health by 5 and drift counts by 6", () => {
-    expect(PROTOCOL_VERSION).toBe(6);
+  it("is at version 7, lists the lookup route as introduced by 2, session change sets by 3, collisions by 4, health by 5, drift counts by 6 and endpoints by 7", () => {
+    expect(PROTOCOL_VERSION).toBe(7);
     expect(HEADER_PROTOCOL).toBe("X-CodePlumb-Protocol");
     expect(FIELD_SINCE).toEqual({
       "POST /v1/descriptions/lookup": 2,
@@ -19,7 +19,14 @@ describe("supports", () => {
       health_delta: 5,
       drift_counts: 6,
       "POST /v1/repos/:repo/counts": 6,
+      endpoints: 7,
+      "POST /v1/cross-repo": 7,
     });
+    expect(supports(6, "endpoints")).toBe(false);
+    expect(supports(undefined, "endpoints")).toBe(false);
+    expect(supports(7, "endpoints")).toBe(true);
+    expect(supports(6, "POST /v1/cross-repo")).toBe(false);
+    expect(supports(7, "POST /v1/cross-repo")).toBe(true);
     expect(FIELD_SINCE.collisions).toBe(4);
     expect(supports(3, "collisions")).toBe(false);
     expect(supports(undefined, "collisions")).toBe(false);
@@ -57,7 +64,7 @@ describe("supports", () => {
 });
 
 describe("ROUTES", () => {
-  it("lists the thirteen routes with their methods and auth", () => {
+  it("lists the fourteen routes with their methods and auth", () => {
     const table = Object.values(ROUTES).map((r) => `${r.method} ${r.path} ${r.auth.join("|")}`);
     expect(table).toEqual([
       "GET /v1/whoami ci|user",
@@ -68,6 +75,7 @@ describe("ROUTES", () => {
       "GET /v1/pull ci|user",
       "POST /v1/descriptions user",
       "POST /v1/descriptions/lookup user",
+      "POST /v1/cross-repo ci|user",
       "POST /v1/repos/:repo/counts user",
       "PUT /v1/repos/:repo/groups/:id user",
       "DELETE /v1/repos/:repo/groups/:id user",

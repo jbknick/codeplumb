@@ -179,36 +179,52 @@ Every upload starts with a request that holds counts only, then sends the data b
 | `adapter_nodes[].label`     | `GET /posts/:id`                             | Shows it by name, on one line of at most 200 characters                              |
 | `adapter_nodes[].file_id`   | `file:acme/api:apps/api/src/app.ts`          | Links it to the file that defines it; null when none                                 |
 | `health`                    | `{"scopes": [...]}`                          | The health numbers of the commit, one record per scope (see "Health numbers" below)  |
+| `endpoints[].side`          | `serves`                                     | Says whether the repo serves an endpoint or calls one (see "Endpoints" below)        |
+| `endpoints[].method`        | `GET`                                        | The HTTP method, or `*` for any                                                      |
+| `endpoints[].segs`          | `["api", "users", "{}"]`                     | The path as segments; a parameter is `{}`, never its name                            |
+| `endpoints[].file_id`       | `file:acme/api:apps/api/src/app.ts`          | The file where the endpoint is declared or called                                    |
+| `endpoints[].symbol_id`     | `sym:acme/api:apps/api/src/app.ts#getUser`   | The function that declares or makes it; null when none                               |
 
 ### Change set (a pull request, a pushed branch or an agent session)
 
-| Field              | Example                       | Why it is needed                                                         |
-| ------------------ | ----------------------------- | ------------------------------------------------------------------------ |
-| `id`               | `cs:pr:acme/api#42`           | Identifies the change set                                                |
-| `repo`             | `acme/api`                    | Names the project (sent in the request address)                          |
-| `source`           | `pr`                          | Says whether it is a pull request, a branch or a session                 |
-| `state`            | `in_review`                   | Says how far along the change is                                         |
-| `ref`              | `#42`                         | The pull request number, branch name or session id                       |
-| `head_ref`         | `feat/search`                 | The branch the change is on                                              |
-| `base_branch`      | `main`                        | The branch it targets                                                    |
-| `nodes`            | `["file:acme/api:src/a.ts"]`  | The ids of the files and symbols the change edits                        |
-| `nodes_total`      | `6000`                        | How many there were, when the list was cut                               |
-| `radius[].id`      | `file:acme/api:src/b.ts`      | A file or symbol the change can affect                                   |
-| `radius[].hop`     | `2`                           | How many calls or imports away it is                                     |
-| `radius[].tier`    | `potential`                   | How strongly it is affected: direct, potential or reachable              |
-| `radius[].via_hub` | `false`                       | Marks an entry found only through a widely used file                     |
-| `reachable_total`  | `4000`                        | How many far entries there were, when the list was cut                   |
-| `estimated`        | `false`                       | Says whether the radius is an estimate                                   |
-| `confidence`       | `0.8`                         | How sure an estimate is; the client leaves it out today                  |
-| `owner`            | `octocat`                     | The GitHub login of the author, so teammates know who to ask             |
-| `title`            | `Add search`                  | The pull request title (the text you wrote; only for pull requests)      |
-| `pr`               | `42`                          | The pull request number                                                  |
-| `head_sha`         | `3f2a...` (40 hex characters) | The commit the change set was built from                                 |
-| `created_at`       | `2026-12-05T10:00:00.000Z`    | When the change was opened                                               |
-| `updated_at`       | `2026-12-05T11:30:00.000Z`    | When the change set was last built                                       |
-| `links`            | `[]`                          | Links to related items; the client sends an empty list today             |
-| `health_delta`     | `{"dup_added": 1, ...}`       | What a pull request changes in health terms (see "Health numbers" below) |
-| `drift_counts`     | `{"month": "2026-12", ...}`   | What the gate counted in a CI run (see "Drift counts" below)             |
+| Field                   | Example                            | Why it is needed                                                                |
+| ----------------------- | ---------------------------------- | ------------------------------------------------------------------------------- |
+| `id`                    | `cs:pr:acme/api#42`                | Identifies the change set                                                       |
+| `repo`                  | `acme/api`                         | Names the project (sent in the request address)                                 |
+| `source`                | `pr`                               | Says whether it is a pull request, a branch or a session                        |
+| `state`                 | `in_review`                        | Says how far along the change is                                                |
+| `ref`                   | `#42`                              | The pull request number, branch name or session id                              |
+| `head_ref`              | `feat/search`                      | The branch the change is on                                                     |
+| `base_branch`           | `main`                             | The branch it targets                                                           |
+| `nodes`                 | `["file:acme/api:src/a.ts"]`       | The ids of the files and symbols the change edits                               |
+| `nodes_total`           | `6000`                             | How many there were, when the list was cut                                      |
+| `radius[].id`           | `file:acme/api:src/b.ts`           | A file or symbol the change can affect                                          |
+| `radius[].hop`          | `2`                                | How many calls or imports away it is                                            |
+| `radius[].tier`         | `potential`                        | How strongly it is affected: direct, potential or reachable                     |
+| `radius[].via_hub`      | `false`                            | Marks an entry found only through a widely used file                            |
+| `reachable_total`       | `4000`                             | How many far entries there were, when the list was cut                          |
+| `estimated`             | `false`                            | Says whether the radius is an estimate                                          |
+| `confidence`            | `0.8`                              | How sure an estimate is; the client leaves it out today                         |
+| `owner`                 | `octocat`                          | The GitHub login of the author, so teammates know who to ask                    |
+| `title`                 | `Add search`                       | The pull request title (the text you wrote; only for pull requests)             |
+| `pr`                    | `42`                               | The pull request number                                                         |
+| `head_sha`              | `3f2a...` (40 hex characters)      | The commit the change set was built from                                        |
+| `created_at`            | `2026-12-05T10:00:00.000Z`         | When the change was opened                                                      |
+| `updated_at`            | `2026-12-05T11:30:00.000Z`         | When the change set was last built                                              |
+| `links`                 | `[]`                               | Links to related items; the client sends an empty list today                    |
+| `health_delta`          | `{"dup_added": 1, ...}`            | What a pull request changes in health terms (see "Health numbers" below)        |
+| `drift_counts`          | `{"month": "2026-12", ...}`        | What the gate counted in a CI run (see "Drift counts" below)                    |
+| `endpoints[].side`      | `calls`                            | Says whether the change serves an endpoint or calls one (see "Endpoints" below) |
+| `endpoints[].method`    | `GET`                              | The HTTP method, or `*` for any                                                 |
+| `endpoints[].segs`      | `["api", "users", "{}"]`           | The path as segments; a parameter is `{}`, never its name                       |
+| `endpoints[].file_id`   | `file:acme/web:src/api.ts`         | The file where the endpoint is declared or called                               |
+| `endpoints[].symbol_id` | `sym:acme/web:src/api.ts#loadUser` | The function that declares or makes it; null when none                          |
+
+### Endpoints (since protocol 7)
+
+For each endpoint a repository serves or calls, the main snapshot and a pull request's change set can carry one small record: a side (`serves` or `calls`), a method, the path as segments, and the ids of the file and function it comes from. A path parameter's name is dropped (`/users/:id` is `["users", "{}"]`), and at least one segment is literal. A record never holds a request or response body, a signature, a query string, a header, a token or a host name, and a segment holds no `/`, `?`, `#`, braces, spaces or control characters. A main snapshot holds at most 20,000 records and a change set at most 2,000, and a path at most 32 segments of at most 100 characters.
+
+A team server uses them to answer one question: which other repositories of your organization serve, or call, the same method and path. It only looks rows up. Two repositories are matched only after an owner turns sharing on for that pair, and the answer names a repository and, when a pull request changes the record, its number. Nothing is uploaded unless you run `codeplumb upload` as before; this release only defines the records and the question.
 
 ### Collisions (sent with a pull request when the server accepts them)
 
