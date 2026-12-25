@@ -140,6 +140,30 @@ describe("forbid and judgment in rules.json", () => {
     expect(loadRules(root).rules.checks.forbid).toBe("off");
   });
 
+  it("keeps use and imports through writeRules and loadRules", () => {
+    const r = RulesSchema.parse({
+      version: 2,
+      forbid: [
+        {
+          id: "no-moment",
+          files: ["src/**"],
+          imports: ["moment", "@scope/pkg"],
+          message: "m",
+          use: "formatDate",
+        },
+        { id: "no-x", files: ["src/**"], regex: "x", message: "m", use: "y" },
+      ],
+    });
+    writeRules(root, r);
+    const j = JSON.parse(fs.readFileSync(rulesPath(root), "utf8"));
+    expect(j.forbid[0].regex).toBeUndefined();
+    expect(loadRules(root).errors).toEqual([]);
+    expect(loadRules(root).rules).toEqual(r);
+    // a version 1 value that carries either field is written as version 2
+    writeRules(root, { ...r, version: 1 });
+    expect(loadRules(root).rules.version).toBe(2);
+  });
+
   it("accepts the lists in a version 2 file", () => {
     put({ version: 2, forbid: [{ id: "x", files: ["a"], regex: "q", message: "m" }] });
     expect(loadRules(root).errors).toEqual([]);
@@ -175,5 +199,130 @@ describe("forbid and judgment in rules.json", () => {
   it("rejects more than 200 rules in a list", () => {
     const many = Array.from({ length: 201 }, (_, i) => ({ ...ok, id: `r${i}` }));
     expect(bad({ version: 1, forbid: many })).toContain("forbid");
+  });
+});
+
+describe("use and imports", () => {
+  const base = { id: "no-moment", files: ["src/**"], message: "moment is being removed." };
+  const parse = (forbid: unknown[], version = 2) => RulesSchema.safeParse({ version, forbid });
+  const imports = RulesSchema.parse({
+    version: 2,
+    forbid: [{ ...base, imports: ["moment"], use: "formatDate from packages/ui/src/date.ts" }],
+  }).forbid;
+  let r: ForbidRunner;
+  beforeEach(() => {
+    r = new ForbidRunner();
+  });
+  afterEach(() => r.close());
+  const hits = (text: string, head?: string) => forbidFindings(r, imports, "src/a.ts", text, head);
+
+  it("schema: use with regex, imports alone; both, neither and flags with imports are refused", () => {
+    expect(parse([{ ...base, regex: "x", use: "y" }]).success).toBe(true);
+    expect(parse([{ ...base, imports: ["moment"] }]).success).toBe(true);
+    expect(parse([{ ...base, regex: "x", imports: ["moment"] }]).success).toBe(false);
+    expect(parse([base]).success).toBe(false);
+    expect(parse([{ ...base, imports: ["moment"], flags: "i" }]).success).toBe(false);
+    expect(parse([{ ...base, imports: [] }]).success).toBe(false);
+    expect(parse([{ ...base, imports: Array.from({ length: 21 }, (_, i) => `m${i}`) }]).success).toBe(false);
+    expect(parse([{ ...base, regex: "x", use: "" }]).success).toBe(false);
+    expect(parse([{ ...base, regex: "x", use: "y".repeat(201) }]).success).toBe(false);
+  });
+
+  it("schema: either field in a version 1 file is refused", () => {
+    expect(parse([{ ...base, regex: "x", use: "y" }], 1).success).toBe(false);
+    expect(parse([{ ...base, imports: ["moment"] }], 1).success).toBe(false);
+    expect(parse([{ ...base, regex: "x" }], 1).success).toBe(true);
+  });
+
+  it("matches the import forms of the package and its subpaths", () => {
+    for (const line of [
+      'import m from "moment";',
+      "const m = require('moment');",
+      'const l = await import("moment/locale/de");',
+      'import "moment";',
+      'export { a } from "moment";',
+    ])
+      expect(hits(`${line}\n`, undefined), line).toHaveLength(1);
+  });
+
+  it("matches type-only, export-all, import-equals and multi-line forms", () => {
+    for (const text of [
+      'import type { T } from "moment";\n',
+      'export * from "moment";\n',
+      'export type { T } from "moment";\n',
+      'import m = require("moment");\n',
+      'import {\n  a,\n  b,\n} from "moment";\n',
+      'const m = require (\n  "moment",\n);\n',
+      'const l = import(\n  "moment/locale/de");\n',
+    ])
+      expect(hits(text, undefined), text).toHaveLength(1);
+  });
+
+  it("matches a commented-out import line and an import inside a string, as the docs say", () => {
+    for (const line of [
+      '// import m from "moment";',
+      "const s = 'import m from \"moment\"';",
+      'Array.from("moment");',
+    ])
+      expect(hits(`${line}\n`, undefined), line).toHaveLength(1);
+  });
+
+  it("a long whitespace run after a keyword neither times the rule out nor hides a later import", () => {
+    const run = Array.from({ length: 25_000 }, () => " \n").join("");
+    for (const lead of ["// from", "// import", "// require", "export { a } from", "export * from"]) {
+      const text = `${lead}${run}\nimport m from "moment";\n`;
+      const logs: string[] = [];
+      const runner = new ForbidRunner((m) => logs.push(m));
+      try {
+        const t0 = Date.now();
+        const found = forbidFindings(runner, imports, "src/a.ts", text, undefined);
+        // The real budget is 100 ms a job; the quadratic pattern needed seconds for this input.
+        expect(Date.now() - t0, lead).toBeLessThan(1500);
+        expect(logs, lead).toEqual([]);
+        expect(
+          found.map((f) => f.line),
+          lead,
+        ).toEqual([text.split("\n").length - 1]);
+      } finally {
+        runner.close();
+      }
+    }
+  });
+
+  it("does not match a longer name, another quote pair, or the word in a comment", () => {
+    for (const line of [
+      'import t from "moment-timezone";',
+      'import t from "momentum";',
+      "// we dropped moment, see https://momentjs.com",
+      "const moment = 1;",
+      "const s = `moment`;",
+      "import t from \"moment';",
+    ])
+      expect(hits(`${line}\n`, undefined), line).toEqual([]);
+  });
+
+  it("escapes the specifier, and a scoped name works the same way", () => {
+    const rules = RulesSchema.parse({
+      version: 2,
+      forbid: [{ ...base, imports: ["@scope/pkg", "a.b"] }],
+    }).forbid;
+    const run = (t: string) => forbidFindings(r, rules, "src/a.ts", t, undefined);
+    expect(run('import x from "@scope/pkg/sub";\n')).toHaveLength(1);
+    expect(run('import x from "aXb";\n')).toEqual([]);
+    expect(run('import x from "a.b";\n')).toHaveLength(1);
+  });
+
+  it("reports the use text on a new use, and nothing for a use already at the base", () => {
+    const text = 'const a = 1;\nimport m from "moment";\n';
+    expect(hits(text, "const a = 1;\n")).toEqual([
+      {
+        rule: "no-moment",
+        path: "src/a.ts",
+        line: 2,
+        message: "moment is being removed.",
+        use: "formatDate from packages/ui/src/date.ts",
+      },
+    ]);
+    expect(hits(`// x\n${text}`, text)).toEqual([]);
   });
 });

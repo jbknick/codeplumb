@@ -220,6 +220,22 @@ function weakenedRules(baseText: string | undefined, headText: string): Suppress
   };
   const headIds = ruleIds(h);
   for (const id of ruleIds(b)) if (!headIds.has(id)) hits.push(`rules.json rule removed: ${id}`);
+  // An `imports` entry dropped from a forbid rule that is still there narrows what the rule catches.
+  const importsOf = (v: Record<string, unknown>): Map<string, unknown[]> => {
+    const m = new Map<string, unknown[]>();
+    if (Array.isArray(v.forbid))
+      for (const r of v.forbid)
+        if (isObj(r) && typeof r.id === "string" && Array.isArray(r.imports)) m.set(r.id, r.imports);
+    return m;
+  };
+  const headImports = importsOf(h);
+  for (const [id, list] of importsOf(b)) {
+    const now = headImports.get(id) ?? (headIds.has(id) ? [] : undefined);
+    if (now === undefined) continue;
+    for (const x of list)
+      if (typeof x === "string" && !now.includes(x))
+        hits.push(`rules.json ${id} no longer forbids import ${x}`);
+  }
   const checks = (v: Record<string, unknown>): Record<string, unknown> => (isObj(v.checks) ? v.checks : {});
   const bc = checks(b);
   const hc = checks(h);

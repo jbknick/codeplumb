@@ -77,21 +77,71 @@ function compiles(regex: string, flags: string | undefined): boolean {
   }
 }
 
+/** Escapes every ASCII character that is not a letter, digit or underscore, so a specifier is matched as plain text. */
+function escapeSpecifier(spec: string): string {
+  let out = "";
+  for (const ch of spec) {
+    const c = ch.charCodeAt(0);
+    const plain =
+      c > 0x7f ||
+      (c >= 0x30 && c <= 0x39) ||
+      (c >= 0x41 && c <= 0x5a) ||
+      c === 0x5f ||
+      (c >= 0x61 && c <= 0x7a);
+    out += plain ? ch : `\\${ch}`;
+  }
+  return out;
+}
+
+/**
+ * The one regex of an `imports` rule: a specifier (or the specifier followed by `/...`) as the quoted string of
+ * `from "..."`, `import "..."`, `import("...")` or `require("...")`. TypeScript and JavaScript import forms only.
+ * The optional paren owns its trailing whitespace, so no two adjacent `\s` runs can split a long whitespace run.
+ */
+export function importsRegex(imports: readonly string[]): string {
+  return `\\b(?:from|import|require)\\s*(?:\\(\\s*)?(["'])(?:${imports.map(escapeSpecifier).join("|")})(?:/[^"'\\n]*)?\\1`;
+}
+
+/** The regex and flags a forbid rule runs, for either form. Every reader of a rule's pattern goes through here. */
+export function forbidPattern(rule: { regex?: string; flags?: string; imports?: readonly string[] }): {
+  regex: string;
+  flags: string | undefined;
+} {
+  if (rule.imports !== undefined) return { regex: importsRegex(rule.imports), flags: undefined };
+  return { regex: rule.regex ?? "", flags: rule.flags };
+}
+
 /** A deterministic text pattern that sends the agent back at turn end when an edit adds a match. */
 export const ForbidRuleSchema = z
   .object({
     id: RuleIdSchema,
     files: FilesSchema,
-    regex: z.string().min(1).max(500),
+    /** A pattern, or `imports`: exactly one of the two. */
+    regex: z.string().min(1).max(500).optional(),
+    /** Version 2 only: module specifiers; `moment` matches that package and its subpaths. */
+    imports: z.array(z.string().min(1).max(200)).min(1).max(20).optional(),
     flags: z
       .string()
       .regex(/^[imsu]*$/)
       .optional(),
     message: z.string().min(1).max(200),
+    /** Version 2 only: what to use instead, in plain words. */
+    use: z.string().min(1).max(200).optional(),
     source: SourceTextSchema.optional(),
   })
   .strict()
-  .refine((r) => compiles(r.regex, r.flags), { path: ["regex"], message: "does not compile" });
+  .superRefine((r, ctx) => {
+    if ((r.regex === undefined) === (r.imports === undefined))
+      ctx.addIssue({
+        code: "custom",
+        path: ["regex"],
+        message: "give regex or imports, not both and not neither",
+      });
+    if (r.imports !== undefined && r.flags !== undefined)
+      ctx.addIssue({ code: "custom", path: ["flags"], message: "flags go with regex only" });
+    if (r.regex !== undefined && !compiles(r.regex, r.flags))
+      ctx.addIssue({ code: "custom", path: ["regex"], message: "does not compile" });
+  });
 
 /** Path-scoped prose that a reviewer reads; no deterministic check runs it. */
 export const JudgmentRuleSchema = z
@@ -140,6 +190,11 @@ export const RulesV1Schema = z
       if (g.mode !== undefined) {
         ctx.addIssue({ code: "custom", path: ["groups", i, "mode"], message: "needs version 2" });
       }
+    });
+    r.forbid.forEach((f, i) => {
+      for (const key of ["use", "imports"] as const)
+        if (f[key] !== undefined)
+          ctx.addIssue({ code: "custom", path: ["forbid", i, key], message: "needs version 2" });
     });
   })
   .transform((r) => ({ ...r, checks: { ...r.checks, crossings: "warn" as CheckMode } }));
@@ -190,7 +245,8 @@ export function needsV2(rules: Rules): boolean {
   return (
     CHECK_NAMES.some((c) => rules.checks[c] === "block") ||
     rules.checks.crossings !== "warn" ||
-    rules.groups.some((g) => g.mode !== undefined)
+    rules.groups.some((g) => g.mode !== undefined) ||
+    rules.forbid.some((f) => f.use !== undefined || f.imports !== undefined)
   );
 }
 

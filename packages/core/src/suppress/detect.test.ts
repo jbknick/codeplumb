@@ -109,6 +109,32 @@ describe("detectSuppressions: weakened rule files", () => {
     expect(whats(rules({}), base, ".codeplumb/rules.json")).toEqual([]);
   });
 
+  it("rules.json: an imports entry removed from a forbid rule is weakening", () => {
+    const f = { id: "no-moment", files: ["**/*.ts"], imports: ["moment", "dayjs"], message: "m" };
+    const base = rules({ version: 2, forbid: [f] });
+    const file = ".codeplumb/rules.json";
+    expect(
+      whats(base, rules({ version: 2, forbid: [{ ...f, imports: ["moment", "dayjs", "luxon"] }] }), file),
+    ).toEqual([]);
+    expect(whats(base, rules({ version: 2, forbid: [{ ...f, imports: ["moment"] }] }), file)).toEqual([
+      "rules.json no-moment no longer forbids import dayjs",
+    ]);
+    expect(whats(base, rules({ version: 2, forbid: [] }), file)).toEqual([
+      "rules.json rule removed: no-moment",
+    ]);
+  });
+
+  it("rules.json: switching a rule from imports to regex under the same id reports each old entry as dropped", () => {
+    const f = { id: "no-moment", files: ["**/*.ts"], imports: ["moment", "dayjs"], message: "m" };
+    const base = rules({ version: 2, forbid: [f] });
+    const { imports: _gone, ...rest } = f;
+    const head = rules({ version: 2, forbid: [{ ...rest, regex: "moment" }] });
+    expect(whats(base, head, ".codeplumb/rules.json")).toEqual([
+      "rules.json no-moment no longer forbids import moment",
+      "rules.json no-moment no longer forbids import dayjs",
+    ]);
+  });
+
   it("rules.json: unchanged, stricter, new or unparsable gives no hit; group ids are cleaned", () => {
     const base = rules({
       groups: [{ id: "ui", name: "UI", mayUse: ["lib", "db"] }],
