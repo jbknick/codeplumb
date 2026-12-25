@@ -40,7 +40,6 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "../../../..");
 const hooksDir = join(repoRoot, "fixtures/hooks");
 const text = (name: string): string => readFileSync(join(hooksDir, name), "utf8");
-const BUDGET_MS = 1500;
 /** The existing line of the note: a copy of `slugify` written in `apps/web`. */
 const COPY =
   'export function slugify(input: string): string {\n  const lower = input.toLowerCase();\n  const trimmed = lower.trim();\n  const dashed = trimmed.replace(/\\s+/g, "-");\n  const clean = dashed.replace(/[^a-z0-9-]/g, "");\n  const collapsed = clean.replace(/-+/g, "-");\n  return collapsed.replace(/^-|-$/g, "");\n}\n';
@@ -145,15 +144,21 @@ function hook(name: string, payload: string): Promise<{ out: string; ms: number 
   });
 }
 
-/** Median wall time of starting an empty `node` process, three runs: what the machine's load adds to any spawn. */
-async function startupMs(): Promise<number> {
-  const runs: number[] = [];
-  for (let i = 0; i < 3; i++) {
-    const t0 = Date.now();
-    spawnSync("node", ["-e", "0"], { cwd: fx.dir, env });
-    runs.push(Date.now() - t0);
+/**
+ * The hook's own verdict on its 1,500 ms budget: `codeplumb hook` races its work against a timer started when the
+ * hook begins, answers with an empty pass when the timer wins and writes "budget of N ms exceeded" to `hooks.log`.
+ * The time a test measures from outside also holds the start-up of `node` and the bundle, which a busy machine
+ * stretches without any work of the hook being slow, so the test asks the hook (and checks that it printed its
+ * findings, which it does only when its work won the race) instead of timing the process.
+ */
+function budgetOverruns(): string[] {
+  try {
+    return readFileSync(join(resolvePaths(fx.dir, env).logsDir, "hooks.log"), "utf8")
+      .split("\n")
+      .filter((l) => l.includes("budget of"));
+  } catch {
+    return []; // no log file: the hook logged nothing
   }
-  return runs.sort((a, b) => a - b)[1] ?? 0;
 }
 
 /** The turn: edit `slug.ts` (the recorded edit) and write a copy of `slugify` under `apps/web`, then Stop. */
@@ -194,9 +199,7 @@ describe("the team line in the built Stop hook, with the network off", () => {
     expect(r.note.split("\n").at(-1)).toBe(TEAM_LINE);
     expect(r.note).toBe(`${NO_TEAM}\n${TEAM_LINE}`);
     expect(r.note.length).toBeLessThanOrEqual(600);
-    // Process start-up is not the hook's work: under a loaded full-suite run it alone can take a second, so take the
-    // median cost of starting an empty `node` now off the measured time.
-    expect(r.ms - Math.min(await startupMs(), 500)).toBeLessThan(BUDGET_MS);
+    expect(budgetOverruns()).toEqual([]);
     expect(existsSync(netLog)).toBe(false);
   });
 

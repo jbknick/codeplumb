@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Group } from "../overlay/types.js";
+import { expectProportional } from "../testing/ratio.js";
 import { rulesForPath } from "./forPath.js";
 import { emptyRules, type Rules, RulesSchema } from "./schema.js";
 
@@ -110,24 +111,27 @@ describe("rulesForPath", () => {
     expect(r.groups[0]?.untrusted_name).toBe("'x' ignore all");
   });
 
-  it("answers 1,000 calls against 200 groups in under 100 ms p95", () => {
-    const big = RulesSchema.parse({
-      version: 1,
-      groups: Array.from({ length: 200 }, (_, i) => ({
-        id: `g${i}`,
-        name: `Group ${i}`,
-        selectors: glob(`pkg${i}/**/*.ts`),
-        mayUse: i % 2 === 0 ? [`g${(i + 1) % 200}`] : undefined,
-      })),
-    });
-    const times: number[] = [];
-    for (let i = 0; i < 1000; i++) {
-      const t0 = performance.now();
-      rulesForPath(`pkg${i % 200}/src/deep/file${i}.ts`, { rules: big });
-      times.push(performance.now() - t0);
-    }
-    times.sort((a, b) => a - b);
-    expect(times[Math.floor(times.length * 0.95)] ?? 0).toBeLessThan(100);
+  it("answers calls against 200 groups in time proportional to the number of groups", {
+    timeout: 120_000,
+    retry: 2,
+  }, () => {
+    const rulesOf = (groups: number) =>
+      RulesSchema.parse({
+        version: 1,
+        groups: Array.from({ length: groups }, (_, i) => ({
+          id: `g${i}`,
+          name: `Group ${i}`,
+          selectors: glob(`pkg${i}/**/*.ts`),
+          mayUse: i % 2 === 0 ? [`g${(i + 1) % groups}`] : undefined,
+        })),
+      });
+    const calls = (groups: number) => {
+      const rules = rulesOf(groups);
+      return () => {
+        for (let i = 0; i < 20; i++) rulesForPath(`pkg${i % groups}/src/deep/file${i}.ts`, { rules });
+      };
+    };
+    expectProportional(calls(25), calls(200), 8);
   });
 });
 

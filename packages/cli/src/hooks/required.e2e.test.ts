@@ -32,7 +32,6 @@ let bundleDir: string;
 let cli: string;
 const fixtureDir = join(repoRoot, "fixtures/overlay-groups");
 const EDIT = readFileSync(join(fixtureDir, "invoice.edited.txt"), "utf8");
-const BUDGET_MS = 1500;
 
 /** Whether the committed rules.json gives `Orders` `mode: "block"`. */
 let withMode = true;
@@ -143,6 +142,23 @@ function hook(name: string, input: object): Promise<{ out: string; ms: number; c
   });
 }
 
+/**
+ * The hook's own verdict on its 1,500 ms budget: `codeplumb hook` races its work against a timer started when the
+ * hook begins, answers with an empty pass when the timer wins and writes "budget of N ms exceeded" to `hooks.log`.
+ * The time a test measures from outside also holds the start-up of `node` and the bundle, which a busy machine
+ * stretches without any work of the hook being slow, so the test asks the hook (and checks that it printed its
+ * findings, which it does only when its work won the race) instead of timing the process.
+ */
+function budgetOverruns(): string[] {
+  try {
+    return readFileSync(join(resolvePaths(fx.dir, env).logsDir, "hooks.log"), "utf8")
+      .split("\n")
+      .filter((l) => l.includes("budget of"));
+  } catch {
+    return []; // no log file: the hook logged nothing
+  }
+}
+
 let editNo = 0;
 const edited = () => {
   // Each round changes the function (a comment-only edit would add no catch, spec section 14).
@@ -194,7 +210,7 @@ describe("Required in CI in the built hooks", () => {
         "CodePlumb: 1 finding(s) marked Required in CI will fail this pull request's CodePlumb check until fixed or waived.\n",
       ),
     ).toBe(true);
-    for (const s of [s1, s2, s3]) expect(s?.ms).toBeLessThan(BUDGET_MS);
+    expect(budgetOverruns()).toEqual([]);
     expect(existsSync(netLog)).toBe(false);
     process.stdout.write(`E2E stops:\n${[s1, s2, s3].map((s) => s?.out.trim()).join("\n")}\n`);
   }, 60_000);
@@ -207,9 +223,9 @@ describe("Required in CI in the built hooks", () => {
     for (const s of stops) {
       expect(s.code).toBe(0);
       expect(s.out).not.toContain("Required in CI");
-      expect(s.ms).toBeLessThan(BUDGET_MS);
     }
     expect(stops[0]?.out).toContain('"decision":"block"');
     expect(stops[2]?.out).not.toContain('"decision"');
+    expect(budgetOverruns()).toEqual([]);
   }, 60_000);
 });

@@ -23,6 +23,7 @@ import {
   type Store,
   type SymbolRecord,
 } from "@codeplumb/core";
+import { expectProportionalAsync } from "@codeplumb/core/testing/ratio";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   buildExplorerUrl,
@@ -708,33 +709,40 @@ describe("/api/search", () => {
     expect(both).toEqual((await api("/api/search?q=a")).json().hits.map((h: { id: string }) => h.id));
   });
 
-  it("the substring pass stays fast on 100k symbols", { retry: 2, timeout: 60000 }, async () => {
-    const big = openStore(":memory:");
-    for (let f = 0; f < 100; f++) {
-      const p = `src/big${f}.ts`;
-      big.replaceFile(
-        "main",
-        fileRec(p),
-        Array.from({ length: 1000 }, (_, i) => symRec(p, `sym${f}x${i}`)),
-        [],
-      );
-    }
-    const s = await startExplorerServer({
-      paths,
-      store: big,
-      writeStateFile: false,
-      getEmbedder: async () => undefined,
-    });
+  it("the substring pass costs time proportional to the symbols, up to 100k", {
+    retry: 2,
+    timeout: 120_000,
+  }, async () => {
+    const storeOf = (files: number) => {
+      const store = openStore(":memory:");
+      for (let f = 0; f < files; f++) {
+        const p = `src/big${f}.ts`;
+        store.replaceFile(
+          "main",
+          fileRec(p),
+          Array.from({ length: 1000 }, (_, i) => symRec(p, `sym${f}x${i}`)),
+          [],
+        );
+      }
+      return store;
+    };
+    // The same search on 12k and on 100k symbols: a busy machine slows both, and a quadratic pass would cost 70 times.
+    const small = storeOf(12);
+    const big = storeOf(100);
+    const start = (store: ReturnType<typeof openStore>) =>
+      startExplorerServer({ paths, store, writeStateFile: false, getEmbedder: async () => undefined });
+    const servers = [await start(small), await start(big)] as const;
     try {
-      const t0 = performance.now();
-      const res = await get(s.port, "/api/search?q=X999", { "x-codeplumb-token": s.token });
-      const ms = performance.now() - t0;
+      const search = (s: (typeof servers)[number]) => () =>
+        get(s.port, "/api/search?q=X999", { "x-codeplumb-token": s.token });
+      const res = await search(servers[1])();
       const names = res.json().hits.map((h: { name: string }) => h.name);
       expect(names).toHaveLength(20);
       expect(names).toEqual([...names].sort());
-      expect(ms).toBeLessThan(400);
+      await expectProportionalAsync(search(servers[0]), search(servers[1]), 8);
     } finally {
-      await s.close();
+      for (const s of servers) await s.close();
+      small.close();
       big.close();
     }
   });

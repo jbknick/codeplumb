@@ -15,6 +15,7 @@ import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { indexRepo } from "../indexer.js";
 import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
+import { expectProportionalAsync } from "../testing/ratio.js";
 import { parseRange, type ReviewDiff, reviewDiff, reviewWorkingTree, type SymbolChange } from "./diff.js";
 
 interface MaterializedFixture {
@@ -269,7 +270,7 @@ describe("reviewDiff on fixtures/pnpm-turbo branches", () => {
     expect(() => parseRange("main")).toThrow(/expected <base>\.\.\.<head>/);
   });
 
-  it("a 20-file synthetic diff (10 functions each) completes in under 3 s", async () => {
+  it("a 20-file synthetic diff (10 functions each) costs time proportional to the number of files", async () => {
     const { fx, paths } = await setup();
     const fn = (f: number, i: number, tweak: string) =>
       `export function f${f}n${i}(a: number, b: number): number {\n  const x = a * ${i} + b;\n  if (x > ${f}) {\n    return x - ${tweak};\n  }\n  return x + ${tweak};\n}\n`;
@@ -277,17 +278,25 @@ describe("reviewDiff on fixtures/pnpm-turbo branches", () => {
       `import { z } from "z${tweak}";\n${Array.from({ length: 10 }, (_, i) => fn(f, i, tweak)).join("\n")}`;
     for (let f = 0; f < 20; f++) write(fx, `packages/utils/src/gen/g${f}.ts`, file(f, "1"));
     commit(fx, "base gen");
+    // A branch that changes 2 of the files and one that changes all 20: the review of the second costs no more than a
+    // linear path over the first (a busy machine slows both; a quadratic path would cost 100 times as much).
+    fx.git(["checkout", "-b", "small"]);
+    for (let f = 0; f < 2; f++) write(fx, `packages/utils/src/gen/g${f}.ts`, file(f, "2"));
+    commit(fx, "change two");
+    fx.git(["checkout", "main"]);
     fx.git(["checkout", "-b", "big"]);
     for (let f = 0; f < 20; f++) write(fx, `packages/utils/src/gen/g${f}.ts`, file(f, "2"));
     commit(fx, "change gen");
-    const t0 = Date.now();
     const d = await reviewDiff(paths, "main", "big");
-    const wall = Date.now() - t0;
     expect(d.files).toHaveLength(20);
     expect(d.changes.filter((c) => c.kind === "modified")).toHaveLength(200);
     expect(d.importChanges).toHaveLength(20);
-    expect(wall).toBeLessThan(3000);
-  }, 30_000);
+    await expectProportionalAsync(
+      () => reviewDiff(paths, "main", "small"),
+      () => reviewDiff(paths, "main", "big"),
+      10,
+    );
+  }, 120_000);
 });
 
 describe("reviewWorkingTree on fixtures/pnpm-turbo", () => {

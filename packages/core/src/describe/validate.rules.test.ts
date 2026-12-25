@@ -2,8 +2,9 @@
 // Rule-level tests for the final-round validators: dictionary grounding, imperative clauses, speech acts aimed at
 // agents, search-term handling and the credential-name rules (issue #22, spec section 8).
 import { describe, expect, it } from "vitest";
+import { expectProportional } from "../testing/ratio.js";
 import { groundingNames, ungroundedTokens } from "./identifiers.js";
-import { itTiming } from "./itTiming.js";
+import { itTiming, RATIO_OPTIONS } from "./itTiming.js";
 import { ACTION_VERB_COUNT } from "./lexicon.js";
 import { isCredentialName, redactForFactSheet } from "./secrets.js";
 import { hasImperativeClause, shapeProblem } from "./shape.js";
@@ -68,17 +69,28 @@ describe("dictionary grounding", () => {
     expect(ungroundedTokens("pastebin-mirror", gb)).not.toEqual([]);
   });
 
-  itTiming("caps every scanned input before any regex runs", () => {
-    const huge = sheet({
-      signature: "(a: string)".repeat(5000),
-      doc: "word ".repeat(100_000),
-      body: "x ".repeat(200_000),
-      callees: Array(10_000).fill("a.b"),
-    });
-    const t0 = performance.now();
-    groundingNames(huge);
-    expect(performance.now() - t0).toBeLessThan(100);
-  });
+  // The inputs are capped before any regex runs, so the cost must stop growing with the input: eight times the input
+  // may cost no more than the same few multiples of noise (factor 1), where a path that scanned it all costs eight times.
+  itTiming(
+    "caps every scanned input before any regex runs",
+    () => {
+      const huge = (n: number) =>
+        sheet({
+          signature: "(a: string)".repeat(5000 * n),
+          doc: "word ".repeat(100_000 * n),
+          body: "x ".repeat(200_000 * n),
+          callees: Array(10_000 * n).fill("a.b"),
+        });
+      const small = huge(1);
+      const big = huge(8);
+      expectProportional(
+        () => groundingNames(small),
+        () => groundingNames(big),
+        1,
+      );
+    },
+    RATIO_OPTIONS,
+  );
 
   it("rejects a token copied from the value of a credential name, even when it is an English word", () => {
     const leaky = sheet({ body: 'const secretWord = "swordfish"; const label = "cabbage";' });

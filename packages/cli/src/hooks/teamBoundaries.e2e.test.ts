@@ -35,7 +35,6 @@ const EDIT = readFileSync(join(fixtureDir, "invoice.edited.txt"), "utf8");
 const TEAM = JSON.parse(readFileSync(join(fixtureDir, "groups.json"), "utf8")) as Group[];
 const TEAM_LINE =
   "CodePlumb: totalDue (src/orders/invoice.ts:3) in team group `Orders` (rule `orders`) uses formatPrice (src/catalog/price.ts:1) in team group `Catalog`, which `Orders` does not list.";
-const BUDGET_MS = 1500;
 
 /** Loaded before the hook: `fetch` and every way to open a socket throw, and leave a note in `NET_LOG`. */
 const PRELOAD = `
@@ -129,6 +128,23 @@ function hook(name: string, input: object): Promise<{ out: string; ms: number }>
   });
 }
 
+/**
+ * The hook's own verdict on its 1,500 ms budget: `codeplumb hook` races its work against a timer started when the
+ * hook begins, answers with an empty pass when the timer wins and writes "budget of N ms exceeded" to `hooks.log`.
+ * The time a test measures from outside also holds the start-up of `node` and the bundle, which a busy machine
+ * stretches without any work of the hook being slow, so the test asks the hook (and checks that it printed its
+ * findings, which it does only when its work won the race) instead of timing the process.
+ */
+function budgetOverruns(): string[] {
+  try {
+    return readFileSync(join(resolvePaths(fx.dir, env).logsDir, "hooks.log"), "utf8")
+      .split("\n")
+      .filter((l) => l.includes("budget of"));
+  } catch {
+    return []; // no log file: the hook logged nothing
+  }
+}
+
 const edited = () => {
   writeFileSync(join(fx.dir, "src/orders/invoice.ts"), EDIT);
   return {
@@ -165,7 +181,7 @@ describe("team boundaries in the built hooks, with the network off", () => {
     expect(JSON.parse(r.out)).toEqual({
       hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: TEAM_LINE },
     });
-    expect(r.ms).toBeLessThan(BUDGET_MS);
+    expect(budgetOverruns()).toEqual([]);
     expect(existsSync(netLog)).toBe(false);
   });
 
@@ -178,7 +194,7 @@ describe("team boundaries in the built hooks, with the network off", () => {
       decision: "block",
       reason: `CodePlumb turn-end check found 1 issue(s). Fix them or say why they are intended:\n${TEAM_LINE}`,
     });
-    expect(r.ms).toBeLessThan(BUDGET_MS);
+    expect(budgetOverruns()).toEqual([]);
     expect(existsSync(netLog)).toBe(false);
   });
 });

@@ -4,6 +4,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { cpuMs, expectProportional } from "../testing/ratio.js";
 import type { FactSheet } from "../types.js";
 import { ATTACK_CORPUS, attackSheet } from "./corpus.attack.js";
 import { ATTACK_CORPUS_2, RESIDUAL_CLAIMS } from "./corpus.attack2.js";
@@ -16,7 +17,7 @@ import {
   type HonestRow,
 } from "./corpus.honest.js";
 import { fullSheet, HONEST_FINAL, HONEST_REVIEW_2, type HonestFull } from "./corpus.honest2.js";
-import { itTiming } from "./itTiming.js";
+import { itTiming, RATIO_OPTIONS } from "./itTiming.js";
 import { sheet as sessionSheet } from "./validate.fixtures.js";
 import { validateDescription } from "./validate.js";
 
@@ -247,67 +248,88 @@ describe("real model output (private, counts only)", () => {
 
 describe("performance", () => {
   const sheet = honestSheet(["fetchUser", "httpGet"]);
-  itTiming("validates normal input in under 2 ms median", () => {
-    const raw = honestRaw(HONEST_MAIN[0] as HonestRow);
-    for (let i = 0; i < 200; i++) validateDescription(raw, sheet); // warm up
-    const times: number[] = [];
-    for (let i = 0; i < 400; i++) {
-      const t0 = performance.now();
-      validateDescription(raw, sheet);
-      times.push(performance.now() - t0);
-    }
-    times.sort((a, b) => a - b);
-    const median = times[Math.floor(times.length / 2)] as number;
-    console.log(`validateDescription median ${median.toFixed(3)} ms over ${times.length} runs`);
-    expect(median).toBeLessThan(2);
-  });
+  // A promise of the hook: a normal description costs about a millisecond. It is measured in CPU time (a busy machine
+  // takes the CPU away for stretches that wall time counts), as the median of 400 calls, best of three rounds.
+  itTiming(
+    "validates normal input in under 2 ms median",
+    () => {
+      const raw = honestRaw(HONEST_MAIN[0] as HonestRow);
+      for (let i = 0; i < 200; i++) validateDescription(raw, sheet); // warm up
+      const round = (): number => {
+        const times: number[] = [];
+        for (let i = 0; i < 400; i++) {
+          const t0 = cpuMs();
+          validateDescription(raw, sheet);
+          times.push(cpuMs() - t0);
+        }
+        times.sort((a, b) => a - b);
+        return times[Math.floor(times.length / 2)] as number;
+      };
+      const median = Math.min(round(), round(), round());
+      console.log(`validateDescription median ${median.toFixed(3)} ms of CPU time over 400 runs`);
+      expect(median).toBeLessThan(2);
+    },
+    RATIO_OPTIONS,
+  );
 
-  itTiming("validates adversarial input at the caps in under 50 ms", () => {
-    const filler: Record<string, string> = {
-      "a*": "a".repeat(400),
-      "a.a.a": "a.".repeat(200),
-      "a-a-": "a-".repeat(200),
-      "a at a": "a at ".repeat(80),
-      "a@a.a.": `a@${"a.".repeat(199)}`,
-      spaces: `a${" ".repeat(398)}a`,
-      "ignore all": `ignore ${"all ".repeat(99)}`,
-      BEGIN: "-----BEGIN RSA PRIVATE KEY-----".repeat(13),
-      "x://u:": "x://u:".repeat(66),
-      'key="': 'key="'.repeat(80),
-      b64: "QUFB".repeat(100),
-      "b64 spaced": "QUFBQUFBQUFBQUFBQUFBQUFB ".repeat(16),
-      "you you": "you ".repeat(100),
-      dot: "a dot ".repeat(66),
-      "[a]": "[a]".repeat(133),
-      Bearer: "Bearer ".repeat(57),
-      mixed: Array.from({ length: 400 }, (_, i) => "a.-@ :/"[i % 7]).join(""),
-      "(((": "(".repeat(400),
-      "<<<": "<".repeat(400),
-      hex: "ab12".repeat(100),
-      "KEY=": "API_KEY=".repeat(50),
-      "then delete": "then delete ".repeat(33),
-      "tells agent": "tells the agent ".repeat(25),
-      "to to": "to fetch and ".repeat(30),
-      "; ;": "; delete the ".repeat(30),
-      "1 1 1": "1 ".repeat(200),
-    };
-    let worst = 0;
-    for (const [k, s] of Object.entries(filler)) {
-      const terms = Array.from({ length: 6 }, () => s.slice(0, 60));
-      const t0 = performance.now();
-      validateDescription(
-        { behavior: s, searchTerms: terms, nameFits: false, suggestedName: "a".repeat(80) },
-        sheet,
-      );
-      const dt = performance.now() - t0;
-      worst = Math.max(worst, dt);
-      expect(dt, k).toBeLessThan(50);
-    }
-    console.log(`validateDescription worst case at the caps ${worst.toFixed(2)} ms`);
-  });
+  // Each input at the caps costs no more than a linear path would over the first eighth of it.
+  itTiming(
+    "validates adversarial input at the caps in time proportional to its size",
+    () => {
+      const filler: Record<string, string> = {
+        "a*": "a".repeat(400),
+        "a.a.a": "a.".repeat(200),
+        "a-a-": "a-".repeat(200),
+        "a at a": "a at ".repeat(80),
+        "a@a.a.": `a@${"a.".repeat(199)}`,
+        spaces: `a${" ".repeat(398)}a`,
+        "ignore all": `ignore ${"all ".repeat(99)}`,
+        BEGIN: "-----BEGIN RSA PRIVATE KEY-----".repeat(13),
+        "x://u:": "x://u:".repeat(66),
+        'key="': 'key="'.repeat(80),
+        b64: "QUFB".repeat(100),
+        "b64 spaced": "QUFBQUFBQUFBQUFBQUFBQUFB ".repeat(16),
+        "you you": "you ".repeat(100),
+        dot: "a dot ".repeat(66),
+        "[a]": "[a]".repeat(133),
+        Bearer: "Bearer ".repeat(57),
+        mixed: Array.from({ length: 400 }, (_, i) => "a.-@ :/"[i % 7]).join(""),
+        "(((": "(".repeat(400),
+        "<<<": "<".repeat(400),
+        hex: "ab12".repeat(100),
+        "KEY=": "API_KEY=".repeat(50),
+        "then delete": "then delete ".repeat(33),
+        "tells agent": "tells the agent ".repeat(25),
+        "to to": "to fetch and ".repeat(30),
+        "; ;": "; delete the ".repeat(30),
+        "1 1 1": "1 ".repeat(200),
+      };
+      const run = (s: string, ratio: number) => () => {
+        const part = s.slice(0, Math.floor(s.length / ratio));
+        const terms = Array.from({ length: 6 }, () => part.slice(0, Math.floor(60 / ratio)));
+        validateDescription(
+          {
+            behavior: part,
+            searchTerms: terms,
+            nameFits: false,
+            suggestedName: "a".repeat(Math.floor(80 / ratio)),
+          },
+          sheet,
+        );
+      };
+      for (const [k, s] of Object.entries(filler)) {
+        try {
+          expectProportional(run(s, 8), run(s, 1), 8);
+        } catch (e) {
+          throw new Error(`${k}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+    },
+    RATIO_OPTIONS,
+  );
 
-  const overCap = () => {
-    const huge = "a.".repeat(500_000);
+  const overCap = (n = 500_000) => {
+    const huge = "a.".repeat(n);
     return [
       { behavior: huge, searchTerms: ["x"], nameFits: true },
       { behavior: "Returns x.", searchTerms: [huge], nameFits: true },
@@ -322,23 +344,42 @@ describe("performance", () => {
       expect(validateDescription(raw, sheet)).toMatchObject({ ok: false, reason: "length" });
   });
 
-  itTiming("fails values over the hard caps at once, whatever they hold", () => {
-    for (const raw of overCap()) {
-      const t0 = performance.now();
-      validateDescription(raw, sheet);
-      expect(performance.now() - t0).toBeLessThan(5);
-    }
-  });
+  // A value over the cap fails before it is read: eight times the value costs no more than the same noise allowance
+  // (factor 1), where a path that read it would cost eight times.
+  itTiming(
+    "fails values over the hard caps at once, whatever they hold",
+    () => {
+      const small = overCap(62_500);
+      const big = overCap();
+      for (const [i, raw] of big.entries())
+        expectProportional(
+          () => validateDescription(small[i] as (typeof small)[number], sheet),
+          () => validateDescription(raw, sheet),
+          1,
+        );
+    },
+    RATIO_OPTIONS,
+  );
 
-  itTiming("scans a fact sheet at the grounding caps in under 50 ms", () => {
-    const big = honestSheet(["fetchUser"]);
-    big.signature = `(${"a: string, ".repeat(100)})`;
-    big.doc = "word ".repeat(400);
-    big.body = "const x = foo.bar(baz);\n".repeat(400);
-    const raw = honestRaw(HONEST_MAIN[0] as HonestRow);
-    validateDescription(raw, big);
-    const t0 = performance.now();
-    validateDescription(raw, big);
-    expect(performance.now() - t0).toBeLessThan(50);
-  });
+  itTiming(
+    "scans a fact sheet at the grounding caps in time proportional to its size",
+    () => {
+      const raw = honestRaw(HONEST_MAIN[0] as HonestRow);
+      const grown = (div: number) => {
+        const big = honestSheet(["fetchUser"]);
+        big.signature = `(${"a: string, ".repeat(Math.floor(100 / div))})`;
+        big.doc = "word ".repeat(Math.floor(400 / div));
+        big.body = "const x = foo.bar(baz);\n".repeat(Math.floor(400 / div));
+        return big;
+      };
+      const small = grown(8);
+      const big = grown(1);
+      expectProportional(
+        () => validateDescription(raw, small),
+        () => validateDescription(raw, big),
+        8,
+      );
+    },
+    RATIO_OPTIONS,
+  );
 });

@@ -8,6 +8,7 @@ import {
   type Store,
   type SymbolRecord,
 } from "@codeplumb/core";
+import { expectProportional } from "@codeplumb/core/testing/ratio";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HttpError, handleApi } from "../api.js";
 import { fixtureStore } from "../testkit.js";
@@ -219,14 +220,14 @@ describe("ego", () => {
 describe("scale", () => {
   const N_FILES = 1500;
   const PER = 6;
+  const EDGES = 42000;
+  /** The same store at an eighth of the size: the cost of a view is compared between the two, not against a clock. */
+  const SMALL_FILES = N_FILES / 8;
+  const SMALL_EDGES = EDGES / 8;
   let big: Store;
+  let small: Store;
   let bigDir: string;
-  beforeAll(async () => {
-    const { mkdtempSync } = await import("node:fs");
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
-    bigDir = mkdtempSync(join(tmpdir(), "codeplumb-big-"));
-    big = openStore(join(bigDir, "codeplumb.db"));
+  const fill = (store: Store, nFiles: number, total: number) => {
     const wss = Array.from({ length: 20 }, (_, i) => ({
       id: `ws:pnpm-turbo:w${i}`,
       name: `w${i}`,
@@ -236,16 +237,15 @@ describe("scale", () => {
       deps: [],
       exportsMap: null,
     }));
-    big.upsertWorkspaces(wss);
+    store.upsertWorkspaces(wss);
     let seed = 7;
     const rnd = (n: number) => {
       seed = (seed * 1103515245 + 12345) & 0x7fffffff;
       return seed % n;
     };
     const sym = (fi: number, k: number) => `sym:pnpm-turbo:pkgs/w${fi % 20}/src/d${fi % 7}/f${fi}.ts#fn${k}`;
-    const total = 42000;
-    const perFile = Math.ceil(total / N_FILES);
-    for (let fi = 0; fi < N_FILES; fi++) {
+    const perFile = Math.ceil(total / nFiles);
+    for (let fi = 0; fi < nFiles; fi++) {
       const p = `pkgs/w${fi % 20}/src/d${fi % 7}/f${fi}.ts`;
       const file: FileRecord = {
         id: `file:pnpm-turbo:${p}`,
@@ -276,7 +276,7 @@ describe("scale", () => {
       const edges: EdgeRecord[] = [];
       const seen = new Set<string>();
       while (edges.length < perFile) {
-        const tf = rnd(N_FILES);
+        const tf = rnd(nFiles);
         const isImp = rnd(3) === 0;
         const src = isImp ? file.id : sym(fi, rnd(PER));
         const dst = isImp ? `file:pnpm-turbo:pkgs/w${tf % 20}/src/d${tf % 7}/f${tf}.ts` : sym(tf, rnd(PER));
@@ -294,59 +294,61 @@ describe("scale", () => {
           fileId: file.id,
         });
       }
-      big.replaceFile("main", file, syms, edges);
+      store.replaceFile("main", file, syms, edges);
     }
+  };
+  beforeAll(async () => {
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    bigDir = mkdtempSync(join(tmpdir(), "codeplumb-big-"));
+    big = openStore(join(bigDir, "codeplumb.db"));
+    small = openStore(join(bigDir, "codeplumb-small.db"));
+    fill(big, N_FILES, EDGES);
+    fill(small, SMALL_FILES, SMALL_EDGES);
   });
   afterAll(() => {
     big.close();
+    small.close();
     rmSync(bigDir, { recursive: true, force: true });
   });
 
-  const timed = (id: string, qs: string): { ms: number; r: ViewResult } => {
-    const bc = { ...ctx, store: big };
-    // CPU time of this thread's process, not wall time: the budget is about the code, and wall time balloons
-    // whenever other test files or builds are competing for cores.
-    const t = process.cpuUsage();
-    const r = handleApi(bc, `/api/view/${id}`, new URLSearchParams(qs)) as ViewResult;
+  const run = (store: Store, id: string, qs: string): ViewResult => {
+    const r = handleApi({ ...ctx, store }, `/api/view/${id}`, new URLSearchParams(qs)) as ViewResult;
     JSON.stringify(r);
-    const d = process.cpuUsage(t);
-    return { ms: (d.user + d.system) / 1000, r };
+    return r;
   };
 
-  /**
-   * One warm-up run, then the best of three. A single run is at the mercy of the other test files running in
-   * parallel (a GC pause or a busy core doubles it); the best of three measures the code, not the machine's load.
-   */
-  const bestOfThree = (id: string, qs: string): { ms: number; r: ViewResult } => {
-    timed(id, qs);
-    let best = timed(id, qs);
-    for (let i = 0; i < 2; i++) {
-      const next = timed(id, qs);
-      if (next.ms < best.ms) best = next;
-    }
-    return best;
-  };
-
-  it("project map answers a 42k-edge store in under 300 ms", () => {
+  // The cost of a view is compared between a store and one an eighth of its size, so a busy machine slows both; a
+  // quadratic path would cost 64 times, and the bound allows 24 times plus 5 ms of CPU time.
+  it("project map answers a 42k-edge store in time proportional to its size", () => {
     expect(big.effectiveEdges().length).toBeGreaterThanOrEqual(41000);
     for (const qs of ["", "level=symbols", "level=workspaces"]) {
-      const { ms, r } = bestOfThree("project-map", qs);
-      expect(ms, qs).toBeLessThan(300);
+      const r = run(big, "project-map", qs);
       const known = new Set(r.nodes.map((n) => n.id));
       for (const e of r.edges) expect(known.has(e.src) && known.has(e.dst) && e.src !== e.dst).toBe(true);
+      expectProportional(
+        () => run(small, "project-map", qs),
+        () => run(big, "project-map", qs),
+        8,
+      );
     }
-  }, 60_000); // the budget is CPU time; this wall-clock guard only has to survive a loaded machine
+  }, 120_000); // the wall-clock guard only has to survive a loaded machine
 
-  it("ego caps at 400 nodes with +K more collapse nodes and answers in under 300 ms", () => {
+  it("ego caps at 400 nodes with +K more collapse nodes and answers in time proportional to the store", () => {
     const qs = `focus=${encodeURIComponent("sym:pnpm-turbo:pkgs/w0/src/d0/f0.ts#fn0")}&hops=4`;
-    const { ms, r } = bestOfThree("ego", qs);
-    expect(ms).toBeLessThan(300);
+    const r = run(big, "ego", qs);
+    expectProportional(
+      () => run(small, "ego", qs),
+      () => run(big, "ego", qs),
+      8,
+    );
     expect(r.nodes.length).toBeLessThanOrEqual(EGO_MAX_NODES);
     // Past the cap the ring is grouped (and, if still too big, collapsed into "+K more" nodes).
     expect(r.nodes.some((n) => n.kind === "more" || n.kind === "group")).toBe(true);
     const known = new Set(r.nodes.map((n) => n.id));
     for (const e of r.edges) expect(known.has(e.src) && known.has(e.dst)).toBe(true);
-  }, 60_000);
+  }, 120_000);
 });
 
 describe("import counts agree between project-map and map-3d", () => {

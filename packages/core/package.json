@@ -9,6 +9,10 @@
     ".": {
       "default": "./dist/index.js",
       "types": "./dist/index.d.ts"
+    },
+    "./testing/ratio": {
+      "default": "./dist/testing/ratio.js",
+      "types": "./dist/testing/ratio.d.ts"
     }
   },
   "dependencies": {
