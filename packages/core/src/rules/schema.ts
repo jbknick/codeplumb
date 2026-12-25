@@ -105,14 +105,14 @@ function escapeSpecifier(spec: string): string {
  * The one regex of an `imports` rule: a specifier (or the specifier followed by `/...`) as the quoted string of
  * `from "..."`, `import "..."`, `import("...")` or `require("...")`, in `"`, `'` or a backtick (a backtick with
  * no `${`: the specifier must be followed by the closing backtick). One block comment may sit between the paren and
- * the string (`import(/* webpackChunkName: "m" *\/ "moment")`). The keyword must not follow `.`, a word character or `$`,
+ * the string (`import(/* webpackChunkName: "m" *\/ "moment")`). The keyword must not follow a word character, `$` or a single `.` (a spread `...require(` is fine),
  * so `Buffer.from("moment")` is no match. TypeScript and JavaScript import forms only; whether the match is in a comment or a string is
  * decided afterwards by the matcher (`forbid.ts`), not here. The pattern is linear: the optional paren owns its
  * trailing whitespace, so no two adjacent `\s` runs can split a long whitespace run, and the comment is one lazy,
  * bounded run.
  */
 export function importsRegex(imports: readonly string[]): string {
-  return `(?<![\\w$.])(?:from|import|require)\\s*(?:\\(\\s*(?:\\/\\*[^\\n]{0,200}?\\*\\/\\s*)?)?(["'\`])(?:${imports.map(escapeSpecifier).join("|")})(?:/[^"'\`\\n]*)?\\1`;
+  return `(?<![\\w$]|(?<!\\.\\.)\\.)(?:from|import|require)\\s*(?:\\(\\s*(?:\\/\\*[^\\n]{0,200}?\\*\\/\\s*)?)?(["'\`])(?:${imports.map(escapeSpecifier).join("|")})(?:/[^"'\`\\n]*)?\\1`;
 }
 
 /** The regex and flags a forbid rule runs, for either form. Every reader of a rule's pattern goes through here. */

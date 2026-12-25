@@ -13,7 +13,8 @@ function isApostrophe(line: string, i: number): boolean {
  * nothing is read as a comment or a string (`${}` is not parsed), an unclosed backtick leaves the rest of the line as code, and the line that closes a template is code, a quote with no closing quote on the line opens nothing, and a `'` right
  * after a letter, digit, `_` or `$` (`Don't`), or after `}`, `)` or `]` and before a letter (`{name}'s`), is an apostrophe, not a string. Not understood, so read as code or as
  * string by the same rules: regex literals (`/"/` is a lone quote and so code; `/'.*'/` reads as a string), and a
- * block-comment middle line that does not start with `*` (code).
+ * block-comment middle line that does not start with `*` (code). A backslash outside a string or comment skips the next
+ * character, so `/\//g` has no comment and `/\'/` opens no string; a quote inside a regex class (`/["]/`) still opens one.
  */
 export function codeColumns(line: string): boolean[] {
   const code: boolean[] = new Array(line.length).fill(true);
@@ -33,6 +34,8 @@ export function codeColumns(line: string): boolean[] {
         code[++i] = false;
         block = false;
       }
+    } else if (c === "\\") {
+      i++; // outside strings and comments a backslash is a regex escape (`/\//g`, `/\'/`): the next character is nothing special
     } else if (c === "`") {
       template = true;
     } else if ((c === "'" || c === '"') && !noClose.has(c) && !(c === "'" && isApostrophe(line, i))) {

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cpuMs, expectProportional } from "../testing/ratio.js";
-import { ForbidRunner, forbidFindings, forbidUses, rulesMatching } from "./forbid.js";
+import { FORBID_FILTER_MAX_LINE, ForbidRunner, forbidFindings, forbidUses, rulesMatching } from "./forbid.js";
 import { loadRules, rulesPath, writeRules } from "./load.js";
 import { RulesSchema } from "./schema.js";
 
@@ -298,6 +298,35 @@ describe("use and imports", () => {
       '/* c */ import m from "moment";',
     ])
       expect(hits(`${line}\n`, undefined), line).toHaveLength(1);
+  });
+
+  it("hits a spread require and refuses one, two-dot and optional-chain method calls", () => {
+    for (const line of ['const o = { ...require("moment") };', 'fn(...require("moment"));'])
+      expect(hits(`${line}\n`, undefined), line).toHaveLength(1);
+    for (const line of [
+      'a.require("moment");',
+      'x?.require("moment");',
+      'x..require("moment");',
+      'const a = $require("moment");',
+    ])
+      expect(hits(`${line}\n`, undefined), line).toEqual([]);
+  });
+
+  it("a regex literal before the import does not hide it", () => {
+    for (const line of [
+      'const re = /\\//g; const n = require("moment");',
+      "const re = /'/; const m = require('moment');",
+      'const re = /"/g; const m = require("moment");',
+    ])
+      expect(hits(`${line}\n`, undefined), line).toHaveLength(1);
+  });
+
+  it("a long line is not filtered: an odd quote early does not hide a later require", () => {
+    const line = `const q = "it's"; ${"a(); ".repeat(100)}const s = 'x; const m = require('moment');`;
+    expect(line.length).toBeGreaterThan(FORBID_FILTER_MAX_LINE);
+    expect(hits(`${line}\n`, undefined)).toHaveLength(1);
+    const many = `var q = '; ${Array.from({ length: 120 }, () => 'require("moment");').join(" ")}`;
+    expect(forbidUses(r, imports, [{ path: "src/a.ts", text: many }])[0]?.uses).toBe(120);
   });
 
   it("does not hit on moment-timezone or a relative path that ends in the name", () => {

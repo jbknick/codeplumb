@@ -47,6 +47,12 @@ describe("detectSuppressions: source suppressions", () => {
     expect(whats(undefined, `${line}\n`, path)).toEqual([what]);
   });
 
+  it("a regex literal with an escaped slash does not hide a later suppression", () => {
+    expect(detectSuppressions("const a = 1;\n", "const re = /\\//g; x as any;\n", "a.ts")).toEqual([
+      { line: 1, what: "as any", soft: true },
+    ]);
+  });
+
   it("flags only the extra occurrences, and the new line first", () => {
     const base = "// @ts-ignore\nconst a = 1;\n";
     const head = "// @ts-ignore\nconst a = 1;\nconst b: number = 'x'; // @ts-ignore\n";
