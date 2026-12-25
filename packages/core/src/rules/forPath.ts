@@ -19,6 +19,7 @@ export interface RulesForGroup {
 export interface RulesForForbid {
   id: string;
   untrusted_message: string;
+  untrusted_use?: string;
 }
 export interface RulesForJudgment {
   id: string;
@@ -196,9 +197,11 @@ export function rulesForPath(path: string, input: RulesForInput): RulesForResult
     may_not_use,
     public_interfaces_here: [...new Set(mine.flatMap((e) => e.public))],
     checks: input.rules.checks,
-    forbid: matched.forbid
-      .slice(0, LIST_MAX)
-      .map((r) => ({ id: r.id, untrusted_message: cleanUntrustedText(r.message, MESSAGE_MAX) })),
+    forbid: matched.forbid.slice(0, LIST_MAX).map((r) => ({
+      id: r.id,
+      untrusted_message: cleanUntrustedText(r.message, MESSAGE_MAX),
+      ...(r.use === undefined ? {} : { untrusted_use: cleanUntrustedText(r.use, MESSAGE_MAX) }),
+    })),
     judgment: matched.judgment
       .slice(0, LIST_MAX)
       .map((r) => ({ id: r.id, untrusted_text: cleanUntrustedText(r.text, TEXT_MAX) })),

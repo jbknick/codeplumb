@@ -10,6 +10,8 @@ export interface CheckItem {
   line: number;
   /** The formatted finding as plain text. */
   message: string;
+  /** Forbid findings: what to use instead (the rule's `use`), as cleaned text. */
+  use?: string;
   /** Stable key (the catch-log key): the same finding has the same key across runs. */
   key: string;
   /** The key v0.15.0 gave a boundary finding (rule ids); a waiver under it still counts. Internal. */
@@ -109,6 +111,7 @@ export function toSarif(items: readonly CheckItem[], version: string): object {
             },
           ],
           partialFingerprints: { "codeplumb/v1": i.key },
+          ...(i.use === undefined ? {} : { properties: { use: i.use } }),
         })),
       },
     ],

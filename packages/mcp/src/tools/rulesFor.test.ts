@@ -97,6 +97,7 @@ describe("codeplumb_rules_for", () => {
     const { client } = await setup({
       rules: {
         ...RULES,
+        version: 2,
         forbid: [
           {
             id: "no-inner-html",
@@ -105,12 +106,22 @@ describe("codeplumb_rules_for", () => {
             message: "Do not\nuse it",
           },
           { id: "other", files: ["apps/api/**"], regex: "x", message: "elsewhere" },
+          {
+            id: "no-moment",
+            files: ["apps/web/**/*.tsx"],
+            imports: ["moment"],
+            message: "moment is going",
+            use: "formatDate\nfrom ui",
+          },
         ],
         judgment: [{ id: "small", files: ["apps/web/**"], text: "Keep components small." }],
       },
     });
     const r = await call(client, "codeplumb_rules_for", { path: "apps/web/src/new/y.tsx" });
-    expect(r.json.forbid).toEqual([{ id: "no-inner-html", untrusted_message: "Do not use it" }]);
+    expect(r.json.forbid).toEqual([
+      { id: "no-inner-html", untrusted_message: "Do not use it" },
+      { id: "no-moment", untrusted_message: "moment is going", untrusted_use: "formatDate from ui" },
+    ]);
     expect(r.json.judgment).toEqual([{ id: "small", untrusted_text: "Keep components small." }]);
     expect(r.json).toMatchObject({ checks: { forbid: "warn" } });
     const none = await call(client, "codeplumb_rules_for", { path: "apps/web/src/new/y.ts" });

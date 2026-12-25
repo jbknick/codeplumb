@@ -1,6 +1,6 @@
 import picomatch from "picomatch";
 import { RegexRunner } from "../recipe/helpers/bounded-regex.js";
-import type { ForbidRule, JudgmentRule } from "./schema.js";
+import { type ForbidRule, forbidPattern, type JudgmentRule } from "./schema.js";
 
 /** A line that a forbid rule matched and that the change added. `message` is repo-written text: print it through `cleanUntrustedText`. */
 export interface ForbidHit {
@@ -8,6 +8,8 @@ export interface ForbidHit {
   path: string;
   line: number;
   message: string;
+  /** What to use instead, when the rule says. Repo-written: print it through `cleanUntrustedText`. */
+  use?: string;
 }
 
 const matchers = new Map<string, (p: string) => boolean>();
@@ -77,7 +79,8 @@ interface Occurrence {
 
 /** Every match of the rule in `text`, as the line of its start and the text of that line. Undefined when the regex timed out or is unusable. */
 function occurrences(runner: ForbidRunner, rule: ForbidRule, text: string): Occurrence[] | undefined {
-  const r = runner.get().run(rule.regex, lineFlags(rule.flags), text);
+  const pattern = forbidPattern(rule);
+  const r = runner.get().run(pattern.regex, lineFlags(pattern.flags), text);
   if (!r.ok) {
     runner.drop(rule.id, r.reason);
     return undefined;
@@ -147,7 +150,14 @@ export function forbidFindings(
   for (const rule of rules) {
     if (!ruleAppliesTo(rule, path)) continue;
     const lines = addedMatches(runner, rule, text, headText);
-    for (const line of lines ?? []) out.push({ rule: rule.id, path, line, message: rule.message });
+    for (const line of lines ?? [])
+      out.push({
+        rule: rule.id,
+        path,
+        line,
+        message: rule.message,
+        ...(rule.use === undefined ? {} : { use: rule.use }),
+      });
   }
   return out;
 }

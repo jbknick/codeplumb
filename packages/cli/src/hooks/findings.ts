@@ -116,6 +116,8 @@ export interface ForbidFinding extends RequiredMark {
   path: string;
   line: number;
   message: string;
+  /** What to use instead (the rule's `use`): untrusted too. */
+  use?: string;
 }
 export type Finding =
   | DupFinding
@@ -346,7 +348,8 @@ function findingText(f: Finding): string {
   if (f.kind === "import") return `CodePlumb: ${f.action} (line ${f.line})`;
   if (f.kind === "forbid") {
     const where = oneLine(cleanUntrustedText(f.path, 200));
-    return `CodePlumb: forbidden by rule ${f.rule} at ${where}:${f.line}: ${oneLine(cleanUntrustedText(f.message, 200))}`;
+    const use = f.use === undefined ? "" : ` Use ${oneLine(cleanUntrustedText(f.use, 200))} instead.`;
+    return `CodePlumb: forbidden by rule ${f.rule} at ${where}:${f.line}: ${oneLine(cleanUntrustedText(f.message, 200))}${use}`;
   }
   if (f.kind === "suppression") {
     const where = oneLine(cleanUntrustedText(f.path, 200));

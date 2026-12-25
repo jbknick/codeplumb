@@ -105,3 +105,42 @@ describe("codeplumb check with a forbid rule whose regex times out", () => {
     expect(writes.find((w) => w.includes("forbid rule slow skipped"))).toMatch(/^check: /);
   });
 });
+
+describe("codeplumb check with an imports rule that says what to use", () => {
+  it("puts Use ... instead in the message and `use` in the JSON and SARIF output", async () => {
+    g("stash", "-u");
+    g("checkout", "main");
+    put(
+      ".codeplumb/rules.json",
+      JSON.stringify({
+        version: 2,
+        forbid: [
+          {
+            id: "no-moment",
+            files: ["**/*.ts"],
+            imports: ["moment"],
+            message: "moment is being removed.",
+            use: "formatDate from packages/ui/src/date.ts",
+          },
+        ],
+      }),
+    );
+    put("src/old.ts", 'import moment from "moment";\n');
+    g("add", "-A");
+    g("commit", "-m", "rule and an old use");
+    g("checkout", "feature");
+    g("rebase", "main");
+    put("src/old.ts", 'import moment from "moment";\n// edit\n');
+    put("src/new.ts", 'import m from "moment/locale/de";\n');
+    const report = await runCheck(repo, { base: "main", quiet: true });
+    const forbid = report.findings.filter((f) => f.check === "forbid");
+    expect(forbid).toHaveLength(1);
+    expect(forbid[0]?.path).toBe("src/new.ts");
+    expect(forbid[0]?.message).toContain("moment is being removed. Use formatDate from");
+    expect(forbid[0]?.message).toContain("instead.");
+    expect(forbid[0]?.use).toBe("formatDate from packages/ui/src/date.ts");
+    const sarif = toSarif(report.findings, "9.9.9");
+    expect(validateSchema(schema, sarif)).toEqual([]);
+    expect(JSON.stringify(sarif)).toContain('"use":"formatDate from packages/ui/src/date.ts"');
+  });
+});

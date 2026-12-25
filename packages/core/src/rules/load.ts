@@ -108,9 +108,11 @@ export function writeRules(root: string, rules: Rules): void {
           forbid: r.forbid.map((f) => ({
             id: f.id,
             files: f.files,
-            regex: f.regex,
+            ...(f.regex === undefined ? {} : { regex: f.regex }),
+            ...(f.imports === undefined ? {} : { imports: f.imports }),
             ...(f.flags === undefined || f.flags === "" ? {} : { flags: f.flags }),
             message: f.message,
+            ...(f.use === undefined ? {} : { use: f.use }),
             ...(f.source === undefined ? {} : { source: f.source }),
           })),
         }
