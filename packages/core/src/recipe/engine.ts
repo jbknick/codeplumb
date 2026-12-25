@@ -492,6 +492,10 @@ export interface RequestSite {
   rule: string;
   file: string;
   line: number;
+  /** Start offset of the matched node (in memory only); two sites with the same file and start are one call. */
+  start: number;
+  /** Position of the rule in the recipe (in memory only): of two rules on one call, the lower one wins. */
+  order: number;
   /** The enclosing symbol id, or the file id for module-level code. */
   caller: string;
   /** Upper case. */
@@ -794,7 +798,7 @@ export function applyRecipe(args: {
         }
       } else if (emit.kind === "request") {
         if (skippedRequests.has(m.rule.id)) continue;
-        const seenKey = `${m.rule.id}\0${model.file.fileId}\0${line}`;
+        const seenKey = `${m.rule.id}\0${model.file.fileId}\0${m.node.range().start.index}`;
         if (requestSeen.has(seenKey)) continue;
         let prefix = "";
         if (emit.receiver) {
@@ -852,6 +856,8 @@ export function applyRecipe(args: {
           rule: m.rule.id,
           file: model.file.path,
           line,
+          start: m.node.range().start.index,
+          order: ruleIndex.get(m.rule.id) ?? 0,
           caller: enclosingSymbol(model.file.parsed, model.file.fileId, m.node.range().start.index),
           methods,
           paths,

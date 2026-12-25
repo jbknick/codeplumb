@@ -221,6 +221,12 @@ describe("cross-repo traces on fixtures/linking-repos", () => {
     expect(step(r, "table:billing:invoices")).toMatchObject({ via: "reads", repo: "billing" });
   });
 
+  it("follows a requests edge made from a recipe request rule", () => {
+    const r = trace(wsStore, "sym:web:src/calls.ts#fromEnv");
+    expect(ids(r, "endpoint")).toEqual(["ep:users-api:.:GET /api/users"]);
+    expect(step(r, "ep:users-api:.:GET /api/users")).toMatchObject({ via: "requests", repo: "users-api" });
+  });
+
   it("goes up from a table in one repo to the page in another", () => {
     const r = trace(wsStore, "table:billing:invoices");
     expect(r?.direction).toBe("up");

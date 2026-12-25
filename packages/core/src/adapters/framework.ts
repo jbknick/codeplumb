@@ -96,6 +96,8 @@ export interface AdapterLinkContext<F> {
   file(fileId: string): AdapterFileContext | undefined;
   /** What the other repos of the workspace stored: their endpoints and workspaces. Empty for a workspace of one repo. */
   external: ExternalRepos;
+  /** The request sites the earlier adapters' `link` returned (the recipe adapter's `request` rules), in file and line order. */
+  requestSites: readonly RequestSite[];
 }
 
 /** The endpoints and workspaces of the other repos of a workspace, read from the store (client calls may name them). */
@@ -306,6 +308,7 @@ export function runAdapterList(ctx: AdapterRunContext, adapters: readonly Adapte
   const nodes: AdapterNode[] = [];
   const edges: EdgeRecord[] = [];
   const ruleStats: RuleStatRecord[] = [];
+  const requestSites: RequestSite[] = [];
   const perAdapter: { adapter: Adapter<unknown>; files: { file: AdapterFileContext; facts: unknown }[] }[] =
     [];
   for (const raw of adapters) {
@@ -346,6 +349,7 @@ export function runAdapterList(ctx: AdapterRunContext, adapters: readonly Adapte
       resolver: ctx.resolver,
       parsed: ctx.parsed,
       external: ctx.external ?? { nodes: [], workspaces: [] },
+      requestSites,
       file: (id) => {
         const f = byId.get(id);
         return f ? contextOf(f) : undefined;
@@ -354,6 +358,7 @@ export function runAdapterList(ctx: AdapterRunContext, adapters: readonly Adapte
     nodes.push(...(out.nodes ?? []));
     edges.push(...(out.edges ?? []));
     ruleStats.push(...(out.ruleStats ?? []));
+    requestSites.push(...(out.requestSites ?? []));
   }
 
   const seenNodes = new Set<string>();

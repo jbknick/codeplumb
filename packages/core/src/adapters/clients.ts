@@ -1,5 +1,7 @@
 import { callId, fileId as makeFileId, parseId, repoOfId, symId } from "../ids.js";
 import { isNode, type Node, nodeArray, unwrap, visit } from "../parse/ast.js";
+import { type RequestSite, whenApplies } from "../recipe/engine.js";
+import { isTextRule } from "../recipe/schema.js";
 import { dropQueryAndHash, trimEndChars } from "../text/trim.js";
 import type { EdgeRecord, WorkspaceRecord } from "../types.js";
 import {
@@ -81,6 +83,12 @@ import {
  * caller's workspace or its dependencies; when more than one is left each gets a `low` edge (a fetch-like call is an
  * `ambiguous` gap instead).
  *
+ * A request site of a recipe `request` rule (`AdapterLinkContext.requestSites`) goes through the same matcher, with
+ * rule name `recipe`: a site is one call (the node the rule matched), and a rule that covers one replaces the
+ * `fetch`, `instance` and `wrapper` records of that same call and of no other call on its line. An absolute URL is
+ * kept whole and recorded as `external_url`, exactly as for a built-in call; a site with no readable path is a
+ * `dynamic_url` gap. Edges and nodes made from a rule carry `rules: [<rule id>]` in memory.
+ *
  * A client call that matches nothing (rule 2 or 3 without an endpoint, a fetch URL the evaluator cannot read or that
  * matches no route, `useServerFn` of something that is no server function) is not guessed: it becomes a
  * `client_call` node `call:<ws>:<label>` with `{ adapter: "clients", rule, reason, label, caller, file, line }`,
@@ -135,7 +143,7 @@ const CLIENT_DEPS = [
 ];
 const FETCH_CALLEES = new Set(["fetch", "window.fetch", "globalThis.fetch", "self.fetch"]);
 
-export type ClientRule = "server-fn" | "orpc" | "hono" | "fetch" | "instance" | "wrapper";
+export type ClientRule = "server-fn" | "orpc" | "hono" | "fetch" | "instance" | "wrapper" | "recipe";
 
 /** A client binding: its kind, and for a sub-client alias the keys it starts with. */
 interface Client {
@@ -623,6 +631,8 @@ interface Hit {
   wrapper?: string;
   /** The endpoints a call may reach (reason `ambiguous` of a fetch-like call), sorted. */
   candidates?: string[];
+  /** The id of the recipe `request` rule that found the call (rule `recipe`). */
+  ruleId?: string;
 }
 
 /** A URL alternative as text (`:param` for a value known at run time), and whether nothing in it is unknown. */
@@ -736,11 +746,19 @@ const MAX_URL_COMBINATIONS = 16;
 
 export const clientsAdapter: Adapter<ClientFacts> = {
   id: "clients",
-  // Apps, and packages that use a client library or a framework whose functions are called from the client.
-  appliesTo: (ws) => ws.kind === "app" || hasDependency(ws, CLIENT_DEPS),
+  // Apps, and packages that use a client library or a framework whose functions are called from the client; also any
+  // workspace a `request` rule of the recipe applies to, where only the request sites are linked (see `extract`).
+  appliesTo: (ws, run) =>
+    ws.kind === "app" ||
+    hasDependency(ws, CLIENT_DEPS) ||
+    (run.recipe?.recipe?.rules ?? []).some(
+      (r) => !isTextRule(r) && r.emit.kind === "request" && whenApplies(r.when, ws, run.workspaces),
+    ),
   extract(ctx) {
     const pf = ctx.parsed;
     if (!pf) return {};
+    // A workspace admitted only by a `request` rule keeps the built-in scan off: its sites are linked from the rule.
+    if (!(ctx.ws.kind === "app" || hasDependency(ctx.ws, CLIENT_DEPS))) return {};
     const roots = new Set<string>();
     const idCalls: ClientFacts["idCalls"] = [];
     let fetchLike = false;
@@ -1167,9 +1185,102 @@ export const clientsAdapter: Adapter<ClientFacts> = {
       return { dsts: use.map((c) => c.id).sort(cmp), confidence: "low" };
     };
 
+    /**
+     * The matcher of a call at one place: `push` records what it finds. The calls of the built-in rules and the
+     * request sites of the recipe both go through it.
+     */
+    const makeFinish = (file: AdapterFileContext, push: (h: Omit<Hit, "from" | "line">) => void) => {
+      /**
+       * Matches a method and the alternatives of a URL to the endpoints. Per alternative the candidates are the
+       * endpoints of that method whose path fits with the fewest parameter segments; the call links, at `high`,
+       * when the alternatives that fit agree on one endpoint and every one of them is fully evaluated, else it is an
+       * `ambiguous` gap with the candidates.
+       */
+      return (rule: ClientRule, via: Via | null, method: string, urls: UrlText[]) => {
+        const gap = (label: string, reason: NonNullable<Hit["reason"]>) =>
+          push({ rule, label, dsts: [], confidence: "low", reason });
+        /** Each path the call may request, and whether it is fully evaluated. */
+        const paths = new Map<string, boolean>();
+        let refused: string | null = null;
+        for (const u of urls) {
+          for (const b of via ? via.bases : [null]) {
+            const path = via && b ? joinUrl(via.lib, b.text, u.text) : plainPath(u.text);
+            if (path === null) {
+              if (via) refused ??= u.text;
+              continue;
+            }
+            paths.set(path, (paths.get(path) ?? true) && u.full && (b?.full ?? true));
+          }
+        }
+        if (paths.size === 0) {
+          if (refused !== null) gap(`${method} ${refused}`, "no_endpoint");
+          else gap(`${method} <dynamic>`, "dynamic_url");
+          return;
+        }
+        const matchable = [...paths].filter(([path]) => path.startsWith("/"));
+        if (matchable.length === 0) {
+          const [path] = [...paths.keys()] as [string];
+          gap(
+            `${method} ${path}`,
+            via && !/^([a-z][a-z\d+\-.]*:)?\/\//i.test(path) ? "no_endpoint" : "external_url",
+          );
+          return;
+        }
+        const found = new Set<string>();
+        let matched: string | null = null;
+        let full = true;
+        for (const [path, isFull] of matchable) {
+          let best: number | null = null;
+          let cands: AdapterNode[] = [];
+          for (const ep of http) {
+            const m = ep.data.method as string;
+            if (m !== method && m !== "ALL") continue;
+            const s = pathScore(path, ep.data.path as string);
+            if (s === null) continue;
+            if (best === null || s < best) {
+              best = s;
+              cands = [ep];
+            } else if (s === best) cands.push(ep);
+          }
+          if (cands.length === 0) continue;
+          for (const d of narrow(cands, file.ws).dsts) found.add(d);
+          matched ??= path;
+          full &&= isFull;
+        }
+        if (matched === null) {
+          gap(`${method} ${(matchable[0] as [string, boolean])[0]}`, "no_endpoint");
+          return;
+        }
+        const label = `${method} ${matched}`;
+        const [only] = [...found];
+        if (found.size === 1 && full && only) push({ rule, label, dsts: [only], confidence: "high" });
+        else
+          push({
+            rule,
+            label,
+            dsts: [],
+            confidence: "low",
+            reason: "ambiguous",
+            candidates: [...found].sort(cmp),
+          });
+      };
+    };
+
     const hasServerFns = fnBySym.size > 0 || fnByName.size > 0 || fnByLocal.size > 0;
     const routeFiles = new Set(ctx.nodes.filter((n) => n.kind === "route").map((n) => n.fileId));
     const hits: { file: AdapterFileContext; hit: Hit }[] = [];
+    // Of two rules on one call (the same file and start offset) the first in recipe order makes the only record.
+    const sites: RequestSite[] = [];
+    const siteAt = new Map<string, number>();
+    for (const q of [...ctx.requestSites].sort((a, b) => a.order - b.order)) {
+      const k = `${q.file}\0${q.start}`;
+      if (siteAt.has(k)) continue;
+      siteAt.set(k, sites.length);
+      sites.push(q);
+    }
+    sites.sort((a, b) => cmp(a.file, b.file) || a.line - b.line || a.start - b.start || a.order - b.order);
+    // A built-in hit is replaced only when its call is the very node a rule matched.
+    const ruleSites = new Set(sites.map((q) => `${q.file}\0${q.start}`));
     for (const { file, facts } of ctx.files) {
       if (!facts) continue;
       const pf = file.parsed;
@@ -1248,7 +1359,12 @@ export const clientsAdapter: Adapter<ClientFacts> = {
         if (!chain) return undefined;
         const from = enclosingSymbol(pf, file.fileId, n.start);
         const at = line(n.start);
-        const push = (h: Omit<Hit, "from" | "line">) => hits.push({ file, hit: { ...h, from, line: at } });
+        // A call a `request` rule covers is recorded from the rule alone.
+        const covered = ruleSites.has(`${file.path}\0${n.start}`);
+        const push = (h: Omit<Hit, "from" | "line">) => {
+          if (covered && (h.rule === "fetch" || h.rule === "instance" || h.rule === "wrapper")) return;
+          hits.push({ file, hit: { ...h, from, line: at } });
+        };
 
         // useServerFn(getPosts)
         if (chain.keys.length === 0 && useServerFnLocals.has(chain.root)) {
@@ -1280,80 +1396,7 @@ export const clientsAdapter: Adapter<ClientFacts> = {
           wrapper: (own as Wrapper).symbol,
         });
 
-        /**
-         * Matches a method and the alternatives of a URL to the endpoints. Per alternative the candidates are the
-         * endpoints of that method whose path fits with the fewest parameter segments; the call links, at `high`,
-         * when the alternatives that fit agree on one endpoint and every one of them is fully evaluated, else it is an
-         * `ambiguous` gap with the candidates.
-         */
-        const finish = (rule: ClientRule, via: Via | null, method: string, urls: UrlText[]) => {
-          const gap = (label: string, reason: NonNullable<Hit["reason"]>) =>
-            push({ rule, label, dsts: [], confidence: "low", reason });
-          /** Each path the call may request, and whether it is fully evaluated. */
-          const paths = new Map<string, boolean>();
-          let refused: string | null = null;
-          for (const u of urls) {
-            for (const b of via ? via.bases : [null]) {
-              const path = via && b ? joinUrl(via.lib, b.text, u.text) : plainPath(u.text);
-              if (path === null) {
-                if (via) refused ??= u.text;
-                continue;
-              }
-              paths.set(path, (paths.get(path) ?? true) && u.full && (b?.full ?? true));
-            }
-          }
-          if (paths.size === 0) {
-            if (refused !== null) gap(`${method} ${refused}`, "no_endpoint");
-            else gap(`${method} <dynamic>`, "dynamic_url");
-            return;
-          }
-          const matchable = [...paths].filter(([path]) => path.startsWith("/"));
-          if (matchable.length === 0) {
-            const [path] = [...paths.keys()] as [string];
-            gap(
-              `${method} ${path}`,
-              via && !/^([a-z][a-z\d+\-.]*:)?\/\//i.test(path) ? "no_endpoint" : "external_url",
-            );
-            return;
-          }
-          const found = new Set<string>();
-          let matched: string | null = null;
-          let full = true;
-          for (const [path, isFull] of matchable) {
-            let best: number | null = null;
-            let cands: AdapterNode[] = [];
-            for (const ep of http) {
-              const m = ep.data.method as string;
-              if (m !== method && m !== "ALL") continue;
-              const s = pathScore(path, ep.data.path as string);
-              if (s === null) continue;
-              if (best === null || s < best) {
-                best = s;
-                cands = [ep];
-              } else if (s === best) cands.push(ep);
-            }
-            if (cands.length === 0) continue;
-            for (const d of narrow(cands, file.ws).dsts) found.add(d);
-            matched ??= path;
-            full &&= isFull;
-          }
-          if (matched === null) {
-            gap(`${method} ${(matchable[0] as [string, boolean])[0]}`, "no_endpoint");
-            return;
-          }
-          const label = `${method} ${matched}`;
-          const [only] = [...found];
-          if (found.size === 1 && full && only) push({ rule, label, dsts: [only], confidence: "high" });
-          else
-            push({
-              rule,
-              label,
-              dsts: [],
-              confidence: "low",
-              reason: "ambiguous",
-              candidates: [...found].sort(cmp),
-            });
-        };
+        const finish = makeFinish(file, push);
 
         // A call of a wrapper: its arguments go into the wrapper's URL template and method.
         const wrapper = chain.keys.length === 0 ? wrapperCalls.get(chain.root) : undefined;
@@ -1492,6 +1535,57 @@ export const clientsAdapter: Adapter<ClientFacts> = {
       });
     }
 
+    // The request sites of the recipe: a path read goes through the matcher of the calls above, so an absolute URL
+    // (a constant that holds one keeps it) is kept whole by `plainPath` and ends as `external_url`, never matched.
+    for (const q of sites) {
+      const file = ctx.file(makeFileId(ctx.repo, q.file));
+      if (!file) continue;
+      const push = (h: Omit<Hit, "from" | "line">) =>
+        hits.push({ file, hit: { ...h, from: q.caller, line: q.line, ruleId: q.rule } });
+      // The body of a wrapper makes the request its callers make: the site stands in the wrapper's gap, as a built-in call.
+      const own = wrappers.get(q.caller);
+      if (own !== undefined && (own.all || own.starts.has(q.start))) {
+        push({
+          rule: "wrapper",
+          label: `wrapper ${own.name}`,
+          dsts: [],
+          confidence: "low",
+          reason: "wrapper_body",
+          wrapper: own.symbol,
+        });
+        continue;
+      }
+      const dynamic = (method: string | null) =>
+        push({
+          rule: "recipe",
+          label: method ? `${method} <dynamic>` : "<dynamic>",
+          dsts: [],
+          confidence: "low",
+          reason: "dynamic_url",
+        });
+      if (q.unreadable !== undefined || q.methods.length === 0) {
+        if (q.methods.length === 0) dynamic(null);
+        else for (const method of q.methods) dynamic(method);
+        continue;
+      }
+      const urls: UrlText[] = [];
+      for (const p of q.paths) {
+        let text = "";
+        let full = true;
+        for (const part of p) {
+          if (typeof part === "string") text += part;
+          else {
+            text += ":param";
+            if (part.param !== true) full = false;
+          }
+        }
+        if (text === "" || text.startsWith("?") || text.startsWith("#")) text = `/${text}`;
+        if (!urls.some((u) => u.text === text && u.full === full)) urls.push({ text, full });
+      }
+      const finish = makeFinish(file, push);
+      for (const method of q.methods) finish("recipe", null, method, urls);
+    }
+
     // A sub-client alias that no call went through is passed around (a default parameter, a constructor argument),
     // so its calls cannot be followed: reported, so a trace says where it stops.
     for (const { a, file } of aliasList) {
@@ -1513,11 +1607,11 @@ export const clientsAdapter: Adapter<ClientFacts> = {
     }
 
     // Edges per (caller file, caller, endpoint); unmatched calls as nodes per (caller, label).
-    const edges = new Map<string, EdgeRecord & { lines: Set<number>; path: string }>();
+    const edges = new Map<string, EdgeRecord & { lines: Set<number>; path: string; ruleIds: Set<string> }>();
     const unmatched = new Map<string, { file: AdapterFileContext; hit: Hit; lines: number[] }>();
     for (const { file, hit } of hits) {
       if (hit.dsts.length === 0) {
-        const k = `${file.path}\0${hit.from}\0${hit.label}`;
+        const k = `${file.path}\0${hit.from}\0${hit.label}\0${hit.ruleId ?? ""}`;
         const u = unmatched.get(k);
         if (u) u.lines.push(hit.line);
         else unmatched.set(k, { file, hit, lines: [hit.line] });
@@ -1537,17 +1631,20 @@ export const clientsAdapter: Adapter<ClientFacts> = {
             fileId: file.fileId,
             lines: new Set(),
             path: file.path,
+            ruleIds: new Set(),
           };
           edges.set(k, e);
         }
         if (hit.confidence === "high") e.confidence = "high";
         e.count++;
         e.lines.add(hit.line);
+        if (hit.ruleId) e.ruleIds.add(hit.ruleId);
       }
     }
-    const outEdges: EdgeRecord[] = [...edges.values()].map(({ lines, path, ...e }) => ({
+    const outEdges: EdgeRecord[] = [...edges.values()].map(({ lines, path, ruleIds, ...e }) => ({
       ...e,
       evidence: [...lines].sort((a, b) => a - b).map((l) => `${path}:${l}`),
+      ...(ruleIds.size > 0 ? { rules: [...ruleIds].sort(cmp) } : {}),
     }));
     const nodes: AdapterNode[] = [];
     const alloc = new Map<string, IdAllocator>();
@@ -1567,6 +1664,7 @@ export const clientsAdapter: Adapter<ClientFacts> = {
         ws,
         label: hit.label,
         fileId: file.fileId,
+        ...(hit.ruleId ? { rules: [hit.ruleId] } : {}),
         data: {
           adapter: "clients",
           rule: hit.rule,
