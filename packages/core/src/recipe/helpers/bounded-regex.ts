@@ -11,7 +11,11 @@ import { MessageChannel, type MessagePort, receiveMessageOnPort, Worker } from "
 
 /** The longest one pattern may run on one text. */
 export const REGEX_JOB_BUDGET_MS = 100;
-/** The most time all patterns of one run may use together, including a job that timed out. */
+/**
+ * The most time all patterns of one run may use together, including a job that timed out. A call that passes
+ * `chargeCompleted: false` (the receiver check, which runs once per declaration) adds only the time of its jobs that
+ * timed out, so a result that does not time out never depends on how busy the machine is.
+ */
 export const REGEX_RUN_BUDGET_MS = 400;
 /** The longest the worker may take to start; not counted in the run budget. */
 const STARTUP_MS = 500;
@@ -27,7 +31,13 @@ export interface RegexMatch {
 
 export type RegexResult =
   | { ok: true; matches: RegexMatch[] }
-  | { ok: false; reason: "timeout" | "invalid" | "unavailable"; error?: string };
+  | {
+      ok: false;
+      reason: "timeout" | "invalid" | "unavailable";
+      error?: string;
+      /** For a timeout: the limit that was hit, the job's own or what was left of the run budget. */
+      limit?: "job" | "run";
+    };
 
 // Plain CommonJS, run with `eval: true`, so nothing has to be shipped as a separate file next to the bundle.
 const WORKER_SOURCE = `
@@ -106,9 +116,15 @@ export class RegexRunner {
   }
 
   /** Runs `new RegExp(source, flags)` over `text`: every match, or with `first` only the first. */
-  run(source: string, flags: string, text: string, first = false): RegexResult {
+  run(
+    source: string,
+    flags: string,
+    text: string,
+    first = false,
+    opts: { chargeCompleted?: boolean } = {},
+  ): RegexResult {
     const left = this.runBudgetMs - this.spentMs;
-    if (left <= 0) return { ok: false, reason: "timeout" };
+    if (left <= 0) return { ok: false, reason: "timeout", limit: "run" };
     if (!this.start() || !this.flag || !this.port) return { ok: false, reason: "unavailable" };
     const budget = Math.min(this.jobBudgetMs, left);
     const f = flags.replace(/[gy]/g, "");
@@ -118,10 +134,10 @@ export class RegexRunner {
     const t0 = performance.now();
     Atomics.wait(this.flag, 0, 0, budget);
     const done = Atomics.load(this.flag, 0) === 1;
-    this.spentMs += performance.now() - t0;
+    if (!done || opts.chargeCompleted !== false) this.spentMs += performance.now() - t0;
     if (!done) {
       this.stopWorker();
-      return { ok: false, reason: "timeout" };
+      return { ok: false, reason: "timeout", limit: left < this.jobBudgetMs ? "run" : "job" };
     }
     const msg = receiveMessageOnPort(this.port)?.message as
       | { ok: true; matches: RegexMatch[] }

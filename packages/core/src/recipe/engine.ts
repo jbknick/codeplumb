@@ -50,7 +50,8 @@ import {
   type Registration,
 } from "./helpers/mount-graph.js";
 import { flowLinks, type ScopeParam, scopeParamOf } from "./helpers/param-flow.js";
-import { escapeRe, receiverDeclOf } from "./helpers/receiver-decl.js";
+import { ReceiverCheck } from "./helpers/receiver-check.js";
+import { ReceiverDecls } from "./helpers/receiver-decl.js";
 import {
   enclosingParameter,
   functionName,
@@ -687,6 +688,7 @@ export function applyRecipe(args: {
   };
   const ordered = [...models.values()];
   const deps = { rootOf, fileOf: args.fileOf };
+  const decls = new ReceiverDecls(deps);
 
   const apps = new Map<string, AppDecl>();
   const registrations: Registration[] = [];
@@ -705,6 +707,7 @@ export function applyRecipe(args: {
   const leadingBase = recipe.helpers.includes("leading-base");
   let runner: RegexRunner | undefined;
   const skippedRequests = new Set<string>();
+  const check = new ReceiverCheck(() => (runner ??= new RegexRunner()));
 
   const declareScope = (file: AdapterFileContext, key: string, sp?: ScopeParam): void => {
     if (!apps.has(key)) apps.set(key, { key, base: [], file, scope: true });
@@ -922,29 +925,20 @@ export function applyRecipe(args: {
         let prefix = "";
         if (emit.receiver) {
           const recvNode = captureNode(m, emit.receiver);
-          const decl = recvNode && emit.receiverDecl ? receiverDeclOf(model.file, recvNode, deps) : null;
+          const decl = recvNode && emit.receiverDecl ? decls.of(model.file, recvNode) : null;
           if (emit.receiverDecl) {
             if (!decl) continue;
-            let matched = false;
-            for (const tpl of emit.receiverDecl) {
-              // The pattern is the recipe's: it runs in the runner's worker under a time budget.
-              runner ??= new RegexRunner();
-              const r = runner.run(tpl.replaceAll("{prop}", escapeRe(decl.prop)), "s", decl.text, true);
-              if (!r.ok) {
-                skippedRequests.add(m.rule.id);
-                process.stderr.write(
-                  `CodePlumb: recipe rule ${m.rule.id} skipped: ${runFailure(r as Extract<TextRun, { ok: false }>, runner)}\n`,
-                );
-                break;
-              }
-              const hit = r.matches[0];
-              if (hit) {
-                prefix = hit.groups[1] ?? "";
-                matched = true;
-                break;
-              }
+            // The pattern is the recipe's: it runs in the runner's worker under a time budget.
+            const v = check.check(emit.receiverDecl, decl);
+            if (v.status === "failed") {
+              skippedRequests.add(m.rule.id);
+              process.stderr.write(
+                `CodePlumb: recipe rule ${m.rule.id} skipped: ${runFailure(v.result as Extract<TextRun, { ok: false }>, runner as RegexRunner)}\n`,
+              );
+              continue;
             }
-            if (!matched) continue;
+            if (v.status === "none") continue;
+            prefix = v.group ?? "";
           }
         }
         const methods = requestMethodsOf(m, emit.method);

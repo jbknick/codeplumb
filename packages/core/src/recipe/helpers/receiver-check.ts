@@ -1,0 +1,59 @@
+import type { RegexMatch, RegexResult, RegexRunner } from "./bounded-regex.js";
+import { escapeRe } from "./receiver-decl.js";
+
+/**
+ * The receiver check of a `request`, `read` or `write` rule: the rule's `receiverDecl` patterns (the recipe's own
+ * regexes) read the text of the declaration of the call's receiver. The verdict depends on the pattern with the member
+ * name put in, and on that text, and on nothing else, so it is kept per (pattern, text) for the run: a declaration costs
+ * one regex job however many calls use it. The jobs of this check are charged to the run budget only when they time out
+ * (`chargeCompleted: false`), so what a run reads does not depend on how busy the machine is.
+ */
+
+/** The most (pattern, text) pairs kept; past it the cache starts over, so memory stays bounded on a huge repository. */
+const MAX_VERDICTS = 20_000;
+
+export type ReceiverVerdict =
+  | { status: "hit"; group: string | undefined }
+  | { status: "none" }
+  | { status: "failed"; result: Extract<RegexResult, { ok: false }> };
+
+export class ReceiverCheck {
+  private verdicts = new Map<string, Map<string, RegexMatch | null>>();
+  private count = 0;
+
+  /** `runner` is called when a job has to run, so the caller creates its runner only when a rule needs one. */
+  constructor(private readonly runner: () => RegexRunner) {}
+
+  /**
+   * The first pattern, in order, that matches `decl.text` and that `accept` takes (its first group, which is the
+   * caller's to read), or `none`; a pattern that times out or does not compile fails the check.
+   */
+  check(
+    patterns: readonly string[],
+    decl: { text: string; prop: string },
+    accept: (group: string | undefined) => boolean = () => true,
+  ): ReceiverVerdict {
+    for (const tpl of patterns) {
+      const source = tpl.replaceAll("{prop}", escapeRe(decl.prop));
+      let byText = this.verdicts.get(source);
+      let hit = byText?.get(decl.text);
+      if (hit === undefined) {
+        const r = this.runner().run(source, "s", decl.text, true, { chargeCompleted: false });
+        if (!r.ok) return { status: "failed", result: r };
+        hit = r.matches[0] ?? null;
+        if (++this.count > MAX_VERDICTS) {
+          this.verdicts = new Map();
+          this.count = 1;
+          byText = undefined;
+        }
+        if (!byText) {
+          byText = new Map();
+          this.verdicts.set(source, byText);
+        }
+        byText.set(decl.text, hit);
+      }
+      if (hit && accept(hit.groups[1])) return { status: "hit", group: hit.groups[1] };
+    }
+    return { status: "none" };
+  }
+}

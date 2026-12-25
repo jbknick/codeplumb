@@ -23,7 +23,7 @@ import {
 import { RegexRunner } from "./helpers/bounded-regex.js";
 import type { PathExpr } from "./helpers/const-strings.js";
 import { pathAfterBase } from "./helpers/leading-base.js";
-import { escapeRe } from "./helpers/receiver-decl.js";
+import { ReceiverCheck } from "./helpers/receiver-check.js";
 import { runFailure, type TextRun } from "./helpers/text-rules.js";
 import type { Recipe } from "./schema.js";
 
@@ -391,6 +391,7 @@ export function goRequestSites(args: GoRequestArgs): RequestSite[] {
   const seen = new Set<string>();
   const skipped = new Set<string>();
   let runner: RegexRunner | undefined;
+  const check = new ReceiverCheck(() => (runner ??= new RegexRunner()));
   for (const { file, facts } of args.files) {
     if (!facts) continue;
     for (const m of facts.matches) {
@@ -404,26 +405,17 @@ export function goRequestSites(args: GoRequestArgs): RequestSite[] {
         const recvNode = captureNode(m, emit.receiver);
         const decl = recvNode ? receiverDecl(file, recvNode, deps) : null;
         if (!decl) continue;
-        let matched = false;
-        for (const tpl of emit.receiverDecl) {
-          // The pattern is the recipe's: it runs in the runner's worker under a time budget.
-          runner ??= new RegexRunner();
-          const r = runner.run(tpl.replaceAll("{prop}", escapeRe(decl.prop)), "s", decl.text, true);
-          if (!r.ok) {
-            skipped.add(m.rule.id);
-            process.stderr.write(
-              `CodePlumb: recipe rule ${m.rule.id} skipped: ${runFailure(r as Extract<TextRun, { ok: false }>, runner)}\n`,
-            );
-            break;
-          }
-          const hit = r.matches[0];
-          if (hit) {
-            prefix = hit.groups[1] ?? "";
-            matched = true;
-            break;
-          }
+        // The pattern is the recipe's: it runs in the runner's worker under a time budget.
+        const v = check.check(emit.receiverDecl, decl);
+        if (v.status === "failed") {
+          skipped.add(m.rule.id);
+          process.stderr.write(
+            `CodePlumb: recipe rule ${m.rule.id} skipped: ${runFailure(v.result as Extract<TextRun, { ok: false }>, runner as RegexRunner)}\n`,
+          );
+          continue;
         }
-        if (!matched) continue;
+        if (v.status === "none") continue;
+        prefix = v.group ?? "";
       }
       const method = emit.method.startsWith("=")
         ? (emit.method

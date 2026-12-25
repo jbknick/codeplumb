@@ -648,10 +648,9 @@ export const callAuth = () => fetch(\`\${process.env.AUTH_URL}/users\`, { method
     expect(of(tpl, "callAuth")).toEqual(["gap no_endpoint PUT /users"]);
   });
 
-  it("pins a receiver declared in another scope: a later module-level Map named like an instance (a limit)", async () => {
-    // `receiverDecl` reads the declaration of the name nearest before the call, in any scope of the file. An instance
-    // declared inside a function is taken for a later module-level `api` that is really a Map. It is a limit of the
-    // helper (spec section 5); this test pins it so that a fix is deliberate.
+  it("an instance declared inside a function is not the `api` of a module-level Map, before or after it", async () => {
+    // `receiverDecl` reads the declaration of the name in the functions and blocks around the call (spec section 5), so
+    // the instance of `make` is not what `early` and `late` call: both use the Map.
     const web = {
       "features/scope.ts": `import axios from "axios";
 function make() { const api = axios.create({ baseURL: "/api" }); return api; }
@@ -662,7 +661,7 @@ export const used = make;
 `,
     };
     const { tpl } = await sideBySide(web);
-    expect(of(tpl, "early")).toEqual([`edge -> ${API}GET /api/users high apps/web/src/features/scope.ts:3`]);
+    expect(of(tpl, "early")).toEqual([]);
     expect(of(tpl, "late")).toEqual([]);
   });
 });
