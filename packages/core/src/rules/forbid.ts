@@ -1,5 +1,6 @@
 import picomatch from "picomatch";
 import { RegexRunner } from "../recipe/helpers/bounded-regex.js";
+import { codeColumns } from "../text/codeColumns.js";
 import { type ForbidRule, forbidPattern, type JudgmentRule } from "./schema.js";
 
 /** A line that a forbid rule matched and that the change added. `message` is repo-written text: print it through `cleanUntrustedText`. */
@@ -77,7 +78,7 @@ interface Occurrence {
   text: string;
 }
 
-/** Every match of the rule in `text`, as the line of its start and the text of that line. Undefined when the regex timed out or is unusable. */
+/** Every match of the rule in `text` (an `imports` rule: only where the keyword is code), as the line of its start and the text of that line. Undefined when the regex timed out or is unusable. */
 function occurrences(runner: ForbidRunner, rule: ForbidRule, text: string): Occurrence[] | undefined {
   const pattern = forbidPattern(rule);
   const r = runner.get().run(pattern.regex, lineFlags(pattern.flags), text);
@@ -94,6 +95,8 @@ function occurrences(runner: ForbidRunner, rule: ForbidRule, text: string): Occu
     starts.push(at);
     at += l.length + 1;
   }
+  let codeLine = -1; // the line `columns` was computed for: a long line with many matches is scanned once
+  let columns: boolean[] = [];
   for (const m of r.matches) {
     let lo = 0;
     let hi = starts.length - 1;
@@ -102,7 +105,16 @@ function occurrences(runner: ForbidRunner, rule: ForbidRule, text: string): Occu
       if ((starts[mid] ?? 0) <= m.index) lo = mid;
       else hi = mid - 1;
     }
-    out.push({ line: lo + 1, text: (lines[lo] ?? "").trim() });
+    const full = lines[lo] ?? "";
+    if (rule.imports !== undefined) {
+      // An `imports` rule: the keyword must be code, not inside a comment or a string on its line (`codeColumns`).
+      if (codeLine !== lo) {
+        codeLine = lo;
+        columns = codeColumns(full);
+      }
+      if (columns[m.index - (starts[lo] ?? 0)] === false) continue;
+    }
+    out.push({ line: lo + 1, text: full.trim() });
   }
   return out;
 }

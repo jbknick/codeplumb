@@ -76,6 +76,35 @@ describe("codeplumb rules backtest", () => {
 });
 
 describe("codeplumb rules stats", () => {
+  it("prints a rules-file error on stderr and exits non-zero, like the other subcommands", async () => {
+    const { Command } = await import("commander");
+    const { registerRules } = await import("./rules.js");
+    fs.mkdirSync(path.join(repo, ".codeplumb"), { recursive: true });
+    fs.writeFileSync(
+      path.join(repo, ".codeplumb", "rules.json"),
+      JSON.stringify({
+        version: 2,
+        forbid: [{ id: "bad", files: ["src/**"], regex: "x", imports: ["moment"], message: "m" }],
+      }),
+    );
+    expect(() => runRulesStats({ json: true }, repo)).toThrow(/bad/);
+    let err = "";
+    vi.spyOn(process.stderr, "write").mockImplementation((c: unknown) => {
+      err += String(c);
+      return true;
+    });
+    vi.spyOn(process, "cwd").mockReturnValue(repo);
+    const saved = process.exitCode;
+    try {
+      await registerAndRun(Command, registerRules, ["stats"]);
+      expect(process.exitCode).toBe(1);
+    } finally {
+      process.exitCode = saved;
+    }
+    expect(err).toMatch(/^codeplumb: .*bad.*rules\.json/m);
+    expect(out).not.toContain("No forbid rules");
+  });
+
   it("counts a fixture catch log and lists silent rules with zeros", () => {
     const logs = resolvePaths(repo).logsDir;
     fs.mkdirSync(logs, { recursive: true });
@@ -209,3 +238,13 @@ describe("codeplumb rules stats", () => {
     expect(text.split("\n").find((l) => l.startsWith("fast"))).toMatch(/4\s+2$/);
   });
 });
+
+async function registerAndRun(
+  Command: typeof import("commander").Command,
+  registerRules: typeof import("./rules.js").registerRules,
+  args: string[],
+): Promise<void> {
+  const program = new Command().exitOverride();
+  registerRules(program);
+  await program.parseAsync(["node", "codeplumb", "rules", ...args]);
+}
