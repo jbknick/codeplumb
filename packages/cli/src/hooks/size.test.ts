@@ -1,8 +1,18 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { indexRepo, readCatches, resolvePaths } from "@codeplumb/core";
+import {
+  indexRepo,
+  loadConfig,
+  loadRules,
+  openStore,
+  readCatches,
+  recordStop,
+  resolvePaths,
+} from "@codeplumb/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { checkContext, checkFile, closeContext } from "./postToolUse.js";
+import type { SuppressionLookup } from "./suppressions.js";
 import { runHookText as runHook } from "./testkit.js";
 
 interface MaterializedFixture {
@@ -125,5 +135,131 @@ describe("size check at turn end", () => {
     expect(await stop()).toEqual({ text: "", blocked: false });
     await edit("src/a.ts", lines(165), "s2");
     expect((await stop("s2")).text).toContain("src/a.ts has 165 lines (limit 150), 5 more");
+  });
+});
+
+const LOW = { version: 2, checks: { size: "warn" }, size: { maxLines: 100, minGrowth: 1 } };
+const events = (logsDir: string) => readCatches(logsDir).map((e) => e.event);
+
+describe("size check at turn end: a turn that did not grow the file", () => {
+  it("warns on the turn that grew the file, again when it grew once more, not when it shrank", async () => {
+    await setup(LOW, { "src/a.ts": 150 });
+    await edit("src/a.ts", lines(157));
+    expect((await stop()).text).toContain(
+      "src/a.ts has 157 lines (limit 100), 7 more than on the base branch",
+    );
+    await edit("src/a.ts", lines(158));
+    expect((await stop()).text).toContain(
+      "src/a.ts has 158 lines (limit 100), 8 more than on the base branch",
+    );
+    await edit("src/a.ts", lines(155));
+    expect(await stop()).toEqual({ text: "", blocked: false });
+  });
+
+  it("says nothing about a file the turn did not touch", async () => {
+    await setup(LOW, { "src/a.ts": 150, "src/b.ts": 10 });
+    await edit("src/a.ts", lines(157));
+    await stop();
+    await edit("src/b.ts", lines(11));
+    expect(await stop()).toEqual({ text: "", blocked: false });
+  });
+
+  it("a shrink that leaves the file over the limit does not close the catch", async () => {
+    const paths = await setup(LOW, { "src/a.ts": 150 });
+    await edit("src/a.ts", lines(157));
+    await stop();
+    await edit("src/a.ts", lines(155));
+    await stop();
+    expect(events(paths.logsDir)).toEqual(["caught"]);
+    await edit("src/a.ts", lines(140));
+    await stop();
+    expect(events(paths.logsDir)).toEqual(["caught", "fixed"]);
+  });
+
+  it("warns as before when the turn-start count is not recorded", async () => {
+    const paths = await setup(LOW, { "src/a.ts": 150 });
+    await edit("src/a.ts", lines(157));
+    await stop();
+    await edit("src/a.ts", lines(155));
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      store.db.prepare("UPDATE pending_files SET baseline = '{}'").run();
+    } finally {
+      store.close();
+    }
+    expect((await stop()).text).toContain(
+      "src/a.ts has 155 lines (limit 100), 5 more than on the base branch",
+    );
+  });
+
+  it("a file created this turn counts from 0, so it warns when over the limit", async () => {
+    await setup(LOW, { "src/a.ts": 10 });
+    await edit("src/new.ts", lines(120, "n"));
+    expect((await stop()).text).toContain("src/new.ts has 120 lines (limit 100), a new or renamed file");
+    await edit("src/new.ts", lines(110, "n"));
+    expect(await stop()).toEqual({ text: "", blocked: false });
+  });
+});
+
+describe("size check at turn end: a catch is not fixed by a run that did not evaluate it", () => {
+  const catchThen = async (rules: object | undefined) => {
+    const paths = await setup(LOW, { "src/a.ts": 150 });
+    await edit("src/a.ts", lines(157));
+    await stop();
+    expect(events(paths.logsDir)).toEqual(["caught"]);
+    if (rules !== undefined) writeFileSync(join(fx.dir, ".codeplumb", "rules.json"), JSON.stringify(rules));
+    return paths;
+  };
+
+  it("the check switched off leaves the catch open", async () => {
+    const paths = await catchThen({ ...LOW, checks: { size: "off" } });
+    await edit("src/a.ts", lines(120));
+    await stop();
+    expect(events(paths.logsDir)).toEqual(["caught"]);
+  });
+
+  it("an invalid rules file leaves the catch open", async () => {
+    const paths = await catchThen(undefined);
+    writeFileSync(join(fx.dir, ".codeplumb", "rules.json"), "{ not json");
+    await edit("src/a.ts", lines(120));
+    await stop();
+    expect(events(paths.logsDir)).toEqual(["caught"]);
+  });
+
+  it("a run that evaluated the file and found it under the limit marks it fixed", async () => {
+    const paths = await catchThen(undefined);
+    await edit("src/a.ts", lines(90));
+    await stop();
+    expect(events(paths.logsDir)).toEqual(["caught", "fixed"]);
+  });
+});
+
+describe("size check: a base that cannot be read", () => {
+  it("is reported as not run, finds nothing, and leaves an open catch open", async () => {
+    const paths = await setup(LOW, { "src/a.ts": 150 });
+    await edit("src/a.ts", lines(157));
+    await stop();
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      const rules = loadRules(fx.dir).rules;
+      const supp = Object.assign(() => [], {
+        baseText: () => undefined,
+        baseRules: () => undefined,
+      }) as unknown as SuppressionLookup;
+      const ctx = checkContext(paths, store, loadConfig(paths), rules.checks, supp, rules);
+      try {
+        const r = await checkFile(ctx, "src/a.ts", {});
+        expect(r.found.filter((f) => f.kind === "size")).toEqual([]);
+        expect(r.sizeNotRun).toBe(true);
+        recordStop(paths.logsDir, "s1", [], ["src/a.ts"], Date.now(), undefined, [
+          { check: "size", path: "src/a.ts" },
+        ]);
+        expect(events(paths.logsDir)).toEqual(["caught"]);
+      } finally {
+        closeContext(ctx);
+      }
+    } finally {
+      store.close();
+    }
   });
 });

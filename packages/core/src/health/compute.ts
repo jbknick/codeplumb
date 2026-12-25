@@ -1,10 +1,11 @@
 import { isExcludedPath, kindFamily } from "../dup/filters.js";
-import { parseWorkspaceId, repoOfId } from "../ids.js";
+import { repoOfId } from "../ids.js";
 import type { Group } from "../overlay/types.js";
 import { CONSUMER_KINDS } from "../review/consumers.js";
 import type { Store } from "../store/index.js";
 import { DUP_TIERS, HUB_FAN_IN } from "./constants.js";
 import { groupOfFileOrdered, matchOrder } from "./group-of-file.js";
+import { repoWorkspaceIds } from "./scopes.js";
 import type { HealthMetrics, HealthScope, HealthSnapshot } from "./types.js";
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -108,12 +109,7 @@ export function computeHealth(
   opts: { repo: string; sha: string; committedAt: string; ignoreDismissals?: boolean },
 ): HealthSnapshot {
   const files = new Map(store.effectiveFiles().map((f) => [f.id, f]));
-  const repoWorkspaces = new Set(
-    store
-      .listWorkspaces()
-      .filter((w) => parseWorkspaceId(w.id)?.repo === opts.repo)
-      .map((w) => w.id),
-  );
+  const repoWorkspaces = repoWorkspaceIds(store, opts.repo);
   const ordered = matchOrder(groups);
   const groupOfPath = new Map<string, string | null>();
 

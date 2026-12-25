@@ -194,4 +194,24 @@ describe("codeplumb health", () => {
       groups.map((g) => g.id).sort(),
     );
   });
+
+  it("says so, in the text and in the JSON, when the rules file cannot be read and the default limit is used", async () => {
+    const { fx, data } = await indexed("pnpm-turbo");
+    const note =
+      "CodePlumb: .codeplumb/rules.json cannot be read, so the default size limit of 600 lines is used.";
+    const good = run(fx.dir, data, ["health"]);
+    expect(good.out).not.toContain(note);
+    expect(JSON.parse(run(fx.dir, data, ["health", "--json"]).out)).not.toHaveProperty("rules_unreadable");
+    writeFileSync(join(fx.dir, ".codeplumb", "rules.json"), "{ not json");
+    const text = run(fx.dir, data, ["health"]);
+    expect(text.code).toBe(0);
+    expect(text.out.trimEnd().split("\n").at(-1)).toBe(note);
+    expect(text.out.split("\n").filter((l) => l.includes("cannot be read"))).toHaveLength(1);
+    const json = JSON.parse(run(fx.dir, data, ["health", "--json"]).out) as { rules_unreadable?: boolean };
+    expect(json.rules_unreadable).toBe(true);
+    // A missing rules file is not an error: the default limit, no note.
+    rmSync(join(fx.dir, ".codeplumb", "rules.json"));
+    expect(run(fx.dir, data, ["health"]).out).not.toContain("cannot be read");
+    expect(JSON.parse(run(fx.dir, data, ["health", "--json"]).out)).not.toHaveProperty("rules_unreadable");
+  });
 });

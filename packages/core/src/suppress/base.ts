@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { type SpawnSyncReturns, spawnSync } from "node:child_process";
 
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 /** A reader of the gate keeps a text it read up to this size, so a file asked for again costs no second git call. */
@@ -193,6 +193,41 @@ export function readBlobs(
   return out;
 }
 
+/** One `git show <spec>` of a hook reader (capped at `GIT_TIMEOUT_MS`): the single read `read` and `readOutcome` share. */
+function gitShow(root: string, spec: string): SpawnSyncReturns<string> {
+  return spawnSync("git", ["-c", "core.quotepath=off", "show", spec], {
+    cwd: root,
+    maxBuffer: GIT_MAX_BUFFER,
+    timeout: GIT_TIMEOUT_MS,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+}
+
+/**
+ * The paths of `relPaths` that `ref` has no entry for (no file, no directory), by one `git ls-tree` per run of paths
+ * that fits a command line. A run whose call fails or times out adds none: those paths are read one by one.
+ */
+function absentAtBase(root: string, ref: string, relPaths: readonly string[]): string[] {
+  const absent: string[] = [];
+  for (const chunk of chunks([...new Set(relPaths)])) {
+    try {
+      const out = gitOutput(
+        root,
+        ["--literal-pathspecs", "ls-tree", "-z", ref, "--", ...chunk],
+        "ls-tree",
+        GIT_TIMEOUT_MS,
+      );
+      if (out === undefined) continue;
+      const listed = new Set(out.split("\0").map((e) => e.slice(e.indexOf("\t") + 1)));
+      for (const p of chunk) if (!listed.has(p)) absent.push(p);
+    } catch {
+      // this run is read one by one
+    }
+  }
+  return absent;
+}
+
 /** Resolves the base once and reads files at it through git. Make one per Stop. */
 export function baseReader(root: string, configBase?: string, timeoutMs?: number): BaseReader {
   const ref = resolveBaseRef(root, configBase, timeoutMs);
@@ -237,13 +272,7 @@ export function baseReader(root: string, configBase?: string, timeoutMs?: number
         const text = this.read(relPath);
         return overflows.has(relPath) ? { ok: false } : { ok: true, text };
       }
-      const show = spawnSync("git", ["-c", "core.quotepath=off", "show", spec], {
-        cwd: root,
-        maxBuffer: GIT_MAX_BUFFER,
-        timeout: GIT_TIMEOUT_MS,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      });
+      const show = gitShow(root, spec);
       if (show.error !== undefined) return { ok: false };
       if (show.status === 0) return { ok: true, text: show.stdout };
       // `git show` exits the same way for an absent path and for a failure: the tree says which (empty: absent).
@@ -267,12 +296,19 @@ export function baseReader(root: string, configBase?: string, timeoutMs?: number
         wanted = relPaths.filter((p) => oids.get(p) !== null);
       }
       // With a `timeoutMs` a "missing" answer for a file the tree lists is left to `read`, which fails on it.
-      for (const [spec, text] of readBlobs(
+      const answered = readBlobs(
         root,
         wanted.map((p) => `${ref}:${p}`),
         timeoutMs,
-      ))
+      );
+      for (const [spec, text] of answered)
         if (text !== undefined || timeoutMs === undefined) fetched.set(spec, text);
+      if (timeoutMs !== undefined) return;
+      // A hook reader whose batch failed or was cut short: one `git ls-tree` per run of paths finds the files the base
+      // does not have, so each of them costs no `git show` (and no `ls-tree`) of its own; the others are read one by one.
+      const unanswered = wanted.filter((p) => !answered.has(`${ref}:${p}`));
+      if (unanswered.length > 0)
+        for (const p of absentAtBase(root, ref, unanswered)) fetched.set(`${ref}:${p}`, undefined);
     },
     read(relPath) {
       if (ref === undefined) return undefined;
@@ -283,13 +319,7 @@ export function baseReader(root: string, configBase?: string, timeoutMs?: number
         if ((text?.length ?? 0) <= KEEP_BYTES) fetched.set(spec, text);
         return text;
       }
-      const r = spawnSync("git", ["-c", "core.quotepath=off", "show", `${ref}:${relPath}`], {
-        cwd: root,
-        maxBuffer: GIT_MAX_BUFFER,
-        timeout: GIT_TIMEOUT_MS,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      });
+      const r = gitShow(root, spec);
       return r.status === 0 ? r.stdout : undefined;
     },
   };

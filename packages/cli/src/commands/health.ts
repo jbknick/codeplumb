@@ -5,6 +5,7 @@ import {
   healthOfCheckout,
   type LocalSizeMetrics,
   scopeKey,
+  sizeLimitOfCheckout,
 } from "@codeplumb/core";
 import type { Command } from "commander";
 import { openFresh } from "./lookup.js";
@@ -30,10 +31,18 @@ const TEXT_COLUMNS = 2;
 /** `0.0341` as `3.4%`. */
 const percent = (rate: number): string => `${(rate * 100).toFixed(1)}%`;
 
-/** One row per scope; widths follow the longest value of each column, and the line has no trailing spaces. */
+/** The line the table ends with when the rules file cannot be read (worded like the turn-end hook's note). */
+const RULES_UNREADABLE_NOTE = (maxLines: number): string =>
+  `CodePlumb: .codeplumb/rules.json cannot be read, so the default size limit of ${maxLines} lines is used.`;
+
+/**
+ * One row per scope; widths follow the longest value of each column, and the line has no trailing spaces. With
+ * `unreadableLimit` (the default limit used because the rules file cannot be read) one more line says so.
+ */
 export function formatHealth(
   scopes: readonly HealthScope[],
-  sizes: ReadonlyMap<string, LocalSizeMetrics> = new Map(),
+  sizes: ReadonlyMap<string, LocalSizeMetrics>,
+  unreadableLimit?: number,
 ): string {
   const rows = scopes.map((s) => [
     s.kind,
@@ -55,22 +64,26 @@ export function formatHealth(
       )
       .join("  ")
       .trimEnd();
-  return `${[line(HEADERS, true), ...rows.map((r) => line(r, false))].join("\n")}\n`;
+  const note = unreadableLimit === undefined ? [] : [RULES_UNREADABLE_NOTE(unreadableLimit)];
+  return `${[line(HEADERS, true), ...rows.map((r) => line(r, false)), ...note].join("\n")}\n`;
 }
 
 /**
  * The snapshot as `--json` prints it: two-space indent, trailing newline. Each scope gets a `local` object after its
- * `metrics` with the numbers that are not part of the uploaded record (`large_files`, `max_file_lines`).
+ * `metrics` with the numbers that are not part of the uploaded record (`large_files`, `max_file_lines`). With
+ * `rulesUnreadable` the snapshot also carries `rules_unreadable: true` (the default size limit was used).
  */
 export const healthJson = (
   snapshot: HealthSnapshot,
-  sizes: ReadonlyMap<string, LocalSizeMetrics> = new Map(),
+  sizes: ReadonlyMap<string, LocalSizeMetrics>,
+  rulesUnreadable = false,
 ): string => {
   const scopes = snapshot.scopes.map((s) => ({
     ...s,
     local: sizes.get(scopeKey(s)) ?? { large_files: 0, max_file_lines: 0 },
   }));
-  return `${JSON.stringify({ ...snapshot, scopes }, null, 2)}\n`;
+  const out = rulesUnreadable ? { ...snapshot, scopes, rules_unreadable: true } : { ...snapshot, scopes };
+  return `${JSON.stringify(out, null, 2)}\n`;
 };
 
 export function registerHealth(program: Command): void {
@@ -93,11 +106,16 @@ export function registerHealth(program: Command): void {
         try {
           const snapshot = healthOfCheckout(store, paths.root);
           const sizes = fileSizesOfCheckout(store, paths.root);
+          const limit = sizeLimitOfCheckout(paths.root);
           const shown =
             scope === undefined
               ? snapshot
               : { ...snapshot, scopes: snapshot.scopes.filter((s) => s.kind === scope) };
-          writeStdout(opts.json ? healthJson(shown, sizes) : formatHealth(shown.scopes, sizes));
+          writeStdout(
+            opts.json
+              ? healthJson(shown, sizes, limit.rulesUnreadable)
+              : formatHealth(shown.scopes, sizes, limit.rulesUnreadable ? limit.maxLines : undefined),
+          );
         } finally {
           store.close();
         }
