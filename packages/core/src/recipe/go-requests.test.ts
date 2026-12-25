@@ -728,7 +728,7 @@ describe("Go request sites: time", () => {
       // The two sizes are timed in turns, so a load that comes and goes slows both alike; the best of each is kept.
       let small = Number.POSITIVE_INFINITY;
       let large = Number.POSITIVE_INFINITY;
-      for (let k = 0; k < 2; k++) {
+      for (let k = 0; k < 3; k++) {
         small = Math.min(small, await once(shape.rules, shape.src(n), n));
         large = Math.min(large, await once(shape.rules, shape.src(4 * n), 4 * n));
       }
