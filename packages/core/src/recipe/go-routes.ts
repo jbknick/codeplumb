@@ -36,6 +36,7 @@ import {
   type Mount,
   type Registration,
 } from "./helpers/mount-graph.js";
+import { rejectedCounts } from "./helpers/receiver-check.js";
 import type { Recipe } from "./schema.js";
 
 /**
@@ -90,12 +91,21 @@ export function applyGoRoutes(args: GoRoutesArgs): AdapterOutput {
   const recipe = args.recipe;
   if (!recipe) return { nodes: [], edges: [] };
   // The request sites are read first: a recipe with only `request` rules has no routing, and still gives them.
-  const requestSites = goRequestSites({ recipe, files: args.files, receiverBudget: args.receiverBudget });
+  const rejected = new Set<string>();
+  const skipped = new Set<string>();
+  const requestSites = goRequestSites({
+    recipe,
+    files: args.files,
+    receiverBudget: args.receiverBudget,
+    rejected,
+    skipped,
+  });
+  const rejectedReceivers = rejectedCounts(rejected, skipped);
   const hasRouting = args.files.some((f) =>
     f.facts?.matches.some((m) => ["router", "mount", "endpoint", "middleware"].includes(m.rule.emit.kind)),
   );
-  if (!hasRouting) return { nodes: [], edges: [], requestSites };
-  return { ...new GoRoutes(args, recipe).run(), requestSites };
+  if (!hasRouting) return { nodes: [], edges: [], requestSites, rejectedReceivers };
+  return { ...new GoRoutes(args, recipe).run(), requestSites, rejectedReceivers };
 }
 
 class GoRoutes {

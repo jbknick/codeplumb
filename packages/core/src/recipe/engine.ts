@@ -50,7 +50,7 @@ import {
   type Registration,
 } from "./helpers/mount-graph.js";
 import { flowLinks, type ScopeParam, scopeParamOf } from "./helpers/param-flow.js";
-import { ReceiverCheck } from "./helpers/receiver-check.js";
+import { ReceiverCheck, rejectedCounts } from "./helpers/receiver-check.js";
 import { ReceiverDecls } from "./helpers/receiver-decl.js";
 import {
   enclosingParameter,
@@ -709,6 +709,8 @@ export function applyRecipe(args: {
   const leadingBase = recipe.helpers.includes("leading-base");
   let runner: RegexRunner | undefined;
   const skippedRequests = new Set<string>();
+  // The calls (rule, file, position) whose receiver the check turned away, for the gate's yield.
+  const rejectedRequests = new Set<string>();
   const check = new ReceiverCheck(
     () => (runner ??= new RegexRunner()),
     args.receiverBudget ?? new CompletedBudget(),
@@ -932,7 +934,10 @@ export function applyRecipe(args: {
           const recvNode = captureNode(m, emit.receiver);
           const decl = recvNode && emit.receiverDecl ? decls.of(model.file, recvNode) : null;
           if (emit.receiverDecl) {
-            if (!decl) continue;
+            if (!decl) {
+              rejectedRequests.add(seenKey);
+              continue;
+            }
             // The pattern is the recipe's: it runs in the runner's worker under a time budget.
             const v = check.check(emit.receiverDecl, decl);
             if (v.status === "failed") {
@@ -942,7 +947,10 @@ export function applyRecipe(args: {
               );
               continue;
             }
-            if (v.status === "none") continue;
+            if (v.status === "none") {
+              rejectedRequests.add(seenKey);
+              continue;
+            }
             prefix = v.group ?? "";
           }
         }
@@ -1080,7 +1088,7 @@ export function applyRecipe(args: {
       },
     });
   }
-  return { nodes, edges, requestSites };
+  return { nodes, edges, requestSites, rejectedReceivers: rejectedCounts(rejectedRequests, skippedRequests) };
 }
 
 /** The model of a file; a file no rule matched in gets a model with no matches (its functions can still be read). */

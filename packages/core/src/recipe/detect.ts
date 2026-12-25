@@ -3,7 +3,7 @@ import { pathOfFileId } from "../ids.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
 import type { AdapterNodeRecord, EdgeRecord, WorkspaceRecord } from "../types.js";
-import { dismissedMetaKey, gapsMetaKey, readRecipeList } from "./draft.js";
+import { dismissedMetaKey, gapsMetaKey, readRecipeList, readTemplateSites } from "./draft.js";
 import { recipeDrift, staleRuleIds } from "./drift.js";
 import { loadRecipe } from "./load.js";
 import { loadRecipeLock, RECIPE_ENGINE_VERSION, type RecipeLock, ruleStates } from "./lock.js";
@@ -77,8 +77,40 @@ function workspaceOf(
   return best;
 }
 
+/**
+ * `path` to the lines of the request sites that the template rules still `proposed` in this repo cover, for the files
+ * that are as they were when the lines were read (same content hash). A rule the lock names is approved: its own edges
+ * cover its sites, and it holds nothing.
+ */
+function heldTemplateSites(store: Store, lock: RecipeLock | null): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+  const sites = readTemplateSites(store);
+  if (sites.size === 0) return out;
+  const proposed = new Set(
+    (
+      store.db
+        .prepare(
+          "SELECT rule_id FROM recipe_rules WHERE repo = ? AND state = 'proposed' AND origin = 'template'",
+        )
+        .all(store.repo()) as { rule_id: string }[]
+    ).map((r) => r.rule_id),
+  );
+  const hashOf = new Map(store.mainFiles().map((f) => [f.path, f.contentHash]));
+  for (const [id, byPath] of sites) {
+    if (!proposed.has(id) || lock?.rules[id]) continue;
+    for (const [path, e] of byPath) {
+      if (hashOf.get(path) !== e.hash) continue;
+      out.set(path, [...(out.get(path) ?? []), ...e.lines]);
+    }
+  }
+  return out;
+}
+
 /** Every main-layer site of the store's repo, with its workspace; covered ones are removed. */
-function uncoveredSites(store: Store): { sites: SiteInfo[]; all: SiteInfo[] } {
+function uncoveredSites(
+  store: Store,
+  lock: RecipeLock | null = null,
+): { sites: SiteInfo[]; all: SiteInfo[] } {
   const rows = store.db
     .prepare(
       `SELECT file_id, probe, shape_key, dependency, start_line, end_line FROM recipe_sites
@@ -102,6 +134,17 @@ function uncoveredSites(store: Store): { sites: SiteInfo[]; all: SiteInfo[] } {
     .mainEdges()
     .filter((e) => e.kind === "reads" || e.kind === "writes" || e.kind === "requests");
   const covered = coveredSites(all, nodes, edges);
+  // A request site a kept template rule covers is covered while the rule waits for review: the same file, and a line the
+  // rule's call is on within the site's lines, as an edge of an approved rule would cover it. A rule that is no longer
+  // proposed (rejected) holds nothing, so its sites are candidates again on the next run.
+  const held = heldTemplateSites(store, lock);
+  if (held.size > 0) {
+    for (const s of all) {
+      if (s.probe !== "http-request") continue;
+      const lines = held.get(pathOfFileId(s.fileId));
+      if (lines?.some((l) => l >= s.startLine && l <= s.endLine)) covered.add(s);
+    }
+  }
   return { sites: all.filter((s) => !covered.has(s)), all };
 }
 
@@ -109,7 +152,7 @@ function uncoveredSites(store: Store): { sites: SiteInfo[]; all: SiteInfo[] } {
 export function detectCandidates(
   store: Store,
   lock: RecipeLock | null,
-  scan: { sites: SiteInfo[]; all: SiteInfo[] } = uncoveredSites(store),
+  scan: { sites: SiteInfo[]; all: SiteInfo[] } = uncoveredSites(store, lock),
 ): RecipeCandidate[] {
   const dismissed = new Set(lock?.dismissed ?? []);
   const groups = new Map<string, SiteInfo[]>();
@@ -159,7 +202,7 @@ export function detectExplore(
 }
 
 export function detectRecipe(store: Store, lock: RecipeLock | null): RecipeDetection {
-  const scan = uncoveredSites(store);
+  const scan = uncoveredSites(store, lock);
   return { candidates: detectCandidates(store, lock, scan), explore: detectExplore(store, scan) };
 }
 

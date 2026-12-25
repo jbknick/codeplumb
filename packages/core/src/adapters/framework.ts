@@ -42,6 +42,11 @@ export interface AdapterOutput {
   ruleStats?: RuleStatRecord[];
   /** Where the code makes an HTTP request, found by `request` rules (the recipe adapter's `link`); no node or edge stands for one. */
   requestSites?: RequestSite[];
+  /**
+   * Per `request` rule, the matches whose receiver the rule's `receiverDecl` check turned away (no declaration found, or
+   * no pattern accepted it). Only the gate reads it: such a match is another object's call, no match of the rule.
+   */
+  rejectedReceivers?: Record<string, number>;
 }
 
 export interface AdapterFile {

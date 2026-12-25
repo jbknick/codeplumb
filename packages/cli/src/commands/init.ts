@@ -140,10 +140,11 @@ export async function initRepo(
     // Totals of the finished index, read the way `/api/meta` and the estimate read them (spec section 10).
     const totals = { ...r, ...indexCounts(store) };
     for (const line of summaryLines(totals, paths.dataDir)) process.stdout.write(`${line}\n`);
+    // Templates first: the request sites a kept rule covers are not queued for an author.
+    const proposal = await proposeFromTemplates(store, paths);
     const detected = detectAndSync(store, paths);
     for (const line of detectionLines(detected)) process.stdout.write(`${line}\n`);
-    for (const line of templateLines(await proposeFromTemplates(store, paths)))
-      process.stdout.write(`${line}\n`);
+    for (const line of templateLines(proposal)) process.stdout.write(`${line}\n`);
     if (opts.estimate) {
       const exportsFirst = opts.exportsFirst === true;
       for (const line of estimateLines(estimate(store, { exportsFirst }), exportsFirst)) {

@@ -470,3 +470,100 @@ describe("recipe gate on a request rule", () => {
     expect(b.nodesHash).toBe(a.nodesHash);
   });
 });
+
+describe("recipe gate: a call the receiver check rejected is no match for the yield", () => {
+  const rule = (receiverDecl: string[] | undefined): Json => ({
+    id: "client-get",
+    language: "typescript",
+    rule: { pattern: "$R.get($URL)" },
+    emit: {
+      kind: "request",
+      method: "=GET",
+      path: "$URL",
+      receiver: "$R",
+      ...(receiverDecl ? { receiverDecl } : {}),
+    },
+    examples: {
+      match: ["api.get('/a')", "api.get('/b')"],
+      noMatch: ["load('/a')", "send('/b')"],
+    },
+  });
+  const DECL = ['(?:^|[\\s,.]){prop}\\s*=\\s*mkClient\\("([^"]*)"\\)'];
+  const textOf = (r: Json): string => JSON.stringify({ version: 1, helpers: [], rules: [r] });
+  const noise = [
+    "const params = new URLSearchParams();",
+    "const headers = new Headers();",
+    "const lookup = new Map<string, string>();",
+    "const form = new FormData();",
+    'params.get("a");',
+    'headers.get("b");',
+    'lookup.get("c");',
+    'form.get("d");',
+  ];
+  const repoOf = async (lines: string[]) => {
+    const repo = await makeRepo({
+      "package.json": JSON.stringify({ name: "web", version: "0.0.0" }),
+      "src/a.ts": `${lines.join("\n")}\n`,
+    });
+    return pathsFor(repo.dir);
+  };
+
+  it("keeps the rule when the calls on its client make records and the rest are other objects", async () => {
+    const paths = await repoOf([
+      'const api = mkClient("/base");',
+      'api.get("/a");',
+      'api.get("/b");',
+      'api.get("/c");',
+      ...noise,
+    ]);
+    const r = only(await runGate(paths, textOf(rule(DECL)), MODEL), "client-get");
+    expect(r.failed).toEqual([]);
+    expect(r.emits).toBe(3);
+    expect(r.rejected).toBe(4);
+  });
+
+  it("drops a rule that has no receiverDecl and matches calls it cannot read", async () => {
+    const paths = await repoOf([
+      'const api = mkClient("/base");',
+      'api.get("/a");',
+      'api.get("/b");',
+      "params.get(a);",
+      "headers.get(b);",
+      "lookup.get(c);",
+      "form.get(d);",
+    ]);
+    const r = only(await runGate(paths, textOf(rule(undefined)), MODEL), "client-get");
+    expect(r.failed).toContain("yield");
+    expect(r.matches).toBe(6);
+    expect(r.rejected).toBe(0);
+  });
+
+  it("drops a rule whose receivers are accepted but whose paths cannot be read", async () => {
+    const paths = await repoOf([
+      'const api = mkClient("/base");',
+      "api.get(`${a}`);",
+      "api.get(`${b}`);",
+      "api.get(`${c}`);",
+      ...noise,
+    ]);
+    const r = only(await runGate(paths, textOf(rule(DECL)), MODEL), "client-get");
+    expect(r.failed).toContain("yield");
+    expect(r.emits).toBe(0);
+    expect(r.rejected).toBe(4);
+  });
+
+  it("drops a rule when every receiver is rejected", async () => {
+    const paths = await repoOf([...noise]);
+    const r = only(await runGate(paths, textOf(rule(DECL)), MODEL), "client-get");
+    expect(r.failed).toContain("yield");
+  });
+});
+
+describe("the calls a receiver check turned away, per rule", () => {
+  it("counts each rule's calls and leaves out a rule whose check was skipped", async () => {
+    const { rejectedCounts } = await import("./helpers/receiver-check.js");
+    const keys = new Set(["a\0f1\x001", "a\0f1\x002", "a\0f2\x001", "b\0f1\x001"]);
+    expect(rejectedCounts(keys, new Set())).toEqual({ a: 3, b: 1 });
+    expect(rejectedCounts(keys, new Set(["a"]))).toEqual({ b: 1 });
+  });
+});

@@ -56,6 +56,43 @@ export interface DraftOptions {
 export const dismissedMetaKey = (repo: string): string => `recipe:dismissed:${repo}`;
 export const gapsMetaKey = (repo: string): string => `recipe:gaps:${repo}`;
 
+/**
+ * The `meta` row of the request sites a kept template rule covers: `{ <rule id>: { <path>: { hash, lines } } }`, with the
+ * content hash of the file the lines were read from. A rule that is still `proposed` holds them against the candidate
+ * detector, for a file whose hash is still that one; a changed file, a rejected rule and an approved one (the lock of the
+ * main layer names it, so its own edges cover them) hold nothing.
+ */
+export const templateSitesMetaKey = (repo: string): string => `recipe:template-sites:${repo}`;
+
+export type TemplateSites = Map<string, Map<string, { hash: string; lines: number[] }>>;
+
+export function readTemplateSites(store: Store): TemplateSites {
+  const out: TemplateSites = new Map();
+  try {
+    const v: unknown = JSON.parse(store.getMeta(templateSitesMetaKey(store.repo())) ?? "{}");
+    if (!v || typeof v !== "object" || Array.isArray(v)) return out;
+    for (const [id, files] of Object.entries(v)) {
+      if (!files || typeof files !== "object" || Array.isArray(files)) continue;
+      const byPath = new Map<string, { hash: string; lines: number[] }>();
+      for (const [path, e] of Object.entries(files as Record<string, unknown>)) {
+        const o = e as { hash?: unknown; lines?: unknown } | null;
+        if (typeof o?.hash === "string" && Array.isArray(o.lines))
+          byPath.set(path, { hash: o.hash, lines: o.lines.filter((n): n is number => Number.isInteger(n)) });
+      }
+      out.set(id, byPath);
+    }
+  } catch {
+    // an unreadable row holds nothing
+  }
+  return out;
+}
+
+export function writeTemplateSites(store: Store, sites: TemplateSites): void {
+  const o: Record<string, Record<string, { hash: string; lines: number[] }>> = {};
+  for (const [id, byPath] of sites) if (byPath.size > 0) o[id] = Object.fromEntries(byPath);
+  store.setMeta(templateSitesMetaKey(store.repo()), JSON.stringify(o));
+}
+
 export function readRecipeList(store: Store, key: string): string[] {
   try {
     const v: unknown = JSON.parse(store.getMeta(key) ?? "[]");

@@ -61,3 +61,19 @@ export class ReceiverCheck {
     return { status: "none" };
   }
 }
+
+/**
+ * The rejected calls per rule id (the key of each is `rule\0file\0position`). A rule skipped for a regex that failed
+ * has none: its receiver check did not finish, so the gate reads it as it always did.
+ */
+export function rejectedCounts(
+  keys: ReadonlySet<string>,
+  skipped: ReadonlySet<string>,
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const k of keys) {
+    const rule = k.slice(0, k.indexOf("\0"));
+    if (!skipped.has(rule)) out[rule] = (out[rule] ?? 0) + 1;
+  }
+  return out;
+}
