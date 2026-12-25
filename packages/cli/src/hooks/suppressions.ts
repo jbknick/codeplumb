@@ -39,26 +39,32 @@ export function suppressionFindings(
 ): SuppressionLookup {
   let reader: ReturnType<typeof baseReader> | undefined;
   let off: boolean | undefined;
+  // The files this lookup did not evaluate (no base, the check off, a base copy it could not read): a catch of theirs is not closed.
   const unreadable = new Set<string>();
+  // The base copy of rules.json could not be read: remembered, so the run asks git once, not once per file.
+  let rulesFailed = false;
   const baseOf = baseOfMoved(moves);
   const lookup = ((rel: string) => {
     try {
       reader ??= gateReader ?? baseReader(root, config.check?.base);
-      if (reader.ref === undefined) return [];
-      if (off === undefined) {
+      if (reader.ref === undefined) {
+        unreadable.add(rel);
+        return [];
+      }
+      if (off === undefined && !rulesFailed) {
         if (switchOff !== undefined) off = switchOff;
         else {
-          // An unreadable base copy of rules.json is not a missing one: the switch is unknown, so nothing is found now
-          // (and the next file asks again).
+          // An unreadable base copy of rules.json is not a missing one: the switch is unknown, so nothing is found for
+          // any file of the run (the failed read is remembered, not repeated).
           const r = reader.readOutcome(RULES_FILE);
-          if (!r.ok) {
-            unreadable.add(rel);
-            return [];
-          }
-          off = baseSwitchIsOff(r.text);
+          if (!r.ok) rulesFailed = true;
+          else off = baseSwitchIsOff(r.text);
         }
       }
-      if (off) return [];
+      if (rulesFailed || off === true) {
+        unreadable.add(rel);
+        return [];
+      }
       let head: string | undefined;
       try {
         head = fs.readFileSync(path.join(root, rel), "utf8");
@@ -104,7 +110,7 @@ export function suppressionFindings(
       return undefined;
     }
   };
-  // The files whose lookup could not read a base copy: an earlier suppression catch of them is not closed.
+  // The files whose lookup did not evaluate them (see `unreadable` above): an earlier suppression catch of them is not closed.
   lookup.unreadable = (rel) => unreadable.has(rel);
   // How many files the base reader did not read because its one-by-one fallback ran into its cap.
   lookup.notCompared = () => reader?.notCompared() ?? 0;
@@ -186,7 +192,7 @@ export type SuppressionLookup = ((rel: string) => SuppressionFinding[]) & {
   baseOf?: (rel: string) => string;
   /** The base copy of `.codeplumb/rules.json`, or undefined (no base, no file, or it does not parse). */
   baseRules: () => Rules | undefined;
-  /** True when the last lookup of `rel` could not read a base copy (the check then found nothing for it). */
+  /** True when the lookup of `rel` did not evaluate it: no base branch, the check off, or a base copy it could not read (the check then found nothing for it). */
   unreadable?: (rel: string) => boolean;
   /** How many files were not compared with the base because its reader could not read them (see `BASE_FALLBACK_MAX_READS`). */
   notCompared?: () => number;

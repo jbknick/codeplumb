@@ -705,7 +705,7 @@ export async function settleBatch(
       remaining += r.remaining;
       rulesUnreadable ||= r.rulesUnreadable === true;
       baseNotCompared += r.baseNotCompared ?? 0;
-      checked.push(...r.files.filter((f) => !r.untouched?.includes(f)));
+      checked.push(...r.files);
       for (const f of r.sizeNotRun ?? []) sizeNotRun.push({ check: "size", path: f });
       sizeNotRun.push(...(r.notRun ?? []));
       // A settled file a judgment rule covers waits for its review, even when this Stop sends the agent back for
@@ -1156,7 +1156,9 @@ export async function settle(
             ...(startLines === undefined ? {} : { turnStartLines: startLines }),
           }),
         ));
-        for (const check of notRun ?? []) {
+        // Rules that cannot be read leave every check that takes its switch or its rules from the file unevaluated.
+        const skipped = loaded.errors.length > 0 ? RULES_FILE_CHECKS : [];
+        for (const check of [...(notRun ?? []), ...skipped]) {
           out.notRun ??= [];
           out.notRun.push({ check, path: r.path });
         }
@@ -1170,11 +1172,15 @@ export async function settle(
       out.findings.push(...found);
       out.teamFindings.push(...foundTeam);
       out.files.push(r.path);
-      // A comment-only edit leaves every function and import as it was: the file is still settled (team line), but it is
-      // not re-checked as far as the catch log goes, so an earlier catch of it stays open and none is added.
+      // A comment-only edit leaves every function and import as it was: the file is still settled (team line), and the
+      // checks that read its text (forbid, suppression, size, imports) evaluated it as usual. The checks that look only
+      // at changed functions or edges (duplicate, boundary, cycle) had nothing to look at, so they are not run for it:
+      // an earlier catch of theirs stays open and none is added.
       if (sameCode(store, r.path, parseBaseline(r.baseline), parseBaselineImports(r.baseline))) {
         out.untouched ??= [];
         out.untouched.push(r.path);
+        out.notRun ??= [];
+        for (const check of CHANGED_CODE_CHECKS) out.notRun.push({ check, path: r.path });
       }
       if (out.recipeSite === undefined && !late()) {
         const site = timed("recipeSite", () => uncoveredSiteGained(store, r.path));
@@ -1185,6 +1191,10 @@ export async function settle(
     }
     // New import cycles (spec section 14): from the files this settle checked, after the loop so that the whole batch is
     // in the working layer. Read-only; fails open.
+    if (checks.cycles === "off") {
+      out.notRun ??= [];
+      for (const f of out.files) out.notRun.push({ check: "cycle", path: f });
+    }
     if (checks.cycles !== "off" && out.files.length > 0) {
       const repo = store.repo();
       for (const files of timed("cycles", () =>
@@ -1202,6 +1212,11 @@ export async function settle(
   }
   return out;
 }
+
+/** The catch-log checks whose switch or rules come from `.codeplumb/rules.json` of the working copy. */
+const RULES_FILE_CHECKS = ["duplicate", "boundary", "cycle", "forbid"];
+/** The catch-log checks that look only at the functions and import edges a file changed since the turn began. */
+const CHANGED_CODE_CHECKS = ["duplicate", "boundary", "cycle"];
 
 /** What `checkFile` needs: one per settle (or per `codeplumb check` run), built once so the base is resolved once. */
 export interface CheckContext {
@@ -1290,11 +1305,14 @@ export async function checkFile(
     opts.importsBefore !== undefined && opts.importsBefore === importsOf(store, rel) ? [] : [rel];
   if (checks.duplicates !== "off")
     found.push(...(await timed("cf.duplicates", () => duplicateFindings(store, changed, config, check))));
+  else notRun.push("duplicate");
   let text: string | undefined;
   try {
     text = fs.readFileSync(path.join(paths.root, rel), "utf8");
-  } catch {
+  } catch (err) {
     text = undefined;
+    // A file that is gone is not an unreadable one: its checks have nothing left to find. Any other failure is.
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") notRun.push("forbid", "import", "size");
   }
   if (text !== undefined) {
     let beforeText: string | undefined;
@@ -1313,6 +1331,8 @@ export async function checkFile(
     }
     // Forbid rules (spec section 14): a matching line the file did not have at HEAD. `checks.forbid: off` finds nothing.
     if (beforeUnreadable) notRun.push("forbid", "import");
+    // A check that is off, or has no rule to apply, did not evaluate the file: an earlier forbid catch stays open.
+    if (checks.forbid === "off" || ctx.forbid.rules.length === 0) notRun.push("forbid");
     if (checks.forbid !== "off" && ctx.forbid.rules.length > 0 && !beforeUnreadable)
       found.push(
         ...timed("cf.forbid", () =>
@@ -1351,7 +1371,8 @@ export async function checkFile(
   }
   // Group boundaries (spec section 14): reads overlay.db, never writes it; same disk double-check.
   // `checks.crossings: off` leaves out the crossings of overlay and rules.json groups; team crossings stay.
-  if (checks.crossings !== "off")
+  if (checks.crossings === "off") notRun.push("boundary");
+  else
     found.push(
       ...timed("cf.crossings", () =>
         crossingFindings(store, changed, edgeFiles, {
