@@ -5,6 +5,7 @@ import type { WorkspaceRecord } from "../types.js";
 import { checkRecipeText, recipeCheckOk } from "./check.js";
 import { findRule, rulesFor, runExamples, typedConstructorPattern } from "./engine.js";
 import { recipeGraph } from "./gate.js";
+import { findFunction } from "./helpers/call-return.js";
 import { parseRecipe } from "./load.js";
 import type { RecipeRule } from "./schema.js";
 import { adaptersRecipeText, endpointLabels, indexGraph, makeRepo, pathsFor } from "./testkit.js";
@@ -88,6 +89,16 @@ describe("a constructor pattern and type arguments", () => {
     expect(typedConstructorPattern("$APP.get($P, $$$H)")).toBeNull();
     expect(typedConstructorPattern("new Hono($$$A).basePath($B)")).toBeNull();
     expect(typedConstructorPattern("new Hono")).toBeNull();
+  });
+
+  it("widens a rule with constraints: they read the captures, which the variant keeps", () => {
+    const constrained = { rule: { pattern: "new Hono($A)" }, constraints: { A: { kind: "object" } } };
+    expect(
+      texts(
+        "new Hono<Env>({ a: 1 }); new Hono<Env>(x); new Hono({ b: 2 }); new Hono(y);",
+        constrained as never,
+      ),
+    ).toEqual(["new Hono<Env>({ a: 1 })", "new Hono({ b: 2 })"]);
   });
 
   it("does not widen a rule that is more than the pattern", () => {
@@ -466,5 +477,21 @@ describe("request sites", () => {
       ].join("\n"),
     });
     expect(sites.map((x) => [x.line, x.paths])).toEqual([[4, [["/api", "/users"]]]]);
+  });
+});
+
+describe("findFunction", () => {
+  it("reads a file once for every name, and keeps the first declaration of a name", () => {
+    const root = parse(
+      Lang.TypeScript,
+      "function a() {}\nconst b = () => 1;\nconst c = 5;\nfunction a() { return 2; }\nexport const d = function () {};",
+    ).root();
+    const spy = vi.spyOn(root, "findAll");
+    expect(findFunction(root, "a")?.text()).toBe("function a() {}");
+    expect(findFunction(root, "b")?.text()).toBe("() => 1");
+    expect(findFunction(root, "c")).toBeNull();
+    expect(findFunction(root, "d")?.text()).toBe("function () {}");
+    expect(findFunction(root, "missing")).toBeNull();
+    expect(spy).toHaveBeenCalledTimes(1);
   });
 });

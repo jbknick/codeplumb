@@ -92,33 +92,101 @@ describe("mount prefixes: both adapters together", () => {
       all.filter((l) => l.includes("/invoices") || l.includes("/picked") || l.includes("/audit")),
     ).toEqual([]);
   });
+});
 
-  it("a name two functions of one file both bind to a router is never taken for either", async () => {
-    const twoFactories = [
-      'import { Hono } from "hono";',
-      "export function createOne() {",
-      "  const app = new Hono();",
-      '  app.get("/one", (c) => c.text("1"));',
-      "  return app;",
-      "}",
-      "export function createTwo() {",
-      "  const app = new Hono();",
-      '  app.get("/two", (c) => c.text("2"));',
-      "  return app;",
-      "}",
-      "",
-    ].join("\n");
-    const app = [
-      'import { Hono } from "hono";',
-      'import { createOne } from "./two";',
-      "const app = new Hono();",
-      'app.route("/one", createOne());',
-      "export default app;",
-      "",
-    ].join("\n");
-    const got = await labels(builtIn, { "apps/api/src/two.ts": twoFactories, "apps/api/src/app.ts": app });
-    expect(got).toContain("GET /one");
-    expect(got).toContain("GET /two");
-    expect(got.filter((l) => l.startsWith("GET /one/"))).toEqual([]);
-  });
+/**
+ * Inputs a mount must not turn into a prefix the endpoint does not have. Each case is read by the built-in adapter,
+ * by the recipe (the fixture's recipe without `call-return`, as an adopter of an earlier release has it) and by both
+ * together; the three must give the same endpoints, each once.
+ */
+describe("mount prefixes: no prefix an endpoint does not have", () => {
+  const hono = 'import { Hono } from "hono";\n';
+  const handler = "(c) => c.text('x')";
+  const tree = readTree(root);
+  const recipeJson = JSON.parse(tree[".codeplumb/recipe.json"] as string) as { helpers: string[] };
+  recipeJson.helpers = recipeJson.helpers.filter((h) => h !== "call-return");
+  const base: Record<string, string> = {
+    "package.json": tree["package.json"] as string,
+    "pnpm-workspace.yaml": tree["pnpm-workspace.yaml"] as string,
+    "apps/api/package.json": tree["apps/api/package.json"] as string,
+    ".codeplumb/recipe.json": JSON.stringify(recipeJson),
+  };
+  const src = (files: Record<string, string>): Record<string, string> =>
+    Object.fromEntries([
+      ...Object.entries(base),
+      ...Object.entries(files).map(([k, v]) => [`apps/api/src/${k}`, v]),
+    ]);
+  async function read(files: Record<string, string>, adapters?: Adapter<unknown>[]): Promise<string[]> {
+    const repo = await makeRepo(src(files));
+    const g = await indexGraph(repo.dir, { adapters });
+    return g.nodes
+      .filter((n) => n.kind === "endpoint")
+      .map((n) => n.label)
+      .sort();
+  }
+  const cases: [string, Record<string, string>, string[]][] = [
+    [
+      "two factories of one file that each declare `const app`, mounted at /p1 and /p2",
+      {
+        "two.ts": `${hono}export function createOne() {\n  const app = new Hono();\n  app.get("/one", ${handler});\n  return app;\n}\nexport function createTwo() {\n  const app = new Hono();\n  app.get("/two", ${handler});\n  return app;\n}\n`,
+        "app.ts": `${hono}import { createOne, createTwo } from "./two";\nconst root = new Hono();\nroot.route("/p1", createOne());\nroot.route("/p2", createTwo());\n`,
+      },
+      ["GET /one", "GET /two"],
+    ],
+    [
+      "a factory whose inner `const app` shadows a top-level `app`",
+      {
+        "f.ts": `${hono}const app = new Hono();\napp.get("/top", ${handler});\nexport function make() {\n  const app = new Hono();\n  app.get("/in", ${handler});\n  return app;\n}\n`,
+        "app.ts": `${hono}import { make } from "./f";\nconst root = new Hono();\nroot.route("/p", make());\n`,
+      },
+      ["GET /in", "GET /top"],
+    ],
+    [
+      "a function that returns its parameter, named like a top-level app",
+      {
+        "top.ts": `${hono}const app = new Hono();\napp.get("/top", ${handler});\nexport function wrap(app: Hono) {\n  return app;\n}\n`,
+        "app.ts": `${hono}import { wrap } from "./top";\nconst root = new Hono();\nconst x = new Hono();\nroot.route("/sub", wrap(x));\n`,
+      },
+      ["GET /top"],
+    ],
+    [
+      "a router that is assigned to again, returned by a factory and exported under another name",
+      {
+        "other.ts": `${hono}export const other = new Hono();\n`,
+        "r.ts": `${hono}import { other } from "./other";\nlet r = new Hono();\nr.get("/first", ${handler});\nr = other;\nexport function make() {\n  return r;\n}\nlet q = new Hono();\nq.get("/second", ${handler});\nq = other;\nexport { q as api };\n`,
+        "app.ts": `${hono}import { make, api } from "./r";\nconst root = new Hono();\nroot.route("/f", make());\nroot.route("/a", api);\n`,
+      },
+      ["GET /first", "GET /second"],
+    ],
+    [
+      "a factory mounted by an adopter whose recipe does not list call-return: one node per route",
+      {
+        "orders.ts": `${hono}export function createOrders() {\n  const app = new Hono();\n  app.get("/open", ${handler});\n  return app;\n}\n`,
+        "app.ts": `${hono}import { createOrders } from "./orders";\nconst root = new Hono();\nroot.route("/orders", createOrders());\n`,
+      },
+      ["GET /orders/open"],
+    ],
+    [
+      "a default-exported factory and a factory that returns a call (one level only)",
+      {
+        "d.ts": `${hono}export default function make() {\n  const app = new Hono();\n  app.get("/d", ${handler});\n  return app;\n}\n`,
+        "n.ts": `${hono}function base() {\n  const app = new Hono();\n  app.get("/n", ${handler});\n  return app;\n}\nexport function nested() {\n  return base();\n}\n`,
+        "app.ts": `${hono}import make from "./d";\nimport { nested } from "./n";\nconst root = new Hono();\nroot.route("/p", make());\nroot.route("/q", nested());\n`,
+      },
+      ["GET /d", "GET /n"],
+    ],
+    [
+      "a router mounted on itself through its alias",
+      {
+        "a.ts": `${hono}const app = new Hono();\napp.get("/k", ${handler});\nexport { app as alias };\n`,
+        "b.ts": `import { alias } from "./a";\nalias.route("/self", alias);\n`,
+      },
+      ["GET /k"],
+    ],
+  ];
+  for (const [name, files, want] of cases) {
+    it(`${name}: built-in adapter`, async () => expect(await read(files, builtIn)).toEqual(want));
+    it(`${name}: recipe adapter`, async () => expect(await read(files, recipe)).toEqual(want));
+    it(`${name}: both together`, async () => expect(await read(files)).toEqual(want));
+  }
 });
