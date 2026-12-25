@@ -1,0 +1,2422 @@
+[
+  {
+    "repo": "excalidraw",
+    "pr": 10418,
+    "mergedAt": "2025-12-28T20:53:25Z",
+    "mergeCommit": "e95222ed323d45adf2183bae835c9fb6708e7029",
+    "path": "packages/element/src/transform.ts",
+    "line": 636,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 21339,
+    "mergedAt": "2026-01-13T09:19:18Z",
+    "mergeCommit": "93d790d44a93ac6f4193a72e7d44f5a217d02f2b",
+    "path": "docs/.vitepress/theme/index.ts",
+    "line": 16,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 10657,
+    "mergedAt": "2026-01-16T08:52:18Z",
+    "mergeCommit": "24a69418615196827688d7c495450740ba5c7a40",
+    "path": "packages/excalidraw/tests/library.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "query",
+    "pr": 9862,
+    "mergedAt": "2026-01-18T16:01:57Z",
+    "mergeCommit": "9ff3de7981bc3d77ad0ba6caf2561de8a4bddd4e",
+    "path": "packages/angular-query-experimental/src/__tests__/with-devtools.test.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "2 assertions removed"
+  },
+  {
+    "repo": "query",
+    "pr": 9862,
+    "mergedAt": "2026-01-18T16:01:57Z",
+    "mergeCommit": "9ff3de7981bc3d77ad0ba6caf2561de8a4bddd4e",
+    "path": "packages/eslint-plugin-query/src/__tests__/no-void-query-fn.test.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "query",
+    "pr": 9862,
+    "mergedAt": "2026-01-18T16:01:57Z",
+    "mergeCommit": "9ff3de7981bc3d77ad0ba6caf2561de8a4bddd4e",
+    "path": "packages/query-persist-client-core/src/__tests__/createPersister.test.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "9 assertions removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 10613,
+    "mergedAt": "2026-01-31T14:08:28Z",
+    "mergeCommit": "b552c6071417d731874c43e38d41dc6f76409fc9",
+    "path": "packages/element/src/arrows/focus.ts",
+    "line": 202,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 10613,
+    "mergedAt": "2026-01-31T14:08:28Z",
+    "mergeCommit": "b552c6071417d731874c43e38d41dc6f76409fc9",
+    "path": "packages/excalidraw/components/App.tsx",
+    "line": 6951,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 10613,
+    "mergedAt": "2026-01-31T14:08:28Z",
+    "mergeCommit": "b552c6071417d731874c43e38d41dc6f76409fc9",
+    "path": "packages/excalidraw/components/App.tsx",
+    "line": 7907,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 21608,
+    "mergedAt": "2026-02-10T05:13:37Z",
+    "mergeCommit": "5a4f6924260ef0f2683177a99935160badea3f3b",
+    "path": "packages/vite/src/node/__tests__/plugins/oxc.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "9 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 21608,
+    "mergedAt": "2026-02-10T05:13:37Z",
+    "mergeCommit": "5a4f6924260ef0f2683177a99935160badea3f3b",
+    "path": "playground/js-sourcemap/__tests__/js-sourcemap.spec.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 21617,
+    "mergedAt": "2026-02-12T03:57:54Z",
+    "mergeCommit": "1ee5c7f796c24d7319fbd5258bbdce4968859efe",
+    "path": "packages/vite/src/node/plugins/oxc.ts",
+    "line": 253,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "hono",
+    "pr": 4735,
+    "mergedAt": "2026-02-19T11:41:31Z",
+    "mergeCommit": "01e78adc637de2bc4ae532cf4a80bf7863652f8e",
+    "path": "src/helper/ssg/ssg.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 10802,
+    "mergedAt": "2026-02-20T21:49:46Z",
+    "mergeCommit": "eb959128ac1543e7f6ea1c4f1935b9899a3e1b9b",
+    "path": "packages/common/src/utils.ts",
+    "line": 1340,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "hono",
+    "pr": 4757,
+    "mergedAt": "2026-02-23T07:16:34Z",
+    "mergeCommit": "212c64f2c262c60585e4d80d547fb154fd8b9a16",
+    "path": "src/context.ts",
+    "line": 720,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 21711,
+    "mergedAt": "2026-02-26T06:24:54Z",
+    "mergeCommit": "6683e2b843010dfe1bb45d82c38b0d202f6bfa1e",
+    "path": "playground/hmr-ssr/__tests__/hmr-ssr.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 10824,
+    "mergedAt": "2026-02-26T15:13:15Z",
+    "mergeCommit": "60b275880da7d1eb7dff3782e8d491188790597a",
+    "path": "packages/excalidraw/clipboard.test.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 21744,
+    "mergedAt": "2026-03-03T12:11:32Z",
+    "mergeCommit": "fc46c79797e9ec22a5a4fb1999f6268f72d586f8",
+    "path": "packages/vite/src/node/__tests__/plugins/define.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "8 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 10839,
+    "mergedAt": "2026-03-03T21:55:40Z",
+    "mergeCommit": "437595fa652b77df700c7f4e6d4fcd8d9ff42000",
+    "path": "packages/excalidraw/tests/contextmenu.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 21750,
+    "mergedAt": "2026-03-04T11:42:48Z",
+    "mergeCommit": "91397b20bbc6a80e4be0c50db43b3bcfa6d87334",
+    "path": "playground/fs-serve/__tests__/base/fs-serve-base.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "18 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 21750,
+    "mergedAt": "2026-03-04T11:42:48Z",
+    "mergeCommit": "91397b20bbc6a80e4be0c50db43b3bcfa6d87334",
+    "path": "playground/fs-serve/__tests__/fs-serve.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "36 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 20916,
+    "mergedAt": "2026-03-05T07:29:58Z",
+    "mergeCommit": "2540ed06d0b6f93829d2d764b6a02f7dbfd14923",
+    "path": "packages/vite/src/node/plugins/clientInjections.ts",
+    "line": 116,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 20916,
+    "mergedAt": "2026-03-05T07:29:58Z",
+    "mergeCommit": "2540ed06d0b6f93829d2d764b6a02f7dbfd14923",
+    "path": "packages/vite/src/shared/forwardConsole.ts",
+    "line": 61,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 20916,
+    "mergedAt": "2026-03-05T07:29:58Z",
+    "mergeCommit": "2540ed06d0b6f93829d2d764b6a02f7dbfd14923",
+    "path": "packages/vite/src/shared/forwardConsole.ts",
+    "line": 65,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 20916,
+    "mergedAt": "2026-03-05T07:29:58Z",
+    "mergeCommit": "2540ed06d0b6f93829d2d764b6a02f7dbfd14923",
+    "path": "playground/hmr/__tests__/hmr.spec.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 10870,
+    "mergedAt": "2026-03-08T22:15:18Z",
+    "mergeCommit": "21dd1cfacc6beb5d259fdda5c50582a1d9b29894",
+    "path": "packages/excalidraw/index.tsx",
+    "line": 410,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 10939,
+    "mergedAt": "2026-03-11T15:51:03Z",
+    "mergeCommit": "92d25446d62296338d2bba053b90330e4a1fb8be",
+    "path": "packages/excalidraw/components/App.tsx",
+    "line": 3118,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 21883,
+    "mergedAt": "2026-03-16T05:03:37Z",
+    "mergeCommit": "3d69d3e05bcaab6efe7c3ec8e78dcd6632d0f0c6",
+    "path": "playground/resolve/__tests__/resolve.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "query",
+    "pr": 10236,
+    "mergedAt": "2026-03-18T11:42:55Z",
+    "mergeCommit": "15d4a1a463c73d48da1687d56737fb19e8e28ed7",
+    "path": "packages/vue-query/src/__tests__/useIsMutating.test.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "3 test cases removed"
+  },
+  {
+    "repo": "query",
+    "pr": 10389,
+    "mergedAt": "2026-04-05T11:04:28Z",
+    "mergeCommit": "80f0370894e2d5cfa8e6b34d70868e2b0b84cf5e",
+    "path": "packages/svelte-query/tests/createQueries/createQueries.svelte.test.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "4 test cases removed"
+  },
+  {
+    "repo": "query",
+    "pr": 10390,
+    "mergedAt": "2026-04-05T12:45:37Z",
+    "mergeCommit": "3a993e6e6f5b706416786e5cac0514c0c17d1d0d",
+    "path": "packages/svelte-query/tests/createQuery.svelte.test.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 22160,
+    "mergedAt": "2026-04-06T10:39:25Z",
+    "mergeCommit": "a9a3df299378d9cbc5f069e3536a369f8188c8ff",
+    "path": "playground/fs-serve/__tests__/deny/fs-serve-deny.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 22160,
+    "mergedAt": "2026-04-06T10:39:25Z",
+    "mergeCommit": "a9a3df299378d9cbc5f069e3536a369f8188c8ff",
+    "path": "playground/fs-serve/__tests__/fs-serve.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "8 test cases removed"
+  },
+  {
+    "repo": "query",
+    "pr": 10557,
+    "mergedAt": "2026-04-22T06:36:56Z",
+    "mergeCommit": "0d2112c3e7d4776aa2c707d17f1a70e4207039ca",
+    "path": "packages/angular-query-experimental/src/__tests__/inject-is-mutating.test.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "query",
+    "pr": 10563,
+    "mergedAt": "2026-04-23T06:12:43Z",
+    "mergeCommit": "0f339c1c92ebd46783d3c8f0fc91314070feb7d1",
+    "path": "packages/angular-query-experimental/src/__tests__/inject-queries.test.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "8 assertions removed"
+  },
+  {
+    "repo": "query",
+    "pr": 10074,
+    "mergedAt": "2026-04-25T09:09:35Z",
+    "mergeCommit": "d6a7bf3e3e024c1a77d0536813238cc8007a5fa7",
+    "path": "packages/query-core/src/__tests__/infiniteQueryObserver.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "query",
+    "pr": 10510,
+    "mergedAt": "2026-04-25T09:37:25Z",
+    "mergeCommit": "ea4497e8aa00d8c1c3a36fb1e17563a889d6ab31",
+    "path": "packages/react-query/src/__tests__/queryOptions.test-d.tsx",
+    "line": 290,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "query",
+    "pr": 10510,
+    "mergedAt": "2026-04-25T09:37:25Z",
+    "mergeCommit": "ea4497e8aa00d8c1c3a36fb1e17563a889d6ab31",
+    "path": "packages/react-query/src/__tests__/queryOptions.test-d.tsx",
+    "line": 304,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "query",
+    "pr": 10588,
+    "mergedAt": "2026-04-26T05:53:08Z",
+    "mergeCommit": "d78883bff0a0b950fa1385588def01db99397aaa",
+    "path": "packages/angular-query-experimental/src/__tests__/inject-query.test.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "query",
+    "pr": 10628,
+    "mergedAt": "2026-05-03T05:20:03Z",
+    "mergeCommit": "9b879f14211390dd5a66db69ef920b0631311b7e",
+    "path": "packages/preact-query-devtools/src/__tests__/PreactQueryDevtools.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "query",
+    "pr": 10628,
+    "mergedAt": "2026-05-03T05:20:03Z",
+    "mergeCommit": "9b879f14211390dd5a66db69ef920b0631311b7e",
+    "path": "packages/preact-query-devtools/src/__tests__/PreactQueryDevtoolsPanel.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 22357,
+    "mergedAt": "2026-05-14T08:09:47Z",
+    "mergeCommit": "47071ce53f21726cf39e999c4407c4828ecbe957",
+    "path": "packages/vite/src/node/optimizer/pluginConverter.ts",
+    "line": 147,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "hono",
+    "pr": 4940,
+    "mergedAt": "2026-05-16T10:13:36Z",
+    "mergeCommit": "e2f252a8745eb25f06485b8d43e8410bf027c8ef",
+    "path": "runtime-tests/node/index.test.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "2 assertions removed"
+  },
+  {
+    "repo": "query",
+    "pr": 10787,
+    "mergedAt": "2026-05-25T06:35:01Z",
+    "mergeCommit": "514c132c1b8580e667463839fdbbcd4e25e007ba",
+    "path": "packages/query-devtools/src/__tests__/Devtools.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "query",
+    "pr": 10794,
+    "mergedAt": "2026-05-25T17:45:17Z",
+    "mergeCommit": "b110d25c40ee56fd57862e932d1d65bee360dbda",
+    "path": "packages/query-devtools/src/__tests__/contexts/ThemeContext.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "query",
+    "pr": 10805,
+    "mergedAt": "2026-05-26T03:30:39Z",
+    "mergeCommit": "e42d85c27d83ae0b2c0d172478e53d0bec11cf23",
+    "path": "packages/query-devtools/src/__tests__/Devtools.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "query",
+    "pr": 10806,
+    "mergedAt": "2026-05-26T06:11:59Z",
+    "mergeCommit": "1ccc0281883782103329b54b46f6b4581a8713ae",
+    "path": "packages/query-devtools/src/__tests__/Devtools.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "query",
+    "pr": 10846,
+    "mergedAt": "2026-05-31T15:51:52Z",
+    "mergeCommit": "2c4d9b16bbfedb7584b932804c89f26b197d7df7",
+    "path": "packages/solid-query-devtools/src/__tests__/devtoolsPanel.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "2 assertions removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 18389,
+    "mergedAt": "2026-06-11T10:09:16Z",
+    "mergeCommit": "d64a1a5557b3caea9469e70b647ff2c9d9def809",
+    "path": "packages/vite/src/node/plugins/css.ts",
+    "line": 3408,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "query",
+    "pr": 10958,
+    "mergedAt": "2026-06-16T05:01:53Z",
+    "mergeCommit": "ccc843ea44220ba4fb931fd3a0fe06f9e0f9ec74",
+    "path": "packages/preact-query/src/__tests__/useQueries.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "5 test cases removed"
+  },
+  {
+    "repo": "query",
+    "pr": 10958,
+    "mergedAt": "2026-06-16T05:01:53Z",
+    "mergeCommit": "ccc843ea44220ba4fb931fd3a0fe06f9e0f9ec74",
+    "path": "packages/react-query/src/__tests__/useQueries.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "5 test cases removed"
+  },
+  {
+    "repo": "query",
+    "pr": 10959,
+    "mergedAt": "2026-06-16T05:50:41Z",
+    "mergeCommit": "784c2f0a07c71dfaebe4d0c4a83d7a79631d07f9",
+    "path": "packages/solid-query/src/__tests__/useQueries.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "4 test cases removed"
+  },
+  {
+    "repo": "query",
+    "pr": 10960,
+    "mergedAt": "2026-06-16T08:33:21Z",
+    "mergeCommit": "84dbefa5d7d73d193e6887e714b55cb18eb0c506",
+    "path": "packages/solid-query/src/__tests__/useQuery.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "hono",
+    "pr": 5036,
+    "mergedAt": "2026-06-23T02:29:08Z",
+    "mergeCommit": "6735fea78db8ca72e8606001f57b10ee6a96b349",
+    "path": "src/jsx/components.ts",
+    "line": 89,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 11507,
+    "mergedAt": "2026-06-24T07:16:23Z",
+    "mergeCommit": "cd514d72d6350082c7f173f7147607c7dc4cb523",
+    "path": "packages/excalidraw/data/restore.ts",
+    "line": 1103,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 11507,
+    "mergedAt": "2026-06-24T07:16:23Z",
+    "mergeCommit": "cd514d72d6350082c7f173f7147607c7dc4cb523",
+    "path": "packages/excalidraw/data/restore.ts",
+    "line": 1105,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "query",
+    "pr": 10736,
+    "mergedAt": "2026-06-27T20:12:25Z",
+    "mergeCommit": "49012dbd5192dfe483d3b108b72ffaa7f2849e0f",
+    "path": "packages/query-devtools/src/utils.tsx",
+    "line": 314,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 22824,
+    "mergedAt": "2026-06-30T09:55:13Z",
+    "mergeCommit": "c088511f34a01f13e21498a492df8554bf332cdf",
+    "path": "packages/vite/src/node/__tests__/build.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 22778,
+    "mergedAt": "2026-06-30T09:55:35Z",
+    "mergeCommit": "8f925e2e496f4d313d860acb53880245b07ce6f7",
+    "path": "packages/vite/src/node/server/bundledDev.ts",
+    "line": 382,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "hono",
+    "pr": 5067,
+    "mergedAt": "2026-07-01T09:42:27Z",
+    "mergeCommit": "b20d4225c9aa9e615717ca74e437852cc9fd5b94",
+    "path": "src/utils/body.ts",
+    "line": 130,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "query",
+    "pr": 11045,
+    "mergedAt": "2026-07-11T04:32:19Z",
+    "mergeCommit": "969772dabd7f0da9c41e4c23702cfa3078d762e9",
+    "path": "packages/query-core/src/__tests__/hydration.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "10 assertions removed"
+  },
+  {
+    "repo": "hono",
+    "pr": 5107,
+    "mergedAt": "2026-07-12T00:06:26Z",
+    "mergeCommit": "29a3f73fd5ebab6c96c08e0607e801efa99bb954",
+    "path": "benchmarks/routers/src/express.mts",
+    "line": 22,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "query",
+    "pr": 11056,
+    "mergedAt": "2026-07-12T16:56:31Z",
+    "mergeCommit": "fb8f4745d7927fa787b3a5245404ea560e38df4c",
+    "path": "packages/vue-query/src/__tests__/usePrefetchInfiniteQuery.test.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "query",
+    "pr": 11056,
+    "mergedAt": "2026-07-12T16:56:31Z",
+    "mergeCommit": "fb8f4745d7927fa787b3a5245404ea560e38df4c",
+    "path": "packages/vue-query/src/__tests__/usePrefetchQuery.test.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 11605,
+    "mergedAt": "2026-07-14T14:50:53Z",
+    "mergeCommit": "2423819ee0d5fe46afe536ae919b33dca20d7ac1",
+    "path": "packages/excalidraw/components/App.tsx",
+    "line": 3758,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 11605,
+    "mergedAt": "2026-07-14T14:50:53Z",
+    "mergeCommit": "2423819ee0d5fe46afe536ae919b33dca20d7ac1",
+    "path": "packages/excalidraw/components/App.tsx",
+    "line": 3764,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 11605,
+    "mergedAt": "2026-07-14T14:50:53Z",
+    "mergeCommit": "2423819ee0d5fe46afe536ae919b33dca20d7ac1",
+    "path": "packages/excalidraw/components/App.tsx",
+    "line": 3770,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 11605,
+    "mergedAt": "2026-07-14T14:50:53Z",
+    "mergeCommit": "2423819ee0d5fe46afe536ae919b33dca20d7ac1",
+    "path": "packages/excalidraw/components/App.tsx",
+    "line": 3819,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 11605,
+    "mergedAt": "2026-07-14T14:50:53Z",
+    "mergeCommit": "2423819ee0d5fe46afe536ae919b33dca20d7ac1",
+    "path": "packages/excalidraw/components/App.tsx",
+    "line": 3825,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 11605,
+    "mergedAt": "2026-07-14T14:50:53Z",
+    "mergeCommit": "2423819ee0d5fe46afe536ae919b33dca20d7ac1",
+    "path": "packages/excalidraw/components/App.tsx",
+    "line": 3831,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 22850,
+    "mergedAt": "2026-07-17T06:10:20Z",
+    "mergeCommit": "05302b07267f6b4f9dbeac5b1d73fcc3dc06d730",
+    "path": "packages/vite/src/node/nativeConfigCompat.ts",
+    "line": 118,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 22850,
+    "mergedAt": "2026-07-17T06:10:20Z",
+    "mergeCommit": "05302b07267f6b4f9dbeac5b1d73fcc3dc06d730",
+    "path": "packages/vite/src/node/nativeConfigCompat.ts",
+    "line": 145,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 22961,
+    "mergedAt": "2026-07-22T04:29:04Z",
+    "mergeCommit": "960e9efbc1372000caac46cc2f123cef4824e2bb",
+    "path": "packages/vite/src/client/bundledDevClient.ts",
+    "line": 47,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 22961,
+    "mergedAt": "2026-07-22T04:29:04Z",
+    "mergeCommit": "960e9efbc1372000caac46cc2f123cef4824e2bb",
+    "path": "packages/vite/src/client/bundledDevHmrClient.ts",
+    "line": 269,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 9313,
+    "mergedAt": "2026-07-23T16:42:43Z",
+    "mergeCommit": "f179f7ffd23cd47a8f013c3fd0051cb07a83d1d6",
+    "path": "packages/utils/tests/geometry.test.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23027,
+    "mergedAt": "2026-07-24T06:43:26Z",
+    "mergeCommit": "2ad9ec262a7bd8e30788df537eb217abe9af82ab",
+    "path": "playground/css-lightningcss/__tests__/css-lightningcss.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "4 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23027,
+    "mergedAt": "2026-07-24T06:43:26Z",
+    "mergeCommit": "2ad9ec262a7bd8e30788df537eb217abe9af82ab",
+    "path": "playground/define/__tests__/define.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23027,
+    "mergedAt": "2026-07-24T06:43:26Z",
+    "mergeCommit": "2ad9ec262a7bd8e30788df537eb217abe9af82ab",
+    "path": "playground/dynamic-import/__tests__/dynamic-import.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "4 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23027,
+    "mergedAt": "2026-07-24T06:43:26Z",
+    "mergeCommit": "2ad9ec262a7bd8e30788df537eb217abe9af82ab",
+    "path": "playground/env/__tests__/env.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23027,
+    "mergedAt": "2026-07-24T06:43:26Z",
+    "mergeCommit": "2ad9ec262a7bd8e30788df537eb217abe9af82ab",
+    "path": "playground/environment-react-ssr/__tests__/environment-react-ssr.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23027,
+    "mergedAt": "2026-07-24T06:43:26Z",
+    "mergeCommit": "2ad9ec262a7bd8e30788df537eb217abe9af82ab",
+    "path": "playground/extensions/__tests__/extensions.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23027,
+    "mergedAt": "2026-07-24T06:43:26Z",
+    "mergeCommit": "2ad9ec262a7bd8e30788df537eb217abe9af82ab",
+    "path": "playground/glob-import/__tests__/glob-import.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "3 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23027,
+    "mergedAt": "2026-07-24T06:43:26Z",
+    "mergeCommit": "2ad9ec262a7bd8e30788df537eb217abe9af82ab",
+    "path": "playground/json/__tests__/csr/json-csr.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23027,
+    "mergedAt": "2026-07-24T06:43:26Z",
+    "mergeCommit": "2ad9ec262a7bd8e30788df537eb217abe9af82ab",
+    "path": "playground/legacy/__tests__/legacy.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "3 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23027,
+    "mergedAt": "2026-07-24T06:43:26Z",
+    "mergeCommit": "2ad9ec262a7bd8e30788df537eb217abe9af82ab",
+    "path": "playground/resolve/__tests__/resolve.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23027,
+    "mergedAt": "2026-07-24T06:43:26Z",
+    "mergeCommit": "2ad9ec262a7bd8e30788df537eb217abe9af82ab",
+    "path": "playground/tsconfig-json/__tests__/tsconfig-json.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23027,
+    "mergedAt": "2026-07-24T06:43:26Z",
+    "mergeCommit": "2ad9ec262a7bd8e30788df537eb217abe9af82ab",
+    "path": "playground/vitestSetup.ts",
+    "line": 308,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 23027,
+    "mergedAt": "2026-07-24T06:43:26Z",
+    "mergeCommit": "2ad9ec262a7bd8e30788df537eb217abe9af82ab",
+    "path": "playground/wasm/__tests__/wasm.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "query",
+    "pr": 11105,
+    "mergedAt": "2026-07-26T14:56:27Z",
+    "mergeCommit": "f320db5a4cb8ecdd94a28dad469125410b225cb9",
+    "path": "packages/solid-query/src/__tests__/mutationOptions.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "query",
+    "pr": 11105,
+    "mergedAt": "2026-07-26T14:56:27Z",
+    "mergeCommit": "f320db5a4cb8ecdd94a28dad469125410b225cb9",
+    "path": "packages/solid-query/src/__tests__/QueryClientProvider.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "query",
+    "pr": 11093,
+    "mergedAt": "2026-07-26T15:15:21Z",
+    "mergeCommit": "3bf3adcbb475c35e6252d66336b3033717d2921e",
+    "path": "packages/query-core/src/__tests__/query.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "query",
+    "pr": 11093,
+    "mergedAt": "2026-07-26T15:15:21Z",
+    "mergeCommit": "3bf3adcbb475c35e6252d66336b3033717d2921e",
+    "path": "packages/query-core/src/__tests__/queryClient.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "2 assertions removed"
+  },
+  {
+    "repo": "query",
+    "pr": 11121,
+    "mergedAt": "2026-07-26T15:56:47Z",
+    "mergeCommit": "e330cee1068733354c8e096a7108365ae616cd1b",
+    "path": "packages/angular-query-experimental/src/__tests__/inject-mutation.test.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "query",
+    "pr": 11123,
+    "mergedAt": "2026-07-26T15:57:58Z",
+    "mergeCommit": "fbe532c4772f56d59d7947c3932bb6ccf27717f2",
+    "path": "packages/preact-query/src/__tests__/mutationOptions.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "query",
+    "pr": 11123,
+    "mergedAt": "2026-07-26T15:57:58Z",
+    "mergeCommit": "fbe532c4772f56d59d7947c3932bb6ccf27717f2",
+    "path": "packages/preact-query/src/__tests__/QueryClientProvider.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "query",
+    "pr": 11123,
+    "mergedAt": "2026-07-26T15:57:58Z",
+    "mergeCommit": "fbe532c4772f56d59d7947c3932bb6ccf27717f2",
+    "path": "packages/react-query/src/__tests__/mutationOptions.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "query",
+    "pr": 11123,
+    "mergedAt": "2026-07-26T15:57:58Z",
+    "mergeCommit": "fbe532c4772f56d59d7947c3932bb6ccf27717f2",
+    "path": "packages/react-query/src/__tests__/QueryClientProvider.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23077,
+    "mergedAt": "2026-07-28T07:42:49Z",
+    "mergeCommit": "1e0d05408bd6c987407b9b54cc8459fdd3218ad3",
+    "path": "playground/vitestSetup.ts",
+    "line": 311,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 23077,
+    "mergedAt": "2026-07-28T07:42:49Z",
+    "mergeCommit": "1e0d05408bd6c987407b9b54cc8459fdd3218ad3",
+    "path": "playground/vitestSetup.ts",
+    "line": 336,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 23077,
+    "mergedAt": "2026-07-28T07:42:49Z",
+    "mergeCommit": "1e0d05408bd6c987407b9b54cc8459fdd3218ad3",
+    "path": "playground/vitestSetup.ts",
+    "line": 337,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 23101,
+    "mergedAt": "2026-07-30T10:00:07Z",
+    "mergeCommit": "41df81a6a4c3eef08f7a9a8ac9530cd136c0eafa",
+    "path": "packages/vite/src/node/__tests__/config.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "hono",
+    "pr": 5154,
+    "mergedAt": "2026-08-03T21:39:42Z",
+    "mergeCommit": "61e165c3e4aa7c3c0fe31ae96117a62f6b7d6fec",
+    "path": "src/jsx/base.ts",
+    "line": 146,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "vite",
+    "pr": 23082,
+    "mergedAt": "2026-08-04T04:24:43Z",
+    "mergeCommit": "278dc80436919b09473581ab45913c006779c54c",
+    "path": "playground/tsconfig-json-load-error/__tests__/tsconfig-json-load-error.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23078,
+    "mergedAt": "2026-08-04T09:14:27Z",
+    "mergeCommit": "ff4ab6c14dc403e255abdaff079ed063d445c4dd",
+    "path": "playground/assets/__tests__/assets.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "10 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23078,
+    "mergedAt": "2026-08-04T09:14:27Z",
+    "mergeCommit": "ff4ab6c14dc403e255abdaff079ed063d445c4dd",
+    "path": "playground/assets/__tests__/encoded-base/assets-encoded-base.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23078,
+    "mergedAt": "2026-08-04T09:14:27Z",
+    "mergeCommit": "ff4ab6c14dc403e255abdaff079ed063d445c4dd",
+    "path": "playground/assets/__tests__/relative-base/assets-relative-base.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23078,
+    "mergedAt": "2026-08-04T09:14:27Z",
+    "mergeCommit": "ff4ab6c14dc403e255abdaff079ed063d445c4dd",
+    "path": "playground/assets/__tests__/url-base/assets-url-base.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23079,
+    "mergedAt": "2026-08-04T09:15:36Z",
+    "mergeCommit": "5290aea2ea9bb2be8fe52c1541dc50619d19253c",
+    "path": "playground/css-lightningcss/__tests__/css-lightningcss.spec.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 11822,
+    "mergedAt": "2026-08-04T14:25:00Z",
+    "mergeCommit": "f1aa8f86a9745c6c1623ce8aabbc305522053616",
+    "path": "packages/element/tests/linearElementEditor.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "3 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 11799,
+    "mergedAt": "2026-08-04T14:25:17Z",
+    "mergeCommit": "792ea3a06c60079229f36819d8695af7d563832a",
+    "path": "packages/element/src/bucketFill.ts",
+    "line": 349,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 11799,
+    "mergedAt": "2026-08-04T14:25:17Z",
+    "mergeCommit": "792ea3a06c60079229f36819d8695af7d563832a",
+    "path": "packages/element/src/bucketFill.ts",
+    "line": 355,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 11799,
+    "mergedAt": "2026-08-04T14:25:17Z",
+    "mergeCommit": "792ea3a06c60079229f36819d8695af7d563832a",
+    "path": "packages/element/src/bucketFill.ts",
+    "line": 1762,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 11799,
+    "mergedAt": "2026-08-04T14:25:17Z",
+    "mergeCommit": "792ea3a06c60079229f36819d8695af7d563832a",
+    "path": "packages/element/src/shape.ts",
+    "line": 1270,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "vite",
+    "pr": 23081,
+    "mergedAt": "2026-08-05T03:11:09Z",
+    "mergeCommit": "ad55e344217ad86c1572567e10ba5f40002a13a3",
+    "path": "playground/html/__tests__/html.spec.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "2 assertions removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23080,
+    "mergedAt": "2026-08-06T11:24:34Z",
+    "mergeCommit": "c2155fe4d5c8d25fba3a7366d367e3296ae669fa",
+    "path": "playground/js-sourcemap/__tests__/js-sourcemap.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "6 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23186,
+    "mergedAt": "2026-08-06T12:49:56Z",
+    "mergeCommit": "16944824fd5fae014101737ec0029ab6a58e774b",
+    "path": "playground/hmr/__tests__/hmr.spec.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "query",
+    "pr": 10658,
+    "mergedAt": "2026-08-17T11:59:13Z",
+    "mergeCommit": "c6fc17cfad6e452261c585fabfb8c210e60531ed",
+    "path": "packages/query-core/src/queryClient.ts",
+    "line": 384,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "query",
+    "pr": 10658,
+    "mergedAt": "2026-08-17T11:59:13Z",
+    "mergeCommit": "c6fc17cfad6e452261c585fabfb8c210e60531ed",
+    "path": "packages/query-core/src/queryClient.ts",
+    "line": 455,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 23254,
+    "mergedAt": "2026-08-18T07:26:16Z",
+    "mergeCommit": "7822e148733bca9b31d8b4fc035ee7ba256ae5d7",
+    "path": "playground/hmr/__tests__/hmr.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "26 test cases removed"
+  },
+  {
+    "repo": "query",
+    "pr": 11221,
+    "mergedAt": "2026-08-20T09:32:11Z",
+    "mergeCommit": "1ef42087c9a266c2137d2ef645cbcc662f60ac93",
+    "path": "packages/preact-query/src/__tests__/useQuery.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "3 assertions removed"
+  },
+  {
+    "repo": "query",
+    "pr": 11221,
+    "mergedAt": "2026-08-20T09:32:11Z",
+    "mergeCommit": "1ef42087c9a266c2137d2ef645cbcc662f60ac93",
+    "path": "packages/query-core/src/__tests__/queryObserver.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "4 test cases removed"
+  },
+  {
+    "repo": "query",
+    "pr": 11221,
+    "mergedAt": "2026-08-20T09:32:11Z",
+    "mergeCommit": "1ef42087c9a266c2137d2ef645cbcc662f60ac93",
+    "path": "packages/react-query/src/__tests__/useInfiniteQuery.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "query",
+    "pr": 11221,
+    "mergedAt": "2026-08-20T09:32:11Z",
+    "mergeCommit": "1ef42087c9a266c2137d2ef645cbcc662f60ac93",
+    "path": "packages/react-query/src/__tests__/useQuery.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "3 assertions removed"
+  },
+  {
+    "repo": "query",
+    "pr": 11221,
+    "mergedAt": "2026-08-20T09:32:11Z",
+    "mergeCommit": "1ef42087c9a266c2137d2ef645cbcc662f60ac93",
+    "path": "packages/svelte-query/tests/createQuery/createQuery.svelte.test.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23321,
+    "mergedAt": "2026-08-21T09:27:56Z",
+    "mergeCommit": "5164b6a979da2f0889fbb2fcb6ea07ac5add9b7a",
+    "path": "playground/hmr/__tests__/hmr.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "query",
+    "pr": 11260,
+    "mergedAt": "2026-08-23T10:50:28Z",
+    "mergeCommit": "134890dbdc60e4fb0313e44b512d29284ca82f96",
+    "path": "packages/query-core/src/__tests__/hydration.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "query",
+    "pr": 11462,
+    "mergedAt": "2026-09-09T15:25:04Z",
+    "mergeCommit": "c07c1f512d565e17f9d7566deb27c50ea0dfb3ac",
+    "path": "packages/angular-query-experimental/src/__tests__/inject-query.test.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12064,
+    "mergedAt": "2026-09-10T14:45:38Z",
+    "mergeCommit": "afa3a653fc5d2b742adcbd5a6063187b056d2419",
+    "path": "packages/element/src/stickyNote.ts",
+    "line": 896,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12064,
+    "mergedAt": "2026-09-10T14:45:38Z",
+    "mergeCommit": "afa3a653fc5d2b742adcbd5a6063187b056d2419",
+    "path": "packages/element/src/stickyNote.ts",
+    "line": 900,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12064,
+    "mergedAt": "2026-09-10T14:45:38Z",
+    "mergeCommit": "afa3a653fc5d2b742adcbd5a6063187b056d2419",
+    "path": "packages/element/src/stickyNote.ts",
+    "line": 958,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12064,
+    "mergedAt": "2026-09-10T14:45:38Z",
+    "mergeCommit": "afa3a653fc5d2b742adcbd5a6063187b056d2419",
+    "path": "packages/element/src/stickyNote.ts",
+    "line": 963,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "query",
+    "pr": 11476,
+    "mergedAt": "2026-09-12T05:45:45Z",
+    "mergeCommit": "1585f2f6d1128b8e41723c86b9b6051e7e8a6352",
+    "path": "packages/query-core/src/__tests__/notifyManager.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "hono",
+    "pr": 5426,
+    "mergedAt": "2026-09-22T05:50:22Z",
+    "mergeCommit": "de310ac063febf3e7b73f6206142d0e88800661f",
+    "path": "src/adapter/lambda-edge/handler.test.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "10 assertions removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23552,
+    "mergedAt": "2026-09-24T08:54:44Z",
+    "mergeCommit": "6e09961181a1047ef78d37b1a23fb0e7488c8980",
+    "path": "playground/assets/__tests__/runtime-base/assets-runtime-base.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "19 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23552,
+    "mergedAt": "2026-09-24T08:54:44Z",
+    "mergeCommit": "6e09961181a1047ef78d37b1a23fb0e7488c8980",
+    "path": "playground/backend-integration/__tests__/backend-integration.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "6 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23552,
+    "mergedAt": "2026-09-24T08:54:44Z",
+    "mergeCommit": "6e09961181a1047ef78d37b1a23fb0e7488c8980",
+    "path": "playground/csp/__tests__/csp.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "5 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12165,
+    "mergedAt": "2026-09-24T22:43:00Z",
+    "mergeCommit": "5db42c3ddbbdc44d10120ab2f18e0864d083e268",
+    "path": "packages/excalidraw/components/App.tsx",
+    "line": 2452,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "query",
+    "pr": 11606,
+    "mergedAt": "2026-09-25T02:29:48Z",
+    "mergeCommit": "0d118a0694eaf7359d6e80f561853226cdb6f5e6",
+    "path": "packages/vue-query/src/__tests__/useMutation.test.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "hono",
+    "pr": 5466,
+    "mergedAt": "2026-09-28T07:50:28Z",
+    "mergeCommit": "645ddd6e6ceb0cf5bd9c49dfe03850f874409151",
+    "path": "runtime-tests/bun/index.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "10 test cases removed"
+  },
+  {
+    "repo": "hono",
+    "pr": 5466,
+    "mergedAt": "2026-09-28T07:50:28Z",
+    "mergeCommit": "645ddd6e6ceb0cf5bd9c49dfe03850f874409151",
+    "path": "runtime-tests/workerd/index.test.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23289,
+    "mergedAt": "2026-09-28T07:51:58Z",
+    "mergeCommit": "afaf48b7327e09564048821b2e7eb772d59e7f80",
+    "path": "playground/worker/__tests__/es/worker-es.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "20 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23289,
+    "mergedAt": "2026-09-28T07:51:58Z",
+    "mergeCommit": "afaf48b7327e09564048821b2e7eb772d59e7f80",
+    "path": "playground/worker/__tests__/iife/worker-iife.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "15 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23289,
+    "mergedAt": "2026-09-28T07:51:58Z",
+    "mergeCommit": "afaf48b7327e09564048821b2e7eb772d59e7f80",
+    "path": "playground/worker/__tests__/relative-base-iife/worker-relative-base-iife.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23289,
+    "mergedAt": "2026-09-28T07:51:58Z",
+    "mergeCommit": "afaf48b7327e09564048821b2e7eb772d59e7f80",
+    "path": "playground/worker/__tests__/relative-base/worker-relative-base.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23246,
+    "mergedAt": "2026-09-29T01:34:50Z",
+    "mergeCommit": "ddd0ff1f9d3a8ba97500c7960838aa2708bddf9a",
+    "path": "playground/resolve/__tests__/resolve.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23604,
+    "mergedAt": "2026-09-29T02:25:34Z",
+    "mergeCommit": "24339f4339d64fd8b5bc37654ac14ccff5aee584",
+    "path": "packages/vite/src/node/__tests__/plugins/index.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "query",
+    "pr": 11736,
+    "mergedAt": "2026-09-29T09:20:46Z",
+    "mergeCommit": "3a9ab0a922d069baf7caee2d203d91d44bbf45bb",
+    "path": "packages/lit-query/src/__tests__/queryOptions.test-d.ts",
+    "line": 303,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "query",
+    "pr": 11736,
+    "mergedAt": "2026-09-29T09:20:46Z",
+    "mergeCommit": "3a9ab0a922d069baf7caee2d203d91d44bbf45bb",
+    "path": "packages/lit-query/src/__tests__/queryOptions.test-d.ts",
+    "line": 317,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "query",
+    "pr": 11739,
+    "mergedAt": "2026-09-29T12:37:50Z",
+    "mergeCommit": "4baed12dca9c4eae616c5203b9ca5c2608eda74d",
+    "path": "packages/lit-query/src/__tests__/queryOptions.test.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "query",
+    "pr": 11740,
+    "mergedAt": "2026-09-29T12:39:39Z",
+    "mergeCommit": "29298bd0fea20cc3c827b557a63e7ee9cbccd708",
+    "path": "packages/lit-query/src/__tests__/infiniteQueryOptions.test.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "query",
+    "pr": 11762,
+    "mergedAt": "2026-09-30T17:17:19Z",
+    "mergeCommit": "809e9df4ff1e0e2d916e24f19ee26c3e195625e0",
+    "path": "packages/lit-query/src/__tests__/createQueryController.test.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "2 assertions removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12237,
+    "mergedAt": "2026-10-06T15:31:23Z",
+    "mergeCommit": "53973c3a423fbd75a4ce68107786b4fcb90e4968",
+    "path": "packages/excalidraw/components/App.selectionTool.ts",
+    "line": 218,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 23463,
+    "mergedAt": "2026-10-08T10:46:53Z",
+    "mergeCommit": "bc0f21c56a2e003a4d2dd23ccb9da3ec8c706c4e",
+    "path": "playground/test-utils.ts",
+    "line": 287,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "query",
+    "pr": 11920,
+    "mergedAt": "2026-10-17T17:10:13Z",
+    "mergeCommit": "7ea027855826fb196f2379d94c703ac8e7f13419",
+    "path": "packages/solid-query-persist-client/src/__tests__/PersistQueryClientProvider.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "query",
+    "pr": 12117,
+    "mergedAt": "2026-10-19T10:57:17Z",
+    "mergeCommit": "1f8d134ea3fa356072b40c69d5cd0227886b89bd",
+    "path": "packages/preact-query/src/__tests__/mutationOptions.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "9 assertions removed"
+  },
+  {
+    "repo": "query",
+    "pr": 12117,
+    "mergedAt": "2026-10-19T10:57:17Z",
+    "mergeCommit": "1f8d134ea3fa356072b40c69d5cd0227886b89bd",
+    "path": "packages/react-query/src/__tests__/mutationOptions.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "9 assertions removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12374,
+    "mergedAt": "2026-10-20T10:12:18Z",
+    "mergeCommit": "bee01e3a12812c930109aa91242658709480bbf3",
+    "path": "packages/excalidraw/fonts/Fonts.ts",
+    "line": 53,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "vite",
+    "pr": 23871,
+    "mergedAt": "2026-10-22T09:30:52Z",
+    "mergeCommit": "4ca25e1d3a24cb3343352f781a276cbfd2d206d6",
+    "path": "playground/css-codesplit/__tests__/css-codesplit.spec.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "5 assertions removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23870,
+    "mergedAt": "2026-10-23T06:46:04Z",
+    "mergeCommit": "6de44f35ded04fb0659a59403431ab842a320d84",
+    "path": "playground/vitestSetupUtils.ts",
+    "line": 309,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 23870,
+    "mergedAt": "2026-10-23T06:46:04Z",
+    "mergeCommit": "6de44f35ded04fb0659a59403431ab842a320d84",
+    "path": "playground/vitestSetupUtils.ts",
+    "line": 319,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 23870,
+    "mergedAt": "2026-10-23T06:46:04Z",
+    "mergeCommit": "6de44f35ded04fb0659a59403431ab842a320d84",
+    "path": "playground/vitestSetupUtils.ts",
+    "line": 334,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 23870,
+    "mergedAt": "2026-10-23T06:46:04Z",
+    "mergeCommit": "6de44f35ded04fb0659a59403431ab842a320d84",
+    "path": "playground/vitestSetupUtils.ts",
+    "line": 335,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 23877,
+    "mergedAt": "2026-10-23T07:37:13Z",
+    "mergeCommit": "ac67ede773f4cfee32b6cef4fbcadd072f26f248",
+    "path": "playground/optimize-deps/__tests__/optimize-deps.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "8 test cases removed"
+  },
+  {
+    "repo": "query",
+    "pr": 12424,
+    "mergedAt": "2026-10-28T01:32:34Z",
+    "mergeCommit": "ce2febdacb88ec6834462fa14c820e2e3bd3f131",
+    "path": "examples/solid/solid-router/src/routes/new.tsx",
+    "line": 9,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "query",
+    "pr": 12439,
+    "mergedAt": "2026-10-29T01:25:47Z",
+    "mergeCommit": "5aa553880a01d618b2b50c2626d85dce55b9f653",
+    "path": "examples/vue/vue-router/src/routes/New.vue",
+    "line": 13,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12502,
+    "mergedAt": "2026-10-31T11:51:48Z",
+    "mergeCommit": "2610ebae0cbd26d8148e70f6144cacbb81e8b156",
+    "path": "packages/element/tests/flowchart.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "12 assertions removed"
+  },
+  {
+    "repo": "query",
+    "pr": 12230,
+    "mergedAt": "2026-11-01T11:12:25Z",
+    "mergeCommit": "1e1caa5a32847969f7157627cd805bd8103cd873",
+    "path": "packages/react-query-persist-client/src/__tests__/PersistQueryClientProvider.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "3 assertions removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12535,
+    "mergedAt": "2026-11-04T19:53:44Z",
+    "mergeCommit": "7ded689cad49331167e29fd88b38f38d3736d576",
+    "path": "packages/excalidraw/components/TTDDialog/utils/mermaidError.test.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "hono",
+    "pr": 5512,
+    "mergedAt": "2026-11-05T13:48:55Z",
+    "mergeCommit": "6cbe361b7ad2947fd672f23ed689eef81c2f0615",
+    "path": "src/jsx/base.ts",
+    "line": 149,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "hono",
+    "pr": 5512,
+    "mergedAt": "2026-11-05T13:48:55Z",
+    "mergeCommit": "6cbe361b7ad2947fd672f23ed689eef81c2f0615",
+    "path": "src/jsx/base.ts",
+    "line": 154,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "vite",
+    "pr": 24056,
+    "mergedAt": "2026-11-10T09:43:58Z",
+    "mergeCommit": "b8eb41163560e291c4f862491ddc38d3adceb674",
+    "path": "playground/dynamic-import/__tests__/dynamic-import.spec.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "4 assertions removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 24057,
+    "mergedAt": "2026-11-10T09:44:25Z",
+    "mergeCommit": "fbb0a4e719fda240459aa54f872a89dc52473fe2",
+    "path": "playground/dynamic-import/__tests__/dynamic-import.spec.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "8 assertions removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 24065,
+    "mergedAt": "2026-11-11T01:54:37Z",
+    "mergeCommit": "afc44f0957f7ef52d27d5026200a289de374c215",
+    "path": "packages/vite/src/node/__tests__/build.spec.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 23760,
+    "mergedAt": "2026-11-11T05:25:09Z",
+    "mergeCommit": "0651e2cc0f747a8e6ca1f9235dbc9d1fdc464598",
+    "path": "packages/vite/src/node/__tests__/config.spec.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "9 assertions removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12605,
+    "mergedAt": "2026-11-12T16:01:42Z",
+    "mergeCommit": "1440f2d2f84af0d5e19df4d94653200a6064f1ed",
+    "path": "packages/excalidraw/components/Minimap/minimap-shared.chunk.ts",
+    "line": 498,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "vite",
+    "pr": 21626,
+    "mergedAt": "2026-11-13T06:38:05Z",
+    "mergeCommit": "5ff255e5b9f1460dd844ccf7a82d6f59f8899033",
+    "path": "packages/vite/src/shared/bundledDevHmr.ts",
+    "line": 502,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "hono",
+    "pr": 5636,
+    "mergedAt": "2026-11-16T10:54:16Z",
+    "mergeCommit": "354836132e32d87637b30e8c3a60fd2d997ba2a8",
+    "path": "src/jsx/dom/hooks/index.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "query",
+    "pr": 12628,
+    "mergedAt": "2026-11-20T13:23:22Z",
+    "mergeCommit": "80d6c41fb8ee27db069874d1be75646bf48a64b0",
+    "path": "packages/preact-query-devtools/src/__tests__/PreactQueryDevtools.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "query",
+    "pr": 12628,
+    "mergedAt": "2026-11-20T13:23:22Z",
+    "mergeCommit": "80d6c41fb8ee27db069874d1be75646bf48a64b0",
+    "path": "packages/preact-query-devtools/src/__tests__/PreactQueryDevtoolsPanel.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "query",
+    "pr": 12628,
+    "mergedAt": "2026-11-20T13:23:22Z",
+    "mergeCommit": "80d6c41fb8ee27db069874d1be75646bf48a64b0",
+    "path": "packages/query-devtools/src/__tests__/contexts/PiPContext.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "query",
+    "pr": 12628,
+    "mergedAt": "2026-11-20T13:23:22Z",
+    "mergeCommit": "80d6c41fb8ee27db069874d1be75646bf48a64b0",
+    "path": "packages/query-devtools/src/__tests__/utils.test.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "10 test cases removed"
+  },
+  {
+    "repo": "query",
+    "pr": 12628,
+    "mergedAt": "2026-11-20T13:23:22Z",
+    "mergeCommit": "80d6c41fb8ee27db069874d1be75646bf48a64b0",
+    "path": "packages/react-query-devtools/src/__tests__/ReactQueryDevtools.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "query",
+    "pr": 12628,
+    "mergedAt": "2026-11-20T13:23:22Z",
+    "mergeCommit": "80d6c41fb8ee27db069874d1be75646bf48a64b0",
+    "path": "packages/react-query-devtools/src/__tests__/ReactQueryDevtoolsPanel.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "query",
+    "pr": 12649,
+    "mergedAt": "2026-11-21T16:48:02Z",
+    "mergeCommit": "a1e24973a8d4e540b7f6f48bc9b33131cbe6dc77",
+    "path": "packages/query-core/src/queryObserver.ts",
+    "line": 692,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "query",
+    "pr": 12649,
+    "mergedAt": "2026-11-21T16:48:02Z",
+    "mergeCommit": "a1e24973a8d4e540b7f6f48bc9b33131cbe6dc77",
+    "path": "packages/react-query-persist-client/src/__tests__/PersistQueryClientProvider.test.tsx",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 24239,
+    "mergedAt": "2026-11-30T10:26:24Z",
+    "mergeCommit": "181a3a747347a22ceb30491b38e9f58ea26a5efc",
+    "path": "packages/vite/src/node/build.ts",
+    "line": 1569,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 11601,
+    "mergedAt": "2026-12-01T12:42:29Z",
+    "mergeCommit": "ea74995af2260a06eae269a4fc814d7b574dbd71",
+    "path": "packages/excalidraw/fonts/FontRegistry.ts",
+    "line": 42,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "vite",
+    "pr": 24284,
+    "mergedAt": "2026-12-02T01:39:05Z",
+    "mergeCommit": "612f9d190cdb87b5efcfd86851e965498c8632c4",
+    "path": "playground/csp/__tests__/csp.spec.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "query",
+    "pr": 12728,
+    "mergedAt": "2026-12-03T12:07:54Z",
+    "mergeCommit": "e16fe4866992956638f819886b55c1dda30a96f5",
+    "path": "packages/angular-query/src/__tests__/inject-query.test.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/common/src/colors.test.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "8 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/actions/actionDuplicateSelection.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/actions/actionProperties.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/charts.test.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/components/DefaultSidebar.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/components/FontPicker/FontPicker.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "5 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/components/Sidebar/Sidebar.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/components/Stats/stats.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/arrowBinding.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "7 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/bucketFill.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "3 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/clipboard.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "4 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/colorInput.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "4 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/contextmenu.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "7 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/cursorHint.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/data/restore.test.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "5 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/dragCreate.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "3 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/drawShape.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "3 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/element/align.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "28 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/element/binding.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/element/cropElement.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/element/distribute.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/element/duplicate.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/element/flowchart.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/element/frame.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/element/linearElementEditor.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "4 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/element/resize.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/elementLocking.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/excalidraw.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "5 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/fitToContent.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/flip.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "14 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/history.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/interactivity.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "4 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/lasso.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/library.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/multiPointCreate.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "3 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/onDuplicate.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/regressionTests.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "9 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/scene/export.test.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/scrollConstraints.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/search.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/selection.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "4 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/tool.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/viewMode.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/tests/wheel.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "1 test case removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/excalidraw/wysiwyg/textWysiwyg.test.tsx",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "9 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 12924,
+    "mergedAt": "2026-12-09T15:52:32Z",
+    "mergeCommit": "1052b821692f4d081e1972c82d16819b222a9a48",
+    "path": "packages/utils/tests/export.test.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  },
+  {
+    "repo": "excalidraw",
+    "pr": 13014,
+    "mergedAt": "2026-12-13T18:59:52Z",
+    "mergeCommit": "3eeb6026bc7f25884491fbadc1941aaffe0ed104",
+    "path": "packages/excalidraw/remoteTransforms.ts",
+    "line": 278,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "vite",
+    "pr": 24432,
+    "mergedAt": "2026-12-15T08:10:31Z",
+    "mergeCommit": "9a95c1878fb46f888150c3e456dfade2e2c5cc83",
+    "path": "packages/vite/src/node/ssr/runtime/__tests__/bundledDevHarness.ts",
+    "line": 249,
+    "kind": "type-escape",
+    "what": "as unknown as"
+  },
+  {
+    "repo": "vite",
+    "pr": 24432,
+    "mergedAt": "2026-12-15T08:10:31Z",
+    "mergeCommit": "9a95c1878fb46f888150c3e456dfade2e2c5cc83",
+    "path": "playground/lazy-compilation/__tests__/lazy-compilation.spec.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "1 assertion removed"
+  },
+  {
+    "repo": "vite",
+    "pr": 24365,
+    "mergedAt": "2026-12-15T11:17:59Z",
+    "mergeCommit": "14b916a0e8bb6076b9852fc8cc45164fe317fb60",
+    "path": "packages/vite/src/client/bundledDevClient.ts",
+    "line": 53,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "query",
+    "pr": 12861,
+    "mergedAt": "2026-12-17T14:36:43Z",
+    "mergeCommit": "9feec3a19124a155af548db2e2c7f7499197d8fc",
+    "path": "packages/lit-query/src/render.ts",
+    "line": 60,
+    "kind": "type-escape",
+    "what": "as any"
+  },
+  {
+    "repo": "vite",
+    "pr": 24574,
+    "mergedAt": "2026-12-23T02:26:09Z",
+    "mergeCommit": "073b941dd08ccbc0c4211bd43e5b3f6c2c47de76",
+    "path": "packages/vite/src/node/__tests__/build.spec.ts",
+    "line": 0,
+    "kind": "assertions-removed",
+    "what": "2 assertions removed"
+  },
+  {
+    "repo": "hono",
+    "pr": 5811,
+    "mergedAt": "2026-12-24T12:55:25Z",
+    "mergeCommit": "4e045df87f25992af6ec0be559f1e372ca10a382",
+    "path": "src/helper/proxy/index.test.ts",
+    "line": 0,
+    "kind": "tests-removed",
+    "what": "2 test cases removed"
+  }
+]
