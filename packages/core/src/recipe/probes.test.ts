@@ -415,38 +415,48 @@ describe("the http-request probe: what it reads and what it does not", () => {
     ).toEqual([13]);
   });
 
-  it("keeps a call that passes a body or options after the path, and skips only a route registration", () => {
-    expect(
-      lines(
-        "declare const payload: object;",
-        "declare const config: object;",
-        'import { listUsers } from "./h";',
-        "function local() {}",
-        "const arrow = () => 1;",
-        "declare const typed: () => void;",
-        'api.post("/users", payload);', // 7
-        'client.put("/x", body);', // 8
-        'api.get("/users", config);', // 9
-        'api.post("/users", opts.body);', // 10
-        'app.get("/a", listUsers);',
-        'app.get("/b", local);',
-        'app.get("/c", arrow);',
-        'app.get("/d", typed);',
-        'app.get("/e", () => 1);',
-        'app.get("/f", function () {});',
-        'app.get("/g", listUsers, handler);',
-        'app.get("/h", listUsers.handle);',
-        'app.get("/i", mw, (c) => 0);',
-        'api.post("/users", payload, { headers });', // 20
-        'api.put("/users/1", data, config);', // 21
-        'api.post("/users", { a: 1 }, config);', // 22
-        'api.post("/users", [1], config);', // 23
-        'api.post("/users", "text", config);', // 24
-        'api.post("/users", `t`, config);', // 25
-        'api.post("/users", JSON.stringify(x), config);', // 26
-        'api.post("/users", listUsers, config);', // an imported name is read as a handler
-      ),
-    ).toEqual([7, 8, 9, 10, 20, 21, 22, 23, 24, 25, 26]);
+  it("reads each call with a path and arguments after it as a route registration or a request", () => {
+    const preamble = [
+      'import { listUsers, h, mw, makeHandler, buildBody } from "./h";',
+      "declare const payload: object;",
+      "declare const config: object;",
+      "function local() {}",
+      "const arrow = () => 1;",
+      "declare const typed: () => void;",
+    ];
+    const table: [string, "route" | "request"][] = [
+      ['app.get("/x", auth(), handler)', "request"], // the last name is neither imported nor declared
+      ['router.post("/x", validate(schema), ctrl.create)', "request"], // likewise
+      ['app.get("/x", [mw1, mw2], handler)', "request"], // likewise
+      ['app.get("/x", auth(), (req, res) => 0)', "route"],
+      ['app.get("/x", [mw], function (req, res) {})', "route"],
+      ['app.get("/x", auth(), h)', "route"],
+      ['app.get("/x", auth(), listUsers.handle)', "route"],
+      ['app.get("/g", mw, h)', "route"],
+      ['app.get("/x", mw, local)', "route"],
+      ['app.put("/x", auth(), makeHandler({ a: 1 }))', "route"],
+      ['app.put("/x", auth(), ctrl.make(1))', "request"], // a call of a name the file does not import
+      ['api.put("/x", buildBody(), config)', "request"],
+      ['api.post("/x", buildBody())', "request"], // two arguments: no handler factory rule
+      ['api.post("/users", payload, { headers })', "request"],
+      ['api.put("/users/1", payload, config)', "request"],
+      ['api.post("/users", { a: 1 }, config)', "request"],
+      ['api.post("/users", JSON.stringify(x), config)', "request"],
+      ['api.post("/users", payload)', "request"],
+      ['api.get("/users", config)', "request"],
+      ['api.post("/users", opts.body)', "request"],
+      ['app.get("/users", listUsers)', "route"],
+      ['app.get("/users", local)', "route"],
+      ['app.get("/users", arrow)', "route"],
+      ['app.get("/users", typed)', "route"],
+      ['app.get("/users", listUsers.handle)', "route"],
+      ['app.get("/users", () => 1)', "route"],
+      ['app.get("/users", function () {})', "route"],
+      ['app.get("/users", handler)', "request"], // two arguments, a name the file neither imports nor declares
+    ];
+    const got = lines(...preamble, ...table.map(([code]) => `${code};`));
+    const want = table.flatMap(([, kind], i) => (kind === "request" ? [preamble.length + i + 1] : []));
+    expect(got).toEqual(want);
   });
 
   it("skips a route registration whose path starts with a variable, and keeps real requests", () => {
@@ -489,7 +499,7 @@ describe("the http-request probe: what it reads and what it does not", () => {
     expect(requestLines("main.go", go)).toEqual([6, 7, 16]);
   });
 
-  it("skips a Go route registration whose path starts with a variable", () => {
+  it("skips a Go route registration whose path starts with a variable, and keeps a call with a body", () => {
     const go = [
       "package main",
       "",
@@ -498,12 +508,17 @@ describe("the http-request probe: what it reads and what it does not", () => {
       '	router.GET(prefix+"/x", h)',
       '	router.GET(prefix+"/x", pkg.H)',
       '	router.GET(prefix+"/x", func(c *Ctx) {})',
-      '	c.Get(prefix+"/x")', // 8
-      '	c.Post(prefix+"/x", "text/plain", nil)', // 9
+      '	router.GET(prefix+"/x", auth, func(c *Ctx) {})',
+      '	c.Get(prefix+"/x")', // 9
+      '	c.Post(prefix+"/x", "text/plain", nil)', // 10
+      '	http.Post(url+"/x", "application/json", buf)', // 11
+      '	client.Post(base+"/x", contentType, body)', // 12
+      '	client.Do(base+"/x", opts, nil)', // 13
+      '	c.Get(base+"/x", opts)', // two arguments and a name second: read as a route
       "}",
       "",
     ].join("\n");
-    expect(requestLines("main.go", go)).toEqual([8, 9]);
+    expect(requestLines("main.go", go)).toEqual([9, 10, 11, 12, 13]);
   });
 
   it("keys a site by line: calls on one line are one site, and one node on it covers them", () => {

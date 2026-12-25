@@ -402,35 +402,45 @@ function hasDataReceiver(c: Node, names: FileNames): boolean {
   return name !== null && (names.dataReceivers.has(name) || isDataReceiverName(name));
 }
 
-/** Second arguments that are a body or options, never a handler: an object, array, literal or call. */
-const BODY_TYPES = new Set([
-  "ObjectExpression",
-  "ArrayExpression",
-  "Literal",
-  "TemplateLiteral",
-  "CallExpression",
-]);
+/** A function or arrow expression, or a name (or a member of a name) the file imports or declares as a function. */
+function isHandlerLike(a: unknown, names: FileNames): boolean {
+  const n = unwrap(a);
+  if (!isNode(n)) return false;
+  if (FUNCTION_TYPES.has(n.type)) return true;
+  const root = n.type === "Identifier" || n.type === "MemberExpression" ? chainRoot(n) : null;
+  return root !== null && (names.functions.has(root) || names.imports.has(root));
+}
+
+/** A call of a function the file imports or declares (a handler factory), as the last argument. */
+function isFactoryCall(a: unknown, names: FileNames): boolean {
+  const n = unwrap(a);
+  if (!isNode(n) || n.type !== "CallExpression") return false;
+  const callee = unwrap(n.callee);
+  if (!isNode(callee) || (callee.type !== "Identifier" && callee.type !== "MemberExpression")) return false;
+  const root = chainRoot(callee);
+  return root !== null && (names.functions.has(root) || names.imports.has(root));
+}
 
 /**
  * Whether the arguments after the path of a member call make it a route registration (`app.get("/x", handler)`),
- * which the `http-call` probe lists, and no request: a function or arrow expression as the second argument, or a
- * name (or a member of a name) that the file declares as a function or imports. With three or more arguments the
- * second argument is a body or options (an object, array, literal or call) in a request, so those stay requests; any
- * other second argument is read by the name rule, and a last argument that is a function expression is a handler.
+ * which the `http-call` probe lists, and no request. With two arguments the second is a function or arrow expression,
+ * or a name (or a member of a name) that the file declares as a function or imports. With three or more, any argument
+ * after the path is a function or arrow expression (`app.get("/x", auth(), (req, res) => 0)`), or the last is such a
+ * name or a call of such a function (`app.put("/x", auth(), makeHandler({ a: 1 }))`); anything else, a body or options
+ * as in `api.post("/users", payload, { headers })`, is a request.
  */
 function registersRoute(args: readonly unknown[], names: FileNames): boolean {
-  const second = unwrap(args[1]);
-  if (!isNode(second)) return false;
-  if (FUNCTION_TYPES.has(second.type)) return true;
-  if (args.length >= 3 && BODY_TYPES.has(second.type)) return false;
-  const root = second.type === "Identifier" || second.type === "MemberExpression" ? chainRoot(second) : null;
-  if (root !== null && (names.functions.has(root) || names.imports.has(root))) return true;
-  if (args.length < 3) return false;
-  if (root !== null) {
-    const last = unwrap(args[args.length - 1]);
-    return isNode(last) && FUNCTION_TYPES.has(last.type);
-  }
-  return true;
+  if (args.length < 2) return false;
+  if (args.length === 2) return isHandlerLike(args[1], names);
+  const last = args[args.length - 1];
+  return (
+    args.slice(1).some((a) => {
+      const n = unwrap(a);
+      return isNode(n) && FUNCTION_TYPES.has(n.type);
+    }) ||
+    isHandlerLike(last, names) ||
+    isFactoryCall(last, names)
+  );
 }
 
 /**
@@ -621,6 +631,16 @@ function goReceiverName(n: SgNode | null): string | null {
   return null;
 }
 
+/**
+ * Whether the arguments of a Go call that starts with a variable-led path read as a route registration: exactly two
+ * arguments with a handler kind second (`r.Get(prefix+"/x", h)`), or a function literal anywhere. A call with a body or
+ * options after the path (`client.Post(base+"/x", contentType, body)`) stays a request.
+ */
+function goRegistersRoute(args: readonly SgNode[]): boolean {
+  if (args.some((a) => String(a.kind()) === "func_literal")) return true;
+  return args.length === 2 && GO_HANDLER_KINDS.has(String((args[1] as SgNode).kind()));
+}
+
 const GO_REQUEST_NAMES = new Set([...HTTP_METHODS, "do"]);
 
 function probeGo(input: ProbeFileInput, out: Collector): void {
@@ -653,7 +673,7 @@ function probeGo(input: ProbeFileInput, out: Collector): void {
       !(receiver !== null && isDataReceiverName(receiver)) &&
       ((isGoLeadingBaseUrl(first) &&
         (GO_REQUEST_NAMES.has(lower) || REQUEST_CALLEE_NAME.test(method)) &&
-        !(args[1] && GO_HANDLER_KINDS.has(String(args[1].kind())))) ||
+        !goRegistersRoute(args)) ||
         (REQUEST_METHODS.has(lower) &&
           REQUEST_TARGET.test(firstText ?? "") &&
           !(firstText?.startsWith("/") && args[1] && GO_HANDLER_KINDS.has(String(args[1].kind())))))
