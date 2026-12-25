@@ -747,3 +747,59 @@ describe("rule 3 reads Hono endpoints only", () => {
     ]);
   });
 });
+
+describe("request sites of a recipe rule", () => {
+  const recipe = {
+    version: 1,
+    helpers: ["leading-base"],
+    rules: [
+      {
+        id: "one-arg-fetch",
+        language: "typescript",
+        rule: { pattern: "fetch($URL)" },
+        emit: { kind: "request", method: "=GET", path: "$URL" },
+        examples: { match: ["fetch('/a');"], noMatch: ["load('/a');"] },
+      },
+    ],
+  };
+  const files: Record<string, string> = {
+    "package.json": JSON.stringify({ name: "web", dependencies: { hono: "^4.0.0" } }),
+    ".codeplumb/recipe.json": JSON.stringify(recipe),
+    "src/server.ts":
+      'import { Hono } from "hono";\nexport const app = new Hono();\napp.get("/api/users", (c) => c.json([]));\n',
+    "src/config.ts": 'export const API = "https://api.example.com";\nexport const PREFIX = "/api";\n',
+    "src/calls.ts": [
+      'import { API, PREFIX } from "./config";',
+      "export const fromEnv = () => fetch(`${process.env.API_URL}/api/users`);",
+      "export const fromHost = () => fetch(`${API}/api/users`);",
+      'export const joined = () => fetch(PREFIX + "/users");',
+      "export const nothing = () => fetch(`${process.env.API_URL}/api/nothing`);",
+      'export const withInit = () => fetch("/api/other", { method: "POST" });',
+      "",
+    ].join("\n"),
+  };
+  const call = (name: string) => `sym:repo:src/calls.ts#${name}`;
+  const gapsOf = (g: Graph, name: string) =>
+    g.nodes
+      .filter((n) => n.kind === "client_call" && n.data.caller === call(name))
+      .map((n) => [n.data.rule, n.data.reason, n.label]);
+
+  it("links a site to its endpoint, gives one record per site, and leaves the calls no rule covers as they were", async () => {
+    const g = await indexDir(repo(files));
+    const users = "ep:repo:.:GET /api/users";
+    // The built-in rules read `${process.env.API_URL}/...` as dynamic; the rule links it, and only the rule records it.
+    expect(requests(g, call("fromEnv")).map((r) => r.slice(0, 2))).toEqual([[users, "high"]]);
+    expect(gapsOf(g, "fromEnv")).toEqual([]);
+    // A constant that holds an absolute URL: the host is dropped before matching, and no record names it.
+    expect(requests(g, call("fromHost")).map((r) => r.slice(0, 2))).toEqual([[users, "high"]]);
+    expect(gapsOf(g, "fromHost")).toEqual([]);
+    expect(JSON.stringify(g)).not.toContain("example.com");
+    // A path the rule reads, with no endpoint behind it.
+    expect(gapsOf(g, "nothing")).toEqual([["recipe", "no_endpoint", "GET /api/nothing"]]);
+    // A concatenated path is not read.
+    expect(requests(g, call("joined"))).toEqual([]);
+    expect(gapsOf(g, "joined")).toEqual([["recipe", "dynamic_url", "GET <dynamic>"]]);
+    // No rule covers a call with an init object: the built-in record stays.
+    expect(gapsOf(g, "withInit")).toEqual([["fetch", "no_endpoint", "POST /api/other"]]);
+  });
+});

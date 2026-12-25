@@ -99,8 +99,23 @@ describe("cross-repo calls on fixtures/linking-repos", () => {
     expect(at("viaConst")).toBe("-> ep:users-api:.:GET /api/users/:id (high)");
     expect(at("viaEnum")).toBe("-> ep:billing:.:POST /invoices (high)");
     expect(at("nothing")).toBe("no_endpoint: GET /api/nothing");
-    expect(at("fromEnv")).toBe("dynamic_url: GET <dynamic>");
+    expect(at("fromEnv")).toBe("-> ep:users-api:.:GET /api/users (high)");
     expect(at("outside")).toBe("external_url: GET https://example.com/api/users");
+  });
+
+  it("records the call a request rule reads as one no_endpoint record when web is indexed alone", async () => {
+    const { paths } = workspaceOf("linking-repos", { web: "web" });
+    await indexRepo(paths("web"), { layer: "main" });
+    const d = dump(paths("web"));
+    expect(outcomes(d, "web").get("sym:web:src/calls.ts#fromEnv")).toBe("no_endpoint: GET /api/users");
+    const mine = ((d.adapterNodes ?? []) as Node[]).filter(
+      (n) => n.kind === "client_call" && n.data.caller === "sym:web:src/calls.ts#fromEnv",
+    );
+    expect(mine.map((n) => n.data.rule)).toEqual(["recipe"]);
+    // The calls no rule covers are as they were.
+    expect(outcomes(d, "web").get("sym:web:src/calls.ts#outside")).toBe(
+      "external_url: GET https://example.com/api/users",
+    );
   });
 
   it("gives the same graph whichever repo is indexed first, and from whichever repo the run starts", async () => {

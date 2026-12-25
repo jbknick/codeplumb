@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "helpers": ["resolve-names", "const-strings", "fs-routes"],
+  "helpers": ["resolve-names", "const-strings", "fs-routes", "leading-base"],
   "rules": [
     {
       "id": "tanstack-file-route",
@@ -22,6 +22,17 @@
       "examples": {
         "match": ["export const Route = createRootRoute({ component: RootLayout });"],
         "noMatch": ["export const Route = createFileRoute(\"/\")({});"]
+      }
+    },
+    {
+      "id": "env-base-fetch",
+      "language": "typescript",
+      "rule": { "pattern": "fetch($URL)" },
+      "constraints": { "URL": { "regex": "^`\\$\\{process\\.env\\.[A-Z_]+\\}/" } },
+      "emit": { "kind": "request", "method": "=GET", "path": "$URL" },
+      "examples": {
+        "match": ["fetch(`${process.env.API_URL}/api/users`);"],
+        "noMatch": ["fetch(\"/api/users\");"]
       }
     }
   ]
