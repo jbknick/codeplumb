@@ -6,7 +6,8 @@ import { indexRepo } from "../indexer.js";
 import { openStore } from "../store/index.js";
 import { detectAndSync, detectCandidates, detectionLines, recipeStatus, syncRecipeWork } from "./detect.js";
 import { submitDraft } from "./draft.js";
-import type { RecipeLock } from "./lock.js";
+import { parseRecipe } from "./load.js";
+import { RECIPE_ENGINE_VERSION, type RecipeLock, ruleHash, serializeLock, shellHash } from "./lock.js";
 import { makeRepo, pathsFor } from "./testkit.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -135,5 +136,141 @@ describe("recipe status", () => {
     expect(s.work).toEqual({ pending: 0, claimed: 0, failed: 0, done: 0 });
     const { existsSync } = await import("node:fs");
     expect(existsSync(paths.dataDir)).toBe(false);
+  });
+});
+
+describe("recipe detect on request calls (fixtures/recipe-requests)", () => {
+  const requestRule = {
+    id: "env-base-fetch",
+    language: "typescript",
+    rule: { pattern: "fetch($URL)" },
+    constraints: { URL: { regex: "^`\\$\\{base\\}/" } },
+    emit: { kind: "request", method: "=GET", path: "$URL" },
+    examples: { match: ["fetch(`${base}/a`);"], noMatch: ['fetch("/a");'] },
+  };
+  const recipe = { version: 1, helpers: ["leading-base"], rules: [requestRule] };
+  const approvedFiles = (): Record<string, string> => {
+    const body = `${JSON.stringify(recipe, null, 2)}\n`;
+    const parsed = parseRecipe(body).recipe;
+    if (!parsed) throw new Error("recipe");
+    const lock: RecipeLock = {
+      version: 1,
+      engine: RECIPE_ENGINE_VERSION,
+      dismissed: [],
+      shell: { hash: shellHash(parsed), revision: 1 },
+      rules: {
+        [requestRule.id]: {
+          hash: ruleHash(parsed.rules[0] as never),
+          revision: 1,
+          origin: "human",
+          drafted: {},
+          evidence: { matches: 5, nodes: {}, sha: "0".repeat(40) },
+          review: { by: "human", correct: 0, independent: false, sampled: 0 },
+        },
+      } as RecipeLock["rules"],
+    };
+    return {
+      ".codeplumb/recipe.json": body,
+      ".codeplumb/recipe.lock.json": serializeLock(lock),
+    };
+  };
+  const requestCandidates = (store: ReturnType<typeof openStore>, paths: ReturnType<typeof pathsFor>) =>
+    detectAndSync(store, paths).candidates.filter((c) => c.probe === "http-request");
+
+  it("queues one http-request candidate for five calls no rule reads, and none once a rule covers them", async () => {
+    const plain = await openIndexed("recipe-requests");
+    try {
+      const found = requestCandidates(plain.store, plain.paths);
+      expect(found).toHaveLength(1);
+      expect(found[0]?.sites).toBe(5);
+      expect(found[0]?.dependency).toBe("local");
+      expect(found[0]?.examples).toEqual(["src/api.ts:4", "src/api.ts:5", "src/api.ts:6"]);
+      const item = workRows(plain.store).find((r) => r.target === `shape:${found[0]?.shapeKey}`);
+      expect(item).toMatchObject({ task: "draft", status: "pending" });
+      expect(detectionLines({ candidates: found, explore: [] })).toEqual([
+        "recipe candidate: http-request in ws:repo:. (local code), 5 sites, e.g. src/api.ts:4, src/api.ts:5, src/api.ts:6",
+      ]);
+      // The built-in scan recorded all five as unread calls: they were never covered.
+      const gaps = plain.store
+        .mainAdapterNodes()
+        .filter((n) => n.kind === "client_call")
+        .map((n) => n.data.reason);
+      expect(gaps).toEqual(Array(5).fill("dynamic_url"));
+    } finally {
+      plain.store.close();
+    }
+    // The same rule with a lock that does not match it (not approved) covers nothing.
+    const stale = approvedFiles();
+    const staleLock = JSON.parse(stale[".codeplumb/recipe.lock.json"] as string) as RecipeLock;
+    (staleLock.rules[requestRule.id] as { hash: string }).hash = "0".repeat(64);
+    stale[".codeplumb/recipe.lock.json"] = JSON.stringify(staleLock);
+    const unapproved = await makeRepo({ ...readTree(join(fixtures, "recipe-requests")), ...stale });
+    const upaths = pathsFor(unapproved.dir);
+    await indexRepo(upaths, { layer: "main" });
+    const ustore = openStore(upaths.dbPath, { overlayPath: upaths.overlayPath, repo: upaths.repo });
+    try {
+      expect(requestCandidates(ustore, upaths)).toHaveLength(1);
+    } finally {
+      ustore.close();
+    }
+    const repo = await makeRepo({ ...readTree(join(fixtures, "recipe-requests")), ...approvedFiles() });
+    const paths = pathsFor(repo.dir);
+    await indexRepo(paths, { layer: "main" });
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      expect(requestCandidates(store, paths)).toEqual([]);
+      // The rule's own records: one call links, four have a readable path and no endpoint.
+      expect(store.mainEdges().filter((e) => e.kind === "requests")).toHaveLength(1);
+      expect(
+        store
+          .mainAdapterNodes()
+          .filter((n) => n.kind === "client_call")
+          .map((n) => n.data.reason),
+      ).toEqual(Array(4).fill("no_endpoint"));
+    } finally {
+      store.close();
+    }
+  });
+
+  it("lists no call a built-in rule links or reads, and nothing for a repository without client code", async () => {
+    const calls = [
+      'export const a = () => fetch("/api/users");',
+      'export const b = () => fetch("/api/users", { method: "GET" });',
+      'export const c = () => fetch("/api/missing");',
+      'export const d = () => fetch("/api/other");',
+      "",
+    ].join("\n");
+    const linked = await makeRepo({
+      "package.json": JSON.stringify({ name: "web", dependencies: { hono: "^4.0.0" } }),
+      "src/server.ts":
+        'import { Hono } from "hono";\nexport const app = new Hono();\napp.get("/api/users", (c) => c.json([]));\n',
+      "src/calls.ts": calls,
+    });
+    const lpaths = pathsFor(linked.dir);
+    await indexRepo(lpaths, { layer: "main" });
+    const lstore = openStore(lpaths.dbPath, { overlayPath: lpaths.overlayPath, repo: lpaths.repo });
+    try {
+      const reasons = lstore
+        .mainAdapterNodes()
+        .filter((n) => n.kind === "client_call")
+        .map((n) => n.data.reason);
+      expect(reasons).not.toContain("dynamic_url");
+      expect(lstore.mainEdges().some((e) => e.kind === "requests")).toBe(true);
+      expect(requestCandidates(lstore, lpaths)).toEqual([]);
+    } finally {
+      lstore.close();
+    }
+    const none = await makeRepo({
+      "package.json": JSON.stringify({ name: "lib" }),
+      "src/a.ts": "export const a = (x: number) => x + 1;\n",
+    });
+    const npaths = pathsFor(none.dir);
+    await indexRepo(npaths, { layer: "main" });
+    const nstore = openStore(npaths.dbPath, { overlayPath: npaths.overlayPath, repo: npaths.repo });
+    try {
+      expect(detectAndSync(nstore, npaths).candidates).toEqual([]);
+    } finally {
+      nstore.close();
+    }
   });
 });

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { indexRepo } from "../indexer.js";
 import { openStore } from "../store/index.js";
-import { dismissedMetaKey, gapsMetaKey, readRecipeList, submitDraft } from "./draft.js";
+import { dismissedMetaKey, gapsMetaKey, probeSites, readRecipeList, submitDraft } from "./draft.js";
 import { GATE_FIX } from "./gate.js";
 import { pathsFor } from "./testkit.js";
 import { claimRecipeWork, getRecipeWork } from "./work.js";
@@ -184,6 +184,34 @@ describe("submitDraft", () => {
       expect(readRecipeList(store, gapsMetaKey(store.repo()))).toEqual(["def456"]);
       expect(getRecipeWork(store, a)?.status).toBe("done");
       expect(getRecipeWork(store, b)?.status).toBe("done");
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe("probeSites for an http-request candidate", () => {
+  it("offers its sites to the gate as the request kind, and the shape's own sites as the candidate", async () => {
+    const fx = await materializeFixture("recipe-requests");
+    open.push(fx);
+    const paths = pathsFor(fx.dir);
+    await indexRepo(paths, { layer: "main" });
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      const key = (
+        store.db.prepare("SELECT shape_key FROM recipe_sites WHERE probe = 'http-request' LIMIT 1").get() as {
+          shape_key: string;
+        }
+      ).shape_key;
+      const sites = probeSites(store, key);
+      expect(sites.all.filter((s) => s.kind === "request").map((s) => s.line)).toEqual([4, 5, 6, 7, 8]);
+      expect(sites.candidate.map((s) => `${s.file}:${s.line}`)).toEqual([
+        "src/api.ts:4",
+        "src/api.ts:5",
+        "src/api.ts:6",
+        "src/api.ts:7",
+        "src/api.ts:8",
+      ]);
     } finally {
       store.close();
     }

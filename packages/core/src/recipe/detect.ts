@@ -98,7 +98,9 @@ function uncoveredSites(store: Store): { sites: SiteInfo[]; all: SiteInfo[] } {
     workspace: workspaceOf(pathOfFileId(r.file_id), wsOfFile.get(r.file_id), workspaces),
   }));
   const nodes: AdapterNodeRecord[] = store.mainAdapterNodes();
-  const edges: EdgeRecord[] = store.mainEdges().filter((e) => e.kind === "reads" || e.kind === "writes");
+  const edges: EdgeRecord[] = store
+    .mainEdges()
+    .filter((e) => e.kind === "reads" || e.kind === "writes" || e.kind === "requests");
   const covered = coveredSites(all, nodes, edges);
   return { sites: all.filter((s) => !covered.has(s)), all };
 }

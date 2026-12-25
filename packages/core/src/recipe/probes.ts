@@ -4,7 +4,7 @@ import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join, sep } from "node:path";
 import { parse, type SgNode } from "@ast-grep/napi";
 import type { AdapterResolver } from "../adapters/framework.js";
-import { pathOfFileId } from "../ids.js";
+import { parseId, pathOfFileId } from "../ids.js";
 import { grammarAvailable } from "../lang/engine/grammar.js";
 import { langIdByExtension } from "../lang/langs.js";
 import { goPack } from "../lang/packs/index.js";
@@ -15,7 +15,7 @@ import { looksLikeSql, scanSql } from "./helpers/sql-text.js";
 import { MAX_TEXT_FILES } from "./schema.js";
 
 /**
- * Recipe probes (spec section 9): six deterministic, per-file scans that record where a pattern MAY be (a call whose
+ * Recipe probes (spec section 9): seven deterministic, per-file scans that record where a pattern MAY be (a call whose
  * first argument is a path, a decorator, an exported method-named function, SQL text, a verb call on an imported
  * receiver, a block-shaped schema file). A probe finds a candidate site and says nothing about what it is; the
  * recipe decides that. The vocabulary is protocol vocabulary only (HTTP method names, SQL statement shapes, generic
@@ -24,6 +24,7 @@ import { MAX_TEXT_FILES } from "./schema.js";
 
 export type ProbeId =
   | "http-call"
+  | "http-request"
   | "http-decorator"
   | "http-export"
   | "sql-text"
@@ -54,6 +55,11 @@ const READ_VERBS = /^(?:find|get)|^(?:select|query|first|where)$/;
 const WRITE_VERBS = /^(?:create|update|delete)|^(?:insert|upsert|remove|save|exec)$/;
 const SQL_WORD = /\b(?:select|insert|update|delete|create|truncate)\b/i;
 const MAX_STRING = 20000;
+/** A file lists at most this many `http-request` sites: a file of generated or hostile calls stays cheap. */
+export const MAX_REQUEST_SITES_PER_FILE = 50;
+const REQUEST_METHODS = new Set(["get", "post", "put", "patch", "delete", "head"]);
+/** A string that names a request target: a path or an absolute http(s) URL. */
+const REQUEST_TARGET = /^(?:\/|https?:\/\/)/;
 const MIN_BLOCKS = 3;
 const SCHEMA_BLOCK = /^[ \t]*([A-Za-z_]\w*)[ \t]+([A-Za-z_]\w*)[ \t]*\{[ \t]*$/gm;
 const CONTROL_WORDS = new Set([
@@ -231,6 +237,232 @@ function chainRoot(expr: unknown): string | null {
   return null;
 }
 
+/** A string literal, or a template without parts, as text. */
+function plainText(n: unknown): string | null {
+  const v = unwrap(n);
+  if (!isNode(v)) return null;
+  if (v.type === "Literal" && typeof v.value === "string") return v.value;
+  if (v.type === "TemplateLiteral" && nodeArray(v.expressions).length === 0) {
+    const q = nodeArray(v.quasis)[0]?.value as { cooked?: string | null } | undefined;
+    return typeof q?.cooked === "string" ? q.cooked : null;
+  }
+  return null;
+}
+
+const isTextNode = (n: unknown): boolean => {
+  const v = unwrap(n);
+  return isNode(v) && (v.type === "TemplateLiteral" || (v.type === "Literal" && typeof v.value === "string"));
+};
+
+/**
+ * A URL built from a value of unknown text and a literal that starts with `/`: a template string that opens with a
+ * value then text starting with `/`, or a `+` chain whose first part is not text and whose second is.
+ */
+function isLeadingBaseUrl(arg: unknown): boolean {
+  const v = unwrap(arg);
+  if (!isNode(v)) return false;
+  if (v.type === "TemplateLiteral") {
+    const quasis = nodeArray(v.quasis);
+    const text = (i: number): string | null => {
+      const c = (quasis[i]?.value as { cooked?: string | null } | undefined)?.cooked;
+      return typeof c === "string" ? c : null;
+    };
+    return nodeArray(v.expressions).length > 0 && text(0) === "" && (text(1) ?? "").startsWith("/");
+  }
+  if (v.type !== "BinaryExpression" || v.operator !== "+") return false;
+  let cur: Node = v;
+  for (
+    let left = unwrap(cur.left);
+    isNode(left) && left.type === "BinaryExpression" && left.operator === "+";
+  ) {
+    cur = left;
+    left = unwrap(cur.left);
+  }
+  return !isTextNode(cur.left) && (plainText(cur.right) ?? "").startsWith("/");
+}
+
+/** Names of HTTP methods and of anything called `fetch` or `request`: protocol vocabulary, no library name. */
+const REQUEST_CALLEE_NAME = /fetch|request/i;
+const isRequestCalleeName = (name: string): boolean =>
+  HTTP_METHODS.includes(name.toLowerCase()) || REQUEST_CALLEE_NAME.test(name);
+
+/** Receivers that hold data and not a client: a name like `params`, `headers`, `cache`, or a `...Map` / `...Set`. */
+const DATA_RECEIVER_EXACT = new Set([
+  "cfg",
+  "config",
+  "header",
+  "values",
+  "params",
+  "searchparams",
+  "headers",
+  "cookies",
+  "query",
+  "cache",
+  "map",
+  "set",
+  "env",
+  "formdata",
+]);
+const DATA_RECEIVER_SUFFIX = /(?:Map|Set|Cache|Params|Headers|Cookies)$/;
+const isDataReceiverName = (name: string): boolean =>
+  DATA_RECEIVER_EXACT.has(name.toLowerCase()) || DATA_RECEIVER_SUFFIX.test(name);
+const DATA_CONSTRUCTORS = new Set([
+  "Map",
+  "Set",
+  "WeakMap",
+  "WeakSet",
+  "URLSearchParams",
+  "Headers",
+  "FormData",
+]);
+const FUNCTION_TYPES = new Set(["ArrowFunctionExpression", "FunctionExpression"]);
+
+/** What one TypeScript file declares, read once before the call scan (a name may be declared after its use). */
+interface FileNames {
+  /** Names bound to `new Map(...)`, `new Headers(...)` and the like, as a variable, a class field or `x.name = new ...`. */
+  dataReceivers: Set<string>;
+  /** Names the file declares as a function (a declaration, or a `const` of a function or arrow expression). */
+  functions: Set<string>;
+  /** Names the file imports. */
+  imports: Set<string>;
+}
+
+function collectFileNames(program: readonly Node[]): FileNames {
+  const names: FileNames = { dataReceivers: new Set(), functions: new Set(), imports: new Set() };
+  const nameOf = (n: unknown): string | null => {
+    const v = unwrap(n);
+    if (!isNode(v)) return null;
+    if (v.type === "Identifier") return v.name as string;
+    if (v.type === "MemberExpression" && v.computed !== true && isNode(v.property)) {
+      return v.property.type === "Identifier" ? (v.property.name as string) : null;
+    }
+    return null;
+  };
+  const isDataNew = (init: unknown): boolean => {
+    const v = unwrap(init);
+    if (!isNode(v) || v.type !== "NewExpression") return false;
+    const c = unwrap(v.callee);
+    return isNode(c) && c.type === "Identifier" && DATA_CONSTRUCTORS.has(c.name as string);
+  };
+  visit(program as Node[], (n) => {
+    if (n.type === "ImportDeclaration") {
+      for (const sp of nodeArray(n.specifiers)) {
+        const local = nameOf(sp.local);
+        if (local) names.imports.add(local);
+      }
+    } else if (n.type === "FunctionDeclaration" || n.type === "TSDeclareFunction") {
+      const id = nameOf(n.id);
+      if (id) names.functions.add(id);
+    } else if (n.type === "VariableDeclarator") {
+      const id = nameOf(n.id);
+      const init = unwrap(n.init);
+      const annotation =
+        isNode(n.id) && isNode(n.id.typeAnnotation) ? unwrap(n.id.typeAnnotation.typeAnnotation) : null;
+      if (
+        id &&
+        ((isNode(init) && FUNCTION_TYPES.has(init.type)) ||
+          (isNode(annotation) && annotation.type === "TSFunctionType"))
+      )
+        names.functions.add(id);
+      if (id && isDataNew(init)) names.dataReceivers.add(id);
+    } else if (n.type === "PropertyDefinition") {
+      const key = nameOf(n.key);
+      if (key && isDataNew(n.value)) names.dataReceivers.add(key);
+    } else if (n.type === "AssignmentExpression") {
+      const left = nameOf(n.left);
+      if (left && isDataNew(n.right)) names.dataReceivers.add(left);
+    }
+    return undefined;
+  });
+  return names;
+}
+
+/** The callee of a call as a name: an identifier, or the property of a member call. */
+function calleeName(c: Node): string | null {
+  if (c.type === "Identifier") return c.name as string;
+  if (
+    c.type === "MemberExpression" &&
+    c.computed !== true &&
+    isNode(c.property) &&
+    c.property.type === "Identifier"
+  )
+    return c.property.name as string;
+  return null;
+}
+
+/** Whether a member call's receiver is data (a Map, headers, `params`, ...) and not a client. */
+function hasDataReceiver(c: Node, names: FileNames): boolean {
+  if (c.type !== "MemberExpression") return false;
+  const obj = unwrap(c.object);
+  if (!isNode(obj)) return false;
+  let name: string | null = null;
+  if (obj.type === "Identifier") name = obj.name as string;
+  else if (obj.type === "MemberExpression" && obj.computed !== true && isNode(obj.property))
+    name = obj.property.type === "Identifier" ? (obj.property.name as string) : null;
+  return name !== null && (names.dataReceivers.has(name) || isDataReceiverName(name));
+}
+
+/** A function or arrow expression, or a name (or a member of a name) the file imports or declares as a function. */
+function isHandlerLike(a: unknown, names: FileNames): boolean {
+  const n = unwrap(a);
+  if (!isNode(n)) return false;
+  if (FUNCTION_TYPES.has(n.type)) return true;
+  const root = n.type === "Identifier" || n.type === "MemberExpression" ? chainRoot(n) : null;
+  return root !== null && (names.functions.has(root) || names.imports.has(root));
+}
+
+/** A call of a function the file imports or declares (a handler factory), as the last argument. */
+function isFactoryCall(a: unknown, names: FileNames): boolean {
+  const n = unwrap(a);
+  if (!isNode(n) || n.type !== "CallExpression") return false;
+  const callee = unwrap(n.callee);
+  if (!isNode(callee) || (callee.type !== "Identifier" && callee.type !== "MemberExpression")) return false;
+  const root = chainRoot(callee);
+  return root !== null && (names.functions.has(root) || names.imports.has(root));
+}
+
+/**
+ * Whether the arguments after the path of a member call make it a route registration (`app.get("/x", handler)`),
+ * which the `http-call` probe lists, and no request. With two arguments the second is a function or arrow expression,
+ * or a name (or a member of a name) that the file declares as a function or imports. With three or more, any argument
+ * after the path is a function or arrow expression (`app.get("/x", auth(), (req, res) => 0)`), or the last is such a
+ * name or a call of such a function (`app.put("/x", auth(), makeHandler({ a: 1 }))`); anything else, a body or options
+ * as in `api.post("/users", payload, { headers })`, is a request.
+ */
+function registersRoute(args: readonly unknown[], names: FileNames): boolean {
+  if (args.length < 2) return false;
+  if (args.length === 2) return isHandlerLike(args[1], names);
+  const last = args[args.length - 1];
+  return (
+    args.slice(1).some((a) => {
+      const n = unwrap(a);
+      return isNode(n) && FUNCTION_TYPES.has(n.type);
+    }) ||
+    isHandlerLike(last, names) ||
+    isFactoryCall(last, names)
+  );
+}
+
+/**
+ * The first argument of a call as a request URL shape (see the `http-request` probe), or false. The leading-base shape
+ * counts only on a callee named like an HTTP method, `fetch` or `request`. A call on a data receiver
+ * (`params.get("/x")`) is no request.
+ */
+function isRequestCall(callee: unknown, args: readonly unknown[], names: FileNames): boolean {
+  const c = unwrap(callee);
+  if (!isNode(c)) return false;
+  const name = calleeName(c);
+  if (name === null || hasDataReceiver(c, names)) return false;
+  const first = args[0];
+  if (isLeadingBaseUrl(first))
+    return isRequestCalleeName(name) && !(c.type === "MemberExpression" && registersRoute(args, names));
+  const target = plainText(first) ?? "";
+  if (!REQUEST_TARGET.test(target)) return false;
+  if (c.type === "Identifier") return name === "fetch";
+  if (!REQUEST_METHODS.has(name.toLowerCase())) return false;
+  return !(target.startsWith("/") && registersRoute(args, names));
+}
+
 function decoratorName(d: Node): string | null {
   let e = unwrap(d.expression);
   if (isNode(e) && e.type === "CallExpression") e = unwrap(e.callee);
@@ -271,10 +503,29 @@ function probeTypeScript(input: ProbeFileInput, out: Collector): void {
     }
   }
 
+  const names = collectFileNames(program);
+  let requestSites = 0;
   visit(program, (n) => {
     if (n.type === "CallExpression") {
       const callee = unwrap(n.callee);
       const args = Array.isArray(n.arguments) ? (n.arguments as unknown[]) : [];
+      const firstArg = unwrap(args[0]);
+      if (
+        requestSites < MAX_REQUEST_SITES_PER_FILE &&
+        isNode(firstArg) &&
+        isRequestCall(callee, args, names)
+      ) {
+        requestSites++;
+        const root = chainRoot(isNode(callee) && callee.type === "MemberExpression" ? callee.object : callee);
+        out.add(
+          "http-request",
+          "typescript",
+          root ? dependencyOfName(input, root) : "local",
+          "request",
+          lines.lineOf(n.start),
+          lines.lineOf(Math.max(n.start, firstArg.end - 1)),
+        );
+      }
       if (isNode(callee) && callee.type === "MemberExpression" && callee.computed !== true) {
         const prop = callee.property;
         if (isNode(prop) && prop.type === "Identifier") {
@@ -319,6 +570,7 @@ function probeTypeScript(input: ProbeFileInput, out: Collector): void {
 // ---------------------------------------------------------------------------------------------------------
 // Go
 
+const GO_HANDLER_KINDS = new Set(["identifier", "selector_expression", "func_literal"]);
 const goStringKinds = ["interpreted_string_literal", "raw_string_literal"];
 
 const goUnquote = (t: string): string => (t.length >= 2 ? t.slice(1, -1) : t);
@@ -343,10 +595,59 @@ function goChainRoot(n: SgNode | null): string | null {
   return null;
 }
 
+const goText = (n: SgNode | null | undefined): string | null =>
+  n && goStringKinds.includes(String(n.kind())) ? goUnquote(n.text()) : null;
+
+const isGoPlus = (n: SgNode | null | undefined): boolean =>
+  !!n && String(n.kind()) === "binary_expression" && n.field("operator")?.text() === "+";
+
+/** A URL of Go built from an unknown value then a literal starting with `/`: a `+` chain, or `fmt.Sprintf("%s/x", v)`. */
+function isGoLeadingBaseUrl(arg: SgNode): boolean {
+  if (isGoPlus(arg)) {
+    let cur: SgNode = arg;
+    for (let left = cur.field("left"); left && isGoPlus(left); left = cur.field("left")) cur = left;
+    const first = cur.field("left");
+    return !!first && goText(first) === null && (goText(cur.field("right")) ?? "").startsWith("/");
+  }
+  if (String(arg.kind()) !== "call_expression") return false;
+  const fn = arg.field("function");
+  if (fn?.text() !== "fmt.Sprintf") return false;
+  const format = goText(
+    arg
+      .field("arguments")
+      ?.children()
+      .find((c) => c.isNamed()),
+  );
+  return format !== null && /^%[-+# 0-9.]*[a-zA-Z]\//.test(format);
+}
+
+/** The last name of a Go receiver: `cfg`, `r.Header` (`Header`), `r.URL.Query()` (`Query`). */
+function goReceiverName(n: SgNode | null): string | null {
+  if (!n) return null;
+  const k = String(n.kind());
+  if (k === "identifier") return n.text();
+  if (k === "selector_expression") return n.field("field")?.text() ?? null;
+  if (k === "call_expression") return goReceiverName(n.field("function"));
+  return null;
+}
+
+/**
+ * Whether the arguments of a Go call that starts with a variable-led path read as a route registration: exactly two
+ * arguments with a handler kind second (`r.Get(prefix+"/x", h)`), or a function literal anywhere. A call with a body or
+ * options after the path (`client.Post(base+"/x", contentType, body)`) stays a request.
+ */
+function goRegistersRoute(args: readonly SgNode[]): boolean {
+  if (args.some((a) => String(a.kind()) === "func_literal")) return true;
+  return args.length === 2 && GO_HANDLER_KINDS.has(String((args[1] as SgNode).kind()));
+}
+
+const GO_REQUEST_NAMES = new Set([...HTTP_METHODS, "do"]);
+
 function probeGo(input: ProbeFileInput, out: Collector): void {
   const root = goRoot(input.source);
   if (!root) return;
   const lineOf = (n: SgNode): [number, number] => [n.range().start.line + 1, n.range().end.line + 1];
+  let requestSites = 0;
   for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
     const fn = call.field("function");
     if (!fn || String(fn.kind()) !== "selector_expression") continue;
@@ -365,6 +666,28 @@ function probeGo(input: ProbeFileInput, out: Collector): void {
     const b = call.range().end.line + 1;
     const first = args[0];
     const firstText = first && goStringKinds.includes(String(first.kind())) ? goUnquote(first.text()) : null;
+    const receiver = goReceiverName(fn.field("operand"));
+    if (
+      first &&
+      requestSites < MAX_REQUEST_SITES_PER_FILE &&
+      !(receiver !== null && isDataReceiverName(receiver)) &&
+      ((isGoLeadingBaseUrl(first) &&
+        (GO_REQUEST_NAMES.has(lower) || REQUEST_CALLEE_NAME.test(method)) &&
+        !goRegistersRoute(args)) ||
+        (REQUEST_METHODS.has(lower) &&
+          REQUEST_TARGET.test(firstText ?? "") &&
+          !(firstText?.startsWith("/") && args[1] && GO_HANDLER_KINDS.has(String(args[1].kind())))))
+    ) {
+      requestSites++;
+      out.add(
+        "http-request",
+        "go",
+        dependency,
+        "request",
+        call.range().start.line + 1,
+        first.range().end.line + 1,
+      );
+    }
     if (CALL_METHODS.has(lower) && args.length >= 2 && isPathArg(firstText))
       out.add("http-call", "go", dependency, lower, a, b);
     const cls = verbClass(method);
@@ -473,31 +796,77 @@ export function listProbeTextFiles(
   return out;
 }
 
+/** Whether a sorted list holds a value in `[lo, hi]`. */
+function hasValueIn(sorted: readonly number[] | undefined, lo: number, hi: number): boolean {
+  if (!sorted) return false;
+  let a = 0;
+  let b = sorted.length;
+  while (a < b) {
+    const mid = (a + b) >> 1;
+    if ((sorted[mid] as number) < lo) a = mid + 1;
+    else b = mid;
+  }
+  return a < sorted.length && (sorted[a] as number) <= hi;
+}
+
+const lineOfEvidence = (ev: string): { path: string; line: number } | null => {
+  const i = ev.lastIndexOf(":");
+  const line = Number(ev.slice(i + 1));
+  return i > 0 && Number.isInteger(line) ? { path: ev.slice(0, i), line } : null;
+};
+
 /**
- * A site is COVERED when an adapter node of its file (its `data.line`, or the first line of its `data.handlerSpan`),
- * or the `path:line` evidence of a `reads` or `writes` edge, falls inside its line range.
+ * A site is COVERED when an adapter node of its file (its `data.line`), or the `path:line` evidence of a `reads` or
+ * `writes` edge, falls inside its line range. An `http-request` site is read differently: a `requests` edge whose
+ * evidence names a line of it covers it, and so does a node of its file (any of its `data.line` and `data.lines`)
+ * except a `client_call` whose reason is `dynamic_url`: a call recorded as `GET <dynamic>` was not read.
+ *
+ * The lines are indexed once per file and each site is one binary search per index, so a file of many sites is not
+ * quadratic.
  */
 export function coveredSites(
   sites: readonly RecipeSite[],
   nodes: readonly AdapterNodeRecord[],
   edges: readonly EdgeRecord[],
 ): Set<RecipeSite> {
+  // `plain`: what the earlier probes read. `request`: what covers an `http-request` site. A node is indexed by its
+  // file id and an edge by the repo of its file id and the path in its evidence (a store can hold several repos that
+  // share a path).
+  const repoOf = (id: string): string => parseId(id)?.repo ?? "";
+  const plain = new Map<string, number[]>();
+  const request = new Map<string, number[]>();
+  const push = (m: Map<string, number[]>, key: string, line: unknown): void => {
+    if (typeof line !== "number" || !Number.isFinite(line) || !Number.isInteger(line)) return;
+    const l = m.get(key);
+    if (l) l.push(line);
+    else m.set(key, [line]);
+  };
+  for (const n of nodes) {
+    const key = `n:${n.fileId}`;
+    push(plain, key, n.data.line);
+    if (n.kind === "client_call" && n.data.reason === "dynamic_url") continue;
+    push(request, key, n.data.line);
+    if (Array.isArray(n.data.lines)) for (const l of n.data.lines) push(request, key, l);
+  }
+  for (const e of edges) {
+    if (e.kind !== "reads" && e.kind !== "writes" && e.kind !== "requests") continue;
+    for (const ev of e.evidence) {
+      const at = lineOfEvidence(ev);
+      if (!at) continue;
+      const key = `e:${repoOf(e.fileId)}:${at.path}`;
+      if (e.kind !== "requests") push(plain, key, at.line);
+      push(request, key, at.line);
+    }
+  }
+  for (const m of [plain, request]) for (const l of m.values()) l.sort((a, b) => a - b);
   const covered = new Set<RecipeSite>();
   for (const s of sites) {
-    const path = pathOfFileId(s.fileId);
-    const inside = (line: unknown): boolean =>
-      typeof line === "number" && line >= s.startLine && line <= s.endLine;
-    const hit =
-      nodes.some((n) => n.fileId === s.fileId && inside(n.data.line)) ||
-      edges.some(
-        (e) =>
-          (e.kind === "reads" || e.kind === "writes") &&
-          e.evidence.some((ev) => {
-            const i = ev.lastIndexOf(":");
-            return i > 0 && ev.slice(0, i) === path && inside(Number(ev.slice(i + 1)));
-          }),
-      );
-    if (hit) covered.add(s);
+    const index = s.probe === "http-request" ? request : plain;
+    if (
+      hasValueIn(index.get(`n:${s.fileId}`), s.startLine, s.endLine) ||
+      hasValueIn(index.get(`e:${repoOf(s.fileId)}:${pathOfFileId(s.fileId)}`), s.startLine, s.endLine)
+    )
+      covered.add(s);
   }
   return covered;
 }
