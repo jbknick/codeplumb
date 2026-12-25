@@ -481,13 +481,13 @@ describe("request sites", () => {
 });
 
 describe("findFunction", () => {
-  it("reads a file once for every name, and keeps the first declaration of a name", () => {
+  it("reads a file once for every name, and finds none for a name declared as a function twice", () => {
     const root = parse(
       Lang.TypeScript,
       "function a() {}\nconst b = () => 1;\nconst c = 5;\nfunction a() { return 2; }\nexport const d = function () {};",
     ).root();
     const spy = vi.spyOn(root, "findAll");
-    expect(findFunction(root, "a")?.text()).toBe("function a() {}");
+    expect(findFunction(root, "a")).toBeNull();
     expect(findFunction(root, "b")?.text()).toBe("() => 1");
     expect(findFunction(root, "c")).toBeNull();
     expect(findFunction(root, "d")?.text()).toBe("function () {}");

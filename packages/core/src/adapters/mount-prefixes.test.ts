@@ -183,6 +183,30 @@ describe("mount prefixes: no prefix an endpoint does not have", () => {
       },
       ["GET /k"],
     ],
+    [
+      "a function declared twice in one file (a .js file) is not followed",
+      {
+        "f.js": `import { Hono } from "hono";\nexport function make() {\n  const a = new Hono();\n  a.get("/one", ${handler});\n  return a;\n}\nexport function make() {\n  const b = new Hono();\n  b.get("/two", ${handler});\n  return b;\n}\n`,
+        "app.ts": `${hono}import { make } from "./f";\nconst root = new Hono();\nroot.route("/p", make());\n`,
+      },
+      ["GET /one", "GET /two"],
+    ],
+    [
+      "a function with TypeScript overloads is still one function",
+      {
+        "ov.ts": `${hono}export function make(a: string): Hono;\nexport function make(a?: string): Hono;\nexport function make(a?: string): Hono {\n  const app = new Hono();\n  app.get("/ov", ${handler});\n  return app;\n}\n`,
+        "app.ts": `${hono}import { make } from "./ov";\nconst root = new Hono();\nroot.route("/p", make());\n`,
+      },
+      ["GET /p/ov"],
+    ],
+    [
+      "a factory that mounts its own call inside itself is not followed",
+      {
+        "mk.ts": `${hono}export function mk() {\n  const app = new Hono();\n  app.get("/k", ${handler});\n  app.route("/again", mk());\n  return app;\n}\n`,
+        "app.ts": `${hono}import { mk } from "./mk";\nconst root = new Hono();\nroot.route("/p", mk());\n`,
+      },
+      ["GET /p/k"],
+    ],
   ];
   for (const [name, files, want] of cases) {
     it(`${name}: built-in adapter`, async () => expect(await read(files, builtIn)).toEqual(want));

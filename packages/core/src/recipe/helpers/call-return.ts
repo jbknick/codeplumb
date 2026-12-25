@@ -17,26 +17,28 @@ export interface ModelLike {
 const functionIndex = new WeakMap<SgNode, Map<string, SgNode | null>>();
 
 /**
- * The function node declared as `name` in a file: `function name() {}` or `const name = () => {}`. The first
- * declaration of the name in the file wins; the file is read once for all names.
+ * The function node declared as `name` in a file: `function name() {}` or `const name = () => {}`. A name
+ * declared as a function more than once in the file is none; the file is read once for all names.
  */
 export function findFunction(root: SgNode, name: string): SgNode | null {
   let index = functionIndex.get(root);
   if (!index) {
     index = new Map();
+    const functions = new Map<string, number>();
     for (const decl of root.findAll({
       rule: { any: [{ kind: "function_declaration" }, { kind: "variable_declarator" }] },
     })) {
       const id = decl.field("name");
       if (!id) continue;
       const nm = id.text();
-      if (index.has(nm)) continue;
-      if (String(decl.kind()) === "function_declaration") index.set(nm, decl);
-      else {
-        const v = decl.field("value");
-        index.set(nm, v && /function|arrow/.test(String(v.kind())) ? v : null);
-      }
+      const isFn = String(decl.kind()) === "function_declaration";
+      const v = isFn ? decl : decl.field("value");
+      const fn = v && /function|arrow/.test(String(v.kind())) ? v : null;
+      if (fn) functions.set(nm, (functions.get(nm) ?? 0) + 1);
+      if (!index.has(nm)) index.set(nm, fn);
     }
+    // A name declared as a function more than once (legal in a `.js` file) is not one function: never guess.
+    for (const [nm, count] of functions) if (count > 1) index.set(nm, null);
     functionIndex.set(root, index);
   }
   return index.get(name) ?? null;

@@ -154,6 +154,8 @@ class FileReader {
   private readonly declCount = new Map<string, number>();
   /** Functions declared at the top level of the file, by name. */
   private readonly functions = new Set<string>();
+  /** How many times each name is declared as a function in the file (any scope); more than once is no factory. */
+  private readonly fnCount = new Map<string, number>();
   /** Names bound to an app by a statement of the top level of the file. */
   private readonly topApps = new Set<string>();
   /** Names assigned to after their declaration (`x = ...`, `x += ...`, `x++`), in any scope: such a name can change. */
@@ -437,6 +439,7 @@ class FileReader {
   /** The apps a function returns, from the `return`s of its own body (not of a function inside it) or its expression body. */
   private factoryOf(name: string, fn: Node): Factory {
     const returns = new Set<string>();
+    if ((this.fnCount.get(name) ?? 0) > 1) return { key: this.key(name), returns: [] };
     const scope = this.scopeOf(fn);
     const body = unwrap(fn.body);
     if (isNode(body) && body.type !== "BlockStatement") {
@@ -511,6 +514,19 @@ class FileReader {
         this.declared.add(name);
         this.declCount.set(name, (this.declCount.get(name) ?? 0) + 1);
       }
+      return undefined;
+    });
+    visit(this.program, (n) => {
+      const nm =
+        n.type === "FunctionDeclaration" && isNode(n.id)
+          ? (n.id.name as string)
+          : n.type === "VariableDeclarator" &&
+              isNode(unwrap(n.id)) &&
+              isNode(unwrap(n.init)) &&
+              FUNCTION_TYPES.has((unwrap(n.init) as Node).type)
+            ? ((unwrap(n.id) as Node).name as string | undefined)
+            : undefined;
+      if (nm) this.fnCount.set(nm, (this.fnCount.get(nm) ?? 0) + 1);
       return undefined;
     });
     visit(this.program, (n) => {
@@ -659,6 +675,8 @@ export const honoAdapter: Adapter<HonoFacts> = {
     };
     for (const m of mounts) {
       const child = childApp(m.child);
+      // A factory mounted inside itself (its own call under its own router) is not followed.
+      if (child && m.child.startsWith(CALL_PREFIX) && child === m.parent) continue;
       if (child) parents.set(child, [...(parents.get(child) ?? []), m]);
     }
 
