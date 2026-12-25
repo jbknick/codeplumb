@@ -1,0 +1,10 @@
+{
+  "window": { "from": "2025-12-25", "to": "2026-12-25" },
+  "maxChangedFiles": 100,
+  "repos": [
+    { "name": "hono", "repo": "honojs/hono", "kind": "framework" },
+    { "name": "vite", "repo": "vitejs/vite", "kind": "build tool" },
+    { "name": "query", "repo": "TanStack/query", "kind": "library" },
+    { "name": "excalidraw", "repo": "excalidraw/excalidraw", "kind": "application" }
+  ]
+}

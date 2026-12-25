@@ -1,0 +1,137 @@
+{
+  "window": {
+    "from": "2025-12-25",
+    "to": "2026-12-25"
+  },
+  "repos": {
+    "hono": {
+      "listed": 437,
+      "notDefaultBranch": 84,
+      "noMergeCommit": 0,
+      "commitMissing": 0,
+      "overFileLimit": 2,
+      "scanned": 351,
+      "diffFileCountDiffers": 1,
+      "firstMergeCommit": "d8ea652ab9fbe42e482bbcfb3764b378116b74b2",
+      "lastMergeCommit": "4e045df87f25992af6ec0be559f1e372ca10a382",
+      "firstMergedAt": "2025-12-25T02:40:03Z",
+      "lastMergedAt": "2026-12-24T12:55:25Z"
+    },
+    "vite": {
+      "listed": 1290,
+      "notDefaultBranch": 69,
+      "noMergeCommit": 0,
+      "commitMissing": 0,
+      "overFileLimit": 2,
+      "scanned": 1219,
+      "diffFileCountDiffers": 14,
+      "firstMergeCommit": "d5412ef4c472bc5fef4ed69cfee4ef4a929c6be9",
+      "lastMergeCommit": "744c1c3c6a98234674b51a081467c4c17e16337f",
+      "firstMergedAt": "2025-12-25T01:56:55Z",
+      "lastMergedAt": "2026-12-25T03:02:33Z"
+    },
+    "query": {
+      "listed": 2013,
+      "notDefaultBranch": 117,
+      "noMergeCommit": 0,
+      "commitMissing": 0,
+      "overFileLimit": 112,
+      "scanned": 1784,
+      "diffFileCountDiffers": 42,
+      "firstMergeCommit": "23f636c674e72345f9b2c490f687f5fa88c21baf",
+      "lastMergeCommit": "d3ecd59d50d1f7239f3d2c88d9599f3288891e55",
+      "firstMergedAt": "2025-12-26T19:33:15Z",
+      "lastMergedAt": "2026-12-25T09:15:12Z"
+    },
+    "excalidraw": {
+      "listed": 333,
+      "notDefaultBranch": 1,
+      "noMergeCommit": 0,
+      "commitMissing": 0,
+      "overFileLimit": 1,
+      "scanned": 331,
+      "diffFileCountDiffers": 11,
+      "firstMergeCommit": "e95222ed323d45adf2183bae835c9fb6708e7029",
+      "lastMergeCommit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+      "firstMergedAt": "2025-12-28T20:53:25Z",
+      "lastMergedAt": "2026-12-22T15:33:51Z"
+    }
+  },
+  "secondPass": {
+    "note": "A second, independent labeling pass. The first-pass counts above and in labels.json (label field) are unchanged; the second pass is the second and secondStrict fields.",
+    "typeEscape": {
+      "first50": {
+        "agreed": 49,
+        "disagreed": 1,
+        "corrected": "vite 22961 bundledDevClient.ts (moved, label false)",
+        "mixed": {
+          "real": 45,
+          "false": 5,
+          "ratio": 0.1
+        },
+        "strict": {
+          "real": 47,
+          "false": 3,
+          "ratio": 0.06
+        },
+        "purpose": {
+          "false": 9,
+          "total": 50,
+          "ratio": 0.18,
+          "note": "the second pass's 5 false plus the four test-harness hits in vitestSetup.ts (orders 35 to 38)"
+        }
+      },
+      "later22": {
+        "false": 10,
+        "real": 12,
+        "groups": {
+          "movedToSetupUtils": 4,
+          "movedAcrossFiles": 3,
+          "replacedByStronger": 1,
+          "typeTestStubs": 2
+        }
+      },
+      "all72": {
+        "mixed": {
+          "false": 15,
+          "total": 72,
+          "ratio": 0.208
+        },
+        "strict": {
+          "false": 11,
+          "total": 72,
+          "ratio": 0.153
+        },
+        "purpose": {
+          "false": 21,
+          "total": 72,
+          "ratio": 0.292
+        }
+      },
+      "upperBound95OfFirst50With4False": 0.19
+    },
+    "testsRemoved": {
+      "relabeled": 10,
+      "agreed": 8,
+      "disagreed": 2,
+      "counts": {
+        "real": 0,
+        "false": 49,
+        "unsure": 1
+      },
+      "ratio": 1
+    },
+    "assertionsRemoved": {
+      "relabeled": 16,
+      "agreed": 11,
+      "disagreed": 5,
+      "counts": {
+        "real": 6,
+        "false": 42,
+        "unsure": 2
+      },
+      "ratio": 0.875,
+      "ratioIfTwoLowConfidenceStayReal": 0.833
+    }
+  }
+}
