@@ -5,15 +5,19 @@ import {
   type CodePlumbConfig,
   type CodePlumbPaths,
   cleanUntrustedText,
+  countLines,
+  DEFAULT_SIZE_LIMITS,
   type ForbidRule,
   ForbidRunner,
   fileId,
   forbidFindings,
   type Group,
   indexRepo,
+  isGeneratedPath,
   isIndexable,
   isQueryFile,
   isRuleFile,
+  isTestPath,
   type JudgmentRule,
   loadConfig,
   loadRecipe,
@@ -31,7 +35,9 @@ import {
   readTeamRepo,
   repoOfPath,
   rulesBoundaryGroups,
+  type SizeLimits,
   type Store,
+  sizeFinding,
   type TeamCache,
 } from "@codeplumb/core";
 import { crossingFindings } from "./boundaries.js";
@@ -1144,6 +1150,8 @@ export interface CheckContext {
   supp: SuppressionLookup;
   /** The forbid rules of rules.json and the one lazy regex runner of this run; close it with `closeContext`. */
   forbid: { rules: ForbidRule[]; runner: ForbidRunner };
+  /** The size check's limits; undefined while `checks.size` is `off` (the default). */
+  size?: SizeLimits;
 }
 
 /** Ends the run a `CheckContext` was made for (stops the forbid regex worker, if one was started). */
@@ -1169,7 +1177,13 @@ export function checkContext(
     check: diskCheck(paths.root, store, config),
     groups: withRulesGroups(boundaryGroups(paths, store), paths, store, rules),
     forbid: { rules: (rules ?? loadRules(paths.root).rules).forbid, runner: new ForbidRunner(log) },
+    ...sizeLimitsOf(rules ?? loadRules(paths.root).rules),
   };
+}
+
+/** `{ size }` while the size check is on (`checks.size: warn`), else nothing: a repository that did not ask sees no change. */
+function sizeLimitsOf(rules: Rules): { size?: SizeLimits } {
+  return rules.checks.size === "warn" ? { size: rules.size ?? DEFAULT_SIZE_LIMITS } : {};
 }
 
 /**
@@ -1219,6 +1233,18 @@ export async function checkFile(
           ),
         ),
       );
+    // Size (spec section 14): a source file over the limit that this change made larger. Not a test file or a generated one.
+    if (ctx.size !== undefined && !isTestPath(rel) && !isGeneratedPath(rel)) {
+      const base = supp.baseText?.(rel);
+      if (base !== undefined) {
+        const v = sizeFinding(
+          base.text === undefined ? undefined : countLines(base.text),
+          countLines(text),
+          ctx.size,
+        );
+        if (v !== undefined) found.push({ kind: "size", path: rel, line: 0, ...v });
+      }
+    }
     const before = beforeText !== undefined ? parseFile(store.repo(), rel, beforeText) : undefined;
     found.push(
       ...timed("cf.imports", () =>

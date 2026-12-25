@@ -282,6 +282,7 @@ describe("codeplumb check", () => {
       "codeplumb/duplicate",
       "codeplumb/suppression",
       "codeplumb/forbid",
+      "codeplumb/size",
       "codeplumb/policy",
       "codeplumb/undeclared-import",
       "codeplumb/unchecked",

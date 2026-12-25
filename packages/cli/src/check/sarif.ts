@@ -2,7 +2,7 @@
 export interface CheckItem {
   /** SARIF rule id, `codeplumb/<check>`. */
   rule: string;
-  /** The turn-end check: boundary, cycle, duplicate, suppression or undeclared-import; or forbid, policy, unchecked. */
+  /** The turn-end check: boundary, cycle, duplicate, suppression or undeclared-import; or forbid, size, policy, unchecked. */
   check: string;
   /** Repo-relative path, forward slashes. */
   path: string;
@@ -52,6 +52,11 @@ export const SARIF_RULES: readonly { id: string; name: string; description: stri
     id: "codeplumb/forbid",
     name: "forbid",
     description: "A change adds a line that a forbid rule of .codeplumb/rules.json matches.",
+  },
+  {
+    id: "codeplumb/size",
+    name: "size",
+    description: "A change makes a source file over the size limit larger, or pushes a file over it.",
   },
   {
     id: "codeplumb/policy",

@@ -52,6 +52,23 @@ const V1_CHECKS = z
   })
   .strict();
 
+/** The size check's switch (`off` or `warn`; never `block`). */
+export const SizeModeSchema = z.enum(["off", "warn"], {
+  error: () => "the size check is `off` or `warn`; it never blocks",
+});
+
+/** Version 2 only: the size check's limits. */
+export const SizeLimitsSchema = z
+  .object({
+    /** A source file over this many lines is large. */
+    maxLines: z.number().int().min(100).max(10000).default(600),
+    /** A file already over the limit warns when a change adds at least this many lines. */
+    minGrowth: z.number().int().min(1).max(1000).default(20),
+  })
+  .strict();
+export type SizeLimits = z.output<typeof SizeLimitsSchema>;
+export const DEFAULT_SIZE_LIMITS: SizeLimits = { maxLines: 600, minGrowth: 20 };
+
 export const RuleChecksSchema = z
   .object({
     cycles: CheckModeSchema.default("warn"),
@@ -60,6 +77,8 @@ export const RuleChecksSchema = z
     crossings: CheckModeSchema.default("warn"),
     /** Forbid rules (`off` or `warn`; never `block`). */
     forbid: CheckLevelSchema.default("warn"),
+    /** Version 2 only; absent means `off`, so a file without it parses to what it did before. */
+    size: SizeModeSchema.optional(),
   })
   .strict();
 
@@ -205,6 +224,8 @@ export const RulesV2Schema = z
     groups: GroupsField,
     forbid: ForbidField,
     judgment: JudgmentField,
+    /** The size check's limits (needs `checks.size: warn` to do anything). */
+    size: SizeLimitsSchema.optional(),
     checks: RuleChecksSchema.default({
       cycles: "warn",
       duplicates: "warn",
@@ -227,6 +248,8 @@ export interface Rules {
   groups: RuleGroup[];
   forbid: ForbidRule[];
   judgment: JudgmentRule[];
+  /** Version 2 only: limits of the size check. */
+  size?: SizeLimits;
   checks: RuleChecks;
 }
 
@@ -245,6 +268,8 @@ export function needsV2(rules: Rules): boolean {
   return (
     CHECK_NAMES.some((c) => rules.checks[c] === "block") ||
     rules.checks.crossings !== "warn" ||
+    rules.checks.size === "warn" ||
+    rules.size !== undefined ||
     rules.groups.some((g) => g.mode !== undefined) ||
     rules.forbid.some((f) => f.use !== undefined || f.imports !== undefined)
   );

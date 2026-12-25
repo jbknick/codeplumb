@@ -14,7 +14,7 @@ const BY_NAME: Readonly<Record<string, DriftCheck>> = {
 /**
  * The counts name of a check: `boundary` is `crossings`, `cycle` is `cycles`, `duplicate` is `duplicates`,
  * `suppression` is `suppressions`, `import` and `undeclared-import` are `imports`, a name that already is one of the
- * counts names stays, and anything else is `other`. The catch log's check name is a free string, so it is never copied.
+ * counts names stays, and anything else (`forbid`, `size`) is `other`. The catch log's check name is a free string, so it is never copied.
  */
 export function driftCheckName(check: string): DriftCheck {
   const mapped = BY_NAME[check];

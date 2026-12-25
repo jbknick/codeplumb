@@ -70,6 +70,17 @@ export function suppressionFindings(
       return [];
     }
   }) as SuppressionLookup;
+  // The base copy of a file, for the size check: the same reader, so the hook and `codeplumb check` agree. A renamed
+  // file is read at its new path, as the suppression check does: the base has no such file, so it counts as new.
+  lookup.baseText = (rel) => {
+    try {
+      reader ??= gateReader ?? baseReader(root, config.check?.base);
+      return reader.ref === undefined ? undefined : { text: reader.read(rel) };
+    } catch (err) {
+      if (err instanceof GitError) throw err;
+      return undefined;
+    }
+  };
   // One git call for the base copies of the rules file and of the files about to be looked up, not one each.
   lookup.prefetch = (rels) => {
     try {
@@ -127,6 +138,8 @@ export type SuppressionLookup = ((rel: string) => SuppressionFinding[]) & {
   prefetch?: (rels: readonly string[]) => void;
   /** The base copy of `.codeplumb/rules.json`, or undefined (no base, no file, or it does not parse). */
   baseRules: () => Rules | undefined;
+  /** The base copy of `rel` (`text` undefined: the base has no such file), or undefined when there is no base to compare with. */
+  baseText?: (rel: string) => { text: string | undefined } | undefined;
 };
 
 /** True when the base copy of rules.json sets `checks.suppressions` to `off`; missing or invalid counts as `warn`. */

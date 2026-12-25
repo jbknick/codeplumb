@@ -32,6 +32,9 @@ function identity(f: Finding): string {
       return `${f.path}:${f.pkg}`;
     case "forbid":
       return f.rule;
+    case "size":
+      // The counts change with every edit; the file is the finding.
+      return f.path;
     default:
       return JSON.stringify(
         Object.keys(o)
