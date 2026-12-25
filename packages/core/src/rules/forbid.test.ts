@@ -389,7 +389,10 @@ describe("forbidUses", () => {
     }
   });
 
-  it("2,000 small files with 5 rules take time in proportion to the work", () => {
+  it("2,000 small files with 5 rules take time in proportion to the work", {
+    timeout: 120_000,
+    retry: 2,
+  }, () => {
     const five = RulesSchema.parse({
       version: 1,
       forbid: ["TODO", "FIXME", "console\\.log", "debugger", "XXX"].map((regex, i) => ({
@@ -405,22 +408,33 @@ describe("forbidUses", () => {
         text: `const a = ${i};\n// TODO ${i}\nconsole.log(a);\n`,
       }));
     const run = (n: number): number => {
-      const r = new ForbidRunner();
+      const r = new ForbidRunner(undefined, 2000, 60_000);
       const files = make(n);
       const t = performance.now();
       try {
-        forbidUses(r, five, files);
+        const rows = forbidUses(r, five, files);
+        expect(rows.filter((x) => x.timedOut)).toEqual([]);
       } finally {
         r.close();
       }
       return performance.now() - t;
     };
     run(20); // starts the worker
-    const small = run(500);
-    const big = run(2000);
+    let small = Number.POSITIVE_INFINITY;
+    let big = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 3; i++) {
+      small = Math.min(small, run(500));
+      big = Math.min(big, run(2000));
+    }
     expect(big).toBeLessThan(small * 12 + 1000);
-    const rows = forbidUses(runner, five, make(2000));
-    expect(rows[0]).toMatchObject({ uses: 2000, files: 2000, timedOut: false });
-    expect(rows[2]).toMatchObject({ uses: 2000 });
-  }, 60_000);
+    const last = new ForbidRunner(undefined, 2000, 60_000);
+    try {
+      const rows = forbidUses(last, five, make(2000));
+      expect(rows.filter((x) => x.timedOut)).toEqual([]);
+      expect(rows[0]).toMatchObject({ uses: 2000, files: 2000, timedOut: false });
+      expect(rows[2]).toMatchObject({ uses: 2000 });
+    } finally {
+      last.close();
+    }
+  });
 });

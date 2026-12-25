@@ -166,6 +166,39 @@ describe("codeplumb rules stats", () => {
     expect(JSON.parse(out)).toEqual([{ rule: "j", fired: 0, fixed: 0, overridden: 0, disputed: 0 }]);
   });
 
+  it("a catastrophic pattern times out end to end: - in the table, null in the JSON, the other rule keeps its numbers", {
+    timeout: 30_000,
+  }, () => {
+    put(
+      ".codeplumb/rules.json",
+      JSON.stringify({
+        version: 1,
+        forbid: [
+          { id: "slow", files: ["src/**"], regex: "(a+)+$", message: "m" },
+          { id: "fast", files: ["src/**"], regex: "TODO", message: "m" },
+        ],
+      }),
+    );
+    put("src/a.ts", `${"a".repeat(30)}!\n// TODO\n`);
+    runRulesStats({ json: true }, repo);
+    const rows = JSON.parse(out);
+    expect(rows.find((r: { rule: string }) => r.rule === "slow")).toMatchObject({
+      uses: null,
+      files: null,
+      timed_out: true,
+    });
+    expect(rows.find((r: { rule: string }) => r.rule === "fast")).toMatchObject({
+      uses: 1,
+      files: 1,
+      timed_out: false,
+    });
+    out = "";
+    runRulesStats({}, repo);
+    const lines = out.trim().split("\n");
+    expect(lines.find((l) => l.startsWith("slow"))).toMatch(/-\s+-$/);
+    expect(lines.find((l) => l.startsWith("fast"))).toMatch(/1\s+1$/);
+  });
+
   it("shows - for a rule that timed out", () => {
     const row = { fired: 0, fixed: 0, overridden: 0, disputed: 0 };
     const text = formatRuleStats([
