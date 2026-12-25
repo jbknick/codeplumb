@@ -178,8 +178,8 @@ function addedOccurrences(baseText: string | undefined, headText: string, path: 
   const baseLines = new Map<string, Map<string, number>>();
   for (const o of base) {
     baseCount.set(o.what, (baseCount.get(o.what) ?? 0) + 1);
-    let m = baseLines.get(o.what);
-    if (m === undefined) baseLines.set(o.what, (m = new Map()));
+    const m = baseLines.get(o.what) ?? new Map<string, number>();
+    baseLines.set(o.what, m);
     m.set(o.text, (m.get(o.text) ?? 0) + 1);
   }
   const byWhat = new Map<string, Occurrence[]>();
