@@ -151,7 +151,7 @@ describe("submitDraft", () => {
       const lockPath = join(paths.root, ".codeplumb/recipe.lock.json");
       const lock = {
         version: 1,
-        engine: 3,
+        engine: 4,
         shell: { hash: "a".repeat(64), revision: 1 },
         rules: {},
         dismissed: [],

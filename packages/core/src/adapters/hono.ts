@@ -22,6 +22,9 @@ import {
   hasDependency,
   IdAllocator,
   lineOf,
+  methodsOfConst,
+  type NameHome,
+  nameHome,
   spanOf,
   stringConstants,
   stringValue,
@@ -67,6 +70,8 @@ interface Registration {
   /** Registered through a reference to the app (not in its declaration chain), so the app's own base path applies. */
   ref: boolean;
   methods: string[];
+  /** `.on(NAMES, ...)` with a name: where the constant is declared, whose methods the link reads (`methods` is empty). */
+  methodsFrom?: NameHome;
   /** Pieces joined left to right (chain base, then the route path). */
   pieces: PathExpr[];
   handler: string;
@@ -107,6 +112,13 @@ interface Factory {
   key: string;
   returns: string[];
 }
+/** A top-level `const` that holds the call of a function, `export const slack = createSlack()`, by name. */
+interface ConstCall {
+  /** `<path>#<name>` (also the name it is exported under, `export { made as slack }`). */
+  key: string;
+  /** The call, as a mount child is written (`CALL_PREFIX` and the function's key). */
+  child: string;
+}
 export interface HonoFacts {
   apps: AppDecl[];
   routes: Registration[];
@@ -114,6 +126,7 @@ export interface HonoFacts {
   middleware: Middleware[];
   aliases: ExportAlias[];
   factories: Factory[];
+  constCalls: ConstCall[];
 }
 
 /** A mount whose child is a call, `root.route("/users", createUsers())`: the child is `CALL_PREFIX` and the function's key. */
@@ -147,6 +160,7 @@ class FileReader {
     middleware: [],
     aliases: [],
     factories: [],
+    constCalls: [],
   };
   private readonly honoLocals = new Set<string>();
   private readonly declared = new Set<string>();
@@ -160,6 +174,8 @@ class FileReader {
   private readonly topApps = new Set<string>();
   /** Names assigned to after their declaration (`x = ...`, `x += ...`, `x++`), in any scope: such a name can change. */
   private readonly mutable = new Set<string>();
+  /** Top-level `const` names that hold a call of a function, never assigned again and declared once: name to the call. */
+  private readonly constCalls = new Map<string, string>();
   private readonly consts: Map<string, string>;
 
   constructor(
@@ -290,6 +306,7 @@ class FileReader {
       }
       if (METHODS.has(c.name) || c.name === "on") {
         let methods: string[];
+        let methodsFrom: NameHome | undefined;
         let rest = c.args;
         if (c.name === "on") {
           const m = unwrap(c.args[0]);
@@ -297,6 +314,10 @@ class FileReader {
             .map((x) => stringValue(x))
             .filter((x): x is string => x !== null)
             .map((x) => x.toUpperCase());
+          // A name: the methods of the constant it stands for are read at the link (none when it is no list).
+          if (isNode(m) && m.type === "Identifier") {
+            methodsFrom = nameHome(this.ctx, m.name as string) ?? undefined;
+          }
           rest = c.args.slice(1);
         } else methods = [c.name.toUpperCase()];
         let paths = rest.length > 1 ? this.paths(rest[0]) : [];
@@ -307,7 +328,7 @@ class FileReader {
         let handlers = rest;
         if (paths.length > 0) handlers = rest.slice(1);
         else if (last) paths = [last];
-        if (paths.length === 0 || handlers.length === 0 || methods.length === 0) continue;
+        if (paths.length === 0 || handlers.length === 0 || (methods.length === 0 && !methodsFrom)) continue;
         last = paths[paths.length - 1] ?? null;
         const { handler, handlerSymbol, handlerSpan } = this.handlerOf(handlers[handlers.length - 1]);
         const middleware = handlers.slice(0, -1).map(label);
@@ -316,6 +337,7 @@ class FileReader {
             app,
             ref,
             methods,
+            ...(methodsFrom ? { methodsFrom } : {}),
             pieces: [...cur, p],
             handler,
             handlerSymbol,
@@ -352,10 +374,19 @@ class FileReader {
   private childRef(arg: unknown): string | null {
     const v = unwrap(arg);
     if (!isNode(v)) return null;
-    if (v.type === "Identifier") return this.refOf(v.name as string);
+    if (v.type === "Identifier") {
+      const name = v.name as string;
+      // A top-level `const` that holds a call (`const slack = createSlack()`): the link reads it as that call.
+      if (!this.declared.has(name) && this.constCalls.has(name)) return this.key(name);
+      return this.refOf(name);
+    }
     const { base, calls } = flattenChain(v);
     if (calls.length > 0 && this.isNewHono(base)) return this.key(`@${v.start}`);
-    // One level of call: `createUsers()` of a function of this file or an import; the link reads what it returns.
+    return this.callOf(v);
+  }
+
+  /** One level of call: `createUsers()` of a function of this file or an import; the link reads what it returns. */
+  private callOf(v: Node): string | null {
     const callee = unwrap(v.callee);
     if (v.type === "CallExpression" && isNode(callee) && callee.type === "Identifier") {
       const name = callee.name as string;
@@ -363,6 +394,37 @@ class FileReader {
       return fn ? `${CALL_PREFIX}${fn}` : null;
     }
     return null;
+  }
+
+  /**
+   * The top-level `const` names that hold a call of a function: declared once at the top level (a `let` is no
+   * constant), never assigned, not an app. Read after the functions and apps of the file are known.
+   */
+  private readConstCalls(): void {
+    const declared = new Map<string, number>();
+    const inits = new Map<string, Node>();
+    for (const st of this.program) {
+      const d = st.type === "ExportNamedDeclaration" ? unwrap(st.declaration) : st;
+      if (!isNode(d)) continue;
+      if (d.type === "FunctionDeclaration" && isNode(d.id)) {
+        declared.set(d.id.name as string, (declared.get(d.id.name as string) ?? 0) + 1);
+      } else if (d.type === "VariableDeclaration") {
+        for (const decl of nodeArray(d.declarations)) {
+          const id = unwrap(decl.id);
+          if (!isNode(id) || id.type !== "Identifier") continue;
+          const name = id.name as string;
+          declared.set(name, (declared.get(name) ?? 0) + 1);
+          const init = unwrap(decl.init);
+          if (d.kind === "const" && isNode(init) && init.type === "CallExpression") inits.set(name, init);
+        }
+      }
+    }
+    for (const [name, init] of inits) {
+      if (declared.get(name) !== 1 || this.mutable.has(name) || this.declared.has(name)) continue;
+      const child = this.callOf(init);
+      if (child) this.constCalls.set(name, child);
+    }
+    for (const [name, child] of this.constCalls) this.facts.constCalls.push({ key: this.key(name), child });
   }
 
   /** The one top-level app of a name: bound once in the file and never assigned again. */
@@ -496,6 +558,8 @@ class FileReader {
           const as = (exported.name ?? exported.value) as string;
           if (from !== as && this.topApp(from))
             this.facts.aliases.push({ name: this.key(as), app: this.key(from) });
+          const child = from !== as ? this.constCalls.get(from) : undefined;
+          if (child) this.facts.constCalls.push({ key: this.key(as), child });
         }
       } else declarations(st, false);
     }
@@ -562,6 +626,7 @@ class FileReader {
         }
       }
     }
+    this.readConstCalls();
     this.readTopLevel();
     // Pass 2: chains, in source order.
     const onNode = (n: Node): boolean | undefined => {
@@ -645,6 +710,7 @@ export const honoAdapter: Adapter<HonoFacts> = {
     const parents = new Map<string, Mount[]>();
     const exportedAs = new Map<string, string>();
     const returned = new Map<string, string[]>();
+    const constCalls = new Map<string, string>();
     const mounts: Mount[] = [];
     for (const { file, facts } of ctx.files) {
       if (!facts) continue;
@@ -657,6 +723,7 @@ export const honoAdapter: Adapter<HonoFacts> = {
       for (const m of facts.middleware) mws.push({ m, file });
       for (const a of facts.aliases) exportedAs.set(a.name, a.app);
       for (const f of facts.factories) returned.set(f.key, f.returns);
+      for (const c of facts.constCalls) constCalls.set(c.key, c.child);
       mounts.push(...facts.mounts);
     }
     /**
@@ -665,6 +732,9 @@ export const honoAdapter: Adapter<HonoFacts> = {
      * dropped and what is below the child keeps the path it has on its own.
      */
     const childApp = (child: string): string | null => {
+      // A name that holds the call of a function is that call (it is no router of its own, and no alias of one).
+      const held = constCalls.get(child);
+      if (held && !apps.has(child) && !exportedAs.has(child)) return childApp(held);
       if (child.startsWith(CALL_PREFIX)) {
         const keys = new Set(
           (returned.get(child.slice(CALL_PREFIX.length)) ?? [])
@@ -679,7 +749,8 @@ export const honoAdapter: Adapter<HonoFacts> = {
     for (const m of mounts) {
       const child = childApp(m.child);
       // A factory mounted inside itself (its own call under its own router) is not followed.
-      if (child && m.child.startsWith(CALL_PREFIX) && child === m.parent) continue;
+      if (child && (m.child.startsWith(CALL_PREFIX) || constCalls.has(m.child)) && child === m.parent)
+        continue;
       if (child) parents.set(child, [...(parents.get(child) ?? []), m]);
     }
 
@@ -758,7 +829,8 @@ export const honoAdapter: Adapter<HonoFacts> = {
         const ws = wsOfRoot(rc.root, file);
         const local = own(r);
         const full = mergePaths([...rc.prefix, ...local]);
-        for (const method of r.methods) {
+        const methods = r.methodsFrom ? (methodsOfConst(r.methodsFrom, ctx.file) ?? []) : r.methods;
+        for (const method of methods) {
           const id = alloc(ws).take(endpointId(ctx.repo, wsName(ws), `${method} ${full}`));
           nodes.push({
             id,

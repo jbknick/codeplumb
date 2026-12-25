@@ -1,6 +1,6 @@
 {
   "dismissed": [],
-  "engine": 3,
+  "engine": 4,
   "rules": {
     "http-client-get": {
       "drafted": {},

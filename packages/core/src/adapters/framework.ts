@@ -1,6 +1,6 @@
 import { parseSync } from "oxc-parser";
 import { isTestPath } from "../dup/filters.js";
-import { workspaceNameOfId } from "../ids.js";
+import { fileIdOfSymId, nameOfSymId, workspaceNameOfId } from "../ids.js";
 import { langIdByExtension } from "../lang/langs.js";
 import { dialectOf } from "../lang/typescript/dialect.js";
 import { isNode, type Node, nodeArray, unwrap } from "../parse/ast.js";
@@ -191,6 +191,85 @@ export function stringConstants(program: Node[] | null): Map<string, string> {
     }
   }
   return out;
+}
+
+const listConstants = new WeakMap<Node[], Map<string, string[]>>();
+
+/**
+ * Top-level `const NAME = ["a", "b"]` and `const NAME = "a"` declarations of a program (exported or not, with or
+ * without `as const`): the string list each holds. An array with any element that is not a string literal is not
+ * one. A program is read once.
+ */
+export function stringListConstants(program: Node[] | null): Map<string, string[]> {
+  if (!program) return new Map();
+  const hit = listConstants.get(program);
+  if (hit) return hit;
+  const out = new Map<string, string[]>();
+  for (const st of program) {
+    const decl = st.type === "ExportNamedDeclaration" ? unwrap(st.declaration) : st;
+    if (!isNode(decl) || decl.type !== "VariableDeclaration" || decl.kind !== "const") continue;
+    for (const d of nodeArray(decl.declarations)) {
+      const id = unwrap(d.id);
+      if (!isNode(id) || id.type !== "Identifier") continue;
+      const init = unwrap(d.init);
+      const items =
+        isNode(init) && init.type === "ArrayExpression"
+          ? nodeArray(init.elements).map((e) => stringValue(e))
+          : [stringValue(init)];
+      if (items.length > 0 && items.every((x): x is string => x !== null)) out.set(id.name as string, items);
+    }
+  }
+  listConstants.set(program, out);
+  return out;
+}
+
+/** The request methods an HTTP route can be registered for, and `ALL` (any method). */
+const ROUTE_METHODS = new Set([
+  "GET",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "OPTIONS",
+  "HEAD",
+  "TRACE",
+  "CONNECT",
+  "ALL",
+]);
+
+/** Where a top-level name is declared: the file and the name there. */
+export interface NameHome {
+  fileId: string;
+  name: string;
+}
+
+/**
+ * The file and name a top-level name of `ctx` is declared under: the file itself for a name it declares, the
+ * defining file for a named import (followed through re-exports; a name the target file only exports under another
+ * name is looked up there as written). Null for a namespace import or an import that does not resolve to a file.
+ */
+export function nameHome(
+  ctx: Pick<AdapterFileContext, "parsed" | "fileId" | "resolver">,
+  name: string,
+): NameHome | null {
+  const imp = ctx.parsed?.imports.find((i) => i.local === name && i.local !== "");
+  if (!imp) return { fileId: ctx.fileId, name };
+  if (imp.imported === "*") return null;
+  const sym = symbolForName(ctx.parsed, ctx.fileId, name, ctx.resolver);
+  const fileId = sym ? fileIdOfSymId(sym) : undefined;
+  const at = sym ? nameOfSymId(sym) : undefined;
+  if (fileId && at) return { fileId, name: at };
+  const t = ctx.resolver.resolveSpecifier(ctx.fileId, imp.specifier);
+  return t.kind === "file" ? { fileId: t.fileId, name: imp.imported } : null;
+}
+
+/** The HTTP methods a constant holds, upper case; null when it is not a string list. */
+export function methodsOfConst(
+  home: NameHome,
+  fileOf: (fileId: string) => AdapterFileContext | undefined,
+): string[] | null {
+  const list = stringListConstants(fileOf(home.fileId)?.program() ?? null).get(home.name);
+  return list ? list.map((x) => x.toUpperCase()).filter((x) => ROUTE_METHODS.has(x)) : null;
 }
 
 /** The symbol a local name refers to in a file: a symbol of the file, else an import followed through the resolver. */
