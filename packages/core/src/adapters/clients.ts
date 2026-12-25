@@ -1521,8 +1521,8 @@ export const clientsAdapter: Adapter<ClientFacts> = {
       });
     }
 
-    // The request sites of the recipe: a path read goes through the matcher of the calls above. The host of an
-    // absolute URL is dropped (a constant that holds one keeps it), so the path alone is matched and no host is stored.
+    // The request sites of the recipe: a path read goes through the matcher of the calls above, so an absolute URL
+    // (a constant that holds one keeps it) is kept whole by `plainPath` and ends as `external_url`, never matched.
     for (const q of ctx.requestSites) {
       const file = ctx.file(makeFileId(ctx.repo, q.file));
       if (!file) continue;
@@ -1552,7 +1552,6 @@ export const clientsAdapter: Adapter<ClientFacts> = {
             if (part.param !== true) full = false;
           }
         }
-        text = text.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "");
         if (text === "" || text.startsWith("?") || text.startsWith("#")) text = `/${text}`;
         if (!urls.some((u) => u.text === text && u.full === full)) urls.push({ text, full });
       }

@@ -9,7 +9,7 @@
         "nodes": {
           "request": 1
         },
-        "sha": "2fa5dac7767abda12b89cfa12b36204b7988ea66"
+        "sha": "0000000000000000000000000000000000000000"
       },
       "hash": "6acb8a1feef73458f82cff617898f1637a6e0f288a344fb95f6581c4e721790c",
       "origin": "human",
@@ -28,7 +28,7 @@
         "nodes": {
           "route": 3
         },
-        "sha": "2fa5dac7767abda12b89cfa12b36204b7988ea66"
+        "sha": "0000000000000000000000000000000000000000"
       },
       "hash": "d74bc2524b96e12329fa3f5e248d98e9ff649ad8a876c83a0a4c76a069d6984b",
       "origin": "human",
@@ -47,7 +47,7 @@
         "nodes": {
           "route": 1
         },
-        "sha": "2fa5dac7767abda12b89cfa12b36204b7988ea66"
+        "sha": "0000000000000000000000000000000000000000"
       },
       "hash": "dd8791c83657cf8773e49ca40ccf925ca1f7d953117636ba2c1deb1be4cbd521",
       "origin": "human",

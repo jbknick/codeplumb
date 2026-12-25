@@ -790,10 +790,19 @@ describe("request sites of a recipe rule", () => {
     // The built-in rules read `${process.env.API_URL}/...` as dynamic; the rule links it, and only the rule records it.
     expect(requests(g, call("fromEnv")).map((r) => r.slice(0, 2))).toEqual([[users, "high"]]);
     expect(gapsOf(g, "fromEnv")).toEqual([]);
-    // A constant that holds an absolute URL: the host is dropped before matching, and no record names it.
-    expect(requests(g, call("fromHost")).map((r) => r.slice(0, 2))).toEqual([[users, "high"]]);
-    expect(gapsOf(g, "fromHost")).toEqual([]);
-    expect(JSON.stringify(g)).not.toContain("example.com");
+    // A constant that holds an absolute URL names another host: the same `external_url` gap as the built-in fetch rule
+    // makes, never a link to an endpoint that shares the path.
+    expect(requests(g, call("fromHost"))).toEqual([]);
+    expect(gapsOf(g, "fromHost")).toEqual([
+      ["recipe", "external_url", "GET https://api.example.com/api/users"],
+    ]);
+    // The host appears only in that one gap node (id, label), as it does for the built-in rule: no edge and no other
+    // node carries it.
+    const withHost = (x: unknown) => JSON.stringify(x).includes("example.com");
+    expect(g.nodes.filter(withHost).map((n) => [n.kind, n.data.reason])).toEqual([
+      ["client_call", "external_url"],
+    ]);
+    expect(g.edges.filter(withHost)).toEqual([]);
     // A path the rule reads, with no endpoint behind it.
     expect(gapsOf(g, "nothing")).toEqual([["recipe", "no_endpoint", "GET /api/nothing"]]);
     // A concatenated path is not read.
