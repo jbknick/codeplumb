@@ -246,11 +246,17 @@ export function topLevelValues(root: SgNode): Map<string, SgNode> {
 /** The `const` declarations at the top level of a file: name to the node of its value (a `var` can be set at run time, so it is not here). */
 export function topLevelConsts(root: SgNode): Map<string, SgNode> {
   const out = new Map<string, SgNode>();
+  // The values of the last spec of a declaration, when each is a plain string literal: a spec with no value repeats them.
+  let prev: SgNode[] | null = null;
   const specs = (n: SgNode): void => {
     for (const c of named(n)) {
       if (kindOf(c) === "const_spec") {
         const names = c.fieldChildren("name").filter((x) => kindOf(x) === "identifier");
-        const values = c.field("value") ? named(c.field("value") as SgNode) : [];
+        const own = c.field("value") ? named(c.field("value") as SgNode) : [];
+        // `const ( X = "/a"; Y )`: Y has the expression of X. Only a plain string literal is repeated (no `iota`).
+        const repeat = own.length === 0 && !c.field("type") && prev !== null;
+        const values: SgNode[] = repeat ? (prev as SgNode[]) : own;
+        if (!repeat) prev = own.length > 0 && own.every((v) => isStringLiteral(v)) ? own : null;
         names.forEach((id, i) => {
           const v = values[i];
           if (v) out.set(id.text(), v);
@@ -258,7 +264,11 @@ export function topLevelConsts(root: SgNode): Map<string, SgNode> {
       } else if (kindOf(c).endsWith("_list")) specs(c);
     }
   };
-  for (const d of named(root)) if (kindOf(d) === "const_declaration") specs(d);
+  for (const d of named(root))
+    if (kindOf(d) === "const_declaration") {
+      prev = null;
+      specs(d);
+    }
   return out;
 }
 

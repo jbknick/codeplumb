@@ -604,6 +604,32 @@ describe("Go request sites: Sprintf flags and string escapes", () => {
     expect(sites.map((x) => x.baseDropped)).toEqual([false, false, true, true, true, false]);
   });
 
+  it("a constant with no value repeats the string of the one before it", async () => {
+    const { sites } = await sitesOf(
+      [getRule],
+      {
+        "a.go": [
+          "package main",
+          "",
+          "const (",
+          '	X = "/grp"',
+          "	Y",
+          "	Z = iota",
+          "	W",
+          ")",
+          "",
+          "func f() {",
+          '	get(Y + "/r")',
+          '	get(W + "/q")',
+          "}",
+          "",
+        ].join("\n"),
+      },
+      [],
+    );
+    expect(paths(sites)).toEqual([[["/grp/r"]], []]); // `W` follows `Z = iota`: not a plain string, so it is not read
+  });
+
   it("decodes \\x, \\u, \\U and octal escapes, and makes bytes that are not UTF-8 unreadable", async () => {
     const { sites } = await sitesOf(
       [getRule],
@@ -630,23 +656,94 @@ describe("Go request sites: Sprintf flags and string escapes", () => {
 });
 
 describe("Go request sites: time", () => {
-  it("10,000 calls in one function, and 10,000 one-line functions in one file, are read in linear time", async () => {
-    const n = 10_000;
-    const one = ["package main", "", 'const Base = "/pkg"', "", "func f() {"];
-    for (let i = 0; i < n; i++) one.push(`\tget(Base + "/x${i}")`);
-    one.push("}", "");
-    const many = ["package main", "", 'const Base = "/pkg"', ""];
-    for (let i = 0; i < n; i++) many.push(`func f${i}() { get(Base + "/y${i}") }`);
-    many.push("");
-    for (const [name, src] of [
-      ["one function", one],
-      ["many functions", many],
-    ] as const) {
-      const t = Date.now();
-      const { sites } = await sitesOf([getRule], { "a.go": src.join("\n") });
-      expect(sites.length, name).toBe(n);
-      expect(sites[0]?.paths, name).toEqual([[`/pkg/${name === "one function" ? "x" : "y"}0`]]);
-      expect(Date.now() - t, name).toBeLessThan(5000);
+  const recvRule = rule("client", oneArg("$C.Get($URL)"), {
+    method: "=GET",
+    path: "$URL",
+    receiver: "$C",
+    receiverDecl: ["\\b{prop}\\s+\\*?http\\.Client\\b"],
+  });
+  const head = ["package main", "", 'import "net/http"', "", "type S struct{ http *http.Client }", ""];
+  const shapes: Record<string, { rules: unknown[]; src: (n: number) => string }> = {
+    "identifier calls in one function": {
+      rules: [getRule],
+      src: (n) =>
+        [
+          "package main",
+          "",
+          'const Base = "/pkg"',
+          "",
+          "func f() {",
+          ...Array.from({ length: n }, (_, i) => `\tget(Base + "/x${i}")`),
+          "}",
+          "",
+        ].join("\n"),
+    },
+    "one-line functions": {
+      rules: [getRule],
+      src: (n) =>
+        [
+          "package main",
+          "",
+          'const Base = "/pkg"',
+          "",
+          ...Array.from({ length: n }, (_, i) => `func f${i}() { get(Base + "/y${i}") }`),
+          "",
+        ].join("\n"),
+    },
+    "receiver calls in one method": {
+      rules: [recvRule],
+      src: (n) =>
+        [
+          ...head,
+          "func (s *S) f() {",
+          ...Array.from({ length: n }, (_, i) => `\ts.http.Get("/z${i}")`),
+          "}",
+          "",
+        ].join("\n"),
+    },
+    "one-line methods with receiver calls": {
+      rules: [recvRule],
+      src: (n) =>
+        [
+          ...head,
+          ...Array.from({ length: n }, (_, i) => `func (s *S) m${i}() { s.http.Get("/w${i}") }`),
+          "",
+        ].join("\n"),
+    },
+  };
+
+  // The time of a run is compared with the time of one four times the size, not with a clock: a run that costs
+  // O(n^2) takes about 16 times as long, and a slow or busy machine slows both runs alike.
+  it("four times the sites take far less than sixteen times as long, in every shape", async () => {
+    const once = async (rules: unknown[], src: string, n: number): Promise<number> => {
+      const t = performance.now();
+      const { sites } = await sitesOf(rules, { "a.go": src });
+      const ms = performance.now() - t;
+      expect(sites.length).toBe(n);
+      return ms;
+    };
+    for (const [name, shape] of Object.entries(shapes)) {
+      const n = 1000;
+      await sitesOf(shape.rules, { "a.go": shape.src(50) }); // warm-up
+      // The two sizes are timed in turns, so a load that comes and goes slows both alike; the best of each is kept.
+      let small = Number.POSITIVE_INFINITY;
+      let large = Number.POSITIVE_INFINITY;
+      for (let k = 0; k < 3; k++) {
+        small = Math.min(small, await once(shape.rules, shape.src(n), n));
+        large = Math.min(large, await once(shape.rules, shape.src(4 * n), 4 * n));
+      }
+      if (process.env.GO_TIME_LOG)
+        console.log(name, Math.round(small), Math.round(large), (large / small).toFixed(2));
+      expect(large, `${name}: ${Math.round(small)} ms, then ${Math.round(large)} ms`).toBeLessThan(
+        8 * small + 300,
+      );
     }
-  }, 60_000);
+  }, 120_000);
+
+  it("a receiver read from a struct field is the same with one site and with many", async () => {
+    const { sites } = await sitesOf([recvRule], {
+      "a.go": shapes["one-line methods with receiver calls"]?.src(3) ?? "",
+    });
+    expect(paths(sites)).toEqual([[["/w0"]], [["/w1"]], [["/w2"]]]);
+  });
 });

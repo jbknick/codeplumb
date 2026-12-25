@@ -229,20 +229,47 @@ class Reader {
 interface Deps {
   byDir: ReadonlyMap<string, AdapterFileContext[]>;
   rootOf: (f: AdapterFileContext) => SgNode | null;
+  /** The nearest declaration of a name (the Reader's, from the indexes of the run). */
+  decl: (file: AdapterFileContext, use: SgNode, name: string) => GoDecl | null;
+  /** The type declarations of each file (type name to the text of the first declaration), read once per run. */
+  typesOf: Map<string, Map<string, string>>;
+  /** The result of `typeDeclText` per file and type name. */
+  typeText: Map<string, string | null>;
+}
+
+function fileTypes(f: AdapterFileContext, deps: Deps): Map<string, string> {
+  let m = deps.typesOf.get(f.fileId);
+  if (!m) {
+    m = new Map();
+    const root = deps.rootOf(f);
+    if (root)
+      for (const d of named(root)) {
+        if (kindOf(d) !== "type_declaration") continue;
+        for (const s of named(d)) {
+          const n = kindOf(s) === "type_spec" ? s.field("name")?.text() : undefined;
+          if (n !== undefined && !m.has(n)) m.set(n, d.text());
+        }
+      }
+    deps.typesOf.set(f.fileId, m);
+  }
+  return m;
 }
 
 /** The type declaration `type T ...` of the package (this file, or a file of the same directory). */
 function typeDeclText(file: AdapterFileContext, type: string, deps: Deps): string | null {
+  const key = `${file.fileId}\0${type}`;
+  const cached = deps.typeText.get(key);
+  if (cached !== undefined) return cached;
+  let out: string | null = null;
   for (const f of [file, ...(deps.byDir.get(dirOf(file.path)) ?? [])]) {
-    const root = deps.rootOf(f);
-    if (!root) continue;
-    for (const d of named(root)) {
-      if (kindOf(d) !== "type_declaration") continue;
-      for (const s of named(d))
-        if (kindOf(s) === "type_spec" && s.field("name")?.text() === type) return d.text();
+    const t = fileTypes(f, deps).get(type);
+    if (t !== undefined) {
+      out = t;
+      break;
     }
   }
-  return null;
+  deps.typeText.set(key, out);
+  return out;
 }
 
 const insideFunction = (n: SgNode): boolean => {
@@ -281,7 +308,7 @@ function receiverDecl(
   const r = unparen(recv);
   const declOf = (id: SgNode): { text: string; type: SgNode | null } | null => {
     const name = id.text();
-    const d = findGoDecl(id, name);
+    const d = deps.decl(file, id, name);
     // A name the function declares itself (`c := ...` in a closure) is nearer than a parameter or receiver of the same name outside it.
     const local = d && d.param === undefined && insideFunction(d.ident);
     const p = local ? null : paramDecl(id, name);
@@ -350,8 +377,14 @@ export function goRequestSites(args: GoRequestArgs): RequestSite[] {
     list.push(file);
     byDir.set(dirOf(file.path), list);
   }
-  const deps: Deps = { byDir, rootOf: goRootOf };
   const reader = new Reader(byDir, goRootOf);
+  const deps: Deps = {
+    byDir,
+    rootOf: goRootOf,
+    decl: (f, use, name) => reader.decl(f, use, name),
+    typesOf: new Map(),
+    typeText: new Map(),
+  };
   const leadingBase = recipe.helpers.includes("leading-base");
   const ruleIndex = new Map(recipe.rules.map((r, i) => [r.id, i]));
   const sites: RequestSite[] = [];
