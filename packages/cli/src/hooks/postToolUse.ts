@@ -1221,7 +1221,8 @@ export async function checkFile(
     let beforeText: string | undefined;
     if (opts.before !== undefined) beforeText = opts.before.text;
     else {
-      const head = git(paths.root, ["show", `HEAD:${rel}`]);
+      // A file the patch moved is compared with its old copy (the same one git call, at the old path).
+      const head = git(paths.root, ["show", `HEAD:${supp.baseOf?.(rel) ?? rel}`]);
       beforeText = head.ok ? head.out.toString("utf8") : undefined;
     }
     // Forbid rules (spec section 14): a matching line the file did not have at HEAD. `checks.forbid: off` finds nothing.

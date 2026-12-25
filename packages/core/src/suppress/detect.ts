@@ -32,6 +32,8 @@ interface Pattern {
   soft?: true;
   /** The pattern skips test files, where it is normal. */
   skipTests?: true;
+  /** A match inside a comment or a string literal on its line is no hit (`codeColumns`). */
+  codeOnly?: true;
 }
 interface Family {
   files: RegExp;
@@ -47,13 +49,24 @@ const FAMILIES: Family[] = [
       { re: /biome-ignore/g },
       // Tests.
       { re: /\b(?:it|describe|test)\.only\b/g },
-      { re: /\b(?:it|describe|test)\.skip\(/g },
+      // Chained forms count too: `it.skip.each(`, `test.concurrent.skip(`, `describe.skip.each(`. Each group is bounded
+      // and `skip` is in neither, so the pattern stays linear.
+      {
+        re: /\b(?:it|describe|test)(?:\.(?:concurrent|sequential|fails|each)){0,3}\.skip(?:\.(?:concurrent|sequential|fails|each)){0,3}\(/g,
+      },
       { re: /\bxit\(/g },
       { re: /\bxdescribe\(/g },
       // Type escapes: soft hits, and normal in test files.
-      // `as any` ends a cast: the end of the line or a closing token follows, so prose ("as any other") is no hit.
-      { re: /\bas any(?=\s*(?:$|[);,[\]}.>|&=:]))/g, label: "as any", soft: true, skipTests: true },
-      { re: /\bas unknown as\b/g, label: "as unknown as", soft: true, skipTests: true },
+      // `as any` ends a cast: the end of the line, a closing token, `?`, a comment, or `as` / `satisfies` follows, so
+      // prose ("as any other") is no hit. A match in a comment or a string literal on its line is none either.
+      {
+        re: /\bas any(?=\s*(?:$|[);,[\]}.>|&=:?]|\/[/*]|(?:as|satisfies)\b))/g,
+        label: "as any",
+        soft: true,
+        skipTests: true,
+        codeOnly: true,
+      },
+      { re: /\bas unknown as\b/g, label: "as unknown as", soft: true, skipTests: true, codeOnly: true },
     ],
   },
   {
@@ -106,6 +119,47 @@ export function isTestFilePath(p: string): boolean {
   return p.endsWith("Test.java") || p.endsWith("Tests.cs");
 }
 
+/**
+ * For each column of one line, whether it is code (not inside a comment or a string literal). One linear scan that
+ * knows `'`, `"` and backtick strings with backslash escapes, `//` to the end of the line and `/* ... *\/` on the
+ * line; a line that starts with `//`, `/*` or `*` is all comment. It does not know regex literals, a template
+ * string that runs over several lines, `${}` inside a template, or a block comment whose middle lines do not start
+ * with `*`; those lines are read as code (a rare wrong hit, never a lost one, except a quote that a regex literal opens).
+ */
+function codeColumns(line: string): boolean[] {
+  const code: boolean[] = new Array(line.length).fill(true);
+  const lead = line.trimStart();
+  if (lead.startsWith("//") || lead.startsWith("/*") || lead.startsWith("*")) return code.fill(false);
+  let quote: string | undefined;
+  let block = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (block) {
+      code[i] = false;
+      if (c === "*" && line[i + 1] === "/") {
+        code[++i] = false;
+        block = false;
+      }
+    } else if (quote !== undefined) {
+      code[i] = false;
+      if (c === "\\") {
+        if (i + 1 < line.length) code[++i] = false;
+      } else if (c === quote) quote = undefined;
+    } else if (c === "'" || c === '"' || c === "`") {
+      quote = c;
+      code[i] = false;
+    } else if (c === "/" && line[i + 1] === "/") {
+      for (let j = i; j < line.length; j++) code[j] = false;
+      break;
+    } else if (c === "/" && line[i + 1] === "*") {
+      block = true;
+      code[i] = false;
+      code[++i] = false;
+    }
+  }
+  return code;
+}
+
 interface Occurrence {
   what: string;
   line: number;
@@ -122,17 +176,23 @@ function occurrences(text: string, path: string): Occurrence[] {
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i] ?? "";
     const trimmed = l.trim(); // once per line: a line with many matches shares it
+    let columns: boolean[] | undefined; // `codeColumns`, only for a line with a match of a `codeOnly` pattern
     for (const fam of fams)
       for (const p of fam.patterns) {
         if (p.skipTests === true && inTest) continue;
         p.re.lastIndex = 0;
-        for (const m of l.matchAll(p.re))
+        for (const m of l.matchAll(p.re)) {
+          if (p.codeOnly === true) {
+            columns ??= codeColumns(l);
+            if (columns[m.index] !== true) continue;
+          }
           out.push({
             what: p.label ?? m[0].replace(/\s+/g, " "),
             line: i + 1,
             text: trimmed,
             soft: p.soft === true,
           });
+        }
       }
   }
   return out;

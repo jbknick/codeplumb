@@ -30,4 +30,23 @@ describe("SuppressionLookup.baseText", () => {
     const none = { ...fake({ ok: true, text: undefined }), ref: undefined } as Reader;
     expect(look(none)?.("src/a.ts")).toBeUndefined();
   });
+  it("reads a moved file at its old path, through a chain of moves", () => {
+    const asked: string[] = [];
+    const r = {
+      ...fake({ ok: true, text: "x\n" }),
+      readOutcome: (p: string) => {
+        asked.push(p);
+        return { ok: true as const, text: "x\n" };
+      },
+    } as Reader;
+    const moves = new Map([
+      ["src/a.ts", "src/b.ts"],
+      ["src/b.ts", "src/c.ts"],
+    ]);
+    const lookup = suppressionFindings("/x", {} as CodePlumbConfig, moves, undefined, r);
+    lookup.baseText?.("src/c.ts");
+    lookup.baseText?.("src/z.ts");
+    expect(asked).toEqual(["src/a.ts", "src/z.ts"]);
+    expect(lookup.baseOf?.("src/c.ts")).toBe("src/a.ts");
+  });
 });

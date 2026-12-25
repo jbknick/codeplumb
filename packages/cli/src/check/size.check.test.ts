@@ -138,11 +138,13 @@ describe("codeplumb check, size check on", () => {
     expect(await sizeItems()).toEqual([]);
   });
 
-  it("treats a renamed file as a new or renamed file, as the suppression check does", async () => {
-    setup(ON, { "src/old.ts": 700 });
+  it("compares a renamed file with its old copy: a pure rename of a big file is no finding, growth is", async () => {
+    setup(ON, { "src/old.ts": 700, "src/other.ts": 10 });
     g("mv", "src/old.ts", "src/moved.ts");
+    expect(await sizeItems()).toEqual([]);
+    put("src/moved.ts", lines(700) + lines(80, "w"));
     expect((await sizeItems()).map((i) => i.message)).toEqual([
-      "src/moved.ts has 700 lines (limit 600), a new or renamed file",
+      "src/moved.ts has 780 lines (limit 600), 80 more than on the base branch",
     ]);
   });
 
