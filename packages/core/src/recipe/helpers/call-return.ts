@@ -5,8 +5,8 @@ import { enclosingFunctions } from "./resolve-names.js";
 
 /**
  * Helper `call-return`: a mounted `articleRouter()` or `createApp()` is the router that function returns. The callee
- * is an identifier resolved to a function of this file or of an imported file; the router is whatever its first
- * `return` (or its expression body) names.
+ * is an identifier resolved to a function of this file or of an imported file; the router is whatever its
+ * `return`s (or its expression body) name. A function whose returns name two different routers stays unresolved.
  */
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -61,7 +61,9 @@ export function returnedExpressions(fn: SgNode): SgNode[] {
 
 /**
  * The key of the router a call returns. `resolve` turns an expression of the callee's file into a router key (the
- * same resolution the engine uses everywhere); the first returned expression that is a router wins.
+ * same resolution the engine uses everywhere). Every returned expression is resolved and those that resolve to
+ * nothing (`return null`) are dropped; the function stands for a router only when exactly one distinct key remains,
+ * so a mount never takes a prefix from a guess between two routers.
  */
 export function callReturnKey(
   model: ModelLike,
@@ -75,9 +77,10 @@ export function callReturnKey(
   if (!tm) return null;
   const fn = findFunction(tm.root, target.name);
   if (!fn) return null;
-  for (const e of returnedExpressions(fn)) {
-    const key = resolve(tm, e);
-    if (key) return key;
+  const keys = new Set<string>();
+  for (const expr of returnedExpressions(fn)) {
+    const k = resolve(tm, expr);
+    if (k) keys.add(k);
   }
-  return null;
+  return keys.size === 1 ? ([...keys][0] ?? null) : null;
 }
