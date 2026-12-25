@@ -148,6 +148,9 @@ describe("detectSuppressions: type escapes and removed tests (soft hits)", () =>
       "const a = x as any   ",
       "const a = x as any ;",
       "const o = { a: x as any }",
+      "x as any[]",
+      "(x as any[]).length",
+      "x as any[][]",
     ])
       expect(whats("", `${cast}\n`, "a.ts")).toEqual(["as any"]);
   });

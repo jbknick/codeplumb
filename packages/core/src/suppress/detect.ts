@@ -52,7 +52,7 @@ const FAMILIES: Family[] = [
       { re: /\bxdescribe\(/g },
       // Type escapes: soft hits, and normal in test files.
       // `as any` ends a cast: the end of the line or a closing token follows, so prose ("as any other") is no hit.
-      { re: /\bas any(?=\s*(?:$|[);,\]}.>|&=:]))/g, label: "as any", soft: true, skipTests: true },
+      { re: /\bas any(?=\s*(?:$|[);,[\]}.>|&=:]))/g, label: "as any", soft: true, skipTests: true },
       { re: /\bas unknown as\b/g, label: "as unknown as", soft: true, skipTests: true },
     ],
   },
