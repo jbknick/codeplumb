@@ -56,5 +56,77 @@
       "firstMergedAt": "2025-12-28T20:53:25Z",
       "lastMergedAt": "2026-12-22T15:33:51Z"
     }
+  },
+  "secondPass": {
+    "note": "A second, independent labeling pass. The first-pass counts above and in labels.json (label field) are unchanged; the second pass is the second and secondStrict fields.",
+    "typeEscape": {
+      "first50": {
+        "agreed": 49,
+        "disagreed": 1,
+        "corrected": "vite 22961 bundledDevClient.ts (moved, label false)",
+        "mixed": {
+          "real": 45,
+          "false": 5,
+          "ratio": 0.1
+        },
+        "strict": {
+          "real": 47,
+          "false": 3,
+          "ratio": 0.06
+        },
+        "purpose": {
+          "falseLow": 8,
+          "falseHigh": 9,
+          "ratioLow": 0.16,
+          "ratioHigh": 0.18
+        }
+      },
+      "later22": {
+        "false": 10,
+        "real": 12,
+        "groups": {
+          "movedToSetupUtils": 4,
+          "movedAcrossFiles": 3,
+          "replacedByStronger": 1,
+          "typeTestStubs": 2
+        }
+      },
+      "all72": {
+        "mixed": {
+          "false": 15,
+          "total": 72,
+          "ratio": 0.208
+        },
+        "strict": {
+          "false": 11,
+          "total": 72,
+          "ratio": 0.153
+        }
+      },
+      "upperBound95OfFirst50With4False": 0.19
+    },
+    "testsRemoved": {
+      "relabeled": 10,
+      "agreed": 8,
+      "disagreed": 2,
+      "counts": {
+        "real": 0,
+        "false": 49,
+        "unsure": 1
+      },
+      "ratio": 1
+    },
+    "assertionsRemoved": {
+      "relabeled": 16,
+      "agreed": 11,
+      "disagreed": 5,
+      "counts": {
+        "real": 6,
+        "false": 42,
+        "unsure": 2
+      },
+      "ratio": 0.875,
+      "ratioIfTwoLowConfidenceStayReal": 0.833
+    }
   }
 }

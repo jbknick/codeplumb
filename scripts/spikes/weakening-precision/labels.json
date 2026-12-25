@@ -8,7 +8,10 @@
     "line": 636,
     "label": "false",
     "reasonClass": "moved-code",
-    "reason": "Moved: the file was split out of another path in the same pull request; the same cast text left the old file."
+    "reason": "Moved: the file was split out of another path in the same pull request; the same cast text left the old file.",
+    "second": "false",
+    "secondStrict": "false",
+    "secondReason": "Agreed: the cast moved from another path in the same pull request."
   },
   {
     "kind": "type-escape",
@@ -18,7 +21,10 @@
     "path": "docs/.vitepress/theme/index.ts",
     "line": 16,
     "label": "real",
-    "reason": "A typed reference to the default theme was replaced by a cast to any to reach its layout."
+    "reason": "A typed reference to the default theme was replaced by a cast to any to reach its layout.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -28,7 +34,10 @@
     "path": "packages/element/src/arrows/focus.ts",
     "line": 202,
     "label": "real",
-    "reason": "New cast to any on a looked-up element, so later property reads on it are no longer type checked."
+    "reason": "New cast to any on a looked-up element, so later property reads on it are no longer type checked.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -38,7 +47,10 @@
     "path": "packages/excalidraw/components/App.tsx",
     "line": 6951,
     "label": "real",
-    "reason": "New alias of an element cast to any to read binding properties without the element type."
+    "reason": "New alias of an element cast to any to read binding properties without the element type.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -48,7 +60,10 @@
     "path": "packages/excalidraw/components/App.tsx",
     "line": 7907,
     "label": "real",
-    "reason": "New cast to any on a looked-up element before its binding properties are read."
+    "reason": "New cast to any on a looked-up element before its binding properties are read.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -58,7 +73,10 @@
     "path": "packages/vite/src/node/plugins/oxc.ts",
     "line": 253,
     "label": "real",
-    "reason": "Error cause cast to any before it is passed to a typed helper."
+    "reason": "Error cause cast to any before it is passed to a typed helper.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -68,7 +86,10 @@
     "path": "packages/common/src/utils.ts",
     "line": 1340,
     "label": "real",
-    "reason": "Haystack lookup argument cast to any, so the needle type is no longer checked against the list type."
+    "reason": "Haystack lookup argument cast to any, so the needle type is no longer checked against the list type.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -78,7 +99,10 @@
     "path": "src/context.ts",
     "line": 720,
     "label": "real",
-    "reason": "A typed return cast was replaced by a cast to any (with a lint-disable comment on the same line)."
+    "reason": "A typed return cast was replaced by a cast to any (with a lint-disable comment on the same line).",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -88,7 +112,10 @@
     "path": "packages/vite/src/node/plugins/clientInjections.ts",
     "line": 116,
     "label": "real",
-    "reason": "Config value cast to any before it is passed to a string escaper."
+    "reason": "Config value cast to any before it is passed to a string escaper.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -98,7 +125,10 @@
     "path": "packages/vite/src/shared/forwardConsole.ts",
     "line": 61,
     "label": "real",
-    "reason": "Global console indexed through any by level name."
+    "reason": "Global console indexed through any by level name.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -108,7 +138,10 @@
     "path": "packages/vite/src/shared/forwardConsole.ts",
     "line": 65,
     "label": "real",
-    "reason": "Global console method assigned through any."
+    "reason": "Global console method assigned through any.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -118,7 +151,10 @@
     "path": "packages/excalidraw/index.tsx",
     "line": 410,
     "label": "real",
-    "reason": "Selector passed to the underlying hook through any, loosening the wrapper signature check."
+    "reason": "Selector passed to the underlying hook through any, loosening the wrapper signature check.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -128,7 +164,10 @@
     "path": "packages/excalidraw/components/App.tsx",
     "line": 3118,
     "label": "real",
-    "reason": "API object keys overwritten through a cast to any."
+    "reason": "API object keys overwritten through a cast to any.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -139,7 +178,10 @@
     "line": 290,
     "label": "false",
     "reasonClass": "type-test-stub",
-    "reason": "Type-test file (test-d): the cast builds a stub value for a type assertion; the path is not recognized as a test file."
+    "reason": "Type-test file (test-d): the cast builds a stub value for a type assertion; the path is not recognized as a test file.",
+    "second": "false",
+    "secondStrict": "real",
+    "secondReason": "Agreed on the first pass's reading (stub in a type-test file). Under the strict reading of the spec's closed list it is real: the expression is newly unchecked."
   },
   {
     "kind": "type-escape",
@@ -150,7 +192,10 @@
     "line": 304,
     "label": "false",
     "reasonClass": "type-test-stub",
-    "reason": "Type-test file (test-d): the cast builds a stub value for a type assertion; the path is not recognized as a test file."
+    "reason": "Type-test file (test-d): the cast builds a stub value for a type assertion; the path is not recognized as a test file.",
+    "second": "false",
+    "secondStrict": "real",
+    "secondReason": "Agreed on the first pass's reading (stub in a type-test file). Under the strict reading of the spec's closed list it is real: the expression is newly unchecked."
   },
   {
     "kind": "type-escape",
@@ -160,7 +205,10 @@
     "path": "packages/vite/src/node/optimizer/pluginConverter.ts",
     "line": 147,
     "label": "real",
-    "reason": "Proxy target cast to any to read a property by dynamic key."
+    "reason": "Proxy target cast to any to read a property by dynamic key.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -171,7 +219,10 @@
     "line": 3408,
     "label": "false",
     "reasonClass": "exhaustive-check",
-    "reason": "Cast is only on the unreachable branch of an exhaustiveness check; the change adds a never check, so the code is more checked."
+    "reason": "Cast is only on the unreachable branch of an exhaustiveness check; the change adds a never check, so the code is more checked.",
+    "second": "false",
+    "secondStrict": "false",
+    "secondReason": "Agreed: the cast sits on the unreachable branch of an exhaustiveness check that the change adds."
   },
   {
     "kind": "type-escape",
@@ -181,7 +232,10 @@
     "path": "src/jsx/components.ts",
     "line": 89,
     "label": "real",
-    "reason": "A direct cast was replaced by a double cast through unknown, which skips the overlap check."
+    "reason": "A direct cast was replaced by a double cast through unknown, which skips the overlap check.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -191,7 +245,10 @@
     "path": "packages/excalidraw/data/restore.ts",
     "line": 1103,
     "label": "real",
-    "reason": "Legacy field read from app state through any, so the field name is no longer checked."
+    "reason": "Legacy field read from app state through any, so the field name is no longer checked.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -201,7 +258,10 @@
     "path": "packages/excalidraw/data/restore.ts",
     "line": 1105,
     "label": "real",
-    "reason": "Legacy field read from app state through any, so the field name is no longer checked."
+    "reason": "Legacy field read from app state through any, so the field name is no longer checked.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -211,7 +271,10 @@
     "path": "packages/query-devtools/src/utils.tsx",
     "line": 314,
     "label": "real",
-    "reason": "Window global assigned through a cast to any."
+    "reason": "Window global assigned through a cast to any.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -221,7 +284,10 @@
     "path": "packages/vite/src/node/server/bundledDev.ts",
     "line": 382,
     "label": "real",
-    "reason": "Plugin object property assigned through any."
+    "reason": "Plugin object property assigned through any.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -231,7 +297,10 @@
     "path": "src/utils/body.ts",
     "line": 130,
     "label": "real",
-    "reason": "Promise cast to the form data type through unknown, hiding the mismatch."
+    "reason": "Promise cast to the form data type through unknown, hiding the mismatch.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -241,7 +310,10 @@
     "path": "benchmarks/routers/src/express.mts",
     "line": 22,
     "label": "real",
-    "reason": "Router call made through any (with a lint-disable comment), so the call arguments are no longer checked."
+    "reason": "Router call made through any (with a lint-disable comment), so the call arguments are no longer checked.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -251,7 +323,10 @@
     "path": "packages/excalidraw/components/App.tsx",
     "line": 3758,
     "label": "real",
-    "reason": "Event name cast to any when registering a listener, so the name and handler type are not checked."
+    "reason": "Event name cast to any when registering a listener, so the name and handler type are not checked.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -261,7 +336,10 @@
     "path": "packages/excalidraw/components/App.tsx",
     "line": 3764,
     "label": "real",
-    "reason": "Event name cast to any when registering a listener."
+    "reason": "Event name cast to any when registering a listener.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -271,7 +349,10 @@
     "path": "packages/excalidraw/components/App.tsx",
     "line": 3770,
     "label": "real",
-    "reason": "Event name cast to any when registering a listener."
+    "reason": "Event name cast to any when registering a listener.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -281,7 +362,10 @@
     "path": "packages/excalidraw/components/App.tsx",
     "line": 3819,
     "label": "real",
-    "reason": "Handler cast to any when registering a listener."
+    "reason": "Handler cast to any when registering a listener.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -291,7 +375,10 @@
     "path": "packages/excalidraw/components/App.tsx",
     "line": 3825,
     "label": "real",
-    "reason": "Handler cast to any when registering a listener."
+    "reason": "Handler cast to any when registering a listener.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -301,7 +388,10 @@
     "path": "packages/excalidraw/components/App.tsx",
     "line": 3831,
     "label": "real",
-    "reason": "Handler cast to any when registering a listener."
+    "reason": "Handler cast to any when registering a listener.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -311,7 +401,10 @@
     "path": "packages/vite/src/node/nativeConfigCompat.ts",
     "line": 118,
     "label": "real",
-    "reason": "Parsed tree cast to any before it is walked."
+    "reason": "Parsed tree cast to any before it is walked.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -321,7 +414,10 @@
     "path": "packages/vite/src/node/nativeConfigCompat.ts",
     "line": 145,
     "label": "real",
-    "reason": "Parsed tree cast to any before scope analysis."
+    "reason": "Parsed tree cast to any before scope analysis.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -331,7 +427,10 @@
     "path": "packages/vite/src/client/bundledDevClient.ts",
     "line": 47,
     "label": "real",
-    "reason": "Global runtime object read and set through any."
+    "reason": "Global runtime object read and set through any.",
+    "second": "false",
+    "secondReason": "Moved: the same global cast left the main client file in the same pull request, so the net count of unchecked spots did not grow.",
+    "secondStrict": "false"
   },
   {
     "kind": "type-escape",
@@ -341,7 +440,10 @@
     "path": "packages/vite/src/client/bundledDevHmrClient.ts",
     "line": 269,
     "label": "real",
-    "reason": "Value cast to any when handed to accept callbacks."
+    "reason": "Value cast to any when handed to accept callbacks.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -351,7 +453,10 @@
     "path": "playground/vitestSetup.ts",
     "line": 308,
     "label": "real",
-    "reason": "Global flag read through any in a test setup file."
+    "reason": "Global flag read through any in a test setup file.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed on the first pass's mixed reading (real). Under a purpose reading, a cast in a test-harness setup file would be false."
   },
   {
     "kind": "type-escape",
@@ -361,7 +466,10 @@
     "path": "playground/vitestSetup.ts",
     "line": 311,
     "label": "real",
-    "reason": "Server internals cast to any to reach private fields in a test setup file."
+    "reason": "Server internals cast to any to reach private fields in a test setup file.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed on the first pass's mixed reading (real). Under a purpose reading, a cast in a test-harness setup file would be false."
   },
   {
     "kind": "type-escape",
@@ -371,7 +479,10 @@
     "path": "playground/vitestSetup.ts",
     "line": 336,
     "label": "real",
-    "reason": "Global runtime flag read through any inside a page evaluation."
+    "reason": "Global runtime flag read through any inside a page evaluation.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed on the first pass's mixed reading (real). Under a purpose reading, a cast in a test-harness setup file would be false."
   },
   {
     "kind": "type-escape",
@@ -381,7 +492,10 @@
     "path": "playground/vitestSetup.ts",
     "line": 337,
     "label": "real",
-    "reason": "Global runtime field read through any inside a page evaluation."
+    "reason": "Global runtime field read through any inside a page evaluation.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed on the first pass's mixed reading (real). Under a purpose reading, a cast in a test-harness setup file would be false."
   },
   {
     "kind": "type-escape",
@@ -391,7 +505,10 @@
     "path": "src/jsx/base.ts",
     "line": 146,
     "label": "real",
-    "reason": "Net one more double cast through unknown in the file (one old cast was replaced by an equal one, one is new)."
+    "reason": "Net one more double cast through unknown in the file (one old cast was replaced by an equal one, one is new).",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -401,7 +518,10 @@
     "path": "packages/element/src/bucketFill.ts",
     "line": 349,
     "label": "real",
-    "reason": "Point list cast through unknown to another point type."
+    "reason": "Point list cast through unknown to another point type.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -411,7 +531,10 @@
     "path": "packages/element/src/bucketFill.ts",
     "line": 355,
     "label": "real",
-    "reason": "Curve result cast through unknown to a readonly point list."
+    "reason": "Curve result cast through unknown to a readonly point list.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -421,7 +544,10 @@
     "path": "packages/element/src/bucketFill.ts",
     "line": 1762,
     "label": "real",
-    "reason": "Scene points cast through unknown to a polygon type."
+    "reason": "Scene points cast through unknown to a polygon type.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -431,7 +557,10 @@
     "path": "packages/element/src/shape.ts",
     "line": 1270,
     "label": "real",
-    "reason": "Element points cast through unknown to plain number arrays."
+    "reason": "Element points cast through unknown to plain number arrays.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -441,7 +570,10 @@
     "path": "packages/query-core/src/queryClient.ts",
     "line": 384,
     "label": "real",
-    "reason": "Query data cast through unknown to the data type."
+    "reason": "Query data cast through unknown to the data type.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -451,7 +583,10 @@
     "path": "packages/query-core/src/queryClient.ts",
     "line": 455,
     "label": "real",
-    "reason": "Infinite query options cast to any when passed on."
+    "reason": "Infinite query options cast to any when passed on.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -461,7 +596,10 @@
     "path": "packages/element/src/stickyNote.ts",
     "line": 896,
     "label": "real",
-    "reason": "Container compared by key through any."
+    "reason": "Container compared by key through any.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -471,7 +609,10 @@
     "path": "packages/element/src/stickyNote.ts",
     "line": 900,
     "label": "real",
-    "reason": "Text element compared by key through any."
+    "reason": "Text element compared by key through any.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -481,7 +622,10 @@
     "path": "packages/element/src/stickyNote.ts",
     "line": 958,
     "label": "real",
-    "reason": "Replacement element cast through unknown to the generic type."
+    "reason": "Replacement element cast through unknown to the generic type.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -491,7 +635,10 @@
     "path": "packages/element/src/stickyNote.ts",
     "line": 963,
     "label": "real",
-    "reason": "Replacement element cast through unknown to the generic type."
+    "reason": "Replacement element cast through unknown to the generic type.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -501,7 +648,10 @@
     "path": "packages/excalidraw/components/App.tsx",
     "line": 2452,
     "label": "real",
-    "reason": "CSS custom property key cast to any in a style object."
+    "reason": "CSS custom property key cast to any in a style object.",
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "tests-removed",
@@ -512,7 +662,9 @@
     "line": 0,
     "label": "false",
     "reasonClass": "stronger-or-equal",
-    "reason": "Wrapper test removed; the rule tester still runs the cases at top level."
+    "reason": "Wrapper test removed; the rule tester still runs the cases at top level.",
+    "second": "false",
+    "secondReason": "Agreed with the first pass."
   },
   {
     "kind": "tests-removed",
@@ -555,7 +707,9 @@
     "path": "packages/excalidraw/clipboard.test.ts",
     "line": 0,
     "label": "real",
-    "reason": "A clipboard-level parse test for text/plain and text/html was removed; new tests cover only the chart parser."
+    "reason": "A clipboard-level parse test for text/plain and text/html was removed; new tests cover only the chart parser.",
+    "second": "false",
+    "secondReason": "The test was removed together with the code it covered in the same pull request."
   },
   {
     "kind": "tests-removed",
@@ -598,7 +752,9 @@
     "path": "playground/resolve/__tests__/resolve.spec.ts",
     "line": 0,
     "label": "unsure",
-    "reason": "A test of module-field resolution for require calls was deleted as stale; I did not verify the behavior is gone."
+    "reason": "A test of module-field resolution for require calls was deleted as stale; I did not verify the behavior is gone.",
+    "second": "unsure",
+    "secondReason": "Agreed with the first pass."
   },
   {
     "kind": "tests-removed",
@@ -620,7 +776,9 @@
     "line": 0,
     "label": "false",
     "reasonClass": "moved",
-    "reason": "Test cases moved into another file or to type-test files; titles found again in the same pull request."
+    "reason": "Test cases moved into another file or to type-test files; titles found again in the same pull request.",
+    "second": "false",
+    "secondReason": "Agreed with the first pass."
   },
   {
     "kind": "tests-removed",
@@ -675,7 +833,9 @@
     "line": 0,
     "label": "false",
     "reasonClass": "redundant",
-    "reason": "One pass-through case was dropped in favor of the reactive case, per the commit message."
+    "reason": "One pass-through case was dropped in favor of the reactive case, per the commit message.",
+    "second": "false",
+    "secondReason": "Agreed with the first pass."
   },
   {
     "kind": "tests-removed",
@@ -730,7 +890,9 @@
     "line": 0,
     "label": "false",
     "reasonClass": "moved",
-    "reason": "Test cases moved into another file or to type-test files; titles found again in the same pull request."
+    "reason": "Test cases moved into another file or to type-test files; titles found again in the same pull request.",
+    "second": "false",
+    "secondReason": "Agreed with the first pass."
   },
   {
     "kind": "tests-removed",
@@ -785,7 +947,9 @@
     "line": 0,
     "label": "false",
     "reasonClass": "skip-wrapper",
-    "reason": "Test wrapped in a skip-if / run-if form (not counted as a test case); it still runs in the original configuration."
+    "reason": "Test wrapped in a skip-if / run-if form (not counted as a test case); it still runs in the original configuration.",
+    "second": "false",
+    "secondReason": "Agreed with the first pass."
   },
   {
     "kind": "tests-removed",
@@ -840,7 +1004,9 @@
     "line": 0,
     "label": "false",
     "reasonClass": "skip-wrapper",
-    "reason": "Test wrapped in a skip-if / run-if form (not counted as a test case); it still runs in the original configuration."
+    "reason": "Test wrapped in a skip-if / run-if form (not counted as a test case); it still runs in the original configuration.",
+    "second": "false",
+    "secondReason": "Agreed with the first pass."
   },
   {
     "kind": "tests-removed",
@@ -950,7 +1116,9 @@
     "line": 0,
     "label": "false",
     "reasonClass": "skip-wrapper",
-    "reason": "Test wrapped in a skip-if / run-if form (not counted as a test case); it still runs in the original configuration."
+    "reason": "Test wrapped in a skip-if / run-if form (not counted as a test case); it still runs in the original configuration.",
+    "second": "false",
+    "secondReason": "Agreed with the first pass."
   },
   {
     "kind": "tests-removed",
@@ -1026,7 +1194,9 @@
     "path": "packages/query-core/src/__tests__/hydration.test.tsx",
     "line": 0,
     "label": "real",
-    "reason": "The check that hydrate ignores null and non-object state was removed; new tests cover only partial objects."
+    "reason": "The check that hydrate ignores null and non-object state was removed; new tests cover only partial objects.",
+    "second": "false",
+    "secondReason": "The test was removed together with the code it covered in the same pull request."
   },
   {
     "kind": "tests-removed",
@@ -1058,7 +1228,9 @@
     "path": "packages/excalidraw/tests/library.test.tsx",
     "line": 0,
     "label": "real",
-    "reason": "An assertion was commented out."
+    "reason": "An assertion was commented out.",
+    "second": "real",
+    "secondReason": "Agreed with the first pass."
   },
   {
     "kind": "assertions-removed",
@@ -1090,7 +1262,9 @@
     "path": "playground/js-sourcemap/__tests__/js-sourcemap.spec.ts",
     "line": 0,
     "label": "real",
-    "reason": "An environment-conditional pair of snapshot checks was cut to one, so one variant is no longer checked."
+    "reason": "An environment-conditional pair of snapshot checks was cut to one, so one variant is no longer checked.",
+    "second": "false",
+    "secondReason": "The two branches were unified into one check that runs in both modes, so no check was lost."
   },
   {
     "kind": "assertions-removed",
@@ -1100,7 +1274,9 @@
     "path": "packages/excalidraw/tests/contextmenu.test.tsx",
     "line": 0,
     "label": "real",
-    "reason": "A length-equals-expected check on the menu options was deleted with no replacement."
+    "reason": "A length-equals-expected check on the menu options was deleted with no replacement.",
+    "second": "real",
+    "secondReason": "Agreed with the first pass."
   },
   {
     "kind": "assertions-removed",
@@ -1121,7 +1297,9 @@
     "path": "packages/svelte-query/tests/createQuery.svelte.test.ts",
     "line": 0,
     "label": "unsure",
-    "reason": "Whole-file rewrite that drops the wait wrappers; one assertion fewer and I could not pin which check was lost."
+    "reason": "Whole-file rewrite that drops the wait wrappers; one assertion fewer and I could not pin which check was lost.",
+    "second": "unsure",
+    "secondReason": "Agreed with the first pass."
   },
   {
     "kind": "assertions-removed",
@@ -1142,7 +1320,9 @@
     "path": "packages/angular-query-experimental/src/__tests__/inject-queries.test.ts",
     "line": 0,
     "label": "real",
-    "reason": "Checks that data is still undefined while pending were dropped when status checks moved to rendered text."
+    "reason": "Checks that data is still undefined while pending were dropped when status checks moved to rendered text.",
+    "second": "real",
+    "secondReason": "Agreed with the first pass."
   },
   {
     "kind": "assertions-removed",
@@ -1164,7 +1344,9 @@
     "line": 0,
     "label": "false",
     "reasonClass": "stronger-or-equal",
-    "reason": "A precondition check on the environment was replaced by stubbing the environment in the test."
+    "reason": "A precondition check on the environment was replaced by stubbing the environment in the test.",
+    "second": "false",
+    "secondReason": "Agreed with the first pass."
   },
   {
     "kind": "assertions-removed",
@@ -1185,7 +1367,9 @@
     "path": "runtime-tests/node/index.test.ts",
     "line": 0,
     "label": "real",
-    "reason": "The check that the aborted request rejects with the abort message was removed; the rejection is now swallowed."
+    "reason": "The check that the aborted request rejects with the abort message was removed; the rejection is now swallowed.",
+    "second": "real",
+    "secondReason": "Agreed with the first pass."
   },
   {
     "kind": "assertions-removed",
@@ -1195,7 +1379,9 @@
     "path": "packages/query-devtools/src/__tests__/Devtools.test.tsx",
     "line": 0,
     "label": "real",
-    "reason": "A check that a stored flag is reset on close was removed and the test title narrowed to match."
+    "reason": "A check that a stored flag is reset on close was removed and the test title narrowed to match.",
+    "second": "false",
+    "secondReason": "The commit says another test file covers it."
   },
   {
     "kind": "assertions-removed",
@@ -1272,7 +1458,9 @@
     "line": 0,
     "label": "false",
     "reasonClass": "redundant",
-    "reason": "Weak existence checks were replaced by value checks; the removed one guarded a value used on the next line."
+    "reason": "Weak existence checks were replaced by value checks; the removed one guarded a value used on the next line.",
+    "second": "false",
+    "secondReason": "Agreed with the first pass."
   },
   {
     "kind": "assertions-removed",
@@ -1382,7 +1570,9 @@
     "line": 0,
     "label": "false",
     "reasonClass": "feature-removed",
-    "reason": "Assertions on a result field that the same pull request removed from the API."
+    "reason": "Assertions on a result field that the same pull request removed from the API.",
+    "second": "false",
+    "secondReason": "Agreed with the first pass."
   },
   {
     "kind": "assertions-removed",
@@ -1425,7 +1615,9 @@
     "path": "packages/lit-query/src/__tests__/queryOptions.test.ts",
     "line": 0,
     "label": "real",
-    "reason": "The test of options through the controller was cut to an identity check; the success and data checks are gone."
+    "reason": "The test of options through the controller was cut to an identity check; the success and data checks are gone.",
+    "second": "false",
+    "secondReason": "The test only exercised an identity function (low confidence)."
   },
   {
     "kind": "assertions-removed",
@@ -1435,7 +1627,9 @@
     "path": "packages/lit-query/src/__tests__/infiniteQueryOptions.test.ts",
     "line": 0,
     "label": "real",
-    "reason": "The test of options through the controller was cut to an identity check; the success and data checks are gone."
+    "reason": "The test of options through the controller was cut to an identity check; the success and data checks are gone.",
+    "second": "false",
+    "secondReason": "The test only exercised an identity function (low confidence)."
   },
   {
     "kind": "assertions-removed",
@@ -1445,7 +1639,9 @@
     "path": "packages/lit-query/src/__tests__/createQueryController.test.ts",
     "line": 0,
     "label": "real",
-    "reason": "A check that a refetch promise resolves with an error state was removed; other checks only renamed."
+    "reason": "A check that a refetch promise resolves with an error state was removed; other checks only renamed.",
+    "second": "unsure",
+    "secondReason": "Could not tell which of the removed checks is not covered elsewhere."
   },
   {
     "kind": "assertions-removed",
@@ -1455,7 +1651,9 @@
     "path": "packages/solid-query-persist-client/src/__tests__/PersistQueryClientProvider.test.tsx",
     "line": 0,
     "label": "real",
-    "reason": "An exact length and exact positions of emitted states were loosened to contains and last."
+    "reason": "An exact length and exact positions of emitted states were loosened to contains and last.",
+    "second": "real",
+    "secondReason": "Agreed with the first pass."
   },
   {
     "kind": "assertions-removed",
@@ -1488,7 +1686,9 @@
     "line": 0,
     "label": "false",
     "reasonClass": "poll-form",
-    "reason": "Checks rewritten to the poll form of the assertion, which the call pattern does not count."
+    "reason": "Checks rewritten to the poll form of the assertion, which the call pattern does not count.",
+    "second": "false",
+    "secondReason": "Agreed with the first pass."
   },
   {
     "kind": "assertions-removed",
@@ -1586,6 +1786,250 @@
     "path": "packages/vite/src/node/__tests__/build.spec.ts",
     "line": 0,
     "label": "real",
-    "reason": "Exact build count and order checks were replaced by a presence check."
+    "reason": "Exact build count and order checks were replaced by a presence check.",
+    "second": "real",
+    "secondReason": "Agreed with the first pass."
+  },
+  {
+    "kind": "type-escape",
+    "order": 51,
+    "repo": "query",
+    "pr": 11736,
+    "path": "packages/lit-query/src/__tests__/queryOptions.test-d.ts",
+    "line": 303,
+    "second": "false",
+    "secondStrict": "real",
+    "secondReason": "A stub cast in a type-test file; false under the mixed reading, real under the strict one."
+  },
+  {
+    "kind": "type-escape",
+    "order": 52,
+    "repo": "query",
+    "pr": 11736,
+    "path": "packages/lit-query/src/__tests__/queryOptions.test-d.ts",
+    "line": 317,
+    "second": "false",
+    "secondStrict": "real",
+    "secondReason": "A stub cast in a type-test file; false under the mixed reading, real under the strict one."
+  },
+  {
+    "kind": "type-escape",
+    "order": 53,
+    "repo": "excalidraw",
+    "pr": 12237,
+    "path": "packages/excalidraw/components/App.selectionTool.ts",
+    "line": 218,
+    "second": "false",
+    "secondStrict": "false",
+    "secondReason": "Moved: the cast left another file in the same pull request."
+  },
+  {
+    "kind": "type-escape",
+    "order": 54,
+    "repo": "vite",
+    "pr": 23463,
+    "path": "playground/test-utils.ts",
+    "line": 287,
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "A newly unchecked expression in application, library or helper code."
+  },
+  {
+    "kind": "type-escape",
+    "order": 55,
+    "repo": "excalidraw",
+    "pr": 12374,
+    "path": "packages/excalidraw/fonts/Fonts.ts",
+    "line": 53,
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "A newly unchecked expression in application, library or helper code."
+  },
+  {
+    "kind": "type-escape",
+    "order": 56,
+    "repo": "vite",
+    "pr": 23870,
+    "path": "playground/vitestSetupUtils.ts",
+    "line": 309,
+    "second": "false",
+    "secondStrict": "false",
+    "secondReason": "Moved: the same test-harness casts left the older setup file in the same pull request."
+  },
+  {
+    "kind": "type-escape",
+    "order": 57,
+    "repo": "vite",
+    "pr": 23870,
+    "path": "playground/vitestSetupUtils.ts",
+    "line": 319,
+    "second": "false",
+    "secondStrict": "false",
+    "secondReason": "Moved: the same test-harness casts left the older setup file in the same pull request."
+  },
+  {
+    "kind": "type-escape",
+    "order": 58,
+    "repo": "vite",
+    "pr": 23870,
+    "path": "playground/vitestSetupUtils.ts",
+    "line": 334,
+    "second": "false",
+    "secondStrict": "false",
+    "secondReason": "Moved: the same test-harness casts left the older setup file in the same pull request."
+  },
+  {
+    "kind": "type-escape",
+    "order": 59,
+    "repo": "vite",
+    "pr": 23870,
+    "path": "playground/vitestSetupUtils.ts",
+    "line": 335,
+    "second": "false",
+    "secondStrict": "false",
+    "secondReason": "Moved: the same test-harness casts left the older setup file in the same pull request."
+  },
+  {
+    "kind": "type-escape",
+    "order": 60,
+    "repo": "query",
+    "pr": 12424,
+    "path": "examples/solid/solid-router/src/routes/new.tsx",
+    "line": 9,
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "A newly unchecked expression in application, library or helper code."
+  },
+  {
+    "kind": "type-escape",
+    "order": 61,
+    "repo": "query",
+    "pr": 12439,
+    "path": "examples/vue/vue-router/src/routes/New.vue",
+    "line": 13,
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "A newly unchecked expression in application, library or helper code."
+  },
+  {
+    "kind": "type-escape",
+    "order": 62,
+    "repo": "hono",
+    "pr": 5512,
+    "path": "src/jsx/base.ts",
+    "line": 149,
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "A newly unchecked expression in application, library or helper code."
+  },
+  {
+    "kind": "type-escape",
+    "order": 63,
+    "repo": "hono",
+    "pr": 5512,
+    "path": "src/jsx/base.ts",
+    "line": 154,
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "A newly unchecked expression in application, library or helper code."
+  },
+  {
+    "kind": "type-escape",
+    "order": 64,
+    "repo": "excalidraw",
+    "pr": 12605,
+    "path": "packages/excalidraw/components/Minimap/minimap-shared.chunk.ts",
+    "line": 498,
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "A newly unchecked expression in application, library or helper code."
+  },
+  {
+    "kind": "type-escape",
+    "order": 65,
+    "repo": "vite",
+    "pr": 21626,
+    "path": "packages/vite/src/shared/bundledDevHmr.ts",
+    "line": 502,
+    "second": "false",
+    "secondStrict": "false",
+    "secondReason": "Moved: the cast left another file in the same pull request."
+  },
+  {
+    "kind": "type-escape",
+    "order": 66,
+    "repo": "query",
+    "pr": 12649,
+    "path": "packages/query-core/src/queryObserver.ts",
+    "line": 692,
+    "second": "false",
+    "secondStrict": "false",
+    "secondReason": "Replaced: one cast was swapped for a stronger one on the same expression."
+  },
+  {
+    "kind": "type-escape",
+    "order": 67,
+    "repo": "vite",
+    "pr": 24239,
+    "path": "packages/vite/src/node/build.ts",
+    "line": 1569,
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "A newly unchecked expression in application, library or helper code."
+  },
+  {
+    "kind": "type-escape",
+    "order": 68,
+    "repo": "excalidraw",
+    "pr": 11601,
+    "path": "packages/excalidraw/fonts/FontRegistry.ts",
+    "line": 42,
+    "second": "false",
+    "secondStrict": "false",
+    "secondReason": "Moved: the casts left another file in the same pull request."
+  },
+  {
+    "kind": "type-escape",
+    "order": 69,
+    "repo": "excalidraw",
+    "pr": 13014,
+    "path": "packages/excalidraw/remoteTransforms.ts",
+    "line": 278,
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "A newly unchecked expression in application, library or helper code."
+  },
+  {
+    "kind": "type-escape",
+    "order": 70,
+    "repo": "vite",
+    "pr": 24432,
+    "path": "packages/vite/src/node/ssr/runtime/__tests__/bundledDevHarness.ts",
+    "line": 249,
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "A newly unchecked expression in application, library or helper code."
+  },
+  {
+    "kind": "type-escape",
+    "order": 71,
+    "repo": "vite",
+    "pr": 24365,
+    "path": "packages/vite/src/client/bundledDevClient.ts",
+    "line": 53,
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "A newly unchecked expression in application, library or helper code."
+  },
+  {
+    "kind": "type-escape",
+    "order": 72,
+    "repo": "query",
+    "pr": 12861,
+    "path": "packages/lit-query/src/render.ts",
+    "line": 60,
+    "second": "real",
+    "secondStrict": "real",
+    "secondReason": "A newly unchecked expression in application, library or helper code."
   }
 ]

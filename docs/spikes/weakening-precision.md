@@ -1,6 +1,6 @@
 # Spike: false alarms of the weakening hits on merged pull requests
 
-Verdict: **type escape** (`as any`, `as unknown as`) passes the bar as labeled (4 of 50 false, 1.22% of pull requests) and may leave warn-only, with a caveat about how "real" was read (see Findings 3). **Removed test cases** stays warn-only (47 of 49 labeled hits false). **Removed assertions** stays warn-only (38 of 49 labeled hits false). All three fire on about 1% of pull requests, so the fire-rate half of the bar holds for each; the false-alarm half decides.
+Verdict: **all three hits stay warn-only.** **Type escape** (`as any`, `as unknown as`) did not pass. The first pass read 4 of 50 labeled hits as false (8%), but a second, independent labeling pass moved one label and showed that the first pass read casts inconsistently: 5 of 50 is 10%, exactly on the line with no margin, 3 of 50 (6%) under the strictest reading, 8 to 9 of 50 (16 to 18%) under a purpose reading, and 15 of the 72 type-escape hits in the year (21%) under the first pass's own reading. **Removed test cases** stays warn-only (47 of 49 labeled hits false in the first pass, 49 of 49 in the second). **Removed assertions** stays warn-only (38 of 49 false in the first pass, 42 of 48 in the second). All three fire on about 1% of pull requests, so the fire-rate half of the bar holds for each; the false-alarm half decides, and it does not hold with any margin for any of them: type escape sits on the line at best.
 
 Question (issue #462, part of #460): how often is each of the three soft weakening hits of `detectSuppressions` (spec section 14, "Suppressions") a false alarm on real merged pull requests, and may it stop being warn-only?
 
@@ -66,31 +66,44 @@ All three are under 5 in 100 pooled. One repository, excalidraw, is at 4.5% for 
 
 ### Labels (first 50 per kind in date order across the four repositories)
 
-Labels are in `labels.json` (kind, order, repository, pull request number, path, line, label, reason class, one-line reason; no source text). I read the base and head text of every labeled hit myself, with the spec's definition: `real` = the change made the code less checked than before; `false` = moved, renamed, replaced by an equal check, generated code. When I could not say what check was lost I did not label `real`: it is `unsure` and counted in neither group. The ratio is `false / (real + false)`.
+Labels are in `labels.json` (kind, order, repository, pull request number, path, line, label, reason class, one-line reason; no source text). The first pass is the `label` and `reason` fields and is unchanged. A second, independent labeling pass added `second` (`real`, `false` or `unsure`) and `secondReason` to the re-labeled hits, `secondStrict` for type escapes, and 22 more type-escape entries (orders 51 to 72, second pass only). Its counts are in `stats.json` under `secondPass`. I read the base and head text of every labeled hit myself, with the spec's definition: `real` = the change made the code less checked than before; `false` = moved, renamed, replaced by an equal check, generated code. When I could not say what check was lost I did not label `real`: it is `unsure` and counted in neither group. The ratio is `false / (real + false)`.
 
-| Hit kind           | Hits in total | Labeled | real | false | unsure | False-alarm ratio | All unsure false | All unsure real |
-| ------------------ | ------------: | ------: | ---: | ----: | -----: | ----------------: | ---------------: | --------------: |
-| Type escape        |            72 |      50 |   46 |     4 |      0 |          **8.0%** |             8.0% |            8.0% |
-| Removed test cases |           120 |      50 |    2 |    47 |      1 |         **95.9%** |            96.0% |           94.0% |
-| Removed assertions |            50 |      50 |   11 |    38 |      1 |         **77.6%** |            78.0% |           76.0% |
+| Hit kind                 | Hits in total | Labeled | real | false | unsure | False-alarm ratio | All unsure false | All unsure real |
+| ------------------------ | ------------: | ------: | ---: | ----: | -----: | ----------------: | ---------------: | --------------: |
+| Type escape (first pass) |            72 |      50 |   46 |     4 |      0 |          **8.0%** |             8.0% |            8.0% |
+| Removed test cases       |           120 |      50 |    2 |    47 |      1 |         **95.9%** |            96.0% |           94.0% |
+| Removed assertions       |            50 |      50 |   11 |    38 |      1 |         **77.6%** |            78.0% |           76.0% |
+
+**First pass and second pass for type escape.** The second pass re-labeled all 50 labeled type escapes and the 22 later ones.
+
+| Reading                                                                                           | Hits | false |  real | False-alarm ratio |
+| ------------------------------------------------------------------------------------------------- | ---: | ----: | ----: | ----------------: |
+| First pass (as first reported)                                                                    |   50 |     4 |    46 |              8.0% |
+| Second pass, same reading, one label corrected (vite #22961 `bundledDevClient.ts`: moved)         |   50 |     5 |    45 |             10.0% |
+| Strict: the spec's closed list only; any newly unchecked expression is real, `.test-d.` files too |   50 |     3 |    47 |              6.0% |
+| Purpose: casts in test-harness setup are false; docs theme and benchmark helper stay real         |   50 |   8-9 | 41-42 |            16-18% |
+| All 72 hits, strict reading                                                                       |   72 |    11 |    61 |             15.3% |
+| All 72 hits, the first pass's reading with the correction                                         |   72 |    15 |    57 |             20.8% |
 
 The sample is not short for any kind (type escape and removed test cases have more than 50 hits; removed assertions has exactly 50 and all are labeled). The first 50 type escapes run to 2026-09-24 (24 excalidraw, 16 vite, 5 hono, 5 query); the first 50 removed-test-case hits run to 2026-09-12 (30 vite, 16 query, 3 excalidraw, 1 hono); the 50 removed-assertion hits cover the whole year (33 query, 12 vite, 3 excalidraw, 2 hono). The 2 unsure hits are one rewrite of a 1,900-line test file where one assertion is gone and I could not tell which, and one deleted test that its commit calls stale where I did not check the behavior it covered.
 
 ### Verdict by the bar
 
-| Hit kind           | False alarms at most 1 in 10? | Fires on fewer than 5 in 100? | Verdict             |
-| ------------------ | ----------------------------- | ----------------------------- | ------------------- |
-| Type escape        | yes (8.0%; 4 of 50)           | yes (1.22%)                   | may leave warn-only |
-| Removed test cases | no (95.9%)                    | yes (1.25%)                   | stays warn-only     |
-| Removed assertions | no (77.6%)                    | yes (1.06%)                   | stays warn-only     |
+| Hit kind           | False alarms at most 1 in 10?                                   | Fires on fewer than 5 in 100? | Verdict         |
+| ------------------ | --------------------------------------------------------------- | ----------------------------- | --------------- |
+| Type escape        | no: 10% on the line with no margin, 15% to 21% over all 72 hits | yes (1.22%)                   | stays warn-only |
+| Removed test cases | no (95.9%)                                                      | yes (1.25%)                   | stays warn-only |
+| Removed assertions | no (77.6%)                                                      | yes (1.06%)                   | stays warn-only |
 
 ## Findings
 
 ### 1. The three most common `false` reasons per kind, and one rule each
 
-**Type escape (4 false):** a type-test file `*.test-d.tsx` that the test-file check does not recognize (2: the cast builds a stub value for a type assertion), code moved from another path in the same pull request (1), a cast on the unreachable branch of an exhaustiveness check where the change adds a `never` check (1).
+**Type escape (first pass: 4 false; second pass: 5 false of the first 50, 10 more false in the next 22):** a type-test file `*.test-d.tsx` that the test-file check does not recognize (2: the cast builds a stub value for a type assertion), code moved from another path in the same pull request (1), a cast on the unreachable branch of an exhaustiveness check where the change adds a `never` check (1).
 
-- Rule: treat `.test-d.` as a test file. Removes 2 of the 4 false alarms and 0 of the 46 real ones (`rule-check.ts`).
+In the second pass the largest false group is a cast that leaves one file and appears in another file of the same change (cross-file moves: for example the same global cast leaving the main client file and appearing in a new client file, and four test-harness casts that moved from one setup file to another). The rest are stubs in type-test files and one cast replaced by a stronger one.
+
+- Rules: treat `.test-d.` and `.spec-d.` as test paths (removes 2 of the 4 first-pass false alarms and 0 real ones, `rule-check.ts`), and treat a cast that leaves one file and appears in another file of the same change as a move, not a new escape. Neither is in the detector today, and the second rule has not been measured.
 
 **Removed test cases (47 false):**
 
@@ -98,7 +111,7 @@ The sample is not short for any kind (type escape and removed test cases have mo
 2. Test cases moved to another file or to a type-test file in the same pull request (13): the same titles show up again as added lines.
 3. Tests removed together with the code they cover, in the same pull request (5); then three parametrized rewrites, three redundant or covered-elsewhere removals (per the commit message), one already-skipped test deleted.
 
-- Rule: count `skipIf(...)` and `runIf(...)` forms as test cases. Measured on the 50 labeled hits: removes **19** of the 47 false alarms, **0** of the 2 real ones, and the one unsure hit stays (`rule-check.ts`). With the rule the ratio would be 28 false of 30 labeled (93%), still far above the bar.
+- Rule: count `skipIf(...)` and `runIf(...)` forms as test cases. Measured on the 50 labeled hits: the rule stops **19** of the 47 false alarms from firing as removed test cases and **0** of the 2 real ones, and the one unsure hit stays (`rule-check.ts`). One of those 19 then fires as a removed-assertion hit instead, unless the `expect.poll(` rule below is also applied, so the net removal is **18**. `rule-check.ts` counts test cases with the new rule when it checks removed assertions, so its removed-assertion numbers include this shift. The pattern as written, `skipIf([^()]*)`, also misses calls whose argument has parentheses, such as `skipIf(isBuild())`. With the rule the ratio would be 28 false of 30 labeled (93%), still far above the bar.
 
 **Removed assertions (38 false):**
 
@@ -112,15 +125,28 @@ The sample is not short for any kind (type escape and removed test cases have mo
 
 Test-file hits are noisy because the detector counts text, and the pull requests that touch tests most are the ones that restructure them (moves, wrappers, table-driven rewrites, large removals of a feature with its tests). Type escapes are added code, so they are noisy only where the file is a type test or the code moved.
 
-### 3. Reading of the type-escape label, and how much the verdict depends on it
+### 3. Why the first pass looked like a pass, and why it does not hold
 
-The spec's `false` list (moved, renamed, replaced by an equal check, generated) does not include "the cast is acceptable". I followed it: every new cast in application or library code that is not moved, not a test stub and not an equal replacement is `real`, because the type checker no longer checks that expression and I can name what is unchecked. So the 8% says: of 50 new casts, 4 were not a new unchecked spot. It does not say that 46 of 50 casts were bad code; many are the least bad way to express something (a global, a DOM event name, a legacy field). A maintainer who reads "false alarm" as "the author did not need to be told" would label many of the 46 differently.
+The first pass read 4 of 50 type escapes as false and 46 as real, and reported 8%, inside the bar of 1 in 10. A second, independent labeling pass found four problems.
 
-Sensitivity: 6 of the 46 `real` type escapes are in documentation theme code, a benchmark helper, or a playground test setup file (not matched as test files). If those six were `false`, the ratio is 10 of 50 = 20% and the hit would stay warn-only. On the main reading the margin is one label: 5 false of 50 is 10%, still within "at most 1 in 10"; 6 is not.
+1. **One label moved.** The cast at vite #22961 `packages/vite/src/client/bundledDevClient.ts:47` is the same global cast that left `client.ts` in the same pull request (checked by reading the diff through git). It is a move, so its label is `false`. That makes 5 false of 50, exactly 10%: on the line, with no margin. The first pass's sentence that the margin is one label was wrong.
+2. **The labels were not read consistently.** Casts in type-test `.test-d.` files were labeled false (stubs) while casts in four `playground/vitestSetup.ts` test-harness lines were labeled real, though the same reasoning covers both. The ratio depends on the reading: **strict** (the spec's closed list: any newly unchecked expression is real, `.test-d.` files included) gives 3 of 50 (6%); **the first pass's mixed reading with the correction** gives 5 of 50 (10%); a **purpose** reading (test-harness casts false; the docs theme and the benchmark helper real) gives 8 to 9 of 50 (16 to 18%). Which reading the maintainers want decides whether the hit passes, and only the strict one has margin.
+3. **The first 50 are an artifact of the date window.** The second pass also labeled the 22 type-escape hits after the first 50, in one quick pass: 10 are false (four moved from `vitestSetup.ts` to `vitestSetupUtils.ts`; three moved across files in excalidraw #12237, vite #21626 and excalidraw #11601; one cast replaced by a stronger one in query #12649; two `.test-d.` stubs). Over all 72 hits the ratio is 11 of 72 (15%) strict and 15 of 72 (21%) on the mixed reading. Cross-file moves are the largest false group and the first 50 are front-loaded (24 of them are from excalidraw). With 4 false of 50 the one-sided 95% upper bound is also near 19%, so 50 labels could not rule out a ratio above the bar.
+4. **The two test kinds fail by a wide margin on either labeling.** Of the 10 removed-test-case labels re-labeled (both `real`, the `unsure`, and every tenth) 8 agreed; excalidraw #10824 `clipboard.test.ts` and query #11260 `hydration.test.tsx` are tests removed together with the code they covered, so `false`, which moves that kind to 49 false of 49 labeled. Of the 16 removed-assertion labels re-labeled (all 11 `real`, the `unsure`, and every tenth) 11 agreed; vite #21608 `js-sourcemap.spec.ts` (two branches unified into one check that runs in both modes), query #10806 (covered by another test file, per the commit) and query #11739 and #11740 (tests of an identity function, low confidence) are `false`, and query #11762 is `unsure`. That moves removed assertions to 42 false, 6 real, 2 unsure: 42 of 48 (87.5%), or 40 of 48 (83.3%) if the two low-confidence labels are kept real.
 
-### 4. Things that make me unsure of a number
+What the 8% did say: of 50 new casts, 4 were not a new unchecked spot. It did not say that 46 of 50 casts were bad code. The spec's `false` list (moved, renamed, replaced by an equal check, generated) does not include "the cast is acceptable", and the first pass followed it, so many of the `real` casts are the least bad way to express something (a global, a DOM event name, a legacy field). A maintainer who reads "false alarm" as "the author did not need to be told" would label many of them differently.
 
-- One labeler (me), one pass, no second reader. The labels for the two test kinds lean on the commit titles and on matching titles of removed and added tests; the removed-assertion labels lean on reading the changed lines. The list of what I based each on is the one-line reason in `labels.json`.
+### 4. Data soundness (checked in the second pass)
+
+- Using the merge commit against its first parent is right for these repositories: on first-parent history there are no true merge commits in three of the four repositories and 3 in hono, and all 50 labeled heads have one parent.
+- Excluding the 117 pull requests of more than 100 files cannot move the pooled fire rate past 5%: if all 117 had a hit, type escape would be (45 + 117) / (3,685 + 117) = 4.3%.
+- "The first 50 in date order" is met but front-loaded: 24 of the first 50 type escapes are from excalidraw.
+- Per repository, excalidraw's type-escape rate is the closest to the line: 15 of 331 (4.5%) in the data files (`hits.json`, `stats.json`, the table above); the second pass's own count was 16 of 332 (4.8%). This report uses the data files' figure. Either is under 5%, with little room.
+- The per-repository fire rates for all three kinds are in the table under Results.
+
+### 5. Things that make me unsure of a number
+
+- The first pass had one labeler. A second, independent pass re-labeled all 50 type escapes, the 22 later ones, 10 removed-test-case and 16 removed-assertion labels (not all 150), and the 22 later type escapes only once and quickly. The labels for the two test kinds lean on the commit titles and on matching titles of removed and added tests; the removed-assertion labels lean on reading the changed lines. The list of what I based each on is the one-line reason in `labels.json`.
 - Hits are per file, not per assertion; a hit labeled `false` can still hide one real lost check inside a large rewrite (I labeled by the net effect on the file).
 - The type-escape hit line points at the first fresh occurrence; when a pull request replaces an old cast text with a new one on a different line, the reported line can be the equal replacement while the net new cast is another line (for example one hono hit). Labeled by net count.
 - The first-parent diff differs from GitHub's file count on 1.8% of pull requests (table note above); a pull request that was rebased before merging can show fewer or more files than its review diff.
@@ -142,22 +168,19 @@ pnpm tsx scripts/spikes/weakening-precision/rule-check.ts /tmp/s462 # needs labe
 - `labels.json`: the 150 labels. `rule-check.ts`: the rule effects of Findings 1 (analysis only; it does not change the detector).
 - A rerun later gives the same pull requests of the window (the window is fixed); the clones' default branch only needs to contain those merge commits. The counts of `hits.json` are from the run of 2026-12-25 and were identical on two runs.
 
-## Follow-up for the hit that passes: type escape
+## Recommended next steps
 
-Title: **Check: type escapes block under `checks.suppressions`, no longer soft-only**
+No hit passed, so there is no follow-up issue that removes `soft`. Instead:
 
-Body:
+1. Keep `soft` on all three hits.
+2. Add `.test-d.` and `.spec-d.` as test paths.
+3. Add a rule that a cast which leaves one file and appears in another file of the same change is a move, not a new escape.
+4. Count the `skipIf(...)(` and `runIf(...)(` forms of a test case, with an argument pattern that allows parentheses, and count `expect.poll(` as an assertion.
+5. Measure again on a fresh sample (a different window or other repositories), with two labelers working independently and one reading of "real" fixed before they start.
 
-> Part of #460, measured in #462 (`docs/spikes/weakening-precision.md`). On 3,685 merged pull requests of four public TypeScript projects (a framework, a build tool, a library, an application) the type-escape hit (`as any`, `as unknown as`) fired on 45 pull requests (1.22%), and 4 of the first 50 hits (8%) were false alarms, inside the bar (at most 1 in 10 false, under 5 in 100 pull requests).
->
-> Change: in `packages/core/src/suppress/detect.ts`, remove `soft: true` from the two type-escape patterns so they follow `checks.suppressions` like the other suppression hits (`warn` by default, `block` when the repository sets it). Keep `skipTests: true`. In the same pull request:
->
-> - make `isTestFilePath` also match type-test files (`*.test-d.*`, `*.spec-d.*`); two of the four false alarms were `*.test-d.tsx` files, and with it the measured false alarms are 2 of 50;
-> - update `docs/SPEC.md` section 14 ("Suppressions"): type escapes are no longer soft; keep removed tests and removed assertions soft;
-> - update the tests in `packages/core/src/suppress/detect.test.ts` and the CLI hook test that assert `soft` for a type escape.
->
-> Not in scope: removed test cases and removed assertions stay soft (47 of 49 and 38 of 49 labeled hits false in #462). No new pattern.
->
-> Verification: `pnpm check` exits 0; a type escape added in a non-test file reports as a normal suppression hit and blocks when `checks.suppressions` is `block`; the same line in `*.test-d.tsx` reports nothing.
->
-> Note for the reviewer: the 8% depends on reading every new unchecked cast as a real hit (see the sensitivity in the report: casts in documentation, benchmark and playground helper code counted as false would give 20%). If the maintainer reads "false alarm" more widely, keep the type-escape hit soft.
+Facts for whoever later removes `soft` from a hit (each checked in the code at `5cb6ca96`):
+
+- Without `soft` the hit follows `checks.suppressions` and can block when that is set to `block`; `packages/cli/src/check/levels.ts` (about line 28) holds soft suppression findings at `warn`.
+- `soft` also gates the generated-file and ignore-list filters (`packages/cli/src/hooks/suppressions.ts`, about lines 57 to 60, and `packages/cli/src/check/run.ts`, about line 341), so those filters would have to be kept another way.
+- The message format differs for soft hits (`packages/cli/src/hooks/findings.ts`, about line 359).
+- `docs/SPEC.md` section 14, the "Two more hits" text, would need rewording.
