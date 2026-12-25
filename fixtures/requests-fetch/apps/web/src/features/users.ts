@@ -1,0 +1,13 @@
+export const listUsers = () => fetch("/api/users");
+export const getUser = (id: string) => fetch(`/api/users/${id}`);
+export const createUser = (body: string) => fetch("/api/users", { method: "POST", body });
+export const removeUser = (id: string) => fetch(`/api/users/${id}`, { method: "delete" });
+export const fromEnv = () => fetch(`${process.env.API_URL}/api/users`);
+export const fromVite = () => fetch(`${import.meta.env.VITE_API_URL}/api/orders/1`);
+export const missing = () => fetch("/api/nothing");
+export const external = () => fetch("https://api.example.com/users");
+export const dynamic = (url: string) => fetch(url);
+export const withParam = (base: string) => fetch(`${base}/api/users`);
+export const withMethodVar = (method: string) => fetch("/api/users", { method });
+export const withInit = (init: RequestInit) => fetch("/api/users", init);
+export const other = (client: { fetch(u: string): unknown }) => client.fetch("/api/users");

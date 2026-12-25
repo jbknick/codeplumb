@@ -1,0 +1,1232 @@
+{
+  "id": "axios",
+  "dependency": ["axios"],
+  "shell": {
+    "version": 1,
+    "helpers": []
+  },
+  "rules": [
+    {
+      "id": "axios-instance-get",
+      "language": "typescript",
+      "when": {
+        "dependency": ["axios"]
+      },
+      "rule": {
+        "all": [
+          {
+            "any": [
+              {
+                "pattern": "$R.get($URL)"
+              },
+              {
+                "pattern": "$R.get($URL, { $$$C })"
+              }
+            ]
+          },
+          {
+            "not": {
+              "has": {
+                "stopBy": "end",
+                "kind": "pair",
+                "has": {
+                  "field": "key",
+                  "regex": "^baseURL$"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "URL": {
+          "all": [
+            {
+              "any": [
+                {
+                  "kind": "string"
+                },
+                {
+                  "kind": "template_string"
+                }
+              ]
+            },
+            {
+              "regex": "^[\"'`]/"
+            },
+            {
+              "not": {
+                "regex": "^[\"'`]//"
+              }
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "request",
+        "method": "=GET",
+        "path": "$URL",
+        "receiver": "$R",
+        "receiverDecl": [
+          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*axios\\.create\\(\\s*\\{(?:(?!\\.\\.\\.)[^{}]){0,300}?\\bbaseURL\\s*:\\s*[\"'`]([^\"'`$\\\\\\n]{0,200}[^\"'`$\\\\\\n/])?[\"'`]\\s*(?:\\}|,(?:(?!\\.\\.\\.)[^{}]){0,300}\\})",
+          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*axios\\.create\\(\\s*(?:\\)|\\{(?:(?!baseURL|\\.\\.\\.)[^{}]){0,300}\\}\\s*\\))"
+        ]
+      },
+      "examples": {
+        "match": ["api.get(\"/users\");", "api.get(`/users/${id}`, { headers });"],
+        "noMatch": [
+          "api.get(path);",
+          "api.get(`${base}/x`);",
+          "api.get(\"https://example.com/x\");",
+          "api.get(\"//cdn/x\");"
+        ]
+      }
+    },
+    {
+      "id": "axios-instance-delete",
+      "language": "typescript",
+      "when": {
+        "dependency": ["axios"]
+      },
+      "rule": {
+        "all": [
+          {
+            "any": [
+              {
+                "pattern": "$R.delete($URL)"
+              },
+              {
+                "pattern": "$R.delete($URL, { $$$C })"
+              }
+            ]
+          },
+          {
+            "not": {
+              "has": {
+                "stopBy": "end",
+                "kind": "pair",
+                "has": {
+                  "field": "key",
+                  "regex": "^baseURL$"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "URL": {
+          "all": [
+            {
+              "any": [
+                {
+                  "kind": "string"
+                },
+                {
+                  "kind": "template_string"
+                }
+              ]
+            },
+            {
+              "regex": "^[\"'`]/"
+            },
+            {
+              "not": {
+                "regex": "^[\"'`]//"
+              }
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "request",
+        "method": "=DELETE",
+        "path": "$URL",
+        "receiver": "$R",
+        "receiverDecl": [
+          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*axios\\.create\\(\\s*\\{(?:(?!\\.\\.\\.)[^{}]){0,300}?\\bbaseURL\\s*:\\s*[\"'`]([^\"'`$\\\\\\n]{0,200}[^\"'`$\\\\\\n/])?[\"'`]\\s*(?:\\}|,(?:(?!\\.\\.\\.)[^{}]){0,300}\\})",
+          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*axios\\.create\\(\\s*(?:\\)|\\{(?:(?!baseURL|\\.\\.\\.)[^{}]){0,300}\\}\\s*\\))"
+        ]
+      },
+      "examples": {
+        "match": ["api.delete(\"/users\");", "api.delete(`/users/${id}`, { headers });"],
+        "noMatch": [
+          "api.delete(path);",
+          "api.delete(`${base}/x`);",
+          "api.delete(\"https://example.com/x\");",
+          "api.delete(\"//cdn/x\");"
+        ]
+      }
+    },
+    {
+      "id": "axios-instance-head",
+      "language": "typescript",
+      "when": {
+        "dependency": ["axios"]
+      },
+      "rule": {
+        "all": [
+          {
+            "any": [
+              {
+                "pattern": "$R.head($URL)"
+              },
+              {
+                "pattern": "$R.head($URL, { $$$C })"
+              }
+            ]
+          },
+          {
+            "not": {
+              "has": {
+                "stopBy": "end",
+                "kind": "pair",
+                "has": {
+                  "field": "key",
+                  "regex": "^baseURL$"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "URL": {
+          "all": [
+            {
+              "any": [
+                {
+                  "kind": "string"
+                },
+                {
+                  "kind": "template_string"
+                }
+              ]
+            },
+            {
+              "regex": "^[\"'`]/"
+            },
+            {
+              "not": {
+                "regex": "^[\"'`]//"
+              }
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "request",
+        "method": "=HEAD",
+        "path": "$URL",
+        "receiver": "$R",
+        "receiverDecl": [
+          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*axios\\.create\\(\\s*\\{(?:(?!\\.\\.\\.)[^{}]){0,300}?\\bbaseURL\\s*:\\s*[\"'`]([^\"'`$\\\\\\n]{0,200}[^\"'`$\\\\\\n/])?[\"'`]\\s*(?:\\}|,(?:(?!\\.\\.\\.)[^{}]){0,300}\\})",
+          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*axios\\.create\\(\\s*(?:\\)|\\{(?:(?!baseURL|\\.\\.\\.)[^{}]){0,300}\\}\\s*\\))"
+        ]
+      },
+      "examples": {
+        "match": ["api.head(\"/users\");", "api.head(`/users/${id}`, { headers });"],
+        "noMatch": [
+          "api.head(path);",
+          "api.head(`${base}/x`);",
+          "api.head(\"https://example.com/x\");",
+          "api.head(\"//cdn/x\");"
+        ]
+      }
+    },
+    {
+      "id": "axios-instance-options",
+      "language": "typescript",
+      "when": {
+        "dependency": ["axios"]
+      },
+      "rule": {
+        "all": [
+          {
+            "any": [
+              {
+                "pattern": "$R.options($URL)"
+              },
+              {
+                "pattern": "$R.options($URL, { $$$C })"
+              }
+            ]
+          },
+          {
+            "not": {
+              "has": {
+                "stopBy": "end",
+                "kind": "pair",
+                "has": {
+                  "field": "key",
+                  "regex": "^baseURL$"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "URL": {
+          "all": [
+            {
+              "any": [
+                {
+                  "kind": "string"
+                },
+                {
+                  "kind": "template_string"
+                }
+              ]
+            },
+            {
+              "regex": "^[\"'`]/"
+            },
+            {
+              "not": {
+                "regex": "^[\"'`]//"
+              }
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "request",
+        "method": "=OPTIONS",
+        "path": "$URL",
+        "receiver": "$R",
+        "receiverDecl": [
+          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*axios\\.create\\(\\s*\\{(?:(?!\\.\\.\\.)[^{}]){0,300}?\\bbaseURL\\s*:\\s*[\"'`]([^\"'`$\\\\\\n]{0,200}[^\"'`$\\\\\\n/])?[\"'`]\\s*(?:\\}|,(?:(?!\\.\\.\\.)[^{}]){0,300}\\})",
+          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*axios\\.create\\(\\s*(?:\\)|\\{(?:(?!baseURL|\\.\\.\\.)[^{}]){0,300}\\}\\s*\\))"
+        ]
+      },
+      "examples": {
+        "match": ["api.options(\"/users\");", "api.options(`/users/${id}`, { headers });"],
+        "noMatch": [
+          "api.options(path);",
+          "api.options(`${base}/x`);",
+          "api.options(\"https://example.com/x\");",
+          "api.options(\"//cdn/x\");"
+        ]
+      }
+    },
+    {
+      "id": "axios-instance-post",
+      "language": "typescript",
+      "when": {
+        "dependency": ["axios"]
+      },
+      "rule": {
+        "all": [
+          {
+            "any": [
+              {
+                "pattern": "$R.post($URL)"
+              },
+              {
+                "pattern": "$R.post($URL, $BODY)"
+              },
+              {
+                "pattern": "$R.post($URL, $BODY, { $$$C })"
+              }
+            ]
+          },
+          {
+            "not": {
+              "has": {
+                "stopBy": "end",
+                "kind": "pair",
+                "has": {
+                  "field": "key",
+                  "regex": "^baseURL$"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "URL": {
+          "all": [
+            {
+              "any": [
+                {
+                  "kind": "string"
+                },
+                {
+                  "kind": "template_string"
+                }
+              ]
+            },
+            {
+              "regex": "^[\"'`]/"
+            },
+            {
+              "not": {
+                "regex": "^[\"'`]//"
+              }
+            }
+          ]
+        },
+        "BODY": {
+          "not": {
+            "any": [
+              {
+                "kind": "arrow_function"
+              },
+              {
+                "kind": "function_expression"
+              }
+            ]
+          }
+        }
+      },
+      "emit": {
+        "kind": "request",
+        "method": "=POST",
+        "path": "$URL",
+        "receiver": "$R",
+        "receiverDecl": [
+          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*axios\\.create\\(\\s*\\{(?:(?!\\.\\.\\.)[^{}]){0,300}?\\bbaseURL\\s*:\\s*[\"'`]([^\"'`$\\\\\\n]{0,200}[^\"'`$\\\\\\n/])?[\"'`]\\s*(?:\\}|,(?:(?!\\.\\.\\.)[^{}]){0,300}\\})",
+          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*axios\\.create\\(\\s*(?:\\)|\\{(?:(?!baseURL|\\.\\.\\.)[^{}]){0,300}\\}\\s*\\))"
+        ]
+      },
+      "examples": {
+        "match": ["api.post(\"/users\", data);", "api.post(`/users/${id}`, data, { headers });"],
+        "noMatch": [
+          "api.post(path, data);",
+          "api.post(`${base}/x`, data);",
+          "api.post(\"https://example.com/x\", data);",
+          "api.post(\"//cdn/x\", data);"
+        ]
+      }
+    },
+    {
+      "id": "axios-instance-put",
+      "language": "typescript",
+      "when": {
+        "dependency": ["axios"]
+      },
+      "rule": {
+        "all": [
+          {
+            "any": [
+              {
+                "pattern": "$R.put($URL)"
+              },
+              {
+                "pattern": "$R.put($URL, $BODY)"
+              },
+              {
+                "pattern": "$R.put($URL, $BODY, { $$$C })"
+              }
+            ]
+          },
+          {
+            "not": {
+              "has": {
+                "stopBy": "end",
+                "kind": "pair",
+                "has": {
+                  "field": "key",
+                  "regex": "^baseURL$"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "URL": {
+          "all": [
+            {
+              "any": [
+                {
+                  "kind": "string"
+                },
+                {
+                  "kind": "template_string"
+                }
+              ]
+            },
+            {
+              "regex": "^[\"'`]/"
+            },
+            {
+              "not": {
+                "regex": "^[\"'`]//"
+              }
+            }
+          ]
+        },
+        "BODY": {
+          "not": {
+            "any": [
+              {
+                "kind": "arrow_function"
+              },
+              {
+                "kind": "function_expression"
+              }
+            ]
+          }
+        }
+      },
+      "emit": {
+        "kind": "request",
+        "method": "=PUT",
+        "path": "$URL",
+        "receiver": "$R",
+        "receiverDecl": [
+          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*axios\\.create\\(\\s*\\{(?:(?!\\.\\.\\.)[^{}]){0,300}?\\bbaseURL\\s*:\\s*[\"'`]([^\"'`$\\\\\\n]{0,200}[^\"'`$\\\\\\n/])?[\"'`]\\s*(?:\\}|,(?:(?!\\.\\.\\.)[^{}]){0,300}\\})",
+          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*axios\\.create\\(\\s*(?:\\)|\\{(?:(?!baseURL|\\.\\.\\.)[^{}]){0,300}\\}\\s*\\))"
+        ]
+      },
+      "examples": {
+        "match": ["api.put(\"/users\", data);", "api.put(`/users/${id}`, data, { headers });"],
+        "noMatch": [
+          "api.put(path, data);",
+          "api.put(`${base}/x`, data);",
+          "api.put(\"https://example.com/x\", data);",
+          "api.put(\"//cdn/x\", data);"
+        ]
+      }
+    },
+    {
+      "id": "axios-instance-patch",
+      "language": "typescript",
+      "when": {
+        "dependency": ["axios"]
+      },
+      "rule": {
+        "all": [
+          {
+            "any": [
+              {
+                "pattern": "$R.patch($URL)"
+              },
+              {
+                "pattern": "$R.patch($URL, $BODY)"
+              },
+              {
+                "pattern": "$R.patch($URL, $BODY, { $$$C })"
+              }
+            ]
+          },
+          {
+            "not": {
+              "has": {
+                "stopBy": "end",
+                "kind": "pair",
+                "has": {
+                  "field": "key",
+                  "regex": "^baseURL$"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "URL": {
+          "all": [
+            {
+              "any": [
+                {
+                  "kind": "string"
+                },
+                {
+                  "kind": "template_string"
+                }
+              ]
+            },
+            {
+              "regex": "^[\"'`]/"
+            },
+            {
+              "not": {
+                "regex": "^[\"'`]//"
+              }
+            }
+          ]
+        },
+        "BODY": {
+          "not": {
+            "any": [
+              {
+                "kind": "arrow_function"
+              },
+              {
+                "kind": "function_expression"
+              }
+            ]
+          }
+        }
+      },
+      "emit": {
+        "kind": "request",
+        "method": "=PATCH",
+        "path": "$URL",
+        "receiver": "$R",
+        "receiverDecl": [
+          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*axios\\.create\\(\\s*\\{(?:(?!\\.\\.\\.)[^{}]){0,300}?\\bbaseURL\\s*:\\s*[\"'`]([^\"'`$\\\\\\n]{0,200}[^\"'`$\\\\\\n/])?[\"'`]\\s*(?:\\}|,(?:(?!\\.\\.\\.)[^{}]){0,300}\\})",
+          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*axios\\.create\\(\\s*(?:\\)|\\{(?:(?!baseURL|\\.\\.\\.)[^{}]){0,300}\\}\\s*\\))"
+        ]
+      },
+      "examples": {
+        "match": ["api.patch(\"/users\", data);", "api.patch(`/users/${id}`, data, { headers });"],
+        "noMatch": [
+          "api.patch(path, data);",
+          "api.patch(`${base}/x`, data);",
+          "api.patch(\"https://example.com/x\", data);",
+          "api.patch(\"//cdn/x\", data);"
+        ]
+      }
+    },
+    {
+      "id": "axios-instance-request",
+      "language": "typescript",
+      "when": {
+        "dependency": ["axios"]
+      },
+      "rule": {
+        "all": [
+          {
+            "pattern": "$R.request($CFG)"
+          },
+          {
+            "has": {
+              "field": "arguments",
+              "has": {
+                "kind": "object",
+                "has": {
+                  "kind": "pair",
+                  "all": [
+                    {
+                      "has": {
+                        "field": "key",
+                        "regex": "^url$"
+                      }
+                    },
+                    {
+                      "has": {
+                        "field": "value",
+                        "pattern": "$URL"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "has": {
+              "field": "arguments",
+              "has": {
+                "kind": "object",
+                "has": {
+                  "kind": "pair",
+                  "all": [
+                    {
+                      "has": {
+                        "field": "key",
+                        "regex": "^method$"
+                      }
+                    },
+                    {
+                      "has": {
+                        "field": "value",
+                        "pattern": "$M"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "not": {
+              "has": {
+                "stopBy": "end",
+                "kind": "pair",
+                "has": {
+                  "field": "key",
+                  "regex": "^baseURL$"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "URL": {
+          "all": [
+            {
+              "any": [
+                {
+                  "kind": "string"
+                },
+                {
+                  "kind": "template_string"
+                }
+              ]
+            },
+            {
+              "regex": "^[\"'`]/"
+            },
+            {
+              "not": {
+                "regex": "^[\"'`]//"
+              }
+            }
+          ]
+        },
+        "M": {
+          "kind": "string"
+        }
+      },
+      "emit": {
+        "kind": "request",
+        "method": "$M",
+        "path": "$URL",
+        "receiver": "$R",
+        "receiverDecl": [
+          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*axios\\.create\\(\\s*\\{(?:(?!\\.\\.\\.)[^{}]){0,300}?\\bbaseURL\\s*:\\s*[\"'`]([^\"'`$\\\\\\n]{0,200}[^\"'`$\\\\\\n/])?[\"'`]\\s*(?:\\}|,(?:(?!\\.\\.\\.)[^{}]){0,300}\\})",
+          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*axios\\.create\\(\\s*(?:\\)|\\{(?:(?!baseURL|\\.\\.\\.)[^{}]){0,300}\\}\\s*\\))"
+        ]
+      },
+      "examples": {
+        "match": [
+          "api.request({ url: \"/users\", method: \"post\", data });",
+          "api.request({ method: \"GET\", headers, url: `/users/${id}` });"
+        ],
+        "noMatch": [
+          "api.request({ url: \"/users\" });",
+          "api.request({ url: path, method: 'get' });",
+          "api.request({ url: \"/users\", method: verb });"
+        ]
+      }
+    },
+    {
+      "id": "axios-default-get",
+      "language": "typescript",
+      "when": {
+        "dependency": ["axios"]
+      },
+      "rule": {
+        "all": [
+          {
+            "any": [
+              {
+                "pattern": "axios.get($URL)"
+              },
+              {
+                "pattern": "axios.get($URL, { $$$C })"
+              }
+            ]
+          },
+          {
+            "not": {
+              "has": {
+                "stopBy": "end",
+                "kind": "pair",
+                "has": {
+                  "field": "key",
+                  "regex": "^baseURL$"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "URL": {
+          "all": [
+            {
+              "any": [
+                {
+                  "kind": "string"
+                },
+                {
+                  "kind": "template_string"
+                }
+              ]
+            },
+            {
+              "regex": "^[\"'`]https?://"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "request",
+        "method": "=GET",
+        "path": "$URL"
+      },
+      "examples": {
+        "match": [
+          "axios.get(\"https://api.example.com/users\");",
+          "axios.get(`https://api.example.com/users/${id}`);"
+        ],
+        "noMatch": [
+          "axios.get(\"/users\");",
+          "axios.get(url);",
+          "http.get(\"https://api.example.com/users\");"
+        ]
+      }
+    },
+    {
+      "id": "axios-default-delete",
+      "language": "typescript",
+      "when": {
+        "dependency": ["axios"]
+      },
+      "rule": {
+        "all": [
+          {
+            "any": [
+              {
+                "pattern": "axios.delete($URL)"
+              },
+              {
+                "pattern": "axios.delete($URL, { $$$C })"
+              }
+            ]
+          },
+          {
+            "not": {
+              "has": {
+                "stopBy": "end",
+                "kind": "pair",
+                "has": {
+                  "field": "key",
+                  "regex": "^baseURL$"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "URL": {
+          "all": [
+            {
+              "any": [
+                {
+                  "kind": "string"
+                },
+                {
+                  "kind": "template_string"
+                }
+              ]
+            },
+            {
+              "regex": "^[\"'`]https?://"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "request",
+        "method": "=DELETE",
+        "path": "$URL"
+      },
+      "examples": {
+        "match": [
+          "axios.delete(\"https://api.example.com/users\");",
+          "axios.delete(`https://api.example.com/users/${id}`);"
+        ],
+        "noMatch": [
+          "axios.delete(\"/users\");",
+          "axios.delete(url);",
+          "http.delete(\"https://api.example.com/users\");"
+        ]
+      }
+    },
+    {
+      "id": "axios-default-head",
+      "language": "typescript",
+      "when": {
+        "dependency": ["axios"]
+      },
+      "rule": {
+        "all": [
+          {
+            "any": [
+              {
+                "pattern": "axios.head($URL)"
+              },
+              {
+                "pattern": "axios.head($URL, { $$$C })"
+              }
+            ]
+          },
+          {
+            "not": {
+              "has": {
+                "stopBy": "end",
+                "kind": "pair",
+                "has": {
+                  "field": "key",
+                  "regex": "^baseURL$"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "URL": {
+          "all": [
+            {
+              "any": [
+                {
+                  "kind": "string"
+                },
+                {
+                  "kind": "template_string"
+                }
+              ]
+            },
+            {
+              "regex": "^[\"'`]https?://"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "request",
+        "method": "=HEAD",
+        "path": "$URL"
+      },
+      "examples": {
+        "match": [
+          "axios.head(\"https://api.example.com/users\");",
+          "axios.head(`https://api.example.com/users/${id}`);"
+        ],
+        "noMatch": [
+          "axios.head(\"/users\");",
+          "axios.head(url);",
+          "http.head(\"https://api.example.com/users\");"
+        ]
+      }
+    },
+    {
+      "id": "axios-default-options",
+      "language": "typescript",
+      "when": {
+        "dependency": ["axios"]
+      },
+      "rule": {
+        "all": [
+          {
+            "any": [
+              {
+                "pattern": "axios.options($URL)"
+              },
+              {
+                "pattern": "axios.options($URL, { $$$C })"
+              }
+            ]
+          },
+          {
+            "not": {
+              "has": {
+                "stopBy": "end",
+                "kind": "pair",
+                "has": {
+                  "field": "key",
+                  "regex": "^baseURL$"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "URL": {
+          "all": [
+            {
+              "any": [
+                {
+                  "kind": "string"
+                },
+                {
+                  "kind": "template_string"
+                }
+              ]
+            },
+            {
+              "regex": "^[\"'`]https?://"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "request",
+        "method": "=OPTIONS",
+        "path": "$URL"
+      },
+      "examples": {
+        "match": [
+          "axios.options(\"https://api.example.com/users\");",
+          "axios.options(`https://api.example.com/users/${id}`);"
+        ],
+        "noMatch": [
+          "axios.options(\"/users\");",
+          "axios.options(url);",
+          "http.options(\"https://api.example.com/users\");"
+        ]
+      }
+    },
+    {
+      "id": "axios-default-post",
+      "language": "typescript",
+      "when": {
+        "dependency": ["axios"]
+      },
+      "rule": {
+        "all": [
+          {
+            "any": [
+              {
+                "pattern": "axios.post($URL)"
+              },
+              {
+                "pattern": "axios.post($URL, $BODY)"
+              },
+              {
+                "pattern": "axios.post($URL, $BODY, { $$$C })"
+              }
+            ]
+          },
+          {
+            "not": {
+              "has": {
+                "stopBy": "end",
+                "kind": "pair",
+                "has": {
+                  "field": "key",
+                  "regex": "^baseURL$"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "URL": {
+          "all": [
+            {
+              "any": [
+                {
+                  "kind": "string"
+                },
+                {
+                  "kind": "template_string"
+                }
+              ]
+            },
+            {
+              "regex": "^[\"'`]https?://"
+            }
+          ]
+        },
+        "BODY": {
+          "not": {
+            "any": [
+              {
+                "kind": "arrow_function"
+              },
+              {
+                "kind": "function_expression"
+              }
+            ]
+          }
+        }
+      },
+      "emit": {
+        "kind": "request",
+        "method": "=POST",
+        "path": "$URL"
+      },
+      "examples": {
+        "match": [
+          "axios.post(\"https://api.example.com/users\", data);",
+          "axios.post(`https://api.example.com/users/${id}`, data);"
+        ],
+        "noMatch": [
+          "axios.post(\"/users\");",
+          "axios.post(url);",
+          "http.post(\"https://api.example.com/users\");"
+        ]
+      }
+    },
+    {
+      "id": "axios-default-put",
+      "language": "typescript",
+      "when": {
+        "dependency": ["axios"]
+      },
+      "rule": {
+        "all": [
+          {
+            "any": [
+              {
+                "pattern": "axios.put($URL)"
+              },
+              {
+                "pattern": "axios.put($URL, $BODY)"
+              },
+              {
+                "pattern": "axios.put($URL, $BODY, { $$$C })"
+              }
+            ]
+          },
+          {
+            "not": {
+              "has": {
+                "stopBy": "end",
+                "kind": "pair",
+                "has": {
+                  "field": "key",
+                  "regex": "^baseURL$"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "URL": {
+          "all": [
+            {
+              "any": [
+                {
+                  "kind": "string"
+                },
+                {
+                  "kind": "template_string"
+                }
+              ]
+            },
+            {
+              "regex": "^[\"'`]https?://"
+            }
+          ]
+        },
+        "BODY": {
+          "not": {
+            "any": [
+              {
+                "kind": "arrow_function"
+              },
+              {
+                "kind": "function_expression"
+              }
+            ]
+          }
+        }
+      },
+      "emit": {
+        "kind": "request",
+        "method": "=PUT",
+        "path": "$URL"
+      },
+      "examples": {
+        "match": [
+          "axios.put(\"https://api.example.com/users\", data);",
+          "axios.put(`https://api.example.com/users/${id}`, data);"
+        ],
+        "noMatch": [
+          "axios.put(\"/users\");",
+          "axios.put(url);",
+          "http.put(\"https://api.example.com/users\");"
+        ]
+      }
+    },
+    {
+      "id": "axios-default-patch",
+      "language": "typescript",
+      "when": {
+        "dependency": ["axios"]
+      },
+      "rule": {
+        "all": [
+          {
+            "any": [
+              {
+                "pattern": "axios.patch($URL)"
+              },
+              {
+                "pattern": "axios.patch($URL, $BODY)"
+              },
+              {
+                "pattern": "axios.patch($URL, $BODY, { $$$C })"
+              }
+            ]
+          },
+          {
+            "not": {
+              "has": {
+                "stopBy": "end",
+                "kind": "pair",
+                "has": {
+                  "field": "key",
+                  "regex": "^baseURL$"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "URL": {
+          "all": [
+            {
+              "any": [
+                {
+                  "kind": "string"
+                },
+                {
+                  "kind": "template_string"
+                }
+              ]
+            },
+            {
+              "regex": "^[\"'`]https?://"
+            }
+          ]
+        },
+        "BODY": {
+          "not": {
+            "any": [
+              {
+                "kind": "arrow_function"
+              },
+              {
+                "kind": "function_expression"
+              }
+            ]
+          }
+        }
+      },
+      "emit": {
+        "kind": "request",
+        "method": "=PATCH",
+        "path": "$URL"
+      },
+      "examples": {
+        "match": [
+          "axios.patch(\"https://api.example.com/users\", data);",
+          "axios.patch(`https://api.example.com/users/${id}`, data);"
+        ],
+        "noMatch": [
+          "axios.patch(\"/users\");",
+          "axios.patch(url);",
+          "http.patch(\"https://api.example.com/users\");"
+        ]
+      }
+    }
+  ]
+}

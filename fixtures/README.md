@@ -142,6 +142,18 @@ Workspace (`apps/*`) for client calls through axios and ky instances (spec secti
 - `apps/web` (`@fx/web`): `src/features/users.ts` calls through instances and `fetch` with bases from the environment, constants and wrappers (a call whose URL starts with an environment member stays a `dynamic_url` gap; `relativeProxy` links); `src/lib/same-origin-http.ts` declares `rel`, `kyRel` and `kyRelAuth` with the base `/api`; `src/lib/index.ts` re-exports them; `src/features/same-origin.ts` and `src/features/reexport.ts` call them and link; `relFetch`, `relRequest` and `useRelFetch` in the same file are client wrappers (their bodies are `wrapper_body`), `getUser` is not; `src/lib/opaque.ts` holds `send`, listed in the recipe's `clientWrappers`; `src/features/same-origin-wrappers.ts` calls them and links.
 - `apps/legacy-web` (`@fx/legacy-web`) sets `axios.defaults.baseURL = "/api"` and calls the default `axios`; `apps/web` never sets it.
 
+## requests-fetch, requests-axios, requests-ky
+Three workspaces (`apps/*`) for the request templates (`platform-fetch`, `axios`, `ky`; spec section 5). Each has `apps/api` (`hono`: `/api/users`, `/api/users/:id`, `/api/orders/:id`, `/health`) and `apps/web`, whose calls the template rules read, with a committed reference recipe and lock (the Hono rules and the template's rules, adopted with the all-zero evidence sha).
+- `requests-fetch`: `fetch` with a literal path, a template, a method, an environment base (`process.env`, `import.meta.env`), and the calls a rule must leave alone (a variable URL, a base that is a parameter, a method that is not text, an `init` variable, `client.fetch(...)`, a `fetch` the file declares itself in `shadowed.ts`).
+- `requests-axios`: `axios.create({ baseURL })` instances (exported, a nested config, an environment base, no base, a `const` and a class property that are not exported), every method, `request({ url, method })`, a `baseURL` set per call, the default import with absolute URLs, and a `Map.get("/users")`.
+- `requests-ky`: `ky.create({ prefixUrl })` with and without a trailing slash, `extend`, an environment prefix, an instance that is not exported, and the default import for every method.
+
+## openapi-routes
+Two workspaces (`apps/*`) for the `hono-openapi` template (spec section 5). `apps/api` lists `hono` and `@hono/zod-openapi` as dependencies (nothing is installed: the fixture is source only) and `apps/web` calls it with `fetch`. A committed reference recipe and lock (the seven `openapi-*` rules, adopted with the all-zero evidence sha).
+- `apps/api/src/app.ts`: an inline route (`app.openapi(createRoute({ ... }), handler)`), two routes declared apart and registered in the same file (`getUser` with a `{id}` path, `createUser`), a route declared and never registered (`unused`), two routes declared in `orders.ts` and registered here (a limit: no endpoint), a plain `app.get`, and `app.route("/admin", admin)`.
+- `apps/api/src/admin.ts`: a second `OpenAPIHono` with two declared and registered routes (`/stats`, `/purge/{scope}`), mounted under `/admin`.
+- `apps/web/src/calls.ts`: one call per route, including the two it cannot link (`/orders`, `/internal/unused`).
+
 ## ts-references
 A repo with no workspace tool: no `pnpm-workspace.yaml`, no `workspaces` field, no `project.json`, no `node_modules`. The packages are tied together only by tsconfig project references.
 - Root: `package.json` (`ts-references-root`) and `tsconfig.json` with `"files": []` and `references` to `./packages/core`, `./packages/util` and `./apps/cli`.

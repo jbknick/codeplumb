@@ -1,0 +1,560 @@
+{
+  "id": "hono-openapi",
+  "dependency": ["@hono/zod-openapi"],
+  "shell": {
+    "version": 1,
+    "helpers": ["resolve-names", "const-strings", "mount-graph"],
+    "passthrough": ["basePath", "openapi", "route"]
+  },
+  "rules": [
+    {
+      "id": "openapi-app",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@hono/zod-openapi"]
+      },
+      "rule": {
+        "pattern": "new OpenAPIHono($$$A)"
+      },
+      "emit": {
+        "kind": "router",
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": ["const app = new OpenAPIHono();", "export const api = new OpenAPIHono({ defaultHook });"],
+        "noMatch": ["const app = new Hono();", "const m = new Map();"]
+      }
+    },
+    {
+      "id": "openapi-mount",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@hono/zod-openapi"]
+      },
+      "rule": {
+        "pattern": "$PARENT.route($P, $CHILD)"
+      },
+      "emit": {
+        "kind": "mount",
+        "parent": "$PARENT",
+        "prefix": "$P",
+        "child": "$CHILD",
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": ["app.route(\"/admin\", admin);", "api.route(\"/v1\", users);"],
+        "noMatch": ["app.get(\"/admin\", handler);", "router.use(\"/x\", mw);"]
+      }
+    },
+    {
+      "id": "openapi-route-plain",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@hono/zod-openapi"]
+      },
+      "rule": {
+        "pattern": "$APP.$M($P, $$$H)"
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(get|post|put|patch|delete|options|all)$"
+        },
+        "P": {
+          "any": [
+            {
+              "kind": "string"
+            },
+            {
+              "kind": "template_string"
+            },
+            {
+              "kind": "identifier"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$APP",
+        "method": "$M",
+        "path": "$P",
+        "handler": "$$$H",
+        "pathFromChain": true,
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": ["app.get(\"/health\", (c) => c.text(\"ok\"));", "app.post(HEALTH_PATH, auth, handler);"],
+        "noMatch": ["app.use(\"/x\", mw);", "cache.has(\"k\");", "app.openapi(route, handler);"]
+      }
+    },
+    {
+      "id": "openapi-route-inline",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@hono/zod-openapi"]
+      },
+      "rule": {
+        "all": [
+          {
+            "pattern": "$APP.openapi(createRoute($CFG), $H)"
+          },
+          {
+            "has": {
+              "field": "arguments",
+              "has": {
+                "kind": "call_expression",
+                "has": {
+                  "field": "arguments",
+                  "has": {
+                    "kind": "object",
+                    "has": {
+                      "kind": "pair",
+                      "all": [
+                        {
+                          "has": {
+                            "field": "key",
+                            "regex": "^method$"
+                          }
+                        },
+                        {
+                          "has": {
+                            "field": "value",
+                            "pattern": "$M"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "has": {
+              "field": "arguments",
+              "has": {
+                "kind": "call_expression",
+                "has": {
+                  "field": "arguments",
+                  "has": {
+                    "kind": "object",
+                    "has": {
+                      "kind": "pair",
+                      "all": [
+                        {
+                          "has": {
+                            "field": "key",
+                            "regex": "^path$"
+                          }
+                        },
+                        {
+                          "has": {
+                            "field": "value",
+                            "pattern": "$P"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "M": {
+          "kind": "string"
+        },
+        "P": {
+          "any": [
+            {
+              "kind": "string"
+            },
+            {
+              "kind": "template_string"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$APP",
+        "method": "$M",
+        "path": "$P",
+        "handler": "$H",
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": [
+          "app.openapi(createRoute({ method: \"get\", path: \"/users/{id}\", responses: {} }), (c) => c.json({}));",
+          "api.openapi(createRoute({ path: \"/users\", method: \"post\", responses: {} }), handler);"
+        ],
+        "noMatch": [
+          "app.get(\"/users\", (c) => c.json([]));",
+          "app.openapi(route, handler);",
+          "app.openapi(createRoute({ method, path: \"/users\" }), handler);",
+          "app.openapi(createRoute({ method: \"get\", path: \"/users\", responses: {} }), handler, hook);"
+        ]
+      }
+    },
+    {
+      "id": "openapi-route-inline-hook",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@hono/zod-openapi"]
+      },
+      "rule": {
+        "all": [
+          {
+            "pattern": "$APP.openapi(createRoute($CFG), $H, $HOOK)"
+          },
+          {
+            "has": {
+              "field": "arguments",
+              "has": {
+                "kind": "call_expression",
+                "has": {
+                  "field": "arguments",
+                  "has": {
+                    "kind": "object",
+                    "has": {
+                      "kind": "pair",
+                      "all": [
+                        {
+                          "has": {
+                            "field": "key",
+                            "regex": "^method$"
+                          }
+                        },
+                        {
+                          "has": {
+                            "field": "value",
+                            "pattern": "$M"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "has": {
+              "field": "arguments",
+              "has": {
+                "kind": "call_expression",
+                "has": {
+                  "field": "arguments",
+                  "has": {
+                    "kind": "object",
+                    "has": {
+                      "kind": "pair",
+                      "all": [
+                        {
+                          "has": {
+                            "field": "key",
+                            "regex": "^path$"
+                          }
+                        },
+                        {
+                          "has": {
+                            "field": "value",
+                            "pattern": "$P"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "M": {
+          "kind": "string"
+        },
+        "P": {
+          "any": [
+            {
+              "kind": "string"
+            },
+            {
+              "kind": "template_string"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$APP",
+        "method": "$M",
+        "path": "$P",
+        "handler": "$H",
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": [
+          "app.openapi(createRoute({ method: \"get\", path: \"/users\", responses: {} }), handler, hook);",
+          "app.openapi(createRoute({ method: \"post\", path: \"/users\", responses: {} }), (c) => c.json({}), (result, c) => c.json(result));"
+        ],
+        "noMatch": [
+          "app.openapi(createRoute({ method: \"get\", path: \"/users\", responses: {} }), handler);",
+          "app.openapi(route, handler, hook);"
+        ]
+      }
+    },
+    {
+      "id": "openapi-route-declared",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@hono/zod-openapi"]
+      },
+      "rule": {
+        "all": [
+          {
+            "pattern": "createRoute($CFG)"
+          },
+          {
+            "inside": {
+              "kind": "variable_declarator",
+              "has": {
+                "field": "name",
+                "pattern": "$NAME"
+              }
+            }
+          },
+          {
+            "has": {
+              "field": "arguments",
+              "has": {
+                "kind": "object",
+                "has": {
+                  "kind": "pair",
+                  "all": [
+                    {
+                      "has": {
+                        "field": "key",
+                        "regex": "^method$"
+                      }
+                    },
+                    {
+                      "has": {
+                        "field": "value",
+                        "pattern": "$M"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "has": {
+              "field": "arguments",
+              "has": {
+                "kind": "object",
+                "has": {
+                  "kind": "pair",
+                  "all": [
+                    {
+                      "has": {
+                        "field": "key",
+                        "regex": "^path$"
+                      }
+                    },
+                    {
+                      "has": {
+                        "field": "value",
+                        "pattern": "$P"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "inside": {
+              "stopBy": "end",
+              "precedes": {
+                "stopBy": "end",
+                "kind": "expression_statement",
+                "has": {
+                  "pattern": "$APP.openapi($NAME, $H)"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "M": {
+          "kind": "string"
+        },
+        "P": {
+          "any": [
+            {
+              "kind": "string"
+            },
+            {
+              "kind": "template_string"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$APP",
+        "method": "$M",
+        "path": "$P",
+        "handler": "$H",
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": [
+          "const getUser = createRoute({ method: \"get\", path: \"/users/{id}\", responses: {} });\napp.openapi(getUser, (c) => c.json({}));"
+        ],
+        "noMatch": [
+          "const unused = createRoute({ method: \"get\", path: \"/users\", responses: {} });",
+          "app.openapi(createRoute({ method: \"get\", path: \"/users\", responses: {} }), handler);",
+          "const g = createRoute({ method: \"get\", path: \"/users\", responses: {} });\napp.openapi(g, handler, hook);"
+        ]
+      }
+    },
+    {
+      "id": "openapi-route-declared-hook",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@hono/zod-openapi"]
+      },
+      "rule": {
+        "all": [
+          {
+            "pattern": "createRoute($CFG)"
+          },
+          {
+            "inside": {
+              "kind": "variable_declarator",
+              "has": {
+                "field": "name",
+                "pattern": "$NAME"
+              }
+            }
+          },
+          {
+            "has": {
+              "field": "arguments",
+              "has": {
+                "kind": "object",
+                "has": {
+                  "kind": "pair",
+                  "all": [
+                    {
+                      "has": {
+                        "field": "key",
+                        "regex": "^method$"
+                      }
+                    },
+                    {
+                      "has": {
+                        "field": "value",
+                        "pattern": "$M"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "has": {
+              "field": "arguments",
+              "has": {
+                "kind": "object",
+                "has": {
+                  "kind": "pair",
+                  "all": [
+                    {
+                      "has": {
+                        "field": "key",
+                        "regex": "^path$"
+                      }
+                    },
+                    {
+                      "has": {
+                        "field": "value",
+                        "pattern": "$P"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "inside": {
+              "stopBy": "end",
+              "precedes": {
+                "stopBy": "end",
+                "kind": "expression_statement",
+                "has": {
+                  "pattern": "$APP.openapi($NAME, $H, $HOOK)"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "M": {
+          "kind": "string"
+        },
+        "P": {
+          "any": [
+            {
+              "kind": "string"
+            },
+            {
+              "kind": "template_string"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$APP",
+        "method": "$M",
+        "path": "$P",
+        "handler": "$H",
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": [
+          "const getUser = createRoute({ method: \"get\", path: \"/users/{id}\", responses: {} });\napp.openapi(getUser, (c) => c.json({}), hook);"
+        ],
+        "noMatch": [
+          "const unused = createRoute({ method: \"get\", path: \"/users\", responses: {} });",
+          "const getUser = createRoute({ method: \"get\", path: \"/users/{id}\", responses: {} });\napp.openapi(getUser, handler);"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+import ky from "ky";
+import { api, bare, envApi, extended, slashed } from "../lib/http";
+
+export const listUsers = () => api.get("users").json();
+export const getUser = (id: string) => api.get(`users/${id}`, { searchParams: { full: 1 } }).json();
+export const createUser = (json: unknown) => api.post("users", { json }).json();
+export const saveUser = (id: string, json: unknown) => slashed.put(`users/${id}`, { json });
+export const patchUser = (id: string, json: unknown) => api.patch(`users/${id}`, { json });
+export const removeUser = (id: string) => api.delete(`users/${id}`);
+export const health = () => bare.get("/api/health");
+export const missing = () => api.get("nothing");
+export const envBase = () => envApi.get("users");
+export const viaExtend = (id: string) => extended.get(`users/${id}`);
+export const dynamic = (path: string) => api.get(path);
+export const defaults = () => ky.get("/api/users").json();
+export const defaultPost = (json: unknown) => ky.post("/api/users", { json });
+export const external = () => ky.get("https://api.example.com/users");
+export const lookup = (m: Map<string, string>) => m.get("/users");
+export const probe = () => api.head("users");
+export const allowed = () => api.options("users");

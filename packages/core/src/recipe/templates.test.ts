@@ -35,7 +35,9 @@ async function indexed(files: Record<string, string>) {
 describe("recipe templates", () => {
   it("every template is a valid recipe", () => {
     for (const t of RECIPE_TEMPLATES) {
-      expect(t.dependency.length).toBeGreaterThan(0);
+      // `platform-fetch` is for a platform function: it names no dependency and is offered to every app workspace.
+      if (t.id === "platform-fetch") expect(t.dependency).toEqual([]);
+      else expect(t.dependency.length).toBeGreaterThan(0);
       expect(RecipeSchema.safeParse({ ...t.shell, rules: t.rules }).success, t.id).toBe(true);
       for (const rule of t.rules) {
         const deps = (rule.when as { dependency?: string[] } | undefined)?.dependency ?? [];
@@ -55,6 +57,8 @@ describe("recipe templates", () => {
       "pnpm-turbo/.codeplumb/recipe.json",
       "adapters/.codeplumb/recipe.json",
       ...["chi", "gin", "nethttp", "sql"].map((n) => `go-recipes/${n}/.codeplumb/recipe.json`),
+      ...["fetch", "axios", "ky"].map((n) => `requests-${n}/.codeplumb/recipe.json`),
+      "openapi-routes/.codeplumb/recipe.json",
     ].flatMap((f) => (JSON.parse(readFileSync(join(fixtures, f), "utf8")) as { rules: unknown[] }).rules);
     const reference = new Set(sources.map((r) => JSON.stringify(r)));
     const heldOnly = new Set([...held].filter((r) => !reference.has(r)));
@@ -80,7 +84,12 @@ describe("recipe templates", () => {
     const { repo, paths, store } = await indexed(stripRecipe(files));
     try {
       const first = await proposeFromTemplates(store, paths);
-      expect(Object.keys(first.proposed).sort()).toEqual(["drizzle", "hono", "tanstack-router"]);
+      expect(Object.keys(first.proposed).sort()).toEqual([
+        "drizzle",
+        "hono",
+        "platform-fetch",
+        "tanstack-router",
+      ]);
       const rows = store.db
         .prepare("SELECT state, origin FROM recipe_rules WHERE repo = ?")
         .all(store.repo()) as { state: string; origin: string }[];
@@ -137,9 +146,158 @@ describe("recipe templates", () => {
   it("leaves a dependency alone when an approved rule already names it", async () => {
     const { paths, store } = await indexed(readTree(join(fixtures, "adapters")));
     try {
-      expect((await proposeFromTemplates(store, paths)).proposed).toEqual({});
+      // The framework and ORM templates are skipped; `platform-fetch` has no dependency to approve, so the repo's
+      // `fetch` calls (the fixture's recipe has no request rule) are still offered.
+      expect((await proposeFromTemplates(store, paths)).proposed).toEqual({
+        "platform-fetch": ["fetch-get", "fetch-method"],
+      });
     } finally {
       store.close();
     }
+  });
+
+  describe("request templates", () => {
+    const ids = (templateId: string): string[] =>
+      (RECIPE_TEMPLATES.find((t) => t.id === templateId)?.rules ?? []).map((r) => String(r.id));
+
+    /** Proposes from the templates, adopts what they proposed and compares the graph with the fixture's reference recipe. */
+    async function adoptAndCompare(fixture: string) {
+      const files = readTree(join(fixtures, fixture));
+      const reference = await indexGraph((await makeRepo(files)).dir);
+      const { repo, paths, store } = await indexed(stripRecipe(files));
+      let proposed: Record<string, string[]>;
+      let dropped: string[];
+      try {
+        ({ proposed, dropped } = await proposeFromTemplates(store, paths));
+        const text = proposedRecipeText(store);
+        mkdirSync(join(repo.dir, ".codeplumb"), { recursive: true });
+        writeFileSync(join(repo.dir, ".codeplumb/recipe.json"), text as string);
+        expect((await adoptRecipe(paths)).wrote).toBe(true);
+        repo.git(["add", "-A"]);
+        repo.git(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "recipe"]);
+      } finally {
+        store.close();
+      }
+      const got = await indexGraph(repo.dir);
+      const key = (g: typeof reference) => ({
+        nodes: g.nodes.map((n) => `${n.id}|${n.kind}|${n.label}|${String(n.data.reason ?? "")}`).sort(),
+        edges: g.edges.map((e) => `${e.kind}|${e.src}|${e.dst}|${e.evidence.join(",")}`).sort(),
+      });
+      return { proposed, dropped, got: key(got), want: key(reference) };
+    }
+
+    it.each([
+      ["requests-fetch", "platform-fetch"],
+      ["requests-axios", "axios"],
+      ["requests-ky", "ky"],
+    ])(
+      "%s: the %s template is proposed, every rule passes the gate and adopting gives the reference graph",
+      async (fixture, id) => {
+        const r = await adoptAndCompare(fixture);
+        expect(r.proposed[id]).toEqual(ids(id));
+        expect(r.dropped.filter((d) => ids(id).includes(d))).toEqual([]);
+        expect(r.got).toEqual(r.want);
+        // Only the template of the fixture's library is proposed next to the Hono rules of its server.
+        expect(Object.keys(r.proposed).sort()).toEqual(["hono", id].sort());
+      },
+    );
+
+    it("openapi-routes: the hono-openapi rules pass the gate (the Hono rules fail it: no Hono app) and adopting gives the reference graph", async () => {
+      const r = await adoptAndCompare("openapi-routes");
+      // `openapi-route-plain` stands for the `hono-route` rule on a repo whose apps are all `OpenAPIHono`.
+      expect(r.proposed["hono-openapi"]).toEqual(ids("hono-openapi"));
+      expect(r.dropped.filter((d) => ids("hono-openapi").includes(d))).toEqual([]);
+      expect(r.got).toEqual(r.want);
+    });
+
+    const web = (calls: string, deps: Record<string, string> = { react: "^19.0.0" }, dir = "apps/web") => ({
+      "package.json": JSON.stringify({ name: "root", private: true }),
+      "pnpm-workspace.yaml": 'packages:\n  - "apps/*"\n  - "packages/*"\n',
+      [`${dir}/package.json`]: JSON.stringify({ name: "@t/web", dependencies: deps }),
+      [`${dir}/src/calls.ts`]: calls,
+    });
+    const library = [
+      'import axios from "axios";',
+      'import ky from "ky";',
+      'export const a = () => fetch("/api/users");',
+      'export const b = () => axios.get("https://api.example.com/users");',
+      'export const c = () => ky.get("/api/users");',
+      'const api = axios.create({ baseURL: "/api" });',
+      'export const d = () => api.get("/users");',
+      "",
+    ].join("\n");
+
+    it("a workspace with no dependency on axios or ky is offered only platform-fetch", async () => {
+      // The calls are there; the dependencies are not.
+      const { paths, store } = await indexed(web(library));
+      try {
+        const got = await proposeFromTemplates(store, paths);
+        expect(got.proposed).toEqual({ "platform-fetch": ["fetch-get"] });
+        expect(got.dropped.some((d) => d.startsWith("axios-") || d.startsWith("ky-"))).toBe(false);
+      } finally {
+        store.close();
+      }
+    });
+
+    it("offers axios and ky when the workspace depends on them", async () => {
+      const { paths, store } = await indexed(web(library, { axios: "^1.7.0", ky: "^1.7.0" }));
+      try {
+        const got = await proposeFromTemplates(store, paths);
+        expect(Object.keys(got.proposed).sort()).toEqual(["axios", "ky", "platform-fetch"]);
+        expect(got.proposed.axios).toEqual(["axios-instance-get", "axios-default-get"]);
+        expect(got.proposed.ky).toEqual(["ky-default-get"]);
+      } finally {
+        store.close();
+      }
+    });
+
+    it("a repo that never calls fetch gets no platform-fetch rule", async () => {
+      const { paths, store } = await indexed(web('export const a = () => load("/api/users");\n'));
+      try {
+        const got = await proposeFromTemplates(store, paths);
+        expect(got.proposed).toEqual({});
+        expect(got.dropped).toEqual(["fetch-get", "fetch-method"]);
+      } finally {
+        store.close();
+      }
+    });
+
+    it("offers platform-fetch to the one workspace of a single-package repo, not to a library package", async () => {
+      const calls = 'export const a = () => fetch("/api/users");\n';
+      const single = await indexed({
+        "package.json": JSON.stringify({ name: "solo", dependencies: { react: "^19.0.0" } }),
+        "src/calls.ts": calls,
+      });
+      try {
+        expect((await proposeFromTemplates(single.store, single.paths)).proposed).toEqual({
+          "platform-fetch": ["fetch-get"],
+        });
+      } finally {
+        single.store.close();
+      }
+      const lib = await indexed(web(calls, { react: "^19.0.0" }, "packages/sdk"));
+      try {
+        expect(lib.store.listWorkspaces().some((w) => w.kind === "app")).toBe(false);
+        expect((await proposeFromTemplates(lib.store, lib.paths)).proposed).toEqual({});
+      } finally {
+        lib.store.close();
+      }
+    });
+
+    it("skips a template whose dependency an approved rule names, and still offers platform-fetch", async () => {
+      // `requests-axios` is approved with `when.dependency: ["axios"]` rules; add a fetch call to it.
+      const files = {
+        ...readTree(join(fixtures, "requests-axios")),
+        "apps/web/src/features/plain.ts": 'export const p = () => fetch("/api/users");\n',
+      };
+      const { paths, store } = await indexed(files);
+      try {
+        expect((await proposeFromTemplates(store, paths)).proposed).toEqual({
+          "platform-fetch": ["fetch-get"],
+        });
+      } finally {
+        store.close();
+      }
+    });
   });
 });

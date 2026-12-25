@@ -1,0 +1,144 @@
+{
+  "dismissed": [],
+  "engine": 1,
+  "rules": {
+    "openapi-app": {
+      "drafted": {},
+      "evidence": {
+        "matches": 2,
+        "nodes": {
+          "endpoint": 8
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "4282c715f9729fc2f8332b5eb89a92685851869683adbb1143b83d8ba17d4eb2",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "openapi-mount": {
+      "drafted": {},
+      "evidence": {
+        "matches": 1,
+        "nodes": {
+          "endpoint": 2
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "34232c0e81c75b04cf46d371a5db3a03124f0a31b7e3e39c352ee5b8453e5620",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "openapi-route-declared": {
+      "drafted": {},
+      "evidence": {
+        "matches": 4,
+        "nodes": {
+          "endpoint": 4
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "0786c3e777abb3659998e0d415dda08c3129d0ce1304a5c208d0181ddbb0d510",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "openapi-route-declared-hook": {
+      "drafted": {},
+      "evidence": {
+        "matches": 1,
+        "nodes": {
+          "endpoint": 1
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "0dc93b25bca2931b57e3c1041a31452d46fae2d22dce7f215693ca51625f3532",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "openapi-route-inline": {
+      "drafted": {},
+      "evidence": {
+        "matches": 1,
+        "nodes": {
+          "endpoint": 1
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "9c6aff50773a64fc27d6eca6a986e9ab4a185ee4b7327a5d25eb7875cdb4941c",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "openapi-route-inline-hook": {
+      "drafted": {},
+      "evidence": {
+        "matches": 1,
+        "nodes": {
+          "endpoint": 1
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "e418407c8f33d8d03138021d856732a593b42524142a81079ef3fb374a1fe54d",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "openapi-route-plain": {
+      "drafted": {},
+      "evidence": {
+        "matches": 1,
+        "nodes": {
+          "endpoint": 1
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "dae48a2ce8f1bd5793b5d0add618c189f1227d6f16f625015da744f34cec4b58",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    }
+  },
+  "shell": {
+    "hash": "4b734720c16d80e415be30e6b8bdaab7ff822ce7ee862b0713058a2db9e07370",
+    "revision": 1
+  },
+  "version": 1
+}

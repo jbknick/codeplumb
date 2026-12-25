@@ -470,6 +470,20 @@ function requestMethodsOf(m: RuleMatch, c: string): string[] {
     .filter((x) => /^[A-Z]+$/.test(x));
 }
 
+/**
+ * A receiver prefix and a request path joined with one `/` at the seam: a prefix that does not end in `/` and text that
+ * does not start with one (`"/api"` and `"users"`) get one; a prefix that ends in `/` and text that starts with one
+ * (`"/api/"` and `"/users"`) lose the doubled one. An empty prefix is no join, and every other pair is joined as written.
+ */
+function joinPrefix(prefix: string, path: PathExpr): PathExpr {
+  if (!prefix) return path;
+  const first = path[0];
+  if (typeof first !== "string") return [prefix, ...path];
+  if (prefix.endsWith("/") && first.startsWith("/")) return [prefix + first.slice(1), ...path.slice(1)];
+  if (!prefix.endsWith("/") && !first.startsWith("/")) return [`${prefix}/`, ...path];
+  return [prefix, ...path];
+}
+
 /** A path expression with every constant the reader can resolve (of this or an imported file) replaced by its text. */
 function resolveConstParts(expr: PathExpr, read: ReturnType<typeof makeReader>): PathExpr {
   const out: PathExpr = [];
@@ -843,7 +857,7 @@ export function applyRecipe(args: {
           } else if (typeof p[0] !== "string") {
             q = null;
           }
-          if (q) paths.push(prefix ? [prefix, ...q] : q);
+          if (q) paths.push(joinPrefix(prefix, q));
         }
         requestSeen.add(seenKey);
         const unreadable =
