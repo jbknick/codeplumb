@@ -2,8 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cpuMs } from "../testing/ratio.js";
-import { ForbidRunner, forbidFindings, forbidUses, rulesMatching } from "./forbid.js";
+import { cpuMs, expectProportional } from "../testing/ratio.js";
+import { FORBID_FILTER_MAX_LINE, ForbidRunner, forbidFindings, forbidUses, rulesMatching } from "./forbid.js";
 import { loadRules, rulesPath, writeRules } from "./load.js";
 import { RulesSchema } from "./schema.js";
 
@@ -259,13 +259,100 @@ describe("use and imports", () => {
       expect(hits(text, undefined), text).toHaveLength(1);
   });
 
-  it("matches a commented-out import line and an import inside a string, as the docs say", () => {
+  it("matches a backtick dynamic import and a comment inside the parentheses", () => {
     for (const line of [
-      '// import m from "moment";',
-      "const s = 'import m from \"moment\"';",
-      'Array.from("moment");',
+      "const m = await import(`moment`);",
+      "const m = require(`moment/locale/de`);",
+      'const m = await import(/* webpackChunkName: "m" */ "moment");',
+      "const m = require( /* x */ 'moment' );",
+      'const m = import(\n  /* a */ "moment");',
     ])
       expect(hits(`${line}\n`, undefined), line).toHaveLength(1);
+  });
+
+  it("is no hit on a method call, a comment, or a string that holds the words", () => {
+    for (const line of [
+      'const b = Buffer.from("moment");',
+      'Array.from("moment");',
+      "const a = obj.from('moment');",
+      'const a = x?.from("moment");',
+      "const a = $from('moment');",
+      "const a = my_require('moment');",
+      '// import m from "moment";',
+      '  // from "moment"',
+      '/* import m from "moment"; */',
+      '/**\n * import m from "moment";\n */',
+      'const x = 1; // import m from "moment"',
+      "const s = \"migrated from 'moment' to dayjs\";",
+      "const s = 'import m from \"moment\"';",
+      'vi.mock("moment");',
+      "jest.mock('moment', () => ({}));",
+    ])
+      expect(hits(`${line}\n`, undefined), line).toEqual([]);
+  });
+
+  it("still hits an import after a string or a comment on the same line", () => {
+    for (const line of [
+      'const a = "x"; import("moment");',
+      'import /* c */ m from "moment";',
+      '/* c */ import m from "moment";',
+    ])
+      expect(hits(`${line}\n`, undefined), line).toHaveLength(1);
+  });
+
+  it("hits a spread require and refuses one, two-dot and optional-chain method calls", () => {
+    for (const line of ['const o = { ...require("moment") };', 'fn(...require("moment"));'])
+      expect(hits(`${line}\n`, undefined), line).toHaveLength(1);
+    for (const line of [
+      'a.require("moment");',
+      'x?.require("moment");',
+      'x..require("moment");',
+      'const a = $require("moment");',
+    ])
+      expect(hits(`${line}\n`, undefined), line).toEqual([]);
+  });
+
+  it("a regex literal before the import does not hide it", () => {
+    for (const line of [
+      'const re = /\\//g; const n = require("moment");',
+      "const re = /'/; const m = require('moment');",
+      'const re = /"/g; const m = require("moment");',
+    ])
+      expect(hits(`${line}\n`, undefined), line).toHaveLength(1);
+  });
+
+  it("a long line is not filtered: an odd quote early does not hide a later require", () => {
+    const line = `const q = "it's"; ${"a(); ".repeat(100)}const s = 'x; const m = require('moment');`;
+    expect(line.length).toBeGreaterThan(FORBID_FILTER_MAX_LINE);
+    expect(hits(`${line}\n`, undefined)).toHaveLength(1);
+    const many = `var q = '; ${Array.from({ length: 120 }, () => 'require("moment");').join(" ")}`;
+    expect(forbidUses(r, imports, [{ path: "src/a.ts", text: many }])[0]?.uses).toBe(120);
+  });
+
+  it("does not hit on moment-timezone or a relative path that ends in the name", () => {
+    for (const line of [
+      'import t from "moment-timezone";',
+      'import t from "./moment";',
+      'import t from "../lib/moment";',
+      "const m = import(`moment-timezone`);",
+    ])
+      expect(hits(`${line}\n`, undefined), line).toEqual([]);
+  });
+
+  it("generates a linear pattern: a long line of keywords costs in proportion", {
+    timeout: 120_000,
+    retry: 2,
+  }, () => {
+    const line = (n: number) => `${"import(/* ".repeat(n)}\n${"from ".repeat(n)}\n`;
+    const run = (n: number) => () => {
+      const rr = new ForbidRunner();
+      try {
+        forbidFindings(rr, imports, "src/a.ts", line(n), undefined);
+      } finally {
+        rr.close();
+      }
+    };
+    expectProportional(run(200), run(1600), 8);
   });
 
   it("a long whitespace run after a keyword neither times the rule out nor hides a later import", () => {
@@ -311,6 +398,32 @@ describe("use and imports", () => {
     expect(run('import x from "@scope/pkg/sub";\n')).toHaveLength(1);
     expect(run('import x from "aXb";\n')).toEqual([]);
     expect(run('import x from "a.b";\n')).toHaveLength(1);
+  });
+
+  it("odd specifiers compile, match as plain text and run in the bounded runner", () => {
+    const rules = RulesSchema.parse({
+      version: 2,
+      forbid: [{ ...base, imports: ["$lib/x", "pkg-with.dots", "@scope/pkg"] }],
+    }).forbid;
+    const run = (t: string) => forbidUses(r, rules, [{ path: "src/a.ts", text: t }])[0];
+    const ok = run(
+      [
+        'import a from "$lib/x";',
+        "import b from `pkg-with.dots/sub.path`;",
+        'import c from "@scope/pkg";',
+        'import d from "pkg-withXdots";',
+        'import e from "$lib/xy";',
+        '// import f from "$lib/x";',
+      ].join("\n"),
+    );
+    expect(ok).toEqual({ rule: "no-moment", uses: 3, files: 1, timedOut: false });
+  });
+
+  it("counts an imports rule the way the check reports it: comments and method calls are not uses", () => {
+    const text = 'import m from "moment";\n// import m from "moment";\nBuffer.from("moment");\n';
+    const [row] = forbidUses(r, imports, [{ path: "src/a.ts", text }]);
+    expect(row?.uses).toBe(1);
+    expect(hits(text, undefined).map((h) => h.line)).toEqual([1]);
   });
 
   it("reports the use text on a new use, and nothing for a use already at the base", () => {

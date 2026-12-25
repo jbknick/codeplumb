@@ -1,5 +1,6 @@
 import picomatch from "picomatch";
 import { RegexRunner } from "../recipe/helpers/bounded-regex.js";
+import { codeColumns } from "../text/codeColumns.js";
 import { type ForbidRule, forbidPattern, type JudgmentRule } from "./schema.js";
 
 /** A line that a forbid rule matched and that the change added. `message` is repo-written text: print it through `cleanUntrustedText`. */
@@ -72,12 +73,38 @@ function lineFlags(flags: string | undefined): string {
   return f.includes("m") ? f : `${f}m`;
 }
 
+/**
+ * An `imports` rule drops a match inside a comment or a string only on a line of at most this many characters. A
+ * longer line is minified or generated code, where one misread quote would hide every later import: the hit stays.
+ */
+export const FORBID_FILTER_MAX_LINE = 500;
+
+/**
+ * True when the text before `col` has a `/` that starts neither `//` nor `/*` and does not end `*\/` (a regex literal
+ * or a division, whose quotes `codeColumns` cannot read). A line that does is not trusted to say the match is in a
+ * string, so the hit stays. A line that starts with `//` or `*` is a comment line and is never suspect.
+ */
+function regexLooking(line: string, col: number): boolean {
+  const lead = line.trimStart();
+  if (lead.startsWith("//") || lead.startsWith("*")) return false;
+  for (let i = 0; i < col; i++)
+    if (
+      line[i] === "/" &&
+      line[i + 1] !== "/" &&
+      line[i + 1] !== "*" &&
+      line[i - 1] !== "/" &&
+      line[i - 1] !== "*"
+    )
+      return true;
+  return false;
+}
+
 interface Occurrence {
   line: number;
   text: string;
 }
 
-/** Every match of the rule in `text`, as the line of its start and the text of that line. Undefined when the regex timed out or is unusable. */
+/** Every match of the rule in `text` (an `imports` rule: only where the keyword is code), as the line of its start and the text of that line. Undefined when the regex timed out or is unusable. */
 function occurrences(runner: ForbidRunner, rule: ForbidRule, text: string): Occurrence[] | undefined {
   const pattern = forbidPattern(rule);
   const r = runner.get().run(pattern.regex, lineFlags(pattern.flags), text);
@@ -94,6 +121,8 @@ function occurrences(runner: ForbidRunner, rule: ForbidRule, text: string): Occu
     starts.push(at);
     at += l.length + 1;
   }
+  let codeLine = -1; // the line `columns` was computed for: a long line with many matches is scanned once
+  let columns: boolean[] = [];
   for (const m of r.matches) {
     let lo = 0;
     let hi = starts.length - 1;
@@ -102,7 +131,19 @@ function occurrences(runner: ForbidRunner, rule: ForbidRule, text: string): Occu
       if ((starts[mid] ?? 0) <= m.index) lo = mid;
       else hi = mid - 1;
     }
-    out.push({ line: lo + 1, text: (lines[lo] ?? "").trim() });
+    const full = lines[lo] ?? "";
+    if (rule.imports !== undefined) {
+      // An `imports` rule: the keyword must be code, not inside a comment or a string on its line (`codeColumns`).
+      if (full.length <= FORBID_FILTER_MAX_LINE) {
+        if (codeLine !== lo) {
+          codeLine = lo;
+          columns = codeColumns(full);
+        }
+        const col = m.index - (starts[lo] ?? 0);
+        if (columns[col] === false && !regexLooking(full, col)) continue;
+      }
+    }
+    out.push({ line: lo + 1, text: full.trim() });
   }
   return out;
 }

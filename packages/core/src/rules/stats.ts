@@ -83,12 +83,9 @@ function* coveredFiles(
  * runner. Reads files only when `rules` is not empty. Never throws: if the file list cannot be read, every rule is
  * reported as timed out.
  */
-export function existingUses(
-  root: string,
-  rules: readonly ForbidRule[],
-  runner: ForbidRunner = new ForbidRunner(undefined, USES_JOB_BUDGET_MS, USES_RUN_BUDGET_MS),
-): ForbidUses[] {
+export function existingUses(root: string, rules: readonly ForbidRule[]): ForbidUses[] {
   if (rules.length === 0) return [];
+  const runner = new ForbidRunner(undefined, USES_JOB_BUDGET_MS, USES_RUN_BUDGET_MS);
   try {
     return forbidUses(runner, rules, coveredFiles(root, rules));
   } catch {

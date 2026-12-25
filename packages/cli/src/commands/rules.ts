@@ -280,7 +280,7 @@ export function formatRuleStats(rows: readonly RuleStatsRow[]): string {
  */
 export function runRulesStats(o: { json?: boolean }, cwd: string = process.cwd()): number {
   const paths = resolvePaths(cwd);
-  const { rules } = loadRules(paths.root);
+  const rules = load(paths.root); // a rules file that cannot be read is an error, as for the other subcommands
   const ids = [...rules.forbid, ...rules.judgment].map((r) => r.id);
   const base = ruleStats(readCatches(paths.logsDir), ids);
   const counts = new Map<string, ForbidUses>(existingUses(paths.root, rules.forbid).map((u) => [u.rule, u]));

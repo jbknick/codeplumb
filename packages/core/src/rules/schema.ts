@@ -98,27 +98,21 @@ function compiles(regex: string, flags: string | undefined): boolean {
 
 /** Escapes every ASCII character that is not a letter, digit or underscore, so a specifier is matched as plain text. */
 function escapeSpecifier(spec: string): string {
-  let out = "";
-  for (const ch of spec) {
-    const c = ch.charCodeAt(0);
-    const plain =
-      c > 0x7f ||
-      (c >= 0x30 && c <= 0x39) ||
-      (c >= 0x41 && c <= 0x5a) ||
-      c === 0x5f ||
-      (c >= 0x61 && c <= 0x7a);
-    out += plain ? ch : `\\${ch}`;
-  }
-  return out;
+  return spec.replace(/[^0-9A-Za-z_\u0080-\uffff]/g, "\\$&");
 }
 
 /**
  * The one regex of an `imports` rule: a specifier (or the specifier followed by `/...`) as the quoted string of
- * `from "..."`, `import "..."`, `import("...")` or `require("...")`. TypeScript and JavaScript import forms only.
- * The optional paren owns its trailing whitespace, so no two adjacent `\s` runs can split a long whitespace run.
+ * `from "..."`, `import "..."`, `import("...")` or `require("...")`, in `"`, `'` or a backtick (a backtick with
+ * no `${`: the specifier must be followed by the closing backtick). One block comment may sit between the paren and
+ * the string (`import(/* webpackChunkName: "m" *\/ "moment")`). The keyword must not follow a word character, `$` or a single `.` (a spread `...require(` is fine),
+ * so `Buffer.from("moment")` is no match. TypeScript and JavaScript import forms only; whether the match is in a comment or a string is
+ * decided afterwards by the matcher (`forbid.ts`), not here. The pattern is linear: the optional paren owns its
+ * trailing whitespace, so no two adjacent `\s` runs can split a long whitespace run, and the comment is one lazy,
+ * bounded run.
  */
 export function importsRegex(imports: readonly string[]): string {
-  return `\\b(?:from|import|require)\\s*(?:\\(\\s*)?(["'])(?:${imports.map(escapeSpecifier).join("|")})(?:/[^"'\\n]*)?\\1`;
+  return `(?<![\\w$]|(?<!\\.\\.)\\.)(?:from|import|require)\\s*(?:\\(\\s*(?:\\/\\*[^\\n]{0,200}?\\*\\/\\s*)?)?(["'\`])(?:${imports.map(escapeSpecifier).join("|")})(?:/[^"'\`\\n]*)?\\1`;
 }
 
 /** The regex and flags a forbid rule runs, for either form. Every reader of a rule's pattern goes through here. */
