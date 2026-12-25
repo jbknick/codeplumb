@@ -464,7 +464,7 @@ describe("the http-request probe: what it reads and what it does not", () => {
     expect(requestLines("main.go", go)).toEqual([6, 7, 16]);
   });
 
-  it("keys a site by line: calls on one line are one site, and a minified file is one site", () => {
+  it("keys a site by line: calls on one line are one site, and one node on it covers them", () => {
     const one = lines("fetch(`${a}/x`); fetch(`${b}/y`); fetch(`${c}/z`);");
     expect(one).toEqual([1]); // three calls on line 1 are one site ...
     const sites = probeSourceFile({
