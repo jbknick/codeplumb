@@ -114,8 +114,10 @@ interface Factory {
 }
 /** A top-level `const` that holds the call of a function, `export const slack = createSlack()`, by name. */
 interface ConstCall {
-  /** `<path>#<name>` (also the name it is exported under, `export { made as slack }`). */
+  /** `<path>#<name>`. */
   key: string;
+  /** The key is a name the file exports the constant under (`export { made as slack }`), not a name it declares. */
+  exported?: true;
   /** The call, as a mount child is written (`CALL_PREFIX` and the function's key). */
   child: string;
 }
@@ -131,6 +133,8 @@ export interface HonoFacts {
 
 /** A mount whose child is a call, `root.route("/users", createUsers())`: the child is `CALL_PREFIX` and the function's key. */
 const CALL_PREFIX = "call:";
+/** A mount whose child is a top-level `const` of the same file that holds a call: `CONST_PREFIX` and its key. */
+const CONST_PREFIX = "const:";
 const FUNCTION_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
 const CHAIN_NAMES = new Set(["on", "use", "route", "basePath"]);
 /** What a function binds in its own body: parameters, declared names (counted), and the `const` names bound to an app. */
@@ -316,7 +320,8 @@ class FileReader {
             .map((x) => x.toUpperCase());
           // A name: the methods of the constant it stands for are read at the link (none when it is no list).
           if (isNode(m) && m.type === "Identifier") {
-            methodsFrom = nameHome(this.ctx, m.name as string) ?? undefined;
+            if (!this.shadowed(m.name as string, m.start))
+              methodsFrom = nameHome(this.ctx, m.name as string) ?? undefined;
           }
           rest = c.args.slice(1);
         } else methods = [c.name.toUpperCase()];
@@ -377,7 +382,8 @@ class FileReader {
     if (v.type === "Identifier") {
       const name = v.name as string;
       // A top-level `const` that holds a call (`const slack = createSlack()`): the link reads it as that call.
-      if (!this.declared.has(name) && this.constCalls.has(name)) return this.key(name);
+      if (!this.declared.has(name) && this.constCalls.has(name) && !this.shadowed(name, v.start))
+        return `${CONST_PREFIX}${this.key(name)}`;
       return this.refOf(name);
     }
     const { base, calls } = flattenChain(v);
@@ -425,6 +431,52 @@ class FileReader {
       if (child) this.constCalls.set(name, child);
     }
     for (const [name, child] of this.constCalls) this.facts.constCalls.push({ key: this.key(name), child });
+  }
+
+  private scopes: { start: number; end: number; names: Set<string> }[] | undefined;
+
+  /**
+   * Whether a function or block around `offset` binds `name` (a parameter, a declaration, a catch parameter): then the
+   * name there is not the top-level one. Scopes are read once for the file; a block counts for the whole of itself.
+   */
+  private shadowed(name: string, offset: number): boolean {
+    if (!this.scopes) {
+      const scopes: { start: number; end: number; names: Set<string> }[] = [];
+      const names = (pattern: unknown, into: Set<string>): void => {
+        visit(pattern, (n) => {
+          if (n.type === "Identifier") into.add(n.name as string);
+          return undefined;
+        });
+      };
+      const declares = (st: unknown, into: Set<string>): void => {
+        const d = unwrap(st);
+        if (!isNode(d)) return;
+        if (d.type === "VariableDeclaration") for (const x of nodeArray(d.declarations)) names(x.id, into);
+        else if ((d.type === "FunctionDeclaration" || d.type === "ClassDeclaration") && isNode(d.id))
+          into.add(d.id.name as string);
+      };
+      visit(this.program, (n) => {
+        const into = new Set<string>();
+        if (FUNCTION_TYPES.has(n.type)) {
+          for (const p of nodeArray(n.params)) names(p, into);
+          for (const k of this.scopeOf(n).locals.keys()) into.add(k);
+        } else if (n.type === "BlockStatement" || n.type === "StaticBlock") {
+          for (const st of nodeArray(n.body)) declares(st, into);
+        } else if (n.type === "CatchClause") {
+          names(n.param, into);
+        } else if (n.type === "ForStatement") {
+          declares(n.init, into);
+        } else if (n.type === "ForInStatement" || n.type === "ForOfStatement") {
+          declares(n.left, into);
+        } else if (n.type === "SwitchStatement") {
+          for (const c of nodeArray(n.cases)) for (const st of nodeArray(c.consequent)) declares(st, into);
+        } else return undefined;
+        if (into.size > 0) scopes.push({ start: n.start, end: n.end, names: into });
+        return undefined;
+      });
+      this.scopes = scopes;
+    }
+    return this.scopes.some((s) => s.start <= offset && offset < s.end && s.names.has(name));
   }
 
   /** The one top-level app of a name: bound once in the file and never assigned again. */
@@ -559,7 +611,7 @@ class FileReader {
           if (from !== as && this.topApp(from))
             this.facts.aliases.push({ name: this.key(as), app: this.key(from) });
           const child = from !== as ? this.constCalls.get(from) : undefined;
-          if (child) this.facts.constCalls.push({ key: this.key(as), child });
+          if (child) this.facts.constCalls.push({ key: this.key(as), child, exported: true });
         }
       } else declarations(st, false);
     }
@@ -688,6 +740,12 @@ export const honoAdapter: Adapter<HonoFacts> = {
   mayMatch: (file) => {
     const imports = file.parsed?.imports ?? [];
     if (imports.some((i) => HONO_MODULES.has(i.specifier))) return true;
+    // A file that holds the call of an imported function in a constant (`export const a = make()`) may hold a router.
+    for (const m of file.source.matchAll(
+      /^(?:export\s+)?const\s+[\w$]+\s*(?::[^=\n]+)?=\s*([\w$]+)\s*\(/gm,
+    )) {
+      if (imports.some((i) => i.local === m[1] && !i.typeOnly && i.imported !== "*")) return true;
+    }
     if (!CHAIN_METHODS.test(file.source)) return false;
     return imports.some(
       (i) =>
@@ -711,6 +769,8 @@ export const honoAdapter: Adapter<HonoFacts> = {
     const exportedAs = new Map<string, string>();
     const returned = new Map<string, string[]>();
     const constCalls = new Map<string, string>();
+    // The names a file exports a constant under are looked up only for an import from it, never for a name of the file.
+    const exportedCalls = new Map<string, string>();
     const mounts: Mount[] = [];
     for (const { file, facts } of ctx.files) {
       if (!facts) continue;
@@ -723,7 +783,7 @@ export const honoAdapter: Adapter<HonoFacts> = {
       for (const m of facts.middleware) mws.push({ m, file });
       for (const a of facts.aliases) exportedAs.set(a.name, a.app);
       for (const f of facts.factories) returned.set(f.key, f.returns);
-      for (const c of facts.constCalls) constCalls.set(c.key, c.child);
+      for (const c of facts.constCalls) (c.exported ? exportedCalls : constCalls).set(c.key, c.child);
       mounts.push(...facts.mounts);
     }
     /**
@@ -733,7 +793,11 @@ export const honoAdapter: Adapter<HonoFacts> = {
      */
     const childApp = (child: string): string | null => {
       // A name that holds the call of a function is that call (it is no router of its own, and no alias of one).
-      const held = constCalls.get(child);
+      if (child.startsWith(CONST_PREFIX)) {
+        const held = constCalls.get(child.slice(CONST_PREFIX.length));
+        return held ? childApp(held) : null;
+      }
+      const held = exportedCalls.get(child) ?? constCalls.get(child);
       if (held && !apps.has(child) && !exportedAs.has(child)) return childApp(held);
       if (child.startsWith(CALL_PREFIX)) {
         const keys = new Set(
@@ -749,7 +813,11 @@ export const honoAdapter: Adapter<HonoFacts> = {
     for (const m of mounts) {
       const child = childApp(m.child);
       // A factory mounted inside itself (its own call under its own router) is not followed.
-      if (child && (m.child.startsWith(CALL_PREFIX) || constCalls.has(m.child)) && child === m.parent)
+      if (
+        child &&
+        (m.child.startsWith(CALL_PREFIX) || m.child.startsWith(CONST_PREFIX) || constCalls.has(m.child)) &&
+        child === m.parent
+      )
         continue;
       if (child) parents.set(child, [...(parents.get(child) ?? []), m]);
     }

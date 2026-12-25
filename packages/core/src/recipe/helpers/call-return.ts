@@ -124,7 +124,7 @@ function rootName(expr: SgNode): string | null {
 }
 
 /** Every name a function binds in its own body: its parameters, and what it declares (not what a function inside it does). */
-function boundNames(fn: SgNode): { params: Set<string>; locals: Map<string, number> } {
+export function boundNames(fn: SgNode): { params: Set<string>; locals: Map<string, number> } {
   const params = new Set<string>();
   const locals = new Map<string, number>();
   const namesIn = (n: SgNode): string[] =>

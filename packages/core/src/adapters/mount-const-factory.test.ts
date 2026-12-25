@@ -249,7 +249,130 @@ const methodCases: Case[] = [
   ],
 ];
 
-const all = [...factoryCases, ...pinCases, ...methodCases];
+// A file that holds the const need not import hono: it is read all the same, and no unprefixed copy is left.
+const fx = `${hono}export function make() {\n  const app = new Hono();\n  app.get("/x", ${h});\n  return app;\n}\n`;
+const named = (n: string): string =>
+  `${hono}export function make${n}() {\n  const app${n} = new Hono();\n  app${n}.get("/p${n.toLowerCase()}", ${h});\n  return app${n};\n}\n`;
+const noHonoCases: Case[] = [
+  [
+    "no hono import in the file of the consts: two consts of one factory",
+    {
+      "f.ts": fx,
+      "c.ts": 'import { make } from "./f";\nexport const a = make();\nexport const b = make();\n',
+      "app.ts": `${hono}import { a, b } from "./c";\nconst root = new Hono();\nroot.route("/a", a);\nroot.route("/b", b);\n`,
+    },
+    ["GET /a/x", "GET /b/x"],
+  ],
+  [
+    "no hono import in the file of the const: one const at two prefixes",
+    {
+      "f.ts": fx,
+      "c.ts": 'import { make } from "./f";\nexport const a = make();\n',
+      "app.ts": `${hono}import { a } from "./c";\nconst root = new Hono();\nroot.route("/p", a);\nroot.route("/q", a);\n`,
+    },
+    ["GET /p/x", "GET /q/x"],
+  ],
+  [
+    "no hono import in the file of the const: mounted two levels down",
+    {
+      "f.ts": fx,
+      "c.ts": 'import { make } from "./f";\nexport const sub = make();\n',
+      "mid.ts": `${hono}import { sub } from "./c";\nexport const mid = new Hono();\nmid.route("/m", sub);\n`,
+      "app.ts": `${hono}import { mid } from "./mid";\nconst root = new Hono();\nroot.route("/a", mid);\n`,
+    },
+    ["GET /a/m/x"],
+  ],
+  [
+    "a factory that mounts its own const",
+    {
+      "f.ts": `${hono}import { mine } from "./c";\nexport function make() {\n  const app = new Hono();\n  app.get("/x", ${h});\n  app.route("/self", mine);\n  return app;\n}\n`,
+      "c.ts": 'import { make } from "./f";\nexport const mine = make();\n',
+      "app.ts": `${hono}import { mine } from "./c";\nconst root = new Hono();\nroot.route("/p", mine);\n`,
+    },
+    ["GET /p/x"],
+  ],
+];
+
+// A name bound by a function or block around the mount (or the call) is not the top-level constant.
+const shadowTop = `${hono}import { make } from "./f";\nconst slackRoute = make();\nconst other = new Hono();\nother.get("/o", ${h});\nconst root = new Hono();\nroot.route("/ok", slackRoute);\n`;
+const shadowCases: Case[] = [
+  [
+    "a parameter of the same name at the mount",
+    {
+      "f.ts": fx,
+      "app.ts": `${shadowTop}export function mountOther(slackRoute: Hono) {\n  root.route("/wrong", slackRoute);\n}\n`,
+    },
+    ["GET /ok/x", "GET /o"].sort(),
+  ],
+  [
+    "an inner const of the same name at the mount",
+    {
+      "f.ts": fx,
+      "app.ts": `${shadowTop}export function mountOther() {\n  const slackRoute = other;\n  root.route("/wrong", slackRoute);\n}\n`,
+    },
+    ["GET /ok/x", "GET /o"].sort(),
+  ],
+  [
+    "a block const, a catch parameter and a loop variable of the same name at the mount",
+    {
+      "f.ts": fx,
+      "app.ts": `${shadowTop}if (root) {\n  const slackRoute = other;\n  root.route("/w1", slackRoute);\n}\ntry {\n  other.get("/t", ${h});\n} catch (slackRoute) {\n  root.route("/w2", slackRoute as never);\n}\nfor (const slackRoute of [other]) root.route("/w3", slackRoute);\n`,
+    },
+    ["GET /ok/x", "GET /o", "GET /t"].sort(),
+  ],
+  [
+    "a method list name bound again inside a function, and as a parameter",
+    {
+      "hook.ts": `${hono}const M = ["GET"];\nexport const hook = new Hono();\nhook.on(M, "/ok", ${h});\nfunction f() {\n  const M = ["DELETE"];\n  hook.on(M, "/t", ${h});\n}\nfunction g(M: string[]) {\n  hook.on(M, "/u", ${h});\n}\n`,
+      "app.ts": hookApp,
+    },
+    ["GET /hook/ok"],
+  ],
+];
+
+// An export alias is a name for an importer only, never for a name of the file that exports it.
+const aliasCases: Case[] = [
+  [
+    "names swapped by export, one mounted in the file and both imported",
+    {
+      "f.ts": `${named("A")}${named("B")}`,
+      "c.ts": `${hono}import { makeA, makeB } from "./f";\nconst a = makeA();\nconst b = makeB();\nexport { a as b, b as a };\nconst root = new Hono();\nroot.route("/localA", a);\n`,
+      "app.ts": `${hono}import { a, b } from "./c";\nconst root = new Hono();\nroot.route("/ia", a);\nroot.route("/ib", b);\n`,
+    },
+    ["GET /ia/pb", "GET /ib/pa", "GET /localA/pa"],
+  ],
+  [
+    "a local name that is no router, exported as another's name",
+    {
+      "f.ts": named("A"),
+      "c.ts": `${hono}import { makeA } from "./f";\nconst a = makeA();\nconst b = {};\nexport { a as b };\nconst root = new Hono();\nroot.route("/wrong", b as never);\n`,
+      "app.ts": `${hono}import { b } from "./c";\nconst root = new Hono();\nroot.route("/ok", b);\n`,
+    },
+    ["GET /ok/pa"],
+  ],
+];
+
+// A method list written in place and one held in a constant read the same words.
+const purgeCases: Case[] = [
+  [
+    "a word that is no common method, in place and in a constant",
+    {
+      "hook.ts": `${hono}const L = ["GET", "PURGE"];\nexport const hook = new Hono();\nhook.on(L, "/a", ${h});\nhook.on(["GET", "PURGE"], "/b", ${h});\n`,
+      "app.ts": hookApp,
+    },
+    ["GET /hook/a", "GET /hook/b", "PURGE /hook/a", "PURGE /hook/b"],
+  ],
+];
+
+const all = [
+  ...factoryCases,
+  ...pinCases,
+  ...methodCases,
+  ...noHonoCases,
+  ...shadowCases,
+  ...aliasCases,
+  ...purgeCases,
+];
 
 describe("a const holding a factory call, and a constant method list", () => {
   for (const [name, files, want] of all) {

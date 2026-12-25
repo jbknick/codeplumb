@@ -28,7 +28,7 @@ import { isNode, type Node, nodeArray } from "../parse/ast.js";
 import type { ParsedFile } from "../parse/index.js";
 import type { EdgeRecord, WorkspaceRecord } from "../types.js";
 import { CompletedBudget, RegexRunner } from "./helpers/bounded-regex.js";
-import { callReturnKey, type ModelLike } from "./helpers/call-return.js";
+import { boundNames, callReturnKey, type ModelLike } from "./helpers/call-return.js";
 import {
   makeReader,
   type PathContext,
@@ -418,18 +418,24 @@ function assignedNames(root: SgNode): Set<string> {
   return out;
 }
 
-const constCallCache = new WeakMap<SgNode, Map<string, SgNode>>();
+interface ConstCalls {
+  /** The calls the file's own names hold. */
+  local: Map<string, SgNode>;
+  /** The same calls by the names the file exports them under (`export { made as slack }`); for an import only. */
+  exported: Map<string, SgNode>;
+}
+const constCallCache = new WeakMap<SgNode, ConstCalls>();
 
 /**
- * The calls the top-level `const`s of a file hold, by the names they are known by (the name, and the names it is
- * exported under): `export const slack = createSlack()`, `const made = make(); export { made as slack }`. A name is
+ * The calls the top-level `const`s of a file hold, by their names and, apart, by the names they are exported under:
+ * `export const slack = createSlack()`, `const made = make(); export { made as slack }`. A name is
  * here only when it is declared once at the top level (a `let`, a function or a second declaration of it is not a
  * constant) and the file never assigns to it. The file is read once.
  */
-function constCallsOf(root: SgNode): Map<string, SgNode> {
+function constCallsOf(root: SgNode): ConstCalls {
   let out = constCallCache.get(root);
   if (out) return out;
-  out = new Map();
+  out = { local: new Map(), exported: new Map() };
   constCallCache.set(root, out);
   const declared = new Map<string, number>();
   const calls = new Map<string, SgNode>();
@@ -457,8 +463,8 @@ function constCallsOf(root: SgNode): Map<string, SgNode> {
   const exported = exportedAliases(root);
   for (const [name, call] of calls) {
     if (declared.get(name) !== 1 || assigned.has(name)) continue;
-    out.set(name, call);
-    for (const as of exported.get(name) ?? []) if (!out.has(as)) out.set(as, call);
+    out.local.set(name, call);
+    for (const as of exported.get(name) ?? []) if (!out.exported.has(as)) out.exported.set(as, call);
   }
   return out;
 }
@@ -560,7 +566,7 @@ function receiver(
     if (!declaredKey && calls === "child") {
       // A top-level `const` that holds the call of a function, mounted by its name (this file's or an import's).
       const held = constCallKey(env, model, name, depth);
-      if (held) return { key: held, ref: true, bases };
+      if (held && !bindsAround(n, name)) return { key: held, ref: true, bases };
     }
     let key = declaredKey ?? importedKey(model.file, name);
     const raw = key;
@@ -601,7 +607,18 @@ function receiver(
 function constCallKey(env: Env, model: FileFacts, name: string, depth: number): string | null {
   const at = nameHome(model.file, name);
   const home = at ? (at.fileId === model.file.fileId ? model : modelFor(env, at.fileId)) : undefined;
-  const call = home && at ? constCallsOf(home.root).get(at.name) : undefined;
+  const imp = model.file.parsed?.imports.find((i) => i.local === name && i.local !== "");
+  let call: SgNode | undefined;
+  if (home && at) {
+    const idx = constCallsOf(home.root);
+    if (!imp) call = idx.local.get(name);
+    else {
+      // The name as the target file exports it comes first; the defining name is for a name exported as it is declared.
+      const t = model.file.resolver.resolveSpecifier(model.file.fileId, imp.specifier);
+      const direct = t.kind === "file" && t.fileId === at.fileId;
+      call = (direct ? idx.exported.get(imp.imported) : undefined) ?? idx.local.get(at.name);
+    }
+  }
   if (!home || !call) return null;
   return callReturnKey(
     home,
@@ -613,6 +630,56 @@ function constCallKey(env: Env, model: FileFacts, name: string, depth: number): 
       assigned: assignedNames(m.root).has(nm),
     }),
   );
+}
+
+/**
+ * Whether a function or block around `node` binds `name`: a parameter, a declaration (also of a nested block, for a
+ * function), a function or class declaration, a catch parameter or a loop variable. Then the name there is not the
+ * top-level one of the file. Only the ancestors of the node are read.
+ */
+function bindsAround(node: SgNode, name: string): boolean {
+  const declares = (st: SgNode): boolean => {
+    const k = kindOf(st);
+    const inner = k === "export_statement" ? st.field("declaration") : st;
+    if (!inner) return false;
+    const ik = kindOf(inner);
+    if (ik === "function_declaration" || ik === "class_declaration")
+      return inner.field("name")?.text() === name;
+    if (ik !== "lexical_declaration" && ik !== "variable_declaration") return false;
+    return inner.findAll({ rule: { kind: "variable_declarator" } }).some((d) => {
+      const id = d.field("name");
+      return (
+        !!id &&
+        id
+          .findAll({ rule: { kind: "identifier" } })
+          .concat(kindOf(id) === "identifier" ? [id] : [])
+          .some((x) => x.text() === name)
+      );
+    });
+  };
+  for (let a = node.parent(); a; a = a.parent()) {
+    const k = kindOf(a);
+    if (isFunctionNode(a)) {
+      const { params, locals } = boundNames(a);
+      if (params.has(name) || locals.has(name)) return true;
+    } else if (k === "statement_block" || k === "class_body") {
+      if (a.children().some((st) => st.isNamed() && declares(st))) return true;
+    } else if (k === "catch_clause") {
+      const p = a.field("parameter");
+      if (p && p.findAll({ rule: { kind: "identifier" } }).some((x) => x.text() === name)) return true;
+    } else if (k === "for_statement") {
+      const i = a.field("initializer");
+      if (i && declares(i)) return true;
+    } else if (k === "for_in_statement") {
+      const l = a.field("left");
+      if (l && l.text() === name) return true;
+      if (a.children().some((c) => kindOf(c) === "identifier" && c.text() === name)) return true;
+    } else if (k === "switch_body") {
+      if (a.children().some((c) => c.isNamed() && c.children().some((st) => st.isNamed() && declares(st))))
+        return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -639,7 +706,7 @@ function methodsOf(m: RuleMatch, c: string, constant?: (name: string) => string[
   if (!n) return [];
   // A name given as an argument stands for a constant or for nothing: its own text is never a method.
   const ref = methodNameOf(n);
-  if (ref !== null) return constant?.(ref) ?? [];
+  if (ref !== null) return bindsAround(n, ref) ? [] : (constant?.(ref) ?? []);
   const e = parseExpr(n.text());
   const list =
     isNode(e) && e.type === "ArrayExpression"

@@ -223,20 +223,6 @@ export function stringListConstants(program: Node[] | null): Map<string, string[
   return out;
 }
 
-/** The request methods an HTTP route can be registered for, and `ALL` (any method). */
-const ROUTE_METHODS = new Set([
-  "GET",
-  "POST",
-  "PUT",
-  "PATCH",
-  "DELETE",
-  "OPTIONS",
-  "HEAD",
-  "TRACE",
-  "CONNECT",
-  "ALL",
-]);
-
 /** Where a top-level name is declared: the file and the name there. */
 export interface NameHome {
   fileId: string;
@@ -263,13 +249,13 @@ export function nameHome(
   return t.kind === "file" ? { fileId: t.fileId, name: imp.imported } : null;
 }
 
-/** The HTTP methods a constant holds, upper case; null when it is not a string list. */
+/** The methods a constant holds, upper case, words of letters only as for a list written in place; null when it is not a string list. */
 export function methodsOfConst(
   home: NameHome,
   fileOf: (fileId: string) => AdapterFileContext | undefined,
 ): string[] | null {
   const list = stringListConstants(fileOf(home.fileId)?.program() ?? null).get(home.name);
-  return list ? list.map((x) => x.toUpperCase()).filter((x) => ROUTE_METHODS.has(x)) : null;
+  return list ? list.map((x) => x.toUpperCase()).filter((x) => /^[A-Z]+$/.test(x)) : null;
 }
 
 /** The symbol a local name refers to in a file: a symbol of the file, else an import followed through the resolver. */
