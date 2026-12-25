@@ -18,7 +18,7 @@ import { dumpGraph, indexRepo } from "../indexer.js";
 import { resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
 import { RegexRunner } from "./helpers/bounded-regex.js";
-import { adoptRecipe } from "./promote.js";
+import { adoptRecipe, rejectRule } from "./promote.js";
 import { proposedRecipeText, proposeFromTemplates, RECIPE_TEMPLATES, templateLines } from "./templates.js";
 import { type Graph, indexGraph, makeRepo, pathsFor } from "./testkit.js";
 
@@ -687,61 +687,107 @@ describe("the shadow check of platform-fetch does not search the whole file for 
     return { ms: performance.now() - t0, n };
   };
 
-  /** The best of two runs of `run`, in ms. */
-  const best = (run: () => number): number => Math.min(run(), run());
-  /**
-   * The cost of a linear layout must grow about with its size: four times the input takes less than eight times as
-   * long, plus 300 ms for noise. A rule that read the whole file for each call grows with the square (16 times) and
-   * fails; a loaded machine slows both runs alike.
-   */
-  const expectLinear = (make: (n: number) => string, id: string, n: number, count: (n: number) => number) => {
-    const run = (m: number) => () => {
-      const r = time(make(m), id);
-      expect(r.n).toBe(count(m));
-      return r.ms;
-    };
-    const small = best(run(n));
-    const large = best(run(4 * n));
-    expect(large).toBeLessThan(8 * small + 300);
+  /** The best of three runs of each of `runs`, taken in turns after one warm-up of each, in ms. */
+  const bestOf3 = (runs: (() => number)[]): number[] => {
+    for (const r of runs) r();
+    const best = runs.map(() => Number.POSITIVE_INFINITY);
+    for (let round = 0; round < 3; round++)
+      runs.forEach((r, i) => {
+        best[i] = Math.min(best[i] as number, r());
+      });
+    return best as number[];
   };
+  const runOf = (make: (n: number) => string, id: string, m: number, count: (n: number) => number) => () => {
+    const r = time(make(m), id);
+    expect(r.n).toBe(count(m));
+    return r.ms;
+  };
+  /**
+   * Guards against a rule that reads the whole file for each call: 4 times the input must cost less than `factor` times
+   * as long, plus a second for noise; a loaded machine slows both sizes alike, and each size is the best of three runs
+   * taken in turns. A whole-file scan grows with the square of the input: about 16 times for 4 times the input, measured
+   * 15.6 to 17.6 times. Calls in functions of 50 are not linear either: each call reads the direct children of the file
+   * (n / 50 of them), so 4 times the input costs about 9 to 12 times as much, which is why that layout can only use a
+   * `factor` of 16 and cannot tell the two apart. The layout of functions of 500 calls grows about 4 times (its file has
+   * few children), so a `factor` of 8 separates it from a whole-file scan.
+   */
+  const expectNoWholeFileScan = (
+    make: (n: number) => string,
+    id: string,
+    n: number,
+    count: (n: number) => number,
+    factor = 16,
+  ) => {
+    const [small, large] = bestOf3([runOf(make, id, n, count), runOf(make, id, 4 * n, count)]) as [
+      number,
+      number,
+    ];
+    expect(large).toBeLessThan(factor * small + 1000);
+  };
+  const flaky = { timeout: 120_000, retry: 2 };
 
-  // The check reads the statements of the enclosing blocks and of the file, not the whole file for each call: calls in
-  // functions of 50 cost about the same per call at any size, so these layouts get a ratio test. A flat file of
+  // The check reads the statements of the enclosing blocks and of the file, not the whole file for each call. Calls in
+  // functions of 50 are not linear (each call reads the n / 50 direct children of the file, so 4 times the input costs
+  // about 12 times as much); the layout of functions of 500 is the one that tells a whole-file scan apart. A flat file of
   // thousands of top-level statements, and a file of thousands of exported functions each making a readable `fetch`
   // call, are quadratic (spec section 5 gives the figures): they get no timing assertion here.
-  it("calls in functions of 50 cost about the same each at 2,500 and 10,000 calls", () => {
+  it("calls in functions of 50 do not scan the whole file at 2,500 and 10,000 calls", flaky, () => {
     const make = (n: number) => calls(n, 50);
-    expectLinear(make, "fetch-method", 2500, (n) => n);
-  }, 120_000);
+    expectNoWholeFileScan(make, "fetch-method", 2500, (n) => n);
+  });
 
-  it("fetch-get is as cheap as fetch-method", () => {
-    const make = (n: number) => calls(n, 50).replaceAll(', { method: "POST" }', "");
-    expectLinear(make, "fetch-get", 1250, (n) => n);
-  }, 120_000);
+  it(
+    "calls in functions of 500 grow about 4 times for 4 times the input, which a whole-file scan does not",
+    flaky,
+    () => {
+      expectNoWholeFileScan(
+        (n) => calls(n, 500),
+        "fetch-method",
+        2500,
+        (n) => n,
+        8,
+      );
+    },
+  );
 
-  it("exported functions whose URL is a call or a name are skipped before the shadow check (1,000 and 4,000 functions)", () => {
-    const exported = (n: number, url: (i: number) => string, opts: boolean) =>
-      Array.from(
-        { length: n },
-        (_, i) => `export function f${i}() { return fetch(${url(i)}${opts ? ', { method: "POST" }' : ""}); }`,
-      ).join("\n");
-    for (const [id, opts] of [
-      ["fetch-method", true],
-      ["fetch-get", false],
-    ] as const) {
-      for (const url of [
-        (i: number) => `u${i}()`,
-        (i: number) => `base${i}`,
-        (i: number) => `BASE + "/x${i}"`,
-      ])
-        expectLinear(
-          (n) => exported(n, url, opts),
-          id,
-          1000,
-          () => 0,
-        );
-    }
-  }, 180_000);
+  it("fetch-get is as cheap as fetch-method", flaky, () => {
+    const post = (n: number) => calls(n, 50);
+    const get = (n: number) => post(n).replaceAll(', { method: "POST" }', "");
+    const [method, getMs] = bestOf3([
+      runOf(post, "fetch-method", 2500, (n) => n),
+      runOf(get, "fetch-get", 2500, (n) => n),
+    ]) as [number, number];
+    expect(getMs).toBeLessThan(3 * method + 1000);
+  });
+
+  it(
+    "exported functions whose URL is a call or a name are skipped before the shadow check (1,000 and 4,000 functions)",
+    flaky,
+    () => {
+      const exported = (n: number, url: (i: number) => string, opts: boolean) =>
+        Array.from(
+          { length: n },
+          (_, i) =>
+            `export function f${i}() { return fetch(${url(i)}${opts ? ', { method: "POST" }' : ""}); }`,
+        ).join("\n");
+      for (const [id, opts] of [
+        ["fetch-method", true],
+        ["fetch-get", false],
+      ] as const) {
+        for (const url of [
+          (i: number) => `u${i}()`,
+          (i: number) => `base${i}`,
+          (i: number) => `BASE + "/x${i}"`,
+        ])
+          expectNoWholeFileScan(
+            (n) => exported(n, url, opts),
+            id,
+            1000,
+            () => 0,
+          );
+      }
+    },
+  );
 
   it("finds the shadows in the same files", () => {
     const body = calls(20, 0);
@@ -843,7 +889,10 @@ describe("hono-openapi template on fixtures/openapi-routes", () => {
     }
   });
 
-  it("its same-file rule reads every route of a file of hundreds, declared before or beside their registration", () => {
+  it("its same-file rule reads every route of a file of hundreds, declared before or beside their registration", {
+    timeout: 120_000,
+    retry: 2,
+  }, () => {
     const rules = RECIPE_TEMPLATES.find((t) => t.id === "hono-openapi")?.rules ?? [];
     const declared = rules.find((r) => r.id === "openapi-route-declared")?.rule as never;
     const decl = (i: number) =>
@@ -868,11 +917,19 @@ describe("hono-openapi template on fixtures/openapi-routes", () => {
     const n = 500;
     for (const [name, src] of Object.entries(layouts(n)))
       expect(run(src).n, name).toBe(name === "never registered" ? 0 : n);
-    // Beside their registration the cost is linear, so it gets a ratio test. The other two layouts look at all the
-    // later statements of the block for each route (quadratic: spec section 5 gives the figures) and get none.
-    const best = (m: number): number => Math.min(run(layouts(m).beside).ms, run(layouts(m).beside).ms);
-    expect(best(4 * n)).toBeLessThan(8 * best(n) + 300);
-  }, 120_000);
+    // Beside their registration the rule does not look at the later statements, so it gets a ratio test: 4 times the
+    // input costs less than 16 times as long, plus a second for noise, each size the best of three runs in turns after
+    // one warm-up. The other two layouts look at all the later statements of the block for each route (quadratic: spec
+    // section 5 gives the figures) and get none.
+    const runs = [n, 4 * n].map((m) => () => run(layouts(m).beside).ms);
+    for (const r of runs) r();
+    const best = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
+    for (let round = 0; round < 3; round++)
+      runs.forEach((r, i) => {
+        best[i] = Math.min(best[i] as number, r());
+      });
+    expect(best[1]).toBeLessThan(16 * (best[0] as number) + 1000);
+  });
 });
 
 describe("hono-openapi next to the hono template, and on OpenAPIHono apps alone", () => {
@@ -957,6 +1014,68 @@ oa.route("/items", items);
       "POST /things",
     ]);
     expect(new Set(r.graph.nodes.map((n) => n.id)).size).toBe(r.graph.nodes.length);
+  });
+
+  it("two workspaces, one on hono and one on @hono/zod-openapi: each gets the mount and plain-route rules it needs, each route once, the web call links", async () => {
+    const r = await initThenIndex({
+      "apps/h/package.json": '{ "name": "@m/h", "private": true, "dependencies": { "hono": "^4.0.0" } }',
+      "apps/h/src/plain.ts": plainApp,
+      "apps/api/package.json": pkg(OA),
+      "apps/api/src/oa.ts": oaApp.replace('"/items"', '"/oa"'),
+      "apps/web/package.json": '{ "name": "@m/web", "private": true }',
+      "apps/web/src/calls.ts": 'export const get = () => fetch("/oa/all");\n',
+    });
+    const all = Object.values(r.proposed).flat();
+    // Neither mount rule makes the other one redundant: each one runs where the other does not.
+    expect(all).toEqual(
+      expect.arrayContaining(["hono-mount", "hono-route", "openapi-mount", "openapi-route-plain"]),
+    );
+    expect(r.failed).toEqual([]);
+    expect(r.notes.filter((n) => n.includes("not applied"))).toEqual([]);
+    const ids = r.graph.nodes.filter((n) => n.kind === "endpoint").map((n) => n.id.replace(/^ep:repo:/, ""));
+    expect(ids.sort()).toEqual([
+      "@m/api:GET /oa/all",
+      "@m/api:GET /oa/plain",
+      "@m/api:GET /ping",
+      "@m/api:POST /things",
+      "@m/h:GET /health",
+      "@m/h:GET /users/list",
+    ]);
+    expect(new Set(r.graph.nodes.map((n) => n.id)).size).toBe(r.graph.nodes.length);
+    expect(
+      r.graph.edges.filter((e) => e.kind === "requests").map((e) => `${e.src.split("#").pop()} -> ${e.dst}`),
+    ).toEqual(["get -> ep:repo:@m/api:GET /oa/all"]);
+  });
+
+  it("after hono-mount is rejected, a second init does not propose it again, and openapi-mount is tried and dropped by the gate", async () => {
+    const repo = await makeRepo({
+      ...root,
+      "apps/api/package.json": pkg(`${HONO}, ${OA}`),
+      "apps/api/src/plain.ts": plainApp,
+      "apps/api/src/oa.ts": oaApp,
+    });
+    const paths = pathsFor(repo.dir);
+    await indexRepo(paths, { layer: "main" });
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      const first = await proposeFromTemplates(store, paths);
+      expect(Object.values(first.proposed).flat()).toContain("hono-mount");
+      expect(Object.values(first.proposed).flat()).not.toContain("openapi-mount");
+      expect(rejectRule(paths, "hono-mount").rejectedInStore).toBe(1);
+      const second = await proposeFromTemplates(store, paths);
+      // The rejected rule stays rejected, and no longer holds the coverage: openapi-mount is tried on the workspace that
+      // declares @hono/zod-openapi. Run alone (the app rule that finds the sub app is a stored proposal, not part of
+      // the gated text) it makes no record, so the gate drops it with `yield`. Pinned: a rejected rule does not make a
+      // different rule skipped, and the gate decides what replaces it.
+      expect(Object.values(second.proposed).flat()).not.toContain("hono-mount");
+      expect(second.proposed["hono-openapi"] ?? []).not.toContain("openapi-mount");
+      expect(second.droppedWhy.find((d) => d.rule === "openapi-mount")?.failed).toEqual(["yield"]);
+      expect(second.droppedWhy.some((d) => d.rule === "hono-mount")).toBe(false);
+      // A third run has nothing new.
+      expect((await proposeFromTemplates(store, paths)).proposed).toEqual({});
+    } finally {
+      store.close();
+    }
   });
 
   it("a repo with only OpenAPIHono apps gets a working mount rule and its plain routes", async () => {

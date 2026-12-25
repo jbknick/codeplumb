@@ -1,10 +1,11 @@
 import { loadConfig } from "../config/index.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import type { Store } from "../store/index.js";
+import { whenApplies } from "./engine.js";
 import { type GateDeps, type GateName, type GateReport, runGate } from "./gate.js";
 import { loadRecipe, parseRecipe } from "./load.js";
 import { loadRecipeLock, ruleHash, ruleStates } from "./lock.js";
-import { HELPER_NAMES } from "./schema.js";
+import { HELPER_NAMES, type RecipeRule } from "./schema.js";
 import axios from "./templates/axios.json" with { type: "json" };
 import chi from "./templates/chi.json" with { type: "json" };
 import drizzle from "./templates/drizzle.json" with { type: "json" };
@@ -48,8 +49,13 @@ export const RECIPE_TEMPLATES: readonly RecipeTemplate[] = [
 const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const ruleId = (r: Record<string, unknown>): string => String(r.id);
 /**
- * What a rule finds and records, independent of its name and its `when`: language, files, pattern, constraints and emit, with
- * object keys sorted. Two rules with the same signature make the same records.
+ * What a rule finds and records, independent of its name and its `when`, with object keys sorted. Two rules with the same
+ * signature make the same records in the workspaces both apply to. The fields of a rule:
+ * - `language`, `files`, `rule`, `constraints`, `emit`: in the signature, they decide what is matched and recorded;
+ * - `uncalled` (Go): in the signature, it adds the routes of functions that nothing calls;
+ * - `when`: not in the signature, `proposeFromTemplates` compares it workspace by workspace (`whenApplies`), because
+ *   it decides where the rule runs, not what it records;
+ * - `id` and `examples`: not in the signature, they only name and describe (the examples are checked by `recipe check`).
  */
 const ruleSignature = (r: unknown): string => {
   const o = (r ?? {}) as Record<string, unknown>;
@@ -64,9 +70,17 @@ const ruleSignature = (r: unknown): string => {
           )
         : v;
   return JSON.stringify(
-    sorted({ language: o.language, files: o.files, rule: o.rule, constraints: o.constraints, emit: o.emit }),
+    sorted({
+      language: o.language,
+      files: o.files,
+      rule: o.rule,
+      constraints: o.constraints,
+      emit: o.emit,
+      uncalled: o.uncalled,
+    }),
   );
 };
+const whenOf = (r: unknown): RecipeRule["when"] => (r as { when?: RecipeRule["when"] } | null)?.when;
 const whenDeps = (r: unknown): string[] => {
   const when = (r as { when?: { dependency?: unknown } } | null)?.when;
   return asArray(when?.dependency).filter((d): d is string => typeof d === "string");
@@ -118,15 +132,27 @@ export async function proposeFromTemplates(
   const repo = store.repo();
 
   const approved = new Set<string>();
-  // The signatures of the rules the repository already holds (approved in the recipe, or stored as proposed or
-  // approved) and, below, of the rules proposed in this run: a template rule that makes the same records is left out.
-  const held = new Set<string>();
+  // The rules the repository already holds (approved in the recipe, or stored as proposed or approved; a rejected rule is
+  // not held) and, below, the rules proposed in this run: their signatures, each with the `when` of every holder. A
+  // template rule that makes the same records is left out only where a holder covers it (see `covered`).
+  const held = new Map<string, RecipeRule["when"][]>();
+  const hold = (r: unknown) => {
+    const sig = ruleSignature(r);
+    held.set(sig, [...(held.get(sig) ?? []), whenOf(r)]);
+  };
+  // Every workspace that passes the candidate's `when` also passes the `when` of a held rule that makes the same records.
+  const covered = (r: unknown): boolean => {
+    const holders = held.get(ruleSignature(r));
+    if (!holders) return false;
+    const where = workspaces.filter((w) => whenApplies(whenOf(r), w, workspaces));
+    return where.length > 0 && where.every((w) => holders.some((h) => whenApplies(h, w, workspaces)));
+  };
   const working = loadRecipe(paths.root, { layer: "working" }, { requireApproval: false }).recipe;
   if (working) {
     const states = ruleStates(working, loadRecipeLock(paths.root, { layer: "working" }).lock);
     for (const r of working.rules)
       if (states.get(r.id) === "approved") {
-        held.add(ruleSignature(r));
+        hold(r);
         for (const d of whenDeps(r)) approved.add(d);
       }
   }
@@ -140,7 +166,7 @@ export async function proposeFromTemplates(
     if (r.state !== "approved" && r.state !== "proposed") continue;
     try {
       const body = JSON.parse(r.body);
-      held.add(ruleSignature(body));
+      hold(body);
       if (r.state === "approved") for (const d of whenDeps(body)) approved.add(d);
     } catch {
       // an unreadable body names no dependency
@@ -155,9 +181,10 @@ export async function proposeFromTemplates(
     if (t.dependency.length === 0 ? !hasApp : named.length === 0) continue;
     if (named.some((d) => approved.has(d))) continue;
     // A rule that finds and records what a held or already proposed rule does (the `openapi-mount` rule is the `hono-mount`
-    // rule under another name) is left out, without a line: it is not a dropped rule, and keeping both would make the
-    // later one fail the gate's `yield` at `recipe adopt`.
-    const rules = t.rules.filter((r) => !takenIds.has(ruleId(r)) && !held.has(ruleSignature(r)));
+    // rule under another name) in every workspace it applies to is left out, without a line: it is not a dropped rule, and
+    // keeping both would make the later one fail the gate's `yield` at `recipe adopt`. Where the holder does not apply
+    // (a workspace that lists only `@hono/zod-openapi`), the rule is kept.
+    const rules = t.rules.filter((r) => !takenIds.has(ruleId(r)) && !covered(r));
     if (rules.length === 0) continue;
     const text = templateText(t, rules);
     const parsed = parseRecipe(text).recipe;
@@ -210,7 +237,7 @@ export async function proposeFromTemplates(
           `rule:${g.id}`,
           JSON.stringify({ origin: "template", template: t.id }),
         );
-        held.add(ruleSignature(raw));
+        hold(raw);
         out.proposed[t.id] = [...(out.proposed[t.id] ?? []), g.id];
       }
     });
