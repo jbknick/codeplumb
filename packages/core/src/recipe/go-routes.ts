@@ -27,6 +27,7 @@ import {
   unparen,
 } from "./go.js";
 import { goRequestSites } from "./go-requests.js";
+import type { CompletedBudget } from "./helpers/bounded-regex.js";
 import { makeReader, type PathExpr } from "./helpers/const-strings.js";
 import {
   type AppDecl,
@@ -76,6 +77,8 @@ export interface GoRoutesArgs {
   files: readonly { file: AdapterFileContext; facts: GoFacts | undefined }[];
   resolver: AdapterFileContext["resolver"];
   fileOf: (fileId: string) => AdapterFileContext | undefined;
+  /** The time that completed receiver checks may use in this index run; shared with the other callers. */
+  receiverBudget?: CompletedBudget;
 }
 
 const identKey = (file: AdapterFileContext, n: SgNode): string => `${file.fileId}\0${n.range().start.index}`;
@@ -87,7 +90,7 @@ export function applyGoRoutes(args: GoRoutesArgs): AdapterOutput {
   const recipe = args.recipe;
   if (!recipe) return { nodes: [], edges: [] };
   // The request sites are read first: a recipe with only `request` rules has no routing, and still gives them.
-  const requestSites = goRequestSites({ recipe, files: args.files });
+  const requestSites = goRequestSites({ recipe, files: args.files, receiverBudget: args.receiverBudget });
   const hasRouting = args.files.some((f) =>
     f.facts?.matches.some((m) => ["router", "mount", "endpoint", "middleware"].includes(m.rule.emit.kind)),
   );

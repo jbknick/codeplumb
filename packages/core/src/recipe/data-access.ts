@@ -30,11 +30,12 @@ import {
   isStringLiteral,
   topLevelValues,
 } from "./go.js";
-import { RegexRunner } from "./helpers/bounded-regex.js";
+import { CompletedBudget, RegexRunner } from "./helpers/bounded-regex.js";
 import { findFunction, returnedExpressions } from "./helpers/call-return.js";
 import { classifyMethod } from "./helpers/method-classes.js";
 import { type ModelNaming, normalizeModel, tableCandidates } from "./helpers/model-naming.js";
-import { escapeRe, receiverDeclOf, unparen } from "./helpers/receiver-decl.js";
+import { ReceiverCheck } from "./helpers/receiver-check.js";
+import { escapeRe, ReceiverDecls, unparen } from "./helpers/receiver-decl.js";
 import { enclosingParameter } from "./helpers/resolve-names.js";
 import { parseExpr } from "./helpers/snippet.js";
 import {
@@ -176,6 +177,8 @@ export interface DataAccessArgs {
   goFiles: readonly { file: AdapterFileContext; facts: GoFacts | undefined }[];
   resolver: AdapterFileContext["resolver"];
   fileOf: (fileId: string) => AdapterFileContext | undefined;
+  /** The time that completed receiver checks may use in this index run; shared with the other callers. */
+  receiverBudget?: CompletedBudget;
 }
 
 /** True when the recipe declares anything this pass does. */
@@ -213,6 +216,8 @@ class DataAccess {
   private readonly accesses: Access[] = [];
   private readonly consts = new Map<string, Map<string, string>>();
   private readonly runner = new RegexRunner();
+  private readonly decls = new ReceiverDecls({ rootOf, fileOf: (id) => this.a.fileOf(id) });
+  private readonly receivers: ReceiverCheck;
   /** Rules skipped for the rest of the run (a recipe regex that timed out or did not compile). */
   private readonly skipped = new Set<string>();
   private readonly naming: ModelNaming | undefined;
@@ -224,6 +229,7 @@ class DataAccess {
     private readonly a: DataAccessArgs,
     private readonly recipe: Recipe,
   ) {
+    this.receivers = new ReceiverCheck(() => this.runner, a.receiverBudget ?? new CompletedBudget());
     this.naming = recipe.models;
     this.passthrough = new Set(recipe.tablePassthrough ?? []);
   }
@@ -740,22 +746,19 @@ class DataAccess {
     }
     if (hits.length === 0 && emit.receiver && emit.receiverDecl) {
       const recv = captureNode(m, emit.receiver);
-      const decl = recv ? this.receiverDecl(file, recv) : null;
+      const decl = recv ? this.decls.of(file, recv) : null;
       if (decl) {
-        for (const tpl of emit.receiverDecl) {
-          // The pattern is the recipe's: it runs in the runner's worker under a time budget.
-          const r = this.runner.run(tpl.replaceAll("{prop}", escapeRe(decl.prop)), "s", decl.text, true);
-          if (!r.ok) {
-            this.skipRule(m.rule.id, r);
-            return;
-          }
-          const model = r.matches[0]?.groups[1];
-          const tables = model ? this.resolveModel(model) : [];
-          if (tables.length > 0) {
-            hits.push(...this.hitsOf(tables));
-            break;
-          }
+        // The pattern is the recipe's: it runs in the runner's worker under a time budget.
+        const v = this.receivers.check(
+          emit.receiverDecl,
+          decl,
+          (model) => !!model && this.resolveModel(model).length > 0,
+        );
+        if (v.status === "failed") {
+          this.skipRule(m.rule.id, v.result);
+          return;
         }
+        if (v.status === "hit") hits.push(...this.hitsOf(this.resolveModel(v.group as string)));
       }
     }
     // The line of a call is the line of its method name, so a chain `db\n.select()\n.from(t)` reports the `.from`.
@@ -773,11 +776,6 @@ class DataAccess {
         conf: h.conf,
         rule: this.cur,
       });
-  }
-
-  /** The declaration text and member name of a receiver: `this.p` (the enclosing class), `x.p` or `x`. */
-  private receiverDecl(file: AdapterFileContext, recv: SgNode): { text: string; prop: string } | null {
-    return receiverDeclOf(file, recv, { rootOf, fileOf: this.a.fileOf });
   }
 
   // ------------------------------------------------------------------------------------------------------
