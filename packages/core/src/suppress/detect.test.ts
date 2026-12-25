@@ -179,7 +179,6 @@ describe("detectSuppressions: type escapes and removed tests (soft hits)", () =>
       " */",
       'const s = "we never write as any)";',
       "const s = 'we never write as any)';",
-      "const s = `we never write as any)`;",
       String.raw`const s = "say \"hi\" as any;";`,
       "foo(); // a cast: x as any;",
       "foo(); /* x as any; */ bar();",
@@ -192,6 +191,34 @@ describe("detectSuppressions: type escapes and removed tests (soft hits)", () =>
       "as unknown as",
     ]);
     expect(whats("", '"as unknown as T"\n', "a.ts")).toEqual([]);
+  });
+
+  it("when the scan is unsure the text is code: templates, a leading block comment, apostrophes, lone quotes", () => {
+    for (const cast of [
+      "`)) as unknown as Row[];",
+      "throw new Error(`bad ${(e as any).message}`)",
+      "const t = `${x as any}`;",
+      "/* istanbul ignore next */ f(x as any);",
+      "/** @type {X} */ (x as any).y = 1;",
+      "const a = <p>Don't {x as any}, it's</p>;",
+      '/"/.test(s) && (x as any);',
+      'const q = "it\'s"; const b = x as any;',
+      "const a = 'unclosed; x as any;",
+    ])
+      expect(whats("", `${cast}\n`, "a.tsx"), cast).toEqual([expect.stringMatching(/^as (any|unknown as)$/)]);
+    // A block comment that starts and does not end on the line stays a comment.
+    expect(whats("", "/* a cast x as any;\n", "a.ts")).toEqual([]);
+  });
+
+  it("every chained modifier is exactly one finding when a test becomes a skipped one", () => {
+    const heads = ["test.skip.each([1])("];
+    for (const mod of ["concurrent", "sequential", "fails"])
+      heads.push(`test.${mod}.skip(`, `test.skip.${mod}(`);
+    for (const head of heads) {
+      expect(detectSuppressions("test('a', () => {});\n", `${head}'a', () => {});\n`, T), head).toHaveLength(
+        1,
+      );
+    }
   });
 
   it("a chained skip is a hard hit, and it.each to it.skip.each is one finding", () => {

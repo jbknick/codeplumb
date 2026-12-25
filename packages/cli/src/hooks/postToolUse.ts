@@ -1011,13 +1011,15 @@ export async function settle(
   const supp = suppressionFindings(paths.root, config, moves);
   out.baseRules = supp.baseRules;
   const sources = rows.filter((r) => isIndexable(r.path, config));
+  // A file a patch moved is compared with HEAD's copy at its old path: the same single batched read.
+  const headPathOf = (p: string): string => supp.baseOf?.(p) ?? p;
   // The git reads of the whole batch in two calls (base copies for the suppression check, HEAD copies for the import
   // check) instead of one spawn per file; a file git did not answer is read one by one as before.
   timed("gitBlobs", () => supp.prefetch?.(rows.map((r) => r.path)));
   const headText = timed("gitBlobs", () =>
     readBlobs(
       paths.root,
-      sources.map((r) => `HEAD:${r.path}`),
+      sources.map((r) => `HEAD:${headPathOf(r.path)}`),
     ),
   );
   const recipe = loadRecipe(
@@ -1093,7 +1095,9 @@ export async function settle(
         const baseline = parseBaseline(r.baseline);
         ({ found, foundTeam } = await timed("checkFile", () =>
           checkFile(ctx, r.path, baseline, {
-            ...(headText.has(`HEAD:${r.path}`) ? { before: { text: headText.get(`HEAD:${r.path}`) } } : {}),
+            ...(headText.has(`HEAD:${headPathOf(r.path)}`)
+              ? { before: { text: headText.get(`HEAD:${headPathOf(r.path)}`) } }
+              : {}),
             importsBefore: parseBaselineImports(r.baseline),
           }),
         ));
@@ -1197,7 +1201,12 @@ export async function checkFile(
   ctx: CheckContext,
   rel: string,
   baseline: Record<string, string>,
-  opts: { before?: { text: string | undefined }; importsBefore?: string | undefined } = {},
+  opts: {
+    before?: { text: string | undefined };
+    /** The path `before` was read at, when the file was renamed (default: `rel`). */
+    beforePath?: string;
+    importsBefore?: string | undefined;
+  } = {},
 ): Promise<{ found: Finding[]; foundTeam: Finding[] }> {
   const { paths, store, config, checks, check, groups, supp } = ctx;
   const edges = ctx.allEdges === true ? { allEdges: true } : {};
@@ -1229,9 +1238,14 @@ export async function checkFile(
     if (checks.forbid !== "off" && ctx.forbid.rules.length > 0)
       found.push(
         ...timed("cf.forbid", () =>
-          forbidFindings(ctx.forbid.runner, ctx.forbid.rules, rel, text, beforeText).map(
-            (h): ForbidFinding => ({ kind: "forbid", ...h }),
-          ),
+          forbidFindings(
+            ctx.forbid.runner,
+            ctx.forbid.rules,
+            rel,
+            text,
+            beforeText,
+            opts.beforePath ?? supp.baseOf?.(rel),
+          ).map((h): ForbidFinding => ({ kind: "forbid", ...h })),
         ),
       );
     // Size (spec section 14): a source file over the limit that this change made larger. Not a test file or a generated one.

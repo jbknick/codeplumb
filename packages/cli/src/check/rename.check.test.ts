@@ -88,4 +88,35 @@ describe("codeplumb check follows a renamed file to its base copy", () => {
     const found = await checked(() => g("mv", "src/old.tsx", "src/new.tsx"));
     expect(found.filter((f) => f.check === "forbid")).toEqual([]);
   });
+
+  const scoped = (): void =>
+    put(
+      ".codeplumb/rules.json",
+      JSON.stringify({
+        version: 1,
+        forbid: [{ id: "no-call", files: ["src/orders/**"], regex: "badCall\\(", message: "no" }],
+      }),
+    );
+
+  it("a file moved into a forbid rule's scope has every match new", async () => {
+    scoped();
+    put("src/misc/util.ts", "export const a = badCall(1);\nexport const b = 2;\n");
+    const found = await checked(() => {
+      fs.mkdirSync(path.join(repo, "src/orders"), { recursive: true });
+      g("mv", "src/misc/util.ts", "src/orders/util.ts");
+    });
+    expect(found.filter((f) => f.check === "forbid")).toEqual([
+      expect.objectContaining({ path: "src/orders/util.ts" }),
+    ]);
+  });
+
+  it("a file moved within the scope keeps the matches it had", async () => {
+    scoped();
+    put("src/orders/util.ts", "export const a = badCall(1);\nexport const b = 2;\n");
+    const found = await checked(() => {
+      fs.mkdirSync(path.join(repo, "src/orders/sub"), { recursive: true });
+      g("mv", "src/orders/util.ts", "src/orders/sub/util.ts");
+    });
+    expect(found.filter((f) => f.check === "forbid")).toEqual([]);
+  });
 });

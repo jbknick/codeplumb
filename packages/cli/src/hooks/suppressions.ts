@@ -119,19 +119,22 @@ export function suppressionFindings(
   return lookup;
 }
 
-/** The path a file had at the base: where `moves` (old to new) says it came from, up to 8 hops; else `rel` itself. */
+/** The path a file had at the base: where `moves` (old to new) says it came from, up to 8 hops; a swap of two files gives the other one; a longer cycle or chain gives `rel` itself. */
 function baseOfMoved(moves: ReadonlyMap<string, string> | undefined): (rel: string) => string {
   if (moves === undefined || moves.size === 0) return (rel) => rel;
   const from = new Map<string, string>();
   for (const [old, now] of moves) if (old !== now) from.set(now, old);
   return (rel) => {
     let cur = rel;
-    for (let i = 0; i < 8; i++) {
+    const seen = new Set([rel]);
+    for (let hops = 0; hops < 8; hops++) {
       const prev = from.get(cur);
-      if (prev === undefined) break;
+      if (prev === undefined) return cur;
+      if (seen.has(prev)) return hops === 1 ? cur : rel; // a swap of two files gives the other one; a longer cycle, itself
+      seen.add(prev);
       cur = prev;
     }
-    return cur;
+    return rel; // more than 8 hops
   };
 }
 

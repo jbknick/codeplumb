@@ -49,4 +49,42 @@ describe("SuppressionLookup.baseText", () => {
     expect(asked).toEqual(["src/a.ts", "src/z.ts"]);
     expect(lookup.baseOf?.("src/c.ts")).toBe("src/a.ts");
   });
+
+  describe("baseOf", () => {
+    const of = (moves: [string, string][]) =>
+      suppressionFindings(
+        "/x",
+        {} as CodePlumbConfig,
+        new Map(moves),
+        undefined,
+        fake({ ok: true, text: "" }),
+      ).baseOf;
+    it("resolves a swap of two files to the other one", () => {
+      const f = of([
+        ["a.ts", "b.ts"],
+        ["b.ts", "a.ts"],
+      ]);
+      expect(f?.("a.ts")).toBe("b.ts");
+      expect(f?.("b.ts")).toBe("a.ts");
+    });
+    it("follows a chain a to b to c", () => {
+      const f = of([
+        ["a.ts", "b.ts"],
+        ["b.ts", "c.ts"],
+      ]);
+      expect(f?.("c.ts")).toBe("a.ts");
+      expect(f?.("b.ts")).toBe("a.ts");
+    });
+    it("a longer cycle, a chain over 8 hops and a path that was never moved give the path itself", () => {
+      const cycle = of([
+        ["a.ts", "b.ts"],
+        ["b.ts", "c.ts"],
+        ["c.ts", "a.ts"],
+      ]);
+      expect(cycle?.("a.ts")).toBe("a.ts");
+      const long = of(Array.from({ length: 12 }, (_, i): [string, string] => [`f${i}.ts`, `f${i + 1}.ts`]));
+      expect(long?.("f12.ts")).toBe("f12.ts");
+      expect(of([["a.ts", "b.ts"]])?.("never.ts")).toBe("never.ts");
+    });
+  });
 });

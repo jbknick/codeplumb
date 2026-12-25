@@ -40,6 +40,9 @@ interface Family {
   patterns: Pattern[];
 }
 
+/** The modifiers a test call can chain next to `skip` (`it.concurrent.skip(`); one list for the skip and test-case patterns. */
+const TEST_MODIFIERS = "concurrent|sequential|fails|each";
+
 const FAMILIES: Family[] = [
   {
     files: JS,
@@ -52,7 +55,10 @@ const FAMILIES: Family[] = [
       // Chained forms count too: `it.skip.each(`, `test.concurrent.skip(`, `describe.skip.each(`. Each group is bounded
       // and `skip` is in neither, so the pattern stays linear.
       {
-        re: /\b(?:it|describe|test)(?:\.(?:concurrent|sequential|fails|each)){0,3}\.skip(?:\.(?:concurrent|sequential|fails|each)){0,3}\(/g,
+        re: new RegExp(
+          `\\b(?:it|describe|test)(?:\\.(?:${TEST_MODIFIERS})){0,3}\\.skip(?:\\.(?:${TEST_MODIFIERS})){0,3}\\(`,
+          "g",
+        ),
       },
       { re: /\bxit\(/g },
       { re: /\bxdescribe\(/g },
@@ -121,16 +127,19 @@ export function isTestFilePath(p: string): boolean {
 
 /**
  * For each column of one line, whether it is code (not inside a comment or a string literal). One linear scan that
- * knows `'`, `"` and backtick strings with backslash escapes, `//` to the end of the line and `/* ... *\/` on the
- * line; a line that starts with `//`, `/*` or `*` is all comment. It does not know regex literals, a template
- * string that runs over several lines, `${}` inside a template, or a block comment whose middle lines do not start
- * with `*`; those lines are read as code (a rare wrong hit, never a lost one, except a quote that a regex literal opens).
+ * knows `'` and `"` strings with backslash escapes, `//` to the end of the line, and `/* ... *\/` on the line (a
+ * block comment that starts and does not end on the line is comment to its end); a line that starts with `//` or `*`
+ * is all comment. When the scan is unsure the text is code: a backtick is no quote (template text, `${}` and the line
+ * that closes a template are read as code), a quote with no closing quote on the line opens nothing, and a `'` right
+ * after a letter, digit, `_` or `$` is an apostrophe (`Don't`), not a string. Not understood, so read as code or as
+ * string by the same rules: regex literals (`/"/` is a lone quote and so code; `/'.*'/` reads as a string), and a
+ * block-comment middle line that does not start with `*` (code).
  */
 function codeColumns(line: string): boolean[] {
   const code: boolean[] = new Array(line.length).fill(true);
   const lead = line.trimStart();
-  if (lead.startsWith("//") || lead.startsWith("/*") || lead.startsWith("*")) return code.fill(false);
-  let quote: string | undefined;
+  if (lead.startsWith("//") || lead.startsWith("*")) return code.fill(false);
+  const noClose = new Set<string>(); // a quote character with no closing one after some point: the later ones have none either
   let block = false;
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
@@ -140,14 +149,18 @@ function codeColumns(line: string): boolean[] {
         code[++i] = false;
         block = false;
       }
-    } else if (quote !== undefined) {
-      code[i] = false;
-      if (c === "\\") {
-        if (i + 1 < line.length) code[++i] = false;
-      } else if (c === quote) quote = undefined;
-    } else if (c === "'" || c === '"' || c === "`") {
-      quote = c;
-      code[i] = false;
+    } else if (
+      (c === "'" || c === '"') &&
+      !noClose.has(c) &&
+      !(c === "'" && /[\w$]/.test(line[i - 1] ?? ""))
+    ) {
+      let j = i + 1;
+      while (j < line.length && line[j] !== c) j += line[j] === "\\" ? 2 : 1;
+      if (j >= line.length) noClose.add(c);
+      else {
+        for (let k = i; k <= j; k++) code[k] = false;
+        i = j;
+      }
     } else if (c === "/" && line[i + 1] === "/") {
       for (let j = i; j < line.length; j++) code[j] = false;
       break;
@@ -200,7 +213,7 @@ function occurrences(text: string, path: string): Occurrence[] {
 
 // Test cases and assertions: anchored on a call, no nested quantifiers, so a long line cannot make them backtrack.
 // A dotted form (`it.skip(`, `test.each(`) is a test case too, so skipping a test is not also a removed one.
-const TEST_CASE = /(?<![\w.$])(?:it|test)(?:\.(?:skip|todo|only|concurrent|fails|each))*\(/g;
+const TEST_CASE = new RegExp(`(?<![\\w.$])(?:it|test)(?:\\.(?:skip|todo|only|${TEST_MODIFIERS}))*\\(`, "g");
 const ASSERTION = /(?<![\w.$])(?:expect(?:\.soft)?|assert(?:\.\w{1,40})?)\(/g;
 
 function countCalls(text: string, re: RegExp): number {

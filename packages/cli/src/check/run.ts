@@ -352,7 +352,7 @@ async function runChecks(
             if (body) baseline[s.id] = hashSymbol(text, body, rel).exactHash;
           }
         }
-        const r = await checkFile(ctx, rel, baseline, { before: { text } });
+        const r = await checkFile(ctx, rel, baseline, { before: { text }, beforePath: from });
         // Team groups are findings like any other here; there is no per-turn cap.
         found.push(...r.found, ...r.foundTeam);
         sources.push(rel);
