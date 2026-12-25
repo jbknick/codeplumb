@@ -112,8 +112,12 @@
         }
       },
       "examples": {
-        "match": [],
-        "noMatch": []
+        "match": [
+          "export const m = { a: p.query(() => 1) };"
+        ],
+        "noMatch": [
+          "export const m = { a: 1 };"
+        ]
       }
     },
     {
@@ -126,7 +130,10 @@
         },
         "inside": {
           "pattern": "$ROUTER",
-          "kind": "object"
+          "kind": "object",
+          "inside": {
+            "kind": "variable_declarator"
+          }
         }
       },
       "emit": {
@@ -140,8 +147,12 @@
         }
       },
       "examples": {
-        "match": [],
-        "noMatch": []
+        "match": [
+          "const m = { a: p.query(() => 1) };"
+        ],
+        "noMatch": [
+          "const r = router({ a: p.query(() => 1) });"
+        ]
       }
     },
     {
@@ -154,7 +165,10 @@
         },
         "inside": {
           "pattern": "$ROUTER",
-          "kind": "object"
+          "kind": "object",
+          "inside": {
+            "kind": "variable_declarator"
+          }
         }
       },
       "emit": {
@@ -168,8 +182,12 @@
         }
       },
       "examples": {
-        "match": [],
-        "noMatch": []
+        "match": [
+          "const m = { a: p.mutation(() => 1) };"
+        ],
+        "noMatch": [
+          "const r = router({ a: p.mutation(() => 1) });"
+        ]
       }
     },
     {
@@ -200,8 +218,12 @@
         }
       },
       "examples": {
-        "match": [],
-        "noMatch": []
+        "match": [
+          "export const r = router(m);"
+        ],
+        "noMatch": [
+          "export const r = router({ a: 1 });"
+        ]
       }
     },
     {
@@ -244,8 +266,12 @@
         }
       },
       "examples": {
-        "match": [],
-        "noMatch": []
+        "match": [
+          "export const r = router({ posts: postsRouter });"
+        ],
+        "noMatch": [
+          "export const r = other({ posts: postsRouter });"
+        ]
       }
     },
     {
@@ -261,8 +287,12 @@
         "receiver": "$CLIENT"
       },
       "examples": {
-        "match": [],
-        "noMatch": []
+        "match": [
+          "api.posts.list.useQuery();"
+        ],
+        "noMatch": [
+          "api.posts.list.useMutation();"
+        ]
       }
     },
     {
@@ -278,8 +308,12 @@
         "receiver": "$CLIENT"
       },
       "examples": {
-        "match": [],
-        "noMatch": []
+        "match": [
+          "api.posts.create.useMutation();"
+        ],
+        "noMatch": [
+          "api.posts.create.useQuery();"
+        ]
       }
     }
   ]

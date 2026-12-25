@@ -13,7 +13,7 @@ How numbers are marked: **measured** means a command in "Repeat the run" printed
   - procedures (5): `posts.list` (query), `posts.create` (mutation), `users.byId` (query), `users.rename` (mutation), `health` (query, on the root);
   - client (`client/api.ts`): 5 calls on one `createTRPCClient` instance, one per procedure (3 `.query(...)`, 2 `.mutate(...)`).
 - Fixture folders are not picked up by any test glob or lock check: `FixtureName` in `packages/core/test/helpers/fixture.ts` is a closed list, tests name their fixture folders, the `include` list in `vitest.config.ts` names no `fixtures/` path, and `biome.json` ignores `**/fixtures`. Adding the folders broke nothing.
-- Second fixture, `fixtures/trpc-spike-vars/` (added after review; source only): the same shape, but `users.ts` holds its procedures in a variable (`export const usersMethods = { ... }; export const usersRouter = router(usersMethods)`), and the client is a hook-form file, `client/hooks.tsx` (`createTRPCReact`, `api.posts.list.useQuery(...)`, `api.users.rename.useMutation(...)`; 3 `useQuery` and 2 `useMutation` calls).
+- Second fixture, `fixtures/trpc-spike-vars/` (source only): the same shape, but `users.ts` holds its procedures in a variable (`export const usersMethods = { ... }; export const usersRouter = router(usersMethods)`), and the client is a hook-form file, `client/hooks.tsx` (`createTRPCReact`, `api.posts.list.useQuery(...)`, `api.users.rename.useMutation(...)`; 3 `useQuery` and 2 `useMutation` calls).
 - Recipes that were tried are in `fixtures/trpc-spike/recipes/` (`attempt1` to `attempt6`); `attempt6` runs on the second fixture. The runner is `docs/spikes/trpc-recipe/run.mts` (its second argument is the fixture folder).
 - The runner copies the fixture into a throwaway git repo, commits the recipe as `.codeplumb/recipe.json`, and runs `checkRecipeText`, `recipeGraph` (the nodes and request sites a recipe makes) and a full `indexRepo` with the recipe adapter and the client matcher (`clients.ts`, `makeFinish`), then prints nodes, request sites, gaps and linked calls. The recipe has no lock file in this run, so its rules apply as unreviewed; that does not affect what they match.
 
@@ -76,14 +76,45 @@ Verdict on the existing forms: they can find every procedure and every call, and
 With `users.ts` written as `export const usersMethods = { ... }; export const usersRouter = router(usersMethods)`, the receiver rule above finds no router around the keys. Three existing-form rules handle it, no engine change:
 
 - a `router` emit on `{ kind: object, inside: { kind: variable_declarator }, regex: "\\.(query|mutation)\\(" }` (an object bound to a variable whose values are procedures);
-- the query and mutation pair rules with `inside: { pattern: "$ROUTER", kind: "object" }` and `receiver: "$ROUTER"`;
+- the query and mutation pair rules with `inside: { pattern: "$ROUTER", kind: "object", inside: { kind: "variable_declarator" } }` and `receiver: "$ROUTER"` (anchored to an object bound to a variable, so they do not also match pairs written directly inside `router({ ... })`, which the direct query and mutation rules already cover);
 - a mount `all: [{ kind: call_expression, pattern: "$CALL" }, { pattern: "router($M)" }]` with `parent: "$CALL"` and `child: "$M"`, no prefix.
 
-Run (measured, `pnpm exec tsx docs/spikes/trpc-recipe/run.mts fixtures/trpc-spike/recipes/attempt6-variable-map-and-hooks.json fixtures/trpc-spike-vars`): 5 of 5 nodes, nested correctly: `MUTATION /{posts}/{create}`, `MUTATION /{users}/{rename}`, `QUERY /{health}`, `QUERY /{posts}/{list}`, `QUERY /{users}/{byId}`. The map mount rule matched 1 time (`router(usersMethods)`); the three map rules matched 1, 3 and 2 times (`trpc-map`, `trpc-map-query`, `trpc-map-mutation`).
+Run (measured, `pnpm exec tsx docs/spikes/trpc-recipe/run.mts fixtures/trpc-spike/recipes/attempt6-variable-map-and-hooks.json fixtures/trpc-spike-vars`): 5 of 5 nodes, nested correctly: `MUTATION /{posts}/{create}`, `MUTATION /{users}/{rename}`, `QUERY /{health}`, `QUERY /{posts}/{list}`, `QUERY /{users}/{byId}`. The map mount rule matched 1 time (`router(usersMethods)`); the three map rules matched 1, 1 and 1 times (`trpc-map`, `trpc-map-query`, `trpc-map-mutation`). With the first version of the pair rules (`inside: { kind: object }` only) they matched 3 and 2 times for `trpc-map-query` and `trpc-map-mutation`, because they also took the pairs inside `router({ ... })`; that overlap with the direct rules is what the anchor removes (measured, same command).
 
 **Anchored mount** (replaces the broad `{ $KEY: $CHILD }` rule): `inside: { kind: object, inside: { kind: arguments, inside: { all: [{ pattern: "$PARENT" }, { pattern: "router($$$A)" }] } } }`. In `attempt6` it matched 2 times for the 2 real mounts (`posts: postsRouter`, `users: usersRouter` in `app.ts`), nesting intact (measured). The `health` key is a call, not an identifier, and is not a mount. A broad form would fail the yield check (above).
 
 The hook-form client in the same run: 2 hook rules (`$CLIENT.$$$PATH.useQuery($$$ARGS)`, `...useMutation(...)`) found 5 request sites, all unreadable, 5 `dynamic_url` gaps, 0 linked (measured). Same missing name as the vanilla client.
+
+### The recipe gate (measured)
+
+The gate (`runGate` in `packages/core/src/recipe/gate.ts`) was run on the recipes, not only read. Command, from the repository root: `pnpm exec tsx docs/spikes/trpc-recipe/gate.mts <recipe.json> <fixture dir>`. The `unreadable` failure on every rule is expected today, because the missing readable name is this spike's finding.
+
+Broad mount, `attempt3` on `fixtures/trpc-spike`:
+
+| Rule                 | Matches | Emits | Failed checks     |
+| -------------------- | ------- | ----- | ----------------- |
+| `trpc-router`        | 3       | 5     | unreadable        |
+| `trpc-query`         | 3       | 3     | unreadable        |
+| `trpc-mutation`      | 2       | 2     | unreadable        |
+| `trpc-mount` (broad) | 12      | 4     | yield, unreadable |
+| `trpc-client-query`  | 3       | 0     | yield, unreadable |
+
+Anchored mount and map rules, `attempt6` on `fixtures/trpc-spike-vars` (runner: 5 of 5 nodes, nested correctly, as above):
+
+| Rule                  | Matches | Emits | Failed checks     |
+| --------------------- | ------- | ----- | ----------------- |
+| `trpc-router`         | 3       | 5     | unreadable        |
+| `trpc-query`          | 2       | 2     | unreadable        |
+| `trpc-mutation`       | 1       | 1     | unreadable        |
+| `trpc-map`            | 1       | 2     | unreadable        |
+| `trpc-map-query`      | 1       | 1     | unreadable        |
+| `trpc-map-mutation`   | 1       | 1     | unreadable        |
+| `trpc-map-mount`      | 1       | 2     | unreadable        |
+| `trpc-mount-anchored` | 2       | 4     | unreadable        |
+| `hook-query`          | 3       | 0     | yield, unreadable |
+| `hook-mutation`       | 2       | 0     | yield, unreadable |
+
+So the anchored form fixes the yield failure for the mount and map rules (the broad mount fails it with 4 of 12). The two hook rules still fail yield: a request site counts as an emit only when its path is readable (`gate.ts` lines 330 to 335), and none is readable today, so 0 emits for 3 and 2 matches. Their yield failure is the same missing name, so it is expected to clear with issue 2 (estimated). Before the anchor, `trpc-map-query` matched 3 and emitted 1, and failed `examples`, `yield` and `unreadable`.
 
 ## The proposed schema change
 
@@ -140,7 +171,7 @@ Issues 1 and 2 build the schema and engine forms, issue 3 is the linking, issue 
 | 1   | `rpc` form of `endpoint` and `mount`: `rpc`, `name`, `procedure`; the name reads a property key (an identifier, a string literal or a const string); node label `rpc a.b`, data `rpc` and `procedure`, dotted join | `schema.ts` (`EmitSchema`), `engine.ts` (name reading, registration and mount joining), `load.test.ts`, `schema.test.ts`, `engine.test.ts`, SPEC section 5                                                                                                                                                                                                                     | none: the new fields are optional with no default, so a parsed rule that does not use them is unchanged and `ruleHash` (a hash of the parsed rule) stays the same | none: no existing emit changes meaning; a rule that uses `rpc` is rejected by an older engine as an unknown key, so it is skipped, not misread (estimated from reading `lock.ts` and the strict schema) |
 | 2   | `rpc` form of `request`: `rpc`, `name` (a member chain minus its root), `procedure`; hook rules need the receiver declaration to match `createTRPCNext` and `createTRPCReact` as well as `createTRPCClient`        | `schema.ts` (request emit), `engine.ts` (request site reading; `RequestSite` gains an optional `rpc` name; receiver declaration check), tests, SPEC section 5                                                                                                                                                                                                                  | none (same reason)                                                                                                                                                | none                                                                                                                                                                                                    |
 | 3   | Link `rpc` request sites to `rpc` endpoints in the client matcher, with its own branch in `clients.ts`                                                                                                             | `packages/core/src/adapters/clients.ts` (`makeFinish`, the endpoint scan that builds `rpcByPath`), `clients.test.ts`, the table at the top of `clients.ts`, SPEC section 9. The existing rpc link keys on `d.adapter === "orpc" && typeof d.path === "string"` (line 1159); tRPC nodes carry an rpc name (`data.rpc`) and no `path`, so the oRPC branch cannot be reused as is | none                                                                                                                                                              | none (built-in code; changes the index of a repo only when it has `rpc` nodes)                                                                                                                          |
-| 4   | Docs or template: the variable-held procedure map and anchored mount rule forms                                                                                                                                    | the recipe docs (and a template, if one is added later): the three map rules and the anchored mount rule from "A variable-held procedure map"; no engine change                                                                                                                                                                                                                | none                                                                                                                                                              | none                                                                                                                                                                                                    |
+| 4   | Docs or template: the variable-held procedure map and anchored mount rule forms; the documented rule forms must carry `examples` (the gate fails a rule without them)                                              | the recipe docs (and a template, if one is added later): the three map rules (with their `examples`) and the anchored mount rule from "A variable-held procedure map"; no engine change                                                                                                                                                                                        | none                                                                                                                                                              | none                                                                                                                                                                                                    |
 
 The order is the `rpc` endpoint and mount first (1), the `rpc` request (2), linking (3), then the docs issue (4); the property-key reading is part of issue 1. Each leaves the tree green: 1 and 2 add forms nothing uses until a recipe does, 3 acts only on nodes that 1 can now make, 4 changes no code. The earlier plan's optional `object-router` helper is cut: the existing rules already handle the variable-held map (`attempt6`).
 
@@ -156,7 +187,7 @@ The measured part supports the idea that the missing piece is only a name: the r
 - Split-pro was counted by hand and by grep; the engine was not run on it, as the spike rules forbid running its code and its scripts. The coverage figures, including about 58 of 61, are estimates by hand.
 - A rule for the `...commentProcedures` spread (3 names): untested.
 - Other forms in the wild that the fixtures do not have: `t.mergeRouters`, `.use` middleware chains with context change, computed keys, procedures built in a factory function, `@trpc/react-query` `useQuery` options helpers (`queryOptions`), subscriptions. Not tested. `createTRPCNext` itself is not in a fixture (the hook fixture uses `createTRPCReact`).
-- The anchored mount rule was run through `recipeGraph` (2 matches, nesting intact) but not through the full gate; the gate's yield rule (`gate.ts` lines 118 and 339) was read, not executed on it.
+- Nothing in the recipe gate's `unreadable` check passes today, by design of this spike (see "The recipe gate"); whether the rules would pass the gate once the name is readable is estimated, not measured.
 
 ## Repeat the run
 
@@ -171,6 +202,9 @@ pnpm exec tsx docs/spikes/trpc-recipe/run.mts fixtures/trpc-spike/recipes/attemp
 pnpm exec tsx docs/spikes/trpc-recipe/run.mts fixtures/trpc-spike/recipes/attempt5-literal-client-path.json
 # variable-held map and hook client: second fixture folder as the last argument
 pnpm exec tsx docs/spikes/trpc-recipe/run.mts fixtures/trpc-spike/recipes/attempt6-variable-map-and-hooks.json fixtures/trpc-spike-vars
+# the recipe gate (one line per rule: matches, emits, failed checks)
+pnpm exec tsx docs/spikes/trpc-recipe/gate.mts fixtures/trpc-spike/recipes/attempt3-with-mount.json fixtures/trpc-spike
+pnpm exec tsx docs/spikes/trpc-recipe/gate.mts fixtures/trpc-spike/recipes/attempt6-variable-map-and-hooks.json fixtures/trpc-spike-vars
 ```
 
 The split-pro count (in a new empty directory, nothing installed or run):
