@@ -124,6 +124,17 @@ describe("detectSuppressions: weakened rule files", () => {
     ]);
   });
 
+  it("rules.json: switching a rule from imports to regex under the same id reports each old entry as dropped", () => {
+    const f = { id: "no-moment", files: ["**/*.ts"], imports: ["moment", "dayjs"], message: "m" };
+    const base = rules({ version: 2, forbid: [f] });
+    const { imports: _gone, ...rest } = f;
+    const head = rules({ version: 2, forbid: [{ ...rest, regex: "moment" }] });
+    expect(whats(base, head, ".codeplumb/rules.json")).toEqual([
+      "rules.json no-moment no longer forbids import moment",
+      "rules.json no-moment no longer forbids import dayjs",
+    ]);
+  });
+
   it("rules.json: unchanged, stricter, new or unparsable gives no hit; group ids are cleaned", () => {
     const base = rules({
       groups: [{ id: "ui", name: "UI", mayUse: ["lib", "db"] }],
