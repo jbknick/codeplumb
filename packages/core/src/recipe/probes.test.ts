@@ -2,9 +2,17 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { parseProgram } from "../adapters/framework.js";
+import { pathOfFileId } from "../ids.js";
 import { indexRepo } from "../indexer.js";
 import { openStore } from "../store/index.js";
-import { coveredSites, MAX_REQUEST_SITES_PER_FILE, type RecipeSite, shapeKeyOf } from "./probes.js";
+import {
+  coveredSites,
+  MAX_REQUEST_SITES_PER_FILE,
+  probeSourceFile,
+  type RecipeSite,
+  shapeKeyOf,
+} from "./probes.js";
 import { makeRepo, pathsFor } from "./testkit.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -67,7 +75,7 @@ describe("recipe probes on fixtures/recipe-probes", () => {
   it("lists the expected sites and none for the negatives", async () => {
     const { rows } = await sitesOf(readTree(fixture));
     const by = (file: string) => rows.filter((r) => r.file === file).map((r) => `${r.probe}@${r.start}`);
-    expect(by("src/calls.ts")).toEqual(["http-call@6", "http-call@7", "http-call@8", "http-request@10"]);
+    expect(by("src/calls.ts")).toEqual(["http-call@6", "http-call@7", "http-call@8"]);
     expect(by("src/requests.ts")).toEqual([
       "http-call@9",
       "http-request@7",
@@ -75,7 +83,6 @@ describe("recipe probes on fixtures/recipe-probes", () => {
       "http-request@9",
       "http-request@10",
       "http-request@11",
-      "http-request@12",
     ]);
     expect(by("go/client.go")).toEqual(["http-request@6", "http-request@7", "http-request@9"]);
     expect(by("src/decorators.ts")).toEqual(["http-decorator@7", "http-decorator@10"]);
@@ -93,13 +100,7 @@ describe("recipe probes on fixtures/recipe-probes", () => {
     expect(rows.find((r) => r.file === "db/models.def")?.end).toBe(9);
     expect(by("db/notes.def")).toEqual([]);
     expect(by("db/init.sql")).toEqual(["sql-text@1"]);
-    expect(by("go/main.go")).toEqual([
-      "access-call@16",
-      "http-call@11",
-      "http-call@12",
-      "http-request@15",
-      "sql-text@18",
-    ]);
+    expect(by("go/main.go")).toEqual(["access-call@16", "http-call@11", "http-call@12", "sql-text@18"]);
     // Nothing else produced a site.
     expect(
       rows
@@ -206,7 +207,7 @@ describe("the http-request probe", () => {
         "declare const m: Map<string, number>;",
         "declare function h(): void;",
         "fetch(`${b}/a`);", // 5
-        'api.x(b + "/b");', // 6
+        'api.request(b + "/b");', // 6
         'api.get("/c");', // 7
         'api.post("https://example.test/d", { a: 1 });', // 8
         'fetch("/e", init());', // 9
@@ -352,6 +353,296 @@ describe("the http-request probe", () => {
     } as never;
     expect([...coveredSites([site], [dyn], [])]).toHaveLength(1);
     expect([...coveredSites([site], [], [req])]).toHaveLength(0);
+  });
+});
+
+/** One file through the probes without a store: the `http-request` sites as `line` numbers. */
+function requestLines(path: string, source: string): number[] {
+  const ws = { id: "ws:r:app", name: "app", deps: [], root: "." } as never;
+  const resolver = { resolveSpecifier: () => ({ kind: "external" }) } as never;
+  return probeSourceFile({
+    fileId: `file:r:${path}`,
+    path,
+    source,
+    ws,
+    parsed: undefined,
+    resolver,
+    program: path.endsWith(".go") ? null : parseProgram(path, source),
+  } as never)
+    .filter((r) => r.probe === "http-request")
+    .map((r) => r.startLine);
+}
+
+describe("the http-request probe: what it reads and what it does not", () => {
+  const lines = (...src: string[]) => requestLines("src/a.ts", `${src.join("\n")}\n`);
+
+  it("reads a leading-base call only on a callee named like an HTTP method, fetch or request", () => {
+    expect(
+      lines(
+        "fetch(`${b}/a`);", // 1
+        "api.get(`${b}/a`);", // 2
+        "http.Request(`${b}/a`);", // 3: `request` in the name
+        "doFetchJson(b + '/a');", // 4: `fetch` in the name
+        "x.startsWith(`${d}/`);",
+        "set.has(`${dir}/${base}`);",
+        "fs.readFile(`${dir}/x.json`);",
+        "console.log(`${a}/b`);",
+        "path.join(`${root}/a`);",
+        "require(`${pkg}/package.json`);",
+        "t(`${ns}/title`);",
+        "list.push(`${rel}/index`);",
+      ),
+    ).toEqual([1, 2, 3, 4]);
+  });
+
+  it("does not read a path call on a data receiver: a Map, URLSearchParams, Headers or a name like params", () => {
+    expect(
+      lines(
+        "const map = new Map<string, number>();",
+        "const seen = new Set<string>();",
+        "const qs = new URLSearchParams();",
+        "class C { store = new Map(); run() { this.store.get('/k'); } }",
+        'map.get("/k");',
+        'seen.has("/k");',
+        'qs.get("/x");',
+        'cache.get("/users/1");',
+        'params.get("/x");',
+        'req.headers.get("/x");',
+        "url.searchParams.get(`${a}/x`);",
+        "this.store.get(`${a}/x`);",
+        'api.get("/users/1");', // 13
+      ),
+    ).toEqual([13]);
+  });
+
+  it("keeps a call that passes a body or options after the path, and skips only a route registration", () => {
+    expect(
+      lines(
+        "declare const payload: object;",
+        "declare const config: object;",
+        'import { listUsers } from "./h";',
+        "function local() {}",
+        "const arrow = () => 1;",
+        "declare const typed: () => void;",
+        'api.post("/users", payload);', // 7
+        'client.put("/x", body);', // 8
+        'api.get("/users", config);', // 9
+        'api.post("/users", opts.body);', // 10
+        'app.get("/a", listUsers);',
+        'app.get("/b", local);',
+        'app.get("/c", arrow);',
+        'app.get("/d", typed);',
+        'app.get("/e", () => 1);',
+        'app.get("/f", function () {});',
+        'app.get("/g", mw, handler);',
+        'app.get("/h", listUsers.handle);',
+      ),
+    ).toEqual([7, 8, 9, 10]);
+  });
+
+  it("reads Go's leading-base call on a method or request name and skips data receivers", () => {
+    const go = [
+      "package main",
+      "",
+      'import "fmt"',
+      "",
+      "func f() {",
+      '\tc.Do(base + "/a")', // 6
+      '\tc.Post(base + "/b", "text/plain", nil)', // 7
+      '\thttp.NewRequest("GET", base+"/c", nil)',
+      '\tc.NewRequestWithContext(ctx, base + "/d")',
+      '\tstrings.HasPrefix(base + "/e")',
+      '\tfmt.Println(base + "/f")',
+      '\tfilepath.Join(base + "/g")',
+      '\tcfg.Get("/x")',
+      '\tr.URL.Query().Get("/x")',
+      '\tr.Header.Get("/x")',
+      '\tc.Get("/y")', // 16
+      "}",
+      "",
+    ].join("\n");
+    expect(requestLines("main.go", go)).toEqual([6, 7, 16]);
+  });
+
+  it("keys a site by line: calls on one line are one site, and a minified file is one site", () => {
+    const one = lines("fetch(`${a}/x`); fetch(`${b}/y`); fetch(`${c}/z`);");
+    expect(one).toEqual([1]); // three calls on line 1 are one site ...
+    const sites = probeSourceFile({
+      fileId: "file:r:src/a.ts",
+      path: "src/a.ts",
+      source: "fetch(`${a}/x`); fetch(`${b}/y`);\n",
+      ws: { id: "ws:r:app", name: "app", deps: [], root: "." } as never,
+      parsed: undefined,
+      resolver: { resolveSpecifier: () => ({ kind: "external" }) } as never,
+      program: parseProgram("src/a.ts", "fetch(`${a}/x`); fetch(`${b}/y`);\n"),
+    } as never).filter((r) => r.probe === "http-request");
+    // ... that share one shape key and one line range, so a node on that line covers every one of them.
+    expect(new Set(sites.map((r) => `${r.shapeKey}:${r.startLine}:${r.endLine}`)).size).toBe(1);
+    const node = {
+      id: "n",
+      kind: "endpoint",
+      ws: null,
+      label: "x",
+      fileId: "file:r:src/a.ts",
+      data: { line: 1 },
+    } as never;
+    expect(coveredSites(sites, [node], []).size).toBe(sites.length);
+    const minified = Array.from({ length: 200 }, (_, i) => `fetch(\`\${b}/r${i}\`);`).join("");
+    expect(requestLines("src/min.ts", `declare const b: string;\n${minified}\n`)).toEqual([2]);
+  });
+
+  it("stays linear on 30000 calls on one line, 30000 calls in one file and a 200000-character template", () => {
+    const started = Date.now();
+    const oneLine = requestLines("src/a.ts", `${"fetch(`${b}/r`);".repeat(30000)}\n`);
+    const manyLines = requestLines("src/b.ts", `${"x.get(`${b}/r`);\n".repeat(30000)}`);
+    const hostile = requestLines("src/c.ts", `fetch(\`\${b}/${"x".repeat(200000)}\`);\n`);
+    const nonRequests = requestLines("src/d.ts", `${"set.has(`${d}/x`);\n".repeat(30000)}`);
+    expect(oneLine).toEqual([1]);
+    expect(manyLines).toHaveLength(MAX_REQUEST_SITES_PER_FILE);
+    expect(hostile).toEqual([1]);
+    expect(nonRequests).toEqual([]);
+    expect(Date.now() - started).toBeLessThan(20000);
+  });
+
+  it("lists no false site on this repository's own source", () => {
+    const root = join(here, "../../..");
+    const walk = (dir: string, out: string[] = []): string[] => {
+      for (const name of readdirSync(dir)) {
+        if (name === "node_modules" || name === "dist") continue;
+        const p = join(dir, name);
+        if (statSync(p).isDirectory()) walk(p, out);
+        else if (/\.(?:ts|tsx)$/.test(name)) out.push(p);
+      }
+      return out;
+    };
+    const files = ["core/src", "cli/src", "explorer/server"].flatMap((d) => walk(join(root, d)));
+    expect(files.length).toBeGreaterThan(300);
+    const found: string[] = [];
+    for (const f of files) {
+      const src = readFileSync(f, "utf8");
+      const text = src.split("\n");
+      for (const line of requestLines(relative(root, f), src))
+        found.push(`${relative(root, f)}:${line} ${text[line - 1]?.trim()}`);
+    }
+    // Today none of this source calls an HTTP client with a built URL; a few would still be fine, a hundred is the old bug.
+    expect(found.length).toBeLessThanOrEqual(5);
+    // Lines that built a path, took a map key or joined a directory once counted as requests.
+    const known = [
+      "startsWith(`${",
+      "const orig = q(`${origDir}/${name}`)",
+      "used.has(`${dir}/${base}`)",
+      "candidates.push(`${rel}/index${ext}`)",
+      "isIndexable(`${rel}/index.ts`",
+      "defs.get(`${u.to}/${u.name}`)",
+      "listed.has(`${base}/${rel}`)",
+      "ignored.has(`${d}/package.json`)",
+    ];
+    expect(found.filter((l) => known.some((k) => l.includes(k)))).toEqual([]);
+  });
+});
+
+/** The coverage scan of the first version of `coveredSites` (one pass over the nodes and edges per site). */
+function coveredSitesPerSite(
+  sites: readonly RecipeSite[],
+  nodes: readonly { fileId: string; data: Record<string, unknown> }[],
+  edges: readonly { kind: string; evidence: string[] }[],
+): Set<RecipeSite> {
+  const covered = new Set<RecipeSite>();
+  for (const s of sites) {
+    const path = pathOfFileId(s.fileId);
+    const inside = (line: unknown): boolean =>
+      typeof line === "number" && line >= s.startLine && line <= s.endLine;
+    const hit =
+      nodes.some((n) => n.fileId === s.fileId && inside(n.data.line)) ||
+      edges.some(
+        (e) =>
+          (e.kind === "reads" || e.kind === "writes") &&
+          e.evidence.some((ev) => {
+            const i = ev.lastIndexOf(":");
+            return i > 0 && ev.slice(0, i) === path && inside(Number(ev.slice(i + 1)));
+          }),
+      );
+    if (hit) covered.add(s);
+  }
+  return covered;
+}
+
+describe("coveredSites against the per-site scan it replaced", () => {
+  it("gives the same answer for every earlier probe on 4000 random inputs, repos that share paths included", () => {
+    let seed = 20260101;
+    const rnd = (n: number): number => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      return Math.floor((seed / 4294967296) * n);
+    };
+    const probes = ["http-call", "http-decorator", "http-export", "sql-text", "access-call", "schema-block"];
+    const paths = ["src/x.ts", "src/y.ts", "src/x.ts.bak", "lib/src/x.ts"];
+    let compared = 0;
+    for (let iter = 0; iter < 4000; iter++) {
+      const repos = iter % 2 === 0 ? ["a", "b"] : ["a"];
+      const fid = (): string => `file:${repos[rnd(repos.length)]}:${paths[rnd(paths.length)]}`;
+      const sites: RecipeSite[] = Array.from({ length: rnd(20) }, () => {
+        const a = 1 + rnd(30);
+        return {
+          fileId: fid(),
+          probe: probes[rnd(probes.length)] as RecipeSite["probe"],
+          shapeKey: "k",
+          dependency: "d",
+          startLine: a,
+          endLine: a + rnd(4),
+        };
+      });
+      const values: unknown[] = [1 + rnd(35), 0, -1, undefined, "5"];
+      const nodes = Array.from({ length: rnd(15) }, () => ({
+        id: "n",
+        kind: ["endpoint", "client_call", "table"][rnd(3)] as string,
+        ws: null,
+        label: "l",
+        fileId: fid(),
+        data: {
+          line: rnd(4) === 0 ? values[rnd(values.length)] : 1 + rnd(35),
+          reason: rnd(2) ? "dynamic_url" : undefined,
+        },
+      }));
+      const evidence = (): string[] =>
+        Array.from(
+          { length: rnd(3) },
+          () => `${paths[rnd(paths.length)]}:${[String(1 + rnd(35)), "", "x", " 4"][rnd(4)]}`,
+        );
+      const edges = Array.from({ length: rnd(10) }, () => ({
+        src: "s",
+        dst: "d",
+        kind: ["reads", "writes", "requests", "calls"][rnd(4)] as string,
+        evidence: evidence(),
+      }));
+      const old = coveredSitesPerSite(sites, nodes, edges);
+      const now = coveredSites(sites, nodes as never, edges as never);
+      for (const site of sites) {
+        expect(now.has(site)).toBe(old.has(site));
+        compared++;
+      }
+    }
+    expect(compared).toBeGreaterThan(15000);
+  });
+
+  it("does not let a node of one repo cover a site of another repo that shares its path and line", () => {
+    const site: RecipeSite = {
+      fileId: "file:a:src/server.ts",
+      probe: "http-call",
+      shapeKey: "k",
+      dependency: "local",
+      startLine: 10,
+      endLine: 10,
+    };
+    const node = {
+      id: "n",
+      kind: "endpoint",
+      ws: null,
+      label: "x",
+      fileId: "file:b:src/server.ts",
+      data: { line: 10 },
+    };
+    expect(coveredSites([site], [node] as never, []).size).toBe(0);
+    expect(coveredSites([{ ...site, probe: "http-request" }], [node] as never, []).size).toBe(0);
   });
 });
 

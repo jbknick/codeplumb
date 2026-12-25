@@ -1,4 +1,4 @@
-// http-request: positives on lines 8 to 13; negatives on the lines after.
+// http-request: positives on lines 7 to 11; negatives on the lines after (a leading-base call counts only on a method, fetch or request name).
 declare const base: string;
 declare const key: string;
 declare const api: any;
