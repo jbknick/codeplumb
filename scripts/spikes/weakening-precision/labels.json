@@ -24,7 +24,7 @@
     "reason": "A typed reference to the default theme was replaced by a cast to any to reach its layout.",
     "second": "real",
     "secondStrict": "real",
-    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
+    "secondReason": "docs theme file; Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -313,7 +313,7 @@
     "reason": "Router call made through any (with a lint-disable comment), so the call arguments are no longer checked.",
     "second": "real",
     "secondStrict": "real",
-    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
+    "secondReason": "benchmark helper; Agreed: a newly unchecked expression in application, library or helper code."
   },
   {
     "kind": "type-escape",
@@ -508,7 +508,7 @@
     "reason": "Net one more double cast through unknown in the file (one old cast was replaced by an equal one, one is new).",
     "second": "real",
     "secondStrict": "real",
-    "secondReason": "Agreed: a newly unchecked expression in application, library or helper code."
+    "secondReason": "real by net count; the reported line is the equal replacement, the new cast is on another line"
   },
   {
     "kind": "type-escape",
@@ -1799,7 +1799,7 @@
     "line": 303,
     "second": "false",
     "secondStrict": "real",
-    "secondReason": "A stub cast in a type-test file; false under the mixed reading, real under the strict one."
+    "secondReason": "type-test stubs; false on the mixed reading, real on the strict reading"
   },
   {
     "kind": "type-escape",
@@ -1810,7 +1810,7 @@
     "line": 317,
     "second": "false",
     "secondStrict": "real",
-    "secondReason": "A stub cast in a type-test file; false under the mixed reading, real under the strict one."
+    "secondReason": "type-test stubs; false on the mixed reading, real on the strict reading"
   },
   {
     "kind": "type-escape",
@@ -1821,7 +1821,7 @@
     "line": 218,
     "second": "false",
     "secondStrict": "false",
-    "secondReason": "Moved: the cast left another file in the same pull request."
+    "secondReason": "moved out of App.tsx"
   },
   {
     "kind": "type-escape",
@@ -1832,7 +1832,7 @@
     "line": 287,
     "second": "real",
     "secondStrict": "real",
-    "secondReason": "A newly unchecked expression in application, library or helper code."
+    "secondReason": "playground/test harness helper; real on the strict and mixed readings, false on the purpose reading"
   },
   {
     "kind": "type-escape",
@@ -1843,7 +1843,7 @@
     "line": 53,
     "second": "real",
     "secondStrict": "real",
-    "secondReason": "A newly unchecked expression in application, library or helper code."
+    "secondReason": "new worker-global cast"
   },
   {
     "kind": "type-escape",
@@ -1854,7 +1854,7 @@
     "line": 309,
     "second": "false",
     "secondStrict": "false",
-    "secondReason": "Moved: the same test-harness casts left the older setup file in the same pull request."
+    "secondReason": "moved out of vitestSetup.ts"
   },
   {
     "kind": "type-escape",
@@ -1865,7 +1865,7 @@
     "line": 319,
     "second": "false",
     "secondStrict": "false",
-    "secondReason": "Moved: the same test-harness casts left the older setup file in the same pull request."
+    "secondReason": "moved out of vitestSetup.ts"
   },
   {
     "kind": "type-escape",
@@ -1876,7 +1876,7 @@
     "line": 334,
     "second": "false",
     "secondStrict": "false",
-    "secondReason": "Moved: the same test-harness casts left the older setup file in the same pull request."
+    "secondReason": "moved out of vitestSetup.ts"
   },
   {
     "kind": "type-escape",
@@ -1887,7 +1887,7 @@
     "line": 335,
     "second": "false",
     "secondStrict": "false",
-    "secondReason": "Moved: the same test-harness casts left the older setup file in the same pull request."
+    "secondReason": "moved out of vitestSetup.ts"
   },
   {
     "kind": "type-escape",
@@ -1898,7 +1898,7 @@
     "line": 9,
     "second": "real",
     "secondStrict": "real",
-    "secondReason": "A newly unchecked expression in application, library or helper code."
+    "secondReason": "example app code"
   },
   {
     "kind": "type-escape",
@@ -1909,7 +1909,7 @@
     "line": 13,
     "second": "real",
     "secondStrict": "real",
-    "secondReason": "A newly unchecked expression in application, library or helper code."
+    "secondReason": "example app code"
   },
   {
     "kind": "type-escape",
@@ -1920,7 +1920,7 @@
     "line": 149,
     "second": "real",
     "secondStrict": "real",
-    "secondReason": "A newly unchecked expression in application, library or helper code."
+    "secondReason": "net two new casts"
   },
   {
     "kind": "type-escape",
@@ -1931,7 +1931,7 @@
     "line": 154,
     "second": "real",
     "secondStrict": "real",
-    "secondReason": "A newly unchecked expression in application, library or helper code."
+    "secondReason": "net two new casts"
   },
   {
     "kind": "type-escape",
@@ -1942,7 +1942,7 @@
     "line": 498,
     "second": "real",
     "secondStrict": "real",
-    "secondReason": "A newly unchecked expression in application, library or helper code."
+    "secondReason": "new timer cast"
   },
   {
     "kind": "type-escape",
@@ -1953,7 +1953,7 @@
     "line": 502,
     "second": "false",
     "secondStrict": "false",
-    "secondReason": "Moved: the cast left another file in the same pull request."
+    "secondReason": "moved from the HMR client file"
   },
   {
     "kind": "type-escape",
@@ -1964,7 +1964,7 @@
     "line": 692,
     "second": "false",
     "secondStrict": "false",
-    "secondReason": "Replaced: one cast was swapped for a stronger one on the same expression."
+    "secondReason": "a loose cast replaced by a stronger cast"
   },
   {
     "kind": "type-escape",
@@ -1975,7 +1975,7 @@
     "line": 1569,
     "second": "real",
     "secondStrict": "real",
-    "secondReason": "A newly unchecked expression in application, library or helper code."
+    "secondReason": "new cast"
   },
   {
     "kind": "type-escape",
@@ -1986,7 +1986,7 @@
     "line": 42,
     "second": "false",
     "secondStrict": "false",
-    "secondReason": "Moved: the casts left another file in the same pull request."
+    "secondReason": "moved out of Fonts.ts"
   },
   {
     "kind": "type-escape",
@@ -1997,7 +1997,7 @@
     "line": 278,
     "second": "real",
     "secondStrict": "real",
-    "secondReason": "A newly unchecked expression in application, library or helper code."
+    "secondReason": "new cast"
   },
   {
     "kind": "type-escape",
@@ -2008,7 +2008,7 @@
     "line": 249,
     "second": "real",
     "secondStrict": "real",
-    "secondReason": "A newly unchecked expression in application, library or helper code."
+    "secondReason": "playground/test harness helper; real on the strict and mixed readings, false on the purpose reading"
   },
   {
     "kind": "type-escape",
@@ -2019,7 +2019,7 @@
     "line": 53,
     "second": "real",
     "secondStrict": "real",
-    "secondReason": "A newly unchecked expression in application, library or helper code."
+    "secondReason": "real by net count; the reported line is the equal replacement, the new cast is on another line"
   },
   {
     "kind": "type-escape",
@@ -2030,6 +2030,6 @@
     "line": 60,
     "second": "real",
     "secondStrict": "real",
-    "secondReason": "A newly unchecked expression in application, library or helper code."
+    "secondReason": "new cast"
   }
 ]
