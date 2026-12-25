@@ -2008,7 +2008,7 @@
     "line": 249,
     "second": "real",
     "secondStrict": "real",
-    "secondReason": "playground/test harness helper; real on the strict and mixed readings, false on the purpose reading"
+    "secondReason": "test harness helper under `__tests__`; real on the strict and mixed readings, false on the purpose reading"
   },
   {
     "kind": "type-escape",

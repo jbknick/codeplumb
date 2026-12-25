@@ -166,7 +166,8 @@ pnpm tsx scripts/spikes/weakening-precision/rule-check.ts /tmp/s462 # needs labe
 
 - `scripts/spikes/weakening-precision/repos.json`: the four repositories, the window and the 100-file limit.
 - `collect.ts`: clones, lists merged pull requests, reads base and head through git, calls `detectSuppressions`, writes `hits.json` (repository, pull request, merge date, merge commit, path, line, hit kind, label text; no source text) and `stats.json` (counts per repository and the commit range).
-- `labels.json`: the 150 labels. `rule-check.ts`: the rule effects of Findings 1 (analysis only; it does not change the detector).
+- `labels.json`: 172 entries: the 150 first-pass labels (`label`, `reason`), second-pass fields (`second`, `secondReason`, `secondStrict`) on the re-labeled ones, and type-escape orders 51 to 72 with second-pass fields only.
+- `rule-check.ts`: the rule effects of Findings 1 (analysis only; it does not change the detector).
 - A rerun later gives the same pull requests of the window (the window is fixed); the clones' default branch only needs to contain those merge commits. The counts of `hits.json` are from the run of 2026-12-25 and were identical on two runs.
 
 ## Recommended next steps
