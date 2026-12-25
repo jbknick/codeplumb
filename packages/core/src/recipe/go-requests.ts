@@ -4,15 +4,19 @@ import type { RequestSite } from "./engine.js";
 import {
   concatOperands,
   findGoDecl,
+  type GoDecl,
+  GoDeclIndex,
   type GoFacts,
   type GoRuleMatch,
   goRootOf,
   goStringValue,
   goTypeName,
+  isGoFunction,
   isStringLiteral,
   kindOf,
   named,
-  statementsOf,
+  namesDeclaredIn,
+  rangeKey,
   topLevelConsts,
   unparen,
 } from "./go.js";
@@ -53,8 +57,8 @@ function push(out: PathExpr, more: PathExpr): void {
 }
 
 /** The pieces of a `fmt.Sprintf` format: text, and one entry per verb (`null`: not readable, such as `%[1]d` or `%*d`). */
-export function formatPieces(fmt: string): (string | { verb: string })[] | null {
-  const out: (string | { verb: string })[] = [];
+export function formatPieces(fmt: string): (string | { verb: string; flagged?: true })[] | null {
+  const out: (string | { verb: string; flagged?: true })[] = [];
   let text = "";
   let i = 0;
   while (i < fmt.length) {
@@ -70,6 +74,7 @@ export function formatPieces(fmt: string): (string | { verb: string })[] | null 
       i++;
       continue;
     }
+    const specStart = i;
     while (i < fmt.length && "-+# 0".includes(fmt[i] as string)) i++;
     while (i < fmt.length && isDigit(fmt[i])) i++;
     if (fmt[i] === ".") {
@@ -81,7 +86,8 @@ export function formatPieces(fmt: string): (string | { verb: string })[] | null 
     if (verb === undefined || !/^[A-Za-z]$/.test(verb)) return null;
     if (text) out.push(text);
     text = "";
-    out.push({ verb });
+    // Flags, a width or a precision (`%5s`, `%.2s`, `%-s`) change the text: the argument is not read as it is.
+    out.push(i > specStart ? { verb, flagged: true } : { verb });
     i++;
   }
   if (text) out.push(text);
@@ -90,6 +96,8 @@ export function formatPieces(fmt: string): (string | { verb: string })[] | null 
 
 class Reader {
   private readonly consts = new Map<string, Map<string, SgNode>>();
+  private readonly index = new GoDeclIndex();
+  private readonly fnNames = new Map<string, Set<string>>();
   constructor(
     private readonly byDir: ReadonlyMap<string, AdapterFileContext[]>,
     private readonly rootOf: (f: AdapterFileContext) => SgNode | null,
@@ -108,40 +116,46 @@ class Reader {
   /** The text of a package constant; null when there is none by that name, or its value is not text. */
   private constText(file: AdapterFileContext, name: string, depth: number): string | null {
     if (depth > MAX_DEPTH) return null;
+    // The files of the package that declare the name; with build tags, two of them can declare it with different values.
+    const declaring = new Map<string, { f: AdapterFileContext; node: SgNode }>();
     for (const f of [file, ...(this.byDir.get(dirOf(file.path)) ?? [])]) {
       const node = this.constsOf(f).get(name);
-      if (!node) continue;
-      let out = "";
-      for (const op of concatOperands(node)) {
-        if (isStringLiteral(op)) out += goStringValue(op) ?? "";
-        else if (kindOf(op) === "identifier") {
-          const v = this.constText(f, op.text(), depth + 1);
-          if (v === null) return null;
-          out += v;
-        } else return null;
-      }
-      return out;
+      if (node) declaring.set(f.fileId, { f, node });
     }
-    return null;
+    if (declaring.size !== 1) return null;
+    const { f, node } = [...declaring.values()][0] as { f: AdapterFileContext; node: SgNode };
+    let out = "";
+    for (const op of concatOperands(node)) {
+      if (isStringLiteral(op)) {
+        const v = goStringValue(op);
+        if (v === null) return null;
+        out += v;
+      } else if (kindOf(op) === "identifier") {
+        const v = this.constText(f, op.text(), depth + 1);
+        if (v === null) return null;
+        out += v;
+      } else return null;
+    }
+    return out;
   }
 
-  /** A `const` declared in a block around `use` before it (it shadows a package constant; it is not read). */
-  private localConst(use: SgNode, name: string): boolean {
-    const at = use.range().start.index;
-    for (let a = use.parent(); a; a = a.parent()) {
-      if (kindOf(a) !== "block") continue;
-      for (const st of statementsOf(a)) {
-        if (st.range().end.index > at) break;
-        if (kindOf(st) !== "const_declaration") continue;
-        if (
-          st
-            .findAll({ rule: { kind: "const_spec" } })
-            .some((s) => s.fieldChildren("name").some((n) => n.text() === name))
-        )
-          return true;
-      }
+  /** True when the function around `use` declares `name` anywhere, at any depth: it is a local name, not a package constant. */
+  private declaredInFunction(file: AdapterFileContext, use: SgNode, name: string): boolean {
+    let top: SgNode | null = null;
+    for (let a = use.parent(); a; a = a.parent()) if (isGoFunction(a)) top = a;
+    if (!top) return false;
+    const key = `${file.fileId}\0${rangeKey(top)}`;
+    let names = this.fnNames.get(key);
+    if (!names) {
+      names = namesDeclaredIn(top);
+      this.fnNames.set(key, names);
     }
-    return false;
+    return names.has(name);
+  }
+
+  /** The nearest declaration of a name used at `use` (see `findGoDecl`), from the indexes of this run. */
+  decl(file: AdapterFileContext, use: SgNode, name: string): GoDecl | null {
+    return findGoDecl(use, name, this.index, file.fileId);
   }
 
   /** The pieces an expression stands for: text where it can be read, a named piece where it is not text. */
@@ -154,12 +168,16 @@ class Reader {
   private operand(file: AdapterFileContext, op: SgNode, depth: number): PathExpr {
     if (depth > MAX_DEPTH) return unknown(op);
     const k = kindOf(op);
-    if (isStringLiteral(op)) return [goStringValue(op) ?? ""];
+    if (isStringLiteral(op)) {
+      const v = goStringValue(op);
+      return v === null ? unknown(op) : [v];
+    }
     if (k === "identifier") {
       const name = op.text();
-      const decl = findGoDecl(op, name);
+      const decl = this.decl(file, op, name);
       if (decl) return unknown(op, decl.param !== undefined);
-      if (this.localConst(op, name)) return unknown(op);
+      // A name declared anywhere in the enclosing function is not text, even where it is not yet (or no longer) in scope.
+      if (this.declaredInFunction(file, op, name)) return unknown(op);
       const v = this.constText(file, name, 0);
       return v === null ? unknown(op) : [v];
     }
@@ -191,16 +209,17 @@ class Reader {
         continue;
       }
       const arg = rest[i++] as SgNode;
-      // `%s` and `%v` of a text value read as that text; every other verb is a value known at run time.
-      if (p.verb === "s" || p.verb === "v") push(out, this.parts(file, arg, depth + 1));
-      else push(out, unknown(arg, this.isParam(arg)));
+      // A bare `%s` and `%v` of a text value read as that text; every other verb, and any with flags, width or
+      // precision (`%5s`, `%.2s`), is a value known at run time.
+      if ((p.verb === "s" || p.verb === "v") && !p.flagged) push(out, this.parts(file, arg, depth + 1));
+      else push(out, unknown(arg, this.isParam(file, arg)));
     }
     return out;
   }
 
-  private isParam(n: SgNode): boolean {
+  private isParam(file: AdapterFileContext, n: SgNode): boolean {
     const x = unparen(n);
-    return kindOf(x) === "identifier" && findGoDecl(x, x.text())?.param !== undefined;
+    return kindOf(x) === "identifier" && this.decl(file, x, x.text())?.param !== undefined;
   }
 }
 
@@ -225,6 +244,11 @@ function typeDeclText(file: AdapterFileContext, type: string, deps: Deps): strin
   }
   return null;
 }
+
+const insideFunction = (n: SgNode): boolean => {
+  for (let a = n.parent(); a; a = a.parent()) if (isGoFunction(a)) return true;
+  return false;
+};
 
 /** The parameter or receiver declaration of a name used in a function: its text and the node of its type. */
 function paramDecl(use: SgNode, name: string): { text: string; type: SgNode | null } | null {
@@ -257,9 +281,11 @@ function receiverDecl(
   const r = unparen(recv);
   const declOf = (id: SgNode): { text: string; type: SgNode | null } | null => {
     const name = id.text();
-    const p = paramDecl(id, name);
-    if (p) return p;
     const d = findGoDecl(id, name);
+    // A name the function declares itself (`c := ...` in a closure) is nearer than a parameter or receiver of the same name outside it.
+    const local = d && d.param === undefined && insideFunction(d.ident);
+    const p = local ? null : paramDecl(id, name);
+    if (p) return p;
     // The statement that declares it: `x := ...` or the `x T = ...` spec of a `var`.
     let stmt = d?.ident.parent() ?? null;
     while (stmt && kindOf(stmt) !== "short_var_declaration" && kindOf(stmt) !== "var_spec")

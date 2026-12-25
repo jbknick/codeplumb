@@ -16,7 +16,12 @@ interface Range {
 }
 
 /** The tree of the file the last call read: a symbol's streams and its embedding text come from one parse. */
-let cache: { pack: string; source: string; root: SyntaxNode } | null = null;
+let cache: {
+  pack: string;
+  source: string;
+  root: SyntaxNode;
+  kids?: { start: number; end: number; node: SyntaxNode }[];
+} | null = null;
 
 function rootOf(pack: LanguagePack, source: string): SyntaxNode {
   if (cache && cache.pack === pack.id && cache.source === source) return cache.root;
@@ -36,6 +41,29 @@ function locate(n: SyntaxNode, r: Range): SyntaxNode | null {
     }
   }
   return null;
+}
+
+/**
+ * `locate` from the root of the cached tree: the top-level children are read once per file and found by binary search
+ * (they are in order and do not overlap), so a file of many declarations is not read once per declaration.
+ */
+function locateTop(root: SyntaxNode, r: Range): SyntaxNode | null {
+  if (!cache || cache.root !== root) return locate(root, r);
+  cache.kids ??= root.namedChildren().map((node) => {
+    const cr = node.range();
+    return { start: cr.start.index, end: cr.end.index, node };
+  });
+  const kids = cache.kids;
+  let lo = 0;
+  let hi = kids.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((kids[mid] as { start: number }).start <= r.start) lo = mid + 1;
+    else hi = mid;
+  }
+  const k = kids[lo - 1];
+  if (!k || k.end < r.end) return null;
+  return k.start === r.start && k.end === r.end ? k.node : locate(k.node, r);
 }
 
 /** The name the declaration at `node` introduces (a method's own name without its receiver). */
@@ -127,7 +155,7 @@ function analyze(pack: LanguagePack, node: SyntaxNode): TokenStreams {
 
 /** Token streams of the declaration in `range` of `source`; empty when no declaration has exactly that range. */
 export function streamsWithPack(pack: LanguagePack, source: string, range: Range): TokenStreams {
-  const node = locate(rootOf(pack, source), range);
+  const node = locateTop(rootOf(pack, source), range);
   return node ? analyze(pack, node) : { exact: [], shape: [], selfRefs: [] };
 }
 
@@ -138,7 +166,7 @@ export function streamsWithPack(pack: LanguagePack, source: string, range: Range
  * declared outside the declaration, are kept. Without the renaming a copy under a new name embedded far from the original.
  */
 export function embeddingTextWithPack(pack: LanguagePack, source: string, range: Range): string {
-  const node = locate(rootOf(pack, source), range);
+  const node = locateTop(rootOf(pack, source), range);
   if (!node) return source.slice(range.start, range.end).replace(/\s+/g, " ").trim();
   const t = pack.tokens;
   const locals = declaredLocals(pack, node);
