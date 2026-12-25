@@ -340,3 +340,22 @@ func (o other) calledButUnresolved(m *http.ServeMux) { m.HandleFunc("GET /unreso
     expect(await labels(true)).toEqual(["GET /dead", "GET /live", "GET /tested", "GET /used"]);
   });
 });
+
+describe("Go recipes: a client that calls an endpoint of its own module", () => {
+  it("passes the check, with every rule approved by the lock", async () => {
+    const { dir, recipe } = await fixture("client");
+    const check = checkRecipeText(pathsFor(dir), recipe);
+    expect(check.rules.every((r) => r.examples.failed.length === 0)).toBe(true);
+    expect(recipeCheckOk(check)).toBe(true);
+  });
+
+  it("makes the endpoints and no node for a request site", async () => {
+    const { graph } = await fixture("client");
+    expect(endpoints(graph)).toEqual([
+      "DELETE /api/users/{id} | destroy | main.go",
+      "GET /api/users | list | main.go",
+      "GET /api/users/{id} | get | main.go",
+      "POST /api/users | create | main.go",
+    ]);
+  });
+});

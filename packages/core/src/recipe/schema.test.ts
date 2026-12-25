@@ -271,9 +271,26 @@ describe("the request emit", () => {
     ).toBe(false);
   });
 
-  it("is a TypeScript emit only, and `leading-base` is a helper a recipe may list", () => {
-    const go = { ...request, language: "go" };
-    expect(RuleSchema.safeParse(go).success).toBe(false);
+  it("is an emit of TypeScript and Go rules, never of a text rule, and `leading-base` is a helper a recipe may list", () => {
+    const go = { ...request, language: "go", rule: { pattern: "get($URL)" } };
+    expect(RuleSchema.safeParse(go).success).toBe(true);
+    const goReceiver = {
+      ...go,
+      emit: {
+        kind: "request",
+        method: "$M",
+        path: "$P",
+        receiver: "$C",
+        receiverDecl: ["{prop}\\s+\\*?http\\.Client"],
+      },
+    };
+    expect(RuleSchema.safeParse(goReceiver).success).toBe(true);
+    // The Go emit has the TypeScript fields and no others; `receiverDecl` needs `receiver`.
+    expect(RuleSchema.safeParse({ ...go, emit: { ...go.emit, handler: "$H" } }).success).toBe(false);
+    expect(RuleSchema.safeParse({ ...go, emit: { ...go.emit, receiverDecl: ["x"] } }).success).toBe(false);
+    expect(RuleSchema.safeParse({ ...go, emit: { kind: "request", path: "$P" } }).success).toBe(false);
+    const text = { ...request, language: "text", files: ["**/*.sql"], rule: { regex: "x" } };
+    expect(RuleSchema.safeParse(text).success).toBe(false);
     expect(RecipeSchema.safeParse(recipe({ helpers: ["leading-base"], rules: [request] })).success).toBe(
       true,
     );

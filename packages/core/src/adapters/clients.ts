@@ -1,7 +1,8 @@
 import { callId, fileId as makeFileId, parseId, repoOfId, symId } from "../ids.js";
 import { isNode, type Node, nodeArray, unwrap, visit } from "../parse/ast.js";
 import { type RequestSite, whenApplies } from "../recipe/engine.js";
-import { isTextRule } from "../recipe/schema.js";
+import { goRuleCovers, isGoPath } from "../recipe/go.js";
+import { isGoRule, isTextRule } from "../recipe/schema.js";
 import { dropQueryAndHash, trimEndChars } from "../text/trim.js";
 import type { EdgeRecord, WorkspaceRecord } from "../types.js";
 import {
@@ -752,7 +753,13 @@ export const clientsAdapter: Adapter<ClientFacts> = {
     ws.kind === "app" ||
     hasDependency(ws, CLIENT_DEPS) ||
     (run.recipe?.recipe?.rules ?? []).some(
-      (r) => !isTextRule(r) && r.emit.kind === "request" && whenApplies(r.when, ws, run.workspaces),
+      (r) =>
+        !isTextRule(r) &&
+        r.emit.kind === "request" &&
+        whenApplies(r.when, ws, run.workspaces) &&
+        // A Go rule admits a workspace that holds Go files, never a TypeScript one the rule's `when` does not name.
+        (!isGoRule(r) ||
+          run.files.some((f) => f.workspaceId === ws.id && isGoPath(f.path) && goRuleCovers(r, f.path))),
     ),
   extract(ctx) {
     const pf = ctx.parsed;

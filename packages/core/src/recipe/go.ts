@@ -56,9 +56,13 @@ export function goRulesFor(
   if (!isGoPath(path)) return [];
   return recipe.rules.filter(isGoRule).filter((r) => {
     if (!whenApplies(r.when, ws, workspaces)) return false;
-    return !r.files || picomatch.isMatch(path, r.files, { dot: true });
+    return goRuleCovers(r, path);
   });
 }
+
+/** Whether a Go rule's `files` globs (default every file) cover a path. */
+export const goRuleCovers = (rule: GoRecipeRule, path: string): boolean =>
+  !rule.files || picomatch.isMatch(path, rule.files, { dot: true });
 
 export function matchGoFile(file: AdapterFileContext, recipe: LoadedRecipe | null): GoFacts | undefined {
   if (!recipe?.recipe) return undefined;
@@ -132,7 +136,7 @@ export function unparen(n: SgNode): SgNode {
 const STRING_KINDS = new Set(["interpreted_string_literal", "raw_string_literal"]);
 export const isStringLiteral = (n: SgNode): boolean => STRING_KINDS.has(kindOf(n));
 
-/** The value of a Go string literal: interpreted (`"..."`, escapes read) or raw (`` `...` ``). */
+/** The value of a Go string literal: interpreted (`"..."`, escapes read) or raw (`` `...` ``). Null for text that is not valid UTF-8 once its escapes are read. */
 export function goStringValue(n: SgNode): string | null {
   const t = n.text();
   if (kindOf(n) === "raw_string_literal") return t.slice(1, -1).replace(/\r/g, "");
@@ -140,11 +144,68 @@ export function goStringValue(n: SgNode): string | null {
   try {
     return JSON.parse(t) as string;
   } catch {
-    return t
-      .slice(1, -1)
-      .replace(/\\(["\\])/g, "$1")
-      .replace(/\\n/g, "\n")
-      .replace(/\\t/g, "\t");
+    return decodeGoEscapes(t.slice(1, -1));
+  }
+}
+
+const SIMPLE_ESCAPES: Record<string, number> = {
+  a: 7,
+  b: 8,
+  f: 12,
+  n: 10,
+  r: 13,
+  t: 9,
+  v: 11,
+  "\\": 92,
+  '"': 34,
+  "'": 39,
+};
+
+/** The bytes of an interpreted Go string body, escapes (`\x`, octal, `\u`, `\U`, `\n`...) read; null when they are not UTF-8. */
+function decodeGoEscapes(body: string): string | null {
+  const bytes: number[] = [];
+  const enc = new TextEncoder();
+  let i = 0;
+  while (i < body.length) {
+    const c = body[i] as string;
+    if (c !== "\\") {
+      const cp = body.codePointAt(i) as number;
+      const ch = String.fromCodePoint(cp);
+      for (const b of enc.encode(ch)) bytes.push(b);
+      i += ch.length;
+      continue;
+    }
+    const e = body[i + 1] ?? "";
+    const simple = SIMPLE_ESCAPES[e];
+    const take = (len: number, radix: number, digits: RegExp): number | null => {
+      const h = body.slice(i + 2, i + 2 + len);
+      return h.length === len && digits.test(h) ? Number.parseInt(h, radix) : null;
+    };
+    if (simple !== undefined) {
+      bytes.push(simple);
+      i += 2;
+    } else if (e === "x") {
+      const v = take(2, 16, /^[0-9a-fA-F]{2}$/);
+      if (v === null) return null;
+      bytes.push(v);
+      i += 4;
+    } else if (e >= "0" && e <= "7") {
+      const h = body.slice(i + 1, i + 4);
+      if (!/^[0-7]{3}$/.test(h) || Number.parseInt(h, 8) > 255) return null;
+      bytes.push(Number.parseInt(h, 8));
+      i += 4;
+    } else if (e === "u" || e === "U") {
+      const len = e === "u" ? 4 : 8;
+      const v = take(len, 16, /^[0-9a-fA-F]+$/);
+      if (v === null || v > 0x10ffff || (v >= 0xd800 && v <= 0xdfff)) return null;
+      for (const b of enc.encode(String.fromCodePoint(v))) bytes.push(b);
+      i += 2 + len;
+    } else return null;
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(bytes));
+  } catch {
+    return null;
   }
 }
 
@@ -179,6 +240,35 @@ export function topLevelValues(root: SgNode): Map<string, SgNode> {
     const k = kindOf(d);
     if (k === "const_declaration" || k === "var_declaration") specs(d);
   }
+  return out;
+}
+
+/** The `const` declarations at the top level of a file: name to the node of its value (a `var` can be set at run time, so it is not here). */
+export function topLevelConsts(root: SgNode): Map<string, SgNode> {
+  const out = new Map<string, SgNode>();
+  // The values of the last spec of a declaration, when each is a plain string literal: a spec with no value repeats them.
+  let prev: SgNode[] | null = null;
+  const specs = (n: SgNode): void => {
+    for (const c of named(n)) {
+      if (kindOf(c) === "const_spec") {
+        const names = c.fieldChildren("name").filter((x) => kindOf(x) === "identifier");
+        const own = c.field("value") ? named(c.field("value") as SgNode) : [];
+        // `const ( X = "/a"; Y )`: Y has the expression of X. Only a plain string literal is repeated (no `iota`).
+        const repeat = own.length === 0 && !c.field("type") && prev !== null;
+        const values: SgNode[] = repeat ? (prev as SgNode[]) : own;
+        if (!repeat) prev = own.length > 0 && own.every((v) => isStringLiteral(v)) ? own : null;
+        names.forEach((id, i) => {
+          const v = values[i];
+          if (v) out.set(id.text(), v);
+        });
+      } else if (kindOf(c).endsWith("_list")) specs(c);
+    }
+  };
+  for (const d of named(root))
+    if (kindOf(d) === "const_declaration") {
+      prev = null;
+      specs(d);
+    }
   return out;
 }
 
@@ -245,7 +335,8 @@ export function goParams(fn: SgNode): SgNode[] {
   return out;
 }
 
-function declsInStatement(st: SgNode, name: string): GoDecl[] {
+/** The declarations a statement makes (`x :=`, `var x`) of `name`, or of every name when `name` is omitted. */
+function declsInStatement(st: SgNode, name?: string): GoDecl[] {
   const out: GoDecl[] = [];
   const k = kindOf(st);
   if (k === "short_var_declaration") {
@@ -254,7 +345,7 @@ function declsInStatement(st: SgNode, name: string): GoDecl[] {
     const ids = left ? named(left) : [];
     const values = right ? named(right) : [];
     ids.forEach((id, i) => {
-      if (kindOf(id) === "identifier" && id.text() === name)
+      if (kindOf(id) === "identifier" && (name === undefined || id.text() === name))
         out.push({ ident: id, value: ids.length === values.length ? (values[i] ?? null) : null });
     });
   } else if (k === "var_declaration") {
@@ -265,7 +356,7 @@ function declsInStatement(st: SgNode, name: string): GoDecl[] {
           const v = c.field("value");
           const values = v ? named(v) : [];
           ids.forEach((id, i) => {
-            if (id.text() === name)
+            if (name === undefined || id.text() === name)
               out.push({ ident: id, value: ids.length === values.length ? (values[i] ?? null) : null });
           });
         } else if (kindOf(c).endsWith("_list")) walk(c);
@@ -276,24 +367,75 @@ function declsInStatement(st: SgNode, name: string): GoDecl[] {
   return out;
 }
 
+interface BlockEntry {
+  end: number;
+  decl: GoDecl;
+}
+
+/**
+ * The declarations of the blocks (and files) of one run, indexed once: name to its declarations in statement order. A
+ * lookup with an index is a binary search; without one `findGoDecl` walks the statements, as before.
+ */
+export class GoDeclIndex {
+  private readonly blocks = new Map<string, Map<string, BlockEntry[]>>();
+
+  of(block: SgNode, fileKey: string): Map<string, BlockEntry[]> {
+    const key = `${fileKey}\0${rangeKey(block)}\0${kindOf(block)}`;
+    let m = this.blocks.get(key);
+    if (!m) {
+      m = new Map();
+      for (const st of statementsOf(block)) {
+        const end = st.range().end.index;
+        for (const decl of declsInStatement(st)) {
+          const name = decl.ident.text();
+          const list = m.get(name);
+          if (list) list.push({ end, decl });
+          else m.set(name, [{ end, decl }]);
+        }
+      }
+      this.blocks.set(key, m);
+    }
+    return m;
+  }
+}
+
 /**
  * The declaration a name used at `use` refers to: the nearest parameter of the functions around it, or the nearest
  * `x :=` / `var x` before it in the blocks around it, or a package-level `var` of the file. Syntax only, one file.
+ * With `index` (and the `fileKey` of the file) the declarations of a block come from the index, with the same result.
  */
-export function findGoDecl(use: SgNode, name: string): GoDecl | null {
+export function findGoDecl(use: SgNode, name: string, index?: GoDeclIndex, fileKey = ""): GoDecl | null {
   const at = use.range().start.index;
   for (let a = use.parent(); a; a = a.parent()) {
     const k = kindOf(a);
     if (k === "block" || k === "source_file") {
       let best: GoDecl | null = null;
-      for (const st of statementsOf(a)) {
-        const pos = st.range().start.index;
-        // Package-level declarations are visible everywhere in the file; local ones from their end.
-        if (k === "block" && st.range().end.index > at) {
-          if (pos >= at) break;
-          continue;
+      if (index) {
+        const list = index.of(a, fileKey).get(name);
+        if (list) {
+          if (k === "source_file") best = (list[list.length - 1] as BlockEntry).decl;
+          else {
+            // The last declaration of a statement that ends at or before the use.
+            let lo = 0;
+            let hi = list.length;
+            while (lo < hi) {
+              const mid = (lo + hi) >> 1;
+              if ((list[mid] as BlockEntry).end <= at) lo = mid + 1;
+              else hi = mid;
+            }
+            if (lo > 0) best = (list[lo - 1] as BlockEntry).decl;
+          }
         }
-        for (const d of declsInStatement(st, name)) best = d;
+      } else {
+        for (const st of statementsOf(a)) {
+          const pos = st.range().start.index;
+          // Package-level declarations are visible everywhere in the file; local ones from their end.
+          if (k === "block" && st.range().end.index > at) {
+            if (pos >= at) break;
+            continue;
+          }
+          for (const d of declsInStatement(st, name)) best = d;
+        }
       }
       if (best) return best;
     }
@@ -304,6 +446,50 @@ export function findGoDecl(use: SgNode, name: string): GoDecl | null {
     }
   }
   return null;
+}
+
+/**
+ * Every name a function declares anywhere in it, at any depth (a `:=`, a `var` or `const`, a range clause, a type switch
+ * binding, a select receive, a parameter, a result, a receiver, and the same inside its function literals). One walk;
+ * the caller caches it per function.
+ */
+export function namesDeclaredIn(fn: SgNode): Set<string> {
+  const out = new Set<string>();
+  const add = (n: SgNode | null | undefined): void => {
+    if (!n) return;
+    if (kindOf(n) === "identifier") out.add(n.text());
+    else for (const c of named(n)) if (kindOf(c) === "identifier") out.add(c.text());
+  };
+  const kinds = [
+    "short_var_declaration",
+    "var_spec",
+    "const_spec",
+    "range_clause",
+    "type_switch_statement",
+    "receive_statement",
+    "parameter_declaration",
+    "variadic_parameter_declaration",
+  ];
+  for (const n of [fn, ...fn.findAll({ rule: { any: kinds.map((kind) => ({ kind })) } })]) {
+    switch (kindOf(n)) {
+      case "short_var_declaration":
+      case "range_clause":
+      case "receive_statement":
+        add(n.field("left"));
+        break;
+      case "type_switch_statement":
+        add(n.field("alias"));
+        break;
+      case "var_spec":
+      case "const_spec":
+      case "parameter_declaration":
+      case "variadic_parameter_declaration":
+        for (const id of n.fieldChildren("name")) add(id);
+        break;
+      default:
+    }
+  }
+  return out;
 }
 
 /** Functions and methods declared by `name` (a function name, or a method name without its type) in a file. */
