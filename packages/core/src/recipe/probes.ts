@@ -15,7 +15,7 @@ import { looksLikeSql, scanSql } from "./helpers/sql-text.js";
 import { MAX_TEXT_FILES } from "./schema.js";
 
 /**
- * Recipe probes (spec section 9): six deterministic, per-file scans that record where a pattern MAY be (a call whose
+ * Recipe probes (spec section 9): seven deterministic, per-file scans that record where a pattern MAY be (a call whose
  * first argument is a path, a decorator, an exported method-named function, SQL text, a verb call on an imported
  * receiver, a block-shaped schema file). A probe finds a candidate site and says nothing about what it is; the
  * recipe decides that. The vocabulary is protocol vocabulary only (HTTP method names, SQL statement shapes, generic
@@ -24,6 +24,7 @@ import { MAX_TEXT_FILES } from "./schema.js";
 
 export type ProbeId =
   | "http-call"
+  | "http-request"
   | "http-decorator"
   | "http-export"
   | "sql-text"
@@ -54,6 +55,11 @@ const READ_VERBS = /^(?:find|get)|^(?:select|query|first|where)$/;
 const WRITE_VERBS = /^(?:create|update|delete)|^(?:insert|upsert|remove|save|exec)$/;
 const SQL_WORD = /\b(?:select|insert|update|delete|create|truncate)\b/i;
 const MAX_STRING = 20000;
+/** A file lists at most this many `http-request` sites: a file of generated or hostile calls stays cheap. */
+export const MAX_REQUEST_SITES_PER_FILE = 50;
+const REQUEST_METHODS = new Set(["get", "post", "put", "patch", "delete", "head"]);
+/** A string that names a request target: a path or an absolute http(s) URL. */
+const REQUEST_TARGET = /^(?:\/|https?:\/\/)/;
 const MIN_BLOCKS = 3;
 const SCHEMA_BLOCK = /^[ \t]*([A-Za-z_]\w*)[ \t]+([A-Za-z_]\w*)[ \t]*\{[ \t]*$/gm;
 const CONTROL_WORDS = new Set([
@@ -231,6 +237,88 @@ function chainRoot(expr: unknown): string | null {
   return null;
 }
 
+/** A string literal, or a template without parts, as text. */
+function plainText(n: unknown): string | null {
+  const v = unwrap(n);
+  if (!isNode(v)) return null;
+  if (v.type === "Literal" && typeof v.value === "string") return v.value;
+  if (v.type === "TemplateLiteral" && nodeArray(v.expressions).length === 0) {
+    const q = nodeArray(v.quasis)[0]?.value as { cooked?: string | null } | undefined;
+    return typeof q?.cooked === "string" ? q.cooked : null;
+  }
+  return null;
+}
+
+const isTextNode = (n: unknown): boolean => {
+  const v = unwrap(n);
+  return isNode(v) && (v.type === "TemplateLiteral" || (v.type === "Literal" && typeof v.value === "string"));
+};
+
+/**
+ * A URL built from a value of unknown text and a literal that starts with `/`: a template string that opens with a
+ * value then text starting with `/`, or a `+` chain whose first part is not text and whose second is.
+ */
+function isLeadingBaseUrl(arg: unknown): boolean {
+  const v = unwrap(arg);
+  if (!isNode(v)) return false;
+  if (v.type === "TemplateLiteral") {
+    const quasis = nodeArray(v.quasis);
+    const text = (i: number): string | null => {
+      const c = (quasis[i]?.value as { cooked?: string | null } | undefined)?.cooked;
+      return typeof c === "string" ? c : null;
+    };
+    return nodeArray(v.expressions).length > 0 && text(0) === "" && (text(1) ?? "").startsWith("/");
+  }
+  if (v.type !== "BinaryExpression" || v.operator !== "+") return false;
+  let cur: Node = v;
+  for (
+    let left = unwrap(cur.left);
+    isNode(left) && left.type === "BinaryExpression" && left.operator === "+";
+  ) {
+    cur = left;
+    left = unwrap(cur.left);
+  }
+  return !isTextNode(cur.left) && (plainText(cur.right) ?? "").startsWith("/");
+}
+
+const HANDLER_TYPES = new Set([
+  "ArrowFunctionExpression",
+  "FunctionExpression",
+  "Identifier",
+  "MemberExpression",
+]);
+
+/**
+ * The first argument of a call as a request URL shape (see the `http-request` probe), or false. A member call that
+ * passes a path and then a function or a bare name (`app.get("/x", handler)`) registers a route and is no request:
+ * the `http-call` probe lists it.
+ */
+function isRequestCall(callee: unknown, args: readonly unknown[]): boolean {
+  const first = args[0];
+  if (isLeadingBaseUrl(first)) return true;
+  const target = plainText(first) ?? "";
+  if (!REQUEST_TARGET.test(target)) return false;
+  const second = unwrap(args[1]);
+  const c = unwrap(callee);
+  if (
+    target.startsWith("/") &&
+    isNode(second) &&
+    HANDLER_TYPES.has(second.type) &&
+    isNode(c) &&
+    c.type === "MemberExpression"
+  )
+    return false;
+  if (!isNode(c)) return false;
+  if (c.type === "Identifier") return c.name === "fetch";
+  return (
+    c.type === "MemberExpression" &&
+    c.computed !== true &&
+    isNode(c.property) &&
+    c.property.type === "Identifier" &&
+    REQUEST_METHODS.has((c.property.name as string).toLowerCase())
+  );
+}
+
 function decoratorName(d: Node): string | null {
   let e = unwrap(d.expression);
   if (isNode(e) && e.type === "CallExpression") e = unwrap(e.callee);
@@ -271,10 +359,24 @@ function probeTypeScript(input: ProbeFileInput, out: Collector): void {
     }
   }
 
+  let requestSites = 0;
   visit(program, (n) => {
     if (n.type === "CallExpression") {
       const callee = unwrap(n.callee);
       const args = Array.isArray(n.arguments) ? (n.arguments as unknown[]) : [];
+      const firstArg = unwrap(args[0]);
+      if (requestSites < MAX_REQUEST_SITES_PER_FILE && isNode(firstArg) && isRequestCall(callee, args)) {
+        requestSites++;
+        const root = chainRoot(isNode(callee) && callee.type === "MemberExpression" ? callee.object : callee);
+        out.add(
+          "http-request",
+          "typescript",
+          root ? dependencyOfName(input, root) : "local",
+          "request",
+          lines.lineOf(n.start),
+          lines.lineOf(Math.max(n.start, firstArg.end - 1)),
+        );
+      }
       if (isNode(callee) && callee.type === "MemberExpression" && callee.computed !== true) {
         const prop = callee.property;
         if (isNode(prop) && prop.type === "Identifier") {
@@ -319,6 +421,7 @@ function probeTypeScript(input: ProbeFileInput, out: Collector): void {
 // ---------------------------------------------------------------------------------------------------------
 // Go
 
+const GO_HANDLER_KINDS = new Set(["identifier", "selector_expression", "func_literal"]);
 const goStringKinds = ["interpreted_string_literal", "raw_string_literal"];
 
 const goUnquote = (t: string): string => (t.length >= 2 ? t.slice(1, -1) : t);
@@ -343,10 +446,37 @@ function goChainRoot(n: SgNode | null): string | null {
   return null;
 }
 
+const goText = (n: SgNode | null | undefined): string | null =>
+  n && goStringKinds.includes(String(n.kind())) ? goUnquote(n.text()) : null;
+
+const isGoPlus = (n: SgNode | null | undefined): boolean =>
+  !!n && String(n.kind()) === "binary_expression" && n.field("operator")?.text() === "+";
+
+/** A URL of Go built from an unknown value then a literal starting with `/`: a `+` chain, or `fmt.Sprintf("%s/x", v)`. */
+function isGoLeadingBaseUrl(arg: SgNode): boolean {
+  if (isGoPlus(arg)) {
+    let cur: SgNode = arg;
+    for (let left = cur.field("left"); left && isGoPlus(left); left = cur.field("left")) cur = left;
+    const first = cur.field("left");
+    return !!first && goText(first) === null && (goText(cur.field("right")) ?? "").startsWith("/");
+  }
+  if (String(arg.kind()) !== "call_expression") return false;
+  const fn = arg.field("function");
+  if (fn?.text() !== "fmt.Sprintf") return false;
+  const format = goText(
+    arg
+      .field("arguments")
+      ?.children()
+      .find((c) => c.isNamed()),
+  );
+  return format !== null && /^%[-+# 0-9.]*[a-zA-Z]\//.test(format);
+}
+
 function probeGo(input: ProbeFileInput, out: Collector): void {
   const root = goRoot(input.source);
   if (!root) return;
   const lineOf = (n: SgNode): [number, number] => [n.range().start.line + 1, n.range().end.line + 1];
+  let requestSites = 0;
   for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
     const fn = call.field("function");
     if (!fn || String(fn.kind()) !== "selector_expression") continue;
@@ -365,6 +495,24 @@ function probeGo(input: ProbeFileInput, out: Collector): void {
     const b = call.range().end.line + 1;
     const first = args[0];
     const firstText = first && goStringKinds.includes(String(first.kind())) ? goUnquote(first.text()) : null;
+    if (
+      first &&
+      requestSites < MAX_REQUEST_SITES_PER_FILE &&
+      (isGoLeadingBaseUrl(first) ||
+        (REQUEST_METHODS.has(lower) &&
+          REQUEST_TARGET.test(firstText ?? "") &&
+          !(firstText?.startsWith("/") && args[1] && GO_HANDLER_KINDS.has(String(args[1].kind())))))
+    ) {
+      requestSites++;
+      out.add(
+        "http-request",
+        "go",
+        dependency,
+        "request",
+        call.range().start.line + 1,
+        first.range().end.line + 1,
+      );
+    }
     if (CALL_METHODS.has(lower) && args.length >= 2 && isPathArg(firstText))
       out.add("http-call", "go", dependency, lower, a, b);
     const cls = verbClass(method);
@@ -473,31 +621,70 @@ export function listProbeTextFiles(
   return out;
 }
 
+/** Whether a sorted list holds a value in `[lo, hi]`. */
+function hasValueIn(sorted: readonly number[] | undefined, lo: number, hi: number): boolean {
+  if (!sorted) return false;
+  let a = 0;
+  let b = sorted.length;
+  while (a < b) {
+    const mid = (a + b) >> 1;
+    if ((sorted[mid] as number) < lo) a = mid + 1;
+    else b = mid;
+  }
+  return a < sorted.length && (sorted[a] as number) <= hi;
+}
+
+const lineOfEvidence = (ev: string): { path: string; line: number } | null => {
+  const i = ev.lastIndexOf(":");
+  const line = Number(ev.slice(i + 1));
+  return i > 0 && Number.isInteger(line) ? { path: ev.slice(0, i), line } : null;
+};
+
 /**
- * A site is COVERED when an adapter node of its file (its `data.line`, or the first line of its `data.handlerSpan`),
- * or the `path:line` evidence of a `reads` or `writes` edge, falls inside its line range.
+ * A site is COVERED when an adapter node of its file (its `data.line`), or the `path:line` evidence of a `reads` or
+ * `writes` edge, falls inside its line range. An `http-request` site is read differently: a `requests` edge whose
+ * evidence names a line of it covers it, and so does a node of its file (any of its `data.line` and `data.lines`)
+ * except a `client_call` whose reason is `dynamic_url`: a call recorded as `GET <dynamic>` was not read.
+ *
+ * The lines are indexed once per file and each site is one binary search per index, so a file of many sites is not
+ * quadratic.
  */
 export function coveredSites(
   sites: readonly RecipeSite[],
   nodes: readonly AdapterNodeRecord[],
   edges: readonly EdgeRecord[],
 ): Set<RecipeSite> {
+  // `plain`: what the earlier probes read. `request`: what covers an `http-request` site.
+  const plain = new Map<string, number[]>();
+  const request = new Map<string, number[]>();
+  const push = (m: Map<string, number[]>, path: string, line: unknown): void => {
+    if (typeof line !== "number") return;
+    const l = m.get(path);
+    if (l) l.push(line);
+    else m.set(path, [line]);
+  };
+  for (const n of nodes) {
+    const path = pathOfFileId(n.fileId);
+    push(plain, path, n.data.line);
+    if (n.kind === "client_call" && n.data.reason === "dynamic_url") continue;
+    push(request, path, n.data.line);
+    if (Array.isArray(n.data.lines)) for (const l of n.data.lines) push(request, path, l);
+  }
+  for (const e of edges) {
+    if (e.kind !== "reads" && e.kind !== "writes" && e.kind !== "requests") continue;
+    for (const ev of e.evidence) {
+      const at = lineOfEvidence(ev);
+      if (!at) continue;
+      if (e.kind !== "requests") push(plain, at.path, at.line);
+      push(request, at.path, at.line);
+    }
+  }
+  for (const m of [plain, request]) for (const l of m.values()) l.sort((a, b) => a - b);
   const covered = new Set<RecipeSite>();
   for (const s of sites) {
     const path = pathOfFileId(s.fileId);
-    const inside = (line: unknown): boolean =>
-      typeof line === "number" && line >= s.startLine && line <= s.endLine;
-    const hit =
-      nodes.some((n) => n.fileId === s.fileId && inside(n.data.line)) ||
-      edges.some(
-        (e) =>
-          (e.kind === "reads" || e.kind === "writes") &&
-          e.evidence.some((ev) => {
-            const i = ev.lastIndexOf(":");
-            return i > 0 && ev.slice(0, i) === path && inside(Number(ev.slice(i + 1)));
-          }),
-      );
-    if (hit) covered.add(s);
+    const lines = (s.probe === "http-request" ? request : plain).get(path);
+    if (hasValueIn(lines, s.startLine, s.endLine)) covered.add(s);
   }
   return covered;
 }

@@ -76,6 +76,7 @@ const MAX_RULES = 20;
 /** Probe id to the node kinds a probe site may stand for (the gate's `scope` compares kinds). */
 const KINDS_OF_PROBE: Record<string, string[]> = {
   "http-call": ["endpoint", "router", "middleware"],
+  "http-request": ["request"],
   "http-decorator": ["endpoint", "router", "middleware"],
   "http-export": ["endpoint", "route"],
   "sql-text": ["table", "read", "write"],

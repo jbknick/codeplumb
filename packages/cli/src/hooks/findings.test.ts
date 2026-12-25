@@ -500,6 +500,16 @@ describe("recipe line: a gained probe site no approved rule covers", () => {
     sqlRule.close();
   });
 
+  it("does not count an http-request site, even with an approved rule of its shape", () => {
+    const store = setup({
+      working: [site(FILE, "http-request", SHAPE, 4)],
+      rule: { state: "approved", shape: SHAPE },
+      other: site("file:repo:src/other.ts", "http-request", SHAPE, 1),
+    });
+    expect(uncoveredSiteGained(store, "src/api/users.ts")).toBeUndefined();
+    store.close();
+  });
+
   it("is silent when a node covers the site, when the file has no site, and for a site the file already had", () => {
     const rule = { state: "approved", shape: SHAPE };
     const covered = setup({ working: [http(4)], rule, other: siteOfRule, nodeLine: 4 });
