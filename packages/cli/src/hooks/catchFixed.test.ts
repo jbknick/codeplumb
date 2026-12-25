@@ -1,0 +1,283 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Group, indexRepo, openStore, readCatches, resolvePaths, saveGroup } from "@codeplumb/core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { settleBatch } from "./postToolUse.js";
+import { runHookText as runHook } from "./testkit.js";
+
+interface Fx {
+  dir: string;
+  git: (args: string[]) => string;
+  cleanup(): Promise<void>;
+}
+const helperPath = "../../../core/test/helpers/fixture.js";
+const { materializeFiles, materializeFixture } = (await import(/* @vite-ignore */ helperPath)) as {
+  materializeFiles: (files: Record<string, string>, repo?: string) => Promise<Fx>;
+  materializeFixture: (name: string) => Promise<Fx>;
+};
+
+let fx: Fx;
+let data: string;
+let env: NodeJS.ProcessEnv;
+beforeEach(() => {
+  data = mkdtempSync(join(tmpdir(), "codeplumb-catch-fixed-"));
+  env = { ...process.env, HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data };
+});
+afterEach(async () => {
+  rmSync(data, { recursive: true, force: true });
+  await fx?.cleanup();
+});
+
+async function setup(files: Record<string, string>, rules?: object) {
+  fx = await materializeFiles({ "package.json": '{"name":"x"}\n', ...files });
+  if (rules !== undefined) writeRules(rules);
+  const paths = resolvePaths(fx.dir, env);
+  await indexRepo(paths, { layer: "main" });
+  return paths;
+}
+const writeRules = (rules: object | string) => {
+  mkdirSync(join(fx.dir, ".codeplumb"), { recursive: true });
+  writeFileSync(
+    join(fx.dir, ".codeplumb", "rules.json"),
+    typeof rules === "string" ? rules : JSON.stringify(rules),
+  );
+};
+/** Commits the rules file, so the base branch holds it (the suppression check reads the switch from there). */
+const commitRules = (rules: object | string) => {
+  writeRules(rules);
+  fx.git(["add", ".codeplumb/rules.json"]);
+  fx.git(["commit", "-m", "rules"]);
+};
+const edit = (rel: string, text: string, session = "s1") => {
+  mkdirSync(join(fx.dir, rel, ".."), { recursive: true });
+  writeFileSync(join(fx.dir, rel), text);
+  return runHook(
+    "post-tool-use",
+    [],
+    fx.dir,
+    env,
+    () => undefined,
+    JSON.stringify({
+      session_id: session,
+      cwd: fx.dir,
+      tool_name: "Write",
+      tool_input: { file_path: join(fx.dir, rel) },
+    }),
+  );
+};
+const stop = (session = "s1") =>
+  runHook("stop", [], fx.dir, env, () => undefined, JSON.stringify({ session_id: session, cwd: fx.dir }));
+const events = (logsDir: string): string[] => readCatches(logsDir).map((e) => `${e.check}:${e.event}`);
+const turn = async (rel: string, text: string) => {
+  await edit(rel, text);
+  await stop();
+};
+
+const SLUG =
+  'export function slugify(input: string): string {\n  const lower = input.toLowerCase();\n  const trimmed = lower.trim();\n  const dashed = trimmed.replace(/\\s+/g, "-");\n  const clean = dashed.replace(/[^a-z0-9-]/g, "");\n  const collapsed = clean.replace(/-+/g, "-");\n  return collapsed.replace(/^-|-$/g, "");\n}\n';
+const COPY = SLUG.replace("slugify", "makeSlug");
+const UNIQUE = (n: number) =>
+  `export function makeSlug(input: string): string {\n  return input.length > ${n} ? "long" : "short";\n}\n`;
+
+describe("duplicate check: a catch is fixed only by a run that evaluated it", () => {
+  const caught = async (rules?: object) => {
+    const paths = await setup({ "src/orig.ts": SLUG, "src/copy.ts": "export const c = 1;\n" }, rules);
+    await turn("src/copy.ts", COPY);
+    expect(events(paths.logsDir)).toEqual(["duplicate:caught"]);
+    return paths;
+  };
+  it("switched off: the catch stays open; on again with the code fixed: fixed", async () => {
+    const paths = await caught();
+    writeRules({ version: 2, checks: { duplicates: "off" } });
+    await turn("src/copy.ts", UNIQUE(3));
+    expect(events(paths.logsDir)).toEqual(["duplicate:caught"]);
+    writeRules({ version: 2, checks: { duplicates: "warn" } });
+    await turn("src/copy.ts", UNIQUE(4));
+    expect(events(paths.logsDir)).toEqual(["duplicate:caught", "duplicate:fixed"]);
+  });
+  it("an invalid rules file: the catch stays open", async () => {
+    const paths = await caught();
+    writeRules("{ not json");
+    await turn("src/copy.ts", UNIQUE(3));
+    expect(events(paths.logsDir)).toEqual(["duplicate:caught"]);
+  });
+});
+
+describe("cycle check", () => {
+  const A = 'import { b } from "./b";\nexport const a = b;\n';
+  const B = 'import { a } from "./a";\nexport const b = a;\n';
+  const caught = async () => {
+    const paths = await setup({ "src/a.ts": "export const a = 1;\n", "src/b.ts": "export const b = 2;\n" });
+    await edit("src/a.ts", A);
+    await edit("src/b.ts", B);
+    await stop();
+    expect(events(paths.logsDir)).toEqual(["cycle:caught"]);
+    return paths;
+  };
+  it("switched off: the catch stays open; on again with the cycle broken: fixed", async () => {
+    const paths = await caught();
+    writeRules({ version: 2, checks: { cycles: "off" } });
+    await turn("src/b.ts", "export const b = 2;\n");
+    expect(events(paths.logsDir)).toEqual(["cycle:caught"]);
+    writeRules({ version: 2, checks: { cycles: "warn" } });
+    await turn("src/b.ts", "export const b = 3;\n");
+    expect(events(paths.logsDir)).toEqual(["cycle:caught", "cycle:fixed"]);
+  });
+  it("an invalid rules file: the catch stays open", async () => {
+    const paths = await caught();
+    writeRules("{ not json");
+    await turn("src/b.ts", "export const b = 2;\n");
+    expect(events(paths.logsDir)).toEqual(["cycle:caught"]);
+  });
+});
+
+describe("forbid check", () => {
+  const BAD = '  items.push(<p dangerouslySetInnerHTML={{ __html: "y" }} />);';
+  const BASE = "export function Page(items: unknown[]): unknown[] {\n  return items;\n}\n";
+  const HIT = `export function Page(items: unknown[]): unknown[] {\n${BAD}\n  return items;\n}\n`;
+  const RULE = { id: "no-inner-html", files: ["**/*.tsx"], regex: "dangerouslySetInnerHTML", message: "no" };
+  const ON = { version: 2, forbid: [RULE] };
+  const caught = async () => {
+    const paths = await setup({ "src/page.tsx": BASE }, ON);
+    await turn("src/page.tsx", HIT);
+    expect(events(paths.logsDir)).toEqual(["forbid:caught"]);
+    return paths;
+  };
+  it("switched off: the catch stays open; on again with the line gone: fixed", async () => {
+    const paths = await caught();
+    writeRules({ ...ON, checks: { forbid: "off" } });
+    await turn("src/page.tsx", BASE);
+    expect(events(paths.logsDir)).toEqual(["forbid:caught"]);
+    writeRules(ON);
+    await turn("src/page.tsx", `${BASE}export const x = 1;\n`);
+    expect(events(paths.logsDir)).toEqual(["forbid:caught", "forbid:fixed"]);
+  });
+  it("an invalid rules file, or one with no forbid rule left: the catch stays open", async () => {
+    const paths = await caught();
+    writeRules("{ not json");
+    await turn("src/page.tsx", BASE);
+    expect(events(paths.logsDir)).toEqual(["forbid:caught"]);
+    writeRules({ version: 2 });
+    await turn("src/page.tsx", `${BASE}export const y = 1;\n`);
+    expect(events(paths.logsDir)).toEqual(["forbid:caught"]);
+  });
+});
+
+describe("import check", () => {
+  it("a fix closes it; a HEAD copy that could not be read does not (the existing not-run path)", async () => {
+    const paths = await setup({ "src/x.ts": "export const x = 1;\n" });
+    await turn("src/x.ts", 'import { pad } from "left-pad";\nexport const x = pad;\n');
+    expect(events(paths.logsDir)).toEqual(["import:caught"]);
+    await turn("src/x.ts", "export const x = 2;\n");
+    expect(events(paths.logsDir)).toEqual(["import:caught", "import:fixed"]);
+  });
+});
+
+describe("boundary check", () => {
+  const ORDERS: Group = {
+    id: "orders",
+    name: "Orders",
+    selectors: [{ type: "glob", glob: "src/orders/**" }],
+    mayUse: [],
+  };
+  const CATALOG: Group = {
+    id: "catalog",
+    name: "Catalog",
+    selectors: [{ type: "glob", glob: "src/catalog/**" }],
+    mayUse: ["orders"],
+  };
+  const caught = async () => {
+    fx = await materializeFixture("overlay-groups");
+    const paths = resolvePaths(fx.dir, env);
+    await indexRepo(paths, { layer: "main" });
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    for (const g of [ORDERS, CATALOG]) saveGroup(store, g);
+    store.close();
+    const { readFileSync } = await import("node:fs");
+    const original = readFileSync(join(fx.dir, "src/orders/invoice.ts"), "utf8");
+    const bad = readFileSync(
+      new URL("../../../../fixtures/overlay-groups/invoice.edited.txt", import.meta.url),
+      "utf8",
+    );
+    await turn("src/orders/invoice.ts", bad);
+    expect(events(paths.logsDir)).toEqual(["boundary:caught"]);
+    return { paths, original };
+  };
+  it("switched off: the catch stays open; on again with the import gone: fixed", async () => {
+    const { paths, original } = await caught();
+    writeRules({ version: 2, checks: { crossings: "off" } });
+    await turn("src/orders/invoice.ts", original);
+    expect(events(paths.logsDir)).toEqual(["boundary:caught"]);
+    writeRules({ version: 2, checks: { crossings: "warn" } });
+    await turn("src/orders/invoice.ts", `${original}export const extra = 1;\n`);
+    expect(events(paths.logsDir)).toEqual(["boundary:caught", "boundary:fixed"]);
+  });
+  it("an invalid rules file: the catch stays open", async () => {
+    const { paths, original } = await caught();
+    writeRules("{ not json");
+    await turn("src/orders/invoice.ts", original);
+    expect(events(paths.logsDir)).toEqual(["boundary:caught"]);
+  });
+});
+
+describe("suppression check (added suppression, removed test cases)", () => {
+  const SUP = '// @ts-ignore\nexport const s: number = "x";\n';
+  const caught = async () => {
+    const paths = await setup({ "src/s.ts": "export const s = 1;\n" });
+    await turn("src/s.ts", SUP);
+    expect(events(paths.logsDir)).toEqual(["suppression:caught"]);
+    return paths;
+  };
+  it("switched off in the base rules: the catch stays open; on again with the code fixed: fixed", async () => {
+    const paths = await caught();
+    commitRules({ version: 2, checks: { suppressions: "off" } });
+    await turn("src/s.ts", "export const s = 2;\n");
+    expect(events(paths.logsDir)).toEqual(["suppression:caught"]);
+    commitRules({ version: 2, checks: { suppressions: "warn" } });
+    await turn("src/s.ts", "export const s = 3;\n");
+    expect(events(paths.logsDir)).toEqual(["suppression:caught", "suppression:fixed"]);
+  });
+  it("a fix that only removes the comment closes it", async () => {
+    const paths = await caught();
+    await turn("src/s.ts", 'export const s: number = "x" as number;\n');
+    expect(events(paths.logsDir)).toEqual(["suppression:caught", "suppression:fixed"]);
+  });
+});
+
+describe("removed test cases", () => {
+  const TWO =
+    'import { expect, it } from "vitest";\nit("a", () => {\n  expect(1).toBe(1);\n});\nit("b", () => {\n  expect(2).toBe(2);\n});\n';
+  const ONE = 'import { expect, it } from "vitest";\nit("a", () => {\n  expect(1).toBe(1);\n});\n';
+  it("restoring the cases closes the catch, in the same or a later turn", async () => {
+    const paths = await setup({ "src/t.test.ts": TWO });
+    await turn("src/t.test.ts", ONE);
+    expect(events(paths.logsDir)).toEqual(["suppression:caught"]);
+    await turn("src/t.test.ts", TWO);
+    expect(events(paths.logsDir)).toEqual(["suppression:caught", "suppression:fixed"]);
+  });
+  it("a file the turn did not change closes no catch", async () => {
+    const paths = await setup({ "src/t.test.ts": TWO, "src/o.ts": "export const o = 1;\n" });
+    await turn("src/t.test.ts", ONE);
+    await turn("src/o.ts", "export const o = 2;\n");
+    expect(events(paths.logsDir)).toEqual(["suppression:caught"]);
+  });
+  it("switched off in the base rules: restoring the cases leaves the catch open", async () => {
+    const paths = await setup({ "src/t.test.ts": TWO });
+    await turn("src/t.test.ts", ONE);
+    commitRules({ version: 2, checks: { suppressions: "off" } });
+    await turn("src/t.test.ts", TWO);
+    expect(events(paths.logsDir)).toEqual(["suppression:caught"]);
+  });
+});
+
+describe("a file the hook did not reach in time", () => {
+  it("leaves its catch open", async () => {
+    const paths = await setup({ "src/s.ts": "export const s = 1;\n" });
+    await turn("src/s.ts", '// @ts-ignore\nexport const s: number = "x";\n');
+    await edit("src/s.ts", "export const s = 2;\n");
+    const r = await settleBatch(paths, { sessionId: "s1" } as never, { deadline: 0, now: () => 1 });
+    expect(r).toBeDefined();
+    expect(events(paths.logsDir)).toEqual(["suppression:caught"]);
+  });
+});

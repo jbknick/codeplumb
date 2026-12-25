@@ -165,8 +165,9 @@ export function markStale(logsDir: string, now: number = Date.now(), entries?: C
  * One Stop of `sessionId`. `found` are the findings of this check, `checked` the files it re-checked. An earlier
  * open key of this session whose file was re-checked and whose finding is gone is `fixed`; a finding with no open key
  * is `caught`; stale keys of every session are marked on the way. `notRun` names the (check, path) pairs this Stop did
- * not evaluate (the check was off, its rules or its base could not be read): a gone finding of such a pair is not a
- * fix, so its open key stays open. Never throws.
+ * not evaluate (the check was off, its rules or its input could not be read, or the file's code was as the turn began
+ * and the check only looks at changed code): a gone finding of such a pair is not a fix, so its open key stays open.
+ * Never throws.
  */
 export function recordStop(
   logsDir: string,
@@ -193,14 +194,13 @@ export function recordStop(
       keys.add(catchKey(f.check, f.path, f.identity));
       if (f.legacyIdentity !== undefined) keys.add(catchKey(f.check, f.path, f.legacyIdentity));
     }
+    // A catch is fixed by a run that evaluated its check on one of its files (a cycle has several): a file checked
+    // but listed as not run for this check does not count.
+    const evaluated = (e: CatchEntry): boolean =>
+      [e.path, ...(e.members ?? [])].some((p) => checkedSet.has(p) && !notRunSet.has(`${e.check}\0${p}`));
     for (const [id, e] of open) {
       if (now - Date.parse(e.ts) > CATCH_STALE_MS) out.push({ ...e, ts, event: "stale" });
-      else if (
-        e.session === session &&
-        (checkedSet.has(e.path) || e.members?.some((m) => checkedSet.has(m))) &&
-        !keys.has(e.key) &&
-        !notRunSet.has(`${e.check}\0${e.path}`)
-      )
+      else if (e.session === session && evaluated(e) && !keys.has(e.key))
         out.push({ ...e, ts, event: "fixed" });
       else continue;
       open.delete(id);
