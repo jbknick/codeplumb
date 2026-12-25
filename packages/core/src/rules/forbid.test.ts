@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { cpuMs } from "../testing/ratio.js";
 import { ForbidRunner, forbidFindings, forbidUses, rulesMatching } from "./forbid.js";
 import { loadRules, rulesPath, writeRules } from "./load.js";
 import { RulesSchema } from "./schema.js";
@@ -410,14 +411,14 @@ describe("forbidUses", () => {
     const run = (n: number): number => {
       const r = new ForbidRunner(undefined, 2000, 60_000);
       const files = make(n);
-      const t = performance.now();
+      const t = cpuMs();
       try {
         const rows = forbidUses(r, five, files);
         expect(rows.filter((x) => x.timedOut)).toEqual([]);
       } finally {
         r.close();
       }
-      return performance.now() - t;
+      return cpuMs() - t;
     };
     run(20); // starts the worker
     let small = Number.POSITIVE_INFINITY;
@@ -426,7 +427,11 @@ describe("forbidUses", () => {
       small = Math.min(small, run(500));
       big = Math.min(big, run(2000));
     }
-    expect(big).toBeLessThan(small * 12 + 1000);
+    // 4 times the files takes about 4 times as long (a quadratic path takes 16 times): 6 times plus 100 ms leaves room
+    // for a busy machine, which slows the small run too.
+    expect(big, `small ${small.toFixed(1)} ms, big ${big.toFixed(1)} ms`).toBeLessThanOrEqual(
+      small * 6 + 100,
+    );
     const last = new ForbidRunner(undefined, 2000, 60_000);
     try {
       const rows = forbidUses(last, five, make(2000));

@@ -1,11 +1,26 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { clientsAdapter } from "../adapters/clients.js";
 import type { AdapterRunContext } from "../adapters/framework.js";
+import { expectProportional } from "../testing/ratio.js";
 import type { WorkspaceRecord } from "../types.js";
 import { recipeGraph } from "./gate.js";
 import { formatPieces } from "./go-requests.js";
 import { parseRecipe } from "./load.js";
 import { type Graph, indexGraph, makeRepo, pathsFor } from "./testkit.js";
+
+// The recipe's regexes run under a wall-clock budget (100 ms a job, 400 ms a run) that drops sites on a busy machine.
+// No test here is about that budget, so the runner gets one that a busy machine does not reach.
+vi.mock("./helpers/bounded-regex.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./helpers/bounded-regex.js")>();
+  return {
+    ...real,
+    RegexRunner: class extends real.RegexRunner {
+      constructor() {
+        super(60_000, 600_000);
+      }
+    },
+  };
+});
 
 const helperPath = "../../test/helpers/fixture.js";
 const { materializeFixture } = (await import(/* @vite-ignore */ helperPath)) as {
@@ -243,12 +258,21 @@ describe("Go request sites", () => {
     ]);
   });
 
-  it("a hostile format string is read in linear time", () => {
-    const t = Date.now();
-    expect(formatPieces(`%${"0".repeat(200_000)}`)).toBeNull();
-    expect(formatPieces(`%${" ".repeat(200_000)}`)).toBeNull();
-    expect(formatPieces("%".repeat(100_000))?.length).toBe(1);
-    expect(Date.now() - t).toBeLessThan(500);
+  it("a hostile format string is read in linear time", { timeout: 120_000, retry: 2 }, () => {
+    const shapes = [
+      (n: number) => `%${"0".repeat(n)}`,
+      (n: number) => `%${" ".repeat(n)}`,
+      (n: number) => "%".repeat(n),
+    ];
+    expect(formatPieces(shapes[0]?.(200_000) as string)).toBeNull();
+    expect(formatPieces(shapes[1]?.(200_000) as string)).toBeNull();
+    expect(formatPieces(shapes[2]?.(100_000) as string)?.length).toBe(1);
+    for (const shape of shapes)
+      expectProportional(
+        () => formatPieces(shape(25_000)),
+        () => formatPieces(shape(200_000)),
+        8,
+      );
   });
 
   it("reads a format: text, verbs, %% and the cases it cannot read", () => {

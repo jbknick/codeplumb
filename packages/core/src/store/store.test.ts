@@ -6,6 +6,7 @@ import { Worker } from "node:worker_threads";
 import Database from "better-sqlite3";
 import { build } from "tsup";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectProportional } from "../testing/ratio.js";
 import type { EdgeRecord, FileRecord, SymbolRecord } from "../types.js";
 import { openStore, SCHEMA_VERSION, StaleStoreError, splitIdentifier } from "./index.js";
 import type { Store } from "./repo.js";
@@ -475,10 +476,14 @@ describe("splitIdentifier", () => {
     expect(splitIdentifier(input)).toEqual(expected);
   });
 
-  it("takes linear time on a long run of capitals", () => {
-    const t0 = performance.now();
-    expect(splitIdentifier(`${"A".repeat(200_000)}_`)).toEqual(["a".repeat(200_000)]);
-    expect(performance.now() - t0).toBeLessThan(500);
+  it("takes linear time on a long run of capitals", { timeout: 120_000, retry: 2 }, () => {
+    const run = (n: number) => `${"A".repeat(n)}_`;
+    expect(splitIdentifier(run(200_000))).toEqual(["a".repeat(200_000)]);
+    expectProportional(
+      () => splitIdentifier(run(25_000)),
+      () => splitIdentifier(run(200_000)),
+      8,
+    );
   });
 });
 

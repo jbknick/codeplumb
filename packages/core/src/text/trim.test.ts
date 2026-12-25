@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { expectProportional } from "../testing/ratio.js";
 import { dropQueryAndHash, trimEndChars, trimStartChars } from "./trim.js";
 
 describe("trimEndChars", () => {
@@ -13,11 +14,14 @@ describe("trimEndChars", () => {
     expect(trimEndChars("a/b", "/")).toBe("a/b");
   });
 
-  it("takes linear time on a long run that does not end the text", () => {
-    const run = `${"/".repeat(200_000)}a`;
-    const t0 = performance.now();
-    expect(trimEndChars(run, "/")).toBe(run);
-    expect(performance.now() - t0).toBeLessThan(500);
+  it("takes linear time on a long run that does not end the text", { timeout: 120_000, retry: 2 }, () => {
+    const run = (n: number) => `${"/".repeat(n)}a`;
+    expect(trimEndChars(run(200_000), "/")).toBe(run(200_000));
+    expectProportional(
+      () => trimEndChars(run(25_000), "/"),
+      () => trimEndChars(run(200_000), "/"),
+      8,
+    );
   });
 });
 
@@ -37,10 +41,13 @@ describe("dropQueryAndHash", () => {
     expect(dropQueryAndHash("#")).toBe("");
   });
 
-  it("takes linear time on a long run of #", () => {
-    const run = `${"#".repeat(200_000)}\n`;
-    const t0 = performance.now();
-    expect(dropQueryAndHash(run)).toBe("");
-    expect(performance.now() - t0).toBeLessThan(500);
+  it("takes linear time on a long run of #", { timeout: 120_000, retry: 2 }, () => {
+    const run = (n: number) => `${"#".repeat(n)}\n`;
+    expect(dropQueryAndHash(run(200_000))).toBe("");
+    expectProportional(
+      () => dropQueryAndHash(run(25_000)),
+      () => dropQueryAndHash(run(200_000)),
+      8,
+    );
   });
 });

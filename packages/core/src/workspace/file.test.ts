@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { resolvePaths } from "../paths/index.js";
+import { expectProportional } from "../testing/ratio.js";
 import {
   findWorkspaceFile,
   loadWorkspaceFile,
@@ -72,9 +73,16 @@ describe("the schema", () => {
     // The `@` must follow a character and come before any `/`, and the host needs a character before the `:`.
     for (const v of ["@host:x", "a@:x", "a@b", "a/b@c:d"]) expect(looksLikeUrl(v), v).toBe(false);
     for (const v of ["a@b:", "a@:x@yy:", "a@b@c:d", "a@b/c:d"]) expect(looksLikeUrl(v), v).toBe(true);
-    const t0 = performance.now();
-    expect(looksLikeUrl(`${"@".repeat(100_000)}.`)).toBe(false);
-    expect(performance.now() - t0).toBeLessThan(500);
+  });
+
+  test("a long run of @ is checked in linear time", { timeout: 120_000, retry: 2 }, () => {
+    const run = (n: number) => `${"@".repeat(n)}.`;
+    expect(looksLikeUrl(run(100_000))).toBe(false);
+    expectProportional(
+      () => looksLikeUrl(run(12_500)),
+      () => looksLikeUrl(run(100_000)),
+      8,
+    );
   });
 });
 
