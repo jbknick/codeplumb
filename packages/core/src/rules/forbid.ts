@@ -178,7 +178,9 @@ export function addedMatches(
 /**
  * The forbid findings of one source file: for each rule whose `files` match `path`, the matches of its regex on lines
  * the change added (see `addedMatches`). `headText` is the file at HEAD (undefined for a new file). The runner is
- * only started when a rule matches the path. A timed-out rule finds nothing and never blocks.
+ * only started when a rule matches the path. A timed-out rule finds nothing and never blocks. `headPath` is the path
+ * `headText` was read at, when the file was renamed: a rule counts a line as already there only when that old path is
+ * also in the rule's scope (a file moved into a rule's scope has every match new for it).
  */
 export function forbidFindings(
   runner: ForbidRunner,
@@ -186,11 +188,13 @@ export function forbidFindings(
   path: string,
   text: string,
   headText: string | undefined,
+  headPath: string = path,
 ): ForbidHit[] {
   const out: ForbidHit[] = [];
   for (const rule of rules) {
     if (!ruleAppliesTo(rule, path)) continue;
-    const lines = addedMatches(runner, rule, text, headText);
+    const before = headPath === path || ruleAppliesTo(rule, headPath) ? headText : undefined;
+    const lines = addedMatches(runner, rule, text, before);
     for (const line of lines ?? [])
       out.push({
         rule: rule.id,

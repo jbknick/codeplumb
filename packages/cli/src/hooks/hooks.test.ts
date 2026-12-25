@@ -1345,6 +1345,59 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
       expect(contextOf(stop(fx).out)).toContain(`weakened ${rel}: test file deleted`);
     });
 
+    it("a source file that already had a suppression keeps it: a pure move reports nothing new", async () => {
+      const { fx } = await setup("mv-d");
+      const g = (...a: string[]) =>
+        spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], {
+          cwd: fx.dir,
+          stdio: "ignore",
+        });
+      const from = "apps/web/src/lib/mv-d.ts";
+      writeFileSync(join(fx.dir, from), "// @ts-ignore\nexport const t = 1;\n");
+      g("add", "-A");
+      g("commit", "-m", "with a suppression");
+      g("branch", "-f", "main");
+      move(fx, from, "apps/web/src/lib/mv-d2.ts");
+      expect(stop(fx).out).not.toContain("@ts-ignore");
+      // A new file with the same line is reported, so the check above is not blind.
+      writeFileSync(join(fx.dir, "apps/web/src/lib/mv-d3.ts"), "// @ts-ignore\nexport const u = 1;\n");
+      codexPatch(
+        fx,
+        "*** Begin Patch\n*** Add File: apps/web/src/lib/mv-d3.ts\n+// @ts-ignore\n+export const u = 1;\n*** End Patch",
+      );
+      expect(contextOf(stop(fx).out)).toContain("@ts-ignore");
+    });
+
+    it("a source file with a forbidden line keeps it: a pure move is no new forbid match", async () => {
+      const { fx } = await setup("mv-e");
+      const g = (...a: string[]) =>
+        spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], {
+          cwd: fx.dir,
+          stdio: "ignore",
+        });
+      mkdirSync(join(fx.dir, ".codeplumb"), { recursive: true });
+      writeFileSync(
+        join(fx.dir, ".codeplumb/rules.json"),
+        JSON.stringify({
+          version: 1,
+          forbid: [{ id: "no-bad", files: ["apps/web/src/lib/**"], regex: "badCall\\(", message: "no" }],
+        }),
+      );
+      const from = "apps/web/src/lib/mv-e.ts";
+      writeFileSync(join(fx.dir, from), "export const t = badCall(1);\n");
+      g("add", "-A");
+      g("commit", "-m", "with a forbidden line");
+      g("branch", "-f", "main");
+      move(fx, from, "apps/web/src/lib/mv-e2.ts");
+      expect(stop(fx).out).not.toContain("forbidden by rule no-bad");
+      writeFileSync(join(fx.dir, "apps/web/src/lib/mv-e3.ts"), "export const u = badCall(2);\n");
+      codexPatch(
+        fx,
+        "*** Begin Patch\n*** Add File: apps/web/src/lib/mv-e3.ts\n+export const u = badCall(2);\n*** End Patch",
+      );
+      expect(contextOf(stop(fx).out)).toContain("forbidden by rule no-bad");
+    });
+
     it("and is then deleted is a deleted test file", async () => {
       const { fx, rel } = await setup("mv-c");
       const to = "apps/web/src/lib/mv-c2.test.ts";

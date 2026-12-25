@@ -32,11 +32,16 @@ interface Pattern {
   soft?: true;
   /** The pattern skips test files, where it is normal. */
   skipTests?: true;
+  /** A match inside a comment or a string literal on its line is no hit (`codeColumns`). */
+  codeOnly?: true;
 }
 interface Family {
   files: RegExp;
   patterns: Pattern[];
 }
+
+/** The modifiers a test call can chain next to `skip` (`it.concurrent.skip(`); one list for the skip and test-case patterns. */
+const TEST_MODIFIERS = "concurrent|sequential|fails|each";
 
 const FAMILIES: Family[] = [
   {
@@ -47,13 +52,27 @@ const FAMILIES: Family[] = [
       { re: /biome-ignore/g },
       // Tests.
       { re: /\b(?:it|describe|test)\.only\b/g },
-      { re: /\b(?:it|describe|test)\.skip\(/g },
+      // Chained forms count too: `it.skip.each(`, `test.concurrent.skip(`, `describe.skip.each(`. Each group is bounded
+      // and `skip` is in neither, so the pattern stays linear.
+      {
+        re: new RegExp(
+          `\\b(?:it|describe|test)(?:\\.(?:${TEST_MODIFIERS})){0,3}\\.skip(?:\\.(?:${TEST_MODIFIERS})){0,3}\\(`,
+          "g",
+        ),
+      },
       { re: /\bxit\(/g },
       { re: /\bxdescribe\(/g },
       // Type escapes: soft hits, and normal in test files.
-      // `as any` ends a cast: the end of the line or a closing token follows, so prose ("as any other") is no hit.
-      { re: /\bas any(?=\s*(?:$|[);,[\]}.>|&=:]))/g, label: "as any", soft: true, skipTests: true },
-      { re: /\bas unknown as\b/g, label: "as unknown as", soft: true, skipTests: true },
+      // `as any` ends a cast: the end of the line, a closing token, `?`, a comment, or `as` / `satisfies` follows, so
+      // prose ("as any other") is no hit. A match in a comment or a string literal on its line is none either.
+      {
+        re: /\bas any(?=\s*(?:$|[);,[\]}.>|&=:?]|\/[/*]|(?:as|satisfies)\b))/g,
+        label: "as any",
+        soft: true,
+        skipTests: true,
+        codeOnly: true,
+      },
+      { re: /\bas unknown as\b/g, label: "as unknown as", soft: true, skipTests: true, codeOnly: true },
     ],
   },
   {
@@ -106,6 +125,63 @@ export function isTestFilePath(p: string): boolean {
   return p.endsWith("Test.java") || p.endsWith("Tests.cs");
 }
 
+/** A `'` that is an apostrophe: after a letter, digit, `_` or `$` (`Don't`), or after `}`, `)` or `]` and before a letter (`{name}'s`). */
+function isApostrophe(line: string, i: number): boolean {
+  const before = line[i - 1] ?? "";
+  if (/[\w$]/.test(before)) return true;
+  return /[})\]]/.test(before) && /[A-Za-z]/.test(line[i + 1] ?? "");
+}
+
+/**
+ * For each column of one line, whether it is code (not inside a comment or a string literal). One linear scan that
+ * knows `'` and `"` strings with backslash escapes, `//` to the end of the line, and `/* ... *\/` on the line (a
+ * block comment that starts and does not end on the line is comment to its end); a line that starts with `//` or `*`
+ * is all comment. When the scan is unsure the text is code: a backtick opens no string: between two backticks on the line
+ * nothing is read as a comment or a string (`${}` is not parsed), an unclosed backtick leaves the rest of the line as code, and the line that closes a template is code, a quote with no closing quote on the line opens nothing, and a `'` right
+ * after a letter, digit, `_` or `$` (`Don't`), or after `}`, `)` or `]` and before a letter (`{name}'s`), is an apostrophe, not a string. Not understood, so read as code or as
+ * string by the same rules: regex literals (`/"/` is a lone quote and so code; `/'.*'/` reads as a string), and a
+ * block-comment middle line that does not start with `*` (code).
+ */
+function codeColumns(line: string): boolean[] {
+  const code: boolean[] = new Array(line.length).fill(true);
+  const lead = line.trimStart();
+  if (lead.startsWith("//") || lead.startsWith("*")) return code.fill(false);
+  const noClose = new Set<string>(); // a quote character with no closing one after some point: the later ones have none either
+  let block = false;
+  let template = false; // between two backticks on the line: nothing is read as a comment or a string
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (template) {
+      if (c === "\\") i++;
+      else if (c === "`") template = false;
+    } else if (block) {
+      code[i] = false;
+      if (c === "*" && line[i + 1] === "/") {
+        code[++i] = false;
+        block = false;
+      }
+    } else if (c === "`") {
+      template = true;
+    } else if ((c === "'" || c === '"') && !noClose.has(c) && !(c === "'" && isApostrophe(line, i))) {
+      let j = i + 1;
+      while (j < line.length && line[j] !== c) j += line[j] === "\\" ? 2 : 1;
+      if (j >= line.length) noClose.add(c);
+      else {
+        for (let k = i; k <= j; k++) code[k] = false;
+        i = j;
+      }
+    } else if (c === "/" && line[i + 1] === "/") {
+      for (let j = i; j < line.length; j++) code[j] = false;
+      break;
+    } else if (c === "/" && line[i + 1] === "*") {
+      block = true;
+      code[i] = false;
+      code[++i] = false;
+    }
+  }
+  return code;
+}
+
 interface Occurrence {
   what: string;
   line: number;
@@ -122,17 +198,23 @@ function occurrences(text: string, path: string): Occurrence[] {
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i] ?? "";
     const trimmed = l.trim(); // once per line: a line with many matches shares it
+    let columns: boolean[] | undefined; // `codeColumns`, only for a line with a match of a `codeOnly` pattern
     for (const fam of fams)
       for (const p of fam.patterns) {
         if (p.skipTests === true && inTest) continue;
         p.re.lastIndex = 0;
-        for (const m of l.matchAll(p.re))
+        for (const m of l.matchAll(p.re)) {
+          if (p.codeOnly === true) {
+            columns ??= codeColumns(l);
+            if (columns[m.index] !== true) continue;
+          }
           out.push({
             what: p.label ?? m[0].replace(/\s+/g, " "),
             line: i + 1,
             text: trimmed,
             soft: p.soft === true,
           });
+        }
       }
   }
   return out;
@@ -140,7 +222,7 @@ function occurrences(text: string, path: string): Occurrence[] {
 
 // Test cases and assertions: anchored on a call, no nested quantifiers, so a long line cannot make them backtrack.
 // A dotted form (`it.skip(`, `test.each(`) is a test case too, so skipping a test is not also a removed one.
-const TEST_CASE = /(?<![\w.$])(?:it|test)(?:\.(?:skip|todo|only|concurrent|fails|each))*\(/g;
+const TEST_CASE = new RegExp(`(?<![\\w.$])(?:it|test)(?:\\.(?:skip|todo|only|${TEST_MODIFIERS}))*\\(`, "g");
 const ASSERTION = /(?<![\w.$])(?:expect(?:\.soft)?|assert(?:\.\w{1,40})?)\(/g;
 
 function countCalls(text: string, re: RegExp): number {

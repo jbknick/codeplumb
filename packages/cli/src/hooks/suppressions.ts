@@ -23,7 +23,9 @@ import type { SuppressionFinding } from "./findings.js";
  * BASE copy of rules.json (a missing or invalid base file counts as `warn`), so turning it off in the same turn
  * cannot hide anything; fails open (a git or read error finds nothing). `moves` (old to new repo-relative path, from a
  * Codex `apply_patch` rename) turns a gone test file into no finding when its new path is a test file that exists;
- * a move to a non-test name, or a moved file deleted again, still reports. The gate passes its own `gateReader`: the
+ * a move to a non-test name, or a moved file deleted again, still reports. The same map names the old path of a
+ * moved file: the base copy of a file that was moved is read at that path (`baseOf`), so the hits, the removed tests
+ * and the size check compare it with what it was, not with an empty file. The gate passes its own `gateReader`: the
  * lookup reads the base through it, and a git call that fails or times out then throws (`GitError`) instead of finding
  * nothing.
  */
@@ -37,6 +39,7 @@ export function suppressionFindings(
 ): SuppressionLookup {
   let reader: ReturnType<typeof baseReader> | undefined;
   let off: boolean | undefined;
+  const baseOf = baseOfMoved(moves);
   const lookup = ((rel: string) => {
     try {
       reader ??= gateReader ?? baseReader(root, config.check?.base);
@@ -51,7 +54,7 @@ export function suppressionFindings(
       }
       if (head === undefined && movedToTest(root, rel, moves)) return [];
       const hits = [
-        ...detectSuppressions(reader.read(rel), head, rel),
+        ...detectSuppressions(reader.read(baseOf(rel)), head, rel),
         ...ignoredThisTurn(reader.read(IGNORE_FILE), readIgnoreHead(root), rel),
       ];
       // A type escape or removed tests is a soft hit: not reported in a generated file or one the ignore list excludes.
@@ -71,12 +74,13 @@ export function suppressionFindings(
     }
   }) as SuppressionLookup;
   // The base copy of a file, for the size check: the same reader, so the hook and `codeplumb check` agree. A renamed
-  // file is read at its new path, as the suppression check does: the base has no such file, so it counts as new (or renamed).
+  // file is read at its old path, as the suppression check does; a file the base has no copy of counts as new.
+  lookup.baseOf = baseOf;
   lookup.baseText = (rel) => {
     try {
       reader ??= gateReader ?? baseReader(root, config.check?.base);
       if (reader.ref === undefined) return undefined;
-      const r = reader.readOutcome(rel);
+      const r = reader.readOutcome(baseOf(rel));
       return r.ok ? { text: r.text } : "unreadable";
     } catch (err) {
       if (err instanceof GitError) throw err;
@@ -87,7 +91,7 @@ export function suppressionFindings(
   lookup.prefetch = (rels) => {
     try {
       reader ??= gateReader ?? baseReader(root, config.check?.base);
-      reader.prefetch([RULES_FILE, IGNORE_FILE, ...rels]);
+      reader.prefetch([RULES_FILE, IGNORE_FILE, ...rels, ...rels.map(baseOf)]);
     } catch (err) {
       if (err instanceof GitError) throw err;
       // the lookups then read the files one by one
@@ -115,6 +119,25 @@ export function suppressionFindings(
   return lookup;
 }
 
+/** The path a file had at the base: where `moves` (old to new) says it came from, up to 8 hops; a swap of two files gives the other one; a longer cycle or chain gives `rel` itself. */
+function baseOfMoved(moves: ReadonlyMap<string, string> | undefined): (rel: string) => string {
+  if (moves === undefined || moves.size === 0) return (rel) => rel;
+  const from = new Map<string, string>();
+  for (const [old, now] of moves) if (old !== now) from.set(now, old);
+  return (rel) => {
+    let cur = rel;
+    const seen = new Set([rel]);
+    for (let hops = 0; hops < 8; hops++) {
+      const prev = from.get(cur);
+      if (prev === undefined) return cur;
+      if (seen.has(prev)) return hops === 1 ? cur : rel; // a swap of two files gives the other one; a longer cycle, itself
+      seen.add(prev);
+      cur = prev;
+    }
+    return rel; // more than 8 hops
+  };
+}
+
 /** True when `rel` was moved (through `moves`, up to 8 hops) to a test file that exists. */
 function movedToTest(root: string, rel: string, moves: ReadonlyMap<string, string> | undefined): boolean {
   if (moves === undefined || !isTestFilePath(rel)) return false;
@@ -138,6 +161,8 @@ function readIgnoreHead(root: string): string | undefined {
 /** The per-file suppression lookup; `prefetch` is optional, and only saves git calls. */
 export type SuppressionLookup = ((rel: string) => SuppressionFinding[]) & {
   prefetch?: (rels: readonly string[]) => void;
+  /** The path `rel` had at the base: its old path when it was moved, else `rel`. */
+  baseOf?: (rel: string) => string;
   /** The base copy of `.codeplumb/rules.json`, or undefined (no base, no file, or it does not parse). */
   baseRules: () => Rules | undefined;
   /**

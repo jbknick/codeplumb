@@ -341,7 +341,8 @@ async function runChecks(
           found.push(...supp(rel).filter((f) => f.soft !== true));
           continue;
         }
-        const text = base.read(rel);
+        // A renamed file is compared with its old copy: its forbid matches are new only if the old copy lacked them.
+        const text = base.read(from);
         if (text === undefined) added.add(rel);
         const baseline: Record<string, string> = {};
         if (text !== undefined) {
@@ -351,7 +352,7 @@ async function runChecks(
             if (body) baseline[s.id] = hashSymbol(text, body, rel).exactHash;
           }
         }
-        const r = await checkFile(ctx, rel, baseline, { before: { text } });
+        const r = await checkFile(ctx, rel, baseline, { before: { text }, beforePath: from });
         // Team groups are findings like any other here; there is no per-turn cap.
         found.push(...r.found, ...r.foundTeam);
         sources.push(rel);

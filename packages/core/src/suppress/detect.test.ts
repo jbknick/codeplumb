@@ -156,6 +156,92 @@ describe("detectSuppressions: type escapes and removed tests (soft hits)", () =>
       expect(whats("", `${cast}\n`, "a.ts")).toEqual(["as any"]);
   });
 
+  it("a cast followed by a type, a comment, a conditional or `satisfies` is a hit", () => {
+    for (const cast of [
+      "const a = x as any as Foo;",
+      "const a = x as any // note",
+      "const a = x as any /* note */;",
+      "const t = (a as any ? 1 : 2);",
+      "const a = x as any satisfies X;",
+      "return x as any",
+      "foo(<T>(x as any))",
+    ])
+      expect(whats("", `${cast}\n`, "a.ts"), cast).toEqual(["as any"]);
+  });
+
+  it("`as any` in a comment or a string literal on the line is no hit", () => {
+    for (const text of [
+      "// we never write as any)",
+      "   // x as any;",
+      "/* x as any; */",
+      "/**",
+      " * a cast like x as any;",
+      " */",
+      'const s = "we never write as any)";',
+      "const s = 'we never write as any)';",
+      String.raw`const s = "say \"hi\" as any;";`,
+      "foo(); // a cast: x as any;",
+      "foo(); /* x as any; */ bar();",
+    ])
+      expect(whats("", `${text}\n`, "a.ts"), text).toEqual([]);
+    // Code before a comment or a string still counts, and a quote that closed does not hide later code.
+    expect(whats("", 'const a = "s"; const b = x as any;\n', "a.ts")).toEqual(["as any"]);
+    expect(whats("", "const a = x as any; // as any;\n", "a.ts")).toEqual(["as any"]);
+    expect(whats("", "const a = x as unknown as Y; // x as unknown as Y\n", "a.ts")).toEqual([
+      "as unknown as",
+    ]);
+    expect(whats("", '"as unknown as T"\n', "a.ts")).toEqual([]);
+  });
+
+  it("when the scan is unsure the text is code: templates, a leading block comment, apostrophes, lone quotes", () => {
+    for (const cast of [
+      "`)) as unknown as Row[];",
+      "throw new Error(`bad ${(e as any).message}`)",
+      "const t = `${x as any}`;",
+      "/* istanbul ignore next */ f(x as any);",
+      "/** @type {X} */ (x as any).y = 1;",
+      "const a = <p>Don't {x as any}, it's</p>;",
+      '/"/.test(s) && (x as any);',
+      'const q = "it\'s"; const b = x as any;',
+      "const a = 'unclosed; x as any;",
+      "url = `https://localhost:${(server.address() as any).port}`;",
+      "f(`a/*b`, x as any)",
+      "const a = <p>{name}'s {x as any} 'y'</p>;",
+      "const a = `unclosed ${x} // ; x as any;",
+    ])
+      expect(whats("", `${cast}\n`, "a.tsx"), cast).toEqual([expect.stringMatching(/^as (any|unknown as)$/)]);
+    // These stay dropped: a closed string, a comment outside any template, a comment after a closed template.
+    for (const text of [
+      'const s = "x as any;";',
+      "foo(); // x as any;",
+      "`text` // x as any;",
+      "`a` + 'x as any'",
+    ])
+      expect(whats("", `${text}\n`, "a.tsx"), text).toEqual([]);
+    // A block comment that starts and does not end on the line stays a comment.
+    expect(whats("", "/* a cast x as any;\n", "a.ts")).toEqual([]);
+  });
+
+  it("every chained modifier is exactly one finding when a test becomes a skipped one", () => {
+    const heads = ["test.skip.each([1])("];
+    for (const mod of ["concurrent", "sequential", "fails"])
+      heads.push(`test.${mod}.skip(`, `test.skip.${mod}(`);
+    for (const head of heads) {
+      expect(detectSuppressions("test('a', () => {});\n", `${head}'a', () => {});\n`, T), head).toHaveLength(
+        1,
+      );
+    }
+  });
+
+  it("a chained skip is a hard hit, and it.each to it.skip.each is one finding", () => {
+    expect(whats("", "it.skip.each([1])('a', () => {});\n", T)).toEqual(["it.skip.each("]);
+    expect(whats("", "test.concurrent.skip('a', () => {});\n", T)).toEqual(["test.concurrent.skip("]);
+    expect(whats("", "describe.skip.each([1])('a', () => {});\n", T)).toEqual(["describe.skip.each("]);
+    expect(whats("it.each([1])('a', () => {});\n", "it.skip.each([1])('a', () => {});\n", T)).toEqual([
+      "it.skip.each(",
+    ]);
+  });
+
   it("a soft hit is capped per file and counts the rest in the last one", () => {
     const head = "x as any;\n".repeat(30);
     const hits = detectSuppressions("", head, "a.ts");
