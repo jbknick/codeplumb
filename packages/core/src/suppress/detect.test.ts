@@ -204,8 +204,20 @@ describe("detectSuppressions: type escapes and removed tests (soft hits)", () =>
       '/"/.test(s) && (x as any);',
       'const q = "it\'s"; const b = x as any;',
       "const a = 'unclosed; x as any;",
+      "url = `https://localhost:${(server.address() as any).port}`;",
+      "f(`a/*b`, x as any)",
+      "const a = <p>{name}'s {x as any} 'y'</p>;",
+      "const a = `unclosed ${x} // ; x as any;",
     ])
       expect(whats("", `${cast}\n`, "a.tsx"), cast).toEqual([expect.stringMatching(/^as (any|unknown as)$/)]);
+    // These stay dropped: a closed string, a comment outside any template, a comment after a closed template.
+    for (const text of [
+      'const s = "x as any;";',
+      "foo(); // x as any;",
+      "`text` // x as any;",
+      "`a` + 'x as any'",
+    ])
+      expect(whats("", `${text}\n`, "a.tsx"), text).toEqual([]);
     // A block comment that starts and does not end on the line stays a comment.
     expect(whats("", "/* a cast x as any;\n", "a.ts")).toEqual([]);
   });
