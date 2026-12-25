@@ -10,6 +10,7 @@ const fake = (outcome: ReturnType<Reader["readOutcome"]>): Reader =>
     tooLarge: () => false,
     lookUp: () => undefined,
     prefetch: () => undefined,
+    notCompared: () => 0,
     readOutcome: () => outcome,
   }) as Reader;
 

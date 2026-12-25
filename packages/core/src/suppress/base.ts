@@ -6,6 +6,17 @@ const KEEP_BYTES = 1024 * 1024;
 /** The most paths, and about the most bytes of paths, one `git ls-tree` is given: a command line has a limit. */
 const PATHS_PER_CALL = 1000;
 const PATH_BYTES_PER_CALL = process.platform === "win32" ? 30_000 : 100_000;
+/**
+ * After a hook reader's batched read failed or was cut short, the files it did not answer are asked again in batches of
+ * this many paths (one `git cat-file --batch` each), so a batch that failed for its size still reads them.
+ */
+export const BASE_RETRY_CHUNK = 50;
+/**
+ * The most files a hook reader reads one `git show` at a time once its batched read has failed. A file past the cap
+ * is not read: its base counts as unreadable (the checks fail open, as for any unreadable base) and `notCompared`
+ * counts it, so the hook can say how many files were not compared.
+ */
+export const BASE_FALLBACK_MAX_READS = 50;
 /** Every git call of a hook is capped; a timeout or error counts as "no base" and the check fails open. */
 export const GIT_TIMEOUT_MS = 500;
 /**
@@ -143,6 +154,8 @@ export interface BaseReader {
   lookUp(relPaths: readonly string[]): void;
   /** Reads these files at the base in one git call, so the next `read` of each is answered without a spawn. */
   prefetch(relPaths: readonly string[]): void;
+  /** How many files were not read because the one-by-one fallback reached `BASE_FALLBACK_MAX_READS`. */
+  notCompared(): number;
 }
 
 /**
@@ -205,8 +218,9 @@ function gitShow(root: string, spec: string): SpawnSyncReturns<string> {
 }
 
 /**
- * The paths of `relPaths` that `ref` has no entry for (no file, no directory), by one `git ls-tree` per run of paths
- * that fits a command line. A run whose call fails or times out adds none: those paths are read one by one.
+ * The paths of `relPaths` that `ref` lists nothing for, by one `git ls-tree` per run of paths that fits a command
+ * line. `ls-tree` descends into a directory, so the path of a directory the base has lists its entries under other
+ * names and reads as absent here; for a file of the working copy that is the same as no file at the base. A run whose call fails or times out adds none: those paths are read one by one.
  */
 function absentAtBase(root: string, ref: string, relPaths: readonly string[]): string[] {
   const absent: string[] = [];
@@ -237,6 +251,21 @@ export function baseReader(root: string, configBase?: string, timeoutMs?: number
   // never asked for sizes: in a blobless clone that fetches every blob. `null`: the base has no file at the path.
   const oids = new Map<string, string | null>();
   const overflows = new Set<string>();
+  // Set once a prefetch of a hook reader was not fully answered: the fallback then asks git no more than the caps allow.
+  let degraded = false;
+  let singleReads = 0;
+  const skipped = new Set<string>();
+  /** One `git show` of the fallback, or undefined (and the file counted as not compared) past `BASE_FALLBACK_MAX_READS`. */
+  const show = (spec: string, relPath: string): SpawnSyncReturns<string> | undefined => {
+    if (degraded && singleReads >= BASE_FALLBACK_MAX_READS) {
+      skipped.add(relPath);
+      return undefined;
+    }
+    singleReads++;
+    const r = gitShow(root, spec);
+    if (degraded && r.error === undefined && r.status === 0) fetched.set(spec, r.stdout);
+    return r;
+  };
   const lookUp = (relPaths: readonly string[], ms: number): void => {
     for (const chunk of chunks([...new Set(relPaths)].filter((p) => !oids.has(p)))) {
       const args = ["--literal-pathspecs", "ls-tree", "-z", ref as string, "--", ...chunk];
@@ -272,9 +301,11 @@ export function baseReader(root: string, configBase?: string, timeoutMs?: number
         const text = this.read(relPath);
         return overflows.has(relPath) ? { ok: false } : { ok: true, text };
       }
-      const show = gitShow(root, spec);
-      if (show.error !== undefined) return { ok: false };
-      if (show.status === 0) return { ok: true, text: show.stdout };
+      const shown = show(spec, relPath);
+      if (shown === undefined || shown.error !== undefined) return { ok: false };
+      if (shown.status === 0) return { ok: true, text: shown.stdout };
+      // After a failed batch the prefetch's one `ls-tree` has already said which paths are absent: a failed read is a failure.
+      if (degraded) return { ok: false };
       // `git show` exits the same way for an absent path and for a failure: the tree says which (empty: absent).
       const tree = spawnSync(
         "git",
@@ -307,9 +338,20 @@ export function baseReader(root: string, configBase?: string, timeoutMs?: number
       // A hook reader whose batch failed or was cut short: one `git ls-tree` per run of paths finds the files the base
       // does not have, so each of them costs no `git show` (and no `ls-tree`) of its own; the others are read one by one.
       const unanswered = wanted.filter((p) => !answered.has(`${ref}:${p}`));
-      if (unanswered.length > 0)
-        for (const p of absentAtBase(root, ref, unanswered)) fetched.set(`${ref}:${p}`, undefined);
+      if (unanswered.length === 0) return;
+      degraded = true;
+      const absent = new Set(absentAtBase(root, ref, unanswered));
+      for (const p of absent) fetched.set(`${ref}:${p}`, undefined);
+      // The files the base has: asked again in smaller batches, so one that failed for its size can still be read.
+      const present = unanswered.filter((p) => !absent.has(p));
+      for (let i = 0; i < present.length; i += BASE_RETRY_CHUNK)
+        for (const [spec, text] of readBlobs(
+          root,
+          present.slice(i, i + BASE_RETRY_CHUNK).map((p) => `${ref}:${p}`),
+        ))
+          fetched.set(spec, text);
     },
+    notCompared: () => skipped.size,
     read(relPath) {
       if (ref === undefined) return undefined;
       const spec = `${ref}:${relPath}`;
@@ -319,8 +361,8 @@ export function baseReader(root: string, configBase?: string, timeoutMs?: number
         if ((text?.length ?? 0) <= KEEP_BYTES) fetched.set(spec, text);
         return text;
       }
-      const r = gitShow(root, spec);
-      return r.status === 0 ? r.stdout : undefined;
+      const r = show(spec, relPath);
+      return r?.status === 0 ? r.stdout : undefined;
     },
   };
 }

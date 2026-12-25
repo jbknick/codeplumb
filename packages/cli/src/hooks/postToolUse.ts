@@ -626,10 +626,18 @@ async function postToolUseOne(
 }
 
 /** Fixed text (no repo-written text) for what a settle could not do: lines for the end of the note. */
-export function settleNotes(r: { rulesUnreadable?: boolean; remaining: number }): string[] {
+export function settleNotes(r: {
+  rulesUnreadable?: boolean;
+  remaining: number;
+  baseNotCompared?: number;
+}): string[] {
   const notes: string[] = [];
   if (r.rulesUnreadable === true)
     notes.push("CodePlumb: .codeplumb/rules.json cannot be read, so its rules were not applied this turn.");
+  if (r.baseNotCompared !== undefined && r.baseNotCompared > 0)
+    notes.push(
+      `CodePlumb: ${r.baseNotCompared} file${r.baseNotCompared === 1 ? " was" : "s were"} not compared with the base branch this turn (git could not read ${r.baseNotCompared === 1 ? "its base copy" : "their base copies"} in time).`,
+    );
   if (r.remaining > 0)
     notes.push(
       `CodePlumb: ${r.remaining} edited file${r.remaining === 1 ? " was" : "s were"} not checked this turn (out of time or the index was busy); the next turn-end check covers ${r.remaining === 1 ? "it" : "them"}.`,
@@ -674,6 +682,7 @@ export async function settleBatch(
   let settled = 0;
   let remaining = 0;
   let rulesUnreadable = false;
+  let baseNotCompared = 0;
   const checked: string[] = [];
   const sizeNotRun: { check: string; path: string }[] = [];
   let teamSpentMs = 0;
@@ -695,6 +704,7 @@ export async function settleBatch(
       settled += r.settled;
       remaining += r.remaining;
       rulesUnreadable ||= r.rulesUnreadable === true;
+      baseNotCompared += r.baseNotCompared ?? 0;
       checked.push(...r.files.filter((f) => !r.untouched?.includes(f)));
       for (const f of r.sizeNotRun ?? []) sizeNotRun.push({ check: "size", path: f });
       // A settled file a judgment rule covers waits for its review, even when this Stop sends the agent back for
@@ -744,7 +754,7 @@ export async function settleBatch(
     all,
     [recipeSite === undefined ? undefined : formatRecipeLine(recipeSite), teamLine?.line],
     600,
-    settleNotes({ rulesUnreadable, remaining }),
+    settleNotes({ rulesUnreadable, remaining, baseNotCompared }),
   );
   // The turn-end check (spec section 14): a boundary crossing, a new import cycle, a new duplicate, a suppression or a forbidden line sends the agent
   // back (the wrapper caps it at 2 per turn); an undeclared import, the recipe line and the team line stay context.
@@ -957,6 +967,8 @@ export interface SettleResult {
   recipeSite?: UncoveredSite;
   /** Files left in the batch: out of time, or the write lock was busy. */
   remaining: number;
+  /** Files not compared with the base branch because git could not read their base copy quickly enough. */
+  baseNotCompared?: number;
   /** The files whose size check did not run this turn (check off, rules unreadable, base unreadable) or was held back (the file did not grow): an earlier size catch of them stays open. */
   sizeNotRun?: string[];
   /** `.codeplumb/rules.json` exists but cannot be read or is invalid, so none of its rules were applied. */
@@ -1177,6 +1189,8 @@ export async function settle(
     }
   } finally {
     closeContext(ctx);
+    const notCompared = supp.notCompared?.() ?? 0;
+    if (notCompared > 0) out.baseNotCompared = notCompared;
   }
   return out;
 }

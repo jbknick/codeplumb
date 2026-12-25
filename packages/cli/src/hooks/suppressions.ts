@@ -87,6 +87,8 @@ export function suppressionFindings(
       return undefined;
     }
   };
+  // How many files the base reader did not read because its one-by-one fallback ran into its cap.
+  lookup.notCompared = () => reader?.notCompared() ?? 0;
   // One git call for the base copies of the rules file and of the files about to be looked up, not one each.
   lookup.prefetch = (rels) => {
     try {
@@ -165,6 +167,8 @@ export type SuppressionLookup = ((rel: string) => SuppressionFinding[]) & {
   baseOf?: (rel: string) => string;
   /** The base copy of `.codeplumb/rules.json`, or undefined (no base, no file, or it does not parse). */
   baseRules: () => Rules | undefined;
+  /** How many files were not compared with the base because its reader could not read them (see `BASE_FALLBACK_MAX_READS`). */
+  notCompared?: () => number;
   /**
    * The base copy of `rel` (`text` undefined: the base has no such file), or undefined when there is nothing to compare
    * with: no base, or a read that failed or timed out. The size check then does not run for the file, as it fails open.

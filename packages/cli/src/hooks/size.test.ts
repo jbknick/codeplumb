@@ -11,7 +11,7 @@ import {
   resolvePaths,
 } from "@codeplumb/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { checkContext, checkFile, closeContext } from "./postToolUse.js";
+import { checkContext, checkFile, closeContext, settleNotes } from "./postToolUse.js";
 import type { SuppressionLookup } from "./suppressions.js";
 import { runHookText as runHook } from "./testkit.js";
 
@@ -261,5 +261,16 @@ describe("size check: a base that cannot be read", () => {
     } finally {
       store.close();
     }
+  });
+});
+
+describe("the note for files not compared with the base", () => {
+  it("is one line with the count, and absent when none were skipped", () => {
+    expect(settleNotes({ remaining: 0 })).toEqual([]);
+    expect(settleNotes({ remaining: 0, baseNotCompared: 0 })).toEqual([]);
+    expect(settleNotes({ remaining: 0, baseNotCompared: 450 })).toEqual([
+      "CodePlumb: 450 files were not compared with the base branch this turn (git could not read their base copies in time).",
+    ]);
+    expect(settleNotes({ remaining: 0, baseNotCompared: 1 })[0]).toContain("1 file was not compared");
   });
 });
