@@ -182,3 +182,33 @@ describe("a reader of the gate and large files", () => {
     for (const f of ["big.ts", "gone.ts"]) expect(r.tooLarge(f)).toBe(false);
   });
 });
+
+describe("readOutcome: an absent file is not a failed read", () => {
+  it("reports text, absence and failure apart, with and without a timeout", () => {
+    for (const ms of [undefined, GATE_GIT_TIMEOUT_MS]) {
+      const d = repo();
+      g(d, "init", "-b", "main");
+      commit(d, "a.ts", "one\n");
+      const r = baseReader(d, "main", ms);
+      expect(r.readOutcome("a.ts")).toEqual({ ok: true, text: "one\n" });
+      expect(r.readOutcome("src/gone.ts")).toEqual({ ok: true, text: undefined });
+      expect(r.readOutcome("-weird")).toEqual({ ok: true, text: undefined });
+    }
+  });
+
+  it("is a failure, not an absence, when git cannot answer", () => {
+    const d = repo();
+    g(d, "init", "-b", "main");
+    commit(d, "a.ts", "one\n");
+    const r = baseReader(d, "main");
+    rmSync(join(d, ".git"), { recursive: true, force: true });
+    expect(r.readOutcome("a.ts")).toEqual({ ok: false });
+    expect(r.readOutcome("src/gone.ts")).toEqual({ ok: false });
+  });
+
+  it("has no base: nothing is there", () => {
+    const d = repo();
+    g(d, "init", "-b", "main");
+    expect(baseReader(d).readOutcome("a.ts")).toEqual({ ok: true, text: undefined });
+  });
+});

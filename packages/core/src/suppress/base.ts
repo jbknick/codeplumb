@@ -132,6 +132,11 @@ export interface BaseReader {
    */
   tooLarge(relPath: string): boolean;
   /**
+   * Like `read`, but tells "the base has no such file" (`ok`, `text` undefined) from a read that failed, timed out
+   * or was too large (`ok: false`). A reader made with a `timeoutMs` throws a `GitError` on a failed call instead.
+   */
+  readOutcome(relPath: string): { ok: true; text: string | undefined } | { ok: false };
+  /**
    * Asks git about these paths in one call, so a later `read` of each needs no lookup of its own. Does nothing on a
    * reader made without a `timeoutMs`.
    */
@@ -223,6 +228,33 @@ export function baseReader(root: string, configBase?: string, timeoutMs?: number
       if (ref === undefined || timeoutMs === undefined) return false;
       this.read(relPath);
       return overflows.has(relPath);
+    },
+    readOutcome(relPath) {
+      if (ref === undefined) return { ok: true, text: undefined };
+      const spec = `${ref}:${relPath}`;
+      if (fetched.has(spec)) return { ok: true, text: fetched.get(spec) };
+      if (timeoutMs !== undefined) {
+        const text = this.read(relPath);
+        return overflows.has(relPath) ? { ok: false } : { ok: true, text };
+      }
+      const show = spawnSync("git", ["-c", "core.quotepath=off", "show", spec], {
+        cwd: root,
+        maxBuffer: GIT_MAX_BUFFER,
+        timeout: GIT_TIMEOUT_MS,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+      if (show.error !== undefined) return { ok: false };
+      if (show.status === 0) return { ok: true, text: show.stdout };
+      // `git show` exits the same way for an absent path and for a failure: the tree says which (empty: absent).
+      const tree = spawnSync(
+        "git",
+        ["-c", "core.quotepath=off", "--literal-pathspecs", "ls-tree", "-z", ref, "--", relPath],
+        { cwd: root, timeout: GIT_TIMEOUT_MS, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+      );
+      return tree.error === undefined && tree.status === 0 && tree.stdout === ""
+        ? { ok: true, text: undefined }
+        : { ok: false };
     },
     lookUp(relPaths) {
       if (ref !== undefined && timeoutMs !== undefined) lookUp(relPaths, timeoutMs);

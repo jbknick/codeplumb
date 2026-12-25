@@ -18,8 +18,10 @@ import {
   pathOfFileId,
   type RecipeSite,
   repoOfId,
+  type SizeVerdict,
   type Store,
   type SymbolRecord,
+  sizeText,
   workspaceForPath,
 } from "@codeplumb/core";
 
@@ -121,13 +123,23 @@ export interface ForbidFinding extends RequiredMark {
   /** What to use instead (the rule's `use`): untrusted too. */
   use?: string;
 }
+/**
+ * A source file over the size limit that a change made larger (spec section 14, "Size"). Always a warning: it is never
+ * `required` and never blocks. `line` is 0 (a whole-file finding).
+ */
+export interface SizeFinding extends RequiredMark, SizeVerdict {
+  kind: "size";
+  path: string;
+  line: 0;
+}
 export type Finding =
   | DupFinding
   | ImportLine
   | CrossingFinding
   | CycleFinding
   | SuppressionFinding
-  | ForbidFinding;
+  | ForbidFinding
+  | SizeFinding;
 
 /** Matches listed per symbol (spec section 14). */
 const PER_SYMBOL = 2;
@@ -269,7 +281,8 @@ export function diskCheck(root: string, store: Store, config: CodePlumbConfig): 
     return manifests.get(m);
   };
   return (f) => {
-    if (f.kind === "cycle" || f.kind === "suppression" || f.kind === "forbid") return true;
+    if (f.kind === "cycle" || f.kind === "suppression" || f.kind === "forbid" || f.kind === "size")
+      return true;
     if (f.kind === "crossing") return stillImports(read(f.srcPath), f.srcPath, f.dstPath);
     if (f.kind === "import") return !f.manifests.some((m) => declared(m)?.includes(f.pkg));
     const disk = read(f.existingPath, f.existingRepo);
@@ -353,6 +366,7 @@ function findingText(f: Finding): string {
     const use = f.use === undefined ? "" : ` Use ${oneLine(cleanUntrustedText(f.use, 200))} instead.`;
     return `CodePlumb: forbidden by rule ${f.rule} at ${where}:${f.line}: ${oneLine(cleanUntrustedText(f.message, 200))}${use}`;
   }
+  if (f.kind === "size") return oneLine(cleanUntrustedText(sizeText(f.path, f), 300));
   if (f.kind === "suppression") {
     const where = oneLine(cleanUntrustedText(f.path, 200));
     const what = oneLine(cleanUntrustedText(f.what, 80));

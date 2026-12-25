@@ -127,7 +127,14 @@ export function writeRules(root: string, rules: Rules): void {
           })),
         }
       : {}),
-    checks: { ...checks, ...(r.checks.forbid === "warn" ? {} : { forbid: r.checks.forbid }) },
+    ...(r.version === 2 && r.size !== undefined
+      ? { size: { maxLines: r.size.maxLines, minGrowth: r.size.minGrowth } }
+      : {}),
+    checks: {
+      ...checks,
+      ...(r.checks.forbid === "warn" ? {} : { forbid: r.checks.forbid }),
+      ...(r.version === 2 && r.checks.size !== undefined ? { size: r.checks.size } : {}),
+    },
   };
   const file = rulesPath(root);
   fs.mkdirSync(path.dirname(file), { recursive: true });

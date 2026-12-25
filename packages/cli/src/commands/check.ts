@@ -47,7 +47,7 @@ export function registerCheck(program: Command): void {
     .command("check")
     .exitOverride((e) => process.exit(e.exitCode === 0 ? 0 : EXIT_USAGE))
     .description(
-      "Run the turn-end checks (boundaries, new cycles, duplicates, suppressions, undeclared imports) over the diff from the base branch, with the policy read from the base commit; text, JSON or SARIF 2.1.0 output. Exits 1 when a finding blocks (rules.json at the base sets its rule to block)",
+      "Run the turn-end checks (boundaries, new cycles, duplicates, suppressions, undeclared imports, and the size of large files when rules.json turns it on) over the diff from the base branch, with the policy read from the base commit; text, JSON or SARIF 2.1.0 output. Exits 1 when a finding blocks (rules.json at the base sets its rule to block)",
     )
     .option(
       "--base <ref>",

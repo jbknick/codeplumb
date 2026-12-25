@@ -228,6 +228,8 @@ function parseJson(text: string | undefined): unknown {
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** Checks that are off while their key is missing from `checks`. */
+const OFF_BY_DEFAULT: readonly string[] = ["size"];
 const LOWERABLE_CHECKS = ["cycles", "duplicates", "suppressions", "crossings"] as const;
 
 /** `.codeplumb/rules.json`: a group removed, a check or group mode lowered from block, a `mayUse` entry added (or a boundary lifted), a check turned `off`. */
@@ -299,8 +301,15 @@ function weakenedRules(baseText: string | undefined, headText: string): Suppress
   const checks = (v: Record<string, unknown>): Record<string, unknown> => (isObj(v.checks) ? v.checks : {});
   const bc = checks(b);
   const hc = checks(h);
+  // A check missing from the file reads as its default: `warn` for the older checks, `off` for `size`, so adding
+  // `size: off` to a base without it is no weakening, and dropping a base `size: warn` is the same as turning it off.
+  // The `size` limits (`maxLines`, `minGrowth`) are not compared: like the other numeric settings, they are not a switch.
+  const baseValue = (k: string): unknown => bc[k] ?? (OFF_BY_DEFAULT.includes(k) ? "off" : "warn");
   for (const [k, v] of Object.entries(hc))
-    if (v === "off" && bc[k] !== "off") hits.push(`rules.json checks.${k} off`);
+    if (v === "off" && baseValue(k) !== "off") hits.push(`rules.json checks.${k} off`);
+  for (const k of OFF_BY_DEFAULT)
+    if (bc[k] !== undefined && bc[k] !== "off" && hc[k] === undefined)
+      hits.push(`rules.json checks.${k} off`);
   // Rank off 0, warn 1, block 2, a missing key read as warn: a block turned down to warn (off has its own hit above).
   for (const k of LOWERABLE_CHECKS)
     if (bc[k] === "block" && (hc[k] === undefined || hc[k] === "warn"))

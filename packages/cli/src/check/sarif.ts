@@ -2,7 +2,7 @@
 export interface CheckItem {
   /** SARIF rule id, `codeplumb/<check>`. */
   rule: string;
-  /** The turn-end check: boundary, cycle, duplicate, suppression or undeclared-import; or forbid, policy, unchecked. */
+  /** The turn-end check: boundary, cycle, duplicate, suppression or undeclared-import; or forbid, size, policy, unchecked. */
   check: string;
   /** Repo-relative path, forward slashes. */
   path: string;
@@ -68,6 +68,11 @@ export const SARIF_RULES: readonly { id: string; name: string; description: stri
     name: "unchecked",
     description:
       "A source file the gate did not analyze: a changed one that is marked generated, minified by content or name, over 1 MB or a symbolic link, or files under an added ignore glob.",
+  },
+  {
+    id: "codeplumb/size",
+    name: "size",
+    description: "A change makes a source file over the size limit larger, or pushes a file over it.",
   },
 ];
 

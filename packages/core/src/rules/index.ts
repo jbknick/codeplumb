@@ -9,4 +9,5 @@ export * from "./load.js";
 export * from "./modes.js";
 export * from "./precision.js";
 export * from "./schema.js";
+export * from "./size.js";
 export * from "./stats.js";
