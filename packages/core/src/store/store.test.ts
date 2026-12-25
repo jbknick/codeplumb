@@ -5,11 +5,12 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import Database from "better-sqlite3";
 import { build } from "tsup";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EdgeRecord, FileRecord, SymbolRecord } from "../types.js";
 import { openStore, SCHEMA_VERSION, StaleStoreError, splitIdentifier } from "./index.js";
 import type { Store } from "./repo.js";
 import { SCHEMA } from "./schema.js";
+import { resetStaleStore } from "./stale.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -90,7 +91,7 @@ describe("openStore", () => {
     expect(names).toContain("vec_descriptions"); // created by openStore when sqlite-vec loads
     expect(names).toContain("vec_code");
     expect(store.getMeta("schema_version")).toBe(String(SCHEMA_VERSION));
-    expect(SCHEMA_VERSION).toBe(28);
+    expect(SCHEMA_VERSION).toBe(29);
     expect(store.db.pragma("journal_mode", { simple: true })).toBe("wal");
     expect(store.db.pragma("busy_timeout", { simple: true })).toBe(5000);
     expect(store.db.pragma("foreign_keys", { simple: true })).toBe(1);
@@ -107,6 +108,44 @@ describe("openStore", () => {
     raw.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(SCHEMA_VERSION));
     raw.close();
     openStore(p).close();
+  });
+
+  it("files.lines is a column of a new store and round-trips", () => {
+    const cols = (store.db.prepare("PRAGMA table_info(files)").all() as { name: string }[]).map(
+      (c) => c.name,
+    );
+    expect(cols).toContain("lines");
+    store.replaceFile("main", file("a.ts", { lines: 700 }), [], []);
+    store.replaceFile("main", file("b.ts"), [], []);
+    expect(store.effectiveFile("file:repo:a.ts")?.lines).toBe(700);
+    expect(store.effectiveFile("file:repo:b.ts")?.lines).toBeUndefined();
+    // Written again without a count (a file whose text was not read), the old number does not stay.
+    store.replaceFile("main", file("a.ts"), [], []);
+    expect(store.effectiveFile("file:repo:a.ts")?.lines).toBeUndefined();
+  });
+
+  it("a version-28 store, without files.lines, is reset and rebuilt through the stale-store path", () => {
+    const p = join(dir, "before-lines.db");
+    const old = new Database(p);
+    old.exec(SCHEMA.replace("lang TEXT NOT NULL, lines INTEGER,", "lang TEXT NOT NULL,"));
+    old.prepare("INSERT INTO meta(key, value) VALUES ('schema_version', '28')").run();
+    old.close();
+    expect(SCHEMA_VERSION).toBe(29);
+    expect(() => openStore(p)).toThrow(StaleStoreError);
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      expect(resetStaleStore({ dbPath: p })).toEqual({ reset: true, found: 28 });
+    } finally {
+      stderr.mockRestore();
+    }
+    const s = openStore(p);
+    try {
+      expect(s.getMeta("schema_version")).toBe("29");
+      s.replaceFile("main", file("a.ts", { lines: 12 }), [], []);
+      expect(s.effectiveFile("file:repo:a.ts")?.lines).toBe(12);
+    } finally {
+      s.close();
+    }
   });
 
   it("files.directives round-trips", () => {

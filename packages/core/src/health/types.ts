@@ -37,3 +37,14 @@ export interface HealthSnapshot {
 
 /** What a pull request changes in health terms; the wire form is `HealthDelta` of `@codeplumb/protocol`. */
 export type { HealthDelta } from "@codeplumb/protocol";
+
+/**
+ * File-size numbers of one scope, kept beside `HealthMetrics` and never part of it: `HealthMetrics` is the uploaded
+ * record, and these two stay local (`codeplumb health`) until a later change adds them to the upload.
+ */
+export interface LocalSizeMetrics {
+  /** Counted files with more lines than the limit of the rules file (`size.maxLines`, default 600). */
+  large_files: number;
+  /** The line count of the largest counted file in the scope; 0 when the scope has none. */
+  max_file_lines: number;
+}

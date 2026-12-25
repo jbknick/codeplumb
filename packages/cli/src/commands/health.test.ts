@@ -132,6 +132,8 @@ describe("codeplumb health", () => {
       "CROSS_IN",
       "HUBS",
       "MAX_FAN_IN",
+      "LARGE",
+      "MAX_LINES",
     ]);
     const kinds = lines.slice(1).map((l) => l.split(/\s+/)[0]);
     expect(kinds.filter((k) => k === "repo")).toHaveLength(1);
