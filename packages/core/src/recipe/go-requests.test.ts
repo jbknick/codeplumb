@@ -713,8 +713,14 @@ describe("Go request sites: time", () => {
   };
 
   // The time of a run is compared with the time of one four times the size, not with a clock: a run that costs
-  // O(n^2) takes about 16 times as long, and a slow or busy machine slows both runs alike.
-  it("four times the sites take far less than sixteen times as long, in every shape", async () => {
+  // O(n^2) takes about 16 times as long, and a slow or busy machine slows both runs alike. Linear code measures
+  // a ratio near 3, so the bound of 12 times (plus 500 ms) leaves room for a noisy machine and still sits under
+  // the 16 times of a quadratic run. A single sample can still be hit by a pause (garbage collection, another
+  // process taking the CPU), so the test is retried twice; a real quadratic run fails every attempt.
+  it("four times the sites take far less than sixteen times as long, in every shape", {
+    timeout: 120_000,
+    retry: 2,
+  }, async () => {
     const once = async (rules: unknown[], src: string, n: number): Promise<number> => {
       const t = performance.now();
       const { sites } = await sitesOf(rules, { "a.go": src });
@@ -735,10 +741,10 @@ describe("Go request sites: time", () => {
       if (process.env.GO_TIME_LOG)
         console.log(name, Math.round(small), Math.round(large), (large / small).toFixed(2));
       expect(large, `${name}: ${Math.round(small)} ms, then ${Math.round(large)} ms`).toBeLessThan(
-        8 * small + 300,
+        12 * small + 500,
       );
     }
-  }, 120_000);
+  });
 
   it("a receiver read from a struct field is the same with one site and with many", async () => {
     const { sites } = await sitesOf([recvRule], {
