@@ -245,6 +245,50 @@ describe("use and imports", () => {
       expect(hits(`${line}\n`, undefined), line).toHaveLength(1);
   });
 
+  it("matches type-only, export-all, import-equals and multi-line forms", () => {
+    for (const text of [
+      'import type { T } from "moment";\n',
+      'export * from "moment";\n',
+      'export type { T } from "moment";\n',
+      'import m = require("moment");\n',
+      'import {\n  a,\n  b,\n} from "moment";\n',
+      'const m = require (\n  "moment",\n);\n',
+      'const l = import(\n  "moment/locale/de");\n',
+    ])
+      expect(hits(text, undefined), text).toHaveLength(1);
+  });
+
+  it("matches a commented-out import line and an import inside a string, as the docs say", () => {
+    for (const line of [
+      '// import m from "moment";',
+      "const s = 'import m from \"moment\"';",
+      'Array.from("moment");',
+    ])
+      expect(hits(`${line}\n`, undefined), line).toHaveLength(1);
+  });
+
+  it("a long whitespace run after a keyword neither times the rule out nor hides a later import", () => {
+    const run = Array.from({ length: 25_000 }, () => " \n").join("");
+    for (const lead of ["// from", "// import", "// require", "export { a } from", "export * from"]) {
+      const text = `${lead}${run}\nimport m from "moment";\n`;
+      const logs: string[] = [];
+      const runner = new ForbidRunner((m) => logs.push(m));
+      try {
+        const t0 = Date.now();
+        const found = forbidFindings(runner, imports, "src/a.ts", text, undefined);
+        // The real budget is 100 ms a job; the quadratic pattern needed seconds for this input.
+        expect(Date.now() - t0, lead).toBeLessThan(1500);
+        expect(logs, lead).toEqual([]);
+        expect(
+          found.map((f) => f.line),
+          lead,
+        ).toEqual([text.split("\n").length - 1]);
+      } finally {
+        runner.close();
+      }
+    }
+  });
+
   it("does not match a longer name, another quote pair, or the word in a comment", () => {
     for (const line of [
       'import t from "moment-timezone";',

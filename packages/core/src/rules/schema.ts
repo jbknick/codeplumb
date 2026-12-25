@@ -96,9 +96,10 @@ function escapeSpecifier(spec: string): string {
 /**
  * The one regex of an `imports` rule: a specifier (or the specifier followed by `/...`) as the quoted string of
  * `from "..."`, `import "..."`, `import("...")` or `require("...")`. TypeScript and JavaScript import forms only.
+ * The optional paren owns its trailing whitespace, so no two adjacent `\s` runs can split a long whitespace run.
  */
 export function importsRegex(imports: readonly string[]): string {
-  return `\\b(?:from|import|require)\\s*\\(?\\s*(["'])(?:${imports.map(escapeSpecifier).join("|")})(?:/[^"'\\n]*)?\\1`;
+  return `\\b(?:from|import|require)\\s*(?:\\(\\s*)?(["'])(?:${imports.map(escapeSpecifier).join("|")})(?:/[^"'\\n]*)?\\1`;
 }
 
 /** The regex and flags a forbid rule runs, for either form. Every reader of a rule's pattern goes through here. */
