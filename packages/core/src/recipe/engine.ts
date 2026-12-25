@@ -12,6 +12,7 @@ import {
   stringValue,
   symbolForName,
 } from "../adapters/framework.js";
+import { type BaseLead, pathLead } from "../adapters/requestBase.js";
 import {
   endpointId,
   fileIdOfSymId,
@@ -621,6 +622,11 @@ export interface RequestSite {
   paths: PathExpr[];
   /** `leading-base` removed a first part that was not text. */
   baseDropped: boolean;
+  /**
+   * Per path of `paths`: what `leading-base` removed from it (an environment member, or a part that cannot be read),
+   * null when nothing. Absent on the sites of Go rules, whose paths are matched whole.
+   */
+  leads?: (BaseLead | null)[];
   /** Why no path could be read; absent when one could. */
   unreadable?: string;
 }
@@ -961,6 +967,8 @@ export function applyRecipe(args: {
         ).map((p) => resolveConstParts(p, requestRead));
         let baseDropped = false;
         const paths: PathExpr[] = [];
+        // What stood before each path when `leading-base` dropped it (the linker matches such a path by its end).
+        const leads: (BaseLead | null)[] = [];
         for (const p of written) {
           let q: PathExpr | null = p;
           if (leadingBase) {
@@ -969,7 +977,10 @@ export function applyRecipe(args: {
           } else if (typeof p[0] !== "string") {
             q = null;
           }
-          if (q) paths.push(joinPrefix(prefix, q));
+          if (q) {
+            paths.push(joinPrefix(prefix, q));
+            leads.push(q.length !== p.length ? pathLead(p) : null);
+          }
         }
         requestSeen.add(seenKey);
         const unreadable =
@@ -988,6 +999,7 @@ export function applyRecipe(args: {
           methods,
           paths,
           baseDropped,
+          leads,
           ...(unreadable ? { unreadable } : {}),
         });
       } else if (emit.kind === "route" || emit.kind === "fileRoute") {

@@ -92,7 +92,7 @@ describe("openStore", () => {
     expect(names).toContain("vec_descriptions"); // created by openStore when sqlite-vec loads
     expect(names).toContain("vec_code");
     expect(store.getMeta("schema_version")).toBe(String(SCHEMA_VERSION));
-    expect(SCHEMA_VERSION).toBe(31);
+    expect(SCHEMA_VERSION).toBe(32);
     expect(store.db.pragma("journal_mode", { simple: true })).toBe("wal");
     expect(store.db.pragma("busy_timeout", { simple: true })).toBe(5000);
     expect(store.db.pragma("foreign_keys", { simple: true })).toBe(1);
@@ -131,7 +131,7 @@ describe("openStore", () => {
     old.exec(SCHEMA.replace("lang TEXT NOT NULL, lines INTEGER,", "lang TEXT NOT NULL,"));
     old.prepare("INSERT INTO meta(key, value) VALUES ('schema_version', '28')").run();
     old.close();
-    expect(SCHEMA_VERSION).toBe(31);
+    expect(SCHEMA_VERSION).toBe(32);
     expect(() => openStore(p)).toThrow(StaleStoreError);
     const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     try {
@@ -141,7 +141,7 @@ describe("openStore", () => {
     }
     const s = openStore(p);
     try {
-      expect(s.getMeta("schema_version")).toBe("31");
+      expect(s.getMeta("schema_version")).toBe("32");
       s.replaceFile("main", file("a.ts", { lines: 12 }), [], []);
       expect(s.effectiveFile("file:repo:a.ts")?.lines).toBe(12);
     } finally {

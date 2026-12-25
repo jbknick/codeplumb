@@ -117,8 +117,11 @@ describe("axios template on fixtures/requests-axios", () => {
 
   it("leaves what a rule cannot read to the built-in rules: environment base, nested config, a dynamic path", async () => {
     const g = await indexGraph((await makeRepo(files)).dir);
-    // The base comes from the environment: the instance rule does not match, the built-in gap stays.
-    expect(ruleOf(g, "envBase")).toEqual(["instance/dynamic_url"]);
+    // The base comes from the environment: the instance rule does not match, the built-in rules link the call by its path.
+    expect(ruleOf(g, "envBase")).toEqual([]);
+    expect(on(records(g), "envBase")).toEqual([
+      `edge -> ${API}GET /api/users low apps/web/src/features/users.ts:13`,
+    ]);
     expect(ruleOf(g, "dynamic")).not.toContain("recipe/dynamic_url");
     // A relative call on the default axios import (`axios.defaults.baseURL` could be set anywhere): not a rule's.
     expect(ruleOf(g, "all").filter((r) => r.startsWith("recipe/"))).toEqual(
@@ -172,7 +175,10 @@ describe("ky template on fixtures/requests-ky", () => {
   it("leaves what a rule cannot read to the built-in rules", async () => {
     const g = await indexGraph((await makeRepo(files)).dir);
     // The prefix comes from the environment, and `extend` keeps the parent's prefix: the built-in rules read them.
-    expect(ruleOf(g, "envBase")).toEqual(["instance/dynamic_url"]);
+    expect(ruleOf(g, "envBase")).toEqual([]);
+    expect(on(records(g), "envBase")).toEqual([
+      `edge -> ${API}GET /api/users low apps/web/src/features/users.ts:12`,
+    ]);
     expect(on(records(g), "viaExtend")).toEqual([
       `edge -> ${API}GET /api/users/:id high apps/web/src/features/users.ts:13`,
     ]);
@@ -222,9 +228,9 @@ describe("platform-fetch template on fixtures/requests-fetch", () => {
     expect(doubled(g)).toEqual([]);
     const baseline = records(await indexGraph((await makeRepo(withoutRecipe(files))).dir));
     expect(withRules.length).toBe(baseline.length);
-    // Only the two calls with an environment base change: a dynamic_url gap becomes a link.
-    expect(diff(baseline, withRules).map((r) => r.split(" ")[1])).toEqual(["fromEnv", "fromVite"]);
-    expect(diff(withRules, baseline).map((r) => r.split(" ")[1])).toEqual(["fromEnv", "fromVite"]);
+    // The two calls with an environment base are read the same way with and without the rules.
+    expect(diff(baseline, withRules)).toEqual([]);
+    expect(diff(withRules, baseline)).toEqual([]);
   });
 });
 
@@ -640,9 +646,9 @@ export const callAuth = () => fetch(\`\${process.env.AUTH_URL}/users\`, { method
 `,
     };
     const { base, tpl } = await sideBySide({}, api);
-    // Built-in rules: the base is unknown, the call is a gap.
-    expect(of(base, "callStripe")).toEqual(["gap dynamic_url GET <dynamic>"]);
-    expect(of(base, "callAuth")).toEqual(["gap dynamic_url PUT <dynamic>"]);
+    // Built-in rules: the same, since the host of an environment base is not known and the path is the call's.
+    expect(of(base, "callStripe")).toEqual([`edge -> ${API}GET /v1/charges high apps/api/src/upstream.ts:1`]);
+    expect(of(base, "callAuth")).toEqual(["gap no_endpoint PUT /users"]);
     // Template: the path after the base is read. It links to this repository's endpoint of the same path, or is a
     // call to an endpoint that does not exist.
     expect(of(tpl, "callStripe")).toEqual([`edge -> ${API}GET /v1/charges high apps/api/src/upstream.ts:1`]);

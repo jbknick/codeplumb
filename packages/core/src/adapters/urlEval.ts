@@ -183,6 +183,14 @@ function envName(root: unknown, keys: string[]): string | null {
   return null;
 }
 
+/** The name `X` of an expression written `process.env.X` or `import.meta.env.X`; null for any other. */
+export function envRead(expr: unknown): string | null {
+  const v = unwrap(expr);
+  if (!isNode(v) || v.type !== "MemberExpression") return null;
+  const chain = memberKeys(v);
+  return chain ? envName(chain.root, chain.keys) : null;
+}
+
 /** The property `key` of an object literal. */
 function objectMember(obj: Node, key: string): unknown {
   for (const p of nodeArray(obj.properties)) {
