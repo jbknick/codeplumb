@@ -75,10 +75,10 @@ describe("file sizes: the indexer records lines", () => {
     });
   });
 
-  it("a file indexed before the column existed is left out until it is indexed again, with no crash", async () => {
+  it("a file with no recorded line count is left out until it is indexed again, with no crash", async () => {
     const { dir, paths } = makeRepo({ "src/big.ts": lines(700, "big"), "src/small.ts": lines(50, "small") });
     await indexRepo(paths, { layer: "main" });
-    // The state after the in-place migration: rows that exist, with no count.
+    // Rows that exist with no count (a file whose text the indexer did not read).
     withStore(paths, (s) => s.db.prepare("UPDATE files SET lines = NULL").run());
     withStore(paths, (s) => {
       expect(computeFileSizes(s, [], { repo: paths.repo, maxLines: 600 }).get(REPO_KEY(paths.repo))).toEqual({

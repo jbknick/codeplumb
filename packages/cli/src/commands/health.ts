@@ -22,7 +22,7 @@ const HEADERS = [
   "HUBS",
   "MAX_FAN_IN",
   "LARGE",
-  "MAX LINES",
+  "MAX_LINES",
 ];
 /** The first two columns are text (left aligned); the others are numbers (right aligned). */
 const TEXT_COLUMNS = 2;

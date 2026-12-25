@@ -11,9 +11,8 @@ import { SCHEMA } from "./schema.js";
  * is not this number is deleted and rebuilt from scratch by the next non-hook command (`resetStaleStore`). Any change
  * that makes a full re-index necessary bumps it: a schema change, or a change to what indexing writes for unchanged
  * files (the extractor, an adapter or the resolver), because incremental indexing only rewrites changed files.
- * The one exception is a nullable column that is only read when it has a value (`ADDED_COLUMNS`): it is added in place.
  */
-export const SCHEMA_VERSION = 28;
+export const SCHEMA_VERSION = 29;
 
 /** The store was built by a different version of CodePlumb (older, or newer) than this one. */
 export class StaleStoreError extends Error {
@@ -66,26 +65,6 @@ export function readMeta(dbPath: string, key: string): string | undefined {
   }
 }
 
-/**
- * Columns added to a table after its first version, with no `SCHEMA_VERSION` bump: a store that lacks one gets it by
- * `ALTER TABLE ... ADD COLUMN` when it is opened, its rows keep NULL there until the file is indexed again, and
- * nothing forces a re-index. Only a nullable column that nothing needs before it is written can be added this way.
- * `SCHEMA` already has each of them, so a new store needs no step.
- */
-const ADDED_COLUMNS: readonly { table: string; column: string; type: string }[] = [
-  { table: "files", column: "lines", type: "INTEGER" },
-];
-
-/** Adds the columns of `ADDED_COLUMNS` that the store lacks; a no-op on a store that has them. */
-function addMissingColumns(db: Database.Database): void {
-  for (const { table, column, type } of ADDED_COLUMNS) {
-    const has = (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some(
-      (c) => c.name === column,
-    );
-    if (!has) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
-  }
-}
-
 function initOrCheck(db: Database.Database, dbPath: string, vec: boolean): void {
   // Checked inside BEGIN IMMEDIATE so concurrent first-time openers serialize.
   db.transaction(() => {
@@ -96,7 +75,7 @@ function initOrCheck(db: Database.Database, dbPath: string, vec: boolean): void 
       db.prepare("INSERT INTO meta(key, value) VALUES ('schema_version', ?)").run(String(SCHEMA_VERSION));
     } else if (found !== SCHEMA_VERSION) {
       throw new StaleStoreError(found, SCHEMA_VERSION, dbPath);
-    } else addMissingColumns(db);
+    }
   }).immediate();
 }
 
