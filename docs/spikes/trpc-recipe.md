@@ -210,7 +210,10 @@ pnpm exec tsx docs/spikes/trpc-recipe/gate.mts fixtures/trpc-spike/recipes/attem
 The split-pro count (in a new empty directory, nothing installed or run):
 
 ```sh
-git clone --depth 1 https://github.com/oss-apps/split-pro.git src && cd src && git checkout 0c3acca77e33f6f2a7e3210c8663c072bf4bcc67
+# fetch the one commit (works when it is not the upstream head; a `--depth 1` clone and a checkout only does while it is)
+git init -q src && cd src
+git fetch --depth 1 https://github.com/oss-apps/split-pro.git 0c3acca77e33f6f2a7e3210c8663c072bf4bcc67
+git checkout -q FETCH_HEAD
 # procedure keys per file (61 in total)
 for f in src/server/api/routers/*.ts src/server/api/services/*.ts; do echo "$(grep -cE '^  [A-Za-z]+: [A-Za-z]*Procedure' $f) $f"; done
 # terminal calls per file (63 = 61 pairs + 2 standalone constants)

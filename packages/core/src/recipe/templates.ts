@@ -1,6 +1,7 @@
 import { loadConfig } from "../config/index.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import type { Store } from "../store/index.js";
+import { readTemplateSites, templateSitesMetaKey } from "./draft.js";
 import { whenApplies } from "./engine.js";
 import { type GateDeps, type GateName, type GateReport, runGate } from "./gate.js";
 import { loadRecipe, parseRecipe } from "./load.js";
@@ -203,7 +204,9 @@ export async function proposeFromTemplates(
         rule: g.id,
         template: t.id,
         failed: g.failed,
-        matches: g.matches,
+        // The count the yield read: the calls the receiver check turned away are not matches. (A rule whose every match
+        // was turned away reports the matches it had.)
+        matches: g.failed.includes("yield") ? g.matches - g.rejected || g.matches : g.matches,
         emits: g.emits,
         named: g.matches > 0 || (t.dependency.length > 0 && passed.length === 0),
       });
@@ -239,6 +242,15 @@ export async function proposeFromTemplates(
         );
         hold(raw);
         out.proposed[t.id] = [...(out.proposed[t.id] ?? []), g.id];
+        // The sites a kept rule covers: `init` keeps them from the candidate detector while the rule waits for review.
+        const at = [
+          ...new Set(report.requests.filter((q) => q.rule === g.id).map((q) => `${q.file}:${q.line}`)),
+        ].sort();
+        if (at.length > 0) {
+          const sites = readTemplateSites(store);
+          sites.set(g.id, at);
+          store.setMeta(templateSitesMetaKey(repo), JSON.stringify(Object.fromEntries(sites)));
+        }
       }
     });
   }
@@ -268,7 +280,10 @@ export const templateLines = (p: TemplateProposal): string[] => {
   const lines = Object.entries(p.proposed).map(
     ([id, ids]) => `recipe template: ${id}, ${ids.length} ${ids.length === 1 ? "rule" : "rules"} proposed`,
   );
-  const why = (p.droppedWhy ?? []).filter((d) => d.named);
+  // The rules that matched somewhere come first (the ones that say something); `sort` is stable, so each group keeps its order.
+  const why = (p.droppedWhy ?? [])
+    .filter((d) => d.named)
+    .sort((a, b) => Number(b.matches > 0) - Number(a.matches > 0));
   for (const d of why.slice(0, DROPPED_LINES))
     lines.push(
       `recipe template: ${d.template}, rule ${d.rule} dropped: ${d.failed.map((g) => failedText(d, g)).join("; ")}`,

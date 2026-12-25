@@ -56,6 +56,29 @@ export interface DraftOptions {
 export const dismissedMetaKey = (repo: string): string => `recipe:dismissed:${repo}`;
 export const gapsMetaKey = (repo: string): string => `recipe:gaps:${repo}`;
 
+/**
+ * The `meta` row of the request sites a kept template rule covers: `{ <rule id>: ["path:line", ...] }`. A rule that is
+ * still `proposed` holds them against the candidate detector; once it is rejected they are open again.
+ */
+export const templateSitesMetaKey = (repo: string): string => `recipe:template-sites:${repo}`;
+
+export function readTemplateSites(store: Store): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  try {
+    const v: unknown = JSON.parse(store.getMeta(templateSitesMetaKey(store.repo())) ?? "{}");
+    if (v && typeof v === "object" && !Array.isArray(v))
+      for (const [id, list] of Object.entries(v))
+        if (Array.isArray(list))
+          out.set(
+            id,
+            list.filter((x): x is string => typeof x === "string"),
+          );
+  } catch {
+    // an unreadable row holds nothing
+  }
+  return out;
+}
+
 export function readRecipeList(store: Store, key: string): string[] {
   try {
     const v: unknown = JSON.parse(store.getMeta(key) ?? "[]");

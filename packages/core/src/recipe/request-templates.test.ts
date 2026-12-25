@@ -17,6 +17,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { dumpGraph, indexRepo } from "../indexer.js";
 import { resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
+import { detectAndSync } from "./detect.js";
 import { RegexRunner } from "./helpers/bounded-regex.js";
 import { adoptRecipe, rejectRule } from "./promote.js";
 import { proposedRecipeText, proposeFromTemplates, RECIPE_TEMPLATES, templateLines } from "./templates.js";
@@ -1164,6 +1165,97 @@ app.openapi(e, (x) => x.json({}), (result, y) => y.json(result));
   });
 });
 
+describe("a template instance rule is kept when other objects share its method name", () => {
+  const pkg = (deps: string) => `{ "name": "@t/web", "private": true, "dependencies": { ${deps} } }`;
+  const base = {
+    "package.json": '{ "name": "x", "private": true }',
+    "pnpm-workspace.yaml": 'packages:\n  - "apps/*"\n',
+  };
+  const others = `
+export function readers(searchParams: URLSearchParams, headers: Headers, map: Map<string, string>, formData: FormData) {
+  return [searchParams.get("page"), headers.get("accept"), map.get("key"), formData.get("file")];
+}
+`;
+  async function proposed(files: Record<string, string>): Promise<{ kept: string[]; why: string[] }> {
+    const repo = await makeRepo({ ...base, ...files });
+    const paths = pathsFor(repo.dir);
+    await indexRepo(paths, { layer: "main" });
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      const got = await proposeFromTemplates(store, paths);
+      return { kept: Object.values(got.proposed).flat(), why: templateLines(got) };
+    } finally {
+      store.close();
+    }
+  }
+
+  it("keeps ky-instance-get: three calls on the instance beside four on other objects", async () => {
+    const got = await proposed({
+      "apps/web/package.json": pkg('"ky": "^1.7.0"'),
+      "apps/web/src/calls.ts": `import ky from "ky";
+const api = ky.create({ prefixUrl: "https://example.test/api" });
+export const a = () => api.get("users");
+export const b = () => api.get("orders");
+export const c = () => api.get("items");
+${others}`,
+    });
+    expect(got.kept).toContain("ky-instance-get");
+    expect(got.why.some((l) => l.includes("ky-instance-get dropped"))).toBe(false);
+  });
+
+  it("keeps axios-instance-get: two calls on an instance that is not exported beside three on the default import", async () => {
+    const got = await proposed({
+      "apps/web/package.json": pkg('"axios": "^1.7.0"'),
+      "apps/web/src/calls.ts": `import axios from "axios";
+const api = axios.create({ baseURL: "https://example.test/api" });
+export const a = () => api.get("/users");
+export const b = () => api.get("/orders");
+export const c = () => axios.get("/x");
+export const d = () => axios.get("/y");
+export const e = () => axios.get("/z");
+${others}`,
+    });
+    expect(got.kept).toContain("axios-instance-get");
+  });
+
+  it("holds the sites of a kept rule against the candidate detector until the rule is rejected", async () => {
+    const repo = await makeRepo({
+      ...base,
+      "apps/web/package.json": pkg('"axios": "^1.7.0"'),
+      "apps/web/src/calls.ts": `import axios from "axios";
+const api = axios.create({ baseURL: "https://example.test/api" });
+export const a = () => api.get("/users");
+export const b = () => api.get("/orders");
+export const c = () => api.get("/items");
+`,
+    });
+    const paths = pathsFor(repo.dir);
+    await indexRepo(paths, { layer: "main" });
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    const requests = () => detectAndSync(store, paths).candidates.filter((c) => c.probe === "http-request");
+    try {
+      expect(await proposeFromTemplates(store, paths)).toMatchObject({
+        proposed: { axios: ["axios-instance-get"] },
+      });
+      // The rule is only proposed: a later sync still finds its sites covered.
+      expect(requests()).toEqual([]);
+      expect(rejectRule(paths, "axios-instance-get").rejectedInStore).toBe(1);
+      // Rejected at review: the same three sites are a candidate for an author on the next sync.
+      expect(requests().map((c) => c.sites)).toEqual([3]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("still drops the rule when nothing in the repository is its instance", async () => {
+    const got = await proposed({
+      "apps/web/package.json": pkg('"ky": "^1.7.0"'),
+      "apps/web/src/calls.ts": `import ky from "ky";\n${others}`,
+    });
+    expect(got.kept).not.toContain("ky-instance-get");
+  });
+});
+
 describe("init says which template rules the gate dropped", () => {
   const pkg = (deps: string) => `{ "name": "@t/web", "private": true, "dependencies": { ${deps} } }`;
   const base = {
@@ -1221,5 +1313,26 @@ export const list = () => api.get("/users");
       "recipe template: t, rule r0 dropped: yield (2 matches, 0 records, at least half of the matches must make one)",
     );
     expect(lines[5]).toBe("recipe template: 3 more rules dropped");
+  });
+
+  it("lists the drops that matched before the drops with no match, each group in its order", () => {
+    const d = (rule: string, matches: number) => ({
+      rule,
+      template: "t",
+      failed: [matches > 0 ? ("yield" as const) : ("min_matches" as const)],
+      matches,
+      emits: 0,
+      named: true,
+    });
+    const droppedWhy = [d("z0", 0), d("z1", 0), d("m0", 2), d("z2", 0), d("m1", 4), d("z3", 0), d("z4", 0)];
+    const lines = templateLines({ proposed: {}, dropped: droppedWhy.map((x) => x.rule), droppedWhy });
+    expect(lines.map((l) => l.match(/rule (\S+) dropped/)?.[1] ?? l)).toEqual([
+      "m0",
+      "m1",
+      "z0",
+      "z1",
+      "z2",
+      "recipe template: 2 more rules dropped",
+    ]);
   });
 });

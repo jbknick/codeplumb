@@ -361,6 +361,10 @@ export interface GoRequestArgs {
   files: readonly { file: AdapterFileContext; facts: GoFacts | undefined }[];
   /** The time that completed receiver checks may use in this index run; shared with the other callers. */
   receiverBudget?: CompletedBudget;
+  /** Filled with the calls (rule, file, position) whose receiver the check turned away, for the gate's yield. */
+  rejected?: Set<string>;
+  /** Filled with the rules skipped for a regex that failed. */
+  skipped?: Set<string>;
 }
 
 const captureNode = (m: GoRuleMatch, c: string | undefined): SgNode | undefined => {
@@ -391,7 +395,7 @@ export function goRequestSites(args: GoRequestArgs): RequestSite[] {
   const ruleIndex = new Map(recipe.rules.map((r, i) => [r.id, i]));
   const sites: RequestSite[] = [];
   const seen = new Set<string>();
-  const skipped = new Set<string>();
+  const skipped = args.skipped ?? new Set<string>();
   let runner: RegexRunner | undefined;
   const check = new ReceiverCheck(
     () => (runner ??= new RegexRunner()),
@@ -409,7 +413,10 @@ export function goRequestSites(args: GoRequestArgs): RequestSite[] {
       if (emit.receiver && emit.receiverDecl) {
         const recvNode = captureNode(m, emit.receiver);
         const decl = recvNode ? receiverDecl(file, recvNode, deps) : null;
-        if (!decl) continue;
+        if (!decl) {
+          args.rejected?.add(key);
+          continue;
+        }
         // The pattern is the recipe's: it runs in the runner's worker under a time budget.
         const v = check.check(emit.receiverDecl, decl);
         if (v.status === "failed") {
@@ -419,7 +426,10 @@ export function goRequestSites(args: GoRequestArgs): RequestSite[] {
           );
           continue;
         }
-        if (v.status === "none") continue;
+        if (v.status === "none") {
+          args.rejected?.add(key);
+          continue;
+        }
         prefix = v.group ?? "";
       }
       const method = emit.method.startsWith("=")

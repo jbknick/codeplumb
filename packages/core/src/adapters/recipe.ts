@@ -129,11 +129,15 @@ export const recipeAdapter: Adapter<FileFacts | GoFacts> = {
     const requestSites = [...routes.requestSites, ...(goRoutes.requestSites ?? [])].sort(
       (a, b) => cmp(a.file, b.file) || a.line - b.line || cmp(a.rule, b.rule),
     );
+    const rejectedReceivers: Record<string, number> = { ...routes.rejectedReceivers };
+    for (const [id, n] of Object.entries(goRoutes.rejectedReceivers ?? {}))
+      rejectedReceivers[id] = (rejectedReceivers[id] ?? 0) + n;
     return {
       nodes,
       edges: [...routes.edges, ...goRoutes.edges, ...data.edges],
       ruleStats: ruleStatsOf(ctx.files, nodes, requestSites),
       requestSites,
+      rejectedReceivers,
     };
   },
 };

@@ -84,6 +84,12 @@ export interface GateRuleReport {
   passed: boolean;
   failed: GateName[];
   matches: number;
+  /**
+   * Of `matches`, the calls a `request` rule's `receiverDecl` check turned away (another object's `get`): they are no
+   * match for the `yield` gate. Zero for a rule with no `receiverDecl`, and for one whose check was skipped (a regex
+   * that timed out, did not compile or met the run's regex budget), which the gate reads as before.
+   */
+  rejected: number;
   /** Nodes and edges that exist only because of this rule. */
   emits: number;
   /** The nodes of `emits` per kind (`endpoint`, `table`, ...; reads and writes as `read` and `write`). */
@@ -96,6 +102,11 @@ export interface GateReport {
   rules: GateRuleReport[];
   /** sha256 of the sorted node and edge list the whole recipe makes. */
   nodesHash: string;
+  /**
+   * The readable request sites the reported rules make (the whole recipe's run, the `wanted` rules only): where a rule that
+   * is kept covers a call.
+   */
+  requests: { rule: string; file: string; line: number }[];
 }
 
 /** What one run of the recipe makes, reduced to what the gate compares. */
@@ -105,6 +116,8 @@ export interface GateGraph {
   edges: { key: string; kind: "read" | "write"; rules: string[] }[];
   /** The request sites of `request` rules; they are no nodes, so they are listed on their own. */
   requests?: RequestSite[];
+  /** Per `request` rule, the matches its receiver check turned away (see `GateRuleReport.rejected`). */
+  rejected?: Record<string, number>;
 }
 
 export interface GateDeps {
@@ -121,11 +134,12 @@ const UNREADABLE_MAX = 0.2;
 /** The recipe adapter over the working tree, as the gate compares it. */
 export function recipeGraph(paths: CodePlumbPaths, text: string): Promise<GateGraph> {
   // The store keeps one node per id, so what each rule made is read from the adapter's output before it is stored.
-  const made: { nodes: AdapterNode[]; edges: EdgeRecord[]; requests: RequestSite[] } = {
-    nodes: [],
-    edges: [],
-    requests: [],
-  };
+  const made: {
+    nodes: AdapterNode[];
+    edges: EdgeRecord[];
+    requests: RequestSite[];
+    rejected: Record<string, number>;
+  } = { nodes: [], edges: [], requests: [], rejected: {} };
   const tap: Adapter<never> = {
     ...(recipeAdapter as Adapter<never>),
     link(ctx) {
@@ -133,6 +147,8 @@ export function recipeGraph(paths: CodePlumbPaths, text: string): Promise<GateGr
       made.nodes.push(...(out.nodes ?? []));
       made.edges.push(...(out.edges ?? []));
       made.requests.push(...(out.requestSites ?? []));
+      for (const [id, n] of Object.entries(out.rejectedReceivers ?? {}))
+        made.rejected[id] = (made.rejected[id] ?? 0) + n;
       return out;
     },
   };
@@ -168,7 +184,12 @@ export function recipeGraph(paths: CodePlumbPaths, text: string): Promise<GateGr
             rules: [...(e.rules ?? [])].sort(),
           });
       }
-      return { nodes: [...nodes.values()], edges: [...edges.values()], requests: made.requests };
+      return {
+        nodes: [...nodes.values()],
+        edges: [...edges.values()],
+        requests: made.requests,
+        rejected: made.rejected,
+      };
     },
     tap,
   );
@@ -270,6 +291,7 @@ export async function runGate(
       passed: false,
       failed: [],
       matches: 0,
+      rejected: 0,
       emits: 0,
       nodes: {},
       unreadable: 0,
@@ -335,8 +357,13 @@ export async function runGate(
         if (readable > 0) report.nodes.request = readable;
         report.unreadable = (requests.length - readable) / requests.length;
       }
+      // A call the receiver check turned away is another object's, no match of this rule: it is in neither number. A
+      // rule whose every match was turned away made nothing, and still fails.
+      report.rejected = Math.min(base.rejected?.[id] ?? 0, report.matches);
+      const counted = report.matches - report.rejected;
       // A router is a fact the mount graph reads (`basePath` adds a prefix to one), not a node of its own.
-      if (kind !== "router" && report.emits < report.matches * YIELD_MIN) failed.add("yield");
+      if (kind !== "router" && (report.emits === 0 || report.emits < counted * YIELD_MIN))
+        failed.add("yield");
       if (report.unreadable > UNREADABLE_MAX) failed.add("unreadable");
       for (const n of nodes) {
         const other = others.get(n.id);
@@ -361,5 +388,9 @@ export async function runGate(
     p.report.failed = GATE_NAMES.filter((g) => p.failed.has(g));
     p.report.passed = p.report.failed.length === 0;
   }
-  return { rules: reports, nodesHash };
+  const reported = new Set(reports.map((r) => r.id));
+  const requests = (base.requests ?? [])
+    .filter((q) => reported.has(q.rule) && q.unreadable === undefined)
+    .map((q) => ({ rule: q.rule, file: q.file, line: q.line }));
+  return { rules: reports, nodesHash, requests };
 }

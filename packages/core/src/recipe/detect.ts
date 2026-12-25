@@ -3,7 +3,7 @@ import { pathOfFileId } from "../ids.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import { openStore, type Store } from "../store/index.js";
 import type { AdapterNodeRecord, EdgeRecord, WorkspaceRecord } from "../types.js";
-import { dismissedMetaKey, gapsMetaKey, readRecipeList } from "./draft.js";
+import { dismissedMetaKey, gapsMetaKey, readRecipeList, readTemplateSites } from "./draft.js";
 import { recipeDrift, staleRuleIds } from "./drift.js";
 import { loadRecipe } from "./load.js";
 import { loadRecipeLock, RECIPE_ENGINE_VERSION, type RecipeLock, ruleStates } from "./lock.js";
@@ -77,6 +77,33 @@ function workspaceOf(
   return best;
 }
 
+/** `path` to the lines of the request sites that the template rules still `proposed` in this repo cover. */
+function heldTemplateSites(store: Store): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+  const sites = readTemplateSites(store);
+  if (sites.size === 0) return out;
+  const proposed = new Set(
+    (
+      store.db
+        .prepare(
+          "SELECT rule_id FROM recipe_rules WHERE repo = ? AND state = 'proposed' AND origin = 'template'",
+        )
+        .all(store.repo()) as { rule_id: string }[]
+    ).map((r) => r.rule_id),
+  );
+  for (const [id, list] of sites) {
+    if (!proposed.has(id)) continue;
+    for (const at of list) {
+      const i = at.lastIndexOf(":");
+      const line = Number(at.slice(i + 1));
+      if (i <= 0 || !Number.isInteger(line)) continue;
+      const path = at.slice(0, i);
+      out.set(path, [...(out.get(path) ?? []), line]);
+    }
+  }
+  return out;
+}
+
 /** Every main-layer site of the store's repo, with its workspace; covered ones are removed. */
 function uncoveredSites(store: Store): { sites: SiteInfo[]; all: SiteInfo[] } {
   const rows = store.db
@@ -102,6 +129,17 @@ function uncoveredSites(store: Store): { sites: SiteInfo[]; all: SiteInfo[] } {
     .mainEdges()
     .filter((e) => e.kind === "reads" || e.kind === "writes" || e.kind === "requests");
   const covered = coveredSites(all, nodes, edges);
+  // A request site a kept template rule covers is covered while the rule waits for review: the same file, and a line the
+  // rule's call is on within the site's lines, as an edge of an approved rule would cover it. A rule that is no longer
+  // proposed (rejected) holds nothing, so its sites are candidates again on the next run.
+  const held = heldTemplateSites(store);
+  if (held.size > 0) {
+    for (const s of all) {
+      if (s.probe !== "http-request") continue;
+      const lines = held.get(pathOfFileId(s.fileId));
+      if (lines?.some((l) => l >= s.startLine && l <= s.endLine)) covered.add(s);
+    }
+  }
   return { sites: all.filter((s) => !covered.has(s)), all };
 }
 
