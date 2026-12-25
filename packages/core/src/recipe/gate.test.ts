@@ -410,3 +410,63 @@ describe("GATE_FIX", () => {
     }
   });
 });
+
+describe("recipe gate on a request rule", () => {
+  const request = {
+    id: "plain-request",
+    language: "typescript",
+    rule: { pattern: "fetch($URL)" },
+    emit: { kind: "request", method: "=GET", path: "$URL" },
+    examples: {
+      match: ["fetch('/a')", "fetch('/b')"],
+      noMatch: ["load('/a')", "send('/b')"],
+    },
+  };
+  const textOf = (helpers: string[] = []): string =>
+    JSON.stringify({ version: 1, helpers, rules: [request] });
+  const repoOf = async (calls: string[]) => {
+    const repo = await makeRepo({
+      "package.json": JSON.stringify({ name: "web", version: "0.0.0" }),
+      "src/a.ts": `${calls.join("\n")}\n`,
+    });
+    return pathsFor(repo.dir);
+  };
+
+  it("passes when the paths are readable, and reports the sites as its emits", async () => {
+    const paths = await repoOf(['fetch("/a");', 'fetch("/b");', 'fetch("/c");']);
+    const rep = await runGate(paths, textOf(), MODEL);
+    const r = only(rep, "plain-request");
+    expect(r.failed).toEqual([]);
+    expect(r.matches).toBe(3);
+    expect(r.emits).toBe(3);
+    expect(r.nodes).toEqual({ request: 3 });
+    expect(r.unreadable).toBe(0);
+  });
+
+  it("fails unreadable when most paths cannot be read, and the helper makes them readable", async () => {
+    const paths = await repoOf([
+      "fetch(`${process.env.API}/a`);",
+      "fetch(`${process.env.API}/b`);",
+      "fetch(`${process.env.API}/c`);",
+      'fetch("/d");',
+    ]);
+    const bad = only(await runGate(paths, textOf(), MODEL), "plain-request");
+    expect(bad.failed).toContain("unreadable");
+    expect(bad.failed).toContain("yield");
+    expect(bad.unreadable).toBe(0.75);
+    const good = only(await runGate(paths, textOf(["leading-base"]), MODEL), "plain-request");
+    expect(good.failed).toEqual([]);
+    expect(good.emits).toBe(4);
+  });
+
+  it("is deterministic and not scoped by probe sites", async () => {
+    const paths = await repoOf(['fetch("/a");', 'fetch("/b");']);
+    const a = await runGate(paths, textOf(), {
+      ...MODEL,
+      probeSites: [{ file: "src/a.ts", line: 1, kind: "table" }],
+    });
+    expect(only(a, "plain-request").failed).toEqual([]);
+    const b = await runGate(paths, textOf(), MODEL);
+    expect(b.nodesHash).toBe(a.nodesHash);
+  });
+});

@@ -18,6 +18,7 @@ export const HELPER_NAMES = [
   "text-rules",
   "model-naming",
   "method-classes",
+  "leading-base",
 ] as const;
 export type HelperName = (typeof HELPER_NAMES)[number];
 
@@ -214,6 +215,22 @@ export const EmitSchema = z.discriminatedUnion("kind", [
   z
     .strictObject({ kind: z.literal("write"), ...accessShape })
     .refine(hasTableSource, "needs table, model, or receiver with receiverDecl"),
+  /**
+   * An HTTP request: the call makes a request with `method` (`=GET`, or a capture read like an endpoint's) to `path`
+   * (the URL expression). `receiver` is the client the call is made on; with `receiverDecl` the match counts only when
+   * the receiver's declaration text matches one of the regexes, and group 1, when there is one, is a literal prefix
+   * joined before the path. The engine records the site; it makes no node or edge.
+   */
+  z
+    .strictObject({
+      kind: z.literal("request"),
+      method: capture,
+      path: capture,
+      receiver: capture.optional(),
+      receiverDecl: z.array(z.string().min(1).max(MAX_PATTERN_LENGTH)).min(1).optional(),
+      data: emitData,
+    })
+    .refine((e) => e.receiverDecl === undefined || e.receiver !== undefined, "receiverDecl needs receiver"),
 ]);
 export type Emit = z.infer<typeof EmitSchema>;
 

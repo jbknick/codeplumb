@@ -3,6 +3,7 @@ import { recipeAdapter } from "../adapters/recipe.js";
 import type { WorkspaceRecord } from "../types.js";
 import { checkRecipeText, recipeCheckOk } from "./check.js";
 import { rulesFor, runExamples } from "./engine.js";
+import { recipeGraph } from "./gate.js";
 import { parseRecipe } from "./load.js";
 import type { RecipeRule } from "./schema.js";
 import { adaptersRecipeText, endpointLabels, indexGraph, makeRepo, pathsFor } from "./testkit.js";
@@ -178,5 +179,108 @@ describe("file endpoints from a Next.js app router", () => {
     const get = g.nodes.find((n) => n.label === "GET /api/a/:id/*rest/*opt?");
     expect(get?.data).toMatchObject({ method: "GET", path: "/api/a/:id/*rest/*opt?", handler: "GET" });
     expect(g.edges.filter((e) => e.kind === "handles" && e.src === get?.id)).toHaveLength(1);
+  });
+});
+
+describe("request sites", () => {
+  const pkg = JSON.stringify({ name: "web", version: "0.0.0" });
+  const requestRule = (id: string, pattern: string, emit: Record<string, unknown>) => ({
+    id,
+    language: "typescript",
+    rule: { pattern },
+    emit: { kind: "request", ...emit },
+    examples: { match: [], noMatch: [] },
+  });
+  const sitesOf = async (rules: unknown[], files: Record<string, string>, helpers: string[] = []) => {
+    const repo = await makeRepo({
+      "package.json": pkg,
+      ".codeplumb/recipe.json": JSON.stringify({ version: 1, helpers, rules }),
+      ...files,
+    });
+    const text = JSON.stringify({ version: 1, helpers, rules });
+    const g = await recipeGraph(pathsFor(repo.dir), text);
+    return { sites: g.requests ?? [], graph: g };
+  };
+  const fetchRule = requestRule("plain", "fetch($URL, $$$REST)", { method: "=GET", path: "$URL" });
+  const fetchOne = requestRule("plain", "fetch($URL)", { method: "=GET", path: "$URL" });
+
+  it("finds a literal path, with the method, the line and the enclosing symbol, and makes no node or edge", async () => {
+    const { sites, graph } = await sitesOf([fetchOne], {
+      "src/a.ts": 'export function load() {\n  return fetch("/users");\n}\nfetch("/top");\n',
+    });
+    expect(sites.map((x) => [x.file, x.line, x.methods, x.paths, x.baseDropped, x.unreadable])).toEqual([
+      ["src/a.ts", 2, ["GET"], [["/users"]], false, undefined],
+      ["src/a.ts", 4, ["GET"], [["/top"]], false, undefined],
+    ]);
+    expect(sites[0]?.caller).toContain("load");
+    expect(sites[1]?.caller).toMatch(/^file:/);
+    expect(graph.nodes).toEqual([]);
+    expect(graph.edges).toEqual([]);
+  });
+
+  it("reads a template with an environment base only with the leading-base helper", async () => {
+    const files = {
+      "src/a.ts": "export const f = (id: string) => fetch(`${process.env.API}/users/${id}`);\n",
+    };
+    const without = await sitesOf([fetchOne], files);
+    expect(without.sites).toHaveLength(1);
+    expect(without.sites[0]?.paths).toEqual([]);
+    expect(without.sites[0]?.unreadable).toBe("path is not text");
+    expect(without.sites[0]?.baseDropped).toBe(false);
+
+    const withHelper = await sitesOf([fetchOne], files, ["leading-base"]);
+    expect(withHelper.sites).toHaveLength(1);
+    expect(withHelper.sites[0]?.paths).toEqual([["/users/", { name: "id", param: true }]]);
+    expect(withHelper.sites[0]?.baseDropped).toBe(true);
+    expect(withHelper.sites[0]?.unreadable).toBeUndefined();
+  });
+
+  it("keeps a template that starts with text as it is, with or without the helper", async () => {
+    const files = { "src/a.ts": "export const f = (id: string) => fetch(`/users/${id}`);\n" };
+    for (const helpers of [[], ["leading-base"]]) {
+      const { sites } = await sitesOf([fetchOne], files, helpers);
+      expect(sites[0]?.paths).toEqual([["/users/", { name: "id", param: true }]]);
+      expect(sites[0]?.baseDropped).toBe(false);
+    }
+  });
+
+  it("counts an instance call only when the receiver's declaration matches, and joins the prefix", async () => {
+    const rule = requestRule("instance-get", "$API.get($PATH, $$$REST)", {
+      method: "=GET",
+      path: "$PATH",
+      receiver: "$API",
+      receiverDecl: ["makeClient\\(\\{[^}]*baseURL:\\s*[\"']([^\"']*)"],
+    });
+    const { sites } = await sitesOf([rule], {
+      "src/a.ts": [
+        "declare function makeClient(o: object): { get(p: string, o?: object): unknown };",
+        'const api = makeClient({ baseURL: "/api" });',
+        "const map = new Map<string, string>();",
+        'export const a = api.get("/users", {});',
+        'export const b = map.get("/x", 1);',
+        "",
+      ].join("\n"),
+    });
+    expect(sites.map((x) => [x.line, x.paths])).toEqual([[4, [["/api", "/users"]]]]);
+  });
+
+  it("gives two sites for two rules on one line, and one for a rule that matches the line twice", async () => {
+    const second = requestRule("again", "fetch($URL, $$$REST)", { method: "=POST", path: "$URL" });
+    const { sites } = await sitesOf([fetchRule, second], {
+      "src/a.ts": 'fetch("/a", { x: 1 });\n',
+    });
+    expect(sites.map((x) => [x.rule, x.line, x.methods])).toEqual([
+      ["again", 1, ["POST"]],
+      ["plain", 1, ["GET"]],
+    ]);
+    const nested = await sitesOf([fetchRule], { "src/a.ts": 'fetch("/a", fetch("/b"));\n' });
+    expect(nested.sites).toHaveLength(1);
+  });
+
+  it("reads a method capture upper-cased", async () => {
+    const rule = requestRule("by-method", "send($M, $URL)", { method: "$M", path: "$URL" });
+    const { sites } = await sitesOf([rule], { "src/a.ts": 'send("post", "/a");\nsend(m, "/b");\n' });
+    expect(sites[0]?.methods).toEqual(["POST"]);
+    expect(sites[1]?.unreadable).toBeUndefined();
   });
 });

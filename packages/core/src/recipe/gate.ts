@@ -5,6 +5,7 @@ import { BUILTIN_EXCLUDES, loadConfig, matchesAny } from "../config/index.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import type { EdgeRecord } from "../types.js";
 import { checkRecipeText, type MatchSite, type RuleCheck } from "./check.js";
+import type { RequestSite } from "./engine.js";
 import { parseRecipe } from "./load.js";
 import { withRecipeStore } from "./nodes.js";
 import { isTextRule, ruleSchemaFor } from "./schema.js";
@@ -102,6 +103,8 @@ export interface GateGraph {
   /** `rules`: the ids of the rules whose emits made the node or edge (a node two rules make lists both). */
   nodes: { id: string; kind: string; label: string; file: string; unreadable: boolean; rules: string[] }[];
   edges: { key: string; kind: "read" | "write"; rules: string[] }[];
+  /** The request sites of `request` rules; they are no nodes, so they are listed on their own. */
+  requests?: RequestSite[];
 }
 
 export interface GateDeps {
@@ -118,13 +121,18 @@ const UNREADABLE_MAX = 0.2;
 /** The recipe adapter over the working tree, as the gate compares it. */
 export function recipeGraph(paths: CodePlumbPaths, text: string): Promise<GateGraph> {
   // The store keeps one node per id, so what each rule made is read from the adapter's output before it is stored.
-  const made: { nodes: AdapterNode[]; edges: EdgeRecord[] } = { nodes: [], edges: [] };
+  const made: { nodes: AdapterNode[]; edges: EdgeRecord[]; requests: RequestSite[] } = {
+    nodes: [],
+    edges: [],
+    requests: [],
+  };
   const tap: Adapter<never> = {
     ...(recipeAdapter as Adapter<never>),
     link(ctx) {
       const out = (recipeAdapter as Adapter<never>).link?.(ctx) ?? {};
       made.nodes.push(...(out.nodes ?? []));
       made.edges.push(...(out.edges ?? []));
+      made.requests.push(...(out.requestSites ?? []));
       return out;
     },
   };
@@ -160,7 +168,7 @@ export function recipeGraph(paths: CodePlumbPaths, text: string): Promise<GateGr
             rules: [...(e.rules ?? [])].sort(),
           });
       }
-      return { nodes: [...nodes.values()], edges: [...edges.values()] };
+      return { nodes: [...nodes.values()], edges: [...edges.values()], requests: made.requests };
     },
     tap,
   );
@@ -173,6 +181,10 @@ export function graphHash(g: GateGraph): string {
   const lines = [
     ...g.nodes.map((n) => `node|${n.id}|${n.kind}|${n.label}|${n.file}|${n.unreadable}`),
     ...g.edges.map((e) => `edge|${e.key}`),
+    ...(g.requests ?? []).map(
+      (q) =>
+        `request|${q.rule}|${q.file}|${q.line}|${q.caller}|${q.methods.join(",")}|${JSON.stringify(q.paths)}|${q.baseDropped}|${q.unreadable ?? ""}`,
+    ),
   ];
   return sha256(lines.sort().join("\n"));
 }
@@ -295,7 +307,8 @@ export async function runGate(
 
     // scope
     const probes = opts.probeSites;
-    if (probes) {
+    // No probe looks for requests, so a request rule has no probe sites to lie outside of.
+    if (probes && kind !== "request") {
       const hint = hintOf(raw);
       const mineProbes = probes.filter((p) => p.kind === hint);
       const outside = mine.filter((s) => !mineProbes.some((p) => inSite(s, p))).length;
@@ -313,6 +326,15 @@ export async function runGate(
       for (const n of nodes) report.nodes[n.kind] = (report.nodes[n.kind] ?? 0) + 1;
       for (const e of edges) report.nodes[e.kind] = (report.nodes[e.kind] ?? 0) + 1;
       report.unreadable = nodes.length > 0 ? nodes.filter((n) => n.unreadable).length / nodes.length : 0;
+      // A request site is no node: the yield is the share of matches with a readable path, and the unreadable share
+      // is that of its sites with no readable path.
+      const requests = (base.requests ?? []).filter((q) => q.rule === id);
+      if (requests.length > 0) {
+        const readable = requests.filter((q) => q.unreadable === undefined).length;
+        report.emits += readable;
+        if (readable > 0) report.nodes.request = readable;
+        report.unreadable = (requests.length - readable) / requests.length;
+      }
       // A router is a fact the mount graph reads (`basePath` adds a prefix to one), not a node of its own.
       if (kind !== "router" && report.emits < report.matches * YIELD_MIN) failed.add("yield");
       if (report.unreadable > UNREADABLE_MAX) failed.add("unreadable");
