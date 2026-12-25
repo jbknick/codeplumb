@@ -119,11 +119,15 @@ export const recipeAdapter: Adapter<FileFacts | GoFacts> = {
       fileOf: ctx.file,
     });
     const nodes = [...routes.nodes, ...goRoutes.nodes, ...data.nodes];
+    // One list for both languages, in the order the TypeScript sites already have.
+    const requestSites = [...routes.requestSites, ...(goRoutes.requestSites ?? [])].sort(
+      (a, b) => cmp(a.file, b.file) || a.line - b.line || cmp(a.rule, b.rule),
+    );
     return {
       nodes,
       edges: [...routes.edges, ...goRoutes.edges, ...data.edges],
-      ruleStats: ruleStatsOf(ctx.files, nodes, routes.requestSites),
-      requestSites: routes.requestSites,
+      ruleStats: ruleStatsOf(ctx.files, nodes, requestSites),
+      requestSites,
     };
   },
 };

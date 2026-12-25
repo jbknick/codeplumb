@@ -268,7 +268,9 @@ const goTextCapture = z.string().regex(/^(\$[A-Z_][A-Z0-9_]*|=.+)$/, "not a text
  * `fileRoute`), with these differences. `mount` without `child` mounts the matched expression itself (a call that
  * returns a new router under its parent: `parent.Group("/x")`). `endpoint` may leave `method` out and set
  * `methodInPath`: the method is the word before a space in the path text (`"GET /x"`), `ALL` when there is none. A
- * `table` has no `binding`, `@class` or `keysOf`. A `read` or `write` has no `receiver` and `receiverDecl`.
+ * `table` has no `binding`, `@class` or `keysOf`. A `read` or `write` has no `receiver` and `receiverDecl`. A `request`
+ * has the fields of a TypeScript one; its path is read from Go syntax (a string, a `+` chain, `fmt.Sprintf`, a package
+ * constant) and `receiverDecl` reads the Go declaration of the receiver.
  */
 export const GoEmitSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("router"), base: capture.optional(), data: emitData }),
@@ -322,6 +324,16 @@ export const GoEmitSchema = z.discriminatedUnion("kind", [
       data: emitData,
     })
     .refine((e) => Boolean(e.table || e.model), "needs table or model"),
+  z
+    .strictObject({
+      kind: z.literal("request"),
+      method: capture,
+      path: capture,
+      receiver: capture.optional(),
+      receiverDecl: z.array(z.string().min(1).max(MAX_PATTERN_LENGTH)).min(1).optional(),
+      data: emitData,
+    })
+    .refine((e) => e.receiverDecl === undefined || e.receiver !== undefined, "receiverDecl needs receiver"),
 ]);
 export type GoEmit = z.infer<typeof GoEmitSchema>;
 

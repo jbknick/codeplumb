@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "helpers": ["resolve-names", "const-strings", "mount-graph", "param-flow", "leading-base"],
+  "rules": [
+    {
+      "id": "mux",
+      "language": "go",
+      "rule": { "pattern": "http.NewServeMux()" },
+      "emit": { "kind": "router" },
+      "examples": {
+        "match": ["mux := http.NewServeMux()"],
+        "noMatch": ["req, _ := http.NewRequest(\"GET\", \"/\", nil)"]
+      }
+    },
+    {
+      "id": "mux-handle-func",
+      "language": "go",
+      "uncalled": true,
+      "rule": { "pattern": "$R.HandleFunc($P, $H)" },
+      "constraints": { "P": { "regex": "^\"(?:[A-Z]+ )?/" } },
+      "emit": { "kind": "endpoint", "receiver": "$R", "methodInPath": true, "path": "$P", "handler": "$H" },
+      "examples": {
+        "match": ["mux.HandleFunc(\"GET /users/{id}\", get)", "mux.HandleFunc(\"/\", index)"],
+        "noMatch": ["mux.HandleFunc(\"shop.example.com/\", host)", "mux.Get(\"/x\", h)"]
+      }
+    },
+    {
+      "id": "http-client-get",
+      "language": "go",
+      "rule": { "pattern": { "context": "func _() { $C.Get($URL) }", "selector": "call_expression" } },
+      "emit": {
+        "kind": "request",
+        "method": "=GET",
+        "path": "$URL",
+        "receiver": "$C",
+        "receiverDecl": ["\\b{prop}\\s+\\*?http\\.Client\\b", "\\b{prop}\\s*:?=\\s*&?http\\.Client\\b"]
+      },
+      "examples": {
+        "match": ["client := &http.Client{}\nclient.Get(\"/users\")", "func f(c *http.Client) { c.Get(\"/users\") }"],
+        "noMatch": ["client.Get()", "client.Fetch(\"/users\")"]
+      }
+    },
+    {
+      "id": "http-client-post",
+      "language": "go",
+      "rule": { "pattern": "$C.Post($URL, $$$REST)" },
+      "emit": {
+        "kind": "request",
+        "method": "=POST",
+        "path": "$URL",
+        "receiver": "$C",
+        "receiverDecl": ["\\b{prop}\\s+\\*?http\\.Client\\b", "\\b{prop}\\s*:?=\\s*&?http\\.Client\\b"]
+      },
+      "examples": {
+        "match": ["client := &http.Client{}\nclient.Post(\"/users\", \"application/json\", nil)", "func f(c *http.Client) { c.Post(\"/users\", \"text/plain\", nil) }"],
+        "noMatch": ["client.Post()", "client.Put(\"/users\", \"text/plain\", nil)"]
+      }
+    },
+    {
+      "id": "http-new-request",
+      "language": "go",
+      "rule": { "pattern": "http.NewRequest($M, $URL, $$$BODY)" },
+      "emit": { "kind": "request", "method": "$M", "path": "$URL" },
+      "examples": {
+        "match": ["req, _ := http.NewRequest(\"GET\", \"/users\", nil)", "req, _ := http.NewRequest(http.MethodDelete, \"/users/1\", nil)"],
+        "noMatch": ["req := NewRequest(\"GET\", \"/users\", nil)", "res, _ := http.Get(\"/users\")"]
+      }
+    }
+  ]
+}

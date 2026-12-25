@@ -1,0 +1,96 @@
+{
+  "dismissed": [],
+  "engine": 1,
+  "rules": {
+    "http-client-get": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "502dfccc5d9b1c155dfa7434570f06a46060aa5f080a4b64e0972802ceffa540",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "http-client-post": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "3c54548dd1e9e6973e9beabc46c536424d4a90362e969e72280ad85b65b1b23f",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "http-new-request": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "b55a487a2dfc4e82db6b9a822ed455b9e1674494a70bf670095932f801ac58bf",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "mux": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "89b1d0c6b0798e6e589361076d769c0a047ebb9d03bdbcf1954c62d719dc6012",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "mux-handle-func": {
+      "drafted": {},
+      "evidence": {
+        "matches": 0,
+        "nodes": {},
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "cec5fd46b6cf2a2598ac3e633f6d1300baedc5c457969e18bda71bfa9b0d8f6e",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    }
+  },
+  "shell": {
+    "hash": "f59faa5a94e5d2cc0b77ac7bed539a3b36cbe65f144b4f286db6f93da8693a4c",
+    "revision": 1
+  },
+  "version": 1
+}

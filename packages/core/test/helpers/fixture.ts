@@ -27,7 +27,8 @@ export type FixtureName =
   | "go-recipes/nethttp"
   | "go-recipes/chi"
   | "go-recipes/gin"
-  | "go-recipes/sql";
+  | "go-recipes/sql"
+  | "go-recipes/client";
 
 export interface MaterializeOptions {
   /**

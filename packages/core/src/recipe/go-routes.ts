@@ -26,6 +26,7 @@ import {
   topLevelValues,
   unparen,
 } from "./go.js";
+import { goRequestSites } from "./go-requests.js";
 import { makeReader, type PathExpr } from "./helpers/const-strings.js";
 import {
   type AppDecl,
@@ -85,11 +86,13 @@ const dirOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndex
 export function applyGoRoutes(args: GoRoutesArgs): AdapterOutput {
   const recipe = args.recipe;
   if (!recipe) return { nodes: [], edges: [] };
+  // The request sites are read first: a recipe with only `request` rules has no routing, and still gives them.
+  const requestSites = goRequestSites({ recipe, files: args.files });
   const hasRouting = args.files.some((f) =>
     f.facts?.matches.some((m) => ["router", "mount", "endpoint", "middleware"].includes(m.rule.emit.kind)),
   );
-  if (!hasRouting) return { nodes: [], edges: [] };
-  return new GoRoutes(args, recipe).run();
+  if (!hasRouting) return { nodes: [], edges: [], requestSites };
+  return { ...new GoRoutes(args, recipe).run(), requestSites };
 }
 
 class GoRoutes {

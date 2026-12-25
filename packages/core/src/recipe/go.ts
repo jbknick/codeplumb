@@ -56,9 +56,13 @@ export function goRulesFor(
   if (!isGoPath(path)) return [];
   return recipe.rules.filter(isGoRule).filter((r) => {
     if (!whenApplies(r.when, ws, workspaces)) return false;
-    return !r.files || picomatch.isMatch(path, r.files, { dot: true });
+    return goRuleCovers(r, path);
   });
 }
+
+/** Whether a Go rule's `files` globs (default every file) cover a path. */
+export const goRuleCovers = (rule: GoRecipeRule, path: string): boolean =>
+  !rule.files || picomatch.isMatch(path, rule.files, { dot: true });
 
 export function matchGoFile(file: AdapterFileContext, recipe: LoadedRecipe | null): GoFacts | undefined {
   if (!recipe?.recipe) return undefined;
@@ -179,6 +183,25 @@ export function topLevelValues(root: SgNode): Map<string, SgNode> {
     const k = kindOf(d);
     if (k === "const_declaration" || k === "var_declaration") specs(d);
   }
+  return out;
+}
+
+/** The `const` declarations at the top level of a file: name to the node of its value (a `var` can be set at run time, so it is not here). */
+export function topLevelConsts(root: SgNode): Map<string, SgNode> {
+  const out = new Map<string, SgNode>();
+  const specs = (n: SgNode): void => {
+    for (const c of named(n)) {
+      if (kindOf(c) === "const_spec") {
+        const names = c.fieldChildren("name").filter((x) => kindOf(x) === "identifier");
+        const values = c.field("value") ? named(c.field("value") as SgNode) : [];
+        names.forEach((id, i) => {
+          const v = values[i];
+          if (v) out.set(id.text(), v);
+        });
+      } else if (kindOf(c).endsWith("_list")) specs(c);
+    }
+  };
+  for (const d of named(root)) if (kindOf(d) === "const_declaration") specs(d);
   return out;
 }
 
