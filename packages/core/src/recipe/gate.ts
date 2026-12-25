@@ -77,6 +77,11 @@ export interface GateOptions {
   takenIds?: readonly string[];
   /** `min_matches`: the count a rule needs (a router, a table or a text rule needs 1 at most). */
   minMatches: number;
+  /**
+   * Filled with the readable request sites the gated rules make (file and line, from the run of the whole recipe): where
+   * a kept template rule covers a call. An out parameter, so the report (printed, stored) never holds it.
+   */
+  requestSites?: { rule: string; file: string; line: number }[];
 }
 
 export interface GateRuleReport {
@@ -102,11 +107,6 @@ export interface GateReport {
   rules: GateRuleReport[];
   /** sha256 of the sorted node and edge list the whole recipe makes. */
   nodesHash: string;
-  /**
-   * The readable request sites the reported rules make (the whole recipe's run, the `wanted` rules only): where a rule that
-   * is kept covers a call.
-   */
-  requests: { rule: string; file: string; line: number }[];
 }
 
 /** What one run of the recipe makes, reduced to what the gate compares. */
@@ -388,9 +388,11 @@ export async function runGate(
     p.report.failed = GATE_NAMES.filter((g) => p.failed.has(g));
     p.report.passed = p.report.failed.length === 0;
   }
-  const reported = new Set(reports.map((r) => r.id));
-  const requests = (base.requests ?? [])
-    .filter((q) => reported.has(q.rule) && q.unreadable === undefined)
-    .map((q) => ({ rule: q.rule, file: q.file, line: q.line }));
-  return { rules: reports, nodesHash, requests };
+  if (opts.requestSites) {
+    const reported = new Set(reports.map((r) => r.id));
+    for (const q of base.requests ?? [])
+      if (reported.has(q.rule) && q.unreadable === undefined)
+        opts.requestSites.push({ rule: q.rule, file: q.file, line: q.line });
+  }
+  return { rules: reports, nodesHash };
 }

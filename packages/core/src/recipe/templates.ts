@@ -1,7 +1,7 @@
 import { loadConfig } from "../config/index.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import type { Store } from "../store/index.js";
-import { readTemplateSites, templateSitesMetaKey } from "./draft.js";
+import { readTemplateSites, type TemplateSites, writeTemplateSites } from "./draft.js";
 import { whenApplies } from "./engine.js";
 import { type GateDeps, type GateName, type GateReport, runGate } from "./gate.js";
 import { loadRecipe, parseRecipe } from "./load.js";
@@ -177,6 +177,22 @@ export async function proposeFromTemplates(
   // A template rule is vetted data: it needs one match in this repository, not the model-rule minimum.
   const minMatches = Math.min(1, loadConfig(paths).recipes.minMatches);
 
+  // The files as the index holds them: a site is held for the content hash of its file.
+  const hashOf = new Map(store.mainFiles().map((f) => [f.path, f.contentHash]));
+  const sitesOf = (all: readonly RequestSiteAt[], id: string): SiteLines => {
+    const by = new Map<string, { hash: string; lines: number[] }>();
+    for (const q of all) {
+      const hash = hashOf.get(q.file);
+      if (q.rule !== id || hash === undefined) continue;
+      const e = by.get(q.file) ?? { hash, lines: [] };
+      if (!e.lines.includes(q.line)) e.lines.push(q.line);
+      by.set(q.file, e);
+    }
+    for (const e of by.values()) e.lines.sort((a, b) => a - b);
+    return by;
+  };
+  const siteHolds = readTemplateSites(store);
+
   for (const t of RECIPE_TEMPLATES) {
     const named = t.dependency.filter((d) => have.has(d));
     if (t.dependency.length === 0 ? !hasApp : named.length === 0) continue;
@@ -190,10 +206,11 @@ export async function proposeFromTemplates(
     const text = templateText(t, rules);
     const parsed = parseRecipe(text).recipe;
     if (!parsed) continue;
+    const requestSites: RequestSiteAt[] = [];
     const report: GateReport = await runGate(
       paths,
       text,
-      { origin: "template", ruleIds: rules.map(ruleId), minMatches },
+      { origin: "template", ruleIds: rules.map(ruleId), minMatches, requestSites },
       deps,
     );
     const passed = report.rules.filter((g) => g.passed);
@@ -243,18 +260,74 @@ export async function proposeFromTemplates(
         hold(raw);
         out.proposed[t.id] = [...(out.proposed[t.id] ?? []), g.id];
         // The sites a kept rule covers: `init` keeps them from the candidate detector while the rule waits for review.
-        const at = [
-          ...new Set(report.requests.filter((q) => q.rule === g.id).map((q) => `${q.file}:${q.line}`)),
-        ].sort();
-        if (at.length > 0) {
-          const sites = readTemplateSites(store);
-          sites.set(g.id, at);
-          store.setMeta(templateSitesMetaKey(repo), JSON.stringify(Object.fromEntries(sites)));
-        }
+        siteHolds.set(g.id, sitesOf(requestSites, g.id));
       }
     });
   }
+  await refreshHeldSites(
+    store,
+    paths,
+    deps,
+    minMatches,
+    new Set(Object.values(out.proposed).flat()),
+    siteHolds,
+    sitesOf,
+  );
+  writeTemplateSites(store, siteHolds);
   return out;
+}
+
+type SiteLines = Map<string, { hash: string; lines: number[] }>;
+type RequestSiteAt = { rule: string; file: string; line: number };
+
+/**
+ * A rule that is still proposed from an earlier run has its sites read again for the files as they are now: an edited file
+ * that still holds the covered calls is covered again, and a rule that no longer passes the gate holds nothing.
+ */
+async function refreshHeldSites(
+  store: Store,
+  paths: CodePlumbPaths,
+  deps: GateDeps,
+  minMatches: number,
+  fresh: ReadonlySet<string>,
+  holds: TemplateSites,
+  sitesOf: (all: readonly RequestSiteAt[], id: string) => SiteLines,
+): Promise<void> {
+  const rows = store.db
+    .prepare(
+      "SELECT rule_id, body, shell FROM recipe_rules WHERE repo = ? AND state = 'proposed' AND origin = 'template' ORDER BY rowid",
+    )
+    .all(store.repo()) as { rule_id: string; body: string; shell: string }[];
+  const live = new Set(rows.map((r) => r.rule_id));
+  for (const id of [...holds.keys()]) if (!live.has(id)) holds.delete(id);
+  const byShell = new Map<string, { ids: string[]; rules: unknown[] }>();
+  for (const r of rows) {
+    if (fresh.has(r.rule_id)) continue;
+    let body: unknown;
+    try {
+      body = JSON.parse(r.body);
+    } catch {
+      holds.delete(r.rule_id);
+      continue;
+    }
+    const g = byShell.get(r.shell) ?? { ids: [], rules: [] };
+    g.ids.push(r.rule_id);
+    g.rules.push(body);
+    byShell.set(r.shell, g);
+  }
+  for (const [shell, g] of byShell) {
+    const requestSites: RequestSiteAt[] = [];
+    const report = await runGate(
+      paths,
+      JSON.stringify({ ...(JSON.parse(shell) as object), rules: g.rules }),
+      { origin: "template", ruleIds: g.ids, minMatches, requestSites, takenIds: [] },
+      deps,
+    );
+    for (const id of g.ids) {
+      if (report.rules.find((x) => x.id === id)?.passed) holds.set(id, sitesOf(requestSites, id));
+      else holds.delete(id);
+    }
+  }
 }
 
 /** The dropped rules `templateLines` names; the rest are counted. */

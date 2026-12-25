@@ -104,7 +104,7 @@ export async function adoptRecipe(
   opts: { ruleIds?: readonly string[] } = {},
   deps: GateDeps = {},
 ): Promise<AdoptResult> {
-  const empty: GateReport = { rules: [], nodesHash: "", requests: [] };
+  const empty: GateReport = { rules: [], nodesHash: "" };
   const fail = (errors: string[], extra: Partial<AdoptResult> = {}): AdoptResult => ({
     report: empty,
     adopted: [],

@@ -1218,33 +1218,96 @@ ${others}`,
     expect(got.kept).toContain("axios-instance-get");
   });
 
-  it("holds the sites of a kept rule against the candidate detector until the rule is rejected", async () => {
-    const repo = await makeRepo({
-      ...base,
-      "apps/web/package.json": pkg('"axios": "^1.7.0"'),
-      "apps/web/src/calls.ts": `import axios from "axios";
+  describe("the sites a kept rule holds against the candidate detector", () => {
+    const axiosCalls = `import axios from "axios";
 const api = axios.create({ baseURL: "https://example.test/api" });
 export const a = () => api.get("/users");
 export const b = () => api.get("/orders");
 export const c = () => api.get("/items");
-`,
-    });
-    const paths = pathsFor(repo.dir);
-    await indexRepo(paths, { layer: "main" });
-    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
-    const requests = () => detectAndSync(store, paths).candidates.filter((c) => c.probe === "http-request");
-    try {
-      expect(await proposeFromTemplates(store, paths)).toMatchObject({
-        proposed: { axios: ["axios-instance-get"] },
+`;
+    const localCalls = `const client = makeClient();
+export const a = () => client.get("/one");
+export const b = () => client.get("/two");
+export const c = () => client.get("/three");
+`;
+    async function open(file: string) {
+      const repo = await makeRepo({
+        ...base,
+        "apps/web/package.json": pkg('"axios": "^1.7.0"'),
+        "apps/web/src/calls.ts": file,
       });
-      // The rule is only proposed: a later sync still finds its sites covered.
-      expect(requests()).toEqual([]);
-      expect(rejectRule(paths, "axios-instance-get").rejectedInStore).toBe(1);
-      // Rejected at review: the same three sites are a candidate for an author on the next sync.
-      expect(requests().map((c) => c.sites)).toEqual([3]);
-    } finally {
-      store.close();
+      const paths = pathsFor(repo.dir);
+      await indexRepo(paths, { layer: "main" });
+      const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+      const requests = () => detectAndSync(store, paths).candidates.filter((c) => c.probe === "http-request");
+      const edit = async (text: string) => {
+        writeFileSync(join(repo.dir, "apps/web/src/calls.ts"), text);
+        repo.git(["add", "-A"]);
+        repo.git(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "edit"]);
+        await indexRepo(paths, { layer: "main" });
+      };
+      return { repo, paths, store, requests, edit };
     }
+
+    it("are covered while the rule is proposed, and open again once it is rejected", async () => {
+      const t = await open(axiosCalls);
+      try {
+        expect(await proposeFromTemplates(t.store, t.paths)).toMatchObject({
+          proposed: { axios: ["axios-instance-get"] },
+        });
+        expect(t.requests()).toEqual([]);
+        expect(rejectRule(t.paths, "axios-instance-get").rejectedInStore).toBe(1);
+        expect(t.requests().map((c) => c.sites)).toEqual([3]);
+      } finally {
+        t.store.close();
+      }
+    });
+
+    it("do not hide other calls when the file is rewritten: the lines are not the rule's any more", async () => {
+      const t = await open(axiosCalls);
+      try {
+        await proposeFromTemplates(t.store, t.paths);
+        expect(t.requests()).toEqual([]);
+        await t.edit(localCalls);
+        expect(t.requests().map((c) => c.sites)).toEqual([3]);
+        // A later proposal reads the file again: the rule matches nothing now and holds nothing.
+        await proposeFromTemplates(t.store, t.paths);
+        expect(t.requests().map((c) => c.sites)).toEqual([3]);
+      } finally {
+        t.store.close();
+      }
+    });
+
+    it("an edit that only moves the covered calls leaves them open until the next proposal, then covered again", async () => {
+      const t = await open(axiosCalls);
+      try {
+        await proposeFromTemplates(t.store, t.paths);
+        await t.edit(`// one\n// two\n// three\n${axiosCalls}`);
+        // The file changed, so the held lines are not trusted: the detector sees the three calls.
+        expect(t.requests().map((c) => c.sites)).toEqual([3]);
+        await proposeFromTemplates(t.store, t.paths);
+        expect(t.requests()).toEqual([]);
+      } finally {
+        t.store.close();
+      }
+    });
+
+    it("are released when the rule is adopted: its own records cover them", async () => {
+      const t = await open(axiosCalls);
+      try {
+        await proposeFromTemplates(t.store, t.paths);
+        expect(t.requests()).toEqual([]);
+        const text = proposedRecipeText(t.store) as string;
+        mkdirSync(join(t.repo.dir, ".codeplumb"), { recursive: true });
+        writeFileSync(join(t.repo.dir, ".codeplumb/recipe.json"), text);
+        expect((await adoptRecipe(t.paths)).adopted).toContain("axios-instance-get");
+        await t.edit(axiosCalls);
+        // Committed with its lock and indexed: the hold is gone and the `requests` edges cover the three calls.
+        expect(t.requests()).toEqual([]);
+      } finally {
+        t.store.close();
+      }
+    });
   });
 
   it("still drops the rule when nothing in the repository is its instance", async () => {
