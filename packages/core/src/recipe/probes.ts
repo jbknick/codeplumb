@@ -4,7 +4,7 @@ import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join, sep } from "node:path";
 import { parse, type SgNode } from "@ast-grep/napi";
 import type { AdapterResolver } from "../adapters/framework.js";
-import { pathOfFileId } from "../ids.js";
+import { parseId, pathOfFileId } from "../ids.js";
 import { grammarAvailable } from "../lang/engine/grammar.js";
 import { langIdByExtension } from "../lang/langs.js";
 import { goPack } from "../lang/packs/index.js";
@@ -290,7 +290,6 @@ const isRequestCalleeName = (name: string): boolean =>
 const DATA_RECEIVER_EXACT = new Set([
   "cfg",
   "config",
-  "viper",
   "header",
   "values",
   "params",
@@ -403,17 +402,35 @@ function hasDataReceiver(c: Node, names: FileNames): boolean {
   return name !== null && (names.dataReceivers.has(name) || isDataReceiverName(name));
 }
 
+/** Second arguments that are a body or options, never a handler: an object, array, literal or call. */
+const BODY_TYPES = new Set([
+  "ObjectExpression",
+  "ArrayExpression",
+  "Literal",
+  "TemplateLiteral",
+  "CallExpression",
+]);
+
 /**
- * Whether the second argument of a `/` path member call makes it a route registration (`app.get("/x", handler)`),
- * which the `http-call` probe lists, and no request: a function or arrow expression, a third argument, a name the
- * file declares as a function or imports, or a member of an imported or function-declared name.
+ * Whether the arguments after the path of a member call make it a route registration (`app.get("/x", handler)`),
+ * which the `http-call` probe lists, and no request: a function or arrow expression as the second argument, or a
+ * name (or a member of a name) that the file declares as a function or imports. With three or more arguments the
+ * second argument is a body or options (an object, array, literal or call) in a request, so those stay requests; any
+ * other second argument is read by the name rule, and a last argument that is a function expression is a handler.
  */
 function registersRoute(args: readonly unknown[], names: FileNames): boolean {
   const second = unwrap(args[1]);
   if (!isNode(second)) return false;
-  if (FUNCTION_TYPES.has(second.type) || args.length >= 3) return true;
+  if (FUNCTION_TYPES.has(second.type)) return true;
+  if (args.length >= 3 && BODY_TYPES.has(second.type)) return false;
   const root = second.type === "Identifier" || second.type === "MemberExpression" ? chainRoot(second) : null;
-  return root !== null && (names.functions.has(root) || names.imports.has(root));
+  if (root !== null && (names.functions.has(root) || names.imports.has(root))) return true;
+  if (args.length < 3) return false;
+  if (root !== null) {
+    const last = unwrap(args[args.length - 1]);
+    return isNode(last) && FUNCTION_TYPES.has(last.type);
+  }
+  return true;
 }
 
 /**
@@ -427,7 +444,8 @@ function isRequestCall(callee: unknown, args: readonly unknown[], names: FileNam
   const name = calleeName(c);
   if (name === null || hasDataReceiver(c, names)) return false;
   const first = args[0];
-  if (isLeadingBaseUrl(first)) return isRequestCalleeName(name);
+  if (isLeadingBaseUrl(first))
+    return isRequestCalleeName(name) && !(c.type === "MemberExpression" && registersRoute(args, names));
   const target = plainText(first) ?? "";
   if (!REQUEST_TARGET.test(target)) return false;
   if (c.type === "Identifier") return name === "fetch";
@@ -633,7 +651,9 @@ function probeGo(input: ProbeFileInput, out: Collector): void {
       first &&
       requestSites < MAX_REQUEST_SITES_PER_FILE &&
       !(receiver !== null && isDataReceiverName(receiver)) &&
-      ((isGoLeadingBaseUrl(first) && (GO_REQUEST_NAMES.has(lower) || REQUEST_CALLEE_NAME.test(method))) ||
+      ((isGoLeadingBaseUrl(first) &&
+        (GO_REQUEST_NAMES.has(lower) || REQUEST_CALLEE_NAME.test(method)) &&
+        !(args[1] && GO_HANDLER_KINDS.has(String(args[1].kind())))) ||
         (REQUEST_METHODS.has(lower) &&
           REQUEST_TARGET.test(firstText ?? "") &&
           !(firstText?.startsWith("/") && args[1] && GO_HANDLER_KINDS.has(String(args[1].kind())))))
@@ -790,11 +810,13 @@ export function coveredSites(
   edges: readonly EdgeRecord[],
 ): Set<RecipeSite> {
   // `plain`: what the earlier probes read. `request`: what covers an `http-request` site. A node is indexed by its
-  // file id (a store can hold several repos that share a path), an edge by the path in its evidence.
+  // file id and an edge by the repo of its file id and the path in its evidence (a store can hold several repos that
+  // share a path).
+  const repoOf = (id: string): string => parseId(id)?.repo ?? "";
   const plain = new Map<string, number[]>();
   const request = new Map<string, number[]>();
   const push = (m: Map<string, number[]>, key: string, line: unknown): void => {
-    if (typeof line !== "number") return;
+    if (typeof line !== "number" || !Number.isFinite(line) || !Number.isInteger(line)) return;
     const l = m.get(key);
     if (l) l.push(line);
     else m.set(key, [line]);
@@ -811,7 +833,7 @@ export function coveredSites(
     for (const ev of e.evidence) {
       const at = lineOfEvidence(ev);
       if (!at) continue;
-      const key = `e:${at.path}`;
+      const key = `e:${repoOf(e.fileId)}:${at.path}`;
       if (e.kind !== "requests") push(plain, key, at.line);
       push(request, key, at.line);
     }
@@ -822,7 +844,7 @@ export function coveredSites(
     const index = s.probe === "http-request" ? request : plain;
     if (
       hasValueIn(index.get(`n:${s.fileId}`), s.startLine, s.endLine) ||
-      hasValueIn(index.get(`e:${pathOfFileId(s.fileId)}`), s.startLine, s.endLine)
+      hasValueIn(index.get(`e:${repoOf(s.fileId)}:${pathOfFileId(s.fileId)}`), s.startLine, s.endLine)
     )
       covered.add(s);
   }

@@ -434,10 +434,35 @@ describe("the http-request probe: what it reads and what it does not", () => {
         'app.get("/d", typed);',
         'app.get("/e", () => 1);',
         'app.get("/f", function () {});',
-        'app.get("/g", mw, handler);',
+        'app.get("/g", listUsers, handler);',
         'app.get("/h", listUsers.handle);',
+        'app.get("/i", mw, (c) => 0);',
+        'api.post("/users", payload, { headers });', // 20
+        'api.put("/users/1", data, config);', // 21
+        'api.post("/users", { a: 1 }, config);', // 22
+        'api.post("/users", [1], config);', // 23
+        'api.post("/users", "text", config);', // 24
+        'api.post("/users", `t`, config);', // 25
+        'api.post("/users", JSON.stringify(x), config);', // 26
+        'api.post("/users", listUsers, config);', // an imported name is read as a handler
       ),
-    ).toEqual([7, 8, 9, 10]);
+    ).toEqual([7, 8, 9, 10, 20, 21, 22, 23, 24, 25, 26]);
+  });
+
+  it("skips a route registration whose path starts with a variable, and keeps real requests", () => {
+    expect(
+      lines(
+        'import { h, auth } from "./h";',
+        "router.get(`${base}/users`, h);",
+        "app.get(`${p}/x`, (c) => 0);",
+        'app.post(API + "/x", auth, h);',
+        'app.post(API + "/x", auth, (c) => 0);',
+        "api.get(`${base}/users`);", // 6
+        'fetch(`${base}/x`, { method: "POST" });', // 7
+        "api.post(`${base}/users`, payload);", // 8
+        "api.post(`${base}/users`, payload, { headers });", // 9
+      ),
+    ).toEqual([6, 7, 8, 9]);
   });
 
   it("reads Go's leading-base call on a method or request name and skips data receivers", () => {
@@ -462,6 +487,23 @@ describe("the http-request probe: what it reads and what it does not", () => {
       "",
     ].join("\n");
     expect(requestLines("main.go", go)).toEqual([6, 7, 16]);
+  });
+
+  it("skips a Go route registration whose path starts with a variable", () => {
+    const go = [
+      "package main",
+      "",
+      "func f() {",
+      '	r.Get(prefix+"/x", h)',
+      '	router.GET(prefix+"/x", h)',
+      '	router.GET(prefix+"/x", pkg.H)',
+      '	router.GET(prefix+"/x", func(c *Ctx) {})',
+      '	c.Get(prefix+"/x")', // 8
+      '	c.Post(prefix+"/x", "text/plain", nil)', // 9
+      "}",
+      "",
+    ].join("\n");
+    expect(requestLines("main.go", go)).toEqual([8, 9]);
   });
 
   it("keys a site by line: calls on one line are one site, and one node on it covers them", () => {
@@ -524,8 +566,12 @@ describe("the http-request probe: what it reads and what it does not", () => {
       for (const line of requestLines(relative(root, f), src))
         found.push(`${relative(root, f)}:${line} ${text[line - 1]?.trim()}`);
     }
-    // Today none of this source calls an HTTP client with a built URL; a few would still be fine, a hundred is the old bug.
-    expect(found.length).toBeLessThanOrEqual(5);
+    // Every site is a real request shape: a call to `fetch`, a callee named like `request`, or an HTTP-method member
+    // call whose argument is a built or absolute URL. A new client call is fine; a path join or a map key is the old bug.
+    const isRequestText = (t: string): boolean =>
+      /\bfetch\w*\s*\(|\w*request\w*\s*\(/i.test(t) ||
+      /\.(?:get|post|put|patch|delete|head|options)\s*\(\s*(?:`\$\{|[\w.]+\s*\+|["'`]https?:\/\/)/i.test(t);
+    expect(found.filter((l) => !isRequestText(l.slice(l.indexOf(" ") + 1)))).toEqual([]);
     // Lines that built a path, took a map key or joined a directory once counted as requests.
     const known = [
       "startsWith(`${",
@@ -545,7 +591,7 @@ describe("the http-request probe: what it reads and what it does not", () => {
 function coveredSitesPerSite(
   sites: readonly RecipeSite[],
   nodes: readonly { fileId: string; data: Record<string, unknown> }[],
-  edges: readonly { kind: string; evidence: string[] }[],
+  edges: readonly { kind: string; evidence: string[]; fileId: string }[],
 ): Set<RecipeSite> {
   const covered = new Set<RecipeSite>();
   for (const s of sites) {
@@ -557,6 +603,7 @@ function coveredSitesPerSite(
       edges.some(
         (e) =>
           (e.kind === "reads" || e.kind === "writes") &&
+          e.fileId.split(":")[1] === s.fileId.split(":")[1] &&
           e.evidence.some((ev) => {
             const i = ev.lastIndexOf(":");
             return i > 0 && ev.slice(0, i) === path && inside(Number(ev.slice(i + 1)));
@@ -612,6 +659,7 @@ describe("coveredSites against the per-site scan it replaced", () => {
         src: "s",
         dst: "d",
         kind: ["reads", "writes", "requests", "calls"][rnd(4)] as string,
+        fileId: fid(),
         evidence: evidence(),
       }));
       const old = coveredSitesPerSite(sites, nodes, edges);
@@ -643,6 +691,54 @@ describe("coveredSites against the per-site scan it replaced", () => {
     };
     expect(coveredSites([site], [node] as never, []).size).toBe(0);
     expect(coveredSites([{ ...site, probe: "http-request" }], [node] as never, []).size).toBe(0);
+  });
+
+  it("does not let an edge of one repo cover a site of another repo that shares its path and line", () => {
+    const site: RecipeSite = {
+      fileId: "file:a:src/server.ts",
+      probe: "http-request",
+      shapeKey: "k",
+      dependency: "local",
+      startLine: 10,
+      endLine: 10,
+    };
+    const edge = (repo: string, kind: string) => ({
+      src: `sym:${repo}:src/server.ts#f`,
+      dst: "route:x",
+      kind,
+      evidence: ["src/server.ts:10"],
+      fileId: `file:${repo}:src/server.ts`,
+    });
+    expect(coveredSites([site], [], [edge("b", "requests")] as never).size).toBe(0);
+    expect(coveredSites([site], [], [edge("a", "requests")] as never).size).toBe(1);
+    const read = { ...site, probe: "access-call" as const };
+    expect(coveredSites([read], [], [edge("b", "reads")] as never).size).toBe(0);
+    expect(coveredSites([read], [], [edge("a", "reads")] as never).size).toBe(1);
+  });
+
+  it("ignores a line that is not a finite integer", () => {
+    const site: RecipeSite = {
+      fileId: "file:a:src/s.ts",
+      probe: "http-request",
+      shapeKey: "k",
+      dependency: "local",
+      startLine: 1,
+      endLine: 5,
+    };
+    const node = (line: unknown) => ({
+      id: "n",
+      kind: "endpoint",
+      ws: null,
+      label: "x",
+      fileId: "file:a:src/s.ts",
+      data: { line, lines: [line] },
+    });
+    const none = [Number.NaN, Number.POSITIVE_INFINITY, 2.5].map(node);
+    expect(coveredSites([site], none as never, []).size).toBe(0);
+    // a NaN does not break the sorted index for the real lines next to it
+    expect(coveredSites([site], [node(Number.NaN), node(3)] as never, []).size).toBe(1);
+    const edge = { kind: "requests", evidence: ["src/s.ts:NaN"], fileId: "file:a:src/s.ts" };
+    expect(coveredSites([site], [], [edge] as never).size).toBe(0);
   });
 });
 
