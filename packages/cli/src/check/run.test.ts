@@ -680,9 +680,21 @@ describe("codeplumb check", () => {
       const j = JSON.parse(r.out) as { findings: { check: string; level: string; message: string }[] };
       return { code: r.code, found: j.findings.filter((f) => f.check === "suppression") };
     };
+    // SARIF carries the same two hits under the existing rule, as warnings.
+    const sarif = JSON.parse((await cli(["--base", "main", "--sarif"])).out) as {
+      runs: { results: { ruleId: string; level: string; message: { text: string } }[] }[];
+    };
+    expect(
+      sarif.runs[0]?.results
+        .filter((r) => r.ruleId === "codeplumb/suppression")
+        .map((r) => [r.level, r.message.text]),
+    ).toEqual([
+      ["warning", "1 test case removed in src/a.test.ts"],
+      ["warning", "added as any at src/util.ts:2"],
+    ]);
     const first = await soft();
     expect(first.found.map((f) => [f.level, f.message])).toEqual([
-      ["warning", "1 test cases removed in src/a.test.ts"],
+      ["warning", "1 test case removed in src/a.test.ts"],
       ["warning", "added as any at src/util.ts:2"],
     ]);
     expect(first.code).toBe(0);
@@ -700,6 +712,34 @@ describe("codeplumb check", () => {
         (f) => f.check === "suppression",
       ),
     ).toBe(false);
+  });
+
+  it("a type escape in a file the ignore list excludes or in a generated file is no hit; a @ts-ignore there still is", async () => {
+    put(
+      ".codeplumb/ignore.json",
+      JSON.stringify({
+        version: 1,
+        entries: [{ glob: "src/legacy/**", kind: "build", reason: "r", source: "agent" }],
+      }),
+    );
+    g("add", "-A");
+    g("commit", "-m", "ignore");
+    g("checkout", "-q", "-b", "soft-quiet");
+    const body = "export const a = 1 as any;\n// @ts-ignore\nexport const b: number = 'x';\n";
+    put("src/legacy/old.ts", body);
+    put("src/generated/api.ts", body);
+    put("src/plain.ts", body);
+    const r = await cli(["--base", "feature", "--json"]);
+    const found = (JSON.parse(r.out) as { findings: { check: string; message: string }[] }).findings
+      .filter((f) => f.check === "suppression")
+      .map((f) => f.message)
+      .sort();
+    expect(found).toEqual([
+      "added as any at src/plain.ts:1",
+      "added suppression at src/generated/api.ts:2: @ts-ignore",
+      "added suppression at src/legacy/old.ts:2: @ts-ignore",
+      "added suppression at src/plain.ts:2: @ts-ignore",
+    ]);
   });
 
   it("--policy-from with suppressions off hides them although the base says block", async () => {

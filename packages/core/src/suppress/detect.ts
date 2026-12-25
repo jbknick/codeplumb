@@ -51,7 +51,8 @@ const FAMILIES: Family[] = [
       { re: /\bxit\(/g },
       { re: /\bxdescribe\(/g },
       // Type escapes: soft hits, and normal in test files.
-      { re: /\bas any\b/g, label: "as any", soft: true, skipTests: true },
+      // `as any` ends a cast: the end of the line or a closing token follows, so prose ("as any other") is no hit.
+      { re: /\bas any(?=\s*(?:$|[);,\]}.>|&=:]))/g, label: "as any", soft: true, skipTests: true },
       { re: /\bas unknown as\b/g, label: "as unknown as", soft: true, skipTests: true },
     ],
   },
@@ -120,6 +121,7 @@ function occurrences(text: string, path: string): Occurrence[] {
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i] ?? "";
+    const trimmed = l.trim(); // once per line: a line with many matches shares it
     for (const fam of fams)
       for (const p of fam.patterns) {
         if (p.skipTests === true && inTest) continue;
@@ -128,7 +130,7 @@ function occurrences(text: string, path: string): Occurrence[] {
           out.push({
             what: p.label ?? m[0].replace(/\s+/g, " "),
             line: i + 1,
-            text: l.trim(),
+            text: trimmed,
             soft: p.soft === true,
           });
       }
@@ -137,8 +139,9 @@ function occurrences(text: string, path: string): Occurrence[] {
 }
 
 // Test cases and assertions: anchored on a call, no nested quantifiers, so a long line cannot make them backtrack.
-const TEST_CASE = /(?<![\w.$])(?:it|test)(?:\.each)?\(/g;
-const ASSERTION = /(?<![\w.$])(?:expect|assert(?:\.\w{1,40})?)\(/g;
+// A dotted form (`it.skip(`, `test.each(`) is a test case too, so skipping a test is not also a removed one.
+const TEST_CASE = /(?<![\w.$])(?:it|test)(?:\.(?:skip|todo|only|concurrent|fails|each))*\(/g;
+const ASSERTION = /(?<![\w.$])(?:expect(?:\.soft)?|assert(?:\.\w{1,40})?)\(/g;
 
 function countCalls(text: string, re: RegExp): number {
   let n = 0;
@@ -154,10 +157,16 @@ function countCalls(text: string, re: RegExp): number {
 function removedTests(baseText: string | undefined, headText: string, path: string): SuppressionHit[] {
   if (baseText === undefined || !JS.test(path) || !isTestFilePath(path)) return [];
   const cases = countCalls(baseText, TEST_CASE) - countCalls(headText, TEST_CASE);
-  if (cases > 0) return [{ line: 0, what: `${cases} test cases removed`, soft: true }];
+  if (cases > 0)
+    return [{ line: 0, what: `${cases} ${cases === 1 ? "test case" : "test cases"} removed`, soft: true }];
   const asserts = countCalls(baseText, ASSERTION) - countCalls(headText, ASSERTION);
-  return asserts > 0 ? [{ line: 0, what: `${asserts} assertions removed`, soft: true }] : [];
+  return asserts > 0
+    ? [{ line: 0, what: `${asserts} ${asserts === 1 ? "assertion" : "assertions"} removed`, soft: true }]
+    : [];
 }
+
+/** The most soft hits of one kind reported for one file; a hostile file cannot produce an unbounded list. */
+const SOFT_HITS_MAX = 20;
 
 /** Occurrences whose count per `what` is higher than at the base; the ones on lines the base does not have come first. */
 function addedOccurrences(baseText: string | undefined, headText: string, path: string): SuppressionHit[] {
@@ -165,32 +174,43 @@ function addedOccurrences(baseText: string | undefined, headText: string, path: 
   if (head.length === 0) return [];
   const base = baseText === undefined ? [] : occurrences(baseText, path);
   const baseCount = new Map<string, number>();
-  const baseLines = new Map<string, number>();
+  // Per `what`, then per line text: no joined key, so a very long line is hashed once, not once per match.
+  const baseLines = new Map<string, Map<string, number>>();
   for (const o of base) {
     baseCount.set(o.what, (baseCount.get(o.what) ?? 0) + 1);
-    const k = `${o.what}\0${o.text}`;
-    baseLines.set(k, (baseLines.get(k) ?? 0) + 1);
+    let m = baseLines.get(o.what);
+    if (m === undefined) baseLines.set(o.what, (m = new Map()));
+    m.set(o.text, (m.get(o.text) ?? 0) + 1);
   }
   const byWhat = new Map<string, Occurrence[]>();
-  for (const o of head) byWhat.set(o.what, [...(byWhat.get(o.what) ?? []), o]);
+  for (const o of head) {
+    const list = byWhat.get(o.what);
+    if (list === undefined) byWhat.set(o.what, [o]);
+    else list.push(o);
+  }
   const hits: SuppressionHit[] = [];
   for (const [what, occ] of byWhat) {
     const extra = occ.length - (baseCount.get(what) ?? 0);
     if (extra <= 0) continue;
     // Occurrences on a line that the base also has (same text) are the old ones; the rest are new.
-    const left = new Map(baseLines);
+    const left = new Map(baseLines.get(what));
     const fresh: Occurrence[] = [];
     const old: Occurrence[] = [];
     for (const o of occ) {
-      const k = `${o.what}\0${o.text}`;
-      const n = left.get(k) ?? 0;
+      const n = left.get(o.text) ?? 0;
       if (n > 0) {
-        left.set(k, n - 1);
+        left.set(o.text, n - 1);
         old.push(o);
       } else fresh.push(o);
     }
-    for (const o of [...fresh, ...old.reverse()].slice(0, extra))
-      hits.push({ line: o.line, what: clean(what), ...(o.soft ? { soft: true as const } : {}) });
+    const chosen = [...fresh, ...old.reverse()].slice(0, extra);
+    // A soft hit is capped per file: the first SOFT_HITS_MAX, with the rest counted in the last one's text.
+    const capped = chosen[0]?.soft === true && chosen.length > SOFT_HITS_MAX;
+    const shown = capped ? chosen.slice(0, SOFT_HITS_MAX).sort((a, b) => a.line - b.line) : chosen;
+    shown.forEach((o, i) => {
+      const more = capped && i === shown.length - 1 ? ` (+${chosen.length - shown.length} more)` : "";
+      hits.push({ line: o.line, what: clean(what + more), ...(o.soft ? { soft: true as const } : {}) });
+    });
   }
   return hits.sort((a, b) => a.line - b.line);
 }

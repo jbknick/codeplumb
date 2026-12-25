@@ -20,6 +20,7 @@ import {
   type CodePlumbPaths,
   contentKey,
   openStore,
+  readCatches,
   readSchemaVersion,
   resolvePaths,
   storeDescriptions,
@@ -1396,6 +1397,51 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     expect(left.length).toBeLessThan(40);
     await settleBatch(p, { sessionId: "del" });
     expect(pendingPaths(fx, "del")).toEqual([]);
+  });
+
+  it("with checks.suppressions block, a soft hit is never required in CI, still uses the re-prompt cap and is logged as a suppression catch", async () => {
+    const fx = await indexedFx();
+    const g = (...a: string[]) =>
+      spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], {
+        cwd: fx.dir,
+        stdio: "ignore",
+      });
+    mkdirSync(join(fx.dir, ".codeplumb"), { recursive: true });
+    writeFileSync(
+      join(fx.dir, ".codeplumb/rules.json"),
+      JSON.stringify({ version: 2, groups: [], checks: { suppressions: "block" } }),
+    );
+    g("add", "-A");
+    g("commit", "-m", "base", "--allow-empty");
+    g("branch", "-f", "main");
+    const stopActive = (active: boolean) =>
+      hook("stop", { session_id: "s", hook_event_name: "Stop", stop_hook_active: active, cwd: fx.dir });
+    const outs: string[] = [];
+    for (const [i, active] of [false, true, true].entries()) {
+      expect(
+        touch(fx, `apps/web/src/lib/soft${i}.ts`, "export const x = JSON.parse('1') as any;\n").out,
+      ).toBe("");
+      outs.push(stopActive(active).out);
+    }
+    for (const out of outs.slice(0, 2)) {
+      const j = JSON.parse(out) as { decision: string; reason: string };
+      expect(j.decision).toBe("block");
+      expect(j.reason).toMatch(/^CodePlumb turn-end check found 1 issue\(s\)/);
+      expect(j.reason).toContain("added as any at apps/web/src/lib/soft");
+    }
+    // The third Stop of the turn is past the cap: context, and no Required in CI line.
+    expect(outs[2]).not.toContain('"decision"');
+    expect(outs[2]).toContain("added as any at apps/web/src/lib/soft2.ts:1");
+    for (const out of outs) {
+      expect(out).not.toContain("Required in CI");
+      expect(out).not.toContain("Required check in CI");
+    }
+    const log = readCatches(pathsOf(fx.dir).logsDir).filter((e) => e.event === "caught");
+    expect(log.map((e) => [e.check, e.path])).toEqual([
+      ["suppression", "apps/web/src/lib/soft0.ts"],
+      ["suppression", "apps/web/src/lib/soft1.ts"],
+      ["suppression", "apps/web/src/lib/soft2.ts"],
+    ]);
   });
 
   it("a new @ts-ignore and a weakened rules.json in one turn are both flagged against the base; checks.suppressions off silences them (#233)", async () => {

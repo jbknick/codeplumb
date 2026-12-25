@@ -82,9 +82,7 @@ describe("detectSuppressions: type escapes and removed tests (soft hits)", () =>
   it("a test case removed is one soft hit at line 0", () => {
     const base = "it('a', () => { expect(1).toBe(1); });\ntest('b', () => { expect(2).toBe(2); });\n";
     const head = "it('a', () => { expect(1).toBe(1); });\n";
-    expect(detectSuppressions(base, head, T)).toEqual([
-      { line: 0, what: "1 test cases removed", soft: true },
-    ]);
+    expect(detectSuppressions(base, head, T)).toEqual([{ line: 0, what: "1 test case removed", soft: true }]);
     expect(whats("it.each([1])('a', () => {});\ntest.each([1])('b', () => {});\n", "", T)).toEqual([
       "2 test cases removed",
     ]);
@@ -100,7 +98,7 @@ describe("detectSuppressions: type escapes and removed tests (soft hits)", () =>
   });
 
   it("a commented-out it( counts as removed, and a commented-out one at the base does not", () => {
-    expect(whats("it('a', () => {});\n", "// it('a', () => {});\n", T)).toEqual(["1 test cases removed"]);
+    expect(whats("it('a', () => {});\n", "// it('a', () => {});\n", T)).toEqual(["1 test case removed"]);
     expect(whats("// it('a', () => {});\n", "", T)).toEqual([]);
   });
 
@@ -108,6 +106,81 @@ describe("detectSuppressions: type escapes and removed tests (soft hits)", () =>
     expect(whats(undefined, "it('a', () => {});\n", T)).toEqual([]);
     expect(whats("it('a', () => {});\n", "", "a.ts")).toEqual([]);
     expect(whats("it('a', () => {});\n", "", "a.test.py")).toEqual([]);
+  });
+
+  it("a test case is not removed when the same change makes it a dotted form", () => {
+    for (const form of ["it.skip", "it.todo", "it.only", "it.concurrent", "it.fails", "it.each([1])"]) {
+      const head = `${form}('a', () => {});\n`;
+      expect(whats("it('a', () => {});\n", head, T).filter((w) => w.includes("removed"))).toEqual([]);
+    }
+    expect(whats("test('a', () => {});\n", "test.concurrent('a', () => {});\n", T)).toEqual([]);
+    // The existing skip hit still shows once, and a real removal next to it still counts.
+    expect(whats("it('a', () => {});\n", "it.skip('a', () => {});\n", T)).toEqual(["it.skip("]);
+    expect(whats("it('a', () => {});\nit('b', () => {});\n", "it.skip('a', () => {});\n", T)).toEqual([
+      "it.skip(",
+      "1 test case removed",
+    ]);
+  });
+
+  it("expect.soft( counts as an assertion", () => {
+    const base = "it('a', () => {\n  expect.soft(1).toBe(1);\n  expect.soft(2).toBe(2);\n});\n";
+    expect(whats(base, "it('a', () => {\n  expect.soft(1).toBe(1);\n});\n", T)).toEqual([
+      "1 assertion removed",
+    ]);
+    expect(whats(base, "it('a', () => {\n  expect(1).toBe(1);\n  expect(2).toBe(2);\n});\n", T)).toEqual([]);
+  });
+
+  it("`as any` in prose is no hit; a cast is", () => {
+    for (const prose of [
+      'const s = "works as any other button";',
+      "// same as any other",
+      "<p>Same as any other</p>",
+      "const s = 'as any one of them';",
+    ])
+      expect(whats("", `${prose}\n`, "a.tsx")).toEqual([]);
+    for (const cast of [
+      "foo as any;",
+      "(x as any).y",
+      "f(x as any, 1)",
+      "const a = [x as any]",
+      "f(x as any)",
+      "const a = x as any",
+      "const a = x as any   ",
+      "const a = x as any ;",
+      "const o = { a: x as any }",
+    ])
+      expect(whats("", `${cast}\n`, "a.ts")).toEqual(["as any"]);
+  });
+
+  it("a soft hit is capped per file and counts the rest in the last one", () => {
+    const head = "x as any;\n".repeat(30);
+    const hits = detectSuppressions("", head, "a.ts");
+    expect(hits).toHaveLength(20);
+    expect(hits.at(-1)).toEqual({ line: 20, what: "as any (+10 more)", soft: true });
+    expect(hits[0]).toEqual({ line: 1, what: "as any", soft: true });
+    // A non-soft kind is not capped.
+    expect(detectSuppressions("", "// @ts-ignore\n".repeat(30), "a.ts")).toHaveLength(30);
+  });
+
+  describe("many hits stay linear", () => {
+    const N = 80_000;
+    const LIMIT = 1500;
+    const lines = "x as any\n".repeat(N);
+    const oneLine = `${"x as any ".repeat(N)};\n`;
+    const timed = (fn: () => void): number => {
+      const t0 = performance.now();
+      fn();
+      return performance.now() - t0;
+    };
+    it.each([
+      ["separate lines", lines],
+      ["one line", oneLine],
+    ])("%s, with and without the same content at the base", (_n, head) => {
+      expect(timed(() => detectSuppressions("", head, "a.ts"))).toBeLessThan(LIMIT);
+      expect(timed(() => detectSuppressions(head, head, "a.ts"))).toBeLessThan(LIMIT);
+      expect(timed(() => detectSuppressions("x\n", head, "a.ts"))).toBeLessThan(LIMIT);
+      expect(detectSuppressions("", head, "a.ts").length).toBeLessThanOrEqual(20);
+    });
   });
 
   it("a very long line does not make the counts slow", () => {

@@ -7,7 +7,9 @@ import {
   GitError,
   IGNORE_FILE,
   ignoredThisTurn,
+  isGeneratedPath,
   isTestFilePath,
+  matchesAny,
   RULES_FILE,
   type Rules,
   RulesSchema,
@@ -52,13 +54,17 @@ export function suppressionFindings(
         ...detectSuppressions(reader.read(rel), head, rel),
         ...ignoredThisTurn(reader.read(IGNORE_FILE), readIgnoreHead(root), rel),
       ];
-      return hits.map((h) => ({
-        kind: "suppression",
-        path: rel,
-        line: h.line,
-        what: h.what,
-        ...(h.soft === true ? { soft: true as const } : {}),
-      }));
+      // A type escape or removed tests is a soft hit: not reported in a generated file or one the ignore list excludes.
+      const quiet = isGeneratedPath(rel) || matchesAny(config.ignored ?? [], rel);
+      return hits
+        .filter((h) => !(quiet && h.soft === true))
+        .map((h) => ({
+          kind: "suppression",
+          path: rel,
+          line: h.line,
+          what: h.what,
+          ...(h.soft === true ? { soft: true as const } : {}),
+        }));
     } catch (err) {
       if (err instanceof GitError) throw err;
       return [];
