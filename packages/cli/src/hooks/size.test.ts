@@ -274,3 +274,41 @@ describe("the note for files not compared with the base", () => {
     expect(settleNotes({ remaining: 0, baseNotCompared: 1 })[0]).toContain("1 file was not compared");
   });
 });
+
+describe("a HEAD copy that exists but cannot be read is not a new file", () => {
+  it("the forbid and import checks find nothing and are reported as not run; a really new file still reports", async () => {
+    const rules = {
+      ...LOW,
+      forbid: [{ id: "no-forbidden", files: ["src/**"], regex: "FORBIDDEN", message: "no" }],
+    };
+    const paths = await setup(rules, { "src/a.ts": 10 });
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      const loaded = loadRules(fx.dir).rules;
+      const supp = Object.assign(() => [], { baseRules: () => undefined }) as unknown as SuppressionLookup;
+      const run = async (rel: string) => {
+        writeFileSync(join(fx.dir, rel), `${lines(10)}// FORBIDDEN\n`);
+        await indexRepo(paths, { layer: "working", files: [rel], store });
+        const ctx = checkContext(paths, store, loadConfig(paths), loaded.checks, supp, loaded);
+        try {
+          return await checkFile(ctx, rel, {});
+        } finally {
+          closeContext(ctx);
+        }
+      };
+      // Control: a file HEAD has, with the match added this turn, and a file HEAD lacks.
+      expect((await run("src/a.ts")).found.some((f) => f.kind === "forbid")).toBe(true);
+      const fresh = await run("src/brand-new.ts");
+      expect(fresh.found.some((f) => f.kind === "forbid")).toBe(true);
+      expect(fresh.notRun).toBeUndefined();
+      // The HEAD blob of src/a.ts goes missing: the tree lists it, `git show` cannot read it.
+      const oid = fx.git(["rev-parse", "HEAD:src/a.ts"]).trim();
+      rmSync(join(fx.dir, ".git/objects", oid.slice(0, 2), oid.slice(2)));
+      const broken = await run("src/a.ts");
+      expect(broken.found.filter((f) => f.kind === "forbid" || f.kind === "import")).toEqual([]);
+      expect(broken.notRun).toEqual(["forbid", "import"]);
+    } finally {
+      store.close();
+    }
+  });
+});

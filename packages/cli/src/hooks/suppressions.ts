@@ -39,12 +39,25 @@ export function suppressionFindings(
 ): SuppressionLookup {
   let reader: ReturnType<typeof baseReader> | undefined;
   let off: boolean | undefined;
+  const unreadable = new Set<string>();
   const baseOf = baseOfMoved(moves);
   const lookup = ((rel: string) => {
     try {
       reader ??= gateReader ?? baseReader(root, config.check?.base);
       if (reader.ref === undefined) return [];
-      off ??= switchOff ?? baseSwitchIsOff(reader.read(RULES_FILE));
+      if (off === undefined) {
+        if (switchOff !== undefined) off = switchOff;
+        else {
+          // An unreadable base copy of rules.json is not a missing one: the switch is unknown, so nothing is found now
+          // (and the next file asks again).
+          const r = reader.readOutcome(RULES_FILE);
+          if (!r.ok) {
+            unreadable.add(rel);
+            return [];
+          }
+          off = baseSwitchIsOff(r.text);
+        }
+      }
       if (off) return [];
       let head: string | undefined;
       try {
@@ -53,9 +66,13 @@ export function suppressionFindings(
         head = undefined;
       }
       if (head === undefined && movedToTest(root, rel, moves)) return [];
+      // A base copy that cannot be read is not an absent one (a new file): that part finds nothing, as the check fails open.
+      const baseCopy = reader.readOutcome(baseOf(rel));
+      const baseIgnore = reader.readOutcome(IGNORE_FILE);
+      if (!baseCopy.ok || !baseIgnore.ok) unreadable.add(rel);
       const hits = [
-        ...detectSuppressions(reader.read(baseOf(rel)), head, rel),
-        ...ignoredThisTurn(reader.read(IGNORE_FILE), readIgnoreHead(root), rel),
+        ...(baseCopy.ok ? detectSuppressions(baseCopy.text, head, rel) : []),
+        ...(baseIgnore.ok ? ignoredThisTurn(baseIgnore.text, readIgnoreHead(root), rel) : []),
       ];
       // A type escape or removed tests is a soft hit: not reported in a generated file or one the ignore list excludes.
       const quiet = isGeneratedPath(rel) || matchesAny(config.ignored ?? [], rel);
@@ -87,6 +104,8 @@ export function suppressionFindings(
       return undefined;
     }
   };
+  // The files whose lookup could not read a base copy: an earlier suppression catch of them is not closed.
+  lookup.unreadable = (rel) => unreadable.has(rel);
   // How many files the base reader did not read because its one-by-one fallback ran into its cap.
   lookup.notCompared = () => reader?.notCompared() ?? 0;
   // One git call for the base copies of the rules file and of the files about to be looked up, not one each.
@@ -167,6 +186,8 @@ export type SuppressionLookup = ((rel: string) => SuppressionFinding[]) & {
   baseOf?: (rel: string) => string;
   /** The base copy of `.codeplumb/rules.json`, or undefined (no base, no file, or it does not parse). */
   baseRules: () => Rules | undefined;
+  /** True when the last lookup of `rel` could not read a base copy (the check then found nothing for it). */
+  unreadable?: (rel: string) => boolean;
   /** How many files were not compared with the base because its reader could not read them (see `BASE_FALLBACK_MAX_READS`). */
   notCompared?: () => number;
   /**
