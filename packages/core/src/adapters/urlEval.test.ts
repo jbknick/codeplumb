@@ -95,9 +95,11 @@ describe("evalUrl", () => {
     expect(evalLast('new URL("/orders/1", location.origin + "/api/");')).toEqual([["/orders/1"]]);
     // A base that starts with an environment member or a parameter is kept, so the call is dropped as dynamic.
     expect(evalLast('new URL("/users", import.meta.env.VITE_API_URL);')).toEqual([
-      [{ env: "VITE_API_URL" }, "/users"],
+      [{ env: "VITE_API_URL", whole: true }, "/users"],
     ]);
-    expect(evalLast('let b = "x";\nnew URL("/u", b + "/api");')).toEqual([[{ param: "b" }, "/u"]]);
+    expect(evalLast('let b = "x";\nnew URL("/u", b + "/api");')).toEqual([
+      [{ param: "b", whole: true }, "/u"],
+    ]);
     expect(evalLast('new URL("orders/1", "/api/v1/");')).toEqual([["/api/v1/orders/1"]]);
     expect(evalLast('new URL("orders/1", "/api/v1");')).toEqual([["/api/orders/1"]]);
     expect(evalLast('new URL("orders", "https://h.example");')).toEqual([["https://h.example/orders"]]);

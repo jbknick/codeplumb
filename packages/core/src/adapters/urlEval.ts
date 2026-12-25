@@ -13,7 +13,15 @@ import { isNode, type Node, nodeArray, unwrap, visit } from "../parse/ast.js";
  * depth 8 and at 16 alternatives, where the result is `{ unknown }`.
  */
 
-export type UrlPart = string | { param: string } | { env: string } | { unknown: true };
+/**
+ * `whole` marks a base that `new URL(path, base)` kept in front of an absolute path: the path replaced the base's own,
+ * so it is the whole path of the request and a match by its end is wrong.
+ */
+export type UrlPart =
+  | string
+  | { param: string; whole?: true }
+  | { env: string; whole?: true }
+  | { unknown: true };
 export interface UrlAlt {
   parts: UrlPart[];
 }
@@ -183,6 +191,14 @@ function envName(root: unknown, keys: string[]): string | null {
   return null;
 }
 
+/** The name `X` of an expression written `process.env.X` or `import.meta.env.X`; null for any other. */
+export function envRead(expr: unknown): string | null {
+  const v = unwrap(expr);
+  if (!isNode(v) || v.type !== "MemberExpression") return null;
+  const chain = memberKeys(v);
+  return chain ? envName(chain.root, chain.keys) : null;
+}
+
 /** The property `key` of an object literal. */
 function objectMember(obj: Node, key: string): unknown {
   for (const p of nodeArray(obj.properties)) {
@@ -206,7 +222,12 @@ function resolveUrl(path: UrlPart[], base: UrlPart[]): UrlPart[] {
     // The origin of the base is not part of the path; it is kept when the base writes one out, and a leading
     // environment member or parameter is kept too (the origin is a configured one: the alternative is dropped).
     const b0 = base[0];
-    const origin = typeof b0 === "string" ? (ORIGIN.exec(b0)?.[0] ?? "") : b0 && !("unknown" in b0) ? b0 : "";
+    const origin =
+      typeof b0 === "string"
+        ? (ORIGIN.exec(b0)?.[0] ?? "")
+        : b0 && !("unknown" in b0)
+          ? { ...b0, whole: true as const }
+          : "";
     return normalize([origin, ...path]);
   }
   const last = base[base.length - 1];

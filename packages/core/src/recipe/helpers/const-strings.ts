@@ -5,6 +5,7 @@ import {
   stringValue,
   symbolForName,
 } from "../../adapters/framework.js";
+import { envRead } from "../../adapters/urlEval.js";
 import { fileIdOfSymId, nameOfSymId } from "../../ids.js";
 import { chainName, isNode, nodeArray, unwrap } from "../../parse/ast.js";
 
@@ -15,7 +16,8 @@ import { chainName, isNode, nodeArray, unwrap } from "../../parse/ast.js";
  * section 9) and the site gets a `reason`.
  */
 
-export type PathPart = string | { name: string; sym?: string; param?: boolean };
+/** A piece that is not text: `env` marks an environment member written in place (`process.env.X`). */
+export type PathPart = string | { name: string; sym?: string; param?: boolean; env?: true };
 export type PathExpr = PathPart[];
 
 export interface PathContext {
@@ -63,7 +65,7 @@ export function pathOf(pc: PathContext, arg: unknown, more: boolean): PathExpr |
       const e = unwrap(es[i]);
       if (!isNode(e)) return;
       const ref = e.type === "Identifier" ? constRef(pc, e.name as string) : null;
-      out.push(ref ?? { name: chainName(e) ?? "expr", ...paramFlag(pc, e) });
+      out.push(ref ?? { name: chainName(e) ?? "expr", ...paramFlag(pc, e), ...envFlag(e) });
     });
     return out;
   }
@@ -77,6 +79,8 @@ export function pathOf(pc: PathContext, arg: unknown, more: boolean): PathExpr |
   }
   return null;
 }
+
+const envFlag = (e: unknown): { env?: true } => (envRead(e) !== null ? { env: true } : {});
 
 const paramFlag = (pc: PathContext, e: unknown): { param?: true } =>
   isNode(e) && e.type === "Identifier" && pc.params.has(e.name as string) ? { param: true } : {};

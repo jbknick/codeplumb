@@ -143,10 +143,10 @@ describe("recipe detect on request calls (fixtures/recipe-requests)", () => {
   const requestRule = {
     id: "env-base-fetch",
     language: "typescript",
-    rule: { pattern: "fetch($URL)" },
+    rule: { pattern: "http.get($URL)" },
     constraints: { URL: { regex: "^`\\$\\{base\\}/" } },
     emit: { kind: "request", method: "=GET", path: "$URL" },
-    examples: { match: ["fetch(`${base}/a`);"], noMatch: ['fetch("/a");'] },
+    examples: { match: ["http.get(`${base}/a`);"], noMatch: ['http.get("/a");'] },
   };
   const recipe = { version: 1, helpers: ["leading-base"], rules: [requestRule] };
   const approvedFiles = (): Record<string, string> => {
@@ -190,12 +190,9 @@ describe("recipe detect on request calls (fixtures/recipe-requests)", () => {
       expect(detectionLines({ candidates: found, explore: [] })).toEqual([
         "recipe candidate: http-request in ws:repo:. (local code), 5 sites, e.g. src/api.ts:4, src/api.ts:5, src/api.ts:6",
       ]);
-      // The built-in scan recorded all five as unread calls: they were never covered.
-      const gaps = plain.store
-        .mainAdapterNodes()
-        .filter((n) => n.kind === "client_call")
-        .map((n) => n.data.reason);
-      expect(gaps).toEqual(Array(5).fill("dynamic_url"));
+      // The built-in scan does not know the client: it recorded none of the five.
+      const gaps = plain.store.mainAdapterNodes().filter((n) => n.kind === "client_call");
+      expect(gaps).toEqual([]);
     } finally {
       plain.store.close();
     }

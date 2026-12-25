@@ -17,9 +17,9 @@ import {
   symbolForName,
   wsName,
 } from "./framework.js";
+import { type BaseLead, joinLeads, urlTexts as readUrlTexts, type UrlText } from "./requestBase.js";
 import { START_PACKAGES } from "./tanstack-start.js";
 import {
-  altText,
   type Binding,
   evalUrl,
   localScope,
@@ -182,6 +182,16 @@ interface InstanceDecl {
   base: number | null;
   inherits: boolean;
   parent: string | null;
+  /** The local name of a function this instance is the result of (`const api = makeApi()`), read at link time. */
+  factory?: string;
+}
+/** A top-level function that returns `<axios>.create(...)` or `<ky>.create(...)`: its library and base offset. */
+interface FactoryDecl {
+  symbol: string;
+  lib: "axios" | "ky";
+  base: number | null;
+  /** The base is one of the factory's own parameters or locals. */
+  unread?: true;
 }
 
 /**
@@ -212,6 +222,8 @@ export interface ClientFacts {
   aliases: { key: string; caller: string; name: string; root: string; keys: string[]; line: number }[];
   /** Top-level `axios.create` / `ky.create` / `ky.extend` instances declared in this file. */
   instances?: InstanceDecl[];
+  /** Top-level functions that return a new instance, declared once. */
+  factories?: FactoryDecl[];
   /** Top-level `<axios>.defaults.baseURL = <expr>` assignments of this file (`base` is the offset of `<expr>`). */
   defaults?: { base: number }[];
   /** Top-level functions with calls whose arguments mention a parameter: the wrapper candidates. */
@@ -332,19 +344,123 @@ function propOf(obj: unknown, name: string): unknown {
  * Instances and default-instance base URLs of a file: top-level `const x = <axios>.create({ baseURL })`,
  * `<ky>.create({ prefixUrl })`, `<ky | kyInstance>.extend({ prefixUrl? })`, and `<axios>.defaults.baseURL = <expr>`.
  */
-function readInstances(ctx: AdapterFileContext): Pick<ClientFacts, "instances" | "defaults"> {
+function readInstances(ctx: AdapterFileContext): Pick<ClientFacts, "instances" | "defaults" | "factories"> {
   const libs = new Map<string, "axios" | "ky">();
   for (const i of ctx.parsed?.imports ?? []) {
     if (!i.local || i.typeOnly || i.imported !== "default") continue;
     if (i.specifier === "axios" || i.specifier === "ky") libs.set(i.local, i.specifier);
   }
-  const program = libs.size > 0 || ctx.source.includes("extend(") ? ctx.program() : null;
+  const program = ctx.parsed ? ctx.program() : null;
   if (!program) return {};
   const local = (name: string) => ctx.parsed?.symbols.find((s) => s.name === name)?.id;
   const instances: InstanceDecl[] = [];
+  const factories: FactoryDecl[] = [];
   const defaults: { base: number }[] = [];
   const names = new Map<string, "axios" | "ky">();
+  /** `<axios>.create(opts)` / `<ky>.create(opts)`: the library and the offset of the base expression. */
+  const createOf = (e: unknown): { lib: "axios" | "ky"; base: number | null } | null => {
+    const init = unwrap(e);
+    if (!isNode(init) || init.type !== "CallExpression") return null;
+    const chain = memberChain(init.callee);
+    const lib = chain ? libs.get(chain.root) : undefined;
+    if (chain?.keys.join(".") !== "create" || !lib) return null;
+    const opts = unwrap((Array.isArray(init.arguments) ? init.arguments : [])[0]);
+    const isObject = isNode(opts) && opts.type === "ObjectExpression";
+    const baseNode = isObject ? propOf(opts, lib === "axios" ? "baseURL" : "prefixUrl") : opts;
+    return { lib, base: isNode(baseNode) ? baseNode.start : null };
+  };
+  /** What a function returns: its one expression, or the one `return` of its body (nested functions are not counted). */
+  const returnedOf = (fn: Node): unknown => {
+    const body = unwrap(fn.body);
+    if (!isNode(body) || body.type !== "BlockStatement") return body;
+    let returns = 0;
+    let argument: unknown;
+    visit(body, (n) => {
+      if (FUNCTION_TYPES.has(n.type)) return false;
+      if (n.type === "ReturnStatement") {
+        returns++;
+        argument = n.argument;
+      }
+      return undefined;
+    });
+    return returns === 1 ? argument : undefined;
+  };
+  /** The names a function binds: its parameters and every variable declared in its body. */
+  const boundNames = (fn: Node): Set<string> => {
+    const out = new Set<string>();
+    const pattern = (p: unknown): void => {
+      const v = unwrap(p);
+      if (!isNode(v)) return;
+      if (v.type === "Identifier") out.add(v.name as string);
+      else if (v.type === "AssignmentPattern") pattern(v.left);
+      else if (v.type === "RestElement") pattern(v.argument);
+      else if (v.type === "ArrayPattern")
+        for (const e of Array.isArray(v.elements) ? v.elements : []) pattern(e);
+      else if (v.type === "ObjectPattern")
+        for (const prop of nodeArray(v.properties)) pattern(prop.type === "Property" ? prop.value : prop);
+    };
+    for (const p of nodeArray(fn.params)) pattern(p);
+    visit(fn.body, (n) => {
+      if (n.type === "VariableDeclarator") pattern(n.id);
+      return undefined;
+    });
+    return out;
+  };
+  // A name declared more than once (a function and a const, two functions) is no factory: it is not known which one runs.
+  const declared = new Map<string, number>();
+  const functions: { name: string; fn: Node }[] = [];
   for (const st of program) {
+    const decl = st.type === "ExportNamedDeclaration" ? unwrap(st.declaration) : st;
+    if (!isNode(decl)) continue;
+    if (decl.type === "FunctionDeclaration" && isNode(decl.id)) {
+      const name = decl.id.name as string;
+      declared.set(name, (declared.get(name) ?? 0) + 1);
+      functions.push({ name, fn: decl });
+    } else if (decl.type === "VariableDeclaration") {
+      for (const d of nodeArray(decl.declarations)) {
+        const id = unwrap(d.id);
+        if (!isNode(id) || id.type !== "Identifier") continue;
+        const name = id.name as string;
+        declared.set(name, (declared.get(name) ?? 0) + 1);
+        const init = unwrap(d.init);
+        if (isNode(init) && (init.type === "ArrowFunctionExpression" || init.type === "FunctionExpression"))
+          functions.push({ name, fn: init });
+      }
+    }
+  }
+  if (libs.size > 0) {
+    for (const { name, fn } of functions) {
+      const made = createOf(returnedOf(fn));
+      const symbol = local(name);
+      if (made && symbol && declared.get(name) === 1) {
+        // A base the factory takes from its own parameters or locals has no value to read here, whatever a default says.
+        let local = false;
+        const bound = boundNames(fn);
+        const baseNode = made.base === null ? null : nodeAt(program, made.base);
+        if (baseNode)
+          visit(baseNode, (n) => {
+            if (n.type === "Identifier" && bound.has(n.name as string)) local = true;
+            return undefined;
+          });
+        factories.push({
+          symbol,
+          lib: made.lib,
+          base: made.base,
+          ...(local ? { unread: true as const } : {}),
+        });
+      }
+    }
+  }
+  for (const st of program) {
+    if (st.type === "ExportDefaultDeclaration") {
+      // `export default axios.create({ baseURL })`: the instance is the symbol `default`.
+      const made = createOf(st.declaration);
+      const symbol = local("default");
+      if (made && symbol) {
+        instances.push({ symbol, lib: made.lib, base: made.base, inherits: false, parent: null });
+      }
+      continue;
+    }
     if (st.type === "ExpressionStatement") {
       const e = unwrap(st.expression);
       if (!isNode(e) || e.type !== "AssignmentExpression" || e.operator !== "=") continue;
@@ -360,10 +476,27 @@ function readInstances(ctx: AdapterFileContext): Pick<ClientFacts, "instances" |
       const init = unwrap(d.init);
       if (!isNode(id) || id.type !== "Identifier" || !isNode(init) || init.type !== "CallExpression")
         continue;
+      const symbol = local(id.name as string);
+      const callee = unwrap(init.callee);
+      // `const api = makeApi()`: the instance a factory returns, one level of call, resolved when the files are linked.
+      if (isNode(callee) && callee.type === "Identifier") {
+        const via = callee.name as string;
+        const known =
+          functions.some((f) => f.name === via) || ctx.parsed?.imports.some((i) => i.local === via);
+        if (symbol && known && declared.get(id.name as string) === 1)
+          instances.push({
+            symbol,
+            lib: null,
+            base: null,
+            inherits: false,
+            parent: null,
+            factory: callee.name as string,
+          });
+        continue;
+      }
       const chain = memberChain(init.callee);
       const verb = chain?.keys[0];
       if (chain?.keys.length !== 1 || (verb !== "create" && verb !== "extend")) continue;
-      const symbol = local(id.name as string);
       const rootLib = libs.get(chain.root);
       if (!symbol || (verb === "create" && rootLib === undefined)) continue;
       if (rootLib === "axios" && verb === "extend") continue;
@@ -385,6 +518,7 @@ function readInstances(ctx: AdapterFileContext): Pick<ClientFacts, "instances" |
   }
   return {
     ...(instances.length > 0 ? { instances } : {}),
+    ...(factories.length > 0 ? { factories } : {}),
     ...(defaults.length > 0 ? { defaults } : {}),
   };
 }
@@ -594,6 +728,20 @@ export function pathScore(call: string, endpoint: string): number | null {
   return params;
 }
 
+/**
+ * How a call path matches the end of a Hono endpoint path (the call follows a base that may hold a prefix): the path
+ * of the call against the last segments of the endpoint's, null for no match, else the parameter segments used.
+ */
+export function suffixScore(call: string, endpoint: string): number | null {
+  const a = call.split("/");
+  const b = endpoint.split("/");
+  if (a.length < 2 || a.length > b.length) return null;
+  const tail = b.slice(b.length - (a.length - 1));
+  const score = pathScore(call, ["", ...tail].join("/"));
+  // A path that fits only through endpoint parameters (`/nothing` against `/users/:id`) names nothing of the endpoint.
+  return score !== null && a.slice(1).some((x, i) => x === tail[i] && !x.startsWith(":")) ? score : null;
+}
+
 /** The method of a fetch-like call: the `method` option (literal), the member name (`ky.post`), else GET. */
 function methodOf(opts: unknown, member: string | null): string {
   if (member && HTTP_VERBS.has(member)) return member.toUpperCase();
@@ -634,12 +782,6 @@ interface Hit {
   candidates?: string[];
   /** The id of the recipe `request` rule that found the call (rule `recipe`). */
   ruleId?: string;
-}
-
-/** A URL alternative as text (`:param` for a value known at run time), and whether nothing in it is unknown. */
-interface UrlText {
-  text: string;
-  full: boolean;
 }
 
 type MethodSrc = { fixed: string } | { param: number } | { init: number } | { unknown: true };
@@ -785,7 +927,7 @@ export const clientsAdapter: Adapter<ClientFacts> = {
     const useServerFn = ctx.source.includes("useServerFn");
     const dollar = /\.\$(?:get|post|put|patch|delete|options)\s*\(/.test(ctx.source);
     const decls = readDecls(ctx);
-    const { instances, defaults } = readInstances(ctx);
+    const { instances, defaults, factories } = readInstances(ctx);
     const wrappers = readWrapperFacts(ctx);
     const slashCalls = readSlashCalls(ctx);
     const aliases: ClientFacts["aliases"] = [];
@@ -805,6 +947,7 @@ export const clientsAdapter: Adapter<ClientFacts> = {
     if (
       decls.length === 0 &&
       !instances &&
+      !factories &&
       !defaults &&
       wrappers.length === 0 &&
       slashCalls.length === 0 &&
@@ -820,6 +963,7 @@ export const clientsAdapter: Adapter<ClientFacts> = {
       facts: {
         decls,
         ...(instances ? { instances } : {}),
+        ...(factories ? { factories } : {}),
         ...(defaults ? { defaults } : {}),
         ...(wrappers.length > 0 ? { wrappers } : {}),
         ...(slashCalls.length > 0 ? { slashCalls } : {}),
@@ -915,23 +1059,18 @@ export const clientsAdapter: Adapter<ClientFacts> = {
       return scope;
     };
     /** The alternatives of a URL expression as text; none when it is not an expression or no alternative starts with text. */
-    const urlTexts = (scope: UrlScope | null, expr: unknown): UrlText[] => {
-      const out: UrlText[] = [];
-      for (const alt of (scope ? evalUrl(expr, scope) : null) ?? []) {
-        const t = altText(alt);
-        if (t && !out.some((o) => o.text === t.text && o.full === t.full)) out.push(t);
-      }
-      return out;
-    };
+    const urlTexts = (scope: UrlScope | null, expr: unknown, base = false): UrlText[] =>
+      readUrlTexts((scope ? evalUrl(expr, scope) : null) ?? [], base);
     /** The alternatives of an instance's base URL (written at `at`, or none): a path, an absolute URL or empty. */
     const baseTexts = (file: AdapterFileContext, at: number | null): UrlText[] => {
       if (at === null) return [{ text: "", full: true }];
       const scope = moduleScopeOf(file);
       const out: UrlText[] = [];
-      for (const t of urlTexts(scope, nodeAt(file.program(), at))) {
+      for (const t of urlTexts(scope, nodeAt(file.program(), at), true)) {
         const text = stripQuery(t.text);
         if (text !== "" && !text.startsWith("/") && !/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) continue;
-        if (!out.some((o) => o.text === text && o.full === t.full)) out.push({ text, full: t.full });
+        if (!out.some((o) => o.text === text && o.full === t.full && o.lead === t.lead))
+          out.push({ ...t, text });
       }
       return out;
     };
@@ -943,6 +1082,25 @@ export const clientsAdapter: Adapter<ClientFacts> = {
     );
     for (const { i, file } of instList) {
       if (i.lib && !i.inherits) instances.set(i.symbol, { lib: i.lib, bases: baseTexts(file, i.base) });
+    }
+    // An instance a factory returns (`const api = makeApi()`): the factory's base, read in the factory's file.
+    const factoryList = ctx.files.flatMap(({ file, facts }) =>
+      (facts?.factories ?? []).map((f) => ({ f, file })),
+    );
+    if (factoryList.length > 0) {
+      const factoryBySym = new Map(factoryList.map(({ f, file }) => [f.symbol, { f, file }]));
+      for (const { i, file } of instList) {
+        if (!i.factory || instances.has(i.symbol)) continue;
+        const sym = symbolForName(file.parsed, file.fileId, i.factory, ctx.resolver);
+        const made = sym ? factoryBySym.get(sym) : undefined;
+        if (made)
+          instances.set(i.symbol, {
+            lib: made.f.lib,
+            bases: made.f.unread
+              ? [{ text: "", full: true, lead: "unread" }]
+              : baseTexts(made.file, made.f.base),
+          });
+      }
     }
     for (let pass = 0; pass < 4; pass++) {
       let added = false;
@@ -991,6 +1149,29 @@ export const clientsAdapter: Adapter<ClientFacts> = {
       }
       return l;
     };
+    /** `name` is declared in a function around `at` (a parameter, a local): it is not the top-level binding. */
+    const catchCache = new Map<string, { start: number; end: number; name: string }[]>();
+    /** The `catch (name)` clauses of a file: the parameter is a local of the clause, whatever is outside it. */
+    const catchesOf = (file: AdapterFileContext) => {
+      let list = catchCache.get(file.fileId);
+      if (!list) {
+        list = [];
+        const found = list;
+        visit(file.program(), (n) => {
+          const param = n.type === "CatchClause" ? unwrap(n.param) : null;
+          if (isNode(param) && param.type === "Identifier")
+            found.push({ start: n.start, end: n.end, name: param.name as string });
+          return undefined;
+        });
+        catchCache.set(file.fileId, list);
+      }
+      return list;
+    };
+    const shadowed = (file: AdapterFileContext, at: number, name: string): boolean => {
+      if (catchesOf(file).some((c) => c.name === name && c.start <= at && at < c.end)) return true;
+      const here = scopeAt(file, at)?.lookup(name) ?? null;
+      return here !== null && here !== (moduleScopeOf(file)?.lookup(name) ?? null);
+    };
     const instOf = (file: AdapterFileContext, name: string): Via | undefined => {
       const ref = instances.size > 0 ? refOf(file, name) : null;
       return ref ? instances.get(ref) : undefined;
@@ -1000,9 +1181,10 @@ export const clientsAdapter: Adapter<ClientFacts> = {
      * (null for none), the verb or `request` it is called by, and whether two default bases make it ambiguous. Null
      * when the callee is no client.
      */
-    const clientCall = (file: AdapterFileContext, callee: string[]) => {
+    const clientCall = (file: AdapterFileContext, callee: string[], at: number) => {
       const [root = "", ...keys] = callee;
-      const inst = instOf(file, root);
+      // A parameter or a local that has the instance's name stands for another value: the call is on no instance.
+      const inst = shadowed(file, at, root) ? undefined : instOf(file, root);
       const libs = libsOf(file);
       const isFetch = FETCH_CALLEES.has(callee.join("."));
       const isLib = (inst !== undefined || libs.http.has(root)) && keys.length <= 1;
@@ -1071,7 +1253,7 @@ export const clientsAdapter: Adapter<ClientFacts> = {
         })),
       };
       const callee = c.callee.split(".");
-      const client = clientCall(file, callee);
+      const client = clientCall(file, callee, call.start);
       if (client) {
         if (client.ambiguous) return null;
         const first = c.args[0];
@@ -1206,17 +1388,31 @@ export const clientsAdapter: Adapter<ClientFacts> = {
       return (rule: ClientRule, via: Via | null, method: string, urls: UrlText[]) => {
         const gap = (label: string, reason: NonNullable<Hit["reason"]>) =>
           push({ rule, label, dsts: [], confidence: "low", reason });
-        /** Each path the call may request, and whether it is fully evaluated. */
-        const paths = new Map<string, boolean>();
+        /** Each path the call may request, whether it is fully evaluated, and what stands before it if not text. */
+        const paths = new Map<string, { full: boolean; lead?: BaseLead; whole?: true }>();
         let refused: string | null = null;
         for (const u of urls) {
           for (const b of via ? via.bases : [null]) {
-            const path = via && b ? joinUrl(via.lib, b.text, u.text) : plainPath(u.text);
+            let path = via && b ? joinUrl(via.lib, b.text, u.text) : plainPath(u.text);
+            // A base that is not text puts its own `/` before the input (ky takes `users` for `<base>/users`).
+            if (
+              path !== null &&
+              b?.lead &&
+              !path.startsWith("/") &&
+              !/^([a-z][a-z\d+\-.]*:)?\/\//i.test(path)
+            )
+              path = `/${path}`;
             if (path === null) {
               if (via) refused ??= u.text;
               continue;
             }
-            paths.set(path, (paths.get(path) ?? true) && u.full && (b?.full ?? true));
+            const lead = joinLeads(u.lead, b?.lead);
+            const known = paths.get(path);
+            paths.set(path, {
+              full: (known?.full ?? true) && u.full && (b?.full ?? true),
+              ...((known ? known.whole === true : true) && u.whole === true ? { whole: true as const } : {}),
+              ...(joinLeads(known?.lead, lead) ? { lead: joinLeads(known?.lead, lead) as BaseLead } : {}),
+            });
           }
         }
         if (paths.size === 0) {
@@ -1233,34 +1429,65 @@ export const clientsAdapter: Adapter<ClientFacts> = {
           );
           return;
         }
-        const found = new Set<string>();
-        let matched: string | null = null;
-        let full = true;
-        for (const [path, isFull] of matchable) {
+        /** The endpoints of the method that fit `path` with the fewest parameter segments. */
+        const fit = (
+          path: string,
+          score: (call: string, endpoint: string) => number | null,
+        ): AdapterNode[] => {
           let best: number | null = null;
           let cands: AdapterNode[] = [];
           for (const ep of http) {
             const m = ep.data.method as string;
             if (m !== method && m !== "ALL") continue;
-            const s = pathScore(path, ep.data.path as string);
+            const s = score(path, ep.data.path as string);
             if (s === null) continue;
             if (best === null || s < best) {
               best = s;
               cands = [ep];
             } else if (s === best) cands.push(ep);
           }
-          if (cands.length === 0) continue;
-          for (const d of narrow(cands, file.ws).dsts) found.add(d);
+          return cands;
+        };
+        const found = new Set<string>();
+        let matched: string | null = null;
+        let full = true;
+        let confidence: "high" | "low" = "high";
+        // A path after a base that is not text fits an endpoint whose path ends with it (the base may hold a prefix).
+        // Those are consulted only when no path fits whole, and a call that links this way is never above `low`.
+        const weak = new Map<string, boolean>();
+        for (const [path, p] of matchable) {
+          const cands = p.lead === "unread" ? [] : fit(path, pathScore);
+          if (cands.length === 0) {
+            if (p.lead !== undefined && !p.whole && path !== "/") weak.set(path, p.full);
+            continue;
+          }
+          const dsts = narrow(cands, file.ws).dsts;
+          for (const d of dsts) found.add(d);
+          // The host of an environment base is not known: a path that the workspace of the call itself serves may be
+          // a call to another service, so it links at `high` only to an endpoint of another workspace.
+          if (p.lead === "env" && cands.some((c) => dsts.includes(c.id) && c.ws === file.ws.id))
+            confidence = "low";
           matched ??= path;
-          full &&= isFull;
+          full &&= p.full;
         }
         if (matched === null) {
-          gap(`${method} ${(matchable[0] as [string, boolean])[0]}`, "no_endpoint");
+          for (const [path, isFull] of weak) {
+            const cands = fit(path, suffixScore);
+            if (cands.length === 0) continue;
+            for (const d of narrow(cands, file.ws).dsts) found.add(d);
+            matched ??= path;
+            full &&= isFull;
+            confidence = "low";
+          }
+        }
+        if (matched === null) {
+          // The path is read and nothing has it (or ends with it, after a base that is not text).
+          gap(`${method} ${(matchable[0] as [string, unknown])[0]}`, "no_endpoint");
           return;
         }
         const label = `${method} ${matched}`;
         const [only] = [...found];
-        if (found.size === 1 && full && only) push({ rule, label, dsts: [only], confidence: "high" });
+        if (found.size === 1 && full && only) push({ rule, label, dsts: [only], confidence });
         else
           push({
             rule,
@@ -1465,7 +1692,7 @@ export const clientsAdapter: Adapter<ClientFacts> = {
         }
 
         // fetch / ky / axios, and calls on instances
-        const cc = clientCall(file, [chain.root, ...chain.keys]);
+        const cc = clientCall(file, [chain.root, ...chain.keys], n.start);
         if (cc) {
           if (inBody) {
             push(bodyHit());
@@ -1576,7 +1803,8 @@ export const clientsAdapter: Adapter<ClientFacts> = {
         continue;
       }
       const urls: UrlText[] = [];
-      for (const p of q.paths) {
+      for (const [i, p] of q.paths.entries()) {
+        const lead = q.leads?.[i] ?? undefined;
         let text = "";
         let full = true;
         for (const part of p) {
@@ -1587,7 +1815,8 @@ export const clientsAdapter: Adapter<ClientFacts> = {
           }
         }
         if (text === "" || text.startsWith("?") || text.startsWith("#")) text = `/${text}`;
-        if (!urls.some((u) => u.text === text && u.full === full)) urls.push({ text, full });
+        if (!urls.some((u) => u.text === text && u.full === full && u.lead === lead))
+          urls.push({ text, full, ...(lead ? { lead } : {}) });
       }
       const finish = makeFinish(file, push);
       for (const method of q.methods) finish("recipe", null, method, urls);

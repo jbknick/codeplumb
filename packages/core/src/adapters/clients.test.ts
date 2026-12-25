@@ -262,24 +262,28 @@ describe("client instances on fixtures/linking", () => {
     expect(requests(g, `${DEF}defRelative`)).toEqual([[ep("GET /api/users/me"), "high", `${f}:12`]]);
   });
 
-  it("leaves the spike calls whose base comes from the environment unlinked", () => {
+  it("links the spike calls whose instance base comes from the environment by their path, at low", () => {
     const users = "sym:linking:apps/web/src/features/users.ts#";
-    for (const fn of [
-      "axiosInstance",
-      "kyPrefix",
-      "wrapperWithMethodArg",
-      "enumPath",
-      "constObjectPath",
-      "nestedParams",
-      "axiosConfig",
-    ]) {
-      expect(requests(g, `${users}${fn}`), fn).toEqual([]);
-    }
-    expect(gap(`${users}axiosInstance`)).toEqual([
-      ["instance", "dynamic_url", "DELETE <dynamic>"],
-      ["instance", "dynamic_url", "GET <dynamic>"],
-      ["instance", "dynamic_url", "PUT <dynamic>"],
+    const f = "apps/web/src/features/users.ts";
+    // The base `import.meta.env.VITE_API_URL` has no host and no path to read: no endpoint has the path whole, so the
+    // path is matched against the end of an endpoint's path, and one that is left links at `low`.
+    expect(requests(g, `${users}axiosInstance`)).toEqual([
+      [ep("DELETE /api/users/:id"), "low", `${f}:18`],
+      [ep("GET /api/users/:id"), "low", `${f}:17`],
+      [ep("PUT /api/users/:id"), "low", `${f}:19`],
     ]);
+    expect(gap(`${users}axiosInstance`)).toEqual([]);
+    // The wrapper calls the same instance.
+    expect(requests(g, `${users}wrapperWithMethodArg`)).toEqual([
+      [ep("PUT /api/users/:id"), "low", `${f}:32`],
+    ]);
+    expect(requests(g, `${users}enumPath`)).toEqual([[ep("GET /api/users"), "low", `${f}:46`]]);
+    expect(requests(g, `${users}kyPrefix`)).toEqual([[ep("GET /api/users/:id"), "low", `${f}:23`]]);
+    expect(requests(g, `${users}constObjectPath`)).toEqual([[ep("GET /api/users/me"), "low", `${f}:50`]]);
+    expect(requests(g, `${users}nestedParams`)).toEqual([
+      [ep("GET /api/posts/:postId/comments"), "low", `${f}:67`],
+    ]);
+    expect(requests(g, `${users}axiosConfig`)).toEqual([[ep("DELETE /api/users/:id"), "low", `${f}:83`]]);
   });
 });
 
@@ -424,11 +428,11 @@ describe("constant URLs on fixtures/linking", () => {
     expect(g.edges.some((e) => e.kind === "requests" && e.dst.startsWith("call:"))).toBe(false);
   });
 
-  it("leaves a URL that starts with an environment member a dynamic_url gap, a relative one a link", () => {
+  it("reads the path after an environment member: two backends make it ambiguous, a relative URL is a link", () => {
     const users = "sym:linking:apps/web/src/features/users.ts#";
     expect(requests(g, `${users}fullyDynamic`)).toEqual([]);
     expect(gaps(`${users}sameRouteTwoBackends`)).toEqual([
-      ["fetch", "dynamic_url", "GET <dynamic>", undefined],
+      ["fetch", "ambiguous", "GET /health", ["ep:linking:@fx/billing:GET /health", ep("GET /health")]],
     ]);
     expect(requests(g, `${users}relativeProxy`)).toEqual([
       [ep("GET /api/users"), "high", "apps/web/src/features/users.ts:63"],
@@ -681,12 +685,14 @@ describe("default axios base", () => {
     ]);
   });
 
-  it("a base that is not static makes the calls gaps", async () => {
+  it("a base from the environment matches by the end of the path: two prefixes make the call ambiguous", async () => {
     const g = await indexDir(web(["axios.defaults.baseURL = import.meta.env.VITE_API;"]));
     expect(requests(g, "sym:repo:apps/web/src/call.ts#load")).toEqual([]);
-    expect(g.nodes.filter((n) => n.kind === "client_call").map((n) => [n.data.rule, n.data.reason])).toEqual([
-      ["instance", "dynamic_url"],
-    ]);
+    expect(
+      g.nodes
+        .filter((n) => n.kind === "client_call")
+        .map((n) => [n.data.rule, n.data.reason, n.data.candidates]),
+    ).toEqual([["instance", "ambiguous", ["ep:repo:@x/api:GET /api/users", "ep:repo:@x/api:GET /v2/users"]]]);
   });
 });
 
@@ -787,8 +793,9 @@ describe("request sites of a recipe rule", () => {
   it("links a site to its endpoint, gives one record per site, and leaves the calls no rule covers as they were", async () => {
     const g = await indexDir(repo(files));
     const users = "ep:repo:.:GET /api/users";
-    // The built-in rules read `${process.env.API_URL}/...` as dynamic; the rule links it, and only the rule records it.
-    expect(requests(g, call("fromEnv")).map((r) => r.slice(0, 2))).toEqual([[users, "high"]]);
+    // The rule links `${process.env.API_URL}/...`, and only the rule records it. The host is not known and this
+    // workspace serves the path itself, so the edge is `low`.
+    expect(requests(g, call("fromEnv")).map((r) => r.slice(0, 2))).toEqual([[users, "low"]]);
     expect(gapsOf(g, "fromEnv")).toEqual([]);
     // A constant that holds an absolute URL names another host: the same `external_url` gap as the built-in fetch rule
     // makes, never a link to an endpoint that shares the path.
@@ -910,7 +917,7 @@ describe("request sites are single calls", () => {
   it("keeps the built-in call on the line of a rule site", () => {
     expect(edgesOf(g, "both")).toEqual([
       ["ep:repo:.:GET /api/a", "high", 1],
-      ["ep:repo:.:GET /api/users", "high", 1],
+      ["ep:repo:.:GET /api/users", "low", 1],
     ]);
     expect(gapsOf(g, "both")).toEqual([]);
   });
@@ -923,7 +930,7 @@ describe("request sites are single calls", () => {
   });
 
   it("two rules on one call make one record, the first in recipe order", () => {
-    expect(edgesOf(g, "dup")).toEqual([["ep:repo:.:GET /api/users", "high", 1]]);
+    expect(edgesOf(g, "dup")).toEqual([["ep:repo:.:GET /api/users", "low", 1]]);
     expect(gapsOf(g, "dup")).toEqual([]);
   });
 
@@ -988,7 +995,7 @@ describe("a workspace admitted only by a request rule", () => {
     const had = gaps(without, "client");
     expect(had.length).toBeGreaterThan(0);
     expect(gaps(withRule, "client")).toEqual(
-      [...had.filter((r) => r[2] !== "GET <dynamic>"), ["recipe", "no_endpoint", "GET /api/b"]].sort(),
+      [...had.filter((r) => r[2] !== "GET /api/b"), ["recipe", "no_endpoint", "GET /api/b"]].sort(),
     );
   });
 });
