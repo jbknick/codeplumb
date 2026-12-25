@@ -54,11 +54,11 @@ import { escapeRe, receiverDeclOf } from "./helpers/receiver-decl.js";
 import {
   enclosingParameter,
   functionName,
+  importedKey,
   isFunctionNode,
   parameterKey,
   parameterNames,
   parametersOf,
-  routerKeyOfName,
 } from "./helpers/resolve-names.js";
 import { handlerLabel, isFnNode, parseExpr } from "./helpers/snippet.js";
 import { runFailure, type TextRun } from "./helpers/text-rules.js";
@@ -251,7 +251,7 @@ interface Env {
   scopeUses: Map<string, ScopeParam>;
   models: Map<string, FileFacts>;
   analyses: Map<string, Analysis>;
-  /** `<path>#default` to the named key of the router the file default-exports. */
+  /** `<path>#<exportedName>` (the default export or any `export { r as name }`) to the named key of the router the file default-exports. */
   aliases: Map<string, string>;
   fileOf: (fileId: string) => AdapterFileContext | undefined;
 }
@@ -410,8 +410,10 @@ function receiver(env: Env, model: FileFacts, node: SgNode, depth = 0): Receiver
   const k = kindOf(n);
   if (k === "identifier") {
     const name = n.text();
-    let key = routerKeyOfName(model.file, an.declared, name);
-    if (key) key = env.aliases.get(key) ?? key;
+    const declaredKey = an.declared.get(name);
+    let key = declaredKey ?? importedKey(model.file, name);
+    // An export alias applies to a name that came from an import, never to a name declared in this file.
+    if (key && !declaredKey) key = env.aliases.get(key) ?? key;
     if (!key && env.paramFlow) {
       // A parameter of the enclosing function: a router only when something mounts or passes one into it.
       const ep = enclosingParameter(n, name);

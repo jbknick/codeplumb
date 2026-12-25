@@ -350,4 +350,119 @@ root.route("/slack", createSlack(true));
     const labels = endpointLabels(g);
     expect(labels.filter((l) => l.includes("/slack"))).toEqual([]);
   });
+
+  const slackIndex = (call: string) => `import { Hono } from "hono";
+import { createSlack } from "./slack";
+const root = new Hono();
+root.route("/slack", ${call});
+`;
+
+  it("keeps the prefix of a factory with a guard return null before the router", async () => {
+    const repo = await makeRepo(
+      files(
+        {
+          "src/slack.ts": `import { Hono } from "hono";
+export function createSlack(token?: string) {
+  if (!token) return null;
+  const app = new Hono();
+  app.post("/events", handler);
+  return app;
+}
+function handler() {}
+`,
+        },
+        slackIndex('createSlack("t")!'),
+      ),
+    );
+    const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] });
+    expect(endpointLabels(g)).toEqual(["POST /slack/events"]);
+  });
+
+  it("keeps the prefix of a factory that returns the same router twice", async () => {
+    const repo = await makeRepo(
+      files(
+        {
+          "src/slack.ts": `import { Hono } from "hono";
+export function createSlack(dev: boolean) {
+  const app = new Hono();
+  app.post("/events", handler);
+  if (dev) {
+    return app;
+  }
+  return app;
+}
+function handler() {}
+`,
+        },
+        slackIndex("createSlack(true)"),
+      ),
+    );
+    const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] });
+    expect(endpointLabels(g)).toEqual(["POST /slack/events"]);
+  });
+
+  it("does not swap routers when exports alias each other's local names", async () => {
+    const repo = await makeRepo(
+      files(
+        {
+          "src/r.ts": `import { Hono } from "hono";
+const a = new Hono();
+a.get("/a", () => {});
+const b = new Hono();
+b.get("/b", () => {});
+export { a as b, b as a };
+`,
+        },
+        `import { Hono } from "hono";
+import { a } from "./r";
+const root = new Hono();
+root.route("/m", a);
+`,
+      ),
+    );
+    const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] });
+    expect(endpointLabels(g)).toEqual(["GET /a", "GET /m/b"]);
+  });
+
+  it("does not file a local router under an exported alias of another router", async () => {
+    const repo = await makeRepo(
+      files(
+        {
+          "src/r.ts": `import { Hono } from "hono";
+export const a = new Hono();
+a.get("/a", () => {});
+const x = new Hono();
+x.get("/x", () => {});
+const root = new Hono();
+root.route("/local", x);
+export { a as x };
+`,
+        },
+        `import { Hono } from "hono";
+const app = new Hono();
+`,
+      ),
+    );
+    const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] });
+    expect(endpointLabels(g)).toEqual(["GET /a", "GET /local/x"]);
+  });
+
+  it("a re-export chain is not followed: a barrel's export { r } from keeps no prefix (as before)", async () => {
+    const repo = await makeRepo(
+      files(
+        {
+          "src/cron.ts": exportedAs,
+          "src/barrel.ts": `export { cronRouter } from "./cron";
+`,
+        },
+        `import { Hono } from "hono";
+import { cronRouter } from "./barrel";
+const root = new Hono();
+root.route("/cron", cronRouter);
+`,
+      ),
+    );
+    const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] });
+    expect(endpointLabels(g)).toEqual(["GET /tick"]);
+  });
 });

@@ -5,8 +5,10 @@
     "drizzle-count": {
       "drafted": {},
       "evidence": {
-        "matches": 0,
-        "nodes": {},
+        "matches": 1,
+        "nodes": {
+          "read": 1
+        },
         "sha": "0000000000000000000000000000000000000000"
       },
       "hash": "f486d3bdfc56c163f6f8d7f4c63011afa2fa380c3c4d0b0aaf7cf6c3ea2608d7",
@@ -17,13 +19,15 @@
         "independent": false,
         "sampled": 0
       },
-      "revision": 1
+      "revision": 2
     },
     "drizzle-join": {
       "drafted": {},
       "evidence": {
-        "matches": 0,
-        "nodes": {},
+        "matches": 1,
+        "nodes": {
+          "read": 1
+        },
         "sha": "0000000000000000000000000000000000000000"
       },
       "hash": "b12dbf85b896b143f85b0f8a78e50ce48051955ba7b13006d72f3ea9ff78a38f",
@@ -34,13 +38,15 @@
         "independent": false,
         "sampled": 0
       },
-      "revision": 1
+      "revision": 2
     },
     "drizzle-relational-query": {
       "drafted": {},
       "evidence": {
-        "matches": 0,
-        "nodes": {},
+        "matches": 1,
+        "nodes": {
+          "read": 1
+        },
         "sha": "0000000000000000000000000000000000000000"
       },
       "hash": "8f95b1d81dcbaf866ecb8fef325f9a70442edcf197029ecb19035193d1267392",
@@ -51,13 +57,15 @@
         "independent": false,
         "sampled": 0
       },
-      "revision": 1
+      "revision": 2
     },
     "drizzle-select-from": {
       "drafted": {},
       "evidence": {
-        "matches": 0,
-        "nodes": {},
+        "matches": 2,
+        "nodes": {
+          "read": 2
+        },
         "sha": "0000000000000000000000000000000000000000"
       },
       "hash": "11b7f88d124a9a65e5420e11991c2ba4e66effa982c0d0dbef7cfed1a76026ff",
@@ -68,7 +76,7 @@
         "independent": false,
         "sampled": 0
       },
-      "revision": 1
+      "revision": 2
     },
     "drizzle-table-mysql": {
       "drafted": {},
@@ -85,7 +93,7 @@
         "independent": false,
         "sampled": 0
       },
-      "revision": 1
+      "revision": 2
     },
     "drizzle-table-pg": {
       "drafted": {},
@@ -102,13 +110,15 @@
         "independent": false,
         "sampled": 0
       },
-      "revision": 1
+      "revision": 2
     },
     "drizzle-table-sqlite": {
       "drafted": {},
       "evidence": {
-        "matches": 0,
-        "nodes": {},
+        "matches": 2,
+        "nodes": {
+          "table": 2
+        },
         "sha": "0000000000000000000000000000000000000000"
       },
       "hash": "5e4692477657e27b0f52e0f517c231a663fa3b29a43d0a448f66a4db7f2d682a",
@@ -119,13 +129,15 @@
         "independent": false,
         "sampled": 0
       },
-      "revision": 1
+      "revision": 2
     },
     "drizzle-write": {
       "drafted": {},
       "evidence": {
-        "matches": 0,
-        "nodes": {},
+        "matches": 3,
+        "nodes": {
+          "write": 3
+        },
         "sha": "0000000000000000000000000000000000000000"
       },
       "hash": "d9c29450fe6186ceaead38d6951031dd3cecb84245c3ce77d14f311f6a12593a",
@@ -136,13 +148,16 @@
         "independent": false,
         "sampled": 0
       },
-      "revision": 1
+      "revision": 2
     },
     "hono-app": {
       "drafted": {},
       "evidence": {
-        "matches": 0,
-        "nodes": {},
+        "matches": 4,
+        "nodes": {
+          "endpoint": 7,
+          "middleware": 3
+        },
         "sha": "0000000000000000000000000000000000000000"
       },
       "hash": "b6f0039d436eb5bfc50266d3b82b8c9222fec925d2e9de482450f5a5a9383ddb",
@@ -153,12 +168,12 @@
         "independent": false,
         "sampled": 0
       },
-      "revision": 1
+      "revision": 2
     },
     "hono-base-path": {
       "drafted": {},
       "evidence": {
-        "matches": 0,
+        "matches": 1,
         "nodes": {},
         "sha": "0000000000000000000000000000000000000000"
       },
@@ -170,13 +185,15 @@
         "independent": false,
         "sampled": 0
       },
-      "revision": 1
+      "revision": 2
     },
     "hono-middleware": {
       "drafted": {},
       "evidence": {
-        "matches": 0,
-        "nodes": {},
+        "matches": 3,
+        "nodes": {
+          "middleware": 3
+        },
         "sha": "0000000000000000000000000000000000000000"
       },
       "hash": "3752fc8de1108a95a3a58513964704e9b8bb643ec40313f4778686d949ac3e16",
@@ -187,7 +204,7 @@
         "independent": false,
         "sampled": 0
       },
-      "revision": 1
+      "revision": 2
     },
     "hono-middleware-any-path": {
       "drafted": {},
@@ -204,13 +221,15 @@
         "independent": false,
         "sampled": 0
       },
-      "revision": 1
+      "revision": 2
     },
     "hono-mount": {
       "drafted": {},
       "evidence": {
-        "matches": 0,
-        "nodes": {},
+        "matches": 2,
+        "nodes": {
+          "endpoint": 6
+        },
         "sha": "0000000000000000000000000000000000000000"
       },
       "hash": "e61500d4c5574c7573f1ca6c8f8920bdf96a298afec3fa76dbc934e93e51591d",
@@ -221,13 +240,15 @@
         "independent": false,
         "sampled": 0
       },
-      "revision": 1
+      "revision": 2
     },
     "hono-route": {
       "drafted": {},
       "evidence": {
-        "matches": 0,
-        "nodes": {},
+        "matches": 5,
+        "nodes": {
+          "endpoint": 4
+        },
         "sha": "0000000000000000000000000000000000000000"
       },
       "hash": "27a70598c34fc5c8ffdb7271e7d64fc22913b3de3ff43358ced7813a09681254",
@@ -238,13 +259,15 @@
         "independent": false,
         "sampled": 0
       },
-      "revision": 1
+      "revision": 2
     },
     "hono-route-chained": {
       "drafted": {},
       "evidence": {
-        "matches": 0,
-        "nodes": {},
+        "matches": 1,
+        "nodes": {
+          "endpoint": 1
+        },
         "sha": "0000000000000000000000000000000000000000"
       },
       "hash": "a0d4de379fd8849aa528552d6fafdf05bffb85ecf279fd9fb47c1b5fa48af43b",
@@ -255,13 +278,15 @@
         "independent": false,
         "sampled": 0
       },
-      "revision": 1
+      "revision": 2
     },
     "hono-route-on": {
       "drafted": {},
       "evidence": {
-        "matches": 0,
-        "nodes": {},
+        "matches": 1,
+        "nodes": {
+          "endpoint": 2
+        },
         "sha": "0000000000000000000000000000000000000000"
       },
       "hash": "0efbb0c95f907097dfd8faa8ade381a44344d88505039eda1be368bd582ea137",
@@ -272,13 +297,15 @@
         "independent": false,
         "sampled": 0
       },
-      "revision": 1
+      "revision": 2
     },
     "tanstack-file-route": {
       "drafted": {},
       "evidence": {
-        "matches": 0,
-        "nodes": {},
+        "matches": 3,
+        "nodes": {
+          "route": 3
+        },
         "sha": "0000000000000000000000000000000000000000"
       },
       "hash": "e5be99fc8ac02b12b58ced0a2a5d474beafdc2193a7c5c297350a985976bd04e",
@@ -289,13 +316,15 @@
         "independent": false,
         "sampled": 0
       },
-      "revision": 1
+      "revision": 2
     },
     "tanstack-root-route": {
       "drafted": {},
       "evidence": {
-        "matches": 0,
-        "nodes": {},
+        "matches": 1,
+        "nodes": {
+          "route": 1
+        },
         "sha": "0000000000000000000000000000000000000000"
       },
       "hash": "956c23f610b2c3374bc0c39e61cedd7a9fafb3bf77f44a1a7987288ce5316d70",
@@ -306,7 +335,7 @@
         "independent": false,
         "sampled": 0
       },
-      "revision": 1
+      "revision": 2
     },
     "tanstack-root-route-with-context": {
       "drafted": {},
@@ -323,12 +352,12 @@
         "independent": false,
         "sampled": 0
       },
-      "revision": 1
+      "revision": 2
     }
   },
   "shell": {
     "hash": "7ca0f3de7c2b18b6c56943f7dc5810019008162d9f926c1cfa51e65fc57d82c9",
-    "revision": 1
+    "revision": 2
   },
   "version": 1
 }
