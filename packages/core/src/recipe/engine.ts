@@ -8,6 +8,8 @@ import {
   enclosingSymbol,
   hasDependency,
   IdAllocator,
+  methodsOfConst,
+  nameHome,
   spanOf,
   stringValue,
   symbolForName,
@@ -26,7 +28,7 @@ import { isNode, type Node, nodeArray } from "../parse/ast.js";
 import type { ParsedFile } from "../parse/index.js";
 import type { EdgeRecord, WorkspaceRecord } from "../types.js";
 import { CompletedBudget, RegexRunner } from "./helpers/bounded-regex.js";
-import { callReturnKey, type ModelLike } from "./helpers/call-return.js";
+import { boundNames, callReturnKey, type ModelLike } from "./helpers/call-return.js";
 import {
   makeReader,
   type PathContext,
@@ -416,6 +418,57 @@ function assignedNames(root: SgNode): Set<string> {
   return out;
 }
 
+interface ConstCalls {
+  /** The calls the file's own names hold. */
+  local: Map<string, SgNode>;
+  /** The same calls by the names the file exports them under (`export { made as slack }`); for an import only. */
+  exported: Map<string, SgNode>;
+}
+const constCallCache = new WeakMap<SgNode, ConstCalls>();
+
+/**
+ * The calls the top-level `const`s of a file hold, by their names and, apart, by the names they are exported under:
+ * `export const slack = createSlack()`, `const made = make(); export { made as slack }`. A name is
+ * here only when it is declared once at the top level (a `let`, a function or a second declaration of it is not a
+ * constant) and the file never assigns to it. The file is read once.
+ */
+function constCallsOf(root: SgNode): ConstCalls {
+  let out = constCallCache.get(root);
+  if (out) return out;
+  out = { local: new Map(), exported: new Map() };
+  constCallCache.set(root, out);
+  const declared = new Map<string, number>();
+  const calls = new Map<string, SgNode>();
+  const take = (d: SgNode | null | undefined): void => {
+    if (!d) return;
+    if (kindOf(d) === "function_declaration" || kindOf(d) === "class_declaration") {
+      const nm = d.field("name")?.text();
+      if (nm) declared.set(nm, (declared.get(nm) ?? 0) + 1);
+      return;
+    }
+    if (kindOf(d) !== "lexical_declaration" && kindOf(d) !== "variable_declaration") return;
+    const isConst = d.children()[0]?.text() === "const";
+    for (const decl of d.children()) {
+      if (kindOf(decl) !== "variable_declarator") continue;
+      const id = decl.field("name");
+      if (!id || kindOf(id) !== "identifier") continue;
+      declared.set(id.text(), (declared.get(id.text()) ?? 0) + 1);
+      const v = decl.field("value");
+      const init = v ? unparen(v) : null;
+      if (isConst && init && kindOf(init) === "call_expression") calls.set(id.text(), init);
+    }
+  };
+  for (const st of root.children()) take(kindOf(st) === "export_statement" ? st.field("declaration") : st);
+  const assigned = assignedNames(root);
+  const exported = exportedAliases(root);
+  for (const [name, call] of calls) {
+    if (declared.get(name) !== 1 || assigned.has(name)) continue;
+    out.local.set(name, call);
+    for (const as of exported.get(name) ?? []) if (!out.exported.has(as)) out.exported.set(as, call);
+  }
+  return out;
+}
+
 function analysis(env: Env, model: FileFacts): Analysis {
   const hit = env.analyses.get(model.file.fileId);
   if (hit) return hit;
@@ -510,7 +563,15 @@ function receiver(
   if (k === "identifier") {
     const name = n.text();
     const declaredKey = an.declared.get(name);
-    let key = declaredKey ?? importedKey(model.file, name);
+    if (!declaredKey && calls === "child") {
+      // A top-level `const` that holds the call of a function, mounted by its name (this file's or an import's).
+      const held = constCallKey(env, model, name, depth);
+      if (held && !bindsAround(n, name)) return { key: held, ref: true, bases };
+    }
+    // An import is not the name where a function or block around the use binds the same name.
+    let key =
+      declaredKey ??
+      (importedKey(model.file, name) && !bindsAround(n, name) ? importedKey(model.file, name) : null);
     const raw = key;
     // An export alias applies to a name that came from an import, never to a name declared in this file.
     if (key && !declaredKey) key = env.aliases.get(key) ?? key;
@@ -541,10 +602,115 @@ function receiver(
   return null;
 }
 
-function methodsOf(m: RuleMatch, c: string): string[] {
+/**
+ * The router a top-level `const` of this file or an imported one holds by a call: the one the called function
+ * returns (one level of call, as a call written in place). Null when the name is no such constant, or the function
+ * does not return one router.
+ */
+function constCallKey(env: Env, model: FileFacts, name: string, depth: number): string | null {
+  const at = nameHome(model.file, name);
+  const home = at ? (at.fileId === model.file.fileId ? model : modelFor(env, at.fileId)) : undefined;
+  const imp = model.file.parsed?.imports.find((i) => i.local === name && i.local !== "");
+  let call: SgNode | undefined;
+  if (home && at) {
+    const idx = constCallsOf(home.root);
+    if (!imp) call = idx.local.get(name);
+    else {
+      // The name as the target file exports it comes first; the defining name is for a name exported as it is declared.
+      const t = model.file.resolver.resolveSpecifier(model.file.fileId, imp.specifier);
+      const direct = t.kind === "file" && t.fileId === at.fileId;
+      call = (direct ? idx.exported.get(imp.imported) : undefined) ?? idx.local.get(at.name);
+    }
+  }
+  if (!home || !call) return null;
+  return callReturnKey(
+    home,
+    call,
+    (id) => modelFor(env, id),
+    (m, e) => receiver(env, m as FileFacts, e, depth + 1, "none")?.key ?? null,
+    (m, nm) => ({
+      nodes: analysis(env, m as FileFacts).decls.get(nm) ?? [],
+      assigned: assignedNames(m.root).has(nm),
+    }),
+  );
+}
+
+/**
+ * Whether a function or block around `node` binds `name`: a parameter, a declaration (also of a nested block, for a
+ * function), a function or class declaration, a catch parameter or a loop variable. Then the name there is not the
+ * top-level one of the file. Only the ancestors of the node are read.
+ */
+function bindsAround(node: SgNode, name: string): boolean {
+  const declares = (st: SgNode): boolean => {
+    const k = kindOf(st);
+    const inner = k === "export_statement" ? st.field("declaration") : st;
+    if (!inner) return false;
+    const ik = kindOf(inner);
+    if (ik === "function_declaration" || ik === "class_declaration")
+      return inner.field("name")?.text() === name;
+    if (ik !== "lexical_declaration" && ik !== "variable_declaration") return false;
+    return inner.children().some((d) => {
+      if (kindOf(d) !== "variable_declarator") return false;
+      const id = d.field("name");
+      return (
+        !!id &&
+        id
+          .findAll({ rule: { kind: "identifier" } })
+          .concat(kindOf(id) === "identifier" ? [id] : [])
+          .some((x) => x.text() === name)
+      );
+    });
+  };
+  for (let a = node.parent(); a; a = a.parent()) {
+    const k = kindOf(a);
+    if (isFunctionNode(a)) {
+      const { params, locals } = boundNames(a);
+      if (params.has(name) || locals.has(name)) return true;
+    } else if (k === "statement_block" || k === "class_body") {
+      if (a.children().some((st) => st.isNamed() && declares(st))) return true;
+    } else if (k === "catch_clause") {
+      const p = a.field("parameter");
+      if (p?.findAll({ rule: { kind: "identifier" } }).some((x) => x.text() === name)) return true;
+    } else if (k === "for_statement") {
+      const i = a.field("initializer");
+      if (i && declares(i)) return true;
+    } else if (k === "for_in_statement") {
+      const l = a.field("left");
+      if (l && l.text() === name) return true;
+      if (a.children().some((c) => kindOf(c) === "identifier" && c.text() === name)) return true;
+    } else if (k === "switch_body") {
+      if (a.children().some((c) => c.isNamed() && c.children().some((st) => st.isNamed() && declares(st))))
+        return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * A method capture that is a name in the place of an argument (`route.on(METHODS, ...)`): the methods of the
+ * constant it stands for, or none. Anything else is not a name to read.
+ */
+function methodNameOf(n: SgNode): string | null {
+  let x = n;
+  for (let i = 0; i < 8; i++) {
+    const k = kindOf(x);
+    if (k !== "parenthesized_expression" && k !== "as_expression" && k !== "satisfies_expression") break;
+    const inner = named(x)[0];
+    if (!inner) break;
+    x = inner;
+  }
+  return kindOf(x) === "identifier" && n.parent() && kindOf(n.parent() as SgNode) === "arguments"
+    ? x.text()
+    : null;
+}
+
+function methodsOf(m: RuleMatch, c: string, constant?: (name: string) => string[] | null): string[] {
   if (c.startsWith("=")) return [c.slice(1).toUpperCase()];
   const n = captureNode(m, c);
   if (!n) return [];
+  // A name given as an argument stands for a constant or for nothing: its own text is never a method.
+  const ref = methodNameOf(n);
+  if (ref !== null) return bindsAround(n, ref) ? [] : (constant?.(ref) ?? []);
   const e = parseExpr(n.text());
   const list =
     isNode(e) && e.type === "ArrayExpression"
@@ -823,7 +989,10 @@ export function applyRecipe(args: {
         if (!recvNode) continue;
         const recv = receiver(env, model, recvNode);
         if (!recv) continue;
-        const methods = methodsOf(m, emit.method);
+        const methods = methodsOf(m, emit.method, (nm) => {
+          const at = nameHome(model.file, nm);
+          return at ? methodsOfConst(at, args.fileOf) : null;
+        });
         let handlers = captureNodes(m, emit.handler);
         const pathNode = captureNode(m, emit.path);
         let paths = pathNode ? pathsOfCapture(model, pathNode) : [];
