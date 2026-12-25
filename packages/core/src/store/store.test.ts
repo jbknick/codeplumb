@@ -109,6 +109,51 @@ describe("openStore", () => {
     openStore(p).close();
   });
 
+  it("files.lines is a column of a new store and round-trips", () => {
+    const cols = (store.db.prepare("PRAGMA table_info(files)").all() as { name: string }[]).map(
+      (c) => c.name,
+    );
+    expect(cols).toContain("lines");
+    store.replaceFile("main", file("a.ts", { lines: 700 }), [], []);
+    store.replaceFile("main", file("b.ts"), [], []);
+    expect(store.effectiveFile("file:repo:a.ts")?.lines).toBe(700);
+    expect(store.effectiveFile("file:repo:b.ts")?.lines).toBeUndefined();
+    // Written again without a count (a file whose text was not read), the old number does not stay.
+    store.replaceFile("main", file("a.ts"), [], []);
+    expect(store.effectiveFile("file:repo:a.ts")?.lines).toBeUndefined();
+  });
+
+  it("a store of the same schema version without files.lines gets the column in place, rows intact", () => {
+    const p = join(dir, "before-lines.db");
+    const old = new Database(p);
+    old.exec(SCHEMA.replace("lang TEXT NOT NULL, lines INTEGER,", "lang TEXT NOT NULL,"));
+    old.prepare("INSERT INTO meta(key, value) VALUES ('schema_version', ?)").run(String(SCHEMA_VERSION));
+    old
+      .prepare(
+        "INSERT INTO files(id, layer, repo, path, workspace_id, content_hash, mtime_ms, deleted, directives, lang) VALUES (?, 'main', 'repo', 'old.ts', 'ws:repo:.', 'h-old', 5, 0, '[]', 'typescript')",
+      )
+      .run("file:repo:old.ts");
+    expect(
+      (old.prepare("PRAGMA table_info(files)").all() as { name: string }[]).map((c) => c.name),
+    ).not.toContain("lines");
+    old.close();
+
+    const s = openStore(p); // no StaleStoreError: the version is the current one
+    try {
+      expect(s.getMeta("schema_version")).toBe(String(SCHEMA_VERSION));
+      const cols = (s.db.prepare("PRAGMA table_info(files)").all() as { name: string }[]).map((c) => c.name);
+      expect(cols).toContain("lines");
+      const row = s.effectiveFile("file:repo:old.ts");
+      expect(row).toMatchObject({ id: "file:repo:old.ts", path: "old.ts", contentHash: "h-old", mtimeMs: 5 });
+      expect(row?.lines).toBeUndefined(); // NULL until the file is indexed again
+      s.replaceFile("main", file("old.ts", { lines: 12 }), [], []);
+      expect(s.effectiveFile("file:repo:old.ts")?.lines).toBe(12);
+    } finally {
+      s.close();
+    }
+    openStore(p).close(); // a store that has the column opens unchanged
+  });
+
   it("files.directives round-trips", () => {
     const cols = (store.db.prepare("PRAGMA table_info(files)").all() as { name: string }[]).map(
       (c) => c.name,

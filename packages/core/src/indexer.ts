@@ -25,6 +25,7 @@ import { listProbeTextFiles, probeSourceFile, probeTextFile } from "./recipe/pro
 import { isQueryFile } from "./recipe/query-files.js";
 import type { SpecifierClass } from "./resolve/index.js";
 import { SiblingFiles, type SiblingRepo } from "./resolve/sibling.js";
+import { countLines } from "./rules/size.js";
 import {
   emptyStats,
   existingScipFiles,
@@ -963,6 +964,7 @@ async function indexOneRepo(
       mtimeMs: Math.round(e.mtimeMs),
       deleted: false,
       ...(pf.directives && pf.directives.length > 0 ? { directives: pf.directives } : {}),
+      lines: countLines(source),
     };
     // Rows of symbols this write drops. On the working layer a symbol that main still has keeps its row (main's
     // copy is still in the store); one that only the old working row had is gone for good.

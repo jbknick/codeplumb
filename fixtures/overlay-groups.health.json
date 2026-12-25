@@ -16,6 +16,10 @@
         "hubs": 0,
         "max_fan_in": 1,
         "avg_direct_consumers": 0.3333
+      },
+      "local": {
+        "large_files": 0,
+        "max_file_lines": 5
       }
     },
     {
@@ -31,6 +35,10 @@
         "hubs": 0,
         "max_fan_in": 1,
         "avg_direct_consumers": 0.3333
+      },
+      "local": {
+        "large_files": 0,
+        "max_file_lines": 5
       }
     },
     {
@@ -46,6 +54,10 @@
         "hubs": 0,
         "max_fan_in": 0,
         "avg_direct_consumers": 0
+      },
+      "local": {
+        "large_files": 0,
+        "max_file_lines": 5
       }
     },
     {
@@ -61,6 +73,10 @@
         "hubs": 0,
         "max_fan_in": 1,
         "avg_direct_consumers": 1
+      },
+      "local": {
+        "large_files": 0,
+        "max_file_lines": 3
       }
     }
   ]

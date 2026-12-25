@@ -3,7 +3,7 @@ CREATE TABLE repos(name TEXT PRIMARY KEY, root TEXT, head_sha TEXT);
 CREATE TABLE workspaces(id TEXT PRIMARY KEY, repo TEXT NOT NULL, name TEXT, dir TEXT, kind TEXT CHECK(kind IN ('app','package','unknown')),
   frameworks TEXT, deps TEXT, exports_map TEXT);
 CREATE TABLE files(id TEXT, layer TEXT CHECK(layer IN ('main','working')), repo TEXT NOT NULL, path TEXT, workspace_id TEXT,
-  content_hash TEXT, mtime_ms INTEGER, deleted INTEGER DEFAULT 0, directives TEXT, lang TEXT NOT NULL, PRIMARY KEY(id, layer));
+  content_hash TEXT, mtime_ms INTEGER, deleted INTEGER DEFAULT 0, directives TEXT, lang TEXT NOT NULL, lines INTEGER, PRIMARY KEY(id, layer));
 CREATE TABLE symbols(id TEXT, layer TEXT, file_id TEXT, name TEXT, kind TEXT, exported INTEGER, signature TEXT,
   start_line INTEGER, end_line INTEGER, loc INTEGER, complexity INTEGER, stmt_count INTEGER,
   exact_hash TEXT, shape_hash TEXT, minhash BLOB, near_minhash BLOB, renamed_hash TEXT, lang TEXT NOT NULL, anonymous INTEGER, PRIMARY KEY(id, layer));

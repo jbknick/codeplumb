@@ -145,6 +145,7 @@ interface FileRow {
   deleted: number;
   directives?: string | null;
   lang: string;
+  lines?: number | null;
 }
 interface SymbolRow {
   id: string;
@@ -288,6 +289,7 @@ const toFile = (r: FileRow): FileRecord => ({
   mtimeMs: r.mtime_ms,
   deleted: r.deleted === 1,
   ...parseDirectives(r.directives),
+  ...(typeof r.lines === "number" ? { lines: r.lines } : {}),
 });
 
 export function createStore(db: Database, entryRepo?: string): Store {
@@ -313,12 +315,12 @@ export function createStore(db: Database, entryRepo?: string): Store {
 
   const putFile = (layer: Layer, f: FileRecord): void => {
     stmt(
-      `INSERT INTO files(id, layer, repo, path, workspace_id, content_hash, mtime_ms, deleted, directives, lang)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO files(id, layer, repo, path, workspace_id, content_hash, mtime_ms, deleted, directives, lang, lines)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id, layer) DO UPDATE SET repo = excluded.repo, path = excluded.path,
          workspace_id = excluded.workspace_id,
          content_hash = excluded.content_hash, mtime_ms = excluded.mtime_ms, deleted = excluded.deleted,
-         directives = excluded.directives, lang = excluded.lang`,
+         directives = excluded.directives, lang = excluded.lang, lines = excluded.lines`,
     ).run(
       f.id,
       layer,
@@ -330,6 +332,7 @@ export function createStore(db: Database, entryRepo?: string): Store {
       f.deleted ? 1 : 0,
       JSON.stringify(f.directives ?? []),
       f.lang,
+      f.lines ?? null,
     );
   };
 

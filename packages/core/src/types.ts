@@ -164,6 +164,8 @@ export interface FileRecord {
   deleted: boolean;
   /** Leading directive prologue strings (`"use client"`). Absent or empty means none; rows indexed before migration v3 have none until re-indexed. */
   directives?: string[];
+  /** Lines of the file's text (`countLines`, as the size check counts them). Absent for a file indexed before the column existed, until it is indexed again, and for a file whose text the indexer did not read. */
+  lines?: number;
 }
 /** One row of `fts_symbols` (the symbol id is the key passed to `fts.upsert`). */
 export interface FtsRow {
