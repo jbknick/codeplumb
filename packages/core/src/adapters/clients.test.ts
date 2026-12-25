@@ -798,9 +798,13 @@ describe("request sites of a recipe rule", () => {
     ]);
     // The host appears only in that one gap node (id, label), as it does for the built-in rule: no edge and no other
     // node carries it.
-    const withHost = (x: unknown) => JSON.stringify(x).includes("example.com");
-    expect(g.nodes.filter(withHost).map((n) => [n.kind, n.data.reason])).toEqual([
-      ["client_call", "external_url"],
+    const hostOf = (text: string) => {
+      const m = /https?:\/\/[^\s"\\]+/.exec(text);
+      return m ? new URL(m[0]).hostname : null;
+    };
+    const withHost = (x: unknown) => hostOf(JSON.stringify(x)) === "api.example.com";
+    expect(g.nodes.filter(withHost).map((n) => [n.kind, n.data.reason, n.label])).toEqual([
+      ["client_call", "external_url", "GET https://api.example.com/api/users"],
     ]);
     expect(g.edges.filter(withHost)).toEqual([]);
     // A path the rule reads, with no endpoint behind it.
