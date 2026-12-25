@@ -4,6 +4,7 @@ import {
   type AdapterFileContext,
   type AdapterNode,
   type AdapterOutput,
+  cmp,
   enclosingSymbol,
   hasDependency,
   IdAllocator,
@@ -23,6 +24,7 @@ import { isJsPath } from "../lang/typescript/dialect.js";
 import { isNode, type Node, nodeArray } from "../parse/ast.js";
 import type { ParsedFile } from "../parse/index.js";
 import type { EdgeRecord, WorkspaceRecord } from "../types.js";
+import { RegexRunner } from "./helpers/bounded-regex.js";
 import { callReturnKey, type ModelLike } from "./helpers/call-return.js";
 import {
   makeReader,
@@ -39,6 +41,7 @@ import {
   type RouteFact,
   readOptions,
 } from "./helpers/fs-routes.js";
+import { pathAfterBase } from "./helpers/leading-base.js";
 import {
   type AppDecl,
   composeMountGraph,
@@ -47,6 +50,7 @@ import {
   type Registration,
 } from "./helpers/mount-graph.js";
 import { flowLinks, type ScopeParam, scopeParamOf } from "./helpers/param-flow.js";
+import { escapeRe, receiverDeclOf } from "./helpers/receiver-decl.js";
 import {
   enclosingParameter,
   functionName,
@@ -57,6 +61,7 @@ import {
   routerKeyOfName,
 } from "./helpers/resolve-names.js";
 import { handlerLabel, isFnNode, parseExpr } from "./helpers/snippet.js";
+import { runFailure, type TextRun } from "./helpers/text-rules.js";
 import type { LoadedRecipe } from "./load.js";
 import { isTsRule, type Recipe, type RecipeRule } from "./schema.js";
 
@@ -435,6 +440,64 @@ function methodsOf(m: RuleMatch, c: string): string[] {
   return list.map((x) => x.toUpperCase()).filter((x) => /^[A-Z]+$/.test(x));
 }
 
+/**
+ * The methods of a request site. Unlike an endpoint's, a method capture that is not string text (an identifier, a
+ * call) is not readable: it gives no method rather than its source text upper-cased.
+ */
+function requestMethodsOf(m: RuleMatch, c: string): string[] {
+  if (c.startsWith("=")) return methodsOf(m, c);
+  const n = captureNode(m, c);
+  if (!n) return [];
+  const e = parseExpr(n.text());
+  const list =
+    isNode(e) && e.type === "ArrayExpression"
+      ? nodeArray(e.elements).map((x) => stringValue(x))
+      : [stringValue(e)];
+  return list
+    .filter((x): x is string => x !== null)
+    .map((x) => x.toUpperCase())
+    .filter((x) => /^[A-Z]+$/.test(x));
+}
+
+/** A path expression with every constant the reader can resolve (of this or an imported file) replaced by its text. */
+function resolveConstParts(expr: PathExpr, read: ReturnType<typeof makeReader>): PathExpr {
+  const out: PathExpr = [];
+  for (const part of expr) {
+    let piece = part;
+    if (typeof part !== "string" && part.sym) {
+      const r = read([[part]]);
+      if (!r.reason && r.values[0] !== undefined) piece = r.values[0];
+    }
+    const last = out[out.length - 1];
+    if (typeof piece === "string" && typeof last === "string") out[out.length - 1] = last + piece;
+    else out.push(piece);
+  }
+  return out;
+}
+
+/** A place where the code makes an HTTP request, found by a `request` rule. The engine makes no node or edge for it. */
+export interface RequestSite {
+  /** The rule id. */
+  rule: string;
+  file: string;
+  line: number;
+  /** The enclosing symbol id, or the file id for module-level code. */
+  caller: string;
+  /** Upper case. */
+  methods: string[];
+  /** Alternatives, with the receiver's prefix already joined. */
+  paths: PathExpr[];
+  /** `leading-base` removed a first part that was not text. */
+  baseDropped: boolean;
+  /** Why no path could be read; absent when one could. */
+  unreadable?: string;
+}
+
+/** What `applyRecipe` returns: the nodes and edges, and the request sites (no node or edge stands for them). */
+export interface RecipeResult extends AdapterOutput {
+  requestSites: RequestSite[];
+}
+
 interface HandlerInfo {
   handler: string;
   handlerSymbol: string | null;
@@ -475,9 +538,9 @@ export function applyRecipe(args: {
   parsed: { get(fileId: string): ParsedFile | undefined };
   resolver: AdapterFileContext["resolver"];
   fileOf: (fileId: string) => AdapterFileContext | undefined;
-}): AdapterOutput {
+}): RecipeResult {
   const recipe = args.recipe?.recipe;
-  if (!recipe) return { nodes: [], edges: [] };
+  if (!recipe) return { nodes: [], edges: [], requestSites: [] };
   const models = new Map<string, FileFacts>();
   for (const f of args.files) if (f.facts) models.set(f.file.fileId, f.facts);
   const env: Env = {
@@ -492,6 +555,7 @@ export function applyRecipe(args: {
     fileOf: args.fileOf,
   };
   const ordered = [...models.values()];
+  const deps = { rootOf, fileOf: args.fileOf };
 
   const apps = new Map<string, AppDecl>();
   const registrations: Registration[] = [];
@@ -503,6 +567,13 @@ export function applyRecipe(args: {
   const fileEndpointNodes: AdapterNode[] = [];
   const fileEndpointEdges: EdgeRecord[] = [];
   const fileEndpointIds = new Map<string, IdAllocator>();
+
+  const requestSites: RequestSite[] = [];
+  const requestSeen = new Set<string>();
+  const requestRead = makeReader(args.fileOf);
+  const leadingBase = recipe.helpers.includes("leading-base");
+  let runner: RegexRunner | undefined;
+  const skippedRequests = new Set<string>();
 
   const declareScope = (file: AdapterFileContext, key: string, sp?: ScopeParam): void => {
     if (!apps.has(key)) apps.set(key, { key, base: [], file, scope: true });
@@ -710,6 +781,72 @@ export function applyRecipe(args: {
             ...(emit.data?.adapter ? { adapter: emit.data.adapter } : {}),
           });
         }
+      } else if (emit.kind === "request") {
+        if (skippedRequests.has(m.rule.id)) continue;
+        const seenKey = `${m.rule.id}\0${model.file.fileId}\0${line}`;
+        if (requestSeen.has(seenKey)) continue;
+        let prefix = "";
+        if (emit.receiver) {
+          const recvNode = captureNode(m, emit.receiver);
+          const decl = recvNode && emit.receiverDecl ? receiverDeclOf(model.file, recvNode, deps) : null;
+          if (emit.receiverDecl) {
+            if (!decl) continue;
+            let matched = false;
+            for (const tpl of emit.receiverDecl) {
+              // The pattern is the recipe's: it runs in the runner's worker under a time budget.
+              runner ??= new RegexRunner();
+              const r = runner.run(tpl.replaceAll("{prop}", escapeRe(decl.prop)), "s", decl.text, true);
+              if (!r.ok) {
+                skippedRequests.add(m.rule.id);
+                process.stderr.write(
+                  `CodePlumb: recipe rule ${m.rule.id} skipped: ${runFailure(r as Extract<TextRun, { ok: false }>, runner)}\n`,
+                );
+                break;
+              }
+              const hit = r.matches[0];
+              if (hit) {
+                prefix = hit.groups[1] ?? "";
+                matched = true;
+                break;
+              }
+            }
+            if (!matched) continue;
+          }
+        }
+        const methods = requestMethodsOf(m, emit.method);
+        const pathNode = captureNode(m, emit.path);
+        const written: PathExpr[] = (
+          emit.path.startsWith("=") ? [[emit.path.slice(1)]] : pathsOfCapture(model, pathNode)
+        ).map((p) => resolveConstParts(p, requestRead));
+        let baseDropped = false;
+        const paths: PathExpr[] = [];
+        for (const p of written) {
+          let q: PathExpr | null = p;
+          if (leadingBase) {
+            q = pathAfterBase(p);
+            if (q && q.length !== p.length) baseDropped = true;
+          } else if (typeof p[0] !== "string") {
+            q = null;
+          }
+          if (q) paths.push(prefix ? [prefix, ...q] : q);
+        }
+        requestSeen.add(seenKey);
+        const unreadable =
+          paths.length === 0
+            ? "path is not text"
+            : methods.length === 0
+              ? "method is not readable"
+              : undefined;
+        requestSites.push({
+          rule: m.rule.id,
+          file: model.file.path,
+          line,
+          caller: enclosingSymbol(model.file.parsed, model.file.fileId, m.node.range().start.index),
+          methods,
+          paths,
+          baseDropped,
+          ...(unreadable ? { unreadable } : {}),
+        });
       } else if (emit.kind === "route" || emit.kind === "fileRoute") {
         const idNode = captureNode(m, emit.id);
         const idExpr = idNode ? parseExpr(idNode.text()) : null;
@@ -753,8 +890,17 @@ export function applyRecipe(args: {
     }
   }
 
-  const read = makeReader(args.fileOf);
-  const out = composeMountGraph({ repo: args.repo, apps, registrations, mounts, middleware, read });
+  runner?.close();
+  requestSites.sort((a, b) => cmp(a.file, b.file) || a.line - b.line || cmp(a.rule, b.rule));
+
+  const out = composeMountGraph({
+    repo: args.repo,
+    apps,
+    registrations,
+    mounts,
+    middleware,
+    read: requestRead,
+  });
   const nodes: AdapterNode[] = [...out.nodes];
   const edges = [...out.edges];
   nodes.push(...fileEndpointNodes);
@@ -799,7 +945,7 @@ export function applyRecipe(args: {
       },
     });
   }
-  return { nodes, edges };
+  return { nodes, edges, requestSites };
 }
 
 /** The model of a file; a file no rule matched in gets a model with no matches (its functions can still be read). */

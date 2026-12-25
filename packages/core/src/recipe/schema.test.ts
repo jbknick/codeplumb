@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseRecipe } from "./load.js";
-import { RecipeSchema, RuleSchema } from "./schema.js";
+import { MAX_PATTERN_LENGTH, RecipeSchema, RuleSchema } from "./schema.js";
 
 const rule = {
   id: "hono-route",
@@ -216,5 +216,72 @@ describe("Go rules", () => {
     expect(RuleSchema.safeParse(text).success).toBe(true);
     expect(RuleSchema.safeParse({ ...text, emit: { kind: "query", fn: "$1" } }).success).toBe(false);
     expect(RuleSchema.safeParse({ ...text, emit: { ...text.emit, fn: "name" } }).success).toBe(false);
+  });
+});
+
+describe("the request emit", () => {
+  const request = {
+    id: "plain-request",
+    language: "typescript",
+    rule: { pattern: "fetch($URL, $$$REST)" },
+    emit: { kind: "request", method: "=GET", path: "$URL" },
+    examples: { match: ["fetch('/a')"], noMatch: ["load('/a')"] },
+  };
+  const withEmit = (emit: Record<string, unknown>) => ({ ...request, emit });
+
+  it("parses, with and without a receiver", () => {
+    expect(RuleSchema.safeParse(request).success).toBe(true);
+    const instance = withEmit({
+      kind: "request",
+      method: "=GET",
+      path: "$PATH",
+      receiver: "$API",
+      receiverDecl: ["\\.create\\(\\{[^}]*baseURL:\\s*[\"']([^\"']*)"],
+      data: { adapter: "x" },
+    });
+    expect(RuleSchema.safeParse(instance).success).toBe(true);
+    expect(
+      RuleSchema.safeParse(withEmit({ kind: "request", method: "$M", path: "$P", receiver: "$R" })).success,
+    ).toBe(true);
+  });
+
+  it("refuses receiverDecl without receiver", () => {
+    const r = RuleSchema.safeParse(
+      withEmit({ kind: "request", method: "=GET", path: "$P", receiverDecl: ["x"] }),
+    );
+    expect(r.success).toBe(false);
+  });
+
+  it("refuses a missing method or path, an unknown field and a pattern over the cap", () => {
+    expect(RuleSchema.safeParse(withEmit({ kind: "request", path: "$P" })).success).toBe(false);
+    expect(RuleSchema.safeParse(withEmit({ kind: "request", method: "=GET" })).success).toBe(false);
+    expect(
+      RuleSchema.safeParse(withEmit({ kind: "request", method: "=GET", path: "$P", handler: "$H" })).success,
+    ).toBe(false);
+    expect(
+      RuleSchema.safeParse(
+        withEmit({
+          kind: "request",
+          method: "=GET",
+          path: "$P",
+          receiver: "$R",
+          receiverDecl: ["a".repeat(MAX_PATTERN_LENGTH + 1)],
+        }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("is a TypeScript emit only, and `leading-base` is a helper a recipe may list", () => {
+    const go = { ...request, language: "go" };
+    expect(RuleSchema.safeParse(go).success).toBe(false);
+    expect(RecipeSchema.safeParse(recipe({ helpers: ["leading-base"], rules: [request] })).success).toBe(
+      true,
+    );
+  });
+
+  it("loads, as a recipe that has only request rules", () => {
+    const r = parseRecipe(JSON.stringify(recipe({ helpers: [], rules: [request] })));
+    expect(r.errors).toEqual([]);
+    expect(r.recipe?.rules).toHaveLength(1);
   });
 });

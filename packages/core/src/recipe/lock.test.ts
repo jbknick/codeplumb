@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseRecipe } from "./load.js";
@@ -147,4 +147,22 @@ describe("serializeLock", () => {
     expect(text.indexOf('"a"')).toBeLessThan(text.indexOf('"b"'));
     expect(text.indexOf('"dismissed"')).toBeLessThan(text.indexOf('"version"'));
   });
+});
+
+describe("approved recipes stay approved", () => {
+  it.each(["pnpm-turbo", "adapters"])(
+    "fixtures/%s: every rule is approved at this engine version",
+    (name) => {
+      const dir = join(import.meta.dirname, "../../../../fixtures", name, ".codeplumb");
+      const loaded = parseRecipe(readFileSync(join(dir, "recipe.json"), "utf8"));
+      expect(loaded.errors).toEqual([]);
+      const lock = parseRecipeLock(readFileSync(join(dir, "recipe.lock.json"), "utf8")).lock;
+      expect(lock).not.toBeNull();
+      expect(lock?.engine).toBe(RECIPE_ENGINE_VERSION);
+      if (!loaded.recipe) throw new Error("no recipe");
+      const states = ruleStates(loaded.recipe, lock);
+      expect(states.size).toBeGreaterThan(0);
+      expect([...states.values()].every((v) => v === "approved")).toBe(true);
+    },
+  );
 });

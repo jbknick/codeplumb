@@ -5,6 +5,7 @@ import { langIdByExtension } from "../lang/langs.js";
 import { dialectOf } from "../lang/typescript/dialect.js";
 import { isNode, type Node, nodeArray, unwrap } from "../parse/ast.js";
 import type { ParsedFile } from "../parse/index.js";
+import type { RequestSite } from "../recipe/engine.js";
 import type { LoadedRecipe } from "../recipe/load.js";
 import type { Resolver } from "../resolve/index.js";
 import type { AdapterNodeRecord, EdgeRecord, Lang, RuleStatRecord, WorkspaceRecord } from "../types.js";
@@ -39,6 +40,8 @@ export interface AdapterOutput {
   edges: EdgeRecord[];
   /** What each rule of the recipe did on this run (the recipe adapter's `link`); stored as `recipe_rule_stats`. */
   ruleStats?: RuleStatRecord[];
+  /** Where the code makes an HTTP request, found by `request` rules (the recipe adapter's `link`); no node or edge stands for one. */
+  requestSites?: RequestSite[];
 }
 
 export interface AdapterFile {

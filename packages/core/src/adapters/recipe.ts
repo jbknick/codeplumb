@@ -1,5 +1,12 @@
 import { applyDataAccess, sqlApplies } from "../recipe/data-access.js";
-import { applyRecipe, type FileFacts, matchFile, rulesFor, whenApplies } from "../recipe/engine.js";
+import {
+  applyRecipe,
+  type FileFacts,
+  matchFile,
+  type RequestSite,
+  rulesFor,
+  whenApplies,
+} from "../recipe/engine.js";
 import { type GoFacts, goRulesFor, isGoFacts, isGoPath, matchGoFile } from "../recipe/go.js";
 import { applyGoRoutes } from "../recipe/go-routes.js";
 import { isTextRule } from "../recipe/schema.js";
@@ -9,11 +16,12 @@ import { type Adapter, type AdapterNode, cmp } from "./framework.js";
 /**
  * What each rule did on this run: the matches it made in the files, and the nodes whose emits it made. A rule that
  * matched nothing is listed with zeros so a dead rule is visible. `unreadable` counts the nodes of the rule that carry
- * a `data.reason` (a name or path the recipe could not read); recipe drift compares its share of `nodes` with 20%.
+ * a `data.reason` (a name or path the recipe could not read), and a request site counts as a node there; recipe drift compares its share of `nodes` with 20%.
  */
 function ruleStatsOf(
   files: readonly { facts: FileFacts | GoFacts | undefined }[],
   nodes: readonly AdapterNode[],
+  requests: readonly RequestSite[] = [],
 ): RuleStatRecord[] {
   const stats = new Map<string, RuleStatRecord>();
   const of = (id: string): RuleStatRecord => {
@@ -32,6 +40,12 @@ function ruleStatsOf(
       r.nodes++;
       if (unreadable) r.unreadable++;
     }
+  }
+  // A request site is no node; it counts as one here, and as unreadable when no path could be read.
+  for (const q of requests) {
+    const r = of(q.rule);
+    r.nodes++;
+    if (q.unreadable !== undefined) r.unreadable++;
   }
   return [...stats.values()].sort((a, b) => cmp(a.ruleId, b.ruleId));
 }
@@ -108,7 +122,8 @@ export const recipeAdapter: Adapter<FileFacts | GoFacts> = {
     return {
       nodes,
       edges: [...routes.edges, ...goRoutes.edges, ...data.edges],
-      ruleStats: ruleStatsOf(ctx.files, nodes),
+      ruleStats: ruleStatsOf(ctx.files, nodes, routes.requestSites),
+      requestSites: routes.requestSites,
     };
   },
 };

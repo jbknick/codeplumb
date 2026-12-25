@@ -34,6 +34,7 @@ import { RegexRunner } from "./helpers/bounded-regex.js";
 import { findFunction, returnedExpressions } from "./helpers/call-return.js";
 import { classifyMethod } from "./helpers/method-classes.js";
 import { type ModelNaming, normalizeModel, tableCandidates } from "./helpers/model-naming.js";
+import { escapeRe, receiverDeclOf, unparen } from "./helpers/receiver-decl.js";
 import { enclosingParameter } from "./helpers/resolve-names.js";
 import { parseExpr } from "./helpers/snippet.js";
 import {
@@ -76,18 +77,6 @@ import {
 
 const kindOf = (n: SgNode): string => String(n.kind());
 const named = (n: SgNode): SgNode[] => n.children().filter((c) => c.isNamed() && kindOf(c) !== "comment");
-const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-function unparen(n: SgNode): SgNode {
-  let x = n;
-  while (kindOf(x) === "parenthesized_expression" || kindOf(x) === "non_null_expression") {
-    const k = named(x)[0];
-    if (!k) break;
-    x = k;
-  }
-  return x;
-}
-
 // ---------------------------------------------------------------------------------------------------------
 // Text files
 
@@ -788,54 +777,7 @@ class DataAccess {
 
   /** The declaration text and member name of a receiver: `this.p` (the enclosing class), `x.p` or `x`. */
   private receiverDecl(file: AdapterFileContext, recv: SgNode): { text: string; prop: string } | null {
-    const r = unparen(recv);
-    if (kindOf(r) === "member_expression") {
-      const obj = r.field("object");
-      const prop = r.field("property")?.text();
-      if (!obj || !prop) return null;
-      if (kindOf(obj) === "this") {
-        const text = enclosingClassText(r);
-        return text ? { text, prop } : null;
-      }
-      if (kindOf(obj) === "identifier") {
-        const text = this.declText(file, obj, obj.text());
-        return text ? { text, prop } : null;
-      }
-      return null;
-    }
-    if (kindOf(r) === "identifier") {
-      const text = this.declText(file, r, r.text());
-      return text ? { text, prop: r.text() } : null;
-    }
-    return null;
-  }
-
-  /** The text of the statement or parameter that declares `name` nearest before `use`, else of its imported declaration. */
-  private declText(file: AdapterFileContext, use: SgNode, name: string, depth = 0): string | null {
-    const root = rootOf(file);
-    if (!root || depth > 2) return null;
-    const re = `^${escapeRe(name)}$`;
-    const found = root.findAll({
-      rule: {
-        any: [
-          { kind: "required_parameter", has: { field: "pattern", regex: re } },
-          { kind: "optional_parameter", has: { field: "pattern", regex: re } },
-          { kind: "variable_declarator", has: { field: "name", regex: re } },
-        ],
-      },
-    });
-    const at = use.range().start.index;
-    let best: SgNode | undefined;
-    for (const d of found) if (d.range().start.index <= at) best = d;
-    if (!best && found[0]) best = found[0];
-    if (best) {
-      const p = best.parent();
-      return kindOf(best) === "variable_declarator" && p ? p.text() : best.text();
-    }
-    const sym = symbolForName(file.parsed, file.fileId, name, file.resolver);
-    const fileId = sym ? fileIdOfSymId(sym) : undefined;
-    const tf = fileId ? this.a.fileOf(fileId) : undefined;
-    return tf && tf !== file ? this.declText(tf, use, nameOfSymId(sym as string) ?? name, depth + 1) : null;
+    return receiverDeclOf(file, recv, { rootOf, fileOf: this.a.fileOf });
   }
 
   // ------------------------------------------------------------------------------------------------------
@@ -1296,14 +1238,6 @@ function classOfDecorator(n: SgNode): string | null {
   const cls = p && kindOf(p) === "export_statement" ? p.field("declaration") : p;
   if (cls && (kindOf(cls) === "class_declaration" || kindOf(cls) === "abstract_class_declaration"))
     return cls.field("name")?.text() ?? null;
-  return null;
-}
-
-function enclosingClassText(n: SgNode): string | null {
-  for (let a = n.parent(); a; a = a.parent()) {
-    const k = kindOf(a);
-    if (k === "class_declaration" || k === "class" || k === "abstract_class_declaration") return a.text();
-  }
   return null;
 }
 
