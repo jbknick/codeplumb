@@ -1,0 +1,320 @@
+{
+  "version": 1,
+  "helpers": [
+    "resolve-names",
+    "const-strings",
+    "mount-graph",
+    "call-return",
+    "leading-base"
+  ],
+  "rules": [
+    {
+      "id": "trpc-router",
+      "language": "typescript",
+      "rule": {
+        "pattern": "router($$$A)"
+      },
+      "emit": {
+        "kind": "router",
+        "data": {
+          "adapter": "trpc"
+        }
+      },
+      "examples": {
+        "match": [
+          "export const r = router({ a: p.query(() => 1) });"
+        ],
+        "noMatch": [
+          "const x = route({});"
+        ]
+      }
+    },
+    {
+      "id": "trpc-query",
+      "language": "typescript",
+      "rule": {
+        "pattern": {
+          "context": "({ $KEY: $PROC.query($$$H) })",
+          "selector": "pair"
+        },
+        "inside": {
+          "pattern": "$ROUTER",
+          "kind": "call_expression",
+          "stopBy": "end"
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$ROUTER",
+        "method": "=QUERY",
+        "path": "$KEY",
+        "handler": "$$$H",
+        "data": {
+          "adapter": "trpc"
+        }
+      },
+      "examples": {
+        "match": [
+          "const r = router({ a: p.query(() => 1) });"
+        ],
+        "noMatch": [
+          "const r = router({ a: p.mutation(() => 1) });"
+        ]
+      }
+    },
+    {
+      "id": "trpc-mutation",
+      "language": "typescript",
+      "rule": {
+        "pattern": {
+          "context": "({ $KEY: $PROC.mutation($$$H) })",
+          "selector": "pair"
+        },
+        "inside": {
+          "pattern": "$ROUTER",
+          "kind": "call_expression",
+          "stopBy": "end"
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$ROUTER",
+        "method": "=MUTATION",
+        "path": "$KEY",
+        "handler": "$$$H",
+        "data": {
+          "adapter": "trpc"
+        }
+      },
+      "examples": {
+        "match": [
+          "const r = router({ a: p.mutation(() => 1) });"
+        ],
+        "noMatch": [
+          "const r = router({ a: p.query(() => 1) });"
+        ]
+      }
+    },
+    {
+      "id": "trpc-map",
+      "language": "typescript",
+      "rule": {
+        "kind": "object",
+        "inside": {
+          "kind": "variable_declarator"
+        },
+        "regex": "\\.(query|mutation)\\("
+      },
+      "emit": {
+        "kind": "router",
+        "data": {
+          "adapter": "trpc"
+        }
+      },
+      "examples": {
+        "match": [
+          "export const m = { a: p.query(() => 1) };"
+        ],
+        "noMatch": [
+          "export const m = { a: 1 };"
+        ]
+      }
+    },
+    {
+      "id": "trpc-map-query",
+      "language": "typescript",
+      "rule": {
+        "pattern": {
+          "context": "({ $KEY: $PROC.query($$$H) })",
+          "selector": "pair"
+        },
+        "inside": {
+          "pattern": "$ROUTER",
+          "kind": "object",
+          "inside": {
+            "kind": "variable_declarator"
+          }
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$ROUTER",
+        "method": "=QUERY",
+        "path": "$KEY",
+        "handler": "$$$H",
+        "data": {
+          "adapter": "trpc"
+        }
+      },
+      "examples": {
+        "match": [
+          "const m = { a: p.query(() => 1) };"
+        ],
+        "noMatch": [
+          "const r = router({ a: p.query(() => 1) });"
+        ]
+      }
+    },
+    {
+      "id": "trpc-map-mutation",
+      "language": "typescript",
+      "rule": {
+        "pattern": {
+          "context": "({ $KEY: $PROC.mutation($$$H) })",
+          "selector": "pair"
+        },
+        "inside": {
+          "pattern": "$ROUTER",
+          "kind": "object",
+          "inside": {
+            "kind": "variable_declarator"
+          }
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$ROUTER",
+        "method": "=MUTATION",
+        "path": "$KEY",
+        "handler": "$$$H",
+        "data": {
+          "adapter": "trpc"
+        }
+      },
+      "examples": {
+        "match": [
+          "const m = { a: p.mutation(() => 1) };"
+        ],
+        "noMatch": [
+          "const r = router({ a: p.mutation(() => 1) });"
+        ]
+      }
+    },
+    {
+      "id": "trpc-map-mount",
+      "language": "typescript",
+      "rule": {
+        "all": [
+          {
+            "kind": "call_expression",
+            "pattern": "$CALL"
+          },
+          {
+            "pattern": "router($M)"
+          }
+        ]
+      },
+      "constraints": {
+        "M": {
+          "kind": "identifier"
+        }
+      },
+      "emit": {
+        "kind": "mount",
+        "parent": "$CALL",
+        "child": "$M",
+        "data": {
+          "adapter": "trpc"
+        }
+      },
+      "examples": {
+        "match": [
+          "export const r = router(m);"
+        ],
+        "noMatch": [
+          "export const r = router({ a: 1 });"
+        ]
+      }
+    },
+    {
+      "id": "trpc-mount-anchored",
+      "language": "typescript",
+      "rule": {
+        "pattern": {
+          "context": "({ $KEY: $CHILD })",
+          "selector": "pair"
+        },
+        "inside": {
+          "kind": "object",
+          "inside": {
+            "kind": "arguments",
+            "inside": {
+              "all": [
+                {
+                  "pattern": "$PARENT"
+                },
+                {
+                  "pattern": "router($$$A)"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "constraints": {
+        "CHILD": {
+          "kind": "identifier"
+        }
+      },
+      "emit": {
+        "kind": "mount",
+        "parent": "$PARENT",
+        "prefix": "$KEY",
+        "child": "$CHILD",
+        "data": {
+          "adapter": "trpc"
+        }
+      },
+      "examples": {
+        "match": [
+          "export const r = router({ posts: postsRouter });"
+        ],
+        "noMatch": [
+          "export const r = other({ posts: postsRouter });"
+        ]
+      }
+    },
+    {
+      "id": "hook-query",
+      "language": "typescript",
+      "rule": {
+        "pattern": "$CLIENT.$$$PATH.useQuery($$$ARGS)"
+      },
+      "emit": {
+        "kind": "request",
+        "method": "=GET",
+        "path": "$$$PATH",
+        "receiver": "$CLIENT"
+      },
+      "examples": {
+        "match": [
+          "api.posts.list.useQuery();"
+        ],
+        "noMatch": [
+          "api.posts.list.useMutation();"
+        ]
+      }
+    },
+    {
+      "id": "hook-mutation",
+      "language": "typescript",
+      "rule": {
+        "pattern": "$CLIENT.$$$PATH.useMutation($$$ARGS)"
+      },
+      "emit": {
+        "kind": "request",
+        "method": "=POST",
+        "path": "$$$PATH",
+        "receiver": "$CLIENT"
+      },
+      "examples": {
+        "match": [
+          "api.posts.create.useMutation();"
+        ],
+        "noMatch": [
+          "api.posts.create.useQuery();"
+        ]
+      }
+    }
+  ]
+}
