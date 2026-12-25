@@ -337,7 +337,8 @@ async function runChecks(
         });
         if (why !== undefined) unchecked.push(uncheckedItem(unparsedMode, rel, why));
         if (!isIndexable(rel, policyConfig)) {
-          found.push(...supp(rel));
+          // A file the ignore list excludes: its type escapes and removed tests are not reported (the others are).
+          found.push(...supp(rel).filter((f) => f.soft !== true));
           continue;
         }
         const text = base.read(rel);

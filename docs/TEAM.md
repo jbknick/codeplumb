@@ -83,7 +83,7 @@ codeplumb rules mode cycles block
 codeplumb rules mode <group-id> block
 ```
 
-The first sets `checks.cycles`; the other checks are `duplicates`, `suppressions` and `crossings`. A group's `block` makes crossings out of that group fail. The command prints `Set checks.cycles to block.` or `Set group <id> mode to block.`, and writes `.codeplumb/rules.json` (version 2). Commit it. A block on a crossing, cycle or duplicate is refused when no indexed language reaches the 0.97 edge precision bar, and a file whose language is below it stays a warning with `block not applied: <lang> edge precision <p> is below 0.97`.
+The first sets `checks.cycles`; the other checks are `duplicates`, `suppressions` and `crossings`. The suppression check finds new lint and type-check disable comments, skipped and deleted tests, loosened rule files, a new `as any` or `as unknown as` in non-test code, and test cases or assertions removed from a test file. The last two never block, even with `suppressions` at `block`: they are warnings. A group's `block` makes crossings out of that group fail. The command prints `Set checks.cycles to block.` or `Set group <id> mode to block.`, and writes `.codeplumb/rules.json` (version 2). Commit it. A block on a crossing, cycle or duplicate is refused when no indexed language reaches the 0.97 edge precision bar, and a file whose language is below it stays a warning with `block not applied: <lang> edge precision <p> is below 0.97`.
 
 The order is baseline first, then block. With `checks.cycles: block` and no baseline file at the base, every cycle that holds a changed file blocks, so run `codeplumb baseline write` and commit the file before you set `cycles` or `duplicates` to `block`.
 

@@ -104,6 +104,8 @@ export interface SuppressionFinding extends RequiredMark {
   path: string;
   line: number;
   what: string;
+  /** A type escape or removed tests: a warning that never blocks. */
+  soft?: true;
 }
 /**
  * An edit adds a line that a `forbid` rule of `.codeplumb/rules.json` matches (spec section 14). `message` is the rule's
@@ -354,6 +356,7 @@ function findingText(f: Finding): string {
   if (f.kind === "suppression") {
     const where = oneLine(cleanUntrustedText(f.path, 200));
     const what = oneLine(cleanUntrustedText(f.what, 80));
+    if (f.soft === true) return f.line > 0 ? `added ${what} at ${where}:${f.line}` : `${what} in ${where}`;
     return f.line > 0 ? `added suppression at ${where}:${f.line}: ${what}` : `weakened ${where}: ${what}`;
   }
   if (f.kind === "cycle") {

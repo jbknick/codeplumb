@@ -24,6 +24,8 @@ export function modeOf(
 ): { mode: "warn" | "block"; note?: string } {
   const check = RULE_OF[item.check];
   if (check === undefined) return { mode: "warn" };
+  // A type escape or removed tests never block, whatever `checks.suppressions` says.
+  if (finding.kind === "suppression" && finding.soft === true) return { mode: "warn" };
   let at: { path: string; groupId?: string } = { path: item.path };
   let r = rules;
   if (finding.kind === "crossing") {
