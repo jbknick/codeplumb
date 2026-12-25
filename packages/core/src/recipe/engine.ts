@@ -308,23 +308,32 @@ function chainTop(env: Env, node: SgNode): SgNode {
   return n;
 }
 
-/** The local name a file exports as its default: `export default r` or `export { r as default }` (not a re-export). */
-function defaultExportedName(root: SgNode | null): string | undefined {
-  if (!root) return undefined;
+/**
+ * The names a file exports a local binding under: `export default r` gives `r` -> `default`, and
+ * `export { r as name }` gives `r` -> `name` (not a re-export). A binding exported under its own name needs no alias.
+ */
+function exportedAliases(root: SgNode | null): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  if (!root) return out;
+  const add = (local: string, exported: string): void => {
+    out.set(local, [...(out.get(local) ?? []), exported]);
+  };
   for (const st of root.children()) {
     if (kindOf(st) !== "export_statement" || st.field("source")) continue;
     const value = st.field("value");
-    if (value && kindOf(value) === "identifier" && /^export\s+default\b/.test(st.text())) return value.text();
+    if (value && kindOf(value) === "identifier" && /^export\s+default\b/.test(st.text()))
+      add(value.text(), "default");
     for (const clause of st.children()) {
       if (kindOf(clause) !== "export_clause") continue;
       for (const spec of clause.children()) {
         if (kindOf(spec) !== "export_specifier") continue;
         const name = spec.field("name");
-        if (name && spec.field("alias")?.text() === "default") return name.text();
+        const alias = spec.field("alias");
+        if (name && alias && alias.text() !== name.text()) add(name.text(), alias.text());
       }
     }
   }
-  return undefined;
+  return out;
 }
 
 function analysis(env: Env, model: FileFacts): Analysis {
@@ -333,7 +342,7 @@ function analysis(env: Env, model: FileFacts): Analysis {
   const an: Analysis = { sites: new Map(), declared: new Map() };
   env.analyses.set(model.file.fileId, an);
   const path = model.file.path;
-  const defaultName = defaultExportedName(rootOf(model.file));
+  const exported = exportedAliases(rootOf(model.file));
   for (const m of model.matches) {
     if (m.rule.emit.kind !== "router") continue;
     const top = chainTop(env, m.node);
@@ -345,8 +354,8 @@ function analysis(env: Env, model: FileFacts): Analysis {
       if (v && id && kindOf(id) === "identifier" && rk(unparen(v)) === rk(top)) {
         key = symKey(path, id.text());
         an.declared.set(id.text(), key);
-        // A router that is also the default export keeps its named key; `#default` is an alias of it.
-        if (id.text() === defaultName) env.aliases.set(symKey(path, "default"), key);
+        // A router exported under another name (or as the default) keeps its named key; `#<name>` is an alias of it.
+        for (const as of exported.get(id.text()) ?? []) env.aliases.set(symKey(path, as), key);
       }
     }
     if (

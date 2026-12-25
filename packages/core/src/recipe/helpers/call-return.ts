@@ -5,8 +5,8 @@ import { enclosingFunctions } from "./resolve-names.js";
 
 /**
  * Helper `call-return`: a mounted `articleRouter()` or `createApp()` is the router that function returns. The callee
- * is an identifier resolved to a function of this file or of an imported file; the router is whatever its first
- * `return` (or its expression body) names.
+ * is an identifier resolved to a function of this file or of an imported file; the router is whatever its one
+ * `return` (or its expression body) names. A function with more than one returned expression stays unresolved.
  */
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -61,7 +61,8 @@ export function returnedExpressions(fn: SgNode): SgNode[] {
 
 /**
  * The key of the router a call returns. `resolve` turns an expression of the callee's file into a router key (the
- * same resolution the engine uses everywhere); the first returned expression that is a router wins.
+ * same resolution the engine uses everywhere). Only a function with exactly one returned expression stands for a
+ * router, so a mount never takes a prefix from a guess between two routers.
  */
 export function callReturnKey(
   model: ModelLike,
@@ -75,9 +76,7 @@ export function callReturnKey(
   if (!tm) return null;
   const fn = findFunction(tm.root, target.name);
   if (!fn) return null;
-  for (const e of returnedExpressions(fn)) {
-    const key = resolve(tm, e);
-    if (key) return key;
-  }
-  return null;
+  const returned = returnedExpressions(fn);
+  const only = returned.length === 1 ? returned[0] : undefined;
+  return only ? resolve(tm, only) : null;
 }

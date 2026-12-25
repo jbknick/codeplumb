@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "helpers": ["resolve-names", "const-strings", "mount-graph", "fs-routes"],
+  "helpers": ["resolve-names", "const-strings", "mount-graph", "call-return", "fs-routes"],
   "passthrough": ["basePath", "get", "post", "put", "patch", "delete", "options", "all", "on", "use", "route"],
   "rules": [
     {
