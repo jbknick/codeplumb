@@ -71,7 +71,7 @@ describe("sizeText", () => {
   });
   it("says a new file is new", () => {
     const v = sizeFinding(undefined, 742, LIMITS);
-    expect(v && sizeText("src/a.ts", v)).toBe("src/a.ts has 742 lines (limit 600), a new file");
+    expect(v && sizeText("src/a.ts", v)).toBe("src/a.ts has 742 lines (limit 600), a new or renamed file");
   });
 });
 

@@ -1236,7 +1236,7 @@ export async function checkFile(
     // Size (spec section 14): a source file over the limit that this change made larger. Not a test file or a generated one.
     if (ctx.size !== undefined && !isTestPath(rel) && !isGeneratedPath(rel)) {
       const base = supp.baseText?.(rel);
-      if (base !== undefined) {
+      if (base !== undefined && base !== "unreadable") {
         const v = sizeFinding(
           base.text === undefined ? undefined : countLines(base.text),
           countLines(text),

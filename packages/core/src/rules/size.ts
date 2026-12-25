@@ -45,7 +45,7 @@ export function sizeFinding(
 /** The finding's text, in the form `src/a.ts has 742 lines (limit 600), 64 more than on the base branch`. */
 export function sizeText(path: string, v: SizeVerdict): string {
   const head = `${path} has ${v.lines} lines (limit ${v.limit})`;
-  if (v.baseLines === undefined) return `${head}, a new file`;
+  if (v.baseLines === undefined) return `${head}, a new or renamed file`;
   const delta = v.lines - v.baseLines;
   return v.why === "crossed"
     ? `${head}, ${delta} more than on the base branch, which had ${v.baseLines}`

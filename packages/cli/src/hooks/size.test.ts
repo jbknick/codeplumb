@@ -115,7 +115,7 @@ describe("size check at turn end", () => {
     await edit("src/new.ts", lines(650, "n"));
     await edit("src/new.test.ts", lines(900, "t"));
     const r = await stop();
-    expect(r.text).toContain("src/new.ts has 650 lines (limit 600), a new file");
+    expect(r.text).toContain("src/new.ts has 650 lines (limit 600), a new or renamed file");
     expect(r.text).not.toContain("new.test.ts");
   });
 

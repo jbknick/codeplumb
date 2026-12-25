@@ -295,6 +295,42 @@ describe("detectSuppressions: weakened rule files", () => {
     expect(whats(base, head, ".codeplumb/rules.json")).toEqual(["rules.json checks.suppressions off"]);
   });
 
+  it("rules.json: checks.size reads a missing key as off, so only warn to off or a dropped warn is a hit", () => {
+    const f = ".codeplumb/rules.json";
+    const v2 = (checks: object, extra: object = {}): string => rules({ version: 2, checks, ...extra });
+    const none: string[] = [];
+    const off = ["rules.json checks.size off"];
+    // base value -> head value (a missing key is `missing`), and the hits it gives
+    const table: [string, string, object, object, string[]][] = [
+      ["missing", "off", { cycles: "warn" }, { cycles: "warn", size: "off" }, none],
+      ["missing", "missing", { cycles: "warn" }, { cycles: "warn" }, none],
+      ["missing", "warn", { cycles: "warn" }, { cycles: "warn", size: "warn" }, none],
+      ["off", "off", { size: "off" }, { size: "off" }, none],
+      ["off", "warn", { size: "off" }, { size: "warn" }, none],
+      ["warn", "off", { size: "warn" }, { size: "off" }, off],
+      ["warn", "missing", { size: "warn" }, {}, off],
+      ["warn", "warn", { size: "warn" }, { size: "warn" }, none],
+    ];
+    for (const [b, h, bc, hc, hits] of table) expect(whats(v2(bc), v2(hc), f), `${b} -> ${h}`).toEqual(hits);
+  });
+
+  it("rules.json: the size limits are not compared (raising maxLines or minGrowth, or dropping the block)", () => {
+    const f = ".codeplumb/rules.json";
+    const base = rules({ version: 2, checks: { size: "warn" }, size: { maxLines: 600, minGrowth: 20 } });
+    const raised = rules({ version: 2, checks: { size: "warn" }, size: { maxLines: 5000, minGrowth: 900 } });
+    const dropped = rules({ version: 2, checks: { size: "warn" } });
+    expect(whats(base, raised, f)).toEqual([]);
+    expect(whats(base, dropped, f)).toEqual([]);
+  });
+
+  it("rules.json: the older checks still read a missing key as warn", () => {
+    const f = ".codeplumb/rules.json";
+    expect(whats(rules({ checks: {} }), rules({ checks: { cycles: "off" } }), f)).toEqual([
+      "rules.json checks.cycles off",
+    ]);
+    expect(whats(rules({ checks: { cycles: "warn" } }), rules({ checks: {} }), f)).toEqual([]);
+  });
+
   it("rules.json: a group mode lowered from block to warn, or removed, is a hit", () => {
     const g = (extra: object) => [{ id: "ui", name: "UI", mayUse: [], ...extra }];
     const base = rules({ groups: g({ mode: "block" }) });

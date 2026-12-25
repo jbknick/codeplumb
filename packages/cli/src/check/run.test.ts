@@ -282,10 +282,10 @@ describe("codeplumb check", () => {
       "codeplumb/duplicate",
       "codeplumb/suppression",
       "codeplumb/forbid",
-      "codeplumb/size",
       "codeplumb/policy",
       "codeplumb/undeclared-import",
       "codeplumb/unchecked",
+      "codeplumb/size",
     ]);
     const results = [...(run?.results ?? [])].sort((a, b) => (a.ruleId < b.ruleId ? -1 : 1));
     expect(results.map((x) => [x.ruleId, x.level])).toEqual([

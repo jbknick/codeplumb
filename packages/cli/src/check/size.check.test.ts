@@ -89,7 +89,7 @@ describe("codeplumb check, size check on", () => {
         "src/cross.ts",
         "src/cross.ts has 640 lines (limit 600), 50 more than on the base branch, which had 590",
       ],
-      ["src/fresh.ts", "src/fresh.ts has 650 lines (limit 600), a new file"],
+      ["src/fresh.ts", "src/fresh.ts has 650 lines (limit 600), a new or renamed file"],
       ["src/grow.ts", "src/grow.ts has 730 lines (limit 600), 30 more than on the base branch"],
     ]);
     expect(items.every((i) => i.rule === "codeplumb/size" && i.mode === "warn")).toBe(true);
@@ -138,11 +138,42 @@ describe("codeplumb check, size check on", () => {
     expect(await sizeItems()).toEqual([]);
   });
 
-  it("treats a renamed file as a new file, as the suppression check does", async () => {
+  it("treats a renamed file as a new or renamed file, as the suppression check does", async () => {
     setup(ON, { "src/old.ts": 700 });
     g("mv", "src/old.ts", "src/moved.ts");
     expect((await sizeItems()).map((i) => i.message)).toEqual([
-      "src/moved.ts has 700 lines (limit 600), a new file",
+      "src/moved.ts has 700 lines (limit 600), a new or renamed file",
     ]);
+  });
+
+  it("writing the documented default (size off) is not a weakened rules file under suppressions block", async () => {
+    setup({ version: 2, checks: { cycles: "warn", suppressions: "block" } }, { "src/a.ts": 10 });
+    put(
+      ".codeplumb/rules.json",
+      JSON.stringify({ version: 2, checks: { cycles: "warn", suppressions: "block", size: "off" } }),
+    );
+    g("add", "-A");
+    g("commit", "-m", "head");
+    const report = await runCheck(repo, { base: "main", quiet: true });
+    expect(report.findings.filter((f) => f.check === "suppression")).toEqual([]);
+    expect(report.blocking).toBe(0);
+  });
+
+  it("keeps the SARIF rule indexes of every rule that was there before the size rule", () => {
+    const before = [
+      "codeplumb/boundary",
+      "codeplumb/cycle",
+      "codeplumb/duplicate",
+      "codeplumb/suppression",
+      "codeplumb/forbid",
+      "codeplumb/policy",
+      "codeplumb/undeclared-import",
+      "codeplumb/unchecked",
+    ];
+    const rules = (
+      toSarif([], "9.9.9") as { runs: { tool: { driver: { rules: { id: string }[] } } }[] }
+    ).runs[0]?.tool.driver.rules.map((r) => r.id);
+    expect(rules?.slice(0, before.length)).toEqual(before);
+    expect(rules?.at(-1)).toBe("codeplumb/size");
   });
 });
