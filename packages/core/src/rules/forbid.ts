@@ -107,6 +107,47 @@ function occurrences(runner: ForbidRunner, rule: ForbidRule, text: string): Occu
   return out;
 }
 
+/** How many uses of a forbid rule a set of files still has (`forbidUses`). */
+export interface ForbidUses {
+  rule: string;
+  /** Matches in all files the rule's globs cover; 0 when `timedOut`. */
+  uses: number;
+  /** Files with at least one match; 0 when `timedOut`. */
+  files: number;
+  /** The rule's regex ran out of time: `uses` and `files` mean nothing. Other rules are unaffected. */
+  timedOut: boolean;
+}
+
+/**
+ * The uses each forbid rule still has in `files` (repo-relative posix paths with their text; the caller limits them to
+ * indexable, non-excluded files). One pass: each file is looked at once for all rules, and only by the rules whose
+ * `files` globs match it. A `regex` and an `imports` rule go through the same `occurrences` as the turn-end check. A rule
+ * whose regex times out gets `timedOut: true` and no numbers, and is skipped for the rest of the run; the others go on.
+ */
+export function forbidUses(
+  runner: ForbidRunner,
+  rules: readonly ForbidRule[],
+  files: Iterable<{ path: string; text: string }>,
+): ForbidUses[] {
+  const rows = rules.map((rule) => ({ rule: rule.id, uses: 0, files: 0, timedOut: false }));
+  for (const f of files) {
+    rules.forEach((rule, i) => {
+      const row = rows[i];
+      if (row === undefined || row.timedOut || !ruleAppliesTo(rule, f.path)) return;
+      const found = occurrences(runner, rule, f.text);
+      if (found === undefined) {
+        row.timedOut = true;
+        row.uses = 0;
+        row.files = 0;
+        return;
+      }
+      row.uses += found.length;
+      if (found.length > 0) row.files++;
+    });
+  }
+  return rows;
+}
+
 /**
  * Matches of one rule that `text` has and `headText` does not: per distinct line text, the count above the count at
  * HEAD (a second copy of an existing bad line counts), the later ones reported. `headText` undefined is a new file.
