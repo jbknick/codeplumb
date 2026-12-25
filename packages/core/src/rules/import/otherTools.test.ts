@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { expectProportional } from "../../testing/ratio.js";
 import { packageGlob, tokenize } from "./archUnit.js";
 import { moduleGlobs } from "./importLinter.js";
 import { importRules } from "./index.js";
@@ -23,13 +24,32 @@ function repoWith(files: Record<string, string>): string {
   return d;
 }
 
-const MB = 1_000_000;
+/** The importers skip a config over 1,000,000 bytes, so the big input stays just under it. */
+const BIG = 900_000;
 const JAVA = "src/test/java/ArchTest.java";
 
-function timed<T>(fn: () => T): { value: T; ms: number } {
-  const t = performance.now();
-  const value = fn();
-  return { value, ms: performance.now() - t };
+/** An input this many times the small one must cost about this many times as long. */
+const SIZE_FACTOR = 8;
+
+/**
+ * Reads a pathological input of `BIG / 8` bytes and one of `BIG` bytes, the best of three runs each, taken in turns
+ * after one warm-up of each, and fails when the big one costs more than a linear path would, with room for a busy
+ * machine (a quadratic path costs 64 times as much). A hang is caught by the test timeout.
+ */
+function expectLinear(
+  from: string,
+  filesOf: (text: string) => Record<string, string>,
+  shape: (bytes: number) => string,
+): void {
+  const roots = [BIG / SIZE_FACTOR, BIG].map((bytes) => {
+    const files = filesOf(shape(bytes));
+    // The importers skip a config over the cap without reading it, which would make the test pass for nothing.
+    for (const text of Object.values(files)) expect(Buffer.byteLength(text)).toBeLessThan(1_000_000);
+    return repoWith(files);
+  });
+  const [smallRoot, bigRoot] = roots as [string, string];
+  const call = (root: string) => () => importRules(root, { from });
+  expectProportional(call(smallRoot), call(bigRoot), SIZE_FACTOR);
 }
 
 describe("import-linter", () => {
@@ -367,22 +387,18 @@ describe("import-linter", () => {
     expect(r.warnings.some((w) => w.includes("module pairs, not imported"))).toBe(true);
   });
 
-  it("reads 1 MB of pathological input in under 200 ms", () => {
+  it("reads pathological input in time in proportion to its size", { timeout: 120_000, retry: 2 }, () => {
     const shapes = [
-      `[importlinter:contract:1]\nlayers =\n${"    a | b : c\n".repeat(MB / 14)}`,
-      `[importlinter:contract:1]\ntype = forbidden\nsource_modules = ${"a,".repeat(MB / 2)}`,
-      `[[tool.importlinter.contracts]]\nlayers = ${"[".repeat(MB)}`,
-      `[[tool.importlinter.contracts]]\nlayers = [\n${'  "a" # x\n'.repeat(MB / 10)}`,
-      `[[tool.importlinter.contracts]]\nname = ${'"'.repeat(MB)}`,
-      `[importlinter:contract:1]\n${"=".repeat(MB)}`,
+      (n: number) => `[importlinter:contract:1]\nlayers =\n${"    a | b : c\n".repeat(n / 14)}`,
+      (n: number) => `[importlinter:contract:1]\ntype = forbidden\nsource_modules = ${"a,".repeat(n / 2)}`,
+      (n: number) => `[[tool.importlinter.contracts]]\nlayers = ${"[".repeat(n)}`,
+      (n: number) => `[[tool.importlinter.contracts]]\nlayers = [\n${'  "a" # x\n'.repeat(n / 10)}`,
+      (n: number) => `[[tool.importlinter.contracts]]\nname = ${'"'.repeat(n)}`,
+      (n: number) => `[importlinter:contract:1]\n${"=".repeat(n)}`,
     ];
-    for (const text of shapes) {
-      for (const f of [".importlinter", "pyproject.toml"]) {
-        const root = repoWith({ [f]: `[tool.importlinter]\n${text}` });
-        const { ms } = timed(() => importRules(root, { from: "import-linter" }));
-        expect(ms).toBeLessThan(200);
-      }
-    }
+    for (const shape of shapes)
+      for (const f of [".importlinter", "pyproject.toml"])
+        expectLinear("import-linter", (text) => ({ [f]: `[tool.importlinter]\n${text}` }), shape);
   });
 });
 
@@ -489,21 +505,17 @@ describe("archunit", () => {
     expect(() => tokenize("\"unterminated\n'x /* open")).not.toThrow();
   });
 
-  it("reads 1 MB of pathological Java in under 200 ms", () => {
+  it("reads pathological Java in time in proportion to its size", { timeout: 120_000, retry: 2 }, () => {
     const shapes = [
-      `layeredArchitecture()${'.layer("A").definedBy("a..")'.repeat(MB / 27)}`,
-      "layeredArchitecture(".repeat(MB / 20),
-      `layeredArchitecture()${".whereLayer(".repeat(MB / 12)}`,
-      `class T { ${'"'.repeat(MB)}`,
-      `layeredArchitecture() ${"'".repeat(MB)}`,
-      `/* ${"layeredArchitecture() ".repeat(MB / 22)}`,
-      `noClasses() ${"classes()".repeat(MB / 9)}`,
+      (n: number) => `layeredArchitecture()${'.layer("A").definedBy("a..")'.repeat(n / 27)}`,
+      (n: number) => "layeredArchitecture(".repeat(n / 20),
+      (n: number) => `layeredArchitecture()${".whereLayer(".repeat(n / 12)}`,
+      (n: number) => `class T { ${'"'.repeat(n)}`,
+      (n: number) => `layeredArchitecture() ${"'".repeat(n)}`,
+      (n: number) => `/* ${"layeredArchitecture() ".repeat(n / 22)}`,
+      (n: number) => `noClasses() ${"classes()".repeat(n / 9)}`,
     ];
-    for (const text of shapes) {
-      const root = repoWith({ [JAVA]: text });
-      const { ms } = timed(() => importRules(root, { from: "archunit" }));
-      expect(ms).toBeLessThan(200);
-    }
+    for (const shape of shapes) expectLinear("archunit", (text) => ({ [JAVA]: text }), shape);
   });
 });
 
@@ -599,18 +611,15 @@ describe("sonar-architecture.json", () => {
     }
   });
 
-  it("reads 1 MB of pathological JSON in under 200 ms", () => {
+  it("reads pathological JSON in time in proportion to its size", { timeout: 120_000, retry: 2 }, () => {
     const shapes = [
-      "[".repeat(MB),
-      `{"perspectives":[{"groups":[${'{"label":"a","patterns":["x.**"]},'.repeat(MB / 30)}{}]}]}`,
-      `{"perspectives":[{"constraints":[${'{"from":"a","to":"b"},'.repeat(MB / 22)}{}]}]}`,
-      `{"perspectives":[{"groups":[{"label":"a","patterns":["${"*".repeat(MB)}"]}]}]}`,
-      `{"a":"${'\\"'.repeat(MB / 2)}`,
+      (n: number) => "[".repeat(n),
+      (n: number) =>
+        `{"perspectives":[{"groups":[${'{"label":"a","patterns":["x.**"]},'.repeat(n / 35)}{}]}]}`,
+      (n: number) => `{"perspectives":[{"constraints":[${'{"from":"a","to":"b"},'.repeat(n / 22)}{}]}]}`,
+      (n: number) => `{"perspectives":[{"groups":[{"label":"a","patterns":["${"*".repeat(n)}"]}]}]}`,
+      (n: number) => `{"a":"${'\\"'.repeat(n / 2)}`,
     ];
-    for (const text of shapes) {
-      const root = repoWith({ "sonar-architecture.json": text });
-      const { ms } = timed(() => importRules(root, { from: "sonar" }));
-      expect(ms).toBeLessThan(200);
-    }
+    for (const shape of shapes) expectLinear("sonar", (text) => ({ "sonar-architecture.json": text }), shape);
   });
 });

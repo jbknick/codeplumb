@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { expectProportional } from "../testing/ratio.js";
 import { detectSuppressions, ignoredThisTurn, isRuleFile, isTestFilePath } from "./detect.js";
 
 const whats = (base: string | undefined, head: string | undefined, path: string): string[] =>
@@ -167,30 +168,36 @@ describe("detectSuppressions: type escapes and removed tests (soft hits)", () =>
 
   describe("many hits stay linear", () => {
     const N = 80_000;
-    const LIMIT = 1500;
-    const lines = "x as any\n".repeat(N);
-    const oneLine = `${"x as any ".repeat(N)};\n`;
-    const timed = (fn: () => void): number => {
-      const t0 = performance.now();
-      fn();
-      return performance.now() - t0;
-    };
-    it.each([
-      ["separate lines", lines],
-      ["one line", oneLine],
-    ])("%s, with and without the same content at the base", (_n, head) => {
-      expect(timed(() => detectSuppressions("", head, "a.ts"))).toBeLessThan(LIMIT);
-      expect(timed(() => detectSuppressions(head, head, "a.ts"))).toBeLessThan(LIMIT);
-      expect(timed(() => detectSuppressions("x\n", head, "a.ts"))).toBeLessThan(LIMIT);
-      expect(detectSuppressions("", head, "a.ts").length).toBeLessThanOrEqual(20);
-    });
+    const shapes: [string, (n: number) => string][] = [
+      ["separate lines", (n) => "x as any\n".repeat(n)],
+      ["one line", (n) => `${"x as any ".repeat(n)};\n`],
+    ];
+    it.each(shapes)(
+      "%s, with and without the same content at the base",
+      { timeout: 120_000, retry: 2 },
+      (_n, make) => {
+        const head = make(N);
+        const bases = (h: string) => ["", h, "x\n"];
+        // 8 times the input costs about 8 times as long, not 64.
+        const small = make(N / 8);
+        for (let i = 0; i < 3; i++)
+          expectProportional(
+            () => detectSuppressions(bases(small)[i] as string, small, "a.ts"),
+            () => detectSuppressions(bases(head)[i] as string, head, "a.ts"),
+            8,
+          );
+        expect(detectSuppressions("", head, "a.ts").length).toBeLessThanOrEqual(20);
+      },
+    );
   });
 
-  it("a very long line does not make the counts slow", () => {
-    const long = `${"it( ".repeat(50_000)}\n`;
-    const t = Date.now();
-    detectSuppressions(long, "", T);
-    expect(Date.now() - t).toBeLessThan(1000);
+  it("a very long line does not make the counts slow", { timeout: 120_000, retry: 2 }, () => {
+    const long = (n: number) => `${"it( ".repeat(n)}\n`;
+    expectProportional(
+      () => detectSuppressions(long(6250), "", T),
+      () => detectSuppressions(long(50_000), "", T),
+      8,
+    );
   });
 });
 
@@ -471,24 +478,30 @@ describe("detectSuppressions: weakened rule files", () => {
     expect(isRuleFile("src/a.ts")).toBe(false);
   });
 
-  it("runs in well under 250 ms on a 5,000-line file", () => {
-    const text = "const a = 1; // eslint-disable-line\n".repeat(5000);
-    const t0 = performance.now();
-    detectSuppressions("", text, "a.ts");
-    expect(performance.now() - t0).toBeLessThan(250);
+  it("takes time in proportion to the size of the file", { timeout: 120_000, retry: 2 }, () => {
+    const text = (n: number) => "const a = 1; // eslint-disable-line\n".repeat(n);
+    expect(detectSuppressions("", text(5000), "a.ts").length).toBeGreaterThan(0);
+    expectProportional(
+      () => detectSuppressions("", text(625), "a.ts"),
+      () => detectSuppressions("", text(5000), "a.ts"),
+      8,
+    );
   });
 
   describe("pathological input stays linear", () => {
-    const timed = (fn: () => void): number => {
-      const t0 = performance.now();
-      fn();
-      return performance.now() - t0;
-    };
     const N = 50_000;
+    const slow = { timeout: 120_000, retry: 2 };
+    /** 8 times the input costs about 8 times as long, not 64. */
+    const linear = (run: (n: number) => unknown) =>
+      expectProportional(
+        () => run(N / 8),
+        () => run(N),
+        8,
+      );
 
-    it("test-file path with repeated .test. and _test.", () => {
-      expect(timed(() => isTestFilePath(`${".test.".repeat(N)}/`))).toBeLessThan(50);
-      expect(timed(() => isTestFilePath(`${"_test.".repeat(N)}/`))).toBeLessThan(50);
+    it("test-file path with repeated .test. and _test.", slow, () => {
+      linear((n) => isTestFilePath(`${".test.".repeat(n)}/`));
+      linear((n) => isTestFilePath(`${"_test.".repeat(n)}/`));
       expect(isTestFilePath("src/a.test.ts")).toBe(true);
       expect(isTestFilePath("src/a_test.go")).toBe(true);
       expect(isTestFilePath("src/a.spec.js")).toBe(true);
@@ -500,23 +513,16 @@ describe("detectSuppressions: weakened rule files", () => {
       expect(isTestFilePath("src/a.ts")).toBe(false);
     });
 
-    it("eslint config with many - or -: followed by spaces", () => {
-      const ms = timed(() => detectSuppressions("", `${"-".repeat(N)}${" ".repeat(N)}x`, ".eslintrc"));
-      expect(ms).toBeLessThan(50);
-      expect(
-        timed(() => detectSuppressions("", `${"-:".repeat(N)}${" ".repeat(N)}x`, ".eslintrc")),
-      ).toBeLessThan(50);
-      expect(timed(() => detectSuppressions("", `a:${" ".repeat(N)}x`, ".eslintrc"))).toBeLessThan(50);
+    it("eslint config with many - or -: followed by spaces", slow, () => {
+      linear((n) => detectSuppressions("", `${"-".repeat(n)}${" ".repeat(n)}x`, ".eslintrc"));
+      linear((n) => detectSuppressions("", `${"-:".repeat(n)}${" ".repeat(n)}x`, ".eslintrc"));
+      linear((n) => detectSuppressions("", `a:${" ".repeat(n)}x`, ".eslintrc"));
       expect(whats("", 'x = { "no-console": ["off"] }', ".eslintrc")).toEqual(["eslint rule no-console off"]);
     });
 
-    it("golangci disable: followed by many spaces", () => {
-      expect(timed(() => detectSuppressions("", `disable:${" ".repeat(N)}x`, ".golangci.yml"))).toBeLessThan(
-        50,
-      );
-      expect(
-        timed(() => detectSuppressions("", `${" ".repeat(N)}disable${" ".repeat(N)}x`, ".golangci.yml")),
-      ).toBeLessThan(50);
+    it("golangci disable: followed by many spaces", slow, () => {
+      linear((n) => detectSuppressions("", `disable:${" ".repeat(n)}x`, ".golangci.yml"));
+      linear((n) => detectSuppressions("", `${" ".repeat(n)}disable${" ".repeat(n)}x`, ".golangci.yml"));
       expect(whats("", "linters:\n  disable:   [ a ]\n", ".golangci.yml")).toEqual([
         ".golangci.yml ignore list gained a",
       ]);

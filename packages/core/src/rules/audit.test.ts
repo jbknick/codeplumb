@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { expectProportional } from "../testing/ratio.js";
 import { readInstructionFiles, splitRules, staleRefs } from "./audit.js";
 
 const dirs: string[] = [];
@@ -158,38 +159,29 @@ describe("staleRefs", () => {
 
   describe("linear-time scanning (CodeQL polynomial regex alerts)", () => {
     const N = 50_000;
-    const timed = (f: () => void): number => {
-      const t0 = performance.now();
-      f();
-      return performance.now() - t0;
-    };
     const file = (text: string) => ({ path: "AGENTS.md", text });
+    /** 8 times the input costs about 8 times as long, not 64. */
+    const linear = (make: (n: number) => () => unknown) => expectProportional(make(N / 8), make(N), 8);
+    const refs = (dir: string, text: string) => () =>
+      staleRefs(dir, [{ id: "r", path: "AGENTS.md", line: 1, text, section: "" }]);
+    const slow = { timeout: 120_000, retry: 2 };
 
-    it("many spaces on one line", () => {
-      expect(timed(() => splitRules(file(" ".repeat(N) + "x")))).toBeLessThan(50);
-      expect(
-        timed(() => splitRules(file("a" + " ".repeat(N) + "(enforced by codeplumb rule `x`) "))),
-      ).toBeLessThan(50);
+    it("many spaces on one line", slow, () => {
+      linear((n) => () => splitRules(file(`${" ".repeat(n)}x`)));
+      linear((n) => () => splitRules(file(`a${" ".repeat(n)}(enforced by codeplumb rule \`x\`) `)));
     });
-    it("list marker followed by many double spaces", () => {
-      expect(timed(() => splitRules(file(`* ${"  ".repeat(N)}`)))).toBeLessThan(50);
-      expect(timed(() => splitRules(file(`# ${" ".repeat(N)}x ${"#".repeat(N)} y`)))).toBeLessThan(50);
+    it("list marker followed by many double spaces", slow, () => {
+      linear((n) => () => splitRules(file(`* ${"  ".repeat(n)}`)));
+      linear((n) => () => splitRules(file(`# ${" ".repeat(n)}x ${"#".repeat(n)} y`)));
     });
-    it("a reference of many slashes", () => {
+    it("a reference of many slashes", slow, () => {
       const dir = repo({ "AGENTS.md": "x\n" });
-      const rules = [{ id: "r", path: "AGENTS.md", line: 1, text: `see \`${"/".repeat(N)}\``, section: "" }];
-      expect(timed(() => staleRefs(dir, rules))).toBeLessThan(50);
-      const rules2 = [
-        { id: "r", path: "AGENTS.md", line: 1, text: `see \`a${"/".repeat(N)}b\``, section: "" },
-      ];
-      expect(timed(() => staleRefs(dir, rules2))).toBeLessThan(50);
+      linear((n) => refs(dir, `see \`${"/".repeat(n)}\``));
+      linear((n) => refs(dir, `see \`a${"/".repeat(n)}b\``));
     });
-    it("a reference starting with # and many zeros", () => {
+    it("a reference starting with # and many zeros", slow, () => {
       const dir = repo({ "AGENTS.md": "x\n" });
-      const rules = [
-        { id: "r", path: "AGENTS.md", line: 1, text: `see \`a/b#${"0".repeat(N)}\``, section: "" },
-      ];
-      expect(timed(() => staleRefs(dir, rules))).toBeLessThan(50);
+      linear((n) => refs(dir, `see \`a/b#${"0".repeat(n)}\``));
     });
     it("keeps the parsed shapes", () => {
       const r = splitRules(file("## Title ##\n\n  1.  item one (enforced by codeplumb rule `abc`)  \n- b\n"));

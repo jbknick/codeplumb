@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { expectProportional } from "../../testing/ratio.js";
 import { loadRules, writeRules } from "../load.js";
 import { emptyRules, RULES_FILE, RulesSchema } from "../schema.js";
 import { regexToGlob } from "./depCruiser.js";
@@ -372,7 +373,10 @@ describe("exportedLiteral", () => {
     expect(v).toEqual({ p: "a\\b", q: "x'y" });
   });
 
-  it("returns at once on closers it cannot use and on garbled input", () => {
+  it("returns on closers it cannot use and on garbled input, in time in proportion to its size", {
+    timeout: 120_000,
+    retry: 2,
+  }, () => {
     const inputs = [
       "module.exports = { a: 1 ] }",
       "module.exports = {a)}",
@@ -385,17 +389,26 @@ describe("exportedLiteral", () => {
       "module.exports = { a: `${",
       "module.exports = { a: /re",
       "module.exports = { [x: 1 }",
-      `module.exports = ${"{a:".repeat(5000)}`,
-      `module.exports = ${"[".repeat(5000)}`,
-      `module.exports = ${"{a:[{b:1}.x".repeat(60)}`,
     ];
     const good = "module.exports = { a: { b: [1, 2, { c: 'x' }] }, d: 4 };";
     for (let i = 5; i < good.length; i++) inputs.push(good.slice(0, i), `${good.slice(0, i)})]`);
-    for (const text of inputs) {
-      const t0 = performance.now();
-      exportedLiteral(text);
-      expect(performance.now() - t0).toBeLessThan(100);
-    }
+    const literals = inputs.map((text) => exportedLiteral(text));
+    // Closers it cannot use give up on the whole config; a config cut short keeps what it read so far.
+    expect(literals.slice(0, 5).every((v) => v === undefined)).toBe(true);
+    expect(literals.slice(5, 11)).toEqual([{}, {}, {}, {}, {}, {}]);
+    expect(exportedLiteral(`module.exports = ${"{a:[{b:1}.x".repeat(60)}`)).toEqual({ a: [undefined] });
+    // Shapes that grow: 8 times the input takes about 8 times as long, not 64.
+    const shapes = [
+      (n: number) => `module.exports = ${"{a:".repeat(n)}`,
+      (n: number) => `module.exports = ${"[".repeat(n)}`,
+      (n: number) => `module.exports = ${"{a:[{b:1}.x".repeat(n / 80)}`,
+    ];
+    for (const shape of shapes)
+      expectProportional(
+        () => exportedLiteral(shape(5000)),
+        () => exportedLiteral(shape(40_000)),
+        8,
+      );
   });
 
   it("warns when it gives up on a runaway config", () => {
@@ -404,11 +417,15 @@ describe("exportedLiteral", () => {
     expect(warnings.length).toBe(1);
   });
 
-  it("scans a 1 MB adversarial file for a named const in linear time", () => {
-    const text = `export default cfg;\n${"const cfg: x ".repeat(80_000)}`;
-    const t0 = performance.now();
-    expect(exportedLiteral(text)).toBeUndefined();
-    expect(performance.now() - t0).toBeLessThan(200);
+  it("scans an adversarial file for a named const in linear time", { timeout: 120_000, retry: 2 }, () => {
+    const text = (n: number) => `export default cfg;\n${"const cfg: x ".repeat(n)}`;
+    expect(exportedLiteral(text(10_000))).toBeUndefined();
+    expect(exportedLiteral(text(80_000))).toBeUndefined();
+    expectProportional(
+      () => exportedLiteral(text(10_000)),
+      () => exportedLiteral(text(80_000)),
+      8,
+    );
   });
 
   it("returns undefined when there is no export", () => {
@@ -481,33 +498,40 @@ describe("hang and blow-up guards", () => {
     );
   });
 
-  it("matches Nx tag wildcards without a regex blow-up", () => {
-    const root = tmp();
-    fs.mkdirSync(path.join(root, "p"));
-    const tag = `${"a".repeat(60)}!`;
-    fs.writeFileSync(path.join(root, "p", "project.json"), JSON.stringify({ tags: [tag, "scope:x"] }));
-    fs.writeFileSync(
-      path.join(root, ".eslintrc.json"),
-      JSON.stringify({
-        rules: {
-          "@nx/enforce-module-boundaries": [
-            "error",
-            {
-              depConstraints: [
-                {
-                  sourceTag: "scope:x",
-                  onlyDependOnLibsWithTags: [`${"*a".repeat(12)}*b`, "scope:*", "*:x"],
-                },
-              ],
-            },
-          ],
-        },
-      }),
+  it("matches Nx tag wildcards without a regex blow-up", { timeout: 120_000, retry: 2 }, () => {
+    // `k` wildcards over a tag of `5k` characters that cannot match: a regex would backtrack through every split.
+    const repoFor = (k: number) => {
+      const root = tmp();
+      fs.mkdirSync(path.join(root, "p"));
+      const tag = `${"a".repeat(5 * k)}!`;
+      fs.writeFileSync(path.join(root, "p", "project.json"), JSON.stringify({ tags: [tag, "scope:x"] }));
+      fs.writeFileSync(
+        path.join(root, ".eslintrc.json"),
+        JSON.stringify({
+          rules: {
+            "@nx/enforce-module-boundaries": [
+              "error",
+              {
+                depConstraints: [
+                  {
+                    sourceTag: "scope:x",
+                    onlyDependOnLibsWithTags: [`${"*a".repeat(k)}*b`, "scope:*", "*:x"],
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      );
+      return root;
+    };
+    const [small, big] = [repoFor(12), repoFor(96)] as [string, string];
+    expect(importRules(small, { from: "nx" }).rules.groups.map((g) => g.id)).toEqual(["scope-x"]);
+    expectProportional(
+      () => importRules(small, { from: "nx" }),
+      () => importRules(big, { from: "nx" }),
+      8,
     );
-    const t0 = performance.now();
-    const report = importRules(root, { from: "nx" });
-    expect(performance.now() - t0).toBeLessThan(500);
-    expect(report.rules.groups.map((g) => g.id)).toEqual(["scope-x"]);
   });
 
   it("detects a non-literal dependency-cruiser config, warns and imports no groups", () => {
@@ -518,23 +542,34 @@ describe("hang and blow-up guards", () => {
     expect(report.rules.groups).toEqual([]);
   });
 
-  it("skips a dependency-cruiser rule that expands past 50 globs, and warns", () => {
-    const root = tmp();
-    const many = Array.from({ length: 25 }, (_, i) => `(a${i}|b${i})`).join("/");
-    fs.writeFileSync(
-      path.join(root, ".dependency-cruiser.json"),
-      JSON.stringify({
-        forbidden: [
-          { name: "big", severity: "error", from: { path: `^${many}` }, to: { path: "^src/db" } },
-          { name: "ok", severity: "error", from: { path: "^src/ui" }, to: { path: "^src/db" } },
-        ],
-      }),
-    );
-    const t0 = performance.now();
-    const report = importRules(root, { from: "dependency-cruiser" });
-    expect(performance.now() - t0).toBeLessThan(500);
+  it("skips a dependency-cruiser rule that expands past 50 globs, and warns", {
+    timeout: 120_000,
+    retry: 2,
+  }, () => {
+    // `k` alternations in a row expand to 2^k globs unless the expansion stops at the cap.
+    const repoFor = (k: number) => {
+      const root = tmp();
+      const many = Array.from({ length: k }, (_, i) => `(a${i}|b${i})`).join("/");
+      fs.writeFileSync(
+        path.join(root, ".dependency-cruiser.json"),
+        JSON.stringify({
+          forbidden: [
+            { name: "big", severity: "error", from: { path: `^${many}` }, to: { path: "^src/db" } },
+            { name: "ok", severity: "error", from: { path: "^src/ui" }, to: { path: "^src/db" } },
+          ],
+        }),
+      );
+      return root;
+    };
+    const [small, big] = [repoFor(25), repoFor(200)] as [string, string];
+    const report = importRules(small, { from: "dependency-cruiser" });
     expect(report.warnings.join("\n")).toMatch(/rule "?big"? ?.*expands to over 50 globs/);
     expect(report.rules.groups.map((g) => g.id).sort()).toEqual(["src-db", "src-ui"]);
+    expectProportional(
+      () => importRules(small, { from: "dependency-cruiser" }),
+      () => importRules(big, { from: "dependency-cruiser" }),
+      8,
+    );
   });
 
   it("skips a rule whose from x to product is too large", () => {

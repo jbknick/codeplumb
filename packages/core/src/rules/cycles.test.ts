@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { expectProportional } from "../testing/ratio.js";
 import { type ImportAdjacency, newCycles } from "./cycles.js";
 
 const graph =
@@ -50,18 +51,27 @@ describe("newCycles", () => {
     expect(newCycles(graph(edges), graph({}), batch)).toHaveLength(3);
   });
 
-  it("finds a cycle in a synthetic 20k-file graph in under 300 ms", () => {
-    const edges: Record<string, string[]> = {};
-    const N = 20_000;
-    for (let i = 0; i < N; i++) edges[`f${i}`] = [`f${(i + 1) % N}`, `f${(i * 7 + 3) % N}`];
-    // The batch file closes a short loop at the head of a long chain.
-    edges.f0 = ["f1", "f2"];
-    edges.f2 = ["f0"];
-    const t0 = performance.now();
-    const found = newCycles(graph(edges), graph({}), ["f0"]);
-    const ms = performance.now() - t0;
+  it("finds a cycle in a synthetic 20k-file graph in time in proportion to its size", {
+    timeout: 120_000,
+    retry: 2,
+  }, () => {
+    const make = (N: number) => {
+      const edges: Record<string, string[]> = {};
+      for (let i = 0; i < N; i++) edges[`f${i}`] = [`f${(i + 1) % N}`, `f${(i * 7 + 3) % N}`];
+      // The batch file closes a short loop at the head of a long chain.
+      edges.f0 = ["f1", "f2"];
+      edges.f2 = ["f0"];
+      return graph(edges);
+    };
+    const found = newCycles(make(20_000), graph({}), ["f0"]);
     expect(found).toHaveLength(1);
     expect(found[0]?.files).toEqual(["f0", "f2"]);
-    expect(ms).toBeLessThan(300);
+    // `newCycles` reads at most `maxFiles` (5,000) files around the batch, so the two sizes stay under that cap.
+    const [small, big] = [make(600), make(4800)];
+    expectProportional(
+      () => newCycles(small, graph({}), ["f0"]),
+      () => newCycles(big, graph({}), ["f0"]),
+      8,
+    );
   });
 });
