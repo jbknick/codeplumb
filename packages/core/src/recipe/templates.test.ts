@@ -33,6 +33,15 @@ async function indexed(files: Record<string, string>) {
 }
 
 describe("recipe templates", () => {
+  it("the hono and hono-openapi templates share one passthrough and list call-return, so both can be promoted into one recipe", () => {
+    const shell = (id: string) =>
+      RECIPE_TEMPLATES.find((t) => t.id === id)?.shell as Record<string, unknown[]>;
+    // `promote` refuses two rules whose shells give a key different values; helpers are merged, passthrough is not.
+    expect(shell("hono-openapi").passthrough).toEqual(shell("hono").passthrough);
+    expect(shell("hono").helpers).toContain("call-return");
+    expect(shell("hono-openapi").helpers).toContain("call-return");
+  });
+
   it("every template is a valid recipe", () => {
     for (const t of RECIPE_TEMPLATES) {
       // `platform-fetch` is for a platform function: it names no dependency and is offered to every app workspace.

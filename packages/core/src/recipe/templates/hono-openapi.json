@@ -3,8 +3,21 @@
   "dependency": ["@hono/zod-openapi"],
   "shell": {
     "version": 1,
-    "helpers": ["resolve-names", "const-strings", "mount-graph"],
-    "passthrough": ["basePath", "openapi", "route"]
+    "helpers": ["resolve-names", "const-strings", "mount-graph", "call-return"],
+    "passthrough": [
+      "basePath",
+      "get",
+      "post",
+      "put",
+      "patch",
+      "delete",
+      "options",
+      "all",
+      "on",
+      "use",
+      "route",
+      "openapi"
+    ]
   },
   "rules": [
     {

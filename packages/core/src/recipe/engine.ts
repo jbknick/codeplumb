@@ -126,13 +126,55 @@ export function rulesFor(
   });
 }
 
+const typedPatterns = new Map<string, string | null>();
+
+/**
+ * The pattern that reads a constructor call with type arguments like the one without: `new Hono($$$A)` gives
+ * `new Hono<$$$_>($$$A)`. ast-grep does not match `new Hono<Env>()` against `new Hono($$$A)`, because the type
+ * arguments are a node of their own. Only a pattern that is exactly one `new` expression of a name (or a member of one)
+ * with an argument list and no type arguments of its own has such a variant; the pattern is read by the parser, so a
+ * nested `Hono<{ Bindings: Env; Variables: V }>` in the code needs no text matching.
+ */
+export function typedConstructorPattern(pattern: string): string | null {
+  const hit = typedPatterns.get(pattern);
+  if (hit !== undefined) return hit;
+  let out: string | null = null;
+  try {
+    const top = named(parse(Lang.TypeScript, pattern).root());
+    const stmt = top.length === 1 && top[0] ? top[0] : null;
+    const expr = stmt && kindOf(stmt) === "expression_statement" ? named(stmt)[0] : stmt;
+    if (expr && kindOf(expr) === "new_expression" && !expr.field("type_arguments")) {
+      const ctor = expr.field("constructor");
+      const args = expr.field("arguments");
+      if (ctor && args && ["identifier", "member_expression"].includes(kindOf(ctor)))
+        out = `new ${ctor.text()}<$$$_>${args.text()}`;
+    }
+  } catch {
+    out = null;
+  }
+  typedPatterns.set(pattern, out);
+  return out;
+}
+
 /** Runs one rule over a tree; `error` is set when ast-grep rejects the rule. */
 export function findRule(
   rule: Pick<RecipeRule, "rule" | "constraints">,
   root: SgNode,
 ): { nodes: SgNode[]; error?: string } {
   try {
-    return { nodes: root.findAll({ rule: rule.rule, constraints: rule.constraints } as never) };
+    const nodes = root.findAll({ rule: rule.rule, constraints: rule.constraints } as never);
+    // A rule that is one `new X(...)` pattern also reads `new X<T>(...)`; the nodes of both are one list in source order.
+    const pattern = (rule.rule as { pattern?: unknown } | undefined)?.pattern;
+    const typed =
+      Object.keys(rule.rule).length === 1 && typeof pattern === "string"
+        ? typedConstructorPattern(pattern)
+        : null;
+    if (typed) {
+      const more = root.findAll({ rule: { pattern: typed }, constraints: rule.constraints } as never);
+      if (more.length > 0)
+        return { nodes: [...nodes, ...more].sort((a, b) => a.range().start.index - b.range().start.index) };
+    }
+    return { nodes };
   } catch (err) {
     return { nodes: [], error: (err as Error).message.split("\n")[0] ?? "invalid rule" };
   }
@@ -237,6 +279,8 @@ interface Analysis {
   sites: Map<string, RouterSite>;
   /** Name to router key for every router bound to a name in the file (any scope). */
   declared: Map<string, string>;
+  /** The declarator of every router bound to a name, by name: a name bound twice is no name to trust (call-return). */
+  decls: Map<string, SgNode[]>;
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -309,8 +353,8 @@ function chainTop(env: Env, node: SgNode): SgNode {
 }
 
 /**
- * The names a file exports a local binding under: `export default r` gives `r` -> `default`, and
- * `export { r as name }` gives `r` -> `name` (not a re-export). A binding exported under its own name needs no alias.
+ * The names a file exports a local binding under: `export default r` gives `r` -> `default`,
+ * `export { r as name }` and `export const name = r` give `r` -> `name` (not a re-export). A binding exported under its own name needs no alias.
  */
 function exportedAliases(root: SgNode | null): Map<string, string[]> {
   const out = new Map<string, string[]>();
@@ -323,6 +367,18 @@ function exportedAliases(root: SgNode | null): Map<string, string[]> {
     const value = st.field("value");
     if (value && kindOf(value) === "identifier" && /^export\s+default\b/.test(st.text()))
       add(value.text(), "default");
+    // `export const x = r`: `x` is another name for the router `r` (a plain identifier value only).
+    const decl = st.field("declaration");
+    if (decl && kindOf(decl) === "lexical_declaration") {
+      for (const d of decl.children()) {
+        if (kindOf(d) !== "variable_declarator") continue;
+        const id = d.field("name");
+        const v = d.field("value");
+        const target = v ? unparen(v) : null;
+        if (id && target && kindOf(id) === "identifier" && kindOf(target) === "identifier")
+          add(target.text(), id.text());
+      }
+    }
     for (const clause of st.children()) {
       if (kindOf(clause) !== "export_clause") continue;
       for (const spec of clause.children()) {
@@ -336,10 +392,32 @@ function exportedAliases(root: SgNode | null): Map<string, string[]> {
   return out;
 }
 
+const assignedCache = new WeakMap<SgNode, Set<string>>();
+
+/** The names a file assigns to after declaring them (`x = ...`, `x += ...`, `x++`), in any scope. */
+function assignedNames(root: SgNode): Set<string> {
+  let out = assignedCache.get(root);
+  if (!out) {
+    out = new Set();
+    for (const n of root.findAll({
+      rule: { any: [{ kind: "assignment_expression" }, { kind: "augmented_assignment_expression" }] },
+    })) {
+      const l = n.field("left");
+      if (l && kindOf(l) === "identifier") out.add(l.text());
+    }
+    for (const n of root.findAll({ rule: { kind: "update_expression" } })) {
+      const a = n.field("argument");
+      if (a && kindOf(a) === "identifier") out.add(a.text());
+    }
+    assignedCache.set(root, out);
+  }
+  return out;
+}
+
 function analysis(env: Env, model: FileFacts): Analysis {
   const hit = env.analyses.get(model.file.fileId);
   if (hit) return hit;
-  const an: Analysis = { sites: new Map(), declared: new Map() };
+  const an: Analysis = { sites: new Map(), declared: new Map(), decls: new Map() };
   env.analyses.set(model.file.fileId, an);
   const path = model.file.path;
   const exported = exportedAliases(rootOf(model.file));
@@ -354,8 +432,12 @@ function analysis(env: Env, model: FileFacts): Analysis {
       if (v && id && kindOf(id) === "identifier" && rk(unparen(v)) === rk(top)) {
         key = symKey(path, id.text());
         an.declared.set(id.text(), key);
+        const seen = an.decls.get(id.text()) ?? [];
+        if (!seen.some((d) => rk(d) === rk(parent))) an.decls.set(id.text(), [...seen, parent]);
         // A router exported under another name (or as the default) keeps its named key; `#<name>` is an alias of it.
-        for (const as of exported.get(id.text()) ?? []) env.aliases.set(symKey(path, as), key);
+        // (not when the file assigns to the name again: it can stand for another router by then)
+        if (!assignedNames(model.root).has(id.text()))
+          for (const as of exported.get(id.text()) ?? []) env.aliases.set(symKey(path, as), key);
       }
     }
     if (
@@ -387,9 +469,24 @@ interface Receiver {
   ref: boolean;
   /** Base paths written in the chain between the router and the call, in order. */
   bases: PathExpr[];
+  /** The key before an export alias was followed; it differs from `key` for a router reached through an alias. */
+  raw?: string;
 }
 
-function receiver(env: Env, model: FileFacts, node: SgNode, depth = 0): Receiver | null {
+/**
+ * Where a call can stand for the router its function returns: `env` as the recipe says (the `call-return` helper),
+ * `child` also for the child of a mount (one level, no helper needed), `none` never (what a returned expression
+ * resolves to is not followed through another call).
+ */
+type CallMode = "env" | "child" | "none";
+
+function receiver(
+  env: Env,
+  model: FileFacts,
+  node: SgNode,
+  depth = 0,
+  calls: CallMode = "env",
+): Receiver | null {
   if (depth > 6) return null;
   const an = analysis(env, model);
   let n = unparen(node);
@@ -412,6 +509,7 @@ function receiver(env: Env, model: FileFacts, node: SgNode, depth = 0): Receiver
     const name = n.text();
     const declaredKey = an.declared.get(name);
     let key = declaredKey ?? importedKey(model.file, name);
+    const raw = key;
     // An export alias applies to a name that came from an import, never to a name declared in this file.
     if (key && !declaredKey) key = env.aliases.get(key) ?? key;
     if (!key && env.paramFlow) {
@@ -423,14 +521,18 @@ function receiver(env: Env, model: FileFacts, node: SgNode, depth = 0): Receiver
         env.scopeUses.set(key, { key, fileId: model.file.fileId, fnName, index: ep.index });
       }
     }
-    return key ? { key, ref: true, bases } : null;
+    return key ? { key, ref: true, bases, ...(raw ? { raw } : {}) } : null;
   }
-  if (k === "call_expression" && env.callReturn) {
+  if (k === "call_expression" && (calls === "child" || (calls === "env" && env.callReturn))) {
     const key = callReturnKey(
       model,
       n,
       (id) => modelFor(env, id),
-      (m, e) => receiver(env, m as FileFacts, e, depth + 1)?.key ?? null,
+      (m, e) => receiver(env, m as FileFacts, e, depth + 1, "none")?.key ?? null,
+      (m, name) => ({
+        nodes: analysis(env, m as FileFacts).decls.get(name) ?? [],
+        assigned: assignedNames(m.root).has(name),
+      }),
     );
     return key ? { key, ref: true, bases } : null;
   }
@@ -682,7 +784,10 @@ export function applyRecipe(args: {
               }
             }
           } else {
-            child = receiver(env, model, childNode)?.key ?? null;
+            const c = receiver(env, model, childNode, 0, "child");
+            child = c?.key ?? null;
+            // A router mounted on itself only because an alias names it twice is left as it was read without the alias.
+            if (c && child === p.key && (c.raw !== c.key || p.raw !== p.key)) child = null;
           }
           if (!child) continue;
           claimed.add(`m${rk(m.node)}`);

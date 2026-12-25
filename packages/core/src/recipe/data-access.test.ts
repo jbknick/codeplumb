@@ -89,6 +89,25 @@ async function sqlGraph(files: Record<string, string>, recipe: Record<string, un
   return indexGraph(repo.dir, { adapters: [recipeAdapter] });
 }
 
+describe("a function name read from the top level of a file", () => {
+  const top = "function tbl() {\n  return 'users';\n}";
+  const nested = "export function other() {\n  const tbl = () => 'nope';\n  return tbl();\n}";
+  const rest = [
+    'export const setup = (db: Db) => db.query("CREATE TABLE users (id int)");',
+    "export const read = (db: Db) => db.query(`SELECT * FROM ${tbl()}`);",
+    "interface Db { query(sql: string): unknown }",
+  ].join("\n");
+  it.each([
+    ["nested last", [top, rest, nested]],
+    ["nested first", [nested, top, rest]],
+  ])("a nested function of the same name does not hide the top-level one (%s)", async (_n, parts) => {
+    const g = await sqlGraph({ "src/db.ts": parts.join("\n") }, { sql: { files: ["src/**"] } });
+    const tables = g.nodes.filter((n) => n.kind === "table").map((n) => (n.data as { name: string }).name);
+    expect(tables).toEqual(["users"]);
+    expect(g.edges.find((e) => e.kind === "reads")).toMatchObject({ confidence: "high" });
+  });
+});
+
 describe("tables named at run time", () => {
   it("is a node named {<expression>} with data.reason, and low edges, never a guess", async () => {
     const g = await sqlGraph(

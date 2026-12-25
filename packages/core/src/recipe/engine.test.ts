@@ -1,9 +1,11 @@
+import { Lang, parse } from "@ast-grep/napi";
 import { describe, expect, it, vi } from "vitest";
 import { recipeAdapter } from "../adapters/recipe.js";
 import type { WorkspaceRecord } from "../types.js";
 import { checkRecipeText, recipeCheckOk } from "./check.js";
-import { rulesFor, runExamples } from "./engine.js";
+import { findRule, rulesFor, runExamples, typedConstructorPattern } from "./engine.js";
 import { recipeGraph } from "./gate.js";
+import { findFunction } from "./helpers/call-return.js";
 import { parseRecipe } from "./load.js";
 import type { RecipeRule } from "./schema.js";
 import { adaptersRecipeText, endpointLabels, indexGraph, makeRepo, pathsFor } from "./testkit.js";
@@ -43,6 +45,65 @@ describe("rule examples", () => {
   it("report an ast-grep rule the grammar rejects", () => {
     const r = runExamples(rule({ rule: { kind: "no_such_node_kind" } }));
     expect(r.error).toBeDefined();
+  });
+});
+
+describe("a constructor pattern and type arguments", () => {
+  const router = rule({
+    id: "app",
+    rule: { pattern: "new Hono($$$A)" },
+    emit: { kind: "router" },
+    examples: { match: ["const app = new Hono();"], noMatch: ["const m = new Map();"] },
+  });
+  const texts = (src: string, r: Pick<RecipeRule, "rule" | "constraints"> = router): string[] =>
+    findRule(r, parse(Lang.TypeScript, src).root()).nodes.map((n) => n.text());
+
+  it("reads `new Hono<...>()` like `new Hono()`, nested generics and arguments included", () => {
+    const src = [
+      "const a = new Hono();",
+      "const b = new Hono<Env>();",
+      "const c = new Hono<{ Bindings: Env; Variables: { user: Map<string, Array<number>> } }>({ strict: false });",
+      "const d = new Map<string, number>();",
+    ].join("\n");
+    expect(texts(src)).toEqual([
+      "new Hono()",
+      "new Hono<Env>()",
+      "new Hono<{ Bindings: Env; Variables: { user: Map<string, Array<number>> } }>({ strict: false })",
+    ]);
+  });
+
+  it("keeps the captures of the arguments, and the examples of the rule pass", () => {
+    const withArgs = rule({
+      rule: { pattern: "new Hono($$$A)" },
+      examples: { match: ["new Hono<E>({ a: 1 })"], noMatch: ["new Elysia<E>()"] },
+    });
+    expect(runExamples(withArgs).failed).toEqual([]);
+    const hit = findRule(withArgs, parse(Lang.TypeScript, "new Hono<E>({ a: 1 }, 2)").root()).nodes[0];
+    expect(hit?.getMultipleMatches("A").filter((n) => n.isNamed()).length).toBe(2);
+  });
+
+  it("builds a variant only for a pattern that is one `new` expression without type arguments", () => {
+    expect(typedConstructorPattern("new Hono($$$A)")).toBe("new Hono<$$$_>($$$A)");
+    expect(typedConstructorPattern("new ns.Hono($A)")).toBe("new ns.Hono<$$$_>($A)");
+    expect(typedConstructorPattern("new Hono<Env>($$$A)")).toBeNull();
+    expect(typedConstructorPattern("$APP.get($P, $$$H)")).toBeNull();
+    expect(typedConstructorPattern("new Hono($$$A).basePath($B)")).toBeNull();
+    expect(typedConstructorPattern("new Hono")).toBeNull();
+  });
+
+  it("widens a rule with constraints: they read the captures, which the variant keeps", () => {
+    const constrained = { rule: { pattern: "new Hono($A)" }, constraints: { A: { kind: "object" } } };
+    expect(
+      texts(
+        "new Hono<Env>({ a: 1 }); new Hono<Env>(x); new Hono({ b: 2 }); new Hono(y);",
+        constrained as never,
+      ),
+    ).toEqual(["new Hono<Env>({ a: 1 })", "new Hono({ b: 2 })"]);
+  });
+
+  it("does not widen a rule that is more than the pattern", () => {
+    const constrained = { rule: { pattern: "new Hono($$$A)", inside: { kind: "program" } } };
+    expect(texts("const b = new Hono<Env>();", constrained as never)).toEqual([]);
   });
 });
 
@@ -416,5 +477,38 @@ describe("request sites", () => {
       ].join("\n"),
     });
     expect(sites.map((x) => [x.line, x.paths])).toEqual([[4, [["/api", "/users"]]]]);
+  });
+});
+
+describe("findFunction", () => {
+  it("reads the top level only: exported forms found, a name declared twice or only nested is none", () => {
+    const root = parse(
+      Lang.TypeScript,
+      [
+        "function a() {}",
+        "const b = () => 1;",
+        "const c = 5;",
+        "function a() { return 2; }",
+        "export const d = function () {};",
+        "export function e() {}",
+        "export default function f() {}",
+        "function outer() { const g = () => 1; function h() {} }",
+        "function sig(x: string): void;",
+        "function sig(x?: string): void {}",
+        "function t() {}",
+        "function w() { const t = () => 2; }",
+      ].join("\n"),
+    ).root();
+    expect(findFunction(root, "a")).toBeNull();
+    expect(findFunction(root, "b")?.text()).toBe("() => 1");
+    expect(findFunction(root, "c")).toBeNull();
+    expect(findFunction(root, "d")?.text()).toBe("function () {}");
+    expect(findFunction(root, "e")?.text()).toBe("function e() {}");
+    expect(findFunction(root, "f")?.text()).toBe("function f() {}");
+    expect(findFunction(root, "g")).toBeNull();
+    expect(findFunction(root, "h")).toBeNull();
+    expect(findFunction(root, "sig")?.text()).toBe("function sig(x?: string): void {}");
+    expect(findFunction(root, "t")?.text()).toBe("function t() {}");
+    expect(findFunction(root, "missing")).toBeNull();
   });
 });

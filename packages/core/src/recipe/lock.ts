@@ -11,7 +11,7 @@ import { zodMessage } from "./schema.js";
 export const RECIPE_LOCK_PATH = ".codeplumb/recipe.lock.json";
 
 /** Bumped when a helper or an emit changes meaning (spec section 5). */
-export const RECIPE_ENGINE_VERSION = 1;
+export const RECIPE_ENGINE_VERSION = 2;
 
 const sha256 = z.string().regex(/^[0-9a-f]{64}$/);
 const modelName = z.enum(["haiku", "sonnet", "opus"]);

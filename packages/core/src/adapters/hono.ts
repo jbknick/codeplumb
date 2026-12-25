@@ -94,11 +94,37 @@ interface AppDecl {
   key: string;
   base: PathExpr[];
 }
+/** A router a file exports under another name: `export { app as usersApi }` or `export const usersApi = app`. */
+interface ExportAlias {
+  /** `<path>#<exported name>`. */
+  name: string;
+  /** Key of the app the name stands for. */
+  app: string;
+}
+/** A function of the file and the apps it returns (one level: a `return` of its own body, or an arrow's expression). */
+interface Factory {
+  /** `<path>#<function name>`. */
+  key: string;
+  returns: string[];
+}
 export interface HonoFacts {
   apps: AppDecl[];
   routes: Registration[];
   mounts: Mount[];
   middleware: Middleware[];
+  aliases: ExportAlias[];
+  factories: Factory[];
+}
+
+/** A mount whose child is a call, `root.route("/users", createUsers())`: the child is `CALL_PREFIX` and the function's key. */
+const CALL_PREFIX = "call:";
+const FUNCTION_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
+const CHAIN_NAMES = new Set(["on", "use", "route", "basePath"]);
+/** What a function binds in its own body: parameters, declared names (counted), and the `const` names bound to an app. */
+interface FnScope {
+  params: Set<string>;
+  locals: Map<string, number>;
+  apps: Set<string>;
 }
 
 const isFn = (n: unknown): boolean => {
@@ -114,9 +140,26 @@ function label(n: unknown): string {
 }
 
 class FileReader {
-  readonly facts: HonoFacts = { apps: [], routes: [], mounts: [], middleware: [] };
+  readonly facts: HonoFacts = {
+    apps: [],
+    routes: [],
+    mounts: [],
+    middleware: [],
+    aliases: [],
+    factories: [],
+  };
   private readonly honoLocals = new Set<string>();
   private readonly declared = new Set<string>();
+  /** How many apps of the file bind each name (in any scope); a name bound twice is never read as a returned app. */
+  private readonly declCount = new Map<string, number>();
+  /** Functions declared at the top level of the file, by name. */
+  private readonly functions = new Set<string>();
+  /** How many times each name is declared as a function in the file (top level, exported or not); more than once is no factory. */
+  private readonly fnCount = new Map<string, number>();
+  /** Names bound to an app by a statement of the top level of the file. */
+  private readonly topApps = new Set<string>();
+  /** Names assigned to after their declaration (`x = ...`, `x += ...`, `x++`), in any scope: such a name can change. */
+  private readonly mutable = new Set<string>();
   private readonly consts: Map<string, string>;
 
   constructor(
@@ -143,6 +186,11 @@ class FileReader {
   /** App key of an identifier: an app declared in this file, or an import resolving to a top-level symbol. */
   private refOf(name: string): string | null {
     if (this.declared.has(name)) return this.key(name);
+    return this.importKey(name);
+  }
+
+  /** Key of the top-level symbol an imported name stands for. */
+  private importKey(name: string): string | null {
     const imp = this.ctx.parsed?.imports.find((i) => i.local === name);
     if (!imp || imp.imported === "*") return null;
     const sym = symbolForName(this.ctx.parsed, this.ctx.fileId, name, this.ctx.resolver);
@@ -307,20 +355,214 @@ class FileReader {
     if (v.type === "Identifier") return this.refOf(v.name as string);
     const { base, calls } = flattenChain(v);
     if (calls.length > 0 && this.isNewHono(base)) return this.key(`@${v.start}`);
+    // One level of call: `createUsers()` of a function of this file or an import; the link reads what it returns.
+    const callee = unwrap(v.callee);
+    if (v.type === "CallExpression" && isNode(callee) && callee.type === "Identifier") {
+      const name = callee.name as string;
+      const fn = this.functions.has(name) && !this.declared.has(name) ? this.key(name) : this.importKey(name);
+      return fn ? `${CALL_PREFIX}${fn}` : null;
+    }
     return null;
   }
 
+  /** The one top-level app of a name: bound once in the file and never assigned again. */
+  private topApp(name: string): string | null {
+    return this.topApps.has(name) && this.declCount.get(name) === 1 && !this.mutable.has(name)
+      ? this.key(name)
+      : null;
+  }
+
+  /**
+   * The app a returned expression is. A name is the app only when nothing else could be meant: not a parameter of
+   * the function; a name the function declares is its own app only when it is the one binding of that name in the
+   * function and the one app of that name in the file; a name it does not declare is the file's one top-level app
+   * of that name, or an import. A chain on `new Hono()` is an app of its own.
+   */
+  private returnedApp(expr: unknown, scope: FnScope): string | null {
+    const v = unwrap(expr);
+    if (!isNode(v)) return null;
+    const { base, calls } = flattenChain(v);
+    if (calls.length > 0 && this.isNewHono(base)) return this.key(`@${v.start}`);
+    let id: unknown = v;
+    if (
+      calls.length > 0 &&
+      isNode(base) &&
+      calls.every((c) => METHODS.has(c.name) || CHAIN_NAMES.has(c.name))
+    )
+      id = base;
+    if (!isNode(id) || id.type !== "Identifier") return null;
+    const name = id.name as string;
+    if (scope.params.has(name)) return null;
+    const local = scope.locals.get(name) ?? 0;
+    if (local > 0) {
+      return local === 1 && scope.apps.has(name) && this.declCount.get(name) === 1 && !this.mutable.has(name)
+        ? this.key(name)
+        : null;
+    }
+    if (this.declared.has(name)) return this.topApp(name);
+    return this.importKey(name);
+  }
+
+  /** The names a function binds in its own body (not in a function inside it), and which of them are apps. */
+  private scopeOf(fn: Node): FnScope {
+    const scope: FnScope = { params: new Set(), locals: new Map(), apps: new Set() };
+    const names = (pattern: unknown, into: (n: string) => void): void => {
+      visit(pattern, (n) => {
+        if (n.type === "Identifier") into(n.name as string);
+        return undefined;
+      });
+    };
+    for (const p of nodeArray(fn.params)) names(p, (n) => scope.params.add(n));
+    const local = (n: string): void => void scope.locals.set(n, (scope.locals.get(n) ?? 0) + 1);
+    visit(fn.body, (n) => {
+      if (FUNCTION_TYPES.has(n.type)) {
+        if (n.type === "FunctionDeclaration" && isNode(n.id)) local(n.id.name as string);
+        return false;
+      }
+      if (n.type === "ClassDeclaration" && isNode(n.id)) local(n.id.name as string);
+      if (n.type === "CatchClause") names(n.param, (x) => scope.params.add(x));
+      if (n.type === "VariableDeclaration") {
+        for (const d of nodeArray(n.declarations)) {
+          names(d.id, local);
+          const id = unwrap(d.id);
+          const init = unwrap(d.init);
+          const { base } = flattenChain(init);
+          if (isNode(id) && id.type === "Identifier" && (this.isNewHono(init) || this.isNewHono(base)))
+            scope.apps.add(id.name as string);
+        }
+      }
+      return undefined;
+    });
+    return scope;
+  }
+
+  /** The apps a function returns, from the `return`s of its own body (not of a function inside it) or its expression body. */
+  private factoryOf(name: string, fn: Node): Factory {
+    const returns = new Set<string>();
+    if ((this.fnCount.get(name) ?? 0) > 1) return { key: this.key(name), returns: [] };
+    const scope = this.scopeOf(fn);
+    const body = unwrap(fn.body);
+    if (isNode(body) && body.type !== "BlockStatement") {
+      const k = this.returnedApp(body, scope);
+      if (k) returns.add(k);
+    } else {
+      visit(body, (n) => {
+        if (FUNCTION_TYPES.has(n.type)) return false;
+        if (n.type === "ReturnStatement") {
+          const k = this.returnedApp(n.argument, scope);
+          if (k) returns.add(k);
+        }
+        return undefined;
+      });
+    }
+    return { key: this.key(name), returns: [...returns].sort(cmp) };
+  }
+
+  /** Top-level exports of one name for another and the functions of the file, read after the apps are known. */
+  private readTopLevel(): void {
+    const fnOf = (v: unknown): Node | null => {
+      const x = unwrap(v);
+      return isNode(x) && (x.type === "ArrowFunctionExpression" || x.type === "FunctionExpression")
+        ? x
+        : null;
+    };
+    const declarations = (d: unknown, exported: boolean): void => {
+      if (!isNode(d)) return;
+      if (d.type === "FunctionDeclaration" && isNode(d.id)) {
+        this.facts.factories.push(this.factoryOf(d.id.name as string, d));
+      } else if (d.type === "VariableDeclaration") {
+        for (const decl of nodeArray(d.declarations)) {
+          const id = unwrap(decl.id);
+          if (!isNode(id) || id.type !== "Identifier") continue;
+          const name = id.name as string;
+          const fn = fnOf(decl.init);
+          if (fn) this.facts.factories.push(this.factoryOf(name, fn));
+          const init = unwrap(decl.init);
+          if (exported && isNode(init) && init.type === "Identifier" && this.topApp(init.name as string)) {
+            this.facts.aliases.push({ name: this.key(name), app: this.key(init.name as string) });
+          }
+        }
+      }
+    };
+    for (const st of this.program) {
+      if (st.type === "ExportNamedDeclaration") {
+        declarations(st.declaration, true);
+        if (st.source) continue;
+        for (const sp of nodeArray(st.specifiers)) {
+          const local = unwrap(sp.local);
+          const exported = unwrap(sp.exported);
+          if (!isNode(local) || !isNode(exported)) continue;
+          const from = (local.name ?? local.value) as string;
+          const as = (exported.name ?? exported.value) as string;
+          if (from !== as && this.topApp(from))
+            this.facts.aliases.push({ name: this.key(as), app: this.key(from) });
+        }
+      } else declarations(st, false);
+    }
+  }
+
   read(): HonoFacts {
-    // Pass 1: every name bound to a `new Hono()` chain, in any scope.
+    // Pass 1: every name bound to a `new Hono()` chain, in any scope, and the functions of the top level.
     visit(this.program, (n) => {
       if (n.type !== "VariableDeclarator") return undefined;
       const id = unwrap(n.id);
       if (!isNode(id) || id.type !== "Identifier") return undefined;
       const init = unwrap(n.init);
       const { base } = flattenChain(init);
-      if (this.isNewHono(init) || this.isNewHono(base)) this.declared.add(id.name as string);
+      if (this.isNewHono(init) || this.isNewHono(base)) {
+        const name = id.name as string;
+        this.declared.add(name);
+        this.declCount.set(name, (this.declCount.get(name) ?? 0) + 1);
+      }
       return undefined;
     });
+    for (const st of this.program) {
+      const d = unwrap(
+        st.type === "ExportNamedDeclaration" || st.type === "ExportDefaultDeclaration" ? st.declaration : st,
+      );
+      const decls =
+        isNode(d) && d.type === "VariableDeclaration"
+          ? nodeArray(d.declarations)
+              .filter((x) => FUNCTION_TYPES.has((unwrap(x.init) as Node | undefined)?.type ?? ""))
+              .map((x) => unwrap(x.id))
+          : isNode(d) && d.type === "FunctionDeclaration"
+            ? [d.id]
+            : [];
+      for (const id of decls)
+        if (isNode(id) && typeof id.name === "string")
+          this.fnCount.set(id.name, (this.fnCount.get(id.name) ?? 0) + 1);
+    }
+    visit(this.program, (n) => {
+      const bind = (target: unknown): void => {
+        visit(target, (x) => {
+          if (x.type === "Identifier") this.mutable.add(x.name as string);
+          return undefined;
+        });
+      };
+      if (n.type === "AssignmentExpression") bind(n.left);
+      if (n.type === "UpdateExpression") bind(n.argument);
+      return undefined;
+    });
+    for (const st of this.program) {
+      const d = st.type === "ExportNamedDeclaration" ? unwrap(st.declaration) : st;
+      if (isNode(d) && d.type === "FunctionDeclaration" && isNode(d.id))
+        this.functions.add(d.id.name as string);
+      if (isNode(d) && d.type === "VariableDeclaration") {
+        for (const decl of nodeArray(d.declarations)) {
+          const id = unwrap(decl.id);
+          const init = unwrap(decl.init);
+          if (isNode(id) && id.type === "Identifier" && isNode(init) && FUNCTION_TYPES.has(init.type))
+            this.functions.add(id.name as string);
+          if (
+            isNode(id) &&
+            id.type === "Identifier" &&
+            (this.isNewHono(init) || this.isNewHono(flattenChain(init).base))
+          )
+            this.topApps.add(id.name as string);
+        }
+      }
+    }
+    this.readTopLevel();
     // Pass 2: chains, in source order.
     const onNode = (n: Node): boolean | undefined => {
       if (n.type === "VariableDeclarator") {
@@ -401,6 +643,9 @@ export const honoAdapter: Adapter<HonoFacts> = {
     const routes: { r: Registration; file: AdapterFileContext }[] = [];
     const mws: { m: Middleware; file: AdapterFileContext }[] = [];
     const parents = new Map<string, Mount[]>();
+    const exportedAs = new Map<string, string>();
+    const returned = new Map<string, string[]>();
+    const mounts: Mount[] = [];
     for (const { file, facts } of ctx.files) {
       if (!facts) continue;
       for (const a of facts.apps) {
@@ -410,7 +655,32 @@ export const honoAdapter: Adapter<HonoFacts> = {
       }
       for (const r of facts.routes) routes.push({ r, file });
       for (const m of facts.middleware) mws.push({ m, file });
-      for (const m of facts.mounts) parents.set(m.child, [...(parents.get(m.child) ?? []), m]);
+      for (const a of facts.aliases) exportedAs.set(a.name, a.app);
+      for (const f of facts.factories) returned.set(f.key, f.returns);
+      mounts.push(...facts.mounts);
+    }
+    /**
+     * The app a mount's child stands for. A name a file exports another app under is that app, and a call is the one
+     * app its function returns; a call whose function returns none, or two different ones, is no app, so the mount is
+     * dropped and what is below the child keeps the path it has on its own.
+     */
+    const childApp = (child: string): string | null => {
+      if (child.startsWith(CALL_PREFIX)) {
+        const keys = new Set(
+          (returned.get(child.slice(CALL_PREFIX.length)) ?? [])
+            .map((k) => exportedAs.get(k) ?? k)
+            .filter((k) => apps.has(k)),
+        );
+        return keys.size === 1 ? ([...keys][0] ?? null) : null;
+      }
+      const target = exportedAs.get(child);
+      return target && !apps.has(child) && apps.has(target) ? target : child;
+    };
+    for (const m of mounts) {
+      const child = childApp(m.child);
+      // A factory mounted inside itself (its own call under its own router) is not followed.
+      if (child && m.child.startsWith(CALL_PREFIX) && child === m.parent) continue;
+      if (child) parents.set(child, [...(parents.get(child) ?? []), m]);
     }
 
     const constCache = new Map<string, Map<string, string>>();

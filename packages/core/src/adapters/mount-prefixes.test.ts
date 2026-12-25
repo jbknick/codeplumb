@@ -1,0 +1,224 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { describe, expect, it } from "vitest";
+import { indexGraph, makeRepo } from "../recipe/testkit.js";
+import type { Adapter } from "./framework.js";
+import { honoAdapter } from "./hono.js";
+import { recipeAdapter } from "./recipe.js";
+
+/**
+ * Mount prefixes in three router layouts: type arguments on the constructor, a router exported under another name, and
+ * a router a function returns. `fixtures/mount-prefixes` holds one of each, and for each an unresolvable twin whose
+ * endpoints keep the path they have on their own.
+ */
+const root = join(import.meta.dirname, "../../../../fixtures/mount-prefixes");
+
+function readTree(dir: string, out: Record<string, string> = {}): Record<string, string> {
+  for (const f of readdirSync(dir)) {
+    const p = join(dir, f);
+    if (statSync(p).isDirectory()) readTree(p, out);
+    else out[relative(root, p)] = readFileSync(p, "utf8");
+  }
+  return out;
+}
+
+const builtIn = [honoAdapter as Adapter<unknown>];
+const recipe = [recipeAdapter as Adapter<unknown>];
+
+/** The endpoint labels of the fixture (with `edit` applied to one file), indexed by the given adapters. */
+async function labels(adapters?: Adapter<unknown>[], edit?: Record<string, string>): Promise<string[]> {
+  const repo = await makeRepo({ ...readTree(root), ...edit });
+  const g = await indexGraph(repo.dir, { adapters });
+  return g.nodes
+    .filter((n) => n.kind === "endpoint")
+    .map((n) => n.label)
+    .sort();
+}
+
+const typed = ["GET /typed/list", "POST /typed"];
+const typedDoc = ["GET /typed-doc/docs"];
+const aliased = ["GET /users", "GET /users/:id", "GET /reports/daily"];
+const factory = ["GET /orders/open", "POST /orders"];
+// Unresolvable: the router is one of two (`audit`), or a function returns one of two (`createPicked`).
+const unresolved = ["GET /a", "GET /b", "GET /day", "GET /night"];
+
+describe("mount prefixes: built-in Hono adapter", () => {
+  it("keeps the prefix of a router built with type arguments", async () => {
+    expect(await labels(builtIn)).toEqual(expect.arrayContaining(typed));
+  });
+
+  it("keeps the prefix of a router exported under another name", async () => {
+    expect(await labels(builtIn)).toEqual(expect.arrayContaining(aliased));
+  });
+
+  it("keeps the prefix of a router a function returns", async () => {
+    expect(await labels(builtIn)).toEqual(expect.arrayContaining(factory));
+  });
+
+  it("leaves the endpoints of an unresolvable mount as they are, and guesses no prefix", async () => {
+    expect(await labels(builtIn)).toEqual([...typed, ...aliased, ...factory, ...unresolved].sort());
+  });
+});
+
+describe("mount prefixes: recipe adapter", () => {
+  it("keeps the prefix of a router built with type arguments, for Hono and OpenAPIHono", async () => {
+    expect(await labels(recipe)).toEqual(expect.arrayContaining([...typed, ...typedDoc]));
+  });
+
+  it("keeps the prefix of a router exported under another name (`export { app as x }` and `export const x = app`)", async () => {
+    expect(await labels(recipe)).toEqual(expect.arrayContaining(aliased));
+  });
+
+  it("keeps the prefix of a router a function returns", async () => {
+    expect(await labels(recipe)).toEqual(expect.arrayContaining(factory));
+  });
+
+  it("leaves the endpoints of an unresolvable mount as they are, and guesses no prefix", async () => {
+    expect(await labels(recipe)).toEqual(
+      [...typed, ...typedDoc, ...aliased, ...factory, ...unresolved].sort(),
+    );
+  });
+});
+
+describe("mount prefixes: both adapters together", () => {
+  it("records each endpoint once, with its full path, and none without the prefix it has", async () => {
+    expect(await labels()).toEqual([...typed, ...typedDoc, ...aliased, ...factory, ...unresolved].sort());
+  });
+
+  it("a factory that returns its router through a parameter, or one of two routers, is not read", async () => {
+    // `createInvoices(app)` registers on its parameter and `createPicked` returns one of two routers.
+    const all = await labels();
+    expect(
+      all.filter((l) => l.includes("/invoices") || l.includes("/picked") || l.includes("/audit")),
+    ).toEqual([]);
+  });
+});
+
+/**
+ * Inputs a mount must not turn into a prefix the endpoint does not have. Each case is read by the built-in adapter,
+ * by the recipe (the fixture's recipe without `call-return`, as an adopter of an earlier release has it) and by both
+ * together; the three must give the same endpoints, each once.
+ */
+describe("mount prefixes: no prefix an endpoint does not have", () => {
+  const hono = 'import { Hono } from "hono";\n';
+  const handler = "(c) => c.text('x')";
+  const tree = readTree(root);
+  const recipeJson = JSON.parse(tree[".codeplumb/recipe.json"] as string) as { helpers: string[] };
+  recipeJson.helpers = recipeJson.helpers.filter((h) => h !== "call-return");
+  const base: Record<string, string> = {
+    "package.json": tree["package.json"] as string,
+    "pnpm-workspace.yaml": tree["pnpm-workspace.yaml"] as string,
+    "apps/api/package.json": tree["apps/api/package.json"] as string,
+    ".codeplumb/recipe.json": JSON.stringify(recipeJson),
+  };
+  const src = (files: Record<string, string>): Record<string, string> =>
+    Object.fromEntries([
+      ...Object.entries(base),
+      ...Object.entries(files).map(([k, v]) => [`apps/api/src/${k}`, v]),
+    ]);
+  async function read(files: Record<string, string>, adapters?: Adapter<unknown>[]): Promise<string[]> {
+    const repo = await makeRepo(src(files));
+    const g = await indexGraph(repo.dir, { adapters });
+    return g.nodes
+      .filter((n) => n.kind === "endpoint")
+      .map((n) => n.label)
+      .sort();
+  }
+  const cases: [string, Record<string, string>, string[]][] = [
+    [
+      "two factories of one file that each declare `const app`, mounted at /p1 and /p2",
+      {
+        "two.ts": `${hono}export function createOne() {\n  const app = new Hono();\n  app.get("/one", ${handler});\n  return app;\n}\nexport function createTwo() {\n  const app = new Hono();\n  app.get("/two", ${handler});\n  return app;\n}\n`,
+        "app.ts": `${hono}import { createOne, createTwo } from "./two";\nconst root = new Hono();\nroot.route("/p1", createOne());\nroot.route("/p2", createTwo());\n`,
+      },
+      ["GET /one", "GET /two"],
+    ],
+    [
+      "a factory whose inner `const app` shadows a top-level `app`",
+      {
+        "f.ts": `${hono}const app = new Hono();\napp.get("/top", ${handler});\nexport function make() {\n  const app = new Hono();\n  app.get("/in", ${handler});\n  return app;\n}\n`,
+        "app.ts": `${hono}import { make } from "./f";\nconst root = new Hono();\nroot.route("/p", make());\n`,
+      },
+      ["GET /in", "GET /top"],
+    ],
+    [
+      "a function that returns its parameter, named like a top-level app",
+      {
+        "top.ts": `${hono}const app = new Hono();\napp.get("/top", ${handler});\nexport function wrap(app: Hono) {\n  return app;\n}\n`,
+        "app.ts": `${hono}import { wrap } from "./top";\nconst root = new Hono();\nconst x = new Hono();\nroot.route("/sub", wrap(x));\n`,
+      },
+      ["GET /top"],
+    ],
+    [
+      "a router that is assigned to again, returned by a factory and exported under another name",
+      {
+        "other.ts": `${hono}export const other = new Hono();\n`,
+        "r.ts": `${hono}import { other } from "./other";\nlet r = new Hono();\nr.get("/first", ${handler});\nr = other;\nexport function make() {\n  return r;\n}\nlet q = new Hono();\nq.get("/second", ${handler});\nq = other;\nexport { q as api };\n`,
+        "app.ts": `${hono}import { make, api } from "./r";\nconst root = new Hono();\nroot.route("/f", make());\nroot.route("/a", api);\n`,
+      },
+      ["GET /first", "GET /second"],
+    ],
+    [
+      "a factory mounted by an adopter whose recipe does not list call-return: one node per route",
+      {
+        "orders.ts": `${hono}export function createOrders() {\n  const app = new Hono();\n  app.get("/open", ${handler});\n  return app;\n}\n`,
+        "app.ts": `${hono}import { createOrders } from "./orders";\nconst root = new Hono();\nroot.route("/orders", createOrders());\n`,
+      },
+      ["GET /orders/open"],
+    ],
+    [
+      "a default-exported factory and a factory that returns a call (one level only)",
+      {
+        "d.ts": `${hono}export default function make() {\n  const app = new Hono();\n  app.get("/d", ${handler});\n  return app;\n}\n`,
+        "n.ts": `${hono}function base() {\n  const app = new Hono();\n  app.get("/n", ${handler});\n  return app;\n}\nexport function nested() {\n  return base();\n}\n`,
+        "app.ts": `${hono}import make from "./d";\nimport { nested } from "./n";\nconst root = new Hono();\nroot.route("/p", make());\nroot.route("/q", nested());\n`,
+      },
+      ["GET /d", "GET /n"],
+    ],
+    [
+      "a router mounted on itself through its alias",
+      {
+        "a.ts": `${hono}const app = new Hono();\napp.get("/k", ${handler});\nexport { app as alias };\n`,
+        "b.ts": `import { alias } from "./a";\nalias.route("/self", alias);\n`,
+      },
+      ["GET /k"],
+    ],
+    [
+      "a function declared twice in one file (a .js file) is not followed",
+      {
+        "f.js": `import { Hono } from "hono";\nexport function make() {\n  const a = new Hono();\n  a.get("/one", ${handler});\n  return a;\n}\nexport function make() {\n  const b = new Hono();\n  b.get("/two", ${handler});\n  return b;\n}\n`,
+        "app.ts": `${hono}import { make } from "./f";\nconst root = new Hono();\nroot.route("/p", make());\n`,
+      },
+      ["GET /one", "GET /two"],
+    ],
+    [
+      "a top-level factory and a nested function of the same name, nested first and last",
+      {
+        "t.ts": `${hono}export function other() {\n  const make = () => 1;\n  return make();\n}\nexport function make() {\n  const app = new Hono();\n  app.get("/t", ${handler});\n  return app;\n}\nexport function later() {\n  const make = () => 2;\n  return make();\n}\n`,
+        "app.ts": `${hono}import { make } from "./t";\nconst root = new Hono();\nroot.route("/p", make());\n`,
+      },
+      ["GET /p/t"],
+    ],
+    [
+      "a function with TypeScript overloads is still one function",
+      {
+        "ov.ts": `${hono}export function make(a: string): Hono;\nexport function make(a?: string): Hono;\nexport function make(a?: string): Hono {\n  const app = new Hono();\n  app.get("/ov", ${handler});\n  return app;\n}\n`,
+        "app.ts": `${hono}import { make } from "./ov";\nconst root = new Hono();\nroot.route("/p", make());\n`,
+      },
+      ["GET /p/ov"],
+    ],
+    [
+      "a factory that mounts its own call inside itself is not followed",
+      {
+        "mk.ts": `${hono}export function mk() {\n  const app = new Hono();\n  app.get("/k", ${handler});\n  app.route("/again", mk());\n  return app;\n}\n`,
+        "app.ts": `${hono}import { mk } from "./mk";\nconst root = new Hono();\nroot.route("/p", mk());\n`,
+      },
+      ["GET /p/k"],
+    ],
+  ];
+  for (const [name, files, want] of cases) {
+    it(`${name}: built-in adapter`, async () => expect(await read(files, builtIn)).toEqual(want));
+    it(`${name}: recipe adapter`, async () => expect(await read(files, recipe)).toEqual(want));
+    it(`${name}: both together`, async () => expect(await read(files)).toEqual(want));
+  }
+});
