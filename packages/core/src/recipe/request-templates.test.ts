@@ -19,7 +19,7 @@ import { resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
 import { RegexRunner } from "./helpers/bounded-regex.js";
 import { adoptRecipe } from "./promote.js";
-import { proposeFromTemplates, RECIPE_TEMPLATES, templateLines } from "./templates.js";
+import { proposedRecipeText, proposeFromTemplates, RECIPE_TEMPLATES, templateLines } from "./templates.js";
 import { type Graph, indexGraph, makeRepo, pathsFor } from "./testkit.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -687,26 +687,61 @@ describe("the shadow check of platform-fetch does not search the whole file for 
     return { ms: performance.now() - t0, n };
   };
 
-  // The check reads the statements of the enclosing blocks and of the file, not the whole file for each call: 10,000
-  // calls in functions of 50 take about 0.7 s alone (a rule that searched the whole file per call took 102 s), 2,500
-  // take about 0.2 s. A flat file of thousands of top-level statements is not covered: its cost grows with the number
-  // of statements (10,000 flat calls: about 6.5 s), as spec section 5 says. The bounds are loose on purpose, since the
-  // suite runs beside other test files: a loaded machine took 6 s for the 10,000 calls.
-  it("2,500 and 10,000 calls in one file, in functions of 50 calls", () => {
-    const small = time(calls(2500, 50), "fetch-method");
-    const large = time(calls(10_000, 50), "fetch-method");
-    expect(small.n).toBe(2500);
-    expect(large.n).toBe(10_000);
-    expect(small.ms).toBeLessThan(10_000);
-    expect(large.ms).toBeLessThan(20_000);
-  });
+  /** The best of two runs of `run`, in ms. */
+  const best = (run: () => number): number => Math.min(run(), run());
+  /**
+   * The cost of a linear layout must grow about with its size: four times the input takes less than eight times as
+   * long, plus 300 ms for noise. A rule that read the whole file for each call grows with the square (16 times) and
+   * fails; a loaded machine slows both runs alike.
+   */
+  const expectLinear = (make: (n: number) => string, id: string, n: number, count: (n: number) => number) => {
+    const run = (m: number) => () => {
+      const r = time(make(m), id);
+      expect(r.n).toBe(count(m));
+      return r.ms;
+    };
+    const small = best(run(n));
+    const large = best(run(4 * n));
+    expect(large).toBeLessThan(8 * small + 300);
+  };
+
+  // The check reads the statements of the enclosing blocks and of the file, not the whole file for each call: calls in
+  // functions of 50 cost about the same per call at any size, so these layouts get a ratio test. A flat file of
+  // thousands of top-level statements, and a file of thousands of exported functions each making a readable `fetch`
+  // call, are quadratic (spec section 5 gives the figures): they get no timing assertion here.
+  it("calls in functions of 50 cost about the same each at 2,500 and 10,000 calls", () => {
+    const make = (n: number) => calls(n, 50);
+    expectLinear(make, "fetch-method", 2500, (n) => n);
+  }, 120_000);
 
   it("fetch-get is as cheap as fetch-method", () => {
-    const src = calls(5000, 50).replaceAll(', { method: "POST" }', "");
-    const r = time(src, "fetch-get");
-    expect(r.n).toBe(5000);
-    expect(r.ms).toBeLessThan(20_000);
-  });
+    const make = (n: number) => calls(n, 50).replaceAll(', { method: "POST" }', "");
+    expectLinear(make, "fetch-get", 1250, (n) => n);
+  }, 120_000);
+
+  it("exported functions whose URL is a call or a name are skipped before the shadow check (1,000 and 4,000 functions)", () => {
+    const exported = (n: number, url: (i: number) => string, opts: boolean) =>
+      Array.from(
+        { length: n },
+        (_, i) => `export function f${i}() { return fetch(${url(i)}${opts ? ', { method: "POST" }' : ""}); }`,
+      ).join("\n");
+    for (const [id, opts] of [
+      ["fetch-method", true],
+      ["fetch-get", false],
+    ] as const) {
+      for (const url of [
+        (i: number) => `u${i}()`,
+        (i: number) => `base${i}`,
+        (i: number) => `BASE + "/x${i}"`,
+      ])
+        expectLinear(
+          (n) => exported(n, url, opts),
+          id,
+          1000,
+          () => 0,
+        );
+    }
+  }, 180_000);
 
   it("finds the shadows in the same files", () => {
     const body = calls(20, 0);
@@ -732,19 +767,22 @@ describe("hono-openapi template on fixtures/openapi-routes", () => {
   it("every createRoute route that is registered in its file is an endpoint with its method and path", async () => {
     const g = await indexGraph((await makeRepo(files)).dir);
     // Inline (`app.openapi(createRoute({...}), h)`): GET /users. Declared apart and registered in the same file:
-    // POST /users, GET /users/{id}, and the two routes of the sub app, under its mount prefix. A plain Hono route
-    // next to them is read by the Hono rules. The `{id}` segment is kept as written: the linker reads `{name}` and
+    // POST /users, GET /users/{id}, and the two routes of the sub app, under its mount prefix. A plain route next to
+    // them is read by `openapi-route-plain`. The `{id}` segment is kept as written: the linker reads `{name}` and
     // `:name` alike.
     expect(endpoints(g)).toEqual([
       "GET /admin/stats",
       "GET /health",
       "GET /users",
+      "GET /users/search",
       "GET /users/{id}",
       "POST /admin/purge/{scope}",
       "POST /users",
+      "PUT /users/{id}",
     ]);
     // One node per route: no rule made a second one.
-    expect(new Set(g.nodes.filter((n) => n.kind === "endpoint").map((n) => n.id)).size).toBe(6);
+    expect(g.nodes.filter((n) => n.kind === "endpoint").length).toBe(8);
+    expect(new Set(g.nodes.filter((n) => n.kind === "endpoint").map((n) => n.id)).size).toBe(8);
   });
 
   it("leaves out a route that is never registered, and a route declared in another file (a limit)", async () => {
@@ -789,39 +827,222 @@ describe("hono-openapi template on fixtures/openapi-routes", () => {
       const got = await proposeFromTemplates(store, paths);
       // The `hono` template is skipped (its rules are approved); `hono-openapi` is keyed on `@hono/zod-openapi`.
       expect(Object.keys(got.proposed).sort()).toEqual(["hono-openapi", "platform-fetch"]);
+      // This fixture has no `Hono` app, so the Hono rules adopted above failed the gate and none is approved: nothing
+      // is left out as a duplicate.
       expect(got.proposed["hono-openapi"]).toEqual([
         "openapi-app",
         "openapi-mount",
+        "openapi-route-plain",
         "openapi-route-inline",
+        "openapi-route-inline-hook",
         "openapi-route-declared",
+        "openapi-route-declared-hook",
       ]);
     } finally {
       store.close();
     }
   });
 
-  it("its same-file rule finishes quickly on a file with hundreds of routes (about 0.15 s alone; the bound is loose for a loaded machine), declared before or beside their registration", () => {
+  it("its same-file rule reads every route of a file of hundreds, declared before or beside their registration", () => {
     const rules = RECIPE_TEMPLATES.find((t) => t.id === "hono-openapi")?.rules ?? [];
     const declared = rules.find((r) => r.id === "openapi-route-declared")?.rule as never;
-    const n = 500;
     const decl = (i: number) =>
       `const r${i} = createRoute({ method: "get", path: "/u${i}/{id}", responses: {} });`;
     const reg = (i: number) => `app.openapi(r${i}, (c) => c.json({}));`;
     const head =
       'import { createRoute, OpenAPIHono } from "@hono/zod-openapi";\nconst app = new OpenAPIHono();\n';
-    const range = Array.from({ length: n }, (_, i) => i);
-    const layouts = {
-      beside: head + range.map((i) => `${decl(i)}\n${reg(i)}`).join("\n"),
-      "all declared, then all registered": `${head + range.map(decl).join("\n")}\n${range.map(reg).join("\n")}`,
-      "never registered": head + range.map(decl).join("\n"),
+    const layouts = (n: number) => {
+      const range = Array.from({ length: n }, (_, i) => i);
+      return {
+        beside: head + range.map((i) => `${decl(i)}\n${reg(i)}`).join("\n"),
+        "all declared, then all registered": `${head + range.map(decl).join("\n")}\n${range.map(reg).join("\n")}`,
+        "never registered": head + range.map(decl).join("\n"),
+      };
     };
-    for (const [name, src] of Object.entries(layouts)) {
+    const run = (src: string): { ms: number; n: number } => {
       const root = parse(Lang.TypeScript, src).root();
       const t0 = performance.now();
-      const matches = root.findAll({ rule: declared }).length;
-      expect(matches, name).toBe(name === "never registered" ? 0 : n);
-      expect(performance.now() - t0, name).toBeLessThan(10_000);
+      const n = root.findAll({ rule: declared }).length;
+      return { ms: performance.now() - t0, n };
+    };
+    const n = 500;
+    for (const [name, src] of Object.entries(layouts(n)))
+      expect(run(src).n, name).toBe(name === "never registered" ? 0 : n);
+    // Beside their registration the cost is linear, so it gets a ratio test. The other two layouts look at all the
+    // later statements of the block for each route (quadratic: spec section 5 gives the figures) and get none.
+    const best = (m: number): number => Math.min(run(layouts(m).beside).ms, run(layouts(m).beside).ms);
+    expect(best(4 * n)).toBeLessThan(8 * best(n) + 300);
+  }, 120_000);
+});
+
+describe("hono-openapi next to the hono template, and on OpenAPIHono apps alone", () => {
+  const root = {
+    "package.json": '{ "name": "x", "private": true }',
+    "pnpm-workspace.yaml": 'packages:\n  - "apps/*"\n',
+  };
+  const pkg = (deps: string) => `{ "name": "@m/api", "private": true, "dependencies": { ${deps} } }`;
+  const HONO = '"hono": "^4.0.0"';
+  const OA = '"@hono/zod-openapi": "^0.18.0"';
+  const route = (method: string, path: string) =>
+    `createRoute({ method: "${method}", path: "${path}", responses: {} })`;
+  const API = "ep:repo:@m/api:";
+
+  /** What `init` does with the templates, then what the next index says, on a repo made of `files`. */
+  async function initThenIndex(files: Record<string, string>) {
+    const repo = await makeRepo({ ...root, ...files });
+    const paths = pathsFor(repo.dir);
+    await indexRepo(paths, { layer: "main" });
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    let proposed: Record<string, string[]>;
+    let adopted: string[];
+    let failed: string[];
+    try {
+      ({ proposed } = await proposeFromTemplates(store, paths));
+      mkdirSync(join(repo.dir, ".codeplumb"), { recursive: true });
+      writeFileSync(join(repo.dir, ".codeplumb/recipe.json"), proposedRecipeText(store) as string);
+      const r = await adoptRecipe(paths);
+      expect(r.wrote).toBe(true);
+      adopted = r.adopted;
+      failed = r.report.rules.filter((g) => !g.passed).map((g) => g.id);
+      repo.git(["add", "-A"]);
+      repo.git(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "recipe"]);
+    } finally {
+      store.close();
     }
+    const graph = await indexGraph(repo.dir);
+    const endpoints = graph.nodes
+      .filter((n) => n.kind === "endpoint")
+      .map((n) => n.id.slice(API.length))
+      .sort();
+    return { proposed, adopted, failed, endpoints, notes: graph.recipeNotes, graph };
+  }
+
+  const plainApp = `import { Hono } from "hono";
+export const users = new Hono();
+users.get("/list", (c) => c.json([]));
+export const app = new Hono();
+app.get("/health", (c) => c.text("ok"));
+app.route("/users", users);
+`;
+  const oaApp = `import { OpenAPIHono, createRoute } from "@hono/zod-openapi";
+export const items = new OpenAPIHono();
+items.openapi(${route("get", "/all")}, (c) => c.json([]));
+items.get("/plain", (c) => c.text("ok"));
+export const oa = new OpenAPIHono();
+oa.openapi(${route("post", "/things")}, (c) => c.json({}), (result, c) => c.json(result));
+oa.get("/ping", (c) => c.text("pong"));
+oa.route("/items", items);
+`;
+
+  it("Hono and OpenAPIHono apps with both templates: one mount rule, adopt passes, every route is there once, the next index is quiet", async () => {
+    const r = await initThenIndex({
+      "apps/api/package.json": pkg(`${HONO}, ${OA}`),
+      "apps/api/src/plain.ts": plainApp,
+      "apps/api/src/oa.ts": oaApp,
+    });
+    const all = Object.values(r.proposed).flat();
+    expect(all.filter((id) => id.endsWith("-mount"))).toEqual(["hono-mount"]);
+    // The plain-route rule of hono-openapi is the `hono-route` rule: left out as well.
+    expect(all).not.toContain("openapi-route-plain");
+    expect(r.failed).toEqual([]);
+    expect(r.adopted).toEqual(expect.arrayContaining(["hono-mount", "hono-route", "openapi-app"]));
+    expect(r.notes.filter((n) => n.includes("not applied"))).toEqual([]);
+    // The mount prefixes of both kinds of app, and each route once.
+    expect(r.endpoints).toEqual([
+      "GET /health",
+      "GET /items/all",
+      "GET /items/plain",
+      "GET /ping",
+      "GET /users/list",
+      "POST /things",
+    ]);
+    expect(new Set(r.graph.nodes.map((n) => n.id)).size).toBe(r.graph.nodes.length);
+  });
+
+  it("a repo with only OpenAPIHono apps gets a working mount rule and its plain routes", async () => {
+    const r = await initThenIndex({
+      "apps/api/package.json": pkg(OA),
+      "apps/api/src/oa.ts": oaApp,
+    });
+    expect(r.proposed["hono-openapi"]).toEqual(
+      expect.arrayContaining(["openapi-app", "openapi-mount", "openapi-route-plain"]),
+    );
+    expect(r.failed).toEqual([]);
+    expect(r.notes.filter((n) => n.includes("not applied"))).toEqual([]);
+    expect(r.endpoints).toEqual(["GET /items/all", "GET /items/plain", "GET /ping", "POST /things"]);
+    expect(new Set(r.graph.nodes.map((n) => n.id)).size).toBe(r.graph.nodes.length);
+  });
+
+  it("a second init proposes nothing more, and the left-out rule is not proposed on the second run either", async () => {
+    const repo = await makeRepo({
+      ...root,
+      "apps/api/package.json": pkg(`${HONO}, ${OA}`),
+      "apps/api/src/plain.ts": plainApp,
+      "apps/api/src/oa.ts": oaApp,
+    });
+    const paths = pathsFor(repo.dir);
+    await indexRepo(paths, { layer: "main" });
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      const first = await proposeFromTemplates(store, paths);
+      expect(first.proposed["hono-openapi"]).not.toContain("openapi-mount");
+      const again = await proposeFromTemplates(store, paths);
+      expect(again.proposed).toEqual({});
+      expect(templateLines(again).filter((l) => l.includes("openapi-mount"))).toEqual([]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("rules approved before are not proposed again under another name", async () => {
+    const files = {
+      ...root,
+      "apps/api/package.json": pkg(`${HONO}, ${OA}`),
+      "apps/api/src/plain.ts": plainApp,
+      "apps/api/src/oa.ts": oaApp,
+    };
+    const repo = await makeRepo(files);
+    const paths = pathsFor(repo.dir);
+    await indexRepo(paths, { layer: "main" });
+    const hono = RECIPE_TEMPLATES.find((t) => t.id === "hono");
+    mkdirSync(join(repo.dir, ".codeplumb"), { recursive: true });
+    writeFileSync(
+      join(repo.dir, ".codeplumb/recipe.json"),
+      JSON.stringify({ ...hono?.shell, rules: hono?.rules }),
+    );
+    expect((await adoptRecipe(paths)).adopted).toEqual(expect.arrayContaining(["hono-mount", "hono-route"]));
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      const got = await proposeFromTemplates(store, paths);
+      expect(got.proposed["hono-openapi"]).toEqual(
+        expect.arrayContaining(["openapi-app", "openapi-route-inline"]),
+      );
+      expect(got.proposed["hono-openapi"]).not.toContain("openapi-mount");
+      expect(got.proposed["hono-openapi"]).not.toContain("openapi-route-plain");
+      expect(got.dropped).not.toContain("openapi-mount");
+    } finally {
+      store.close();
+    }
+  });
+
+  it("the openapi route rules read a validation hook as a third argument, inline and declared, once each", async () => {
+    const r = await initThenIndex({
+      "apps/api/package.json": pkg(OA),
+      "apps/api/src/oa.ts": `import { OpenAPIHono, createRoute } from "@hono/zod-openapi";
+export const app = new OpenAPIHono();
+const hook = (result, c) => c.json(result);
+app.openapi(${route("get", "/a")}, (c) => c.json({}));
+app.openapi(${route("get", "/b")}, (c) => c.json({}), hook);
+const c = ${route("post", "/c")};
+app.openapi(c, (x) => x.json({}));
+const d = ${route("post", "/d")};
+app.openapi(d, (x) => x.json({}), hook);
+const e = ${route("put", "/e")};
+app.openapi(e, (x) => x.json({}), (result, y) => y.json(result));
+`,
+    });
+    expect(r.endpoints).toEqual(["GET /a", "GET /b", "POST /c", "POST /d", "PUT /e"]);
+    expect(new Set(r.graph.nodes.map((n) => n.id)).size).toBe(r.graph.nodes.length);
   });
 });
 

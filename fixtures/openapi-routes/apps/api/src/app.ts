@@ -41,6 +41,23 @@ const unused = createRoute({
 app.openapi(listOrders, (c) => c.json([]));
 app.openapi(getOrder, (c) => c.json({}));
 
+// A validation hook as the third argument, inline and declared apart.
+app.openapi(
+  createRoute({
+    method: "get",
+    path: "/users/search",
+    responses: { 200: { description: "Matches" } },
+  }),
+  (c) => c.json([]),
+  (result, c) => (result.success ? undefined : c.json({ ok: false }, 400)),
+);
+const updateUser = createRoute({
+  method: "put",
+  path: "/users/{id}",
+  responses: { 200: { description: "Updated" } },
+});
+app.openapi(updateUser, (c) => c.json({}), (result, c) => (result.success ? undefined : c.json({ ok: false }, 400)));
+
 // A plain route next to the OpenAPI ones.
 app.get("/health", (c) => c.text("ok"));
 

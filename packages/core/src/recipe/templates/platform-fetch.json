@@ -15,6 +15,28 @@
             "pattern": "fetch($URL)"
           },
           {
+            "has": {
+              "field": "arguments",
+              "has": {
+                "all": [
+                  {
+                    "nthChild": 1
+                  },
+                  {
+                    "any": [
+                      {
+                        "kind": "string"
+                      },
+                      {
+                        "kind": "template_string"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
             "not": {
               "any": [
                 {
@@ -342,6 +364,28 @@
         "all": [
           {
             "pattern": "fetch($URL, $OPTS)"
+          },
+          {
+            "has": {
+              "field": "arguments",
+              "has": {
+                "all": [
+                  {
+                    "nthChild": 1
+                  },
+                  {
+                    "any": [
+                      {
+                        "kind": "string"
+                      },
+                      {
+                        "kind": "template_string"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
           },
           {
             "has": {

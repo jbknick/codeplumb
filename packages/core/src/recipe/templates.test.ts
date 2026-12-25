@@ -202,6 +202,14 @@ describe("recipe templates", () => {
       },
     );
 
+    it("openapi-routes: the hono-openapi rules pass the gate (the Hono rules fail it: no Hono app) and adopting gives the reference graph", async () => {
+      const r = await adoptAndCompare("openapi-routes");
+      // `openapi-route-plain` stands for the `hono-route` rule on a repo whose apps are all `OpenAPIHono`.
+      expect(r.proposed["hono-openapi"]).toEqual(ids("hono-openapi"));
+      expect(r.dropped.filter((d) => ids("hono-openapi").includes(d))).toEqual([]);
+      expect(r.got).toEqual(r.want);
+    });
+
     const web = (calls: string, deps: Record<string, string> = { react: "^19.0.0" }, dir = "apps/web") => ({
       "package.json": JSON.stringify({ name: "root", private: true }),
       "pnpm-workspace.yaml": 'packages:\n  - "apps/*"\n  - "packages/*"\n',

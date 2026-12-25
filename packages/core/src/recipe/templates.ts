@@ -47,6 +47,26 @@ export const RECIPE_TEMPLATES: readonly RecipeTemplate[] = [
 
 const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const ruleId = (r: Record<string, unknown>): string => String(r.id);
+/**
+ * What a rule finds and records, independent of its name and its `when`: language, files, pattern, constraints and emit, with
+ * object keys sorted. Two rules with the same signature make the same records.
+ */
+const ruleSignature = (r: unknown): string => {
+  const o = (r ?? {}) as Record<string, unknown>;
+  const sorted = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(sorted)
+      : v && typeof v === "object"
+        ? Object.fromEntries(
+            Object.entries(v as Record<string, unknown>)
+              .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+              .map(([k, x]) => [k, sorted(x)]),
+          )
+        : v;
+  return JSON.stringify(
+    sorted({ language: o.language, files: o.files, rule: o.rule, constraints: o.constraints, emit: o.emit }),
+  );
+};
 const whenDeps = (r: unknown): string[] => {
   const when = (r as { when?: { dependency?: unknown } } | null)?.when;
   return asArray(when?.dependency).filter((d): d is string => typeof d === "string");
@@ -98,11 +118,17 @@ export async function proposeFromTemplates(
   const repo = store.repo();
 
   const approved = new Set<string>();
+  // The signatures of the rules the repository already holds (approved in the recipe, or stored as proposed or
+  // approved) and, below, of the rules proposed in this run: a template rule that makes the same records is left out.
+  const held = new Set<string>();
   const working = loadRecipe(paths.root, { layer: "working" }, { requireApproval: false }).recipe;
   if (working) {
     const states = ruleStates(working, loadRecipeLock(paths.root, { layer: "working" }).lock);
     for (const r of working.rules)
-      if (states.get(r.id) === "approved") for (const d of whenDeps(r)) approved.add(d);
+      if (states.get(r.id) === "approved") {
+        held.add(ruleSignature(r));
+        for (const d of whenDeps(r)) approved.add(d);
+      }
   }
   const rows = store.db.prepare("SELECT rule_id, state, body FROM recipe_rules WHERE repo = ?").all(repo) as {
     rule_id: string;
@@ -111,9 +137,11 @@ export async function proposeFromTemplates(
   }[];
   const stored = new Set(rows.map((r) => r.rule_id));
   for (const r of rows) {
-    if (r.state !== "approved") continue;
+    if (r.state !== "approved" && r.state !== "proposed") continue;
     try {
-      for (const d of whenDeps(JSON.parse(r.body))) approved.add(d);
+      const body = JSON.parse(r.body);
+      held.add(ruleSignature(body));
+      if (r.state === "approved") for (const d of whenDeps(body)) approved.add(d);
     } catch {
       // an unreadable body names no dependency
     }
@@ -126,7 +154,10 @@ export async function proposeFromTemplates(
     const named = t.dependency.filter((d) => have.has(d));
     if (t.dependency.length === 0 ? !hasApp : named.length === 0) continue;
     if (named.some((d) => approved.has(d))) continue;
-    const rules = t.rules.filter((r) => !takenIds.has(ruleId(r)));
+    // A rule that finds and records what a held or already proposed rule does (the `openapi-mount` rule is the `hono-mount`
+    // rule under another name) is left out, without a line: it is not a dropped rule, and keeping both would make the
+    // later one fail the gate's `yield` at `recipe adopt`.
+    const rules = t.rules.filter((r) => !takenIds.has(ruleId(r)) && !held.has(ruleSignature(r)));
     if (rules.length === 0) continue;
     const text = templateText(t, rules);
     const parsed = parseRecipe(text).recipe;
@@ -179,6 +210,7 @@ export async function proposeFromTemplates(
           `rule:${g.id}`,
           JSON.stringify({ origin: "template", template: t.id }),
         );
+        held.add(ruleSignature(raw));
         out.proposed[t.id] = [...(out.proposed[t.id] ?? []), g.id];
       }
     });
