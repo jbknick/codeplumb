@@ -264,6 +264,31 @@ describe("request sites", () => {
     expect(sites.map((x) => [x.line, x.paths])).toEqual([[4, [["/api", "/users"]]]]);
   });
 
+  it("joins a prefix and a path that has no leading slash with one slash, and leaves other pairs as written", async () => {
+    const rule = requestRule("instance-get", "$API.get($PATH)", {
+      method: "=GET",
+      path: "$PATH",
+      receiver: "$API",
+      receiverDecl: ["\\b{prop}\\s*=\\s*makeClient\\(\\{[^}]*baseURL:\\s*[\"']([^\"']*)"],
+    });
+    const { sites } = await sitesOf([rule], {
+      "src/a.ts": [
+        "declare function makeClient(o: object): { get(p: string): unknown };",
+        'const api = makeClient({ baseURL: "/api" });',
+        'const slashed = makeClient({ baseURL: "/api/" });',
+        'export const a = api.get("users");',
+        'export const b = slashed.get("users");',
+        'export const c = api.get("/users");',
+        "",
+      ].join("\n"),
+    });
+    expect(sites.map((x) => [x.line, x.paths])).toEqual([
+      [4, [["/api/", "users"]]],
+      [5, [["/api/", "users"]]],
+      [6, [["/api", "/users"]]],
+    ]);
+  });
+
   it("gives two sites for two rules on one line, and one for a rule that matches the line twice", async () => {
     const second = requestRule("again", "fetch($URL, $$$REST)", { method: "=POST", path: "$URL" });
     const { sites } = await sitesOf([fetchRule, second], {

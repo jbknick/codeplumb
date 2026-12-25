@@ -5,10 +5,13 @@ import { type GateDeps, type GateReport, runGate } from "./gate.js";
 import { loadRecipe, parseRecipe } from "./load.js";
 import { loadRecipeLock, ruleHash, ruleStates } from "./lock.js";
 import { HELPER_NAMES } from "./schema.js";
+import axios from "./templates/axios.json" with { type: "json" };
 import chi from "./templates/chi.json" with { type: "json" };
 import drizzle from "./templates/drizzle.json" with { type: "json" };
 import gin from "./templates/gin.json" with { type: "json" };
 import hono from "./templates/hono.json" with { type: "json" };
+import ky from "./templates/ky.json" with { type: "json" };
+import platformFetch from "./templates/platform-fetch.json" with { type: "json" };
 import tanstack from "./templates/tanstack.json" with { type: "json" };
 
 /**
@@ -20,7 +23,10 @@ import tanstack from "./templates/tanstack.json" with { type: "json" };
  */
 export interface RecipeTemplate {
   id: string;
-  /** The workspace dependencies that make the template apply (any one of them). */
+  /**
+   * The workspace dependencies that make the template apply (any one of them). An empty list stands for a platform
+   * function that needs no dependency: the template is offered to every app workspace, and the gate decides.
+   */
   dependency: string[];
   shell: Record<string, unknown>;
   rules: Record<string, unknown>[];
@@ -32,6 +38,9 @@ export const RECIPE_TEMPLATES: readonly RecipeTemplate[] = [
   drizzle,
   chi,
   gin,
+  platformFetch,
+  axios,
+  ky,
 ] as RecipeTemplate[];
 
 const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -53,8 +62,8 @@ const templateText = (t: RecipeTemplate, rules: Record<string, unknown>[]): stri
   JSON.stringify({ ...t.shell, rules });
 
 /**
- * For each workspace dependency of the repo that has a template and that no approved rule names in `when.dependency`,
- * runs the template's rules through the gate (origin `template`) and stores the passing ones as `proposed` rules of
+ * For each workspace dependency of the repo that has a template and that no approved rule names in `when.dependency`
+ * (and, for a template with no dependency, when the repo has an app workspace), runs the template's rules through the gate (origin `template`) and stores the passing ones as `proposed` rules of
  * origin `template`, each with a `review` work item. Failing rules are dropped silently. A rule id that already has a
  * row (proposed, approved or rejected) is left alone, so a second run adds nothing. Calls no model.
  */
@@ -64,7 +73,12 @@ export async function proposeFromTemplates(
   deps: GateDeps = {},
 ): Promise<TemplateProposal> {
   const out: TemplateProposal = { proposed: {}, dropped: [] };
-  const have = new Set(store.listWorkspaces().flatMap((w) => w.deps));
+  const workspaces = store.listWorkspaces();
+  const have = new Set(workspaces.flatMap((w) => w.deps));
+  // An app workspace, or the one workspace of a single-package repo that is not a library.
+  const hasApp =
+    workspaces.some((w) => w.kind === "app") ||
+    (workspaces.length === 1 && workspaces[0]?.kind !== "package");
   const repo = store.repo();
 
   const approved = new Set<string>();
@@ -94,7 +108,8 @@ export async function proposeFromTemplates(
 
   for (const t of RECIPE_TEMPLATES) {
     const named = t.dependency.filter((d) => have.has(d));
-    if (named.length === 0 || named.some((d) => approved.has(d))) continue;
+    if (t.dependency.length === 0 ? !hasApp : named.length === 0) continue;
+    if (named.some((d) => approved.has(d))) continue;
     const rules = t.rules.filter((r) => !takenIds.has(ruleId(r)));
     if (rules.length === 0) continue;
     const text = templateText(t, rules);

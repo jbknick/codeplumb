@@ -142,6 +142,12 @@ Workspace (`apps/*`) for client calls through axios and ky instances (spec secti
 - `apps/web` (`@fx/web`): `src/features/users.ts` calls through instances and `fetch` with bases from the environment, constants and wrappers (a call whose URL starts with an environment member stays a `dynamic_url` gap; `relativeProxy` links); `src/lib/same-origin-http.ts` declares `rel`, `kyRel` and `kyRelAuth` with the base `/api`; `src/lib/index.ts` re-exports them; `src/features/same-origin.ts` and `src/features/reexport.ts` call them and link; `relFetch`, `relRequest` and `useRelFetch` in the same file are client wrappers (their bodies are `wrapper_body`), `getUser` is not; `src/lib/opaque.ts` holds `send`, listed in the recipe's `clientWrappers`; `src/features/same-origin-wrappers.ts` calls them and links.
 - `apps/legacy-web` (`@fx/legacy-web`) sets `axios.defaults.baseURL = "/api"` and calls the default `axios`; `apps/web` never sets it.
 
+## requests-fetch, requests-axios, requests-ky
+Three workspaces (`apps/*`) for the request templates (`platform-fetch`, `axios`, `ky`; spec section 5). Each has `apps/api` (`hono`: `/api/users`, `/api/users/:id`, `/api/orders/:id`, `/health`) and `apps/web`, whose calls the template rules read, with a committed reference recipe and lock (the Hono rules and the template's rules, adopted with the all-zero evidence sha).
+- `requests-fetch`: `fetch` with a literal path, a template, a method, an environment base (`process.env`, `import.meta.env`), and the calls a rule must leave alone (a variable URL, a base that is a parameter, a method that is not text, an `init` variable, `client.fetch(...)`, a `fetch` the file declares itself in `shadowed.ts`).
+- `requests-axios`: `axios.create({ baseURL })` instances (exported, a nested config, an environment base, no base, a `const` and a class property that are not exported), every method, `request({ url, method })`, a `baseURL` set per call, the default import with absolute URLs, and a `Map.get("/users")`.
+- `requests-ky`: `ky.create({ prefixUrl })` with and without a trailing slash, `extend`, an environment prefix, an instance that is not exported, and the default import for every method.
+
 ## ts-references
 A repo with no workspace tool: no `pnpm-workspace.yaml`, no `workspaces` field, no `project.json`, no `node_modules`. The packages are tied together only by tsconfig project references.
 - Root: `package.json` (`ts-references-root`) and `tsconfig.json` with `"files": []` and `references` to `./packages/core`, `./packages/util` and `./apps/cli`.

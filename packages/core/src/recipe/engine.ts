@@ -470,6 +470,15 @@ function requestMethodsOf(m: RuleMatch, c: string): string[] {
     .filter((x) => /^[A-Z]+$/.test(x));
 }
 
+/**
+ * The slash a receiver prefix needs before a path: a prefix that does not end in `/` followed by text that does not
+ * start with one (`"/api"` and `"users"`) is joined with one. Every other pair is joined as written.
+ */
+function slashBetween(prefix: string, path: PathExpr): string {
+  const first = path[0];
+  return typeof first === "string" && !prefix.endsWith("/") && !first.startsWith("/") ? "/" : "";
+}
+
 /** A path expression with every constant the reader can resolve (of this or an imported file) replaced by its text. */
 function resolveConstParts(expr: PathExpr, read: ReturnType<typeof makeReader>): PathExpr {
   const out: PathExpr = [];
@@ -843,7 +852,7 @@ export function applyRecipe(args: {
           } else if (typeof p[0] !== "string") {
             q = null;
           }
-          if (q) paths.push(prefix ? [prefix, ...q] : q);
+          if (q) paths.push(prefix ? [prefix + slashBetween(prefix, q), ...q] : q);
         }
         requestSeen.add(seenKey);
         const unreadable =

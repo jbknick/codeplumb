@@ -1,0 +1,20 @@
+import axios from "axios";
+import { api, bare, envApi, nested } from "../lib/http";
+
+export const listUsers = () => api.get("/users");
+export const getUser = (id: string) => api.get(`/users/${id}`, { params: { full: 1 } });
+export const createUser = (body: unknown) => api.post("/users", body);
+export const saveUser = (id: string, body: unknown) => api.put(`/users/${id}`, body, { timeout: 1 });
+export const patchUser = (id: string, body: unknown) => api.patch(`/users/${id}`, body);
+export const removeUser = (id: string) => api.delete(`/users/${id}`);
+export const viaRequest = () => api.request({ url: "/users", method: "post", data: {} });
+export const health = () => bare.get("/api/health");
+export const missing = () => api.get("/nothing");
+export const envBase = () => envApi.get("/users");
+export const nestedBase = () => nested.get("/users");
+export const perCall = () => api.get("/users", { baseURL: "/other" });
+export const dynamic = (path: string) => api.get(path);
+export const external = () => axios.get("https://api.example.com/users");
+export const lookup = (m: Map<string, string>) => m.get("/users");
+export const probe = () => api.head("/users");
+export const allowed = () => api.options("/users");

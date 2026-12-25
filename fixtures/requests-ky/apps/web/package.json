@@ -1,0 +1,1 @@
+{ "name": "@rq/web", "private": true, "type": "module", "dependencies": { "ky": "^1.7.0" } }
