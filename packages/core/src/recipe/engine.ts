@@ -126,13 +126,55 @@ export function rulesFor(
   });
 }
 
+const typedPatterns = new Map<string, string | null>();
+
+/**
+ * The pattern that reads a constructor call with type arguments like the one without: `new Hono($$$A)` gives
+ * `new Hono<$$$_>($$$A)`. ast-grep does not match `new Hono<Env>()` against `new Hono($$$A)`, because the type
+ * arguments are a node of their own. Only a pattern that is exactly one `new` expression of a name (or a member of one)
+ * with an argument list and no type arguments of its own has such a variant; the pattern is read by the parser, so a
+ * nested `Hono<{ Bindings: Env; Variables: V }>` in the code needs no text matching.
+ */
+export function typedConstructorPattern(pattern: string): string | null {
+  const hit = typedPatterns.get(pattern);
+  if (hit !== undefined) return hit;
+  let out: string | null = null;
+  try {
+    const top = named(parse(Lang.TypeScript, pattern).root());
+    const stmt = top.length === 1 && top[0] ? top[0] : null;
+    const expr = stmt && kindOf(stmt) === "expression_statement" ? named(stmt)[0] : stmt;
+    if (expr && kindOf(expr) === "new_expression" && !expr.field("type_arguments")) {
+      const ctor = expr.field("constructor");
+      const args = expr.field("arguments");
+      if (ctor && args && ["identifier", "member_expression"].includes(kindOf(ctor)))
+        out = `new ${ctor.text()}<$$$_>${args.text()}`;
+    }
+  } catch {
+    out = null;
+  }
+  typedPatterns.set(pattern, out);
+  return out;
+}
+
 /** Runs one rule over a tree; `error` is set when ast-grep rejects the rule. */
 export function findRule(
   rule: Pick<RecipeRule, "rule" | "constraints">,
   root: SgNode,
 ): { nodes: SgNode[]; error?: string } {
   try {
-    return { nodes: root.findAll({ rule: rule.rule, constraints: rule.constraints } as never) };
+    const nodes = root.findAll({ rule: rule.rule, constraints: rule.constraints } as never);
+    // A rule that is one `new X(...)` pattern also reads `new X<T>(...)`; the nodes of both are one list in source order.
+    const pattern = (rule.rule as { pattern?: unknown } | undefined)?.pattern;
+    const typed =
+      Object.keys(rule.rule).length === 1 && typeof pattern === "string"
+        ? typedConstructorPattern(pattern)
+        : null;
+    if (typed) {
+      const more = root.findAll({ rule: { pattern: typed }, constraints: rule.constraints } as never);
+      if (more.length > 0)
+        return { nodes: [...nodes, ...more].sort((a, b) => a.range().start.index - b.range().start.index) };
+    }
+    return { nodes };
   } catch (err) {
     return { nodes: [], error: (err as Error).message.split("\n")[0] ?? "invalid rule" };
   }
@@ -309,8 +351,8 @@ function chainTop(env: Env, node: SgNode): SgNode {
 }
 
 /**
- * The names a file exports a local binding under: `export default r` gives `r` -> `default`, and
- * `export { r as name }` gives `r` -> `name` (not a re-export). A binding exported under its own name needs no alias.
+ * The names a file exports a local binding under: `export default r` gives `r` -> `default`,
+ * `export { r as name }` and `export const name = r` give `r` -> `name` (not a re-export). A binding exported under its own name needs no alias.
  */
 function exportedAliases(root: SgNode | null): Map<string, string[]> {
   const out = new Map<string, string[]>();
@@ -323,6 +365,18 @@ function exportedAliases(root: SgNode | null): Map<string, string[]> {
     const value = st.field("value");
     if (value && kindOf(value) === "identifier" && /^export\s+default\b/.test(st.text()))
       add(value.text(), "default");
+    // `export const x = r`: `x` is another name for the router `r` (a plain identifier value only).
+    const decl = st.field("declaration");
+    if (decl && kindOf(decl) === "lexical_declaration") {
+      for (const d of decl.children()) {
+        if (kindOf(d) !== "variable_declarator") continue;
+        const id = d.field("name");
+        const v = d.field("value");
+        const target = v ? unparen(v) : null;
+        if (id && target && kindOf(id) === "identifier" && kindOf(target) === "identifier")
+          add(target.text(), id.text());
+      }
+    }
     for (const clause of st.children()) {
       if (kindOf(clause) !== "export_clause") continue;
       for (const spec of clause.children()) {

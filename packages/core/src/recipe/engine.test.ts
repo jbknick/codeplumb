@@ -1,8 +1,9 @@
+import { Lang, parse } from "@ast-grep/napi";
 import { describe, expect, it, vi } from "vitest";
 import { recipeAdapter } from "../adapters/recipe.js";
 import type { WorkspaceRecord } from "../types.js";
 import { checkRecipeText, recipeCheckOk } from "./check.js";
-import { rulesFor, runExamples } from "./engine.js";
+import { findRule, rulesFor, runExamples, typedConstructorPattern } from "./engine.js";
 import { recipeGraph } from "./gate.js";
 import { parseRecipe } from "./load.js";
 import type { RecipeRule } from "./schema.js";
@@ -43,6 +44,55 @@ describe("rule examples", () => {
   it("report an ast-grep rule the grammar rejects", () => {
     const r = runExamples(rule({ rule: { kind: "no_such_node_kind" } }));
     expect(r.error).toBeDefined();
+  });
+});
+
+describe("a constructor pattern and type arguments", () => {
+  const router = rule({
+    id: "app",
+    rule: { pattern: "new Hono($$$A)" },
+    emit: { kind: "router" },
+    examples: { match: ["const app = new Hono();"], noMatch: ["const m = new Map();"] },
+  });
+  const texts = (src: string, r: Pick<RecipeRule, "rule" | "constraints"> = router): string[] =>
+    findRule(r, parse(Lang.TypeScript, src).root()).nodes.map((n) => n.text());
+
+  it("reads `new Hono<...>()` like `new Hono()`, nested generics and arguments included", () => {
+    const src = [
+      "const a = new Hono();",
+      "const b = new Hono<Env>();",
+      "const c = new Hono<{ Bindings: Env; Variables: { user: Map<string, Array<number>> } }>({ strict: false });",
+      "const d = new Map<string, number>();",
+    ].join("\n");
+    expect(texts(src)).toEqual([
+      "new Hono()",
+      "new Hono<Env>()",
+      "new Hono<{ Bindings: Env; Variables: { user: Map<string, Array<number>> } }>({ strict: false })",
+    ]);
+  });
+
+  it("keeps the captures of the arguments, and the examples of the rule pass", () => {
+    const withArgs = rule({
+      rule: { pattern: "new Hono($$$A)" },
+      examples: { match: ["new Hono<E>({ a: 1 })"], noMatch: ["new Elysia<E>()"] },
+    });
+    expect(runExamples(withArgs).failed).toEqual([]);
+    const hit = findRule(withArgs, parse(Lang.TypeScript, "new Hono<E>({ a: 1 }, 2)").root()).nodes[0];
+    expect(hit?.getMultipleMatches("A").filter((n) => n.isNamed()).length).toBe(2);
+  });
+
+  it("builds a variant only for a pattern that is one `new` expression without type arguments", () => {
+    expect(typedConstructorPattern("new Hono($$$A)")).toBe("new Hono<$$$_>($$$A)");
+    expect(typedConstructorPattern("new ns.Hono($A)")).toBe("new ns.Hono<$$$_>($A)");
+    expect(typedConstructorPattern("new Hono<Env>($$$A)")).toBeNull();
+    expect(typedConstructorPattern("$APP.get($P, $$$H)")).toBeNull();
+    expect(typedConstructorPattern("new Hono($$$A).basePath($B)")).toBeNull();
+    expect(typedConstructorPattern("new Hono")).toBeNull();
+  });
+
+  it("does not widen a rule that is more than the pattern", () => {
+    const constrained = { rule: { pattern: "new Hono($$$A)", inside: { kind: "program" } } };
+    expect(texts("const b = new Hono<Env>();", constrained as never)).toEqual([]);
   });
 });
 
