@@ -27,7 +27,13 @@ export const textRuleMatches = (rule: TextRuleLike, path: string): boolean =>
 
 export type TextRun =
   | { ok: true; matches: TextMatch[] }
-  | { ok: false; reason: "timeout" | "invalid" | "unavailable"; error?: string; limit?: "job" | "run" };
+  | {
+      ok: false;
+      reason: "timeout" | "invalid" | "unavailable";
+      error?: string;
+      limit?: "job" | "run";
+      limitMs?: number;
+    };
 
 /**
  * Every match of a rule in a file's text. The regex is the recipe's, so it runs in the runner's worker under a time
@@ -58,7 +64,7 @@ export const runFailure = (r: Extract<TextRun, { ok: false }>, runner: RegexRunn
   r.reason === "invalid"
     ? `invalid regex: ${r.error ?? ""}`
     : r.limit === "run"
-      ? `regex exceeded ${runner.runBudgetMs} ms for the run`
+      ? `regex exceeded ${r.limitMs ?? runner.runBudgetMs} ms for the run`
       : `regex exceeded ${runner.jobBudgetMs} ms`;
 
 /** Checks a rule's examples: each `match` snippet gives at least one match, each `noMatch` snippet none. */

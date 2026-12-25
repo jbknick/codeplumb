@@ -77,7 +77,7 @@ const enclosing = (n: SgNode, kinds: ReadonlySet<string>): SgNode | null => {
  */
 class FileDecls {
   private readonly byName = new Map<string, Decl[]>();
-  /** The result of following an imported name to its declaration, by name. */
+  /** The result of following an imported name to its declaration, by depth and name. */
   readonly imported = new Map<string, string | null>();
 
   constructor(root: SgNode) {
@@ -204,14 +204,16 @@ export class ReceiverDecls {
     // At the top of an imported file the exported name is its top-level declaration.
     const d = use ? decls.find(name, use.range().start.index) : decls.top(name);
     if (d) return textOf(d);
-    const hop = decls.imported.get(name);
+    // Kept per depth: a null that the hop limit gave at depth 2 is not the answer for a lookup that starts nearer.
+    const hopKey = `${depth}\0${name}`;
+    const hop = decls.imported.get(hopKey);
     if (hop !== undefined) return hop;
     const sym = symbolForName(file.parsed, file.fileId, name, file.resolver);
     const fileId = sym ? fileIdOfSymId(sym) : undefined;
     const tf = fileId ? this.deps.fileOf(fileId) : undefined;
     const out =
       tf && tf !== file ? this.declText(tf, null, nameOfSymId(sym as string) ?? name, depth + 1) : null;
-    decls.imported.set(name, out);
+    decls.imported.set(hopKey, out);
     return out;
   }
 
@@ -238,17 +240,4 @@ export class ReceiverDecls {
     }
     return null;
   }
-}
-
-const readers = new WeakMap<ReceiverDeclDeps, ReceiverDecls>();
-
-/** The declaration text and member name of a receiver: `this.p` (the enclosing class), `x.p` or `x`. */
-export function receiverDeclOf(
-  file: AdapterFileContext,
-  recv: SgNode,
-  deps: ReceiverDeclDeps,
-): { text: string; prop: string } | null {
-  const r = readers.get(deps) ?? new ReceiverDecls(deps);
-  readers.set(deps, r);
-  return r.of(file, recv);
 }

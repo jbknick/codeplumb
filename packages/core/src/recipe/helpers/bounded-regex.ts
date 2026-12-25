@@ -17,6 +17,12 @@ export const REGEX_JOB_BUDGET_MS = 100;
  * timed out, so a result that does not time out never depends on how busy the machine is.
  */
 export const REGEX_RUN_BUDGET_MS = 400;
+/**
+ * The most time the jobs of one run may use when they complete and are not charged to the run budget (the receiver
+ * check). With the 400 ms for jobs that time out, a run holds the caller for at most 1,400 ms of regex time, inside the
+ * 1,500 ms stop of a hook.
+ */
+export const REGEX_COMPLETED_BUDGET_MS = 1000;
 /** The longest the worker may take to start; not counted in the run budget. */
 const STARTUP_MS = 500;
 const MAX_MATCHES = 10_000;
@@ -37,6 +43,8 @@ export type RegexResult =
       error?: string;
       /** For a timeout: the limit that was hit, the job's own or what was left of the run budget. */
       limit?: "job" | "run";
+      /** For a timeout: the number of ms of that limit (the run budget, or the one for completed jobs). */
+      limitMs?: number;
     };
 
 // Plain CommonJS, run with `eval: true`, so nothing has to be shipped as a separate file next to the bundle.
@@ -80,10 +88,16 @@ export class RegexRunner {
   private flag: Int32Array | null = null;
   private port: MessagePort | null = null;
   private spentMs = 0;
+  private completedMs = 0;
 
+  /**
+   * `completedBudgetMs` caps the jobs that complete and are not charged to the run budget; by default 1,000 ms, and
+   * at most 2.5 times a smaller run budget, so a hook that gives the runner less keeps its ratio to its stop.
+   */
   constructor(
     readonly jobBudgetMs: number = REGEX_JOB_BUDGET_MS,
     readonly runBudgetMs: number = REGEX_RUN_BUDGET_MS,
+    readonly completedBudgetMs: number = Math.min(REGEX_COMPLETED_BUDGET_MS, runBudgetMs * 2.5),
   ) {}
 
   private start(): boolean {
@@ -124,9 +138,13 @@ export class RegexRunner {
     opts: { chargeCompleted?: boolean } = {},
   ): RegexResult {
     const left = this.runBudgetMs - this.spentMs;
-    if (left <= 0) return { ok: false, reason: "timeout", limit: "run" };
+    if (left <= 0) return { ok: false, reason: "timeout", limit: "run", limitMs: this.runBudgetMs };
+    const free = opts.chargeCompleted === false;
+    const completedLeft = this.completedBudgetMs - this.completedMs;
+    if (free && completedLeft <= 0)
+      return { ok: false, reason: "timeout", limit: "run", limitMs: this.completedBudgetMs };
     if (!this.start() || !this.flag || !this.port) return { ok: false, reason: "unavailable" };
-    const budget = Math.min(this.jobBudgetMs, left);
+    const budget = Math.min(this.jobBudgetMs, left, free ? completedLeft : Number.POSITIVE_INFINITY);
     const f = flags.replace(/[gy]/g, "");
     const job = { source, flags: first ? f : `${f}g`, text, first, max: MAX_MATCHES };
     Atomics.store(this.flag, 0, 0);
@@ -134,10 +152,19 @@ export class RegexRunner {
     const t0 = performance.now();
     Atomics.wait(this.flag, 0, 0, budget);
     const done = Atomics.load(this.flag, 0) === 1;
-    if (!done || opts.chargeCompleted !== false) this.spentMs += performance.now() - t0;
+    const took = performance.now() - t0;
+    if (!done || !free) this.spentMs += took;
+    else this.completedMs += took;
     if (!done) {
       this.stopWorker();
-      return { ok: false, reason: "timeout", limit: left < this.jobBudgetMs ? "run" : "job" };
+      if (budget >= this.jobBudgetMs) return { ok: false, reason: "timeout", limit: "job" };
+      const byRun = budget === left;
+      return {
+        ok: false,
+        reason: "timeout",
+        limit: "run",
+        limitMs: byRun ? this.runBudgetMs : this.completedBudgetMs,
+      };
     }
     const msg = receiveMessageOnPort(this.port)?.message as
       | { ok: true; matches: RegexMatch[] }

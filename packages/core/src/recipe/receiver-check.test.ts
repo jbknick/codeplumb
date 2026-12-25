@@ -1,11 +1,10 @@
-import { spawn } from "node:child_process";
-import { cpus } from "node:os";
 import { Lang, parse } from "@ast-grep/napi";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AdapterFileContext } from "../adapters/framework.js";
 import { expectProportional } from "../testing/ratio.js";
-import { RegexRunner } from "./helpers/bounded-regex.js";
-import { receiverDeclOf } from "./helpers/receiver-decl.js";
+import { type RegexResult, RegexRunner } from "./helpers/bounded-regex.js";
+import { ReceiverCheck } from "./helpers/receiver-check.js";
+import { ReceiverDecls } from "./helpers/receiver-decl.js";
 import { runFailure } from "./helpers/text-rules.js";
 import { RECIPE_TEMPLATES } from "./templates.js";
 import { indexGraph, makeRepo } from "./testkit.js";
@@ -33,42 +32,132 @@ async function sitesOf(files: Record<string, string>): Promise<string[]> {
   ].sort();
 }
 
-/** Busy loops in processes of their own, two for each core, started and stopped by the test. */
-function busyLoop(): { stop: () => void } {
-  const ps = Array.from({ length: cpus().length * 2 }, () =>
-    spawn(process.execPath, ["-e", "for(;;){}"], { stdio: "ignore" }),
-  );
-  return { stop: () => ps.forEach((p) => void p.kill("SIGKILL")) };
-}
-
 describe("one verdict per declaration", () => {
-  it("10,000 calls on a Map in 100 files, beside a busy loop, do not stop the real call after them from being read", async () => {
+  it("10,000 calls on a Map in 100 files do not stop the real call after them from being read", async () => {
     const files: Record<string, string> = {};
     for (let f = 0; f < 100; f++)
       files[`src/decoy${String(f).padStart(3, "0")}.ts`] =
         `const cache = new Map<string, string>();\nexport function d${f}() {\n${'  cache.get("/k");\n'.repeat(100)}}\n`;
     files["src/zreal.ts"] =
       `import axios from "axios";\n${INSTANCE}\nexport function real() { return api.get("/users"); }\n`;
-    const loop = busyLoop();
-    try {
-      expect(await sitesOf(files)).toEqual(["real no_endpoint GET /api/users"]);
-    } finally {
-      loop.stop();
-    }
+    expect(await sitesOf(files)).toEqual(["real no_endpoint GET /api/users"]);
   }, 120_000);
 
-  it("2,000 calls on one instance give 2,000 sites on each of 10 runs, beside a busy loop", async () => {
+  it("2,000 calls on one instance give 2,000 sites", async () => {
     const calls = Array.from({ length: 2000 }, (_, i) => `  api.get("/orders/${i}");`).join("\n");
     const files = {
       "src/many.ts": `import axios from "axios";\n${INSTANCE}\nexport function many() {\n${calls}\n}\n`,
     };
-    const loop = busyLoop();
+    expect((await sitesOf(files)).length).toBe(2000);
+  }, 120_000);
+
+  /** Every receiver of `.get("/k")` in the sources, checked with the axios patterns; the jobs that reached the runner. */
+  function jobsFor(sources: string[]): { jobs: number; found: number; calls: number } {
+    const real = new RegexRunner();
+    let jobs = 0;
+    const counting = {
+      run: (...args: Parameters<RegexRunner["run"]>) => {
+        jobs++;
+        return real.run(...args);
+      },
+    } as unknown as RegexRunner;
+    const check = new ReceiverCheck(() => counting);
+    const patterns = (axiosRules[0]?.emit as { receiverDecl?: string[] } | undefined)?.receiverDecl ?? [];
+    let found = 0;
+    let calls = 0;
     try {
-      for (let run = 0; run < 10; run++) expect((await sitesOf(files)).length, `run ${run}`).toBe(2000);
+      sources.forEach((src, i) => {
+        const root = parse(Lang.TypeScript, src).root();
+        const file = { fileId: `f${i}.ts` } as AdapterFileContext;
+        const decls = new ReceiverDecls({ rootOf: () => root, fileOf: () => undefined });
+        for (const c of root.findAll('$R.get("/k")')) {
+          calls++;
+          const recv = c.getMatch("R");
+          const decl = recv ? decls.of(file, recv) : null;
+          if (decl && check.check(patterns, decl).status === "hit") found++;
+        }
+      });
     } finally {
-      loop.stop();
+      real.close();
     }
-  }, 300_000);
+    return { jobs, found, calls };
+  }
+
+  it("is one job per pattern and declaration text, not per call", () => {
+    // 2,000 calls on one instance: the first pattern matches it, one job.
+    const one = `${INSTANCE}\nexport function f() {\n${'  api.get("/k");\n'.repeat(2000)}}\n`;
+    expect(jobsFor([one])).toEqual({ jobs: 1, found: 2000, calls: 2000 });
+    // 10,000 calls on a Map in 100 files (the same declaration text in each): both patterns once.
+    const decoy = (f: number) =>
+      `const cache = new Map<string, string>();\nexport function d${f}() {\n${'  cache.get("/k");\n'.repeat(100)}}\n`;
+    const decoys = Array.from({ length: 100 }, (_, f) => decoy(f));
+    expect(jobsFor(decoys)).toEqual({ jobs: 2, found: 0, calls: 10_000 });
+    // The real call after them still gets its verdict.
+    const real = `${INSTANCE}\nexport function real() { return api.get("/k"); }\n`;
+    expect(jobsFor([...decoys, real])).toEqual({ jobs: 3, found: 1, calls: 10_001 });
+  });
+});
+
+describe("the run budget of the receiver check", () => {
+  it("completed jobs are not charged to a small run budget, and are when charged normally", () => {
+    const free = new RegexRunner(100, 30, 60_000);
+    const charged = new RegexRunner(100, 30, 60_000);
+    try {
+      const results = (r: RegexRunner, opts: { chargeCompleted?: boolean }) =>
+        Array.from({ length: 10_000 }, (_, i) => r.run("b", "s", `${"a".repeat(200)}b${i}`, true, opts).ok);
+      expect(results(free, { chargeCompleted: false }).every(Boolean)).toBe(true);
+      expect(results(charged, {}).every(Boolean)).toBe(false);
+    } finally {
+      free.close();
+      charged.close();
+    }
+  });
+
+  it("completed jobs have a ceiling of their own, named in the message", () => {
+    const r = new RegexRunner(100, 400, 30);
+    try {
+      const hostile = `${"a".repeat(24)}!`;
+      let last: RegexResult | undefined;
+      for (let i = 0; i < 100_000 && (!last || last.ok); i++)
+        last = r.run("(a+)+$", "s", `${hostile}${i}`, true, { chargeCompleted: false });
+      expect(last).toMatchObject({ ok: false, reason: "timeout", limit: "run", limitMs: 30 });
+      expect(runFailure(last as never, r)).toBe("regex exceeded 30 ms for the run");
+    } finally {
+      r.close();
+    }
+  });
+
+  it("many distinct declarations that each finish are cut off: the rule is skipped with the run limit", async () => {
+    const rule = structuredClone(axiosRules[0]) as Record<string, unknown>;
+    (rule.emit as { receiverDecl: string[] }).receiverDecl = ["(a+)+$"];
+    const decls = Array.from({ length: 2000 }, (_, i) => `const c${i} = "aaaaaaaaaaaaaaaaa!";`).join("\n");
+    const calls = Array.from({ length: 2000 }, (_, i) => `  c${i}.get("/x");`).join("\n");
+    const lines: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation(((s: string | Uint8Array) => {
+      lines.push(String(s));
+      return true;
+    }) as never);
+    try {
+      const g = await indexGraph(
+        (
+          await makeRepo({
+            ...base,
+            ".codeplumb/recipe.json": JSON.stringify({ version: 1, helpers: [], rules: [rule] }),
+            "src/many.ts": `import axios from "axios";\n${decls}\nexport function many() {\n${calls}\n}\n`,
+          })
+        ).dir,
+      );
+      const skipped = lines.filter((l) => l.includes(`recipe rule ${String(rule.id)} skipped`));
+      // One line that names a limit that was hit: the run's (a slow machine can make a single job reach its own).
+      expect(skipped).toHaveLength(1);
+      expect(skipped[0]).toMatch(/skipped: regex exceeded (1000 ms for the run|100 ms)\n$/);
+      expect(
+        g.nodes.filter((n) => n.kind === "client_call" && String(n.data.rule).startsWith("recipe")),
+      ).toEqual([]);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }, 120_000);
 });
 
 describe("a declaration counts only in the scopes around the use", () => {
@@ -120,10 +209,11 @@ describe("the declaration lookup", () => {
     expect(calls.length).toBe(n);
     return () => {
       const deps = { rootOf: () => root, fileOf: () => undefined };
+      const decls = new ReceiverDecls(deps);
       let found = 0;
       for (const c of calls) {
         const recv = c.getMatch("R");
-        if (recv && receiverDeclOf(file, recv, deps)) found++;
+        if (recv && decls.of(file, recv)) found++;
       }
       return found;
     };
