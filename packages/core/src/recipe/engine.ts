@@ -24,7 +24,7 @@ import { isJsPath } from "../lang/typescript/dialect.js";
 import { isNode, type Node, nodeArray } from "../parse/ast.js";
 import type { ParsedFile } from "../parse/index.js";
 import type { EdgeRecord, WorkspaceRecord } from "../types.js";
-import { RegexRunner } from "./helpers/bounded-regex.js";
+import { CompletedBudget, RegexRunner } from "./helpers/bounded-regex.js";
 import { callReturnKey, type ModelLike } from "./helpers/call-return.js";
 import {
   makeReader,
@@ -670,6 +670,8 @@ export function applyRecipe(args: {
   parsed: { get(fileId: string): ParsedFile | undefined };
   resolver: AdapterFileContext["resolver"];
   fileOf: (fileId: string) => AdapterFileContext | undefined;
+  /** The time that completed receiver checks may use in this index run; shared with the other callers. */
+  receiverBudget?: CompletedBudget;
 }): RecipeResult {
   const recipe = args.recipe?.recipe;
   if (!recipe) return { nodes: [], edges: [], requestSites: [] };
@@ -707,7 +709,10 @@ export function applyRecipe(args: {
   const leadingBase = recipe.helpers.includes("leading-base");
   let runner: RegexRunner | undefined;
   const skippedRequests = new Set<string>();
-  const check = new ReceiverCheck(() => (runner ??= new RegexRunner()));
+  const check = new ReceiverCheck(
+    () => (runner ??= new RegexRunner()),
+    args.receiverBudget ?? new CompletedBudget(),
+  );
 
   const declareScope = (file: AdapterFileContext, key: string, sp?: ScopeParam): void => {
     if (!apps.has(key)) apps.set(key, { key, base: [], file, scope: true });

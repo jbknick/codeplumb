@@ -9,6 +9,7 @@ import {
 } from "../recipe/engine.js";
 import { type GoFacts, goRulesFor, isGoFacts, isGoPath, matchGoFile } from "../recipe/go.js";
 import { applyGoRoutes } from "../recipe/go-routes.js";
+import { CompletedBudget } from "../recipe/helpers/bounded-regex.js";
 import { isTextRule } from "../recipe/schema.js";
 import type { RuleStatRecord } from "../types.js";
 import { type Adapter, type AdapterNode, cmp } from "./framework.js";
@@ -91,6 +92,8 @@ export const recipeAdapter: Adapter<FileFacts | GoFacts> = {
       if (isGoPath(f.file.path)) go.push({ file: f.file, facts: isGoFacts(f.facts) ? f.facts : undefined });
       else ts.push({ file: f.file, facts: isGoFacts(f.facts) ? undefined : f.facts });
     }
+    // One ceiling for the completed jobs of every receiver check of this run, whichever runner they use.
+    const receiverBudget = new CompletedBudget();
     const routes = applyRecipe({
       root: ctx.root,
       repo: ctx.repo,
@@ -100,6 +103,7 @@ export const recipeAdapter: Adapter<FileFacts | GoFacts> = {
       parsed: ctx.parsed,
       resolver: ctx.resolver,
       fileOf: ctx.file,
+      receiverBudget,
     });
     const goRoutes = applyGoRoutes({
       repo: ctx.repo,
@@ -107,6 +111,7 @@ export const recipeAdapter: Adapter<FileFacts | GoFacts> = {
       files: go,
       resolver: ctx.resolver,
       fileOf: ctx.file,
+      receiverBudget,
     });
     const data = applyDataAccess({
       repo: ctx.repo,
@@ -117,6 +122,7 @@ export const recipeAdapter: Adapter<FileFacts | GoFacts> = {
       goFiles: go,
       resolver: ctx.resolver,
       fileOf: ctx.file,
+      receiverBudget,
     });
     const nodes = [...routes.nodes, ...goRoutes.nodes, ...data.nodes];
     // One list for both languages, in the order the TypeScript sites already have.

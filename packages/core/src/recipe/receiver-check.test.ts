@@ -2,12 +2,37 @@ import { Lang, parse } from "@ast-grep/napi";
 import { describe, expect, it, vi } from "vitest";
 import type { AdapterFileContext } from "../adapters/framework.js";
 import { expectProportional } from "../testing/ratio.js";
-import { type RegexResult, RegexRunner } from "./helpers/bounded-regex.js";
+import { CompletedBudget, type RegexResult, RegexRunner } from "./helpers/bounded-regex.js";
 import { ReceiverCheck } from "./helpers/receiver-check.js";
 import { ReceiverDecls } from "./helpers/receiver-decl.js";
 import { runFailure } from "./helpers/text-rules.js";
 import { RECIPE_TEMPLATES } from "./templates.js";
 import { indexGraph, makeRepo } from "./testkit.js";
+
+// The test of the shared ceiling gives the budget of an index run a small limit and watches the jobs; the other tests
+// leave `probe.limit` alone and get the real budget.
+const probe = vi.hoisted(() => ({
+  limit: undefined as number | undefined,
+  budgets: [] as unknown[],
+  results: [] as { ok: boolean }[],
+}));
+vi.mock("./helpers/bounded-regex.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./helpers/bounded-regex.js")>();
+  class Budget extends real.CompletedBudget {
+    constructor(limit?: number) {
+      super(limit ?? probe.limit);
+      probe.budgets.push(this);
+    }
+  }
+  class Runner extends real.RegexRunner {
+    override run(...args: Parameters<InstanceType<typeof real.RegexRunner>["run"]>) {
+      const r = super.run(...args);
+      if (probe.limit !== undefined && args[4]?.completed) probe.results.push(r);
+      return r;
+    }
+  }
+  return { ...real, CompletedBudget: Budget, RegexRunner: Runner };
+});
 
 // The receiver check of request rules (`receiverDecl`, spec section 5): one verdict per declaration, scope by
 // ancestor, one declaration index per file, whatever the load of the machine.
@@ -61,7 +86,7 @@ describe("one verdict per declaration", () => {
         return real.run(...args);
       },
     } as unknown as RegexRunner;
-    const check = new ReceiverCheck(() => counting);
+    const check = new ReceiverCheck(() => counting, new CompletedBudget(60_000));
     const patterns = (axiosRules[0]?.emit as { receiverDecl?: string[] } | undefined)?.receiverDecl ?? [];
     let found = 0;
     let calls = 0;
@@ -100,12 +125,14 @@ describe("one verdict per declaration", () => {
 
 describe("the run budget of the receiver check", () => {
   it("completed jobs are not charged to a small run budget, and are when charged normally", () => {
-    const free = new RegexRunner(100, 30, 60_000);
-    const charged = new RegexRunner(100, 30, 60_000);
+    const free = new RegexRunner(100, 30);
+    const charged = new RegexRunner(100, 30);
+    const budget = new CompletedBudget(60_000);
     try {
-      const results = (r: RegexRunner, opts: { chargeCompleted?: boolean }) =>
+      const results = (r: RegexRunner, opts: { completed?: CompletedBudget }) =>
         Array.from({ length: 10_000 }, (_, i) => r.run("b", "s", `${"a".repeat(200)}b${i}`, true, opts).ok);
-      expect(results(free, { chargeCompleted: false }).every(Boolean)).toBe(true);
+      expect(results(free, { completed: budget }).every(Boolean)).toBe(true);
+      expect(budget.spentMs).toBeGreaterThan(0);
       expect(results(charged, {}).every(Boolean)).toBe(false);
     } finally {
       free.close();
@@ -113,48 +140,68 @@ describe("the run budget of the receiver check", () => {
     }
   });
 
-  it("completed jobs have a ceiling of their own, named in the message", () => {
-    const r = new RegexRunner(100, 400, 30);
+  it("completed jobs have a ceiling of their own, named in the message, shared by the runners that use it", () => {
+    const a = new RegexRunner(100, 400);
+    const b = new RegexRunner(100, 400);
+    const budget = new CompletedBudget(30);
     try {
       const hostile = `${"a".repeat(24)}!`;
       let last: RegexResult | undefined;
       for (let i = 0; i < 100_000 && (!last || last.ok); i++)
-        last = r.run("(a+)+$", "s", `${hostile}${i}`, true, { chargeCompleted: false });
+        last = a.run("(a+)+$", "s", `${hostile}${i}`, true, { completed: budget });
       expect(last).toMatchObject({ ok: false, reason: "timeout", limit: "run", limitMs: 30 });
-      expect(runFailure(last as never, r)).toBe("regex exceeded 30 ms for the run");
+      expect(runFailure(last as never, a)).toBe("regex exceeded 30 ms for the run");
+      // The other runner has none of it left either, and runs no job.
+      expect(b.run("b", "s", "b", true, { completed: budget })).toMatchObject({ ok: false, limitMs: 30 });
     } finally {
-      r.close();
+      a.close();
+      b.close();
     }
   });
 
-  it("many distinct declarations that each finish are cut off: the rule is skipped with the run limit", async () => {
-    const rule = structuredClone(axiosRules[0]) as Record<string, unknown>;
-    (rule.emit as { receiverDecl: string[] }).receiverDecl = ["(a+)+$"];
+  it("a request rule and a data-access rule share one ceiling: the second runs no job after the first used it up", async () => {
+    const request = structuredClone(axiosRules[0]) as Record<string, unknown>;
+    (request.emit as { receiverDecl: string[] }).receiverDecl = ["(a+)+$"];
+    const read = {
+      id: "read-find",
+      language: "typescript",
+      rule: { pattern: "$R.find($$$A)" },
+      emit: { kind: "read", receiver: "$R", receiverDecl: ["(a+)+$"] },
+      examples: { match: ["x.find();"], noMatch: [] },
+    };
     const decls = Array.from({ length: 2000 }, (_, i) => `const c${i} = "aaaaaaaaaaaaaaaaa!";`).join("\n");
-    const calls = Array.from({ length: 2000 }, (_, i) => `  c${i}.get("/x");`).join("\n");
+    const calls = Array.from({ length: 2000 }, (_, i) => `  c${i}.get("/x");\n  c${i}.find();`).join("\n");
     const lines: string[] = [];
     vi.spyOn(process.stderr, "write").mockImplementation(((s: string | Uint8Array) => {
       lines.push(String(s));
       return true;
     }) as never);
+    probe.limit = 50;
+    probe.budgets.length = 0;
+    probe.results.length = 0;
     try {
-      const g = await indexGraph(
-        (
-          await makeRepo({
-            ...base,
-            ".codeplumb/recipe.json": JSON.stringify({ version: 1, helpers: [], rules: [rule] }),
-            "src/many.ts": `import axios from "axios";\n${decls}\nexport function many() {\n${calls}\n}\n`,
-          })
-        ).dir,
-      );
-      const skipped = lines.filter((l) => l.includes(`recipe rule ${String(rule.id)} skipped`));
-      // One line that names a limit that was hit: the run's (a slow machine can make a single job reach its own).
-      expect(skipped).toHaveLength(1);
-      expect(skipped[0]).toMatch(/skipped: regex exceeded (1000 ms for the run|100 ms)\n$/);
+      const repo = await makeRepo({
+        ...base,
+        ".codeplumb/recipe.json": JSON.stringify({ version: 1, helpers: [], rules: [request, read] }),
+        "src/many.ts": `import axios from "axios";\n${decls}\nexport function many() {\n${calls}\n}\n`,
+      });
+      const g = await indexGraph(repo.dir);
+      // Both rules are skipped, each with the one limit that was hit (the ceiling is 50 ms here, a job's own is 100 ms).
+      const skipped = lines.filter((l) => l.includes("skipped"));
+      expect(skipped).toEqual([
+        `CodePlumb: recipe rule ${String(request.id)} skipped: regex exceeded 50 ms for the run\n`,
+        "CodePlumb: recipe rule read-find skipped: regex exceeded 50 ms for the run\n",
+      ]);
+      // One budget for the run. The jobs that completed are all before the first refusal: none ran after it.
+      expect(probe.budgets).toHaveLength(1);
+      const first = probe.results.findIndex((r) => !r.ok);
+      expect(first).toBeGreaterThanOrEqual(0);
+      expect(probe.results.slice(first).some((r) => r.ok)).toBe(false);
       expect(
         g.nodes.filter((n) => n.kind === "client_call" && String(n.data.rule).startsWith("recipe")),
       ).toEqual([]);
     } finally {
+      probe.limit = undefined;
       vi.restoreAllMocks();
     }
   }, 120_000);

@@ -30,7 +30,7 @@ import {
   isStringLiteral,
   topLevelValues,
 } from "./go.js";
-import { RegexRunner } from "./helpers/bounded-regex.js";
+import { CompletedBudget, RegexRunner } from "./helpers/bounded-regex.js";
 import { findFunction, returnedExpressions } from "./helpers/call-return.js";
 import { classifyMethod } from "./helpers/method-classes.js";
 import { type ModelNaming, normalizeModel, tableCandidates } from "./helpers/model-naming.js";
@@ -177,6 +177,8 @@ export interface DataAccessArgs {
   goFiles: readonly { file: AdapterFileContext; facts: GoFacts | undefined }[];
   resolver: AdapterFileContext["resolver"];
   fileOf: (fileId: string) => AdapterFileContext | undefined;
+  /** The time that completed receiver checks may use in this index run; shared with the other callers. */
+  receiverBudget?: CompletedBudget;
 }
 
 /** True when the recipe declares anything this pass does. */
@@ -215,7 +217,7 @@ class DataAccess {
   private readonly consts = new Map<string, Map<string, string>>();
   private readonly runner = new RegexRunner();
   private readonly decls = new ReceiverDecls({ rootOf, fileOf: (id) => this.a.fileOf(id) });
-  private readonly receivers = new ReceiverCheck(() => this.runner);
+  private readonly receivers: ReceiverCheck;
   /** Rules skipped for the rest of the run (a recipe regex that timed out or did not compile). */
   private readonly skipped = new Set<string>();
   private readonly naming: ModelNaming | undefined;
@@ -227,6 +229,7 @@ class DataAccess {
     private readonly a: DataAccessArgs,
     private readonly recipe: Recipe,
   ) {
+    this.receivers = new ReceiverCheck(() => this.runner, a.receiverBudget ?? new CompletedBudget());
     this.naming = recipe.models;
     this.passthrough = new Set(recipe.tablePassthrough ?? []);
   }

@@ -20,7 +20,7 @@ import {
   topLevelConsts,
   unparen,
 } from "./go.js";
-import { RegexRunner } from "./helpers/bounded-regex.js";
+import { CompletedBudget, RegexRunner } from "./helpers/bounded-regex.js";
 import type { PathExpr } from "./helpers/const-strings.js";
 import { pathAfterBase } from "./helpers/leading-base.js";
 import { ReceiverCheck } from "./helpers/receiver-check.js";
@@ -359,6 +359,8 @@ function requestMethod(n: SgNode | undefined): string | null {
 export interface GoRequestArgs {
   recipe: Recipe;
   files: readonly { file: AdapterFileContext; facts: GoFacts | undefined }[];
+  /** The time that completed receiver checks may use in this index run; shared with the other callers. */
+  receiverBudget?: CompletedBudget;
 }
 
 const captureNode = (m: GoRuleMatch, c: string | undefined): SgNode | undefined => {
@@ -391,7 +393,10 @@ export function goRequestSites(args: GoRequestArgs): RequestSite[] {
   const seen = new Set<string>();
   const skipped = new Set<string>();
   let runner: RegexRunner | undefined;
-  const check = new ReceiverCheck(() => (runner ??= new RegexRunner()));
+  const check = new ReceiverCheck(
+    () => (runner ??= new RegexRunner()),
+    args.receiverBudget ?? new CompletedBudget(),
+  );
   for (const { file, facts } of args.files) {
     if (!facts) continue;
     for (const m of facts.matches) {

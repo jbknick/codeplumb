@@ -1,12 +1,13 @@
-import type { RegexMatch, RegexResult, RegexRunner } from "./bounded-regex.js";
+import type { CompletedBudget, RegexMatch, RegexResult, RegexRunner } from "./bounded-regex.js";
 import { escapeRe } from "./receiver-decl.js";
 
 /**
  * The receiver check of a `request`, `read` or `write` rule: the rule's `receiverDecl` patterns (the recipe's own
  * regexes) read the text of the declaration of the call's receiver. The verdict depends on the pattern with the member
  * name put in, and on that text, and on nothing else, so it is kept per (pattern, text) for the run: a declaration costs
- * one regex job however many calls use it. The jobs of this check are charged to the run budget only when they time out
- * (`chargeCompleted: false`), so what a run reads does not depend on how busy the machine is.
+ * one regex job however many calls use it. The jobs of this check that complete are charged to one `CompletedBudget` for
+ * the whole index run (shared by its callers), not to a runner's run budget; only a job that times out is charged to
+ * that. So what a run reads does not depend on how busy the machine is, and the time is bounded.
  */
 
 /** The most (pattern, text) pairs kept; past it the cache starts over, so memory stays bounded on a huge repository. */
@@ -22,7 +23,10 @@ export class ReceiverCheck {
   private count = 0;
 
   /** `runner` is called when a job has to run, so the caller creates its runner only when a rule needs one. */
-  constructor(private readonly runner: () => RegexRunner) {}
+  constructor(
+    private readonly runner: () => RegexRunner,
+    private readonly budget: CompletedBudget,
+  ) {}
 
   /**
    * The first pattern, in order, that matches `decl.text` and that `accept` takes (its first group, which is the
@@ -38,7 +42,7 @@ export class ReceiverCheck {
       let byText = this.verdicts.get(source);
       let hit = byText?.get(decl.text);
       if (hit === undefined) {
-        const r = this.runner().run(source, "s", decl.text, true, { chargeCompleted: false });
+        const r = this.runner().run(source, "s", decl.text, true, { completed: this.budget });
         if (!r.ok) return { status: "failed", result: r };
         hit = r.matches[0] ?? null;
         if (++this.count > MAX_VERDICTS) {
