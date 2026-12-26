@@ -24,8 +24,13 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
-import { listRecipeNodes, type RecipeNodeEntry, resolvePaths } from "../packages/core/src/index.js";
-import { InputError, readJson, readRepos, repoRoot, targetDir } from "./eval-lib.js";
+import {
+  listRecipeNodes,
+  parseRecipe,
+  type RecipeNodeEntry,
+  resolvePaths,
+} from "../packages/core/src/index.js";
+import { InputError, type Repo, readJson, readRepos, repoRoot, targetDir } from "./eval-lib.js";
 import { atLeast, type Frac, frac, show } from "./eval-packs-score.js";
 
 export const KINDS = ["endpoint", "table", "read", "write"] as const;
@@ -219,13 +224,19 @@ export function parseArgs(argv: string[]): { only: string[]; runs: number; json?
   return { only, runs, json, report };
 }
 
-const labelsDir = join(repoRoot, "evals/recipes");
-const recipesDir = join(repoRoot, "docs/recipes");
+export interface RunEnv {
+  repos: Repo[];
+  labelsDir: string;
+  recipesDir: string;
+  out: (text: string) => void;
+  err: (text: string) => void;
+}
 
-async function main(): Promise<number> {
+/** The whole run with its inputs and outputs passed in; returns the exit code and never exits the process. */
+export async function run(argv: string[], env: RunEnv): Promise<number> {
+  const { repos, labelsDir, recipesDir } = env;
   try {
-    const args = parseArgs(process.argv.slice(2));
-    const repos = readRepos();
+    const args = parseArgs(argv);
     const names = repos
       .filter((r) => existsSync(join(labelsDir, `${r.name}.labels.json`)))
       .map((r) => r.name);
@@ -235,8 +246,9 @@ async function main(): Promise<number> {
     const skipped: string[] = [];
     const scores: RepoScore[] = [];
     const recipePath = (n: string) => join(recipesDir, `${n}.recipe.json`);
+    // A missing file (a dangling symlink included) is no recipe; any other read failure is an error naming the file.
     for (const n of args.only)
-      if (!existsSync(recipePath(n)))
+      if (readRecipe(recipePath(n)) === null)
         throw new Error(`${n}: no recipe at ${recipePath(n)}, it is not measured by this script`);
     for (const name of names.filter((n) => args.only.length === 0 || args.only.includes(n))) {
       const repo = repos.find((r) => r.name === name) as (typeof repos)[number];
@@ -246,6 +258,8 @@ async function main(): Promise<number> {
         text.push(renderSkipped(name));
         continue;
       }
+      const loaded = parseRecipe(recipe);
+      if (!loaded.recipe) throw new Error(`${recipePath(name)}: ${loaded.errors.join("; ")}`);
       const labels = readJson(join(labelsDir, `${name}.labels.json`), labelsSchema, "labels file");
       if (labels.sha !== repo.sha)
         throw new InputError(`${name}: labels are for ${labels.sha}, repos.json pins ${repo.sha}`);
@@ -256,12 +270,7 @@ async function main(): Promise<number> {
       const hashes = new Set<string>();
       let entries: RecipeNodeEntry[] = [];
       for (let i = 0; i < args.runs; i++) {
-        let nodes: Awaited<ReturnType<typeof listRecipeNodes>>;
-        try {
-          nodes = await listRecipeNodes(resolvePaths(dir), recipe, { limit: Number.MAX_SAFE_INTEGER });
-        } catch (err) {
-          throw new Error(`${recipePath(name)}: ${(err as Error).message}`);
-        }
+        const nodes = await listRecipeNodes(resolvePaths(dir), recipe, { limit: Number.MAX_SAFE_INTEGER });
         hashes.add(createHash("sha256").update(JSON.stringify(nodes.entries)).digest("hex"));
         entries = nodes.entries;
       }
@@ -274,7 +283,7 @@ async function main(): Promise<number> {
     text.push(renderSummary(measured, skipped));
     if (measured.length === 0) text.push("no labeled repository has a recipe: nothing was measured");
     const report = `${text.join("\n")}\n`;
-    process.stdout.write(report);
+    env.out(report);
     if (args.report) writeFileSync(resolve(args.report), report);
     if (args.json)
       writeFileSync(
@@ -283,9 +292,17 @@ async function main(): Promise<number> {
       );
     return exitCodeFor(scores);
   } catch (err) {
-    process.stderr.write(`${(err as Error).message}\n`);
+    env.err(`${(err as Error).message}\n`);
     return err instanceof InputError || err instanceof z.ZodError ? 2 : 1;
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) process.exitCode = await main();
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  process.exitCode = await run(process.argv.slice(2), {
+    repos: readRepos(),
+    labelsDir: join(repoRoot, "evals/recipes"),
+    recipesDir: join(repoRoot, "docs/recipes"),
+    out: (t) => process.stdout.write(t),
+    err: (t) => process.stderr.write(t),
+  });
+}

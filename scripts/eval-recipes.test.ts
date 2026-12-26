@@ -13,6 +13,7 @@ import {
   renderSkipped,
   renderSummary,
   repoMeetsBar,
+  run,
   scoreRecipe,
 } from "./eval-recipes.js";
 
@@ -158,5 +159,67 @@ describe("repositories without a recipe", () => {
     expect(exitCodeFor([good, good])).toBe(0);
     expect(exitCodeFor([good, below])).toBe(1);
     expect(exitCodeFor([])).toBe(1);
+  });
+});
+
+describe("run, with directories and writers passed in", () => {
+  const sha = "1".repeat(40);
+  const setup = (recipes: Record<string, string>, names = ["alpha", "beta"]) => {
+    const root = mkdtempSync(join(tmpdir(), "eval-recipes-run-"));
+    const labelsDir = join(root, "labels");
+    const recipesDir = join(root, "recipes");
+    mkdirSync(labelsDir);
+    mkdirSync(recipesDir);
+    for (const n of names) writeFileSync(join(labelsDir, `${n}.labels.json`), "{}");
+    for (const [n, text] of Object.entries(recipes))
+      writeFileSync(join(recipesDir, `${n}.recipe.json`), text);
+    const out: string[] = [];
+    const err: string[] = [];
+    const repos = names.map((name) => ({ name, sha })) as unknown as Parameters<typeof run>[1]["repos"];
+    const env = {
+      repos,
+      labelsDir,
+      recipesDir,
+      out: (t: string) => out.push(t),
+      err: (t: string) => err.push(t),
+    };
+    return { env, out, err, recipesDir };
+  };
+
+  it("--only on a repository with labels and no recipe returns 1 and names it", async () => {
+    const t = setup({});
+    expect(await run(["--only", "alpha"], t.env)).toBe(1);
+    expect(t.err.join("")).toContain("alpha: no recipe at");
+    expect(t.out).toEqual([]);
+  });
+
+  it("labels and no recipe at all returns 1, names each, and says nothing was measured", async () => {
+    const t = setup({});
+    expect(await run([], t.env)).toBe(1);
+    const text = t.out.join("");
+    expect(text).toContain("alpha: no recipe, not measured (see pnpm eval:recipe-gen)");
+    expect(text).toContain("beta: no recipe, not measured (see pnpm eval:recipe-gen)");
+    expect(text).toContain("summary: 0 measured, 2 not measured, no recipe (alpha, beta)");
+    expect(text).toContain("nothing was measured");
+  });
+
+  it("a skipped repository beside an unreadable recipe file returns 1 naming the file", async () => {
+    const t = setup({});
+    mkdirSync(join(t.recipesDir, "beta.recipe.json"));
+    expect(await run([], t.env)).toBe(1);
+    expect(t.err.join("")).toContain("beta.recipe.json: cannot read the recipe file");
+  });
+
+  it.each([
+    ["invalid JSON", "{not json", /not JSON/],
+    ["an empty file", "", /not JSON/],
+    ["a schema failure", '{"version":"nope"}', /ignored/],
+  ])("%s in a recipe file returns 1 naming the file", async (_n, text, msg) => {
+    const t = setup({ beta: text });
+    expect(await run([], t.env)).toBe(1);
+    const e = t.err.join("");
+    expect(e).toContain("beta.recipe.json");
+    expect(e).toMatch(msg);
+    expect(t.out).toEqual([]);
   });
 });
