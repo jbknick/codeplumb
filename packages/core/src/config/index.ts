@@ -60,7 +60,7 @@ const TeamSchema = z.object({
   /**
    * Whether `codeplumb changes`, `codeplumb_changes` and the Action's pull request comment may ask the team server
    * which other repositories call or serve this repository's endpoints (spec section 11). On unless set to `false`
-   * with `codeplumb config set team.crossRepo false`; the environment variable `CODEPLUMB_CROSS_REPO=off` also turns it off.
+   * with `codeplumb config set team.crossRepo false`; the environment variable `CODEPLUMB_CROSS_REPO` also turns it off when it is `off`, `false`, `no`, `n`, `0`, `disable`, `disabled` or `none` (any case).
    */
   crossRepo: z.boolean().default(true),
 });

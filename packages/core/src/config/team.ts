@@ -51,14 +51,36 @@ export function resolveTeamSettings(
   };
 }
 
+/** The values of `CODEPLUMB_CROSS_REPO` that turn the lookup off (trimmed, any case). The Action keeps its own copy. */
+export const CROSS_REPO_OFF_VALUES = ["off", "false", "no", "n", "0", "disable", "disabled", "none"] as const;
+/** The values that leave it on, besides an unset or empty one. */
+export const CROSS_REPO_ON_VALUES = ["on", "true", "yes", "y", "1", "enable", "enabled"] as const;
+
+/**
+ * What a `CODEPLUMB_CROSS_REPO` value says (trimmed, case-insensitive): `off` for one of `CROSS_REPO_OFF_VALUES`, `on`
+ * for an unset or empty value or one of `CROSS_REPO_ON_VALUES`, and `unknown` for anything else (the lookup stays on,
+ * and the commands say once that the value is not understood, without echoing it).
+ */
+export function crossRepoEnvSwitch(value: string | undefined): "on" | "off" | "unknown" {
+  const v = (value ?? "").trim().toLowerCase();
+  if ((CROSS_REPO_OFF_VALUES as readonly string[]).includes(v)) return "off";
+  if (v === "" || (CROSS_REPO_ON_VALUES as readonly string[]).includes(v)) return "on";
+  return "unknown";
+}
+
 /**
  * Whether the cross-repo lookup may run (`team.crossRepo`, spec section 11): on for a linked team unless the config
- * says `false` or `CODEPLUMB_CROSS_REPO` is `off`, `false`, `no` or `0` (a workflow can set it on the Action's step).
+ * says `false` or `CODEPLUMB_CROSS_REPO` is one of the off spellings (`crossRepoEnvSwitch`; a workflow can set it on
+ * the Action's step).
  */
 export function teamCrossRepoOn(config: CodePlumbConfig, env: NodeJS.ProcessEnv = process.env): boolean {
-  if (/^(off|false|no|0)$/i.test((env.CODEPLUMB_CROSS_REPO ?? "").trim())) return false;
+  if (crossRepoEnvSwitch(env.CODEPLUMB_CROSS_REPO) === "off") return false;
   return config.team?.crossRepo !== false;
 }
+
+/** The one stderr line of `codeplumb changes` and `codeplumb team cross-repo` for a value that is not on or off. */
+export const CROSS_REPO_UNKNOWN_LINE =
+  "CODEPLUMB_CROSS_REPO has a value that is not on or off; the lookup stays on.";
 
 /**
  * Whether this machine may send its monthly local counts (`team.counts`, spec section 5). True only when a config

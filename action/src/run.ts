@@ -173,6 +173,20 @@ export function repositoryIsPrivate(event: EventPayload): boolean {
 
 /** The time the cross-repo child (a change set build and one lookup) may take. */
 const CROSS_REPO_LIMIT_MS = 180_000;
+/**
+ * The values of `CODEPLUMB_CROSS_REPO` (trimmed, lower case) that skip the lookup. The Action does not import core, so
+ * this is its own copy of `CROSS_REPO_OFF_VALUES` (`packages/core/src/config/team.ts`); a test keeps the two equal.
+ */
+export const CROSS_REPO_OFF: ReadonlySet<string> = new Set([
+  "off",
+  "false",
+  "no",
+  "n",
+  "0",
+  "disable",
+  "disabled",
+  "none",
+]);
 
 const PR_RE = /^[1-9]\d{0,8}$/;
 
@@ -519,7 +533,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       teamServer !== "" &&
       teamOrg !== "" &&
       teamToken !== "" &&
-      !/^(off|false|no|0)$/i.test((env.CODEPLUMB_CROSS_REPO ?? "").trim()) &&
+      !CROSS_REPO_OFF.has((env.CODEPLUMB_CROSS_REPO ?? "").trim().toLowerCase()) &&
       !isForkPullRequest(pr) &&
       prNumberOk &&
       headBranch !== "" &&

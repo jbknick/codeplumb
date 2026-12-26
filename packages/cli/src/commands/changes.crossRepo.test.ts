@@ -6,9 +6,12 @@ import {
   indexRepo,
   openStore,
   ownEndpointRecords,
+  type PassRunner,
   resetTeamProtocolCache,
   resolvePaths,
+  runBasePass,
   seedTeamCache,
+  spawnPassRunner,
 } from "@codeplumb/core";
 import { type EndpointRecord, FIELD_SINCE } from "@codeplumb/protocol";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
@@ -104,6 +107,7 @@ async function run(
   target: string | undefined,
   opts: { json?: boolean } = {},
   doFetch?: typeof fetch,
+  pass?: PassRunner,
 ): Promise<{ code: number; out: string; err: string }> {
   let out = "";
   let err = "";
@@ -118,6 +122,8 @@ async function run(
       },
       env,
       ...(doFetch === undefined ? {} : { fetch: doFetch }),
+      // run in this process by default, so no test depends on a built CLI bundle
+      pass: pass ?? ((input) => runBasePass(resolvePaths(fx.dir, env), input)),
     },
     target,
     opts,
@@ -294,5 +300,143 @@ describe("codeplumb changes: callers in other repositories", () => {
     const r = await run(undefined, { json: true });
     expect(r.code).toBe(0);
     expect(JSON.parse(r.out).cross_repo).toEqual([]);
+  });
+});
+
+describe("codeplumb changes: an endpoint the branch removes", () => {
+  const APP = "apps/api/src/app.ts";
+  let original = "";
+  beforeEach(() => {
+    original = fs.readFileSync(path.join(fx.dir, APP), "utf8");
+    // The index was made before this edit, so it is stale for it.
+    fs.writeFileSync(
+      path.join(fx.dir, APP),
+      original.replace('app.get("/posts/:id"', 'app.get("/articles/:id"'),
+    );
+  });
+  afterEach(() => {
+    fs.writeFileSync(path.join(fx.dir, APP), original);
+    vi.restoreAllMocks();
+  });
+
+  const rows = (): Record<string, number> => {
+    const paths = resolvePaths(fx.dir, env);
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      const n = (sql: string): number => (store.db.prepare(sql).get() as { n: number }).n;
+      return {
+        working_files: n("SELECT count(*) AS n FROM files WHERE layer = 'working'"),
+        working_symbols: n("SELECT count(*) AS n FROM symbols WHERE layer = 'working'"),
+        working_edges: n("SELECT count(*) AS n FROM edges WHERE layer = 'working'"),
+        main_files: n("SELECT count(*) AS n FROM files WHERE layer = 'main'"),
+      };
+    } finally {
+      store.close();
+    }
+  };
+
+  it("says the route is removed here and who calls it, and leaves the index as it was", async () => {
+    await serve();
+    const before = rows();
+    const text = await run(undefined);
+    expect(text).toMatchObject({ code: 0, err: "" });
+    expect(text.out).toContain("- GET /posts/{} is removed here and is called by acme/web.");
+    const json = await run(undefined, { json: true });
+    expect(JSON.parse(json.out).cross_repo).toEqual([
+      expect.objectContaining({
+        role: "calls",
+        method: "GET",
+        path: "/posts/{}",
+        repo: "acme/web",
+        removed: true,
+      }),
+    ]);
+    expect(rows()).toEqual(before);
+    expect(
+      fs.readdirSync(resolvePaths(fx.dir, env).dataDir).filter((n) => n.startsWith("crossrepo-")),
+    ).toEqual([]);
+  });
+
+  it("stops a child that hangs, still asks about the head's keys, leaves no copy and never blocks the event loop", async () => {
+    await serve();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-stub-"));
+    const stub = path.join(dir, "hang.cjs");
+    fs.writeFileSync(
+      stub,
+      `let t = "";
+process.stdin.on("data", (d) => (t += d));
+process.stdin.on("end", () => {
+  const i = JSON.parse(t);
+  require("node:fs").writeFileSync(i.scratchPath, "x");
+  setInterval(() => {}, 1000);
+});
+`,
+    );
+    const bodies: { keys: { method: string; segs: string[] }[] }[] = [];
+    const spy: typeof fetch = (input, init) => {
+      if (String(input).endsWith("/v1/cross-repo")) bodies.push(JSON.parse(String(init?.body)));
+      return fetch(input, init);
+    };
+    let last = performance.now();
+    let gap = 0;
+    const tick = setInterval(() => {
+      const t = performance.now();
+      gap = Math.max(gap, t - last);
+      last = t;
+    }, 50);
+    try {
+      const started = performance.now();
+      const r = await run(
+        undefined,
+        { json: true },
+        spy,
+        spawnPassRunner({ cli: stub, root: fx.dir, env: process.env }),
+      );
+      expect(performance.now() - started).toBeLessThan(3200);
+      expect(r).toMatchObject({ code: 0, err: "" });
+      // head keys only: the stale index still says the route is posts, and nothing is marked removed
+      expect(bodies).toHaveLength(1);
+      expect(JSON.parse(r.out).cross_repo).toEqual([expect.not.objectContaining({ removed: true })]);
+      expect(gap).toBeLessThan(250);
+    } finally {
+      clearInterval(tick);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+    expect(
+      fs.readdirSync(resolvePaths(fx.dir, env).dataDir).filter((n) => n.startsWith("crossrepo-")),
+    ).toEqual([]);
+  });
+
+  it("makes no lookup request and logs one line when the whole budget is used before the lookup", async () => {
+    await serve();
+    const real = Date.now.bind(Date);
+    let skew = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => real() + skew);
+    const seen: string[] = [];
+    const slow: typeof fetch = (input, init) => {
+      seen.push(String(input));
+      // the handshake is answered, and then the diff, the index copy and the rest take the whole 3 seconds
+      return fetch(input, init).finally(() => {
+        skew = 3500;
+      });
+    };
+    const r = await run(undefined, { json: true }, slow);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out).cross_repo).toEqual([]);
+    expect(r.err).toBe("cross-repo lookup unavailable: the server could not be reached in time\n");
+    expect(seen.some((u) => u.endsWith("/v1/cross-repo"))).toBe(false);
+  });
+
+  it("prints one line for a value that is not on or off, never the value, and still runs the lookup", async () => {
+    await serve();
+    env = { ...env, CODEPLUMB_CROSS_REPO: "maybe" };
+    const r = await run(undefined, {});
+    expect(r.err).toBe("CODEPLUMB_CROSS_REPO has a value that is not on or off; the lookup stays on.\n");
+    expect(r.err).not.toContain("maybe");
+    expect(r.out).toContain("is removed here and is called by acme/web.");
+    for (const v of ["on", "TRUE", " yes ", "", "disabled"]) {
+      env = { ...env, CODEPLUMB_CROSS_REPO: v };
+      expect((await run(undefined, { json: true })).err).toBe("");
+    }
   });
 });

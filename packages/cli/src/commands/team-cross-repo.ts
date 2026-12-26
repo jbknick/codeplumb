@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import {
   buildCrossRepoOfHead,
+  CROSS_REPO_UNKNOWN_LINE,
   type CrossRepoFinding,
+  crossRepoEnvSwitch,
   crossRepoKeys,
   crossRepoReason,
   crossRepoSupported,
@@ -50,6 +52,7 @@ export async function teamCrossRepo(
   },
 ): Promise<number> {
   const config = loadConfig(ctx.paths);
+  if (crossRepoEnvSwitch(ctx.env.CODEPLUMB_CROSS_REPO) === "unknown") ctx.err(`${CROSS_REPO_UNKNOWN_LINE}\n`);
   // Switched off (`team.crossRepo: false`, or `CODEPLUMB_CROSS_REPO=off`): no request and no change set built.
   if (!teamCrossRepoOn(config, ctx.env)) {
     if (opts.json === true) ctx.out(`${JSON.stringify({ findings: [] } satisfies TeamCrossRepoResult)}\n`);

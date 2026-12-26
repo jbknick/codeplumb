@@ -123,6 +123,8 @@ export interface IndexOptions {
    * still reads the indexes already in the data directory. Default: a full main-layer run starts them (spec section 11).
    */
   runIndexers?: boolean;
+  /** Read the parse cache in the data directory but never write, migrate or prune it (the cross-repo base pass). */
+  parseCacheReadOnly?: boolean;
 }
 
 const READ_CONCURRENCY = 16;
@@ -283,7 +285,7 @@ export async function indexRepo(paths: CodePlumbPaths, opts: IndexOptions): Prom
     if (whole && opts.layer === "main") {
       store.removeReposExcept(paths.workspace.repos.map((r) => r.name));
     }
-    const cache = ParseCache.open(paths.dataDir);
+    const cache = ParseCache.open(paths.dataDir, { readonly: opts.parseCacheReadOnly === true });
     const seen = new Set<string>();
     const results: IndexResult[] = [];
     // Every repo's workspaces are known before any repo is parsed, so an import in one repo can name a package of another.

@@ -22,6 +22,7 @@ import {
 } from "@codeplumb/core";
 import type { Command } from "commander";
 import { EXIT_ERROR, EXIT_OK, fail, resolveCliPaths, writeStdout } from "./shared.js";
+import { teamBasePass } from "./team-base-pass.js";
 import { teamBoundaries } from "./team-boundaries.js";
 import { teamCollisions } from "./team-collisions.js";
 import { teamCrossRepo } from "./team-cross-repo.js";
@@ -587,6 +588,9 @@ export function registerTeam(program: Command): void {
           });
         })(),
     );
+
+  // Internal: the child process of the removed-route pass of `codeplumb changes`. Not listed in help.
+  team.command("base-pass", { hidden: true }).action(() => run((ctx) => teamBasePass(ctx))());
 
   team
     .command("landing-order")
