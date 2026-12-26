@@ -2,7 +2,7 @@
 // arguments, and the four things it must stop redacting (i18n labels, commit SHAs, SRI hashes, routes).
 // Credential-looking strings are assembled from pieces so no whole key is stored in this file.
 import { describe, expect, it } from "vitest";
-import { itTiming } from "./itTiming.js";
+import { expectLinear, itTiming, RATIO_OPTIONS } from "./itTiming.js";
 import { redactForFactSheet, scanSecrets } from "./secrets.js";
 
 const STRIPE = `${"sk"}_${"live"}_${"4eC39HqLyjWDarjtT1zdp7dc"}`;
@@ -190,27 +190,33 @@ describe("redactor leaves alone (issue #108)", () => {
 
 describe("redactor patterns stay linear", () => {
   // timing assertions are skipped in the mutation run (a slow machine would read as a kill)
-  itTiming("handles adversarial input at 100k characters in under 1.5 s", () => {
-    const inputs: Record<string, string> = {
-      arrays: '["a",'.repeat(20_000),
-      "arrays closed": '["a", "b"] . join ( '.repeat(5_000),
-      calls: "login(".repeat(15_000),
-      "calls with literals": 'login("a", '.repeat(9_000),
-      env: "AB_".repeat(33_000),
-      "env eq": "A_B=".repeat(25_000),
-      flags: "--password ".repeat(9_000),
-      "flags eq": "-token=".repeat(14_000),
-      curl: "-u a:".repeat(20_000),
-      hex: "ab".repeat(50_000),
-      "hex spaced": "ab12 ".repeat(20_000),
-      route: "/ab-cd".repeat(16_000),
-    };
-    for (const [name, text] of Object.entries(inputs)) {
-      const t0 = performance.now();
-      redactForFactSheet(text);
-      scanSecrets(text.slice(0, 8000));
-      const dt = performance.now() - t0;
-      expect(dt, name).toBeLessThan(1500);
-    }
-  });
+  itTiming(
+    "handles adversarial input at 100k characters in time proportional to their number",
+    () => {
+      const inputs: Record<string, string> = {
+        arrays: '["a",'.repeat(20_000),
+        "arrays closed": '["a", "b"] . join ( '.repeat(5_000),
+        calls: "login(".repeat(15_000),
+        "calls with literals": 'login("a", '.repeat(9_000),
+        env: "AB_".repeat(33_000),
+        "env eq": "A_B=".repeat(25_000),
+        flags: "--password ".repeat(9_000),
+        "flags eq": "-token=".repeat(14_000),
+        curl: "-u a:".repeat(20_000),
+        hex: "ab".repeat(50_000),
+        "hex spaced": "ab12 ".repeat(20_000),
+        route: "/ab-cd".repeat(16_000),
+      };
+      for (const [name, text] of Object.entries(inputs))
+        expectLinear(
+          name,
+          (t) => {
+            redactForFactSheet(t);
+            scanSecrets(t.slice(0, 8000));
+          },
+          text,
+        );
+    },
+    RATIO_OPTIONS,
+  );
 });

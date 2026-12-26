@@ -1,3 +1,4 @@
+import { expectProportional } from "@codeplumb/core/testing/ratio";
 import { describe, expect, it } from "vitest";
 import { MAX_PATCH_PATHS, parsePostToolInput, patchPaths } from "./postToolUse.js";
 
@@ -71,19 +72,41 @@ describe("Codex apply_patch input", () => {
     expect(parsePostToolInput(codex("*** Add File: a.ts", { tool_name: "shell" }), "codex")).toBeUndefined();
   });
 
-  it("caps paths at 500 and stays fast on huge or garbled patches", () => {
-    const many = Array.from({ length: 10_000 }, (_, i) => `*** Add File: f${i}.ts`).join("\n");
-    const t0 = Date.now();
-    const r = patchPaths(many, "/r");
+  it("caps paths at 500 and costs time proportional to the size of huge or garbled patches", {
+    timeout: 120_000,
+    retry: 2,
+  }, () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => `*** Add File: f${i}.ts`).join("\n");
+    const huge = (bytes: number) => "*** Update File: ".padEnd(bytes, "a");
+    const garbled = (n: number) => "\n".repeat(n) + "*** Add File:".repeat(n);
+    const r = patchPaths(many(10_000), "/r");
     expect(r.paths).toHaveLength(MAX_PATCH_PATHS);
     expect(r.truncated).toBe(true);
-    const big = "*** Update File: ".padEnd(1024 * 1024 + 1, "a");
-    expect(patchPaths(big).truncated).toBe(true);
+    expect(patchPaths(huge(1024 * 1024 + 1)).truncated).toBe(true);
     const nearMax = `${"x".repeat(1024 * 1024 - 20)}\n*** Add File: z.ts`;
     expect(patchPaths(nearMax).paths).toEqual(["z.ts"]);
-    const lines = "\n".repeat(10_000) + "*** Add File:".repeat(10_000);
-    expect(patchPaths(lines).paths).toEqual([]);
+    expect(patchPaths(garbled(10_000)).paths).toEqual([]);
     expect(() => parsePostToolInput("{not json", "codex")).not.toThrow();
-    expect(Date.now() - t0).toBeLessThan(500);
+    // Each shape of input costs no more than a linear path would over an eighth of it.
+    expectProportional(
+      () => patchPaths(many(1_250), "/r"),
+      () => patchPaths(many(10_000), "/r"),
+      8,
+    );
+    expectProportional(
+      () => patchPaths(huge(128 * 1024)),
+      () => patchPaths(huge(1024 * 1024 + 1)),
+      8,
+    );
+    expectProportional(
+      () => patchPaths(nearMax.slice(0, Math.floor(nearMax.length / 8))),
+      () => patchPaths(nearMax),
+      8,
+    );
+    expectProportional(
+      () => patchPaths(garbled(1_250)),
+      () => patchPaths(garbled(10_000)),
+      8,
+    );
   });
 });

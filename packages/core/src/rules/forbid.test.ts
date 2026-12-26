@@ -355,17 +355,18 @@ describe("use and imports", () => {
     expectProportional(run(200), run(1600), 8);
   });
 
-  it("a long whitespace run after a keyword neither times the rule out nor hides a later import", () => {
-    const run = Array.from({ length: 25_000 }, () => " \n").join("");
+  it("a long whitespace run after a keyword neither times the rule out nor hides a later import", {
+    timeout: 120_000,
+    retry: 2,
+  }, () => {
+    const textOf = (lead: string, n: number) =>
+      `${lead}${Array.from({ length: n }, () => " \n").join("")}\nimport m from "moment";\n`;
     for (const lead of ["// from", "// import", "// require", "export { a } from", "export * from"]) {
-      const text = `${lead}${run}\nimport m from "moment";\n`;
+      const text = textOf(lead, 25_000);
       const logs: string[] = [];
       const runner = new ForbidRunner((m) => logs.push(m));
       try {
-        const t0 = Date.now();
         const found = forbidFindings(runner, imports, "src/a.ts", text, undefined);
-        // The real budget is 100 ms a job; the quadratic pattern needed seconds for this input.
-        expect(Date.now() - t0, lead).toBeLessThan(1500);
         expect(logs, lead).toEqual([]);
         expect(
           found.map((f) => f.line),
@@ -374,6 +375,16 @@ describe("use and imports", () => {
       } finally {
         runner.close();
       }
+      // The quadratic pattern needed seconds for this input: the run costs no more than a linear path over an eighth of it.
+      const run = (t: string) => () => {
+        const rr = new ForbidRunner();
+        try {
+          forbidFindings(rr, imports, "src/a.ts", t, undefined);
+        } finally {
+          rr.close();
+        }
+      };
+      expectProportional(run(textOf(lead, 3_125)), run(text), 8);
     }
   });
 

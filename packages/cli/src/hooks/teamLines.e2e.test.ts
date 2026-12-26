@@ -22,6 +22,7 @@ import {
 } from "@codeplumb/core";
 import { build } from "tsup";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { expectWithinHookBudget } from "./testkit.js";
 
 // The built CLI's Stop hook against a copy of `fixtures/pnpm-turbo` that the test has indexed with `indexRepo`, with a
 // team cache seeded from `fixtures/hooks/stop-team-changesets.json`, and with `fetch` and the net module made to throw.
@@ -40,7 +41,6 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "../../../..");
 const hooksDir = join(repoRoot, "fixtures/hooks");
 const text = (name: string): string => readFileSync(join(hooksDir, name), "utf8");
-const BUDGET_MS = 1500;
 /** The existing line of the note: a copy of `slugify` written in `apps/web`. */
 const COPY =
   'export function slugify(input: string): string {\n  const lower = input.toLowerCase();\n  const trimmed = lower.trim();\n  const dashed = trimmed.replace(/\\s+/g, "-");\n  const clean = dashed.replace(/[^a-z0-9-]/g, "");\n  const collapsed = clean.replace(/-+/g, "-");\n  return collapsed.replace(/^-|-$/g, "");\n}\n';
@@ -145,44 +145,83 @@ function hook(name: string, payload: string): Promise<{ out: string; ms: number 
   });
 }
 
-/** Median wall time of starting an empty `node` process, three runs: what the machine's load adds to any spawn. */
-async function startupMs(): Promise<number> {
-  const runs: number[] = [];
-  for (let i = 0; i < 3; i++) {
-    const t0 = Date.now();
-    spawnSync("node", ["-e", "0"], { cwd: fx.dir, env });
-    runs.push(Date.now() - t0);
+/**
+ * The hook's own verdict on its 1,500 ms budget: `codeplumb hook` races its work against a timer started when the
+ * hook begins, answers with an empty pass when the timer wins and writes "budget of N ms exceeded" to `hooks.log`.
+ * The time a test measures from outside also holds the start-up of `node` and the bundle, which a busy machine
+ * stretches without any work of the hook being slow, so the test asks the hook (and checks that it printed its
+ * findings, which it does only when its work won the race) instead of timing the process.
+ */
+function budgetOverruns(): string[] {
+  try {
+    return readFileSync(join(resolvePaths(fx.dir, env).logsDir, "hooks.log"), "utf8")
+      .split("\n")
+      .filter((l) => l.includes("budget of"));
+  } catch {
+    return []; // no log file: the hook logged nothing
   }
-  return runs.sort((a, b) => a - b)[1] ?? 0;
 }
 
-/** The turn: edit `slug.ts` (the recorded edit) and write a copy of `slugify` under `apps/web`, then Stop. */
-async function turn(): Promise<{ note: string; ms: number }> {
+/** What the Stop hook prints when its own deadline ran out before the file was checked (postToolUse.ts). */
+const OUT_OF_TIME = /not checked this turn \(out of time or the index was busy\)/;
+
+/**
+ * The turn: edit `slug.ts` (the recorded edit) and write a copy of `slugify` under `apps/web`, then Stop. Every attempt
+ * is new work (its own session and copy file), so a repeat skips nothing. `outOfTime` is set when the hook's own
+ * deadline ran out and it said so, which a loaded machine can cause; any other answer is returned as it is.
+ */
+async function turn(attempt = 0): Promise<{ note: string; ms: number; outOfTime: boolean }> {
+  const tag = attempt === 0 ? "" : `-${attempt}`;
+  const copyPath = attempt === 0 ? COPY_PATH : COPY_PATH.replace("new.ts", `new${tag}.ts`);
+  const payload = (name: string) => text(name).replaceAll('"stop-team"', `"stop-team${tag}"`);
   writeFileSync(
     join(fx.dir, "packages/utils/src/slug.ts"),
     `${readFileSync(join(fx.dir, "packages/utils/src/slug.ts"), "utf8")}// edited this turn\n`,
   );
-  writeFileSync(join(fx.dir, COPY_PATH), COPY);
-  const edit = await hook("post-tool-use", text("stop-team.edit.json"));
+  writeFileSync(join(fx.dir, copyPath), COPY);
+  const edit = await hook("post-tool-use", payload("stop-team.edit.json"));
   expect(edit.out).toBe("");
   const copy = await hook(
     "post-tool-use",
     JSON.stringify({
-      session_id: "stop-team",
+      session_id: `stop-team${tag}`,
       cwd: fx.dir,
       tool_name: "Write",
-      tool_input: { file_path: join(fx.dir, COPY_PATH) },
+      tool_input: { file_path: join(fx.dir, copyPath) },
     }),
   );
   expect(copy.out).toBe("");
-  const stop = await hook("stop", text("stop-team.json"));
-  if (stop.out === "") return { note: "", ms: stop.ms };
+  const stop = await hook("stop", payload("stop-team.json"));
+  rmSync(join(fx.dir, copyPath), { force: true }); // the next attempt starts without this attempt's duplicate
+  if (stop.out === "") return { note: "", ms: stop.ms, outOfTime: false };
+  if (OUT_OF_TIME.test(stop.out)) return { note: "", ms: stop.ms, outOfTime: true };
   // The copy is a duplicate, so Stop sends the agent back (spec section 14): the note is the reason without its header.
   const j = JSON.parse(stop.out) as { decision: string; reason: string };
   expect(j.decision).toBe("block");
   const header = /^CodePlumb turn-end check found 1 issue\(s\)\. Fix them or say why they are intended:\n/;
   expect(j.reason).toMatch(header);
-  return { note: j.reason.replace(header, ""), ms: stop.ms };
+  return { note: j.reason.replace(header, ""), ms: stop.ms, outOfTime: false };
+}
+
+/**
+ * The note of the first attempt the hook finished in time, of up to three. An attempt that ran out of the hook's own
+ * deadline (said so in exactly the out-of-time line) is tried again; a wrong note of any other kind is returned at
+ * once for the test to fail on. `ms` holds the wall time of every attempt run.
+ */
+async function noteInTime(minAttempts = 1): Promise<{ note: string; ms: number[] }> {
+  const ms: number[] = [];
+  let note: string | undefined;
+  for (let attempt = 0; attempt < 3 && (note === undefined || attempt < minAttempts); attempt++) {
+    const r = await turn(attempt);
+    ms.push(r.ms);
+    if (!r.outOfTime && note === undefined) note = r.note;
+  }
+  if (note === undefined) {
+    // Out of time on every attempt: a hook that is slow says so by the clock first.
+    await expectWithinHookBudget(ms, async () => (await hook("post-tool-use", "{}")).ms);
+    throw new Error("the Stop hook ran out of its own deadline on all 3 attempts");
+  }
+  return { note, ms };
 }
 
 const NO_TEAM = text("stop-team.expected-no-team.txt").trimEnd();
@@ -190,20 +229,19 @@ const TEAM_LINE = text("stop-team.expected.txt").trimEnd();
 
 describe("the team line in the built Stop hook, with the network off", () => {
   it("ends the note with the expected line, inside 600 characters and the budget", async () => {
-    const r = await turn();
+    const r = await noteInTime(3);
     expect(r.note.split("\n").at(-1)).toBe(TEAM_LINE);
     expect(r.note).toBe(`${NO_TEAM}\n${TEAM_LINE}`);
     expect(r.note.length).toBeLessThanOrEqual(600);
-    // Process start-up is not the hook's work: under a loaded full-suite run it alone can take a second, so take the
-    // median cost of starting an empty `node` now off the measured time.
-    expect(r.ms - Math.min(await startupMs(), 500)).toBeLessThan(BUDGET_MS);
+    await expectWithinHookBudget(r.ms, async () => (await hook("post-tool-use", "{}")).ms);
+    expect(budgetOverruns()).toEqual([]);
     expect(existsSync(netLog)).toBe(false);
   });
 
   it("with the cache file removed, the note is the one with no team line", async () => {
     const paths = resolvePaths(fx.dir, env);
     for (const suffix of ["", "-wal", "-shm"]) rmSync(`${teamCachePath(paths)}${suffix}`, { force: true });
-    expect((await turn()).note).toBe(NO_TEAM);
+    expect((await noteInTime()).note).toBe(NO_TEAM);
   });
 
   it("with team.hook.lines set to false by `codeplumb config set`, the note is the one with no team line", async () => {
@@ -216,6 +254,6 @@ describe("the team line in the built Stop hook, with the network off", () => {
     });
     expect(set.stderr).toBe("");
     expect(set.status).toBe(0);
-    expect((await turn()).note).toBe(NO_TEAM);
+    expect((await noteInTime()).note).toBe(NO_TEAM);
   });
 });

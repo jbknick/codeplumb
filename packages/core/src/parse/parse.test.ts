@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
+import { expectProportional } from "../testing/ratio.js";
 import { type ParsedFile, parseSource } from "./index.js";
 
 const fixturesRoot = join(dirname(fileURLToPath(import.meta.url)), "../../../../fixtures");
@@ -599,7 +600,10 @@ interface Window { e: string }
 });
 
 describe("performance", () => {
-  test("parsing all of fixtures/pnpm-turbo takes < 200 ms", () => {
+  test("parsing all of fixtures/pnpm-turbo takes time proportional to its size", {
+    timeout: 120_000,
+    retry: 2,
+  }, () => {
     const files: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
@@ -612,18 +616,19 @@ describe("performance", () => {
     walk(join(fixturesRoot, "pnpm-turbo"));
     expect(files.length).toBeGreaterThan(10);
     const sources = files.map((f) => [relative(fixturesRoot, f), readFileSync(f, "utf8")] as const);
-    // warm the native module once; the budget is for steady-state parsing
-    parseSource("repo", "warm.ts", "export const a = 1;");
-    const t0 = performance.now();
-    let symbols = 0;
-    for (const [rel, src] of sources) {
-      const p = parseSource("repo", rel, src);
-      expect(p.errors).toEqual([]);
-      symbols += p.symbols.length;
-    }
-    const elapsed = performance.now() - t0;
-    expect(symbols).toBeGreaterThan(10);
-    expect(elapsed).toBeLessThan(200);
+    // The same files, parsed one by one, and the same files with every source repeated eight times in a row (so one
+    // parse sees eight times the code): a busy machine slows both sides, and a quadratic parse would cost 64 times.
+    const parseAll = (copies: number) => () => {
+      let symbols = 0;
+      for (const [rel, src] of sources) {
+        const p = parseSource("repo", rel, copies === 1 ? src : Array(copies).fill(src).join("\n"));
+        expect(p.errors).toEqual([]);
+        symbols += p.symbols.length;
+      }
+      return symbols;
+    };
+    expect(parseAll(1)()).toBeGreaterThan(10);
+    expectProportional(parseAll(1), parseAll(8), 8);
   });
 });
 

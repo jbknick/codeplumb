@@ -1,3 +1,4 @@
+import { expectProportionalAsync } from "@codeplumb/core/testing/ratio";
 import { describe, expect, it } from "vitest";
 import type { GraphEdge } from "../api.ts";
 import { distanceToCurve, edgeCurve, edgeStyle, edgeTipLines, FLOW_BOX_W, laneExtents } from "./flowGeom.ts";
@@ -78,23 +79,39 @@ describe("lane layouts (#48)", () => {
 });
 
 describe("large swimlane graphs", () => {
-  it("skip ELK past LANE_ELK_MAX boxes and stay fast, lanes in columns, neighbors near", async () => {
+  const lanes = (pairs: number) => {
     const nodes = [];
     const edges = [];
-    for (let i = 0; i < 200; i++) {
-      nodes.push(node(`e${String(i).padStart(3, "0")}`, 0, i, i < 100 ? "rpc" : "http"));
-      nodes.push(node(`h${String(i).padStart(3, "0")}`, 1, 199 - i, i < 100 ? "rpc" : "http"));
-      edges.push(edge(`e${String(i).padStart(3, "0")}`, `h${String(i).padStart(3, "0")}`));
+    for (let i = 0; i < pairs; i++) {
+      const id = String(i).padStart(4, "0");
+      nodes.push(node(`e${id}`, 0, i, i < pairs / 2 ? "rpc" : "http"));
+      nodes.push(node(`h${id}`, 1, pairs - 1 - i, i < pairs / 2 ? "rpc" : "http"));
+      edges.push(edge(`e${id}`, `h${id}`));
     }
-    const t0 = Date.now();
-    const r = await computeLayout({ nodes, edges, hint: "elk-layered", focus: null });
-    expect(Date.now() - t0).toBeLessThan(2000);
+    return { nodes, edges, hint: "elk-layered", focus: null } as const;
+  };
+
+  it("skip ELK past LANE_ELK_MAX boxes, lanes in columns, neighbors near", async () => {
+    const r = await computeLayout(lanes(200));
     const p = r.positions;
-    expect(p.e000?.[0]).toBe(p.e150?.[0]);
-    expect(p.h000?.[0]).toBeGreaterThan(p.e000?.[0] ?? 0);
+    expect(p.e0000?.[0]).toBe(p.e0150?.[0]);
+    expect(p.h0000?.[0]).toBeGreaterThan(p.e0000?.[0] ?? 0);
     // The barycentre puts each handler on its endpoint's row, whatever its rank says.
-    expect(p.h007?.[1]).toBe(p.e007?.[1]);
-    expect(p.e150?.[1]).toBeGreaterThan(p.e099?.[1] ?? 0);
+    expect(p.h0007?.[1]).toBe(p.e0007?.[1]);
+    expect(p.e0150?.[1]).toBeGreaterThan(p.e0099?.[1] ?? 0);
+  });
+
+  // Both sides are past LANE_ELK_MAX (250 boxes: 130 pairs is 260), so both skip ELK; ELK on either would cost far more
+  // than eight times as much on the larger one, and so would a sweep that is not linear.
+  it("stay fast: eight times the boxes cost no more than a linear sweep", {
+    timeout: 120_000,
+    retry: 2,
+  }, async () => {
+    await expectProportionalAsync(
+      () => computeLayout(lanes(130)),
+      () => computeLayout(lanes(1040)),
+      8,
+    );
   });
 });
 

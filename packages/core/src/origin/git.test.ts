@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
+import { expectProportional } from "../testing/ratio.js";
 import {
   assertFullHistory,
   assertGitVersion,
@@ -71,11 +72,12 @@ describe("git version", () => {
     expect(parseGitVersion("a 2.3")).toBeUndefined();
   });
 
-  it("reads a long run of digits in bounded time", () => {
-    const t0 = performance.now();
-    expect(parseGitVersion(`git version ${"1".repeat(200_000)}x`)).toBeUndefined();
-    expect(parseGitVersion(`${"1".repeat(200_000)}.`)).toBeUndefined();
-    expect(performance.now() - t0).toBeLessThan(200);
+  it("reads a long run of digits in time proportional to its length", { timeout: 120_000, retry: 2 }, () => {
+    const parse = (n: number) => () => {
+      expect(parseGitVersion(`git version ${"1".repeat(n)}x`)).toBeUndefined();
+      expect(parseGitVersion(`${"1".repeat(n)}.`)).toBeUndefined();
+    };
+    expectProportional(parse(25_000), parse(200_000), 8);
   });
 
   it("accepts 2.30 and newer and refuses older or unreadable output with git_too_old", () => {

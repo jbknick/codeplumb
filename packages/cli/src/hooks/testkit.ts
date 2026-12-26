@@ -44,3 +44,26 @@ export async function runHookText(
 ): Promise<string | undefined> {
   return (await runWrapped({ name, args, cwd, env, errOut, stdin, host })).stdout;
 }
+
+/** What `codeplumb hook` promises: a budgeted hook (post-tool-use, stop) answers within this many milliseconds. */
+export const HOOK_BUDGET_MS = 1500;
+
+/**
+ * Asserts the wall-time limit of a budgeted hook the way a busy machine cannot break and a slow hook cannot pass:
+ * the best of the attempts (each a full run of the hook on fresh work), minus the best of three no-op runs of the same
+ * bundle (`noop` runs it on input that does nothing, so node and bundle start-up under the current load is taken off),
+ * is below the limit. One slow attempt is not a failure; every attempt slow is. The limit is the product's, unchanged.
+ */
+export async function expectWithinHookBudget(
+  attemptsMs: number[],
+  noop: () => Promise<number>,
+  limit: number = HOOK_BUDGET_MS,
+): Promise<void> {
+  let base = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < 3; i++) base = Math.min(base, await noop());
+  const best = Math.min(...attemptsMs);
+  if (!(best - base < limit))
+    throw new Error(
+      `hook took ${best} ms at best of ${attemptsMs.length} (attempts ${attemptsMs.join(", ")} ms) with ${base} ms of no-op start-up: the limit is ${limit} ms`,
+    );
+}

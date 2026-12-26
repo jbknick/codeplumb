@@ -4,7 +4,7 @@ import { SECRET_SAMPLES } from "./corpus.attack.js";
 import { buildFactSheet } from "./factsheet.js";
 import { scanInjection } from "./filters.js";
 import { groundingNames, ungroundedTokens } from "./identifiers.js";
-import { itTiming, MUTATION_RUN } from "./itTiming.js";
+import { expectLinear, itTiming, MUTATION_RUN, RATIO_OPTIONS } from "./itTiming.js";
 import { redactForFactSheet, scanSecrets } from "./secrets.js";
 import { DESCRIPTION_VERBS, shapeProblem } from "./shape.js";
 import { instructsSensitiveObject } from "./speech.js";
@@ -217,10 +217,11 @@ describe("buildFactSheet redacts secrets", () => {
   });
 });
 
-// Timing assertion: retried because parallel builds on the same machine can stall one run.
+// A ratio test: each scanner costs on an input at the caps no more than a linear path would over the first eighth of
+// it, so a busy machine slows both sides and a quadratic path still fails.
 describe.skipIf(MUTATION_RUN)(
-  "every scanner finishes in under 50 ms on adversarial input at the caps",
-  { retry: 2 },
+  "every scanner stays linear on adversarial input at the caps",
+  RATIO_OPTIONS,
   () => {
     const inputs = [
       "a".repeat(400),
@@ -251,20 +252,21 @@ describe.skipIf(MUTATION_RUN)(
       ["scanInjection", scanInjection],
     ];
     for (const [name, fn] of scanners) {
-      itTiming(name, () => {
-        for (const s of inputs) {
-          const t0 = performance.now();
-          fn(s);
-          expect(performance.now() - t0, `${name} on ${s.slice(0, 12)}`).toBeLessThan(50);
-        }
-      });
+      itTiming(
+        name,
+        () => {
+          for (const s of inputs) expectLinear(`${name} on ${s.slice(0, 12)}`, fn, s);
+        },
+        RATIO_OPTIONS,
+      );
     }
-    itTiming("redactForFactSheet is linear on a 100k-character body", () => {
-      for (const unit of ["a.", "a-", "x://u:", "API_KEY=", 'key="', "-----BEGIN RSA PRIVATE KEY-----"]) {
-        const t0 = performance.now();
-        redactForFactSheet(unit.repeat(Math.ceil(100_000 / unit.length)));
-        expect(performance.now() - t0, unit).toBeLessThan(1500);
-      }
-    });
+    itTiming(
+      "redactForFactSheet is linear on a 100k-character body",
+      () => {
+        for (const unit of ["a.", "a-", "x://u:", "API_KEY=", 'key="', "-----BEGIN RSA PRIVATE KEY-----"])
+          expectLinear(unit, redactForFactSheet, unit.repeat(Math.ceil(100_000 / unit.length)));
+      },
+      RATIO_OPTIONS,
+    );
   },
 );

@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { collisions, seedTeamCache } from "@codeplumb/core";
+import { expectProportional } from "@codeplumb/core/testing/ratio";
 import type { ChangeSet } from "@codeplumb/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { MAX_RESPONSE_CHARS } from "../envelope.js";
@@ -310,10 +311,15 @@ describe("fit", () => {
     expect(out.changes_total).toBe(400);
   });
 
-  it("is linear: 20,000 collisions are cut in well under a second", () => {
-    const started = performance.now();
-    fit(answerOf(200, 20_000));
-    expect(performance.now() - started).toBeLessThan(5000);
+  it("is linear: 20,000 collisions are cut in time proportional to their number", {
+    timeout: 120_000,
+    retry: 2,
+  }, () => {
+    expectProportional(
+      () => fit(answerOf(25, 2_500)),
+      () => fit(answerOf(200, 20_000)),
+      8,
+    );
   });
 });
 

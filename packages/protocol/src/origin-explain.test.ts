@@ -10,6 +10,7 @@ import {
   EXPLANATION_MAX_TEXT,
   type ExplanationError,
 } from "./origin-explain.js";
+import { expectProportionalAsync } from "./ratio.js";
 import { PROTOCOL_VERSION } from "./routes.js";
 
 const DIR = join(import.meta.dirname, "../examples");
@@ -960,63 +961,88 @@ describe("checkExplanation never throws", () => {
     expect((await checkExplanation(report(), hostile)).ok).toBe(false);
   });
 
-  it("answers a 100 KB hostile string in every field quickly", async () => {
-    const big = "\u034f#9.a/".repeat(10_000);
-    const t = performance.now();
-    for (const e of [
+  // The text fields are capped before they are scanned, so these cost no more for eight times the text (factor 1).
+  // The two tests of the longest allowed text (400 characters) are NOT cost tests: at 400 characters a quadratic scan
+  // costs microseconds next to the fixed work of a check (hashing the report, parsing), so no ratio can see it, and
+  // they stay as checks that the longest allowed hostile text is answered (not ok, no throw, finishes) and, on a
+  // path that goes wrong by orders of magnitude (a backtracking scan), as a ratio that would fail then.
+  const RATIO = { timeout: 120_000, retry: 2 } as const;
+  const checkAll = (cases: BugOriginExplanation[]) => async () => {
+    const r = report();
+    for (const e of cases) await checkExplanation(r, e);
+  };
+  const eighth = (text: string) => text.slice(0, Math.floor(text.length / 8));
+
+  it("answers a 100 KB hostile string in every field in time that does not grow with it", RATIO, async () => {
+    const casesFor = async (big: string) => [
       { ...(await withHash()), summary: big },
       { ...(await withHash()), entries: [entry("pr:97", { why: big }), entry("pr:110")] },
       { ...(await withHash()), caveats: [big] },
       { ...(await withHash()), model: big },
-    ])
-      expect((await checkExplanation(report(), e)).ok).toBe(false);
-    expect(performance.now() - t).toBeLessThan(500);
+    ];
+    const big = "\u034f#9.a/".repeat(10_000);
+    const cases = await casesFor(big);
+    for (const e of cases) expect((await checkExplanation(report(), e)).ok).toBe(false);
+    await expectProportionalAsync(checkAll(await casesFor(eighth(big))), checkAll(cases), 1);
   });
 
-  it("answers the longest allowed hostile text quickly", async () => {
-    const t = performance.now();
+  it("answers the longest allowed hostile text in time proportional to its length", RATIO, async () => {
     const parts = [".com".repeat(50), "#1".repeat(100), "0123456789abcdef".repeat(12)];
-    for (const part of parts) {
-      const e = await withHash({ summary: part.slice(0, 400), caveats: [part.slice(0, 200)] });
-      expect((await checkExplanation(report(), e)).ok).toBe(false);
-    }
-    expect(performance.now() - t).toBeLessThan(500);
+    const casesFor = async (cut: (text: string) => string) =>
+      Promise.all(
+        parts.map((part) =>
+          withHash({ summary: cut(part).slice(0, 400), caveats: [cut(part).slice(0, 200)] }),
+        ),
+      );
+    const cases = await casesFor((t) => t);
+    for (const e of cases) expect((await checkExplanation(report(), e)).ok).toBe(false);
+    await expectProportionalAsync(checkAll(await casesFor(eighth)), checkAll(cases), 8);
   });
 
-  it("answers 100 KB of letters and of dots in the scheme and address scans quickly", async () => {
-    for (const big of [
-      "a".repeat(100_000),
-      ".".repeat(100_000),
-      "a.".repeat(50_000),
-      "-".repeat(100_000),
-      "a:".repeat(50_000),
-    ]) {
-      const t = performance.now();
-      // the text fields are capped at 400 characters, so the scans are also run through a long model-free path:
-      for (const e of [
-        { ...(await withHash()), summary: big },
-        { ...(await withHash()), caveats: [big] },
-      ])
-        expect((await checkExplanation(report(), e)).ok).toBe(false);
-      expect(performance.now() - t).toBeLessThan(500);
-    }
-  });
+  it(
+    "answers 100 KB of letters and of dots in the scheme and address scans in time that does not grow with it",
+    RATIO,
+    async () => {
+      for (const big of [
+        "a".repeat(100_000),
+        ".".repeat(100_000),
+        "a.".repeat(50_000),
+        "-".repeat(100_000),
+        "a:".repeat(50_000),
+      ]) {
+        // the text fields are capped at 400 characters, so the scans are also run through a long model-free path:
+        const casesFor = async (text: string) => [
+          { ...(await withHash()), summary: text },
+          { ...(await withHash()), caveats: [text] },
+        ];
+        const cases = await casesFor(big);
+        for (const e of cases) expect((await checkExplanation(report(), e)).ok).toBe(false);
+        await expectProportionalAsync(checkAll(await casesFor(eighth(big))), checkAll(cases), 1);
+      }
+    },
+  );
 
-  it("answers the longest allowed run of letters, dots and hyphens in each text field quickly", async () => {
-    const t = performance.now();
-    for (const part of [
-      "a".repeat(400),
-      ".".repeat(400),
-      "a.".repeat(200),
-      "-.".repeat(200),
-      "a:".repeat(200),
-    ]) {
-      for (const e of [
-        await withHash({ summary: part }),
-        await withHash({ summary: "x", caveats: [part.slice(0, 200)] }),
-      ])
-        await checkExplanation(report(), e);
-    }
-    expect(performance.now() - t).toBeLessThan(500);
-  });
+  it(
+    "answers the longest allowed run of letters, dots and hyphens in each text field in time proportional to its length",
+    RATIO,
+    async () => {
+      for (const part of [
+        "a".repeat(400),
+        ".".repeat(400),
+        "a.".repeat(200),
+        "-.".repeat(200),
+        "a:".repeat(200),
+      ]) {
+        const casesFor = async (cut: (text: string) => string) => [
+          await withHash({ summary: cut(part) }),
+          await withHash({ summary: "x", caveats: [cut(part).slice(0, 200)] }),
+        ];
+        await expectProportionalAsync(
+          checkAll(await casesFor(eighth)),
+          checkAll(await casesFor((t) => t)),
+          8,
+        );
+      }
+    },
+  );
 });

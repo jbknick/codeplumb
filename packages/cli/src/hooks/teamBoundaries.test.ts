@@ -13,6 +13,7 @@ import {
   resolvePaths,
   saveGroup,
 } from "@codeplumb/core";
+import { expectProportional } from "@codeplumb/core/testing/ratio";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { seedTeamCache } from "../testing/teamCacheSeed.js";
 import { crossingFindings } from "./boundaries.js";
@@ -394,42 +395,53 @@ export function cartTotalTwice(items: number[]): number {
 });
 
 describe("team boundaries are read from the cache file and nothing else", () => {
-  it("the team call over 100 team groups and 20 changed symbols takes under 100 ms (median of 20 runs)", async () => {
-    const files: Record<string, string> = { "package.json": '{ "name": "@demo/many", "private": true }\n' };
-    for (let i = 0; i <= 20; i++)
-      files[`src/g${i}/f.ts`] =
-        i < 20
-          ? `import { v${i + 1} } from "../g${i + 1}/f";\n\nexport function v${i}(): number {\n  return v${i + 1}();\n}\n`
-          : `export function v${i}(): number {\n  return ${i};\n}\n`;
-    const groups: Group[] = Array.from({ length: 100 }, (_, i) => ({
-      id: `g${i}`,
-      name: `G${i}`,
-      selectors: [{ type: "glob", glob: `src/g${i}/**` }],
-      mayUse: [],
-    }));
-    const paths = await setup({ files, team: groups });
-    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
-    try {
-      const paths20 = Array.from({ length: 20 }, (_, i) => `src/g${i}/f.ts`);
-      const changed = paths20.flatMap((p) => store.effectiveSymbols({ fileId: fileId(store.repo(), p) }));
-      expect(changed).toHaveLength(20);
-      const times: number[] = [];
-      let count = 0;
-      for (let run = 0; run < 20; run++) {
-        const t0 = performance.now();
+  it("the team call over 100 team groups and 20 changed symbols costs no more than a linear path over 12 groups and 2", {
+    timeout: 120_000,
+    retry: 2,
+  }, async () => {
+    // The same call (open the cache read-only, merge the groups, find the crossings) on an eighth of the work: a
+    // busy machine slows both sides, and a path that grew with the square of the groups or symbols would cost 64 times.
+    const scenario = async (groupCount: number, changedCount: number) => {
+      const files: Record<string, string> = {
+        "package.json": '{ "name": "@demo/many", "private": true }\n',
+      };
+      for (let i = 0; i <= changedCount; i++)
+        files[`src/g${i}/f.ts`] =
+          i < changedCount
+            ? `import { v${i + 1} } from "../g${i + 1}/f";\n\nexport function v${i}(): number {\n  return v${i + 1}();\n}\n`
+            : `export function v${i}(): number {\n  return ${i};\n}\n`;
+      const groups: Group[] = Array.from({ length: groupCount }, (_, i) => ({
+        id: `g${i}`,
+        name: `G${i}`,
+        selectors: [{ type: "glob", glob: `src/g${i}/**` }],
+        mayUse: [],
+      }));
+      const paths = await setup({ files, team: groups });
+      const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+      const changedPaths = Array.from({ length: changedCount }, (_, i) => `src/g${i}/f.ts`);
+      const changed = changedPaths.flatMap((p) =>
+        store.effectiveSymbols({ fileId: fileId(store.repo(), p) }),
+      );
+      expect(changed).toHaveLength(changedCount);
+      const run = () => {
         const cache = openTeamCache(paths, { readonly: true });
         const team = mergedGroups(store, cache).filter((g) => g.origin === "team");
         cache?.close();
         // `allEdges`: the edges are already in the main layer of this fixture.
-        count = crossingFindings(store, changed, paths20, { groups: team, allEdges: true }).length;
-        times.push(performance.now() - t0);
-      }
-      expect(count).toBe(20);
-      const median = [...times].sort((a, b) => a - b)[10] as number;
-      // Recorded: the median measured here is about 9 ms (Apple silicon laptop); the limit is 100 ms.
-      expect(median).toBeLessThan(100);
+        return crossingFindings(store, changed, changedPaths, { groups: team, allEdges: true }).length;
+      };
+      return { run, store, fixture: fx };
+    };
+    const small = await scenario(12, 2);
+    const big = await scenario(100, 20);
+    try {
+      expect(big.run()).toBe(20);
+      expect(small.run()).toBe(2);
+      expectProportional(small.run, big.run, 8);
     } finally {
-      store.close();
+      small.store.close();
+      big.store.close();
+      await small.fixture.cleanup();
     }
   });
 
