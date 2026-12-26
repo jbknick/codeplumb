@@ -5,6 +5,7 @@ export * from "./client.js";
 export * from "./collisions.js";
 export * from "./counts.js";
 export * from "./credentials.js";
+export * from "./crossRepo.js";
 export * from "./descriptionRefusal.js";
 export * from "./descriptionSync.js";
 export * from "./descriptionUpload.js";

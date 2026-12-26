@@ -87,7 +87,7 @@ function headSha(paths: CodePlumbPaths): string {
 }
 
 /** True for an id of this repo (`file:`, `sym:` and the adapter kinds carry the repo right after the prefix). */
-function inRepo(id: string, repo: string): boolean {
+export function inRepo(id: string, repo: string): boolean {
   const ws = parseWorkspaceId(id);
   if (ws !== undefined) return ws.repo === repo;
   return parseId(id)?.repo === repo;

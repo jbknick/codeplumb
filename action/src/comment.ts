@@ -106,12 +106,33 @@ export interface CommentInput {
     owners?: ReadonlyMap<string, string>;
     landingOrder?: LandingOrder;
   } | null;
+  /**
+   * What the team server says about other repositories that call or serve this pull request's endpoints
+   * (`codeplumb team cross-repo --json`, only for a repository that may see them); absent or empty: no section.
+   */
+  crossRepo?: CrossRepoLine[] | null;
   /** The other open pull requests that change the same files (`overlap.ts`); absent or empty: no section. */
   overlap?: Overlap[] | null;
   /** Whether the line about CodePlumb Team follows the overlap section (issue #431, the input `team-hint`, run.ts). */
   teamHint?: boolean;
   /** The gate's result (`gate.json` of the gate step, action/src/check.ts); absent or null: no gate section. */
   gate?: GateResult | null;
+}
+
+/**
+ * One line of the cross-repo lookup. `role` is what the other repositories do with the endpoint (`calls` it or
+ * `serves` it). Named (`repo`, `main`, `prs`) only for a private repository whose readers are its own; otherwise
+ * counted (`repos`). `possible`: no match behind the line is certain.
+ */
+export interface CrossRepoLine {
+  role: "calls" | "serves";
+  method: string;
+  path: string;
+  possible: boolean;
+  repo?: string;
+  main?: boolean;
+  prs?: number[];
+  repos?: number;
 }
 
 /** One blocking finding as the comment lists it. */
@@ -265,6 +286,8 @@ export const CAPS = {
   overlapPaths: 3,
   collisions: 10,
   collisionNames: 3,
+  crossRepo: 10,
+  crossRepoPrs: 3,
   landingPrs: 3,
 } as const;
 const LINE_MAX = 200;
@@ -612,6 +635,60 @@ function collisionsSection(found: CommentInput["collisions"]): string {
   return `${lines.join("\n")}\n`;
 }
 
+/** The pull requests of a named line as code spans: at most `CAPS.crossRepoPrs`, then "and N more". */
+function crossRepoRefs(repo: string, prs: number[]): string {
+  const shown = prs.slice(0, CAPS.crossRepoPrs).map((n) => code(`${repo}#${n}`));
+  const rest = prs.length - shown.length;
+  return `${shown.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`;
+}
+
+/**
+ * One line of the cross-repo sections. Every name, method and path is a code span; a pull request is the text
+ * `owner/name#77`, never a link, because nothing the server sends becomes a link.
+ */
+function crossRepoLine(f: CrossRepoLine): string {
+  const what = code(`${f.method === "*" ? "ANY" : f.method} ${f.path}`);
+  if (f.repo === undefined) {
+    const n = f.repos ?? 0;
+    const others = `${n} other ${n === 1 ? "repository" : "repositories"}`;
+    if (f.role === "calls") return `${what} ${f.possible ? "may be called" : "is called"} from ${others}.`;
+    return `${what} ${f.possible ? "may be changed" : "is changed"} in ${others}.`;
+  }
+  const repo = code(f.repo);
+  const prs = f.prs ?? [];
+  const refs = crossRepoRefs(f.repo, prs);
+  const several = prs.length > 1;
+  if (f.role === "calls") {
+    const verb = f.possible ? "may be called by" : "is called by";
+    if (f.main !== true) return `${what} ${verb} ${refs}.`;
+    return `${what} ${verb} ${repo}.${prs.length > 0 ? ` ${refs} also ${several ? "change" : "changes"} that call.` : ""}`;
+  }
+  if (f.main !== true) return `${what} ${f.possible ? "may be changed by" : "is changed by"} ${refs}.`;
+  return `${what} ${f.possible ? "may be served by" : "is served by"} ${repo}. ${refs} ${several ? "change" : "changes"} it.`;
+}
+
+/**
+ * Callers in other repositories (what this pull request serves, called elsewhere) and endpoints changed in other
+ * repositories (what it calls, served and changed elsewhere), each at most `CAPS.crossRepo` lines and then "and N
+ * more"; `(n)` is the full count. No line means no section and no "all clear".
+ */
+function crossRepoSection(found: CommentInput["crossRepo"]): string {
+  if (!found || found.length === 0) return "";
+  const parts: string[] = [];
+  for (const [role, title] of [
+    ["calls", "Callers in other repositories"],
+    ["serves", "Endpoints changed in other repositories"],
+  ] as const) {
+    const mine = found.filter((f) => f.role === role);
+    if (mine.length === 0) continue;
+    const lines = [`### ${title} (${mine.length})`, ""];
+    for (const f of mine.slice(0, CAPS.crossRepo)) lines.push(`- ${crossRepoLine(f)}`);
+    if (mine.length > CAPS.crossRepo) lines.push(`- and ${mine.length - CAPS.crossRepo} more`);
+    parts.push(`${lines.join("\n")}\n`);
+  }
+  return parts.join("\n");
+}
+
 /**
  * The warning annotation when a change that is not the person's own should land first, else null. It is a workflow
  * command, so it holds numbers only: nothing else from the server.
@@ -772,12 +849,13 @@ export const FAILURE_MAX = 200;
 const OMITTED = "\n_Part of this comment was left out to stay under GitHub's comment size limit._\n";
 
 /**
- * The comment body: a hidden marker, then risk, the gate section (when the gate step ran), duplicates, changed symbols, crossings, overlap with open pull requests, team boundaries, the collisions section, consumers, notes and a footer.
+ * The comment body: a hidden marker, then risk, the gate section (when the gate step ran), duplicates, changed symbols, crossings, overlap with open pull requests, team boundaries, the collisions section, the cross-repo sections, consumers, notes and a footer.
  * Never longer than `MAX_BODY` characters: when the sections together are too long, the least important are dropped
- * first (the team line, consumers, notes, the overlap section, the collisions section, team boundaries, crossings, then the changed-symbol table) and a last resort cuts the text.
+ * first (the team line, consumers, notes, the cross-repo sections, the overlap section, the collisions section, team boundaries, crossings, then the changed-symbol table) and a last resort cuts the text.
  */
 export function buildComment(input: CommentInput, limit = MAX_BODY): string {
   const collisions = collisionsSection(input.collisions);
+  const crossRepo = crossRepoSection(input.crossRepo);
   const overlap = overlapSection(input.overlap ?? [], collisions !== "");
   const sections = {
     header: headerSection(input),
@@ -790,6 +868,7 @@ export function buildComment(input: CommentInput, limit = MAX_BODY): string {
     teamHint: input.teamHint === true && overlap !== "" ? TEAM_HINT : "",
     teamBoundaries: teamBoundariesSection(input),
     collisions,
+    crossRepo,
     consumers: consumersSection(input.review),
     notes: notesSection(input),
     footer: footerSection(input),
@@ -805,6 +884,7 @@ export function buildComment(input: CommentInput, limit = MAX_BODY): string {
     "teamHint",
     "teamBoundaries",
     "collisions",
+    "crossRepo",
     "consumers",
     "notes",
     "footer",
@@ -814,6 +894,7 @@ export function buildComment(input: CommentInput, limit = MAX_BODY): string {
     "teamHint",
     "consumers",
     "notes",
+    "crossRepo",
     "overlap",
     "collisions",
     "teamBoundaries",

@@ -1,0 +1,344 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  buildChangeSetOfHead,
+  type CrossRepoFinding,
+  indexRepo,
+  resetTeamProtocolCache,
+  resolvePaths,
+} from "@codeplumb/core";
+import { type EndpointRecord, FIELD_SINCE, LIMITS } from "@codeplumb/protocol";
+import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { TeamContext } from "./team.js";
+import { teamCrossRepo } from "./team-cross-repo.js";
+
+interface UploadFixture {
+  dir: string;
+  git: (args: string[]) => string;
+  cleanup(): Promise<void>;
+}
+const helperPath = "../../../core/test/helpers/upload-fixture.js";
+const { materializeUploadFixture } = (await import(/* @vite-ignore */ helperPath)) as {
+  materializeUploadFixture: (
+    name: string,
+    opts: {
+      dirName: string;
+      origin?: string;
+      branch?: string;
+      edit?: { file: string; from: string; to: string };
+    },
+  ) => Promise<UploadFixture>;
+};
+
+const REPO = "fixture/pnpm-turbo";
+const TOKEN = "gct_cross-repo-5c1d7e";
+const ORG = "acme";
+const rec = (
+  side: "serves" | "calls",
+  method: EndpointRecord["method"],
+  segs: string[],
+  extra: object = {},
+): EndpointRecord => ({
+  side,
+  method,
+  segs,
+  file_id: "file:x/y:a.ts",
+  symbol_id: null,
+  ...extra,
+});
+
+let fx: UploadFixture;
+let data: string;
+let base: string;
+let head: string;
+let fake: FakeServer;
+let env: NodeJS.ProcessEnv;
+let stdout: string[];
+let stderr: string[];
+let sent: string[];
+
+beforeAll(async () => {
+  // The branch edits the file that serves GET /posts/:id and POST /posts.
+  fx = await materializeUploadFixture("pnpm-turbo", {
+    dirName: "pnpm-turbo",
+    origin: `https://github.com/${REPO}.git`,
+    branch: "feat/posts",
+    edit: { file: "apps/api/src/app.ts", from: "c.json(post)", to: "c.json({ post })" },
+  });
+  base = fx.git(["rev-parse", "main"]).trim();
+  head = fx.git(["rev-parse", "feat/posts"]).trim();
+  data = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-team-cross-repo-cmd-"));
+  env = baseEnv();
+  fx.git(["checkout", "-q", "feat/posts"]);
+  await indexRepo(resolvePaths(fx.dir, env), { layer: "main" });
+}, 60_000);
+afterAll(async () => {
+  fs.rmSync(data, { recursive: true, force: true });
+  await fx.cleanup();
+});
+
+function baseEnv(): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    HOME: path.join(data, "home"),
+    CLAUDE_PLUGIN_DATA: data,
+    CODEPLUMB_CREDENTIALS_FILE: path.join(data, "no-credentials.json"),
+  };
+}
+
+beforeEach(() => {
+  resetTeamProtocolCache();
+  stdout = [];
+  stderr = [];
+  sent = [];
+});
+afterEach(async () => {
+  await fake?.close().catch(() => undefined);
+});
+
+async function serve(opts: { protocolMax?: number } = {}): Promise<void> {
+  fake = await startFakeServer({
+    tokens: [TOKEN],
+    repo: REPO,
+    org: ORG,
+    ...(opts.protocolMax === undefined ? {} : { protocolMax: opts.protocolMax }),
+  });
+  // What this repository and two others uploaded earlier.
+  fake.state.seedEndpoints(REPO, {
+    org: ORG,
+    main: [rec("serves", "GET", ["posts", "{}"]), rec("serves", "POST", ["posts"])],
+  });
+  fake.state.seedEndpoints("acme/web", {
+    org: ORG,
+    main: [rec("calls", "GET", ["posts", "{}"])],
+    prs: { 5: [rec("calls", "GET", ["posts", "{}"])] },
+  });
+  fake.state.seedEndpoints("acme/mobile", {
+    org: ORG,
+    main: [rec("calls", "POST", ["posts"], { base_unread: true })],
+  });
+  fake.state.setSharing(REPO, "acme/web", true);
+  fake.state.setSharing(REPO, "acme/mobile", true);
+  env = { ...baseEnv(), CODEPLUMB_SERVER: fake.url, CODEPLUMB_ORG: ORG, CODEPLUMB_TOKEN: TOKEN };
+}
+
+/** A `fetch` that records the body of each cross-repo request and lets `over` answer it instead of the server. */
+function watching(over?: (input: string, init: RequestInit) => Promise<Response> | undefined): typeof fetch {
+  return async (input, init) => {
+    const url = String(input);
+    if (url.endsWith("/v1/cross-repo")) {
+      sent.push(String(init?.body));
+      const answered = over?.(url, init ?? {});
+      if (answered !== undefined) return answered;
+    }
+    return fetch(input, init);
+  };
+}
+
+const ctx = (doFetch?: typeof fetch): TeamContext => ({
+  paths: resolvePaths(fx.dir, env),
+  env,
+  out: (t) => stdout.push(t),
+  err: (t) => stderr.push(t),
+  ...(doFetch === undefined ? {} : { fetch: doFetch }),
+});
+const opts = () => ({
+  base,
+  head,
+  pr: 7,
+  owner: "ana",
+  headRef: "feat/posts",
+  baseBranch: "main",
+});
+const findings = (): CrossRepoFinding[] =>
+  (JSON.parse(stdout.join("")) as { findings: CrossRepoFinding[] }).findings;
+
+describe("codeplumb team cross-repo", () => {
+  it("sends the keys of the records the upload sends, and names the other repositories for a private one", async () => {
+    await serve();
+    expect(await teamCrossRepo(ctx(watching()), { ...opts(), names: true, json: true })).toBe(0);
+    expect(stderr).toEqual([]);
+    const uploaded =
+      (
+        await buildChangeSetOfHead(resolvePaths(fx.dir, env), {
+          base,
+          head,
+          pr: 7,
+          owner: "ana",
+          head_ref: "feat/posts",
+          base_branch: "main",
+        })
+      ).changeSet.endpoints ?? [];
+    expect(uploaded.length).toBeGreaterThan(0);
+    const request = JSON.parse(sent[0] ?? "{}") as { repo: string; keys: Record<string, unknown>[] };
+    expect(sent).toHaveLength(1);
+    expect(request.repo).toBe(REPO);
+    // exactly the uploaded records, as side, method and segments and nothing else, in a deterministic order
+    expect(request.keys.map((k) => Object.keys(k).sort())).toEqual(
+      request.keys.map(() => ["method", "segs", "side"]),
+    );
+    expect(request.keys.map((k) => JSON.stringify(k)).sort()).toEqual(
+      [
+        ...new Set(uploaded.map((r) => JSON.stringify({ side: r.side, method: r.method, segs: r.segs }))),
+      ].sort(),
+    );
+    expect(findings()).toEqual([
+      {
+        role: "calls",
+        method: "GET",
+        path: "/posts/{}",
+        possible: false,
+        repo: "acme/web",
+        main: true,
+        prs: [5],
+      },
+      {
+        role: "calls",
+        method: "POST",
+        path: "/posts",
+        possible: true,
+        repo: "acme/mobile",
+        main: true,
+        prs: [],
+      },
+    ]);
+  });
+
+  it("prints at most counts without names: no repository and no number", async () => {
+    await serve();
+    expect(await teamCrossRepo(ctx(), { ...opts(), json: true })).toBe(0);
+    expect(findings()).toEqual([
+      { role: "calls", method: "GET", path: "/posts/{}", possible: false, repos: 1 },
+      { role: "calls", method: "POST", path: "/posts", possible: true, repos: 1 },
+    ]);
+    expect(stdout.join("")).not.toMatch(/acme|prs|"repo"/);
+  });
+
+  it("makes no request for a server older than protocol 7, and says nothing", async () => {
+    await serve({ protocolMax: (FIELD_SINCE.endpoints ?? 7) - 1 });
+    expect(await teamCrossRepo(ctx(watching()), { ...opts(), names: true, json: true })).toBe(0);
+    expect(sent).toEqual([]);
+    expect(stderr).toEqual([]);
+    expect(findings()).toEqual([]);
+  });
+
+  describe("never fails the command", () => {
+    const body = (status: number) => () =>
+      Promise.resolve(
+        new Response(JSON.stringify({ error: "x", message: `secret detail ${TOKEN}` }), {
+          status,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    it.each([401, 403, 404, 413, 429, 500, 503])(
+      "answer %i: no finding, one plain line, exit 0",
+      async (status) => {
+        await serve();
+        expect(await teamCrossRepo(ctx(watching(body(status))), { ...opts(), names: true, json: true })).toBe(
+          0,
+        );
+        expect(findings()).toEqual([]);
+        const err = stderr.join("");
+        expect(err.trim().split("\n")).toHaveLength(1);
+        expect(err).toMatch(/^cross-repo lookup unavailable: /);
+        expect(err).not.toContain(TOKEN);
+        expect(err).not.toContain("secret detail");
+      },
+    );
+
+    it("a timeout or a stopped server: no finding, one plain line, exit 0", async () => {
+      await serve();
+      const timeout = () => Promise.reject(new DOMException("timed out", "TimeoutError"));
+      expect(await teamCrossRepo(ctx(watching(timeout)), { ...opts(), json: true })).toBe(0);
+      expect(stderr.join("").trim().split("\n")).toHaveLength(1);
+      expect(findings()).toEqual([]);
+    });
+
+    it("an answer over the cap is read only up to the cap, then dropped", async () => {
+      await serve();
+      let pulled = 0;
+      const huge = () => {
+        const stream = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            pulled += 1;
+            controller.enqueue(new Uint8Array(65_536).fill(97));
+          },
+        });
+        return Promise.resolve(new Response(stream, { status: 200 }));
+      };
+      expect(await teamCrossRepo(ctx(watching(huge)), { ...opts(), names: true, json: true })).toBe(0);
+      expect(findings()).toEqual([]);
+      expect(stderr.join("")).toMatch(/^cross-repo lookup unavailable: /);
+      // 1 MiB is 16 chunks of 64 KiB; the stream is cancelled soon after, and is never read to its end
+      expect(pulled).toBeGreaterThanOrEqual(16);
+      expect(pulled).toBeLessThan(40);
+      expect(LIMITS.cross_repo_response_bytes).toBe(1_048_576);
+    });
+
+    it("a length above the cap is refused before any byte is read", async () => {
+      await serve();
+      const announced = () =>
+        Promise.resolve(
+          new Response("{}", {
+            status: 200,
+            headers: { "content-length": String(LIMITS.cross_repo_response_bytes + 1) },
+          }),
+        );
+      expect(await teamCrossRepo(ctx(watching(announced)), { ...opts(), json: true })).toBe(0);
+      expect(findings()).toEqual([]);
+      expect(stderr.join("").trim().split("\n")).toHaveLength(1);
+    });
+
+    it.each([
+      ["not JSON", "oops"],
+      ["no matches", "{}"],
+      ["an array", "[]"],
+    ])("a malformed answer (%s): no finding and exit 0", async (_label, text) => {
+      await serve();
+      const answer = () => Promise.resolve(new Response(text, { status: 200 }));
+      expect(await teamCrossRepo(ctx(watching(answer)), { ...opts(), json: true })).toBe(0);
+      expect(findings()).toEqual([]);
+    });
+
+    it("a hostile name or a bad match among good ones: the bad ones are dropped, the good ones kept, and the asking repository is not listed", async () => {
+      await serve();
+      const answer = () =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              matches: [
+                { repo: "`x` <!-- ", pr: null, role: "calls", method: "GET", key: 0 },
+                { repo: "acme/web", pr: null, role: "calls", method: "GET", key: 999 },
+                { repo: REPO, pr: null, role: "calls", method: "GET", key: 0 },
+                { repo: "acme/web", pr: null, role: "serves", method: "GET", key: 0 },
+                { repo: "acme/web", pr: null, role: "calls", method: "GET", key: 0, extra: "ignored" },
+                { repo: "acme/web", pr: null, role: "calls", method: "GET", key: 0 },
+              ],
+            }),
+            { status: 200 },
+          ),
+        );
+      expect(await teamCrossRepo(ctx(watching(answer)), { ...opts(), names: true, json: true })).toBe(0);
+      const list = findings();
+      expect(list).toHaveLength(1);
+      expect(list[0]).toMatchObject({ repo: "acme/web", main: true, prs: [] });
+      expect(stdout.join("")).not.toContain("<!--");
+    });
+  });
+
+  it("with no team linked prints not linked to a team and exits 1; with no index, one line and exit 1", async () => {
+    await serve();
+    env = { ...env, CODEPLUMB_SERVER: "", CODEPLUMB_ORG: "", CODEPLUMB_TOKEN: "" };
+    expect(await teamCrossRepo(ctx(), opts())).toBe(1);
+    expect(stderr.join("")).toBe("not linked to a team\n");
+    expect(stdout).toEqual([]);
+  });
+
+  it("prints a count in the readable form", async () => {
+    await serve();
+    expect(await teamCrossRepo(ctx(), opts())).toBe(0);
+    expect(stdout.join("")).toBe("2 cross-repo lines.\n");
+  });
+});

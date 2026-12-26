@@ -1,0 +1,101 @@
+import fs from "node:fs";
+import {
+  buildChangeSetOfHead,
+  type CrossRepoFinding,
+  crossRepoKeys,
+  crossRepoReason,
+  loadConfig,
+  lookupCrossRepo,
+  resolveTeamTarget,
+  teamClient,
+} from "@codeplumb/core";
+import { supports } from "@codeplumb/protocol";
+import { EXIT_ERROR, EXIT_OK } from "./shared.js";
+import type { TeamContext } from "./team.js";
+
+/** What `codeplumb team cross-repo --json` prints. */
+export interface TeamCrossRepoResult {
+  findings: CrossRepoFinding[];
+}
+
+/** The limit for each request of the lookup (the protocol handshake and the lookup itself). */
+const LOOKUP_TIMEOUT_MS = 10_000;
+
+/**
+ * `codeplumb team cross-repo --base <sha> --head <sha> --pr <n> --owner <login> --head-ref <name> --base-branch <name>
+ * [--created-at <iso>] [--private] [--json]` (spec section 20, "Endpoint records and the cross-repo lookup"). Builds the
+ * pull request's change set the way the upload does and asks the team server which other repositories call or serve
+ * the endpoints it holds: one request of at most 200 keys, and none for a server older than protocol 7. Names and
+ * pull request numbers of other repositories are in the answer only with `--private` (the asking repository is private
+ * and its readers are its own); without it the answer is counts. It is the one place the Action gets the lookup from.
+ *
+ * It never fails the run for the lookup: every failure (401, 403, 404, 413, 429, 5xx, a timeout, an answer that is too
+ * large or malformed) is one plain line on stderr (a fixed phrase, never the token or any text of the answer), an empty
+ * list, and exit 0. Exit 1 only when no team is linked or there is no index.
+ */
+export async function teamCrossRepo(
+  ctx: TeamContext,
+  opts: {
+    base: string;
+    head: string;
+    pr: number;
+    owner: string;
+    headRef: string;
+    baseBranch: string;
+    createdAt?: string;
+    names?: boolean;
+    json?: boolean;
+  },
+): Promise<number> {
+  const config = loadConfig(ctx.paths);
+  const target = resolveTeamTarget(ctx.paths, config, ctx.env);
+  if (target === null || target.token === null) {
+    ctx.err("not linked to a team\n");
+    return EXIT_ERROR;
+  }
+  if (!fs.existsSync(ctx.paths.dbPath)) {
+    ctx.err("no index here: run codeplumb init first\n");
+    return EXIT_ERROR;
+  }
+  let findings: CrossRepoFinding[] = [];
+  try {
+    const client = teamClient(ctx.paths, target.config, {
+      env: ctx.env,
+      timeoutMs: LOOKUP_TIMEOUT_MS,
+      ...(ctx.fetch === undefined ? {} : { fetch: ctx.fetch }),
+    });
+    await client.ready();
+    // An older server answers nothing here, so nothing is built for it.
+    if (
+      supports(client.serverProtocol(), "endpoints") &&
+      supports(client.serverProtocol(), "POST /v1/cross-repo")
+    ) {
+      const createdAt = opts.createdAt || ctx.env.CODEPLUMB_PR_CREATED_AT || undefined;
+      const set = (
+        await buildChangeSetOfHead(ctx.paths, {
+          base: opts.base,
+          head: opts.head,
+          pr: opts.pr,
+          owner: opts.owner,
+          head_ref: opts.headRef,
+          base_branch: opts.baseBranch,
+          ...(createdAt === undefined ? {} : { created_at: createdAt }),
+        })
+      ).changeSet;
+      const { keys, possible } = crossRepoKeys(set.endpoints ?? [], new Set(set.nodes));
+      findings = await lookupCrossRepo(client, {
+        repo: ctx.paths.repo,
+        keys,
+        possible,
+        names: opts.names === true,
+      });
+    }
+  } catch (err) {
+    ctx.err(`cross-repo lookup unavailable: ${crossRepoReason(err)}\n`);
+    findings = [];
+  }
+  const result: TeamCrossRepoResult = { findings };
+  if (opts.json === true) ctx.out(`${JSON.stringify(result)}\n`);
+  else ctx.out(`${findings.length} cross-repo ${findings.length === 1 ? "line" : "lines"}.\n`);
+  return EXIT_OK;
+}

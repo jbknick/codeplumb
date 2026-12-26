@@ -1,0 +1,230 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { indexRepo, resetTeamProtocolCache, resolvePaths, seedTeamCache } from "@codeplumb/core";
+import { type EndpointRecord, FIELD_SINCE } from "@codeplumb/protocol";
+import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { runChanges } from "./changes.js";
+
+interface UploadFixture {
+  dir: string;
+  git: (args: string[]) => string;
+  cleanup(): Promise<void>;
+}
+const helperPath = "../../../core/test/helpers/upload-fixture.js";
+const { materializeUploadFixture } = (await import(/* @vite-ignore */ helperPath)) as {
+  materializeUploadFixture: (
+    name: string,
+    opts: {
+      dirName: string;
+      origin?: string;
+      branch?: string;
+      edit?: { file: string; from: string; to: string };
+    },
+  ) => Promise<UploadFixture>;
+};
+
+const REPO = "fixture/pnpm-turbo";
+const TOKEN = "gct_changes-cross-8a41c0";
+const ORG = "acme";
+const root = fileURLToPath(new URL("../../../../", import.meta.url));
+const SETS = path.join(root, "fixtures/team-changesets/change-sets.json");
+const rec = (
+  side: "serves" | "calls",
+  method: EndpointRecord["method"],
+  segs: string[],
+  extra: object = {},
+): EndpointRecord => ({ side, method, segs, file_id: "file:x/y:a.ts", symbol_id: null, ...extra });
+
+let fx: UploadFixture;
+let data: string;
+let fake: FakeServer;
+let env: NodeJS.ProcessEnv;
+let cacheFile: string;
+
+beforeAll(async () => {
+  fx = await materializeUploadFixture("pnpm-turbo", {
+    dirName: "pnpm-turbo",
+    origin: `https://github.com/${REPO}.git`,
+    branch: "feat/posts",
+    edit: { file: "apps/api/src/app.ts", from: "c.json(post)", to: "c.json({ post })" },
+  });
+  const base = fx.git(["rev-parse", "main"]).trim();
+  fx.git(["checkout", "-q", "feat/posts"]);
+  // The default branch as a clone knows it, so the base branch of this one is `main`.
+  fx.git(["update-ref", "refs/remotes/origin/main", base]);
+  fx.git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+  data = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-changes-cross-"));
+  vi.stubEnv("CLAUDE_PLUGIN_DATA", data);
+  vi.stubEnv("HOME", path.join(data, "home"));
+  await indexRepo(resolvePaths(fx.dir), { layer: "main" });
+  cacheFile = path.join(resolvePaths(fx.dir).dataDir, "team-cache.db");
+}, 60_000);
+afterAll(async () => {
+  vi.unstubAllEnvs();
+  fs.rmSync(data, { recursive: true, force: true });
+  await fx.cleanup();
+});
+beforeEach(() => {
+  resetTeamProtocolCache();
+  fs.rmSync(cacheFile, { force: true });
+  seedTeamCache(cacheFile, SETS);
+});
+afterEach(async () => {
+  await fake?.close().catch(() => undefined);
+});
+
+async function serve(protocolMax?: number): Promise<void> {
+  fake = await startFakeServer({
+    tokens: [TOKEN],
+    repo: REPO,
+    org: ORG,
+    ...(protocolMax === undefined ? {} : { protocolMax }),
+  });
+  fake.state.seedEndpoints(REPO, { org: ORG, main: [rec("serves", "GET", ["posts", "{}"])] });
+  fake.state.seedEndpoints("acme/web", {
+    org: ORG,
+    main: [rec("calls", "GET", ["posts", "{}"], { base_unread: true })],
+    prs: { 9: [rec("calls", "GET", ["posts", "{}"])] },
+  });
+  fake.state.setSharing(REPO, "acme/web", true);
+  env = { ...process.env, CODEPLUMB_SERVER: fake.url, CODEPLUMB_ORG: ORG, CODEPLUMB_TOKEN: TOKEN };
+}
+
+async function run(
+  target: string | undefined,
+  opts: { json?: boolean } = {},
+  doFetch?: typeof fetch,
+): Promise<{ code: number; out: string; err: string }> {
+  let out = "";
+  let err = "";
+  const code = await runChanges(
+    {
+      cwd: fx.dir,
+      out: (t) => {
+        out += t;
+      },
+      err: (t) => {
+        err += t;
+      },
+      env,
+      ...(doFetch === undefined ? {} : { fetch: doFetch }),
+    },
+    target,
+    opts,
+  );
+  return { code, out, err };
+}
+
+describe("codeplumb changes: callers in other repositories", () => {
+  it("puts the cross-repo lines in the JSON and prints them in the text for the checked-out branch", async () => {
+    await serve();
+    const json = await run(undefined, { json: true });
+    expect(json).toMatchObject({ code: 0, err: "" });
+    expect(JSON.parse(json.out).cross_repo).toEqual([
+      {
+        role: "calls",
+        method: "GET",
+        path: "/posts/{}",
+        possible: false,
+        repo: "acme/web",
+        main: true,
+        prs: [9],
+      },
+    ]);
+    const text = await run(undefined);
+    expect(text.code).toBe(0);
+    expect(text.out).toContain("Callers in other repositories (1):");
+    expect(text.out).toContain("- GET /posts/{} is called by acme/web. acme/web#9 also changes that call.");
+  });
+
+  it("asks only for the branch's own change: a file or a pull request target has an empty list and no request", async () => {
+    await serve();
+    let asked = 0;
+    const counting: typeof fetch = (input, init) => {
+      if (String(input).endsWith("/v1/cross-repo")) asked += 1;
+      return fetch(input, init);
+    };
+    const r = await run("pr:138", { json: true }, counting);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out).cross_repo).toEqual([]);
+    expect(asked).toBe(0);
+  });
+
+  it("gives an empty list and the same exit code for a server older than protocol 7", async () => {
+    await serve((FIELD_SINCE.endpoints ?? 7) - 1);
+    const r = await run(undefined, { json: true });
+    expect(r).toMatchObject({ code: 0, err: "" });
+    expect(JSON.parse(r.out).cross_repo).toEqual([]);
+  });
+
+  it.each([401, 403, 404, 413, 429, 500])(
+    "a lookup answered %i is an empty list, one plain line on stderr and the same exit code",
+    async (status) => {
+      await serve();
+      const failing: typeof fetch = (input, init) =>
+        String(input).endsWith("/v1/cross-repo")
+          ? Promise.resolve(
+              new Response(JSON.stringify({ error: "x", message: `detail ${TOKEN}` }), { status }),
+            )
+          : fetch(input, init);
+      const r = await run(undefined, { json: true }, failing);
+      expect(r.code).toBe(0);
+      expect(JSON.parse(r.out).cross_repo).toEqual([]);
+      expect(r.err.trim().split("\n")).toHaveLength(1);
+      expect(r.err).not.toContain(TOKEN);
+      expect(r.err).not.toContain("detail");
+      const text = await run(undefined, {}, failing);
+      expect(text.code).toBe(0);
+      expect(text.out).not.toContain("other repositories");
+    },
+  );
+
+  it("a hostile repository name from the server never prints", async () => {
+    await serve();
+    const hostile: typeof fetch = (input, init) =>
+      String(input).endsWith("/v1/cross-repo")
+        ? Promise.resolve(
+            new Response(
+              JSON.stringify({
+                matches: [
+                  { repo: "evil/\u001b[2Jname", pr: null, role: "calls", method: "GET", key: 0 },
+                  { repo: "acme/ok", pr: 3, role: "calls", method: "GET", key: 0 },
+                ],
+              }),
+              { status: 200 },
+            ),
+          )
+        : fetch(input, init);
+    const r = await run(undefined, {}, hostile);
+    expect(r.out).not.toContain("\u001b");
+    expect(r.out).toContain("acme/ok#3");
+  });
+
+  it("a lookup past 3 seconds is dropped without waiting for it", async () => {
+    await serve();
+    const hang: typeof fetch = (input, init) =>
+      String(input).endsWith("/v1/cross-repo") ? new Promise<Response>(() => undefined) : fetch(input, init);
+    vi.useFakeTimers({ toFake: ["setTimeout"], shouldAdvanceTime: true });
+    try {
+      const pending = run(undefined, { json: true }, hang);
+      await vi.advanceTimersByTimeAsync(3100);
+      const r = await pending;
+      expect(r.code).toBe(0);
+      expect(JSON.parse(r.out).cross_repo).toEqual([]);
+      expect(r.err.trim().split("\n")).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("makes no request with no team linked", async () => {
+    await serve();
+    env = { ...process.env, CODEPLUMB_SERVER: "", CODEPLUMB_ORG: "", CODEPLUMB_TOKEN: "" };
+    const r = await run(undefined, { json: true });
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out).cross_repo).toEqual([]);
+  });
+});

@@ -233,6 +233,7 @@ With team inputs set, the comment also gets:
 
 - A `Team boundaries` section listing places where changed code uses a group its team group doesn't allow.
 - A [`Collisions with open changes`](#collisions-with-open-changes) section.
+- [Callers in other repositories](#callers-in-other-repositories) and `Endpoints changed in other repositories` sections, when the server speaks protocol 7 and another repository matches.
 
 The comment also keeps the [overlap section](#overlap-with-open-pull-requests) (without the CodePlumb Team line). A pull request can be in both sections. If the server can't be reached, the two team sections are left out, and the job stays green.
 
@@ -253,6 +254,25 @@ The section names the open pull requests, branches and agent sessions that colli
 It shows at most 10 changes, with at most 3 shared names each. Your own other changes are listed too, marked `(yours)`; an agent session is named by its owner, and no titles are shown. Everyone who can read the pull request sees the branch names, the session owners and the names of the shared code. When the team server has deep collisions off for the repository, only changes to the same code are listed, with no landing order.
 
 When another person's change should land first, the job also prints one warning annotation (`CodePlumb landing order`) with pull request numbers and counts only. It never fails the job and needs no extra permission. Set `landing-order: off` to leave out the advice and the annotation.
+
+### Callers in other repositories
+
+When the team server shares this repository's endpoints with other repositories of your organization (an owner turns sharing on for each pair), the comment names the repositories that call what this pull request serves, and the repositories that serve, and are changing, what it calls. The Action sends one request of at most 200 methods and path shapes (`GET /users/{}`), never a host, a file or code. It runs only with the three team inputs set and never for a pull request from a fork.
+
+For a **private** repository the section names repositories and pull requests:
+
+```
+### Callers in other repositories (2)
+
+- `GET /users/{}` is called by `acme/web`. `acme/web#77` also changes that call.
+- `GET /users/{}` is called by `acme/mobile`.
+
+### Endpoints changed in other repositories (1)
+
+- `GET /users/{}` is served by `acme/api`. `acme/api#31` changes it.
+```
+
+For a **public** repository, or when the event does not say the repository is private, it shows counts only, never a name or a number (`` `GET /users/{}` is called from 2 other repositories. ``), because everyone who can read the comment is not on your team. A match that rests on a call whose base URL was not read is worded `may be called by`, `may be served by` or `may be changed by`. Each section shows at most 10 lines, then `and <n> more`, and is the first to go (after the notes) when the comment is too long. Names from the server are shown as code and never as links. No match gives no section, and no "all clear" line. A lookup that fails, for any reason, leaves the section out, logs one plain line without the token and never fails the job. See [Callers in other repositories](../docs/TEAM.md#callers-in-other-repositories).
 
 ## Landing order check
 

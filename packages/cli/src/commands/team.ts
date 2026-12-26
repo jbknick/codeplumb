@@ -24,6 +24,7 @@ import type { Command } from "commander";
 import { EXIT_ERROR, EXIT_OK, fail, resolveCliPaths, writeStdout } from "./shared.js";
 import { teamBoundaries } from "./team-boundaries.js";
 import { teamCollisions } from "./team-collisions.js";
+import { teamCrossRepo } from "./team-cross-repo.js";
 import { teamLandingOrder } from "./team-landing-order.js";
 import { type PublishKind, teamPublish } from "./team-publish.js";
 
@@ -537,6 +538,51 @@ export function registerTeam(program: Command): void {
             headRef: opts.headRef,
             baseBranch: opts.baseBranch,
             ...(opts.createdAt === undefined ? {} : { createdAt: opts.createdAt }),
+            ...(opts.json === true ? { json: true } : {}),
+          });
+        })(),
+    );
+
+  team
+    .command("cross-repo")
+    .description(
+      "List the other repositories of the team that call or serve what a pull request's change set serves or calls",
+    )
+    .requiredOption("--base <sha>", "the base of the pull request")
+    .requiredOption("--head <sha>", "the head of the pull request")
+    .requiredOption("--pr <n>", "the pull request number")
+    .requiredOption("--owner <login>", "the pull request's author")
+    .requiredOption("--head-ref <name>", "the pull request's head branch")
+    .requiredOption("--base-branch <name>", "the branch it targets")
+    .option("--created-at <iso>", "when the pull request was opened (env CODEPLUMB_PR_CREATED_AT)")
+    .option("--private", "the asking repository is private: name the other repositories and pull requests")
+    .option("--json", "print { findings } as JSON")
+    .action(
+      (opts: {
+        base: string;
+        head: string;
+        pr: string;
+        owner: string;
+        headRef: string;
+        baseBranch: string;
+        createdAt?: string;
+        private?: boolean;
+        json?: boolean;
+      }) =>
+        run((ctx) => {
+          if (!/^[1-9]\d{0,8}$/.test(opts.pr)) {
+            ctx.err("--pr must be a pull request number\n");
+            return Promise.resolve(2);
+          }
+          return teamCrossRepo(ctx, {
+            base: opts.base,
+            head: opts.head,
+            pr: Number(opts.pr),
+            owner: opts.owner,
+            headRef: opts.headRef,
+            baseBranch: opts.baseBranch,
+            ...(opts.createdAt === undefined ? {} : { createdAt: opts.createdAt }),
+            ...(opts.private === true ? { names: true } : {}),
             ...(opts.json === true ? { json: true } : {}),
           });
         })(),

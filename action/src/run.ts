@@ -35,7 +35,7 @@ import { type CommentResult, GithubComments } from "./github.js";
 import { handOffPath } from "./handoff.js";
 import { findOverlap } from "./overlap.js";
 import { buildRecipeState, NO_RECIPE, parseDrift } from "./recipe.js";
-import { failure, teamBoundaries } from "./team.js";
+import { failure, teamBoundaries, teamCrossRepo } from "./team.js";
 import { tokenWatch, withoutGithubTokens } from "./token.js";
 
 export interface ExecResult {
@@ -117,6 +117,8 @@ export interface RunDeps {
   cwd?: string;
   /** The time limit of the open pull request lookup (`overlap.ts`); 20 s without it. */
   overlapLimitMs?: number;
+  /** The time limit of the cross-repo child; 180 s without it. */
+  crossRepoLimitMs?: number;
 }
 
 export interface RunResult {
@@ -154,7 +156,12 @@ export interface PullRequestPayload {
 export interface EventPayload {
   pull_request?: PullRequestPayload;
   number?: number;
+  /** The repository the event is for; `private` decides who may be named in the cross-repo sections. */
+  repository?: { private?: unknown } | null;
 }
+
+/** The time the cross-repo child (a change set build and one lookup) may take. */
+const CROSS_REPO_LIMIT_MS = 180_000;
 
 const PR_RE = /^[1-9]\d{0,8}$/;
 
@@ -493,6 +500,41 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       }
     }
 
+    // Callers in other repositories: the same gate as collisions. Names and pull request numbers only when the event says
+    // the repository is private (a missing or non-boolean value counts as public), else counts. It fails open: no answer
+    // is no section and one plain log line.
+    let crossRepoInput: CommentInput["crossRepo"];
+    if (
+      teamServer !== "" &&
+      teamOrg !== "" &&
+      teamToken !== "" &&
+      !isForkPullRequest(pr) &&
+      prNumberOk &&
+      headBranch !== "" &&
+      baseBranch !== "" &&
+      author !== ""
+    ) {
+      const found = await teamCrossRepo(env, {
+        exec,
+        codeplumb,
+        cwd,
+        base: eventBase,
+        head: eventHead,
+        plainEnv,
+        fork: false,
+        log,
+        timed,
+        pr: prNumber as number,
+        owner: author,
+        headRef: headBranch,
+        baseBranch,
+        ...(pr?.created_at ? { createdAt: pr.created_at } : {}),
+        names: event.repository?.private === true,
+        limitMs: deps.crossRepoLimitMs ?? CROSS_REPO_LIMIT_MS,
+      });
+      if (found !== null) crossRepoInput = found;
+    }
+
     // Other open pull requests on the same files (overlap.ts), only for a comment that will be posted. Also beside a
     // collisions answer, which covers indexed code only.
     let overlap: CommentInput["overlap"];
@@ -558,6 +600,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       teamBoundaries: teamBoundariesInput,
       ...(statusLine === undefined ? {} : { boundaryCheck: statusLine }),
       ...(collisionInput === undefined ? {} : { collisions: collisionInput }),
+      ...(crossRepoInput === undefined ? {} : { crossRepo: crossRepoInput }),
       ...(gate === null ? {} : { gate }),
       ...(overlap === undefined ? {} : { overlap }),
       teamHint: teamHintShown({

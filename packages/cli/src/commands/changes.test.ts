@@ -86,6 +86,7 @@ describe("codeplumb changes --json", () => {
       "collisions",
       "changes_total",
       "collisions_total",
+      "cross_repo",
       "cache_age_s",
     ]);
     expect(answer.target).toBe(SLUG);

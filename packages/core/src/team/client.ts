@@ -13,6 +13,7 @@ import {
   HEADER_PROTOCOL_MAX,
   HEADER_TARGET,
   HEADER_TRUNCATED,
+  LIMITS,
   PROTOCOL_VERSION,
   ROUTES,
   UploadRefused,
@@ -121,6 +122,8 @@ interface CallOptions {
   onResponse?: (status: number, headers: Headers) => void;
   /** Answer `undefined` (instead of throwing) for a 304 with no body. */
   allowNotModified?: boolean;
+  /** Read the answer with this hard cap in bytes; a longer one is an error. */
+  maxBytes?: number;
 }
 
 export type DeviceTokenAnswer =
@@ -141,17 +144,57 @@ export type PullPage =
 
 export type DeviceCode = z.output<typeof DeviceCodeResponseSchema>;
 
-/** The single `fetch` wrapper: a failure to connect, or a timeout, is `team_unreachable`. */
+const TOO_LARGE = "The server's answer is over the size limit.";
+
+/**
+ * The body of an answer as text, read in pieces and never past `maxBytes`: a longer body (announced by its length
+ * or found while reading) stops the read, closes the stream and is an error. Nothing of it is kept.
+ */
+async function readCapped(res: Response, maxBytes: number): Promise<string> {
+  const announced = Number(res.headers.get("content-length"));
+  const stop = async (): Promise<never> => {
+    await res.body?.cancel().catch(() => undefined);
+    throw new CodePlumbError("team_rejected", TOO_LARGE, { status: res.status });
+  };
+  if (Number.isFinite(announced) && announced > maxBytes) return stop();
+  if (res.body === null || res.body === undefined) {
+    const text = await res.text();
+    if (Buffer.byteLength(text) > maxBytes) throw new CodePlumbError("team_rejected", TOO_LARGE);
+    return text;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw new CodePlumbError("team_rejected", TOO_LARGE, { status: res.status });
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/**
+ * The single `fetch` wrapper: a failure to connect, or a timeout, is `team_unreachable`. With `maxBytes` the body is
+ * read with that hard cap, and a longer one is a `team_rejected` error.
+ */
 async function exchange(
   doFetch: typeof fetch,
   url: string,
   init: RequestInit,
   timeoutMs: number,
+  maxBytes?: number,
 ): Promise<{ status: number; headers: Headers; text: string }> {
   try {
     const res = await doFetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
-    return { status: res.status, headers: res.headers, text: await res.text() };
-  } catch {
+    const text = maxBytes === undefined ? await res.text() : await readCapped(res, maxBytes);
+    return { status: res.status, headers: res.headers, text };
+  } catch (err) {
+    if (err instanceof CodePlumbError) throw err;
     throw new CodePlumbError("team_unreachable", `Cannot reach ${new URL(url).origin}.`);
   }
 }
@@ -238,6 +281,7 @@ export function teamClient(paths: CodePlumbPaths, config: CodePlumbConfig, opts:
       url,
       { method: route.method, headers, ...(body === undefined ? {} : { body: body as RequestInit["body"] }) },
       timeoutMs,
+      o.maxBytes,
     );
     learnFrom(res.headers);
     o.onResponse?.(res.status, res.headers);
@@ -334,6 +378,12 @@ export function teamClient(paths: CodePlumbPaths, config: CodePlumbConfig, opts:
     sendCounts: (repo: string, body: DriftCounts) =>
       call("sendCounts", { params: { repo }, body: serializeDriftCounts(body) }),
     lookupDescriptions: (body: unknown) => call("lookupDescriptions", { body }),
+    /**
+     * The cross-repo lookup (`POST /v1/cross-repo`, since protocol 7). The answer is untrusted: it is read with a hard
+     * cap of `LIMITS.cross_repo_response_bytes` before it is parsed, and its matches are read with
+     * `readCrossRepoMatches`.
+     */
+    crossRepo: (body: unknown) => call("crossRepo", { body, maxBytes: LIMITS.cross_repo_response_bytes }),
     putGroup: (repo: string, id: string, body: unknown) => call("putGroup", { params: { repo, id }, body }),
     deleteGroup: (repo: string, id: string) => call("deleteGroup", { params: { repo, id } }),
     putView: (repo: string, id: string, body: unknown) => call("putView", { params: { repo, id }, body }),
