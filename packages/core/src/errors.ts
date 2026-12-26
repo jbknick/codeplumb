@@ -6,6 +6,7 @@ export type CodePlumbErrorCode =
   | "team_unreachable"
   | "team_protocol"
   | "team_rejected"
+  | "origin_too_large"
   | "no_default_branch";
 
 /** An error with a stable `code`, so a command can print one line that names it and choose its advice. */

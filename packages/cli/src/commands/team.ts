@@ -3,6 +3,7 @@ import {
   type CodePlumbPaths,
   isTeamServerUrl,
   loadConfig,
+  NOT_LINKED_LINE,
   normalizeServer,
   openTeamCache,
   pullTeamCache,
@@ -236,7 +237,7 @@ export async function teamStatus(
   const { server } = settings;
   const isCi = settings.token?.startsWith("gct_") === true;
   if (server === undefined || (settings.org === undefined && !isCi)) {
-    ctx.err("Not linked. Run codeplumb team link --server <url> --org <slug>.\n");
+    ctx.err(`${NOT_LINKED_LINE}\n`);
     return EXIT_ERROR;
   }
   return guarded(

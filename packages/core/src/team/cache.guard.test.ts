@@ -90,6 +90,7 @@ describe("no hook reaches the network through the team cache", () => {
       join("core", "src", "team", "crossRepo.ts"),
       join("core", "src", "team", "descriptionSync.ts"),
       join("core", "src", "team", "index.ts"),
+      join("core", "src", "team", "originUpload.ts"),
     ]);
   });
 });
@@ -303,6 +304,7 @@ describe("the hooks' import graph", () => {
       join("core", "src", "team", "counts.ts"),
       join("core", "src", "team", "crossRepo.ts"),
       join("core", "src", "team", "descriptionSync.ts"),
+      join("core", "src", "team", "originUpload.ts"),
       join("explorer", "server", "team.ts"),
       join("mcp", "src", "sessionUpload.ts"),
     ]);
@@ -323,6 +325,7 @@ describe("the hooks' import graph", () => {
       join("core", "src", "team", "counts.ts"),
       join("core", "src", "team", "crossRepo.ts"),
       join("core", "src", "team", "descriptionSync.ts"),
+      join("core", "src", "team", "originUpload.ts"),
       join("core", "src", "team", "resolve.ts"),
     ]);
     expect(mentions(/\bregisterUpload\b/)).toEqual([

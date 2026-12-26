@@ -1,6 +1,9 @@
 import { gunzipSync } from "node:zlib";
 import {
   assertNoSource,
+  type BugOriginExplanation,
+  type BugOriginReport,
+  BugOriginUploadSchema,
   buildPath,
   DeviceCodeResponseSchema,
   DeviceTokenResponseSchema,
@@ -16,6 +19,7 @@ import {
   LIMITS,
   PROTOCOL_VERSION,
   ROUTES,
+  supports,
   UploadRefused,
 } from "@codeplumb/protocol";
 import type { z } from "zod";
@@ -65,7 +69,13 @@ const GUARDED_ROUTES: ReadonlySet<string> = new Set([
   "closeChangeSet",
   "putDescriptions",
   "sendCounts",
+  // A pull request title, file paths and symbol names, with no source: nothing in the report uses a forbidden key, and
+  // the report schema caps every string below the guard's string limit (the protocol's examples pass the guard).
+  "putBugOrigin",
 ]);
+
+/** The route keys whose bodies `assertNoSource` checks before any request (for a test that none is dropped). */
+export const guardedRouteKeys = (): string[] => [...GUARDED_ROUTES];
 
 /** The most a part may decompress to when it is checked (the protocol's whole-upload raw limit). */
 const GUARD_PART_MAX_BYTES = 300 * 1024 * 1024;
@@ -145,6 +155,9 @@ export type PullPage =
     };
 
 export type DeviceCode = z.output<typeof DeviceCodeResponseSchema>;
+
+/** The most of the answer to a bug-origin upload that is read. */
+const BUG_ORIGIN_ANSWER_MAX_BYTES = 4096;
 
 const TOO_LARGE = "The server's answer is over the size limit.";
 
@@ -393,6 +406,36 @@ export function teamClient(paths: CodePlumbPaths, config: CodePlumbConfig, opts:
      * cap of `LIMITS.cross_repo_response_bytes` before it is parsed, and its matches are read with
      * `readCrossRepoMatches`.
      */
+    /**
+     * Sends the bug-origin report of a fix pull request, with its explanation or `null` (`POST /v1/repos/:repo/bug-origins`,
+     * since protocol 10). Before any request to that route: the body is checked with the protocol's schema and the
+     * no-source guard, and a body over `LIMITS.bug_origin_request_bytes` is refused with `origin_too_large`. The server's
+     * protocol version is then read (one `GET /v1/whoami` when not yet known); a server below the version that
+     * introduced the route gets no request and the error is `team_protocol`.
+     */
+    async uploadBugOrigin(
+      repo: string,
+      body: { report: BugOriginReport; explanation: BugOriginExplanation | null },
+    ): Promise<{ stored: true }> {
+      const parsed = BugOriginUploadSchema.safeParse(body);
+      if (!parsed.success) {
+        throw new CodePlumbError("team_rejected", "The report does not match the protocol.");
+      }
+      const text = JSON.stringify(parsed.data);
+      if (Buffer.byteLength(text) > LIMITS.bug_origin_request_bytes) {
+        throw new CodePlumbError(
+          "origin_too_large",
+          `The report is over the ${LIMITS.bug_origin_request_bytes} byte limit.`,
+        );
+      }
+      guardBody("putBugOrigin", { body: text });
+      await ready();
+      if (!supports(serverProtocol(), "bug_origins")) {
+        throw new CodePlumbError("team_protocol", "The team server does not support bug-origin reports.");
+      }
+      // The answer is `{ stored: true }` or one error object: a longer one is not read.
+      return call("putBugOrigin", { params: { repo }, body: text, maxBytes: BUG_ORIGIN_ANSWER_MAX_BYTES });
+    },
     crossRepo: (body: unknown) => call("crossRepo", { body, maxBytes: LIMITS.cross_repo_response_bytes }),
     putGroup: (repo: string, id: string, body: unknown) => call("putGroup", { params: { repo, id }, body }),
     deleteGroup: (repo: string, id: string) => call("deleteGroup", { params: { repo, id } }),
