@@ -73,11 +73,21 @@ export function looksLikeHost(first: string, segments: number): boolean {
   return IPV4.test(first) || HOST_NAME.test(first);
 }
 
-/** A segment of a route or of a request path as a parameter or a literal, and whether it may be left out. */
-function segmentOf(raw: string): { seg: string; optional: boolean } {
+/**
+ * A segment as a parameter or a literal, and whether it may be left out. On the `calls` side the only parameter is
+ * what the clients adapter writes for a piece known at run time (`:param`, a segment starting with `:`, or text
+ * holding `:param`); every other segment is a literal, sent as written. On the `serves` side the framework forms are
+ * parameters: `:id`, `:id(\\d+)`, `{id}`, `$id`, `[id]`, `[...rest]`, `*`, `*name`, a segment that mixes one of these
+ * with text (`:id.json`, `@{id}`, `[id].json`), and the optional forms (`:id?`, `{id}?`, `*name?`, `[[...slug]]`,
+ * TanStack `{-$id}`).
+ */
+function segmentOf(raw: string, serves: boolean): { seg: string; optional: boolean } {
+  if (!serves) {
+    return { seg: raw.startsWith(":") || raw.includes(":param") ? ENDPOINT_PARAM : raw, optional: false };
+  }
   let optional = false;
   let s = raw;
-  if (/^\[\[[^\]]+\]\]$/.test(s)) optional = true;
+  if (/^\[\[[^\]]+\]\]$/.test(s) || /^\{-\$[^{}]*\}$/.test(s)) optional = true;
   else if (/^(?::.*|\*.*|\{[^{}]*\})\?$/.test(s)) {
     optional = true;
     s = s.slice(0, -1);
@@ -85,31 +95,42 @@ function segmentOf(raw: string): { seg: string; optional: boolean } {
   const param =
     optional ||
     s.startsWith(":") ||
-    s.includes(":param") ||
     s.startsWith("$") ||
     s.includes("${") ||
-    /^\[.*\]$/.test(s) ||
     s.includes("{") ||
     s.includes("}") ||
     s.includes("*") ||
-    (s.includes("(") && s.includes(")"));
+    (s.includes("[") && s.includes("]"));
   return { seg: param ? ENDPOINT_PARAM : s, optional };
 }
 
 /**
  * A path as the segment lists it stands for: one, or two for each optional parameter (with it and without it); or why
- * it gives none. `query` is true for a request path (cut at `?` and `#`), false for a route (cut at `#` only, since a
- * `?` ends an optional parameter there). Nothing is lower-cased and no parameter name is kept.
+ * it gives none. `serves` is true for a route (cut at `#` only, since a `?` ends an optional parameter there; a Next.js
+ * route group `(name)` is no URL segment and is removed), false for a request path (cut at `?` and `#`). A segment is
+ * cut at `;` (a matrix parameter). A path that starts with two slashes or backslashes is protocol-relative, so the
+ * host would be its first segment: dropped as host-like. A path that starts like a scheme (`https:`) is dropped as host-like, and any other path that does not start with `/` as invalid.
+ * Nothing is lower-cased and no parameter name is kept.
  */
 export function pathSegments(
   path: string,
-  query: boolean,
+  serves: boolean,
 ): { segs: string[][] } | { drop: keyof EndpointDrops } {
-  const cut = path.search(query ? /[?#]/ : /#/);
-  const raw = (cut < 0 ? path : path.slice(0, cut)).split("/").filter((p) => p !== "");
+  const cut = path.search(serves ? /#/ : /[?#]/);
+  const text = cut < 0 ? path : path.slice(0, cut);
+  if (/^[/\\]{2}/.test(text)) return { drop: "host_like" };
+  if (/^[a-z][a-z0-9+.-]*:/i.test(text)) return { drop: "host_like" };
+  if (!text.startsWith("/")) return { drop: "invalid" };
+  const raw = text
+    .split("/")
+    .map((p) => {
+      const semi = p.indexOf(";");
+      return semi < 0 ? p : p.slice(0, semi);
+    })
+    .filter((p) => p !== "" && !(serves && /^\([^()]*\)$/.test(p)));
   const first = raw[0];
   if (first !== undefined && looksLikeHost(first, raw.length)) return { drop: "host_like" };
-  const parts = raw.map(segmentOf);
+  const parts = raw.map((p) => segmentOf(p, serves));
   const optionals = parts.filter((p) => p.optional).length;
   if (optionals > MAX_OPTIONAL) return { drop: "invalid" };
   let variants: string[][] = [[]];
@@ -162,7 +183,7 @@ export function buildEndpointRecords(
   limit: { name: "endpoint_records" | "endpoint_records_change_set" },
 ): EndpointRecords {
   const drops = noEndpointDrops();
-  const found = new Map<string, EndpointRecord>();
+  const found = new Map<string, { record: Omit<EndpointRecord, "base_unread">; unread: boolean }>();
   const add = (
     side: "serves" | "calls",
     method: string,
@@ -176,7 +197,7 @@ export function buildEndpointRecords(
       drops.method += 1;
       return;
     }
-    const split = pathSegments(path, side === "calls");
+    const split = pathSegments(path, side === "serves");
     if ("drop" in split) {
       drops[split.drop] += 1;
       return;
@@ -186,20 +207,19 @@ export function buildEndpointRecords(
         drops.no_literal += 1;
         continue;
       }
-      const record = {
-        side,
-        method: m,
-        segs,
-        file_id: fileId,
-        symbol_id: symbolId,
-        ...(baseUnread && side === "calls" ? { base_unread: true as const } : {}),
-      };
+      const record = { side, method: m, segs, file_id: fileId, symbol_id: symbolId };
       const checked = EndpointRecordSchema.safeParse(record);
       if (!checked.success) {
         drops.invalid += 1;
         continue;
       }
-      found.set(JSON.stringify(checked.data), checked.data);
+      // One record per key; the marker stays only when every call behind the key had a base that was not read.
+      const key = JSON.stringify(record);
+      const known = found.get(key);
+      found.set(key, {
+        record: checked.data,
+        unread: (known?.unread ?? true) && baseUnread && side === "calls",
+      });
     }
   };
 
@@ -233,11 +253,13 @@ export function buildEndpointRecords(
     }
   }
 
-  const records = [...found.values()].sort((a, b) => {
-    const key = (r: EndpointRecord): string =>
-      JSON.stringify([r.side, r.method, r.segs, r.file_id, r.symbol_id ?? "", r.base_unread === true]);
-    return cmp(key(a), key(b));
-  });
+  const records: EndpointRecord[] = [...found.values()]
+    .map(({ record, unread }) => (unread ? { ...record, base_unread: true as const } : record))
+    .sort((a, b) => {
+      const key = (r: EndpointRecord): string =>
+        JSON.stringify([r.side, r.method, r.segs, r.file_id, r.symbol_id ?? "", r.base_unread === true]);
+      return cmp(key(a), key(b));
+    });
   const max = LIMITS[limit.name];
   if (records.length > max) {
     return {

@@ -3816,7 +3816,14 @@
       "evidence": [
         "apps/web/src/hooks/usePostActions.ts:15"
       ],
-      "fileId": "file:adapters:apps/web/src/hooks/usePostActions.ts"
+      "fileId": "file:adapters:apps/web/src/hooks/usePostActions.ts",
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/posts/:id",
+          "base": "unread"
+        }
+      ]
     },
     {
       "src": "sym:adapters:apps/web/src/hooks/usePostActions.ts#usePostActions",
@@ -3827,7 +3834,13 @@
       "evidence": [
         "apps/web/src/hooks/usePostActions.ts:16"
       ],
-      "fileId": "file:adapters:apps/web/src/hooks/usePostActions.ts"
+      "fileId": "file:adapters:apps/web/src/hooks/usePostActions.ts",
+      "calls": [
+        {
+          "method": "PATCH",
+          "path": "/api/posts/:param"
+        }
+      ]
     },
     {
       "src": "sym:adapters:apps/web/src/hooks/usePostActions.ts#usePostActions",

@@ -1451,7 +1451,8 @@ export const clientsAdapter: Adapter<ClientFacts> = {
           else gap(`${method} <dynamic>`, "dynamic_url");
           return;
         }
-        const matchable = [...paths].filter(([path]) => path.startsWith("/"));
+        // A path that starts with two slashes names a host (`//backend/users`): another origin, never matched by its path.
+        const matchable = [...paths].filter(([path]) => path.startsWith("/") && !path.startsWith("//"));
         if (matchable.length === 0) {
           const [path] = [...paths.keys()] as [string];
           gap(

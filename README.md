@@ -560,7 +560,7 @@ Everything above is open source and runs locally. [CodePlumb Teams](https://code
 - hold a pull request until the one that should land first has closed, with a [required check](action/README.md#landing-order-check)
 - share function descriptions, saved views, and groupings across teammates
 - keep your repo's health numbers (duplication, coupling, hubs) over time: `codeplumb upload` sends them with the main snapshot and sends a pull request's change with its change set, as counts computed on your machine
-- tell which endpoints your repo serves and which it calls (method and path only, with every parameter written `{}`, no host name, query string or body), so a server can match them with your other repositories: `codeplumb upload --dry-run` prints them and says how many were left out
+- tell which endpoints your repo serves and which it calls (method and path only, with every parameter written `{}`; no host name, query string, fragment or body, and a literal path segment is sent as written), so a server can match them with your other repositories: `codeplumb upload --dry-run` prints them and says how many were left out
 
 Nothing talks to a team server until you link one. There is no default address: you give the whole host yourself, with `codeplumb team link --server <url> --org <slug>` or `CODEPLUMB_SERVER`, and it must be `https` (`http` only for `localhost` and `127.0.0.1`). Once linked, the MCP server:
 

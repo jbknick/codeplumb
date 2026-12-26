@@ -55,8 +55,8 @@ const line = (r: { side: string; method: string; segs: string[]; base_unread?: t
   `${r.side} ${r.method} /${r.segs.join("/")}${r.base_unread ? " (base unread)" : ""}`;
 
 describe("pathSegments", () => {
-  const segs = (path: string, query = false) => {
-    const r = pathSegments(path, query);
+  const segs = (path: string, serves = true) => {
+    const r = pathSegments(path, serves);
     return "segs" in r ? r.segs.map((s) => `/${s.join("/")}`) : r.drop;
   };
 
@@ -81,9 +81,44 @@ describe("pathSegments", () => {
   });
 
   it("cuts a request path at the query and the fragment, and a route only at the fragment", () => {
-    expect(segs("/users?page=2&token=abc", true)).toEqual(["/users"]);
-    expect(segs("/users/1#top", true)).toEqual(["/users/1"]);
-    expect(segs("/users/:id?", false)).toEqual(["/users", "/users/{}"]);
+    expect(segs("/users?page=2&token=abc", false)).toEqual(["/users"]);
+    expect(segs("/users/1#top", false)).toEqual(["/users/1"]);
+    expect(segs("/users/:id?", true)).toEqual(["/users", "/users/{}"]);
+  });
+
+  it("cuts a matrix parameter from a segment", () => {
+    expect(segs("/users;jsessionid=abc/1", false)).toEqual(["/users/1"]);
+    expect(segs("/users/:id;v=2")).toEqual(["/users/{}"]);
+  });
+
+  it("reads only :param as a parameter of a call, every other segment is a literal", () => {
+    expect(segs("/api/$metadata", false)).toEqual(["/api/$metadata"]);
+    expect(segs("/api/*/x", false)).toEqual(["/api/*/x"]);
+    expect(segs("/files/(a)", false)).toEqual(["/files/(a)"]);
+    expect(segs("/a/:param/b/x-:param.json", false)).toEqual(["/a/{}/b/{}"]);
+    expect(segs("/a/[id]", false)).toEqual(["/a/[id]"]);
+  });
+
+  it("removes a route group, keeps a pattern parameter, and makes a mixed segment {}", () => {
+    expect(segs("/(group)/admin")).toEqual(["/admin"]);
+    expect(segs("/users/:id(\\d+)")).toEqual(["/users/{}"]);
+    expect(segs("/files/:id.json")).toEqual(["/files/{}"]);
+    expect(segs("/u/@{id}")).toEqual(["/u/{}"]);
+    expect(segs("/files/[id].json")).toEqual(["/files/{}"]);
+    expect(segs("/posts/{-$id}")).toEqual(["/posts", "/posts/{}"]);
+  });
+
+  it("drops a protocol-relative path as a host, and a path with no leading slash as invalid", () => {
+    for (const p of [
+      "//backend/users",
+      "//api.stripe.com",
+      "//internal-svc/orders/:param",
+      "/\\\\host/x",
+      "\\\\host/x",
+    ])
+      for (const serves of [true, false]) expect(segs(p, serves), p).toBe("host_like");
+    expect(segs("users", false)).toBe("invalid");
+    expect(segs("", false)).toBe("invalid");
   });
 
   it("drops a path that starts like a scheme, user-info or a host name", () => {
@@ -320,6 +355,63 @@ export async function external() { return fetch("https://example.com/api/users")
     // no host name, query, fragment or variable name anywhere in a record
     const text = JSON.stringify(r.records);
     for (const secret of ["example.com", "UPSTREAM", "draft", "#x", "?"]) expect(text).not.toContain(secret);
+  });
+});
+
+describe("a protocol-relative URL", () => {
+  it("gives no record for a gap or an edge (unit)", () => {
+    const r = build(
+      [
+        gap("GET //backend/users", "no_endpoint"),
+        gap("GET //api.stripe.com", "ambiguous", { base: "unread" }),
+        endpoint("GET", "//internal-svc/orders"),
+      ],
+      [requests([{ method: "GET", path: "//internal-svc/orders/:param" }])],
+    );
+    expect(r.records).toEqual([]);
+    expect(r.drops.host_like).toBe(4);
+  });
+
+  it("gives no record through the real index, and the adapter files it as an external URL", async () => {
+    const g = await indexGraph(
+      (
+        await makeRepo({
+          "package.json": JSON.stringify({ name: "app", dependencies: { hono: "^4" } }),
+          "src/web.ts": [
+            'export const a = () => fetch("//backend/users");',
+            'export const b = () => fetch("//api.stripe.com");',
+            "export const c = (id: string) => fetch(`//internal-svc/orders/${id}`);",
+            'export const d = () => fetch("/api/ok");',
+          ].join("\n"),
+        })
+      ).dir,
+    );
+    const reasons = g.nodes.filter((n) => n.kind === "client_call").map((n) => n.data.reason);
+    expect(reasons.filter((x) => x === "external_url")).toHaveLength(3);
+    const r = build(g.nodes, g.edges);
+    expect(r.records.map(line)).toEqual(["calls GET /api/ok"]);
+    expect(JSON.stringify(r.records)).not.toMatch(/backend|stripe|internal-svc/);
+  });
+});
+
+describe("the base marker across nodes and edges", () => {
+  it("stays only when every call behind the record had an unread base", () => {
+    const both = build(
+      [gap("GET /users", "no_endpoint", { base: "env" })],
+      [requests([{ method: "GET", path: "/users" }])],
+    );
+    expect(both.records.map(line)).toEqual(["calls GET /users"]);
+    const unread = build(
+      [gap("GET /users", "no_endpoint", { base: "env" })],
+      [requests([{ method: "GET", path: "/users", base: "unread" }])],
+    );
+    expect(unread.records.map(line)).toEqual(["calls GET /users (base unread)"]);
+    // another caller is another record, and keeps its own marker
+    const other = build(
+      [gap("GET /users", "no_endpoint", { base: "env" }, "other.ts")],
+      [requests([{ method: "GET", path: "/users" }])],
+    );
+    expect(other.records.map(line)).toEqual(["calls GET /users (base unread)", "calls GET /users"]);
   });
 });
 
