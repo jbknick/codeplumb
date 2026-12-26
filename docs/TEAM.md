@@ -214,7 +214,7 @@ Every upload starts with a request that holds counts only, then sends the data b
 | `endpoints[].file_id`       | `file:acme/api:apps/api/src/app.ts`          | The file where the endpoint is declared or called                                    |
 | `endpoints[].symbol_id`     | `sym:acme/api:apps/api/src/app.ts#getUser`   | The function that declares or makes it; null when none                               |
 | `endpoints[].base_unread`   | `true`                                       | Marks a call whose base URL was not read, so a match is only a possible caller       |
-| `rule_uses[].rule`          | `no-moment`                                  | The id of a forbid rule your team wrote, so a chart can follow its uses (see "Rule uses") |
+| `rule_uses[].rule`          | `no-moment`                                  | Names a forbid rule your team wrote, so a chart can follow it (see "Rule uses")      |
 | `rule_uses[].uses`          | `12`                                         | How many uses of the rule the code still has                                         |
 | `rule_uses[].files`         | `5`                                          | In how many files                                                                    |
 
