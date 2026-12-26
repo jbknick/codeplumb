@@ -100,14 +100,14 @@ function segmentOf(raw: string, serves: boolean): { seg: string; optional: boole
     s.includes("{") ||
     s.includes("}") ||
     s.includes("*") ||
-    (s.includes("[") && s.includes("]"));
+    (s.includes("[") && s.includes("]")) ||
+    (s.includes("(") && s.includes(")"));
   return { seg: param ? ENDPOINT_PARAM : s, optional };
 }
 
 /**
  * A path as the segment lists it stands for: one, or two for each optional parameter (with it and without it); or why
- * it gives none. `serves` is true for a route (cut at `#` only, since a `?` ends an optional parameter there; a Next.js
- * route group `(name)` is no URL segment and is removed), false for a request path (cut at `?` and `#`). A segment is
+ * it gives none. `serves` is true for a route (cut at `#` only, since a `?` ends an optional parameter there; a whole segment `(name)` of letters, digits, `_` and `-` is taken for a Next.js route group, which is no URL segment, and is removed), false for a request path (cut at `?` and `#`). A segment is
  * cut at `;` (a matrix parameter). A path that starts with two slashes or backslashes is protocol-relative, so the
  * host would be its first segment: dropped as host-like. A path that starts like a scheme (`https:`) is dropped as host-like, and any other path that does not start with `/` as invalid.
  * Nothing is lower-cased and no parameter name is kept.
@@ -127,7 +127,7 @@ export function pathSegments(
       const semi = p.indexOf(";");
       return semi < 0 ? p : p.slice(0, semi);
     })
-    .filter((p) => p !== "" && !(serves && /^\([^()]*\)$/.test(p)));
+    .filter((p) => p !== "" && !(serves && /^\([A-Za-z0-9_-]+\)$/.test(p)));
   const first = raw[0];
   if (first !== undefined && looksLikeHost(first, raw.length)) return { drop: "host_like" };
   const parts = raw.map((p) => segmentOf(p, serves));

@@ -101,6 +101,14 @@ describe("pathSegments", () => {
 
   it("removes a route group, keeps a pattern parameter, and makes a mixed segment {}", () => {
     expect(segs("/(group)/admin")).toEqual(["/admin"]);
+    expect(segs("/(auth)/login")).toEqual(["/login"]);
+    expect(segs("/files/(a|b)")).toEqual(["/files/{}"]);
+    expect(segs("/v1/(.*)")).toEqual(["/v1/{}"]);
+    expect(segs("/(auth)/login/(x)")).toEqual(["/login"]);
+    expect(segs("/(auth)/login/(x|y)")).toEqual(["/login/{}"]);
+    expect(segs("/docs/report.(pdf|csv)")).toEqual(["/docs/{}"]);
+    expect(segs("/docs/report.(pdf|csv)", false)).toEqual(["/docs/report.(pdf|csv)"]);
+    expect(segs("/%2F%2Fhost/x", false)).toEqual(["/%2F%2Fhost/x"]);
     expect(segs("/users/:id(\\d+)")).toEqual(["/users/{}"]);
     expect(segs("/files/:id.json")).toEqual(["/files/{}"]);
     expect(segs("/u/@{id}")).toEqual(["/u/{}"]);
