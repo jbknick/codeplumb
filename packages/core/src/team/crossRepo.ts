@@ -8,6 +8,7 @@ import {
 } from "@codeplumb/protocol";
 import { loadConfig } from "../config/index.js";
 import { teamCrossRepoOn } from "../config/team.js";
+import { isIndexable, skipReasonOfText } from "../discover/index.js";
 import { CodePlumbError } from "../errors.js";
 import { fileId } from "../ids.js";
 import { indexRepo } from "../indexer.js";
@@ -61,6 +62,25 @@ const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const keyText = (k: CrossRepoKey): string => JSON.stringify([k.side, k.method, k.segs]);
 
 /**
+ * Whether the served record `s` still answers for the base record `b`. The team server matches by subsumption: a
+ * record covers a key when its method is `*` or the key's and the paths have the same length with every segment of the
+ * record `{}` or equal to the key's. So `GET /posts/me` is still served by `GET /posts/{}`, and `GET /posts/{}` by
+ * `* /posts/{}`. A base key with method `*` is also kept while any served record has the same segments (a route that
+ * went from any method to one method is narrowed, not removed). A parameter route replaced by one literal route is
+ * removed: the literal does not cover the parameter.
+ */
+export function stillServed(
+  s: { method: string; segs: readonly string[] },
+  b: { method: string; segs: readonly string[] },
+): boolean {
+  return (
+    (s.method === "*" || s.method === b.method || b.method === "*") &&
+    s.segs.length === b.segs.length &&
+    s.segs.every((seg, i) => seg === "{}" || seg === b.segs[i])
+  );
+}
+
+/**
  * The keys of one lookup, one per side, method and path, as `{ side, method, segs }` and nothing else. The server
  * answers nothing wider than what this repository uploads in a change set, so the keys come from its records. A
  * record gives a key when it counts as changed: its symbol is in `changed` or, when it has no symbol, its file is. An
@@ -101,11 +121,11 @@ export function crossRepoKeys(
     });
   }
   if (sides !== undefined) {
-    const served = new Set(sides.served.filter((r) => r.side === "serves").map((r) => keyText(keyOf(r))));
+    const served = sides.served.filter((r) => r.side === "serves");
     for (const r of sides.base) {
       const key = keyOf(r);
       const id = keyText(key);
-      if (r.side !== "serves" || served.has(id) || found.has(id)) continue;
+      if (r.side !== "serves" || found.has(id) || served.some((s) => stillServed(s, r))) continue;
       found.set(id, { key, removed: true, possible: false });
     }
   }
@@ -276,18 +296,29 @@ export function servedRecords(store: Store, repo: string): EndpointRecord[] | nu
  * is the same at the merge base and at the head, so indexing the base blobs of the touched files (`sources`, which win
  * over disk) into the working layer of `store` gives the state of the base for them. `store` is written to: pass a
  * throwaway one (the temporary store of `withHeadStore`), and read anything you need from its main layer first.
- * Returns `[]` when no file has a base blob, and null when the records are over the limit.
+ * Returns `[]` when no file has a base blob, and null when the records are over the limit or when a modified, indexable
+ * file has no row at the head (the head index skipped it, so its routes cannot be compared).
  */
 export async function baseServesRecords(
   store: Store,
   paths: CodePlumbPaths,
   diff: ReviewDiff,
 ): Promise<EndpointRecord[] | null> {
+  const config = loadConfig(paths);
   const sources = new Map<string, string>();
   for (const f of diff.files) {
     if (f.status !== "M" && f.status !== "D") continue;
+    // A modified file the head index left out (generated, minified, too large, a symlink...) has no head record, so
+    // every route of its base would look removed: give no base at all. Read before the base pass writes rows.
+    if (
+      f.status === "M" &&
+      isIndexable(f.path, config) &&
+      store.effectiveFile(fileId(paths.repo, f.path)) === undefined
+    )
+      return null;
     const text = readBlobText(paths.root, diff.mergeBase, f.path);
-    if (text !== undefined) sources.set(f.path, text);
+    // A base blob the indexer would have skipped is not indexed either.
+    if (text !== undefined && skipReasonOfText(f.path, text) === undefined) sources.set(f.path, text);
   }
   if (sources.size === 0) return [];
   await indexRepo(paths, {
@@ -316,7 +347,7 @@ export async function baseServesRecords(
  *
  * `base` and `served` are both null, so the lookup asks about head keys only, when: the change set cut its endpoint
  * records at the limit, the head graph or the base records are over their limit, a file the change touches did not
- * parse at the head (its routes would look removed), or the base pass throws (nothing is printed for that).
+ * parse at the head or was left out of the head index (its routes would look removed), or the base pass throws (nothing is printed for that).
  */
 export async function buildCrossRepoOfHead(
   paths: CodePlumbPaths,

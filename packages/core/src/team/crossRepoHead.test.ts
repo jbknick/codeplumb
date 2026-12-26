@@ -57,6 +57,37 @@ const input = () => ({
   base_branch: "main",
 });
 
+describe("buildCrossRepoOfHead with a head file the index skips", () => {
+  it("gives no base when a modified file became generated at the head, so no route reads as removed", async () => {
+    const skipped = await materializeUploadFixture("pnpm-turbo", {
+      dirName: "pnpm-turbo",
+      origin: "https://github.com/fixture/pnpm-turbo.git",
+      branch: "feat/generated",
+      edit: {
+        file: "apps/api/src/app.ts",
+        from: "import { Hono }",
+        to: "// Do not edit: routes are matched in order.\nimport { Hono }",
+      },
+    });
+    try {
+      skipped.git(["checkout", "-q", "feat/generated"]);
+      state.failWorking = false;
+      const out = await buildCrossRepoOfHead(resolvePaths(skipped.dir, process.env), {
+        base: skipped.git(["rev-parse", "main"]).trim(),
+        head: skipped.git(["rev-parse", "feat/generated"]).trim(),
+        pr: 7,
+        owner: "ana",
+        head_ref: "feat/generated",
+        base_branch: "main",
+      });
+      expect(out.base).toBeNull();
+      expect(out.served).toBeNull();
+    } finally {
+      await skipped.cleanup();
+    }
+  });
+});
+
 describe("buildCrossRepoOfHead", () => {
   it("returns the base and the served records of a route whose path changed", async () => {
     state.failWorking = false;

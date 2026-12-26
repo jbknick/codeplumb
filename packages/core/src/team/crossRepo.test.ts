@@ -150,6 +150,30 @@ describe("crossRepoKeys", () => {
     });
   });
 
+  describe("removal is judged by subsumption, as a team server matches", () => {
+    const REMOVED = (baseRecs: EndpointRecord[], servedRecs: EndpointRecord[]) =>
+      crossRepoKeys([], new Set<string>(), { base: baseRecs, served: servedRecs }).keys.map(
+        (k) => `${k.method} /${k.segs.join("/")}`,
+      );
+    const r = (method: EndpointRecord["method"], segs: string[]) => rec("serves", method, segs);
+    it.each([
+      ["GET to any method", [r("GET", ["posts", "{}"])], [r("*", ["posts", "{}"])], []],
+      ["a literal to a parameter", [r("GET", ["posts", "me"])], [r("GET", ["posts", "{}"])], []],
+      ["any method to GET", [r("*", ["posts", "{}"])], [r("GET", ["posts", "{}"])], []],
+      ["a real removal", [r("GET", ["posts", "{}"])], [r("GET", ["other"])], ["GET /posts/{}"]],
+      ["a different method", [r("GET", ["posts"])], [r("POST", ["posts"])], ["GET /posts"]],
+      [
+        "a parameter replaced by one literal",
+        [r("GET", ["posts", "{}"])],
+        [r("GET", ["posts", "me"])],
+        ["GET /posts/{}"],
+      ],
+      ["a different length", [r("GET", ["posts", "{}"])], [r("GET", ["posts"])], ["GET /posts/{}"]],
+    ])("%s", (_name, baseRecs, servedRecs, expected) => {
+      expect(REMOVED(baseRecs, servedRecs)).toEqual(expected);
+    });
+  });
+
   it("sends at most 200 keys", () => {
     const records = Array.from({ length: 300 }, (_, i) =>
       rec("serves", "GET", [`p${String(i).padStart(3, "0")}`], { symbol_id: `${X}f${i}` }),
