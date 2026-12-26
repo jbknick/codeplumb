@@ -17,6 +17,7 @@ import { indexRepo } from "../indexer.js";
 import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { expectProportionalAsync } from "../testing/ratio.js";
 import {
+  parseChangedLines,
   parseRange,
   type ReviewDiff,
   reviewChangedLines,
@@ -526,6 +527,82 @@ describe("reviewChangedLines", () => {
     } finally {
       t.cleanup();
     }
+  });
+
+  it("reads only the lines a diff adds, whatever the git configuration or environment asks for", async () => {
+    const t = await setupRoutes();
+    const saved = process.env.GIT_DIFF_OPTS;
+    try {
+      t.fx.git(["config", "diff.interHunkContext", "3"]);
+      t.fx.git(["config", "diff.context", "5"]);
+      const routes = readFileSync(join(t.fx.dir, "routes.ts"), "utf8").split("\n");
+      routes[1] = `${routes[1]} // two`;
+      routes[3] = "// four";
+      t.fx.write("routes.ts", routes.join("\n"));
+      const handlers = readFileSync(join(t.fx.dir, "handlers.ts"), "utf8").split("\n");
+      handlers[5] = "  return c.json([1]);";
+      t.fx.write("handlers.ts", handlers.join("\n"));
+      const want = [
+        [2, 2],
+        [4, 4],
+      ];
+      for (const head of [null, "commit"]) {
+        process.env.GIT_DIFF_OPTS = "--unified=3";
+        if (head === "commit") {
+          t.fx.git(["commit", "-qam", "edits"]);
+        }
+        const got = reviewChangedLines(t.paths, t.base, head === null ? null : "HEAD");
+        expect(got.get("routes.ts")).toEqual(want);
+        expect(got.get("handlers.ts")).toEqual([[6, 6]]);
+        expect(got.size).toBe(2);
+      }
+    } finally {
+      if (saved === undefined) delete process.env.GIT_DIFF_OPTS;
+      else process.env.GIT_DIFF_OPTS = saved;
+      t.cleanup();
+    }
+  });
+
+  it("builds ranges from the added lines of a hunk with context, over several files, and trusts no file whose hunk does not add up", () => {
+    const diff = [
+      "diff --git a/a.ts b/a.ts",
+      "--- a/a.ts",
+      "+++ b/a.ts",
+      "@@ -1,4 +1,5 @@",
+      " one",
+      "-two",
+      "+TWO",
+      "+extra",
+      " three",
+      " four",
+      "\\ No newline at end of file",
+      "diff --git a/c.ts b/c.ts",
+      "--- a/c.ts",
+      "+++ b/c.ts",
+      "@@ -30 +30 @@",
+      "-old",
+      "+new",
+      "diff --git a/d.ts b/d.ts",
+      "--- a/d.ts",
+      "+++ b/d.ts",
+      "@@ -1,3 +1,3 @@",
+      " x",
+      "+y",
+      "diff --git a/e.ts b/e.ts",
+      "--- a/e.ts",
+      "+++ b/e.ts",
+      "@@ -5,2 +5,0 @@",
+      "-gone",
+      "-gone",
+      "",
+    ].join("\n");
+    const got = parseChangedLines(diff);
+    expect(got.get("a.ts")).toEqual([[2, 3]]);
+    expect(got.get("c.ts")).toEqual([[30, 30]]);
+    // d.ts: the hunk ends before its counts are met
+    expect(got.has("d.ts")).toBe(false);
+    // e.ts: a pure deletion
+    expect(got.has("e.ts")).toBe(false);
   });
 
   it("refuses a merge base that is not a commit id and a head that looks like an option", async () => {

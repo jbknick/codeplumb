@@ -255,13 +255,19 @@ export async function reviewWorkingTree(paths: CodePlumbPaths, base: string): Pr
   }
 }
 
+/** The git environment variables that change what `git diff` prints; none may reach the diff of `reviewChangedLines`. */
+const DIFF_ENV = ["GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF", "GIT_DIFF_PATH_COUNTER", "GIT_DIFF_PATH_TOTAL"];
+
 /**
  * The head-side lines each file of a change touches, from `git diff -U0` against `mergeBase`: the key is the path at
- * the head, the value its inclusive 1-based line ranges (added or altered lines; a pure deletion gives none, and a file
- * with no range has no entry). `head` is a commit (a range) or null (the working tree: staged and unstaged edits of
+ * the head, the value its inclusive 1-based line ranges (the added or altered lines; a pure deletion gives none, and a
+ * file with no range has no entry). `head` is a commit (a range) or null (the working tree: staged and unstaged edits of
  * tracked files, read against a throwaway copy of the index as `reviewWorkingTree` does, so nothing is written). An
- * untracked file has no entry. A binary file, a quoted path (one git escapes) and a deleted file give no entry.
- * Throws when git fails.
+ * untracked file has no entry. A binary file and a deleted file give no entry, and neither does a path git writes in
+ * quotes, which with `core.quotepath` off is one with a special character (a tab, a quote, a backslash). The diff is
+ * asked for with no context and no inter-hunk context and with the variables that change a diff's output removed, and
+ * the ranges are built from the lines the hunks add; a hunk whose body does not add up to its header gives its file no
+ * entry. Throws when git fails.
  */
 export function reviewChangedLines(
   paths: CodePlumbPaths,
@@ -273,6 +279,7 @@ export function reviewChangedLines(
   const args = [
     "diff",
     "-U0",
+    "--inter-hunk-context=0",
     "--no-color",
     "--no-ext-diff",
     "--no-textconv",
@@ -283,54 +290,91 @@ export function reviewChangedLines(
     ...(head === null ? [] : [head]),
     "--",
   ];
-  const run = (env?: NodeJS.ProcessEnv): string => {
+  const base: NodeJS.ProcessEnv = { ...process.env };
+  for (const name of DIFF_ENV) delete base[name];
+  const run = (env: NodeJS.ProcessEnv): string => {
     const r = git(paths.root, args, env);
     if (!r.ok) throw new Error(`git diff failed: ${r.err.trim()}`);
     return r.out.toString("utf8");
   };
-  if (head !== null) return parseChangedLines(run());
+  if (head !== null) return parseChangedLines(run(base));
   const scratch = mkdtempSync(join(tmpdir(), "codeplumb-index-"));
   try {
-    return parseChangedLines(run({ ...process.env, GIT_INDEX_FILE: copyIndex(paths.root, scratch) }));
+    return parseChangedLines(run({ ...base, GIT_INDEX_FILE: copyIndex(paths.root, scratch) }));
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
 }
 
 /**
- * The ranges of a `-U0` diff: `+++ b/<path>` names the file, each `@@ -a[,b] +c[,d] @@` a range `[c, c + d - 1]`. The
- * lines a hunk holds are skipped by their counts, so a file line that reads `++ x` is not taken for a file header.
+ * The added lines of a unified diff, as ranges per head path. `+++ b/<path>` names the file; each
+ * `@@ -a[,b] +c[,d] @@` opens a hunk of `b` old-side and `d` new-side lines, read by counting: a line starting with a
+ * space counts on both sides, `-` on the old side, `+` on the new side (and is line `c`, `c + 1`... of the head), and
+ * `\` (no newline at end of file) on neither. A hunk whose body ends before its counts are met, or that holds a line
+ * of another kind, makes its whole file give no ranges. Exported for tests.
  */
-function parseChangedLines(text: string): Map<string, [number, number][]> {
-  const out = new Map<string, [number, number][]>();
-  let ranges: [number, number][] | undefined;
+export function parseChangedLines(text: string): Map<string, [number, number][]> {
+  const files = new Map<string, { added: number[]; bad: boolean }>();
+  let file: { added: number[]; bad: boolean } | undefined;
   let oldLeft = 0;
   let newLeft = 0;
+  let next = 0;
   for (const line of text.split("\n")) {
     if (oldLeft > 0 || newLeft > 0) {
-      if (line.startsWith("-")) oldLeft -= 1;
-      else if (line.startsWith("+")) newLeft -= 1;
-      continue;
+      const c = line[0];
+      if (c === "\\") continue;
+      if (c === " " && oldLeft > 0 && newLeft > 0) {
+        oldLeft -= 1;
+        newLeft -= 1;
+        next += 1;
+        continue;
+      }
+      if (c === "-" && oldLeft > 0) {
+        oldLeft -= 1;
+        continue;
+      }
+      if (c === "+" && newLeft > 0) {
+        newLeft -= 1;
+        file?.added.push(next);
+        next += 1;
+        continue;
+      }
+      // not what the header said: nothing of this file is trusted
+      if (file !== undefined) file.bad = true;
+      oldLeft = 0;
+      newLeft = 0;
     }
     if (line.startsWith("+++ ")) {
       const name = line.slice(4).replace(/\t$/, "");
-      ranges = undefined;
+      file = undefined;
       // `/dev/null` is a deleted file; a quoted name is one git escaped: neither is read.
       if (name.startsWith("b/")) {
-        ranges = out.get(name.slice(2)) ?? [];
-        out.set(name.slice(2), ranges);
+        file = files.get(name.slice(2)) ?? { added: [], bad: false };
+        files.set(name.slice(2), file);
       }
       continue;
     }
     const m = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
     if (m === null) continue;
     oldLeft = m[1] === undefined ? 1 : Number(m[1]);
-    const start = Number(m[2]);
-    const count = m[3] === undefined ? 1 : Number(m[3]);
-    newLeft = count;
-    if (ranges !== undefined && count > 0) ranges.push([start, start + count - 1]);
+    next = Number(m[2]);
+    newLeft = m[3] === undefined ? 1 : Number(m[3]);
+    // a count of 0 puts the start line before the gap; nothing is added there
+    if (newLeft === 0) next += 1;
   }
-  for (const [p, r] of out) if (r.length === 0) out.delete(p);
+  // a hunk cut short by the end of the text
+  if (oldLeft > 0 || newLeft > 0) if (file !== undefined) file.bad = true;
+  const out = new Map<string, [number, number][]>();
+  for (const [p, f] of files) {
+    if (f.bad || f.added.length === 0) continue;
+    const ranges: [number, number][] = [];
+    for (const n of [...new Set(f.added)].sort((x, y) => x - y)) {
+      const last = ranges[ranges.length - 1];
+      if (last !== undefined && last[1] === n - 1) last[1] = n;
+      else ranges.push([n, n]);
+    }
+    out.set(p, ranges);
+  }
   return out;
 }
 

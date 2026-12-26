@@ -235,6 +235,45 @@ describe("a chained call and a registration over several lines", () => {
       own.cleanup();
     }
   });
+  const WRAPPED = [
+    'import { Hono } from "hono";',
+    'import { getPost, listUsers } from "./handlers";',
+    "const wrap = (h: unknown) => h;",
+    "export const app = new Hono();",
+    'app.get("/a", wrap(getPost))',
+    '  .post("/b", wrap(listUsers));',
+    'app.get("/c", wrap(getPost)).get("/e", wrap(listUsers));',
+    'app.on(["GET", "POST"], "/f", getPost);',
+    "",
+  ].join("\n");
+  it("endpoints with more than one path on a line say nothing, even with the same handler name; one path with several methods counts", async () => {
+    const own = helper.materializeRoutesFixture();
+    own.write("routes.ts", WRAPPED);
+    own.git(["add", "-A"]);
+    own.git(["commit", "-qm", "wrapped"]);
+    try {
+      const p = resolvePaths(own.dir, process.env);
+      await indexRepo(p, { layer: "main" });
+      const store = openStore(p.dbPath, { overlayPath: p.overlayPath, repo: p.repo });
+      try {
+        const id = `file:${p.repo}:routes.ts`;
+        const at = (n: number) =>
+          alsoChangedRecords(store, p.repo, {
+            touched: [id],
+            changed: new Set(),
+            lines: new Map([["routes.ts", [[n, n] as [number, number]]]]),
+          }).map((r) => `${r.method} ${r.segs.join("/")}`);
+        expect(at(5)).toEqual([]); // /a and /b share the chain's first line, and both handlers are called "wrap"
+        expect(at(6)).toEqual([]);
+        expect(at(7)).toEqual([]); // /c and /e on one line
+        expect(at(8).sort()).toEqual(["GET f", "POST f"]);
+      } finally {
+        store.close();
+      }
+    } finally {
+      own.cleanup();
+    }
+  });
 });
 
 describe("what the child is given and answers", () => {
