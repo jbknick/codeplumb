@@ -92,6 +92,7 @@ export async function teamCrossRepo(
         built.records,
         built.changed,
         built.base !== null && built.served !== null ? { base: built.base, served: built.served } : undefined,
+        { alsoChanged: built.alsoChanged },
       );
       findings = await lookupCrossRepo(client, {
         repo: ctx.paths.repo,

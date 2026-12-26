@@ -10,11 +10,16 @@ import { type EndpointRecord, EndpointRecordSchema, LIMITS } from "@codeplumb/pr
 // 3 seconds. This file is the parent's side (spawn, deadline, kill, cleanup, validation of the answer) and the
 // shared description of what goes in and what comes out.
 
-/** What the base pass produces: the head records of the touched files, every served record, and the base's. */
+/**
+ * What the base pass produces: the head records of the touched files, every served record, the base's, and the
+ * `serves` records of the routes whose registration line or handler the change edits (`alsoChanged`, see
+ * `alsoChangedRecords`).
+ */
 export interface PassResult {
   records: EndpointRecord[];
   served: EndpointRecord[];
   base: EndpointRecord[];
+  alsoChanged: EndpointRecord[];
 }
 
 /** What the child is given, on stdin as one JSON object. */
@@ -23,6 +28,8 @@ export interface PassInput {
   mergeBase: string;
   /** The files the change touches, as the working-tree diff lists them. */
   files: { path: string; status: "A" | "M" | "D" | "R" }[];
+  /** The ids of the symbols the change adds, alters or removes (at most `MAX_PASS_CHANGED`; more are cut). */
+  changed: string[];
   /** The scratch copy to make: `crossrepo-<pid>-<n>.db` in the data directory. The parent deletes it afterwards. */
   scratchPath: string;
 }
@@ -32,6 +39,8 @@ export type PassRunner = (input: PassInput, timeoutMs: number) => Promise<PassRe
 
 /** The most files a pass is given (the same number as `CROSS_REPO_BASE_MAX_TOUCHED`, kept here to avoid a cycle). */
 const MAX_PASS_FILES = 200;
+/** The most changed symbol ids a pass is given. */
+export const MAX_PASS_CHANGED = 20_000;
 /** The most bytes of the child's answer that are read. */
 const MAX_PASS_OUTPUT = 16 * 1024 * 1024;
 
@@ -87,7 +96,10 @@ export function readPassResult(text: string): PassResult | null {
   const v = value as Record<string, unknown>;
   const max = LIMITS.endpoint_records;
   if (!isRecords(v.records, max) || !isRecords(v.served, max) || !isRecords(v.base, max)) return null;
-  return { records: v.records, served: v.served, base: v.base };
+  // Without `alsoChanged` (an answer that predates it) there are none: only keys the head records give.
+  const also = v.alsoChanged === undefined ? [] : v.alsoChanged;
+  if (!isRecords(also, max)) return null;
+  return { records: v.records, served: v.served, base: v.base, alsoChanged: also };
 }
 
 /** Whether a directory on the way to `rel` under `root` is a symbolic link (a missing one ends the walk: not a link). */
@@ -107,7 +119,7 @@ function underSymlink(root: string, rel: string): boolean {
 
 /**
  * The input of the child, checked by the child: a merge base that is a commit id, at most 200 files with repo-relative
- * paths none of whose directories is a symbolic link, and a scratch file that is a `crossrepo-*.db` directly inside the data directory. Null for anything else.
+ * paths none of whose directories is a symbolic link, at most `MAX_PASS_CHANGED` symbol ids, and a scratch file that is a `crossrepo-*.db` directly inside the data directory. Null for anything else.
  */
 export function readPassInput(text: string, dataDir: string, root: string): PassInput | null {
   let value: unknown;
@@ -129,6 +141,14 @@ export function readPassInput(text: string, dataDir: string, root: string): Pass
     if (underSymlink(root, e.path)) return null;
     files.push({ path: e.path, status: e.status });
   }
+  const changed: string[] = [];
+  if (v.changed !== undefined) {
+    if (!Array.isArray(v.changed) || v.changed.length > MAX_PASS_CHANGED) return null;
+    for (const id of v.changed) {
+      if (typeof id !== "string" || id.length > 1024) return null;
+      changed.push(id);
+    }
+  }
   if (typeof v.scratchPath !== "string") return null;
   const scratch = path.resolve(v.scratchPath);
   if (
@@ -136,7 +156,7 @@ export function readPassInput(text: string, dataDir: string, root: string): Pass
     !/^crossrepo-[\w.-]+\.db$/.test(path.basename(scratch))
   )
     return null;
-  return { mergeBase: v.mergeBase, files, scratchPath: scratch };
+  return { mergeBase: v.mergeBase, files, changed, scratchPath: scratch };
 }
 
 /**

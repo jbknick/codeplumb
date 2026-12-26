@@ -17,13 +17,15 @@ import { CodePlumbError } from "../errors.js";
 import { fileId } from "../ids.js";
 import { indexRepo } from "../indexer.js";
 import type { CodePlumbPaths } from "../paths/index.js";
-import { type ReviewDiff, readBlobText, reviewWorkingTree } from "../review/diff.js";
+import { type ReviewDiff, readBlobText, reviewChangedLines, reviewWorkingTree } from "../review/diff.js";
 import { openStore, type Store } from "../store/index.js";
+import type { AdapterNodeRecord } from "../types.js";
 import { currentBaseBranch, mergeBase } from "./branches.js";
 import { readChangeSetsFull, type TeamCache } from "./cache.js";
 import type { ChangesAnswer } from "./changes.js";
 import { type TeamClient, teamClient } from "./client.js";
 import {
+  MAX_PASS_CHANGED,
   type PassInput,
   type PassResult,
   type PassRunner,
@@ -98,6 +100,12 @@ export function stillServed(
  * unchanged route in a touched file gives none, so an added or altered endpoint or call is asked about. What stays
  * wide: a record with no symbol counts by its file.
  *
+ * Two cases the change set's records cannot show are given as `alsoChanged` (see `alsoChangedRecords`): a route whose
+ * registration line the change edits while its handler (a named one, in another file) is untouched, and a route in a
+ * file the change does not touch whose handler the change alters. Each such `serves` record counts as changed. They
+ * are records the repository's `main` already holds, so no upload carries them. Nothing else about a route in an
+ * untouched file, or an edit on another line of its file, gives a key.
+ *
  * `sides` adds the base of the change, as the `serves` records at the merge base of the files the change modifies or
  * deletes (`base`) and every `serves` record of the whole head graph (`served`). With both, a head `serves` record
  * whose key is in no base record counts as changed whatever its symbol (a path or method new on the registration
@@ -113,6 +121,7 @@ export function crossRepoKeys(
   records: readonly EndpointRecord[],
   changed: ReadonlySet<string>,
   sides?: { base: readonly EndpointRecord[]; served: readonly EndpointRecord[] },
+  opts: { alsoChanged?: readonly EndpointRecord[] } = {},
 ): { keys: CrossRepoKey[]; possible: boolean[]; removed: boolean[] } {
   const keyOf = (r: EndpointRecord): CrossRepoKey => ({ side: r.side, method: r.method, segs: r.segs });
   const baseKeys = new Set(
@@ -130,6 +139,13 @@ export function crossRepoKeys(
       removed: false,
       possible: (known?.possible ?? true) && r.base_unread === true,
     });
+  }
+  for (const r of opts.alsoChanged ?? []) {
+    if (r.side !== "serves") continue;
+    const key = keyOf(r);
+    const id = keyText(key);
+    const known = found.get(id);
+    found.set(id, { key, removed: false, possible: (known?.possible ?? true) && r.base_unread === true });
   }
   if (sides !== undefined) {
     const served = sides.served.filter((r) => r.side === "serves");
@@ -286,7 +302,7 @@ let scratchCount = 0;
  * The user's store is opened read-only and copied with `VACUUM INTO` to `input.scratchPath`; the copy is opened with a
  * throwaway overlay. The touched files (a deleted one too, so its rows leave the copy) are re-indexed into its
  * working layer first, so the head state is the working tree itself and does not depend on when the user's index last
- * ran, and the parse errors of those files are known. Then `records` and `served` are read, and only then
+ * ran, and the parse errors of those files are known. Then `records`, `served` and `alsoChanged` are read, and only then
  * `baseServesRecords` writes the base blobs into the same copy. The parse cache is read, never written. The copy is
  * closed and deleted (with its `-wal` and `-shm` files) in `finally`. Null (head keys only) when the change is over
  * the file limit, a touched file did not parse, a record list is over its limit, a modified file is one the index
@@ -340,8 +356,19 @@ export async function runBasePass(paths: CodePlumbPaths, input: PassInput): Prom
     if (built.warning !== undefined) return null;
     const served = servedRecords(scratch, paths.repo);
     if (served === null) return null;
+    // Read before the base blobs are written into the copy. A failure here only loses these keys.
+    let alsoChanged: EndpointRecord[] = [];
+    try {
+      alsoChanged = alsoChangedRecords(scratch, paths.repo, {
+        touched,
+        changed: new Set(input.changed),
+        lines: reviewChangedLines(paths, input.mergeBase, null),
+      });
+    } catch {
+      alsoChanged = [];
+    }
     const base = await baseServesRecords(scratch, paths, diff, { parseCacheReadOnly: true });
-    return base === null ? null : { records: built.records, served, base };
+    return base === null ? null : { records: built.records, served, base, alsoChanged };
   } finally {
     real?.close();
     scratch?.close();
@@ -377,7 +404,9 @@ function indexIsUsable(store: Store, paths: CodePlumbPaths): boolean {
  * `CROSS_REPO_BASE_MAX_STORE_BYTES`, the index was not built from the commit at `HEAD`, less than
  * `CROSS_REPO_BASE_MIN_MS` of the budget remains, no file is modified or deleted, or the pass answered nothing (too
  * slow, failed, not valid, a doubt). The child gets the time left minus `CROSS_REPO_BASE_MARGIN_MS` and is killed at
- * its end. `opts.step` is the budget's check (`addCrossRepo`): it yields a turn, throws when the time is up and
+ * its end. `alsoChanged` (see `alsoChangedRecords`) is the pass's too, read from the copy, where the touched files are
+ * indexed as the working tree holds them, so its lines match the diff's: empty without a pass, since the user's index
+ * may not hold the working tree's lines. `opts.step` is the budget's check (`addCrossRepo`): it yields a turn, throws when the time is up and
  * answers the milliseconds left; a throw of it is not swallowed.
  */
 export async function ownEndpointRecords(
@@ -390,6 +419,7 @@ export async function ownEndpointRecords(
   changed: Set<string>;
   base: EndpointRecord[] | null;
   served: EndpointRecord[] | null;
+  alsoChanged: EndpointRecord[];
 } | null> {
   const mb = mergeBase(paths.root, baseBranch, "HEAD");
   if (mb === null) return null;
@@ -402,7 +432,7 @@ export async function ownEndpointRecords(
     { name: "endpoint_records_change_set" },
   );
   const changed = new Set([...diff.changes.map((c) => c.id), ...touched]);
-  const own = { records: found.records, changed, base: null, served: null };
+  const own = { records: found.records, changed, base: null, served: null, alsoChanged: [] };
   const left = opts.step === undefined ? Number.POSITIVE_INFINITY : await opts.step();
   if (
     opts.pass === undefined ||
@@ -422,10 +452,23 @@ export async function ownEndpointRecords(
   const scratchPath = path.join(paths.dataDir, `crossrepo-${process.pid}-${++scratchCount}.db`);
   try {
     const pass = await opts.pass(
-      { mergeBase: diff.mergeBase, files: diff.files, scratchPath },
+      {
+        mergeBase: diff.mergeBase,
+        files: diff.files,
+        changed: diff.changes.map((c) => c.id).slice(0, MAX_PASS_CHANGED),
+        scratchPath,
+      },
       left - CROSS_REPO_BASE_MARGIN_MS,
     );
-    return pass === null ? own : { records: pass.records, changed, base: pass.base, served: pass.served };
+    return pass === null
+      ? own
+      : {
+          records: pass.records,
+          changed,
+          base: pass.base,
+          served: pass.served,
+          alsoChanged: pass.alsoChanged,
+        };
   } catch {
     return own;
   } finally {
@@ -445,6 +488,76 @@ export function servedRecords(store: Store, repo: string): EndpointRecord[] | nu
     { name: "endpoint_records" },
   );
   if (found.warning !== undefined) return null;
+  return found.records.filter((r) => r.side === "serves");
+}
+
+/**
+ * The `serves` records of the routes a change alters in a way the change set's own records do not show, built by
+ * `buildEndpointRecords` from `store` (an index of the head the change leads to; its endpoint nodes carry the line of
+ * their registration, `data.line`):
+ *
+ * - a route of a touched file (`touched`, file ids) whose registration line is one of the `lines` the change edits (the
+ *   head-side ranges of `reviewChangedLines`, by path). An edit on another line of the file, or on a later line of a
+ *   registration that spans several, gives nothing; a node with no line (a file-based route) gives nothing either, and
+ *   neither does a line that registrations with different handlers share (a chained call).
+ * - a route of the repository whose handler (a `handles` edge) is a symbol in `changed`, whatever file the route is in.
+ *
+ * `[]` when the records are over their limit. Pure reading: nothing is written.
+ */
+export function alsoChangedRecords(
+  store: Store,
+  repo: string,
+  input: {
+    touched: readonly string[];
+    changed: ReadonlySet<string>;
+    lines: ReadonlyMap<string, readonly (readonly [number, number])[]>;
+  },
+): EndpointRecord[] {
+  const touched = new Set(input.touched);
+  const rangesOf = new Map<string, readonly (readonly [number, number])[]>();
+  for (const [p, ranges] of input.lines) {
+    const id = fileId(repo, p);
+    if (touched.has(id)) rangesOf.set(id, ranges);
+  }
+  const handled = new Set<string>();
+  if (input.changed.size > 0) {
+    for (const e of store.effectiveEdges({ kind: ["handles"] })) {
+      if (inRepo(e.src, repo) && input.changed.has(e.dst)) handled.add(e.src);
+    }
+  }
+  const all = store.effectiveAdapterNodes({ kind: "endpoint" }).filter((n) => inRepo(n.fileId, repo));
+  // A chained call (`app.get(a, h).post(b, k)`) records the line of the chain's start for every route in it, so a line
+  // that several registrations with different handlers share says nothing about any one of them.
+  const handlersAt = new Map<string, Set<string>>();
+  const lineOf = (n: AdapterNodeRecord): number | undefined =>
+    typeof n.data.line === "number" && Number.isInteger(n.data.line) ? n.data.line : undefined;
+  for (const n of all) {
+    const line = lineOf(n);
+    if (line === undefined) continue;
+    const key = `${n.fileId}:${line}`;
+    const set = handlersAt.get(key) ?? new Set<string>();
+    set.add(`${String(n.data.handler)}|${JSON.stringify(n.data.handlerSpan ?? null)}`);
+    handlersAt.set(key, set);
+  }
+  const nodes = all.filter((n) => {
+    if (handled.has(n.id)) return true;
+    const line = lineOf(n);
+    const ranges = rangesOf.get(n.fileId);
+    return (
+      ranges !== undefined &&
+      line !== undefined &&
+      (handlersAt.get(`${n.fileId}:${line}`)?.size ?? 0) === 1 &&
+      ranges.some(([from, to]) => line >= from && line <= to)
+    );
+  });
+  if (nodes.length === 0) return [];
+  const edges = store.effectiveEdgesOfFiles([...new Set(nodes.map((n) => n.fileId))]);
+  const found = buildEndpointRecords(
+    nodes,
+    edges.filter((e) => inRepo(e.src, repo)),
+    { name: "endpoint_records_change_set" },
+  );
+  if (found.warning !== undefined) return [];
   return found.records.filter((r) => r.side === "serves");
 }
 
@@ -516,25 +629,54 @@ export async function buildCrossRepoOfHead(
   changed: Set<string>;
   base: EndpointRecord[] | null;
   served: EndpointRecord[] | null;
+  alsoChanged: EndpointRecord[];
 }> {
   return withHeadStore(paths, { health: false }, async (store, tmpPaths, index) => {
     const built = await buildChangeSet(store, tmpPaths, input);
     const records = built.changeSet.endpoints ?? [];
     const changed = new Set(built.changeSet.nodes);
-    const own = { records, changed, base: null, served: null };
-    // A cut list of head records, or a head file that did not parse, would make a route look removed.
-    if (built.warnings.some((w) => w.startsWith("endpoints: "))) return own;
+    const own = { records, changed, base: null, served: null, alsoChanged: [] as EndpointRecord[] };
     const touched = new Set(built.diff.files.map((f) => f.path));
+    // A head file that did not parse may have lost its routes or their lines: nothing is said of the head's routes.
     if (index.parseErrors.some((e) => touched.has(e.file))) return own;
+    // Read before the base pass writes the base blobs into the same store. A failure here only loses these keys.
+    let alsoChanged: EndpointRecord[] = [];
+    try {
+      if (sameTree(tmpPaths.root, built.diff.head)) {
+        alsoChanged = alsoChangedRecords(store, tmpPaths.repo, {
+          touched: [...touched].map((p) => fileId(tmpPaths.repo, p)),
+          changed,
+          lines: reviewChangedLines(tmpPaths, built.diff.mergeBase, built.diff.head),
+        });
+      }
+    } catch {
+      alsoChanged = [];
+    }
+    const withAlso = { ...own, alsoChanged };
+    // A cut list of head records would make a route look removed.
+    if (built.warnings.some((w) => w.startsWith("endpoints: "))) return withAlso;
     const served = servedRecords(store, tmpPaths.repo);
-    if (served === null) return own;
+    if (served === null) return withAlso;
     try {
       const base = await baseServesRecords(store, tmpPaths, built.diff);
-      return base === null ? own : { records, changed, base, served };
+      return base === null ? withAlso : { records, changed, base, served, alsoChanged };
     } catch {
-      return own;
+      return withAlso;
     }
   });
+}
+
+/** Whether the checkout's `HEAD` and `ref` hold the same tree: the lines of a diff to `ref` are those of the index. */
+function sameTree(root: string, ref: string): boolean {
+  const tree = (r: string): string | undefined => {
+    const out = spawnSync("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${r}^{tree}`], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    return out.status === 0 ? out.stdout.trim() : undefined;
+  };
+  const head = tree("HEAD");
+  return head !== undefined && head === tree(ref);
 }
 
 /**
@@ -655,6 +797,7 @@ export async function addCrossRepo<T extends ChangesAnswer>(
         own.records,
         own.changed,
         own.base !== null && own.served !== null ? { base: own.base, served: own.served } : undefined,
+        { alsoChanged: own.alsoChanged },
       );
       return lookupCrossRepo(client, { repo: o.paths.repo, keys, possible, removed, names: true });
     })();

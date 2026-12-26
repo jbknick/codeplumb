@@ -440,3 +440,107 @@ process.stdin.on("end", () => {
     }
   });
 });
+
+describe("codeplumb changes: a registration-line edit and a handler edited in another file", () => {
+  const routesHelperPath = "../../../core/test/helpers/routes-fixture.js";
+  let rfx: {
+    dir: string;
+    git: (args: string[]) => string;
+    write(rel: string, text: string): void;
+    cleanup(): void;
+  };
+  let routes = "";
+  let handlers = "";
+  let rcache = "";
+  beforeAll(async () => {
+    const mod = (await import(/* @vite-ignore */ routesHelperPath)) as {
+      materializeRoutesFixture: () => typeof rfx;
+      ROUTES: string;
+      HANDLERS: string;
+    };
+    rfx = mod.materializeRoutesFixture();
+    routes = mod.ROUTES;
+    handlers = mod.HANDLERS;
+    rfx.git(["update-ref", "refs/remotes/origin/main", rfx.git(["rev-parse", "HEAD"]).trim()]);
+    rfx.git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+    await indexRepo(resolvePaths(rfx.dir), { layer: "main" });
+    rcache = path.join(resolvePaths(rfx.dir).dataDir, "team-cache.db");
+  }, 60_000);
+  afterAll(() => rfx.cleanup());
+  afterEach(() => {
+    rfx.git(["checkout", "-q", "--", "."]);
+  });
+
+  /** What `codeplumb changes --json` asks about and prints for the working tree that holds `files`. */
+  async function ask(files: Record<string, string>) {
+    for (const [rel, text] of Object.entries(files)) rfx.write(rel, text);
+    resetTeamProtocolCache();
+    fs.rmSync(rcache, { force: true });
+    seedTeamCache(rcache, SETS);
+    fake = await startFakeServer({ tokens: [TOKEN], repo: "fixture/routes-app", org: ORG });
+    fake.state.seedEndpoints("fixture/routes-app", {
+      org: ORG,
+      main: [rec("serves", "GET", ["posts", "{}"]), rec("serves", "GET", ["users"])],
+    });
+    fake.state.seedEndpoints("acme/web", {
+      org: ORG,
+      main: [rec("calls", "GET", ["posts", "{}"]), rec("calls", "GET", ["users"])],
+    });
+    fake.state.setSharing("fixture/routes-app", "acme/web", true);
+    const own = { ...process.env, CODEPLUMB_SERVER: fake.url, CODEPLUMB_ORG: ORG, CODEPLUMB_TOKEN: TOKEN };
+    const sent: { keys: { method: string; segs: string[] }[] }[] = [];
+    const spy: typeof fetch = (input, init) => {
+      if (String(input).endsWith("/v1/cross-repo")) sent.push(JSON.parse(String(init?.body)));
+      return fetch(input, init);
+    };
+    let out = "";
+    let err = "";
+    const code = await runChanges(
+      {
+        cwd: rfx.dir,
+        out: (t) => {
+          out += t;
+        },
+        err: (t) => {
+          err += t;
+        },
+        env: own,
+        fetch: spy,
+        pass: (input) => runBasePass(resolvePaths(rfx.dir, own), input),
+      },
+      undefined,
+      { json: true },
+    );
+    expect(code).toBe(0);
+    expect(err).toBe("");
+    return {
+      keys: (sent[0]?.keys ?? []).map((k) => `${k.method} ${k.segs.join("/")}`),
+      found: (JSON.parse(out).cross_repo ?? []) as { path: string; repo: string }[],
+    };
+  }
+
+  it("a middleware argument on a registration line with an untouched handler", async () => {
+    const got = await ask({
+      "routes.ts": routes.replace(
+        'app.get("/posts/:id", getPost);',
+        'app.get("/posts/:id", requireAdmin, getPost);',
+      ),
+    });
+    expect(got.keys).toEqual(["GET posts/{}"]);
+    expect(got.found).toEqual([expect.objectContaining({ path: "/posts/{}", repo: "acme/web" })]);
+  });
+
+  it("an edit on another line of the registering file", async () => {
+    const got = await ask({ "routes.ts": routes.replace("// Posts", "// All the posts") });
+    expect(got.keys).toEqual([]);
+    expect(got.found).toEqual([]);
+  });
+
+  it("a handler edited in another file", async () => {
+    const got = await ask({
+      "handlers.ts": handlers.replace('{ id: c.req.param("id") }', '{ id: c.req.param("id"), ok: true }'),
+    });
+    expect(got.keys).toEqual(["GET posts/{}"]);
+    expect(got.found).toEqual([expect.objectContaining({ path: "/posts/{}", repo: "acme/web" })]);
+  });
+});

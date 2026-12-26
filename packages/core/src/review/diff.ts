@@ -256,6 +256,85 @@ export async function reviewWorkingTree(paths: CodePlumbPaths, base: string): Pr
 }
 
 /**
+ * The head-side lines each file of a change touches, from `git diff -U0` against `mergeBase`: the key is the path at
+ * the head, the value its inclusive 1-based line ranges (added or altered lines; a pure deletion gives none, and a file
+ * with no range has no entry). `head` is a commit (a range) or null (the working tree: staged and unstaged edits of
+ * tracked files, read against a throwaway copy of the index as `reviewWorkingTree` does, so nothing is written). An
+ * untracked file has no entry. A binary file, a quoted path (one git escapes) and a deleted file give no entry.
+ * Throws when git fails.
+ */
+export function reviewChangedLines(
+  paths: CodePlumbPaths,
+  mergeBase: string,
+  head: string | null,
+): Map<string, [number, number][]> {
+  if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(mergeBase)) throw new Error(`invalid merge base: ${mergeBase}`);
+  if (head !== null && (head === "" || head.startsWith("-"))) throw new Error(`invalid git ref: "${head}"`);
+  const args = [
+    "diff",
+    "-U0",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "-M",
+    mergeBase,
+    ...(head === null ? [] : [head]),
+    "--",
+  ];
+  const run = (env?: NodeJS.ProcessEnv): string => {
+    const r = git(paths.root, args, env);
+    if (!r.ok) throw new Error(`git diff failed: ${r.err.trim()}`);
+    return r.out.toString("utf8");
+  };
+  if (head !== null) return parseChangedLines(run());
+  const scratch = mkdtempSync(join(tmpdir(), "codeplumb-index-"));
+  try {
+    return parseChangedLines(run({ ...process.env, GIT_INDEX_FILE: copyIndex(paths.root, scratch) }));
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The ranges of a `-U0` diff: `+++ b/<path>` names the file, each `@@ -a[,b] +c[,d] @@` a range `[c, c + d - 1]`. The
+ * lines a hunk holds are skipped by their counts, so a file line that reads `++ x` is not taken for a file header.
+ */
+function parseChangedLines(text: string): Map<string, [number, number][]> {
+  const out = new Map<string, [number, number][]>();
+  let ranges: [number, number][] | undefined;
+  let oldLeft = 0;
+  let newLeft = 0;
+  for (const line of text.split("\n")) {
+    if (oldLeft > 0 || newLeft > 0) {
+      if (line.startsWith("-")) oldLeft -= 1;
+      else if (line.startsWith("+")) newLeft -= 1;
+      continue;
+    }
+    if (line.startsWith("+++ ")) {
+      const name = line.slice(4).replace(/\t$/, "");
+      ranges = undefined;
+      // `/dev/null` is a deleted file; a quoted name is one git escaped: neither is read.
+      if (name.startsWith("b/")) {
+        ranges = out.get(name.slice(2)) ?? [];
+        out.set(name.slice(2), ranges);
+      }
+      continue;
+    }
+    const m = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (m === null) continue;
+    oldLeft = m[1] === undefined ? 1 : Number(m[1]);
+    const start = Number(m[2]);
+    const count = m[3] === undefined ? 1 : Number(m[3]);
+    newLeft = count;
+    if (ranges !== undefined && count > 0) ranges.push([start, start + count - 1]);
+  }
+  for (const [p, r] of out) if (r.length === 0) out.delete(p);
+  return out;
+}
+
+/**
  * Copies the repository's index into `dir` (keeping its modification time, which git's racy-entry check reads) and
  * returns the copy's path, to hand to git as `GIT_INDEX_FILE`. A repository with no index file (`ENOENT`) gets a path
  * where there is none, which git reads as an empty index; any other failure throws.

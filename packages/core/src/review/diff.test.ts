@@ -16,7 +16,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import { indexRepo } from "../indexer.js";
 import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { expectProportionalAsync } from "../testing/ratio.js";
-import { parseRange, type ReviewDiff, reviewDiff, reviewWorkingTree, type SymbolChange } from "./diff.js";
+import {
+  parseRange,
+  type ReviewDiff,
+  reviewChangedLines,
+  reviewDiff,
+  reviewWorkingTree,
+  type SymbolChange,
+} from "./diff.js";
 
 interface MaterializedFixture {
   dir: string;
@@ -418,5 +425,116 @@ describe("reviewWorkingTree on fixtures/pnpm-turbo", () => {
   it("rejects an unknown base", async () => {
     const { paths } = await setup();
     await expect(reviewWorkingTree(paths, "nope")).rejects.toThrow(/unknown git ref/);
+  });
+});
+
+describe("reviewChangedLines", () => {
+  const helper = "../../test/helpers/routes-fixture.js";
+  const sha = (p: string): string => createHash("sha256").update(readFileSync(p)).digest("hex");
+  async function setupRoutes() {
+    const mod = (await import(/* @vite-ignore */ helper)) as {
+      materializeRoutesFixture(): {
+        dir: string;
+        git: (args: string[]) => string;
+        write(rel: string, text: string): void;
+        cleanup(): void;
+      };
+      ROUTES: string;
+      HANDLERS: string;
+    };
+    const fx = mod.materializeRoutesFixture();
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-lines-data-"));
+    dataDirs.push(data);
+    const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
+    const base = fx.git(["rev-parse", "HEAD"]).trim();
+    return { fx, paths, base, cleanup: fx.cleanup };
+  }
+  const edits = (fx: { write(rel: string, text: string): void }, lines: string[]): void => {
+    // line 8 edited, a three-line block added after line 10, line 12 deleted
+    const out = [...lines];
+    out[7] = 'app.get("/posts/:id", requireAdmin, getPost);';
+    out.splice(10, 0, 'app.get("/a", listUsers);', 'app.get("/b", listUsers);', 'app.get("/c", listUsers);');
+    out.splice(out.indexOf('export const note = "x";'), 1);
+    fx.write("routes.ts", out.join("\n"));
+  };
+
+  it("gives the ranges of an edited line, an added block and a pure deletion, for a commit range", async () => {
+    const t = await setupRoutes();
+    try {
+      const lines = readFileSync(join(t.fx.dir, "routes.ts"), "utf8").split("\n");
+      edits(t.fx, lines);
+      t.fx.git(["commit", "-qam", "edit"]);
+      const got = reviewChangedLines(t.paths, t.base, "HEAD");
+      expect([...got.keys()]).toEqual(["routes.ts"]);
+      // the edited line 8, and the block that follows line 10 (lines 11 to 13); the deleted last line adds no range
+      expect(got.get("routes.ts")).toEqual([
+        [8, 8],
+        [11, 13],
+      ]);
+    } finally {
+      t.cleanup();
+    }
+  });
+
+  it("gives the same for the working tree, with staged and unstaged edits, and leaves the git index file alone", async () => {
+    const t = await setupRoutes();
+    try {
+      const lines = readFileSync(join(t.fx.dir, "routes.ts"), "utf8").split("\n");
+      edits(t.fx, lines);
+      t.fx.write(
+        "handlers.ts",
+        `${readFileSync(join(t.fx.dir, "handlers.ts"), "utf8")}export const z = 1;\n`,
+      );
+      t.fx.git(["add", "handlers.ts"]);
+      t.fx.write("untracked.ts", "export const u = 1;\n");
+      const index = join(t.fx.dir, ".git", "index");
+      const before = sha(index);
+      const got = reviewChangedLines(t.paths, t.base, null);
+      expect(sha(index)).toBe(before);
+      expect(got.get("routes.ts")).toEqual([
+        [8, 8],
+        [11, 13],
+      ]);
+      expect(got.get("handlers.ts")).toEqual([[8, 8]]);
+      expect(got.has("untracked.ts")).toBe(false);
+    } finally {
+      t.cleanup();
+    }
+  });
+
+  it("gives no entry for a pure deletion, a deleted file or a quoted path, and does not read file text as a header", async () => {
+    const t = await setupRoutes();
+    try {
+      t.fx.write("odd \u00e9.ts", "export const o = 1;\n");
+      t.fx.write("tab\tname.ts", "export const o = 1;\n");
+      t.fx.git(["add", "-A"]);
+      t.fx.git(["commit", "-qm", "odd"]);
+      const base = t.fx.git(["rev-parse", "HEAD"]).trim();
+      const lines = readFileSync(join(t.fx.dir, "routes.ts"), "utf8").split("\n");
+      lines.splice(10, 1);
+      t.fx.write("routes.ts", lines.join("\n"));
+      rmSync(join(t.fx.dir, "auth.ts"));
+      t.fx.write("odd \u00e9.ts", "export const o = 2;\n");
+      t.fx.write("tab\tname.ts", "export const o = 2;\n");
+      // a line of file text that looks like a diff header
+      t.fx.write("handlers.ts", `${readFileSync(join(t.fx.dir, "handlers.ts"), "utf8")}++ b/fake.ts\n`);
+      t.fx.git(["add", "-A"]);
+      t.fx.git(["commit", "-qm", "more"]);
+      const got = reviewChangedLines(t.paths, base, "HEAD");
+      expect([...got.keys()].sort()).toEqual(["handlers.ts", "odd \u00e9.ts"]);
+      expect(got.get("handlers.ts")).toEqual([[8, 8]]);
+    } finally {
+      t.cleanup();
+    }
+  });
+
+  it("refuses a merge base that is not a commit id and a head that looks like an option", async () => {
+    const t = await setupRoutes();
+    try {
+      expect(() => reviewChangedLines(t.paths, "--output=x", null)).toThrow();
+      expect(() => reviewChangedLines(t.paths, t.base, "--output=x")).toThrow();
+    } finally {
+      t.cleanup();
+    }
   });
 });
