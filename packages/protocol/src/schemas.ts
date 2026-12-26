@@ -252,13 +252,13 @@ export const ENDPOINT_PARAM = "{}";
 /**
  * One path segment: 1 to 100 characters, either exactly `{}` (a parameter) or a literal. A literal holds no `/` or
  * `\`, no `?` or `#` (so no query string or fragment), no `{` or `}`, no whitespace, no control character (Unicode
- * `Cc`), no format character (`Cf`, which includes the bidirectional overrides) and no line or paragraph separator.
+ * `Cc`), no surrogate (`Cs`: a lone one is not valid UTF-8 and is 6 bytes in JSON), no format character (`Cf`, which includes the bidirectional overrides) and no line or paragraph separator.
  */
 export const EndpointSegmentSchema = z
   .string()
   .min(1)
   .max(LIMITS.endpoint_segment_length)
-  .regex(/^(\{\}|[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s/\\?#{}]+)$/u);
+  .regex(/^(\{\}|[^\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\s/\\?#{}]+)$/u);
 
 /** 1 to 32 segments, at least one of them literal (a path of parameters alone matches everything). */
 export const EndpointSegsSchema = z
@@ -312,12 +312,14 @@ export const CrossRepoRequestSchema = z.strictObject({
  * The repo of a match, which a client may show to a person: `owner/name` in the characters of a GitHub name (letters,
  * digits, `.`, `_`, `-`), at most 100 each. Stricter than `RepoSchema`, which a request uses for the client's own repo.
  * The owner starts with a letter or digit. The name is neither `.` nor `..` and does not start with `-`; a leading `.` is
- * allowed there because `.github` is a real repository name; a name ending in `.git` is refused (GitHub refuses it too).
+ * allowed there because `.github` is a real repository name; a name ending in `.git`, in any case, is refused (GitHub refuses it too).
  */
 const MatchRepoSchema = z
   .string()
   .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/(?!-)(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/)
-  .refine((repo) => !repo.endsWith(".git"), { message: "a repository name does not end in .git" });
+  .refine((repo) => !repo.toLowerCase().endsWith(".git"), {
+    message: "a repository name does not end in .git",
+  });
 
 /**
  * One match as a client reads it: `key` indexes the request's keys, `role` is the side of the other repository's

@@ -409,4 +409,42 @@ describe("fake server: the cross-repo lookup", () => {
     });
     expect(res.status).toBe(413);
   });
+
+  describe("a key is answered only when it is no wider than an own record", () => {
+    async function widened(own: EndpointRecord[]): Promise<void> {
+      server = await startFakeServer({ repo: STORE });
+      for (const repo of [STORE, OTHER]) server.state.setUserAccess(repo, true);
+      server.state.seedEndpoints(STORE, { main: own });
+      server.state.seedEndpoints(OTHER, {
+        main: [rec("calls", "GET", ["api", "health"]), rec("calls", "DELETE", ["api", "admin-purge"])],
+      });
+      server.state.setSharing(OTHER, STORE, true);
+    }
+    const ask = async (key: CrossRepoKey) => (await lookup(STORE, [key])).matches.map((m) => m.method);
+
+    it("gives nothing for a key widened with * and {} over a harmless own record", async () => {
+      await widened([rec("serves", "GET", ["api", "health"])]);
+      expect(await ask({ side: "serves", method: "*", segs: ["api", "{}"] })).toEqual([]);
+      expect(await ask({ side: "serves", method: "GET", segs: ["api", "{}"] })).toEqual([]);
+      expect(await ask({ side: "serves", method: "*", segs: ["api", "health"] })).toEqual([]);
+    });
+
+    it("answers an exact key, and a key narrower than a parameterized own record", async () => {
+      await widened([rec("serves", "GET", ["api", "health"])]);
+      expect(await ask({ side: "serves", method: "GET", segs: ["api", "health"] })).toEqual(["GET"]);
+      await server.close();
+      await widened([rec("serves", "GET", ["api", "{}"])]);
+      expect(await ask({ side: "serves", method: "GET", segs: ["api", "health"] })).toEqual(["GET"]);
+      expect(await ask({ side: "serves", method: "GET", segs: ["api", "{}"] })).toEqual(["GET"]);
+      expect(await ask({ side: "serves", method: "POST", segs: ["api", "health"] })).toEqual([]);
+    });
+
+    it("answers a * key only when an own record has method *", async () => {
+      await widened([rec("serves", "GET", ["api", "{}"])]);
+      expect(await ask({ side: "serves", method: "*", segs: ["api", "health"] })).toEqual([]);
+      await server.close();
+      await widened([rec("serves", "*", ["api", "{}"])]);
+      expect(await ask({ side: "serves", method: "*", segs: ["api", "health"] })).toEqual(["GET"]);
+    });
+  });
 });

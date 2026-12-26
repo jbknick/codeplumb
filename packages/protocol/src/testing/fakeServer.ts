@@ -159,6 +159,18 @@ const MAIN_TAGS = { w: "workspaces", f: "files", s: "symbols", e: "edges", a: "a
 
 const cmpString = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+/**
+ * An own record subsumes a key when the key is no wider than it: the record's method is `*` or the key's, and the
+ * paths have the same length with every record segment `{}` or equal to the key's.
+ */
+function subsumes(r: { method: string; segs: string[] }, k: { method: string; segs: string[] }): boolean {
+  return (
+    (r.method === "*" || r.method === k.method) &&
+    r.segs.length === k.segs.length &&
+    r.segs.every((s, i) => s === "{}" || s === k.segs[i])
+  );
+}
+
 /** Two records meet when their methods agree (`*` agrees with any) and their paths have the same length and segments (`{}` agrees with any). */
 function pathMeets(a: { method: string; segs: string[] }, b: { method: string; segs: string[] }): boolean {
   if (a.method !== b.method && a.method !== "*" && b.method !== "*") return false;
@@ -400,7 +412,7 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
     const own = state.endpoints.get(repo);
     if (own === undefined) return false;
     return [own.main, ...own.prs.values()].some((records) =>
-      records.some((r) => r.side === k.side && pathMeets(r, k)),
+      records.some((r) => r.side === k.side && subsumes(r, k)),
     );
   }
 
