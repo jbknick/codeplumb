@@ -396,6 +396,8 @@ runs:
         CODEPLUMB_PR_MERGED: ${{ github.event.pull_request.merged }}
         CODEPLUMB_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         CODEPLUMB_INDEX_FAILED: ${{ steps.index.outputs.failed }}
+        # auto or off. off also leaves out the upload of the bug-origin report of a fix pull request.
+        CODEPLUMB_ORIGIN: ${{ inputs.origin }}
       run: |
         set -uo pipefail
         # A tarball from before the upload step has no dist/upload.js: say so and go on, never fail the job.

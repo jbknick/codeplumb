@@ -92,7 +92,7 @@ const warn = (reason: string): string =>
   `::warning title=CodePlumb::Possible causes of the bug are not shown: ${oneLine(reason)}`;
 
 /** The report in the file, when it is a report of this pull request at this head; otherwise null. */
-function readReport(path: string | undefined, pr: number, head: string): BugOriginReport | null {
+export function readReport(path: string | undefined, pr: number, head: string): BugOriginReport | null {
   if (path === undefined) return null;
   try {
     if (statSync(path).size > MAX_REPORT_CHARS * 4) return null;

@@ -9,16 +9,22 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { cleanUntrustedText } from "../../packages/core/src/text/untrusted.js";
 import { handOffPath } from "./handoff.js";
+import { originFilePath, readReport } from "./origin.js";
 import type { ExecResult } from "./run.js";
 import { withoutGithubTokens } from "./token.js";
 
-/** Like `Exec` in run.ts, with the environment of the child: the CLI reads the team settings from it. */
+/**
+ * Like `Exec` in run.ts, with the environment of the child: the CLI reads the team settings from it. With `timeoutMs`
+ * the child is killed when the time passes, and the result has `timedOut: true`.
+ */
 export type UploadExec = (
   file: string,
   args: string[],
   cwd: string,
   env: NodeJS.ProcessEnv,
+  timeoutMs?: number,
 ) => Promise<ExecResult>;
 
 export interface UploadDeps {
@@ -30,21 +36,34 @@ export interface UploadDeps {
 }
 
 /** Runs a program with this environment; a program that cannot start is a result with code 127, not a throw. */
-export const defaultUploadExec: UploadExec = (file, args, cwd, env) =>
+export const defaultUploadExec: UploadExec = (file, args, cwd, env, timeoutMs) =>
   new Promise((resolve) => {
     const child = spawn(file, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
+    let timedOut = false;
+    const timer =
+      timeoutMs === undefined
+        ? undefined
+        : setTimeout(() => {
+            timedOut = true;
+            child.kill("SIGKILL");
+          }, timeoutMs);
     child.stdout.on("data", (b: Buffer) => out.push(b));
     child.stderr.on("data", (b: Buffer) => err.push(b));
-    child.on("error", (e) => resolve({ code: 127, stdout: "", stderr: String(e.message) }));
-    child.on("close", (code) =>
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      resolve({ code: 127, stdout: "", stderr: String(e.message) });
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
       resolve({
         code: code ?? 1,
         stdout: Buffer.concat(out).toString("utf8"),
         stderr: Buffer.concat(err).toString("utf8"),
-      }),
-    );
+        ...(timedOut ? { timedOut: true as const } : {}),
+      });
+    });
   });
 
 const PR_RE = /^[1-9]\d{0,8}$/;
@@ -74,6 +93,9 @@ const CHILD_NAMES = [
   "CODEPLUMB_PR_BASE_BRANCH",
   "CODEPLUMB_PR_CREATED_AT",
 ] as const;
+
+/** The time the report upload of a fix pull request may take in all. */
+export const ORIGIN_UPLOAD_LIMIT_MS = 60_000;
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
@@ -135,6 +157,8 @@ export async function runUpload(env: NodeJS.ProcessEnv, deps: UploadDeps = {}): 
     };
 
     let args: string[];
+    // Set for a pull request event that sends a change set: its number and head commit, for the bug-origin report.
+    let reportFor: { number: number; head: string } | undefined;
     if (event === "pull_request") {
       // 1. A pull request from another repository (or from a deleted one) never uploads.
       const headRepo = val("CODEPLUMB_HEAD_REPO").toLowerCase();
@@ -167,6 +191,7 @@ export async function runUpload(env: NodeJS.ProcessEnv, deps: UploadDeps = {}): 
         // with the change set. No file means no gate ran, so the upload carries none.
         const checkFile = handOffPath(env, "check.json");
         if (checkFile !== undefined && existsSync(checkFile)) args.push("--counts", checkFile);
+        reportFor = { number: Number(number), head };
       } else {
         return skip(`upload skipped: pull request action ${action} does not upload`);
       }
@@ -216,7 +241,12 @@ export async function runUpload(env: NodeJS.ProcessEnv, deps: UploadDeps = {}): 
     if (env.CODEPLUMB_TOKEN !== undefined) childEnv.CODEPLUMB_TOKEN = env.CODEPLUMB_TOKEN;
     const r = await exec(`${home}/bin/codeplumb`, args, cwd, childEnv);
     for (const line of r.stdout.split("\n")) if (line.trim() !== "") say(`codeplumb-upload: ${line.trim()}`);
-    if (r.code === 0) return { outcome: "uploaded" };
+    if (r.code === 0) {
+      if (reportFor !== undefined && val("CODEPLUMB_ORIGIN").toLowerCase() !== "off") {
+        await uploadOriginReport(env, reportFor, { exec, cwd, home, childEnv, say });
+      }
+      return { outcome: "uploaded" };
+    }
     const lines = r.stderr
       .split("\n")
       .map((l) => l.trim())
@@ -231,5 +261,60 @@ export async function runUpload(env: NodeJS.ProcessEnv, deps: UploadDeps = {}): 
     return warn(scrub(last));
   } catch (err) {
     return warn(scrub(err instanceof Error ? err.message : String(err)));
+  }
+}
+
+/**
+ * After the change set upload: sends the bug-origin report of a fix pull request, when the comment step left one for
+ * this pull request and head in `$RUNNER_TEMP` (`origin.ts`). It reads that file; it never builds the report. The
+ * CLI (`codeplumb origin --pr <n> --report <file> --upload`) does the send, with the child environment of the change
+ * set upload and a time limit, and checks the version of the server before any request. Nothing is sent without a
+ * report, and nothing here throws or changes the result of the upload: the one line it writes says that the report
+ * was uploaded, or that it was not and why. The CLI's stdout (the report) is never logged; of its stderr only the
+ * last line is read, and it holds a fixed reason of the client.
+ */
+async function uploadOriginReport(
+  env: NodeJS.ProcessEnv,
+  fix: { number: number; head: string },
+  run: {
+    exec: UploadExec;
+    cwd: string;
+    home: string;
+    childEnv: NodeJS.ProcessEnv;
+    say: (line: string) => void;
+  },
+): Promise<void> {
+  try {
+    const file = originFilePath(env);
+    if (file === undefined || readReport(file, fix.number, fix.head) === null) return;
+    const args = ["origin", "--pr", String(fix.number), "--report", file, "--upload"];
+    const r = await run.exec(
+      `${run.home}/bin/codeplumb`,
+      args,
+      run.cwd,
+      run.childEnv,
+      ORIGIN_UPLOAD_LIMIT_MS,
+    );
+    const fail = (reason: string): void =>
+      run.say(
+        `::warning title=CodePlumb::bug-origin report not uploaded: ${cleanUntrustedText(reason, 200).replaceAll("%", "%25")}`,
+      );
+    if (r.timedOut === true) return fail(`it did not finish in ${ORIGIN_UPLOAD_LIMIT_MS / 1000} s`);
+    const last =
+      r.stderr
+        .split("\n")
+        .map((l) => l.trim())
+        .filter((l) => l !== "")
+        .pop() ?? "";
+    const sent = /^report uploaded \(PR #([1-9]\d{0,8})\)$/.exec(last);
+    if (r.code === 0 && sent !== null) {
+      run.say(`codeplumb-upload: bug-origin report uploaded (PR #${sent[1]})`);
+      return;
+    }
+    const why = /^report not uploaded: (.+)$/.exec(last);
+    if (r.code === 0 && why?.[1] !== undefined) return fail(why[1]);
+    fail(r.code === 0 ? "the CLI gave no answer" : `the CLI exited with code ${r.code}`);
+  } catch {
+    run.say("::warning title=CodePlumb::bug-origin report not uploaded: unexpected error");
   }
 }
