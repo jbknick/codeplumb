@@ -34,32 +34,58 @@ describe("teamCrossRepoOn", () => {
 });
 
 describe("crossRepoKeys", () => {
-  it("counts a record as changed by its symbol or by its file", () => {
+  const X = "sym:a/b:x.ts#";
+  const FILE = "file:a/b:x.ts";
+  const keysOf = (records: EndpointRecord[], changed: string[]) =>
+    crossRepoKeys(records, new Set(changed)).keys.map((k) => `${k.side} ${k.method} /${k.segs.join("/")}`);
+
+  it("gives no key for an unchanged route in a touched file", () => {
     const records = [
-      rec("serves", "GET", ["z"], { symbol_id: "sym:a/b:x.ts#h", file_id: "file:a/b:x.ts" }),
-      rec("serves", "GET", ["a"], { symbol_id: "sym:a/b:y.ts#h", file_id: "file:a/b:y.ts" }),
+      rec("serves", "GET", ["old"], { symbol_id: `${X}oldHandler`, file_id: FILE }),
+      rec("serves", "GET", ["new"], { symbol_id: `${X}newHandler`, file_id: FILE }),
     ];
-    expect(crossRepoKeys(records, new Set(["file:a/b:x.ts"])).keys[0]?.segs).toEqual(["z"]);
-    expect(crossRepoKeys(records, new Set(["sym:a/b:x.ts#h"])).keys[0]?.segs).toEqual(["z"]);
+    // the file is touched, but only newHandler changed
+    expect(keysOf(records, [FILE, `${X}newHandler`])).toEqual(["serves GET /new"]);
+    expect(keysOf(records, [FILE])).toEqual([]);
   });
 
-  it("is one key per side, method and path with nothing else, changed first, in a fixed order", () => {
+  it("gives a key for an altered handler and for an added route (its handler symbol is in the changed nodes)", () => {
+    const altered = rec("serves", "POST", ["posts"], { symbol_id: `${X}create`, file_id: FILE });
+    const added = rec("serves", "GET", ["fresh"], { symbol_id: `${X}fresh`, file_id: FILE });
+    expect(keysOf([altered, added], [`${X}create`, `${X}fresh`])).toEqual([
+      "serves GET /fresh",
+      "serves POST /posts",
+    ]);
+  });
+
+  it("counts a call by its calling symbol, and a record with no symbol by its file", () => {
+    const call = rec("calls", "GET", ["a"], { symbol_id: `${X}caller`, file_id: FILE });
+    const moduleLevel = rec("calls", "GET", ["b"], { symbol_id: null, file_id: FILE });
+    const other = rec("calls", "GET", ["c"], { symbol_id: null, file_id: "file:a/b:y.ts" });
+    expect(keysOf([call, moduleLevel, other], [`${X}caller`])).toEqual(["calls GET /a"]);
+    expect(keysOf([call, moduleLevel, other], [FILE])).toEqual(["calls GET /b"]);
+    // a file id does not stand for a record that has a symbol
+    expect(keysOf([call], [FILE])).toEqual([]);
+  });
+
+  it("is one key per side, method and path with nothing else, in a fixed order", () => {
+    const changed = [`${X}a`, `${X}b`, `${X}z`];
     const records = [
-      rec("calls", "GET", ["z"]),
-      rec("serves", "GET", ["b"], { symbol_id: "sym:a/b:x.ts#other" }),
-      rec("serves", "GET", ["a"], { symbol_id: "sym:a/b:x.ts#changed" }),
-      rec("serves", "GET", ["a"], { symbol_id: "sym:a/b:x.ts#changed", file_id: "file:a/b:y.ts" }),
+      rec("calls", "GET", ["z"], { symbol_id: `${X}z` }),
+      rec("serves", "GET", ["b"], { symbol_id: `${X}b` }),
+      rec("serves", "GET", ["a"], { symbol_id: `${X}a` }),
+      rec("serves", "GET", ["a"], { symbol_id: `${X}a`, file_id: "file:a/b:y.ts" }),
     ];
-    const { keys } = crossRepoKeys(records, new Set(["sym:a/b:x.ts#changed"]));
+    const { keys } = crossRepoKeys(records, new Set(changed));
     expect(keys).toEqual([
       { side: "serves", method: "GET", segs: ["a"] },
       { side: "serves", method: "GET", segs: ["b"] },
       { side: "calls", method: "GET", segs: ["z"] },
     ]);
-    expect(crossRepoKeys([...records].reverse(), new Set(["sym:a/b:x.ts#changed"])).keys).toEqual(keys);
+    expect(crossRepoKeys([...records].reverse(), new Set(changed)).keys).toEqual(keys);
   });
 
-  it("is possible only when every record behind the key is a call with an unread base", () => {
+  it("is possible only when every changed record behind the key is a call with an unread base", () => {
     const { keys, possible } = crossRepoKeys(
       [
         rec("calls", "GET", ["a"], { base_unread: true }),
@@ -67,19 +93,18 @@ describe("crossRepoKeys", () => {
         rec("calls", "GET", ["b"], { base_unread: true }),
         rec("serves", "GET", ["c"]),
       ],
-      new Set(),
+      new Set(["file:a/b:x.ts", "file:a/b:y.ts"]),
     );
     expect(keys.map((k) => `${k.side} ${k.segs.join("/")}`)).toEqual(["serves c", "calls a", "calls b"]);
     expect(possible).toEqual([false, false, true]);
   });
 
-  it("sends at most 200 keys, the changed ones first", () => {
+  it("sends at most 200 keys", () => {
     const records = Array.from({ length: 300 }, (_, i) =>
-      rec("serves", "GET", [`p${String(i).padStart(3, "0")}`], { symbol_id: `sym:a/b:x.ts#f${i}` }),
+      rec("serves", "GET", [`p${String(i).padStart(3, "0")}`], { symbol_id: `${X}f${i}` }),
     );
-    const { keys } = crossRepoKeys(records, new Set(["sym:a/b:x.ts#f299"]));
+    const { keys } = crossRepoKeys(records, new Set(records.map((r) => r.symbol_id as string)));
     expect(keys).toHaveLength(200);
-    expect(keys[0]?.segs).toEqual(["p299"]);
   });
 });
 

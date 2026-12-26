@@ -2,7 +2,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { indexRepo, resetTeamProtocolCache, resolvePaths, seedTeamCache } from "@codeplumb/core";
+import {
+  indexRepo,
+  openStore,
+  ownEndpointRecords,
+  resetTeamProtocolCache,
+  resolvePaths,
+  seedTeamCache,
+} from "@codeplumb/core";
 import { type EndpointRecord, FIELD_SINCE } from "@codeplumb/protocol";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -138,6 +145,30 @@ describe("codeplumb changes: callers in other repositories", () => {
     expect(text.code).toBe(0);
     expect(text.out).toContain("Callers in other repositories (1):");
     expect(text.out).toContain("- GET /posts/{} is called by acme/web. acme/web#9 also changes that call.");
+  });
+
+  it("sends keys that are a subset of the records of the touched files", async () => {
+    await serve();
+    const bodies: { keys: { side: string; method: string; segs: string[] }[] }[] = [];
+    const spy: typeof fetch = (input, init) => {
+      if (String(input).endsWith("/v1/cross-repo")) bodies.push(JSON.parse(String(init?.body)));
+      return fetch(input, init);
+    };
+    expect((await run(undefined, { json: true }, spy)).code).toBe(0);
+    expect(bodies).toHaveLength(1);
+    const keys = (bodies[0]?.keys ?? []).map((k) => `${k.side} ${k.method} /${k.segs.join("/")}`);
+    const paths = resolvePaths(fx.dir, env);
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      const own = await ownEndpointRecords(store, paths, "main");
+      const all = new Set((own?.records ?? []).map((r) => `${r.side} ${r.method} /${r.segs.join("/")}`));
+      expect(keys.length).toBeGreaterThan(0);
+      for (const k of keys) expect(all.has(k)).toBe(true);
+      // (the routes of this file have inline handlers, so they have no symbol and count by their file)
+      expect(own?.changed.size).toBeGreaterThan(0);
+    } finally {
+      store.close();
+    }
   });
 
   it("asks only for the branch's own change: a file or a pull request target has an empty list and no request", async () => {

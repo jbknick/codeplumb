@@ -156,7 +156,7 @@ const findings = (): CrossRepoFinding[] =>
   (JSON.parse(stdout.join("")) as { findings: CrossRepoFinding[] }).findings;
 
 describe("codeplumb team cross-repo", () => {
-  it("sends the keys of the records the upload sends, and names the other repositories for a private one", async () => {
+  it("sends keys that are a subset of the uploaded records (both routes: anonymous handlers have no symbol, so they count by file), and names the other repositories for a private one", async () => {
     await serve();
     expect(await teamCrossRepo(ctx(watching()), { ...opts(), names: true, json: true })).toBe(0);
     expect(stderr).toEqual([]);
@@ -175,15 +175,22 @@ describe("codeplumb team cross-repo", () => {
     const request = JSON.parse(sent[0] ?? "{}") as { repo: string; keys: Record<string, unknown>[] };
     expect(sent).toHaveLength(1);
     expect(request.repo).toBe(REPO);
-    // exactly the uploaded records, as side, method and segments and nothing else, in a deterministic order
+    // as side, method and segments and nothing else; the handlers here are anonymous, so each record has no symbol and
+    // counts by its file (an unchanged route with a named handler gives no key: see crossRepo.test.ts)
     expect(request.keys.map((k) => Object.keys(k).sort())).toEqual(
       request.keys.map(() => ["method", "segs", "side"]),
     );
+    const uploadedKeys = new Set(
+      uploaded.map((r) => JSON.stringify({ side: r.side, method: r.method, segs: r.segs })),
+    );
+    expect(uploadedKeys.has(JSON.stringify({ side: "serves", method: "POST", segs: ["posts"] }))).toBe(true);
     expect(request.keys.map((k) => JSON.stringify(k)).sort()).toEqual(
       [
-        ...new Set(uploaded.map((r) => JSON.stringify({ side: r.side, method: r.method, segs: r.segs }))),
+        JSON.stringify({ side: "serves", method: "GET", segs: ["posts", "{}"] }),
+        JSON.stringify({ side: "serves", method: "POST", segs: ["posts"] }),
       ].sort(),
     );
+    for (const k of request.keys) expect(uploadedKeys.has(JSON.stringify(k))).toBe(true);
     expect(findings()).toEqual([
       {
         role: "calls",

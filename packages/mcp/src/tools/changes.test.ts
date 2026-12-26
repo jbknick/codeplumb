@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { collisions, resetTeamProtocolCache, seedTeamCache } from "@codeplumb/core";
@@ -287,7 +288,7 @@ app.get("/posts/:id", (c) => c.json({ id: c.req.param("id") }));
   });
 
   /** A repo on a branch that edits the file serving GET /posts/:id, on a server where acme/web calls it. */
-  async function branch(protocolMax?: number) {
+  async function branch(protocolMax?: number, setup?: (repo: Repo) => void) {
     resetTeamProtocolCache();
     const repo = makeRepo(
       {
@@ -318,6 +319,7 @@ app.get("/posts/:id", (c) => c.json({ id: c.req.param("id") }));
     fake.state.seedEndpoints("acme/web", { org: ORG, main: [rec("calls", "GET", ["posts", "{}"])] });
     fake.state.setSharing(R, "acme/web", true);
     Object.assign(repo.env, { CODEPLUMB_SERVER: fake.url, CODEPLUMB_ORG: ORG, CODEPLUMB_TOKEN: TOKEN });
+    setup?.(repo);
     const conn = await connect(repo);
     conns.push(conn);
     return conn.client;
@@ -347,6 +349,36 @@ app.get("/posts/:id", (c) => c.json({ id: c.req.param("id") }));
     await fake?.close();
     const client = await branch();
     expect((await call(client, "codeplumb_changes", { target: "src/app.ts" })).json.cross_repo).toEqual([]);
+  });
+
+  it("makes no request to the server when team.crossRepo is false or CODEPLUMB_CROSS_REPO is off", async () => {
+    for (const how of ["config", "env"] as const) {
+      const client = await branch(undefined, (repo) => {
+        if (how === "env") repo.env.CODEPLUMB_CROSS_REPO = "off";
+        else writeFileSync(repo.paths.configPath, JSON.stringify({ team: { crossRepo: false } }));
+      });
+      const seen: string[] = [];
+      const counter = createServer((req, res) => {
+        seen.push(`${req.method} ${req.url}`);
+        res.statusCode = 404;
+        res.end("{}");
+      });
+      await new Promise<void>((ok) => counter.listen(0, "127.0.0.1", ok));
+      try {
+        const port = (counter.address() as { port: number }).port;
+        await fake?.close();
+        fake = undefined;
+        const repo = repos[repos.length - 1];
+        if (repo === undefined) throw new Error("no repo");
+        Object.assign(repo.env, { CODEPLUMB_SERVER: `http://127.0.0.1:${port}` });
+        const r = await call(client, "codeplumb_changes");
+        expect(r.isError).toBe(false);
+        expect(r.json.cross_repo).toEqual([]);
+        expect({ how, hits: seen.filter((l) => l.includes("cross-repo")) }).toEqual({ how, hits: [] });
+      } finally {
+        await new Promise<void>((ok) => counter.close(() => ok()));
+      }
+    }
   });
 
   it("a failing lookup leaves the answer as it was, with an empty list", async () => {

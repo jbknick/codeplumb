@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import {
   type CrossRepoKey,
   type CrossRepoMatch,
@@ -12,6 +11,7 @@ import { teamCrossRepoOn } from "../config/team.js";
 import { CodePlumbError } from "../errors.js";
 import { fileId } from "../ids.js";
 import type { CodePlumbPaths } from "../paths/index.js";
+import { reviewWorkingTree } from "../review/diff.js";
 import type { Store } from "../store/index.js";
 import { currentBaseBranch, mergeBase } from "./branches.js";
 import { readChangeSetsFull, type TeamCache } from "./cache.js";
@@ -57,9 +57,11 @@ const keyText = (k: CrossRepoKey): string => JSON.stringify([k.side, k.method, k
 
 /**
  * The keys of one lookup: the records this repository uploads in a change set (the server answers nothing wider),
- * one per side, method and path, as `{ side, method, segs }` and nothing else. At most `LIMITS.cross_repo_keys`,
- * the keys of changed code first (a record whose symbol, or whose file, is in `changed`),
- * then `serves` before `calls`, then by method and path. `possible[i]` is true when every record behind key `i` is a
+ * one per side, method and path, as `{ side, method, segs }` and nothing else. Only a record that counts as changed
+ * gives a key: its symbol is in `changed` or, when it has no symbol, its file is. An unchanged route in a touched file
+ * gives none, so an added or altered endpoint or call is asked about. What stays wide: a record with no symbol counts
+ * by its file. What is missing: an endpoint the change removes has no record at the head and is not asked about
+ * (that needs the records of the base). At most `LIMITS.cross_repo_keys`, then `serves` before `calls`, then by method and path. `possible[i]` is true when every record behind key `i` is a
  * call whose base URL was not read.
  */
 export function crossRepoKeys(
@@ -70,11 +72,11 @@ export function crossRepoKeys(
   for (const r of records) {
     const key: CrossRepoKey = { side: r.side, method: r.method, segs: r.segs };
     const id = keyText(key);
-    const isChanged = (r.symbol_id !== null && changed.has(r.symbol_id)) || changed.has(r.file_id);
+    if (!(r.symbol_id !== null ? changed.has(r.symbol_id) : changed.has(r.file_id))) continue;
     const known = found.get(id);
     found.set(id, {
       key,
-      changed: (known?.changed ?? false) || isChanged,
+      changed: true,
       possible: (known?.possible ?? true) && r.base_unread === true,
     });
   }
@@ -182,35 +184,27 @@ export async function lookupCrossRepo(
   return foldCrossRepo(matches, input.keys, input.possible, { repo: input.repo, names: input.names });
 }
 
-const git = (root: string, args: string[]): string | undefined => {
-  const r = spawnSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  return r.status === 0 ? r.stdout : undefined;
-};
-
 /**
  * The endpoint records of the files this checkout's branch changes since it left `baseBranch` (the committed changes
  * and the tracked files edited since), built by `buildEndpointRecords` from the local index, which is the builder an
- * upload uses. Null when the branch has no merge base. `changed` is the file ids, so every record counts as changed.
+ * upload uses. Null when the branch has no merge base. `changed` holds the ids of the changed symbols (added, altered or removed, from `reviewWorkingTree`) and of the touched files.
  */
-export function ownEndpointRecords(
+export async function ownEndpointRecords(
   store: Store,
-  paths: { root: string; repo: string },
+  paths: CodePlumbPaths,
   baseBranch: string,
-): { records: EndpointRecord[]; changed: Set<string> } | null {
+): Promise<{ records: EndpointRecord[]; changed: Set<string> } | null> {
   const base = mergeBase(paths.root, baseBranch, "HEAD");
   if (base === null) return null;
-  const names = git(paths.root, ["diff", "--name-only", "--no-renames", "-z", base]);
-  if (names === undefined) return null;
-  const touched = names
-    .split("\0")
-    .filter((p) => p !== "")
-    .map((p) => fileId(paths.repo, p));
+  // The changed symbols come from parsing the touched files on both sides, as the change set does: no index pass.
+  const diff = await reviewWorkingTree(paths, base);
+  const touched = diff.files.map((f) => fileId(paths.repo, f.path));
   const found = buildEndpointRecords(
     store.effectiveAdapterNodesOfFiles(touched),
     store.effectiveEdgesOfFiles(touched).filter((e) => inRepo(e.src, paths.repo)),
     { name: "endpoint_records_change_set" },
   );
-  return { records: found.records, changed: new Set(touched) };
+  return { records: found.records, changed: new Set([...diff.changes.map((c) => c.id), ...touched]) };
 }
 
 /**
@@ -300,7 +294,7 @@ export async function addCrossRepo<T extends ChangesAnswer>(
     const work = (async (): Promise<CrossRepoFinding[]> => {
       await client.ready();
       if (!crossRepoSupported(client)) return [];
-      const own = ownEndpointRecords(o.store, o.paths, baseBranch);
+      const own = await ownEndpointRecords(o.store, o.paths, baseBranch);
       if (own === null) return [];
       const { keys, possible } = crossRepoKeys(own.records, own.changed);
       return lookupCrossRepo(client, { repo: o.paths.repo, keys, possible, names: true });

@@ -566,7 +566,7 @@ Everything above is open source and runs locally. [CodePlumb Teams](https://code
 Nothing talks to a team server until you link one. There is no default address: you give the whole host yourself, with `codeplumb team link --server <url> --org <slug>` or `CODEPLUMB_SERVER`, and it must be `https` (`http` only for `localhost` and `127.0.0.1`). Once linked, the MCP server:
 
 - pulls the team cache (open change sets, views, groupings) when it starts and before a tool call when the cache is over 60 seconds old, and fills in team descriptions for functions you have none for
-- with no target, `codeplumb_changes` (and `codeplumb changes`) makes one lookup of at most 3 seconds that asks the server which other repositories call or serve the endpoints in the files your branch changes, as you, and leaves `cross_repo` empty when it fails; `codeplumb config set team.crossRepo false` (or `CODEPLUMB_CROSS_REPO=off`) turns it off
+- with no target, `codeplumb_changes` (and `codeplumb changes`) makes one lookup of at most 3 seconds that asks the server which other repositories call or serve the endpoints in the code your branch changes, as you, and leaves `cross_repo` empty when it fails; `codeplumb config set team.crossRepo false` (or `CODEPLUMB_CROSS_REPO=off`) turns it off
 - uploads the change set of the current agent session (ids, paths, hops, branch, commit; no file text) only when `team.upload.working` is `true` in your config; it is off by default
 
 It adds no tools and runs nothing the team server sends. Uploading snapshots and descriptions is done by the `codeplumb upload` command, not by the MCP server.
