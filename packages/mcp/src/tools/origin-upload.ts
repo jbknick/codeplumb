@@ -1,0 +1,39 @@
+import { loadConfig, uploadOriginReport } from "@codeplumb/core";
+import { z } from "zod";
+import { defineTool } from "../tool.js";
+import { loadExplained, loadReport } from "./originStore.js";
+
+export const originUploadTool = defineTool({
+  name: "codeplumb_origin_upload",
+  description:
+    "Sends the bug-origin report of a fix pull request to the linked team server, so the team can see it. Only when the person asked for it. Call codeplumb_origin first (with pr) and pass its report_id; the report must be for a pull request, not a range or the working tree. " +
+    "It sends the stored report with its explanation when codeplumb_origin_explain stored one, else the report alone: pull request titles, file paths, function names, numbers and shas, and the explanation text; no source. This is the only request the tool makes, and it makes none when the report is over the size limit (64 KiB), no team is linked, nobody is signed in or the server does not support the route. " +
+    "Returns {uploaded: true}, or {error, message} with error one of origin_report_not_found (run codeplumb_origin again), fix_kind, not_linked, not_signed_in, origin_too_large, team_protocol, team_unauthorized, team_forbidden, team_unreachable, team_rejected, not_allowed. A failure changes nothing; do not retry in a loop.",
+  inputSchema: {
+    report_id: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/, "64 lowercase hex digits")
+      .describe("report_id from codeplumb_origin"),
+  },
+  async run(args, { paths, env }) {
+    const explained = loadExplained(paths, args.report_id);
+    const report = explained?.report ?? loadReport(paths, args.report_id);
+    if (report === undefined)
+      return {
+        error: "origin_report_not_found",
+        message: "origin_report_not_found: run codeplumb_origin again",
+      };
+    let result: Awaited<ReturnType<typeof uploadOriginReport>>;
+    try {
+      result = await uploadOriginReport(
+        paths,
+        loadConfig(paths),
+        { report, explanation: explained?.explanation ?? null },
+        { env },
+      );
+    } catch {
+      return { error: "not_linked", message: "the settings could not be read" };
+    }
+    return result.uploaded ? { uploaded: true } : { error: result.code, message: result.reason };
+  },
+});

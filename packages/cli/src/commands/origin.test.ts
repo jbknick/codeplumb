@@ -442,26 +442,35 @@ describe("codeplumb origin --help", () => {
       "Usage: codeplumb origin [options] [range]
 
       Print the likely and possible causes of a bug fix (<base>...<head>, --pr <n> or
-      --working) from git history and the index, with no model and no network; --json
+      --working) from git history and the index, with no model and no network (only
+      --upload sends the report of a pull request, to your linked team server); --json
       prints the report as JSON
 
       Options:
-        --pr <n>            the fix is pull request <n>: found in this clone's history
-                            unless --base and --head are given
-        --base <sha>        with --pr: the pull request's base commit
-        --head <sha>        with --pr: the pull request's head commit
-        --title <text>      with --pr: the pull request's title
-        --working           the fix is the uncommitted work in the working tree
-                            (against HEAD)
-        --json              print the report as JSON on stdout (the same bytes on
-                            every run)
-        --all               list every possible cause, not only the first few
-        --max-seconds <n>   time the history phase may take, 1 to 600 (default: "120")
-        --timings           print the time of each phase on stderr (stdout is
-                            unchanged)
-        --head-is-checkout  the checkout is a merge of the fix head (CI), so do not
-                            require HEAD to be the fix head
-        -h, --help          display help for command
+        --pr <n>              the fix is pull request <n>: found in this clone's
+                              history unless --base and --head are given
+        --base <sha>          with --pr: the pull request's base commit
+        --head <sha>          with --pr: the pull request's head commit
+        --title <text>        with --pr: the pull request's title
+        --working             the fix is the uncommitted work in the working tree
+                              (against HEAD)
+        --json                print the report as JSON on stdout (the same bytes on
+                              every run)
+        --all                 list every possible cause, not only the first few
+        --max-seconds <n>     time the history phase may take, 1 to 600 (default:
+                              "120")
+        --timings             print the time of each phase on stderr (stdout is
+                              unchanged)
+        --upload              with --pr: send the report to the linked team server
+                              afterward (stdout is unchanged; a failure prints one
+                              line on stderr and never changes the exit code)
+        --report <file>       with --pr and --upload: send this report file instead of
+                              building one
+        --explanation <file>  with --upload: attach this explanation file, checked
+                              against the report
+        --head-is-checkout    the checkout is a merge of the fix head (CI), so do not
+                              require HEAD to be the fix head
+        -h, --help            display help for command
       "
     `);
   });

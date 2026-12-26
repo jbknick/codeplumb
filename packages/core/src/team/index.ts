@@ -12,6 +12,7 @@ export * from "./descriptionSync.js";
 export * from "./descriptionUpload.js";
 export * from "./endpoints.js";
 export * from "./landingOrder.js";
+export * from "./originUpload.js";
 export * from "./resolve.js";
 export * from "./ruleUses.js";
 export * from "./testing.js";

@@ -21,6 +21,10 @@ The skill, not the agent, submits that text to `codeplumb_origin_explain`, which
 
 You get the plain list, unchanged, when you pass `--plain`, when the report has no candidates, when the report is too large to explain, or when the text is refused twice or is not JSON. In the last case one line says so: `The explanation could not be validated. The list below is the plain result.` The plain list always works, with no model and no network.
 
+## Sharing the report with your team
+
+With a linked team server, `codeplumb origin --pr <n> --upload` prints the report as always and then sends it; the agent tool `codeplumb_origin_upload` sends a report that `codeplumb_origin` stored (with its explanation, when `codeplumb_origin_explain` stored one). Only a pull request's report is sent, never a range or the working tree. The report holds pull request titles, file paths, function names, numbers and shas, and the explanation text: no source. A server that does not know the route gets no upload and you see one line saying so; any failure prints one line on stderr and never changes the exit code. Run it only when you want your team to see the report.
+
 ## What it cannot see
 
 - A cause outside the fixed lines and the three-step dependency closure of the fixed functions.

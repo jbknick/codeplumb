@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import type { CodePlumbPaths } from "@codeplumb/core";
 import {
   type BugOriginExplanation,
+  BugOriginExplanationSchema,
   type BugOriginReport,
   BugOriginReportSchema,
   canonicalReportJson,
@@ -109,6 +110,23 @@ export function loadReport(paths: CodePlumbPaths, id: string): BugOriginReport |
   try {
     const parsed = BugOriginReportSchema.safeParse(JSON.parse(readFileSync(reportFile(paths, id), "utf8")));
     return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The stored report with its explanation (`<id>.explained.json`), or `undefined` when there is none or it is not valid. */
+export function loadExplained(
+  paths: CodePlumbPaths,
+  id: string,
+): { report: BugOriginReport; explanation: BugOriginExplanation } | undefined {
+  try {
+    const raw = JSON.parse(readFileSync(explainedFile(paths, id), "utf8")) as Record<string, unknown>;
+    const report = BugOriginReportSchema.safeParse(raw.report);
+    const explanation = BugOriginExplanationSchema.safeParse(raw.explanation);
+    return report.success && explanation.success
+      ? { report: report.data, explanation: explanation.data }
+      : undefined;
   } catch {
     return undefined;
   }

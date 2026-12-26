@@ -10,6 +10,7 @@ import { impactTool } from "./impact.js";
 import { nodeTool } from "./node.js";
 import { openViewTool } from "./openView.js";
 import { originTool } from "./origin.js";
+import { originUploadTool } from "./origin-upload.js";
 import { originExplainTool } from "./originExplain.js";
 import { getOverviewTool, saveOverviewTool } from "./overview.js";
 import { recipeClaimTool } from "./recipeClaim.js";
@@ -50,6 +51,7 @@ export const TOOLS: Tool[] = [
   conventionsTool,
   originTool,
   originExplainTool,
+  originUploadTool,
   rulesForTool,
   ignoreStatusTool,
   ignoreSubmitTool,

@@ -105,6 +105,7 @@ describe("node mcp.js over stdio", () => {
         "codeplumb_open_view",
         "codeplumb_origin",
         "codeplumb_origin_explain",
+        "codeplumb_origin_upload",
         "codeplumb_recipe_claim",
         "codeplumb_recipe_review",
         "codeplumb_recipe_status",
