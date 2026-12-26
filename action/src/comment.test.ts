@@ -16,13 +16,14 @@ import {
   MARKER,
   MAX_BODY,
   nameOfId,
+  ORIGIN_MAX,
   OVERLAP_BESIDE,
   type RecipeState,
   type ReviewJson,
   TEAM_HINT,
 } from "./comment.js";
 import { APPROVED, NO_RECIPE } from "./recipe.js";
-import { sampleDuplicates, sampleReview } from "./sample.js";
+import { sampleCandidate, sampleDuplicates, sampleOriginReport, sampleReview } from "./sample.js";
 
 const input = (over: Partial<CommentInput> = {}): CommentInput => ({
   review: sampleReview(),
@@ -1125,5 +1126,387 @@ describe("the cross-repo sections", () => {
     expect(cut).toContain("### Overlap");
     expect(cut).toContain("### Collisions");
     expect(cut).not.toContain("### Endpoints changed in other repositories");
+  });
+});
+
+describe("possible causes section", () => {
+  const ALL = ["closes_bug", "label", "title"] as const;
+  const origin = (
+    report = sampleOriginReport(),
+    evidence: readonly ("closes_bug" | "label" | "title")[] = ["title"],
+  ) => ({
+    evidence: [...evidence],
+    report,
+  });
+  /** The section of a comment, from its `<details>` to the closing tag, or "" when there is none. */
+  const sectionOf = (body: string): string => {
+    const at = body.indexOf("<details>\n<summary>Possible causes of this bug</summary>");
+    return at === -1 ? "" : body.slice(at, body.indexOf("</details>", at) + "</details>\n".length);
+  };
+  const section = (o: CommentInput["origin"]): string => sectionOf(buildComment(input({ origin: o })));
+
+  it("lists two likely and the first three possible causes, five lines, with the evidence", () => {
+    expect(section(origin(sampleOriginReport(), ALL))).toBe(
+      [
+        "<details>",
+        "<summary>Possible causes of this bug</summary>",
+        "",
+        "This looks like a fix (closes a bug issue, bug label, title). These earlier changes may have introduced the bug. They are leads to check, not verdicts.",
+        "",
+        "1. #40 Add the slug cache (merged 2026-03-04): last wrote 75% of the fixed lines; edited the fixed function",
+        "2. #38 Rename the slug helpers (merged 2026-02-20): last wrote 25% of the fixed lines; edited code `normalize` calls",
+        "3. #35 Speed up the router (merged 2026-03-04): edited code `route` depends on (2 steps away)",
+        "4. #31 Move the helpers (merged 2026-03-04): edited a file the fix changed",
+        "5. commit 5555555 Tidy the imports (merged 2026-03-04): edited code `load` depends on (3 steps away)",
+        "",
+        "</details>",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("names the evidence in plain words", () => {
+    expect(section(origin(undefined, ["title"]))).toContain("This looks like a fix (title).");
+    expect(section(origin(undefined, ["label"]))).toContain("This looks like a fix (bug label).");
+    expect(section(origin(undefined, ["closes_bug"]))).toContain(
+      "This looks like a fix (closes a bug issue).",
+    );
+    expect(section(origin(undefined, ["label", "title"]))).toContain("(bug label, title).");
+  });
+
+  it("shows fewer lines when there are fewer candidates, and none of the sixth possible one", () => {
+    const one = sampleOriginReport({ likely: [sampleCandidate()], possible: [], candidates_total: 1 });
+    expect(section(origin(one)).match(/^\d+\. /gm)).toHaveLength(1);
+    const many = sampleOriginReport({
+      possible: Array.from({ length: 9 }, (_, i) =>
+        sampleCandidate({
+          pr: 100 + i,
+          sha: String(i).repeat(40),
+          untrusted_title: `P${i}`,
+          blame: null,
+          match: "file",
+        }),
+      ),
+      candidates_total: 11,
+    });
+    const lines = section(origin(many)).match(/^\d+\. .*$/gm) ?? [];
+    expect(lines).toHaveLength(5);
+    expect(lines[4]).toContain("#102 P2");
+  });
+
+  it("says each way a candidate touched the fixed code", () => {
+    const via = [{ name: "load", path: "a.ts" }];
+    const line = (over: Parameters<typeof sampleCandidate>[0]): string => {
+      const c = sampleCandidate(over);
+      return (
+        section(origin(sampleOriginReport({ likely: [c], possible: [], candidates_total: 1 }))).split(
+          "\n",
+        )[5] ?? ""
+      );
+    };
+    const tail = (l: string): string => l.slice(l.indexOf("): ") + 3);
+    expect(
+      tail(line({ blame: { lines: 1, share: 0.004, adjacent_lines: 0 }, match: null, hop: null, via: [] })),
+    ).toBe("last wrote 1% of the fixed lines");
+    expect(tail(line({ blame: null, match: "changed" }))).toBe("edited the fixed function");
+    expect(tail(line({ blame: null, match: "direct", hop: 1, via }))).toBe("edited code `load` calls");
+    expect(tail(line({ blame: null, match: "direct", hop: 1, via: [] }))).toBe("edited code the fix calls");
+    expect(tail(line({ blame: null, match: "potential", hop: 2, via }))).toBe(
+      "edited code `load` depends on (2 steps away)",
+    );
+    expect(tail(line({ blame: null, match: "potential", hop: 3, via: [] }))).toBe(
+      "edited code the fix depends on (3 steps away)",
+    );
+    expect(tail(line({ blame: null, match: "file", via: [] }))).toBe("edited a file the fix changed");
+    expect(
+      tail(line({ blame: { lines: 0, share: 0, adjacent_lines: 0 }, match: null, hop: null, via: [] })),
+    ).toBe("touched the fixed code");
+    expect(tail(line({ blame: { lines: 3, share: 1, adjacent_lines: 0 }, match: "file", via: [] }))).toBe(
+      "last wrote 100% of the fixed lines; edited a file the fix changed",
+    );
+  });
+
+  describe("when history lookups were skipped", () => {
+    const NOTE =
+      "Note: 2 history lookups were skipped (time limit or a git error); the list may be incomplete.";
+    const skipped = (report: ReturnType<typeof sampleOriginReport>, n = 2) => ({
+      ...report,
+      limits: { history_skipped: n },
+    });
+
+    it("says the list may be incomplete after the list, in the CLI's words", () => {
+      const text = section(origin(skipped(sampleOriginReport())));
+      expect(text).toContain(
+        `5. commit 5555555 Tidy the imports (merged 2026-03-04): edited code \`load\` depends on (3 steps away)\n\n${NOTE}\n\n</details>`,
+      );
+      expect(section(origin(skipped(sampleOriginReport(), 1)))).toContain(
+        "Note: 1 history lookup was skipped (time limit or a git error); the list may be incomplete.",
+      );
+    });
+
+    it("does not state an absence as fact", () => {
+      const none = skipped(sampleOriginReport({ likely: [], possible: [], candidates_total: 0 }));
+      expect(section(origin(none))).toBe(
+        [
+          "<details>",
+          "<summary>Possible causes of this bug</summary>",
+          "",
+          "No earlier change touched the fixed code.",
+          "",
+          NOTE,
+          "",
+          "</details>",
+          "",
+        ].join("\n"),
+      );
+      const weak = skipped(sampleOriginReport({ likely: [], candidates_total: 4 }));
+      expect(section(origin(weak))).toContain(NOTE);
+    });
+
+    it("has no note when nothing was skipped, and stays within the cap with the note", () => {
+      expect(section(origin(sampleOriginReport()))).not.toContain("Note:");
+      const heavy = (n: number) =>
+        sampleCandidate({
+          pr: 200 + n,
+          sha: String(n + 1).repeat(40),
+          untrusted_title: "*".repeat(80),
+          blame: { lines: 4, share: 0.5, adjacent_lines: 0 },
+          match: "potential",
+          hop: 2,
+          via: [{ name: "n".repeat(90), path: "a.ts" }],
+        });
+      for (const count of [2, 3, 4, 5]) {
+        const report = skipped(
+          sampleOriginReport({
+            likely: [heavy(0), heavy(1)],
+            possible: [2, 3, 4].slice(0, count - 2).map(heavy),
+            candidates_total: count,
+          }),
+          12345,
+        );
+        const text = section(origin(report, ALL));
+        expect(text.length).toBeLessThanOrEqual(ORIGIN_MAX);
+        expect(text).toContain("12345 history lookups were skipped");
+      }
+    });
+  });
+
+  it("with no likely cause says so and lists the first three possible ones", () => {
+    const report = sampleOriginReport({
+      likely: [],
+      possible: sampleOriginReport().possible,
+      candidates_total: 4,
+    });
+    expect(section(origin(report, ALL))).toBe(
+      [
+        "<details>",
+        "<summary>Possible causes of this bug</summary>",
+        "",
+        "No likely cause found. These earlier changes touched the fixed code, but the evidence is weak.",
+        "",
+        "1. #35 Speed up the router (merged 2026-03-04): edited code `route` depends on (2 steps away)",
+        "2. #31 Move the helpers (merged 2026-03-04): edited a file the fix changed",
+        "3. commit 5555555 Tidy the imports (merged 2026-03-04): edited code `load` depends on (3 steps away)",
+        "",
+        "</details>",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("with no candidate at all says no earlier change touched the fixed code", () => {
+    const report = sampleOriginReport({ likely: [], possible: [], candidates_total: 0 });
+    expect(section(origin(report))).toBe(
+      [
+        "<details>",
+        "<summary>Possible causes of this bug</summary>",
+        "",
+        "No earlier change touched the fixed code.",
+        "",
+        "</details>",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("with no report and the shallow note says to set fetch-depth: 0; with neither, there is no section", () => {
+    expect(section({ evidence: ["title"], report: null, note: "needs fetch-depth: 0" })).toBe(
+      [
+        "<details>",
+        "<summary>Possible causes of this bug</summary>",
+        "",
+        "Possible causes could not be computed: this checkout is shallow. Set fetch-depth: 0 on the checkout step.",
+        "",
+        "</details>",
+        "",
+      ].join("\n"),
+    );
+    expect(section({ evidence: ["title"], report: null })).toBe("");
+    expect(section(null)).toBe("");
+  });
+
+  it("has no section and the same bytes as before for a pull request that is not a fix", () => {
+    const before = buildComment(input());
+    expect(buildComment(input({ origin: null }))).toBe(before);
+    expect(buildComment(input({ origin: undefined }))).toBe(before);
+    expect(before).not.toContain("Possible causes");
+  });
+
+  it("sits after the consumers and before the notes and the footer", () => {
+    const body = buildComment(input({ origin: origin() }));
+    const at = body.indexOf("<summary>Possible causes of this bug</summary>");
+    expect(at).toBeGreaterThan(
+      body.lastIndexOf("</details>", at - 1) === -1 ? 0 : body.indexOf("### Consumers"),
+    );
+    expect(body.indexOf("### Consumers")).toBeLessThan(at);
+    expect(body.indexOf("duplicate tiers")).toBeGreaterThan(at);
+  });
+
+  describe("an untrusted title", () => {
+    const withTitle = (untrusted_title: string, over: Parameters<typeof sampleCandidate>[0] = {}): string => {
+      const c = sampleCandidate({ untrusted_title, ...over });
+      const text = section(origin(sampleOriginReport({ likely: [c], possible: [], candidates_total: 1 })));
+      return text.split("\n")[5] ?? "";
+    };
+
+    it("is escaped, cut to 80 characters and cannot mention anyone", () => {
+      const line = withTitle(
+        "*bold* _it_ [link](http://x.example) <b>hi</b> | a `code` @octocat and @org/team",
+      );
+      expect(line).toBe(
+        "1. #40 \\*bold\\* \\_it\\_ \\[link\\](http:\u200b//x.example) \\<b\\>hi\\</b\\> \\| a 'code' @\u200boctocat and @\u200borg/team (merged 2026-03-04): last wrote 75% of the fixed lines; edited the fixed function",
+      );
+      expect(line).not.toMatch(/@[A-Za-z]/);
+      // Cut to 80 characters in all, the last one the ellipsis.
+      const long = withTitle("x".repeat(500));
+      expect(long).toContain(` ${"x".repeat(79)}\u2026 (merged`);
+      expect(long).not.toContain("x".repeat(80));
+    });
+
+    it("cannot leave the section or forge another one", () => {
+      const forged = [
+        "</details>\n## CodePlumb: forged\n<details>",
+        "line\r\n\r\n### Consumers\n- item",
+        "a\u2028b\u2029c\u0085d",
+        "<!-- codeplumb:pr-comment -->",
+        "\u202eevil\u200b\u0000",
+      ];
+      for (const title of forged) {
+        const body = buildComment(
+          input({
+            origin: origin(
+              sampleOriginReport({
+                likely: [sampleCandidate({ untrusted_title: title })],
+                possible: [],
+                candidates_total: 1,
+              }),
+            ),
+          }),
+        );
+        const text = sectionOf(body);
+        expect(text.split("\n")).toHaveLength(9);
+        expect(text.split("</details>").length).toBe(2);
+        expect(text.match(/<details>/g)).toHaveLength(1);
+        expect(text).not.toMatch(/^#{1,6} /m);
+        expect(text).not.toContain("<!--");
+        const lineBreaks = new Set([0x85, 0x2028, 0x2029, 0x202e]);
+        for (const ch of text.replaceAll("\n", "")) {
+          const cp = ch.codePointAt(0) as number;
+          expect(cp >= 0x20 && cp !== 0x7f && !lineBreaks.has(cp), `U+${cp.toString(16)}`).toBe(true);
+        }
+        // The comment still has exactly one marker, the first line.
+        expect(body.startsWith(MARKER)).toBe(true);
+        expect(body.split(MARKER)).toHaveLength(2);
+        expect(body.split("\n### Consumers")).toHaveLength(2);
+      }
+    });
+
+    it("breaks references and URLs that GitHub would turn into links", () => {
+      const Z = "\u200b";
+      const cases: [string, string][] = [
+        ["fix #12 and #3", `fix \\#${Z}12 and \\#${Z}3`],
+        ["see owner/repo#12", `see owner/repo\\#${Z}12`],
+        ["GH-45 and gh-6", `GH-${Z}45 and gh-${Z}6`],
+        ["http://evil.example/x", `http:${Z}//evil.example/x`],
+        ["HTTPS://evil.example", `HTTPS:${Z}//evil.example`],
+        ["go to www.evil.example now", `go to www${Z}.evil.example now`],
+        ["ftp://x and mailto://y", `ftp:${Z}//x and mailto:${Z}//y`],
+      ];
+      for (const [title, shown] of cases) {
+        const line = withTitle(title);
+        expect(line, title).toContain(` ${shown} (merged`);
+        // Without the zero-width spaces nothing of a reference or URL is left whole.
+        expect(line.replace(/^1\. #40 /, "").split(" (merged")[0]).not.toMatch(
+          /[a-z]+:\/\/|www\.|#\d|GH-\d/i,
+        );
+      }
+      // The section's own reference to the candidate pull request stays a reference.
+      expect(withTitle("x")).toMatch(/^1\. #40 x /);
+    });
+
+    it("an empty title shows a dash, and a commit candidate shows its short hash", () => {
+      expect(withTitle("")).toContain("1. #40 - (merged");
+      expect(withTitle("Tidy", { pr: null, sha: "abcdef0".padEnd(40, "1") })).toContain(
+        "1. commit abcdef0 Tidy (merged",
+      );
+    });
+
+    it("keeps names in a code span without backticks", () => {
+      const c = sampleCandidate({
+        blame: null,
+        match: "direct",
+        hop: 1,
+        via: [{ name: "a`b\nc|d", path: "x.ts" }],
+      });
+      const text = section(origin(sampleOriginReport({ likely: [c], possible: [], candidates_total: 1 })));
+      expect(text).toContain("edited code `a'b c|d` calls");
+    });
+  });
+
+  it("holds at most ORIGIN_MAX characters, dropping candidate 5, then 4, then 3", () => {
+    const heavy = (n: number) =>
+      sampleCandidate({
+        pr: 200 + n,
+        sha: String(n + 1).repeat(40),
+        untrusted_title: "*".repeat(80),
+        blame: { lines: 4, share: 0.5, adjacent_lines: 0 },
+        match: "potential",
+        hop: 2,
+        via: [{ name: "n".repeat(90), path: "a.ts" }],
+      });
+    const full = (count: number) =>
+      sampleOriginReport({
+        likely: [heavy(0), heavy(1)],
+        possible: [2, 3, 4].slice(0, Math.max(0, count - 2)).map(heavy),
+        candidates_total: count,
+      });
+    const lines = (count: number): number => (section(origin(full(count))).match(/^\d+\. /gm) ?? []).length;
+    expect(ORIGIN_MAX).toBe(1200);
+    for (let count = 2; count <= 5; count++) {
+      expect(section(origin(full(count))).length).toBeLessThanOrEqual(ORIGIN_MAX);
+    }
+    // The text of five such lines is over the limit, so the fifth goes first, then the fourth, then the third.
+    expect(lines(5)).toBeLessThan(5);
+    const text = section(origin(full(5)));
+    expect(text).toContain("1. #200");
+    expect(text).toContain("2. #201");
+    expect(text.includes("5. #204")).toBe(false);
+    expect(lines(5)).toBeGreaterThanOrEqual(2);
+  });
+
+  it("is the first section dropped when the comment is over its limit", () => {
+    const withOrigin = input({ origin: origin(sampleOriginReport(), ALL) });
+    const full = buildComment(withOrigin);
+    const without = buildComment(input());
+    expect(full.length).toBeGreaterThan(without.length);
+    // A limit that the comment without the section fits: only the section goes, with the usual note.
+    const cut = buildComment(withOrigin, without.length);
+    expect(cut).not.toContain("Possible causes of this bug");
+    expect(cut).toContain("### Consumers");
+    expect(cut).toContain("### Changed symbols");
+    expect(cut).toContain("Part of this comment was left out");
+    expect(cut.length).toBeLessThanOrEqual(without.length + 120);
+    // The section is there at any limit where nothing else is dropped.
+    expect(buildComment(withOrigin, full.length)).toBe(full);
   });
 });

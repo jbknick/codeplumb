@@ -179,3 +179,101 @@ export class GithubComments {
     }
   }
 }
+
+/** What the origin lookup needs to know about a pull request: its title, its labels and the issues it closes. */
+export interface PullFacts {
+  title: string;
+  labels: string[];
+  /** At most `CLOSING_ISSUES` issues, each with the names of its labels. */
+  closes: { labels: string[] }[];
+}
+
+/** The most issues a pull request is asked for as the ones it closes. */
+export const CLOSING_ISSUES = 10;
+/** The most labels read from the pull request and from each issue. */
+const LABELS_READ = 100;
+
+const PULL_FACTS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      title
+      labels(first: ${LABELS_READ}) { nodes { name } }
+      closingIssuesReferences(first: ${CLOSING_ISSUES}) { nodes { labels(first: ${LABELS_READ}) { nodes { name } } } }
+    }
+  }
+}`;
+
+/**
+ * The GraphQL endpoint: `GITHUB_GRAPHQL_URL` when the runner sets it, else derived from `GITHUB_API_URL` (`<api>/graphql`
+ * on github.com; `<host>/api/graphql` for a server whose REST root is `<host>/api/v3`).
+ */
+export function graphqlUrl(env: NodeJS.ProcessEnv): string {
+  const set = (env.GITHUB_GRAPHQL_URL ?? "").trim();
+  if (set !== "") return set;
+  const api = (env.GITHUB_API_URL || "https://api.github.com").replace(/\/+$/, "");
+  return api.endsWith("/api/v3") ? `${api.slice(0, -"/v3".length)}/graphql` : `${api}/graphql`;
+}
+
+const record = (v: unknown): Record<string, unknown> | undefined =>
+  typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+
+/** The label names of a `labels { nodes { name } }` answer; a node that is not a name is skipped. */
+function labelNames(labels: unknown): string[] {
+  const nodes = record(labels)?.nodes;
+  if (!Array.isArray(nodes)) return [];
+  const names: string[] = [];
+  for (const n of nodes) {
+    const name = record(n)?.name;
+    if (typeof name === "string") names.push(name);
+  }
+  return names;
+}
+
+/**
+ * Reads a pull request's title, labels and closing issues (with their labels) through the GraphQL API with the
+ * workflow's token. Read only. Throws an `ApiError` or an `Error` with a plain reason when the answer is not usable
+ * (a refused token, no pull request in the answer); the caller decides what that means. A GraphQL error beside a pull
+ * request (a token that cannot read issues) leaves the closing issues empty and the rest in place.
+ */
+export async function fetchPullFacts(
+  target: { graphqlUrl: string; token: string; repo: string; pr: number },
+  opts: GithubClientOptions = {},
+): Promise<PullFacts> {
+  const [owner, name, ...extra] = target.repo.split("/");
+  if (!owner || !name || extra.length > 0) throw new Error("the repository is not owner/name");
+  const res = await githubRequest(
+    opts.fetch ?? fetch,
+    opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
+    target.token,
+    "POST",
+    target.graphqlUrl,
+    { query: PULL_FACTS_QUERY, variables: { owner, name, number: target.pr } },
+    opts.onHeaders,
+  );
+  let answer: unknown;
+  try {
+    answer = await res.json();
+  } catch {
+    throw new Error("the GraphQL answer was not JSON");
+  }
+  const top = record(answer);
+  const pull = record(record(record(top?.data)?.repository)?.pullRequest);
+  if (pull === undefined) {
+    // A token that cannot read issues gets an error for them but still the pull request's own fields, which are used.
+    const first = Array.isArray(top?.errors) ? record(top.errors[0])?.message : undefined;
+    throw new Error(
+      `the GraphQL answer has no pull request${typeof first === "string" ? `: ${first.slice(0, 200)}` : ""}`,
+    );
+  }
+  const issues = record(pull.closingIssuesReferences)?.nodes;
+  return {
+    title: typeof pull.title === "string" ? pull.title : "",
+    labels: labelNames(pull.labels),
+    closes: Array.isArray(issues)
+      ? issues.slice(0, CLOSING_ISSUES).flatMap((i) => {
+          const issue = record(i);
+          return issue === undefined ? [] : [{ labels: labelNames(issue.labels) }];
+        })
+      : [],
+  };
+}

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { MARKER } from "./comment.js";
-import { GithubComments } from "./github.js";
+import { fetchPullFacts, GithubComments, graphqlUrl } from "./github.js";
 import { type FakeGithub, startFakeGithub } from "./testkit.js";
 
 let fake: FakeGithub | undefined;
@@ -110,5 +110,40 @@ describe("pull request comment upsert (fake GitHub API)", () => {
     fake = await startFakeGithub({ failWrites: 10 });
     const r = await client(fake).upsert(`${MARKER}\nbody`);
     expect(r.action === "skipped" && r.reason).toContain("HTTP 502");
+  });
+});
+
+describe("the GraphQL lookup", () => {
+  it("derives its URL from the runner's, or the API URL", () => {
+    expect(graphqlUrl({})).toBe("https://api.github.com/graphql");
+    expect(graphqlUrl({ GITHUB_API_URL: "https://api.github.com/" })).toBe("https://api.github.com/graphql");
+    expect(graphqlUrl({ GITHUB_API_URL: "https://ghe.example/api/v3" })).toBe(
+      "https://ghe.example/api/graphql",
+    );
+    expect(
+      graphqlUrl({ GITHUB_API_URL: "http://127.0.0.1:5", GITHUB_GRAPHQL_URL: "https://x.example/graphql" }),
+    ).toBe("https://x.example/graphql");
+  });
+
+  it("reads the title, the labels and at most ten closing issues with their labels", async () => {
+    const closes = Array.from({ length: 12 }, (_, i) => ({ labels: [`l${i}`] }));
+    fake = await startFakeGithub({ pullFacts: { 7: { title: "T", labels: ["a", "b"], closes } } });
+    const facts = await fetchPullFacts(
+      { graphqlUrl: `${fake.url}/graphql`, token: "test-token", repo: "octo/repo", pr: 7 },
+      { sleep: async () => undefined },
+    );
+    expect(facts.title).toBe("T");
+    expect(facts.labels).toEqual(["a", "b"]);
+    expect(facts.closes).toHaveLength(10);
+    expect(facts.closes[9]).toEqual({ labels: ["l9"] });
+  });
+
+  it("fails with a plain reason for a missing pull request, a refused token and a bad repository", async () => {
+    fake = await startFakeGithub({});
+    const target = { graphqlUrl: `${fake.url}/graphql`, token: "test-token", repo: "octo/repo", pr: 9 };
+    const opts = { sleep: async () => undefined };
+    await expect(fetchPullFacts(target, opts)).rejects.toThrow("no pull request");
+    await expect(fetchPullFacts({ ...target, token: "wrong" }, opts)).rejects.toThrow("HTTP 401");
+    await expect(fetchPullFacts({ ...target, repo: "octo" }, opts)).rejects.toThrow("owner/name");
   });
 });

@@ -8,9 +8,11 @@
 // mentions, HTML or table cells to the comment.
 
 import type { ChangeConsumers, Consumer, Impact, ReviewDiff } from "../../packages/core/src/index.js";
+import type { FixEvidence } from "../../packages/core/src/team/fix.js";
 import { cleanUntrustedText } from "../../packages/core/src/text/untrusted.js";
 import type { DupCluster, DuplicatesResult } from "../../packages/explorer/src/index.js";
 import { type ParsedChangeSetId, parseChangeSetId } from "../../packages/protocol/src/ids.js";
+import type { BugOriginReport, Candidate } from "../../packages/protocol/src/origin.js";
 import type { Overlap } from "./overlap.js";
 
 /** Hidden first line of the comment; the script finds its earlier comment by it. */
@@ -117,6 +119,11 @@ export interface CommentInput {
   teamHint?: boolean;
   /** The gate's result (`gate.json` of the gate step, action/src/check.ts); absent or null: no gate section. */
   gate?: GateResult | null;
+  /**
+   * The possible causes of a pull request that looks like a fix (`origin.ts`): why it counts as a fix, and the CLI's report
+   * or, with no report, the note of a shallow checkout. Absent or null (not a fix, or the step is off): no section.
+   */
+  origin?: { evidence: FixEvidence[]; report: BugOriginReport | null; note?: string } | null;
 }
 
 /**
@@ -783,6 +790,118 @@ function consumersSection(review: ReviewJson): string {
   return `${lines.join("\n").trimEnd()}\n`;
 }
 
+/** Longest the possible-causes section is, in characters; candidates 5, 4 and 3 are dropped (in that order) to fit. */
+export const ORIGIN_MAX = 1200;
+const ORIGIN_TITLE_MAX = 80;
+/** The candidates listed: the likely ones (at most 2), then the first three possible ones. */
+const ORIGIN_POSSIBLE_LISTED = 3;
+const EVIDENCE_TEXT: Record<FixEvidence, string> = {
+  title: "title",
+  label: "bug label",
+  closes_bug: "closes a bug issue",
+};
+const ZERO_WIDTH_SPACE = "\u200b";
+
+/**
+ * A pull request title as plain Markdown text: cleaned (invisible characters removed, line breaks turned into a space,
+ * no backticks), cut to 80 characters, every Markdown character escaped, and a zero-width space inside each mention,
+ * issue reference, `GH-<n>` reference and URL so GitHub does not turn them into links. One line; never a heading, a
+ * table cell or an HTML tag.
+ */
+function originTitle(title: string): string {
+  return (
+    plainText(title, ORIGIN_TITLE_MAX)
+      // A mention, an issue or pull request reference (`#12`, `owner/repo#12`) and a `GH-12` reference each get a
+      // zero-width space inside, so GitHub does not resolve them on the rendered text.
+      .replaceAll("@", `@${ZERO_WIDTH_SPACE}`)
+      .replaceAll("#", `#${ZERO_WIDTH_SPACE}`)
+      .replace(/\bgh-(?=\d)/gi, (m) => `${m}${ZERO_WIDTH_SPACE}`)
+      // A bare URL is not turned into a link: no `scheme://` and no `www.` stays whole.
+      .replace(/\b([a-z][a-z0-9+.-]{0,31}):\/\//gi, `$1:${ZERO_WIDTH_SPACE}//`)
+      .replace(/\bwww\./gi, (m) => `${m.slice(0, 3)}${ZERO_WIDTH_SPACE}.`)
+  );
+}
+
+/** Why a candidate is listed: how much of the fixed lines it last wrote, and how it touched the fixed code. */
+function originReason(c: Candidate): string {
+  const parts: string[] = [];
+  if (c.blame !== null && c.blame.lines > 0)
+    parts.push(`last wrote ${Math.max(1, Math.round(c.blame.share * 100))}% of the fixed lines`);
+  const name = c.via[0]?.name;
+  const hop = c.hop ?? 2;
+  switch (c.match) {
+    case "changed":
+      parts.push("edited the fixed function");
+      break;
+    case "direct":
+      parts.push(
+        `edited ${name === undefined ? "code the fix calls" : `code ${code(name, CELL_MAX)} calls`}`,
+      );
+      break;
+    case "potential":
+      parts.push(
+        `edited ${name === undefined ? "code the fix depends on" : `code ${code(name, CELL_MAX)} depends on`} (${plural(hop, "step")} away)`,
+      );
+      break;
+    case "file":
+      parts.push("edited a file the fix changed");
+      break;
+    case null:
+      break;
+  }
+  return parts.length > 0 ? parts.join("; ") : "touched the fixed code";
+}
+
+function originLine(c: Candidate, n: number): string {
+  const ref = c.pr === null ? `commit ${c.sha.slice(0, 7)}` : `#${c.pr}`;
+  return `${n}. ${ref} ${originTitle(c.untrusted_title)} (merged ${c.merged_at.slice(0, 10)}): ${originReason(c)}`;
+}
+
+/**
+ * The collapsed section "Possible causes of this bug": the likely causes, then the first three possible ones, each
+ * with its evidence, and a line that says they are leads and not verdicts. No author names or logins: the report has
+ * none, and none is printed. Empty for a pull request that is not a fix, and when there is neither a report nor the note
+ * of a shallow checkout. At most `ORIGIN_MAX` characters.
+ */
+function originSection(origin: CommentInput["origin"]): string {
+  if (!origin) return "";
+  const wrap = (body: string[]): string =>
+    `${["<details>", "<summary>Possible causes of this bug</summary>", "", ...body, "", "</details>"].join("\n")}\n`;
+  const { report } = origin;
+  if (report === null) {
+    if (!origin.note) return "";
+    return wrap([
+      "Possible causes could not be computed: this checkout is shallow. Set fetch-depth: 0 on the checkout step.",
+    ]);
+  }
+  const listed = [...report.likely, ...report.possible.slice(0, ORIGIN_POSSIBLE_LISTED)];
+  let intro: string;
+  if (report.no_likely_reason === "no_candidates") {
+    intro = "No earlier change touched the fixed code.";
+  } else if (report.no_likely_reason === "weak_evidence") {
+    intro = "No likely cause found. These earlier changes touched the fixed code, but the evidence is weak.";
+  } else if (listed.length === 0) {
+    return "";
+  } else {
+    const why = origin.evidence.map((e) => EVIDENCE_TEXT[e]).join(", ");
+    intro = `This looks like a fix (${why}). These earlier changes may have introduced the bug. They are leads to check, not verdicts.`;
+  }
+  // The CLI's own words when it skipped history lookups: an absence is not stated as fact after a cut-off.
+  const skipped = report.limits.history_skipped;
+  const incomplete =
+    skipped > 0
+      ? [
+          "",
+          `Note: ${plural(skipped, "history lookup was", "history lookups were")} skipped (time limit or a git error); the list may be incomplete.`,
+        ]
+      : [];
+  for (let shown = listed.length; ; shown--) {
+    const lines = listed.slice(0, shown).map((c, i) => originLine(c, i + 1));
+    const text = wrap([intro, ...(lines.length === 0 ? [] : ["", ...lines]), ...incomplete]);
+    if (text.length <= ORIGIN_MAX || shown <= 2) return text;
+  }
+}
+
 /** `### Recipe`: only when a rule is not approved, a rule changed or a site is uncovered. Ids, paths and counts only. */
 function recipeSection(input: CommentInput): string {
   const r = input.recipe;
@@ -855,9 +974,9 @@ export const FAILURE_MAX = 200;
 const OMITTED = "\n_Part of this comment was left out to stay under GitHub's comment size limit._\n";
 
 /**
- * The comment body: a hidden marker, then risk, the gate section (when the gate step ran), duplicates, changed symbols, crossings, overlap with open pull requests, team boundaries, the collisions section, the cross-repo sections, consumers, notes and a footer.
+ * The comment body: a hidden marker, then risk, the gate section (when the gate step ran), duplicates, changed symbols, crossings, overlap with open pull requests, team boundaries, the collisions section, the cross-repo sections, consumers, the possible causes of a fix, notes and a footer.
  * Never longer than `MAX_BODY` characters: when the sections together are too long, the least important are dropped
- * first (the team line, consumers, notes, the cross-repo sections, the overlap section, the collisions section, team boundaries, crossings, then the changed-symbol table) and a last resort cuts the text.
+ * first (the possible causes of a fix, the team line, consumers, notes, the cross-repo sections, the overlap section, the collisions section, team boundaries, crossings, then the changed-symbol table) and a last resort cuts the text.
  */
 export function buildComment(input: CommentInput, limit = MAX_BODY): string {
   const collisions = collisionsSection(input.collisions);
@@ -876,6 +995,7 @@ export function buildComment(input: CommentInput, limit = MAX_BODY): string {
     collisions,
     crossRepo,
     consumers: consumersSection(input.review),
+    origin: originSection(input.origin),
     notes: notesSection(input),
     footer: footerSection(input),
   };
@@ -892,11 +1012,13 @@ export function buildComment(input: CommentInput, limit = MAX_BODY): string {
     "collisions",
     "crossRepo",
     "consumers",
+    "origin",
     "notes",
     "footer",
   ] as const;
   // The team line goes first and adds no "left out" note: it is a line of the overlap section, not a section of its own.
   const dropOrder = [
+    "origin",
     "teamHint",
     "consumers",
     "notes",
@@ -916,6 +1038,8 @@ export function buildComment(input: CommentInput, limit = MAX_BODY): string {
   let omitted = false;
   for (const k of dropOrder) {
     if (body.length <= limit) break;
+    // An absent possible causes section is nothing to drop, and says nothing about a left-out part.
+    if (k === "origin" && sections.origin === "") continue;
     sections[k] = "";
     if (k !== "teamHint") omitted = true;
     body = join();

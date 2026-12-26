@@ -4,7 +4,7 @@
 
 - The CodePlumb release tarball, run only if its SHA-256 checksum matches.
 - `actions/setup-node`, pinned by commit.
-- `codeplumb init`, `check`, `review`, `duplicates`, `recipe drift`, `embed` if asked, and with the team inputs `upload`, `team boundaries`, `team collisions` and `team cross-repo`.
+- `codeplumb init`, `check`, `review`, `duplicates`, `recipe drift`, `origin`, `embed` if asked, and with the team inputs `upload`, `team boundaries`, `team collisions` and `team cross-repo`.
 - With `landing-order: block`, only `codeplumb team landing-order`.
 
 With the default `precise: off`, no indexer of the runner is started and nothing of the repository is run: no code, build or script. `precise: on` starts the runner's precise indexers; those for Java, .NET and Rust run the repository's build, and clj-kondo runs its `.clj-kondo` hooks, so turn it on only for pull requests from people you trust (not forks). No model calls.
@@ -29,8 +29,8 @@ It never asks for contents: write, and nothing it does pushes, tags, labels, mer
 
 - The checkout, to index it.
 - The base commit's rules, waivers, baseline and `CODEOWNERS`, with `git show`, never the head's. A pull request cannot change its own policy.
-- The pull request's reviews (who approved which commit), with `pull-requests: read`, only when it changes a file under `.codeplumb/`.
-- The workflow's pull request event.
+- The pull request's reviews, with `pull-requests: read`, only when it changes a file under `.codeplumb/`.
+- The pull request event, labels and closing issues.
 - For the overlap section: changed file names of up to 20 open pull requests on the same base, by one `git fetch`, or the GitHub API on a shallow checkout.
 
 ## What it writes

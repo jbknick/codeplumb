@@ -12,6 +12,8 @@
 # The scripts are bundled into the tarball (dist/check.js, dist/action.js); no JavaScript is committed here.
 # This is not a CI test gate for the CodePlumb repository (which runs the published Action on PRs for informational
 # comments only).
+# On a pull request that looks like a bug fix the comment also gets a collapsed section, `Possible causes of this bug`
+# (input `origin`, on by default; it reads the checkout's history, so the checkout step needs fetch-depth: 0).
 # With `landing-order: block` none of the above runs: the Action installs CodePlumb and updates the landing order check
 # runs (dist/landing-order.js; `contents: read`, `checks: write`, `pull-requests: read`). When the install fails,
 # post-failure.sh makes the check of the run's own head neutral.
@@ -82,6 +84,11 @@ inputs:
     required: false
     default: "warn"
 
+  origin:
+    description: "auto (the default) adds a collapsed section, Possible causes of this bug, to the pull request comment when the pull request looks like a bug fix (a fix: title, a bug label, or a closed issue with a bug label). It reads the checkout's git history, so the checkout step needs fetch-depth: 0; a shallow checkout gets a one-line note instead. It reads the pull request's labels and closing issues from GitHub with the workflow token, sends nothing anywhere and never fails the job. off leaves the section out. Any other value fails the job."
+    required: false
+    default: "auto"
+
 outputs:
   gate-conclusion:
     description: "success, failure or neutral (CodePlumb could not check), in every mode. Empty when the gate step did not run."
@@ -118,6 +125,7 @@ runs:
         CODEPLUMB_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         CODEPLUMB_LANDING_ORDER: ${{ inputs.landing-order }}
         CODEPLUMB_PRECISE_INPUT: ${{ inputs.precise }}
+        CODEPLUMB_ORIGIN: ${{ inputs.origin }}
       run: |
         set -uo pipefail
         case "$CODEPLUMB_MODE" in
@@ -125,6 +133,14 @@ runs:
           *)
             got=$(printf '%s' "$CODEPLUMB_MODE" | tr -c 'A-Za-z0-9 ._:,;()/=@+-' ' ' | cut -c1-60)
             echo "::error title=CodePlumb::mode must be comment, check or both (got $got)"
+            exit 1
+            ;;
+        esac
+        case "$(printf '%s' "${CODEPLUMB_ORIGIN-auto}" | tr 'A-Z' 'a-z')" in
+          auto|off|"") ;;
+          *)
+            got=$(printf '%s' "$CODEPLUMB_ORIGIN" | tr -c 'A-Za-z0-9 ._:,;()/=@+-' ' ' | cut -c1-60)
+            echo "::error title=CodePlumb::origin must be auto or off (got $got)"
             exit 1
             ;;
         esac
@@ -330,6 +346,9 @@ runs:
         CODEPLUMB_TEAM_HINT: ${{ inputs.team-hint }}
         # off or warn (block skips this step). off leaves the landing order advice and its warning out of the collisions.
         CODEPLUMB_LANDING_ORDER: ${{ inputs.landing-order }}
+        # auto or off. off leaves the possible causes of a bug fix out of the comment. The pull request's title reaches the
+        # script through the event file, never through this text.
+        CODEPLUMB_ORIGIN: ${{ inputs.origin }}
       run: |
         set -uo pipefail
         if [ -n "$CODEPLUMB_INSTALL_FAILED" ]; then
