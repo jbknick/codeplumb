@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import {
-  buildChangeSetOfHead,
+  buildCrossRepoOfHead,
   type CrossRepoFinding,
   crossRepoKeys,
   crossRepoReason,
@@ -25,7 +25,8 @@ const LOOKUP_TIMEOUT_MS = 10_000;
 /**
  * `codeplumb team cross-repo --base <sha> --head <sha> --pr <n> --owner <login> --head-ref <name> --base-branch <name>
  * [--created-at <iso>] [--private] [--json]` (spec section 20, "Endpoint records and the cross-repo lookup"). Builds the
- * pull request's change set the way the upload does and asks the team server which other repositories call or serve
+ * pull request's change set the way the upload does (and the endpoints the change removes, from the files at the
+ * merge base) and asks the team server which other repositories call or serve
  * the endpoints it holds: one request of at most 200 keys, and none for a server older than protocol 7. Names and
  * pull request numbers of other repositories are in the answer only with `--private` (the asking repository is private
  * and its readers are its own); without it the answer is counts. It is the one place the Action gets the lookup from.
@@ -75,22 +76,25 @@ export async function teamCrossRepo(
     // An older server answers nothing here, so nothing is built for it.
     if (crossRepoSupported(client)) {
       const createdAt = opts.createdAt || ctx.env.CODEPLUMB_PR_CREATED_AT || undefined;
-      const set = (
-        await buildChangeSetOfHead(ctx.paths, {
-          base: opts.base,
-          head: opts.head,
-          pr: opts.pr,
-          owner: opts.owner,
-          head_ref: opts.headRef,
-          base_branch: opts.baseBranch,
-          ...(createdAt === undefined ? {} : { created_at: createdAt }),
-        })
-      ).changeSet;
-      const { keys, possible } = crossRepoKeys(set.endpoints ?? [], new Set(set.nodes));
+      const built = await buildCrossRepoOfHead(ctx.paths, {
+        base: opts.base,
+        head: opts.head,
+        pr: opts.pr,
+        owner: opts.owner,
+        head_ref: opts.headRef,
+        base_branch: opts.baseBranch,
+        ...(createdAt === undefined ? {} : { created_at: createdAt }),
+      });
+      const { keys, possible, removed } = crossRepoKeys(
+        built.records,
+        built.changed,
+        built.base !== null && built.served !== null ? { base: built.base, served: built.served } : undefined,
+      );
       findings = await lookupCrossRepo(client, {
         repo: ctx.paths.repo,
         keys,
         possible,
+        removed,
         names: opts.names === true,
       });
     }

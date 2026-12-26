@@ -997,6 +997,7 @@ describe("the cross-repo sections", () => {
     return `${body.slice(start, end === -1 ? undefined : end).trimEnd()}\n`;
   };
   const NAMED: Line[] = [
+    calls({ repo: "acme/web", method: "DELETE", path: "/sessions/{}", removed: true }),
     calls({ repo: "acme/web", prs: [77] }),
     calls({ repo: "acme/mobile" }),
     calls({
@@ -1014,13 +1015,33 @@ describe("the cross-repo sections", () => {
   it("renders the named sections from a parsed answer, and the committed fixture is that text", () => {
     const text = sections(NAMED);
     expect(text).toBe(readFileSync(join(import.meta.dirname, "../fixtures/comment-cross-repo.md"), "utf8"));
-    expect(text).toContain("### Callers in other repositories (3)");
+    expect(text).toContain("### Callers in other repositories (4)");
     expect(text).toContain(
       "- `GET /users/{}` is called by `acme/web`. `acme/web#77` also changes that call.",
     );
     expect(text).toContain("- `GET /users/{}` is called by `acme/mobile`.");
     expect(text).toContain("### Endpoints changed in other repositories (2)");
     expect(text).toContain("- `GET /users/{}` is served by `acme/api`. `acme/api#31` changes it.");
+  });
+
+  it("lists a removed endpoint first in Callers in other repositories, named and counted", () => {
+    const text = sections([
+      calls({ repo: "acme/mobile", method: "POST", path: "/orders" }),
+      calls({ repo: "acme/web", removed: true }),
+      { role: "calls", method: "GET", path: "/gone", possible: false, repos: 2, removed: true },
+      { role: "calls", method: "GET", path: "/maybe", possible: true, repos: 1, removed: true },
+    ]);
+    expect(text).toBe(
+      [
+        "### Callers in other repositories (4)",
+        "",
+        "- `GET /users/{}` is removed here and is called by `acme/web`.",
+        "- `GET /gone` is removed here and is called from 2 other repositories.",
+        "- `GET /maybe` is removed here and may be called from 1 other repository.",
+        "- `POST /orders` is called by `acme/mobile`.",
+        "",
+      ].join("\n"),
+    );
   });
 
   it("words a possible match as may be called by, may be changed by, may be served by", () => {

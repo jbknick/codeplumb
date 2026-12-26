@@ -155,6 +155,84 @@ const opts = () => ({
 const findings = (): CrossRepoFinding[] =>
   (JSON.parse(stdout.join("")) as { findings: CrossRepoFinding[] }).findings;
 
+describe("codeplumb team cross-repo: a route whose path changes on its registration line", () => {
+  let fx2: UploadFixture;
+  let base2: string;
+  let head2: string;
+  beforeAll(async () => {
+    fx2 = await materializeUploadFixture("pnpm-turbo", {
+      dirName: "pnpm-turbo",
+      origin: `https://github.com/${REPO}.git`,
+      branch: "feat/articles",
+      edit: { file: "apps/api/src/app.ts", from: 'app.get("/posts/:id"', to: 'app.get("/articles/:id"' },
+    });
+    base2 = fx2.git(["rev-parse", "main"]).trim();
+    head2 = fx2.git(["rev-parse", "feat/articles"]).trim();
+    fx2.git(["checkout", "-q", "feat/articles"]);
+    await indexRepo(resolvePaths(fx2.dir, baseEnv()), { layer: "main" });
+  }, 60_000);
+  afterAll(async () => {
+    await fx2.cleanup();
+  });
+
+  it("asks about the old key as removed and the new key as changed, and names who calls the old one", async () => {
+    await serve();
+    const context: TeamContext = {
+      paths: resolvePaths(fx2.dir, env),
+      env,
+      out: (t) => stdout.push(t),
+      err: (t) => stderr.push(t),
+      fetch: watching(),
+    };
+    expect(
+      await teamCrossRepo(context, { ...opts(), base: base2, head: head2, names: true, json: true }),
+    ).toBe(0);
+    expect(stderr).toEqual([]);
+    const request = JSON.parse(sent[0] ?? "{}") as {
+      keys: { side: string; method: string; segs: string[] }[];
+    };
+    const text = request.keys.map((k) => `${k.side} ${k.method} ${k.segs.join("/")}`);
+    expect(text).toContain("serves GET posts/{}");
+    expect(text).toContain("serves GET articles/{}");
+    // removed keys come first
+    expect(text[0]).toBe("serves GET posts/{}");
+    // every key is a record of the change set or of the seeded main records
+    const seeded = new Set(["serves GET posts/{}", "serves POST posts"]);
+    const uploaded = new Set(
+      (
+        await buildChangeSetOfHead(resolvePaths(fx2.dir, env), {
+          base: base2,
+          head: head2,
+          pr: 7,
+          owner: "ana",
+          head_ref: "feat/articles",
+          base_branch: "main",
+        })
+      ).changeSet.endpoints?.map((r) => `${r.side} ${r.method} ${r.segs.join("/")}`) ?? [],
+    );
+    for (const k of text) expect(seeded.has(k) || uploaded.has(k)).toBe(true);
+    expect(findings()).toContainEqual({
+      role: "calls",
+      method: "GET",
+      path: "/posts/{}",
+      possible: false,
+      repo: "acme/web",
+      main: true,
+      prs: [5],
+      removed: true,
+    });
+    expect(findings()[0]).toMatchObject({ removed: true, path: "/posts/{}" });
+    // the change set the upload sends does not hold the removed key
+    expect(uploaded.has("serves GET posts/{}")).toBe(false);
+  });
+
+  it("an unchanged branch gives no removed key", async () => {
+    await serve();
+    expect(await teamCrossRepo(ctx(watching()), { ...opts(), names: true, json: true })).toBe(0);
+    expect(findings().some((f) => f.removed === true)).toBe(false);
+  });
+});
+
 describe("codeplumb team cross-repo", () => {
   it("sends keys that are a subset of the uploaded records (both routes: anonymous handlers have no symbol, so they count by file), and names the other repositories for a private one", async () => {
     await serve();

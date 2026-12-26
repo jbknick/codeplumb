@@ -8,10 +8,12 @@ import {
 } from "@codeplumb/protocol";
 import { loadConfig } from "../config/index.js";
 import { teamCrossRepoOn } from "../config/team.js";
+import { isIndexable, skipReasonOfText } from "../discover/index.js";
 import { CodePlumbError } from "../errors.js";
 import { fileId } from "../ids.js";
+import { indexRepo } from "../indexer.js";
 import type { CodePlumbPaths } from "../paths/index.js";
-import { reviewWorkingTree } from "../review/diff.js";
+import { type ReviewDiff, readBlobText, reviewWorkingTree } from "../review/diff.js";
 import type { Store } from "../store/index.js";
 import { currentBaseBranch, mergeBase } from "./branches.js";
 import { readChangeSetsFull, type TeamCache } from "./cache.js";
@@ -20,7 +22,7 @@ import { type TeamClient, teamClient } from "./client.js";
 import { buildEndpointRecords } from "./endpoints.js";
 import { resolveTeamTarget } from "./resolve.js";
 import { untrustedText } from "./untrusted.js";
-import { inRepo } from "./upload.js";
+import { buildChangeSet, type ChangeSetInput, inRepo, withHeadStore } from "./upload.js";
 
 // Callers in other repositories (spec section 20, "Endpoint records and the cross-repo lookup"): which endpoints this
 // repository's change set serves or calls, asked of the team server as keys, and what the matches say. The answer is
@@ -38,6 +40,9 @@ export type CrossRepoRole = "calls" | "serves";
  * Two forms. Named (the readers are the asking repository's own): `repo`, `main` (its main holds the record) and `prs`
  * (open pull requests that change it, ascending). A `serves` line is kept only when a pull request changes the
  * endpoint. Counted (anyone else may read it): `repos` only, never a name or a number.
+ *
+ * `removed` is true on a `calls` line about an endpoint this repository serves at its merge base and no longer does:
+ * the line says the endpoint "is removed here" and who calls it.
  */
 export interface CrossRepoFinding {
   role: CrossRepoRole;
@@ -49,6 +54,7 @@ export interface CrossRepoFinding {
   main?: boolean;
   prs?: number[];
   repos?: number;
+  removed?: true;
 }
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -56,51 +62,100 @@ const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const keyText = (k: CrossRepoKey): string => JSON.stringify([k.side, k.method, k.segs]);
 
 /**
- * The keys of one lookup: the records this repository uploads in a change set (the server answers nothing wider),
- * one per side, method and path, as `{ side, method, segs }` and nothing else. Only a record that counts as changed
- * gives a key: its symbol is in `changed` or, when it has no symbol, its file is. An unchanged route in a touched file
- * gives none, so an added or altered endpoint or call is asked about. What stays wide: a record with no symbol counts
- * by its file. What is missing: an endpoint the change removes has no record at the head and is not asked about
- * (that needs the records of the base). At most `LIMITS.cross_repo_keys`, then `serves` before `calls`, then by method and path. `possible[i]` is true when every record behind key `i` is a
- * call whose base URL was not read.
+ * Whether the served record `s` still answers for the base record `b`. The team server matches by subsumption: a
+ * record covers a key when its method is `*` or the key's and the paths have the same length with every segment of the
+ * record `{}` or equal to the key's. So `GET /posts/me` is still served by `GET /posts/{}`, and `GET /posts/{}` by
+ * `* /posts/{}`. A base key with method `*` is also kept while any served record has the same segments (a route that
+ * went from any method to one method is narrowed, not removed). A parameter route replaced by one literal route is
+ * removed: the literal does not cover the parameter.
+ */
+export function stillServed(
+  s: { method: string; segs: readonly string[] },
+  b: { method: string; segs: readonly string[] },
+): boolean {
+  return (
+    (s.method === "*" || s.method === b.method || b.method === "*") &&
+    s.segs.length === b.segs.length &&
+    s.segs.every((seg, i) => seg === "{}" || seg === b.segs[i])
+  );
+}
+
+/**
+ * The keys of one lookup, one per side, method and path, as `{ side, method, segs }` and nothing else. The server
+ * answers nothing wider than what this repository uploads in a change set, so the keys come from its records. A
+ * record gives a key when it counts as changed: its symbol is in `changed` or, when it has no symbol, its file is. An
+ * unchanged route in a touched file gives none, so an added or altered endpoint or call is asked about. What stays
+ * wide: a record with no symbol counts by its file.
+ *
+ * `sides` adds the base of the change, as the `serves` records at the merge base of the files the change modifies or
+ * deletes (`base`) and every `serves` record of the whole head graph (`served`). With both, a head `serves` record
+ * whose key is in no base record counts as changed whatever its symbol (a path or method new on the registration
+ * line), and every key of a base record that no served record has is a removed key (`removed[i]` is true; it is never
+ * `possible`). The caller passes `sides` only when neither side was cut at a limit and the base pass succeeded; a
+ * removed route is never guessed. Without `sides` the keys and their order are those of the head records alone and
+ * `removed` is all false.
+ *
+ * At most `LIMITS.cross_repo_keys`: removed keys first, then `serves` before `calls`, then by method and path.
+ * `possible[i]` is true when every record behind key `i` is a call whose base URL was not read.
  */
 export function crossRepoKeys(
   records: readonly EndpointRecord[],
   changed: ReadonlySet<string>,
-): { keys: CrossRepoKey[]; possible: boolean[] } {
-  const found = new Map<string, { key: CrossRepoKey; changed: boolean; possible: boolean }>();
+  sides?: { base: readonly EndpointRecord[]; served: readonly EndpointRecord[] },
+): { keys: CrossRepoKey[]; possible: boolean[]; removed: boolean[] } {
+  const keyOf = (r: EndpointRecord): CrossRepoKey => ({ side: r.side, method: r.method, segs: r.segs });
+  const baseKeys = new Set(
+    (sides?.base ?? []).filter((r) => r.side === "serves").map((r) => keyText(keyOf(r))),
+  );
+  const found = new Map<string, { key: CrossRepoKey; removed: boolean; possible: boolean }>();
   for (const r of records) {
-    const key: CrossRepoKey = { side: r.side, method: r.method, segs: r.segs };
+    const key = keyOf(r);
     const id = keyText(key);
-    if (!(r.symbol_id !== null ? changed.has(r.symbol_id) : changed.has(r.file_id))) continue;
+    const isNew = sides !== undefined && r.side === "serves" && !baseKeys.has(id);
+    if (!isNew && !(r.symbol_id !== null ? changed.has(r.symbol_id) : changed.has(r.file_id))) continue;
     const known = found.get(id);
     found.set(id, {
       key,
-      changed: true,
+      removed: false,
       possible: (known?.possible ?? true) && r.base_unread === true,
     });
   }
+  if (sides !== undefined) {
+    const served = sides.served.filter((r) => r.side === "serves");
+    for (const r of sides.base) {
+      const key = keyOf(r);
+      const id = keyText(key);
+      if (r.side !== "serves" || found.has(id) || served.some((s) => stillServed(s, r))) continue;
+      found.set(id, { key, removed: true, possible: false });
+    }
+  }
   const sorted = [...found.values()].sort(
     (a, b) =>
-      Number(b.changed) - Number(a.changed) ||
+      Number(b.removed) - Number(a.removed) ||
       Number(a.key.side === "calls") - Number(b.key.side === "calls") ||
       cmp(keyText(a.key), keyText(b.key)),
   );
   const top = sorted.slice(0, LIMITS.cross_repo_keys);
-  return { keys: top.map((t) => t.key), possible: top.map((t) => t.possible) };
+  return {
+    keys: top.map((t) => t.key),
+    possible: top.map((t) => t.possible),
+    removed: top.map((t) => t.removed),
+  };
 }
 
 /**
  * What the matches say. A match of the asking repository itself, a match on the wrong side and a duplicate are
  * dropped. A certain and a possible match for the same repository and key collapse to the certain one. In the named
  * form (`names`) there is one finding per key and repository; in the counted form one per key and certainty, with the
- * number of repositories. Order follows the keys, then the repository name.
+ * number of repositories. Order follows the keys, then the repository name. A key marked in `removed` (the endpoint is
+ * gone from this repository) gives `calls` findings with `removed: true`, and only those.
  */
 export function foldCrossRepo(
   matches: readonly CrossRepoMatch[],
   keys: readonly CrossRepoKey[],
   possible: readonly boolean[],
   opts: { repo: string; names: boolean },
+  removed: readonly boolean[] = [],
 ): CrossRepoFinding[] {
   const self = opts.repo.toLowerCase();
   // key index -> repo -> what is known
@@ -121,6 +176,7 @@ export function foldCrossRepo(
     const key = keys[index] as CrossRepoKey;
     const role: CrossRepoRole = key.side === "serves" ? "calls" : "serves";
     const path = `/${key.segs.join("/")}`;
+    const gone = removed[index] === true && role === "calls" ? ({ removed: true } as const) : {};
     const repos = [...(byKey.get(index) ?? [])]
       // A `serves` line is about a changed endpoint: only a repository with an open pull request on it counts.
       .filter(([, seen]) => role === "calls" || seen.prs.size > 0)
@@ -135,13 +191,14 @@ export function foldCrossRepo(
           repo,
           main: seen.main,
           prs: [...seen.prs].sort((a, b) => a - b),
+          ...gone,
         });
       }
       continue;
     }
     for (const certain of [true, false]) {
       const n = repos.filter(([, seen]) => seen.certain === certain).length;
-      if (n > 0) out.push({ role, method: key.method, path, possible: !certain, repos: n });
+      if (n > 0) out.push({ role, method: key.method, path, possible: !certain, repos: n, ...gone });
     }
   }
   return out;
@@ -176,12 +233,24 @@ export function crossRepoSupported(client: TeamClient): boolean {
  */
 export async function lookupCrossRepo(
   client: TeamClient,
-  input: { repo: string; keys: readonly CrossRepoKey[]; possible: readonly boolean[]; names: boolean },
+  input: {
+    repo: string;
+    keys: readonly CrossRepoKey[];
+    possible: readonly boolean[];
+    names: boolean;
+    removed?: readonly boolean[];
+  },
 ): Promise<CrossRepoFinding[]> {
   if (input.keys.length === 0) return [];
   const answer = await client.crossRepo({ repo: input.repo, keys: input.keys });
   const matches = readCrossRepoMatches(answer, input.keys.length);
-  return foldCrossRepo(matches, input.keys, input.possible, { repo: input.repo, names: input.names });
+  return foldCrossRepo(
+    matches,
+    input.keys,
+    input.possible,
+    { repo: input.repo, names: input.names },
+    input.removed,
+  );
 }
 
 /**
@@ -208,6 +277,108 @@ export async function ownEndpointRecords(
 }
 
 /**
+ * Every `serves` record of the whole effective graph of `repo` in `store` (not only the files a change touches), built
+ * by `buildEndpointRecords`. Null when the records are over the limit. A key that is in no record of the result is
+ * served by no file of the repository.
+ */
+export function servedRecords(store: Store, repo: string): EndpointRecord[] | null {
+  const found = buildEndpointRecords(
+    store.effectiveAdapterNodes({ kind: "endpoint" }).filter((n) => inRepo(n.fileId, repo)),
+    [],
+    { name: "endpoint_records" },
+  );
+  if (found.warning !== undefined) return null;
+  return found.records.filter((r) => r.side === "serves");
+}
+
+/**
+ * The `serves` records the files a change modifies or deletes held at its merge base. A file the diff does not touch
+ * is the same at the merge base and at the head, so indexing the base blobs of the touched files (`sources`, which win
+ * over disk) into the working layer of `store` gives the state of the base for them. `store` is written to: pass a
+ * throwaway one (the temporary store of `withHeadStore`), and read anything you need from its main layer first.
+ * Returns `[]` when no file has a base blob, and null when the records are over the limit or when a modified, indexable
+ * file has no row at the head (the head index skipped it, so its routes cannot be compared).
+ */
+export async function baseServesRecords(
+  store: Store,
+  paths: CodePlumbPaths,
+  diff: ReviewDiff,
+): Promise<EndpointRecord[] | null> {
+  const config = loadConfig(paths);
+  const sources = new Map<string, string>();
+  for (const f of diff.files) {
+    if (f.status !== "M" && f.status !== "D") continue;
+    // A modified file the head index left out (generated, minified, too large, a symlink...) has no head record, so
+    // every route of its base would look removed: give no base at all. Read before the base pass writes rows.
+    if (
+      f.status === "M" &&
+      isIndexable(f.path, config) &&
+      store.effectiveFile(fileId(paths.repo, f.path)) === undefined
+    )
+      return null;
+    const text = readBlobText(paths.root, diff.mergeBase, f.path);
+    // A base blob the indexer would have skipped is not indexed either.
+    if (text !== undefined && skipReasonOfText(f.path, text) === undefined) sources.set(f.path, text);
+  }
+  if (sources.size === 0) return [];
+  await indexRepo(paths, {
+    layer: "working",
+    files: [...sources.keys()],
+    sources,
+    store,
+    runIndexers: false,
+    precise: false,
+  });
+  const ids = [...sources.keys()].map((p) => fileId(paths.repo, p));
+  const found = buildEndpointRecords(
+    store.effectiveAdapterNodesOfFiles(ids),
+    store.effectiveEdgesOfFiles(ids).filter((e) => inRepo(e.src, paths.repo)),
+    { name: "endpoint_records_change_set" },
+  );
+  if (found.warning !== undefined) return null;
+  return found.records.filter((r) => r.side === "serves");
+}
+
+/**
+ * What the lookup of a pull request needs, built from a fresh index of `HEAD` in the temporary store of
+ * `withHeadStore` (never the user's store, and never sent anywhere). `records` and `changed` are those of the change
+ * set the upload would send. `served` (every `serves` record of the head) is read first, then the base pass writes the
+ * base blobs of the touched files into the working layer of the same throwaway store to get `base`.
+ *
+ * `base` and `served` are both null, so the lookup asks about head keys only, when: the change set cut its endpoint
+ * records at the limit, the head graph or the base records are over their limit, a file the change touches did not
+ * parse at the head or was left out of the head index (its routes would look removed), or the base pass throws (nothing is printed for that).
+ */
+export async function buildCrossRepoOfHead(
+  paths: CodePlumbPaths,
+  input: ChangeSetInput,
+): Promise<{
+  records: EndpointRecord[];
+  changed: Set<string>;
+  base: EndpointRecord[] | null;
+  served: EndpointRecord[] | null;
+}> {
+  return withHeadStore(paths, { health: false }, async (store, tmpPaths, index) => {
+    const built = await buildChangeSet(store, tmpPaths, input);
+    const records = built.changeSet.endpoints ?? [];
+    const changed = new Set(built.changeSet.nodes);
+    const own = { records, changed, base: null, served: null };
+    // A cut list of head records, or a head file that did not parse, would make a route look removed.
+    if (built.warnings.some((w) => w.startsWith("endpoints: "))) return own;
+    const touched = new Set(built.diff.files.map((f) => f.path));
+    if (index.parseErrors.some((e) => touched.has(e.file))) return own;
+    const served = servedRecords(store, tmpPaths.repo);
+    if (served === null) return own;
+    try {
+      const base = await baseServesRecords(store, tmpPaths, built.diff);
+      return base === null ? own : { records, changed, base, served };
+    } catch {
+      return own;
+    }
+  });
+}
+
+/**
  * The lines `codeplumb changes` prints for the findings, as plain text for a terminal (the names are cleaned with
  * `untrustedText`). An empty list gives no lines.
  */
@@ -216,7 +387,7 @@ export function crossRepoText(findings: readonly CrossRepoFinding[]): string[] {
   const clean = (s: string): string => untrustedText(s, 200);
   const named = (f: CrossRepoFinding): string => {
     const method = f.method === "*" ? "ANY" : f.method;
-    const what = `${method} ${clean(f.path)}`;
+    const what = `${method} ${clean(f.path)}${f.removed === true ? " is removed here and" : ""}`;
     const repo = clean(f.repo ?? "");
     const prs = (f.prs ?? []).map((n) => `${repo}#${n}`);
     const refs = prs.join(", ");
@@ -233,8 +404,9 @@ export function crossRepoText(findings: readonly CrossRepoFinding[]): string[] {
     const method = f.method === "*" ? "ANY" : f.method;
     const n = f.repos ?? 0;
     const others = `${n} other ${n === 1 ? "repository" : "repositories"}`;
+    const gone = f.removed === true ? " is removed here and" : "";
     if (f.role === "calls")
-      return `${method} ${clean(f.path)} ${f.possible ? "may be called" : "is called"} from ${others}.`;
+      return `${method} ${clean(f.path)}${gone} ${f.possible ? "may be called" : "is called"} from ${others}.`;
     return `${method} ${clean(f.path)} ${f.possible ? "may be changed" : "is changed"} in ${others}.`;
   };
   const line = (f: CrossRepoFinding): string => (f.repo === undefined ? counted(f) : named(f));

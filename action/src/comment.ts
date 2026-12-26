@@ -122,7 +122,8 @@ export interface CommentInput {
 /**
  * One line of the cross-repo lookup. `role` is what the other repositories do with the endpoint (`calls` it or
  * `serves` it). Named (`repo`, `main`, `prs`) only for a private repository whose readers are its own; otherwise
- * counted (`repos`). `possible`: no match behind the line is certain.
+ * counted (`repos`). `possible`: no match behind the line is certain. `removed` (a `calls` line only): the pull request
+ * removes the endpoint, so the line says it "is removed here".
  */
 export interface CrossRepoLine {
   role: "calls" | "serves";
@@ -133,6 +134,7 @@ export interface CrossRepoLine {
   main?: boolean;
   prs?: number[];
   repos?: number;
+  removed?: true;
 }
 
 /** One blocking finding as the comment lists it. */
@@ -647,7 +649,8 @@ function crossRepoRefs(repo: string, prs: number[]): string {
  * `owner/name#77`, never a link, because nothing the server sends becomes a link.
  */
 function crossRepoLine(f: CrossRepoLine): string {
-  const what = code(`${f.method === "*" ? "ANY" : f.method} ${f.path}`);
+  const gone = f.role === "calls" && f.removed === true ? " is removed here and" : "";
+  const what = `${code(`${f.method === "*" ? "ANY" : f.method} ${f.path}`)}${gone}`;
   if (f.repo === undefined) {
     const n = f.repos ?? 0;
     const others = `${n} other ${n === 1 ? "repository" : "repositories"}`;
@@ -679,7 +682,10 @@ function crossRepoSection(found: CommentInput["crossRepo"]): string {
     ["calls", "Callers in other repositories"],
     ["serves", "Endpoints changed in other repositories"],
   ] as const) {
-    const mine = found.filter((f) => f.role === role);
+    // A removed endpoint comes first (the sort is stable, so key order holds inside each group).
+    const mine = found
+      .filter((f) => f.role === role)
+      .sort((a, b) => Number(b.removed === true) - Number(a.removed === true));
     if (mine.length === 0) continue;
     const lines = [`### ${title} (${mine.length})`, ""];
     for (const f of mine.slice(0, CAPS.crossRepo)) lines.push(`- ${crossRepoLine(f)}`);

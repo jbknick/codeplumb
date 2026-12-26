@@ -22,7 +22,7 @@ import { contentKey, FUNCTION_LIKE_KINDS } from "../describe/factsheet.js";
 import { rebuildSimilarEdges } from "../dup/index.js";
 import { healthDeltaOfStore, healthOfCheckout } from "../health/index.js";
 import { fileId as makeFileId, parseId, parseWorkspaceId, workspaceId } from "../ids.js";
-import { indexRepo } from "../indexer.js";
+import { type IndexResult, indexRepo } from "../indexer.js";
 import { type CodePlumbPaths, ensureDataDir } from "../paths/index.js";
 import {
   type ChangeConsumers,
@@ -30,7 +30,7 @@ import {
   REACHABLE_FIRST_HOP,
   REACHABLE_NODE_CAP,
 } from "../review/consumers.js";
-import { reviewDiff, reviewWorkingTree } from "../review/diff.js";
+import { type ReviewDiff, reviewDiff, reviewWorkingTree } from "../review/diff.js";
 import { computeImpact } from "../review/impact.js";
 import { loadRules } from "../rules/load.js";
 import { existingUses } from "../rules/stats.js";
@@ -243,10 +243,10 @@ export async function buildChangeSetOfHead(
  * temporary directory, and removes the checkouts afterward (also on SIGINT and SIGTERM). `tmpPaths` is `paths` moved to
  * the temporary checkout; it shares the repository's objects and refs, so git reads of commits and branches agree.
  */
-async function withHeadStore<T>(
+export async function withHeadStore<T>(
   paths: CodePlumbPaths,
   opts: { health?: boolean },
-  use: (store: Store, tmpPaths: CodePlumbPaths) => T | Promise<T>,
+  use: (store: Store, tmpPaths: CodePlumbPaths, index: IndexResult) => T | Promise<T>,
 ): Promise<T> {
   headSha(paths); // a clear error when there is no commit
   sweepUploadLeftovers(paths.root);
@@ -318,7 +318,7 @@ async function withHeadStore<T>(
     // Precise mode: the SCIP file is the user's, found from the user's checkout; the temp checkout is fresh, so file
     // times say nothing about it.
     const precise = loadConfig(tmpPaths).precise?.scip;
-    await indexRepo(tmpPaths, {
+    const index = await indexRepo(tmpPaths, {
       layer: "main",
       runIndexers: false,
       scipIgnoreMtime: true,
@@ -338,7 +338,7 @@ async function withHeadStore<T>(
           config: defaultConfig(),
         });
       }
-      return await use(store, tmpPaths);
+      return await use(store, tmpPaths, index);
     } finally {
       store.close();
     }
@@ -562,6 +562,11 @@ export interface BuiltChangeSet {
   warnings: string[];
   /** The endpoint records left out of the change set, by reason (the dry run prints the count). */
   endpointDrops: EndpointDrops;
+  /**
+   * The parsed diff, in memory only: `buildChangeSet` already computes it. The upload path ignores it and nothing
+   * of it is sent.
+   */
+  diff: ReviewDiff;
 }
 
 const tierOf = (hop: number): RadiusEntry["tier"] =>
@@ -753,7 +758,7 @@ export async function buildChangeSet(
     ...(found.records.length > 0 ? { endpoints: found.records } : {}),
     ...(healthDelta === undefined ? {} : { health_delta: healthDelta }),
   });
-  return { changeSet, warnings, endpointDrops: found.drops };
+  return { changeSet, warnings, endpointDrops: found.drops, diff };
 }
 
 function revParse(paths: CodePlumbPaths, ref: string): string {

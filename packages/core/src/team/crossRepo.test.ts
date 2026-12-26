@@ -99,6 +99,81 @@ describe("crossRepoKeys", () => {
     expect(possible).toEqual([false, false, true]);
   });
 
+  describe("with the base of the change", () => {
+    const sym = (n: string) => `${X}${n}`;
+    const base = [
+      rec("serves", "GET", ["posts", "{}"], { symbol_id: sym("show") }),
+      rec("serves", "GET", ["gone"], { symbol_id: sym("gone") }),
+      rec("serves", "GET", ["moved"], { symbol_id: sym("moved"), file_id: "file:a/b:y.ts" }),
+    ];
+    const head = [
+      rec("serves", "GET", ["articles", "{}"], { symbol_id: sym("show"), file_id: FILE }),
+      rec("serves", "GET", ["unchanged"], { symbol_id: sym("same"), file_id: FILE }),
+    ];
+    const served = [
+      ...head,
+      rec("serves", "GET", ["moved"], { symbol_id: sym("moved"), file_id: "file:a/b:z.ts" }),
+    ];
+    const run = (sides?: { base: EndpointRecord[]; served: EndpointRecord[] }) =>
+      crossRepoKeys(head, new Set([FILE]), sides);
+    const text = (k: CrossRepoKey) => `${k.method} /${k.segs.join("/")}`;
+
+    it("without sides gives today's keys and no removed key", () => {
+      const out = run();
+      expect(out.removed).toEqual(out.keys.map(() => false));
+      // the handlers are named and none is in `changed`, so nothing counts as changed
+      expect(out.keys).toEqual([]);
+    });
+
+    it("marks a base serves key no served record has as removed, first; a base key still served elsewhere is not removed", () => {
+      const out = run({ base, served });
+      expect(out.keys.map(text)).toEqual([
+        "GET /gone",
+        "GET /posts/{}",
+        "GET /articles/{}",
+        "GET /unchanged",
+      ]);
+      expect(out.removed).toEqual([true, true, false, false]);
+      expect(out.possible).toEqual([false, false, false, false]);
+    });
+
+    it("sends a head key missing from the base even when its symbol is unchanged", () => {
+      const out = crossRepoKeys(head, new Set<string>(), { base, served });
+      expect(out.keys.map(text)).toContain("GET /unchanged");
+      expect(out.keys.map(text)).toContain("GET /articles/{}");
+    });
+
+    it("has no removed key when a head key is in the base and unchanged", () => {
+      const same = [rec("serves", "GET", ["unchanged"], { symbol_id: sym("same") })];
+      const out = crossRepoKeys(same, new Set<string>(), { base: same, served: same });
+      expect(out).toEqual({ keys: [], possible: [], removed: [] });
+    });
+  });
+
+  describe("removal is judged by subsumption, as a team server matches", () => {
+    const REMOVED = (baseRecs: EndpointRecord[], servedRecs: EndpointRecord[]) =>
+      crossRepoKeys([], new Set<string>(), { base: baseRecs, served: servedRecs }).keys.map(
+        (k) => `${k.method} /${k.segs.join("/")}`,
+      );
+    const r = (method: EndpointRecord["method"], segs: string[]) => rec("serves", method, segs);
+    it.each([
+      ["GET to any method", [r("GET", ["posts", "{}"])], [r("*", ["posts", "{}"])], []],
+      ["a literal to a parameter", [r("GET", ["posts", "me"])], [r("GET", ["posts", "{}"])], []],
+      ["any method to GET", [r("*", ["posts", "{}"])], [r("GET", ["posts", "{}"])], []],
+      ["a real removal", [r("GET", ["posts", "{}"])], [r("GET", ["other"])], ["GET /posts/{}"]],
+      ["a different method", [r("GET", ["posts"])], [r("POST", ["posts"])], ["GET /posts"]],
+      [
+        "a parameter replaced by one literal",
+        [r("GET", ["posts", "{}"])],
+        [r("GET", ["posts", "me"])],
+        ["GET /posts/{}"],
+      ],
+      ["a different length", [r("GET", ["posts", "{}"])], [r("GET", ["posts"])], ["GET /posts/{}"]],
+    ])("%s", (_name, baseRecs, servedRecs, expected) => {
+      expect(REMOVED(baseRecs, servedRecs)).toEqual(expected);
+    });
+  });
+
   it("sends at most 200 keys", () => {
     const records = Array.from({ length: 300 }, (_, i) =>
       rec("serves", "GET", [`p${String(i).padStart(3, "0")}`], { symbol_id: `${X}f${i}` }),
@@ -188,6 +263,32 @@ describe("foldCrossRepo", () => {
     ]);
   });
 
+  it("marks the findings of a removed key, named and counted, and no others", () => {
+    const removed = [true, false];
+    const named = foldCrossRepo(
+      [match({ repo: "acme/web" }), match({ repo: "acme/other", role: "serves", key: 1, pr: 5 })],
+      keys,
+      [false, false],
+      { repo: "acme/api", names: true },
+      removed,
+    );
+    expect(named[0]).toMatchObject({ role: "calls", removed: true, repo: "acme/web" });
+    expect(named[1]).toMatchObject({ role: "serves" });
+    expect(named[1]).not.toHaveProperty("removed");
+    const counted = foldCrossRepo(
+      [match({ repo: "acme/web" }), match({ repo: "acme/cron", base_unread: true })],
+      keys,
+      [false, false],
+      { repo: "acme/api", names: false },
+      removed,
+    );
+    expect(counted).toEqual([
+      { role: "calls", method: "GET", path: "/users/{}", possible: false, repos: 1, removed: true },
+      { role: "calls", method: "GET", path: "/users/{}", possible: true, repos: 1, removed: true },
+    ]);
+    expect(fold([match({ repo: "acme/web" })])[0]).not.toHaveProperty("removed");
+  });
+
   it("gives a count and never a name or a number without names", () => {
     const out = fold(
       [
@@ -232,6 +333,34 @@ describe("crossRepoText", () => {
     expect(lines.join("")).not.toContain("\u001b");
     expect(lines.join("")).not.toContain("`");
     expect(crossRepoText([])).toEqual([]);
+  });
+});
+
+describe("crossRepoText for a removed endpoint", () => {
+  const base = { role: "calls", method: "GET", path: "/users/{}", removed: true, possible: false } as const;
+  it("prints each removed sentence", () => {
+    const text = (f: Parameters<typeof crossRepoText>[0][number]) => crossRepoText([f])[1];
+    expect(text({ ...base, repo: "acme/web", main: true, prs: [] })).toBe(
+      "- GET /users/{} is removed here and is called by acme/web.",
+    );
+    expect(text({ ...base, repo: "acme/web", main: true, prs: [77] })).toBe(
+      "- GET /users/{} is removed here and is called by acme/web. acme/web#77 also changes that call.",
+    );
+    expect(text({ ...base, repo: "acme/web", main: true, prs: [77, 78] })).toBe(
+      "- GET /users/{} is removed here and is called by acme/web. acme/web#77, acme/web#78 also change that call.",
+    );
+    expect(text({ ...base, repo: "acme/web", main: false, prs: [77] })).toBe(
+      "- GET /users/{} is removed here and is called by acme/web#77.",
+    );
+    expect(text({ ...base, possible: true, repo: "acme/web", main: true, prs: [] })).toBe(
+      "- GET /users/{} is removed here and may be called by acme/web.",
+    );
+    expect(text({ ...base, repos: 2 })).toBe(
+      "- GET /users/{} is removed here and is called from 2 other repositories.",
+    );
+    expect(text({ ...base, possible: true, repos: 1 })).toBe(
+      "- GET /users/{} is removed here and may be called from 1 other repository.",
+    );
   });
 });
 

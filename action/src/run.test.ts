@@ -1165,6 +1165,25 @@ describe("cross-repo sections in the pull request comment run", () => {
     expect(calls[0]?.timeoutMs).toBeGreaterThan(0);
   });
 
+  it("keeps removed on a calls line, drops it on a serves line, and renders the removed sentence", async () => {
+    const api = await start();
+    const found = [
+      { ...NAMED[0], removed: true },
+      { ...NAMED[1], removed: true },
+      { ...NAMED[0], path: "/other", removed: "yes" },
+    ];
+    const r = await run(
+      env(api, event({ repository: { private: true } }), { ...gh(), ...TEAM }),
+      deps(stub(answer(found))),
+    );
+    expect(r.body).toContain(
+      "- `GET /users/{}` is removed here and is called by `acme/web`. `acme/web#77` also changes that call.",
+    );
+    expect(r.body).toContain("- `GET /other` is called by `acme/web`. `acme/web#77` also changes that call.");
+    expect(r.body).toContain("- `GET /users/{}` may be served by `acme/api`. `acme/api#31` changes it.");
+    expect(r.body).not.toContain("removed here and may be served");
+  });
+
   it.each([
     ["private is false", { private: false }],
     ["the event has no repository", undefined],
