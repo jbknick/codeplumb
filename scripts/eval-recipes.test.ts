@@ -1,12 +1,17 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  exitCodeFor,
   globToRegExp,
   kindMeetsBar,
   type Labels,
   labelsSchema,
   parseArgs,
+  readRecipe,
+  renderSkipped,
+  renderSummary,
   repoMeetsBar,
   scoreRecipe,
 } from "./eval-recipes.js";
@@ -107,5 +112,51 @@ describe("committed label files", () => {
       const names = new Set(l.tables.map((t) => t.name));
       for (const a of [...l.reads, ...l.writes]) expect(names.has(a.table), `${f}: ${a.table}`).toBe(true);
     }
+  });
+});
+
+describe("repositories without a recipe", () => {
+  const dir = mkdtempSync(join(tmpdir(), "eval-recipes-"));
+
+  it("a missing recipe file is a skip, named in one line", () => {
+    expect(readRecipe(join(dir, "none.recipe.json"))).toBeNull();
+    expect(renderSkipped("backend_bm")).toBe(
+      "backend_bm: no recipe, not measured (see pnpm eval:recipe-gen)",
+    );
+  });
+
+  it("a recipe file that exists is read; one that cannot be read is an error naming it", () => {
+    const ok = join(dir, "ok.recipe.json");
+    writeFileSync(ok, "{}");
+    expect(readRecipe(ok)).toBe("{}");
+    const bad = join(dir, "bad.recipe.json");
+    mkdirSync(bad);
+    expect(() => readRecipe(bad)).toThrow(/bad\.recipe\.json: cannot read the recipe file/);
+  });
+
+  it("the summary counts measured and not measured, by name in a stable order", () => {
+    expect(renderSummary(["b", "a"], ["water-go", "backend_bm"])).toBe(
+      "summary: 2 measured (a, b), 2 not measured, no recipe (backend_bm, water-go)",
+    );
+    expect(renderSummary([], ["x"])).toBe("summary: 0 measured, 1 not measured, no recipe (x)");
+  });
+
+  it("the exit code comes from the measured repos only; none measured is 1", () => {
+    const empty = {
+      labeled: 0,
+      predicted: 0,
+      recall: { n: 0, d: 0 },
+      precision: { n: 0, d: 0 },
+      extra: [],
+      missed: [],
+    };
+    const good = { endpoint: empty, table: empty, read: empty, write: empty };
+    const below = {
+      ...good,
+      table: { ...empty, labeled: 10, predicted: 10, recall: { n: 5, d: 10 }, precision: { n: 5, d: 10 } },
+    };
+    expect(exitCodeFor([good, good])).toBe(0);
+    expect(exitCodeFor([good, below])).toBe(1);
+    expect(exitCodeFor([])).toBe(1);
   });
 });
