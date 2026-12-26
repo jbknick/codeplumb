@@ -436,3 +436,102 @@ describe("codeplumb team cross-repo", () => {
     expect(stdout.join("")).toBe("2 cross-repo lines.\n");
   });
 });
+
+describe("codeplumb team cross-repo: a registration-line edit and a handler changed in another file", () => {
+  const routesHelperPath = "../../../core/test/helpers/routes-fixture.js";
+  let rfx: {
+    dir: string;
+    git: (args: string[]) => string;
+    write(rel: string, text: string): void;
+    cleanup(): void;
+  };
+  let routes = "";
+  let handlers = "";
+  let rbase = "";
+  beforeAll(async () => {
+    const mod = (await import(/* @vite-ignore */ routesHelperPath)) as {
+      materializeRoutesFixture: () => typeof rfx;
+      ROUTES: string;
+      HANDLERS: string;
+    };
+    rfx = mod.materializeRoutesFixture();
+    routes = mod.ROUTES;
+    handlers = mod.HANDLERS;
+    rbase = rfx.git(["rev-parse", "HEAD"]).trim();
+    await indexRepo(resolvePaths(rfx.dir, baseEnv()), { layer: "main" });
+  }, 60_000);
+  afterAll(() => rfx.cleanup());
+
+  /** The keys the lookup of a branch that edits `file` asks about, and the findings it prints. */
+  async function ask(name: string, file: string, text: string) {
+    rfx.git(["checkout", "-q", "-b", name, rbase]);
+    rfx.write(file, text);
+    rfx.git(["commit", "-qam", name]);
+    const tip = rfx.git(["rev-parse", "HEAD"]).trim();
+    fake = await startFakeServer({ tokens: [TOKEN], repo: "fixture/routes-app", org: ORG });
+    fake.state.seedEndpoints("fixture/routes-app", {
+      org: ORG,
+      main: [rec("serves", "GET", ["posts", "{}"]), rec("serves", "GET", ["users"])],
+    });
+    fake.state.seedEndpoints("acme/web", {
+      org: ORG,
+      main: [rec("calls", "GET", ["posts", "{}"]), rec("calls", "GET", ["users"])],
+    });
+    fake.state.setSharing("fixture/routes-app", "acme/web", true);
+    env = { ...baseEnv(), CODEPLUMB_SERVER: fake.url, CODEPLUMB_ORG: ORG, CODEPLUMB_TOKEN: TOKEN };
+    const context: TeamContext = {
+      paths: resolvePaths(rfx.dir, env),
+      env,
+      out: (t) => stdout.push(t),
+      err: (t) => stderr.push(t),
+      fetch: watching(),
+    };
+    expect(
+      await teamCrossRepo(context, {
+        base: rbase,
+        head: tip,
+        pr: 3,
+        owner: "ana",
+        headRef: name,
+        baseBranch: "main",
+        names: true,
+        json: true,
+      }),
+    ).toBe(0);
+    expect(stderr).toEqual([]);
+    const request = (JSON.parse(sent[0] ?? '{"keys":[]}') as { keys: { method: string; segs: string[] }[] })
+      .keys;
+    rfx.git(["checkout", "-q", "main"]);
+    return { keys: request.map((k) => `${k.method} ${k.segs.join("/")}`), found: findings() };
+  }
+
+  it("a middleware argument on a registration line with an untouched handler asks about that route", async () => {
+    const got = await ask(
+      "middleware",
+      "routes.ts",
+      routes.replace('app.get("/posts/:id", getPost);', 'app.get("/posts/:id", requireAdmin, getPost);'),
+    );
+    expect(got.keys).toEqual(["GET posts/{}"]);
+    expect(got.found).toEqual([
+      expect.objectContaining({ role: "calls", path: "/posts/{}", repo: "acme/web", possible: false }),
+    ]);
+  });
+
+  it("an edit on another line of the file asks about nothing", async () => {
+    const got = await ask("comment", "routes.ts", routes.replace("// Posts", "// All the posts"));
+    expect(got.keys).toEqual([]);
+    expect(got.found).toEqual([]);
+  });
+
+  it("a handler changed in another file asks about the route of the untouched file, and only that one", async () => {
+    const got = await ask(
+      "handler",
+      "handlers.ts",
+      handlers.replace('{ id: c.req.param("id") }', '{ id: c.req.param("id"), ok: true }'),
+    );
+    expect(got.keys).toEqual(["GET posts/{}"]);
+    expect(got.found).toEqual([
+      expect.objectContaining({ role: "calls", path: "/posts/{}", repo: "acme/web" }),
+    ]);
+  });
+});
