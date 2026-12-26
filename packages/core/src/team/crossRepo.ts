@@ -499,7 +499,7 @@ export function servedRecords(store: Store, repo: string): EndpointRecord[] | nu
  * - a route of a touched file (`touched`, file ids) whose registration line is one of the `lines` the change edits (the
  *   head-side ranges of `reviewChangedLines`, by path). An edit on another line of the file, or on a later line of a
  *   registration that spans several, gives nothing; a node with no line (a file-based route) gives nothing either, and
- *   neither does a line that endpoints with more than one distinct path share (a chained call).
+ *   neither does a line that endpoints with more than one distinct path or handler share (a chained call).
  * - a route of the repository whose handler (a `handles` edge) is a symbol in `changed`, whatever file the route is in.
  *
  * `[]` when the records are over their limit. Pure reading: nothing is written.
@@ -527,9 +527,10 @@ export function alsoChangedRecords(
   }
   const all = store.effectiveAdapterNodes({ kind: "endpoint" }).filter((n) => inRepo(n.fileId, repo));
   // A chained call (`app.get(a, h).post(b, k)`) records the line of the chain's start for every route in it, so a line
-  // that endpoints with more than one distinct path share says nothing about any one of them (one path with several
-  // methods, `app.on(["GET", "POST"], "/f", h)`, is one registration).
+  // that endpoints with more than one distinct path or more than one distinct handler share says nothing about any one
+  // of them (one path and one handler with several methods, `app.on(["GET", "POST"], "/f", h)`, is one registration).
   const pathsAt = new Map<string, Set<string>>();
+  const handlersAt = new Map<string, Set<string>>();
   const lineOf = (n: AdapterNodeRecord): number | undefined =>
     typeof n.data.line === "number" && Number.isInteger(n.data.line) ? n.data.line : undefined;
   for (const n of all) {
@@ -539,6 +540,9 @@ export function alsoChangedRecords(
     const set = pathsAt.get(key) ?? new Set<string>();
     set.add(String(n.data.routePath ?? n.data.path));
     pathsAt.set(key, set);
+    const hs = handlersAt.get(key) ?? new Set<string>();
+    hs.add(`${String(n.data.handler)}|${JSON.stringify(n.data.handlerSpan ?? null)}`);
+    handlersAt.set(key, hs);
   }
   const nodes = all.filter((n) => {
     if (handled.has(n.id)) return true;
@@ -548,6 +552,7 @@ export function alsoChangedRecords(
       ranges !== undefined &&
       line !== undefined &&
       (pathsAt.get(`${n.fileId}:${line}`)?.size ?? 0) === 1 &&
+      (handlersAt.get(`${n.fileId}:${line}`)?.size ?? 0) === 1 &&
       ranges.some(([from, to]) => line >= from && line <= to)
     );
   });

@@ -244,6 +244,9 @@ describe("a chained call and a registration over several lines", () => {
     '  .post("/b", wrap(listUsers));',
     'app.get("/c", wrap(getPost)).get("/e", wrap(listUsers));',
     'app.on(["GET", "POST"], "/f", getPost);',
+    'app.get("/x", getPost).post("/x", listUsers);',
+    'app.get("/y", getPost)',
+    '  .post("/y", listUsers);',
     "",
   ].join("\n");
   it("endpoints with more than one path on a line say nothing, even with the same handler name; one path with several methods counts", async () => {
@@ -267,6 +270,9 @@ describe("a chained call and a registration over several lines", () => {
         expect(at(6)).toEqual([]);
         expect(at(7)).toEqual([]); // /c and /e on one line
         expect(at(8).sort()).toEqual(["GET f", "POST f"]);
+        expect(at(9)).toEqual([]); // the same path with two handlers on one line
+        expect(at(10)).toEqual([]); // the two-line form: both routes record the chain's first line
+        expect(at(11)).toEqual([]);
       } finally {
         store.close();
       }
