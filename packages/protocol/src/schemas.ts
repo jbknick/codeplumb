@@ -268,8 +268,19 @@ const endpointShape = {
   segs: EndpointSegsSchema,
   file_id: IdSchema,
   symbol_id: IdSchema.nullable(),
+  /**
+   * Only `true`, only on a `calls` record: the call's base URL was not read (it came from the environment, or could
+   * not be read at all), so a match on its path is a possible caller. Absent means the base was read; `false` is
+   * refused, never sent. It holds no host name, URL or variable name.
+   */
+  base_unread: z.literal(true).optional(),
 };
-export const EndpointRecordSchema = z.strictObject(endpointShape);
+const baseUnreadOnCalls = (r: { side: string; base_unread?: true | undefined }): boolean =>
+  r.base_unread === undefined || r.side === "calls";
+const BASE_UNREAD_MESSAGE = { message: "base_unread belongs to a calls record only", path: ["base_unread"] };
+export const EndpointRecordSchema = z
+  .strictObject(endpointShape)
+  .refine(baseUnreadOnCalls, BASE_UNREAD_MESSAGE);
 
 // ---- cross-repo lookup (`POST /v1/cross-repo`, since version 7)
 
@@ -300,6 +311,11 @@ export const CrossRepoMatchSchema = z.object({
   role: EndpointSideSchema,
   method: EndpointMethodSchema,
   key: nonNegInt.max(LIMITS.cross_repo_keys - 1),
+  /**
+   * `true` when the matched record is a `calls` record whose base URL was not read: the caller is possible, not
+   * certain. Anything that is not `true` reads as absent.
+   */
+  base_unread: z.literal(true).optional().catch(undefined),
 });
 /**
  * The answer: tolerant. Unknown fields are dropped, and a `matches` that is not an array reads as empty. Each match
@@ -614,7 +630,9 @@ export const UploadStartSchema = z.discriminatedUnion("kind", [
 // The records of a part: one NDJSON line each, tagged by `t`.
 const { nodes: _nodes, radius: _radius, repo: _repo, ...changeSetHeaderShape } = changeSetShape;
 /** The `x` record is the same in a main upload and in a change set, so one schema serves both. */
-const EndpointPartRecordSchema = z.strictObject({ t: z.literal("x"), ...EndpointRecordSchema.shape });
+const EndpointPartRecordSchema = z
+  .strictObject({ t: z.literal("x"), ...endpointShape })
+  .refine(baseUnreadOnCalls, BASE_UNREAD_MESSAGE);
 export const MainRecordSchema = z.discriminatedUnion("t", [
   z.strictObject({ t: z.literal("w"), ...WorkspaceSchema.shape }),
   z.strictObject({ t: z.literal("f"), ...FileSchema.shape }),

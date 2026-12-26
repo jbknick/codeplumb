@@ -402,7 +402,15 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
         const role = k.side === "serves" ? "calls" : "serves";
         for (const place of places) {
           const hit = place.records.find((r) => r.side === role && pathMeets(r, k));
-          if (hit !== undefined) matches.push({ repo: other, pr: place.pr, role, method: hit.method, key });
+          if (hit !== undefined)
+            matches.push({
+              repo: other,
+              pr: place.pr,
+              role,
+              method: hit.method,
+              key,
+              ...(hit.base_unread === true ? { base_unread: true as const } : {}),
+            });
         }
       });
     }

@@ -266,3 +266,52 @@ describe("the cross-repo response is read tolerantly and trusted for nothing", (
     expect(read({ matches: wide })).toHaveLength(LIMITS.cross_repo_matches);
   });
 });
+
+describe("the base_unread marker", () => {
+  const calls = { ...record, side: "calls" as const, base_unread: true as const };
+
+  it("is taken on a calls record, in a main upload, a change set and the bare shape", () => {
+    for (const schema of [MainRecordSchema, ChangeSetRecordSchema, PartRecordSchema])
+      expect(schema.safeParse(calls).success).toBe(true);
+    const { t: _t2, ...bareCalls } = calls;
+    expect(EndpointRecordSchema.safeParse(bareCalls).success).toBe(true);
+  });
+
+  it("is refused on a serves record, whatever the schema", () => {
+    const bad = { ...record, side: "serves" as const, base_unread: true };
+    for (const schema of [MainRecordSchema, ChangeSetRecordSchema, PartRecordSchema])
+      expect(schema.safeParse(bad).success).toBe(false);
+    const { t: _t3, ...bareBad } = bad;
+    expect(EndpointRecordSchema.safeParse(bareBad).success).toBe(false);
+  });
+
+  it("is refused as false or any other value (absent means read)", () => {
+    for (const value of [false, 0, 1, "true", null])
+      expect(MainRecordSchema.safeParse({ ...calls, base_unread: value }).success, String(value)).toBe(false);
+  });
+
+  it("is written to a part, survives a round trip and passes the upload guard", () => {
+    const snap = {
+      ...snapshot(),
+      endpoints: [{ ...bare, side: "calls" as const, base_unread: true as const }],
+    };
+    const records = mainSnapshotRecords(snap);
+    expect(records.at(-1)).toMatchObject({ t: "x", base_unread: true });
+    const parts = splitIntoParts(records, { part_max_records: 100, part_max_bytes: 1_048_576 });
+    expect(parts.flatMap((p) => decodePart(p, undefined, "main"))).toEqual(records);
+    expect(() => assertNoSource(calls)).not.toThrow();
+  });
+
+  it("reads in a match only as true: a non-boolean reads as absent and the match is kept", () => {
+    const match = { repo: "acme/storefront", pr: null, role: "calls", method: "GET", key: 0 };
+    const read = (extra: object) =>
+      readCrossRepoMatches(CrossRepoResponseSchema.parse({ matches: [{ ...match, ...extra }] }), 1);
+    expect(read({ base_unread: true })[0]?.base_unread).toBe(true);
+    for (const value of [false, "true", 1, null, {}, "yes"]) {
+      const [m] = read({ base_unread: value });
+      expect(m?.repo, String(value)).toBe("acme/storefront");
+      expect(m?.base_unread, String(value)).toBeUndefined();
+    }
+    expect(read({})[0]?.base_unread).toBeUndefined();
+  });
+});

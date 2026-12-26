@@ -119,6 +119,14 @@ async function main(): Promise<void> {
       file_id: endpointFile,
       symbol_id: snap.symbols[0]?.id ?? null,
     },
+    {
+      side: "calls",
+      method: "GET",
+      segs: ["v1", "rates"],
+      file_id: endpointFile,
+      symbol_id: null,
+      base_unread: true,
+    },
   ];
 
   const parts = splitIntoParts(mainSnapshotRecords(snap), LIMITS);
@@ -227,7 +235,10 @@ async function main(): Promise<void> {
     keys: [{ side: "serves", method: "GET", segs: ["api", "users", "{}"] }],
   });
   json("cross-repo-response.json", {
-    matches: [{ repo: "acme/storefront", pr: 12, role: "calls", method: "GET", key: 0 }],
+    matches: [
+      { repo: "acme/storefront", pr: 12, role: "calls", method: "GET", key: 0 },
+      { repo: "acme/mobile", pr: null, role: "calls", method: "GET", key: 0, base_unread: true },
+    ],
   });
   json("whoami-ci.json", {
     kind: "ci",

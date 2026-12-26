@@ -319,4 +319,35 @@ describe("fake server: the cross-repo lookup", () => {
     expect((await lookup(OTHER, [callKey], { token: "gct_fake" })).status).toBe(403);
     expect((await lookup(STORE, [callKey], { org: "globex" })).status).toBe(403);
   });
+
+  it("returns base_unread on a match from an unread call, and not otherwise", async () => {
+    server = await startFakeServer({ repo: STORE });
+    server.state.seedEndpoints(OTHER, {
+      main: [{ ...rec("calls", "GET", ["api", "users", "{}"]), base_unread: true }],
+      prs: { 3: [rec("calls", "GET", ["api", "users", "{}"])] },
+    });
+    server.state.seedEndpoints("acme/api", { main: [rec("serves", "GET", ["api", "users", "{}"])] });
+    server.state.setSharing(OTHER, STORE, true);
+    server.state.setSharing("acme/api", STORE, true);
+    const r = await lookup(STORE, [servesKey]);
+    expect(r.matches).toEqual([
+      { repo: OTHER, pr: null, role: "calls", method: "GET", key: 0, base_unread: true },
+      { repo: OTHER, pr: 3, role: "calls", method: "GET", key: 0 },
+    ]);
+    expect(r.json).toEqual({
+      matches: [
+        expect.objectContaining({ base_unread: true }),
+        expect.not.objectContaining({ base_unread: true }),
+      ],
+    });
+    const served = await lookup(STORE, [callKey]);
+    expect(served.matches).toEqual([{ repo: "acme/api", pr: null, role: "serves", method: "GET", key: 0 }]);
+  });
+
+  it("stores an upload's base_unread record as sent", async () => {
+    server = await startFakeServer();
+    const unread = { ...rec("calls", "GET", ["v1", "rates"]), base_unread: true as const };
+    expect(await upload("main", [unread])).toMatchObject({ status: "done" });
+    expect(server.state.endpoints.get(REPO)?.main).toEqual([unread]);
+  });
 });

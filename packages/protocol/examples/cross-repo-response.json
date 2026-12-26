@@ -6,6 +6,14 @@
       "role": "calls",
       "method": "GET",
       "key": 0
+    },
+    {
+      "repo": "acme/mobile",
+      "pr": null,
+      "role": "calls",
+      "method": "GET",
+      "key": 0,
+      "base_unread": true
     }
   ]
 }

@@ -46,7 +46,7 @@ function describe(record: PartRecord): string {
 /** The order endpoint records are sent in: side, method, path, file id, then symbol id, so a resend is byte-identical. */
 function sortedEndpoints(records: readonly EndpointRecord[]): EndpointRecord[] {
   const key = (r: EndpointRecord): string =>
-    JSON.stringify([r.side, r.method, r.segs, r.file_id, r.symbol_id ?? ""]);
+    JSON.stringify([r.side, r.method, r.segs, r.file_id, r.symbol_id ?? "", r.base_unread === true]);
   return [...records].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
 }
 
