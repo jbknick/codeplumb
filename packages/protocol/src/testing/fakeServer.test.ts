@@ -1274,6 +1274,40 @@ describe("health in an upload", () => {
     expect((await status(wid)).error).toBe("counts differ");
   });
 
+  it("keeps the two file-size numbers at version 9, and refuses them at version 8 while taking nine keys", async () => {
+    const sized = scopes.map((x) => ({ ...x, metrics: { ...metrics, large_files: 2, max_file_lines: 700 } }));
+    const withSizes = { ...health, scopes: sized };
+    const ok = await sendMain(mainSnapshotRecords({ ...snapshot(), health: withSizes }));
+    expect((await status(ok.id)).status).toBe("done");
+    expect(server.state.snapshots.get(REPO)?.health).toEqual(withSizes);
+    // One key of the pair alone is refused at the new version too.
+    const half = scopes.map((x) => ({ ...x, metrics: { ...metrics, large_files: 2 } }));
+    const halfSent = await sendMain(
+      mainSnapshotRecords({ ...snapshot(), health: { ...health, scopes: half } }),
+    );
+    expect((await status(halfSent.id)).status).not.toBe("done");
+    // Nine keys also parse at the new version.
+    const nine = await sendMain(mainSnapshotRecords({ ...snapshot(), health }));
+    expect((await status(nine.id)).status).toBe("done");
+    expect(server.state.snapshots.get(REPO)?.health).toEqual(health);
+
+    await server.close();
+    await start({ protocolMax: 8 });
+    const old: Call = { protocol: "8" };
+    const refused = await sendMain(mainSnapshotRecords({ ...snapshot(), health: withSizes }), {}, old);
+    const part = splitIntoParts(
+      mainSnapshotRecords({ ...snapshot(), health: withSizes }),
+      LIMITS,
+    )[0] as Uint8Array;
+    expect((await putPart(refused.id, 1, 1, part, old)).status).toBe(400);
+    const accepted = await sendMain(mainSnapshotRecords({ ...snapshot(), health }), {}, old);
+    const acceptedStatus = (await call(ROUTES.uploadStatus, { id: accepted.id }, old)).json as {
+      status: string;
+    };
+    expect(acceptedStatus.status).toBe("done");
+    expect(server.state.snapshots.get(REPO)?.health).toEqual(health);
+  });
+
   it("refuses committed_at, the counts and the h and d records when it advertises the earlier version", async () => {
     await server.close();
     await start({ protocolMax: 4 });

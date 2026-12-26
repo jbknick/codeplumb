@@ -18,6 +18,10 @@ export interface HealthMetrics {
   max_fan_in: number;
   /** Mean fan-in over the functions of the scope. */
   avg_direct_consumers: number;
+  /** Counted files of the scope with more lines than the size limit (`size.maxLines`, default 600). */
+  large_files?: number;
+  /** The line count of the largest counted file of the scope; 0 when it has none. */
+  max_file_lines?: number;
 }
 
 export interface HealthScope {
@@ -39,12 +43,10 @@ export interface HealthSnapshot {
 export type { HealthDelta } from "@codeplumb/protocol";
 
 /**
- * File-size numbers of one scope, kept beside `HealthMetrics` and never part of it: `HealthMetrics` is the uploaded
- * record, and these two stay local (`codeplumb health`) until a later change adds them to the upload.
+ * The file-size numbers of one scope, the two optional keys of `HealthMetrics`. A scope with a counted file whose line
+ * count is not recorded has none (see `computeFileSizes`).
  */
-export interface LocalSizeMetrics {
-  /** Counted files with more lines than the limit of the rules file (`size.maxLines`, default 600). */
+export interface FileSizeMetrics {
   large_files: number;
-  /** The line count of the largest counted file in the scope; 0 when the scope has none. */
   max_file_lines: number;
 }

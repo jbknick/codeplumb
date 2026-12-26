@@ -300,6 +300,10 @@ A main snapshot sends one record per scope (the repo, each of its workspaces and
 | `metrics.hubs`                 | `1`                     | Functions that very many others use                                    |
 | `metrics.max_fan_in`           | `140`                   | The most callers any one function of the scope has                     |
 | `metrics.avg_direct_consumers` | `2.4`                   | The mean number of callers per function                                |
+| `metrics.large_files`          | `3`                     | Files over the line limit of your rules file (default 600)             |
+| `metrics.max_file_lines`       | `1180`                  | The line count of the largest file of the scope                        |
+
+`metrics.large_files` and `metrics.max_file_lines` need a server that speaks protocol 9; a server on protocol 8 is sent the same records with the other nine numbers only, and no message. A scope that has a file with no recorded line count (an index made before CodePlumb recorded line counts, until the file is indexed again) sends neither number, never a zero. Tests and generated files are not counted, as in the size check.
 
 A pull request sends one record with six counts and the areas it touches:
 

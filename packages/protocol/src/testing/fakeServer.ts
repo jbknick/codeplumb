@@ -491,6 +491,12 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
       if (!supports(protocolMax, "drift_counts") && record.t === "q") refuse("unrecognized record tag q");
       if (!supports(protocolMax, "endpoints") && record.t === "x") refuse("unrecognized record tag x");
       if (!supports(protocolMax, "rule_uses") && record.t === "l") refuse("unrecognized record tag l");
+      // A server below the version that introduced the file-size numbers validates a health record with nine keys.
+      if (!supports(protocolMax, "file_sizes") && record.t === "h") {
+        for (const key of ["large_files", "max_file_lines"]) {
+          if (key in record.metrics) refuse(`unrecognized key ${key}`);
+        }
+      }
       if (!supports(protocolMax, "collisions")) {
         if (record.t === "k") refuse("unrecognized record tag k");
         if (record.t === "c" && record.collisions_total !== undefined)

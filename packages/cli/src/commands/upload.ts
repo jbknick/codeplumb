@@ -594,6 +594,8 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
         committedAt = undefined;
         progress(`health: not sent (server protocol ${client.serverProtocol()})`);
       }
+      // A server that takes health records but not the file-size numbers gets each record with its nine older keys.
+      if (carriesFileSizes(records) && !fileSizesKnown(client)) records = withoutFileSizes(records);
       // An older server gets no `x` record and no count, and no message: it never knew them.
       if (carriesEndpoints(records) && !endpointsKnown(client)) records = withoutEndpoints(records);
       // The same for the `l` records and the `rule_uses` count.
@@ -610,6 +612,7 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
     const outdated = (): boolean =>
       (carriesCollisions(records) && !collisionsKnown(client)) ||
       (carriesHealth(records, committedAt) && !healthKnown(client)) ||
+      (carriesFileSizes(records) && !fileSizesKnown(client)) ||
       (carriesEndpoints(records) && !endpointsKnown(client)) ||
       (carriesRuleUses(records) && !ruleUsesKnown(client)) ||
       (carriesDrift(records) && !driftKnown(client));
@@ -625,6 +628,7 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
         records = withoutHealth(records);
         committedAt = undefined;
       }
+      if (!fileSizesKnown(client)) records = withoutFileSizes(records);
       if (!endpointsKnown(client)) records = withoutEndpoints(records);
       if (!ruleUsesKnown(client)) records = withoutRuleUses(records);
       if (!driftKnown(client)) records = records.filter((r) => r.t !== "q");
@@ -749,6 +753,24 @@ const withoutHealth = (records: readonly PartRecord[]): PartRecord[] =>
 /** Whether the server's latest answer says it takes health records. */
 const healthKnown = (client: { serverProtocol(): number }): boolean =>
   supports(client.serverProtocol(), "health");
+
+/** Whether a health record carries `large_files` or `max_file_lines`. */
+const carriesFileSizes = (records: readonly PartRecord[]): boolean =>
+  records.some(
+    (r) => r.t === "h" && (r.metrics.large_files !== undefined || r.metrics.max_file_lines !== undefined),
+  );
+
+/** The health records with their nine older keys only, as a server below protocol 9 validates them. */
+const withoutFileSizes = (records: readonly PartRecord[]): PartRecord[] =>
+  records.map((r) => {
+    if (r.t !== "h") return r;
+    const { large_files: _large, max_file_lines: _max, ...metrics } = r.metrics;
+    return { ...r, metrics };
+  });
+
+/** Whether the server's latest answer says it takes the file-size numbers of a health record. */
+const fileSizesKnown = (client: { serverProtocol(): number }): boolean =>
+  supports(client.serverProtocol(), "file_sizes");
 
 /** Whether the records carry endpoint records: an `x` record. */
 const carriesEndpoints = (records: readonly PartRecord[]): boolean => records.some((r) => r.t === "x");

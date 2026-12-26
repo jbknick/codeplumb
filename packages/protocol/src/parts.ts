@@ -71,6 +71,8 @@ const METRIC_KEYS: readonly (keyof HealthMetrics)[] = [
   "hubs",
   "max_fan_in",
   "avg_direct_consumers",
+  "large_files",
+  "max_file_lines",
 ];
 
 /**
@@ -99,7 +101,10 @@ export function mainSnapshotRecords(snapshot: MainSnapshot): MainRecord[] {
         t: "h" as const,
         kind: r.kind,
         id: r.id,
-        metrics: Object.fromEntries(METRIC_KEYS.map((k) => [k, r.metrics[k]])) as HealthMetrics,
+        // A key a scope does not carry (the two file-size numbers of an older or incomplete record) is left out.
+        metrics: Object.fromEntries(
+          METRIC_KEYS.filter((k) => r.metrics[k] !== undefined).map((k) => [k, r.metrics[k]]),
+        ) as HealthMetrics,
       })),
   ];
 }

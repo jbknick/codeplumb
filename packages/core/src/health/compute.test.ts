@@ -174,7 +174,32 @@ describe("computeHealth: functions", () => {
       hubs: 0,
       max_fan_in: 0,
       avg_direct_consumers: 0,
+      large_files: 0,
+      max_file_lines: 0,
     });
+  });
+
+  it("carries the two file-size numbers of a scope, and neither when a counted file has no line count", () => {
+    const store = tmpStore();
+    setWorkspaces(store, ["a"]);
+    addFile(store, "a/big.ts", ws("a"), [{ name: "big" }]);
+    addFile(store, "a/small.ts", ws("a"), [{ name: "small" }]);
+    store.db.prepare("UPDATE files SET lines = ? WHERE path = ?").run(700, "a/big.ts");
+    store.db.prepare("UPDATE files SET lines = ? WHERE path = ?").run(50, "a/small.ts");
+    const sizes = (maxLines?: number) => {
+      const m = scope(
+        computeHealth(store, [], { ...opts, ...(maxLines === undefined ? {} : { maxLines }) }).scopes,
+        "repo",
+        REPO,
+      );
+      return { large_files: m.large_files, max_file_lines: m.max_file_lines };
+    };
+    expect(sizes()).toEqual({ large_files: 1, max_file_lines: 700 });
+    expect(sizes(800)).toEqual({ large_files: 0, max_file_lines: 700 });
+    store.db.prepare("UPDATE files SET lines = NULL WHERE path = ?").run("a/small.ts");
+    const missing = scope(computeHealth(store, [], opts).scopes, "repo", REPO);
+    expect("large_files" in missing).toBe(false);
+    expect("max_file_lines" in missing).toBe(false);
   });
 });
 

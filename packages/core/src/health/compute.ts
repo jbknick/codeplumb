@@ -2,10 +2,12 @@ import { isExcludedPath, kindFamily } from "../dup/filters.js";
 import { repoOfId } from "../ids.js";
 import type { Group } from "../overlay/types.js";
 import { CONSUMER_KINDS } from "../review/consumers.js";
+import { DEFAULT_SIZE_LIMITS } from "../rules/schema.js";
 import type { Store } from "../store/index.js";
 import { DUP_TIERS, HUB_FAN_IN } from "./constants.js";
 import { groupOfFileOrdered, matchOrder } from "./group-of-file.js";
 import { repoWorkspaceIds } from "./scopes.js";
+import { computeFileSizes, scopeKey } from "./sizes.js";
 import type { HealthMetrics, HealthScope, HealthSnapshot } from "./types.js";
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -101,12 +103,14 @@ export function knownFunctionIds(store: Store): Set<string> {
 /**
  * The health snapshot of `opts.repo` in the index: duplication, coupling and hubs for the repo, each of its
  * workspaces and each group of `groups`. Reads the store once and writes nothing; the same index gives the same
- * snapshot. Tests, fixtures and generated files never count (`isExcludedPath`).
+ * snapshot. Tests, fixtures and generated files never count (`isExcludedPath`). `large_files` and `max_file_lines`
+ * come from `computeFileSizes` with `opts.maxLines` (default 600); a scope with a counted file that has no recorded
+ * line count carries neither key.
  */
 export function computeHealth(
   store: Store,
   groups: Group[],
-  opts: { repo: string; sha: string; committedAt: string; ignoreDismissals?: boolean },
+  opts: { repo: string; sha: string; committedAt: string; ignoreDismissals?: boolean; maxLines?: number },
 ): HealthSnapshot {
   const files = new Map(store.effectiveFiles().map((f) => [f.id, f]));
   const repoWorkspaces = repoWorkspaceIds(store, opts.repo);
@@ -212,6 +216,10 @@ export function computeHealth(
     }
   }
 
+  const sizes = computeFileSizes(store, groups, {
+    repo: opts.repo,
+    maxLines: opts.maxLines ?? DEFAULT_SIZE_LIMITS.maxLines,
+  });
   const metricsOf = (acc: Acc): HealthMetrics => {
     const fans = acc.fns.map(fanIn);
     const total = fans.reduce((s, n) => s + n, 0);
@@ -225,6 +233,7 @@ export function computeHealth(
       hubs: fans.filter((n) => n > HUB_FAN_IN).length,
       max_fan_in: fans.reduce((m, n) => Math.max(m, n), 0),
       avg_direct_consumers: fans.length === 0 ? 0 : round4(total / fans.length),
+      ...sizes.get(scopeKey(acc)),
     };
   };
   const byId = (a: Acc, b: Acc): number => cmp(a.id, b.id);
