@@ -7,7 +7,7 @@
  * - `label`: the pull request has the label `bug`.
  * - `closes_bug`: an issue the pull request closes has the label `bug`.
  *
- * Labels match whole, in any case. A title that only contains the word "fix" is not evidence. The titles and label
+ * Leading whitespace in the title is ignored. Labels match whole, in any case. A title that only contains the word "fix" is not evidence. The titles and label
  * names are text written by other people: this function only compares them and returns fixed words.
  */
 export type FixEvidence = "closes_bug" | "label" | "title";
@@ -28,6 +28,6 @@ export function fixEvidence(pr: FixFacts): FixEvidence[] {
   const kinds: FixEvidence[] = [];
   if (pr.closes.some((issue) => issue.labels.some(isBug))) kinds.push("closes_bug");
   if (pr.labels.some(isBug)) kinds.push("label");
-  if (TITLE.test(pr.title)) kinds.push("title");
+  if (TITLE.test(pr.title.trimStart())) kinds.push("title");
   return kinds;
 }

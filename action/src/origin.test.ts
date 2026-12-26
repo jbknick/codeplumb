@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BugOriginReportSchema } from "../../packages/protocol/src/origin.js";
 import {
   detectOrigin,
+  GIT_LIMIT_MS,
   LOOKUP_LIMIT_MS,
   ORIGIN_FILE,
   ORIGIN_LIMIT_MS,
@@ -356,6 +357,41 @@ describe("detectOrigin", () => {
       "::warning title=CodePlumb::Possible causes of the bug are not shown: the pull request lookup timed out",
     ]);
     expect(exec.calls).toEqual([]);
+  });
+
+  it("each git call before the CLI has a 10 second limit and a hung one leaves the section out", async () => {
+    fake = await startFakeGithub({ pullFacts: { 7: { title: "fix: x", labels: [], closes: [] } } });
+    const calls: { args: string[]; timeout?: number }[] = [];
+    const exec = fakeExec();
+    await detectOrigin(env(), deps(exec));
+    for (const c of exec.calls.filter((x) => x.file === "git"))
+      calls.push({ args: c.args, ...(c.timeout === undefined ? {} : { timeout: c.timeout }) });
+    expect(calls.map((c) => c.args[0])).toEqual(["rev-parse", "rev-list"]);
+    expect(calls.map((c) => c.timeout)).toEqual([10_000, 10_000]);
+    expect(GIT_LIMIT_MS).toBe(10_000);
+    for (const which of ["rev-parse", "rev-list"]) {
+      rmSync(file(), { force: true });
+      const hung: Exec = async (f, args) =>
+        f === "git" && args[0] === which
+          ? { code: 1, stdout: "", stderr: "", timedOut: true }
+          : {
+              code: 0,
+              stdout: args[0] === "rev-parse" ? "false\n" : `${MERGE} ${BASE} ${HEAD}\n`,
+              stderr: "",
+            };
+      const ran: string[] = [];
+      const logs: string[] = [];
+      const wrapped: Exec = async (f, args, ...rest) => {
+        ran.push(f);
+        return hung(f, args, ...rest);
+      };
+      expect(await detectOrigin(env(), deps(wrapped, { gitLimitMs: 3000 }, logs))).toBeNull();
+      expect(ran).not.toContain("codeplumb");
+      expect(warnings(logs)).toEqual([
+        "::warning title=CodePlumb::Possible causes of the bug are not shown: git did not answer in 3 s",
+      ]);
+      expect(existsSync(file())).toBe(false);
+    }
   });
 
   it("a git that cannot read HEAD logs one warning and returns null", async () => {

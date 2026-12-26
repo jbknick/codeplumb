@@ -1226,6 +1226,71 @@ describe("possible causes section", () => {
     );
   });
 
+  describe("when history lookups were skipped", () => {
+    const NOTE =
+      "Note: 2 history lookups were skipped (time limit or a git error); the list may be incomplete.";
+    const skipped = (report: ReturnType<typeof sampleOriginReport>, n = 2) => ({
+      ...report,
+      limits: { history_skipped: n },
+    });
+
+    it("says the list may be incomplete after the list, in the CLI's words", () => {
+      const text = section(origin(skipped(sampleOriginReport())));
+      expect(text).toContain(
+        `5. commit 5555555 Tidy the imports (merged 2026-03-04): edited code \`load\` depends on (3 steps away)\n\n${NOTE}\n\n</details>`,
+      );
+      expect(section(origin(skipped(sampleOriginReport(), 1)))).toContain(
+        "Note: 1 history lookup was skipped (time limit or a git error); the list may be incomplete.",
+      );
+    });
+
+    it("does not state an absence as fact", () => {
+      const none = skipped(sampleOriginReport({ likely: [], possible: [], candidates_total: 0 }));
+      expect(section(origin(none))).toBe(
+        [
+          "<details>",
+          "<summary>Possible causes of this bug</summary>",
+          "",
+          "No earlier change touched the fixed code.",
+          "",
+          NOTE,
+          "",
+          "</details>",
+          "",
+        ].join("\n"),
+      );
+      const weak = skipped(sampleOriginReport({ likely: [], candidates_total: 4 }));
+      expect(section(origin(weak))).toContain(NOTE);
+    });
+
+    it("has no note when nothing was skipped, and stays within the cap with the note", () => {
+      expect(section(origin(sampleOriginReport()))).not.toContain("Note:");
+      const heavy = (n: number) =>
+        sampleCandidate({
+          pr: 200 + n,
+          sha: String(n + 1).repeat(40),
+          untrusted_title: "*".repeat(80),
+          blame: { lines: 4, share: 0.5, adjacent_lines: 0 },
+          match: "potential",
+          hop: 2,
+          via: [{ name: "n".repeat(90), path: "a.ts" }],
+        });
+      for (const count of [2, 3, 4, 5]) {
+        const report = skipped(
+          sampleOriginReport({
+            likely: [heavy(0), heavy(1)],
+            possible: [2, 3, 4].slice(0, count - 2).map(heavy),
+            candidates_total: count,
+          }),
+          12345,
+        );
+        const text = section(origin(report, ALL));
+        expect(text.length).toBeLessThanOrEqual(ORIGIN_MAX);
+        expect(text).toContain("12345 history lookups were skipped");
+      }
+    });
+  });
+
   it("with no likely cause says so and lists the first three possible ones", () => {
     const report = sampleOriginReport({
       likely: [],
@@ -1309,7 +1374,7 @@ describe("possible causes section", () => {
         "*bold* _it_ [link](http://x.example) <b>hi</b> | a `code` @octocat and @org/team",
       );
       expect(line).toBe(
-        "1. #40 \\*bold\\* \\_it\\_ \\[link\\](http://x.example) \\<b\\>hi\\</b\\> \\| a 'code' @\u200boctocat and @\u200borg/team (merged 2026-03-04): last wrote 75% of the fixed lines; edited the fixed function",
+        "1. #40 \\*bold\\* \\_it\\_ \\[link\\](http:\u200b//x.example) \\<b\\>hi\\</b\\> \\| a 'code' @\u200boctocat and @\u200borg/team (merged 2026-03-04): last wrote 75% of the fixed lines; edited the fixed function",
       );
       expect(line).not.toMatch(/@[A-Za-z]/);
       // Cut to 80 characters in all, the last one the ellipsis.
@@ -1354,6 +1419,29 @@ describe("possible causes section", () => {
         expect(body.split(MARKER)).toHaveLength(2);
         expect(body.split("\n### Consumers")).toHaveLength(2);
       }
+    });
+
+    it("breaks references and URLs that GitHub would turn into links", () => {
+      const Z = "\u200b";
+      const cases: [string, string][] = [
+        ["fix #12 and #3", `fix \\#${Z}12 and \\#${Z}3`],
+        ["see owner/repo#12", `see owner/repo\\#${Z}12`],
+        ["GH-45 and gh-6", `GH-${Z}45 and gh-${Z}6`],
+        ["http://evil.example/x", `http:${Z}//evil.example/x`],
+        ["HTTPS://evil.example", `HTTPS:${Z}//evil.example`],
+        ["go to www.evil.example now", `go to www${Z}.evil.example now`],
+        ["ftp://x and mailto://y", `ftp:${Z}//x and mailto:${Z}//y`],
+      ];
+      for (const [title, shown] of cases) {
+        const line = withTitle(title);
+        expect(line, title).toContain(` ${shown} (merged`);
+        // Without the zero-width spaces nothing of a reference or URL is left whole.
+        expect(line.replace(/^1\. #40 /, "").split(" (merged")[0]).not.toMatch(
+          /[a-z]+:\/\/|www\.|#\d|GH-\d/i,
+        );
+      }
+      // The section's own reference to the candidate pull request stays a reference.
+      expect(withTitle("x")).toMatch(/^1\. #40 x /);
     });
 
     it("an empty title shows a dash, and a commit candidate shows its short hash", () => {

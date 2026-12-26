@@ -63,6 +63,22 @@ describe("comment for the same pull request when it is a bug fix", () => {
     expect(body).toBe(read("comment-origin.md"));
   });
 
+  it("with skipped history lookups says the list may be incomplete, as committed", () => {
+    const report = sampleOriginReport();
+    const body = buildComment({
+      review: JSON.parse(read("review.json")) as ReviewJson,
+      duplicates: JSON.parse(read("duplicates.json")) as DuplicatesJson,
+      recipe: NO_RECIPE,
+      embed: false,
+      version: "0.1.0",
+      origin: { evidence: ["title"], report: { ...report, limits: { history_skipped: 3 } } },
+    });
+    if (process.env.UPDATE_ACTION_SNAPSHOT === "1")
+      writeFileSync(join(dir, "comment-origin-incomplete.md"), body);
+    expect(body).toBe(read("comment-origin-incomplete.md"));
+    expect(body).toContain("the list may be incomplete.");
+  });
+
   it("differs from the comment of a pull request that is not a fix by that section only", () => {
     const section = /<details>\n<summary>Possible causes of this bug<\/summary>[\s\S]*?<\/details>\n\n/;
     expect(renderFix().replace(section, "")).toBe(render());

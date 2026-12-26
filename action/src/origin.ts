@@ -48,6 +48,8 @@ export const ORIGIN_LIMIT_MS = 120_000;
  * 120). When it passes, the CLI still prints a report and counts the skipped history in `limits.history_skipped`.
  */
 export const ORIGIN_MAX_SECONDS = 60;
+/** The time each of the two git calls before the CLI may take: the Action's own limit. */
+export const GIT_LIMIT_MS = 10_000;
 /** The largest answer read from the child, in characters (a report is far smaller). */
 const MAX_REPORT_CHARS = 1024 * 1024;
 
@@ -73,6 +75,8 @@ export interface OriginDeps {
   lookupLimitMs?: number;
   /** Overrides `ORIGIN_LIMIT_MS` (tests). */
   limitMs?: number;
+  /** Overrides `GIT_LIMIT_MS` (tests). */
+  gitLimitMs?: number;
 }
 
 /** `$RUNNER_TEMP/codeplumb-origin.json`, or undefined when the runner sets no `RUNNER_TEMP`. */
@@ -103,7 +107,15 @@ function readReport(path: string | undefined, pr: number, head: string): BugOrig
 
 /** Whether `HEAD` is the pull request's head, or a merge commit that has it as a parent (the default `pull_request` checkout). */
 async function checkoutKind(deps: OriginDeps, head: string): Promise<"head" | "merge" | "other"> {
-  const r = await deps.exec("git", ["rev-list", "--parents", "-n", "1", "HEAD"], deps.cwd, deps.childEnv);
+  const r = await deps.exec(
+    "git",
+    ["rev-list", "--parents", "-n", "1", "HEAD"],
+    deps.cwd,
+    deps.childEnv,
+    deps.gitLimitMs ?? GIT_LIMIT_MS,
+  );
+  if (r.timedOut)
+    throw new Error(`git did not answer in ${Math.round((deps.gitLimitMs ?? GIT_LIMIT_MS) / 1000)} s`);
   if (r.code !== 0) throw new Error("git could not read HEAD");
   const [self, ...parents] = r.stdout.trim().split(/\s+/);
   if (self === head) return "head";
@@ -208,7 +220,15 @@ async function detect(
   clear();
 
   // A shallow clone cannot answer (and hides the merge commit's parents), so it gets the note before anything else.
-  const shallow = await deps.exec("git", ["rev-parse", "--is-shallow-repository"], deps.cwd, deps.childEnv);
+  const shallow = await deps.exec(
+    "git",
+    ["rev-parse", "--is-shallow-repository"],
+    deps.cwd,
+    deps.childEnv,
+    deps.gitLimitMs ?? GIT_LIMIT_MS,
+  );
+  if (shallow.timedOut)
+    throw new Error(`git did not answer in ${Math.round((deps.gitLimitMs ?? GIT_LIMIT_MS) / 1000)} s`);
   if (shallow.code === 0 && shallow.stdout.trim() === "true")
     return { evidence, report: null, note: SHALLOW_NOTE };
   const checkout = await checkoutKind(deps, headSha);

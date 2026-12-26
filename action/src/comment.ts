@@ -804,11 +804,22 @@ const ZERO_WIDTH_SPACE = "\u200b";
 
 /**
  * A pull request title as plain Markdown text: cleaned (invisible characters removed, line breaks turned into a space,
- * no backticks), cut to 80 characters, every Markdown character escaped, and a zero-width space after each `@` so nobody
- * is mentioned. Never a link, a heading, a table cell or an HTML tag, and one line.
+ * no backticks), cut to 80 characters, every Markdown character escaped, and a zero-width space inside each mention,
+ * issue reference, `GH-<n>` reference and URL so GitHub does not turn them into links. One line; never a heading, a
+ * table cell or an HTML tag.
  */
 function originTitle(title: string): string {
-  return plainText(title, ORIGIN_TITLE_MAX).replaceAll("@", `@${ZERO_WIDTH_SPACE}`);
+  return (
+    plainText(title, ORIGIN_TITLE_MAX)
+      // A mention, an issue or pull request reference (`#12`, `owner/repo#12`) and a `GH-12` reference each get a
+      // zero-width space inside, so GitHub does not resolve them on the rendered text.
+      .replaceAll("@", `@${ZERO_WIDTH_SPACE}`)
+      .replaceAll("#", `#${ZERO_WIDTH_SPACE}`)
+      .replace(/\bgh-(?=\d)/gi, (m) => `${m}${ZERO_WIDTH_SPACE}`)
+      // A bare URL is not turned into a link: no `scheme://` and no `www.` stays whole.
+      .replace(/\b([a-z][a-z0-9+.-]{0,31}):\/\//gi, `$1:${ZERO_WIDTH_SPACE}//`)
+      .replace(/\bwww\./gi, (m) => `${m.slice(0, 3)}${ZERO_WIDTH_SPACE}.`)
+  );
 }
 
 /** Why a candidate is listed: how much of the fixed lines it last wrote, and how it touched the fixed code. */
@@ -875,9 +886,18 @@ function originSection(origin: CommentInput["origin"]): string {
     const why = origin.evidence.map((e) => EVIDENCE_TEXT[e]).join(", ");
     intro = `This looks like a fix (${why}). These earlier changes may have introduced the bug. They are leads to check, not verdicts.`;
   }
+  // The CLI's own words when it skipped history lookups: an absence is not stated as fact after a cut-off.
+  const skipped = report.limits.history_skipped;
+  const incomplete =
+    skipped > 0
+      ? [
+          "",
+          `Note: ${plural(skipped, "history lookup was", "history lookups were")} skipped (time limit or a git error); the list may be incomplete.`,
+        ]
+      : [];
   for (let shown = listed.length; ; shown--) {
     const lines = listed.slice(0, shown).map((c, i) => originLine(c, i + 1));
-    const text = wrap(lines.length === 0 ? [intro] : [intro, "", ...lines]);
+    const text = wrap([intro, ...(lines.length === 0 ? [] : ["", ...lines]), ...incomplete]);
     if (text.length <= ORIGIN_MAX || shown <= 2) return text;
   }
 }

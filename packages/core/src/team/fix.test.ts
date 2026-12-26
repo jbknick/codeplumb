@@ -48,6 +48,12 @@ describe("fixEvidence", () => {
     expect(fixEvidence({ ...none, title: "fix(): x" })).toEqual(["title"]);
   });
 
+  it("ignores leading whitespace in the title only", () => {
+    expect(fixEvidence({ ...none, title: " \t\n fix: x" })).toEqual(["title"]);
+    expect(fixEvidence({ ...none, title: "x fix: y" })).toEqual([]);
+    expect(fixEvidence({ ...none, labels: [" bug"] })).toEqual([]);
+  });
+
   it("does not take a title that only contains fix", () => {
     for (const title of [
       "Add a fix for the parser",
@@ -56,7 +62,6 @@ describe("fixEvidence", () => {
       "fix : x",
       "fixup: x",
       "prefix: x",
-      " fix: x",
       "fix(a(b)): x",
       "feat: fix",
       "",
