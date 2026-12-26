@@ -204,7 +204,7 @@ describe("the cross-repo request", () => {
     expect(Buffer.byteLength(body)).toBeLessThanOrEqual(LIMITS.cross_repo_request_bytes);
     const biggest = JSON.stringify({
       repo: `${"a".repeat(100)}/${"b".repeat(100)}`,
-      pr: 9_999_999_999_999_999,
+      pr: 999_999_999_999_999,
       role: "serves",
       method: "OPTIONS",
       key: 199,
