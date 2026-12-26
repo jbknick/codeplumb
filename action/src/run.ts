@@ -33,6 +33,7 @@ import {
 } from "./comment.js";
 import { type CommentResult, GithubComments } from "./github.js";
 import { handOffPath } from "./handoff.js";
+import { detectOrigin } from "./origin.js";
 import { findOverlap } from "./overlap.js";
 import { buildRecipeState, NO_RECIPE, parseDrift } from "./recipe.js";
 import { failure, teamBoundaries, teamCrossRepo } from "./team.js";
@@ -119,6 +120,10 @@ export interface RunDeps {
   overlapLimitMs?: number;
   /** The time limit of the cross-repo child; 180 s without it. */
   crossRepoLimitMs?: number;
+  /** The time limit of the possible causes lookup of a fix (`origin.ts`); 15 s without it. */
+  originLookupLimitMs?: number;
+  /** The time limit of the possible causes child (`origin.ts`); 2 minutes without it. */
+  originLimitMs?: number;
 }
 
 export interface RunResult {
@@ -148,6 +153,8 @@ export type BoundaryCheck = "passed" | "failed" | "off";
 
 export interface PullRequestPayload {
   number?: number;
+  /** Untrusted text: the pull request's title. */
+  title?: string;
   base?: { sha?: string; ref?: string; repo?: { full_name?: string } | null };
   head?: { sha?: string; ref?: string; repo?: { full_name?: string } | null };
   user?: { login?: string } | null;
@@ -615,6 +622,32 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
         drift,
       );
     }
+    // The possible causes of a bug fix (origin.ts): only for a pull request that looks like a fix, only when a comment
+    // will be posted. It never throws and never changes the exit code: a failure is one warning line and no section.
+    let origin: CommentInput["origin"];
+    if ((env.CODEPLUMB_MODE ?? "") !== "check") {
+      const token = env.CODEPLUMB_TOKEN ?? "";
+      const t0 = now();
+      const found = await detectOrigin(env, {
+        exec,
+        codeplumb,
+        cwd,
+        childEnv: plainEnv,
+        event,
+        log,
+        ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+        ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
+        onHeaders: (headers) => {
+          if (token !== "") watchToken(token).onHeaders(headers);
+        },
+        ...(deps.originLookupLimitMs === undefined ? {} : { lookupLimitMs: deps.originLookupLimitMs }),
+        ...(deps.originLimitMs === undefined ? {} : { limitMs: deps.originLimitMs }),
+      });
+      if (found !== null) {
+        origin = found;
+        log(`codeplumb-action: possible causes took ${now() - t0} ms`);
+      }
+    }
     const gate = readGate(env, log);
     return buildComment({
       review,
@@ -629,6 +662,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       ...(crossRepoInput === undefined ? {} : { crossRepo: crossRepoInput }),
       ...(gate === null ? {} : { gate }),
       ...(overlap === undefined ? {} : { overlap }),
+      ...(origin === undefined ? {} : { origin }),
       teamHint: teamHintShown({
         on: teamHintOn,
         teamsSet: teamServer !== "" && teamOrg !== "" && teamToken !== "",

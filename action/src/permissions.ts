@@ -88,6 +88,9 @@ export const ENDPOINTS: readonly Endpoint[] = [
     level: "read",
     modes: ["comment", "both"],
   },
+  // origin.ts, the possible causes section: one read-only GraphQL query for the pull request's labels and the labels of
+  // the issues it closes (`fetchPullFacts`, github.ts). It is not under `/repos`, so the path is the GraphQL endpoint's.
+  { method: "POST", path: "/graphql", scope: "pull-requests", level: "read", modes: ["comment", "both"] },
 ];
 
 /** The permissions of the job that runs with `landing-order: block` (landingOrder.ts). It is not one of the modes. */

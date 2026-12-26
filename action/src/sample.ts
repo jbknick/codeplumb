@@ -1,5 +1,6 @@
 // Typed sample inputs for the Action's tests: the shapes of `codeplumb review --json` and `codeplumb duplicates --json`,
 // checked against the real types by tsc, so a change to either output breaks the build here first.
+import type { BugOriginReport, Candidate } from "../../packages/protocol/src/origin.js";
 import type { DuplicatesJson, ReviewJson } from "./comment.js";
 
 const SHA_BASE = "a".repeat(40);
@@ -137,5 +138,111 @@ export function sampleDuplicates(clusters = 1): DuplicatesJson {
   return {
     summary: { clusters, functions: clusters * 2, duplicateLines: clusters * 7, crossWorkspace: 0 },
     clusters: out,
+  };
+}
+
+/** A candidate cause of a bug fix, as `codeplumb origin --json` prints one; the fields in `over` replace the defaults. */
+export function sampleCandidate(over: Partial<Candidate> = {}): Candidate {
+  const pr = over.pr === undefined ? 40 : over.pr;
+  const sha = over.sha ?? "c".repeat(40);
+  return {
+    key: pr === null ? `sha:${sha}` : `pr:${pr}`,
+    pr,
+    sha,
+    untrusted_title: "Add the slug cache",
+    merged_at: "2026-03-04T05:06:07Z",
+    age_days: 12,
+    blame: { lines: 6, share: 0.75, adjacent_lines: 0 },
+    match: "changed",
+    hop: 0,
+    via: [{ name: "slugify", path: "packages/utils/src/slug.ts" }],
+    ...over,
+  };
+}
+
+/** The report of `codeplumb origin --pr 7 --json`: two likely causes and four possible ones, unless `over` says otherwise. */
+export function sampleOriginReport(over: Partial<BugOriginReport> = {}): BugOriginReport {
+  const likely = over.likely ?? [
+    sampleCandidate({ pr: 40, sha: "1".repeat(40), untrusted_title: "Add the slug cache" }),
+    sampleCandidate({
+      pr: 38,
+      sha: "2".repeat(40),
+      untrusted_title: "Rename the slug helpers",
+      merged_at: "2026-02-20T01:02:03Z",
+      blame: { lines: 2, share: 0.25, adjacent_lines: 0 },
+      match: "direct",
+      hop: 1,
+      via: [{ name: "normalize", path: "packages/utils/src/normalize.ts" }],
+    }),
+  ];
+  const possible = over.possible ?? [
+    sampleCandidate({
+      pr: 35,
+      sha: "3".repeat(40),
+      untrusted_title: "Speed up the router",
+      blame: null,
+      match: "potential",
+      hop: 2,
+      via: [{ name: "route", path: "packages/web/src/route.ts" }],
+    }),
+    sampleCandidate({
+      pr: 31,
+      sha: "4".repeat(40),
+      untrusted_title: "Move the helpers",
+      blame: null,
+      match: "file",
+      hop: 0,
+      via: [],
+    }),
+    sampleCandidate({
+      pr: null,
+      sha: "5".repeat(40),
+      untrusted_title: "Tidy the imports",
+      blame: null,
+      match: "potential",
+      hop: 3,
+      via: [{ name: "load", path: "a.ts" }],
+    }),
+    sampleCandidate({
+      pr: 20,
+      sha: "6".repeat(40),
+      untrusted_title: "Early cleanup",
+      blame: null,
+      match: "file",
+      hop: 0,
+      via: [],
+    }),
+  ];
+  const total = over.candidates_total ?? likely.length + possible.length;
+  return {
+    v: 1,
+    fix: {
+      kind: "pr",
+      pr: 7,
+      base: "a".repeat(40),
+      head: "b".repeat(40),
+      date: "2026-03-16T00:00:00Z",
+      untrusted_title: "fix: keep underscores in slugs",
+    },
+    targets: [
+      {
+        id: "sym:repo:packages/utils/src/slug.ts#slugify",
+        name: "slugify",
+        path: "packages/utils/src/slug.ts",
+        line: 2,
+      },
+    ],
+    targets_total: 1,
+    target_files: [],
+    blame: { mode: "changed", fixed_lines: 8, blamed_lines: 8 },
+    likely,
+    possible,
+    candidates_total: total,
+    truncated: false,
+    no_likely_reason: likely.length > 0 ? null : total === 0 ? "no_candidates" : "weak_evidence",
+    context: { direct: 1, potential: 0 },
+    limits: { history_skipped: 0 },
+    computed: { cli_version: "0.0.0", graph: "deterministic", order: "blame-history-v1" },
+    ...over,
   };
 }

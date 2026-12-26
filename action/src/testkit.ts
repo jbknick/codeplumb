@@ -93,6 +93,17 @@ export interface FakeGithubOptions {
   refuseFiles?: Record<number, number>;
   /** Sent as `x-ratelimit-remaining` on the pull request list and file answers. */
   rateLimitRemaining?: number;
+  /**
+   * What the GraphQL lookup of a pull request answers (title, labels, closing issues with their labels), by pull request
+   * number. A number that is not here is answered with no pull request.
+   */
+  pullFacts?: Record<number, { title: string; labels: string[]; closes: { labels: string[] }[] }>;
+  /** Answer every GraphQL request with this status. */
+  refuseGraphql?: number;
+  /** Answer every GraphQL request with status 200 and these `errors`, no data. */
+  graphqlErrors?: { message: string }[];
+  /** Answer the GraphQL requests with the pull request's own fields and an error for its closing issues, as a token that cannot read issues gets. */
+  graphqlIssuesRefused?: boolean;
   token?: string;
   /** Sent as `x-oauth-scopes` on every answer, as GitHub does for a classic personal token. */
   scopes?: string;
@@ -106,6 +117,8 @@ export interface FakeGithub {
   calls: FakeCall[];
   /** The query string of each pull request list and file request. */
   pullQueries: string[];
+  /** The variables of each GraphQL request, in order. */
+  graphql: { owner: string; name: string; number: number }[];
   close(): Promise<void>;
 }
 
@@ -134,6 +147,7 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
   }));
   const calls: FakeCall[] = [];
   const pullQueries: string[] = [];
+  const graphql: { owner: string; name: string; number: number }[] = [];
   let origin = "";
   const add = (body: string, login = "github-actions[bot]"): FakeComment => {
     const id = nextId++;
@@ -167,6 +181,40 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
     const list = /^\/repos\/([^/]+)\/([^/]+)\/issues\/(\d+)\/comments$/.exec(url.pathname);
     const one = /^\/repos\/([^/]+)\/([^/]+)\/issues\/comments\/(\d+)$/.exec(url.pathname);
     const body = req.method === "GET" ? "" : await readBody(req);
+    if (url.pathname === "/graphql" && req.method === "POST") {
+      let parsed: { variables?: { owner?: string; name?: string; number?: number } } = {};
+      try {
+        parsed = JSON.parse(body) as typeof parsed;
+      } catch {
+        return send(400, { message: "Problems parsing JSON" });
+      }
+      const v = parsed.variables ?? {};
+      graphql.push({ owner: String(v.owner), name: String(v.name), number: Number(v.number) });
+      if (opts.refuseGraphql)
+        return send(opts.refuseGraphql, { message: "Resource not accessible by integration" });
+      if (opts.graphqlErrors) return send(200, { errors: opts.graphqlErrors });
+      const facts = opts.pullFacts?.[Number(v.number)];
+      const labels = (names: string[]): unknown => ({ nodes: names.map((name) => ({ name })) });
+      return send(200, {
+        ...(opts.graphqlIssuesRefused
+          ? { errors: [{ message: "Resource not accessible by integration" }] }
+          : {}),
+        data: {
+          repository: {
+            pullRequest:
+              facts === undefined
+                ? null
+                : {
+                    title: facts.title,
+                    labels: labels(facts.labels),
+                    closingIssuesReferences: opts.graphqlIssuesRefused
+                      ? null
+                      : { nodes: facts.closes.slice(0, 10).map((c) => ({ labels: labels(c.labels) })) },
+                  },
+          },
+        },
+      });
+    }
     const runs = /^\/repos\/([^/]+)\/([^/]+)\/check-runs$/.exec(url.pathname);
     const oneRun = /^\/repos\/([^/]+)\/([^/]+)\/check-runs\/(\d+)$/.exec(url.pathname);
     if ((runs && req.method === "POST") || (oneRun && req.method === "PATCH")) {
@@ -331,6 +379,7 @@ export async function startFakeGithub(opts: FakeGithubOptions = {}): Promise<Fak
     checkRuns,
     calls,
     pullQueries,
+    graphql,
     close: () =>
       new Promise((resolve) => {
         server.closeAllConnections();

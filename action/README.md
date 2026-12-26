@@ -12,6 +12,7 @@ A GitHub Action for your repository. On each pull request it posts one comment w
 - [Inputs and outputs](#inputs-and-outputs)
 - [How it works](#how-it-works)
 - [Overlap with open pull requests](#overlap-with-open-pull-requests)
+- [Possible causes of a bug fix](#possible-causes-of-a-bug-fix)
 - [Uploading to a team server](#uploading-to-a-team-server)
 - [Landing order check](#landing-order-check)
 - [Approving changes to `.codeplumb/`](#approving-changes-to-codeplumb)
@@ -129,6 +130,7 @@ Use the default `github.token`. If you pass a personal token, the Action warns, 
 | `team-branches`       | `off`          | `push` also uploads pushed branches that have no pull request                                                                                                                                                                        |
 | `team-boundary-check` | `auto`         | `auto` lets the server's boundary mode decide whether a crossing fails the job. `off` keeps it a warning                                                                                                                             |
 | `team-hint`           | `on`           | `off` removes the CodePlumb Team line under the overlap section. Any other value counts as `on`                                                                                                                                      |
+| `origin`              | `auto`         | `auto` adds the [possible causes section](#possible-causes-of-a-bug-fix) to the comment of a pull request that looks like a bug fix. `off` leaves it out. Any other value fails the job, as an unknown `mode` does                   |
 | `landing-order`       | `warn`         | With the team inputs, `warn` says which colliding change should land first and adds a warning annotation. `off` does neither. `block` only updates the [landing order check](#landing-order-check). Any other value counts as `warn` |
 
 Outputs: `comment` (`created`, `updated` or `summary`), `comment-url`, `boundary-check` (`passed` or `failed` when the repo's boundary mode is `check`), `check-run-url` (the check run's link, empty when none was created and always empty in `comment`), and `gate-conclusion` (`success`, `failure` or `neutral`, in every mode).
@@ -151,7 +153,8 @@ With `mode: check` the result shows as one check run named `CodePlumb` on the pu
 2. Indexes the checkout. Plan for about a minute per 1,000 files.
 3. Runs `codeplumb check` against the base commit's rules and fails the job on a blocking finding. The result is a `### Gate` section in the comment, with each blocking finding.
 4. Runs `codeplumb review` and `codeplumb duplicates` and builds a summary under GitHub's comment size limit.
-5. Updates its earlier comment, found by the marker `<!-- codeplumb:pr-comment -->`, or creates one.
+5. For a pull request that looks like a bug fix, adds the [possible causes section](#possible-causes-of-a-bug-fix).
+6. Updates its earlier comment, found by the marker `<!-- codeplumb:pr-comment -->`, or creates one.
 
 Without a committed `.codeplumb/recipe.json`, the comment says the blast radius is structural only: it follows imports, calls and renders, but not routes, endpoints or tables. The note also shows when no rule of the recipe is approved.
 
@@ -177,6 +180,18 @@ The files come from one `git fetch`. On a shallow checkout, or when the fetch fa
 When the team server answers about collisions, the section is unchanged, because collisions cover indexed source code only. A pull request can be in both sections: the overlap line names the shared files, and the [collisions section](#collisions-with-open-changes) the shared code. It never fails the job, and it stops after 20 seconds. It is not updated when another pull request closes; the next run corrects it.
 
 Under the section, one line describes CodePlumb Team with a link. It is not shown when the three team inputs are set, for a pull request from a fork, or in `mode: check`. Set `team-hint: off` to remove it. It is the first line dropped when the comment is too long.
+
+## Possible causes of a bug fix
+
+When a pull request looks like a bug fix, the comment gains one collapsed section, **Possible causes of this bug**: the two likely causes and the next three possible ones, each with the earlier pull request that changed the code, when it was merged, and the evidence behind it (how much of the fixed lines it last wrote, and how it touched the fixed code). They are leads to check, not verdicts. No author names appear. It needs no model, no account and no team server, and it makes no network call except the one GitHub lookup below.
+
+A pull request counts as a fix when its title starts with `fix:` (also `fix(scope):` and `fix!:`, in any case), when it has the label `bug`, or when an issue it closes has the label `bug`. The section says which of those it found. To read the labels and the closing issues (at most 10), the Action makes one read-only GraphQL call with the workflow token; a token that cannot read issues loses only the closing issues. A pull request that is not a fix costs that one call, adds nothing to the comment and leaves it exactly as it was.
+
+The section reads the git history of the checkout, so the checkout step needs `fetch-depth: 0`, as the example above has. On a shallow checkout the section is a one-line note that says so instead of a wrong answer. On the default `pull_request` checkout, which is a merge of the pull request into its base, the Action tells the CLI so (`--head-is-checkout`).
+
+It runs `codeplumb origin` once per run with the history phase bounded to 60 seconds and the whole command to 2 minutes. It never fails the job and never changes the Action's outputs: when anything goes wrong (the lookup, a time limit, the CLI), the section is left out and the log has one warning line, `Possible causes of the bug are not shown: <reason>`. The pull request's title and the earlier pull requests' titles are text from other people, so they are shown cleaned and escaped, cut to 80 characters, and never mention anyone. Set `origin: off` to leave the section out and skip the lookup.
+
+The CLI's report is left in `$RUNNER_TEMP/codeplumb-origin.json` for later steps of the same job. It holds names, paths, numbers, commit hashes and pull request titles, never source code.
 
 ## Uploading to a team server
 

@@ -693,6 +693,7 @@ describe("action.yml", () => {
         CODEPLUMB_HEAD_REPO: expr("github.event.pull_request.head.repo.full_name"),
         CODEPLUMB_LANDING_ORDER: expr("inputs.landing-order"),
         CODEPLUMB_PRECISE_INPUT: expr("inputs.precise"),
+        CODEPLUMB_ORIGIN: expr("inputs.origin"),
       });
       expect(scriptOf("inputs")).not.toContain(expr("").slice(0, 3));
     });
