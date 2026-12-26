@@ -1,6 +1,11 @@
 import type { CrossRepoKey, CrossRepoMatch, EndpointRecord } from "@codeplumb/protocol";
 import { describe, expect, it } from "vitest";
-import { teamCrossRepoOn } from "../config/team.js";
+import {
+  CROSS_REPO_OFF_VALUES,
+  CROSS_REPO_ON_VALUES,
+  crossRepoEnvSwitch,
+  teamCrossRepoOn,
+} from "../config/team.js";
 import { CodePlumbError } from "../errors.js";
 import { crossRepoKeys, crossRepoReason, crossRepoText, foldCrossRepo } from "./crossRepo.js";
 
@@ -27,9 +32,31 @@ describe("teamCrossRepoOn", () => {
     expect(teamCrossRepoOn(cfg(), {})).toBe(true);
     expect(teamCrossRepoOn(cfg(true), {})).toBe(true);
     expect(teamCrossRepoOn(cfg(false), {})).toBe(false);
-    for (const v of ["off", "OFF", "false", "no", "0"])
+    for (const v of ["off", "OFF", "false", "no", "n", "0", "disable", "Disabled", "none", "  off  "])
       expect(teamCrossRepoOn(cfg(), { CODEPLUMB_CROSS_REPO: v })).toBe(false);
     expect(teamCrossRepoOn(cfg(), { CODEPLUMB_CROSS_REPO: "on" })).toBe(true);
+    expect(teamCrossRepoOn(cfg(), { CODEPLUMB_CROSS_REPO: "maybe" })).toBe(true);
+  });
+});
+
+describe("crossRepoEnvSwitch", () => {
+  const off = ["off", "false", "no", "n", "0", "disable", "disabled", "none"];
+  const on = ["on", "true", "yes", "y", "1", "enable", "enabled"];
+  it.each([
+    ...off.map((v) => [v, "off"]),
+    ...on.map((v) => [v, "on"]),
+    ["", "on"],
+    ["maybe", "unknown"],
+    ["2", "unknown"],
+    ["offf", "unknown"],
+  ])("reads %j as %s, in any case and trimmed", (value, want) => {
+    expect(crossRepoEnvSwitch(value)).toBe(want);
+    expect(crossRepoEnvSwitch(` ${value?.toUpperCase()}\t`)).toBe(want);
+  });
+  it("reads an unset value as on, and the exported lists are the ones above", () => {
+    expect(crossRepoEnvSwitch(undefined)).toBe("on");
+    expect([...CROSS_REPO_OFF_VALUES]).toEqual(off);
+    expect([...CROSS_REPO_ON_VALUES]).toEqual(on);
   });
 });
 

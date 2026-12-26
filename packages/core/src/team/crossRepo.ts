@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import {
   type CrossRepoKey,
   type CrossRepoMatch,
@@ -14,7 +16,7 @@ import { fileId } from "../ids.js";
 import { indexRepo } from "../indexer.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import { type ReviewDiff, readBlobText, reviewWorkingTree } from "../review/diff.js";
-import type { Store } from "../store/index.js";
+import { openStore, type Store } from "../store/index.js";
 import { currentBaseBranch, mergeBase } from "./branches.js";
 import { readChangeSetsFull, type TeamCache } from "./cache.js";
 import type { ChangesAnswer } from "./changes.js";
@@ -253,27 +255,164 @@ export async function lookupCrossRepo(
   );
 }
 
+/** The most files a change may touch for the base pass of `ownEndpointRecords` to run. */
+export const CROSS_REPO_BASE_MAX_TOUCHED = 200;
+/** The most files the local index may hold for the base pass to run. */
+export const CROSS_REPO_BASE_MAX_FILES = 5000;
+/** The least time (ms) that must remain of the lookup's budget for the base pass to start. */
+export const CROSS_REPO_BASE_MIN_MS = 1500;
+
+/** Scratch copies of the store (`crossrepo-*.db`, with their `-wal` and `-shm` files) older than this are swept. */
+const SCRATCH_STALE_MS = 60 * 60 * 1000;
+const SCRATCH_NAME = /^crossrepo-[\w.-]+\.db(-wal|-shm)?$/;
+let scratchCount = 0;
+
+const removeScratchFiles = (scratchPath: string): void => {
+  for (const ext of ["", "-wal", "-shm"]) fs.rmSync(scratchPath + ext, { force: true });
+};
+
+/**
+ * Removes the scratch copies of the store the base pass leaves behind when a run is killed or loses the race: every
+ * `crossrepo-*.db` in `dataDir`, with its `-wal` and `-shm` files, that was last written more than an hour before
+ * `now`. A younger one may belong to a run that is still going. Never throws.
+ */
+export function sweepCrossRepoScratch(dataDir: string, now: number = Date.now()): void {
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(dataDir).filter((n) => SCRATCH_NAME.test(n));
+  } catch {
+    return;
+  }
+  for (const n of names) {
+    const file = path.join(dataDir, n);
+    try {
+      if (now - fs.statSync(file).mtimeMs > SCRATCH_STALE_MS) fs.rmSync(file, { force: true });
+    } catch {
+      // gone already, or not ours to remove: the next run tries again
+    }
+  }
+}
+
+/**
+ * The base pass of the own change: `records` (the endpoint records of the touched files), `served` (every `serves`
+ * record of the repository) and `base` (the `serves` records of the files the change modifies or deletes at the merge
+ * base), all read from a scratch copy of the user's store, never from the store itself and never written to it.
+ *
+ * The copy is made with `VACUUM INTO` under the data directory and opened with a throwaway overlay. The touched files
+ * that exist in the working tree are re-indexed into its working layer first, so the head state is the working tree
+ * itself and does not depend on when the user's index last ran, and `parseErrors` of those files are known. Then
+ * `records` and `served` are read, and only then `baseServesRecords` writes the base blobs into the same copy. The
+ * copy is closed and deleted (with its `-wal` and `-shm` files) in `finally`. Null (head keys only) when a touched
+ * file did not parse, a record list is over its limit, or `baseServesRecords` finds a modified file the index skips.
+ */
+async function ownBasePass(
+  store: Store,
+  paths: CodePlumbPaths,
+  diff: ReviewDiff,
+  touched: readonly string[],
+  step: (() => Promise<number>) | undefined,
+): Promise<{ records: EndpointRecord[]; served: EndpointRecord[]; base: EndpointRecord[] } | null> {
+  sweepCrossRepoScratch(paths.dataDir);
+  const scratchPath = path.join(paths.dataDir, `crossrepo-${process.pid}-${++scratchCount}.db`);
+  removeScratchFiles(scratchPath);
+  let scratch: Store | undefined;
+  try {
+    store.db.exec(`VACUUM INTO '${scratchPath.replace(/'/g, "''")}'`);
+    scratch = openStore(scratchPath, { overlayPath: ":memory:", repo: paths.repo });
+    await step?.();
+    // A modified file the index skips as it is now in the working tree (generated, minified, too large, a symlink) may
+    // still have a stale row in the copy, and would read as having lost every route: give no base.
+    const config = loadConfig(paths);
+    for (const f of diff.files) {
+      if (f.status !== "M" || !isIndexable(f.path, config)) continue;
+      const abs = path.join(paths.root, f.path);
+      if (
+        fs.lstatSync(abs).isSymbolicLink() ||
+        skipReasonOfText(f.path, fs.readFileSync(abs, "utf8")) !== undefined
+      )
+        return null;
+    }
+    const present = diff.files.filter((f) => f.status !== "D").map((f) => f.path);
+    if (present.length > 0) {
+      const index = await indexRepo(paths, {
+        layer: "working",
+        files: present,
+        store: scratch,
+        runIndexers: false,
+        precise: false,
+      });
+      const set = new Set(present);
+      if (index.parseErrors.some((e) => set.has(e.file))) return null;
+    }
+    const built = buildEndpointRecords(
+      scratch.effectiveAdapterNodesOfFiles(touched),
+      scratch.effectiveEdgesOfFiles(touched).filter((e) => inRepo(e.src, paths.repo)),
+      { name: "endpoint_records_change_set" },
+    );
+    if (built.warning !== undefined) return null;
+    const served = servedRecords(scratch, paths.repo);
+    if (served === null) return null;
+    await step?.();
+    const base = await baseServesRecords(scratch, paths, diff);
+    return base === null ? null : { records: built.records, served, base };
+  } finally {
+    scratch?.close();
+    removeScratchFiles(scratchPath);
+  }
+}
+
 /**
  * The endpoint records of the files this checkout's branch changes since it left `baseBranch` (the committed changes
  * and the tracked files edited since), built by `buildEndpointRecords` from the local index, which is the builder an
  * upload uses. Null when the branch has no merge base. `changed` holds the ids of the changed symbols (added, altered or removed, from `reviewWorkingTree`) and of the touched files.
+ *
+ * `base` and `served` come from the base pass (`ownBasePass`, on a scratch copy of the store, see there) and, with
+ * them, `records` are those of the working tree as that copy read it. They are null, and `records` are the index's as
+ * they are, so the lookup asks about head keys only, when: the records were cut at their limit, the change touches
+ * more than `CROSS_REPO_BASE_MAX_TOUCHED` files, the index holds more than `CROSS_REPO_BASE_MAX_FILES`, less than
+ * `CROSS_REPO_BASE_MIN_MS` of the budget remains, no file is modified or deleted, or the pass found a doubt or threw.
+ * `opts.step` is the budget's check (`addCrossRepo`): it yields a turn, throws when the time is up and answers the
+ * milliseconds left; a throw of it is not swallowed.
  */
 export async function ownEndpointRecords(
   store: Store,
   paths: CodePlumbPaths,
   baseBranch: string,
-): Promise<{ records: EndpointRecord[]; changed: Set<string> } | null> {
-  const base = mergeBase(paths.root, baseBranch, "HEAD");
-  if (base === null) return null;
+  opts: { step?: () => Promise<number> } = {},
+): Promise<{
+  records: EndpointRecord[];
+  changed: Set<string>;
+  base: EndpointRecord[] | null;
+  served: EndpointRecord[] | null;
+} | null> {
+  const mb = mergeBase(paths.root, baseBranch, "HEAD");
+  if (mb === null) return null;
   // The changed symbols come from parsing the touched files on both sides, as the change set does: no index pass.
-  const diff = await reviewWorkingTree(paths, base);
+  const diff = await reviewWorkingTree(paths, mb);
   const touched = diff.files.map((f) => fileId(paths.repo, f.path));
   const found = buildEndpointRecords(
     store.effectiveAdapterNodesOfFiles(touched),
     store.effectiveEdgesOfFiles(touched).filter((e) => inRepo(e.src, paths.repo)),
     { name: "endpoint_records_change_set" },
   );
-  return { records: found.records, changed: new Set([...diff.changes.map((c) => c.id), ...touched]) };
+  const changed = new Set([...diff.changes.map((c) => c.id), ...touched]);
+  const own = { records: found.records, changed, base: null, served: null };
+  const left = opts.step === undefined ? Number.POSITIVE_INFINITY : await opts.step();
+  if (
+    found.warning !== undefined ||
+    !diff.files.some((f) => f.status === "M" || f.status === "D") ||
+    diff.files.length > CROSS_REPO_BASE_MAX_TOUCHED ||
+    left < CROSS_REPO_BASE_MIN_MS
+  )
+    return own;
+  try {
+    if (store.effectiveFiles().length > CROSS_REPO_BASE_MAX_FILES) return own;
+    const pass = await ownBasePass(store, paths, diff, touched, opts.step);
+    return pass === null ? own : { records: pass.records, changed, base: pass.base, served: pass.served };
+  } catch (err) {
+    if (err instanceof CodePlumbError && err.code === "team_unreachable") throw err;
+    return own;
+  }
 }
 
 /**
@@ -426,7 +565,8 @@ export function crossRepoText(findings: readonly CrossRepoFinding[]): string[] {
 export const CHANGES_LOOKUP_MS = 3000;
 
 /**
- * Fills `cross_repo` of the answer for the checked-out branch's own change (no target): one lookup, 3 seconds in all,
+ * Fills `cross_repo` of the answer for the checked-out branch's own change (no target): one lookup, 3 seconds in all (from entry: the
+ * handshake, the diff, the base pass and the request),
  * of the endpoints in the files the branch changes. It is the one network call of `codeplumb changes` and
  * `codeplumb_changes`, made only when a team is linked with a token and the server speaks protocol 7. The reader is the
  * signed-in user on their own machine, and the server answers a user token only for repositories that user may see, so
@@ -442,9 +582,13 @@ export async function addCrossRepo<T extends ChangesAnswer>(
     env?: NodeJS.ProcessEnv;
     fetch?: typeof fetch;
     timeoutMs?: number;
+    /** The clock in milliseconds (tests stub it). */
+    now?: () => number;
     log?: (line: string) => void;
   },
 ): Promise<T> {
+  const now = o.now ?? Date.now;
+  const started = now();
   const timeoutMs = o.timeoutMs ?? CHANGES_LOOKUP_MS;
   const env = o.env ?? process.env;
   let timer: NodeJS.Timeout | undefined;
@@ -463,20 +607,37 @@ export async function addCrossRepo<T extends ChangesAnswer>(
       signal: abort.signal,
       ...(o.fetch === undefined ? {} : { fetch: o.fetch }),
     });
+    // Synchronous work cannot be interrupted by the timer, so the clock is read before each step: one turn of the
+    // event loop (a timer or an abort that is due runs), then the time left, or a throw when it is used up.
+    const step = async (): Promise<number> => {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const left = timeoutMs - (now() - started);
+      if (left <= 0) throw new CodePlumbError("team_unreachable", "timed out");
+      return left;
+    };
     const work = (async (): Promise<CrossRepoFinding[]> => {
       await client.ready();
+      await step();
       if (!crossRepoSupported(client)) return [];
-      const own = await ownEndpointRecords(o.store, o.paths, baseBranch);
+      const own = await ownEndpointRecords(o.store, o.paths, baseBranch, { step });
       if (own === null) return [];
-      const { keys, possible } = crossRepoKeys(own.records, own.changed);
-      return lookupCrossRepo(client, { repo: o.paths.repo, keys, possible, names: true });
+      await step();
+      const { keys, possible, removed } = crossRepoKeys(
+        own.records,
+        own.changed,
+        own.base !== null && own.served !== null ? { base: own.base, served: own.served } : undefined,
+      );
+      return lookupCrossRepo(client, { repo: o.paths.repo, keys, possible, removed, names: true });
     })();
     work.catch(() => undefined);
     const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        abort.abort();
-        reject(new CodePlumbError("team_unreachable", "timed out"));
-      }, timeoutMs);
+      timer = setTimeout(
+        () => {
+          abort.abort();
+          reject(new CodePlumbError("team_unreachable", "timed out"));
+        },
+        Math.max(0, timeoutMs - (now() - started)),
+      );
     });
     return { ...answer, cross_repo: await Promise.race([work, deadline]) };
   } catch (err) {

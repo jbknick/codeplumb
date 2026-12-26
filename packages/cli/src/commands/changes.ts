@@ -2,8 +2,10 @@ import fs from "node:fs";
 import {
   addCrossRepo,
   type ChangesAnswer,
+  CROSS_REPO_UNKNOWN_LINE,
   changesFromCache,
   cleanChanges,
+  crossRepoEnvSwitch,
   crossRepoText,
   currentBranch,
   openStore,
@@ -105,6 +107,8 @@ export async function runChanges(
             ? openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo })
             : undefined);
         try {
+          if (crossRepoEnvSwitch((ctx.env ?? process.env).CODEPLUMB_CROSS_REPO) === "unknown")
+            ctx.err(`${CROSS_REPO_UNKNOWN_LINE}\n`);
           if (own !== undefined)
             answer = cleanChanges(
               await addCrossRepo(base, {

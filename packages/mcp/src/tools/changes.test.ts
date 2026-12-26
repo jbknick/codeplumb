@@ -343,6 +343,23 @@ app.get("/posts/:id", (c) => c.json({ id: c.req.param("id") }));
     expect(JSON.stringify(r.json).length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
   });
 
+  it("marks a route the working tree removes with removed true, and the description says so", async () => {
+    const client = await branch(undefined, (repo) =>
+      repo.write("src/app.ts", APP.replace('app.get("/posts/:id"', 'app.get("/articles/:id"')),
+    );
+    const r = await call(client, "codeplumb_changes");
+    expect(r.json.cross_repo).toEqual([
+      expect.objectContaining({
+        role: "calls",
+        method: "GET",
+        path: "/posts/{}",
+        repo: "acme/web",
+        removed: true,
+      }),
+    ]);
+    expect(changesTool.description).toContain("removed is true when the branch removes that endpoint");
+  });
+
   it("is an empty list for a server older than protocol 7, and for a target other than the own branch", async () => {
     const old = await branch(6);
     expect((await call(old, "codeplumb_changes")).json.cross_repo).toEqual([]);

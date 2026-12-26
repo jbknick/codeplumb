@@ -4,7 +4,15 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildComment, type CrossingFinding, MARKER, MAX_BODY } from "./comment.js";
 import { APPROVED } from "./recipe.js";
-import { type Exec, finishRun, isForkPullRequest, run, teamHintInput, teamHintShown } from "./run.js";
+import {
+  CROSS_REPO_OFF,
+  type Exec,
+  finishRun,
+  isForkPullRequest,
+  run,
+  teamHintInput,
+  teamHintShown,
+} from "./run.js";
 import { sampleDuplicates, sampleReview } from "./sample.js";
 import { type FakeGithub, startFakeGithub } from "./testkit.js";
 
@@ -1312,6 +1320,32 @@ describe("cross-repo sections in the pull request comment run", () => {
     );
     expect(crossCalls(exec)).toEqual([]);
     expect(off.body).toBe(plain.body);
+  });
+
+  it("CODEPLUMB_CROSS_REPO=disabled (and every other off spelling) makes no child call", async () => {
+    const api = await start();
+    for (const v of ["disabled", " NO ", "n", "none", "Disable"]) {
+      const exec = stub(answer(NAMED));
+      await run(
+        env(api, event({ repository: { private: true } }), { ...gh(), ...TEAM, CODEPLUMB_CROSS_REPO: v }),
+        deps(exec),
+      );
+      expect(crossCalls(exec)).toEqual([]);
+    }
+    const on = stub(answer(NAMED));
+    await run(
+      env(api, event({ repository: { private: true } }), { ...gh(), ...TEAM, CODEPLUMB_CROSS_REPO: "maybe" }),
+      deps(on),
+    );
+    expect(crossCalls(on)).toHaveLength(1);
+  });
+
+  it("keeps the same off list as core", () => {
+    const source = readFileSync(join(import.meta.dirname, "../../packages/core/src/config/team.ts"), "utf8");
+    const listed = /CROSS_REPO_OFF_VALUES = \[([^\]]*)\]/.exec(source)?.[1] ?? "";
+    const core = [...listed.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    expect(core.length).toBeGreaterThan(0);
+    expect([...CROSS_REPO_OFF].sort()).toEqual([...core].sort());
   });
 
   it("a child that throws is a log line, never a failed run", async () => {
