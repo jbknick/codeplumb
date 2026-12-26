@@ -11,13 +11,13 @@ import {
   resetTeamProtocolCache,
   resolvePaths,
 } from "@codeplumb/core";
-import { decodePart } from "@codeplumb/protocol";
+import { decodePart, FIELD_SINCE } from "@codeplumb/protocol";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { runUpload, type UploadOptions } from "./upload.js";
 
 /** One below the protocol version that introduced drift counts (`FIELD_SINCE.drift_counts`): an older server. */
-const BELOW_COUNTS = 5;
+const BELOW_COUNTS = (FIELD_SINCE.drift_counts ?? 1) - 1;
 
 interface UploadFixture {
   dir: string;

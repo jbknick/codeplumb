@@ -162,7 +162,7 @@ export const ROUTES = {
     query: null,
     request: CrossRepoRequestSchema,
     response: CrossRepoResponseSchema,
-    errors: ["invalid", "unauthorized", "forbidden", "not_found"],
+    errors: ["invalid", "unauthorized", "forbidden", "not_found", "too_large"],
   },
   sendCounts: {
     method: "POST",

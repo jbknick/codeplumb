@@ -3,6 +3,7 @@ import { changeSetIdForPr, encodeTarget } from "../ids.js";
 import { changeSetRecords, splitIntoParts } from "../parts.js";
 import {
   buildPath,
+  FIELD_SINCE,
   HEADER_ORG,
   HEADER_PART_COUNT,
   HEADER_PROTOCOL,
@@ -15,7 +16,7 @@ import { type FakeServer, startFakeServer } from "./fakeServer.js";
 import { changeSet, REPO } from "./samples.js";
 
 /** One below the protocol version that introduced drift counts (`FIELD_SINCE.drift_counts`): an older server. */
-const BELOW_COUNTS = 5;
+const BELOW_COUNTS = (FIELD_SINCE.drift_counts ?? 1) - 1;
 
 let server: FakeServer;
 afterEach(() => server.close());

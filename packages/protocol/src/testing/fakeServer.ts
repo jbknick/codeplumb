@@ -129,6 +129,11 @@ export interface FakeState {
    * lookup answers nothing for a repo of another organization whatever the switch says.
    */
   setSharing(a: string, b: string, on: boolean): void;
+  /**
+   * Whether the signed-in user may see `repo`. Every repo is hidden from the user until this is called with `true`
+   * (default deny), and a lookup asked about a hidden repo, or one of another organization, answers 404.
+   */
+  setUserAccess(repo: string, on: boolean): void;
   /** Approves a pending device sign-in by its user code; false when there is none. */
   approveDevice(userCode: string): boolean;
 }
@@ -191,6 +196,7 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
   const countsSeen: DriftCounts[] = [];
   const repoOrgs = new Map<string, string>();
   const sharing = new Set<string>();
+  const userRepos = new Set<string>();
   const state: FakeState = {
     counts: () => [...countsSeen],
     uploads: new Map(),
@@ -211,6 +217,10 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
       entry.main = seed.main ?? [];
       entry.prs = new Map(Object.entries(seed.prs ?? {}).map(([n, records]) => [Number(n), records]));
       if (seed.org !== undefined) repoOrgs.set(repo, seed.org);
+    },
+    setUserAccess(repo, on) {
+      if (on) userRepos.add(repo);
+      else userRepos.delete(repo);
     },
     setSharing(a, b, on) {
       const pair = JSON.stringify([a, b].sort());
@@ -386,6 +396,14 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
     return undefined;
   }
 
+  function ownMeets(repo: string, k: CrossRepoKey): boolean {
+    const own = state.endpoints.get(repo);
+    if (own === undefined) return false;
+    return [own.main, ...own.prs.values()].some((records) =>
+      records.some((r) => r.side === k.side && pathMeets(r, k)),
+    );
+  }
+
   /** The other repos of the organization that share with `repo`, with records that meet each key. */
   function crossRepoMatches(repo: string, keys: CrossRepoKey[]): CrossRepoMatch[] {
     const matches: CrossRepoMatch[] = [];
@@ -398,6 +416,9 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
         ...[...entry.prs.entries()].sort((a, b) => a[0] - b[0]).map(([pr, records]) => ({ pr, records })),
       ];
       keys.forEach((k, key) => {
+        // Only a key that meets a record the asking repo has itself uploaded (on main or an open pull request) is
+        // answered: otherwise a caller could probe the paths of every repo that shares with it.
+        if (!ownMeets(repo, k)) return;
         // The key is the asking repo's own record; its counterpart is on the other side.
         const role = k.side === "serves" ? "calls" : "serves";
         for (const place of places) {
@@ -622,6 +643,8 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
       if (!parsedQuery.success) throw new HttpError(400, "invalid", "bad query");
       q = parsedQuery.data as typeof q;
     }
+    if (key === "crossRepo" && raw.length > LIMITS.cross_repo_request_bytes)
+      throw new HttpError(413, "too_large", "the request is over the size limit");
     const body = jsonBody(def, req, raw) as never;
     const upload = (): FakeUpload => {
       const found = state.uploads.get(params.id ?? "");
@@ -909,6 +932,9 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
         const lookup = body as { repo: string; keys: CrossRepoKey[] };
         if (kind === "ci" && lookup.repo !== ciRepo)
           throw new HttpError(403, "forbidden", "a CI token is for one repo");
+        // A user may ask about a repo of the organization named by the header that the user can see; any other is 404.
+        if (kind === "user" && (!userRepos.has(lookup.repo) || orgOf(lookup.repo) !== orgHeader))
+          throw new HttpError(404, "not_found", "no such repo");
         return send(res, 200, { matches: crossRepoMatches(lookup.repo, lookup.keys) });
       }
       case "sendCounts": {

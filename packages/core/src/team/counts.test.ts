@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { FIELD_SINCE } from "@codeplumb/protocol";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { appendCatches, type CatchEntry } from "../catchlog/log.js";
@@ -12,7 +13,7 @@ import { resetTeamProtocolCache } from "./client.js";
 import { sendDriftCounts, sendMonths } from "./counts.js";
 
 /** One below the protocol version that introduced drift counts (`FIELD_SINCE.drift_counts`): an older server. */
-const BELOW_COUNTS = 5;
+const BELOW_COUNTS = (FIELD_SINCE.drift_counts ?? 1) - 1;
 
 const REPO = "acme/storefront";
 const USER_TOKEN = "tok-user-9f3a";

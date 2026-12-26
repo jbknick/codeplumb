@@ -217,6 +217,15 @@ describe("fake server: endpoint records", () => {
 describe("fake server: the cross-repo lookup", () => {
   async function seeded(): Promise<void> {
     server = await startFakeServer({ repo: STORE });
+    // The asking repo's own records: a key is answered only when it meets one of them.
+    server.state.seedEndpoints(STORE, {
+      main: [
+        rec("calls", "*", ["api", "users", "{}"]),
+        rec("serves", "GET", ["api", "users", "{}"]),
+        rec("serves", "POST", ["v1", "orders"]),
+      ],
+    });
+    for (const repo of [STORE, OTHER, FOREIGN, REPO]) server.state.setUserAccess(repo, true);
     server.state.seedEndpoints(OTHER, {
       main: [rec("serves", "GET", ["api", "users", "{}"]), rec("calls", "POST", ["v1", "orders"])],
       prs: { 7: [rec("serves", "DELETE", ["api", "users", "{}"])] },
@@ -291,6 +300,8 @@ describe("fake server: the cross-repo lookup", () => {
 
   it("answers from records a repo uploaded through the protocol", async () => {
     server = await startFakeServer();
+    for (const repo of [REPO, OTHER]) server.state.setUserAccess(repo, true);
+    server.state.seedEndpoints(OTHER, { main: [rec("calls", "GET", ["api", "users", "{}"])] });
     expect(await upload("main", [serves])).toMatchObject({ status: "done" });
     expect(await upload("change_set", [serves])).toMatchObject({ status: "done" });
     server.state.setSharing(REPO, OTHER, true);
@@ -298,7 +309,7 @@ describe("fake server: the cross-repo lookup", () => {
       { repo: REPO, pr: null, role: "serves", method: "GET", key: 0 },
       { repo: REPO, pr: 1, role: "serves", method: "GET", key: 0 },
     ]);
-    // a repo never matches itself
+    // a repo never matches itself, and REPO's own records are all serves, so a calls key meets none of them
     expect((await lookup(REPO, [callKey])).matches).toEqual([]);
   });
 
@@ -309,6 +320,7 @@ describe("fake server: the cross-repo lookup", () => {
 
   it("refuses a bad body with 400, takes a CI token for its own repo only, and refuses another organization's header", async () => {
     server = await startFakeServer({ repo: STORE });
+    server.state.setUserAccess(STORE, true);
     const bad = await fetch(`${server.url}${buildPath(ROUTES.crossRepo)}`, {
       method: "POST",
       headers: { ...CI, [HEADER_PROTOCOL]: "7", "content-type": "application/json" },
@@ -322,6 +334,10 @@ describe("fake server: the cross-repo lookup", () => {
 
   it("returns base_unread on a match from an unread call, and not otherwise", async () => {
     server = await startFakeServer({ repo: STORE });
+    for (const repo of [STORE, OTHER, "acme/api"]) server.state.setUserAccess(repo, true);
+    server.state.seedEndpoints(STORE, {
+      main: [rec("serves", "GET", ["api", "users", "{}"]), rec("calls", "GET", ["api", "users", "{}"])],
+    });
     server.state.seedEndpoints(OTHER, {
       main: [{ ...rec("calls", "GET", ["api", "users", "{}"]), base_unread: true }],
       prs: { 3: [rec("calls", "GET", ["api", "users", "{}"])] },
@@ -349,5 +365,48 @@ describe("fake server: the cross-repo lookup", () => {
     const unread = { ...rec("calls", "GET", ["v1", "rates"]), base_unread: true as const };
     expect(await upload("main", [unread])).toMatchObject({ status: "done" });
     expect(server.state.endpoints.get(REPO)?.main).toEqual([unread]);
+  });
+
+  it("is 404 for a user who may not see the repo, whatever the sharing: the probe of a hidden repo", async () => {
+    await seeded();
+    server.state.setUserAccess(OTHER, false);
+    server.state.setSharing(OTHER, STORE, true);
+    const probe: CrossRepoKey = { side: "calls", method: "*", segs: ["{}", "admin"] };
+    expect((await lookup(OTHER, [probe])).status).toBe(404);
+    // a repo seeded for no user is hidden by default, and so is a repo of another organization
+    server.state.seedEndpoints("acme/never", { main: [] });
+    expect((await lookup("acme/never", [probe])).status).toBe(404);
+    expect((await lookup(FOREIGN, [probe])).status).toBe(404);
+  });
+
+  it("answers a key that meets none of the asking repo's own records with no matches", async () => {
+    await seeded();
+    server.state.setSharing(OTHER, STORE, true);
+    const unrelated: CrossRepoKey = { side: "calls", method: "*", segs: ["{}", "admin"] };
+    expect((await lookup(STORE, [unrelated])).json).toEqual({ matches: [] });
+    // the same path on the wrong side of the asker's records, and a pull request's own record, are told apart
+    expect((await lookup(STORE, [{ side: "calls", method: "GET", segs: ["v1", "orders"] }])).json).toEqual({
+      matches: [],
+    });
+    server.state.seedEndpoints(STORE, { prs: { 4: [rec("calls", "GET", ["v1", "orders"])] } });
+    expect((await lookup(STORE, [{ side: "calls", method: "GET", segs: ["v1", "orders"] }])).matches).toEqual(
+      [],
+    );
+  });
+
+  it("refuses a CI token that asks about another repo with 403, and a request over the size limit with 413", async () => {
+    await seeded();
+    expect((await lookup(OTHER, [callKey], { token: "gct_fake" })).status).toBe(403);
+    const res = await fetch(`${server.url}${buildPath(ROUTES.crossRepo)}`, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer fake-user",
+        [HEADER_ORG]: "acme",
+        [HEADER_PROTOCOL]: "7",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ repo: STORE, pad: "x".repeat(2_100_000) }),
+    });
+    expect(res.status).toBe(413);
   });
 });

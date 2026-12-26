@@ -6,11 +6,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type CatchEntry, resolvePaths } from "@codeplumb/core";
+import { FIELD_SINCE } from "@codeplumb/protocol";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 /** One below the protocol version that introduced drift counts (`FIELD_SINCE.drift_counts`): an older server. */
-const BELOW_COUNTS = 5;
+const BELOW_COUNTS = (FIELD_SINCE.drift_counts ?? 1) - 1;
 
 // The flow: a copy of fixtures/pnpm-turbo with a seeded catch log, linked to a fake team server behind a recording
 // proxy. The built CLI (`pnpm build` first) sends counts only from `report send` and `team pull`, only when the switch is on.

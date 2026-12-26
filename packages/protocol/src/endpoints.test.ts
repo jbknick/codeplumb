@@ -193,6 +193,27 @@ describe("the cross-repo request", () => {
     expect(req({ keys: many(key, 200) }).success).toBe(true);
     expect(req({ keys: many(key, 201) }).success).toBe(false);
     expect(LIMITS.cross_repo_keys).toBe(200);
+    // the limits for the body of a request and of an answer: a legal worst case fits
+    const worst = {
+      side: "serves" as const,
+      method: "OPTIONS" as const,
+      segs: many("\u20ac".repeat(100), 32),
+    };
+    const body = JSON.stringify({ repo: `${"a".repeat(100)}/${"b".repeat(99)}`, keys: many(worst, 200) });
+    expect(CrossRepoRequestSchema.safeParse(JSON.parse(body)).success).toBe(true);
+    expect(Buffer.byteLength(body)).toBeLessThanOrEqual(LIMITS.cross_repo_request_bytes);
+    const biggest = JSON.stringify({
+      repo: `${"a".repeat(100)}/${"b".repeat(100)}`,
+      pr: 9_999_999_999_999_999,
+      role: "serves",
+      method: "OPTIONS",
+      key: 199,
+      base_unread: true,
+    });
+    expect(Buffer.byteLength(biggest) + 1).toBeLessThan(310);
+    expect((Buffer.byteLength(biggest) + 1) * LIMITS.cross_repo_matches).toBeLessThan(
+      LIMITS.cross_repo_response_bytes,
+    );
   });
 
   it("refuses an unknown key, a repo that is not owner/name, a bad path and a key with a file or symbol", () => {
@@ -313,5 +334,49 @@ describe("the base_unread marker", () => {
       expect(m?.base_unread, String(value)).toBeUndefined();
     }
     expect(read({})[0]?.base_unread).toBeUndefined();
+  });
+});
+
+describe("the repo of a match is a plain owner/name", () => {
+  const match = { pr: null, role: "calls", method: "GET", key: 0 };
+  const kept = (repo: string): boolean =>
+    readCrossRepoMatches(CrossRepoResponseSchema.parse({ matches: [{ ...match, repo }] }), 1).length === 1;
+
+  it("drops a path, a dot name, a leading dash or dot on the owner, a leading dash on the name and a .git name", () => {
+    for (const repo of [
+      "../..",
+      "./x",
+      "../x",
+      "..",
+      "../",
+      "x/..",
+      "a/..",
+      "a/.",
+      "..//x",
+      "-rf/x",
+      "a/-rf",
+      ".github/-rf",
+      ".hidden/x",
+      "a/b.git",
+      "a/.git",
+      "a/b/c",
+      "a",
+      "",
+    ])
+      expect(kept(repo), repo).toBe(false);
+  });
+
+  it("keeps names with dots, dashes and underscores inside, and a name that starts with a dot", () => {
+    for (const repo of [
+      "acme/web-app",
+      "acme/web_app",
+      "a.b/c.d",
+      "acme/.github",
+      "acme/v1.2.3",
+      "A-b/c--d",
+      "acme/x.gitx",
+      "9/1",
+    ])
+      expect(kept(repo), repo).toBe(true);
   });
 });

@@ -5,7 +5,7 @@ import { ChangeSetCountsSchema, ChangeSetRecordSchema, DriftCountsSchema, LIMITS
 import { changeSet } from "./testing/samples.js";
 
 /** One below the protocol version that introduced drift counts (`FIELD_SINCE.drift_counts`): an older server. */
-const BELOW_COUNTS = 5;
+const BELOW_COUNTS = (FIELD_SINCE.drift_counts ?? 1) - 1;
 
 const row = (check: string, group: string | null, event: string, count = 1) => ({
   check,
@@ -109,13 +109,13 @@ describe("drift counts payload", () => {
   });
 
   it("both FIELD_SINCE keys are 6, the version that introduced drift counts", () => {
-    expect(FIELD_SINCE.drift_counts).toBe(BELOW_COUNTS + 1);
-    expect(FIELD_SINCE["POST /v1/repos/:repo/counts"]).toBe(BELOW_COUNTS + 1);
+    expect(FIELD_SINCE.drift_counts).toBe(6);
+    expect(FIELD_SINCE["POST /v1/repos/:repo/counts"]).toBe(6);
   });
 
   it("supports is false one version below and true at the version", () => {
     expect(supports(BELOW_COUNTS, "drift_counts")).toBe(false);
     expect(supports(BELOW_COUNTS, "POST /v1/repos/:repo/counts")).toBe(false);
-    expect(supports(BELOW_COUNTS + 1, "drift_counts")).toBe(true);
+    expect(supports(6, "drift_counts")).toBe(true);
   });
 });

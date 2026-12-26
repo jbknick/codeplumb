@@ -41,6 +41,18 @@ export const LIMITS = {
   cross_repo_keys: 200,
   /** Matches a client reads from one cross-repo lookup answer; the rest are ignored. */
   cross_repo_matches: 2_000,
+  /**
+   * The largest legal lookup request body, in bytes, which a server refuses above with 413: 200 keys, each at most
+   * 32 segments of 100 characters (3 bytes each in UTF-8, so 303 with quotes and a comma) plus about 70 for the rest of
+   * the key, is 200 x (32 x 303 + 70) = 1,953,200, and the `repo` and braces add under 300. 2 MiB.
+   */
+  cross_repo_request_bytes: 2_097_152,
+  /**
+   * The largest lookup answer a client reads, in bytes; it caps the body BEFORE parsing and treats a larger one as no
+   * answer. One match is at most about 300 bytes (a repo of 201 characters, a 16-digit `pr`, the role, the method, the
+   * key and `base_unread`), so 2,000 matches are about 600,000 and the wrapper a few more. 1 MiB leaves room.
+   */
+  cross_repo_response_bytes: 1_048_576,
   /** Rows of one drift counts payload. */
   drift_rows: 500,
   links: 50,
@@ -258,9 +270,10 @@ export const EndpointSegsSchema = z
   });
 
 /**
- * The fields of an endpoint record. A field that a later version adds (for example an optional boolean on a `calls`
- * record) goes here, with its key in `FIELD_SINCE`; the `x` record, the part counts and the in-memory snapshot all
- * read this one shape.
+ * The fields of an endpoint record, in one place: the `x` record of a main upload and of a change set, and the
+ * in-memory forms, all read this shape. The schema checks the form of a field, not what it means: a segment may hold
+ * text such as `api.example.com` or `a=b`, and the ids are free text like every id of the protocol. Keeping a host,
+ * credentials or a query out of a record is the emitting client's duty (see section 20 of docs/SPEC.md).
  */
 const endpointShape = {
   side: EndpointSideSchema,
@@ -298,8 +311,13 @@ export const CrossRepoRequestSchema = z.strictObject({
 /**
  * The repo of a match, which a client may show to a person: `owner/name` in the characters of a GitHub name (letters,
  * digits, `.`, `_`, `-`), at most 100 each. Stricter than `RepoSchema`, which a request uses for the client's own repo.
+ * The owner starts with a letter or digit. The name is neither `.` nor `..` and does not start with `-`; a leading `.` is
+ * allowed there because `.github` is a real repository name; a name ending in `.git` is refused (GitHub refuses it too).
  */
-const MatchRepoSchema = z.string().regex(/^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/);
+const MatchRepoSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/(?!-)(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/)
+  .refine((repo) => !repo.endsWith(".git"), { message: "a repository name does not end in .git" });
 
 /**
  * One match as a client reads it: `key` indexes the request's keys, `role` is the side of the other repository's
