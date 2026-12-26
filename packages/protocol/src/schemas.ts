@@ -191,21 +191,25 @@ export const ChangeSetIdSchema = z
 /**
  * The numbers of one scope. Counts are integers; `dup_rate` is a share from 0 to 1. `large_files` and `max_file_lines`
  * (since version 9, `FIELD_SINCE.file_sizes`) are optional: a record with the nine older keys and one with all eleven
- * both parse, and a scope with a file whose line count is unknown carries neither.
+ * both parse, and a scope with a file whose line count is unknown carries neither. The two go together: one without the other is refused.
  */
-export const HealthMetricsSchema = z.strictObject({
-  functions: nonNegInt,
-  dup_groups: nonNegInt,
-  dup_functions: nonNegInt,
-  dup_rate: z.number().min(0).max(1),
-  cross_out: nonNegInt,
-  cross_in: nonNegInt,
-  hubs: nonNegInt,
-  max_fan_in: nonNegInt,
-  avg_direct_consumers: z.number().min(0),
-  large_files: nonNegInt.optional(),
-  max_file_lines: nonNegInt.optional(),
-});
+export const HealthMetricsSchema = z
+  .strictObject({
+    functions: nonNegInt,
+    dup_groups: nonNegInt,
+    dup_functions: nonNegInt,
+    dup_rate: z.number().min(0).max(1),
+    cross_out: nonNegInt,
+    cross_in: nonNegInt,
+    hubs: nonNegInt,
+    max_fan_in: nonNegInt,
+    avg_direct_consumers: z.number().min(0),
+    large_files: nonNegInt.optional(),
+    max_file_lines: nonNegInt.optional(),
+  })
+  .refine((m) => (m.large_files === undefined) === (m.max_file_lines === undefined), {
+    message: "large_files and max_file_lines go together",
+  });
 
 /** What `committed_at` looks like: UTC to the second, `YYYY-MM-DDTHH:MM:SSZ`, no offset and no fraction. */
 export const CommittedAtSchema = z

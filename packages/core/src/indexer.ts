@@ -250,11 +250,10 @@ function groupByFile<T extends { fileId: string }>(items: T[]): Map<string, T[]>
   return m;
 }
 
-function readJsonHash(root: string, rel: string): { hash: string; mtimeMs: number; lines?: number } {
+function readJsonHash(root: string, rel: string): { hash: string; mtimeMs: number } {
   try {
     const abs = path.join(root, rel);
-    const buf = fs.readFileSync(abs);
-    return { hash: sha256(buf), mtimeMs: fs.statSync(abs).mtimeMs, lines: countLines(buf.toString("utf8")) };
+    return { hash: sha256(fs.readFileSync(abs)), mtimeMs: fs.statSync(abs).mtimeMs };
   } catch {
     return { hash: "", mtimeMs: 0 };
   }
@@ -1183,7 +1182,7 @@ function writeDependsOn(
   const wsById = new Map(workspaces.map((w) => [w.id, w]));
   for (const [fileId, es] of [...byFile].sort((a, b) => cmp(a[0], b[0]))) {
     const rel = pathOfFileId(fileId);
-    const { hash, mtimeMs, lines } = readJsonHash(root, rel);
+    const { hash, mtimeMs } = readJsonHash(root, rel);
     // The manifest is the requiring workspace's: the source of its edges.
     const ws = wsById.get(es[0]?.src ?? "");
     store.replaceFile(
@@ -1196,8 +1195,6 @@ function writeDependsOn(
         contentHash: hash,
         mtimeMs: Math.round(mtimeMs),
         deleted: false,
-        // Counted like any other file, so a manifest does not leave a scope without its size numbers.
-        ...(lines === undefined ? {} : { lines }),
       },
       [],
       es,

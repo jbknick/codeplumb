@@ -50,7 +50,9 @@ describe("HealthMetricsSchema", () => {
     expect(HealthMetricsSchema.safeParse({ ...metrics, large_files: 0, max_file_lines: 0 }).success).toBe(
       true,
     );
-    expect(HealthMetricsSchema.safeParse({ ...metrics, large_files: 2 }).success).toBe(true);
+    // One of the pair alone is refused.
+    expect(HealthMetricsSchema.safeParse({ ...metrics, large_files: 2 }).success).toBe(false);
+    expect(HealthMetricsSchema.safeParse({ ...metrics, max_file_lines: 2 }).success).toBe(false);
     for (const bad of [
       { ...metrics, large_files: -1 },
       { ...metrics, max_file_lines: -1 },

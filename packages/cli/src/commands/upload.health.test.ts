@@ -354,6 +354,35 @@ describe("codeplumb upload carries the health snapshot of main", () => {
     for (const keys of metricKeys(run)) expect(keys).toEqual(NINE_KEYS);
   });
 
+  it("(e) a begin that succeeds and reports protocol 8 leads to parts with nine keys and matching counts", async () => {
+    let begins = 0;
+    const run = await runWith(r, {}, (c) => {
+      if (c.method !== "POST" || !c.url.endsWith("/uploads") || ++begins > 1) return undefined;
+      return new Response(
+        JSON.stringify({
+          upload_id: "u1",
+          part_max_records: 2000,
+          part_max_bytes: 1_048_576,
+          max_parts: 1000,
+        }),
+        {
+          status: 202,
+          headers: {
+            "content-type": "application/json",
+            "x-codeplumb-protocol-max": String(FILE_SIZES_SINCE - 1),
+          },
+        },
+      );
+    });
+    expect(run.code).toBe(0);
+    const posts = run.calls.filter((c) => c.method === "POST" && c.url.endsWith("/uploads"));
+    expect(posts).toHaveLength(2);
+    const counts = JSON.parse(posts[1]?.body ?? "{}").counts as Record<string, number>;
+    expect(counts.health_scopes).toBe(metricKeys(run).length);
+    expect(metricKeys(run).length).toBeGreaterThan(0);
+    for (const keys of metricKeys(run)) expect(keys).toEqual(NINE_KEYS);
+  });
+
   it("when the server's version is not known, it sends no health either", async () => {
     const run = await r.upload({});
     expect(run.code).toBe(0);

@@ -1280,6 +1280,12 @@ describe("health in an upload", () => {
     const ok = await sendMain(mainSnapshotRecords({ ...snapshot(), health: withSizes }));
     expect((await status(ok.id)).status).toBe("done");
     expect(server.state.snapshots.get(REPO)?.health).toEqual(withSizes);
+    // One key of the pair alone is refused at the new version too.
+    const half = scopes.map((x) => ({ ...x, metrics: { ...metrics, large_files: 2 } }));
+    const halfSent = await sendMain(
+      mainSnapshotRecords({ ...snapshot(), health: { ...health, scopes: half } }),
+    );
+    expect((await status(halfSent.id)).status).not.toBe("done");
     // Nine keys also parse at the new version.
     const nine = await sendMain(mainSnapshotRecords({ ...snapshot(), health }));
     expect((await status(nine.id)).status).toBe("done");

@@ -108,6 +108,43 @@ describe("file sizes: the indexer records lines", () => {
     });
   });
 
+  it("a manifest or another file with no recognized language neither counts nor makes a scope incomplete", async () => {
+    const { paths } = makeRepo({ "src/a.ts": lines(20, "a") });
+    await indexRepo(paths, { layer: "main" });
+    withStore(paths, (s) => {
+      for (const [path, n] of [
+        ["package.json", undefined],
+        ["pom.xml", undefined],
+        ["Cargo.toml", 700],
+      ] as const) {
+        s.replaceFile(
+          "main",
+          {
+            id: `file:${paths.repo}:${path}`,
+            path,
+            lang: "typescript",
+            workspaceId: null,
+            contentHash: path,
+            mtimeMs: 0,
+            deleted: false,
+            ...(n === undefined ? {} : { lines: n }),
+          },
+          [],
+          [],
+        );
+      }
+      expect(computeFileSizes(s, [], { repo: paths.repo, maxLines: 600 }).get(REPO_KEY(paths.repo))).toEqual({
+        large_files: 0,
+        max_file_lines: 20,
+      });
+      // A source file with no count still takes both keys away.
+      s.db.prepare("UPDATE files SET lines = NULL WHERE path = 'src/a.ts'").run();
+      expect(computeFileSizes(s, [], { repo: paths.repo, maxLines: 600 }).has(REPO_KEY(paths.repo))).toBe(
+        false,
+      );
+    });
+  });
+
   it("a test file with no line count does not make its scope incomplete", async () => {
     const { paths } = makeRepo({ "src/a.ts": lines(20, "a"), "src/a.test.ts": lines(20, "t") });
     await indexRepo(paths, { layer: "main" });

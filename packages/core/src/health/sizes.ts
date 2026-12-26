@@ -1,5 +1,6 @@
 import { isGeneratedPath, isTestPath } from "../dup/filters.js";
 import { repoOfId } from "../ids.js";
+import { languageOfPath } from "../lang/index.js";
 import type { Group } from "../overlay/types.js";
 import { loadRules } from "../rules/load.js";
 import { DEFAULT_SIZE_LIMITS } from "../rules/schema.js";
@@ -13,7 +14,7 @@ export const scopeKey = (s: Pick<HealthScope, "kind" | "id">): string => `${s.ki
 
 /**
  * File sizes per scope (spec section 7): `large_files` is the number of files with more lines than `maxLines`, and
- * `max_file_lines` the line count of the largest file counted, 0 when none. Counted: a file of `opts.repo` that is
+ * `max_file_lines` the line count of the largest file counted, 0 when none. Counted: an indexable source file of `opts.repo` that is
  * not deleted and is neither a test file (`isTestPath`) nor a generated one (`isGeneratedPath`), the files the size
  * check leaves out. Scopes are those of `computeHealth` (the repo, its workspaces, the groups of `groups`), keyed by
  * `scopeKey`. A scope with a counted file that has no recorded line count (`files.lines`; a file indexed before the
@@ -44,7 +45,9 @@ export function computeFileSizes(
   const ordered = matchOrder(groups);
   for (const f of store.effectiveFiles()) {
     if (repoOfId(f.id) !== opts.repo) continue;
-    if (isTestPath(f.path) || isGeneratedPath(f.path)) continue;
+    // The files the size check looks at: indexable source files, not tests and not generated. A manifest or another
+    // file with no language neither counts nor makes a scope incomplete.
+    if (languageOfPath(f.path) === undefined || isTestPath(f.path) || isGeneratedPath(f.path)) continue;
     const ws = f.workspaceId !== null && repoWorkspaces.has(f.workspaceId) ? f.workspaceId : null;
     const group = groupOfFileOrdered(ordered, f.path, {
       id: f.id,
