@@ -80,6 +80,7 @@ describe("examples", () => {
       edges: section("e"),
       adapter_nodes: section("a"),
       endpoints: section("x"),
+      rule_uses: section("l"),
     };
     expect(MainSnapshotSchema.safeParse(snapshot).success).toBe(true);
     expect({
@@ -89,6 +90,7 @@ describe("examples", () => {
       edges: snapshot.edges.length,
       adapter_nodes: snapshot.adapter_nodes.length,
       endpoint_records: snapshot.endpoints.length,
+      rule_uses: snapshot.rule_uses.length,
     }).toEqual(start.counts);
   });
 

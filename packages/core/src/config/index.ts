@@ -39,8 +39,17 @@ const TeamSchema = z.object({
   server: z.string().refine(isTeamServerUrl, "must be an https URL (http only for localhost and 127.0.0.1)"),
   org: z.string().min(1),
   upload: z
-    .object({ descriptions: z.boolean().default(true), working: z.boolean().default(false) })
-    .default({ descriptions: true, working: false }),
+    .object({
+      descriptions: z.boolean().default(true),
+      working: z.boolean().default(false),
+      /**
+       * Whether a `main` upload may carry how many uses each forbid rule still has (spec section 20, rule-use records).
+       * Off unless a config file of this machine sets it with `codeplumb config set team.upload.counts true`. The rule
+       * ids are text a team wrote, and they are uploaded.
+       */
+      counts: z.boolean().default(false),
+    })
+    .default({ descriptions: true, working: false, counts: false }),
   /** What the hooks say about the team. `lines: false` turns off the Stop note's team line (spec section 14). */
   hook: z.object({ lines: z.boolean().default(true) }).default({ lines: true }),
   /**

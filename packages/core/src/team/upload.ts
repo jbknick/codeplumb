@@ -32,11 +32,14 @@ import {
 } from "../review/consumers.js";
 import { reviewDiff, reviewWorkingTree } from "../review/diff.js";
 import { computeImpact } from "../review/impact.js";
+import { loadRules } from "../rules/load.js";
+import { existingUses } from "../rules/stats.js";
 import { openStore, type Store } from "../store/index.js";
 import { hasHiddenText } from "../text/untrusted.js";
 import type { SymbolKind } from "../types.js";
 import { branchStartedAt, branchTip, mergeBase } from "./branches.js";
 import { buildEndpointRecords, type EndpointDrops } from "./endpoints.js";
+import { buildRuleUseRecords, noRuleUseDrops, type RuleUseDrops } from "./ruleUses.js";
 
 /**
  * The two payloads a team upload sends: the graph of `main` and one pull request's changed nodes with their blast
@@ -212,8 +215,8 @@ function filterNames(root: string): string[] {
  */
 export async function buildMainSnapshotOfHead(
   paths: CodePlumbPaths,
-  opts: { health?: boolean } = {},
-): Promise<{ snapshot: MainSnapshot; warnings: string[]; endpointDrops: EndpointDrops }> {
+  opts: { health?: boolean; ruleUses?: boolean } = {},
+): Promise<MainSnapshotBuilt> {
   return withHeadStore(paths, opts, (store, tmpPaths) => buildMainSnapshotChecked(store, tmpPaths, opts));
 }
 
@@ -364,6 +367,15 @@ function hasControl(s: string): boolean {
   return hasHiddenText(s);
 }
 
+/** A main snapshot with what was left out of it: the warnings, the endpoint records and the rule-use records. */
+export interface MainSnapshotBuilt {
+  snapshot: MainSnapshot;
+  warnings: string[];
+  endpointDrops: EndpointDrops;
+  /** The forbid rules left out of the rule-use records, by reason (the dry run prints them). */
+  ruleUseDrops: RuleUseDrops;
+}
+
 /**
  * `buildMainSnapshot` with the warnings a command prints to stderr. An adapter label with a line break or another
  * control character is never rewritten: it is sent empty and counted, so a multi-line label cannot reach the wire.
@@ -371,8 +383,8 @@ function hasControl(s: string): boolean {
 export function buildMainSnapshotChecked(
   store: Store,
   paths: CodePlumbPaths,
-  opts: { health?: boolean } = {},
-): { snapshot: MainSnapshot; warnings: string[]; endpointDrops: EndpointDrops } {
+  opts: { health?: boolean; ruleUses?: boolean } = {},
+): MainSnapshotBuilt {
   const warnings: string[] = [];
   const repo = paths.repo;
   const rootWorkspace = workspaceId(repo, ".");
@@ -429,6 +441,13 @@ export function buildMainSnapshotChecked(
   // What the repository serves and requests: sent only to a server that supports it (the sender drops the records).
   const found = buildEndpointRecords(ownNodes, ownEdges, { name: "endpoint_records" });
   if (found.warning !== undefined) warnings.push(found.warning);
+  // How many uses each forbid rule still has in this commit: read only when asked for (`team.upload.counts`) and
+  // the checkout has a forbid rule; sent only to a server that supports it (the sender drops the records).
+  const forbid = opts.ruleUses === true ? loadRules(paths.root).rules.forbid : [];
+  const ruleUses =
+    forbid.length === 0
+      ? { records: [], drops: noRuleUseDrops() }
+      : buildRuleUseRecords(existingUses(paths.root, forbid, loadConfig(paths)));
   const snapshot = parseOrThrow("main snapshot", MainSnapshotSchema, {
     repo,
     sha: headSha(paths),
@@ -440,9 +459,10 @@ export function buildMainSnapshotChecked(
     edges,
     adapter_nodes: adapterNodes,
     ...(found.records.length > 0 ? { endpoints: found.records } : {}),
+    ...(ruleUses.records.length > 0 ? { rule_uses: ruleUses.records } : {}),
     ...(opts.health === true ? { health: healthOfCheckout(store, paths.root, { shared: true }) } : {}),
   });
-  return { snapshot, warnings, endpointDrops: found.drops };
+  return { snapshot, warnings, endpointDrops: found.drops, ruleUseDrops: ruleUses.drops };
 }
 
 /**
@@ -790,6 +810,7 @@ const SECTION_OF_TAG: Record<string, string> = {
   r: "radius",
   k: "collisions",
   x: "endpoints",
+  l: "rule_uses",
   h: "health",
   d: "health_delta",
 };

@@ -35,7 +35,7 @@ const candidate = (n: number) => {
 describe("bug-origin report schema", () => {
   it("the order name and protocol version", () => {
     expect(ORIGIN_ORDER).toBe("blame-history-v1");
-    expect(PROTOCOL_VERSION).toBe(7);
+    expect(PROTOCOL_VERSION).toBe(8);
   });
 
   it("both examples parse", () => {

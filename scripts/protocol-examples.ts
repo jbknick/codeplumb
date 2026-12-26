@@ -128,6 +128,11 @@ async function main(): Promise<void> {
       base_unread: true,
     },
   ];
+  // Illustrative: how many uses two forbid rules still have.
+  snap.rule_uses = [
+    { rule: "no-moment", uses: 12, files: 5 },
+    { rule: "no-lodash", uses: 0, files: 0 },
+  ];
 
   const parts = splitIntoParts(mainSnapshotRecords(snap), LIMITS);
   for (const [i, p] of parts.entries()) writeFileSync(join(OUT, `main-snapshot.part-${i + 1}.ndjson.gz`), p);
@@ -141,6 +146,7 @@ async function main(): Promise<void> {
       edges: snap.edges.length,
       adapter_nodes: snap.adapter_nodes.length,
       endpoint_records: snap.endpoints.length,
+      rule_uses: snap.rule_uses.length,
     },
   });
   json("upload-begun.json", { upload_id: "5f3a9c1e7b2d4a60918c3e7d", ...LIMITS, max_parts: 1000 });
