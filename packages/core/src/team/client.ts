@@ -156,6 +156,9 @@ export type PullPage =
 
 export type DeviceCode = z.output<typeof DeviceCodeResponseSchema>;
 
+/** The most of the answer to a bug-origin upload that is read. */
+const BUG_ORIGIN_ANSWER_MAX_BYTES = 4096;
+
 const TOO_LARGE = "The server's answer is over the size limit.";
 
 /**
@@ -430,7 +433,8 @@ export function teamClient(paths: CodePlumbPaths, config: CodePlumbConfig, opts:
       if (!supports(serverProtocol(), "bug_origins")) {
         throw new CodePlumbError("team_protocol", "The team server does not support bug-origin reports.");
       }
-      return call("putBugOrigin", { params: { repo }, body: text });
+      // The answer is `{ stored: true }` or one error object: a longer one is not read.
+      return call("putBugOrigin", { params: { repo }, body: text, maxBytes: BUG_ORIGIN_ANSWER_MAX_BYTES });
     },
     crossRepo: (body: unknown) => call("crossRepo", { body, maxBytes: LIMITS.cross_repo_response_bytes }),
     putGroup: (repo: string, id: string, body: unknown) => call("putGroup", { params: { repo, id }, body }),

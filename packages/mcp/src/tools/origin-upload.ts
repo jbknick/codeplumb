@@ -1,4 +1,5 @@
 import { loadConfig, uploadOriginReport } from "@codeplumb/core";
+import { checkBugOriginUpload } from "@codeplumb/protocol";
 import { z } from "zod";
 import { defineTool } from "../tool.js";
 import { loadExplained, loadReport } from "./originStore.js";
@@ -23,14 +24,15 @@ export const originUploadTool = defineTool({
         error: "origin_report_not_found",
         message: "origin_report_not_found: run codeplumb_origin again",
       };
+    // An explanation the server would refuse is not sent: the plain report goes, as when none was stored.
+    const explanation =
+      explained !== undefined &&
+      (await checkBugOriginUpload({ report, explanation: explained.explanation })).ok
+        ? explained.explanation
+        : null;
     let result: Awaited<ReturnType<typeof uploadOriginReport>>;
     try {
-      result = await uploadOriginReport(
-        paths,
-        loadConfig(paths),
-        { report, explanation: explained?.explanation ?? null },
-        { env },
-      );
+      result = await uploadOriginReport(paths, loadConfig(paths), { report, explanation }, { env });
     } catch {
       return { error: "not_linked", message: "the settings could not be read" };
     }

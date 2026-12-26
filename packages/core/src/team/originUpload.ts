@@ -1,5 +1,6 @@
 import { type BugOriginExplanation, type BugOriginReport, LIMITS, UploadRefused } from "@codeplumb/protocol";
 import type { CodePlumbConfig } from "../config/index.js";
+import { NOT_LINKED_LINE } from "../config/team.js";
 import { CodePlumbError } from "../errors.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import { teamClient } from "./client.js";
@@ -65,13 +66,13 @@ function reasonOf(err: unknown): OriginUploadResult {
     case "team_unreachable":
       return failed("team_unreachable", "the team server could not be reached");
     case "team_config":
-      return failed(
-        "not_linked",
-        "not linked to a team; run codeplumb team link --server <url> --org <slug>",
-      );
+      return failed("not_linked", NOT_LINKED_LINE);
     default: {
       const status = err.answer?.status;
       const code = err.answer?.error;
+      if (status !== undefined && status < 400) {
+        return failed("team_rejected", "the server's answer was not valid");
+      }
       if (status !== undefined && status >= 500) {
         return failed("team_rejected", `the server answered ${status}`);
       }
@@ -107,10 +108,7 @@ export async function uploadOriginReport(
   try {
     const target = resolveTeamTarget(paths, config, env);
     if (target === null) {
-      return failed(
-        "not_linked",
-        "not linked to a team; run codeplumb team link --server <url> --org <slug>",
-      );
+      return failed("not_linked", NOT_LINKED_LINE);
     }
     if (target.token === null) {
       return failed("not_signed_in", "not signed in; run codeplumb team login");

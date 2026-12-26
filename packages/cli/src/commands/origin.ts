@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, openSync, readSync, statSync } from "node:fs";
 import {
   buildOriginReport,
   isShallowClone,
@@ -52,20 +52,32 @@ const MAX_INPUT_FILE_BYTES = 1024 * 1024;
 
 type FileRead = { ok: true; value: unknown } | { ok: false; reason: string };
 
-/** The JSON a file holds, or one plain reason. The file's text is never repeated. */
+/**
+ * The JSON a file holds, or one plain reason. Only a regular file (after following symlinks) is read, opened without
+ * waiting (a pipe with no writer does not hang), and never past the cap, whatever size the system reports for it. The
+ * file's text is never repeated.
+ */
 function readJsonFile(file: string, what: string): FileRead {
   const shown = plainText(file);
+  const refuse = (why: string): FileRead => ({ ok: false, reason: `${what} file ${shown} ${why}` });
+  let fd: number | undefined;
   try {
-    if (statSync(file).size > MAX_INPUT_FILE_BYTES) {
-      return { ok: false, reason: `${what} file ${shown} is larger than 1 MiB` };
+    if (!statSync(file).isFile()) return refuse("is not a regular file");
+    fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
+    if (!fstatSync(fd).isFile()) return refuse("is not a regular file");
+    const buf = Buffer.alloc(MAX_INPUT_FILE_BYTES + 1);
+    let total = 0;
+    while (total < buf.length) {
+      const n = readSync(fd, buf, total, buf.length - total, null);
+      if (n === 0) break;
+      total += n;
     }
-    return { ok: true, value: JSON.parse(readFileSync(file, "utf8")) };
+    if (total > MAX_INPUT_FILE_BYTES) return refuse("is larger than 1 MiB");
+    return { ok: true, value: JSON.parse(buf.toString("utf8", 0, total)) };
   } catch (err) {
-    const unreadable = !(err instanceof SyntaxError);
-    return {
-      ok: false,
-      reason: `${what} file ${shown} ${unreadable ? "cannot be read" : "is not valid JSON"}`,
-    };
+    return refuse(err instanceof SyntaxError ? "is not valid JSON" : "cannot be read");
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
 }
 

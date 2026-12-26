@@ -109,7 +109,81 @@ function bigReport(count: number): BugOriginReport {
   return BugOriginReportSchema.parse(report);
 }
 
+/** A report whose upload body (as the client writes it) is exactly `bytes` long, padded with plain ASCII. */
+function reportOfSize(bytes: number): BugOriginReport {
+  const report = structuredClone(upload.report);
+  report.likely = [];
+  report.no_likely_reason = "weak_evidence";
+  const cand = (n: number) => ({
+    key: `pr:${n}`,
+    pr: n,
+    sha: n.toString(16).padStart(40, "0"),
+    untrusted_title: "",
+    merged_at: "2026-10-02T09:14:02Z",
+    age_days: 3,
+    blame: null,
+    match: null,
+    hop: null,
+    via: [0, 1, 2].map(() => ({ name: "", path: "" })),
+  });
+  const possible = Array.from({ length: 28 }, (_, i) => cand(1000 + i));
+  report.possible = possible as never;
+  report.candidates_total = 28;
+  const size = () =>
+    Buffer.byteLength(JSON.stringify(BugOriginUploadSchema.parse({ report, explanation: null })));
+  const slots: [Record<string, string>, string, number][] = [];
+  for (const c of possible) {
+    slots.push([c as never, "untrusted_title", 200]);
+    for (const v of c.via) {
+      slots.push([v as never, "name", 200], [v as never, "path", 500]);
+    }
+  }
+  let need = bytes - size();
+  expect(need).toBeGreaterThanOrEqual(0);
+  for (const [obj, key, max] of slots) {
+    const add = Math.min(need, max);
+    obj[key] = "a".repeat(add);
+    need -= add;
+  }
+  expect(size()).toBe(bytes);
+  return BugOriginReportSchema.parse(report);
+}
+
 describe("uploadBugOrigin", () => {
+  it("sends a body of exactly the limit and refuses one a byte over, before any request", async () => {
+    const fake = await start();
+    const rec = recorder();
+    const client = teamClient(paths, configFor(fake.url), { env, fetch: rec.fetch, token: USER_TOKEN });
+    const limit = LIMITS.bug_origin_request_bytes;
+    await expect(
+      client.uploadBugOrigin(REPO, { report: reportOfSize(limit), explanation: null }),
+    ).resolves.toEqual({
+      stored: true,
+    });
+    expect(posts(rec.calls)).toHaveLength(1);
+    rec.calls.length = 0;
+    const err = await client
+      .uploadBugOrigin(REPO, { report: reportOfSize(limit + 1), explanation: null })
+      .catch((e: unknown) => e);
+    expect((err as CodePlumbError).code).toBe("origin_too_large");
+    expect(rec.calls).toEqual([]);
+  });
+
+  it("does not read an oversized answer: one plain line, no crash", async () => {
+    const fake = await start();
+    const [config, e] = [configFor(fake.url), { ...env, CODEPLUMB_TOKEN: USER_TOKEN }];
+    const big: typeof fetch = (async (input, init) =>
+      init?.method === "POST"
+        ? new Response(JSON.stringify({ stored: true, pad: "x".repeat(1024 * 1024) }), { status: 200 })
+        : fetch(input, init)) as typeof fetch;
+    const r = await uploadOriginReport(paths, config, upload, { env: e, fetch: big });
+    expect(r).toEqual({
+      uploaded: false,
+      code: "team_rejected",
+      reason: "the server's answer was not valid",
+    });
+  });
+
   it("stores a report with its explanation, and one without, as a user and as a CI token", async () => {
     const fake = await start();
     const rec = recorder();
@@ -243,7 +317,7 @@ describe("uploadOriginReport", () => {
       "fix_kind: only a pull request's report can be uploaded",
     );
     expect(await reason(upload, { config: { team: {} } as unknown as CodePlumbConfig })).toMatch(
-      /^not_linked: not linked to a team; run codeplumb team link/,
+      /^not_linked: Not linked\. Run codeplumb team link --server <url> --org <slug>\.$/,
     );
     expect(await reason(upload, { env: { ...env } })).toBe(
       "not_signed_in: not signed in; run codeplumb team login",

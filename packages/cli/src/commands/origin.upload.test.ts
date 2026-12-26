@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   copyFileSync,
   mkdirSync,
@@ -231,7 +231,7 @@ describe("codeplumb origin --pr N --upload", () => {
     expect(none.code).toBe(0);
     expect(none.out).toBe(plain.out);
     expect(none.err).toBe(
-      "report not uploaded: not linked to a team; run codeplumb team link --server <url> --org <slug>\n",
+      "report not uploaded: Not linked. Run codeplumb team link --server <url> --org <slug>.\n",
     );
     const noToken = await run(["origin", "--pr", "4", "--upload"], linked(fake, { CODEPLUMB_TOKEN: "" }));
     expect(noToken.code).toBe(0);
@@ -302,6 +302,17 @@ describe("codeplumb origin --upload --report and --explanation", () => {
       expect(r.code).toBe(1);
       expect(r.out).toBe("");
       expect(r.err).toContain(reason);
+    }
+    // A FIFO (no writer), a directory and /dev/zero are not regular files: refused at once, never read.
+    const fifo = join(dirname(tempFile("x", "")), "pipe");
+    execFileSync("mkfifo", [fifo]);
+    for (const special of [fifo, tmpdir(), "/dev/zero"]) {
+      for (const flag of ["--report", "--explanation"]) {
+        const r = await run(["origin", "--pr", "4", "--upload", flag, special], linked(fake));
+        expect(r.code).toBe(1);
+        expect(r.out).toBe("");
+        expect(r.err).toContain("is not a regular file");
+      }
     }
     const other = await run(
       ["origin", "--pr", "5", "--upload", "--report", tempFile("r.json", json.out)],

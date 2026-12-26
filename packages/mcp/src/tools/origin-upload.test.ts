@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { BugOriginReportSchema, PROTOCOL_VERSION, reportHash } from "@codeplumb/protocol";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterEach, describe, expect, it } from "vitest";
@@ -94,6 +96,27 @@ describe("codeplumb_origin_upload", () => {
     expect(await reportHash(report)).toBe(held?.explanation?.report_hash);
   });
 
+  it("sends the plain report when the stored explanation would be refused", async () => {
+    const { repo, client, fake, name } = await linkedRepo();
+    const made = await call(client, "codeplumb_origin", { pr: 12 });
+    const report = BugOriginReportSchema.parse(made.json.report);
+    const bad = {
+      v: 1,
+      report_hash: "0".repeat(64),
+      model: "haiku",
+      summary: "One earlier change touched the fixed function.",
+      entries: [],
+      caveats: [],
+    };
+    writeFileSync(
+      join(repo.paths.dataDir, "origins", `${made.json.report_id}.explained.json`),
+      JSON.stringify({ report, explanation: bad }),
+    );
+    const r = await call(client, "codeplumb_origin_upload", { report_id: made.json.report_id });
+    expect(r.json).toEqual({ uploaded: true });
+    expect(fake.state.bugOrigins(name)[0]).toMatchObject({ pr: 12, explanation: null });
+  });
+
   it("refuses a range or working-tree report, and an unknown report_id", async () => {
     const { client, fake, name } = await linkedRepo();
     const range = await call(client, "codeplumb_origin", { base: "HEAD~1", head: "HEAD" });
@@ -124,7 +147,7 @@ describe("codeplumb_origin_upload", () => {
     const made = await call(unlinked.client, "codeplumb_origin", { pr: 12 });
     const r = await call(unlinked.client, "codeplumb_origin_upload", { report_id: made.json.report_id });
     expect(r.json.error).toBe("not_linked");
-    expect(r.json.message).toMatch(/^not linked to a team; run codeplumb team link/);
+    expect(r.json.message).toBe("Not linked. Run codeplumb team link --server <url> --org <slug>.");
     expect(unlinked.fake.state.bugOrigins(unlinked.name)).toEqual([]);
 
     for (const c of conns.splice(0)) await c.close();

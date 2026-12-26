@@ -78,6 +78,9 @@ export function teamCrossRepoOn(config: CodePlumbConfig, env: NodeJS.ProcessEnv 
   return config.team?.crossRepo !== false;
 }
 
+/** What `codeplumb team status` prints when no team is linked; the bug-origin upload says the same. */
+export const NOT_LINKED_LINE = "Not linked. Run codeplumb team link --server <url> --org <slug>.";
+
 /** The one stderr line of `codeplumb changes` and `codeplumb team cross-repo` for a value that is not on or off. */
 export const CROSS_REPO_UNKNOWN_LINE =
   "CODEPLUMB_CROSS_REPO has a value that is not on or off; the lookup stays on.";
