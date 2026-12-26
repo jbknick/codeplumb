@@ -216,6 +216,15 @@ describe("codeplumb team cross-repo", () => {
     expect(stdout.join("")).not.toMatch(/acme|prs|"repo"/);
   });
 
+  it("makes no request and builds nothing when the lookup is switched off", async () => {
+    await serve();
+    env = { ...env, CODEPLUMB_CROSS_REPO: "off" };
+    expect(await teamCrossRepo(ctx(watching()), { ...opts(), names: true, json: true })).toBe(0);
+    expect(sent).toEqual([]);
+    expect(stderr).toEqual([]);
+    expect(findings()).toEqual([]);
+  });
+
   it("makes no request for a server older than protocol 7, and says nothing", async () => {
     await serve({ protocolMax: (FIELD_SINCE.endpoints ?? 7) - 1 });
     expect(await teamCrossRepo(ctx(watching()), { ...opts(), names: true, json: true })).toBe(0);
@@ -271,7 +280,7 @@ describe("codeplumb team cross-repo", () => {
       expect(await teamCrossRepo(ctx(watching(huge)), { ...opts(), names: true, json: true })).toBe(0);
       expect(findings()).toEqual([]);
       expect(stderr.join("")).toMatch(/^cross-repo lookup unavailable: /);
-      // 1 MiB is 16 chunks of 64 KiB; the stream is cancelled soon after, and is never read to its end
+      // 1 MiB is 16 chunks of 64 KiB; the stream is canceled soon after, and is never read to its end
       expect(pulled).toBeGreaterThanOrEqual(16);
       expect(pulled).toBeLessThan(40);
       expect(LIMITS.cross_repo_response_bytes).toBe(1_048_576);

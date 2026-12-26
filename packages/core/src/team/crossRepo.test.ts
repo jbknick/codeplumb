@@ -1,5 +1,6 @@
 import type { CrossRepoKey, CrossRepoMatch, EndpointRecord } from "@codeplumb/protocol";
 import { describe, expect, it } from "vitest";
+import { teamCrossRepoOn } from "../config/team.js";
 import { CodePlumbError } from "../errors.js";
 import { crossRepoKeys, crossRepoReason, crossRepoText, foldCrossRepo } from "./crossRepo.js";
 
@@ -17,7 +18,31 @@ const match = (over: Partial<CrossRepoMatch> & { repo: string }): CrossRepoMatch
   ...over,
 });
 
+describe("teamCrossRepoOn", () => {
+  const cfg = (crossRepo?: boolean) =>
+    ({
+      team: { server: "https://t.example", org: "a", ...(crossRepo === undefined ? {} : { crossRepo }) },
+    }) as never;
+  it("is on for a linked team unless team.crossRepo is false or CODEPLUMB_CROSS_REPO is off", () => {
+    expect(teamCrossRepoOn(cfg(), {})).toBe(true);
+    expect(teamCrossRepoOn(cfg(true), {})).toBe(true);
+    expect(teamCrossRepoOn(cfg(false), {})).toBe(false);
+    for (const v of ["off", "OFF", "false", "no", "0"])
+      expect(teamCrossRepoOn(cfg(), { CODEPLUMB_CROSS_REPO: v })).toBe(false);
+    expect(teamCrossRepoOn(cfg(), { CODEPLUMB_CROSS_REPO: "on" })).toBe(true);
+  });
+});
+
 describe("crossRepoKeys", () => {
+  it("counts a record as changed by its symbol or by its file", () => {
+    const records = [
+      rec("serves", "GET", ["z"], { symbol_id: "sym:a/b:x.ts#h", file_id: "file:a/b:x.ts" }),
+      rec("serves", "GET", ["a"], { symbol_id: "sym:a/b:y.ts#h", file_id: "file:a/b:y.ts" }),
+    ];
+    expect(crossRepoKeys(records, new Set(["file:a/b:x.ts"])).keys[0]?.segs).toEqual(["z"]);
+    expect(crossRepoKeys(records, new Set(["sym:a/b:x.ts#h"])).keys[0]?.segs).toEqual(["z"]);
+  });
+
   it("is one key per side, method and path with nothing else, changed first, in a fixed order", () => {
     const records = [
       rec("calls", "GET", ["z"]),

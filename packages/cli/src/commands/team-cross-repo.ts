@@ -4,12 +4,13 @@ import {
   type CrossRepoFinding,
   crossRepoKeys,
   crossRepoReason,
+  crossRepoSupported,
   loadConfig,
   lookupCrossRepo,
   resolveTeamTarget,
   teamClient,
+  teamCrossRepoOn,
 } from "@codeplumb/core";
-import { supports } from "@codeplumb/protocol";
 import { EXIT_ERROR, EXIT_OK } from "./shared.js";
 import type { TeamContext } from "./team.js";
 
@@ -48,6 +49,12 @@ export async function teamCrossRepo(
   },
 ): Promise<number> {
   const config = loadConfig(ctx.paths);
+  // Switched off (`team.crossRepo: false`, or `CODEPLUMB_CROSS_REPO=off`): no request and no change set built.
+  if (!teamCrossRepoOn(config, ctx.env)) {
+    if (opts.json === true) ctx.out(`${JSON.stringify({ findings: [] } satisfies TeamCrossRepoResult)}\n`);
+    else ctx.out("0 cross-repo lines.\n");
+    return EXIT_OK;
+  }
   const target = resolveTeamTarget(ctx.paths, config, ctx.env);
   if (target === null || target.token === null) {
     ctx.err("not linked to a team\n");
@@ -66,10 +73,7 @@ export async function teamCrossRepo(
     });
     await client.ready();
     // An older server answers nothing here, so nothing is built for it.
-    if (
-      supports(client.serverProtocol(), "endpoints") &&
-      supports(client.serverProtocol(), "POST /v1/cross-repo")
-    ) {
+    if (crossRepoSupported(client)) {
       const createdAt = opts.createdAt || ctx.env.CODEPLUMB_PR_CREATED_AT || undefined;
       const set = (
         await buildChangeSetOfHead(ctx.paths, {

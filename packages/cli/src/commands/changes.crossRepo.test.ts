@@ -220,6 +220,43 @@ describe("codeplumb changes: callers in other repositories", () => {
     }
   });
 
+  it("makes no request at all when the lookup is switched off", async () => {
+    await serve();
+    env = { ...env, CODEPLUMB_CROSS_REPO: "off" };
+    const seen: string[] = [];
+    const watching: typeof fetch = (input, init) => {
+      seen.push(String(input));
+      return fetch(input, init);
+    };
+    const r = await run(undefined, { json: true }, watching);
+    expect(r).toMatchObject({ code: 0, err: "" });
+    expect(JSON.parse(r.out).cross_repo).toEqual([]);
+    expect(seen).toEqual([]);
+  });
+
+  it("ends the handshake with the same signal when the 3 seconds are up", async () => {
+    await serve();
+    let aborted = false;
+    const hangs: typeof fetch = (_input, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          aborted = true;
+          reject(new DOMException("aborted", "AbortError"));
+        });
+      });
+    vi.useFakeTimers({ toFake: ["setTimeout"], shouldAdvanceTime: true });
+    try {
+      const pending = run(undefined, { json: true }, hangs);
+      await vi.advanceTimersByTimeAsync(3100);
+      const r = await pending;
+      expect(r.code).toBe(0);
+      expect(JSON.parse(r.out).cross_repo).toEqual([]);
+      expect(aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("makes no request with no team linked", async () => {
     await serve();
     env = { ...process.env, CODEPLUMB_SERVER: "", CODEPLUMB_ORG: "", CODEPLUMB_TOKEN: "" };

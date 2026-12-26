@@ -122,7 +122,7 @@ The server offers 27 tools:
 | `codeplumb_review_submit`       | Rule review only: submit findings (each must quote the diff); none accepts the diff                          |
 | `codeplumb_review_dispute`      | Say a rule review finding is wrong, with the reason, instead of changing code                                |
 
-This list is fixed: it is built into the plugin, the server offers no other tools, and it fetches no tool list from anywhere. Every tool reads or writes CodePlumb's own index and files for the current repo. No tool takes a free-form command or code to run, and none passes a request on to another agent, model or server. Teams (below) adds no tools. When a team server has deep collisions off for a repository, `codeplumb_changes` and `codeplumb changes` answer with direct overlaps only.
+This list is fixed: it is built into the plugin, the server offers no other tools, and it fetches no tool list from anywhere. Every tool reads or writes CodePlumb's own index and files for the current repo. No tool takes a free-form command or code to run, and none passes a request on to another agent or model. One tool, `codeplumb_changes`, asks the linked team server one question when a team is linked and it has no target: which method and path shapes other repositories of the team call or serve, nothing else (`team.crossRepo: false` turns it off). Teams (below) adds no tools. When a team server has deep collisions off for a repository, `codeplumb_changes` and `codeplumb changes` answer with direct overlaps only.
 
 ## Similar code & refactoring
 
@@ -566,7 +566,7 @@ Everything above is open source and runs locally. [CodePlumb Teams](https://code
 Nothing talks to a team server until you link one. There is no default address: you give the whole host yourself, with `codeplumb team link --server <url> --org <slug>` or `CODEPLUMB_SERVER`, and it must be `https` (`http` only for `localhost` and `127.0.0.1`). Once linked, the MCP server:
 
 - pulls the team cache (open change sets, views, groupings) when it starts and before a tool call when the cache is over 60 seconds old, and fills in team descriptions for functions you have none for
-- with no target, `codeplumb_changes` makes one lookup of at most 3 seconds that asks the server which other repositories call the endpoints of your branch's changed files, as you, and leaves `cross_repo` empty when it fails
+- with no target, `codeplumb_changes` (and `codeplumb changes`) makes one lookup of at most 3 seconds that asks the server which other repositories call or serve the endpoints in the files your branch changes, as you, and leaves `cross_repo` empty when it fails; `codeplumb config set team.crossRepo false` (or `CODEPLUMB_CROSS_REPO=off`) turns it off
 - uploads the change set of the current agent session (ids, paths, hops, branch, commit; no file text) only when `team.upload.working` is `true` in your config; it is off by default
 
 It adds no tools and runs nothing the team server sends. Uploading snapshots and descriptions is done by the `codeplumb upload` command, not by the MCP server.

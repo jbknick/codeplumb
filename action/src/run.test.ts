@@ -1171,6 +1171,8 @@ describe("cross-repo sections in the pull request comment run", () => {
     ["private is the string true", { private: "true" }],
     ["private is a number", { private: 1 }],
     ["private is missing", {}],
+    ["the repository is internal", { private: true, visibility: "internal" }],
+    ["visibility is not private", { private: true, visibility: "public" }],
   ])(
     "prints only counts when %s: the child is not asked for names and a name it sends anyway is dropped",
     async (_label, repository) => {
@@ -1271,6 +1273,27 @@ describe("cross-repo sections in the pull request comment run", () => {
       expect(logs.filter((l) => l.includes("cross-repo lookup unavailable"))).toHaveLength(1);
     },
   );
+
+  it("is private for private true, with no visibility or visibility private", async () => {
+    const api = await start();
+    for (const repository of [{ private: true }, { private: true, visibility: "private" }]) {
+      const exec = stub(answer(NAMED));
+      await run(env(api, event({ repository }), { ...gh(), ...TEAM }), deps(exec));
+      expect(crossCalls(exec)[0]?.args).toContain("--private");
+    }
+  });
+
+  it("CODEPLUMB_CROSS_REPO=off makes no child call and changes nothing", async () => {
+    const api = await start();
+    const exec = stub(answer(NAMED));
+    const plain = await run(env(api, event(), gh()), deps(exec));
+    const off = await run(
+      env(api, event({ repository: { private: true } }), { ...gh(), ...TEAM, CODEPLUMB_CROSS_REPO: "off" }),
+      deps(exec),
+    );
+    expect(crossCalls(exec)).toEqual([]);
+    expect(off.body).toBe(plain.body);
+  });
 
   it("a child that throws is a log line, never a failed run", async () => {
     const api = await start();

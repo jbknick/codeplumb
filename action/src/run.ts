@@ -157,7 +157,18 @@ export interface EventPayload {
   pull_request?: PullRequestPayload;
   number?: number;
   /** The repository the event is for; `private` decides who may be named in the cross-repo sections. */
-  repository?: { private?: unknown } | null;
+  repository?: { private?: unknown; visibility?: unknown } | null;
+}
+
+/**
+ * Whether the pull request's readers are the repository's own: the event says `private` is the boolean `true` and, when
+ * it carries `visibility`, that is `private` (an `internal` repository is readable by a whole enterprise). Anything
+ * else, a missing value included, is public.
+ */
+export function repositoryIsPrivate(event: EventPayload): boolean {
+  const repo = event.repository;
+  if (repo?.private !== true) return false;
+  return repo.visibility === undefined || repo.visibility === "private";
 }
 
 /** The time the cross-repo child (a change set build and one lookup) may take. */
@@ -508,6 +519,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       teamServer !== "" &&
       teamOrg !== "" &&
       teamToken !== "" &&
+      !/^(off|false|no|0)$/i.test((env.CODEPLUMB_CROSS_REPO ?? "").trim()) &&
       !isForkPullRequest(pr) &&
       prNumberOk &&
       headBranch !== "" &&
@@ -529,7 +541,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
         headRef: headBranch,
         baseBranch,
         ...(pr?.created_at ? { createdAt: pr.created_at } : {}),
-        names: event.repository?.private === true,
+        names: repositoryIsPrivate(event),
         limitMs: deps.crossRepoLimitMs ?? CROSS_REPO_LIMIT_MS,
       });
       if (found !== null) crossRepoInput = found;

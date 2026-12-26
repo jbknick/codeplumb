@@ -54,6 +54,8 @@ export interface TeamClientOptions {
   org?: string | null;
   /** Use this bearer token; `null` sends none (the server then answers 401, which proves it is reachable). */
   token?: string | null;
+  /** Ends every request of this client when it aborts, as `timeoutMs` ends one. */
+  signal?: AbortSignal;
 }
 
 /** The routes whose bodies carry what an upload sends. Every one is checked by `assertNoSource` before any request. */
@@ -188,9 +190,14 @@ async function exchange(
   init: RequestInit,
   timeoutMs: number,
   maxBytes?: number,
+  signal?: AbortSignal,
 ): Promise<{ status: number; headers: Headers; text: string }> {
   try {
-    const res = await doFetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const res = await doFetch(url, {
+      ...init,
+      signal: signal === undefined ? timeout : AbortSignal.any([timeout, signal]),
+    });
     const text = maxBytes === undefined ? await res.text() : await readCapped(res, maxBytes);
     return { status: res.status, headers: res.headers, text };
   } catch (err) {
@@ -282,6 +289,7 @@ export function teamClient(paths: CodePlumbPaths, config: CodePlumbConfig, opts:
       { method: route.method, headers, ...(body === undefined ? {} : { body: body as RequestInit["body"] }) },
       timeoutMs,
       o.maxBytes,
+      opts.signal,
     );
     learnFrom(res.headers);
     o.onResponse?.(res.status, res.headers);
@@ -320,6 +328,8 @@ export function teamClient(paths: CodePlumbPaths, config: CodePlumbConfig, opts:
         body: JSON.stringify(body),
       },
       timeoutMs,
+      undefined,
+      opts.signal,
     );
   }
 

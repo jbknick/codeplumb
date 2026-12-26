@@ -55,7 +55,7 @@ Nothing, unless `team-server`, `team-org` and `team-token` are all set. Then the
 
 ## Forks
 
-A pull request from a fork gets a read-only token and no secrets: it writes no comment or check run and uploads nothing. A later landing order run marks it neutral. Use the `pull_request` event, never `pull_request_target`.
+A pull request from a fork gets a read-only token and no secrets: it writes no comment or check run, uploads nothing and makes no lookup. A later landing order run marks it neutral. Use the `pull_request` event, never `pull_request_target`.
 
 ## When it fails
 

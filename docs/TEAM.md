@@ -74,7 +74,7 @@ To hold a pull request until the one that should land first has closed, run the 
 
 ## Callers in other repositories
 
-If your organization's owners turned sharing on between two repositories, the comment and `codeplumb changes` can say which other repositories call the endpoints a pull request serves, and which other repositories serve, and have an open change to, the endpoints it calls. This needs protocol 7 on the server and the endpoint records described under [Endpoints](#endpoints-since-protocol-7). Only the repository's own records are asked about, as a method and a path with every parameter as `{}`. The request holds at most 200 of them and no host, file or code. A server older than protocol 7 gets no request, and a lookup that fails (refused, not found, too slow, too large, not valid) leaves the section out and never fails the job or changes the command's exit code.
+If your organization's owners turned sharing on between two repositories, the comment and `codeplumb changes` can say which other repositories call the endpoints a pull request serves, and which other repositories serve, and have an open change to, the endpoints it calls. This needs protocol 7 on the server and the endpoint records described under [Endpoints](#endpoints-since-protocol-7). Only method and path shapes are sent, every parameter as `{}`, at most 200 per request and no host, file or code. In the pull request comment they are the records of the change set the Action uploads. For `codeplumb changes` they are the endpoint records of the files your branch changes, including edited tracked files and work not yet pushed, and they go to your team's own server. The lookup is on when a team is linked. `codeplumb config set team.crossRepo false` turns it off for `codeplumb changes` and the tool, and `CODEPLUMB_CROSS_REPO=off` (set on the Action's step with `env:`) turns it off for the Action; off means no request at all. A server older than protocol 7 gets no request, and a lookup that fails (refused, not found, too slow, too large, not valid) leaves the section out and never fails the job or changes the command's exit code.
 
 For a **private** repository, whose readers are the repository's own, the comment names the other repositories and their pull requests:
 
@@ -89,7 +89,7 @@ For a **private** repository, whose readers are the repository's own, the commen
 - `GET /users/{}` is served by `acme/api`. `acme/api#31` changes it.
 ```
 
-For a **public** repository, or when the event does not say that the repository is private, the comment shows counts only, never a name or a number, because anyone can read it and a repository of your team may be private:
+For a **public** repository, an `internal` one, or when the event does not say that the repository is private, the comment shows counts only, never a name or a number, because anyone can read it and a repository of your team may be private:
 
 ```
 - `GET /users/{}` is called from 2 other repositories.
@@ -98,6 +98,8 @@ For a **public** repository, or when the event does not say that the repository 
 A match that rests on a call whose base URL was not read (it came from an environment variable, or from somewhere the index cannot follow) is worded as possible: `may be called by`, `may be served by`. The same word is used when this repository's own call has no readable base. A certain and a possible match for the same repository collapse to the certain one. Each section shows at most 10 lines, then `and <n> more`. The server's text is shown as code and never as a link, and a pull request is written `acme/web#77`.
 
 `codeplumb changes` (and the `codeplumb_changes` tool) with no target adds the same lines for the checked-out branch, as plain text, in a `cross_repo` list. It is the one network call of `codeplumb changes`, limited to 3 seconds, and it asks the server as the signed-in user. The server answers a user only about repositories that user may see, so the lines name repositories and pull requests: you are reading your own team's data on your own machine. The tool returns the same data to the agent you run, so keep the names in the conversation and do not copy them into a public place. Nothing is cached: a lookup that fails leaves `cross_repo` empty.
+
+A re-run of an old workflow run uses that run's old event payload, so it decides names by what the repository was then. A comment written while the repository was private stays, with its edit history, if the repository is later made public: remove it if that matters.
 
 ## Gate pull requests in CI
 

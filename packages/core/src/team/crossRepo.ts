@@ -8,6 +8,7 @@ import {
   supports,
 } from "@codeplumb/protocol";
 import { loadConfig } from "../config/index.js";
+import { teamCrossRepoOn } from "../config/team.js";
 import { CodePlumbError } from "../errors.js";
 import { fileId } from "../ids.js";
 import type { CodePlumbPaths } from "../paths/index.js";
@@ -57,7 +58,7 @@ const keyText = (k: CrossRepoKey): string => JSON.stringify([k.side, k.method, k
 /**
  * The keys of one lookup: the records this repository uploads in a change set (the server answers nothing wider),
  * one per side, method and path, as `{ side, method, segs }` and nothing else. At most `LIMITS.cross_repo_keys`,
- * the keys of changed code first (a record whose symbol is in `changed`, or whose file is when it has no symbol),
+ * the keys of changed code first (a record whose symbol, or whose file, is in `changed`),
  * then `serves` before `calls`, then by method and path. `possible[i]` is true when every record behind key `i` is a
  * call whose base URL was not read.
  */
@@ -69,7 +70,7 @@ export function crossRepoKeys(
   for (const r of records) {
     const key: CrossRepoKey = { side: r.side, method: r.method, segs: r.segs };
     const id = keyText(key);
-    const isChanged = changed.has(r.symbol_id ?? r.file_id);
+    const isChanged = (r.symbol_id !== null && changed.has(r.symbol_id)) || changed.has(r.file_id);
     const known = found.get(id);
     found.set(id, {
       key,
@@ -160,9 +161,15 @@ export function crossRepoReason(err: unknown): string {
   return "the answer was too large or not valid";
 }
 
+/** Whether the server the client talks to speaks protocol 7 (call `client.ready()` first). */
+export function crossRepoSupported(client: TeamClient): boolean {
+  const max = client.serverProtocol();
+  return supports(max, "endpoints") && supports(max, "POST /v1/cross-repo");
+}
+
 /**
- * Asks the server which other repositories call or serve the keys. Returns `[]` with no key or for a server older than
- * protocol 7 (no request is made for the lookup then). Throws a `CodePlumbError`, or any error of a malformed answer,
+ * Asks the server which other repositories call or serve the keys; the caller has checked `crossRepoSupported`.
+ * Returns `[]` with no key. Throws a `CodePlumbError`, or any error of a malformed answer,
  * for every failure: the caller logs `crossRepoReason(err)` and shows nothing.
  */
 export async function lookupCrossRepo(
@@ -170,9 +177,6 @@ export async function lookupCrossRepo(
   input: { repo: string; keys: readonly CrossRepoKey[]; possible: readonly boolean[]; names: boolean },
 ): Promise<CrossRepoFinding[]> {
   if (input.keys.length === 0) return [];
-  await client.ready();
-  const max = client.serverProtocol();
-  if (!supports(max, "endpoints") || !supports(max, "POST /v1/cross-repo")) return [];
   const answer = await client.crossRepo({ repo: input.repo, keys: input.keys });
   const matches = readCrossRepoMatches(answer, input.keys.length);
   return foldCrossRepo(matches, input.keys, input.possible, { repo: input.repo, names: input.names });
@@ -280,18 +284,22 @@ export async function addCrossRepo<T extends ChangesAnswer>(
   let timer: NodeJS.Timeout | undefined;
   try {
     const config = loadConfig(o.paths);
+    if (!teamCrossRepoOn(config, env)) return answer;
     const target = resolveTeamTarget(o.paths, config, env);
     if (target === null || target.token === null) return answer;
     const baseBranch = currentBaseBranch(o.paths.root, readChangeSetsFull(o.cache));
     if (baseBranch === null) return answer;
+    // One signal for the handshake and the lookup: when the time is up both requests end, and none keeps the process alive.
+    const abort = new AbortController();
     const client = teamClient(o.paths, target.config, {
       env,
       timeoutMs,
+      signal: abort.signal,
       ...(o.fetch === undefined ? {} : { fetch: o.fetch }),
     });
     const work = (async (): Promise<CrossRepoFinding[]> => {
       await client.ready();
-      if (!supports(client.serverProtocol(), "endpoints")) return [];
+      if (!crossRepoSupported(client)) return [];
       const own = ownEndpointRecords(o.store, o.paths, baseBranch);
       if (own === null) return [];
       const { keys, possible } = crossRepoKeys(own.records, own.changed);
@@ -299,7 +307,10 @@ export async function addCrossRepo<T extends ChangesAnswer>(
     })();
     work.catch(() => undefined);
     const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new CodePlumbError("team_unreachable", "timed out")), timeoutMs);
+      timer = setTimeout(() => {
+        abort.abort();
+        reject(new CodePlumbError("team_unreachable", "timed out"));
+      }, timeoutMs);
     });
     return { ...answer, cross_repo: await Promise.race([work, deadline]) };
   } catch (err) {
