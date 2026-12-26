@@ -49,6 +49,8 @@ export const LIMITS = {
    * the key, is 200 x (32 x 303 + 70) = 1,953,200, and the `repo` and braces add under 300. 2 MiB.
    */
   cross_repo_request_bytes: 2_097_152,
+  /** The largest bug-origin upload body, in bytes of JSON; a server refuses more with 413 `too_large`. */
+  bug_origin_request_bytes: 65_536,
   /**
    * The largest lookup answer a client reads, in bytes; it caps the body BEFORE parsing and treats a larger one as no
    * answer. One match is at most about 300 bytes (a repo of 201 characters, a 16-digit `pr`, the role, the method, the
@@ -825,6 +827,8 @@ export const WhoamiResponseSchema = z.object({
  * `budget` (409): the server's daily upload capacity is used. The client stops and tries again later.
  * `plan_required` (402): the organization's plan does not include this request. The body may carry more keys
  * (`need`, `reason`); `ErrorSchema` drops them, and the client prints `message`.
+ * `fix_kind` and `explanation_invalid` (422, since protocol 10): the bug-origin upload's report is not for a pull
+ * request, or its explanation does not belong to the report.
  */
 export const ERROR_CODES = [
   "unauthorized",
@@ -836,6 +840,8 @@ export const ERROR_CODES = [
   "budget",
   "protocol_version",
   "plan_required",
+  "fix_kind",
+  "explanation_invalid",
 ] as const;
 export const ErrorSchema = z.object({
   error: z.enum(ERROR_CODES),

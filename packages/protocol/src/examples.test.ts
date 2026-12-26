@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 import { BugOriginReportSchema } from "./origin.js";
 import { BugOriginExplanationSchema } from "./origin-explain.js";
+import { BugOriginUploadSchema } from "./origin-upload.js";
 import { decodePart } from "./parts.js";
 import {
   ChangeSetSchema,
@@ -29,6 +30,8 @@ const schemas: Record<string, z.ZodType> = {
   "bug-origin-explanation.json": BugOriginExplanationSchema,
   "bug-origin-report.json": BugOriginReportSchema,
   "bug-origin-report-no-likely.json": BugOriginReportSchema,
+  "bug-origin-upload.json": BugOriginUploadSchema,
+  "bug-origin-upload-no-explanation.json": BugOriginUploadSchema,
   "change-set.json": ChangeSetSchema,
   "close-request.json": CloseRequestSchema,
   "cross-repo-request.json": CrossRepoRequestSchema,

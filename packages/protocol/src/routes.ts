@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BugOriginStoredSchema, BugOriginUploadSchema } from "./origin-upload.js";
 import {
   CloseRequestSchema,
   CloseResponseSchema,
@@ -23,7 +24,7 @@ import {
 } from "./schemas.js";
 
 /** The wire protocol version this package speaks. Sent as `X-CodePlumb-Protocol`. */
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 
 export const HEADER_PROTOCOL = "X-CodePlumb-Protocol";
 /** On every response: the highest protocol version the server supports. */
@@ -54,6 +55,7 @@ export const FIELD_SINCE: Record<string, number> = {
   "POST /v1/cross-repo": 7,
   rule_uses: 8,
   file_sizes: 9,
+  bug_origins: 10,
 };
 
 /**
@@ -175,6 +177,23 @@ export const ROUTES = {
     request: DriftCountsSchema,
     response: SavedResponseSchema,
     errors: ["invalid", "unauthorized", "forbidden", "not_found", "plan_required"],
+  },
+  putBugOrigin: {
+    method: "POST",
+    path: "/v1/repos/:repo/bug-origins",
+    auth: ["ci", "user"],
+    query: null,
+    request: BugOriginUploadSchema,
+    response: BugOriginStoredSchema,
+    errors: [
+      "invalid",
+      "unauthorized",
+      "forbidden",
+      "not_found",
+      "too_large",
+      "fix_kind",
+      "explanation_invalid",
+    ],
   },
   putGroup: {
     method: "PUT",
