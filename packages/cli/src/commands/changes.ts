@@ -5,12 +5,14 @@ import {
   CROSS_REPO_UNKNOWN_LINE,
   changesFromCache,
   cleanChanges,
+  cliPassOption,
   crossRepoEnvSwitch,
   crossRepoText,
   currentBranch,
   openStore,
   openTeamCache,
   ownChangeSet,
+  type PassRunner,
   readChangeSetsFull,
   resolvePaths,
   storeResolver,
@@ -32,6 +34,8 @@ export interface ChangesContext {
   now?: number;
   /** For tests: the environment (team settings) and the `fetch` of the one cross-repo lookup. */
   env?: NodeJS.ProcessEnv;
+  /** For tests: the runner of the removed-route pass (default: this CLI's bundle as a child process). */
+  pass?: PassRunner;
   fetch?: typeof fetch;
 }
 
@@ -113,6 +117,9 @@ export async function runChanges(
             answer = cleanChanges(
               await addCrossRepo(base, {
                 paths,
+                ...(ctx.pass === undefined
+                  ? cliPassOption(import.meta.url, paths.root, ctx.env)
+                  : { pass: ctx.pass }),
                 store: own,
                 cache,
                 ...(ctx.env === undefined ? {} : { env: ctx.env }),

@@ -2,6 +2,7 @@ import {
   addCrossRepo,
   changesFromCache,
   cleanChanges,
+  cliPassOption,
   openTeamCache,
   storeResolver,
   targetKind,
@@ -80,7 +81,17 @@ export const changesTool = defineTool({
       if ("error" in answer) return answer;
       const kind = targetKind(target);
       const full =
-        kind === "own" ? cleanChanges(await addCrossRepo(answer, { paths, store, cache, env })) : answer;
+        kind === "own"
+          ? cleanChanges(
+              await addCrossRepo(answer, {
+                paths,
+                store,
+                cache,
+                env,
+                ...cliPassOption(import.meta.url, paths.root, env),
+              }),
+            )
+          : answer;
       return fit(full);
     } finally {
       cache.close();

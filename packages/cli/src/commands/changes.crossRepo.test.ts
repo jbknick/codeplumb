@@ -6,9 +6,11 @@ import {
   indexRepo,
   openStore,
   ownEndpointRecords,
+  type PassRunner,
   resetTeamProtocolCache,
   resolvePaths,
   seedTeamCache,
+  spawnPassRunner,
 } from "@codeplumb/core";
 import { type EndpointRecord, FIELD_SINCE } from "@codeplumb/protocol";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
@@ -104,6 +106,7 @@ async function run(
   target: string | undefined,
   opts: { json?: boolean } = {},
   doFetch?: typeof fetch,
+  pass?: PassRunner,
 ): Promise<{ code: number; out: string; err: string }> {
   let out = "";
   let err = "";
@@ -118,6 +121,7 @@ async function run(
       },
       env,
       ...(doFetch === undefined ? {} : { fetch: doFetch }),
+      ...(pass === undefined ? {} : { pass }),
     },
     target,
     opts,
@@ -346,6 +350,56 @@ describe("codeplumb changes: an endpoint the branch removes", () => {
       }),
     ]);
     expect(rows()).toEqual(before);
+    expect(
+      fs.readdirSync(resolvePaths(fx.dir, env).dataDir).filter((n) => n.startsWith("crossrepo-")),
+    ).toEqual([]);
+  });
+
+  it("stops a child that hangs, still asks about the head's keys, leaves no copy and never blocks the event loop", async () => {
+    await serve();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-stub-"));
+    const stub = path.join(dir, "hang.cjs");
+    fs.writeFileSync(
+      stub,
+      `let t = "";
+process.stdin.on("data", (d) => (t += d));
+process.stdin.on("end", () => {
+  const i = JSON.parse(t);
+  require("node:fs").writeFileSync(i.scratchPath, "x");
+  setInterval(() => {}, 1000);
+});
+`,
+    );
+    const bodies: { keys: { method: string; segs: string[] }[] }[] = [];
+    const spy: typeof fetch = (input, init) => {
+      if (String(input).endsWith("/v1/cross-repo")) bodies.push(JSON.parse(String(init?.body)));
+      return fetch(input, init);
+    };
+    let last = performance.now();
+    let gap = 0;
+    const tick = setInterval(() => {
+      const t = performance.now();
+      gap = Math.max(gap, t - last);
+      last = t;
+    }, 50);
+    try {
+      const started = performance.now();
+      const r = await run(
+        undefined,
+        { json: true },
+        spy,
+        spawnPassRunner({ cli: stub, root: fx.dir, env: process.env }),
+      );
+      expect(performance.now() - started).toBeLessThan(3200);
+      expect(r).toMatchObject({ code: 0, err: "" });
+      // head keys only: the stale index still says the route is posts, and nothing is marked removed
+      expect(bodies).toHaveLength(1);
+      expect(JSON.parse(r.out).cross_repo).toEqual([expect.not.objectContaining({ removed: true })]);
+      expect(gap).toBeLessThan(250);
+    } finally {
+      clearInterval(tick);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
     expect(
       fs.readdirSync(resolvePaths(fx.dir, env).dataDir).filter((n) => n.startsWith("crossrepo-")),
     ).toEqual([]);

@@ -1,18 +1,20 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import Database from "better-sqlite3";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CodePlumbError } from "../errors.js";
 import { indexRepo } from "../indexer.js";
 import { resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
 import {
+  CROSS_REPO_BASE_MARGIN_MS,
   CROSS_REPO_BASE_MAX_TOUCHED,
   CROSS_REPO_BASE_MIN_MS,
   crossRepoKeys,
   ownEndpointRecords,
-  sweepCrossRepoScratch,
 } from "./crossRepo.js";
+import { findCliBundle, type PassRunner, spawnPassRunner, sweepCrossRepoScratch } from "./crossRepoPass.js";
 
 interface Fixture {
   dir: string;
@@ -86,13 +88,20 @@ function snapshot(paths: ReturnType<typeof resolvePaths>): Record<string, number
   }
 }
 
-describe("ownEndpointRecords: the base pass on a scratch copy", () => {
+const cli = findCliBundle(import.meta.url) as string;
+const runner = (): PassRunner => spawnPassRunner({ cli, root: fx.dir, env: process.env });
+const STEP = async (): Promise<number> => 3000;
+
+describe("ownEndpointRecords: the base pass in a child process", () => {
   it("finds the route the working tree removes, without writing the user's store or leaving a copy", async () => {
     const paths = resolvePaths(fx.dir, process.env);
     const before = snapshot(paths);
     const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    // A second connection: `data_version` changes when another connection commits to the file.
+    const watcher = new Database(paths.dbPath, { readonly: true });
+    const version = watcher.pragma("data_version", { simple: true });
     try {
-      const out = await ownEndpointRecords(store, paths, "main", { step: async () => 3000 });
+      const out = await ownEndpointRecords(store, paths, "main", { step: STEP, pass: runner() });
       expect(keys(out?.base ?? null)).toContain("serves GET posts/{}");
       expect(keys(out?.served ?? null)).toContain("serves GET articles/{}");
       expect(keys(out?.served ?? null)).not.toContain("serves GET posts/{}");
@@ -105,46 +114,97 @@ describe("ownEndpointRecords: the base pass on a scratch copy", () => {
       });
       const at = r.keys.findIndex((k) => k.segs.join("/") === "posts/{}");
       expect(r.removed[at]).toBe(true);
+      expect(watcher.pragma("data_version", { simple: true })).toBe(version);
     } finally {
+      watcher.close();
       store.close();
     }
     expect(scratchFiles(paths.dataDir)).toEqual([]);
     expect(snapshot(paths)).toEqual(before);
   });
 
-  it("makes no copy and gives head keys only past the touched-file limit", async () => {
+  it("finds the routes of a file the working tree deletes", async () => {
+    fs.rmSync(path.join(fx.dir, APP));
+    const paths = resolvePaths(fx.dir, process.env);
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      const out = await ownEndpointRecords(store, paths, "main", { step: STEP, pass: runner() });
+      expect(keys(out?.base ?? null)).toContain("serves GET posts/{}");
+      expect(keys(out?.served ?? null)).not.toContain("serves GET posts/{}");
+      expect(keys(out?.records ?? null)).toEqual([]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("does not start the pass past the touched-file limit", async () => {
     for (let i = 0; i <= CROSS_REPO_BASE_MAX_TOUCHED; i++)
       fs.writeFileSync(path.join(fx.dir, `extra-${i}.ts`), `export const x${i} = ${i};\n`);
     const paths = resolvePaths(fx.dir, process.env);
     const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
-    const exec = vi.spyOn(store.db, "exec");
+    const pass = vi.fn(runner());
     try {
-      const out = await ownEndpointRecords(store, paths, "main", { step: async () => 3000 });
+      const out = await ownEndpointRecords(store, paths, "main", { step: STEP, pass });
       expect(out?.base).toBeNull();
       expect(out?.served).toBeNull();
       expect(out?.records.length).toBeGreaterThan(0);
-      expect(exec.mock.calls.some((c) => String(c[0]).includes("VACUUM"))).toBe(false);
+      expect(pass).not.toHaveBeenCalled();
     } finally {
       store.close();
     }
-    expect(scratchFiles(paths.dataDir)).toEqual([]);
   });
 
-  it("makes no copy and gives head keys only when less than the minimum time remains", async () => {
+  it("does not start the pass when less than the minimum time remains, and gives the child the rest minus the margin", async () => {
     const paths = resolvePaths(fx.dir, process.env);
     const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
-    const exec = vi.spyOn(store.db, "exec");
+    const pass = vi.fn(runner());
     try {
       const out = await ownEndpointRecords(store, paths, "main", {
         step: async () => CROSS_REPO_BASE_MIN_MS - 1,
+        pass,
       });
       expect(out?.base).toBeNull();
       expect(out?.records.length).toBeGreaterThan(0);
-      expect(exec.mock.calls.some((c) => String(c[0]).includes("VACUUM"))).toBe(false);
-      const ran = await ownEndpointRecords(store, paths, "main", {
-        step: async () => CROSS_REPO_BASE_MIN_MS,
-      });
+      expect(pass).not.toHaveBeenCalled();
+      const ran = await ownEndpointRecords(store, paths, "main", { step: async () => 2500, pass });
       expect(ran?.base).not.toBeNull();
+      expect(pass).toHaveBeenCalledTimes(1);
+      expect(pass.mock.calls[0]?.[1]).toBe(2500 - CROSS_REPO_BASE_MARGIN_MS);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("does not start the pass for a store over the size limit, or an index not built from HEAD", async () => {
+    const paths = resolvePaths(fx.dir, process.env);
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    const pass = vi.fn(runner());
+    try {
+      const real = store.db.pragma.bind(store.db);
+      const spy = vi
+        .spyOn(store.db, "pragma")
+        .mockImplementation(((q: string, o?: object) =>
+          q === "page_count" ? 100_000_000 : real(q, o as never)) as never);
+      expect((await ownEndpointRecords(store, paths, "main", { step: STEP, pass }))?.base).toBeNull();
+      spy.mockRestore();
+      expect(pass).not.toHaveBeenCalled();
+      fx.git([
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.invalid",
+        "commit",
+        "--allow-empty",
+        "-q",
+        "-m",
+        "x",
+      ]);
+      try {
+        expect((await ownEndpointRecords(store, paths, "main", { step: STEP, pass }))?.base).toBeNull();
+        expect(pass).not.toHaveBeenCalled();
+      } finally {
+        fx.git(["reset", "--soft", "HEAD~1"]);
+      }
     } finally {
       store.close();
     }
@@ -155,7 +215,7 @@ describe("ownEndpointRecords: the base pass on a scratch copy", () => {
     const paths = resolvePaths(fx.dir, process.env);
     const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
     try {
-      const out = await ownEndpointRecords(store, paths, "main", { step: async () => 3000 });
+      const out = await ownEndpointRecords(store, paths, "main", { step: STEP, pass: runner() });
       expect(out?.base).toBeNull();
       expect(out?.served).toBeNull();
     } finally {
@@ -169,7 +229,7 @@ describe("ownEndpointRecords: the base pass on a scratch copy", () => {
     const paths = resolvePaths(fx.dir, process.env);
     const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
     try {
-      const out = await ownEndpointRecords(store, paths, "main", { step: async () => 3000 });
+      const out = await ownEndpointRecords(store, paths, "main", { step: STEP, pass: runner() });
       expect(out?.base).toBeNull();
       expect(out?.served).toBeNull();
     } finally {
@@ -177,43 +237,102 @@ describe("ownEndpointRecords: the base pass on a scratch copy", () => {
     }
   });
 
-  it("lets the error of the budget's check after the diff through, before any copy is made", async () => {
+  it("gives head keys only for a child that fails, prints nonsense or prints null", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-stub-"));
     const paths = resolvePaths(fx.dir, process.env);
     const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
-    const exec = vi.spyOn(store.db, "exec");
+    try {
+      const bad = { records: [{ side: "serves" }], served: [], base: [] };
+      for (const body of [
+        "process.exit(3)",
+        'console.log("not json")',
+        'console.log("null")',
+        `console.log(JSON.stringify(${JSON.stringify(bad)}))`,
+      ]) {
+        const stub = path.join(dir, "stub.cjs");
+        fs.writeFileSync(stub, body);
+        const out = await ownEndpointRecords(store, paths, "main", {
+          step: STEP,
+          pass: spawnPassRunner({ cli: stub, root: fx.dir, env: process.env }),
+        });
+        expect({ body, base: out?.base, records: (out?.records.length ?? 0) > 0 }).toEqual({
+          body,
+          base: null,
+          records: true,
+        });
+      }
+    } finally {
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("stops a hanging child at the limit with head keys only, deletes its copy and never blocks the event loop", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-stub-"));
+    const stub = path.join(dir, "hang.cjs");
+    fs.writeFileSync(
+      stub,
+      `let t = "";
+process.stdin.on("data", (d) => (t += d));
+process.stdin.on("end", () => {
+  const i = JSON.parse(t);
+  require("node:fs").writeFileSync(i.scratchPath, "x");
+  require("node:fs").writeFileSync(i.scratchPath + "-wal", "x");
+  setInterval(() => {}, 1000);
+});
+`,
+    );
+    const paths = resolvePaths(fx.dir, process.env);
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    let last = performance.now();
+    let gap = 0;
+    let tick: NodeJS.Timeout | undefined;
+    // The ticker starts when the budget's check after the diff runs: the diff itself is not part of the pass.
+    const step = async (): Promise<number> => {
+      last = performance.now();
+      tick = setInterval(() => {
+        const t = performance.now();
+        gap = Math.max(gap, t - last);
+        last = t;
+      }, 50);
+      return 2200;
+    };
+    try {
+      const started = performance.now();
+      const out = await ownEndpointRecords(store, paths, "main", {
+        step,
+        pass: spawnPassRunner({ cli: stub, root: fx.dir, env: process.env }),
+      });
+      const took = performance.now() - started;
+      expect(out?.base).toBeNull();
+      expect(out?.records.length).toBeGreaterThan(0);
+      expect(took).toBeLessThan(2200 - CROSS_REPO_BASE_MARGIN_MS + 600);
+      expect(gap).toBeLessThan(250);
+    } finally {
+      clearInterval(tick);
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+    expect(scratchFiles(paths.dataDir)).toEqual([]);
+  });
+
+  it("lets the error of the budget's check after the diff through, and starts no child", async () => {
+    const paths = resolvePaths(fx.dir, process.env);
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    const pass = vi.fn(runner());
     try {
       await expect(
         ownEndpointRecords(store, paths, "main", {
           step: async () => {
             throw new CodePlumbError("team_unreachable", "timed out");
           },
+          pass,
         }),
       ).rejects.toThrow("timed out");
-      expect(exec.mock.calls.some((c) => String(c[0]).includes("VACUUM"))).toBe(false);
+      expect(pass).not.toHaveBeenCalled();
     } finally {
       store.close();
     }
-  });
-
-  it("deletes the copy when the budget runs out in the middle, and lets the error through", async () => {
-    const paths = resolvePaths(fx.dir, process.env);
-    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
-    let calls = 0;
-    try {
-      await expect(
-        ownEndpointRecords(store, paths, "main", {
-          step: async () => {
-            calls += 1;
-            if (calls > 2) throw new CodePlumbError("team_unreachable", "timed out");
-            return 3000;
-          },
-        }),
-      ).rejects.toThrow();
-    } finally {
-      store.close();
-    }
-    expect(calls).toBeGreaterThan(2);
-    expect(scratchFiles(paths.dataDir)).toEqual([]);
   });
 });
 

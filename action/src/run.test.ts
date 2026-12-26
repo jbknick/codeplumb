@@ -1344,8 +1344,14 @@ describe("cross-repo sections in the pull request comment run", () => {
     const source = readFileSync(join(import.meta.dirname, "../../packages/core/src/config/team.ts"), "utf8");
     const listed = /CROSS_REPO_OFF_VALUES = \[([^\]]*)\]/.exec(source)?.[1] ?? "";
     const core = [...listed.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-    expect(core.length).toBeGreaterThan(0);
-    expect([...CROSS_REPO_OFF].sort()).toEqual([...core].sort());
+    expect(
+      core.length,
+      "CROSS_REPO_OFF_VALUES was not found in packages/core/src/config/team.ts",
+    ).toBeGreaterThan(0);
+    expect(
+      [...CROSS_REPO_OFF].sort(),
+      "the Action's CROSS_REPO_OFF and core's CROSS_REPO_OFF_VALUES must list the same spellings",
+    ).toEqual([...core].sort());
   });
 
   it("a child that throws is a log line, never a failed run", async () => {

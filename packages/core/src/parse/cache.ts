@@ -61,9 +61,31 @@ export class LazyParsedMap extends Map<string, ParsedFile> {
  * parsing, and deleting the file is always safe. It is not part of the store schema.
  */
 export class ParseCache {
-  private constructor(private readonly db: Database.Database) {}
+  private constructor(
+    private readonly db: Database.Database,
+    private readonly frozen = false,
+  ) {}
 
-  static open(dataDir: string): ParseCache | undefined {
+  /**
+   * `readonly` opens the file only to read it: nothing is created, migrated, written or pruned (a missing file, or one
+   * made by another version, gives undefined), so a run that must not touch the user's data directory can still use it.
+   */
+  static open(dataDir: string, opts: { readonly?: boolean } = {}): ParseCache | undefined {
+    if (opts.readonly === true) {
+      try {
+        const db = new Database(path.join(dataDir, PARSE_CACHE_FILE), {
+          readonly: true,
+          fileMustExist: true,
+        });
+        if ((db.pragma("user_version", { simple: true }) as number) !== PARSE_CACHE_VERSION) {
+          db.close();
+          return undefined;
+        }
+        return new ParseCache(db, true);
+      } catch {
+        return undefined;
+      }
+    }
     try {
       fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
       const db = new Database(path.join(dataDir, PARSE_CACHE_FILE), { timeout: 2000 });
@@ -102,6 +124,7 @@ export class ParseCache {
 
   /** Upserts fresh entries (`key` is a file id). */
   save(entries: { key: string; hash: string; data: string }[]): void {
+    if (this.frozen) return;
     try {
       this.db
         .transaction(() => {
@@ -118,6 +141,7 @@ export class ParseCache {
 
   /** Deletes the rows of every file id not in `keep` (a run that saw the whole tree of every repo). */
   prune(keep: Set<string>): void {
+    if (this.frozen) return;
     try {
       this.db
         .transaction(() => {
