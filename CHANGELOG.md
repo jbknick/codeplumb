@@ -2,6 +2,45 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.19.0 - 2026-12-26
+
+Protocol 7: endpoint records and a cross-repo lookup; an older server is still supported.
+
+Store schema 34: every local index is rebuilt once after the update.
+
+- Comment and codeplumb changes: callers in other repositories (#459) (#531)
+- Upload: endpoint records for main and for a change set (#458) (#529)
+- Protocol 7: endpoint records and the cross-repo lookup (#457) (#527)
+- Tests: ratio tests for cost, baseline-subtracted limits for hooks (#498) (#525)
+- Hono mounts: keep the prefix of a router held in a const built by a factory; read .on(CONST) methods (#521) (#523)
+- Request rules: bases in constants, the environment and client instances; unread bases link at low (#493) (#520)
+- Catch log: a catch is fixed only when its check ran for the file (#512) (#519)
+- Recipe templates: yield gate ignores rejected receivers; templates before detection (#505) (#517)
+- Size check: warn at Stop only on a turn that grew the file; bounded base reads (#503) (#515)
+- Request rules: receiver check respects scope, is linear and does not depend on load (#504) (#513)
+- Forbid imports: fire on imports only, keep the hit when unsure (#500) (#510)
+- Weakening hits: read real casts, skip comments and strings, follow renames (#499) (#509)
+- Mount prefixes: type arguments, alias exports and factory routers (#492) (#508)
+- Tests: turn the load-sensitive timing tests into ratio tests (#495) (#506)
+- Health: record file sizes in the index and show large files (#466) (#488)
+- Check: warn when a change makes a large file larger (#465) (#487)
+- Spike: false alarms of the weakening hits on merged pull requests (#462) (#486)
+- rules stats: count the uses a forbid rule still has (#464) (#485)
+- Request templates for init, and a Hono OpenAPI template (#452) (#483)
+- Recipe request rules for Go (#451) (#482)
+- Recipe detect: list the request calls no rule reads (#453) (#481)
+- Spike: can recipe rules record tRPC procedures and client calls? (#455) (#480)
+- Check: flag type escapes and removed tests as soft weakening hits (#461) (#478)
+- Recipe: link request sites to endpoints through the client-call matcher (#450) (#476)
+- Rules: a forbid rule can name what to use instead, and match imports (#463) (#475)
+- Recipe engine: keep the mount prefix of a re-exported router and of a factory's router (#474)
+- Recipe: a request rule kind for TypeScript, with a helper that reads a path after a base (#473)
+- Gate: report changed files it did not analyze, and report git failures (#447)
+- Doctor: run only the stop hook command CodePlumb installs (#446)
+- Action: precise indexers are off unless the workflow turns them on (#445)
+- Pin workflow actions to commit SHAs and update SECURITY.md (#444)
+- Marketplace and claude-directory to v0.18.0 (#442)
+
 ## 0.18.0 - 2026-12-23
 
 - New by default: the Action's comment lists other open pull requests that change the same files, with one line about CodePlumb Team under the list; `team-hint: off` removes that line (#434, #435)
