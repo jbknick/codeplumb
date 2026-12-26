@@ -52,6 +52,15 @@ export function resolveTeamSettings(
 }
 
 /**
+ * Whether the cross-repo lookup may run (`team.crossRepo`, spec section 11): on for a linked team unless the config
+ * says `false` or `CODEPLUMB_CROSS_REPO` is `off`, `false`, `no` or `0` (a workflow can set it on the Action's step).
+ */
+export function teamCrossRepoOn(config: CodePlumbConfig, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (/^(off|false|no|0)$/i.test((env.CODEPLUMB_CROSS_REPO ?? "").trim())) return false;
+  return config.team?.crossRepo !== false;
+}
+
+/**
  * Whether this machine may send its monthly local counts (`team.counts`, spec section 5). True only when a config
  * file of this machine sets it; the environment and the command line never do. Takes no `env` on purpose.
  */

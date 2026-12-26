@@ -106,7 +106,7 @@ describe("docs/TEAM.md uploaded-fields tables", () => {
     ]);
   });
 
-  it("has the eight sections in order", () => {
+  it("has the nine sections in order", () => {
     const headings = unfenced()
       .filter((l) => l.startsWith("## "))
       .map((l) => l.slice(3));
@@ -114,6 +114,7 @@ describe("docs/TEAM.md uploaded-fields tables", () => {
       "What joining a team adds",
       "Connect",
       "Collisions in the pull request comment",
+      "Callers in other repositories",
       "Gate pull requests in CI",
       "What is uploaded",
       "What is never uploaded",

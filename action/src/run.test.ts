@@ -1047,3 +1047,274 @@ describe("team-hint (issue #431)", () => {
     expect(teamHintShown({ ...shown, check: true })).toBe(false);
   });
 });
+
+// Callers in other repositories: the child `codeplumb team cross-repo --json` is a stand-in here; the real CLI is in
+// packages/cli/src/commands/team-cross-repo.test.ts.
+describe("cross-repo sections in the pull request comment run", () => {
+  const GITHUB_TOKEN = "ghs_github-token-41b7";
+  const TEAM_TOKEN = "gct_team-token-9d2e";
+  const TEAM = {
+    CODEPLUMB_TEAM_SERVER: "https://team.example.test",
+    CODEPLUMB_TEAM_ORG: "acme",
+    CODEPLUMB_TEAM_TOKEN: TEAM_TOKEN,
+  };
+  const ok = (stdout: string, stderr = "") => ({ code: 0, stdout, stderr });
+  const NAMED = [
+    {
+      role: "calls",
+      method: "GET",
+      path: "/users/{}",
+      possible: false,
+      repo: "acme/web",
+      main: true,
+      prs: [77],
+    },
+    {
+      role: "serves",
+      method: "GET",
+      path: "/users/{}",
+      possible: true,
+      repo: "acme/api",
+      main: true,
+      prs: [31],
+    },
+  ];
+  const COUNTED = [
+    { role: "calls", method: "GET", path: "/users/{}", possible: false, repos: 2 },
+    { role: "serves", method: "GET", path: "/users/{}", possible: true, repos: 1 },
+  ];
+  const event = (over: { headRepo?: string; repository?: unknown } = {}) => ({
+    number: 138,
+    ...(over.repository === undefined ? {} : { repository: over.repository }),
+    pull_request: {
+      number: 138,
+      base: { sha: "a".repeat(40), ref: "main", repo: { full_name: "octo/repo" } },
+      head: { sha: "b".repeat(40), ref: "feat/x", repo: { full_name: over.headRepo ?? "octo/repo" } },
+      user: { login: "ana" },
+      created_at: "2026-01-02T03:04:05Z",
+    },
+  });
+  interface Call {
+    args: string[];
+    env: NodeJS.ProcessEnv | undefined;
+    timeoutMs: number | undefined;
+  }
+  function stub(
+    cross:
+      | (() => Promise<{ code: number; stdout: string; stderr: string; timedOut?: true }>)
+      | { code: number; stdout: string; stderr: string; timedOut?: true },
+  ) {
+    const calls: Call[] = [];
+    const exec: Exec = async (file, args, _cwd, e, timeoutMs) => {
+      calls.push({ args: [file, ...args], env: e, timeoutMs });
+      if (file === "git") return ok("");
+      if (args[0] === "team" && args[1] === "cross-repo")
+        return typeof cross === "function" ? cross() : cross;
+      if (args[0] === "team" && args[1] === "collisions") return ok(JSON.stringify({ collisions: [] }));
+      if (args[0] === "team") return ok(JSON.stringify({ crossings: [], total: 0 }));
+      if (args[0] === "review") return ok(JSON.stringify(sampleReview()));
+      return ok(JSON.stringify(sampleDuplicates()));
+    };
+    return Object.assign(exec, { calls });
+  }
+  const crossCalls = (e: { calls: Call[] }): Call[] =>
+    e.calls.filter((c) => c.args[1] === "team" && c.args[2] === "cross-repo");
+  const gh = (): Record<string, string> => ({ CODEPLUMB_TOKEN: GITHUB_TOKEN });
+  const start = async (): Promise<FakeGithub> => {
+    fake = await startFakeGithub({ token: GITHUB_TOKEN });
+    return fake;
+  };
+  const answer = (findings: unknown[]) => ok(JSON.stringify({ findings }));
+  const heading = "### Callers in other repositories";
+
+  it("names the repositories and pull requests for a private repository, and asks the child with --private", async () => {
+    const api = await start();
+    const exec = stub(answer(NAMED));
+    const plain = await run(env(api, event({ repository: { private: true } }), gh()), deps(stub(answer([]))));
+    const r = await run(env(api, event({ repository: { private: true } }), { ...gh(), ...TEAM }), deps(exec));
+    expect(r.body).toContain(
+      "- `GET /users/{}` is called by `acme/web`. `acme/web#77` also changes that call.",
+    );
+    expect(r.body).toContain("- `GET /users/{}` may be served by `acme/api`. `acme/api#31` changes it.");
+    expect(r.body.indexOf(heading)).toBeLessThan(r.body.indexOf("### Consumers"));
+    expect(r.body.replace(/### Callers[\s\S]*?(?=### Consumers)/, "")).toBe(plain.body);
+    const calls = crossCalls(exec);
+    expect(calls.map((c) => c.args)).toEqual([
+      [
+        "codeplumb",
+        "team",
+        "cross-repo",
+        "--base",
+        "a".repeat(40),
+        "--head",
+        "b".repeat(40),
+        "--pr=138",
+        "--owner=ana",
+        "--head-ref=feat/x",
+        "--base-branch=main",
+        "--created-at=2026-01-02T03:04:05Z",
+        "--private",
+        "--json",
+      ],
+    ]);
+    const child = calls[0]?.env;
+    expect(child?.CODEPLUMB_TOKEN).toBe(TEAM_TOKEN);
+    expect(child?.CODEPLUMB_SERVER).toBe(TEAM.CODEPLUMB_TEAM_SERVER);
+    expect(Object.keys(child ?? {}).filter((k) => k.startsWith("CODEPLUMB_TEAM_"))).toEqual([]);
+    expect(JSON.stringify(child)).not.toContain(GITHUB_TOKEN);
+    expect(calls[0]?.timeoutMs).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["private is false", { private: false }],
+    ["the event has no repository", undefined],
+    ["private is the string true", { private: "true" }],
+    ["private is a number", { private: 1 }],
+    ["private is missing", {}],
+    ["the repository is internal", { private: true, visibility: "internal" }],
+    ["visibility is not private", { private: true, visibility: "public" }],
+  ])(
+    "prints only counts when %s: the child is not asked for names and a name it sends anyway is dropped",
+    async (_label, repository) => {
+      const api = await start();
+      const counted = stub(answer(COUNTED));
+      const r = await run(env(api, event({ repository }), { ...gh(), ...TEAM }), deps(counted));
+      expect(crossCalls(counted)[0]?.args).not.toContain("--private");
+      expect(r.body).toContain("- `GET /users/{}` is called from 2 other repositories.");
+      expect(r.body).toContain("- `GET /users/{}` may be changed in 1 other repository.");
+      expect(r.body).not.toMatch(/acme\/|#\d+`/);
+      // a child that names a repository anyway (an older or hostile one): those lines are dropped, never printed
+      const leaky = await run(
+        env(api, event({ repository }), { ...gh(), ...TEAM }),
+        deps(stub(answer(NAMED))),
+      );
+      expect(leaky.body).not.toContain("acme/web");
+      expect(leaky.body).not.toContain("acme/api");
+      expect(leaky.body).not.toContain(heading);
+    },
+  );
+
+  it("a match for the asking repository is not in the answer the comment prints (the child drops it) and an unknown line shape is ignored", async () => {
+    const api = await start();
+    const r = await run(
+      env(api, event({ repository: { private: true } }), { ...gh(), ...TEAM }),
+      deps(
+        stub(
+          answer([{ role: "x" }, 5, null, { ...NAMED[0], repo: "not a repo" }, { ...NAMED[0], prs: [0] }]),
+        ),
+      ),
+    );
+    expect(r.body).not.toContain(heading);
+  });
+
+  it("a repository name that could break out of its span never reaches the comment from the child", async () => {
+    const api = await start();
+    const bad = { ...NAMED[0], repo: "`x` <!-- " };
+    const r = await run(
+      env(api, event({ repository: { private: true } }), { ...gh(), ...TEAM }),
+      deps(stub(answer([bad]))),
+    );
+    expect(r.body).not.toContain("`x`");
+    expect(r.body).not.toContain(heading);
+  });
+
+  it("makes no request and changes nothing without the three team values, or for a fork", async () => {
+    const api = await start();
+    const exec = stub(answer(NAMED));
+    const plain = await run(env(api, event(), gh()), deps(exec));
+    for (const missing of Object.keys(TEAM)) {
+      const some = await run(env(api, event(), { ...gh(), ...TEAM, [missing]: "" }), deps(exec));
+      expect(some.body, missing).toBe(plain.body);
+    }
+    const fork = await run(env(api, event({ headRepo: "mallory/repo" }), { ...gh(), ...TEAM }), deps(exec));
+    expect(crossCalls(exec)).toEqual([]);
+    expect(fork.body).not.toContain(heading);
+  });
+
+  it("an older server (the child prints no finding) gives no section and no difference", async () => {
+    const api = await start();
+    const plain = await run(env(api, event(), gh()), deps(stub(answer([]))));
+    const r = await run(
+      env(api, event({ repository: { private: true } }), { ...gh(), ...TEAM }),
+      deps(stub(answer([]))),
+    );
+    expect(r.body).toBe(plain.body);
+  });
+
+  it.each([
+    [
+      "401, 403, 404, 413, 429 or 5xx: the child exits 1",
+      { code: 1, stdout: "", stderr: `team_unauthorized: ${TEAM_TOKEN}\n` },
+    ],
+    ["a timeout", { code: 143, stdout: "", stderr: "", timedOut: true as const }],
+    ["a body that is not JSON", ok("oops")],
+    ["a body without findings", ok("{}")],
+    [
+      "an oversized or malformed answer: the child prints one line and no finding",
+      ok(
+        JSON.stringify({ findings: [] }),
+        "cross-repo lookup unavailable: the answer was too large or not valid\n",
+      ),
+    ],
+  ])(
+    "%s: no section, one plain log line without the token, the job and the rest of the comment unchanged",
+    async (_label, child) => {
+      const api = await start();
+      const plain = await run(env(api, event(), gh()), deps(stub(answer([]))));
+      const logs: string[] = [];
+      const r = await run(env(api, event({ repository: { private: true } }), { ...gh(), ...TEAM }), {
+        ...deps(stub(child)),
+        log: (l) => logs.push(l),
+      });
+      expect(r.body).toBe(plain.body);
+      expect(r.comment).not.toBe("summary");
+      expect(logs.filter((l) => l.startsWith("::warning"))).toEqual([]);
+      expect(logs.join("\n")).not.toContain(TEAM_TOKEN);
+      expect(logs.filter((l) => l.includes("cross-repo lookup unavailable"))).toHaveLength(1);
+    },
+  );
+
+  it("is private for private true, with no visibility or visibility private", async () => {
+    const api = await start();
+    for (const repository of [{ private: true }, { private: true, visibility: "private" }]) {
+      const exec = stub(answer(NAMED));
+      await run(env(api, event({ repository }), { ...gh(), ...TEAM }), deps(exec));
+      expect(crossCalls(exec)[0]?.args).toContain("--private");
+    }
+  });
+
+  it("CODEPLUMB_CROSS_REPO=off makes no child call and changes nothing", async () => {
+    const api = await start();
+    const exec = stub(answer(NAMED));
+    const plain = await run(env(api, event(), gh()), deps(exec));
+    const off = await run(
+      env(api, event({ repository: { private: true } }), { ...gh(), ...TEAM, CODEPLUMB_CROSS_REPO: "off" }),
+      deps(exec),
+    );
+    expect(crossCalls(exec)).toEqual([]);
+    expect(off.body).toBe(plain.body);
+  });
+
+  it("a child that throws is a log line, never a failed run", async () => {
+    const api = await start();
+    const logs: string[] = [];
+    const r = await run(env(api, event(), { ...gh(), ...TEAM }), {
+      ...deps(
+        stub(async () => {
+          throw new Error(`boom ${TEAM_TOKEN}`);
+        }),
+      ),
+      log: (l) => logs.push(l),
+    });
+    expect(r.comment).not.toBe("summary");
+    expect(logs.some((l) => l.includes("cross-repo lookup unavailable"))).toBe(true);
+    expect(logs.join("\n")).not.toContain(TEAM_TOKEN);
+  });
+
+  it("passes the child the time limit it was given", async () => {
+    const api = await start();
+    const exec = stub(answer([]));
+    await run(env(api, event(), { ...gh(), ...TEAM }), { ...deps(exec), crossRepoLimitMs: 4321 });
+    expect(crossCalls(exec)[0]?.timeoutMs).toBe(4321);
+  });
+});

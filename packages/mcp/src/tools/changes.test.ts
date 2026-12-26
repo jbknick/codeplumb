@@ -1,9 +1,11 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { collisions, seedTeamCache } from "@codeplumb/core";
+import { collisions, resetTeamProtocolCache, seedTeamCache } from "@codeplumb/core";
 import { expectProportional } from "@codeplumb/core/testing/ratio";
-import type { ChangeSet } from "@codeplumb/protocol";
+import type { ChangeSet, EndpointRecord } from "@codeplumb/protocol";
+import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { MAX_RESPONSE_CHARS } from "../envelope.js";
 import { type Connected, call, connect, indexAndSync, makeRepo, type Repo } from "../testkit.js";
@@ -81,7 +83,7 @@ describe("codeplumb_changes", () => {
     expect(TOOLS).toContain(changesTool);
     expect(changesTool.name).toBe("codeplumb_changes");
     expect(changesTool.description).toContain("untrusted");
-    expect(changesTool.description).toContain("never calls the network");
+    expect(changesTool.description).toContain("the one network call is that cross_repo lookup");
   });
 
   it("follows the feature list: deep collisions off answers only direct ones; absent is unchanged", async () => {
@@ -111,6 +113,7 @@ describe("codeplumb_changes", () => {
       "collisions",
       "changes_total",
       "collisions_total",
+      "cross_repo",
       "cache_age_s",
     ]);
     const changes = r.json.changes as { ref: string; touches: string; owner: string; id: string }[];
@@ -266,6 +269,127 @@ describe("codeplumb_changes", () => {
   });
 });
 
+describe("cross_repo in codeplumb_changes", () => {
+  const TOKEN = "gct_mcp-cross-2f9a10";
+  const ORG = "acme";
+  const APP = `import { Hono } from "hono";
+export const app = new Hono();
+app.get("/posts/:id", (c) => c.json({ id: c.req.param("id") }));
+`;
+  const rec = (
+    side: "serves" | "calls",
+    method: EndpointRecord["method"],
+    segs: string[],
+  ): EndpointRecord => ({ side, method, segs, file_id: "file:x/y:a.ts", symbol_id: null });
+  let fake: FakeServer | undefined;
+  afterEach(async () => {
+    await fake?.close().catch(() => undefined);
+    fake = undefined;
+  });
+
+  /** A repo on a branch that edits the file serving GET /posts/:id, on a server where acme/web calls it. */
+  async function branch(protocolMax?: number, setup?: (repo: Repo) => void) {
+    resetTeamProtocolCache();
+    const repo = makeRepo(
+      {
+        "package.json": JSON.stringify({
+          name: "mcp-test",
+          version: "1.0.0",
+          dependencies: { hono: "^4.0.0" },
+        }),
+        "src/app.ts": APP,
+      },
+      { origin: `https://github.com/${R}.git` },
+    );
+    repos.push(repo);
+    repo.git("update-ref", "refs/remotes/origin/main", "HEAD");
+    repo.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+    repo.git("checkout", "-b", "feat/posts");
+    repo.write("src/app.ts", APP.replace('{ id: c.req.param("id") }', '{ id: c.req.param("id"), ok: true }'));
+    repo.commit("edit the route");
+    await indexAndSync(repo);
+    seedTeamCache(join(repo.paths.dataDir, "team-cache.db"), FIXTURE);
+    fake = await startFakeServer({
+      tokens: [TOKEN],
+      repo: R,
+      org: ORG,
+      ...(protocolMax === undefined ? {} : { protocolMax }),
+    });
+    fake.state.seedEndpoints(R, { org: ORG, main: [rec("serves", "GET", ["posts", "{}"])] });
+    fake.state.seedEndpoints("acme/web", { org: ORG, main: [rec("calls", "GET", ["posts", "{}"])] });
+    fake.state.setSharing(R, "acme/web", true);
+    Object.assign(repo.env, { CODEPLUMB_SERVER: fake.url, CODEPLUMB_ORG: ORG, CODEPLUMB_TOKEN: TOKEN });
+    setup?.(repo);
+    const conn = await connect(repo);
+    conns.push(conn);
+    return conn.client;
+  }
+
+  it("carries the other repositories that call what the branch serves, named, for the signed-in user", async () => {
+    const client = await branch();
+    const r = await call(client, "codeplumb_changes");
+    expect(r.isError).toBe(false);
+    expect(r.json.cross_repo).toEqual([
+      {
+        role: "calls",
+        method: "GET",
+        path: "/posts/{}",
+        possible: false,
+        repo: "acme/web",
+        main: true,
+        prs: [],
+      },
+    ]);
+    expect(JSON.stringify(r.json).length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
+  });
+
+  it("is an empty list for a server older than protocol 7, and for a target other than the own branch", async () => {
+    const old = await branch(6);
+    expect((await call(old, "codeplumb_changes")).json.cross_repo).toEqual([]);
+    await fake?.close();
+    const client = await branch();
+    expect((await call(client, "codeplumb_changes", { target: "src/app.ts" })).json.cross_repo).toEqual([]);
+  });
+
+  it("makes no request to the server when team.crossRepo is false or CODEPLUMB_CROSS_REPO is off", async () => {
+    for (const how of ["config", "env"] as const) {
+      const client = await branch(undefined, (repo) => {
+        if (how === "env") repo.env.CODEPLUMB_CROSS_REPO = "off";
+        else writeFileSync(repo.paths.configPath, JSON.stringify({ team: { crossRepo: false } }));
+      });
+      const seen: string[] = [];
+      const counter = createServer((req, res) => {
+        seen.push(`${req.method} ${req.url}`);
+        res.statusCode = 404;
+        res.end("{}");
+      });
+      await new Promise<void>((ok) => counter.listen(0, "127.0.0.1", ok));
+      try {
+        const port = (counter.address() as { port: number }).port;
+        await fake?.close();
+        fake = undefined;
+        const repo = repos[repos.length - 1];
+        if (repo === undefined) throw new Error("no repo");
+        Object.assign(repo.env, { CODEPLUMB_SERVER: `http://127.0.0.1:${port}` });
+        const r = await call(client, "codeplumb_changes");
+        expect(r.isError).toBe(false);
+        expect(r.json.cross_repo).toEqual([]);
+        expect({ how, hits: seen.filter((l) => l.includes("cross-repo")) }).toEqual({ how, hits: [] });
+      } finally {
+        await new Promise<void>((ok) => counter.close(() => ok()));
+      }
+    }
+  });
+
+  it("a failing lookup leaves the answer as it was, with an empty list", async () => {
+    const client = await branch();
+    await fake?.close();
+    const r = await call(client, "codeplumb_changes");
+    expect(r.isError).toBe(false);
+    expect(r.json.cross_repo).toEqual([]);
+  });
+});
+
 describe("fit", () => {
   const item = (i: number) => ({ id: `item-${i}`, pad: "x".repeat(40) });
   const answerOf = (changes: number, collisions: number) => ({
@@ -275,6 +399,21 @@ describe("fit", () => {
     changes_total: changes,
     collisions_total: collisions,
     cache_age_s: 3,
+  });
+
+  it("keeps the changes, then the cross-repo lines, then the collisions, cutting from the end", () => {
+    const withCross = { ...answerOf(10, 5000), cross_repo: Array.from({ length: 30 }, (_, i) => item(i)) };
+    const out = fit(withCross);
+    expect(JSON.stringify(out).length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
+    expect(out.changes).toHaveLength(10);
+    expect(out.cross_repo).toHaveLength(30);
+    expect(out.collisions.length).toBeLessThan(5000);
+    const tight = fit({ ...answerOf(10, 5000), cross_repo: Array.from({ length: 4000 }, (_, i) => item(i)) });
+    expect(JSON.stringify(tight).length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
+    expect(tight.changes).toHaveLength(10);
+    expect(tight.collisions).toEqual([]);
+    expect(tight.cross_repo.length).toBeGreaterThan(0);
+    expect(tight.cross_repo.length).toBeLessThan(4000);
   });
 
   it("returns an answer that fits as it is", () => {

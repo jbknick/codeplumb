@@ -964,3 +964,145 @@ describe("the CodePlumb Team line under the overlap section (issue #431)", () =>
     expect(buildComment(sized, limit)).not.toContain(LINE);
   });
 });
+
+describe("the cross-repo sections", () => {
+  type Line = NonNullable<CommentInput["crossRepo"]>[number];
+  const calls = (over: Partial<Line> & { repo: string }): Line => ({
+    role: "calls",
+    method: "GET",
+    path: "/users/{}",
+    possible: false,
+    main: true,
+    prs: [],
+    ...over,
+  });
+  const serves = (over: Partial<Line> & { repo: string }): Line => ({
+    role: "serves",
+    method: "GET",
+    path: "/users/{}",
+    possible: false,
+    main: true,
+    prs: [31],
+    ...over,
+  });
+  /** The two sections of the body, from the first heading to the next unrelated one. */
+  const sections = (found: CommentInput["crossRepo"], limit?: number): string => {
+    const body = buildComment(input({ crossRepo: found }), limit);
+    const at = body.indexOf("### Callers in other repositories");
+    const other = body.indexOf("### Endpoints changed in other repositories");
+    const start = at === -1 ? other : at;
+    if (start === -1) return "";
+    const last = other === -1 ? start : other;
+    const end = body.indexOf("\n### ", last + 1);
+    return `${body.slice(start, end === -1 ? undefined : end).trimEnd()}\n`;
+  };
+  const NAMED: Line[] = [
+    calls({ repo: "acme/web", prs: [77] }),
+    calls({ repo: "acme/mobile" }),
+    calls({
+      repo: "acme/shop",
+      method: "POST",
+      path: "/orders/{}",
+      possible: true,
+      main: false,
+      prs: [12, 13],
+    }),
+    serves({ repo: "acme/api" }),
+    serves({ repo: "acme/billing", method: "*", path: "/invoices", possible: true, main: false }),
+  ];
+
+  it("renders the named sections from a parsed answer, and the committed fixture is that text", () => {
+    const text = sections(NAMED);
+    expect(text).toBe(readFileSync(join(import.meta.dirname, "../fixtures/comment-cross-repo.md"), "utf8"));
+    expect(text).toContain("### Callers in other repositories (3)");
+    expect(text).toContain(
+      "- `GET /users/{}` is called by `acme/web`. `acme/web#77` also changes that call.",
+    );
+    expect(text).toContain("- `GET /users/{}` is called by `acme/mobile`.");
+    expect(text).toContain("### Endpoints changed in other repositories (2)");
+    expect(text).toContain("- `GET /users/{}` is served by `acme/api`. `acme/api#31` changes it.");
+  });
+
+  it("words a possible match as may be called by, may be changed by, may be served by", () => {
+    const text = sections([
+      ...NAMED,
+      serves({ repo: "acme/ledger", possible: true, prs: [4] }),
+      calls({ repo: "acme/cron", possible: true }),
+    ]);
+    expect(text).toContain("`POST /orders/{}` may be called by `acme/shop#12`, `acme/shop#13`.");
+    expect(text).toContain("`ANY /invoices` may be changed by `acme/billing#31`.");
+    expect(text).toContain("`GET /users/{}` may be served by `acme/ledger`. `acme/ledger#4` changes it.");
+    expect(text).toContain("`GET /users/{}` may be called by `acme/cron`.");
+  });
+
+  it("prints at most a count for a public repository: no name and no number", () => {
+    const text = sections([
+      { role: "calls", method: "GET", path: "/users/{}", possible: false, repos: 2 },
+      { role: "calls", method: "GET", path: "/users/{}", possible: true, repos: 1 },
+      { role: "serves", method: "GET", path: "/users/{}", possible: false, repos: 1 },
+    ]);
+    expect(text).toContain("- `GET /users/{}` is called from 2 other repositories.");
+    expect(text).toContain("- `GET /users/{}` may be called from 1 other repository.");
+    expect(text).toContain("- `GET /users/{}` is changed in 1 other repository.");
+    expect(text).not.toMatch(/acme|#\d/);
+  });
+
+  it("has no section and no all-clear line without a match", () => {
+    const plain = buildComment(input());
+    expect(buildComment(input({ crossRepo: [] }))).toBe(plain);
+    expect(buildComment(input({ crossRepo: null }))).toBe(plain);
+    expect(plain).not.toContain("other repositories");
+  });
+
+  it("lists at most 10 lines of each section, then and N more, with the full count in the heading", () => {
+    const many = Array.from({ length: 13 }, (_, i) => calls({ repo: `acme/r${String(i).padStart(2, "0")}` }));
+    const text = sections(many);
+    expect(text).toContain("### Callers in other repositories (13)");
+    expect(text.match(/^- `GET/gm)).toHaveLength(10);
+    expect(text).toContain("- and 3 more");
+    expect(text).not.toContain("acme/r10");
+  });
+
+  it("shows a repository name or pull request text from the server in code spans, never as a link, and escaped", () => {
+    const hostile = "`x` <!-- ";
+    const text = sections([
+      calls({ repo: hostile, prs: [9] }),
+      calls({ repo: "evil/\u202ename\u001b[31m\n### Heading", main: false, prs: [1] }),
+      calls({ repo: "a/b", path: "/x`</sub>[l](http://e)" }),
+    ]);
+    for (const bad of ["\u202e", "\u001b", "\n### Heading"]) expect(text).not.toContain(bad);
+    // every line is a list line or a heading, and outside its code spans holds nothing a renderer would act on
+    for (const line of text.trimEnd().split("\n")) {
+      expect(line).toMatch(/^(- |### |$)/);
+      const outside = line.startsWith("- ") ? line.replace(/`[^`]*`/g, "") : "";
+      expect(outside).not.toMatch(/[<>[\]()]/);
+    }
+    expect(text).toContain("<!--");
+  });
+
+  it("is placed after the collisions section and dropped before the overlap section", () => {
+    const rows = [412, 413].map((number) => ({ number, paths: ["guide.md"] }));
+    const col = {
+      list: [
+        {
+          a: "cs:pr:acme/app#200",
+          b: "cs:pr:acme/app#138",
+          tier: "direct" as const,
+          nodes: ["sym:acme/app:src/a.ts#slugify"],
+          nodes_total: 1,
+        },
+      ],
+      pr: 138,
+    };
+    const sized = input({ overlap: rows, collisions: col, crossRepo: NAMED });
+    const full = buildComment(sized);
+    expect(full.indexOf("### Callers in other repositories")).toBeGreaterThan(full.indexOf("### Collisions"));
+    expect(full.indexOf("### Callers in other repositories")).toBeLessThan(full.indexOf("### Consumers"));
+    let limit = full.length;
+    while (buildComment(sized, limit).includes("### Callers in other repositories")) limit -= 20;
+    const cut = buildComment(sized, limit);
+    expect(cut).toContain("### Overlap");
+    expect(cut).toContain("### Collisions");
+    expect(cut).not.toContain("### Endpoints changed in other repositories");
+  });
+});

@@ -87,6 +87,7 @@ describe("no hook reaches the network through the team cache", () => {
     expect(importers).toEqual([
       join("core", "src", "team", "cache.ts"),
       join("core", "src", "team", "counts.ts"),
+      join("core", "src", "team", "crossRepo.ts"),
       join("core", "src", "team", "descriptionSync.ts"),
       join("core", "src", "team", "index.ts"),
     ]);
@@ -129,7 +130,9 @@ const UPLOAD = join(packagesDir, "cli", "src", "commands", "upload.ts");
 const DESCRIPTION_UPLOAD = join(packagesDir, "core", "src", "team", "descriptionUpload.ts");
 /** The description sync joins the team settings, the client and the store, so it too is only for commands. */
 const DESCRIPTION_SYNC = join(packagesDir, "core", "src", "team", "descriptionSync.ts");
-const SENDERS = new Set([RESOLVE, UPLOAD, DESCRIPTION_UPLOAD, DESCRIPTION_SYNC]);
+/** The cross-repo lookup asks the server too: only `codeplumb team cross-repo`, `codeplumb changes` and `codeplumb_changes` reach it. */
+const CROSS_REPO = join(packagesDir, "core", "src", "team", "crossRepo.ts");
+const SENDERS = new Set([RESOLVE, UPLOAD, DESCRIPTION_UPLOAD, DESCRIPTION_SYNC, CROSS_REPO]);
 const SENDER_NAMES =
   /\b(teamClient|pullTeamCache|resolveTeamTarget|runUpload|registerUpload|uploadDescriptions|descriptionRecords|syncDescriptions|syncTeamDescriptions|teamSyncDescriptions|syncDescriptionsAtStart|lookupDescriptions)\b/;
 
@@ -291,12 +294,14 @@ describe("the hooks' import graph", () => {
       .sort();
     expect(callers).toEqual([
       join("cli", "src", "commands", "team-boundaries.ts"),
+      join("cli", "src", "commands", "team-cross-repo.ts"),
       join("cli", "src", "commands", "team-publish.ts"),
       join("cli", "src", "commands", "team.ts"),
       join("cli", "src", "commands", "upload.ts"),
       join("core", "src", "team", "cache.ts"),
       join("core", "src", "team", "client.ts"),
       join("core", "src", "team", "counts.ts"),
+      join("core", "src", "team", "crossRepo.ts"),
       join("core", "src", "team", "descriptionSync.ts"),
       join("explorer", "server", "team.ts"),
       join("mcp", "src", "sessionUpload.ts"),
@@ -312,9 +317,11 @@ describe("the hooks' import graph", () => {
     expect(mentions(/\bresolveTeamTarget\b/)).toEqual([
       join("cli", "src", "commands", "team-boundaries.ts"),
       join("cli", "src", "commands", "team-collisions.ts"),
+      join("cli", "src", "commands", "team-cross-repo.ts"),
       join("cli", "src", "commands", "team-landing-order.ts"),
       join("cli", "src", "commands", "upload.ts"),
       join("core", "src", "team", "counts.ts"),
+      join("core", "src", "team", "crossRepo.ts"),
       join("core", "src", "team", "descriptionSync.ts"),
       join("core", "src", "team", "resolve.ts"),
     ]);

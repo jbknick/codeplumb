@@ -1,7 +1,12 @@
+import fs from "node:fs";
 import {
+  addCrossRepo,
   type ChangesAnswer,
   changesFromCache,
+  cleanChanges,
+  crossRepoText,
   currentBranch,
+  openStore,
   openTeamCache,
   ownChangeSet,
   readChangeSetsFull,
@@ -23,6 +28,9 @@ export interface ChangesContext {
   err(text: string): void;
   /** For tests: the clock of the cache's age, in milliseconds. */
   now?: number;
+  /** For tests: the environment (team settings) and the `fetch` of the one cross-repo lookup. */
+  env?: NodeJS.ProcessEnv;
+  fetch?: typeof fetch;
 }
 
 /** What a person reads: one row per change that touches the target, then one line per collision among them. */
@@ -49,6 +57,8 @@ export function changesText(a: ChangesAnswer & { cache_age_s: number | null }): 
       lines.push(`${c.tier} ${c.a} ${c.b}: ${c.nodes.join(", ")}${more}`);
     }
   }
+  const cross = crossRepoText(a.cross_repo);
+  if (cross.length > 0) lines.push("", ...cross);
   if (a.changes_total > a.changes.length || a.collisions_total > a.collisions.length)
     lines.push("", `${a.changes_total} changes and ${a.collisions_total} collisions in all.`);
   if (a.cache_age_s !== null) lines.push("", `Team data pulled ${formatAge(a.cache_age_s)} ago.`);
@@ -56,8 +66,10 @@ export function changesText(a: ChangesAnswer & { cache_age_s: number | null }): 
 }
 
 /**
- * `codeplumb changes [target]`: reads the team cache and the local index, never the network. Exit 0 with an answer,
- * 1 with no cache, an unknown pull request or a target that is no node.
+ * `codeplumb changes [target]`: reads the team cache and the local index. With no target it also makes one network
+ * call, the cross-repo lookup for the branch's own change (3 seconds; `addCrossRepo`), which a failure leaves empty
+ * and never turns into another exit code. Exit 0 with an answer, 1 with no cache, an unknown pull request or a target
+ * that is no node.
  */
 export async function runChanges(
   ctx: ChangesContext,
@@ -77,13 +89,37 @@ export async function runChanges(
     const kind = targetKind(target);
     const store = kind === "own" || kind === "pr" ? undefined : (await openFresh(ctx.cwd)).store;
     try {
-      const answer = changesFromCache({
+      const base = changesFromCache({
         root: paths.root,
         cache,
         ...(target === undefined ? {} : { target }),
         ...(store === undefined ? {} : { resolve: storeResolver(store, paths.root) }),
         ...(ctx.now === undefined ? {} : { now: ctx.now }),
       });
+      let answer = base;
+      if (!("error" in base) && kind === "own") {
+        // The own branch only: the local index may be missing, and then there is nothing to look up.
+        const own =
+          store ??
+          (fs.existsSync(paths.dbPath)
+            ? openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo })
+            : undefined);
+        try {
+          if (own !== undefined)
+            answer = cleanChanges(
+              await addCrossRepo(base, {
+                paths,
+                store: own,
+                cache,
+                ...(ctx.env === undefined ? {} : { env: ctx.env }),
+                ...(ctx.fetch === undefined ? {} : { fetch: ctx.fetch }),
+                log: (line) => ctx.err(`${line}\n`),
+              }),
+            );
+        } finally {
+          if (own !== store) own?.close();
+        }
+      }
       if ("error" in answer) {
         ctx.err(
           answer.error === "no_open_change"
@@ -94,9 +130,10 @@ export async function runChanges(
         return EXIT_ERROR;
       }
       if (opts.json) json(answer);
-      else if (kind === "own" && answer.changes.length === 0 && !hasOwnChange(cache, paths.root))
-        ctx.out(`${NO_OWN_CHANGE}\n`);
-      else ctx.out(changesText(answer));
+      else if (kind === "own" && answer.changes.length === 0 && !hasOwnChange(cache, paths.root)) {
+        const cross = crossRepoText(answer.cross_repo);
+        ctx.out(`${[NO_OWN_CHANGE, ...(cross.length > 0 ? ["", ...cross] : [])].join("\n")}\n`);
+      } else ctx.out(changesText(answer));
       return EXIT_OK;
     } finally {
       store?.close();

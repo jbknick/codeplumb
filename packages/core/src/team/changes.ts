@@ -6,6 +6,7 @@ import { type Store, safeRepo } from "../store/index.js";
 import { currentBaseBranch, currentBranch } from "./branches.js";
 import { cacheAgeSeconds, readChangeSetsFull, readTeamFeatures, type TeamCache } from "./cache.js";
 import { collisions } from "./collisions.js";
+import type { CrossRepoFinding } from "./crossRepo.js";
 import { untrustedText } from "./untrusted.js";
 import { deepCollisionsOn, visibleCollisions } from "./visible.js";
 
@@ -37,6 +38,11 @@ export interface ChangesAnswer {
   collisions: Collision[];
   changes_total: number;
   collisions_total: number;
+  /**
+   * Other repositories of the team that call or serve what this branch's change set serves or calls (`crossRepo.ts`).
+   * `changesFor` and the cache never fill it: the caller does, with one lookup, and a failed lookup leaves it empty.
+   */
+  cross_repo: CrossRepoFinding[];
 }
 
 /** What `changesFor` answers when it cannot: no open change set for a `pr:` target, or a target that is no node. */
@@ -141,6 +147,7 @@ function answerOf(
     collisions: found,
     changes_total: shown.length,
     collisions_total: found.length,
+    cross_repo: [],
   };
 }
 
@@ -196,7 +203,14 @@ export function changesFor(input: ChangesInput): ChangesResult {
   if (kind === "own") {
     const own = ownChangeSet(sets, ownRef);
     if (own === undefined)
-      return { target: null, changes: [], collisions: [], changes_total: 0, collisions_total: 0 };
+      return {
+        target: null,
+        changes: [],
+        collisions: [],
+        changes_total: 0,
+        collisions_total: 0,
+        cross_repo: [],
+      };
     // The same pool as for `pr:<n>`: the collision engine skips the owner's own change sets on this head (pull
     // request, branch and session), and lists another person's session on the same head.
     return around(own, listable(sets, own.base_branch, undefined), null, input.features);
@@ -280,6 +294,12 @@ export function cleanChanges<T extends ChangesResult>(result: T): T {
       ref: untrustedText(c.ref),
     })),
     collisions: result.collisions.map((c) => ({ ...c, a: id(c.a), b: id(c.b), nodes: c.nodes.map(id) })),
+    cross_repo: (result.cross_repo ?? []).map((f) => ({
+      ...f,
+      method: untrustedText(f.method),
+      path: untrustedText(f.path, MAX_STRING_LENGTH),
+      ...(f.repo === undefined ? {} : { repo: untrustedText(f.repo, MAX_STRING_LENGTH) }),
+    })),
   };
 }
 

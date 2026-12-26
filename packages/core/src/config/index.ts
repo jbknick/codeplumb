@@ -48,6 +48,12 @@ const TeamSchema = z.object({
    * machine sets it with `codeplumb config set team.counts true`; no environment variable or flag turns it on.
    */
   counts: z.boolean().default(false),
+  /**
+   * Whether `codeplumb changes`, `codeplumb_changes` and the Action's pull request comment may ask the team server
+   * which other repositories call or serve this repository's endpoints (spec section 11). On unless set to `false`
+   * with `codeplumb config set team.crossRepo false`; the environment variable `CODEPLUMB_CROSS_REPO=off` also turns it off.
+   */
+  crossRepo: z.boolean().default(true),
 });
 
 export const CodePlumbConfigSchema = z.object({

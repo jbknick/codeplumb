@@ -315,6 +315,7 @@ describe("no target: the current branch's change set", () => {
       collisions: [],
       changes_total: 0,
       collisions_total: 0,
+      cross_repo: [],
     });
     expect(changesFor(input([other, mine], { ownRef: null }))).toMatchObject({ changes_total: 0 });
   });
@@ -438,6 +439,7 @@ describe("cleanChanges", () => {
       collisions: [],
       changes_total: 1,
       collisions_total: 0,
+      cross_repo: [],
     });
     expect(r.changes[0]?.owner).not.toContain("`");
     expect(r.changes[0]?.owner).not.toContain("\n");
@@ -456,8 +458,35 @@ describe("cleanChanges", () => {
       ],
       changes_total: 0,
       collisions_total: 1,
+      cross_repo: [],
     });
     expect((r as ChangesAnswer).collisions[0]?.nodes).toEqual([id]);
+  });
+
+  it("cleans the text of a cross-repo line", () => {
+    const r = cleanChanges({
+      target: null,
+      changes: [],
+      collisions: [],
+      changes_total: 0,
+      collisions_total: 0,
+      cross_repo: [
+        {
+          role: "calls" as const,
+          method: "GET",
+          path: "/users/\u001b[31m{}\u202e`x",
+          possible: false,
+          repo: "acme/we`b\n",
+          main: true,
+          prs: [7],
+        },
+      ],
+    });
+    const line = (r as ChangesAnswer).cross_repo[0];
+    for (const bad of ["\u001b", "\u202e", "`", "\n"]) {
+      expect(line?.path).not.toContain(bad);
+      expect(line?.repo).not.toContain(bad);
+    }
   });
 });
 
