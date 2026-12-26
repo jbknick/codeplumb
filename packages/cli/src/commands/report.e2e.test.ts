@@ -6,9 +6,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type CatchEntry, resolvePaths } from "@codeplumb/core";
-import { PROTOCOL_VERSION } from "@codeplumb/protocol";
+import { FIELD_SINCE } from "@codeplumb/protocol";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+/** One below the protocol version that introduced drift counts (`FIELD_SINCE.drift_counts`): an older server. */
+const BELOW_COUNTS = (FIELD_SINCE.drift_counts ?? 1) - 1;
 
 // The flow: a copy of fixtures/pnpm-turbo with a seeded catch log, linked to a fake team server behind a recording
 // proxy. The built CLI (`pnpm build` first) sends counts only from `report send` and `team pull`, only when the switch is on.
@@ -222,12 +225,12 @@ describe("counts are sent by report send and team pull only (built CLI)", () => 
   });
 
   it("a server below the counts protocol gets no counts and the protocol line is printed", async () => {
-    await setup({ protocolMax: PROTOCOL_VERSION - 1 });
+    await setup({ protocolMax: BELOW_COUNTS });
     await codeplumb(["config", "set", "team.counts", "true"]);
     const send = await codeplumb(["report", "send"]);
     expect(send).toEqual({
       code: 0,
-      out: `counts: not sent (server protocol ${PROTOCOL_VERSION - 1})\n`,
+      out: `counts: not sent (server protocol ${BELOW_COUNTS})\n`,
       err: "",
     });
     expect(countsRequests()).toEqual([]);

@@ -1,0 +1,10 @@
+{
+  "repo": "fixture/pnpm-turbo",
+  "keys": [
+    {
+      "side": "serves",
+      "method": "GET",
+      "segs": ["api", "users", "{}"]
+    }
+  ]
+}

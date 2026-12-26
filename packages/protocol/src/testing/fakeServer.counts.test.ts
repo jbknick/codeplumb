@@ -3,6 +3,7 @@ import { changeSetIdForPr, encodeTarget } from "../ids.js";
 import { changeSetRecords, splitIntoParts } from "../parts.js";
 import {
   buildPath,
+  FIELD_SINCE,
   HEADER_ORG,
   HEADER_PART_COUNT,
   HEADER_PROTOCOL,
@@ -13,6 +14,9 @@ import {
 import { ChangeSetSchema, type DriftCounts } from "../schemas.js";
 import { type FakeServer, startFakeServer } from "./fakeServer.js";
 import { changeSet, REPO } from "./samples.js";
+
+/** One below the protocol version that introduced drift counts (`FIELD_SINCE.drift_counts`): an older server. */
+const BELOW_COUNTS = (FIELD_SINCE.drift_counts ?? 1) - 1;
 
 let server: FakeServer;
 afterEach(() => server.close());
@@ -73,7 +77,7 @@ describe("fake server: drift counts", () => {
         counts: {
           nodes: cs.nodes.length,
           radius: cs.radius.length,
-          ...(protocol < PROTOCOL_VERSION ? {} : { drift_counts: 1 }),
+          ...(protocol <= BELOW_COUNTS ? {} : { drift_counts: 1 }),
         },
       }),
     });
@@ -106,9 +110,9 @@ describe("fake server: drift counts", () => {
   });
 
   it("below the new version the route is 404 and a q part fails", async () => {
-    server = await startFakeServer({ protocolMax: PROTOCOL_VERSION - 1 });
-    expect((await send(localBody, "fake-user", PROTOCOL_VERSION - 1)).status).toBe(404);
-    expect(await uploadWithQ(PROTOCOL_VERSION - 1)).toBe("part 400");
+    server = await startFakeServer({ protocolMax: BELOW_COUNTS });
+    expect((await send(localBody, "fake-user", BELOW_COUNTS)).status).toBe(404);
+    expect(await uploadWithQ(BELOW_COUNTS)).toBe("part 400");
     expect(server.state.changeSets.size).toBe(0);
   });
 });

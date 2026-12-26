@@ -30,6 +30,29 @@ export const LIMITS = {
   health_scopes: 5_000,
   /** Areas (group ids) a change set's health delta names. */
   health_areas: 500,
+  /** Endpoint records (`x`) of one main snapshot. */
+  endpoint_records: 20_000,
+  /** Endpoint records (`x`) of one change set. */
+  endpoint_records_change_set: 2_000,
+  /** Segments of one endpoint path, and characters of one segment. */
+  endpoint_segments: 32,
+  endpoint_segment_length: 100,
+  /** Keys of one cross-repo lookup request. */
+  cross_repo_keys: 200,
+  /** Matches a client reads from one cross-repo lookup answer; the rest are ignored. */
+  cross_repo_matches: 2_000,
+  /**
+   * The largest legal lookup request body, in bytes, which a server refuses above with 413: 200 keys, each at most
+   * 32 segments of 100 characters (3 bytes each in UTF-8, so 303 with quotes and a comma) plus about 70 for the rest of
+   * the key, is 200 x (32 x 303 + 70) = 1,953,200, and the `repo` and braces add under 300. 2 MiB.
+   */
+  cross_repo_request_bytes: 2_097_152,
+  /**
+   * The largest lookup answer a client reads, in bytes; it caps the body BEFORE parsing and treats a larger one as no
+   * answer. One match is at most about 300 bytes (a repo of 201 characters, a 16-digit `pr`, the role, the method, the
+   * key and `base_unread`), so 2,000 matches are about 600,000 and the wrapper a few more. 1 MiB leaves room.
+   */
+  cross_repo_response_bytes: 1_048_576,
   /** Rows of one drift counts payload. */
   drift_rows: 500,
   links: 50,
@@ -217,6 +240,127 @@ export const HealthDeltaSchema = z.strictObject({
     }),
 });
 
+// ---- endpoint records (what a repository serves and calls; an upload carries them as `x` records, since version 7)
+
+export const ENDPOINT_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "*"] as const;
+export const EndpointMethodSchema = z.enum(ENDPOINT_METHODS);
+export const EndpointSideSchema = z.enum(["serves", "calls"]);
+
+/** The placeholder for a path parameter: its name is never sent (`/users/:id` is `["users", "{}"]`). */
+export const ENDPOINT_PARAM = "{}";
+
+/**
+ * One path segment: 1 to 100 characters, either exactly `{}` (a parameter) or a literal. A literal holds no `/` or
+ * `\`, no `?` or `#` (so no query string or fragment), no `{` or `}`, no whitespace, no control character (Unicode
+ * `Cc`), no surrogate (`Cs`: a lone one is not valid UTF-8 and is 6 bytes in JSON), no format character (`Cf`, which includes the bidirectional overrides) and no line or paragraph separator.
+ */
+export const EndpointSegmentSchema = z
+  .string()
+  .min(1)
+  .max(LIMITS.endpoint_segment_length)
+  .regex(/^(\{\}|[^\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\s/\\?#{}]+)$/u);
+
+/** 1 to 32 segments, at least one of them literal (a path of parameters alone matches everything). */
+export const EndpointSegsSchema = z
+  .array(EndpointSegmentSchema)
+  .min(1)
+  .max(LIMITS.endpoint_segments)
+  .refine((segs) => segs.some((s) => s !== ENDPOINT_PARAM), {
+    message: "at least one segment must be literal",
+  });
+
+/**
+ * The fields of an endpoint record, in one place: the `x` record of a main upload and of a change set, and the
+ * in-memory forms, all read this shape. The schema checks the form of a field, not what it means: a segment may hold
+ * text such as `api.example.com` or `a=b`, and the ids are free text like every id of the protocol. Keeping a host,
+ * credentials or a query out of a record is the emitting client's duty (see section 20 of docs/SPEC.md).
+ */
+const endpointShape = {
+  side: EndpointSideSchema,
+  method: EndpointMethodSchema,
+  segs: EndpointSegsSchema,
+  file_id: IdSchema,
+  symbol_id: IdSchema.nullable(),
+  /**
+   * Only `true`, only on a `calls` record: the call's base URL was not read (it came from the environment, or could
+   * not be read at all), so a match on its path is a possible caller. Absent means the base was read; `false` is
+   * refused, never sent. It holds no host name, URL or variable name.
+   */
+  base_unread: z.literal(true).optional(),
+};
+const baseUnreadOnCalls = (r: { side: string; base_unread?: true | undefined }): boolean =>
+  r.base_unread === undefined || r.side === "calls";
+const BASE_UNREAD_MESSAGE = { message: "base_unread belongs to a calls record only", path: ["base_unread"] };
+export const EndpointRecordSchema = z
+  .strictObject(endpointShape)
+  .refine(baseUnreadOnCalls, BASE_UNREAD_MESSAGE);
+
+// ---- cross-repo lookup (`POST /v1/cross-repo`, since version 7)
+
+/** What to look for: the side of the asking repository's own record, its method and its path. */
+export const CrossRepoKeySchema = z.strictObject({
+  side: EndpointSideSchema,
+  method: EndpointMethodSchema,
+  segs: EndpointSegsSchema,
+});
+export const CrossRepoRequestSchema = z.strictObject({
+  repo: RepoSchema,
+  keys: z.array(CrossRepoKeySchema).min(1).max(LIMITS.cross_repo_keys),
+});
+
+/**
+ * The repo of a match, which a client may show to a person: `owner/name` in the characters of a GitHub name (letters,
+ * digits, `.`, `_`, `-`), at most 100 each. Stricter than `RepoSchema`, which a request uses for the client's own repo.
+ * The owner starts with a letter or digit. The name is neither `.` nor `..` and does not start with `-`; a leading `.` is
+ * allowed there because `.github` is a real repository name; a name ending in `.git`, in any case, is refused (GitHub refuses it too).
+ */
+const MatchRepoSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/(?!-)(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/)
+  .refine((repo) => !repo.toLowerCase().endsWith(".git"), {
+    message: "a repository name does not end in .git",
+  });
+
+/**
+ * One match as a client reads it: `key` indexes the request's keys, `role` is the side of the other repository's
+ * record, `pr` the number of an open pull request of that repository that changes the record, or null for its `main`.
+ */
+export const CrossRepoMatchSchema = z.object({
+  repo: MatchRepoSchema,
+  pr: z.number().int().min(1).nullable(),
+  role: EndpointSideSchema,
+  method: EndpointMethodSchema,
+  key: nonNegInt.max(LIMITS.cross_repo_keys - 1),
+  /**
+   * `true` when the matched record is a `calls` record whose base URL was not read: the caller is possible, not
+   * certain. Anything that is not `true` reads as absent.
+   */
+  base_unread: z.literal(true).optional().catch(undefined),
+});
+/**
+ * The answer: tolerant. Unknown fields are dropped, and a `matches` that is not an array reads as empty. Each match
+ * stays `unknown` so one bad match cannot reject the others; read them with `readCrossRepoMatches`.
+ */
+export const CrossRepoResponseSchema = z.object({ matches: z.array(z.unknown()).catch([]) });
+
+/**
+ * The matches of an answer that can be trusted: at most `LIMITS.cross_repo_matches` are looked at, and a match
+ * is kept only when `repo` is `owner/name` shaped, `key` is an integer below `keyCount`, `pr` is null or an integer
+ * of at least 1, and `role` and `method` are known values. Anything else is dropped, never passed on. Unknown fields
+ * of a kept match are removed.
+ */
+export function readCrossRepoMatches(
+  response: z.infer<typeof CrossRepoResponseSchema>,
+  keyCount: number,
+): CrossRepoMatch[] {
+  const out: CrossRepoMatch[] = [];
+  for (const raw of response.matches.slice(0, LIMITS.cross_repo_matches)) {
+    const parsed = CrossRepoMatchSchema.safeParse(raw);
+    if (parsed.success && parsed.data.key < keyCount) out.push(parsed.data);
+  }
+  return out;
+}
+
 // ---- main snapshot
 
 export const WorkspaceSchema = z.strictObject({
@@ -267,6 +411,8 @@ export const MainSnapshotSchema = z
     adapter_nodes: z.array(AdapterNodeSchema).max(LIMITS.adapter_nodes),
     /** The in-memory form of the `h` records and `committed_at`; its `repo` and `sha` are the snapshot's own. */
     health: HealthSnapshotSchema.optional(),
+    /** The in-memory form of the `x` records; left out when there are none. */
+    endpoints: z.array(EndpointRecordSchema).max(LIMITS.endpoint_records).optional(),
   })
   .refine((m) => m.health === undefined || (m.health.repo === m.repo && m.health.sha === m.sha), {
     message: "health must name the snapshot's repo and sha",
@@ -318,6 +464,8 @@ export const ChangeSetSchema = z
     health_delta: HealthDeltaSchema.optional(),
     /** The in-memory form of the `q` record (the `ci` form; not a field of the `c` record). */
     drift_counts: DriftCountsCiSchema.optional(),
+    /** The in-memory form of the `x` records (not a field of the `c` record). */
+    endpoints: z.array(EndpointRecordSchema).max(LIMITS.endpoint_records_change_set).optional(),
   })
   .refine(
     (cs) => {
@@ -459,6 +607,8 @@ export const MainCountsSchema = z.strictObject({
    * `supports(serverMax, "health")`.
    */
   health_scopes: z.number().int().min(0).max(LIMITS.health_scopes).optional(),
+  /** The number of `x` records. Sent only when `supports(serverMax, "endpoints")`. */
+  endpoint_records: z.number().int().min(0).max(LIMITS.endpoint_records).optional(),
 });
 export const ChangeSetCountsSchema = z.strictObject({
   nodes: z.number().int().min(0).max(LIMITS.nodes),
@@ -472,6 +622,8 @@ export const ChangeSetCountsSchema = z.strictObject({
   health_delta: z.number().int().min(0).max(1).optional(),
   /** The number of `q` records, 0 or 1. Sent only when `supports(serverMax, "drift_counts")`. */
   drift_counts: z.number().int().min(0).max(1).optional(),
+  /** The number of `x` records. Sent only when `supports(serverMax, "endpoints")`. */
+  endpoint_records: z.number().int().min(0).max(LIMITS.endpoint_records_change_set).optional(),
 });
 
 /**
@@ -497,6 +649,10 @@ export const UploadStartSchema = z.discriminatedUnion("kind", [
 
 // The records of a part: one NDJSON line each, tagged by `t`.
 const { nodes: _nodes, radius: _radius, repo: _repo, ...changeSetHeaderShape } = changeSetShape;
+/** The `x` record is the same in a main upload and in a change set, so one schema serves both. */
+const EndpointPartRecordSchema = z
+  .strictObject({ t: z.literal("x"), ...endpointShape })
+  .refine(baseUnreadOnCalls, BASE_UNREAD_MESSAGE);
 export const MainRecordSchema = z.discriminatedUnion("t", [
   z.strictObject({ t: z.literal("w"), ...WorkspaceSchema.shape }),
   z.strictObject({ t: z.literal("f"), ...FileSchema.shape }),
@@ -505,6 +661,8 @@ export const MainRecordSchema = z.discriminatedUnion("t", [
   z.strictObject({ t: z.literal("a"), ...AdapterNodeSchema.shape }),
   // one health scope of the snapshot, at most 5,000, after the adapter nodes
   z.strictObject({ t: z.literal("h"), ...HealthScopeSchema.shape }),
+  // one endpoint a repository serves or calls, at most 20,000, after the adapter nodes
+  EndpointPartRecordSchema,
 ]);
 export const ChangeSetRecordSchema = z.discriminatedUnion("t", [
   // exactly one, the first line of part 1; its id is the upload's target
@@ -514,14 +672,16 @@ export const ChangeSetRecordSchema = z.discriminatedUnion("t", [
   z.strictObject({ t: z.literal("r"), ...radiusShape }),
   // one collision of this change set with another open one, at most 50 per upload, after the radius entries
   z.strictObject({ t: z.literal("k"), ...CollisionSchema.shape }),
-  // the change set's health delta, at most one, last
+  // one endpoint the change set serves or calls, at most 2,000, after the collisions
+  EndpointPartRecordSchema,
+  // the change set's health delta, at most one, after the endpoints
   z.strictObject({ t: z.literal("d"), ...HealthDeltaSchema.shape }),
   // the change set's CI drift counts, at most one, the last record (after `d`)
   z.strictObject({ t: z.literal("q"), ...DriftCountsCiSchema.shape }),
 ]);
 export const PartRecordSchema = z.discriminatedUnion("t", [
   ...MainRecordSchema.options,
-  ...ChangeSetRecordSchema.options,
+  ...ChangeSetRecordSchema.options.filter((option) => option !== EndpointPartRecordSchema),
 ]);
 
 export const CloseRequestSchema = z
@@ -676,6 +836,11 @@ export type HealthSnapshot = z.infer<typeof HealthSnapshotSchema>;
 export type HealthDelta = z.infer<typeof HealthDeltaSchema>;
 export type DriftCountRow = z.infer<typeof DriftCountRowSchema>;
 export type DriftCounts = z.infer<typeof DriftCountsSchema>;
+export type EndpointRecord = z.infer<typeof EndpointRecordSchema>;
+export type CrossRepoKey = z.infer<typeof CrossRepoKeySchema>;
+export type CrossRepoRequest = z.infer<typeof CrossRepoRequestSchema>;
+export type CrossRepoMatch = z.infer<typeof CrossRepoMatchSchema>;
+export type CrossRepoResponse = z.infer<typeof CrossRepoResponseSchema>;
 export type Collision = z.infer<typeof CollisionSchema>;
 export type CollisionsFile = z.infer<typeof CollisionsFileSchema>;
 export type Description = z.infer<typeof DescriptionSchema>;

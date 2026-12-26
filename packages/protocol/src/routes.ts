@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   CloseRequestSchema,
   CloseResponseSchema,
+  CrossRepoRequestSchema,
+  CrossRepoResponseSchema,
   DeletedResponseSchema,
   DescriptionLookupRequestSchema,
   DescriptionLookupResponseSchema,
@@ -21,7 +23,7 @@ import {
 } from "./schemas.js";
 
 /** The wire protocol version this package speaks. Sent as `X-CodePlumb-Protocol`. */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 export const HEADER_PROTOCOL = "X-CodePlumb-Protocol";
 /** On every response: the highest protocol version the server supports. */
@@ -48,6 +50,8 @@ export const FIELD_SINCE: Record<string, number> = {
   health_delta: 5,
   drift_counts: 6,
   "POST /v1/repos/:repo/counts": 6,
+  endpoints: 7,
+  "POST /v1/cross-repo": 7,
 };
 
 /**
@@ -150,6 +154,15 @@ export const ROUTES = {
     request: DescriptionLookupRequestSchema,
     response: DescriptionLookupResponseSchema,
     errors: ["invalid", "unauthorized", "forbidden", "not_found"],
+  },
+  crossRepo: {
+    method: "POST",
+    path: "/v1/cross-repo",
+    auth: ["ci", "user"],
+    query: null,
+    request: CrossRepoRequestSchema,
+    response: CrossRepoResponseSchema,
+    errors: ["invalid", "unauthorized", "forbidden", "not_found", "too_large"],
   },
   sendCounts: {
     method: "POST",

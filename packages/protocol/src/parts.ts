@@ -6,6 +6,7 @@ import {
   ChangeSetRecordSchema,
   type Collision,
   type Edge,
+  type EndpointRecord,
   type FileNode,
   type HealthMetrics,
   LIMITS,
@@ -38,7 +39,15 @@ function describe(record: PartRecord): string {
   if (record.t === "k") return `k ${record.a} ${record.b}`;
   if (record.t === "d") return "d health delta";
   if (record.t === "q") return "q drift counts";
+  if (record.t === "x") return `x ${record.side} ${record.method} /${record.segs.join("/")}`;
   return "id" in record ? `${record.t} ${record.id}` : `${record.t} ${record.from} -> ${record.to}`;
+}
+
+/** The order endpoint records are sent in: side, method, path, file id, then symbol id, so a resend is byte-identical. */
+function sortedEndpoints(records: readonly EndpointRecord[]): EndpointRecord[] {
+  const key = (r: EndpointRecord): string =>
+    JSON.stringify([r.side, r.method, r.segs, r.file_id, r.symbol_id ?? "", r.base_unread === true]);
+  return [...records].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
 }
 
 /** The order health scopes are sent and shown in: the repo, then its workspaces, then its groups. */
@@ -59,7 +68,7 @@ const METRIC_KEYS: readonly (keyof HealthMetrics)[] = [
 
 /**
  * The records of a main snapshot in the order an upload sends them: workspaces, files, symbols, edges, adapter
- * nodes, each sorted by id (edges by `from`, `to`, `kind`), then, when `snapshot.health` is set, one `h` record per
+ * nodes, each sorted by id (edges by `from`, `to`, `kind`), then the endpoint records (`x`, sorted by side, method, path, file id, symbol id), then, when `snapshot.health` is set, one `h` record per
  * health scope (by kind: repo, workspace, group; then by id), so a resend of the same cut is byte-identical.
  */
 export function mainSnapshotRecords(snapshot: MainSnapshot): MainRecord[] {
@@ -75,6 +84,7 @@ export function mainSnapshotRecords(snapshot: MainSnapshot): MainRecord[] {
     ...[...snapshot.symbols].sort(byId).map((r: SymbolNode) => ({ t: "s" as const, ...r })),
     ...edges.map((r) => ({ t: "e" as const, ...r })),
     ...[...snapshot.adapter_nodes].sort(byId).map((r: AdapterNode) => ({ t: "a" as const, ...r })),
+    ...sortedEndpoints(snapshot.endpoints ?? []).map((r) => ({ t: "x" as const, ...r })),
     ...[...(snapshot.health?.scopes ?? [])]
       .sort((a, b) => SCOPE_ORDER[a.kind] - SCOPE_ORDER[b.kind] || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       .map((r) => ({
@@ -97,13 +107,21 @@ export interface UploadCollisions {
  * (sorted), then the radius entries (sorted by `hop`, then `id`). With `collisions` (only for a server that
  * `supports` the key `collisions`), the `c` record also carries `collisions_total` (at least the number of entries
  * sent) and a `k` record follows the radius for each of the first 50 entries, in the order given (the engine's order:
- * tier, then ids). Without it the records are exactly what they were before collisions existed. When
+ * tier, then ids). Without it the records are exactly what they were before collisions existed. When `changeSet.endpoints` is set, one `x` record follows for each (sorted as in a main upload; only for a server that `supports` the key `endpoints`; a caller that must not send them leaves the field out; the `c` record never carries it), after the `k` records. When
  * `changeSet.health_delta` is set, one `d` record follows the others (only for a server that `supports` the key
  * `health`; a caller that must not send it leaves the field out). The `c` record never carries it. When `changeSet.drift_counts` is set, one `q` record follows the `d` record (only for a
  * server that `supports` the key `drift_counts`; a caller that must not send it leaves the field out).
  */
 export function changeSetRecords(changeSet: ChangeSet, collisions?: UploadCollisions): PartRecord[] {
-  const { nodes, radius, repo: _repo, health_delta: delta, drift_counts: drift, ...header } = changeSet;
+  const {
+    nodes,
+    radius,
+    repo: _repo,
+    health_delta: delta,
+    drift_counts: drift,
+    endpoints,
+    ...header
+  } = changeSet;
   const sortedRadius = [...radius].sort(
     (a: RadiusEntry, b: RadiusEntry) => a.hop - b.hop || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
@@ -117,6 +135,7 @@ export function changeSetRecords(changeSet: ChangeSet, collisions?: UploadCollis
     ...[...nodes].sort().map((id) => ({ t: "n" as const, id })),
     ...sortedRadius.map((r) => ({ t: "r" as const, ...r })),
     ...sent.map((k) => ({ t: "k" as const, ...k })),
+    ...sortedEndpoints(endpoints ?? []).map((r) => ({ t: "x" as const, ...r })),
     ...(delta === undefined
       ? []
       : [

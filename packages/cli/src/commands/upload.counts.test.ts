@@ -11,10 +11,13 @@ import {
   resetTeamProtocolCache,
   resolvePaths,
 } from "@codeplumb/core";
-import { decodePart, PROTOCOL_VERSION } from "@codeplumb/protocol";
+import { decodePart, FIELD_SINCE } from "@codeplumb/protocol";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { runUpload, type UploadOptions } from "./upload.js";
+
+/** One below the protocol version that introduced drift counts (`FIELD_SINCE.drift_counts`): an older server. */
+const BELOW_COUNTS = (FIELD_SINCE.drift_counts ?? 1) - 1;
 
 interface UploadFixture {
   dir: string;
@@ -155,10 +158,10 @@ describe("codeplumb upload --pr --counts", () => {
 
   it("sends no q record and no count to a server below the counts version, and says why", async () => {
     await fake.close();
-    fake = await startFakeServer({ tokens: [CI_TOKEN], repo: REPO, protocolMax: PROTOCOL_VERSION - 1 });
+    fake = await startFakeServer({ tokens: [CI_TOKEN], repo: REPO, protocolMax: BELOW_COUNTS });
     const run = await upload({ ...PR, counts: SAMPLE });
     expect(run.code).toBe(0);
-    expect(run.err).toContain(`drift_counts: not sent (server protocol ${PROTOCOL_VERSION - 1})\n`);
+    expect(run.err).toContain(`drift_counts: not sent (server protocol ${BELOW_COUNTS})\n`);
     expect(beginOf(run).counts).not.toHaveProperty("drift_counts");
     expect(recordsOf(run).some((r) => r.t === "q")).toBe(false);
     expect(fake.state.changeSets.get(PR_ID)?.drift_counts).toBeUndefined();

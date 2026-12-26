@@ -8,6 +8,8 @@ import { decodePart } from "./parts.js";
 import {
   ChangeSetSchema,
   CloseRequestSchema,
+  CrossRepoRequestSchema,
+  CrossRepoResponseSchema,
   DescriptionLookupRequestSchema,
   DescriptionLookupResponseSchema,
   DescriptionsRequestSchema,
@@ -29,6 +31,8 @@ const schemas: Record<string, z.ZodType> = {
   "bug-origin-report-no-likely.json": BugOriginReportSchema,
   "change-set.json": ChangeSetSchema,
   "close-request.json": CloseRequestSchema,
+  "cross-repo-request.json": CrossRepoRequestSchema,
+  "cross-repo-response.json": CrossRepoResponseSchema,
   "description-lookup-request.json": DescriptionLookupRequestSchema,
   "description-lookup-response.json": DescriptionLookupResponseSchema,
   "descriptions-request.json": DescriptionsRequestSchema,
@@ -75,6 +79,7 @@ describe("examples", () => {
       symbols: section("s"),
       edges: section("e"),
       adapter_nodes: section("a"),
+      endpoints: section("x"),
     };
     expect(MainSnapshotSchema.safeParse(snapshot).success).toBe(true);
     expect({
@@ -83,6 +88,7 @@ describe("examples", () => {
       symbols: snapshot.symbols.length,
       edges: snapshot.edges.length,
       adapter_nodes: snapshot.adapter_nodes.length,
+      endpoint_records: snapshot.endpoints.length,
     }).toEqual(start.counts);
   });
 

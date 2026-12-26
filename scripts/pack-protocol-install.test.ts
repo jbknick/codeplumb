@@ -71,8 +71,8 @@ beforeAll(() => {
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 describe("the protocol tarball, extracted beside zod", () => {
-  it("exposes the package entry point: PROTOCOL_VERSION is 6", () => {
-    expect(node("import('@codeplumb/protocol').then(m => console.log(m.PROTOCOL_VERSION))")).toBe("6");
+  it("exposes the package entry point: PROTOCOL_VERSION is 7", () => {
+    expect(node("import('@codeplumb/protocol').then(m => console.log(m.PROTOCOL_VERSION))")).toBe("7");
   });
 
   it("resolves the ./testing entry point", () => {
