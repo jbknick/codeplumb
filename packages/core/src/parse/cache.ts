@@ -67,8 +67,9 @@ export class ParseCache {
   ) {}
 
   /**
-   * `readonly` opens the file only to read it: nothing is created, migrated, written or pruned (a missing file, or one
-   * made by another version, gives undefined), so a run that must not touch the user's data directory can still use it.
+   * `readonly` opens the file only to read it: its contents are never written, migrated or pruned (a missing file, or
+   * one made by another version, gives undefined). SQLite may still create the empty `-shm` and `-wal` side files that
+   * a WAL-mode database needs, and they stay; the cache's own file is not changed.
    */
   static open(dataDir: string, opts: { readonly?: boolean } = {}): ParseCache | undefined {
     if (opts.readonly === true) {

@@ -20,7 +20,7 @@ export async function teamBasePass(
   read: () => Promise<string> = readStdin,
 ): Promise<number> {
   try {
-    const input = readPassInput(await read(), ctx.paths.dataDir);
+    const input = readPassInput(await read(), ctx.paths.dataDir, ctx.paths.root);
     const result = input === null ? null : await runBasePass(ctx.paths, input);
     ctx.out(`${JSON.stringify(result)}\n`);
     return EXIT_OK;

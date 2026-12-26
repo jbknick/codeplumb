@@ -13,8 +13,15 @@ import {
   CROSS_REPO_BASE_MIN_MS,
   crossRepoKeys,
   ownEndpointRecords,
+  runBasePass,
 } from "./crossRepo.js";
-import { findCliBundle, type PassRunner, spawnPassRunner, sweepCrossRepoScratch } from "./crossRepoPass.js";
+import {
+  findCliBundle,
+  type PassRunner,
+  readPassInput,
+  spawnPassRunner,
+  sweepCrossRepoScratch,
+} from "./crossRepoPass.js";
 
 interface Fixture {
   dir: string;
@@ -88,8 +95,9 @@ function snapshot(paths: ReturnType<typeof resolvePaths>): Record<string, number
   }
 }
 
-const cli = findCliBundle(import.meta.url) as string;
-const runner = (): PassRunner => spawnPassRunner({ cli, root: fx.dir, env: process.env });
+const cli = findCliBundle(import.meta.url);
+// In this process, so the tests do not depend on a built CLI bundle; the one test of a real child is skipped without one.
+const runner = (): PassRunner => (input) => runBasePass(resolvePaths(fx.dir, process.env), input);
 const STEP = async (): Promise<number> => 3000;
 
 describe("ownEndpointRecords: the base pass in a child process", () => {
@@ -316,6 +324,40 @@ process.stdin.on("end", () => {
     expect(scratchFiles(paths.dataDir)).toEqual([]);
   });
 
+  it("adds no copy to the data directory and leaves the parse cache's contents as they were", async () => {
+    const paths = resolvePaths(fx.dir, process.env);
+    const cacheFile = path.join(paths.dataDir, "parse-cache.db");
+    const bytes = (f: string): Buffer => (fs.existsSync(f) ? fs.readFileSync(f) : Buffer.alloc(0));
+    // a run that has filled the cache, as the index run of the suite did
+    expect(fs.existsSync(cacheFile)).toBe(true);
+    const before = bytes(cacheFile);
+    const beforeNames = fs.readdirSync(paths.dataDir).filter((n) => n.startsWith("crossrepo-"));
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      const out = await ownEndpointRecords(store, paths, "main", { step: STEP, pass: runner() });
+      expect(out?.base).not.toBeNull();
+    } finally {
+      store.close();
+    }
+    expect(fs.readdirSync(paths.dataDir).filter((n) => n.startsWith("crossrepo-"))).toEqual(beforeNames);
+    expect(bytes(cacheFile).equals(before)).toBe(true);
+    expect(bytes(`${cacheFile}-wal`).length).toBe(0);
+  });
+
+  it.skipIf(cli === undefined)("finds the removed route through a real child process too", async () => {
+    const paths = resolvePaths(fx.dir, process.env);
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      const out = await ownEndpointRecords(store, paths, "main", {
+        step: STEP,
+        pass: spawnPassRunner({ cli: cli as string, root: fx.dir, env: process.env }),
+      });
+      expect(keys(out?.base ?? null)).toContain("serves GET posts/{}");
+    } finally {
+      store.close();
+    }
+  });
+
   it("lets the error of the budget's check after the diff through, and starts no child", async () => {
     const paths = resolvePaths(fx.dir, process.env);
     const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
@@ -332,6 +374,32 @@ process.stdin.on("end", () => {
       expect(pass).not.toHaveBeenCalled();
     } finally {
       store.close();
+    }
+  });
+});
+
+describe("readPassInput", () => {
+  it("refuses a path under a symbolic link, a path that leaves the root, and a scratch file outside the data directory", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-input-"));
+    try {
+      const dataDir = path.join(root, "data");
+      fs.mkdirSync(dataDir);
+      fs.mkdirSync(path.join(root, "real"));
+      fs.symlinkSync(path.join(root, "real"), path.join(root, "link"));
+      const mergeBase = "a".repeat(40);
+      const input = (file: string, scratchPath = path.join(dataDir, "crossrepo-1-1.db")) =>
+        JSON.stringify({ mergeBase, files: [{ path: file, status: "M" }], scratchPath });
+      expect(readPassInput(input("real/a.ts"), dataDir, root)?.files).toEqual([
+        { path: "real/a.ts", status: "M" },
+      ]);
+      expect(readPassInput(input("missing/dir/a.ts"), dataDir, root)).not.toBeNull();
+      expect(readPassInput(input("link/a.ts"), dataDir, root)).toBeNull();
+      expect(readPassInput(input("../a.ts"), dataDir, root)).toBeNull();
+      expect(
+        readPassInput(input("real/a.ts", path.join(root, "crossrepo-1-1.db")), dataDir, root),
+      ).toBeNull();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 });

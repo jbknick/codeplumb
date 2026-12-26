@@ -2,14 +2,14 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { collisions, resetTeamProtocolCache, seedTeamCache } from "@codeplumb/core";
+import { collisions, resetTeamProtocolCache, runBasePass, seedTeamCache } from "@codeplumb/core";
 import { expectProportional } from "@codeplumb/core/testing/ratio";
 import type { ChangeSet, EndpointRecord } from "@codeplumb/protocol";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { MAX_RESPONSE_CHARS } from "../envelope.js";
 import { type Connected, call, connect, indexAndSync, makeRepo, type Repo } from "../testkit.js";
-import { changesTool, fit } from "./changes.js";
+import { changesTool, createChangesTool, fit } from "./changes.js";
 import { TOOLS } from "./index.js";
 
 const R = "fixture/pnpm-turbo";
@@ -35,13 +35,21 @@ afterEach(async () => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
+/** The tool with the removed-route pass run in this process, so no test depends on a built CLI bundle. */
+const connectStubbed = (repo: Repo) =>
+  connect(repo, {
+    tools: TOOLS.map((t) =>
+      t === changesTool ? createChangesTool((input) => runBasePass(repo.paths, input)) : t,
+    ),
+  });
+
 /** An indexed repo named like the fixture's, and a client on it; the team cache is seeded from `file` when given. */
 async function setup(file?: string) {
   const repo = makeRepo({ [SLUG]: SLUG_SOURCE }, { origin: `https://github.com/${R}.git` });
   repos.push(repo);
   await indexAndSync(repo);
   if (file !== undefined) seedTeamCache(join(repo.paths.dataDir, "team-cache.db"), file);
-  const conn = await connect(repo);
+  const conn = await connectStubbed(repo);
   conns.push(conn);
   return { repo, client: conn.client };
 }
@@ -320,7 +328,7 @@ app.get("/posts/:id", (c) => c.json({ id: c.req.param("id") }));
     fake.state.setSharing(R, "acme/web", true);
     Object.assign(repo.env, { CODEPLUMB_SERVER: fake.url, CODEPLUMB_ORG: ORG, CODEPLUMB_TOKEN: TOKEN });
     setup?.(repo);
-    const conn = await connect(repo);
+    const conn = await connectStubbed(repo);
     conns.push(conn);
     return conn.client;
   }

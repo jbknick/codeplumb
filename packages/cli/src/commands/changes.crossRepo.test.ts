@@ -9,6 +9,7 @@ import {
   type PassRunner,
   resetTeamProtocolCache,
   resolvePaths,
+  runBasePass,
   seedTeamCache,
   spawnPassRunner,
 } from "@codeplumb/core";
@@ -121,7 +122,8 @@ async function run(
       },
       env,
       ...(doFetch === undefined ? {} : { fetch: doFetch }),
-      ...(pass === undefined ? {} : { pass }),
+      // run in this process by default, so no test depends on a built CLI bundle
+      pass: pass ?? ((input) => runBasePass(resolvePaths(fx.dir, env), input)),
     },
     target,
     opts,

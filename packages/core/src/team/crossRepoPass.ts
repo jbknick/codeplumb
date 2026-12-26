@@ -90,11 +90,26 @@ export function readPassResult(text: string): PassResult | null {
   return { records: v.records, served: v.served, base: v.base };
 }
 
+/** Whether a directory on the way to `rel` under `root` is a symbolic link (a missing one ends the walk: not a link). */
+function underSymlink(root: string, rel: string): boolean {
+  const parts = rel.split("/").slice(0, -1);
+  let dir = root;
+  for (const part of parts) {
+    dir = path.join(dir, part);
+    try {
+      if (fs.lstatSync(dir).isSymbolicLink()) return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 /**
  * The input of the child, checked by the child: a merge base that is a commit id, at most 200 files with repo-relative
- * paths, and a scratch file that is a `crossrepo-*.db` directly inside the data directory. Null for anything else.
+ * paths none of whose directories is a symbolic link, and a scratch file that is a `crossrepo-*.db` directly inside the data directory. Null for anything else.
  */
-export function readPassInput(text: string, dataDir: string): PassInput | null {
+export function readPassInput(text: string, dataDir: string, root: string): PassInput | null {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -111,6 +126,7 @@ export function readPassInput(text: string, dataDir: string): PassInput | null {
     if (typeof e?.path !== "string" || e.path === "" || e.path.length > 1024) return null;
     if (e.path.startsWith("/") || e.path.split("/").includes("..") || e.path.includes("\0")) return null;
     if (e.status !== "A" && e.status !== "M" && e.status !== "D" && e.status !== "R") return null;
+    if (underSymlink(root, e.path)) return null;
     files.push({ path: e.path, status: e.status });
   }
   if (typeof v.scratchPath !== "string") return null;
