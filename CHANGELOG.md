@@ -2,6 +2,17 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.20.0 - 2026-12-26
+
+Protocol 9: a `main` upload carries rule uses (protocol 8) and file size metrics in the health record (protocol 9); an older server is still supported.
+
+`codeplumb health --json` drops its `local` object; the two file size numbers are in `metrics`.
+
+- Upload: file size metrics in the health record (#541)
+- Upload: uses per forbid rule (#539)
+- Marketplace and claude-directory to v0.19.0 (#533)
+- pnpm eval:recipes: skip and name a labeled repository that has no recipe (#494) (#534)
+
 ## 0.19.0 - 2026-12-26
 
 Protocol 7: endpoint records and a cross-repo lookup; an older server is still supported.
