@@ -42,6 +42,7 @@ export type BugOriginUploadCheck =
  */
 export async function checkBugOriginUpload(upload: BugOriginUpload): Promise<BugOriginUploadCheck> {
   const { report, explanation } = upload;
+  // `pr === null` is refused by the report schema for a `pr` fix; the test narrows `fix.pr` for callers.
   if (report.fix.kind !== "pr" || report.fix.pr === null) {
     return {
       ok: false,

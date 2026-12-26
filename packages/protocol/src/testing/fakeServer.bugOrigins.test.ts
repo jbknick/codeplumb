@@ -157,6 +157,23 @@ describe("bug origins on the fake server", () => {
     expect(res.status).toBe(413);
   });
 
+  it("answers 413 for a small gzip body that inflates far past the limit", async () => {
+    server = await startFakeServer();
+    const res = await post(padded(LIMITS.bug_origin_request_bytes * 200), { gzip: true });
+    expect(res.status).toBe(413);
+    expect(res.body.error).toBe("too_large");
+  });
+
+  it("refuses a pr report without a pr number with 400 invalid, not fix_kind", async () => {
+    server = await startFakeServer();
+    const body = example();
+    body.report.fix.pr = null;
+    const res = await post(body);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("invalid");
+    expect(server.state.bugOrigins(REPO)).toEqual([]);
+  });
+
   it("refuses a missing or unknown token with 401, and a CI token of another repo with 403", async () => {
     server = await startFakeServer();
     expect((await post(example(), { token: "nope" })).status).toBe(401);

@@ -551,14 +551,21 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
 
   function jsonBody(route: RouteDef, req: IncomingMessage, raw: Buffer, maxBytes?: number): unknown {
     if (route.request === null) return undefined;
-    let text: string;
+    let bytes: Buffer;
     try {
-      text = (req.headers["content-encoding"] === "gzip" ? gunzipSync(raw) : raw).toString("utf8");
-    } catch {
+      // Inflation stops one byte past the limit, so a body that inflates far past it is never fully read.
+      bytes =
+        req.headers["content-encoding"] === "gzip"
+          ? gunzipSync(raw, maxBytes === undefined ? {} : { maxOutputLength: maxBytes + 1 })
+          : raw;
+    } catch (err) {
+      if ((err as { code?: string }).code === "ERR_BUFFER_TOO_LARGE")
+        throw new HttpError(413, "too_large", "the request is over the size limit");
       throw new HttpError(400, "invalid", "the body is not valid gzip");
     }
-    if (maxBytes !== undefined && Buffer.byteLength(text) > maxBytes)
+    if (maxBytes !== undefined && bytes.length > maxBytes)
       throw new HttpError(413, "too_large", "the request is over the size limit");
+    const text = bytes.toString("utf8");
     let value: unknown;
     try {
       value = JSON.parse(text);
