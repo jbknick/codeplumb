@@ -4,7 +4,7 @@ import { type RequestSite, whenApplies } from "../recipe/engine.js";
 import { goRuleCovers, isGoPath } from "../recipe/go.js";
 import { isGoRule, isTextRule } from "../recipe/schema.js";
 import { dropQueryAndHash, trimEndChars } from "../text/trim.js";
-import type { EdgeRecord, WorkspaceRecord } from "../types.js";
+import type { EdgeCall, EdgeRecord, WorkspaceRecord } from "../types.js";
 import {
   type Adapter,
   type AdapterFileContext,
@@ -760,6 +760,30 @@ function methodOf(opts: unknown, member: string | null): string {
 
 const NO_PARAMS = new Map<string, number>();
 
+/** What the calls of one edge or node were, by method and path: the kinds of base seen (`""` is a base that was read). */
+type CallSeen = Map<string, { method: string; path: string; bases: Set<string> }>;
+
+function noteCall(seen: CallSeen, call: EdgeCall | undefined): void {
+  if (call === undefined) return;
+  const key = `${call.method}\0${call.path}`;
+  const entry = seen.get(key) ?? { method: call.method, path: call.path, bases: new Set<string>() };
+  entry.bases.add(call.base ?? "");
+  seen.set(key, entry);
+}
+
+/**
+ * The calls of an edge, sorted. The base is kept only when every call of that method and path had a base that was
+ * not read (`unread` when any was, else `env`): a base that was read on one of them makes the request a certain one.
+ */
+function callsOf(seen: CallSeen): EdgeCall[] {
+  return [...seen.values()]
+    .map(({ method, path, bases }): EdgeCall => {
+      if (bases.has("")) return { method, path };
+      return { method, path, base: bases.has("unread") ? "unread" : "env" };
+    })
+    .sort((a, b) => cmp(a.method, b.method) || cmp(a.path, b.path));
+}
+
 interface Hit {
   rule: ClientRule;
   from: string;
@@ -782,6 +806,8 @@ interface Hit {
   candidates?: string[];
   /** The id of the recipe `request` rule that found the call (rule `recipe`). */
   ruleId?: string;
+  /** The request as the caller wrote it (a call with a readable path): kept on the edge or node, see `EdgeCall`. */
+  call?: EdgeCall;
 }
 
 type MethodSrc = { fixed: string } | { param: number } | { init: number } | { unknown: true };
@@ -1386,8 +1412,13 @@ export const clientsAdapter: Adapter<ClientFacts> = {
        * `ambiguous` gap with the candidates.
        */
       return (rule: ClientRule, via: Via | null, method: string, urls: UrlText[]) => {
-        const gap = (label: string, reason: NonNullable<Hit["reason"]>) =>
-          push({ rule, label, dsts: [], confidence: "low", reason });
+        const gap = (label: string, reason: NonNullable<Hit["reason"]>, call?: EdgeCall) =>
+          push({ rule, label, dsts: [], confidence: "low", reason, ...(call ? { call } : {}) });
+        /** The request a path stands for: its method, the path and, when the base was not read, what it was. */
+        const callOf = (path: string): EdgeCall => {
+          const lead = paths.get(path)?.lead;
+          return { method, path, ...(lead ? { base: lead } : {}) };
+        };
         /** Each path the call may request, whether it is fully evaluated, and what stands before it if not text. */
         const paths = new Map<string, { full: boolean; lead?: BaseLead; whole?: true }>();
         let refused: string | null = null;
@@ -1482,12 +1513,14 @@ export const clientsAdapter: Adapter<ClientFacts> = {
         }
         if (matched === null) {
           // The path is read and nothing has it (or ends with it, after a base that is not text).
-          gap(`${method} ${(matchable[0] as [string, unknown])[0]}`, "no_endpoint");
+          const first = (matchable[0] as [string, unknown])[0];
+          gap(`${method} ${first}`, "no_endpoint", callOf(first));
           return;
         }
         const label = `${method} ${matched}`;
         const [only] = [...found];
-        if (found.size === 1 && full && only) push({ rule, label, dsts: [only], confidence });
+        const call = callOf(matched);
+        if (found.size === 1 && full && only) push({ rule, label, dsts: [only], confidence, call });
         else
           push({
             rule,
@@ -1496,6 +1529,7 @@ export const clientsAdapter: Adapter<ClientFacts> = {
             confidence: "low",
             reason: "ambiguous",
             candidates: [...found].sort(cmp),
+            call,
           });
       };
     };
@@ -1761,9 +1795,11 @@ export const clientsAdapter: Adapter<ClientFacts> = {
             (ep) => (ep.data.method === method || ep.data.method === "ALL") && ep.data.path === path,
           );
           const label = `${method} ${path}`;
+          // The client's base (`hc(url)`) is never read, so the call is one of an unread base.
+          const call: EdgeCall = { method, path, base: "unread" };
           if (cands.length === 0)
-            push({ rule: "hono", label, dsts: [], confidence: "low", reason: "no_endpoint" });
-          else push({ rule: "hono", label, ...narrow(cands, file.ws) });
+            push({ rule: "hono", label, dsts: [], confidence: "low", reason: "no_endpoint", call });
+          else push({ rule: "hono", label, ...narrow(cands, file.ws), call });
         }
         return undefined;
       });
@@ -1843,14 +1879,24 @@ export const clientsAdapter: Adapter<ClientFacts> = {
     }
 
     // Edges per (caller file, caller, endpoint); unmatched calls as nodes per (caller, label).
-    const edges = new Map<string, EdgeRecord & { lines: Set<number>; path: string; ruleIds: Set<string> }>();
-    const unmatched = new Map<string, { file: AdapterFileContext; hit: Hit; lines: number[] }>();
+    const edges = new Map<
+      string,
+      EdgeRecord & { lines: Set<number>; path: string; ruleIds: Set<string>; seen: CallSeen }
+    >();
+    const unmatched = new Map<
+      string,
+      { file: AdapterFileContext; hit: Hit; lines: number[]; seen: CallSeen }
+    >();
     for (const { file, hit } of hits) {
       if (hit.dsts.length === 0) {
         const k = `${file.path}\0${hit.from}\0${hit.label}\0${hit.ruleId ?? ""}`;
-        const u = unmatched.get(k);
+        let u = unmatched.get(k);
         if (u) u.lines.push(hit.line);
-        else unmatched.set(k, { file, hit, lines: [hit.line] });
+        else {
+          u = { file, hit, lines: [hit.line], seen: new Map() };
+          unmatched.set(k, u);
+        }
+        noteCall(u.seen, hit.call);
         continue;
       }
       for (const dst of hit.dsts) {
@@ -1868,20 +1914,26 @@ export const clientsAdapter: Adapter<ClientFacts> = {
             lines: new Set(),
             path: file.path,
             ruleIds: new Set(),
+            seen: new Map(),
           };
           edges.set(k, e);
         }
+        noteCall(e.seen, hit.call);
         if (hit.confidence === "high") e.confidence = "high";
         e.count++;
         e.lines.add(hit.line);
         if (hit.ruleId) e.ruleIds.add(hit.ruleId);
       }
     }
-    const outEdges: EdgeRecord[] = [...edges.values()].map(({ lines, path, ruleIds, ...e }) => ({
-      ...e,
-      evidence: [...lines].sort((a, b) => a - b).map((l) => `${path}:${l}`),
-      ...(ruleIds.size > 0 ? { rules: [...ruleIds].sort(cmp) } : {}),
-    }));
+    const outEdges: EdgeRecord[] = [...edges.values()].map(({ lines, path, ruleIds, seen, ...e }) => {
+      const calls = callsOf(seen);
+      return {
+        ...e,
+        evidence: [...lines].sort((a, b) => a - b).map((l) => `${path}:${l}`),
+        ...(ruleIds.size > 0 ? { rules: [...ruleIds].sort(cmp) } : {}),
+        ...(calls.length > 0 ? { calls } : {}),
+      };
+    });
     const nodes: AdapterNode[] = [];
     const alloc = new Map<string, IdAllocator>();
     const sorted = [...unmatched.values()].sort(
@@ -1890,7 +1942,8 @@ export const clientsAdapter: Adapter<ClientFacts> = {
         (a.lines[0] as number) - (b.lines[0] as number) ||
         cmp(a.hit.label, b.hit.label),
     );
-    for (const { file, hit, lines } of sorted) {
+    for (const { file, hit, lines, seen } of sorted) {
+      const base = callsOf(seen).length === 1 ? callsOf(seen)[0]?.base : undefined;
       const ws = file.ws.id;
       const a = alloc.get(ws) ?? new IdAllocator();
       alloc.set(ws, a);
@@ -1912,6 +1965,7 @@ export const clientsAdapter: Adapter<ClientFacts> = {
           ...(lines.length > 1 ? { lines: [...new Set(lines)].sort((x, y) => x - y) } : {}),
           ...(hit.wrapper ? { wrapper: hit.wrapper } : {}),
           ...(hit.candidates ? { candidates: hit.candidates } : {}),
+          ...(base ? { base } : {}),
         },
       });
     }

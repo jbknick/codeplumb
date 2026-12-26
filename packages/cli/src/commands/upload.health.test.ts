@@ -307,7 +307,7 @@ describe("codeplumb upload carries the health snapshot of main", () => {
     const count = (k: string) => local.scopes.filter((s) => s.kind === k).length;
     expect(run.code).toBe(0);
     expect(run.err).toBe(
-      `health: ${local.scopes.length} scopes (${count("repo")} repo, ${count("workspace")} workspaces, ${count("group")} groups)\ndry run: nothing was sent\n`,
+      `health: ${local.scopes.length} scopes (${count("repo")} repo, ${count("workspace")} workspaces, ${count("group")} groups)\nendpoints: 2 records (2 serves, 0 calls, 0 with a base that was not read)\ndry run: nothing was sent\n`,
     );
     expect(run.out.split("\n").filter((l) => l.startsWith("health"))).toEqual([]);
     expect(run.out.split("\n").filter((l) => l.startsWith('{"t":"h"'))).toHaveLength(local.scopes.length);

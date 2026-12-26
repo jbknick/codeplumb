@@ -8,6 +8,7 @@ export * from "./credentials.js";
 export * from "./descriptionRefusal.js";
 export * from "./descriptionSync.js";
 export * from "./descriptionUpload.js";
+export * from "./endpoints.js";
 export * from "./landingOrder.js";
 export * from "./resolve.js";
 export * from "./testing.js";
