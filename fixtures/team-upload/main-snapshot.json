@@ -1292,5 +1292,26 @@
       "label": "users",
       "file_id": "file:fixture/pnpm-turbo:packages/db/src/schema.ts"
     }
+  ],
+  "endpoints": [
+    {
+      "side": "serves",
+      "method": "GET",
+      "segs": [
+        "posts",
+        "{}"
+      ],
+      "file_id": "file:fixture/pnpm-turbo:apps/api/src/app.ts",
+      "symbol_id": null
+    },
+    {
+      "side": "serves",
+      "method": "POST",
+      "segs": [
+        "posts"
+      ],
+      "file_id": "file:fixture/pnpm-turbo:apps/api/src/app.ts",
+      "symbol_id": null
+    }
   ]
 }

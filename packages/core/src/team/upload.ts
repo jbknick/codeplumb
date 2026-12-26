@@ -36,6 +36,7 @@ import { openStore, type Store } from "../store/index.js";
 import { hasHiddenText } from "../text/untrusted.js";
 import type { SymbolKind } from "../types.js";
 import { branchStartedAt, branchTip, mergeBase } from "./branches.js";
+import { buildEndpointRecords, type EndpointDrops } from "./endpoints.js";
 
 /**
  * The two payloads a team upload sends: the graph of `main` and one pull request's changed nodes with their blast
@@ -212,7 +213,7 @@ function filterNames(root: string): string[] {
 export async function buildMainSnapshotOfHead(
   paths: CodePlumbPaths,
   opts: { health?: boolean } = {},
-): Promise<{ snapshot: MainSnapshot; warnings: string[] }> {
+): Promise<{ snapshot: MainSnapshot; warnings: string[]; endpointDrops: EndpointDrops }> {
   return withHeadStore(paths, opts, (store, tmpPaths) => buildMainSnapshotChecked(store, tmpPaths, opts));
 }
 
@@ -371,7 +372,7 @@ export function buildMainSnapshotChecked(
   store: Store,
   paths: CodePlumbPaths,
   opts: { health?: boolean } = {},
-): { snapshot: MainSnapshot; warnings: string[] } {
+): { snapshot: MainSnapshot; warnings: string[]; endpointDrops: EndpointDrops } {
   const warnings: string[] = [];
   const repo = paths.repo;
   const rootWorkspace = workspaceId(repo, ".");
@@ -401,15 +402,13 @@ export function buildMainSnapshotChecked(
     }))
     .sort(byId);
   // An edge belongs to the repo of its source. Its target may be another repo's node or an external package (`ext:react`).
-  const edges = store
-    .mainEdges()
-    .filter((e) => e.kind !== "similar_to" && inRepo(e.src, repo))
+  const ownEdges = store.mainEdges().filter((e) => e.kind !== "similar_to" && inRepo(e.src, repo));
+  const edges = ownEdges
     .map((e) => ({ from: e.src, to: e.dst, kind: e.kind }))
     .sort((a, b) => cmp(a.from, b.from) || cmp(a.to, b.to) || cmp(a.kind, b.kind));
   let heldBack = 0;
-  const adapterNodes = store
-    .mainAdapterNodes()
-    .filter((n) => inRepo(n.id, repo))
+  const ownNodes = store.mainAdapterNodes().filter((n) => inRepo(n.id, repo));
+  const adapterNodes = ownNodes
     .map((n) => {
       // The control check runs on the raw label: trimming first would drop a leading or trailing line break unseen.
       const bad = hasControl(n.label);
@@ -427,6 +426,9 @@ export function buildMainSnapshotChecked(
   if (heldBack > 0) {
     warnings.push(`adapter nodes: ${heldBack} label(s) with a line break or control character sent empty`);
   }
+  // What the repository serves and requests: sent only to a server that supports it (the sender drops the records).
+  const found = buildEndpointRecords(ownNodes, ownEdges, { name: "endpoint_records" });
+  if (found.warning !== undefined) warnings.push(found.warning);
   const snapshot = parseOrThrow("main snapshot", MainSnapshotSchema, {
     repo,
     sha: headSha(paths),
@@ -437,9 +439,10 @@ export function buildMainSnapshotChecked(
     symbols,
     edges,
     adapter_nodes: adapterNodes,
+    ...(found.records.length > 0 ? { endpoints: found.records } : {}),
     ...(opts.health === true ? { health: healthOfCheckout(store, paths.root, { shared: true }) } : {}),
   });
-  return { snapshot, warnings };
+  return { snapshot, warnings, endpointDrops: found.drops };
 }
 
 /**
@@ -536,6 +539,8 @@ export interface BuiltChangeSet {
   changeSet: ChangeSet;
   /** Lines for stderr, one per cut that hid something (`radius: sent <sent> of <known>`, `nodes: sent 5000 of <n>`). */
   warnings: string[];
+  /** The endpoint records left out of the change set, by reason (the dry run prints the count). */
+  endpointDrops: EndpointDrops;
 }
 
 const tierOf = (hop: number): RadiusEntry["tier"] =>
@@ -693,6 +698,15 @@ export async function buildChangeSet(
   const cut = cutRadius({ merged, unlisted }, caps.near, caps.reachable);
   if (cut.warning !== undefined) warnings.push(cut.warning);
 
+  // The endpoints and requests of the files the change touches, so a server can compare them with the rows of `main`.
+  const touched = diff.files.map((f) => makeFileId(paths.repo, f.path));
+  const found = buildEndpointRecords(
+    store.effectiveAdapterNodesOfFiles(touched),
+    store.effectiveEdgesOfFiles(touched).filter((e) => inRepo(e.src, paths.repo)),
+    { name: "endpoint_records_change_set" },
+  );
+  if (found.warning !== undefined) warnings.push(found.warning);
+
   const now = input.now ?? new Date().toISOString();
   // Only a pull request carries a health delta; the caller drops it for a server that does not `support` `health`.
   const healthDelta = identity.source === "pr" ? healthDeltaOfStore(store, diff, impact) : undefined;
@@ -715,9 +729,10 @@ export async function buildChangeSet(
     created_at: identity.created_at ?? now,
     updated_at: now,
     links: [],
+    ...(found.records.length > 0 ? { endpoints: found.records } : {}),
     ...(healthDelta === undefined ? {} : { health_delta: healthDelta }),
   });
-  return { changeSet, warnings };
+  return { changeSet, warnings, endpointDrops: found.drops };
 }
 
 function revParse(paths: CodePlumbPaths, ref: string): string {
@@ -774,6 +789,7 @@ const SECTION_OF_TAG: Record<string, string> = {
   n: "nodes",
   r: "radius",
   k: "collisions",
+  x: "endpoints",
   h: "health",
   d: "health_delta",
 };

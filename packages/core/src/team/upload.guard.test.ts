@@ -280,3 +280,39 @@ describe.each(cases)("the upload payloads of $name carry no source", (c) => {
     });
   });
 });
+
+describe("the endpoint records a payload carries", () => {
+  it("hold no host name, query string, fragment, variable name or source, and pass the guard", async () => {
+    const { assertNoSource } = await import("@codeplumb/protocol");
+    const { makeRepo, pathsFor } = await import("../recipe/testkit.js");
+    const repo = await makeRepo({
+      "package.json": JSON.stringify({ name: "app", dependencies: { hono: "^4" } }),
+      "src/api.ts":
+        'import { Hono } from "hono";\nconst app = new Hono();\napp.get("/api/users/:id", (c) => c.json({}));\nexport default app;\n',
+      "src/web.ts": [
+        "export const q = () => fetch(`/api/users/1?token=SECRETQUERY#SECRETFRAG`);",
+        "export const e = () => fetch(`${process.env.UPSTREAM_SECRET_URL}/api/users`);",
+        'export const h = () => fetch("//internal-host/users");',
+        'export const x = () => fetch("https://api.example.org/users");',
+        'export const m = () => fetch("/api/users");',
+      ].join("\n"),
+    });
+    repo.git(["remote", "add", "origin", "https://github.com/acme/app.git"]);
+    const p = pathsFor(repo.dir);
+    await indexRepo(p, { layer: "main" });
+    const s = openStore(p.dbPath);
+    try {
+      const snapshot = buildMainSnapshot(s, p);
+      const records = snapshotRecords(snapshot).filter((r) => r.t === "x");
+      expect(records.some((r) => r.side === "calls")).toBe(true);
+      expect(records.some((r) => r.base_unread === true)).toBe(true);
+      for (const r of records) assertNoSource(r);
+      const text = JSON.stringify(records);
+      expect(records.flatMap((r) => (r.t === "x" ? r.segs : [])).join("")).not.toMatch(/[?#]/);
+      for (const leak of ["SECRETQUERY", "SECRETFRAG", "UPSTREAM", "internal-host", "example.org", "token"])
+        expect(text).not.toContain(leak);
+    } finally {
+      s.close();
+    }
+  });
+});

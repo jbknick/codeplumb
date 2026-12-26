@@ -28,7 +28,13 @@ import {
   summarisePayload,
   writeCredential,
 } from "@codeplumb/core";
-import { assertNoSource, decodePart, PROTOCOL_VERSION, splitIntoParts } from "@codeplumb/protocol";
+import {
+  assertNoSource,
+  decodePart,
+  FIELD_SINCE,
+  PROTOCOL_VERSION,
+  splitIntoParts,
+} from "@codeplumb/protocol";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { build } from "tsup";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -237,12 +243,52 @@ describe("codeplumb upload: the main snapshot", () => {
           symbols: dumpGraph(store).symbols.length,
           edges: dumpGraph(store).edges.length,
           adapter_nodes: buildMainSnapshot(store, paths).adapter_nodes.length,
+          endpoint_records: buildMainSnapshot(store, paths).endpoints?.length ?? 0,
         },
       }),
     );
     expect(run.calls.every((c) => c.headers["X-CodePlumb-Org"] === undefined)).toBe(true);
     expect(run.calls.every((c) => c.headers.Authorization === `Bearer ${CI_TOKEN}`)).toBe(true);
     expect(run.calls.filter((c) => c.method === "PUT").length).toBeGreaterThan(0);
+  });
+
+  it("sends the endpoint records and their count to a server that supports them", async () => {
+    const run = await upload({});
+    expect(run).toMatchObject({ code: 0, err: "" });
+    const begin = JSON.parse(run.calls.find((c) => c.method === "POST")?.body ?? "{}") as {
+      counts: Record<string, number>;
+    };
+    const x = run.calls
+      .filter((c) => c.method === "PUT" && c.raw !== undefined)
+      .flatMap((c) => decodePart(c.raw as Uint8Array))
+      .filter((r) => r.t === "x");
+    expect(x.map((r) => `${r.side} ${r.method} /${r.segs.join("/")}`)).toEqual([
+      "serves GET /posts/{}",
+      "serves POST /posts",
+    ]);
+    expect(begin.counts.endpoint_records).toBe(x.length);
+    expect(fake.state.endpoints.get(REPO)?.main).toHaveLength(x.length);
+  });
+
+  it("sends an older server no x record, no count and no message", async () => {
+    await fake.close();
+    fake = await startFakeServer({
+      tokens: [CI_TOKEN],
+      repo: REPO,
+      protocolMax: (FIELD_SINCE.endpoints ?? 7) - 1,
+    });
+    const run = await upload({});
+    expect(run).toMatchObject({ code: 0, err: "" });
+    expect(run.out).not.toMatch(/endpoint/);
+    const begin = JSON.parse(run.calls.find((c) => c.method === "POST")?.body ?? "{}") as {
+      counts: Record<string, number>;
+    };
+    expect(begin.counts).not.toHaveProperty("endpoint_records");
+    const records = run.calls
+      .filter((c) => c.method === "PUT" && c.raw !== undefined)
+      .flatMap((c) => decodePart(c.raw as Uint8Array));
+    expect(records.some((r) => r.t === "x")).toBe(false);
+    expect(fake.state.snapshots.get(REPO)?.sha).toBe(headSha);
   });
 
   it("sends the organization with a user token", async () => {
@@ -1380,6 +1426,7 @@ describe("buildUploadParts", () => {
         symbols: snapshot.symbols.length,
         edges: snapshot.edges.length,
         adapter_nodes: snapshot.adapter_nodes.length,
+        endpoint_records: snapshot.endpoints?.length ?? 0,
       },
     });
     expect(parts).toHaveLength(Math.ceil(records.length / 50));
@@ -1417,7 +1464,7 @@ const NO_TEAM = {
 describe("codeplumb upload --dry-run", () => {
   const DRY_LINE = "dry run: nothing was sent\n";
   /** The health line a dry run of `main` of the fixture says on stderr, before the closing line. */
-  const HEALTH_LINE = "health: 10 scopes (1 repo, 6 workspaces, 3 groups)\n";
+  const HEALTH_LINE = `health: 10 scopes (1 repo, 6 workspaces, 3 groups)\nendpoints: 2 records (2 serves, 0 calls, 0 with a base that was not read)\n`;
 
   it("a dirty working tree changes nothing in the main body: edits, untracked files and an untracked package", async () => {
     const clean = await upload({ dryRun: true, forceMain: true }, { env: NO_TEAM });

@@ -9,6 +9,7 @@ import {
   type CodePlumbPaths,
   type DryRunPayload,
   defaultBranch,
+  type EndpointDrops,
   ensureDataDir,
   loadConfig,
   mergeBase,
@@ -21,6 +22,7 @@ import {
   summarisePayload,
   changeSetRecords as teamChangeSetRecords,
   teamClient,
+  totalEndpointDrops,
   untrustedText,
   uploadDescriptions,
 } from "@codeplumb/core";
@@ -115,6 +117,10 @@ export function uploadStart(records: readonly PartRecord[], sha?: string, commit
           ? {}
           : { collisions: records.filter((r) => r.t === "k").length }),
         ...(records.some((r) => r.t === "d") ? { health_delta: 1 } : {}),
+        // exactly when the change set carries `x` records (a server that supports them gets them)
+        ...(records.some((r) => r.t === "x")
+          ? { endpoint_records: records.filter((r) => r.t === "x").length }
+          : {}),
         // exactly when the change set carries a `q` record (one at most)
         ...(records.some((r) => r.t === "q") ? { drift_counts: 1 } : {}),
       },
@@ -131,6 +137,7 @@ export function uploadStart(records: readonly PartRecord[], sha?: string, commit
       symbols: count("s"),
       edges: count("e"),
       adapter_nodes: count("a"),
+      ...(count("x") > 0 ? { endpoint_records: count("x") } : {}),
       ...(committedAt === undefined ? {} : { health_scopes: count("h") }),
     },
     ...(committedAt === undefined ? {} : { committed_at: committedAt }),
@@ -572,17 +579,19 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
     progress(announce);
     // The health numbers go only to a server that speaks protocol 5; an older one gets what it always got. The
     // version is read after the guard, so a refused upload still makes no request.
-    if (carriesHealth(records, committedAt)) {
+    if (carriesHealth(records, committedAt) || carriesEndpoints(records)) {
       try {
         await client.ready();
       } catch {
         // the begin request asks again and reports the failure
       }
-      if (!healthKnown(client)) {
+      if (carriesHealth(records, committedAt) && !healthKnown(client)) {
         records = withoutHealth(records);
         committedAt = undefined;
         progress(`health: not sent (server protocol ${client.serverProtocol()})`);
       }
+      // An older server gets no `x` record and no count, and no message: it never knew them.
+      if (carriesEndpoints(records) && !endpointsKnown(client)) records = withoutEndpoints(records);
     }
     started = now();
     const begin = (recs: readonly PartRecord[]) =>
@@ -595,6 +604,7 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
     const outdated = (): boolean =>
       (carriesCollisions(records) && !collisionsKnown(client)) ||
       (carriesHealth(records, committedAt) && !healthKnown(client)) ||
+      (carriesEndpoints(records) && !endpointsKnown(client)) ||
       (carriesDrift(records) && !driftKnown(client));
     let begun: Awaited<ReturnType<typeof begin>> | undefined;
     try {
@@ -608,6 +618,7 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
         records = withoutHealth(records);
         committedAt = undefined;
       }
+      if (!endpointsKnown(client)) records = withoutEndpoints(records);
       if (!driftKnown(client)) records = records.filter((r) => r.t !== "q");
       begun = await begin(records);
     }
@@ -731,6 +742,33 @@ const withoutHealth = (records: readonly PartRecord[]): PartRecord[] =>
 const healthKnown = (client: { serverProtocol(): number }): boolean =>
   supports(client.serverProtocol(), "health");
 
+/** Whether the records carry endpoint records: an `x` record. */
+const carriesEndpoints = (records: readonly PartRecord[]): boolean => records.some((r) => r.t === "x");
+
+/** The records of an upload that was built with endpoint records, as they would have been built without. */
+const withoutEndpoints = (records: readonly PartRecord[]): PartRecord[] => records.filter((r) => r.t !== "x");
+
+/** Whether the server's latest answer says it takes endpoint records. */
+const endpointsKnown = (client: { serverProtocol(): number }): boolean =>
+  supports(client.serverProtocol(), "endpoints");
+
+/**
+ * The line a dry run says about endpoint records: how many are sent by side, how many have a base that was not read,
+ * and how many were left out and why. None when there is nothing to say.
+ */
+export function endpointLines(records: readonly PartRecord[], drops: EndpointDrops | undefined): string[] {
+  const sent = records.flatMap((r) => (r.t === "x" ? [r] : []));
+  const left = drops === undefined ? 0 : totalEndpointDrops(drops);
+  if (sent.length === 0 && left === 0) return [];
+  const n = (side: string): number => sent.filter((r) => r.side === side).length;
+  const unread = sent.filter((r) => r.base_unread === true).length;
+  let line = `endpoints: ${sent.length} records (${n("serves")} serves, ${n("calls")} calls, ${unread} with a base that was not read)`;
+  if (drops !== undefined && left > 0) {
+    line += `; left out: ${drops.no_literal} without a literal segment, ${drops.host_like} that start like a scheme, user-info or host name, ${drops.method} with a method the protocol does not know, ${drops.invalid} that the segment rules refuse`;
+  }
+  return [line];
+}
+
 /** The list `--collisions` names for this change set; an unusable file is one stderr line and no collisions. */
 function collisionsOf(ctx: UploadContext, opts: UploadOptions, id: string): UploadCollisions | undefined {
   if (opts.collisions === undefined) return undefined;
@@ -750,6 +788,8 @@ interface LoadedRecords {
   announce: string;
   /** The commit's time, when a main snapshot carries health. */
   committedAt?: string | undefined;
+  /** The endpoint records left out of the payload, by reason (the dry run prints them). */
+  endpointDrops?: EndpointDrops | undefined;
 }
 
 /** The records of a main snapshot or a change set, from the index by the payload builders. The one place they are built. */
@@ -764,6 +804,7 @@ async function loadRecords(ctx: UploadContext, opts: UploadOptions, a: PrArgs): 
       committedAt: built.snapshot.health?.committed_at,
       records: snapshotRecords(built.snapshot),
       warnings: built.warnings,
+      endpointDrops: built.endpointDrops,
       sha,
       targetId: "main",
       announce: `Uploading main snapshot for ${repo} (${sha.slice(0, 7)})...`,
@@ -784,6 +825,7 @@ async function loadRecords(ctx: UploadContext, opts: UploadOptions, a: PrArgs): 
     return {
       records: teamChangeSetRecords(built.changeSet),
       warnings: built.warnings,
+      endpointDrops: built.endpointDrops,
       sha: undefined,
       targetId: built.changeSet.id,
       announce: `Uploading change set for ${repo} branch ${a.branch.name}...`,
@@ -809,6 +851,7 @@ async function loadRecords(ctx: UploadContext, opts: UploadOptions, a: PrArgs): 
       collisions,
     ),
     warnings: built.warnings,
+    endpointDrops: built.endpointDrops,
     sha: undefined,
     targetId: built.changeSet.id,
     announce: `Uploading change set for ${repo}#${a.pr}...`,
@@ -922,7 +965,7 @@ async function runDryRun(ctx: UploadContext, opts: UploadOptions, a: PrArgs): Pr
       args = { ...a, branch: checked };
     }
     // A dry run asks no server which version it speaks, so it shows the collisions a current server would get.
-    const { records, warnings, sha, committedAt } = await loadRecords(ctx, opts, {
+    const { records, warnings, sha, committedAt, endpointDrops } = await loadRecords(ctx, opts, {
       ...args,
       collisions: async (id) => collisionsOf(ctx, opts, id),
       counts: async () => countsOf(ctx, opts, a.base),
@@ -932,6 +975,7 @@ async function runDryRun(ctx: UploadContext, opts: UploadOptions, a: PrArgs): Pr
     const { start, parts } = buildUploadParts(records, DEFAULT_PART_LIMITS, sha, committedAt);
     // The health lines are for the person reading the terminal; stdout stays exactly what would be sent.
     for (const line of healthLines(records, committedAt)) ctx.err(`${line}\n`);
+    for (const line of endpointLines(records, endpointDrops)) ctx.err(`${line}\n`);
     const q = records.find((r) => r.t === "q");
     if (q !== undefined) ctx.err(`drift_counts: ${q.rows.length} rows (month ${q.month})\n`);
     if (parts.length === 0) {

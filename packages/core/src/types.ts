@@ -61,6 +61,17 @@ export type EdgeKind =
   | "similar_to";
 /** The resolver that produced a `calls` edge: 1 the engine's name resolver, 2 a resolver that reads declared types, 3 flow heuristics. */
 export type EdgeLevel = 1 | 2 | 3;
+/**
+ * One request a `requests` edge stands for, as the caller wrote it (spec section 9, "Bases of a request URL"): the
+ * method, the path with query and fragment dropped (`:param` for a piece that is only known at run time), and `base`
+ * when the URL's base was not read: `env` (an environment read, the host is not known) or `unread` (nothing is known of
+ * the base). Absent `base` means the base was read as text. Stored on the edge (`edges.calls`), no host name, no URL.
+ */
+export interface EdgeCall {
+  method: string;
+  path: string;
+  base?: "env" | "unread";
+}
 export interface EdgeRecord {
   src: string;
   dst: string;
@@ -77,6 +88,8 @@ export interface EdgeRecord {
   textFileId?: string;
   /** Present, as `"scip"`, only on an edge written from a SCIP index (precise mode, spec section 11); absent on an inferred edge. */
   source?: "scip";
+  /** A `requests` edge of a client rule: the requests it stands for (never on another kind of edge). */
+  calls?: EdgeCall[];
 }
 /**
  * A node contributed by a framework adapter (routes, endpoints, middleware; tables and procedures later), stored in
