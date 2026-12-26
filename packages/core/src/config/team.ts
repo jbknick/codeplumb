@@ -7,7 +7,7 @@ export interface TeamSettings {
   org?: string;
   /** `CODEPLUMB_TOKEN` only; a signed-in user's token is looked up by `resolveToken` in the credentials file. */
   token?: string;
-  upload: { descriptions: boolean; working: boolean };
+  upload: { descriptions: boolean; working: boolean; counts: boolean };
 }
 
 /** Strips trailing slashes, so one server has one key in the credentials file and one base for every path. */
@@ -47,7 +47,7 @@ export function resolveTeamSettings(
     ...(server === undefined ? {} : { server: normalizeServer(server) }),
     ...(org === undefined ? {} : { org }),
     ...(token === undefined ? {} : { token }),
-    upload: config.team?.upload ?? { descriptions: true, working: false },
+    upload: config.team?.upload ?? { descriptions: true, working: false, counts: false },
   };
 }
 
@@ -66,4 +66,12 @@ export function teamCrossRepoOn(config: CodePlumbConfig, env: NodeJS.ProcessEnv 
  */
 export function teamCountsOn(config: CodePlumbConfig): boolean {
   return config.team?.counts === true;
+}
+
+/**
+ * Whether a `main` upload may carry the uses of each forbid rule (`team.upload.counts`, spec section 20). True only
+ * when a config file of this machine sets it; the environment and the command line never do. Takes no `env` on purpose.
+ */
+export function teamUploadCountsOn(config: CodePlumbConfig): boolean {
+  return config.team?.upload?.counts === true;
 }

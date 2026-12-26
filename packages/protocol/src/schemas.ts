@@ -32,6 +32,8 @@ export const LIMITS = {
   health_areas: 500,
   /** Endpoint records (`x`) of one main snapshot. */
   endpoint_records: 20_000,
+  /** Rule-use records (`l`) of one main snapshot. */
+  rule_uses: 200,
   /** Endpoint records (`x`) of one change set. */
   endpoint_records_change_set: 2_000,
   /** Segments of one endpoint path, and characters of one segment. */
@@ -295,6 +297,23 @@ export const EndpointRecordSchema = z
   .strictObject(endpointShape)
   .refine(baseUnreadOnCalls, BASE_UNREAD_MESSAGE);
 
+// ---- rule-use records (how many uses each forbid rule still has; a main upload carries them as `l` records, since version 8)
+
+/** A forbid rule id as a team wrote it: lowercase letters, digits and dashes, 1 to 64 characters. */
+export const RuleUseIdSchema = z.string().regex(/^[a-z0-9-]{1,64}$/);
+
+/**
+ * One forbid rule and how many uses of it a checkout still has: `uses` matches in `files` files. Numbers only, never a
+ * message, a pattern, a path or text of a file. A rule whose pattern timed out has no record. The id is text a team
+ * wrote, so it is uploaded as given.
+ */
+const ruleUseShape = {
+  rule: RuleUseIdSchema,
+  uses: z.number().int().min(0),
+  files: z.number().int().min(0),
+};
+export const RuleUseSchema = z.strictObject(ruleUseShape);
+
 // ---- cross-repo lookup (`POST /v1/cross-repo`, since version 7)
 
 /** What to look for: the side of the asking repository's own record, its method and its path. */
@@ -413,9 +432,14 @@ export const MainSnapshotSchema = z
     health: HealthSnapshotSchema.optional(),
     /** The in-memory form of the `x` records; left out when there are none. */
     endpoints: z.array(EndpointRecordSchema).max(LIMITS.endpoint_records).optional(),
+    /** The in-memory form of the `l` records; left out when there are none. */
+    rule_uses: z.array(RuleUseSchema).max(LIMITS.rule_uses).optional(),
   })
   .refine((m) => m.health === undefined || (m.health.repo === m.repo && m.health.sha === m.sha), {
     message: "health must name the snapshot's repo and sha",
+  })
+  .refine((m) => new Set((m.rule_uses ?? []).map((r) => r.rule)).size === (m.rule_uses ?? []).length, {
+    message: "rule_uses names a rule once",
   });
 
 // ---- change set
@@ -609,6 +633,8 @@ export const MainCountsSchema = z.strictObject({
   health_scopes: z.number().int().min(0).max(LIMITS.health_scopes).optional(),
   /** The number of `x` records. Sent only when `supports(serverMax, "endpoints")`. */
   endpoint_records: z.number().int().min(0).max(LIMITS.endpoint_records).optional(),
+  /** The number of `l` records. Sent only when `supports(serverMax, "rule_uses")`. */
+  rule_uses: z.number().int().min(0).max(LIMITS.rule_uses).optional(),
 });
 export const ChangeSetCountsSchema = z.strictObject({
   nodes: z.number().int().min(0).max(LIMITS.nodes),
@@ -663,6 +689,8 @@ export const MainRecordSchema = z.discriminatedUnion("t", [
   z.strictObject({ t: z.literal("h"), ...HealthScopeSchema.shape }),
   // one endpoint a repository serves or calls, at most 20,000, after the adapter nodes
   EndpointPartRecordSchema,
+  // how many uses one forbid rule still has, at most 200, after the endpoint records
+  z.strictObject({ t: z.literal("l"), ...ruleUseShape }),
 ]);
 export const ChangeSetRecordSchema = z.discriminatedUnion("t", [
   // exactly one, the first line of part 1; its id is the upload's target
@@ -837,6 +865,7 @@ export type HealthDelta = z.infer<typeof HealthDeltaSchema>;
 export type DriftCountRow = z.infer<typeof DriftCountRowSchema>;
 export type DriftCounts = z.infer<typeof DriftCountsSchema>;
 export type EndpointRecord = z.infer<typeof EndpointRecordSchema>;
+export type RuleUse = z.infer<typeof RuleUseSchema>;
 export type CrossRepoKey = z.infer<typeof CrossRepoKeySchema>;
 export type CrossRepoRequest = z.infer<typeof CrossRepoRequestSchema>;
 export type CrossRepoMatch = z.infer<typeof CrossRepoMatchSchema>;

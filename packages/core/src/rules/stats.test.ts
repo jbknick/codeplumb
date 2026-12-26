@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type CatchEntry, summarize } from "../catchlog/log.js";
-import { ruleStats } from "./stats.js";
+import type { ForbidRule } from "./schema.js";
+import { existingUses, ruleStats } from "./stats.js";
 
 let n = 0;
 const e = (
@@ -47,5 +48,17 @@ describe("ruleStats", () => {
   it("a disputed line leaves the catch summary unchanged", () => {
     const without = log.filter((x) => x.event !== "disputed");
     expect(summarize(log)).toEqual(summarize(without));
+  });
+});
+
+describe("existingUses never throws", () => {
+  const rule = { id: "r", files: ["**/*.ts"], regex: "x", message: "m" } as ForbidRule;
+  it("gives nothing for no rules without reading any configuration", () => {
+    expect(existingUses("/nonexistent/codeplumb-root", [])).toEqual([]);
+  });
+  it("reports every rule as timed out when the checkout cannot be read", () => {
+    expect(existingUses("/nonexistent/codeplumb-root", [rule])).toEqual([
+      { rule: "r", uses: 0, files: 0, timedOut: true },
+    ]);
   });
 });

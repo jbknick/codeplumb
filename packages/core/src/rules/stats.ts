@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { CatchEntry } from "../catchlog/log.js";
-import { loadConfig } from "../config/index.js";
+import { type CodePlumbConfig, loadConfig } from "../config/index.js";
 import { isIndexable, listRepoFiles } from "../discover/index.js";
 import { resolvePaths } from "../paths/index.js";
 import { BACKTEST_MAX_FILE_BYTES } from "./backtest.js";
@@ -63,8 +63,8 @@ const USES_RUN_BUDGET_MS = 60_000;
 function* coveredFiles(
   root: string,
   rules: readonly ForbidRule[],
+  config: CodePlumbConfig,
 ): Generator<{ path: string; text: string }> {
-  const config = loadConfig(resolvePaths(root));
   for (const rel of listRepoFiles(root)) {
     if (!isIndexable(rel, config) || !rules.some((r) => ruleAppliesTo(r, rel))) continue;
     const abs = path.join(root, rel);
@@ -83,11 +83,16 @@ function* coveredFiles(
  * runner. Reads files only when `rules` is not empty. Never throws: if the file list cannot be read, every rule is
  * reported as timed out.
  */
-export function existingUses(root: string, rules: readonly ForbidRule[]): ForbidUses[] {
+export function existingUses(
+  root: string,
+  rules: readonly ForbidRule[],
+  /** The configuration whose `exclude` list applies; the checkout's own when absent (read only when there are rules). */
+  config?: CodePlumbConfig,
+): ForbidUses[] {
   if (rules.length === 0) return [];
   const runner = new ForbidRunner(undefined, USES_JOB_BUDGET_MS, USES_RUN_BUDGET_MS);
   try {
-    return forbidUses(runner, rules, coveredFiles(root, rules));
+    return forbidUses(runner, rules, coveredFiles(root, rules, config ?? loadConfig(resolvePaths(root))));
   } catch {
     return rules.map((r) => ({ rule: r.id, uses: 0, files: 0, timedOut: true }));
   } finally {

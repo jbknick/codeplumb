@@ -33,6 +33,7 @@ import {
   type MainSnapshot,
   MainSnapshotSchema,
   type PartRecord,
+  type RuleUse,
   type SavedView,
   type UploadStart,
 } from "../schemas.js";
@@ -285,7 +286,13 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
       };
       const scopes: HealthScope[] = [];
       const endpoints: EndpointRecord[] = [];
+      const ruleUses: RuleUse[] = [];
       for (const record of records) {
+        if (record.t === "l") {
+          const { t: _l, ...use } = record;
+          ruleUses.push(use);
+          continue;
+        }
         if (record.t === "x") {
           const { t: _x, ...endpoint } = record;
           endpoints.push(endpoint);
@@ -311,6 +318,10 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
       }
       if (scopes.length !== (expected.health_scopes ?? 0)) return "counts differ";
       if (endpoints.length !== (expected.endpoint_records ?? 0)) return "counts differ";
+      if (ruleUses.length !== (expected.rule_uses ?? 0)) return "counts differ";
+      if (ruleUses.some((u, i) => i > 0 && (ruleUses[i - 1] as RuleUse).rule >= u.rule)) {
+        return "invalid: rule uses must be distinct and sorted by rule id";
+      }
       const ordered = scopes.every(
         (s, i) =>
           i === 0 ||
@@ -336,6 +347,7 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
         ...snapshot,
         ...health,
         ...(endpoints.length === 0 ? {} : { endpoints }),
+        ...(ruleUses.length === 0 ? {} : { rule_uses: ruleUses }),
       });
       if (!parsed.success) return `invalid: ${parsed.error.issues[0]?.message ?? "snapshot"}`;
       state.snapshots.set(upload.repo, parsed.data);
@@ -478,6 +490,7 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
       }
       if (!supports(protocolMax, "drift_counts") && record.t === "q") refuse("unrecognized record tag q");
       if (!supports(protocolMax, "endpoints") && record.t === "x") refuse("unrecognized record tag x");
+      if (!supports(protocolMax, "rule_uses") && record.t === "l") refuse("unrecognized record tag l");
       if (!supports(protocolMax, "collisions")) {
         if (record.t === "k") refuse("unrecognized record tag k");
         if (record.t === "c" && record.collisions_total !== undefined)
@@ -728,6 +741,12 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
           throw new HttpError(400, "invalid", "counts: unrecognized key drift_counts");
         if (start.counts.endpoint_records !== undefined && !supports(protocolMax, "endpoints"))
           throw new HttpError(400, "invalid", "counts: unrecognized key endpoint_records");
+        if (
+          start.kind === "main" &&
+          start.counts.rule_uses !== undefined &&
+          !supports(protocolMax, "rule_uses")
+        )
+          throw new HttpError(400, "invalid", "counts: unrecognized key rule_uses");
         const header = req.headers[HEADER_TARGET.toLowerCase()];
         if (typeof header !== "string") throw new HttpError(400, "invalid", `${HEADER_TARGET} is required`);
         let target: string;

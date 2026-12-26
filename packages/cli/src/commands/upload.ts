@@ -14,6 +14,7 @@ import {
   loadConfig,
   mergeBase,
   openStore,
+  type RuleUseDrops,
   readCredential,
   resetStaleStore,
   resolveTeamSettings,
@@ -22,6 +23,7 @@ import {
   summarisePayload,
   changeSetRecords as teamChangeSetRecords,
   teamClient,
+  teamUploadCountsOn,
   totalEndpointDrops,
   untrustedText,
   uploadDescriptions,
@@ -138,6 +140,8 @@ export function uploadStart(records: readonly PartRecord[], sha?: string, commit
       edges: count("e"),
       adapter_nodes: count("a"),
       ...(count("x") > 0 ? { endpoint_records: count("x") } : {}),
+      // exactly when the snapshot carries `l` records (a server that supports them gets them)
+      ...(count("l") > 0 ? { rule_uses: count("l") } : {}),
       ...(committedAt === undefined ? {} : { health_scopes: count("h") }),
     },
     ...(committedAt === undefined ? {} : { committed_at: committedAt }),
@@ -579,7 +583,7 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
     progress(announce);
     // The health numbers go only to a server that speaks protocol 5; an older one gets what it always got. The
     // version is read after the guard, so a refused upload still makes no request.
-    if (carriesHealth(records, committedAt) || carriesEndpoints(records)) {
+    if (carriesHealth(records, committedAt) || carriesEndpoints(records) || carriesRuleUses(records)) {
       try {
         await client.ready();
       } catch {
@@ -592,6 +596,8 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
       }
       // An older server gets no `x` record and no count, and no message: it never knew them.
       if (carriesEndpoints(records) && !endpointsKnown(client)) records = withoutEndpoints(records);
+      // The same for the `l` records and the `rule_uses` count.
+      if (carriesRuleUses(records) && !ruleUsesKnown(client)) records = withoutRuleUses(records);
     }
     started = now();
     const begin = (recs: readonly PartRecord[]) =>
@@ -605,6 +611,7 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
       (carriesCollisions(records) && !collisionsKnown(client)) ||
       (carriesHealth(records, committedAt) && !healthKnown(client)) ||
       (carriesEndpoints(records) && !endpointsKnown(client)) ||
+      (carriesRuleUses(records) && !ruleUsesKnown(client)) ||
       (carriesDrift(records) && !driftKnown(client));
     let begun: Awaited<ReturnType<typeof begin>> | undefined;
     try {
@@ -619,6 +626,7 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
         committedAt = undefined;
       }
       if (!endpointsKnown(client)) records = withoutEndpoints(records);
+      if (!ruleUsesKnown(client)) records = withoutRuleUses(records);
       if (!driftKnown(client)) records = records.filter((r) => r.t !== "q");
       begun = await begin(records);
     }
@@ -752,6 +760,31 @@ const withoutEndpoints = (records: readonly PartRecord[]): PartRecord[] => recor
 const endpointsKnown = (client: { serverProtocol(): number }): boolean =>
   supports(client.serverProtocol(), "endpoints");
 
+/** Whether the records carry rule-use records: an `l` record. */
+const carriesRuleUses = (records: readonly PartRecord[]): boolean => records.some((r) => r.t === "l");
+
+/** The records of an upload that was built with rule-use records, as they would have been built without. */
+const withoutRuleUses = (records: readonly PartRecord[]): PartRecord[] => records.filter((r) => r.t !== "l");
+
+/** Whether the server's latest answer says it takes rule-use records. */
+const ruleUsesKnown = (client: { serverProtocol(): number }): boolean =>
+  supports(client.serverProtocol(), "rule_uses");
+
+/**
+ * The line a dry run says about rule-use records: how many are sent, and how many forbid rules were left out and why
+ * (an id the protocol does not accept, a pattern that timed out, more than 200 rules). None when there is nothing to say.
+ */
+export function ruleUseLines(records: readonly PartRecord[], drops: RuleUseDrops | undefined): string[] {
+  const sent = records.filter((r) => r.t === "l").length;
+  const left = drops === undefined ? 0 : drops.bad_id + drops.timed_out + drops.over_limit;
+  if (sent === 0 && left === 0) return [];
+  let line = `rule_uses: ${sent} records`;
+  if (drops !== undefined && left > 0) {
+    line += `; left out: ${drops.bad_id} with an id the protocol does not accept, ${drops.timed_out} that timed out, ${drops.over_limit} beyond the first ${LIMITS.rule_uses} by id`;
+  }
+  return [line];
+}
+
 /**
  * The line a dry run says about endpoint records: how many are sent by side, how many have a base that was not read,
  * and how many were left out and why. None when there is nothing to say.
@@ -790,6 +823,8 @@ interface LoadedRecords {
   committedAt?: string | undefined;
   /** The endpoint records left out of the payload, by reason (the dry run prints them). */
   endpointDrops?: EndpointDrops | undefined;
+  /** The forbid rules left out of the rule-use records, by reason (the dry run prints them). */
+  ruleUseDrops?: RuleUseDrops | undefined;
 }
 
 /** The records of a main snapshot or a change set, from the index by the payload builders. The one place they are built. */
@@ -798,9 +833,14 @@ async function loadRecords(ctx: UploadContext, opts: UploadOptions, a: PrArgs): 
   if (a.pr === undefined && a.branch === undefined) {
     // The main snapshot never comes from the user's own index: it is built from a fresh index of HEAD.
     // Health is always built; the sender drops it for a server that does not speak protocol 5 (`runUpload`).
-    const built = await buildMainSnapshotOfHead(ctx.paths, { health: true });
+    // The rule uses are counted only when `team.upload.counts` is on and the checkout has a forbid rule.
+    const built = await buildMainSnapshotOfHead(ctx.paths, {
+      health: true,
+      ruleUses: teamUploadCountsOn(loadConfig(ctx.paths)),
+    });
     const sha = built.snapshot.sha;
     return {
+      ruleUseDrops: built.ruleUseDrops,
       committedAt: built.snapshot.health?.committed_at,
       records: snapshotRecords(built.snapshot),
       warnings: built.warnings,
@@ -965,17 +1005,22 @@ async function runDryRun(ctx: UploadContext, opts: UploadOptions, a: PrArgs): Pr
       args = { ...a, branch: checked };
     }
     // A dry run asks no server which version it speaks, so it shows the collisions a current server would get.
-    const { records, warnings, sha, committedAt, endpointDrops } = await loadRecords(ctx, opts, {
-      ...args,
-      collisions: async (id) => collisionsOf(ctx, opts, id),
-      counts: async () => countsOf(ctx, opts, a.base),
-    });
+    const { records, warnings, sha, committedAt, endpointDrops, ruleUseDrops } = await loadRecords(
+      ctx,
+      opts,
+      {
+        ...args,
+        collisions: async (id) => collisionsOf(ctx, opts, id),
+        counts: async () => countsOf(ctx, opts, a.base),
+      },
+    );
     for (const w of new Set(warnings)) ctx.err(`${w}\n`);
     const kind = a.pr === undefined && opts.branch === undefined ? "main" : "change_set";
     const { start, parts } = buildUploadParts(records, DEFAULT_PART_LIMITS, sha, committedAt);
     // The health lines are for the person reading the terminal; stdout stays exactly what would be sent.
     for (const line of healthLines(records, committedAt)) ctx.err(`${line}\n`);
     for (const line of endpointLines(records, endpointDrops)) ctx.err(`${line}\n`);
+    for (const line of ruleUseLines(records, ruleUseDrops)) ctx.err(`${line}\n`);
     const q = records.find((r) => r.t === "q");
     if (q !== undefined) ctx.err(`drift_counts: ${q.rows.length} rows (month ${q.month})\n`);
     if (parts.length === 0) {

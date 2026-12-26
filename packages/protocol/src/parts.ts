@@ -16,6 +16,7 @@ import {
   type PartRecord,
   PartRecordSchema,
   type RadiusEntry,
+  type RuleUse,
   type SymbolNode,
   type Workspace,
 } from "./schemas.js";
@@ -39,6 +40,7 @@ function describe(record: PartRecord): string {
   if (record.t === "k") return `k ${record.a} ${record.b}`;
   if (record.t === "d") return "d health delta";
   if (record.t === "q") return "q drift counts";
+  if (record.t === "l") return `l ${record.rule}`;
   if (record.t === "x") return `x ${record.side} ${record.method} /${record.segs.join("/")}`;
   return "id" in record ? `${record.t} ${record.id}` : `${record.t} ${record.from} -> ${record.to}`;
 }
@@ -48,6 +50,11 @@ function sortedEndpoints(records: readonly EndpointRecord[]): EndpointRecord[] {
   const key = (r: EndpointRecord): string =>
     JSON.stringify([r.side, r.method, r.segs, r.file_id, r.symbol_id ?? "", r.base_unread === true]);
   return [...records].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+}
+
+/** The order rule-use records are sent in: by rule id (code units), so a resend is byte-identical. */
+export function sortedRuleUses(records: readonly RuleUse[]): RuleUse[] {
+  return [...records].sort((a, b) => (a.rule < b.rule ? -1 : a.rule > b.rule ? 1 : 0));
 }
 
 /** The order health scopes are sent and shown in: the repo, then its workspaces, then its groups. */
@@ -68,7 +75,7 @@ const METRIC_KEYS: readonly (keyof HealthMetrics)[] = [
 
 /**
  * The records of a main snapshot in the order an upload sends them: workspaces, files, symbols, edges, adapter
- * nodes, each sorted by id (edges by `from`, `to`, `kind`), then the endpoint records (`x`, sorted by side, method, path, file id, symbol id), then, when `snapshot.health` is set, one `h` record per
+ * nodes, each sorted by id (edges by `from`, `to`, `kind`), then the endpoint records (`x`, sorted by side, method, path, file id, symbol id), then the rule-use records (`l`, sorted by rule id), then, when `snapshot.health` is set, one `h` record per
  * health scope (by kind: repo, workspace, group; then by id), so a resend of the same cut is byte-identical.
  */
 export function mainSnapshotRecords(snapshot: MainSnapshot): MainRecord[] {
@@ -85,6 +92,7 @@ export function mainSnapshotRecords(snapshot: MainSnapshot): MainRecord[] {
     ...edges.map((r) => ({ t: "e" as const, ...r })),
     ...[...snapshot.adapter_nodes].sort(byId).map((r: AdapterNode) => ({ t: "a" as const, ...r })),
     ...sortedEndpoints(snapshot.endpoints ?? []).map((r) => ({ t: "x" as const, ...r })),
+    ...sortedRuleUses(snapshot.rule_uses ?? []).map((r) => ({ t: "l" as const, ...r })),
     ...[...(snapshot.health?.scopes ?? [])]
       .sort((a, b) => SCOPE_ORDER[a.kind] - SCOPE_ORDER[b.kind] || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       .map((r) => ({

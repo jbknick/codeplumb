@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CodePlumbError } from "../errors.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import { isTeamServerUrl, loadConfig, saveProjectConfig } from "./index.js";
-import { normalizeServer, resolveTeamSettings } from "./team.js";
+import { normalizeServer, resolveTeamSettings, teamUploadCountsOn } from "./team.js";
 
 let tmp: string;
 let p: CodePlumbPaths;
@@ -40,7 +40,9 @@ describe("the team block", () => {
     const config = loadConfig(p);
     expect(config.team).toBeUndefined();
     expect("team" in config).toBe(false);
-    expect(resolveTeamSettings(config, {})).toEqual({ upload: { descriptions: true, working: false } });
+    expect(resolveTeamSettings(config, {})).toEqual({
+      upload: { descriptions: true, working: false, counts: false },
+    });
   });
 
   it("accepts a valid block and fills the upload and hook defaults", () => {
@@ -48,7 +50,7 @@ describe("the team block", () => {
     expect(loadConfig(p).team).toEqual({
       server: "https://codeplumb.example.com",
       org: "acme",
-      upload: { descriptions: true, working: false },
+      upload: { descriptions: true, working: false, counts: false },
       hook: { lines: true },
       counts: false,
       crossRepo: true,
@@ -83,7 +85,18 @@ describe("the team block", () => {
         upload: { descriptions: false, working: true },
       },
     });
-    expect(loadConfig(p).team?.upload).toEqual({ descriptions: false, working: true });
+    expect(loadConfig(p).team?.upload).toEqual({ descriptions: false, working: true, counts: false });
+  });
+
+  it("team.upload.counts is off unless this machine's config file sets it", () => {
+    writeProject({ team: { server: "https://codeplumb.example.com", org: "acme" } });
+    expect(teamUploadCountsOn(loadConfig(p))).toBe(false);
+    writeProject({
+      team: { server: "https://codeplumb.example.com", org: "acme", upload: { counts: true } },
+    });
+    expect(loadConfig(p).team?.upload).toEqual({ descriptions: true, working: false, counts: true });
+    expect(teamUploadCountsOn(loadConfig(p))).toBe(true);
+    expect(teamUploadCountsOn({} as never)).toBe(false);
   });
 
   it("allows http for localhost and 127.0.0.1 only", () => {
@@ -133,7 +146,7 @@ describe("environment overrides", () => {
   it("uses the file when no variable is set", () => {
     expect(resolveTeamSettings(config(), {})).toEqual({
       ...file,
-      upload: { descriptions: true, working: false },
+      upload: { descriptions: true, working: false, counts: false },
     });
   });
 
@@ -164,7 +177,7 @@ describe("environment overrides", () => {
       server: "http://127.0.0.1:9",
       org: "acme",
       token: "t",
-      upload: { descriptions: true, working: false },
+      upload: { descriptions: true, working: false, counts: false },
     });
   });
 
