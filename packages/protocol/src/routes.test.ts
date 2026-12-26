@@ -8,8 +8,8 @@ describe("supports", () => {
     Object.assign(FIELD_SINCE, shipped);
   });
 
-  it("is at version 9, lists the lookup route as introduced by 2, session change sets by 3, collisions by 4, health by 5, drift counts by 6, endpoints by 7, rule uses by 8 and file sizes by 9", () => {
-    expect(PROTOCOL_VERSION).toBe(9);
+  it("is at version 10, lists the lookup route as introduced by 2, session change sets by 3, collisions by 4, health by 5, drift counts by 6, endpoints by 7, rule uses by 8, file sizes by 9 and bug origins by 10", () => {
+    expect(PROTOCOL_VERSION).toBe(10);
     expect(HEADER_PROTOCOL).toBe("X-CodePlumb-Protocol");
     expect(FIELD_SINCE).toEqual({
       "POST /v1/descriptions/lookup": 2,
@@ -23,6 +23,7 @@ describe("supports", () => {
       "POST /v1/cross-repo": 7,
       rule_uses: 8,
       file_sizes: 9,
+      bug_origins: 10,
     });
     expect(supports(7, "rule_uses")).toBe(false);
     expect(supports(undefined, "rule_uses")).toBe(false);
@@ -30,6 +31,9 @@ describe("supports", () => {
     expect(supports(8, "file_sizes")).toBe(false);
     expect(supports(undefined, "file_sizes")).toBe(false);
     expect(supports(9, "file_sizes")).toBe(true);
+    expect(supports(9, "bug_origins")).toBe(false);
+    expect(supports(undefined, "bug_origins")).toBe(false);
+    expect(supports(10, "bug_origins")).toBe(true);
     expect(supports(6, "endpoints")).toBe(false);
     expect(supports(undefined, "endpoints")).toBe(false);
     expect(supports(7, "endpoints")).toBe(true);
@@ -72,7 +76,7 @@ describe("supports", () => {
 });
 
 describe("ROUTES", () => {
-  it("lists the fourteen routes with their methods and auth", () => {
+  it("lists the fifteen routes with their methods and auth", () => {
     const table = Object.values(ROUTES).map((r) => `${r.method} ${r.path} ${r.auth.join("|")}`);
     expect(table).toEqual([
       "GET /v1/whoami ci|user",
@@ -85,6 +89,7 @@ describe("ROUTES", () => {
       "POST /v1/descriptions/lookup user",
       "POST /v1/cross-repo ci|user",
       "POST /v1/repos/:repo/counts user",
+      "POST /v1/repos/:repo/bug-origins ci|user",
       "PUT /v1/repos/:repo/groups/:id user",
       "DELETE /v1/repos/:repo/groups/:id user",
       "PUT /v1/repos/:repo/views/:id user",

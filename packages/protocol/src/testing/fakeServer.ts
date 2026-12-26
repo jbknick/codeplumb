@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { gunzipSync } from "node:zlib";
 import { decodeTarget, parseChangeSetId } from "../ids.js";
+import { type BugOriginUpload, checkBugOriginUpload } from "../origin-upload.js";
 import { DEFAULT_PART_LIMITS, decodePart, type PartLimits } from "../parts.js";
 import {
   HEADER_ORG,
@@ -104,6 +105,11 @@ export interface FakeState {
   collisions: Map<string, { records: Collision[]; total: number | undefined }>;
   /** The bodies of `POST /v1/repos/:repo/counts`, as sent, in order. */
   counts(): DriftCounts[];
+  /**
+   * The bug-origin uploads a repo holds, one per pull request (a re-upload for the same pull request replaced the
+   * earlier one), ordered by pull request number.
+   */
+  bugOrigins(repo: string): (BugOriginUpload & { pr: number })[];
   /** By content key. */
   descriptions: Map<string, Description>;
   /** By repo, then id. */
@@ -207,11 +213,16 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
   };
   const devices = new Map<string, { userCode: string; approved: boolean }>();
   const countsSeen: DriftCounts[] = [];
+  const bugOriginsByRepo = new Map<string, Map<number, BugOriginUpload>>();
   const repoOrgs = new Map<string, string>();
   const sharing = new Set<string>();
   const userRepos = new Set<string>();
   const state: FakeState = {
     counts: () => [...countsSeen],
+    bugOrigins: (repo) =>
+      [...(bugOriginsByRepo.get(repo) ?? new Map<number, BugOriginUpload>()).entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([pr, upload]) => ({ pr, ...upload })),
     uploads: new Map(),
     snapshots: new Map(),
     changeSets: new Map(),
@@ -538,14 +549,23 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
     return undefined;
   }
 
-  function jsonBody(route: RouteDef, req: IncomingMessage, raw: Buffer): unknown {
+  function jsonBody(route: RouteDef, req: IncomingMessage, raw: Buffer, maxBytes?: number): unknown {
     if (route.request === null) return undefined;
-    let text: string;
+    let bytes: Buffer;
     try {
-      text = (req.headers["content-encoding"] === "gzip" ? gunzipSync(raw) : raw).toString("utf8");
-    } catch {
+      // Inflation stops one byte past the limit, so a body that inflates far past it is never fully read.
+      bytes =
+        req.headers["content-encoding"] === "gzip"
+          ? gunzipSync(raw, maxBytes === undefined ? {} : { maxOutputLength: maxBytes + 1 })
+          : raw;
+    } catch (err) {
+      if ((err as { code?: string }).code === "ERR_BUFFER_TOO_LARGE")
+        throw new HttpError(413, "too_large", "the request is over the size limit");
       throw new HttpError(400, "invalid", "the body is not valid gzip");
     }
+    if (maxBytes !== undefined && bytes.length > maxBytes)
+      throw new HttpError(413, "too_large", "the request is over the size limit");
+    const text = bytes.toString("utf8");
     let value: unknown;
     try {
       value = JSON.parse(text);
@@ -637,6 +657,9 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
     const matched = matchRoute(req.method ?? "GET", segments);
     if (matched === undefined) throw new HttpError(404, "not_found", "no such route");
     const { key, route: def, params } = matched;
+    // A server below the version that introduced the route does not have it; it answers like any unknown route.
+    if (key === "putBugOrigin" && !supports(protocolMax, "bug_origins"))
+      throw new HttpError(404, "not_found", "no such route");
 
     const version = Number(req.headers[HEADER_PROTOCOL.toLowerCase()]);
     if (!Number.isInteger(version) || version < 1 || version > protocolMax) {
@@ -676,7 +699,12 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
     }
     if (key === "crossRepo" && raw.length > LIMITS.cross_repo_request_bytes)
       throw new HttpError(413, "too_large", "the request is over the size limit");
-    const body = jsonBody(def, req, raw) as never;
+    const body = jsonBody(
+      def,
+      req,
+      raw,
+      key === "putBugOrigin" ? LIMITS.bug_origin_request_bytes : undefined,
+    ) as never;
     const upload = (): FakeUpload => {
       const found = state.uploads.get(params.id ?? "");
       if (found === undefined || found.repo !== ciRepo)
@@ -983,6 +1011,20 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
           throw new HttpError(400, "invalid", "source: CI counts go in the q record of a change set upload");
         countsSeen.push(counts);
         return send(res, 200, { saved: true });
+      }
+      case "putBugOrigin": {
+        if (kind === "user" && repo !== ciRepo) throw new HttpError(404, "not_found", "no such repo");
+        const upload = body as BugOriginUpload;
+        const checked = await checkBugOriginUpload(upload);
+        if (!checked.ok) throw new HttpError(422, checked.code, checked.message.slice(0, LIMITS.message));
+        let byPr = bugOriginsByRepo.get(repo);
+        if (byPr === undefined) {
+          byPr = new Map();
+          bugOriginsByRepo.set(repo, byPr);
+        }
+        // The check above guarantees a pull request number; a re-upload for the same one replaces the earlier.
+        byPr.set(upload.report.fix.pr as number, upload);
+        return send(res, 200, { stored: true });
       }
       case "putGroup":
         saveItem(state.groups, repo, params.id ?? "", body as Group, LIMITS.groups_per_repo, "groups");
