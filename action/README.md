@@ -262,8 +262,9 @@ When the team server shares this repository's endpoints with other repositories 
 For a **private** repository the section names repositories and pull requests:
 
 ```
-### Callers in other repositories (2)
+### Callers in other repositories (3)
 
+- `GET /sessions/{}` is removed here and is called by `acme/web`.
 - `GET /users/{}` is called by `acme/web`. `acme/web#77` also changes that call.
 - `GET /users/{}` is called by `acme/mobile`.
 
@@ -271,6 +272,8 @@ For a **private** repository the section names repositories and pull requests:
 
 - `GET /users/{}` is served by `acme/api`. `acme/api#31` changes it.
 ```
+
+A route this pull request removes, or whose path or method it changes, is listed first as `is removed here and is called by` (the caller is another repository that called it on `main`). It is found by reading the files the pull request modifies or deletes at the merge base, so it is left out when that cannot be done reliably (a file that does not parse, or too many routes), and a route removed from a renamed file is not reported.
 
 For a **public** or `internal` repository, or when the event does not say the repository is private, it shows counts only, never a name or a number (`` `GET /users/{}` is called from 2 other repositories. ``), because everyone who can read the comment is not on your team. A match that rests on a call whose base URL was not read is worded `may be called by`, `may be served by` or `may be changed by`. Each section shows at most 10 lines, then `and <n> more`, and is the first to go (after the notes) when the comment is too long. Names from the server are shown as code and never as links. No match gives no section, and no "all clear" line. Set `CODEPLUMB_CROSS_REPO: off` in the step's `env:` to turn the lookup off (no request is made). A re-run of an old workflow run uses its old event payload, and a comment written while a repository was private stays, with its edit history, if the repository is later made public. A lookup that fails, for any reason, leaves the section out, logs one plain line without the token and never fails the job. See [Callers in other repositories](../docs/TEAM.md#callers-in-other-repositories).
 

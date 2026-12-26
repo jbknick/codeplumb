@@ -129,6 +129,8 @@ export function parseTeamCrossRepo(text: string, names: boolean): CrossRepoLine[
       method: o.method,
       path: o.path,
       possible: o.possible,
+      // Only a `calls` line can be about a removed endpoint, and only the exact value `true` counts.
+      ...(role === "calls" && o.removed === true ? { removed: true as const } : {}),
     };
     if (o.repo !== undefined) {
       if (!names || typeof o.repo !== "string" || !REPO_RE.test(o.repo)) continue;
