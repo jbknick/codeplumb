@@ -43,6 +43,23 @@ describe("HealthMetricsSchema", () => {
   it("takes a valid sample", () => {
     expect(HealthMetricsSchema.safeParse(metrics).success).toBe(true);
   });
+  it("takes nine keys and eleven keys, and refuses a negative or fractional file-size number", () => {
+    expect(HealthMetricsSchema.safeParse({ ...metrics, large_files: 2, max_file_lines: 700 }).success).toBe(
+      true,
+    );
+    expect(HealthMetricsSchema.safeParse({ ...metrics, large_files: 0, max_file_lines: 0 }).success).toBe(
+      true,
+    );
+    expect(HealthMetricsSchema.safeParse({ ...metrics, large_files: 2 }).success).toBe(true);
+    for (const bad of [
+      { ...metrics, large_files: -1 },
+      { ...metrics, max_file_lines: -1 },
+      { ...metrics, large_files: 1.5 },
+      { ...metrics, max_file_lines: "700" },
+    ]) {
+      expect(HealthMetricsSchema.safeParse(bad).success).toBe(false);
+    }
+  });
   it("rejects a negative number, a fraction in a count, a rate above 1 and an unknown key", () => {
     for (const bad of [
       { ...metrics, functions: -1 },

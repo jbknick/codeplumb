@@ -3,6 +3,7 @@ import { defaultGroups } from "../overlay/defaults.js";
 import { effectiveGroups } from "../overlay/repo.js";
 import type { Store } from "../store/index.js";
 import { computeHealth } from "./compute.js";
+import { sizeLimitOfCheckout } from "./sizes.js";
 import type { HealthSnapshot } from "./types.js";
 
 function git(cwd: string, args: string[]): string {
@@ -30,6 +31,7 @@ export function healthOfCheckout(store: Store, cwd: string, opts: { shared?: boo
     repo: store.repo(),
     sha,
     committedAt,
+    maxLines: sizeLimitOfCheckout(cwd).maxLines,
     ...(shared ? { ignoreDismissals: true } : {}),
   });
 }

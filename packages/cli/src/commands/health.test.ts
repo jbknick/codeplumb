@@ -214,4 +214,36 @@ describe("codeplumb health", () => {
     expect(run(fx.dir, data, ["health"]).out).not.toContain("cannot be read");
     expect(JSON.parse(run(fx.dir, data, ["health", "--json"]).out)).not.toHaveProperty("rules_unreadable");
   });
+
+  it("--json has the two file-size numbers inside metrics and no local object", async () => {
+    const { fx, data } = await indexed("pnpm-turbo");
+    const json = JSON.parse(run(fx.dir, data, ["health", "--json"]).out) as {
+      scopes: { metrics: Record<string, number>; local?: unknown }[];
+    };
+    expect(json.scopes.length).toBeGreaterThan(0);
+    for (const sc of json.scopes) {
+      expect(sc).not.toHaveProperty("local");
+      expect(Object.keys(sc.metrics).slice(-2)).toEqual(["large_files", "max_file_lines"]);
+    }
+  });
+
+  it("a scope with a file that has no recorded line count prints neither key and a dash", async () => {
+    const { fx, data } = await indexed("pnpm-turbo");
+    const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
+    const store = openStore(paths.dbPath);
+    try {
+      store.db.prepare("UPDATE files SET lines = NULL WHERE path = 'apps/api/src/app.ts'").run();
+    } finally {
+      store.close();
+    }
+    const json = JSON.parse(run(fx.dir, data, ["health", "--json"]).out) as {
+      scopes: { kind: string; metrics: Record<string, number> }[];
+    };
+    const repo = json.scopes.find((sc) => sc.kind === "repo");
+    expect(repo?.metrics).not.toHaveProperty("large_files");
+    expect(repo?.metrics).not.toHaveProperty("max_file_lines");
+    expect(repo?.metrics).toHaveProperty("functions");
+    const row = (run(fx.dir, data, ["health"]).out.split("\n")[1] as string).trim().split(/\s+/);
+    expect(row.slice(-2)).toEqual(["-", "-"]);
+  });
 });

@@ -1,10 +1,7 @@
 import {
-  fileSizesOfCheckout,
   type HealthScope,
   type HealthSnapshot,
   healthOfCheckout,
-  type LocalSizeMetrics,
-  scopeKey,
   sizeLimitOfCheckout,
 } from "@codeplumb/core";
 import type { Command } from "commander";
@@ -28,6 +25,9 @@ const HEADERS = [
 /** The first two columns are text (left aligned); the others are numbers (right aligned). */
 const TEXT_COLUMNS = 2;
 
+/** What the table prints for a size number a scope does not have (a file of it has no recorded line count). */
+const NO_VALUE = "-";
+
 /** `0.0341` as `3.4%`. */
 const percent = (rate: number): string => `${(rate * 100).toFixed(1)}%`;
 
@@ -39,11 +39,7 @@ const RULES_UNREADABLE_NOTE = (maxLines: number): string =>
  * One row per scope; widths follow the longest value of each column, and the line has no trailing spaces. With
  * `unreadableLimit` (the default limit used because the rules file cannot be read) one more line says so.
  */
-export function formatHealth(
-  scopes: readonly HealthScope[],
-  sizes: ReadonlyMap<string, LocalSizeMetrics>,
-  unreadableLimit?: number,
-): string {
+export function formatHealth(scopes: readonly HealthScope[], unreadableLimit?: number): string {
   const rows = scopes.map((s) => [
     s.kind,
     s.id,
@@ -53,8 +49,8 @@ export function formatHealth(
     String(s.metrics.cross_in),
     String(s.metrics.hubs),
     String(s.metrics.max_fan_in),
-    String(sizes.get(scopeKey(s))?.large_files ?? 0),
-    String(sizes.get(scopeKey(s))?.max_file_lines ?? 0),
+    s.metrics.large_files === undefined ? NO_VALUE : String(s.metrics.large_files),
+    s.metrics.max_file_lines === undefined ? NO_VALUE : String(s.metrics.max_file_lines),
   ]);
   const widths = HEADERS.map((h, i) => Math.max(h.length, ...rows.map((r) => (r[i] as string).length)));
   const line = (cells: string[], header: boolean): string =>
@@ -69,20 +65,13 @@ export function formatHealth(
 }
 
 /**
- * The snapshot as `--json` prints it: two-space indent, trailing newline. Each scope gets a `local` object after its
- * `metrics` with the numbers that are not part of the uploaded record (`large_files`, `max_file_lines`). With
- * `rulesUnreadable` the snapshot also carries `rules_unreadable: true` (the default size limit was used).
+ * The snapshot as `--json` prints it: two-space indent, trailing newline. Each scope's `metrics` holds the numbers of
+ * the uploaded record, `large_files` and `max_file_lines` among them; a scope with a file whose line count is not
+ * recorded has neither key. With `rulesUnreadable` the snapshot also carries `rules_unreadable: true` (the default
+ * size limit was used).
  */
-export const healthJson = (
-  snapshot: HealthSnapshot,
-  sizes: ReadonlyMap<string, LocalSizeMetrics>,
-  rulesUnreadable = false,
-): string => {
-  const scopes = snapshot.scopes.map((s) => ({
-    ...s,
-    local: sizes.get(scopeKey(s)) ?? { large_files: 0, max_file_lines: 0 },
-  }));
-  const out = rulesUnreadable ? { ...snapshot, scopes, rules_unreadable: true } : { ...snapshot, scopes };
+export const healthJson = (snapshot: HealthSnapshot, rulesUnreadable = false): string => {
+  const out = rulesUnreadable ? { ...snapshot, rules_unreadable: true } : snapshot;
   return `${JSON.stringify(out, null, 2)}\n`;
 };
 
@@ -105,7 +94,6 @@ export function registerHealth(program: Command): void {
         const { paths, store } = await openFresh(process.cwd());
         try {
           const snapshot = healthOfCheckout(store, paths.root);
-          const sizes = fileSizesOfCheckout(store, paths.root);
           const limit = sizeLimitOfCheckout(paths.root);
           const shown =
             scope === undefined
@@ -113,8 +101,8 @@ export function registerHealth(program: Command): void {
               : { ...snapshot, scopes: snapshot.scopes.filter((s) => s.kind === scope) };
           writeStdout(
             opts.json
-              ? healthJson(shown, sizes, limit.rulesUnreadable)
-              : formatHealth(shown.scopes, sizes, limit.rulesUnreadable ? limit.maxLines : undefined),
+              ? healthJson(shown, limit.rulesUnreadable)
+              : formatHealth(shown.scopes, limit.rulesUnreadable ? limit.maxLines : undefined),
           );
         } finally {
           store.close();

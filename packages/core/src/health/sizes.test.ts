@@ -8,7 +8,7 @@ import type { Group } from "../overlay/types.js";
 import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { countLines } from "../rules/size.js";
 import { openStore, type Store } from "../store/index.js";
-import { computeFileSizes, fileSizesOfCheckout, scopeKey } from "./sizes.js";
+import { computeFileSizes, scopeKey, sizeLimitOfCheckout } from "./sizes.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -75,32 +75,47 @@ describe("file sizes: the indexer records lines", () => {
     });
   });
 
-  it("a file with no recorded line count is left out until it is indexed again, with no crash", async () => {
-    const { dir, paths } = makeRepo({ "src/big.ts": lines(700, "big"), "src/small.ts": lines(50, "small") });
+  it("a scope with a counted file that has no recorded line count has no entry, until it is indexed again", async () => {
+    const { dir, paths } = makeRepo({
+      "src/big.ts": lines(700, "big"),
+      "src/small.ts": lines(50, "small"),
+      "lib/other.ts": lines(10, "other"),
+    });
     await indexRepo(paths, { layer: "main" });
-    // Rows that exist with no count (a file whose text the indexer did not read).
-    withStore(paths, (s) => s.db.prepare("UPDATE files SET lines = NULL").run());
+    const sizes = (s: Store) => computeFileSizes(s, [G], { repo: paths.repo, maxLines: 600 });
+    // One file with no count: the repo scope and its workspace send nothing, not zeros and not a partial number.
+    withStore(paths, (s) => s.db.prepare("UPDATE files SET lines = NULL WHERE path = 'src/small.ts'").run());
     withStore(paths, (s) => {
-      expect(computeFileSizes(s, [], { repo: paths.repo, maxLines: 600 }).get(REPO_KEY(paths.repo))).toEqual({
+      const m = sizes(s);
+      expect(m.has(REPO_KEY(paths.repo))).toBe(false);
+      expect([...m.keys()].some((k) => k.startsWith("workspace\n"))).toBe(false);
+      // The group of the file that has its count is complete.
+      expect(m.get(scopeKey({ kind: "group", id: "area-lib" }))).toEqual({
         large_files: 0,
-        max_file_lines: 0,
+        max_file_lines: 10,
       });
     });
     // An edit and a new index of the file give it a count again.
     writeFileSync(join(dir, "src/small.ts"), lines(60, "small"));
     await indexRepo(paths, { layer: "main", files: ["src/small.ts"] });
     withStore(paths, (s) => {
-      expect(computeFileSizes(s, [], { repo: paths.repo, maxLines: 600 }).get(REPO_KEY(paths.repo))).toEqual({
-        large_files: 0,
-        max_file_lines: 60,
-      });
+      expect(sizes(s).get(REPO_KEY(paths.repo))).toEqual({ large_files: 1, max_file_lines: 700 });
     });
     writeFileSync(join(dir, "src/big.ts"), lines(701, "big"));
     await indexRepo(paths, { layer: "main", files: ["src/big.ts"] });
     withStore(paths, (s) => {
+      expect(sizes(s).get(REPO_KEY(paths.repo))).toEqual({ large_files: 1, max_file_lines: 701 });
+    });
+  });
+
+  it("a test file with no line count does not make its scope incomplete", async () => {
+    const { paths } = makeRepo({ "src/a.ts": lines(20, "a"), "src/a.test.ts": lines(20, "t") });
+    await indexRepo(paths, { layer: "main" });
+    withStore(paths, (s) => s.db.prepare("UPDATE files SET lines = NULL WHERE path = 'src/a.test.ts'").run());
+    withStore(paths, (s) => {
       expect(computeFileSizes(s, [], { repo: paths.repo, maxLines: 600 }).get(REPO_KEY(paths.repo))).toEqual({
-        large_files: 1,
-        max_file_lines: 701,
+        large_files: 0,
+        max_file_lines: 20,
       });
     });
   });
@@ -142,19 +157,14 @@ describe("file sizes: the indexer records lines", () => {
   });
 
   it("the limit is the rules file's size.maxLines (default 600), whether or not checks.size is on", async () => {
-    const { dir, paths } = makeRepo({ "src/mid.ts": lines(300, "mid"), "src/big.ts": lines(700, "big") });
-    await indexRepo(paths, { layer: "main" });
-    withStore(paths, (s) => {
-      expect(fileSizesOfCheckout(s, dir).get(REPO_KEY(paths.repo))?.large_files).toBe(1); // no rules file
-    });
+    const { dir } = makeRepo({});
+    expect(sizeLimitOfCheckout(dir).maxLines).toBe(600); // no rules file
     mkdirSync(join(dir, ".codeplumb"), { recursive: true });
     writeFileSync(
       join(dir, ".codeplumb/rules.json"),
       JSON.stringify({ version: 2, groups: [], size: { maxLines: 200 } }),
     );
-    withStore(paths, (s) => {
-      // `checks.size` is not set: the limit still comes from the file.
-      expect(fileSizesOfCheckout(s, dir).get(REPO_KEY(paths.repo))?.large_files).toBe(2);
-    });
+    // `checks.size` is not set: the limit still comes from the file.
+    expect(sizeLimitOfCheckout(dir).maxLines).toBe(200);
   });
 });

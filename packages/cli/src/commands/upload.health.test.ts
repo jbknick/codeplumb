@@ -281,6 +281,79 @@ describe("codeplumb upload carries the health snapshot of main", () => {
     expect(stored?.health).toBeUndefined();
   });
 
+  const FILE_SIZES_SINCE = 9;
+  const NINE_KEYS = [
+    "avg_direct_consumers",
+    "cross_in",
+    "cross_out",
+    "dup_functions",
+    "dup_groups",
+    "dup_rate",
+    "functions",
+    "hubs",
+    "max_fan_in",
+  ];
+  const metricKeys = (run: Run): string[][] =>
+    recordsOf(run)
+      .filter((x) => x.t === "h")
+      .map((x) => Object.keys(x.metrics as object).sort());
+
+  it("(e) sends eleven metric keys to protocol 9 and nine to protocol 8, which stores the nine and accepts the upload", async () => {
+    const eleven = await r.upload({});
+    expect(eleven).toMatchObject({ code: 0, err: "" });
+    expect(metricKeys(eleven).length).toBeGreaterThan(0);
+    for (const keys of metricKeys(eleven))
+      expect(keys).toEqual([...NINE_KEYS, "large_files", "max_file_lines"].sort());
+    expect(r.fake.state.snapshots.get("fixture/pnpm-turbo")?.health?.scopes[0]?.metrics).toHaveProperty(
+      "large_files",
+    );
+
+    await r.fake.close();
+    r.fake = await startFakeServer({
+      tokens: [CI_TOKEN],
+      repo: "fixture/pnpm-turbo",
+      protocolMax: FILE_SIZES_SINCE - 1,
+    });
+    const nine = await r.upload({});
+    expect(nine).toMatchObject({ code: 0, err: "" });
+    expect(nine.out).not.toContain("health: not sent");
+    const begin = JSON.parse(beginOf(nine)?.body ?? "{}") as { counts: Record<string, number> };
+    expect(begin.counts.health_scopes).toBe(metricKeys(eleven).length);
+    expect(metricKeys(nine)).toHaveLength(metricKeys(eleven).length);
+    for (const keys of metricKeys(nine)) expect(keys).toEqual(NINE_KEYS);
+    const stored = r.fake.state.snapshots.get("fixture/pnpm-turbo")?.health;
+    expect(stored?.scopes.length).toBe(metricKeys(eleven).length);
+    expect(stored?.scopes[0]?.metrics).not.toHaveProperty("large_files");
+    // The same numbers otherwise: the nine keys equal the nine keys of the eleven.
+    const local = healthOfCheckout(r.store, r.fx.dir, { shared: true });
+    expect(stored?.scopes.map((x) => x.metrics.functions)).toEqual(
+      local.scopes.map((x) => x.metrics.functions),
+    );
+  });
+
+  it("(e) drops the two keys again when the begin answer shows a server below protocol 9", async () => {
+    let begins = 0;
+    const run = await runWith(r, {}, (c) => {
+      if (c.method !== "POST" || !c.url.endsWith("/uploads") || ++begins > 1) return undefined;
+      return new Response(JSON.stringify({ error: "invalid", message: "unrecognized key" }), {
+        status: 400,
+        headers: {
+          "content-type": "application/json",
+          "x-codeplumb-protocol-max": String(FILE_SIZES_SINCE - 1),
+        },
+      });
+    });
+    expect(run.code).toBe(0);
+    expect(run.calls.filter((c) => c.method === "POST" && c.url.endsWith("/uploads"))).toHaveLength(2);
+    const begin = JSON.parse(run.calls.filter((c) => c.url.endsWith("/uploads"))[1]?.body ?? "{}") as {
+      committed_at?: string;
+      counts: Record<string, number>;
+    };
+    expect(begin.committed_at).toBeDefined();
+    expect(begin.counts.health_scopes).toBeGreaterThan(0);
+    for (const keys of metricKeys(run)) expect(keys).toEqual(NINE_KEYS);
+  });
+
   it("when the server's version is not known, it sends no health either", async () => {
     const run = await r.upload({});
     expect(run.code).toBe(0);

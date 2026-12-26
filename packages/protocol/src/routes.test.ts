@@ -8,8 +8,8 @@ describe("supports", () => {
     Object.assign(FIELD_SINCE, shipped);
   });
 
-  it("is at version 8, lists the lookup route as introduced by 2, session change sets by 3, collisions by 4, health by 5, drift counts by 6, endpoints by 7 and rule uses by 8", () => {
-    expect(PROTOCOL_VERSION).toBe(8);
+  it("is at version 9, lists the lookup route as introduced by 2, session change sets by 3, collisions by 4, health by 5, drift counts by 6, endpoints by 7, rule uses by 8 and file sizes by 9", () => {
+    expect(PROTOCOL_VERSION).toBe(9);
     expect(HEADER_PROTOCOL).toBe("X-CodePlumb-Protocol");
     expect(FIELD_SINCE).toEqual({
       "POST /v1/descriptions/lookup": 2,
@@ -22,10 +22,14 @@ describe("supports", () => {
       endpoints: 7,
       "POST /v1/cross-repo": 7,
       rule_uses: 8,
+      file_sizes: 9,
     });
     expect(supports(7, "rule_uses")).toBe(false);
     expect(supports(undefined, "rule_uses")).toBe(false);
     expect(supports(8, "rule_uses")).toBe(true);
+    expect(supports(8, "file_sizes")).toBe(false);
+    expect(supports(undefined, "file_sizes")).toBe(false);
+    expect(supports(9, "file_sizes")).toBe(true);
     expect(supports(6, "endpoints")).toBe(false);
     expect(supports(undefined, "endpoints")).toBe(false);
     expect(supports(7, "endpoints")).toBe(true);

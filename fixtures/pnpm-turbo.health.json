@@ -15,9 +15,7 @@
         "cross_in": 4,
         "hubs": 0,
         "max_fan_in": 2,
-        "avg_direct_consumers": 0.4375
-      },
-      "local": {
+        "avg_direct_consumers": 0.4375,
         "large_files": 0,
         "max_file_lines": 17
       }
@@ -34,9 +32,7 @@
         "cross_in": 0,
         "hubs": 0,
         "max_fan_in": 0,
-        "avg_direct_consumers": 0
-      },
-      "local": {
+        "avg_direct_consumers": 0,
         "large_files": 0,
         "max_file_lines": 0
       }
@@ -53,9 +49,7 @@
         "cross_in": 0,
         "hubs": 0,
         "max_fan_in": 0,
-        "avg_direct_consumers": 0
-      },
-      "local": {
+        "avg_direct_consumers": 0,
         "large_files": 0,
         "max_file_lines": 15
       }
@@ -72,9 +66,7 @@
         "cross_in": 0,
         "hubs": 0,
         "max_fan_in": 0,
-        "avg_direct_consumers": 0
-      },
-      "local": {
+        "avg_direct_consumers": 0,
         "large_files": 0,
         "max_file_lines": 17
       }
@@ -91,9 +83,7 @@
         "cross_in": 3,
         "hubs": 0,
         "max_fan_in": 2,
-        "avg_direct_consumers": 1.5
-      },
-      "local": {
+        "avg_direct_consumers": 1.5,
         "large_files": 0,
         "max_file_lines": 7
       }
@@ -110,9 +100,7 @@
         "cross_in": 1,
         "hubs": 0,
         "max_fan_in": 1,
-        "avg_direct_consumers": 0.3333
-      },
-      "local": {
+        "avg_direct_consumers": 0.3333,
         "large_files": 0,
         "max_file_lines": 12
       }
@@ -129,9 +117,7 @@
         "cross_in": 0,
         "hubs": 0,
         "max_fan_in": 1,
-        "avg_direct_consumers": 0.375
-      },
-      "local": {
+        "avg_direct_consumers": 0.375,
         "large_files": 0,
         "max_file_lines": 14
       }
@@ -148,9 +134,7 @@
         "cross_in": 0,
         "hubs": 0,
         "max_fan_in": 0,
-        "avg_direct_consumers": 0
-      },
-      "local": {
+        "avg_direct_consumers": 0,
         "large_files": 0,
         "max_file_lines": 17
       }
@@ -167,9 +151,7 @@
         "cross_in": 3,
         "hubs": 0,
         "max_fan_in": 2,
-        "avg_direct_consumers": 1.5
-      },
-      "local": {
+        "avg_direct_consumers": 1.5,
         "large_files": 0,
         "max_file_lines": 7
       }
@@ -186,9 +168,7 @@
         "cross_in": 1,
         "hubs": 0,
         "max_fan_in": 1,
-        "avg_direct_consumers": 0.3333
-      },
-      "local": {
+        "avg_direct_consumers": 0.3333,
         "large_files": 0,
         "max_file_lines": 12
       }

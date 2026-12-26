@@ -188,7 +188,11 @@ export const ChangeSetIdSchema = z
 
 // ---- health (computed on the client; an upload carries it as `h` and `d` records, since version 5)
 
-/** The numbers of one scope. Counts are integers; `dup_rate` is a share from 0 to 1. */
+/**
+ * The numbers of one scope. Counts are integers; `dup_rate` is a share from 0 to 1. `large_files` and `max_file_lines`
+ * (since version 9, `FIELD_SINCE.file_sizes`) are optional: a record with the nine older keys and one with all eleven
+ * both parse, and a scope with a file whose line count is unknown carries neither.
+ */
 export const HealthMetricsSchema = z.strictObject({
   functions: nonNegInt,
   dup_groups: nonNegInt,
@@ -199,6 +203,8 @@ export const HealthMetricsSchema = z.strictObject({
   hubs: nonNegInt,
   max_fan_in: nonNegInt,
   avg_direct_consumers: z.number().min(0),
+  large_files: nonNegInt.optional(),
+  max_file_lines: nonNegInt.optional(),
 });
 
 /** What `committed_at` looks like: UTC to the second, `YYYY-MM-DDTHH:MM:SSZ`, no offset and no fraction. */
