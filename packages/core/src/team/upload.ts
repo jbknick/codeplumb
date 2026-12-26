@@ -441,13 +441,14 @@ export function buildMainSnapshotChecked(
   // What the repository serves and requests: sent only to a server that supports it (the sender drops the records).
   const found = buildEndpointRecords(ownNodes, ownEdges, { name: "endpoint_records" });
   if (found.warning !== undefined) warnings.push(found.warning);
+  // The built-in settings, never this machine's `exclude`: the same commit gives the same numbers everywhere.
   // How many uses each forbid rule still has in this commit: read only when asked for (`team.upload.counts`) and
   // the checkout has a forbid rule; sent only to a server that supports it (the sender drops the records).
   const forbid = opts.ruleUses === true ? loadRules(paths.root).rules.forbid : [];
   const ruleUses =
     forbid.length === 0
       ? { records: [], drops: noRuleUseDrops() }
-      : buildRuleUseRecords(existingUses(paths.root, forbid, loadConfig(paths)));
+      : buildRuleUseRecords(existingUses(paths.root, forbid, defaultConfig()));
   const snapshot = parseOrThrow("main snapshot", MainSnapshotSchema, {
     repo,
     sha: headSha(paths),

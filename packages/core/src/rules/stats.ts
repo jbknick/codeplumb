@@ -86,13 +86,13 @@ function* coveredFiles(
 export function existingUses(
   root: string,
   rules: readonly ForbidRule[],
-  /** The configuration whose `exclude` list applies; the checkout's own when absent. */
-  config: CodePlumbConfig = loadConfig(resolvePaths(root)),
+  /** The configuration whose `exclude` list applies; the checkout's own when absent (read only when there are rules). */
+  config?: CodePlumbConfig,
 ): ForbidUses[] {
   if (rules.length === 0) return [];
   const runner = new ForbidRunner(undefined, USES_JOB_BUDGET_MS, USES_RUN_BUDGET_MS);
   try {
-    return forbidUses(runner, rules, coveredFiles(root, rules, config));
+    return forbidUses(runner, rules, coveredFiles(root, rules, config ?? loadConfig(resolvePaths(root))));
   } catch {
     return rules.map((r) => ({ rule: r.id, uses: 0, files: 0, timedOut: true }));
   } finally {

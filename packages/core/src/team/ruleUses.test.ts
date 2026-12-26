@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LIMITS, RuleUseSchema } from "@codeplumb/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { saveProjectConfig } from "../config/index.js";
 import { resolvePaths } from "../paths/index.js";
 import { makeRepo } from "../recipe/testkit.js";
 import type { ForbidUses } from "../rules/forbid.js";
@@ -87,12 +88,13 @@ describe("the rule uses of a main snapshot", () => {
     checks: { cycles: "warn", duplicates: "warn", suppressions: "warn", forbid: "warn" },
   };
 
-  async function build(files: Record<string, string>, opts: { ruleUses?: boolean }) {
+  async function build(files: Record<string, string>, opts: { ruleUses?: boolean }, exclude?: string[]) {
     const r = await makeRepo(files);
     r.git(["remote", "add", "origin", "https://github.com/acme/app.git"]);
     const data = mkdtempSync(join(tmpdir(), "codeplumb-rule-uses-"));
     cleanups.push(() => rmSync(data, { recursive: true, force: true }));
     const paths = resolvePaths(r.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
+    if (exclude !== undefined) saveProjectConfig(paths, { exclude });
     return buildMainSnapshotOfHead(paths, opts);
   }
 
@@ -124,5 +126,15 @@ describe("the rule uses of a main snapshot", () => {
       { ruleUses: true },
     );
     expect(built.snapshot.rule_uses).toBeUndefined();
+  });
+
+  it("sends byte-identical records for one commit whatever this machine's exclude list says", async () => {
+    const plain = await build(files, { ruleUses: true });
+    const excluding = await build(files, { ruleUses: true }, ["src/b.ts", "src/**"]);
+    const other = await build(files, { ruleUses: true }, ["nothing/**"]);
+    const bytes = (b: typeof plain) => JSON.stringify(b.snapshot.rule_uses);
+    expect(bytes(plain)).toContain('"no-moment","uses":3,"files":2');
+    expect(bytes(excluding)).toBe(bytes(plain));
+    expect(bytes(other)).toBe(bytes(plain));
   });
 });
