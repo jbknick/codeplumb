@@ -41,7 +41,7 @@ function requestOf(a: {
 export const originTool = defineTool({
   name: "codeplumb_origin",
   description:
-    "Where did a bug come from? Lists the earlier changes (pull requests or commits) worth checking first for a bug fix: Likely causes (at most 2) and Possible causes, ranked by how much of the fixed lines each change last wrote and how close its edits are to the fixed code. " +
+    "Where did a bug come from? Lists the earlier changes (pull requests or commits) worth checking first for a bug fix: Likely causes (at most 2) and Possible causes, ranked by how much of the fixed lines each change last wrote (for a fix that only adds code, `blame.mode` `adjacent`, the lines around the fix instead) and how close its edits are to the fixed code. " +
     "Give pr (a pull request number found in this clone's history, optionally with base and head), or base and head (a range), or nothing for the uncommitted work in the working tree. Needs the full git history (not a shallow clone). It reads git and the index only: no network, no model. " +
     "Returns {report_id, report, text}: report_id is the sha256 of the report (64 hex characters); report is the report (fix, blame, likely, possible, candidates_total, ...; each candidate has key, pr, sha, untrusted_title, merged_at, age_days, blame, match, hop, via); text is the same list as plain text. With report_truncated: true, report holds the likely and the first 3 possible causes and the counts only, and text is cut at a candidate boundary; report_id always names the full report. " +
     "The candidates are leads to check, not verdicts: never call one the cause. Their order is fixed: do not add, remove or reorder candidates. " +
