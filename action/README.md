@@ -274,7 +274,7 @@ When another person's change should land first, the job also prints one warning 
 
 ### Callers in other repositories
 
-When the team server shares this repository's endpoints with other repositories of your organization (an owner turns sharing on for each pair), the comment names the repositories that call what this pull request serves, and the repositories that serve, and are changing, what it calls. The Action sends one request of at most 200 methods and path shapes (`GET /users/{}`), never a host, a file or code. It runs only with the three team inputs set and never for a pull request from a fork.
+When the team server shares this repository's endpoints with other repositories of your organization (an owner turns sharing on, one direction at a time), the comment names the repositories that call what this pull request serves, and the repositories that serve, and are changing, what it calls. The Action sends one request of at most 200 methods and path shapes (`GET /users/{}`), never a host, a file or code. It runs only with the three team inputs set and never for a pull request from a fork.
 
 For a **private** repository the section names repositories and pull requests:
 
