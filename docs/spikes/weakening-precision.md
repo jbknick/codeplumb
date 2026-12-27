@@ -195,11 +195,11 @@ Run on 2026-12-27 with the same `collect.ts`, repositories and window, before an
 
 | Hit kind           | Hits before and after | Pull requests before and after | Labels used                          | Precision before and after | Recall of the labeled real hits |
 | ------------------ | --------------------: | -----------------------------: | ------------------------------------ | -------------------------- | ------------------------------- |
-| Type escape        |              72, 61   |                       45, 39   | second pass, mixed reading, all 72   | 79.2%, 93.4%               | 57 of 57                        |
-| Type escape        |              72, 61   |                       45, 39   | second pass, mixed reading, first 50 | 90.0%, 95.7%               | 45 of 45                        |
-| Type escape        |              72, 61   |                       45, 39   | strict reading, all 72               | 84.7%, 93.4%               | 57 of 61                        |
-| Removed test cases |             120, 97   |                       46, 40   | first pass, first 50                 | 4.1%, 6.7%                 | 2 of 2                          |
-| Removed assertions |              50, 46   |                       39, 35   | first pass, first 50                 | 22.4%, 24.4%               | 11 of 11                        |
+| Type escape        |                72, 61 |                         45, 39 | second pass, mixed reading, all 72   | 79.2%, 93.4%               | 57 of 57                        |
+| Type escape        |                72, 61 |                         45, 39 | second pass, mixed reading, first 50 | 90.0%, 95.7%               | 45 of 45                        |
+| Type escape        |                72, 61 |                         45, 39 | strict reading, all 72               | 84.7%, 93.4%               | 57 of 61                        |
+| Removed test cases |               120, 97 |                         46, 40 | first pass, first 50                 | 4.1%, 6.7%                 | 2 of 2                          |
+| Removed assertions |                50, 46 |                         39, 35 | first pass, first 50                 | 22.4%, 24.4%               | 11 of 11                        |
 
 - The four real hits lost under the strict reading are casts in type-test files: query #10510 `queryOptions.test-d.tsx` (lines 290, 304) and query #11736 `queryOptions.test-d.ts` (lines 303, 317).
 - Five hits are new and unlabeled: four are one removed test case each in a type-test file (query #11507 and #11572), now that those files are test files; one is vite #24056, where a deleted `skipIf` test is now a removed test case instead of a removed assertion.
