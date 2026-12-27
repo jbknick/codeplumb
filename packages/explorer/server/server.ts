@@ -7,6 +7,7 @@ import {
   type CodePlumbPaths,
   cachedEmbedder,
   type Embedder,
+  LONG_CREATE_WAIT_MS,
   loadConfig,
   openStore,
   resetStaleStore,
@@ -240,7 +241,12 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
   const { paths } = opts;
   const ownsStore = !opts.store;
   if (ownsStore) resetStaleStore(paths);
-  const openOwn = (): Store => openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+  const openOwn = (): Store =>
+    openStore(paths.dbPath, {
+      overlayPath: paths.overlayPath,
+      repo: paths.repo,
+      createWaitMs: LONG_CREATE_WAIT_MS,
+    });
   const firstKey = ownsStore ? fileKey(paths.dbPath) : undefined; // taken before the open, so a swap in between is seen
   const first = opts.store ?? openOwn();
   const config = opts.config ?? loadConfig(paths);

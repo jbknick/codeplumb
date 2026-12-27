@@ -1,6 +1,7 @@
 import {
   type CodePlumbPaths,
   ensureDataDir,
+  LONG_CREATE_WAIT_MS,
   NotAGitRepoError,
   openStore,
   resetStaleStore,
@@ -86,7 +87,11 @@ async function runTool(
     // nothing new even though the session changed code: every call tells the uploader, which does nothing unless
     // `team.upload.working` is on, spaces its uploads 60 s apart and sends nothing when the payload is the same.
     o.uploader?.notifyChanged();
-    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    const store = openStore(paths.dbPath, {
+      overlayPath: paths.overlayPath,
+      repo: paths.repo,
+      createWaitMs: LONG_CREATE_WAIT_MS,
+    });
     try {
       const result = await tool.run(args, {
         paths,

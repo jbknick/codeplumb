@@ -1,8 +1,19 @@
-import { type CodePlumbPaths, heal, healPending, openStore, refreshWorking } from "@codeplumb/core";
+import {
+  type CodePlumbPaths,
+  heal,
+  healPending,
+  LONG_CREATE_WAIT_MS,
+  openStore,
+  refreshWorking,
+} from "@codeplumb/core";
 import type { Logger } from "./log.js";
 
 function pending(paths: CodePlumbPaths): boolean {
-  const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+  const store = openStore(paths.dbPath, {
+    overlayPath: paths.overlayPath,
+    repo: paths.repo,
+    createWaitMs: LONG_CREATE_WAIT_MS,
+  });
   try {
     return healPending(paths, store);
   } finally {
