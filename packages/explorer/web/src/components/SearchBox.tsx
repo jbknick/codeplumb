@@ -15,6 +15,8 @@ export function SearchBox() {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  // The delayed close after a blur; cleared when focus returns and on unmount.
+  const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const listId = useId();
   const { data: hits, loading, error } = useSearchHits(query);
   const results = hits ?? [];
@@ -30,6 +32,8 @@ export function SearchBox() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  useEffect(() => () => clearTimeout(closeTimer.current), []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset the highlight whenever new hits arrive
   useEffect(() => setActive(0), [hits]);
@@ -69,8 +73,14 @@ export function SearchBox() {
             setQuery(e.target.value);
             setOpen(true);
           }}
-          onFocus={() => setOpen(true)}
-          onBlur={() => setTimeout(() => setOpen(false), 120)}
+          onFocus={() => {
+            clearTimeout(closeTimer.current);
+            setOpen(true);
+          }}
+          onBlur={() => {
+            clearTimeout(closeTimer.current);
+            closeTimer.current = setTimeout(() => setOpen(false), 120);
+          }}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") {
               e.preventDefault();
