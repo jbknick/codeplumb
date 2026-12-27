@@ -31,6 +31,7 @@ import {
   symbolForName,
   wsName,
 } from "./framework.js";
+import { patternNames } from "./urlEval.js";
 
 /**
  * Hono routes (https://hono.dev/docs/api/routing, checked 2026-11).
@@ -39,7 +40,7 @@ import {
  * `new Hono()...` chain), route registrations (`x.get|post|put|patch|delete|options|all(path, ...handlers)`,
  * `x.on(method | methods, path | paths, ...handlers)`, chained `x.get('/a', h).post(h2)` reusing the previous path),
  * mounts (`x.route('/prefix', sub)`) and middleware (`x.use([path,] ...mw)`). The receiver must be an app declared
- * in the file or an import that resolves to one, so `db.select().all()` and `map.get(k)` are never routes. Paths
+ * in the file (and visible there: a parameter or a local of the same name is not it) or an import that resolves to one, so `db.select().all()` and `map.get(k)` are never routes. Paths
  * may be string literals, templates or `const` strings (of the file, or imported). Linked across files: a sub-app's
  * routes get every prefix it is mounted under, by following `.route()` mounts through imports.
  *
@@ -144,6 +145,19 @@ interface FnScope {
   apps: Set<string>;
 }
 
+/** What a function or block binds a name to: a `new Hono()` app or not, and for a parameter of a named function which. */
+interface Binding {
+  app: boolean;
+  param?: { fn: string; index: number };
+}
+/** A function or block and the names it binds; `hoisted`: the names declared anywhere in a function's body. */
+interface Scope {
+  start: number;
+  end: number;
+  bound: Map<string, Binding>;
+  hoisted?: Set<string>;
+}
+
 const isFn = (n: unknown): boolean => {
   const v = unwrap(n);
   return isNode(v) && (v.type === "ArrowFunctionExpression" || v.type === "FunctionExpression");
@@ -203,10 +217,81 @@ class FileReader {
     return symKey(this.ctx.path, name);
   }
 
-  /** App key of an identifier: an app declared in this file, or an import resolving to a top-level symbol. */
-  private refOf(name: string): string | null {
-    if (this.declared.has(name)) return this.key(name);
-    return this.importKey(name);
+  /**
+   * App key of the identifier `name` used at `offset`: the app the innermost function or block around the use binds, or
+   * with no binding around it a top-level app of the file or an import resolving to a top-level symbol. A parameter or
+   * a local that is no app is nothing, but for a parameter that is only ever passed the top-level app of its name.
+   */
+  private refOf(name: string, offset: number): string | null {
+    const binding = this.bindingAt(name, offset);
+    if (binding) {
+      if (binding.app) return this.key(name);
+      return binding.param && this.passedAsItself(binding.param, name) ? this.key(name) : null;
+    }
+    return this.topApps.has(name) ? this.key(name) : this.importKey(name);
+  }
+
+  /**
+   * Whether the parameter `name` (number `index` of the function `fn`) stands for the top-level app of the same name:
+   * `function routes(app) {...}; routes(app)`. Every call of the function in the file must pass that app, and one does.
+   * A call that passes on a parameter of the same name is read by the calls of its own function, each function once.
+   * Every use of the parameter asks, so the answer is kept.
+   */
+  private passedAsItself(param: { fn: string; index: number }, name: string): boolean {
+    if (!this.topApps.has(name)) return false;
+    const asked = `${param.fn}:${param.index}:${name}`;
+    let answer = this.passed.get(asked);
+    if (answer === undefined) {
+      answer = this.readPassed(param, name);
+      this.passed.set(asked, answer);
+    }
+    return answer;
+  }
+
+  private readonly passed = new Map<string, boolean>();
+  private calls: Map<string, Node[]> | undefined;
+
+  /** The calls of the file by the name of a plain callee, read once. */
+  private callsOf(callee: string): Node[] {
+    if (!this.calls) {
+      const calls = new Map<string, Node[]>();
+      visit(this.program, (n) => {
+        if (n.type !== "CallExpression") return undefined;
+        const c = unwrap(n.callee);
+        if (!isNode(c) || c.type !== "Identifier") return undefined;
+        const list = calls.get(c.name as string);
+        if (list) list.push(n);
+        else calls.set(c.name as string, [n]);
+        return undefined;
+      });
+      this.calls = calls;
+    }
+    return this.calls.get(callee) ?? [];
+  }
+
+  private readPassed(param: { fn: string; index: number }, name: string): boolean {
+    const todo = [param];
+    const seen = new Set([`${param.fn}:${param.index}`]);
+    let calls = 0;
+    let other = false;
+    for (const { fn, index } of todo) {
+      if (!this.functions.has(fn)) return false;
+      for (const n of this.callsOf(fn)) {
+        const arg = unwrap(nodeArray(n.arguments)[index]);
+        if (!isNode(arg) || arg.type !== "Identifier" || arg.name !== name) {
+          other = true;
+          continue;
+        }
+        const binding = this.bindingAt(name, arg.start);
+        if (!binding) calls++;
+        else if (binding.param) {
+          const key = `${binding.param.fn}:${binding.param.index}`;
+          if (!seen.has(key)) todo.push(binding.param);
+          seen.add(key);
+        } else other = true;
+      }
+    }
+    return calls > 0 && !other;
   }
 
   /** Key of the top-level symbol an imported name stands for. */
@@ -381,11 +466,11 @@ class FileReader {
     if (!isNode(v)) return null;
     if (v.type === "Identifier") {
       const name = v.name as string;
-      // A name a function or block around the mount binds is not the top-level one (a name bound to an app is read by key).
+      // A name a function or block around the mount binds is not the top-level one (`refOf` reads a name bound to an app).
       if (!this.declared.has(name) && this.shadowed(name, v.start)) return null;
       // A top-level `const` that holds a call (`const slack = createSlack()`): the link reads it as that call.
       if (!this.declared.has(name) && this.constCalls.has(name)) return `${CONST_PREFIX}${this.key(name)}`;
-      return this.refOf(name);
+      return this.refOf(name, v.start);
     }
     const { base, calls } = flattenChain(v);
     if (calls.length > 0 && this.isNewHono(base)) return this.key(`@${v.start}`);
@@ -434,50 +519,105 @@ class FileReader {
     for (const [name, child] of this.constCalls) this.facts.constCalls.push({ key: this.key(name), child });
   }
 
-  private scopes: { start: number; end: number; names: Set<string> }[] | undefined;
+  private scopes: Scope[] | undefined;
 
   /**
    * Whether a function or block around `offset` binds `name` (a parameter, a declaration, a catch parameter): then the
    * name there is not the top-level one. Scopes are read once for the file; a block counts for the whole of itself.
    */
   private shadowed(name: string, offset: number): boolean {
-    if (!this.scopes) {
-      const scopes: { start: number; end: number; names: Set<string> }[] = [];
-      const names = (pattern: unknown, into: Set<string>): void => {
-        visit(pattern, (n) => {
-          if (n.type === "Identifier") into.add(n.name as string);
-          return undefined;
-        });
-      };
-      const declares = (st: unknown, into: Set<string>): void => {
-        const d = unwrap(st);
-        if (!isNode(d)) return;
-        if (d.type === "VariableDeclaration") for (const x of nodeArray(d.declarations)) names(x.id, into);
-        else if ((d.type === "FunctionDeclaration" || d.type === "ClassDeclaration") && isNode(d.id))
-          into.add(d.id.name as string);
-      };
-      visit(this.program, (n) => {
-        const into = new Set<string>();
-        if (FUNCTION_TYPES.has(n.type)) {
-          for (const p of nodeArray(n.params)) names(p, into);
-          for (const k of this.scopeOf(n).locals.keys()) into.add(k);
-        } else if (n.type === "BlockStatement" || n.type === "StaticBlock") {
-          for (const st of nodeArray(n.body)) declares(st, into);
-        } else if (n.type === "CatchClause") {
-          names(n.param, into);
-        } else if (n.type === "ForStatement") {
-          declares(n.init, into);
-        } else if (n.type === "ForInStatement" || n.type === "ForOfStatement") {
-          declares(n.left, into);
-        } else if (n.type === "SwitchStatement") {
-          for (const c of nodeArray(n.cases)) for (const st of nodeArray(c.consequent)) declares(st, into);
-        } else return undefined;
-        if (into.size > 0) scopes.push({ start: n.start, end: n.end, names: into });
+    return this.scopesAt(offset).some((s) => s.bound.has(name) || s.hoisted?.has(name));
+  }
+
+  /** What the innermost function or block around `offset` that binds `name` binds it to; undefined when none does. */
+  private bindingAt(name: string, offset: number): Binding | undefined {
+    let found: Scope | undefined;
+    for (const s of this.scopesAt(offset))
+      if (s.bound.has(name) && (!found || s.end - s.start <= found.end - found.start)) found = s;
+    return found?.bound.get(name);
+  }
+
+  private scopesAt(offset: number): Scope[] {
+    this.scopes ??= this.readScopes();
+    return this.scopes.filter((s) => s.start <= offset && offset < s.end);
+  }
+
+  private readScopes(): Scope[] {
+    const scopes: Scope[] = [];
+    const names = (pattern: unknown, into: Scope["bound"], binding: Binding): void => {
+      const out: string[] = [];
+      patternNames(pattern, out);
+      for (const n of out) into.set(n, binding);
+    };
+    const isApp = (value: unknown): boolean => {
+      const init = unwrap(value);
+      return this.isNewHono(init) || this.isNewHono(flattenChain(init).base);
+    };
+    const declares = (st: unknown, into: Scope["bound"]): void => {
+      let d = unwrap(st);
+      if (isNode(d) && d.type === "ExportNamedDeclaration") d = unwrap(d.declaration);
+      if (!isNode(d)) return;
+      if (d.type === "VariableDeclaration") {
+        for (const x of nodeArray(d.declarations)) names(x.id, into, { app: isApp(x.init) });
+      } else if ((d.type === "FunctionDeclaration" || d.type === "ClassDeclaration") && isNode(d.id))
+        into.set(d.id.name as string, { app: false });
+    };
+    // A `var` of an inner block belongs to the whole function (or file) around it.
+    const hoistVars = (from: unknown, into: Scope["bound"]): void => {
+      visit(from, (n) => {
+        if (FUNCTION_TYPES.has(n.type) || n.type === "TSModuleDeclaration") return false;
+        if (n.type !== "VariableDeclaration" || n.kind !== "var") return undefined;
+        for (const x of nodeArray(n.declarations)) {
+          const app = isApp(x.init);
+          const out: string[] = [];
+          patternNames(x.id, out);
+          for (const name of out) if (app || !into.has(name)) into.set(name, { app });
+        }
         return undefined;
       });
-      this.scopes = scopes;
-    }
-    return this.scopes.some((s) => s.start <= offset && offset < s.end && s.names.has(name));
+    };
+    // The name a function is declared or bound under, for a call of it in the file.
+    const named = new Map<Node, string>();
+    visit(this.program, (n) => {
+      const bound = new Map<string, Binding>();
+      let hoisted: Set<string> | undefined;
+      if (n.type === "VariableDeclarator") {
+        const id = unwrap(n.id);
+        const init = unwrap(n.init);
+        if (isNode(id) && id.type === "Identifier" && isNode(init)) named.set(init, id.name as string);
+        return undefined;
+      }
+      if (FUNCTION_TYPES.has(n.type)) {
+        const fn = n.type === "FunctionDeclaration" && isNode(n.id) ? (n.id.name as string) : named.get(n);
+        nodeArray(n.params).forEach((p, index) => {
+          // Only a parameter that is a plain name holds what the call passes.
+          const plain = p.type !== "ObjectPattern" && p.type !== "ArrayPattern" && p.type !== "RestElement";
+          names(p, bound, { app: false, ...(fn && plain ? { param: { fn, index } } : {}) });
+        });
+        hoistVars(n.body, bound);
+        hoisted = new Set(this.scopeOf(n).locals.keys());
+      } else if (n.type === "BlockStatement" || n.type === "StaticBlock" || n.type === "TSModuleBlock") {
+        for (const st of nodeArray(n.body)) declares(st, bound);
+      } else if (n.type === "CatchClause") {
+        names(n.param, bound, { app: false });
+      } else if (n.type === "ForStatement") {
+        declares(n.init, bound);
+      } else if (n.type === "ForInStatement" || n.type === "ForOfStatement") {
+        declares(n.left, bound);
+      } else if (n.type === "SwitchStatement") {
+        for (const c of nodeArray(n.cases)) for (const st of nodeArray(c.consequent)) declares(st, bound);
+      } else return undefined;
+      if (bound.size > 0 || hoisted?.size)
+        scopes.push({ start: n.start, end: n.end, bound, ...(hoisted ? { hoisted } : {}) });
+      return undefined;
+    });
+    // A top-level statement that is no declaration can still hold a top-level `var`.
+    const top = new Map<string, Binding>();
+    for (const st of this.program)
+      if (st.type !== "VariableDeclaration" && st.type !== "ExportNamedDeclaration") hoistVars(st, top);
+    for (const [name, binding] of top) if (!binding.app) top.delete(name);
+    if (top.size > 0) scopes.push({ start: 0, end: Number.MAX_SAFE_INTEGER, bound: top });
+    return scopes;
   }
 
   /** The one top-level app of a name: bound once in the file and never assigned again. */
@@ -522,10 +662,9 @@ class FileReader {
   private scopeOf(fn: Node): FnScope {
     const scope: FnScope = { params: new Set(), locals: new Map(), apps: new Set() };
     const names = (pattern: unknown, into: (n: string) => void): void => {
-      visit(pattern, (n) => {
-        if (n.type === "Identifier") into(n.name as string);
-        return undefined;
-      });
+      const out: string[] = [];
+      patternNames(pattern, out);
+      for (const n of out) into(n);
     };
     for (const p of nodeArray(fn.params)) names(p, (n) => scope.params.add(n));
     const local = (n: string): void => void scope.locals.set(n, (scope.locals.get(n) ?? 0) + 1);
@@ -693,7 +832,8 @@ class FileReader {
       if (n.type === "VariableDeclarator") {
         const id = unwrap(n.id);
         const init = unwrap(n.init);
-        if (isNode(id) && id.type === "Identifier" && this.declared.has(id.name as string)) {
+        const isApp = this.isNewHono(init) || this.isNewHono(flattenChain(init).base);
+        if (isNode(id) && id.type === "Identifier" && isApp) {
           const name = id.name as string;
           const calls = this.isNewHono(init) ? [] : flattenChain(init).calls;
           const base = this.chain(this.key(name), false, calls);
@@ -719,7 +859,7 @@ class FileReader {
       if (calls.length === 0) return undefined;
       let app: string | null = null;
       if (isNode(base) && base.type === "Identifier") {
-        app = this.refOf(base.name as string);
+        app = this.refOf(base.name as string, base.start);
       } else if (this.isNewHono(base)) {
         app = this.key(`@${n.start}`);
         const b = this.chain(app, false, calls);
