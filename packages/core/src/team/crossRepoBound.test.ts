@@ -1,16 +1,18 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { resolvePaths } from "../paths/index.js";
 import {
   basePassBudget,
   buildCrossRepoOfHead,
-  CROSS_REPO_ACTION_MAX_STORE_BYTES,
   CROSS_REPO_ACTION_PASS_MAX_MS,
   CROSS_REPO_ACTION_RESERVE_MS,
   CROSS_REPO_BASE_MIN_MS,
+  runBasePass,
 } from "./crossRepo.js";
 import {
   CROSS_REPO_ACTION_MAX_TOUCHED,
@@ -22,7 +24,7 @@ import {
 } from "./crossRepoPass.js";
 
 // The base pass of the Action's lookup (`buildCrossRepoOfHead` with a `bound`): it runs in a child that is killed at
-// its limit, and is skipped when the repository is too large or the head index used too much of the limit. In every
+// its limit, and is skipped when the change is too large or the head index used too much of the limit. In every
 // such case the head's keys are still answered (`records`, `alsoChanged`), with `skipped` saying why.
 
 interface Fixture {
@@ -79,11 +81,15 @@ function hangingBundle(pidFile: string): string {
     stub,
     `const { spawn } = require("node:child_process");
 const fs = require("node:fs");
+const path = require("node:path");
+const Database = require(${JSON.stringify(createRequire(import.meta.url).resolve("better-sqlite3"))});
 let t = "";
 process.stdin.on("data", (d) => (t += d));
 process.stdin.on("end", () => {
   const i = JSON.parse(t);
   fs.writeFileSync(i.scratchPath, "x");
+  const db = new Database(path.join(i.store.dataDir, "codeplumb.db"));
+  db.exec("BEGIN IMMEDIATE; DELETE FROM files");
   const grand = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
   fs.writeFileSync(${JSON.stringify(pidFile)}, String(grand.pid));
   setInterval(() => {}, 1000);
@@ -162,20 +168,6 @@ describe("buildCrossRepoOfHead with a bounded base pass", () => {
     expect(out.records.length).toBeGreaterThan(0);
   });
 
-  it("skips a head store over the disk guard without starting the pass, as `large`", async () => {
-    const pass = vi.fn<PassRunner>(async () => null);
-    const out = await buildCrossRepoOfHead(paths(), input(), {
-      pass,
-      limitMs: 180_000,
-      startedAt: performance.now(),
-      guards: { maxStoreBytes: 1 },
-    });
-    expect(pass).not.toHaveBeenCalled();
-    expect(out.skipped).toBe("large");
-    expect(out.base).toBeNull();
-    expect(out.records.length).toBeGreaterThan(0);
-  });
-
   it("skips a pull request with more modified and deleted files than the limit, as `many`", async () => {
     const pass = vi.fn<PassRunner>(async () => null);
     const bound = { pass, limitMs: 180_000, startedAt: performance.now() };
@@ -188,6 +180,39 @@ describe("buildCrossRepoOfHead with a bounded base pass", () => {
     expect(edge.skipped).toBeUndefined();
     expect(CROSS_REPO_ACTION_MAX_TOUCHED).toBe(2000);
   });
+
+  it("writes the base into the head store itself: no copy, and the base of the unbounded pass", async () => {
+    const own = await buildCrossRepoOfHead(paths(), input());
+    const prepare = vi.spyOn(Database.prototype, "prepare");
+    let databases: string[] = [];
+    const inProcess: PassRunner = async (i) => {
+      const dataDir = i.store?.dataDir ?? "";
+      const result = await runBasePass(
+        {
+          ...paths(),
+          root: i.store?.root ?? "",
+          repo: i.store?.repo ?? "",
+          dataDir,
+          dbPath: path.join(dataDir, "codeplumb.db"),
+        },
+        i,
+      );
+      databases = fs.readdirSync(dataDir).filter((f) => f.endsWith(".db"));
+      return result;
+    };
+    const bounded = await buildCrossRepoOfHead(paths(), input(), {
+      pass: inProcess,
+      limitMs: 180_000,
+      startedAt: performance.now(),
+    });
+    const sql = prepare.mock.calls.map(([q]) => String(q));
+    prepare.mockRestore();
+    expect(sql.filter((q) => q.includes("VACUUM"))).toEqual([]);
+    expect(databases).toContain("codeplumb.db");
+    expect(databases.filter((f) => f.startsWith("crossrepo-"))).toEqual([]);
+    expect(own.base?.length).toBeGreaterThan(0);
+    expect(bounded.base).toEqual(own.base);
+  }, 60_000);
 
   it("the budget is the time left after the reserve, at most the cap, and under the minimum it does not start", async () => {
     const limitMs = 180_000;
@@ -202,7 +227,6 @@ describe("buildCrossRepoOfHead with a bounded base pass", () => {
         usedMs: limitMs - CROSS_REPO_ACTION_RESERVE_MS - CROSS_REPO_BASE_MIN_MS + 1,
       }),
     ).toBeLessThan(CROSS_REPO_BASE_MIN_MS);
-    expect(CROSS_REPO_ACTION_MAX_STORE_BYTES).toBe(1024 ** 3);
     // through the lookup: 150 s used of 180 s leaves nothing after the 30 s reserve
     const pass = vi.fn<PassRunner>(async () => null);
     let clock = 0;
@@ -341,8 +365,8 @@ describe("the pass child of the Action's lookup", () => {
           scratchPath: path.join(data, "crossrepo-1-1.db"),
           ...(store ? { store: { dataDir: data, repo: "r", root: base } } : {}),
         });
-      expect(readPassInput(body(2000, true), data, base)?.files).toHaveLength(2000);
-      expect(readPassInput(body(2001, true), data, base)).toBeNull();
+      expect(readPassInput(body(2000, true), path.join(base, "mine"), base)?.files).toHaveLength(2000);
+      expect(readPassInput(body(2001, true), path.join(base, "mine"), base)).toBeNull();
       expect(readPassInput(body(200, false), data, base)?.files).toHaveLength(200);
       expect(readPassInput(body(201, false), data, base)).toBeNull();
     } finally {
