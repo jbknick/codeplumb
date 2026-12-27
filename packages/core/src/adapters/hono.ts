@@ -185,8 +185,8 @@ class FileReader {
   private readonly declCount = new Map<string, number>();
   /** Functions declared at the top level of the file, by name. */
   private readonly functions = new Set<string>();
-  /** How many times each name is declared as a function in the file (top level, exported or not); more than once is no factory. */
-  private readonly fnCount = new Map<string, number>();
+  /** How many top-level bindings each name has (function, `var`, `let`, `const` or class); more than one is no factory. */
+  private readonly bindCount = new Map<string, number>();
   /** Names bound to an app by a statement of the top level of the file. */
   private readonly topApps = new Set<string>();
   /** Names assigned to after their declaration (`x = ...`, `x += ...`, `x++`), in any scope: such a name can change. */
@@ -628,7 +628,7 @@ class FileReader {
   /** The apps a function returns, from the `return`s of its own body (not of a function inside it) or its expression body. */
   private factoryOf(name: string, fn: Node): Factory {
     const returns = new Set<string>();
-    if ((this.fnCount.get(name) ?? 0) > 1) return { key: this.key(name), returns: [] };
+    if ((this.bindCount.get(name) ?? 0) > 1) return { key: this.key(name), returns: [] };
     const scope = this.scopeOf(fn);
     const body = unwrap(fn.body);
     if (isNode(body) && body.type !== "BlockStatement") {
@@ -718,17 +718,16 @@ class FileReader {
       const d = unwrap(
         st.type === "ExportNamedDeclaration" || st.type === "ExportDefaultDeclaration" ? st.declaration : st,
       );
-      const decls =
-        isNode(d) && d.type === "VariableDeclaration"
-          ? nodeArray(d.declarations)
-              .filter((x) => FUNCTION_TYPES.has((unwrap(x.init) as Node | undefined)?.type ?? ""))
-              .map((x) => unwrap(x.id))
-          : isNode(d) && d.type === "FunctionDeclaration"
+      if (!isNode(d)) continue;
+      const ids =
+        d.type === "VariableDeclaration"
+          ? nodeArray(d.declarations).map((x) => unwrap(x.id))
+          : d.type === "FunctionDeclaration" || d.type === "ClassDeclaration"
             ? [d.id]
             : [];
-      for (const id of decls)
+      for (const id of ids)
         if (isNode(id) && typeof id.name === "string")
-          this.fnCount.set(id.name, (this.fnCount.get(id.name) ?? 0) + 1);
+          this.bindCount.set(id.name, (this.bindCount.get(id.name) ?? 0) + 1);
     }
     visit(this.program, (n) => {
       const bind = (target: unknown): void => {
