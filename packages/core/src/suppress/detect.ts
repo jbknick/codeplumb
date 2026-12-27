@@ -1,4 +1,5 @@
 import { matchesAny } from "../config/index.js";
+import { DEFAULT_SIZE_LIMITS, RULES_FILE } from "../rules/schema.js";
 import { codeColumns } from "../text/codeColumns.js";
 import { cleanUntrustedText } from "../text/untrusted.js";
 
@@ -10,7 +11,7 @@ import { cleanUntrustedText } from "../text/untrusted.js";
 export interface SuppressionHit {
   line: number;
   what: string;
-  /** Set on a type escape or removed tests: a warning that never blocks, whatever `checks.suppressions` says. */
+  /** Set on a type escape, removed tests or a loosened limit: a warning that never blocks, whatever `checks.suppressions` says. */
   soft?: true;
 }
 
@@ -258,7 +259,42 @@ const isObj = (v: unknown): v is Record<string, unknown> =>
 const OFF_BY_DEFAULT: readonly string[] = ["size"];
 const LOWERABLE_CHECKS = ["cycles", "duplicates", "suppressions", "crossings"] as const;
 
-/** `.codeplumb/rules.json`: a group removed, a check or group mode lowered from block, a `mayUse` entry added (or a boundary lifted), a check turned `off`. */
+/**
+ * The numeric limits of rules.json: the key is both the block's name and its `checks` switch, the value holds each
+ * limit's default. A higher number is a looser limit.
+ */
+const NUMERIC_LIMITS = { size: DEFAULT_SIZE_LIMITS };
+
+/** A limit raised, or a block of limits deleted, while its check is `warn` at the base and the head. */
+function loosenedLimits(b: Record<string, unknown>, h: Record<string, unknown>): string[] {
+  const hits: string[] = [];
+  const switchOf = (v: Record<string, unknown>, k: string): unknown =>
+    isObj(v.checks) ? v.checks[k] : undefined;
+  for (const [name, defaults] of Object.entries(NUMERIC_LIMITS)) {
+    // With the check off at the base no limit was in force; turning it off has its own hit.
+    if (switchOf(b, name) !== "warn" || switchOf(h, name) !== "warn") continue;
+    const was = b[name];
+    const now = h[name];
+    if (isObj(was) && !isObj(now)) {
+      hits.push(`rules.json ${name} limits removed`);
+      continue;
+    }
+    for (const [key, fallback] of Object.entries(defaults)) {
+      const limit = (block: unknown): number => {
+        const v = isObj(block) ? block[key] : undefined;
+        return typeof v === "number" ? v : fallback;
+      };
+      if (limit(now) > limit(was))
+        hits.push(`rules.json ${name}.${key} raised ${limit(was)} -> ${limit(now)}`);
+    }
+  }
+  return hits;
+}
+
+/** A rules file, at any depth. Its soft hits are reported even where the soft hits of other files are dropped. */
+export const isRulesJson = (p: string): boolean => p === RULES_FILE || p.endsWith(`/${RULES_FILE}`);
+
+/** `.codeplumb/rules.json`: a group removed, a check or group mode lowered from block, a `mayUse` entry added (or a boundary lifted), a check turned `off`, a numeric limit loosened. */
 function weakenedRules(baseText: string | undefined, headText: string): SuppressionHit[] {
   const b = parseJson(baseText);
   const h = parseJson(headText);
@@ -329,7 +365,6 @@ function weakenedRules(baseText: string | undefined, headText: string): Suppress
   const hc = checks(h);
   // A check missing from the file reads as its default: `warn` for the older checks, `off` for `size`, so adding
   // `size: off` to a base without it is no weakening, and dropping a base `size: warn` is the same as turning it off.
-  // The `size` limits (`maxLines`, `minGrowth`) are not compared: like the other numeric settings, they are not a switch.
   const baseValue = (k: string): unknown => bc[k] ?? (OFF_BY_DEFAULT.includes(k) ? "off" : "warn");
   for (const [k, v] of Object.entries(hc))
     if (v === "off" && baseValue(k) !== "off") hits.push(`rules.json checks.${k} off`);
@@ -340,7 +375,10 @@ function weakenedRules(baseText: string | undefined, headText: string): Suppress
   for (const k of LOWERABLE_CHECKS)
     if (bc[k] === "block" && (hc[k] === undefined || hc[k] === "warn"))
       hits.push(`rules.json checks.${k} block -> warn`);
-  return hits.map((what) => ({ line: 0, what: clean(what) }));
+  return [
+    ...hits.map((what) => ({ line: 0, what: clean(what) })),
+    ...loosenedLimits(b, h).map((what) => ({ line: 0, what: clean(what), soft: true as const })),
+  ];
 }
 
 const isIgnoreFile = (p: string): boolean =>
@@ -470,8 +508,7 @@ function grown(was: Set<string>, now: Set<string>, label: string): SuppressionHi
 export function isRuleFile(path: string): boolean {
   const name = base(path);
   return (
-    path === ".codeplumb/rules.json" ||
-    path.endsWith("/.codeplumb/rules.json") ||
+    isRulesJson(path) ||
     isIgnoreFile(path) ||
     /^\.eslintrc/.test(name) ||
     /^eslint\.config\./.test(name) ||
@@ -486,8 +523,7 @@ export function isRuleFile(path: string): boolean {
 
 function weakened(baseText: string | undefined, headText: string, path: string): SuppressionHit[] {
   const name = base(path);
-  if (path === ".codeplumb/rules.json" || path.endsWith("/.codeplumb/rules.json"))
-    return weakenedRules(baseText, headText);
+  if (isRulesJson(path)) return weakenedRules(baseText, headText);
   if (isIgnoreFile(path)) return weakenedIgnores(baseText, headText);
   if (/^\.eslintrc/.test(name) || /^eslint\.config\./.test(name))
     return newlyOff(baseText, headText, ESLINT_OFF, "eslint");

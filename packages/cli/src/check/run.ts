@@ -22,6 +22,7 @@ import {
   inBaseline,
   indexRepo,
   isIndexable,
+  isRulesJson,
   loadConfig,
   newCyclePaths,
   openStore,
@@ -338,7 +339,7 @@ async function runChecks(
         if (why !== undefined) unchecked.push(uncheckedItem(unparsedMode, rel, why));
         if (!isIndexable(rel, policyConfig)) {
           // A file the ignore list excludes: its type escapes and removed tests are not reported (the others are).
-          found.push(...supp(rel).filter((f) => f.soft !== true));
+          found.push(...supp(rel).filter((f) => f.soft !== true || isRulesJson(rel)));
           continue;
         }
         // A renamed file is compared with its old copy: its forbid matches are new only if the old copy lacked them.

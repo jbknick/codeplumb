@@ -86,6 +86,24 @@ const stop = async (session = "s1"): Promise<{ text: string; blocked: boolean }>
 const ON = { version: 2, checks: { size: "warn" } };
 
 describe("size check at turn end", () => {
+  it("a raised limit is reported at Stop, also when the rules file is in an ignored path", async () => {
+    const rules = (maxLines: number): string =>
+      JSON.stringify({ version: 2, size: { maxLines }, checks: { size: "warn", suppressions: "block" } });
+    fx = await materializeFiles({
+      "package.json": '{"name":"x"}\n',
+      ".codeplumb/rules.json": rules(600),
+      ".codeplumb/ignore.json": JSON.stringify({
+        version: 1,
+        entries: [{ glob: ".codeplumb/**", kind: "build", reason: "r", source: "agent" }],
+      }),
+    });
+    await indexRepo(resolvePaths(fx.dir, env), { layer: "main" });
+    await edit(".codeplumb/rules.json", rules(800));
+    const out = await stop();
+    expect(out.text).toContain("rules.json size.maxLines raised 600 -> 800 in .codeplumb/rules.json");
+    expect(out.text).not.toContain("Required in CI");
+  });
+
   it("default rules: a 2,000-line file that grows produces no finding", async () => {
     await setup(undefined, { "src/big.ts": 2000 });
     await edit("src/big.ts", lines(2100));
