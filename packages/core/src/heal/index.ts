@@ -121,7 +121,11 @@ async function withManifestsAt(
   try {
     const dir = path.join(tmp, path.basename(root));
     fs.mkdirSync(dir);
-    const names = ls.out.toString("utf8").split("\0").filter(isManifestPath);
+    // Keep manifest paths inside the temporary directory.
+    const names = ls.out
+      .toString("utf8")
+      .split("\0")
+      .filter((p) => isManifestPath(p) && !p.split("/").includes(".."));
     for (const [p, text] of readBlobs(root, rev, names, timeoutMs)) {
       fs.mkdirSync(path.join(dir, path.dirname(p)), { recursive: true });
       fs.writeFileSync(path.join(dir, p), text);
