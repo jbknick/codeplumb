@@ -25,7 +25,7 @@ function topLevelDeclarations(root: SgNode): SgNode[] {
   const take = (d: SgNode | null): void => {
     if (!d) return;
     const k = String(d.kind());
-    if (k === "function_declaration") out.push(d);
+    if (k === "function_declaration" || k === "class_declaration") out.push(d);
     else if (k === "lexical_declaration" || k === "variable_declaration")
       for (const c of d.children()) if (String(c.kind()) === "variable_declarator") out.push(c);
   };
@@ -38,14 +38,14 @@ function topLevelDeclarations(root: SgNode): SgNode[] {
 
 /**
  * The function node declared as `name` at the top level of a file: `function name() {}` or `const name = () => {}`,
- * exported or not. A name declared as a function more than once there is none; a function nested inside another is
+ * exported or not. A name with a second top-level binding (another function, a `var`, `let`, `const` or class) is none; a function nested inside another is
  * not a top-level symbol and is never found. The file is read once for all names.
  */
 export function findFunction(root: SgNode, name: string): SgNode | null {
   let index = functionIndex.get(root);
   if (!index) {
     index = new Map();
-    const functions = new Map<string, number>();
+    const bindings = new Map<string, number>();
     for (const decl of topLevelDeclarations(root)) {
       const id = decl.field("name");
       if (!id) continue;
@@ -53,10 +53,10 @@ export function findFunction(root: SgNode, name: string): SgNode | null {
       const isFn = String(decl.kind()) === "function_declaration";
       const v = isFn ? decl : decl.field("value");
       const fn = v && /function|arrow/.test(String(v.kind())) ? v : null;
-      if (fn) functions.set(nm, (functions.get(nm) ?? 0) + 1);
+      bindings.set(nm, (bindings.get(nm) ?? 0) + 1);
       if (!index.has(nm)) index.set(nm, fn);
     }
-    for (const [nm, count] of functions) if (count > 1) index.set(nm, null);
+    for (const [nm, count] of bindings) if (count > 1) index.set(nm, null);
     functionIndex.set(root, index);
   }
   return index.get(name) ?? null;

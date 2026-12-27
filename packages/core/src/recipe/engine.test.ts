@@ -543,8 +543,15 @@ describe("findFunction", () => {
         "function sig(x?: string): void {}",
         "function t() {}",
         "function w() { const t = () => 2; }",
+        "var i = 5;",
+        "function i() {}",
+        "function j() {}",
+        "var j = 5;",
+        "function k() {}",
+        "class k {}",
       ].join("\n"),
     ).root();
+    for (const name of ["i", "j", "k"]) expect(findFunction(root, name), name).toBeNull();
     expect(findFunction(root, "a")).toBeNull();
     expect(findFunction(root, "b")?.text()).toBe("() => 1");
     expect(findFunction(root, "c")).toBeNull();
