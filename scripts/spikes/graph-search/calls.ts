@@ -2,8 +2,8 @@
  * What one tool call of a session searched for. Pure functions: nothing here reads a file or writes anything.
  *
  * A Bash call is a search call when it runs `grep` or `rg` as one simple command: no pipe, `;`, `&&`, `||`, `&`,
- * second line, subshell or command substitution (redirections and variable assignments are allowed). Only such a
- * command can be answered by a hook. A call that runs them any other way is counted beside the share, not in it.
+ * second line, subshell or command substitution (redirections and variable assignments are allowed). Counting only
+ * simple commands is a choice of scope. A call that runs them any other way is counted beside the share, not in it.
  */
 
 /** A pattern that is one plain identifier. */

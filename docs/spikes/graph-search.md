@@ -1,18 +1,19 @@
-# Spike: answering searches from the graph (#470)
+# Do not build: answering searches from the graph (#470)
 
-**Verdict: not given yet.** It is left to review. The two timing bars have not been measured: the machine was too loaded
-for official numbers.
+**Why:** the share bar fails, and it fails alone. 0 of 12 search calls named an indexed symbol, and the sample is far
+under the 500 calls fixed in advance. All four bars had to pass. Neither the hint (#471) nor the replacement (#472) is
+to be built, and this is not to be measured again.
 
 ## The four bars
 
-All four must pass; a bar that is not measured does not pass.
+| Bar                                             | Needed                                 | Measured                       | Passed |
+| ----------------------------------------------- | -------------------------------------- | ------------------------------ | ------ |
+| Share of search calls that are one indexed name | at least 0.20, over at least 500 calls | 0 of 12 calls                  | no     |
+| Completeness, pooled over 50 names              | at least 0.90                          | 292 of 4185 code lines (0.07)  | no     |
+| Cost on                                         | at most 300 ms median and 600 ms p95   | not measured, counts as failed | no     |
+| Cost off                                        | at most 20 ms per search               | not measured, counts as failed | no     |
 
-| Bar                                             | Needed                                 | Measured                      | Passed                      |
-| ----------------------------------------------- | -------------------------------------- | ----------------------------- | --------------------------- |
-| Share of search calls that are one indexed name | at least 0.20, over at least 500 calls | 0 of 12 calls (0.00)          | no: the sample is too small |
-| Completeness, pooled over 50 names              | at least 0.90                          | 292 of 4185 code lines (0.07) | no                          |
-| Cost on                                         | at most 300 ms median and 600 ms p95   | not measured                  | pending                     |
-| Cost off                                        | at most 20 ms per search               | not measured                  | pending                     |
+The two cost bars were dropped on purpose: no timing can change the verdict.
 
 ## Method
 
@@ -28,8 +29,10 @@ Source: sessions on this repository, 2026-12-06 to 2026-12-25: 38 sessions with 
 runs `grep` or `rg` or uses a search tool, in 681 transcript files (sub-agents included).
 
 - A search call is a `Grep` or `Glob` tool call, or a `Bash` call that runs `grep` or `rg` as one simple command: no
-  pipe, `;`, `&&`, `||`, second line or substitution. Redirections and variable assignments are allowed. A hook can
-  answer only this kind.
+  pipe, `;`, `&&`, `||`, second line or substitution. Redirections and variable assignments are allowed. Counting only
+  simple commands was a scope choice made before the run, not a limit of hooks. The planned hint (#471) matches `Grep`
+  and `Glob` and covers no `Bash` call at all. These sessions held 0 `Grep` and 0 `Glob` calls, so the hint would never
+  have fired.
 - It counts for the share when its pattern is one identifier that is exactly the name of an indexed symbol.
 - A call counts only when its working directory is in a checkout of this repository, decided by the `origin` remote.
   A directory that no longer exists counts only when it is known to have held such a checkout.
@@ -37,6 +40,9 @@ runs `grep` or `rg` or uses a search tool, in 681 transcript files (sub-agents i
   and unknown. 12 repeated calls counted once, 2 lines did not parse.
 - Sessions recorded under a former project name were left out. Claude Code deletes old transcripts, so the window is
   what was still on disk.
+- The script chose project folders before it checked the working directory, so calls made in a checkout of this
+  repository by sessions started elsewhere are left out. A count made in review adds them: 3 more simple calls, 15 in
+  all, still 0 naming a symbol. This changes nothing. The table below is what the script measured.
 
 | Kind of call                                                                 | Calls                             |
 | ---------------------------------------------------------------------------- | --------------------------------- |
@@ -46,9 +52,8 @@ runs `grep` or `rg` or uses a search tool, in 681 transcript files (sub-agents i
 | Outside the bar: `grep` or `rg` chained, piped or substituted, reading files | 6586                              |
 | Outside the bar: `grep` or `rg` only filtering the output of another command | 2946                              |
 
-Almost every `grep` or `rg` run in these sessions is part of a longer command, so a hook that answers simple commands
-would see very little of the search traffic here. The split rests on the script's own reading of shell commands, which
-is tested on made-up commands only.
+Almost every `grep` or `rg` run in these sessions is part of a longer command. A count made separately in review agrees
+with this split.
 
 ### Completeness
 
@@ -58,10 +63,15 @@ is tested on made-up commands only.
 - Graph side: every symbol of that name, and every node with an edge into one (not `contains` or `similar_to`). A line
   is covered when it is inside a definition or a caller. A file that uses the symbol at module level covers only the
   lines outside all of its symbols.
-- Missed code lines that are an import or a re-export: 31.
+- Missed import lines: the script counted 31, but it only recognizes the first line of an import or re-export, so a
+  name on a later line of a multi-line import is not in that figure. A reading by hand in review gives about 40.
 
-One name, `push`, has 3620 of the 4185 code lines: it is also a common method name. Without it the
-figure would be 241 of 565 (0.43), still under the bar. The bar is the pooled figure above.
+One name, `push`, has 3620 of the 4185 code lines. It is almost all calls of the array method of the same name (3499
+lines of TypeScript hold `.push(`), which are not uses of the indexed symbols.
+
+Two other readings, as information only: 241 of 565 code lines (0.43) without `push`, and 192 of 288 (0.67) over the
+45 names that have one definition. Neither is the bar. The bar was fixed as the pooled figure over all 50 names, and it
+is not met.
 
 | Name                   | Definitions | Code lines | Covered | Score | Comment or string | Document |
 | ---------------------- | ----------- | ---------- | ------- | ----- | ----------------- | -------- |
@@ -118,18 +128,17 @@ figure would be 241 of 565 (0.43), still under the bar. The bar is the pooled fi
 
 ### Cost
 
-The timing part is written and runs (`run.ts cost --smoke` checks that each command does what it should); no timing
-was recorded. It times, 50 runs each, through `sh -c` as a hook is started:
+Not measured; both bars count as failed. The timing code is in the folder (`run.ts cost`, `hook.ts`, `hook-off.sh`) and
+was only checked to run (`--smoke`, which records nothing).
 
-1. The prototype hook (`hook.ts`, bundled): read the input, open the index, check for stale files, answer. It is lighter
-   than the plugin's CLI, so the figure is a lower bound.
-2. Off, a: the present launcher starting Node (`plugin/bin/codeplumb hook post-tool-use`, which has nothing to do).
-3. Off, b: `hook-off.sh`, which exits when the marker file is missing.
-4. Off, c: no hook registered, which costs nothing; a bare shell is timed as the floor.
+The off switch is a proposal with no measured cost: a marker file, `$CLAUDE_PROJECT_DIR/.codeplumb/pre-search`, tested
+by the shell launcher before Node starts. Claude Code sets `CLAUDE_PROJECT_DIR` to the directory the session started
+in. An untracked marker is not in a new worktree, so each worktree would need its own.
 
-**The off switch to measure:** a marker file, `$CLAUDE_PROJECT_DIR/.codeplumb/pre-search`, tested by the shell
-launcher before Node starts. Claude Code sets `CLAUDE_PROJECT_DIR` to the directory the session started in. An
-untracked marker is not in a new worktree, so each worktree would need its own.
+## A lesson for a later bar
+
+Draw names that have one definition, count real references to the symbol instead of every whole-word match, and report
+the median of the per-name scores.
 
 ## What could make the numbers wrong
 
