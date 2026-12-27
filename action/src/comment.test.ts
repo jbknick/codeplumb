@@ -1283,6 +1283,16 @@ describe("possible causes section", () => {
     );
   });
 
+  it("says the lines around the fix, not fixed lines, when the fix only adds code", () => {
+    const sample = sampleOriginReport();
+    const report = (mode: "changed" | "adjacent") => ({ ...sample, blame: { ...sample.blame, mode } });
+    const adjacent = section(origin(report("adjacent")));
+    expect(adjacent).toContain("last wrote 75% of the lines around the fix; edited the fixed function");
+    expect(adjacent).toContain("last wrote 25% of the lines around the fix; edited code `normalize` calls");
+    expect(adjacent).not.toContain("fixed lines");
+    expect(section(origin(report("changed")))).toContain("last wrote 75% of the fixed lines;");
+  });
+
   describe("when history lookups were skipped", () => {
     const NOTE =
       "Note: 2 history lookups were skipped (time limit or a git error); the list may be incomplete.";
