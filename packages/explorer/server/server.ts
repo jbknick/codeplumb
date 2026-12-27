@@ -7,6 +7,7 @@ import {
   type CodePlumbPaths,
   cachedEmbedder,
   type Embedder,
+  LONG_CREATE_WAIT_MS,
   loadConfig,
   openStore,
   resetStaleStore,
@@ -240,9 +241,15 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
   const { paths } = opts;
   const ownsStore = !opts.store;
   if (ownsStore) resetStaleStore(paths);
-  const openOwn = (): Store => openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+  // Only the open at start waits for a store that is being created; a reopen happens while a request waits.
+  const openOwn = (createWaitMs?: number): Store =>
+    openStore(paths.dbPath, {
+      overlayPath: paths.overlayPath,
+      repo: paths.repo,
+      ...(createWaitMs === undefined ? {} : { createWaitMs }),
+    });
   const firstKey = ownsStore ? fileKey(paths.dbPath) : undefined; // taken before the open, so a swap in between is seen
-  const first = opts.store ?? openOwn();
+  const first = opts.store ?? openOwn(LONG_CREATE_WAIT_MS);
   const config = opts.config ?? loadConfig(paths);
   const token = randomBytes(32).toString("base64url");
   // `store` is replaced when the database file is deleted or swapped for another one (`ensureCurrentStore`).

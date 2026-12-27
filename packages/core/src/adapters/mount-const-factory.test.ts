@@ -330,6 +330,21 @@ const shadowCases: Case[] = [
   ],
 ];
 
+// A name with a second top-level binding (only a `.js` file takes one) is no factory function, in either order.
+const jsMake = `function make() {\n  const app = new Hono();\n  app.get("/x", ${h});\n  return app;\n}\n`;
+const secondBindingCases: Case[] = [
+  `var make = 5;\n${jsMake}`,
+  `${jsMake}var make = 5;\n`,
+  `${jsMake}class make {}\n`,
+].map((body, i) => [
+  `a factory name with a second top-level binding is not followed (${i + 1})`,
+  {
+    "f.js": `${hono}${body}export { make };\n`,
+    "app.ts": `${hono}import { make } from "./f";\nconst root = new Hono();\nroot.route("/p", make());\n`,
+  },
+  ["GET /x"],
+]);
+
 const shadowImported: Case[] = [
   [
     "an imported const shadowed by a parameter at the mount",
@@ -410,6 +425,7 @@ const all = [
   ...shadowImported,
   ...aliasCases,
   ...purgeCases,
+  ...secondBindingCases,
 ];
 
 describe("a const holding a factory call, and a constant method list", () => {
