@@ -84,3 +84,7 @@ export function writeStdout(text: string): void {
   });
   process.stdout.write(text);
 }
+
+/** What `usage` and `backlog` say when a schema reset kept their rows and nothing has created the new index yet. */
+export const KEPT_ROWS_WAITING =
+  "The index is waiting to be rebuilt after an upgrade. The usage log and backlog are kept and show again after codeplumb init.";
