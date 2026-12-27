@@ -4,6 +4,7 @@ import path from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Temp, tempDoctor } from "../doctor/fixtures.testkit.js";
+import { findOnPath } from "../setup/detect.js";
 import { registerDoctor } from "./doctor.js";
 import { registerSetup } from "./setup.js";
 
@@ -108,6 +109,9 @@ describe("codeplumb doctor", () => {
       spawnSync("git", ["init", "-q"], { cwd: root });
       fs.writeFileSync(path.join(root, "a.go"), "package a\n");
       process.chdir(root);
+      // git and nothing else on PATH: a machine with `go` in /usr/bin would have no toolchain row.
+      fs.symlinkSync(findOnPath("git", { PATH: "/usr/bin:/bin" }) as string, path.join(t.bin, "git"));
+      process.env.PATH = t.bin;
       const out = JSON.parse(await run("--deps", "--json")) as {
         ok: boolean;
         results: { harness: string; check: string; status: string }[];

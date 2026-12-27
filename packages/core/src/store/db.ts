@@ -81,6 +81,23 @@ export function readMeta(dbPath: string, key: string): string | undefined {
   }
 }
 
+/**
+ * Switches the store to WAL. SQLite answers "database is locked" at once, without its busy handler, when another
+ * connection makes the same switch (processes that open a new store together), so the wait is made here.
+ */
+function enableWal(db: Database.Database): void {
+  const until = Date.now() + 5000;
+  for (;;) {
+    try {
+      db.pragma("journal_mode = WAL");
+      return;
+    } catch (err) {
+      if (!(err as { code?: string }).code?.startsWith("SQLITE_BUSY") || Date.now() >= until) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+}
+
 /** True when this call created the store. */
 function initOrCheck(db: Database.Database, dbPath: string, vec: boolean): boolean {
   // Checked inside BEGIN IMMEDIATE so concurrent first-time openers serialize.
@@ -115,12 +132,13 @@ export function openStore(
   if (dbPath !== ":memory:") mkdirSync(dirname(dbPath), { recursive: true });
   const db = new Database(dbPath, { timeout: BUSY_TIMEOUT_MS });
   try {
-    db.pragma(`busy_timeout = ${Math.trunc(opts.createWaitMs ?? BUSY_TIMEOUT_MS)}`);
-    db.pragma("journal_mode = WAL");
+    db.pragma(`busy_timeout = ${BUSY_TIMEOUT_MS}`);
+    enableWal(db);
     db.pragma("synchronous = NORMAL");
     db.pragma("foreign_keys = ON");
     // The long wait is for a store that is being created: one that has a version waits as usual.
-    if (storedVersion(db) !== undefined) db.pragma(`busy_timeout = ${BUSY_TIMEOUT_MS}`);
+    if (opts.createWaitMs !== undefined && storedVersion(db) === undefined)
+      db.pragma(`busy_timeout = ${Math.trunc(opts.createWaitMs)}`);
     const vec = loadVec(db); // fail open: without sqlite-vec everything but vector search still works
     // A carry file never waits beside a committed current store: the creator absorbed it inside the creating transaction
     // (an opener that did not create the store waited for that commit), so what is left is removed.
