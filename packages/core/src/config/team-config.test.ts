@@ -54,6 +54,7 @@ describe("the team block", () => {
       hook: { lines: true },
       counts: false,
       crossRepo: true,
+      originUpload: true,
     });
   });
 
