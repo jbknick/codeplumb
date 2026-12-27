@@ -44,6 +44,9 @@ export interface CarryResult {
   failed: boolean;
 }
 
+/** The `table` of a result that stands for a waiting carry file of an earlier reset that could not be read. */
+export const EARLIER_CARRY = "(earlier carry file)";
+
 /** The file a schema reset leaves the carried rows in until the next store is created: `codeplumb.db.carry`. */
 export const carryPath = (dbPath: string): string => `${dbPath}.carry`;
 
@@ -151,13 +154,15 @@ export function describeCarry(results: CarryResult[]): string | undefined {
   const spec = (r: CarryResult): CarriedTable | undefined => CARRIED.find((c) => c.table === r.table);
   const name = (r: CarryResult, n: number): string => `${n} ${n === 1 ? spec(r)?.singular : spec(r)?.plural}`;
   const kept = results.filter((r) => r.kept > 0).map((r) => name(r, r.kept));
+  const unreadable = results.some((r) => r.table === EARLIER_CARRY);
   const lost = results
-    .filter((r) => r.lost > 0 || r.failed)
+    .filter((r) => r.table !== EARLIER_CARRY && (r.lost > 0 || r.failed))
     .map((r) => (r.lost > 0 ? name(r, r.lost) : (spec(r)?.plural ?? r.table)));
-  if (kept.length === 0 && lost.length === 0) return undefined;
+  if (kept.length === 0 && lost.length === 0 && !unreadable) return undefined;
   const parts: string[] = [];
   if (kept.length > 0) parts.push(`kept ${kept.join(", ")}`);
   if (lost.length > 0) parts.push(`could not keep ${lost.join(", ")}`);
+  if (unreadable) parts.push("could not read the rows kept by an earlier rebuild");
   return `codeplumb: ${parts.join("; ")}\n`;
 }
 

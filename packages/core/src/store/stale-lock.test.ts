@@ -118,7 +118,9 @@ process.stdout.write(JSON.stringify({ reset: r.reset }));
     build();
     writeFileSync(lock, otherLock);
     const t0 = Date.now();
-    expect(() => resetStaleStore({ dbPath }, { waitMs: 300 })).toThrow(ResetBlockedError);
+    expect(() => resetStaleStore({ dbPath }, { waitMs: 300 })).toThrow(
+      `another codeplumb process (pid ${process.pid}) is rebuilding the index; try again in a minute, or remove ${lock} if that process is not codeplumb`,
+    );
     expect(Date.now() - t0).toBeLessThan(5000);
     expect(versionOnDisk()).toBe("6");
     expect(readFileSync(lock, "utf8")).toBe(otherLock);
@@ -354,7 +356,10 @@ setInterval(() => {}, 1000);
     build();
     writeFileSync(`${dbPath}.carry`, "not a database, and not empty either");
     expect(resetStaleStore({ dbPath }).reset).toBe(true);
-    expect(stderr.join("")).toContain("could not keep");
+    expect(stderr.join("")).toContain(
+      "kept 3 function descriptions, 1 overview; could not read the rows kept by an earlier rebuild\n",
+    );
+    expect(stderr.join("")).not.toContain("could not keep");
     openStore(dbPath).close();
     expect(rows("descriptions")).toHaveLength(3);
   });
@@ -388,6 +393,8 @@ setInterval(() => {}, 1000);
       dbPath,
       "this is not a database file, but it is long enough to be read as one by sqlite....",
     );
-    expect(() => resetStaleStore({ dbPath })).toThrow(/cannot be read as a database/);
+    expect(() => resetStaleStore({ dbPath })).toThrow(
+      /cannot be read as a database \(.*\); it may be damaged: move it aside \(for example to .*codeplumb\.db\.damaged\) and run the command again/,
+    );
   });
 });

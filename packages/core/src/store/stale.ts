@@ -11,6 +11,7 @@ import {
   carryTables,
   countCarried,
   describeCarry,
+  EARLIER_CARRY,
   hasCarry,
   mergeCarryFile,
 } from "./carry.js";
@@ -149,7 +150,9 @@ function acquireLock(dbPath: string, opts: ResetOptions, deadline: number): Lock
       throw new ResetBlockedError(
         held === undefined
           ? `the reset lock ${file} cannot be read (is it a directory?); remove it and try again`
-          : "another codeplumb process is rebuilding the index; try again in a minute",
+          : held.pid === undefined
+            ? "another codeplumb process is rebuilding the index; try again in a minute"
+            : `another codeplumb process (pid ${held.pid}) is rebuilding the index; try again in a minute, or remove ${file} if that process is not codeplumb`,
       );
     opts.onWait?.();
     sleep(50);
@@ -201,10 +204,11 @@ function carryAndRemove(dbPath: string, lock: Lock, opts: ResetOptions): CarryRe
         const s1 = fromStore.find((r) => r.table === spec.table);
         const n = kept.find((k) => k.table === spec.table)?.kept ?? 0;
         const failed =
-          s1?.failed === true || fromFile === "unreadable" || fromFile.some((r) => r.table === spec.table);
+          s1?.failed === true || (fromFile !== "unreadable" && fromFile.some((r) => r.table === spec.table));
         const lost = s1 && !s1.failed ? s1.lost : (s1?.lost ?? 0);
         if (n > 0 || lost > 0 || failed) results.push({ table: spec.table, kept: n, lost, failed });
       }
+      if (fromFile === "unreadable") results.push({ table: EARLIER_CARRY, kept: 0, lost: 0, failed: true });
       out.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     } finally {
       out.close();
@@ -312,7 +316,7 @@ function unreadableIndex(dbPath: string, err: unknown): ResetBlockedError {
     );
   if (code === "SQLITE_NOTADB" || code.startsWith("SQLITE_CORRUPT"))
     return new ResetBlockedError(
-      `the index file ${dbPath} cannot be read as a database (${msg}); it may be damaged: remove it and run the command again`,
+      `the index file ${dbPath} cannot be read as a database (${msg}); it may be damaged: move it aside (for example to ${dbPath}.damaged) and run the command again`,
     );
   return new ResetBlockedError(`cannot open the index at ${dbPath} (${msg}); try again in a minute`);
 }
