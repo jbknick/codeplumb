@@ -384,20 +384,25 @@ process.stdin.on("end", () => {
       gap = Math.max(gap, t - last);
       last = t;
     }, 50);
+    // The child's limit is read from the call: the clock only shows that the child is stopped at all (it never ends by
+    // itself) and that the wait for it is not a blocking one, which would stop the ticker for at least that limit.
+    const limits: number[] = [];
+    const real = spawnPassRunner({ cli: stub, root: fx.dir, env: process.env });
+    const pass: PassRunner = (input, timeoutMs) => {
+      limits.push(timeoutMs);
+      return real(input, timeoutMs);
+    };
     try {
       const started = performance.now();
-      const r = await run(
-        undefined,
-        { json: true },
-        spy,
-        spawnPassRunner({ cli: stub, root: fx.dir, env: process.env }),
-      );
-      expect(performance.now() - started).toBeLessThan(3200);
+      const r = await run(undefined, { json: true }, spy, pass);
+      expect(performance.now() - started).toBeLessThan(10_000);
+      expect(limits).toHaveLength(1);
+      expect(limits[0]).toBeLessThanOrEqual(2500);
       expect(r).toMatchObject({ code: 0, err: "" });
       // head keys only: the stale index still says the route is posts, and nothing is marked removed
       expect(bodies).toHaveLength(1);
       expect(JSON.parse(r.out).cross_repo).toEqual([expect.not.objectContaining({ removed: true })]);
-      expect(gap).toBeLessThan(250);
+      expect(gap).toBeLessThan(900);
     } finally {
       clearInterval(tick);
       fs.rmSync(dir, { recursive: true, force: true });

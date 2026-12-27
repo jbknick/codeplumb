@@ -62,8 +62,8 @@ describe("doctor live canary", () => {
     // The orphan would outlive the shell by 30 s; its pid is written first, so the check asks the system whether it is
     // gone instead of waiting a fixed time for a marker (a busy machine stretches both the timeout and the wait).
     const pidFile = path.join(t.home, "orphan.pid");
-    writeExec(path.join(t.bin, "agy"), `#!/bin/sh\nsleep 30 &\necho $! > "${pidFile}"\nsleep 5\n`);
-    const [r] = await runLive(["antigravity"], { ctx: t.ctx, timeoutMs: 1000 });
+    writeExec(path.join(t.bin, "agy"), `#!/bin/sh\nsleep 30 &\necho $! > "${pidFile}"\nsleep 30\n`);
+    const [r] = await runLive(["antigravity"], { ctx: t.ctx, timeoutMs: 5000 });
     expect(r?.detail).toBe("timed out");
     const pid = Number(fs.readFileSync(pidFile, "utf8").trim());
     const alive = (): boolean => {

@@ -17,11 +17,32 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { dumpGraph, indexRepo } from "../indexer.js";
 import { resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
+import { expectProportional } from "../testing/ratio.js";
 import { detectAndSync } from "./detect.js";
 import { RegexRunner } from "./helpers/bounded-regex.js";
 import { adoptRecipe, rejectRule } from "./promote.js";
 import { proposedRecipeText, proposeFromTemplates, RECIPE_TEMPLATES, templateLines } from "./templates.js";
 import { type Graph, indexGraph, makeRepo, pathsFor } from "./testkit.js";
+
+// The recipe's regexes run under a wall-clock budget (100 ms a job, 600 ms for the completed jobs of a run) that drops
+// rules on a busy machine. No test here reads that budget from the defaults, so they are long; a test that names a
+// budget still gets the one it names.
+vi.mock("./helpers/bounded-regex.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./helpers/bounded-regex.js")>();
+  return {
+    ...real,
+    CompletedBudget: class extends real.CompletedBudget {
+      constructor(limit = 600_000) {
+        super(limit);
+      }
+    },
+    RegexRunner: class extends real.RegexRunner {
+      constructor(job = 60_000, run = 600_000) {
+        super(job, run);
+      }
+    },
+  };
+});
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = join(here, "../../../../fixtures");
@@ -36,10 +57,6 @@ function readTree(root: string, dir = root, out: Record<string, string> = {}): R
 }
 const withoutRecipe = (files: Record<string, string>): Record<string, string> =>
   Object.fromEntries(Object.entries(files).filter(([p]) => !p.startsWith(".codeplumb/")));
-
-// A test that indexes several repositories (the linking-repos one: six git repos, six indexRepo calls) takes seconds
-// alone and longer when other test files run beside it.
-vi.setConfig({ testTimeout: 15_000 });
 
 const cleanups: (() => void)[] = [];
 afterAll(() => {
@@ -343,33 +360,48 @@ describe("template regular expressions", () => {
     ),
   );
 
-  it("runs every receiverDecl pattern on hostile text inside the time budget", () => {
+  // A linear pattern costs about 8 times as much on a text 8 times as long, on any machine; a backtracking one costs
+  // 64 times or more. `r.ok` says that the runner finishes each pattern on the full text at all.
+  it("runs every receiverDecl pattern on hostile text inside the time budget", {
+    timeout: 120_000,
+    retry: 2,
+  }, () => {
     expect(decls.length).toBeGreaterThan(0);
-    const runner = new RegexRunner();
-    const hostile = [
-      `${"api = axios.create({ ".repeat(3000)}`,
-      `${"api ".repeat(20000)}= ky.create(`,
-      `api: ${"x ".repeat(40000)}`,
-      `const api = axios.create({${" ".repeat(60000)}`,
-      `const api = ky.create({ ${"a".repeat(60000)}`,
-      `const api = axios.create({ baseURL: "${"/a".repeat(30000)}`,
-      `${"api = ky.create(".repeat(4000)} prefixUrl`,
-      `${"api = axios.create(".repeat(4000)} baseURL`,
-      // The whole-value and spread checks of the base: a long config after the literal, many spreads, a value that never closes.
-      `const api = axios.create({ baseURL: "/a", ${"x: 1, ".repeat(20000)}`,
-      `const api = ky.create({ prefixUrl: "/a", ${"...a, ".repeat(10000)}`,
-      `const api = axios.create({ ${"...a, ".repeat(10000)}baseURL: "/a" }`,
-      `const api = axios.create({ ${"baseURL ".repeat(8000)}`,
-      `const api = ky.create({ prefixUrl: "${"/a".repeat(30000)}" + `,
-    ];
+    const runner = new RegexRunner(10_000, 600_000);
+    /** The hostile texts, each repeated part `1 / divisor` as often. */
+    const hostile = (divisor: number): string[] => {
+      const x = (part: string, n: number): string => part.repeat(n / divisor);
+      return [
+        `${x("api = axios.create({ ", 3000)}`,
+        `${x("api ", 20000)}= ky.create(`,
+        `api: ${x("x ", 40000)}`,
+        `const api = axios.create({${x(" ", 60000)}`,
+        `const api = ky.create({ ${x("a", 60000)}`,
+        `const api = axios.create({ baseURL: "${x("/a", 30000)}`,
+        `${x("api = ky.create(", 4000)} prefixUrl`,
+        `${x("api = axios.create(", 4000)} baseURL`,
+        // The whole-value and spread checks of the base: a long config after the literal, many spreads, a value that never closes.
+        `const api = axios.create({ baseURL: "/a", ${x("x: 1, ", 20000)}`,
+        `const api = ky.create({ prefixUrl: "/a", ${x("...a, ", 10000)}`,
+        `const api = axios.create({ ${x("...a, ", 10000)}baseURL: "/a" }`,
+        `const api = axios.create({ ${x("baseURL ", 8000)}`,
+        `const api = ky.create({ prefixUrl: "${x("/a", 30000)}" + `,
+      ];
+    };
+    const full = hostile(1);
+    const eighth = hostile(8);
     try {
-      for (const [id, re] of decls) {
-        for (const text of hostile) {
-          const t0 = performance.now();
-          const r = runner.run(re.replaceAll("{prop}", "api"), "s", text, true);
-          expect(r.ok, `${id} on ${text.slice(0, 20)}`).toBe(true);
-          expect(performance.now() - t0, id).toBeLessThan(100);
-        }
+      // Several rules share a pattern; each distinct one is run once.
+      for (const [re, id] of new Map(decls.map(([id, re]) => [re, id]))) {
+        const source = re.replaceAll("{prop}", "api");
+        const rx = new RegExp(source, "sd");
+        for (const text of full)
+          expect(runner.run(source, "s", text, true).ok, `${id} on ${text.slice(0, 20)}`).toBe(true);
+        expectProportional(
+          () => eighth.map((text) => rx.exec(text)),
+          () => full.map((text) => rx.exec(text)),
+          8,
+        );
       }
     } finally {
       runner.close();

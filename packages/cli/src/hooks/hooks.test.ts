@@ -619,7 +619,8 @@ describe("entry points", () => {
     const fx = await indexed();
     const p = pathsOf(fx.dir);
     // Best of three attempts on new files (each is staged on its own and unstaged after), minus the best of three
-    // pre-commit runs with nothing staged: that is what the git calls cost on this machine at this moment.
+    // starts of the bundle that do no work: that is what starting a process and loading the modules costs on this
+    // machine at this moment. The rest of the run, its fixed cost included, is held to the limit.
     const attempt = async (n: number): Promise<number> => {
       for (let i = 0; i < 20; i++) {
         writeFileSync(
@@ -640,7 +641,7 @@ describe("entry points", () => {
       attempts,
       async () => {
         const t0 = performance.now();
-        await preCommit(p);
+        expect(codeplumb(fx.dir, ["--version"]).code).toBe(0);
         return performance.now() - t0;
       },
       1000,
@@ -1194,7 +1195,8 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
         },
       );
       expect(ctxOf(out)).toContain("1 edited file was not checked this turn");
-      expect(Date.now() - t0).toBeLessThan(1500);
+      // Below the 5,000 ms busy timeout a store opens with, which `lockWaitMs` must replace.
+      expect(Date.now() - t0).toBeLessThan(4500);
     } finally {
       other?.db.exec("ROLLBACK");
       other?.close();

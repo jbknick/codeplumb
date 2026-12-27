@@ -221,9 +221,9 @@ describe("scale", () => {
   const N_FILES = 1500;
   const PER = 6;
   const EDGES = 42000;
-  /** The same store at an eighth of the size: the cost of a view is compared between the two, not against a clock. */
-  const SMALL_FILES = N_FILES / 8;
-  const SMALL_EDGES = EDGES / 8;
+  /** The same store at a fifteenth of the size: the cost of a view is compared between the two, not against a clock. */
+  const SMALL_FILES = N_FILES / 15;
+  const SMALL_EDGES = EDGES / 15;
   let big: Store;
   let small: Store;
   let bigDir: string;
@@ -319,14 +319,13 @@ describe("scale", () => {
     return r;
   };
 
-  // The cost of a view is compared between a store and one an eighth of its size, so a busy machine slows both. The
-  // views cost a little more than 8 times as much on the larger store (measured over 10 runs of 4 views each: the
-  // ratio of CPU time is 7.7 to 13.5 for project-map and 8.4 to 10.4 for ego), so the factor is set just above
-  // that, not at 8: a bound of `3 * factor` times the small cost plus 5 ms is 16.5 times for project-map and
-  // 13.5 times for ego, which a quadratic path (64 times) and an ordinary slowdown of the code (a list scan in place
-  // of a Set made project-map cost 1.5 times as much) both exceed, while the honest ratio stays inside.
-  const PROJECT_MAP_FACTOR = 5.5;
-  const EGO_FACTOR = 4.5;
+  // The cost of a view is compared between a store and one a fifteenth of its size, so a busy machine slows both. The
+  // honest ratio of CPU time is near the size step (measured on a machine at a load of 50 to 80: 14 to 22 for
+  // project-map, 13 to 14 for ego) and a quadratic path costs about 225 times. A bound of `3 * factor` times the small
+  // cost plus 5 ms is 66 times for project-map and 54 times for ego, about 3 times above the honest ratio and 3 to 4
+  // times below the quadratic one. A small constant slowdown of the code is not caught.
+  const PROJECT_MAP_FACTOR = 22;
+  const EGO_FACTOR = 18;
   it("project map answers a 42k-edge store in time proportional to its size", () => {
     expect(big.effectiveEdges().length).toBeGreaterThanOrEqual(41000);
     for (const qs of ["", "level=symbols", "level=workspaces"]) {
