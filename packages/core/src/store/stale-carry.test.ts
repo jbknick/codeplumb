@@ -361,6 +361,20 @@ describe("opening a store that another process is creating", () => {
     process.stdout.write("locked");
   `;
 
+  it("does not give an existing store the long wait", async () => {
+    openStore(dbPath).close();
+    const sqlite = createRequire(import.meta.url).resolve("better-sqlite3");
+    const child = spawn(process.execPath, ["-e", creator, sqlite, dbPath]);
+    try {
+      await once(child.stdout, "data"); // holds the write lock until told to go on
+      const before = Date.now();
+      expect(() => openStore(dbPath, { createWaitMs: 60_000 })).toThrow(/database is locked/);
+      expect(Date.now() - before).toBeLessThan(30_000);
+    } finally {
+      child.kill();
+    }
+  }, 90_000);
+
   it("waits createWaitMs for the creator, then keeps the usual busy timeout", async () => {
     const sqlite = createRequire(import.meta.url).resolve("better-sqlite3");
     const child = spawn(process.execPath, ["-e", creator, sqlite, dbPath]);

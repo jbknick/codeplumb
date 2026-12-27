@@ -7,6 +7,7 @@ import {
   detectAndSync,
   detectionLines,
   type Estimate,
+  ensureDataDir,
   estimate,
   heal,
   importRules,
@@ -96,6 +97,7 @@ export async function initRepo(
   resetStaleStore(paths);
   noteFreshIndex(paths);
   // `indexRepo` opens the store itself: wait here for another process that is creating it.
+  ensureDataDir(paths);
   openStore(paths.dbPath, {
     overlayPath: paths.overlayPath,
     repo: paths.repo,

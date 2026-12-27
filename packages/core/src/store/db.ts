@@ -105,8 +105,8 @@ function initOrCheck(db: Database.Database, dbPath: string, vec: boolean): boole
  * The overlay defaults to `overlay.db` beside `dbPath`; callers that have `CodePlumbPaths` pass `paths.overlayPath`.
  * `repo` is the repo the caller works in (`paths.repo`): `store.repo()` answers it, which a store of several repos
  * cannot know on its own.
- * `createWaitMs` is the busy timeout while the store is created or checked, for a caller that can wait for another
- * process to finish creating it; every later statement waits `BUSY_TIMEOUT_MS`.
+ * `createWaitMs` is the busy timeout while the store is created, for a caller that can wait for another process to
+ * finish creating it. A store that already has a version, and every later statement, waits `BUSY_TIMEOUT_MS`.
  */
 export function openStore(
   dbPath: string,
@@ -119,6 +119,8 @@ export function openStore(
     db.pragma("journal_mode = WAL");
     db.pragma("synchronous = NORMAL");
     db.pragma("foreign_keys = ON");
+    // The long wait is for a store that is being created: one that has a version waits as usual.
+    if (storedVersion(db) !== undefined) db.pragma(`busy_timeout = ${BUSY_TIMEOUT_MS}`);
     const vec = loadVec(db); // fail open: without sqlite-vec everything but vector search still works
     // A carry file never waits beside a committed current store: the creator absorbed it inside the creating transaction
     // (an opener that did not create the store waited for that commit), so what is left is removed.
