@@ -187,6 +187,7 @@ describe("action.yml", () => {
         "CODEPLUMB_HOME",
         "CODEPLUMB_INDEX_FAILED",
         "CODEPLUMB_ORG",
+        "CODEPLUMB_ORIGIN",
         "CODEPLUMB_PR",
         "CODEPLUMB_PRECISE",
         "CODEPLUMB_PR_BASE_BRANCH",
@@ -204,6 +205,7 @@ describe("action.yml", () => {
         "GITHUB_TOKEN",
       ].sort(),
     );
+    expect(s.env.get("CODEPLUMB_ORIGIN")).toBe(expr("inputs.origin"));
     expect(s.env.get("CODEPLUMB_SERVER")).toBe(expr("inputs.team-server"));
     expect(s.env.get("CODEPLUMB_ORG")).toBe(expr("inputs.team-org"));
     expect(s.env.get("CODEPLUMB_TOKEN")).toBe(expr("inputs.team-token"));

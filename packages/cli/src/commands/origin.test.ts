@@ -450,7 +450,8 @@ describe("codeplumb origin --help", () => {
         --pr <n>              the fix is pull request <n>: found in this clone's
                               history unless --base and --head are given
         --base <sha>          with --pr: the pull request's base commit
-        --head <sha>          with --pr: the pull request's head commit
+        --head <sha>          with --pr: the pull request's head commit; with
+                              --report: refuse a report of another head
         --title <text>        with --pr: the pull request's title
         --working             the fix is the uncommitted work in the working tree
                               (against HEAD)
@@ -465,7 +466,7 @@ describe("codeplumb origin --help", () => {
                               afterward (stdout is unchanged; a failure prints one
                               line on stderr and never changes the exit code)
         --report <file>       with --pr and --upload: send this report file instead of
-                              building one
+                              building one (--head <sha> checks its head)
         --explanation <file>  with --upload: attach this explanation file, checked
                               against the report
         --head-is-checkout    the checkout is a merge of the fix head (CI), so do not

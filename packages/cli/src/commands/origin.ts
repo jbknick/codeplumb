@@ -121,7 +121,10 @@ export function registerOrigin(program: Command): void {
       "the fix is pull request <n>: found in this clone's history unless --base and --head are given",
     )
     .option("--base <sha>", "with --pr: the pull request's base commit")
-    .option("--head <sha>", "with --pr: the pull request's head commit")
+    .option(
+      "--head <sha>",
+      "with --pr: the pull request's head commit; with --report: refuse a report of another head",
+    )
     .option("--title <text>", "with --pr: the pull request's title")
     .option("--working", "the fix is the uncommitted work in the working tree (against HEAD)")
     .option("--json", "print the report as JSON on stdout (the same bytes on every run)")
@@ -136,7 +139,10 @@ export function registerOrigin(program: Command): void {
       "--upload",
       "with --pr: send the report to the linked team server afterward (stdout is unchanged; a failure prints one line on stderr and never changes the exit code)",
     )
-    .option("--report <file>", "with --pr and --upload: send this report file instead of building one")
+    .option(
+      "--report <file>",
+      "with --pr and --upload: send this report file instead of building one (--head <sha> checks its head)",
+    )
     .option("--explanation <file>", "with --upload: attach this explanation file, checked against the report")
     .option(
       "--head-is-checkout",
@@ -158,7 +164,7 @@ export function registerOrigin(program: Command): void {
           process.exitCode = usage("--base, --head and --title go with --pr");
           return;
         }
-        if ((opts.base === undefined) !== (opts.head === undefined)) {
+        if (opts.report === undefined && (opts.base === undefined) !== (opts.head === undefined)) {
           process.exitCode = usage("give --base and --head together");
           return;
         }
@@ -174,11 +180,12 @@ export function registerOrigin(program: Command): void {
           process.exitCode = usage("--upload needs --pr");
           return;
         }
-        if (
-          opts.report !== undefined &&
-          (opts.base !== undefined || opts.head !== undefined || opts.title !== undefined)
-        ) {
-          process.exitCode = usage("--report replaces --base, --head and --title");
+        if (opts.report !== undefined && (opts.base !== undefined || opts.title !== undefined)) {
+          process.exitCode = usage("--report replaces --base and --title");
+          return;
+        }
+        if (opts.report !== undefined && opts.head !== undefined && !/^[0-9a-f]{40}$/.test(opts.head)) {
+          process.exitCode = usage("--head must be a 40-character commit id");
           return;
         }
         const maxSeconds = parseMaxSeconds(opts.maxSeconds);
@@ -245,6 +252,13 @@ export function registerOrigin(program: Command): void {
           if (report.fix.kind !== "pr" || report.fix.pr !== Number(opts.pr)) {
             process.stderr.write(
               `codeplumb: report file ${plainText(opts.report)} is not the report of PR #${opts.pr}\n`,
+            );
+            process.exitCode = EXIT_ERROR;
+            return;
+          }
+          if (opts.head !== undefined && report.fix.head !== opts.head) {
+            process.stderr.write(
+              `codeplumb: report file ${plainText(opts.report)} is not the report of head ${opts.head.slice(0, 12)}\n`,
             );
             process.exitCode = EXIT_ERROR;
             return;

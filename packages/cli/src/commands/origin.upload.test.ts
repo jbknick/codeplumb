@@ -323,6 +323,38 @@ describe("codeplumb origin --upload --report and --explanation", () => {
     expect(fake.state.bugOrigins(repo)).toEqual([]);
   });
 
+  it("--head with --report refuses a report of another head, and accepts the report's own head", async () => {
+    const fake = await server();
+    const json = await run(["origin", "--pr", "4", "--json"]);
+    const file = tempFile("head.json", json.out);
+    const own = (JSON.parse(json.out) as { fix: { head: string } }).fix.head;
+    const other = own === "f".repeat(40) ? "e".repeat(40) : "f".repeat(40);
+    const bad = await run(
+      ["origin", "--pr", "4", "--upload", "--report", file, "--head", other],
+      linked(fake),
+    );
+    expect(bad.code).toBe(1);
+    expect(bad.out).toBe("");
+    expect(bad.err).toContain("is not the report of head");
+    expect(fake.state.bugOrigins(repo)).toEqual([]);
+    const good = await run(
+      ["origin", "--pr", "4", "--upload", "--report", file, "--head", own],
+      linked(fake),
+    );
+    expect(good.code).toBe(0);
+    expect(good.err).toBe("report uploaded (PR #4)\n");
+    const malformed = await run(
+      ["origin", "--pr", "4", "--upload", "--report", file, "--head", "abc"],
+      linked(fake),
+    );
+    expect(malformed.code).toBe(2);
+    const withBase = await run(
+      ["origin", "--pr", "4", "--upload", "--report", file, "--base", own],
+      linked(fake),
+    );
+    expect(withBase.code).toBe(2);
+  });
+
   it("--explanation attaches a checked explanation; one that does not fit the report exits 1 and sends nothing", async () => {
     const fake = await server();
     const json = await run(["origin", "--pr", "4", "--json"]);

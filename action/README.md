@@ -208,6 +208,8 @@ Uploads are off unless `team-server`, `team-org` and `team-token` are all set. N
 
 A failed upload logs one warning and never fails the job.
 
+When a pull request looks like a bug fix and the [possible causes section](#possible-causes-of-a-bug-fix) found its report, the same step also uploads that report right after the change set, so your team can look back over its fixes. It sends the report the comment step already made (no second run of `codeplumb origin`), without an explanation, only when the change set upload succeeded, and never from a fork. It adds one log line, `bug-origin report uploaded (PR #n)` or a warning `bug-origin report not uploaded: <reason>` (for example when the server is too old to take it), gives up after 60 seconds, and never fails the job or changes its outputs. `origin: off` turns it off too. It happens on opened, synchronize and reopened, so a pull request that becomes a fix through a later label uploads on its next push. What is in the report is listed in [What is uploaded](../docs/TEAM.md#bug-origin-report-only-for-a-fix-pull-request-with-codeplumb-origin---upload-or-the-actions-upload-step).
+
 A pull request's change set also carries the gate's counts for the run, as one `q` record: the month and, per check (crossings, cycles, duplicates, suppressions, imports), group id and outcome (`caught`, `blocked`, `waived`, `existing`), a number. The Action builds it from the gate's report on the runner, so no path, symbol name or login is in it, and only a server that knows the record is sent it. It follows the team upload above and has no switch of its own; a missing report just means no counts. See [Drift counts](../docs/TEAM.md#drift-counts-off-by-default).
 
 A complete workflow, [`examples/team.yml`](examples/team.yml):

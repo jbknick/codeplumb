@@ -1,5 +1,6 @@
 // detectOrigin and the possible causes in a run, with the fake GitHub API (its GraphQL lookup) and a fake CLI. No real
 // git, no real CLI and no network beyond 127.0.0.1.
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +15,7 @@ import {
   ORIGIN_MAX_SECONDS,
   type OriginDeps,
   originFilePath,
+  readReport,
   SHALLOW_NOTE,
 } from "./origin.js";
 import { endpointFor } from "./permissions.js";
@@ -647,5 +649,24 @@ describe("in a run", () => {
     const r = await run(runEnv("fix: x", { CODEPLUMB_MODE: "check" }), runDeps(runExec()));
     expect(r.body).not.toContain("Possible causes");
     expect(fake.graphql).toEqual([]);
+  });
+});
+
+describe("readReport", () => {
+  it("reads a report file of this pull request and head, and refuses a pipe, a directory or another head", () => {
+    const report = sampleOriginReport();
+    const { pr, head } = report.fix as { pr: number; head: string };
+    writeFileSync(file(), JSON.stringify(report));
+    expect(readReport(file(), pr, head)?.fix.pr).toBe(pr);
+    expect(readReport(file(), pr + 1, head)).toBeNull();
+    expect(readReport(file(), pr, "c".repeat(40))).toBeNull();
+    rmSync(file());
+    execFileSync("mkfifo", [file()]);
+    expect(readReport(file(), pr, head)).toBeNull();
+    rmSync(file());
+    mkdirSync(file());
+    expect(readReport(file(), pr, head)).toBeNull();
+    expect(readReport("/dev/zero", pr, head)).toBeNull();
+    expect(readReport(undefined, pr, head)).toBeNull();
   });
 });
