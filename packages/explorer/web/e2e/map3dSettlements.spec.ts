@@ -227,6 +227,8 @@ test("settlements: four tiers, counts equal the API's, the heaviest link is a la
 test("settlements: life moves, the pause button stops it, a hidden tab does not animate", async ({
   page,
 }) => {
+  // Life starts paused under reduced motion (the next test); this one is about the pause button from a running start.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   const host = await open(page);
   await expect(host).toHaveAttribute("data-animating", "true");
   expect(Number(await host.getAttribute("data-vehicles"))).toBeGreaterThan(40);
