@@ -1,6 +1,7 @@
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { findPullRequestMerge } from "./prfind.js";
 import { mapCommitsToChanges } from "./prmap.js";
 import { buildHistory, type History, type HistoryStep } from "./testkit.js";
 
@@ -16,6 +17,24 @@ const history = (steps: HistoryStep[]): History => {
 const f = (n: number): Record<string, string> => ({ "a.ts": `const v = ${n};\n` });
 
 describe("mapCommitsToChanges", () => {
+  it("keeps the branch owner out of the title of a merge commit with an empty body", async () => {
+    const h = history([
+      { label: "root", message: "Start", files: f(0) },
+      {
+        label: "merge",
+        merge: {
+          pr: 12,
+          from: "alice/fix-x",
+          title: "",
+          commits: [{ label: "b1", message: "wip", files: f(1) }],
+        },
+      },
+    ]);
+    const [group] = await mapCommitsToChanges(h.dir, h.shas.merge as string, [h.shas.b1 as string], null);
+    expect(group).toMatchObject({ pr: 12, untrusted_title: "Merge pull request #12" });
+    expect((await findPullRequestMerge(h.dir, 12))?.title).toBe("Merge pull request #12");
+  });
+
   it("reads the pull request number from a squash subject and strips it from the title", async () => {
     const h = history([
       { label: "a", message: "Add feature (#12)", files: f(1), date: "2026-03-01T10:00:00+0200" },

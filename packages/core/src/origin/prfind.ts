@@ -1,9 +1,10 @@
 import { runGit } from "./git.js";
+import { mergeTitle } from "./prmap.js";
 
 /** The merge commit of a pull request found in a clone's history. */
 export interface PullRequestMerge {
   sha: string;
-  /** The subject without ` (#n)`, or the first line of the body of a `Merge pull request` commit. Untrusted text. */
+  /** The subject without ` (#n)`, or the title of a `Merge pull request` commit (`mergeTitle`). Untrusted text. */
   title: string;
   /** How many commits of the history carry the number (1 when it is unambiguous). */
   matches: number;
@@ -33,10 +34,8 @@ async function search(cwd: string, n: number, firstParent: boolean): Promise<Fou
     if (sha === undefined || subject === undefined || !/^[0-9a-f]{40}$/.test(sha)) continue;
     const suffix = ` (#${n})`;
     if (subject.endsWith(suffix)) found.push({ sha, title: subject.slice(0, -suffix.length) });
-    else if (subject.startsWith(`Merge pull request #${n} `) || subject === `Merge pull request #${n}`) {
-      const first = (body ?? "").split("\n").find((l) => l.trim() !== "");
-      found.push({ sha, title: first ?? subject });
-    }
+    else if (subject.startsWith(`Merge pull request #${n} `) || subject === `Merge pull request #${n}`)
+      found.push({ sha, title: mergeTitle(subject, body ?? "") as string });
   }
   return found;
 }
