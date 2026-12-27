@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { promoteRecipe, RECIPE_LOCK_PATH } from "@codeplumb/core";
+import { openStore, promoteRecipe, RECIPE_LOCK_PATH, resetStaleStore } from "@codeplumb/core";
 import { describe, expect, it } from "vitest";
 import { conns, type Json, registerCleanup, repos, setup } from "./recipeTestkit.js";
 import { call, connect, makeRepo } from "./testkit.js";
 import { TOOLS } from "./tools/index.js";
-import { resetRecipeRuns } from "./tools/recipeClaim.js";
+import { indexed, resetRecipeRuns } from "./tools/recipeClaim.js";
 
 registerCleanup();
 
@@ -142,6 +142,32 @@ describe("recipe tools", () => {
     const r = await call(conn.client, "codeplumb_recipe_claim", { worker_id: "a1", role: "author" });
     expect(r.json).toMatchObject({ items: 0 });
     expect(r.json.stop).toBe("not_indexed");
+  });
+
+  it("a store that holds only the review items a schema reset carried is not indexed", async () => {
+    const repo = makeRepo();
+    repos.push(repo);
+    const old = openStore(repo.paths.dbPath, { overlayPath: repo.paths.overlayPath, repo: repo.paths.repo });
+    old.db
+      .prepare(
+        "INSERT INTO recipe_work(id, repo, task, target, reasons, priority, status, attempts) VALUES ('review:r:a@1', ?, 'review', 'rule:a@1', '{}', 0, 'pending', 0)",
+      )
+      .run(repo.paths.repo);
+    old.setMeta("schema_version", "1");
+    old.close();
+    resetStaleStore(repo.paths); // carries the review item, deletes the store
+    const fresh = openStore(repo.paths.dbPath, {
+      overlayPath: repo.paths.overlayPath,
+      repo: repo.paths.repo,
+    });
+    try {
+      expect(fresh.db.prepare("SELECT count(*) AS n FROM recipe_work").get()).toEqual({ n: 1 });
+      expect(indexed(fresh)).toBe(false);
+      fresh.upsertRepo(repo.paths.repo, repo.paths.root);
+      expect(indexed(fresh)).toBe(true);
+    } finally {
+      fresh.close();
+    }
   });
 
   it("rejects a missing or wrong claim token, and an author cannot review its own rule through another claim", async () => {

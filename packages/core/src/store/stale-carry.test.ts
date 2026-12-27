@@ -187,7 +187,7 @@ describe("a schema reset carries the tables that do not come from source", () =>
 
   it("deletes the old store as before when the new one cannot be built, and says so", () => {
     build(6);
-    mkdirSync(`${dbPath}.carry.tmp`); // a directory where the carry file must be built
+    mkdirSync(`${dbPath}.carry`); // a directory where the carry file must go
     expect(resetStaleStore({ dbPath })).toEqual({ reset: true, found: 6 });
     expect(existsSync(dbPath)).toBe(false);
     expect(stderr.join("")).toContain("could not keep descriptions and overviews from the old index");
@@ -195,8 +195,8 @@ describe("a schema reset carries the tables that do not come from source", () =>
 
   it("a leftover half-built file and a dead process's lock do not stop the next reset", () => {
     build(6);
-    writeFileSync(`${dbPath}.carry.tmp`, "half built");
-    writeFileSync(`${dbPath}.reset-lock`, "2147483646"); // no such process
+    writeFileSync(`${dbPath}.carry.2147483646.abcdef.tmp`, "half built"); // a dead process's temp file
+    writeFileSync(`${dbPath}.reset-lock`, JSON.stringify({ pid: 2147483646, token: "dead" })); // no such process
     const r = resetStaleStore({ dbPath });
     expect(r).toMatchObject({ reset: true });
     reopen();
@@ -207,8 +207,8 @@ describe("a schema reset carries the tables that do not come from source", () =>
   it("takes over a reset lock that is older than the limit", () => {
     build(6);
     const lock = `${dbPath}.reset-lock`;
-    writeFileSync(lock, String(process.pid)); // a live process, but the lock is a minute old
-    const old = new Date(Date.now() - 60_000);
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, token: "old" })); // a live process, but the lock is older than the limit
+    const old = new Date(Date.now() - 200_000);
     utimesSync(lock, old, old);
     expect(resetStaleStore({ dbPath })).toMatchObject({ reset: true });
     reopen();

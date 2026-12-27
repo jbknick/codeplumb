@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, rmSync, statSync } from "node:fs";
 import Database from "better-sqlite3";
 
 /** A carried table: what is copied across a schema reset, and how it reads in the message. */
@@ -47,6 +47,13 @@ export interface CarryResult {
 /** The file a schema reset leaves the carried rows in until the next store is created: `codeplumb.db.carry`. */
 export const carryPath = (dbPath: string): string => `${dbPath}.carry`;
 
+/** The kind `sqlite_master` gives `name` (`table`, `view`, ...); undefined when nothing has that name. */
+function kindOf(db: Database.Database, name: string): string | undefined {
+  return (
+    db.prepare("SELECT type FROM sqlite_master WHERE name = ?").get(name) as { type: string } | undefined
+  )?.type;
+}
+
 function columnsOf(db: Database.Database, table: string): string[] {
   return (db.prepare(`PRAGMA table_info("${table}")`).all() as { name: string }[]).map((r) => r.name);
 }
@@ -61,6 +68,11 @@ function carryTable(
   to: Database.Database,
   spec: CarriedTable,
 ): CarryResult | undefined {
+  const kind = kindOf(from, spec.table);
+  if (kind === undefined) return undefined;
+  // Only a real table is read: a view of that name (a file made by hand) could run any query or never finish.
+  if (kind !== "table" || kindOf(to, spec.table) !== "table")
+    return { table: spec.table, kept: 0, lost: 0, failed: true };
   const fromCols = columnsOf(from, spec.table);
   if (fromCols.length === 0) return undefined;
   const where = spec.where ? ` WHERE ${spec.where}` : "";
@@ -104,6 +116,7 @@ export function absorbCarry(db: Database.Database, dbPath: string): void {
   if (!existsSync(file)) return;
   let src: Database.Database | undefined;
   try {
+    if (!statSync(file).isFile()) return; // a directory or a FIFO there is not ours; opening a FIFO would block
     src = new Database(file, { readonly: true, fileMustExist: true, timeout: 5000 });
     carryTables(src, db);
   } catch {
@@ -115,7 +128,22 @@ export function absorbCarry(db: Database.Database, dbPath: string): void {
 
 /** Removes the carry file once the store that absorbed it is committed (or when it holds nothing). */
 export function dropCarry(dbPath: string): void {
-  for (const f of [carryPath(dbPath), `${carryPath(dbPath)}-journal`]) rmSync(f, { force: true });
+  for (const f of [carryPath(dbPath), `${carryPath(dbPath)}-journal`]) {
+    try {
+      if (existsSync(f)) rmSync(f, { force: true });
+    } catch {
+      // a directory or a file that cannot be removed stays; it is never read as a carry file
+    }
+  }
+}
+
+/** True when `codeplumb.db.carry` is a regular file (a complete carry; it is renamed into place only when whole). */
+export function hasCarry(dbPath: string): boolean {
+  try {
+    return statSync(carryPath(dbPath)).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /** One plain line for the user: what a reset kept and what it could not; undefined when it carried nothing. */

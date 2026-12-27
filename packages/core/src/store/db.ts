@@ -43,7 +43,14 @@ function storedVersion(db: Database.Database): number | undefined {
 /** The `schema_version` stored in `dbPath`; undefined when the file is missing or has no `meta` table. */
 export function readSchemaVersion(dbPath: string): number | undefined {
   if (!existsSync(dbPath)) return undefined;
-  const db = new Database(dbPath, { readonly: true, fileMustExist: true, timeout: 5000 });
+  let db: Database.Database;
+  try {
+    db = new Database(dbPath, { readonly: true, fileMustExist: true, timeout: 5000 });
+  } catch (err) {
+    // Another process deleted the store between the check and the open (a reset): it is gone.
+    if (!existsSync(dbPath)) return undefined;
+    throw err;
+  }
   try {
     return storedVersion(db);
   } finally {
@@ -100,7 +107,12 @@ export function openStore(dbPath: string, opts: { overlayPath?: string; repo?: s
     db.pragma("synchronous = NORMAL");
     db.pragma("foreign_keys = ON");
     const vec = loadVec(db); // fail open: without sqlite-vec everything but vector search still works
-    if (initOrCheck(db, dbPath, vec) && dbPath !== ":memory:") dropCarry(dbPath);
+    // A carry file never waits beside a committed current store: the creator absorbed it inside the creating transaction
+    // (an opener that did not create the store waited for that commit), so what is left is removed.
+    if (dbPath !== ":memory:") {
+      initOrCheck(db, dbPath, vec);
+      dropCarry(dbPath);
+    } else initOrCheck(db, dbPath, vec);
     db.prepare(
       "INSERT INTO meta(key, value) VALUES ('vec_available', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
     ).run(vec ? "1" : "0");
