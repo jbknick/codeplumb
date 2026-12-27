@@ -425,6 +425,52 @@ describe("request sites", () => {
     });
   });
 
+  // A client library makes the built-in reader scan the workspace too.
+  const clientPkg = JSON.stringify({ name: "web", version: "0.0.0", dependencies: { axios: "1.0.0" } });
+
+  it("covers the call inside a matched await or parenthesized expression: one record, not two", async () => {
+    for (const [pattern, code] of [
+      ["await fetch($URL)", 'export async function f() {\n  await fetch("/api/users");\n}\n'],
+      ["(fetch($URL))", 'export const f = () => (fetch("/api/users"));\n'],
+    ] as const) {
+      const wrapped = {
+        ...requestRule("wrapped", pattern, { method: "=POST", path: "$URL" }),
+        examples: { match: [code], noMatch: [] },
+      };
+      const repo = await makeRepo({
+        "package.json": clientPkg,
+        ".codeplumb/recipe.json": JSON.stringify({ version: 1, helpers: [], rules: [wrapped] }),
+        "src/a.ts": code,
+      });
+      const g = await indexGraph(repo.dir);
+      const records = g.nodes.filter((n) => n.kind === "client_call");
+      // Only the rule reads POST: a "GET /api/users" record would be the built-in reader's, not replaced.
+      expect(
+        records.map((n) => n.label),
+        pattern,
+      ).toEqual(["POST /api/users"]);
+    }
+  });
+
+  it("gives one record when two rules match a call and the await around it", async () => {
+    const awaited = requestRule("awaited", "await fetch($URL)", { method: "=POST", path: "$URL" });
+    const examples = { match: ['await fetch("/api/users")'], noMatch: [] };
+    const repo = await makeRepo({
+      "package.json": clientPkg,
+      ".codeplumb/recipe.json": JSON.stringify({
+        version: 1,
+        helpers: [],
+        rules: [
+          { ...fetchOne, examples },
+          { ...awaited, examples },
+        ],
+      }),
+      "src/a.ts": 'export async function f() {\n  await fetch("/api/users");\n}\n',
+    });
+    const g = await indexGraph(repo.dir);
+    expect(g.nodes.filter((n) => n.kind === "client_call").map((n) => n.label)).toEqual(["GET /api/users"]);
+  });
+
   it("does not read a concatenated path", async () => {
     const files = { "src/a.ts": 'const API_URL = "/api";\nfetch(API_URL + "/users");\n' };
     for (const helpers of [[], ["leading-base"]]) {

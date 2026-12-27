@@ -118,7 +118,7 @@ export interface CommentInput {
    * `many`: the pull request changes too many files); the section then ends with a line that says so. Absent: it was
    * checked, or there was nothing to check.
    */
-  crossRepoSkipped?: "large" | "slow" | "many" | null;
+  crossRepoSkipped?: "large" | "slow" | "many" | "unfinished" | null;
   /** With `crossRepoSkipped`: a route may have been removed, so the note is printed even with no other line. */
   crossRepoUnchecked?: boolean;
   /** The other open pull requests that change the same files (`overlap.ts`); absent or empty: no section. */
@@ -702,6 +702,9 @@ function crossRepoSection(
   skipped?: CommentInput["crossRepoSkipped"],
   unchecked?: boolean,
 ): string {
+  // No answer at all: the note names no repository, so a public repository's comment has it too.
+  if (skipped === "unfinished")
+    return "### Callers in other repositories\n\n<sub>The cross-repo lookup did not finish on this run.</sub>\n";
   const note =
     skipped === "large" || skipped === "slow" || skipped === "many"
       ? `<sub>Removed routes were not checked on this run: ${CROSS_REPO_SKIPPED_TEXT[skipped]}.</sub>\n`
