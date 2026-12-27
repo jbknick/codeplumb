@@ -46,6 +46,12 @@ export type PassRunner = (input: PassInput, timeoutMs: number) => Promise<PassRe
 
 /** The most files a pass is given (the same number as `CROSS_REPO_BASE_MAX_TOUCHED`, kept here to avoid a cycle). */
 const MAX_PASS_FILES = 200;
+/**
+ * The most modified and deleted files the Action's pass is given (`PassInput.store` set; the local interactive path
+ * keeps 200). The pass reads each one's blob at the merge base once; a pull request that changes more is skipped as
+ * `many`. 10 times the local limit: a pass that gets this many still fits in its 60 s on a hosted runner.
+ */
+export const CROSS_REPO_ACTION_MAX_TOUCHED = 2000;
 /** The most changed symbol ids a pass is given. */
 export const MAX_PASS_CHANGED = 20_000;
 /** The most bytes of the child's answer that are read. */
@@ -146,7 +152,11 @@ export function readPassInput(text: string, dataDir: string, root: string): Pass
     if (typeof o.repo !== "string" || o.repo === "" || o.repo.length > 1024) return null;
     store = { dataDir: path.resolve(o.dataDir), repo: o.repo, root: path.resolve(o.root) };
   }
-  if (!Array.isArray(v.files) || v.files.length > MAX_PASS_FILES) return null;
+  if (
+    !Array.isArray(v.files) ||
+    v.files.length > (store === undefined ? MAX_PASS_FILES : CROSS_REPO_ACTION_MAX_TOUCHED)
+  )
+    return null;
   const files: PassInput["files"] = [];
   for (const f of v.files) {
     const e = f as { path?: unknown; status?: unknown } | null;
@@ -235,9 +245,28 @@ export function spawnPassRunner(o: {
       let size = 0;
       let done = false;
       let exited = false;
+      // A child that leads its own process group is not reached by a kill of ours (the Action stops the CLI by its
+      // group): when this process is told to stop, or exits, the child's group goes first.
+      const onSignal = (signal: NodeJS.Signals): void => {
+        killChild(child, grouped);
+        dropHandlers();
+        process.kill(process.pid, signal);
+      };
+      const onExit = (): void => killChild(child, grouped);
+      const dropHandlers = (): void => {
+        process.off("SIGTERM", onSignal);
+        process.off("SIGINT", onSignal);
+        process.off("exit", onExit);
+      };
+      if (grouped) {
+        process.on("SIGTERM", onSignal);
+        process.on("SIGINT", onSignal);
+        process.on("exit", onExit);
+      }
       const finish = (result: PassResult | null): void => {
         if (done) return;
         done = true;
+        dropHandlers();
         clearTimeout(timer);
         const cleanup = (): void => {
           child.stdout?.destroy();

@@ -114,10 +114,13 @@ export interface CommentInput {
    */
   crossRepo?: CrossRepoLine[] | null;
   /**
-   * Why the child did not check for removed routes (`large`: the repository is too large, `slow`: the check took too
-   * long); the section then ends with a line that says so. Absent: it was checked, or there was nothing to check.
+   * Why the child did not check for removed routes (`large`: the store is too large, `slow`: the check took too long,
+   * `many`: the pull request changes too many files); the section then ends with a line that says so. Absent: it was
+   * checked, or there was nothing to check.
    */
-  crossRepoSkipped?: "large" | "slow" | null;
+  crossRepoSkipped?: "large" | "slow" | "many" | null;
+  /** With `crossRepoSkipped`: a route may have been removed, so the note is printed even with no other line. */
+  crossRepoUnchecked?: boolean;
   /** The other open pull requests that change the same files (`overlap.ts`); absent or empty: no section. */
   overlap?: Overlap[] | null;
   /** Whether the line about CodePlumb Team follows the overlap section (issue #431, the input `team-hint`, run.ts). */
@@ -682,6 +685,13 @@ function crossRepoLine(f: CrossRepoLine): string {
   return `${what} ${f.possible ? "may be served by" : "is served by"} ${repo}. ${refs} ${several ? "change" : "changes"} it.`;
 }
 
+/** What the note says for each reason a child skipped the removed-route check. */
+const CROSS_REPO_SKIPPED_TEXT = {
+  large: "the repository is too large",
+  slow: "the check took too long",
+  many: "this pull request changes too many files",
+} as const;
+
 /**
  * Callers in other repositories (what this pull request serves, called elsewhere) and endpoints changed in other
  * repositories (what it calls, served and changed elsewhere), each at most `CAPS.crossRepo` lines and then "and N
@@ -690,8 +700,13 @@ function crossRepoLine(f: CrossRepoLine): string {
 function crossRepoSection(
   found: CommentInput["crossRepo"],
   skipped?: CommentInput["crossRepoSkipped"],
+  unchecked?: boolean,
 ): string {
-  if (!found || found.length === 0) return "";
+  const note =
+    skipped === "large" || skipped === "slow" || skipped === "many"
+      ? `<sub>Removed routes were not checked on this run: ${CROSS_REPO_SKIPPED_TEXT[skipped]}.</sub>\n`
+      : "";
+  if (!found || found.length === 0) return unchecked === true ? note : "";
   const parts: string[] = [];
   for (const [role, title] of [
     ["calls", "Callers in other repositories"],
@@ -707,10 +722,7 @@ function crossRepoSection(
     if (mine.length > CAPS.crossRepo) lines.push(`- and ${mine.length - CAPS.crossRepo} more`);
     parts.push(`${lines.join("\n")}\n`);
   }
-  if (skipped === "large" || skipped === "slow")
-    parts.push(
-      `<sub>Removed routes were not checked on this run: ${skipped === "large" ? "the repository is too large" : "the check took too long"}.</sub>\n`,
-    );
+  if (note !== "") parts.push(note);
   return parts.join("\n");
 }
 
@@ -992,7 +1004,7 @@ const OMITTED = "\n_Part of this comment was left out to stay under GitHub's com
  */
 export function buildComment(input: CommentInput, limit = MAX_BODY): string {
   const collisions = collisionsSection(input.collisions);
-  const crossRepo = crossRepoSection(input.crossRepo, input.crossRepoSkipped);
+  const crossRepo = crossRepoSection(input.crossRepo, input.crossRepoSkipped, input.crossRepoUnchecked);
   const overlap = overlapSection(input.overlap ?? [], collisions !== "");
   const sections = {
     header: headerSection(input),

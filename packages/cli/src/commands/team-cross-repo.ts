@@ -24,15 +24,27 @@ import type { TeamContext } from "./team.js";
 /** What `codeplumb team cross-repo --json` prints. */
 export interface TeamCrossRepoResult {
   findings: CrossRepoFinding[];
-  /** Set when removed routes were not checked: the repository is too large, or the check took too long. */
+  /** Set when removed routes were not checked: the store is too large, the check took too long, or too many files. */
   skipped?: CrossRepoSkip;
+  /** With `skipped`: a route may have been removed (an indexed file is deleted, or a modified file serves a route). */
+  unchecked?: true;
 }
 
 /** The line on stderr for a skipped base pass; the Action logs it. */
 const SKIPPED_LINE: Record<CrossRepoSkip, string> = {
   large: "removed routes were not checked on this run: the repository is too large",
   slow: "removed routes were not checked on this run: the check took too long",
+  many: "removed routes were not checked on this run: this pull request changes too many files",
 };
+
+/** `--limit-ms` as a number: a whole number of milliseconds above 0; else one stderr line and the default. */
+function readLimitMs(raw: number | string | undefined, err: (text: string) => void): number {
+  if (raw === undefined) return CROSS_REPO_ACTION_LIMIT_MS;
+  const text = String(raw).trim();
+  if (/^[1-9]\d{0,9}$/.test(text)) return Number(text);
+  err(`--limit-ms must be a whole number of milliseconds above 0; using ${CROSS_REPO_ACTION_LIMIT_MS}\n`);
+  return CROSS_REPO_ACTION_LIMIT_MS;
+}
 
 /** The limit for each request of the lookup (the protocol handshake and the lookup itself). */
 const LOOKUP_TIMEOUT_MS = 10_000;
@@ -76,12 +88,13 @@ export async function teamCrossRepo(
     names?: boolean;
     json?: boolean;
     /** The caller's time limit for the whole command, in milliseconds (the Action's child limit). */
-    limitMs?: number;
+    limitMs?: number | string;
     /** Starts the base pass; tests give one. By default the CLI bundle next to this one runs it. */
     pass?: BasePassBound["pass"];
   },
 ): Promise<number> {
-  const started = Date.now();
+  // A monotonic clock: the limit is a span of time, whatever the wall clock does.
+  const started = performance.now();
   const config = loadConfig(ctx.paths);
   if (crossRepoEnvSwitch(ctx.env.CODEPLUMB_CROSS_REPO) === "unknown") ctx.err(`${CROSS_REPO_UNKNOWN_LINE}\n`);
   // Switched off (`team.crossRepo: false`, or `CODEPLUMB_CROSS_REPO=off`): no request and no change set built.
@@ -101,6 +114,7 @@ export async function teamCrossRepo(
   }
   let findings: CrossRepoFinding[] = [];
   let skipped: CrossRepoSkip | undefined;
+  let unchecked = false;
   try {
     const client = teamClient(ctx.paths, target.config, {
       env: ctx.env,
@@ -124,11 +138,12 @@ export async function teamCrossRepo(
         },
         {
           pass: opts.pass ?? basePassChild(ctx),
-          limitMs: opts.limitMs ?? CROSS_REPO_ACTION_LIMIT_MS,
+          limitMs: readLimitMs(opts.limitMs, (t) => ctx.err(t)),
           startedAt: started,
         },
       );
       skipped = built.skipped;
+      unchecked = built.unchecked === true;
       const { keys, possible, removed } = crossRepoKeys(
         built.records,
         built.changed,
@@ -148,7 +163,11 @@ export async function teamCrossRepo(
     findings = [];
   }
   if (skipped !== undefined) ctx.err(`${SKIPPED_LINE[skipped]}\n`);
-  const result: TeamCrossRepoResult = { findings, ...(skipped === undefined ? {} : { skipped }) };
+  const result: TeamCrossRepoResult = {
+    findings,
+    ...(skipped === undefined ? {} : { skipped }),
+    ...(skipped !== undefined && unchecked ? { unchecked: true as const } : {}),
+  };
   if (opts.json === true) ctx.out(`${JSON.stringify(result)}\n`);
   else ctx.out(`${findings.length} cross-repo ${findings.length === 1 ? "line" : "lines"}.\n`);
   return EXIT_OK;

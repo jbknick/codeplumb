@@ -14,6 +14,7 @@ import {
   teamHintShown,
 } from "./run.js";
 import { sampleDuplicates, sampleReview } from "./sample.js";
+import { parseCrossRepoSkipped } from "./team.js";
 import { type FakeGithub, startFakeGithub } from "./testkit.js";
 
 let dir: string;
@@ -1396,6 +1397,7 @@ describe("cross-repo sections in the pull request comment run", () => {
   it.each([
     ["large", "the repository is too large"],
     ["slow", "the check took too long"],
+    ["many", "this pull request changes too many files"],
   ])(
     "a child that skipped the removed-route check (%s) keeps its lines and adds one note after them",
     async (why, text) => {
@@ -1418,6 +1420,35 @@ describe("cross-repo sections in the pull request comment run", () => {
       expect(r.body.replace(`\n${note}\n`, "")).toBe(plain.body);
     },
   );
+
+  it("a child that skipped the check with no line left prints the note alone only when a route may have been removed", async () => {
+    const api = await start();
+    const priv = event({ repository: { private: true } });
+    const plain = await run(env(api, priv, { ...gh(), ...TEAM }), deps(stub(answer([]))));
+    const alone = await run(
+      env(api, priv, { ...gh(), ...TEAM }),
+      deps(stub(ok(JSON.stringify({ findings: [], skipped: "many", unchecked: true })))),
+    );
+    const note =
+      "<sub>Removed routes were not checked on this run: this pull request changes too many files.</sub>";
+    expect(alone.body).toContain(note);
+    expect(alone.body.replace(`\n${note}\n`, "")).toBe(plain.body);
+    for (const answerOf of [
+      { findings: [], skipped: "slow" },
+      { findings: [], skipped: "slow", unchecked: "yes" },
+    ]) {
+      const r = await run(env(api, priv, { ...gh(), ...TEAM }), deps(stub(ok(JSON.stringify(answerOf)))));
+      expect(r.body).toBe(plain.body);
+    }
+  });
+
+  it("parseCrossRepoSkipped accepts exactly large, slow and many", () => {
+    for (const v of ["large", "slow", "many"])
+      expect(parseCrossRepoSkipped(JSON.stringify({ skipped: v }))).toBe(v);
+    for (const v of ["", "Large", "none", 1, true, null, ["slow"]])
+      expect(parseCrossRepoSkipped(JSON.stringify({ skipped: v }))).toBeUndefined();
+    expect(parseCrossRepoSkipped("oops")).toBeUndefined();
+  });
 
   it("a value of skipped that the Action does not know is no note", async () => {
     const api = await start();

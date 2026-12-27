@@ -582,9 +582,7 @@ export function registerTeam(program: Command): void {
             return Promise.resolve(2);
           }
           return teamCrossRepo(ctx, {
-            ...(opts.limitMs !== undefined && /^[1-9]\d{0,8}$/.test(opts.limitMs)
-              ? { limitMs: Number(opts.limitMs) }
-              : {}),
+            ...(opts.limitMs === undefined ? {} : { limitMs: opts.limitMs }),
             base: opts.base,
             head: opts.head,
             pr: Number(opts.pr),

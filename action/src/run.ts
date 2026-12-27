@@ -541,6 +541,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
     // is no section and one plain log line.
     let crossRepoInput: CommentInput["crossRepo"];
     let crossRepoSkipped: CommentInput["crossRepoSkipped"];
+    let crossRepoUnchecked = false;
     if (
       teamServer !== "" &&
       teamOrg !== "" &&
@@ -569,8 +570,9 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
         ...(pr?.created_at ? { createdAt: pr.created_at } : {}),
         names: repositoryIsPrivate(event),
         limitMs: deps.crossRepoLimitMs ?? CROSS_REPO_LIMIT_MS,
-        onSkipped: (why) => {
+        onSkipped: (why, unchecked) => {
           crossRepoSkipped = why;
+          crossRepoUnchecked = unchecked;
         },
       });
       if (found !== null) crossRepoInput = found;
@@ -668,7 +670,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       ...(statusLine === undefined ? {} : { boundaryCheck: statusLine }),
       ...(collisionInput === undefined ? {} : { collisions: collisionInput }),
       ...(crossRepoInput === undefined ? {} : { crossRepo: crossRepoInput }),
-      ...(crossRepoSkipped === undefined ? {} : { crossRepoSkipped }),
+      ...(crossRepoSkipped === undefined ? {} : { crossRepoSkipped, crossRepoUnchecked }),
       ...(gate === null ? {} : { gate }),
       ...(overlap === undefined ? {} : { overlap }),
       ...(origin === undefined ? {} : { origin }),

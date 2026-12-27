@@ -25,6 +25,7 @@ import { readChangeSetsFull, type TeamCache } from "./cache.js";
 import type { ChangesAnswer } from "./changes.js";
 import { type TeamClient, teamClient } from "./client.js";
 import {
+  CROSS_REPO_ACTION_MAX_TOUCHED,
   MAX_PASS_CHANGED,
   type PassInput,
   type PassResult,
@@ -293,10 +294,11 @@ export const CROSS_REPO_BASE_MARGIN_MS = 500;
 
 /**
  * The Action's lookup (`codeplumb team cross-repo`) has a long budget: its caller's time limit, 180 s (the Action's
- * child limit) when the caller names none. Its base pass runs in the same stoppable child as the local one, under the
- * limits below; over any of them it is skipped and the section is printed from the head keys only (see
- * `buildCrossRepoOfHead`). Measured with the built CLI on a developer machine (head index = the fresh index of `HEAD`
- * the lookup builds, base pass = the child, 5 to 77 touched files):
+ * child limit) when the caller names none. Its base pass runs in the same stoppable child as the local one. Time, not
+ * size, decides whether it runs: it gets `min(limit - used - reserve, cap)` and is skipped when that is under
+ * `CROSS_REPO_BASE_MIN_MS`. Measured with the built CLI on a developer machine (head index = the fresh index of `HEAD`
+ * the lookup builds, base pass = the child, 5 to 77 touched files); a hosted runner is slower than that machine, which
+ * is why the clock and not a file count is the guard:
  *
  *   repository   files indexed   store    head index   base pass
  *   hono               417        5 MB       2.9 s       0.7 s
@@ -305,22 +307,37 @@ export const CROSS_REPO_BASE_MARGIN_MS = 500;
  *   strapi           6,458       96 MB      26.7 to 30.8 s  4.6 to 8.7 s
  *
  * The pass costs about 0.15 to 0.3 of the head index and grows with the files indexed, not with the touched files.
- * Each value leaves a margin over the largest measurement, for a loaded CI runner and a bigger tree.
  */
 export const CROSS_REPO_ACTION_LIMIT_MS = 180_000;
-/** The most files the head index may hold: 2.3 times the 6,458 measured, where the pass took 9 s (about 25 s at this size). */
-export const CROSS_REPO_ACTION_MAX_FILES = 15_000;
-/** The largest head store (bytes) the pass copies: 2.7 times the 96 MB measured (a `VACUUM INTO` of it takes a second). */
-export const CROSS_REPO_ACTION_MAX_STORE_BYTES = 256 * 1024 * 1024;
-/** The share of the limit the build up to the base pass may have used (head index included): the largest measured used 17%. */
-export const CROSS_REPO_ACTION_HEAD_SHARE = 0.5;
 /** The most time (ms) the base pass child gets (killed then): 7 times the slowest measured pass, a third of the limit. */
 export const CROSS_REPO_ACTION_PASS_MAX_MS = 60_000;
-/** The time (ms) kept after the base pass for the request to the team server (10 s) and for printing. */
+/** The time (ms) kept after the base pass for the request to the team server (10 s) and for printing, with margin. */
 export const CROSS_REPO_ACTION_RESERVE_MS = 30_000;
+/** The largest head store (bytes) the pass copies: only a disk guard (the copy is a `VACUUM INTO`); 10 times the 96 MB measured. */
+export const CROSS_REPO_ACTION_MAX_STORE_BYTES = 1024 * 1024 * 1024;
 
-/** Why the base pass of the Action's lookup did not give removed routes: the repository is too large, or it took too long. */
-export type CrossRepoSkip = "large" | "slow";
+/**
+ * Why the base pass of the Action's lookup did not give removed routes: the head store is too large to copy (`large`),
+ * the time left was too short or the child ran out of it (`slow`), or the pull request modifies or deletes more than
+ * `CROSS_REPO_ACTION_MAX_TOUCHED` files (`many`).
+ */
+export type CrossRepoSkip = "large" | "slow" | "many";
+
+/**
+ * The time (ms) the base pass child gets, or less than `CROSS_REPO_BASE_MIN_MS` when it should not start:
+ * `min(limit - used - reserve, cap)`.
+ */
+export function basePassBudget(o: {
+  limitMs: number;
+  usedMs: number;
+  reserveMs?: number;
+  capMs?: number;
+}): number {
+  return Math.min(
+    o.limitMs - o.usedMs - (o.reserveMs ?? CROSS_REPO_ACTION_RESERVE_MS),
+    o.capMs ?? CROSS_REPO_ACTION_PASS_MAX_MS,
+  );
+}
 
 let scratchCount = 0;
 
@@ -338,9 +355,14 @@ let scratchCount = 0;
  * closed and deleted (with its `-wal` and `-shm` files) in `finally`. Null (head keys only) when the change is over
  * the file limit, a touched file did not parse, a record list is over its limit, a modified file is one the index
  * skips, or `baseServesRecords` finds one with no row.
+ *
+ * With `input.store` (the Action's lookup, which copies its own fresh index of `HEAD`) the limit is
+ * `CROSS_REPO_ACTION_MAX_TOUCHED` files, and only `base` is built: the caller has the head's records, `served` and
+ * `alsoChanged` already, so the answer holds them empty.
  */
 export async function runBasePass(paths: CodePlumbPaths, input: PassInput): Promise<PassResult | null> {
-  if (input.files.length > CROSS_REPO_BASE_MAX_TOUCHED || !fs.existsSync(paths.dbPath)) return null;
+  const maxFiles = input.store === undefined ? CROSS_REPO_BASE_MAX_TOUCHED : CROSS_REPO_ACTION_MAX_TOUCHED;
+  if (input.files.length > maxFiles || !fs.existsSync(paths.dbPath)) return null;
   const diff: ReviewDiff = {
     base: input.mergeBase,
     head: "working-tree",
@@ -368,6 +390,12 @@ export async function runBasePass(paths: CodePlumbPaths, input: PassInput): Prom
     real.close();
     real = undefined;
     scratch = openStore(input.scratchPath, { overlayPath: ":memory:", repo: paths.repo });
+    // The Action's lookup (`input.store`) copies the store of its fresh index of `HEAD`: the touched files are in it as
+    // they are at the head, and it uses only `base`, so the head's records, `served` and `alsoChanged` are not built.
+    if (input.store !== undefined) {
+      const only = await baseServesRecords(scratch, paths, diff, { parseCacheReadOnly: true });
+      return only === null ? null : { records: [], served: [], base: only, alsoChanged: [] };
+    }
     const touched = input.files.map((f) => fileId(paths.repo, f.path));
     const index = await indexRepo(paths, {
       layer: "working",
@@ -656,16 +684,10 @@ export interface BasePassBound {
   limitMs: number;
   /** When the caller started, in the clock of `now` (the head index is part of the time used). */
   startedAt: number;
-  /** The clock in milliseconds (tests stub it). */
+  /** A monotonic clock in milliseconds (`performance.now`; tests stub it). */
   now?: () => number;
-  /** Lower limits for a test. */
-  guards?: {
-    maxFiles?: number;
-    maxStoreBytes?: number;
-    headShare?: number;
-    passMaxMs?: number;
-    reserveMs?: number;
-  };
+  /** Other limits for a test. */
+  guards?: { maxStoreBytes?: number; maxTouched?: number; passMaxMs?: number; reserveMs?: number };
 }
 
 /**
@@ -679,13 +701,14 @@ export interface BasePassBound {
  * parse at the head or was left out of the head index (its routes would look removed), or the base pass throws (nothing is printed for that).
  *
  * With `bound` the base pass cannot cost the lookup its answer: it runs in a child (`bound.pass`, the one of `codeplumb
- * changes`, over the temporary store) that is killed at its limit, and it is skipped, with `skipped` saying why, when the
- * change touches more than `CROSS_REPO_BASE_MAX_TOUCHED` files, the head index holds more than
- * `CROSS_REPO_ACTION_MAX_FILES` or the store is over `CROSS_REPO_ACTION_MAX_STORE_BYTES` ("large"), the build up to now
- * used more than `CROSS_REPO_ACTION_HEAD_SHARE` of the limit, too little time is left, or the child ran out of its time
- * ("slow"). `skipped` is set only when a pass was needed (a file is modified or deleted) and not run or not finished;
- * a pass that finished with no answer (a doubt, as in `runBasePass`) is not a skip. Without `bound` the pass runs in
- * this process, as before.
+ * changes`, over the temporary store) that is killed at its limit, and it is skipped, with `skipped` saying why, when
+ * the change modifies or deletes more than `CROSS_REPO_ACTION_MAX_TOUCHED` files (`many`), the head store is over
+ * `CROSS_REPO_ACTION_MAX_STORE_BYTES` (`large`), or `basePassBudget` leaves less than `CROSS_REPO_BASE_MIN_MS` or the
+ * child ran out of its time (`slow`). The child is given only the modified and deleted files. `skipped` is set only when
+ * a pass was needed (a file is modified or deleted) and not run or not finished; a pass that finished with no answer (a
+ * doubt, as in `runBasePass`) is not a skip. `unchecked` is then true when the pull request deletes an indexed source
+ * file or modifies a file that serves a route at the head, so a removed route is possible: the caller prints the note
+ * even with no other line. Without `bound` the pass runs in this process, as before.
  */
 export async function buildCrossRepoOfHead(
   paths: CodePlumbPaths,
@@ -698,6 +721,7 @@ export async function buildCrossRepoOfHead(
   served: EndpointRecord[] | null;
   alsoChanged: EndpointRecord[];
   skipped?: CrossRepoSkip;
+  unchecked?: true;
 }> {
   return withHeadStore(paths, { health: false }, async (store, tmpPaths, index) => {
     const built = await buildChangeSet(store, tmpPaths, input);
@@ -730,7 +754,16 @@ export async function buildCrossRepoOfHead(
         // Only a modified or deleted file can have lost a route (`ownEndpointRecords` says the same).
         if (!built.diff.files.some((f) => f.status === "M" || f.status === "D")) return withAlso;
         const done = await boundedBase(store, tmpPaths, built.diff, bound);
-        if (typeof done === "string") return { ...withAlso, skipped: done };
+        if (typeof done === "string") {
+          const config = loadConfig(tmpPaths);
+          const serving = new Set(served.map((r) => r.file_id));
+          const unchecked = built.diff.files.some(
+            (f) =>
+              (f.status === "D" && isIndexable(f.path, config)) ||
+              ((f.status === "M" || f.status === "R") && serving.has(fileId(tmpPaths.repo, f.path))),
+          );
+          return { ...withAlso, skipped: done, ...(unchecked ? { unchecked: true as const } : {}) };
+        }
         return done === null ? withAlso : { records, changed, base: done, served, alsoChanged };
       }
       const base = await baseServesRecords(store, tmpPaths, built.diff);
@@ -751,32 +784,29 @@ async function boundedBase(
   diff: ReviewDiff,
   bound: BasePassBound,
 ): Promise<EndpointRecord[] | null | CrossRepoSkip> {
-  const now = bound.now ?? Date.now;
+  const now = bound.now ?? (() => performance.now());
   const g = bound.guards ?? {};
-  const files = (
-    store.db.prepare("SELECT count(DISTINCT id) AS n FROM files WHERE deleted = 0").get() as { n: number }
-  ).n;
+  // The child needs the files that can have lost a route: an added file has no base.
+  const files = diff.files.filter((f) => f.status === "M" || f.status === "D");
+  if (files.length > (g.maxTouched ?? CROSS_REPO_ACTION_MAX_TOUCHED)) return "many";
   const size =
     (store.db.pragma("page_count", { simple: true }) as number) *
     (store.db.pragma("page_size", { simple: true }) as number);
-  if (
-    diff.files.length > CROSS_REPO_BASE_MAX_TOUCHED ||
-    files > (g.maxFiles ?? CROSS_REPO_ACTION_MAX_FILES) ||
-    size > (g.maxStoreBytes ?? CROSS_REPO_ACTION_MAX_STORE_BYTES)
-  )
-    return "large";
-  const used = now() - bound.startedAt;
-  const left = bound.limitMs - used - (g.reserveMs ?? CROSS_REPO_ACTION_RESERVE_MS);
-  const budget = Math.min(left, g.passMaxMs ?? CROSS_REPO_ACTION_PASS_MAX_MS);
-  if (used > bound.limitMs * (g.headShare ?? CROSS_REPO_ACTION_HEAD_SHARE) || budget < CROSS_REPO_BASE_MIN_MS)
-    return "slow";
+  if (size > (g.maxStoreBytes ?? CROSS_REPO_ACTION_MAX_STORE_BYTES)) return "large";
+  const budget = basePassBudget({
+    limitMs: bound.limitMs,
+    usedMs: now() - bound.startedAt,
+    ...(g.reserveMs === undefined ? {} : { reserveMs: g.reserveMs }),
+    ...(g.passMaxMs === undefined ? {} : { capMs: g.passMaxMs }),
+  });
+  if (budget < CROSS_REPO_BASE_MIN_MS) return "slow";
   const scratchPath = path.join(tmpPaths.dataDir, `crossrepo-${process.pid}-${++scratchCount}.db`);
   const t0 = now();
   try {
     const pass = await bound.pass(
       {
         mergeBase: diff.mergeBase,
-        files: diff.files,
+        files,
         // The head's own `alsoChanged` is already read: the child's is not used.
         changed: [],
         scratchPath,
