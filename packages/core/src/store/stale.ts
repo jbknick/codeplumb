@@ -161,11 +161,10 @@ function acquireLock(dbPath: string, opts: ResetOptions, deadline: number): Lock
 
 /** Deletes the staging temp files of reset processes that no longer exist. */
 function sweepTemps(dbPath: string): void {
-  const re = new RegExp(
-    `^${basename(carryPath(dbPath)).replace(/[.]/g, "\\.")}\\.(\\d+)\\.[0-9a-f]+\\.tmp(-journal)?$`,
-  );
+  const prefix = `${basename(carryPath(dbPath))}.`;
+  const re = /^(\d+)\.[0-9a-f]+\.tmp(-journal)?$/;
   for (const f of tolerant(() => readdirSync(dirname(dbPath))) ?? []) {
-    const m = re.exec(f);
+    const m = f.startsWith(prefix) ? re.exec(f.slice(prefix.length)) : null;
     if (m && !alive(Number(m[1]))) tolerant(() => rmSync(join(dirname(dbPath), f), { force: true }));
   }
 }
