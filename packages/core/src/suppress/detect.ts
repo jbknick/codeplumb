@@ -292,7 +292,15 @@ function loosenedLimits(b: Record<string, unknown>, h: Record<string, unknown>):
 }
 
 /** A rules file, at any depth. Its soft hits are reported even where the soft hits of other files are dropped. */
-export const isRulesJson = (p: string): boolean => p === RULES_FILE || p.endsWith(`/${RULES_FILE}`);
+const isRulesJson = (p: string): boolean => p === RULES_FILE || p.endsWith(`/${RULES_FILE}`);
+
+/**
+ * The hits to report for a file. `quiet` (the caller's test of a generated or ignored file) drops the soft ones,
+ * except those of a rules file.
+ */
+export function reportableHits<T extends { soft?: true }>(hits: T[], path: string, quiet: boolean): T[] {
+  return !quiet || isRulesJson(path) ? hits : hits.filter((h) => h.soft !== true);
+}
 
 /** `.codeplumb/rules.json`: a group removed, a check or group mode lowered from block, a `mayUse` entry added (or a boundary lifted), a check turned `off`, a numeric limit loosened. */
 function weakenedRules(baseText: string | undefined, headText: string): SuppressionHit[] {

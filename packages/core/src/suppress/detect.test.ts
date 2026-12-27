@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { expectProportional } from "../testing/ratio.js";
-import { detectSuppressions, ignoredThisTurn, isRuleFile, isTestFilePath } from "./detect.js";
+import { detectSuppressions, ignoredThisTurn, isRuleFile, isTestFilePath, reportableHits } from "./detect.js";
 
 const whats = (base: string | undefined, head: string | undefined, path: string): string[] =>
   detectSuppressions(base, head, path).map((h) => h.what);
@@ -646,5 +646,18 @@ describe("detectSuppressions: weakened rule files", () => {
         ".golangci.yml ignore list gained a",
       ]);
     });
+  });
+});
+
+describe("reportableHits", () => {
+  it("quiet drops the soft hits and keeps the others, except in a rules file", () => {
+    const hits = [
+      { what: "as any", soft: true as const },
+      { what: "1 test case removed", soft: true as const },
+    ];
+    const kept: { what: string; soft?: true } = { what: "@ts-ignore" };
+    expect(reportableHits([...hits, kept], "src/a.ts", false)).toEqual([...hits, kept]);
+    expect(reportableHits([...hits, kept], "src/a.ts", true)).toEqual([kept]);
+    expect(reportableHits(hits, "apps/web/.codeplumb/rules.json", true)).toEqual(hits);
   });
 });
