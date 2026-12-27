@@ -8,7 +8,7 @@ description: >-
 
 # CodePlumb PR Preflight
 
-Use this workflow before opening or updating a pull request in this repository (there is no CI service for tests; the `dco` check runs on PRs).
+Use this workflow before opening or updating a pull request in this repository (the `check` and `dco` workflows run on PRs; `check` does not run the explorer e2e tests).
 
 ## Steps
 
@@ -22,7 +22,7 @@ Use this workflow before opening or updating a pull request in this repository (
    - Confirm no unintended version bumps in `package.json` or plugin manifests.
 3. Run targeted checks:
    - Run `npx biome check <changed files>`, `npx tsc -b` if code changed, and `npx vitest run <touched folders>`.
-   - The maintainer runs the full `pnpm check` on `main`; run it yourself only when asked.
+   - The `check` workflow runs the full `pnpm check`; run it yourself only when asked.
 4. Explorer e2e (if `packages/explorer` or mock data changed):
    - Run `pnpm build && pnpm --filter @codeplumb/explorer e2e`.
    - Confirm 0 failed and revert unintended diffs under `docs/milestones/screenshots/`.
