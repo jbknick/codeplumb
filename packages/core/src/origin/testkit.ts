@@ -12,6 +12,11 @@ export interface CommitSpec {
   files?: Record<string, string | null>;
   /** `git mv old new` before `files` is applied (the content edit after a rename goes in `files`). */
   renames?: Record<string, string>;
+  /**
+   * Submodule entries to set (path to the commit id it points at) or remove (path to `null`). Only the gitlink is
+   * recorded, over an empty directory, as in a checkout that did not initialize the submodule.
+   */
+  submodules?: Record<string, string | null>;
   /** Committer and author date as `git` reads it, for example `2026-03-01T10:00:00+0200`. Default: one day per step. */
   date?: string;
 }
@@ -66,6 +71,11 @@ export function buildHistory(steps: readonly HistoryStep[]): History {
       mkdirSync(dirname(join(dir, to)), { recursive: true });
       run(["mv", from, to]);
     }
+    for (const [path, sha] of Object.entries(c.submodules ?? {})) {
+      if (sha !== null) continue;
+      run(["update-index", "--force-remove", path]);
+      rmSync(join(dir, path), { recursive: true, force: true });
+    }
     for (const [path, text] of Object.entries(c.files ?? {})) {
       const file = join(dir, path);
       if (text === null) {
@@ -76,6 +86,11 @@ export function buildHistory(steps: readonly HistoryStep[]): History {
       }
     }
     run(["add", "-A"]);
+    for (const [path, sha] of Object.entries(c.submodules ?? {})) {
+      if (sha === null) continue;
+      mkdirSync(join(dir, path), { recursive: true });
+      run(["update-index", "--add", "--cacheinfo", `160000,${sha},${path}`]);
+    }
     run(["commit", "--allow-empty", "-q", "-m", c.message], c.date ?? nextDate());
     shas[c.label] = run(["rev-parse", "HEAD"]);
   };

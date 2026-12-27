@@ -81,9 +81,11 @@ export interface FixedSet {
 const skipped = (f: { path: string; oldPath: string }): boolean =>
   isTestFile(f.oldPath) || isTestFile(f.path) || isGeneratedFile(f.oldPath) || isGeneratedFile(f.path);
 
+const SUBMODULE_MODE = "160000";
+
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** The files of the fix that blame can read: modified, renamed or deleted, never test or generated. */
+/** The files of the fix that blame can read: modified, renamed or deleted, never a submodule, test or generated file. */
 export async function fixedFiles(cwd: string, base: string, head: string | null): Promise<FixedSet> {
   const baseSha = await resolveCommit(cwd, base);
   const headSha = await resolveCommit(cwd, head ?? "HEAD");
@@ -92,24 +94,28 @@ export async function fixedFiles(cwd: string, base: string, head: string | null)
     throw new OriginError("bad_ref", `no merge base between ${base} and ${head ?? "HEAD"}`);
   // A working-tree run compares the merge base with the files on disk; otherwise with the head commit.
   const target = head === null ? [mergeBase] : [mergeBase, headSha];
-  const flags = ["-U0", "--find-renames", "--no-ext-diff", "--no-textconv", "--no-color"];
-  const raw = await runGit(cwd, ["diff", ...flags, "--name-status", "-z", ...target, "--"]);
+  const diffFlags = ["--find-renames", "--no-ext-diff", "--no-textconv", "--no-color"];
+  const flags = ["-U0", ...diffFlags];
+  // `--raw` also gives the file modes, so submodules can be told apart. It takes no `-U0`, which would add patches.
+  const raw = await runGit(cwd, ["diff", ...diffFlags, "--raw", "-z", ...target, "--"]);
   const parts = raw.split("\0");
   const files: FixedFile[] = [];
+  const toSubmodule = new Set<FixedFile>();
   for (let i = 0; i < parts.length; ) {
-    const code = parts[i++] ?? "";
-    if (code === "") continue;
+    const meta = parts[i++] ?? "";
+    if (meta === "") continue;
+    // `:<old mode> <new mode> <old sha> <new sha> <status>`, then one path, or two for a rename or copy.
+    const [oldMode, newMode, , , code = ""] = meta.slice(1).split(" ");
     const letter = code[0];
-    if (letter === "R" || letter === "C") {
-      const from = parts[i++] ?? "";
-      const to = parts[i++] ?? "";
-      if (letter === "R") files.push({ path: to, oldPath: from, status: "R", oldRanges: [], insertions: [] });
-    } else {
-      const p = parts[i++] ?? "";
-      if (letter === "D") files.push({ path: p, oldPath: p, status: "D", oldRanges: [], insertions: [] });
-      else if (letter === "M" || letter === "T")
-        files.push({ path: p, oldPath: p, status: "M", oldRanges: [], insertions: [] });
-    }
+    const from = parts[i++] ?? "";
+    const to = letter === "R" || letter === "C" ? (parts[i++] ?? "") : from;
+    // A submodule at the base has no lines to blame.
+    if (oldMode === SUBMODULE_MODE) continue;
+    const status = letter === "R" || letter === "D" ? letter : letter === "M" || letter === "T" ? "M" : null;
+    if (status === null) continue;
+    const file: FixedFile = { path: to, oldPath: from, status, oldRanges: [], insertions: [] };
+    files.push(file);
+    if (newMode === SUBMODULE_MODE) toSubmodule.add(file);
   }
   const kept = files
     .filter((f) => !skipped(f))
@@ -120,8 +126,9 @@ export async function fixedFiles(cwd: string, base: string, head: string | null)
     for (const m of patch.matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/gm)) {
       const start = Number(m[1]);
       const count = m[2] === undefined ? 1 : Number(m[2]);
-      if (count === 0) f.insertions.push(start);
-      else f.oldRanges.push({ start, count });
+      // The hunk that adds a submodule over a file is not an insertion into the file.
+      if (count > 0) f.oldRanges.push({ start, count });
+      else if (!toSubmodule.has(f)) f.insertions.push(start);
     }
   }
   return { base: mergeBase, files: kept };
