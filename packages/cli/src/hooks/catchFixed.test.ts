@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Group, indexRepo, openStore, readCatches, resolvePaths, saveGroup } from "@codeplumb/core";
@@ -101,6 +101,39 @@ describe("duplicate check: a catch is fixed only by a run that evaluated it", ()
     writeRules("{ not json");
     await turn("src/copy.ts", UNIQUE(3));
     expect(events(paths.logsDir)).toEqual(["duplicate:caught"]);
+  });
+  it("an edit of another function leaves it open and says nothing; removing the copy closes it", async () => {
+    const paths = await caught();
+    await edit("src/copy.ts", `${COPY}export function other(): number {\n  return 7;\n}\n`);
+    expect(await stop()).toBeUndefined();
+    expect(events(paths.logsDir)).toEqual(["duplicate:caught"]);
+    await turn("src/copy.ts", "export function other(): number {\n  return 7;\n}\n");
+    expect(events(paths.logsDir)).toEqual(["duplicate:caught", "duplicate:fixed"]);
+  });
+  it("deleting the twin in the other file closes it", async () => {
+    const paths = await caught();
+    rmSync(join(fx.dir, "src/orig.ts"));
+    await runHook(
+      "post-tool-use",
+      [],
+      fx.dir,
+      env,
+      () => undefined,
+      JSON.stringify({
+        session_id: "s1",
+        cwd: fx.dir,
+        tool_name: "apply_patch",
+        tool_input: { command: "*** Begin Patch\n*** Delete File: src/orig.ts\n*** End Patch\n" },
+      }),
+      "codex",
+    );
+    await stop();
+    expect(events(paths.logsDir)).toEqual(["duplicate:caught", "duplicate:fixed"]);
+  });
+  it("editing the twin's file without removing the duplicate leaves it open", async () => {
+    const paths = await caught();
+    await turn("src/orig.ts", `${SLUG}export const more = 1;\n`);
+    expect(events(paths.logsDir).filter((e) => e === "duplicate:fixed")).toEqual([]);
   });
 });
 
@@ -213,6 +246,13 @@ describe("boundary check", () => {
     await turn("src/orders/invoice.ts", `${original}export const extra = 1;\n`);
     expect(events(paths.logsDir)).toEqual(["boundary:caught", "boundary:fixed"]);
   });
+  it("an edit elsewhere in the file leaves the crossing open", async () => {
+    const { paths } = await caught();
+    const { readFileSync } = await import("node:fs");
+    const bad = readFileSync(join(fx.dir, "src/orders/invoice.ts"), "utf8");
+    await turn("src/orders/invoice.ts", `${bad}export function other(): number {\n  return 7;\n}\n`);
+    expect(events(paths.logsDir)).toEqual(["boundary:caught"]);
+  });
   it("an invalid rules file: the catch stays open", async () => {
     const { paths, original } = await caught();
     writeRules("{ not json");
@@ -242,6 +282,35 @@ describe("suppression check (added suppression, removed test cases)", () => {
     const paths = await caught();
     await turn("src/s.ts", 'export const s: number = "x" as number;\n');
     expect(events(paths.logsDir)).toEqual(["suppression:caught", "suppression:fixed"]);
+  });
+});
+
+describe("a suppression catch of a file that cannot be read", () => {
+  it.skipIf(process.getuid?.() === 0)("stays open", async () => {
+    const paths = await setup({ "src/s.ts": "export const s = 1;\n" });
+    await turn("src/s.ts", '// @ts-ignore\nexport const s: number = "x";\n');
+    await edit("src/s.ts", "export const s = 2;\n");
+    chmodSync(join(fx.dir, "src/s.ts"), 0o000);
+    await stop();
+    chmodSync(join(fx.dir, "src/s.ts"), 0o644);
+    expect(events(paths.logsDir)).toEqual(["suppression:caught"]);
+  });
+});
+
+describe("size check", () => {
+  const lines = (n: number) =>
+    `${Array.from({ length: n }, (_, i) => `export const v${i} = ${i};`).join("\n")}\n`;
+  const ON = { version: 2, size: { maxLines: 100 }, checks: { size: "warn" } };
+  it("switched off: the catch stays open; on again with the file under the limit: fixed", async () => {
+    const paths = await setup({ "src/big.ts": lines(90) }, ON);
+    await turn("src/big.ts", lines(150));
+    expect(events(paths.logsDir)).toEqual(["size:caught"]);
+    writeRules({ ...ON, checks: { size: "off" } });
+    await turn("src/big.ts", lines(80));
+    expect(events(paths.logsDir)).toEqual(["size:caught"]);
+    writeRules(ON);
+    await turn("src/big.ts", lines(81));
+    expect(events(paths.logsDir)).toEqual(["size:caught", "size:fixed"]);
   });
 });
 

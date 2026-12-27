@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  type CatchEntry,
   type CodePlumbConfig,
   type CodePlumbPaths,
   cleanUntrustedText,
@@ -41,7 +42,7 @@ import {
   type TeamCache,
 } from "@codeplumb/core";
 import { crossingFindings } from "./boundaries.js";
-import { logCatches } from "./catchLog.js";
+import { isCaught, logCatches, openChangedCodeCatches } from "./catchLog.js";
 import {
   type CrossingFinding,
   type CycleFinding,
@@ -75,6 +76,8 @@ const PATCH_MARKERS = ["*** Add File: ", "*** Update File: ", "*** Delete File: 
 const REINDEX_CHUNK = 8;
 /** New-cycle findings reported per turn (spec section 14). */
 const MAX_CYCLE_FINDINGS = 3;
+/** Files whose open duplicate or boundary catches one settle checks again; the rest stay open. */
+const MAX_CATCH_RECHECKS = 10;
 /** Key of a batch row's baseline JSON that holds the path a Codex patch moved the file to (no symbol id looks like it). */
 const MOVED_TO_KEY = "moved_to";
 /** Key of a batch row's baseline JSON that holds the file's imports as the first edit of the batch found them. */
@@ -685,6 +688,8 @@ export async function settleBatch(
   let baseNotCompared = 0;
   const checked: string[] = [];
   const sizeNotRun: { check: string; path: string }[] = [];
+  const stillCaught: Finding[] = [];
+  const openCatches = openChangedCodeCatches(paths.logsDir, input.sessionId);
   let teamSpentMs = 0;
   for (const repo of repos) {
     const p = pathsForRepo(paths, repo);
@@ -694,7 +699,9 @@ export async function settleBatch(
       const r = await settle(p, store, input.sessionId, config, {
         ...opts,
         maxFiles: (opts.maxFiles ?? Number.POSITIVE_INFINITY) - settled,
+        openCatches,
       });
+      stillCaught.push(...(r.stillCaught ?? []));
       // Required in CI (spec section 14): marked from this repo's base rules.json, before the lines are printed.
       markRequired(r.findings, r.baseRules?.());
       // At most 3 new-cycle findings per turn, across the repos of the workspace.
@@ -750,7 +757,10 @@ export async function settleBatch(
   // then the team line come last of all.
   const all = [...findings, ...teamFindings];
   // The catch log (spec section 14, #234): marks earlier catches of the re-checked files fixed, records the new ones.
-  timed("catchLog", () => logCatches(paths.logsDir, input.sessionId, all, checked, opts.now?.(), sizeNotRun));
+  // The catches found again are only logged (they stay open): they are not printed and send nothing back.
+  timed("catchLog", () =>
+    logCatches(paths.logsDir, input.sessionId, [...all, ...stillCaught], checked, opts.now?.(), sizeNotRun),
+  );
   const text = formatCappedWithNote(
     all,
     [recipeSite === undefined ? undefined : formatRecipeLine(recipeSite), teamLine?.line],
@@ -946,6 +956,8 @@ export interface SettleOptions {
   lockWaitMs?: number;
   /** At most this many source files per settle (the rest stays in the batch). Default: no cap. */
   maxFiles?: number;
+  /** The session's open duplicate and boundary catches, checked again when the batch holds one of their files. */
+  openCatches?: readonly CatchEntry[];
   /** Test seam: runs right after the batch rows are read. */
   afterRead?: () => void;
   /** Test seam: the clock compared with `deadline`. Default `Date.now`. */
@@ -966,6 +978,8 @@ export interface SettleResult {
   untouched?: string[];
   /** The first file of the batch (path order) that gained a probe site no approved rule covers (spec section 14). */
   recipeSite?: UncoveredSite;
+  /** Findings of open catches that are still there (`openCatches`): for the catch log only. */
+  stillCaught?: Finding[];
   /** Files left in the batch: out of time, or the write lock was busy. */
   remaining: number;
   /** Files not compared with the base branch because git could not read their base copy quickly enough. */
@@ -1190,6 +1204,10 @@ export async function settle(
       out.settled++;
       out.remaining--;
     }
+    if (opts.openCatches !== undefined)
+      await timed("recheck", () =>
+        recheckCatches(ctx, opts.openCatches ?? [], out, loaded.errors.length > 0, late),
+      );
     // New import cycles (spec section 14): from the files this settle checked, after the loop so that the whole batch is
     // in the working layer. Read-only; fails open.
     if (checks.cycles === "off") {
@@ -1212,6 +1230,63 @@ export async function settle(
     if (notCompared > 0) out.baseNotCompared = notCompared;
   }
   return out;
+}
+
+/**
+ * The duplicate and boundary checks look only at the functions and edges a turn changed, so an edit elsewhere in a
+ * file would close its catch. Each open one whose path or member is in this batch is run again on the catch's file,
+ * with all its functions treated as changed; what is still there goes to `out.stillCaught`. A check that cannot run
+ * (switched off, rules unreadable, file unreadable, out of time or over the cap) marks the catch's files as not run.
+ */
+async function recheckCatches(
+  ctx: CheckContext,
+  open: readonly CatchEntry[],
+  out: SettleResult,
+  rulesUnreadable: boolean,
+  late: () => boolean,
+): Promise<void> {
+  const inBatch = new Set(out.files);
+  const touched = open.filter((e) => [e.path, ...(e.members ?? [])].some((p) => inBatch.has(p)));
+  const done = new Map<string, boolean>();
+  const repo = ctx.store.repo();
+  for (const e of touched) {
+    const id = `${e.check}\0${e.path}`;
+    let ran = done.get(id);
+    if (ran === undefined) {
+      const off = e.check === "duplicate" ? ctx.checks.duplicates : ctx.checks.crossings;
+      ran = !rulesUnreadable && off !== "off" && done.size < MAX_CATCH_RECHECKS && !late();
+      try {
+        fs.accessSync(path.join(ctx.paths.root, e.path), fs.constants.R_OK);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") ran = false;
+      }
+      if (ran) {
+        const changed = changedSymbols(
+          ctx.store.effectiveSymbols({ fileId: fileId(repo, e.path) }),
+          new Map(),
+        );
+        const found: Finding[] = [];
+        if (e.check === "duplicate")
+          found.push(...(await duplicateFindings(ctx.store, changed, ctx.config, ctx.check, true)));
+        else {
+          const opts = { allEdges: true };
+          const local = ctx.groups.local ? { groups: ctx.groups.local } : {};
+          found.push(...crossingFindings(ctx.store, changed, [e.path], { ...local, ...opts }));
+          if (ctx.groups.team.length > 0)
+            found.push(
+              ...crossingFindings(ctx.store, changed, [e.path], { groups: ctx.groups.team, ...opts }),
+            );
+        }
+        out.stillCaught ??= [];
+        out.stillCaught.push(...found.filter((f) => ctx.check(f) && isCaught(f, open)));
+      }
+      done.set(id, ran);
+    }
+    if (!ran) {
+      out.notRun ??= [];
+      for (const p of [e.path, ...(e.members ?? [])]) out.notRun.push({ check: e.check, path: p });
+    }
+  }
 }
 
 /** The catch-log checks whose switch or rules come from `.codeplumb/rules.json` of the working copy. */
@@ -1313,7 +1388,8 @@ export async function checkFile(
   } catch (err) {
     text = undefined;
     // A file that is gone is not an unreadable one: its checks have nothing left to find. Any other failure is.
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") notRun.push("forbid", "import", "size");
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT")
+      notRun.push("forbid", "import", "size", "suppression");
   }
   if (text !== undefined) {
     let beforeText: string | undefined;
