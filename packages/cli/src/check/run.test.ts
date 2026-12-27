@@ -758,6 +758,22 @@ describe("codeplumb check", () => {
     expect(found).toContain("added as any at src/legacy/old.ts:1");
   });
 
+  it("a cast moved between two files of the change is no hit, a copied one is", async () => {
+    put("src/from.ts", "export const a = window as any;\n");
+    put("src/kept.ts", "export const b = document as any;\n");
+    g("add", "-A");
+    g("commit", "-m", "casts");
+    g("checkout", "-q", "-b", "move");
+    put("src/from.ts", "export const gone = 1;\n");
+    put("src/to.ts", "export const a = window as any;\n");
+    put("src/copy.ts", "export const b = document as any;\n");
+    const r = await cli(["--base", "feature", "--json"]);
+    const found = (JSON.parse(r.out) as { findings: { check: string; message: string }[] }).findings
+      .filter((f) => f.check === "suppression")
+      .map((f) => f.message);
+    expect(found).toEqual(["added as any at src/copy.ts:1"]);
+  });
+
   it("a type escape in a file the ignore list excludes or in a generated file is no hit; a @ts-ignore there still is", async () => {
     put(
       ".codeplumb/ignore.json",

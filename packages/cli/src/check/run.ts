@@ -305,6 +305,8 @@ async function runChecks(
       checks.suppressions === "off", // the switch comes from the policy commit, not the base
       base,
     );
+    // A cast that only moved between files of the change is no hit, however many files it has.
+    supp.changeSet?.(files, files.length);
     // One git call for what the base has at the changed paths; each file is then read once.
     base.lookUp([...files, IGNORE_FILE]);
     // The index is the tree as it is, not the base, so the main layer cannot say which crossings are new: every

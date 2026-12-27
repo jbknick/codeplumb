@@ -330,3 +330,80 @@ describe("a HEAD copy that exists but cannot be read is not a new file", () => {
     }
   });
 });
+
+describe("type escapes moved between files at turn end", () => {
+  it("a cast moved in one turn is not reported, a new one is", async () => {
+    const cast = "export const a = window as any;\n";
+    fx = await materializeFiles({ "package.json": '{"name":"x"}\n', "src/from.ts": cast });
+    await indexRepo(resolvePaths(fx.dir, env), { layer: "main" });
+    await edit("src/from.ts", "export const gone = 1;\n");
+    await edit("src/to.ts", cast);
+    await edit("src/new.ts", "export const n = history as any;\n");
+    const out = await stop();
+    expect(out.text).toContain("added as any at src/new.ts:1");
+    expect(out.text).not.toContain("src/to.ts");
+  });
+});
+
+describe("a renamed file whose old path is used again", () => {
+  it("gives no cast away: the same cast added elsewhere is reported", async () => {
+    const cast = "export const a = window as any;\n";
+    fx = await materializeFiles({ "package.json": '{"name":"x"}\n', "src/a.ts": cast });
+    await indexRepo(resolvePaths(fx.dir, env), { layer: "main" });
+    writeFileSync(join(fx.dir, "src/b.ts"), cast);
+    writeFileSync(join(fx.dir, "src/a.ts"), "export const fresh = 1;\n");
+    await runHook(
+      "post-tool-use",
+      [],
+      fx.dir,
+      env,
+      () => undefined,
+      JSON.stringify({
+        session_id: "s1",
+        cwd: fx.dir,
+        tool_name: "apply_patch",
+        tool_input: {
+          command:
+            "*** Begin Patch\n*** Update File: src/a.ts\n*** Move to: src/b.ts\n*** Add File: src/a.ts\n*** End Patch\n",
+        },
+      }),
+      "codex",
+    );
+    await edit("src/c.ts", cast);
+    const out = await stop();
+    expect(out.text).toContain("added as any at src/c.ts:1");
+  });
+});
+
+describe("a file renamed twice in one turn", () => {
+  it("gives no cast away at the name in between: the same cast added elsewhere is reported", async () => {
+    const cast = "export const a = window as any;\n";
+    fx = await materializeFiles({ "package.json": '{"name":"x"}\n', "src/a.ts": cast });
+    await indexRepo(resolvePaths(fx.dir, env), { layer: "main" });
+    writeFileSync(join(fx.dir, "src/c.ts"), cast);
+    rmSync(join(fx.dir, "src/a.ts"));
+    for (const [from, to] of [
+      ["src/a.ts", "src/b.ts"],
+      ["src/b.ts", "src/c.ts"],
+    ])
+      await runHook(
+        "post-tool-use",
+        [],
+        fx.dir,
+        env,
+        () => undefined,
+        JSON.stringify({
+          session_id: "s1",
+          cwd: fx.dir,
+          tool_name: "apply_patch",
+          tool_input: {
+            command: `*** Begin Patch\n*** Update File: ${from}\n*** Move to: ${to}\n*** End Patch\n`,
+          },
+        }),
+        "codex",
+      );
+    await edit("src/d.ts", cast);
+    const out = await stop();
+    expect(out.text).toContain("added as any at src/d.ts:1");
+  });
+});
