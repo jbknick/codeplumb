@@ -106,7 +106,7 @@ export function lineTypes(
   const ranges = textRanges(path, source) ?? [];
   const starts = [0];
   for (let i = source.indexOf("\n"); i >= 0; i = source.indexOf("\n", i + 1)) starts.push(i + 1);
-  const escaped = name.replace(/\$/g, "\\$");
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const word = new RegExp(`(?<![A-Za-z0-9_])${escaped}(?![A-Za-z0-9_])`, "g");
   for (const line of lines) {
     const from = starts[line - 1] ?? source.length;
