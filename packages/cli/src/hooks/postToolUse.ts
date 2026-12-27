@@ -689,7 +689,7 @@ export async function settleBatch(
   const checked: string[] = [];
   const sizeNotRun: { check: string; path: string }[] = [];
   const stillCaught: Finding[] = [];
-  const openCatches = openChangedCodeCatches(paths.logsDir, input.sessionId);
+  const openCatches = openChangedCodeCatches(paths.logsDir, input.sessionId, opts.now);
   let teamSpentMs = 0;
   for (const repo of repos) {
     const p = pathsForRepo(paths, repo);
@@ -1206,7 +1206,7 @@ export async function settle(
     }
     if (opts.openCatches !== undefined)
       await timed("recheck", () =>
-        recheckCatches(ctx, opts.openCatches ?? [], out, loaded.errors.length > 0, late),
+        recheckCatches(ctx, opts.openCatches ?? [], out, loaded.errors.length > 0, late, opts.log),
       );
     // New import cycles (spec section 14): from the files this settle checked, after the loop so that the whole batch is
     // in the working layer. Read-only; fails open.
@@ -1244,41 +1244,61 @@ async function recheckCatches(
   out: SettleResult,
   rulesUnreadable: boolean,
   late: () => boolean,
+  log: SettleOptions["log"],
 ): Promise<void> {
   const inBatch = new Set(out.files);
   const touched = open.filter((e) => [e.path, ...(e.members ?? [])].some((p) => inBatch.has(p)));
   const done = new Map<string, boolean>();
+  let runs = 0;
   const repo = ctx.store.repo();
   for (const e of touched) {
     const id = `${e.check}\0${e.path}`;
     let ran = done.get(id);
     if (ran === undefined) {
       const off = e.check === "duplicate" ? ctx.checks.duplicates : ctx.checks.crossings;
-      ran = !rulesUnreadable && off !== "off" && done.size < MAX_CATCH_RECHECKS && !late();
-      try {
-        fs.accessSync(path.join(ctx.paths.root, e.path), fs.constants.R_OK);
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== "ENOENT") ran = false;
-      }
-      if (ran) {
-        const changed = changedSymbols(
-          ctx.store.effectiveSymbols({ fileId: fileId(repo, e.path) }),
-          new Map(),
-        );
-        const found: Finding[] = [];
-        if (e.check === "duplicate")
-          found.push(...(await duplicateFindings(ctx.store, changed, ctx.config, ctx.check, true)));
-        else {
-          const opts = { allEdges: true };
-          const local = ctx.groups.local ? { groups: ctx.groups.local } : {};
-          found.push(...crossingFindings(ctx.store, changed, [e.path], { ...local, ...opts }));
-          if (ctx.groups.team.length > 0)
-            found.push(
-              ...crossingFindings(ctx.store, changed, [e.path], { groups: ctx.groups.team, ...opts }),
-            );
+      // Each of the catch's files must be readable or gone (ENOTDIR: its folder became a file). Its own file counts
+      // as gone only when this batch saw it go: the same path can be missing in another repo of the workspace.
+      const canEvaluate = (p: string): boolean => {
+        try {
+          fs.accessSync(path.join(ctx.paths.root, p), fs.constants.R_OK);
+          return true;
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException).code;
+          return (code === "ENOENT" || code === "ENOTDIR") && (p !== e.path || inBatch.has(p));
         }
-        out.stillCaught ??= [];
-        out.stillCaught.push(...found.filter((f) => ctx.check(f) && isCaught(f, open)));
+      };
+      ran =
+        !rulesUnreadable &&
+        off !== "off" &&
+        runs < MAX_CATCH_RECHECKS &&
+        !late() &&
+        [e.path, ...(e.members ?? [])].every(canEvaluate);
+      if (ran) {
+        runs++;
+        // A failed re-check must not lose the Stop's findings.
+        try {
+          const changed = changedSymbols(
+            ctx.store.effectiveSymbols({ fileId: fileId(repo, e.path) }),
+            new Map(),
+          );
+          const found: Finding[] = [];
+          if (e.check === "duplicate")
+            found.push(...(await duplicateFindings(ctx.store, changed, ctx.config, ctx.check, true)));
+          else {
+            const opts = { allEdges: true };
+            const local = ctx.groups.local ? { groups: ctx.groups.local } : {};
+            found.push(...crossingFindings(ctx.store, changed, [e.path], { ...local, ...opts }));
+            if (ctx.groups.team.length > 0)
+              found.push(
+                ...crossingFindings(ctx.store, changed, [e.path], { groups: ctx.groups.team, ...opts }),
+              );
+          }
+          out.stillCaught ??= [];
+          out.stillCaught.push(...found.filter((f) => ctx.check(f) && isCaught(f, open)));
+        } catch (err) {
+          ran = false;
+          log?.(`catch re-check failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
       done.set(id, ran);
     }

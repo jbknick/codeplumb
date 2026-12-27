@@ -1,10 +1,31 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Group, indexRepo, openStore, readCatches, resolvePaths, saveGroup } from "@codeplumb/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  catchSession,
+  type Group,
+  indexRepo,
+  openStore,
+  readCatches,
+  resolvePaths,
+  saveGroup,
+} from "@codeplumb/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { settleBatch } from "./postToolUse.js";
 import { runHookText as runHook } from "./testkit.js";
+
+/** Set by a test: the duplicate re-check of an open catch (the only run that passes `every`) throws. */
+const recheck = vi.hoisted(() => ({ throws: false }));
+vi.mock("./findings.js", async (original) => {
+  const real = await original<typeof import("./findings.js")>();
+  return {
+    ...real,
+    duplicateFindings: (...args: Parameters<typeof real.duplicateFindings>) => {
+      if (recheck.throws && args[4] === true) throw new Error("boom");
+      return real.duplicateFindings(...args);
+    },
+  };
+});
 
 interface Fx {
   dir: string;
@@ -12,9 +33,16 @@ interface Fx {
   cleanup(): Promise<void>;
 }
 const helperPath = "../../../core/test/helpers/fixture.js";
-const { materializeFiles, materializeFixture } = (await import(/* @vite-ignore */ helperPath)) as {
+const { materializeFiles, materializeFixture, materializeMultirepo } = (await import(
+  /* @vite-ignore */ helperPath
+)) as {
   materializeFiles: (files: Record<string, string>, repo?: string) => Promise<Fx>;
   materializeFixture: (name: string) => Promise<Fx>;
+  materializeMultirepo: () => Promise<{
+    repos: { web: string; api: string };
+    git: (repo: "web" | "api", args: string[]) => string;
+    cleanup(): Promise<void>;
+  }>;
 };
 
 let fx: Fx;
@@ -134,6 +162,109 @@ describe("duplicate check: a catch is fixed only by a run that evaluated it", ()
     const paths = await caught();
     await turn("src/orig.ts", `${SLUG}export const more = 1;\n`);
     expect(events(paths.logsDir).filter((e) => e === "duplicate:fixed")).toEqual([]);
+  });
+});
+
+describe("the re-check of an open duplicate catch", () => {
+  const caught = async (orig = "src/orig.ts", copy = "src/copy.ts") => {
+    const paths = await setup({ [orig]: SLUG, [copy]: "export const c = 1;\n" });
+    await turn(copy, COPY);
+    expect(events(paths.logsDir)).toEqual(["duplicate:caught"]);
+    return paths;
+  };
+  const OTHER = "export function other(): number {\n  return 7;\n}\n";
+
+  it("in a workspace, an edit of a file at the same path in another repo leaves the catch open", async () => {
+    const mr = await materializeMultirepo();
+    fx = { dir: mr.repos.api, git: (a) => mr.git("api", a), cleanup: () => mr.cleanup() };
+    const put = (repo: "web" | "api", rel: string, text: string) => {
+      mkdirSync(join(mr.repos[repo], rel, ".."), { recursive: true });
+      writeFileSync(join(mr.repos[repo], rel), text);
+    };
+    put("api", "src/zorig.ts", SLUG);
+    put("api", "src/zcopy.ts", "export const c = 1;\n");
+    put("web", "src/zorig.ts", "export const web = 1;\n");
+    for (const repo of ["web", "api"] as const) {
+      mr.git(repo, ["add", "-A"]);
+      mr.git(repo, ["commit", "-q", "-m", "z"]);
+    }
+    const paths = resolvePaths(mr.repos.api, env);
+    await indexRepo(paths, { layer: "main" });
+    await turn("src/zcopy.ts", COPY);
+    expect(events(paths.logsDir)).toEqual(["duplicate:caught"]);
+    put("web", "src/zorig.ts", "export const web = 2;\n");
+    await runHook(
+      "post-tool-use",
+      [],
+      mr.repos.web,
+      env,
+      () => undefined,
+      JSON.stringify({
+        session_id: "s1",
+        cwd: mr.repos.web,
+        tool_name: "Write",
+        tool_input: { file_path: join(mr.repos.web, "src/zorig.ts") },
+      }),
+    );
+    await stop();
+    expect(events(paths.logsDir)).toEqual(["duplicate:caught"]);
+  });
+
+  it.skipIf(process.getuid?.() === 0)("a twin that cannot be read leaves it open", async () => {
+    const paths = await caught();
+    chmodSync(join(fx.dir, "src/orig.ts"), 0o000);
+    await turn("src/copy.ts", `${COPY}${OTHER}`);
+    chmodSync(join(fx.dir, "src/orig.ts"), 0o644);
+    expect(events(paths.logsDir)).toEqual(["duplicate:caught"]);
+  });
+
+  it("a catch whose folder is now a file is gone like a deleted one", async () => {
+    const paths = await caught("src/orig.ts", "src/d/copy.ts");
+    rmSync(join(fx.dir, "src/d"), { recursive: true });
+    writeFileSync(join(fx.dir, "src/d"), "");
+    await runHook(
+      "post-tool-use",
+      [],
+      fx.dir,
+      env,
+      () => undefined,
+      JSON.stringify({
+        session_id: "s1",
+        cwd: fx.dir,
+        tool_name: "apply_patch",
+        tool_input: { command: "*** Begin Patch\n*** Delete File: src/d/copy.ts\n*** End Patch\n" },
+      }),
+      "codex",
+    );
+    await stop();
+    expect(events(paths.logsDir)).toEqual(["duplicate:caught", "duplicate:fixed"]);
+  });
+
+  it("an error in it leaves the pair open and keeps the Stop's findings", async () => {
+    const paths = await caught();
+    recheck.throws = true;
+    try {
+      await edit("src/copy.ts", UNIQUE(3));
+      await edit("src/s.ts", '// @ts-ignore\nexport const s: number = "x";\n');
+      await stop();
+    } finally {
+      recheck.throws = false;
+    }
+    expect(events(paths.logsDir)).toEqual(["duplicate:caught", "suppression:caught"]);
+  });
+
+  it("only re-checks that run count toward the limit", async () => {
+    const paths = await setup({ "src/orig.ts": SLUG, "src/copy.ts": "export const c = 1;\n" });
+    mkdirSync(paths.logsDir, { recursive: true });
+    // Ten older catches that cannot run again: their files are gone and not in the batch.
+    for (let i = 0; i < 10; i++)
+      appendFileSync(
+        join(paths.logsDir, "catches.jsonl"),
+        `${JSON.stringify({ ts: new Date().toISOString(), session: catchSession("s1"), check: "boundary", key: `k${i}`, path: `src/gone${i}.ts`, members: ["src/copy.ts"], event: "caught", reprompted: true })}\n`,
+      );
+    await turn("src/copy.ts", COPY);
+    await turn("src/copy.ts", UNIQUE(3));
+    expect(events(paths.logsDir)).toContain("duplicate:fixed");
   });
 });
 

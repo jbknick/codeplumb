@@ -84,13 +84,18 @@ export function catchInput(f: Finding): CatchInput {
  * The session's open catches of the checks that look only at changed code (duplicate, boundary): a Stop that touches
  * one of their files checks them again before it may close them. Stale ones are left to `recordStop`.
  */
-export function openChangedCodeCatches(logsDir: string, sessionId: string, now = Date.now()): CatchEntry[] {
+export function openChangedCodeCatches(
+  logsDir: string,
+  sessionId: string,
+  now: () => number = Date.now,
+): CatchEntry[] {
   const session = catchSession(sessionId);
   return [...openCatches(readCatches(logsDir, { current: true })).values()].filter(
     (e) =>
       e.session === session &&
       (e.check === "duplicate" || e.check === "boundary") &&
-      now - Date.parse(e.ts) <= CATCH_STALE_MS,
+      // The clock is read only when there is a catch to date: `now` may be the caller's deadline clock.
+      now() - Date.parse(e.ts) <= CATCH_STALE_MS,
   );
 }
 
