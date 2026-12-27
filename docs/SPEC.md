@@ -1116,7 +1116,7 @@ Conventions (#101). The same rule applies to code that registers an endpoint, a 
 
 ## 19. Definition of done (every PR)
 
-1. Acceptance criteria met. 2. `biome check` and `tsc -b` pass, and the vitest folders touched pass; the maintainer runs the full `pnpm check` on `main`. 3. New behavior has tests. 4. PR body: three lines (what changed, how it was checked, differences from the brief) plus the generated-with line; screenshots for UI work (never showing private test-bed code). 5. No TODOs left for in-scope items. Milestone-level regression runs happen in the milestone's final piece of work, not in every PR.
+1. Acceptance criteria met. 2. `biome check` and `tsc -b` pass, and the vitest folders touched pass; the `check` workflow runs the full `pnpm check`. 3. New behavior has tests. 4. PR body: three lines (what changed, how it was checked, differences from the brief) plus the generated-with line; screenshots for UI work (never showing private test-bed code). 5. No TODOs left for in-scope items. Milestone-level regression runs happen in the milestone's final piece of work, not in every PR.
 
 ## 20. Server API and upload format (`packages/protocol`, `@codeplumb/protocol`)
 
