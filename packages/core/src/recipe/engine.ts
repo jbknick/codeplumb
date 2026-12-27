@@ -741,6 +741,20 @@ function requestMethodsOf(m: RuleMatch, c: string): string[] {
 }
 
 /**
+ * The call a `request` rule's match stands for: a pattern such as `await fetch($URL)` or `(fetch($URL))` matches the
+ * node around the call, and the site is the call itself. The matched node when there is no call inside.
+ */
+function requestCall(node: SgNode): SgNode {
+  let n = node;
+  while (kindOf(n) === "await_expression" || kindOf(n) === "parenthesized_expression") {
+    const inner = named(n)[0];
+    if (!inner) break;
+    n = inner;
+  }
+  return kindOf(n) === "call_expression" ? n : node;
+}
+
+/**
  * A receiver prefix and a request path joined with one `/` at the seam: a prefix that does not end in `/` and text that
  * does not start with one (`"/api"` and `"users"`) get one; a prefix that ends in `/` and text that starts with one
  * (`"/api/"` and `"/users"`) lose the doubled one. An empty prefix is no join, and every other pair is joined as written.
@@ -1102,7 +1116,8 @@ export function applyRecipe(args: {
         }
       } else if (emit.kind === "request") {
         if (skippedRequests.has(m.rule.id)) continue;
-        const seenKey = `${m.rule.id}\0${model.file.fileId}\0${m.node.range().start.index}`;
+        const at = requestCall(m.node);
+        const seenKey = `${m.rule.id}\0${model.file.fileId}\0${at.range().start.index}`;
         if (requestSeen.has(seenKey)) continue;
         let prefix = "";
         if (emit.receiver) {
@@ -1161,10 +1176,10 @@ export function applyRecipe(args: {
         requestSites.push({
           rule: m.rule.id,
           file: model.file.path,
-          line,
-          start: m.node.range().start.index,
+          line: at.range().start.line + 1,
+          start: at.range().start.index,
           order: ruleIndex.get(m.rule.id) ?? 0,
-          caller: enclosingSymbol(model.file.parsed, model.file.fileId, m.node.range().start.index),
+          caller: enclosingSymbol(model.file.parsed, model.file.fileId, at.range().start.index),
           methods,
           paths,
           baseDropped,
