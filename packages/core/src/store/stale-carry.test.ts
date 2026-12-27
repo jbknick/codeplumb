@@ -1,9 +1,19 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openStore, resetStaleStore, SCHEMA_VERSION } from "./index.js";
+import { SimulatedCrash } from "./stale.js";
 
 let dir: string;
 let dbPath: string;
@@ -225,5 +235,64 @@ describe("a schema reset carries the tables that do not come from source", () =>
     rmSync(`${dbPath}-shm`, { force: true });
     reopen();
     expect(all("descriptions")).toEqual([]);
+  });
+
+  /** Puts usage records straight into a database file (the store or the waiting carry file). */
+  function logRecords(file: string, rows: [number, string][]): void {
+    const db = new Database(file);
+    const insert = db.prepare("INSERT INTO usage_log(id, at, task) VALUES (?, ?, 'describe')");
+    for (const [id, at] of rows) insert.run(id, at);
+    db.close();
+  }
+
+  const times = (): unknown[] =>
+    all("usage_log")
+      .map((r) => r.at)
+      .sort();
+
+  /** A waiting carry file with records `extra` beside record 7, and a stale index made after it. */
+  function waitingBesideStale(extra: [number, string][], edit?: (db: Database.Database) => void): void {
+    build(6);
+    resetStaleStore({ dbPath }); // the file holds record 7 at 't'
+    logRecords(`${dbPath}.carry`, extra);
+    renameSync(`${dbPath}.carry`, `${dbPath}.aside`);
+    build(6, edit);
+    renameSync(`${dbPath}.aside`, `${dbPath}.carry`);
+    stderr.length = 0;
+  }
+
+  const differing = (db: Database.Database): void => {
+    db.exec("UPDATE usage_log SET at = 'index-7' WHERE id = 7");
+    db.exec("INSERT INTO usage_log(id, at, task) VALUES (8, 'index-8', 'describe')");
+  };
+
+  it("keeps every usage record when the waiting file and the stale index use the same ids", () => {
+    waitingBesideStale([[8, "file-8"]], differing);
+    resetStaleStore({ dbPath });
+    expect(stderr.join("")).toContain("4 usage records");
+    reopen();
+    expect(times()).toEqual(["file-8", "index-7", "index-8", "t"]);
+  });
+
+  it("adds no usage record when a reset that died before the delete runs again", () => {
+    waitingBesideStale([[8, "file-8"]], differing);
+    const step = (name: string) => {
+      if (name === "before-delete") throw new SimulatedCrash();
+    };
+    expect(() => resetStaleStore({ dbPath }, { step })).toThrow(SimulatedCrash);
+    rmSync(`${dbPath}.reset-lock`); // the lock of the dead process; here its pid is this one
+    resetStaleStore({ dbPath });
+    reopen();
+    expect(times()).toEqual(["file-8", "index-7", "index-8", "t"]);
+  });
+
+  it("keeps two equal usage records of one source as two", () => {
+    waitingBesideStale([
+      [8, "twin"],
+      [9, "twin"],
+    ]);
+    resetStaleStore({ dbPath });
+    reopen();
+    expect(times()).toEqual(["t", "twin", "twin"]);
   });
 });
