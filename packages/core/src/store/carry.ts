@@ -53,7 +53,7 @@ export const EARLIER_CARRY = "(earlier carry file)";
 export const carryPath = (dbPath: string): string => `${dbPath}.carry`;
 
 /** The kind `sqlite_master` gives `name` (`table`, `view`, ...); undefined when nothing has that name. */
-function kindOf(db: Database.Database, name: string): string | undefined {
+export function kindOf(db: Database.Database, name: string): string | undefined {
   return (
     db.prepare("SELECT type FROM sqlite_master WHERE name = ?").get(name) as { type: string } | undefined
   )?.type;
@@ -234,7 +234,7 @@ export function countCarried(db: Database.Database): CarryResult[] {
   return out;
 }
 
-function tolerantCount(db: Database.Database, sql: string): number {
+export function tolerantCount(db: Database.Database, sql: string): number {
   try {
     return (db.prepare(sql).get() as { n: number }).n;
   } catch {

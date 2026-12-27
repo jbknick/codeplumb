@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadVec, vecToBlob } from "../embed/vec.js";
 import { openStore, resetStaleStore, SCHEMA_VERSION } from "./index.js";
 import { SimulatedCrash } from "./stale.js";
 
@@ -294,5 +295,54 @@ describe("a schema reset carries the tables that do not come from source", () =>
     resetStaleStore({ dbPath });
     reopen();
     expect(times()).toEqual(["t", "twin", "twin"]);
+  });
+
+  const EMBED_LINE =
+    "codeplumb: the old index had embeddings, which are not kept; once the index is rebuilt, run codeplumb embed\n";
+  const embedLines = (): number => stderr.filter((l) => l === EMBED_LINE).length;
+
+  const withVector = (table: string) => (db: Database.Database) => {
+    expect(loadVec(db)).toBe(true);
+    db.prepare(`INSERT INTO ${table} (content_key, embedding) VALUES ('k1:2', ?)`).run(
+      vecToBlob(new Float32Array(768).fill(0.5)),
+    );
+  };
+
+  it.each(["vec_code", "vec_descriptions"])("says once that the vectors of %s are not kept", (table) => {
+    build(6, withVector(table));
+    resetStaleStore({ dbPath });
+    expect(embedLines()).toBe(1);
+    expect(stderr.at(-1)).toBe(EMBED_LINE); // after the "kept ..." line
+  });
+
+  it("says nothing about embeddings when the old store had empty vector tables or none", () => {
+    build(6);
+    resetStaleStore({ dbPath });
+    rmSync(`${dbPath}.carry`);
+    build(6, (db) => {
+      loadVec(db);
+      db.exec("DROP TABLE vec_code");
+      db.exec("DROP TABLE vec_descriptions");
+    });
+    resetStaleStore({ dbPath });
+    expect(embedLines()).toBe(0);
+  });
+
+  it("reads no view that has the name of a vector table", () => {
+    build(6, (db) => {
+      loadVec(db);
+      db.exec("DROP TABLE vec_code");
+      db.exec("CREATE VIEW vec_code_rowids AS SELECT 1 AS rowid");
+    });
+    resetStaleStore({ dbPath });
+    expect(embedLines()).toBe(0);
+  });
+
+  it("says that the vectors are not kept when the copy of the kept tables fails too", () => {
+    build(6, withVector("vec_code"));
+    mkdirSync(`${dbPath}.carry`); // a directory where the carry file must go
+    resetStaleStore({ dbPath });
+    expect(stderr.join("")).toContain("could not keep descriptions and overviews");
+    expect(embedLines()).toBe(1);
   });
 });
