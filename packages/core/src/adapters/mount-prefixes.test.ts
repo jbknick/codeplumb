@@ -215,6 +215,34 @@ describe("mount prefixes: no prefix an endpoint does not have", () => {
       },
       ["GET /p/k"],
     ],
+    [
+      "a parameter named like a router of another function is not that router",
+      {
+        "app.ts": `${hono}const root = new Hono();\nfunction a() {\n  const slack = new Hono();\n  slack.get("/s", ${handler});\n  return slack;\n}\nfunction b(slack: any) {\n  root.route("/wrong", slack);\n  slack.get("/param", ${handler});\n}\n`,
+      },
+      ["GET /s"],
+    ],
+    [
+      "a parameter named like a top-level router is not mounted as it",
+      {
+        "app.ts": `${hono}const root = new Hono();\nconst slack = new Hono();\nslack.get("/x", ${handler});\nexport function b(slack: any) {\n  root.route("/wrong", slack);\n}\n`,
+      },
+      ["GET /x"],
+    ],
+    [
+      "a function called in its file with the top-level router reads its parameter as that router",
+      {
+        "app.ts": `${hono}const app = new Hono();\nfunction routes(app: Hono) {\n  app.get("/x", ${handler});\n}\nroutes(app);\n`,
+      },
+      ["GET /x"],
+    ],
+    [
+      "a local router declared in a function is mounted in that function",
+      {
+        "app.ts": `${hono}const root = new Hono();\nexport function setup() {\n  const sub = new Hono();\n  sub.get("/x", ${handler});\n  root.route("/p", sub);\n}\n`,
+      },
+      ["GET /p/x"],
+    ],
   ];
   for (const [name, files, want] of cases) {
     it(`${name}: built-in adapter`, async () => expect(await read(files, builtIn)).toEqual(want));

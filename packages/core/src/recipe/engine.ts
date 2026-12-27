@@ -562,7 +562,8 @@ function receiver(
   const k = kindOf(n);
   if (k === "identifier") {
     const name = n.text();
-    const declaredKey = an.declared.get(name);
+    // A router of another function or block, or one a parameter or a local hides, is not what the name means here.
+    const declaredKey = an.declared.has(name) && seesRouter(an, n, name) ? an.declared.get(name) : undefined;
     if (!declaredKey && calls === "child") {
       // A top-level `const` that holds the call of a function, mounted by its name (this file's or an import's).
       const held = constCallKey(env, model, name, depth);
@@ -635,21 +636,17 @@ function constCallKey(env: Env, model: FileFacts, name: string, depth: number): 
   );
 }
 
-/**
- * Whether a function or block around `node` binds `name`: a parameter, a declaration (also of a nested block, for a
- * function), a function or class declaration, a catch parameter or a loop variable. Then the name there is not the
- * top-level one of the file. Only the ancestors of the node are read.
- */
-function bindsAround(node: SgNode, name: string): boolean {
-  const declares = (st: SgNode): boolean => {
-    const k = kindOf(st);
-    const inner = k === "export_statement" ? st.field("declaration") : st;
-    if (!inner) return false;
-    const ik = kindOf(inner);
-    if (ik === "function_declaration" || ik === "class_declaration")
-      return inner.field("name")?.text() === name;
-    if (ik !== "lexical_declaration" && ik !== "variable_declaration") return false;
-    return inner.children().some((d) => {
+/** The declarator, function or class declaration of `name` that the statement `st` is or holds; null when none. */
+function declarationOf(st: SgNode, name: string): SgNode | null {
+  const k = kindOf(st);
+  const inner = k === "export_statement" ? st.field("declaration") : st;
+  if (!inner) return null;
+  const ik = kindOf(inner);
+  if (ik === "function_declaration" || ik === "class_declaration")
+    return inner.field("name")?.text() === name ? inner : null;
+  if (ik !== "lexical_declaration" && ik !== "variable_declaration") return null;
+  return (
+    inner.children().find((d) => {
       if (kindOf(d) !== "variable_declarator") return false;
       const id = d.field("name");
       return (
@@ -659,8 +656,66 @@ function bindsAround(node: SgNode, name: string): boolean {
           .concat(kindOf(id) === "identifier" ? [id] : [])
           .some((x) => x.text() === name)
       );
-    });
-  };
+    }) ?? null
+  );
+}
+
+/**
+ * Whether the parameter `name` of `fn` stands for the top-level router of the same name: `function routes(app) {...};
+ * routes(app)`. Every call of the function in the file must pass that router, and one does.
+ */
+function passedAsItself(an: Analysis, fn: SgNode, name: string): boolean {
+  const fnName = functionName(fn);
+  const index = parametersOf(fn).findIndex((p) => p.text() === name);
+  if (!fnName || index < 0) return false;
+  const top = fn.getRoot().root();
+  let calls = 0;
+  for (const call of top.findAll({ rule: { kind: "call_expression" } })) {
+    const callee = call.field("function");
+    if (callee?.text() !== fnName) continue;
+    const args = call.field("arguments");
+    const arg = args ? named(args)[index] : undefined;
+    if (!arg || arg.text() !== name || !seesRouter(an, arg, name)) return false;
+    calls++;
+  }
+  return calls > 0;
+}
+
+/**
+ * Whether `name` at `use` can be a router the file declares: the innermost function or block around the use that binds
+ * the name declares that router; with no binding around it, a router declared at the top level.
+ */
+function seesRouter(an: Analysis, use: SgNode, name: string): boolean {
+  const routers = new Set((an.decls.get(name) ?? []).map(rk));
+  for (let a = use.parent(); a; a = a.parent()) {
+    const k = kindOf(a);
+    if (isFunctionNode(a)) {
+      if (boundNames(a).params.has(name)) return passedAsItself(an, a, name);
+    } else if (k === "statement_block") {
+      for (const st of a.children()) {
+        const d = st.isNamed() ? declarationOf(st, name) : null;
+        if (d) return routers.has(rk(d));
+      }
+    } else if (k === "catch_clause") {
+      const p = a.field("parameter");
+      if (p?.findAll({ rule: { kind: "identifier" } }).some((x) => x.text() === name)) return false;
+    } else if (k === "program") {
+      return a.children().some((st) => {
+        const d = st.isNamed() ? declarationOf(st, name) : null;
+        return !!d && routers.has(rk(d));
+      });
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether a function or block around `node` binds `name`: a parameter, a declaration (also of a nested block, for a
+ * function), a function or class declaration, a catch parameter or a loop variable. Then the name there is not the
+ * top-level one of the file. Only the ancestors of the node are read.
+ */
+function bindsAround(node: SgNode, name: string): boolean {
+  const declares = (st: SgNode): boolean => declarationOf(st, name) !== null;
   for (let a = node.parent(); a; a = a.parent()) {
     const k = kindOf(a);
     if (isFunctionNode(a)) {
