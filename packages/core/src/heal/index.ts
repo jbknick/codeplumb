@@ -19,6 +19,7 @@ import { isQueryFile } from "../recipe/query-files.js";
 import { refreshDescriptionFts } from "../search/descfts.js";
 import { openStore, type Store } from "../store/index.js";
 import { GitError } from "../suppress/base.js";
+import { manifestPaths } from "./manifest-paths.js";
 
 /** Above this share of indexed files touched by a diff, a full main re-index is cheaper than patching. */
 const FULL_REINDEX_RATIO = 0.3;
@@ -122,10 +123,7 @@ async function withManifestsAt(
     const dir = path.join(tmp, path.basename(root));
     fs.mkdirSync(dir);
     // Keep manifest paths inside the temporary directory.
-    const names = ls.out
-      .toString("utf8")
-      .split("\0")
-      .filter((p) => isManifestPath(p) && !p.split("/").includes(".."));
+    const names = manifestPaths(ls.out.toString("utf8").split("\0"));
     for (const [p, text] of readBlobs(root, rev, names, timeoutMs)) {
       fs.mkdirSync(path.join(dir, path.dirname(p)), { recursive: true });
       fs.writeFileSync(path.join(dir, p), text);
