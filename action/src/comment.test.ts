@@ -1001,8 +1001,8 @@ describe("the cross-repo note when removed routes were not checked", () => {
       const body = buildComment(input({ crossRepo: [], crossRepoSkipped: why, crossRepoUnchecked: true }));
       expect(body).not.toBe(none);
       expect(body).toContain(`${NOTES[why]}\n`);
-      expect(body.replace(`\n${NOTES[why]}\n`, "")).toBe(none);
-      golden.push(NOTES[why]);
+      expect(body.replace(`\n### Callers in other repositories\n\n${NOTES[why]}\n`, "")).toBe(none);
+      golden.push(`### Callers in other repositories\n\n${NOTES[why]}`);
     }
     expect(`${golden.join("\n\n")}\n`).toBe(
       readFileSync(join(import.meta.dirname, "../fixtures/comment-cross-repo-note-only.md"), "utf8"),

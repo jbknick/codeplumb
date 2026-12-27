@@ -706,7 +706,8 @@ function crossRepoSection(
     skipped === "large" || skipped === "slow" || skipped === "many"
       ? `<sub>Removed routes were not checked on this run: ${CROSS_REPO_SKIPPED_TEXT[skipped]}.</sub>\n`
       : "";
-  if (!found || found.length === 0) return unchecked === true ? note : "";
+  if (!found || found.length === 0)
+    return unchecked === true && note !== "" ? `### Callers in other repositories\n\n${note}` : "";
   const parts: string[] = [];
   for (const [role, title] of [
     ["calls", "Callers in other repositories"],

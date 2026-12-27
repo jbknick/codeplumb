@@ -259,8 +259,10 @@ export function spawnPassRunner(o: {
         process.off("exit", onExit);
       };
       if (grouped) {
-        process.on("SIGTERM", onSignal);
-        process.on("SIGINT", onSignal);
+        // First in line: the head store's own handler (registered earlier) deletes a temporary checkout and store
+        // synchronously, which can outlast the caller's wait before its SIGKILL; the group kill is instant.
+        process.prependListener("SIGTERM", onSignal);
+        process.prependListener("SIGINT", onSignal);
         process.on("exit", onExit);
       }
       const finish = (result: PassResult | null): void => {

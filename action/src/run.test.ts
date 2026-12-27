@@ -1432,7 +1432,7 @@ describe("cross-repo sections in the pull request comment run", () => {
     const note =
       "<sub>Removed routes were not checked on this run: this pull request changes too many files.</sub>";
     expect(alone.body).toContain(note);
-    expect(alone.body.replace(`\n${note}\n`, "")).toBe(plain.body);
+    expect(alone.body.replace(`\n### Callers in other repositories\n\n${note}\n`, "")).toBe(plain.body);
     for (const answerOf of [
       { findings: [], skipped: "slow" },
       { findings: [], skipped: "slow", unchecked: "yes" },

@@ -350,6 +350,42 @@ describe("the pass child of the Action's lookup", () => {
     }
   });
 
+  it("runs its signal handlers before the ones registered earlier, and removes them after the pass", async () => {
+    const out = path.join(tmp, "listeners.json");
+    const stub = path.join(tmp, "hang-order.cjs");
+    fs.writeFileSync(stub, "process.stdin.on('data',()=>{});setInterval(()=>{},1000);");
+    const driver = path.join(tmp, "driver-order.mjs");
+    const core = path.resolve(import.meta.dirname, "../../dist/team/crossRepoPass.js");
+    fs.writeFileSync(
+      driver,
+      `import fs from "node:fs";
+import { spawnPassRunner } from ${JSON.stringify(core)};
+// the head store's handler: registered first, and slow
+process.on("SIGTERM", function headStoreCleanup() {});
+process.on("SIGINT", function headStoreCleanup() {});
+const names = (sig) => process.listeners(sig).map((f) => f.name);
+const seen = [];
+const run = spawnPassRunner({ cli: ${JSON.stringify(stub)}, root: process.cwd(), env: process.env, group: true });
+setTimeout(() => seen.push({ SIGTERM: names("SIGTERM"), SIGINT: names("SIGINT"), exit: process.listenerCount("exit") }), 300);
+const before = process.listenerCount("exit");
+await run({ mergeBase: "a".repeat(40), files: [], changed: [], scratchPath: ${JSON.stringify(path.join(tmp, "crossrepo-8-8.db"))} }, 1000);
+seen.push({ SIGTERM: names("SIGTERM"), SIGINT: names("SIGINT"), exit: process.listenerCount("exit") - before });
+fs.writeFileSync(${JSON.stringify(out)}, JSON.stringify(seen));
+process.exit(0);
+`,
+    );
+    const done = spawn(process.execPath, [driver], { cwd: tmp, stdio: "ignore" });
+    await new Promise((r) => done.once("exit", r));
+    const [during, after] = JSON.parse(fs.readFileSync(out, "utf8")) as {
+      SIGTERM: string[];
+      SIGINT: string[];
+    }[];
+    expect(during?.SIGTERM).toEqual(["onSignal", "headStoreCleanup"]);
+    expect(during?.SIGINT).toEqual(["onSignal", "headStoreCleanup"]);
+    expect(after?.SIGTERM).toEqual(["headStoreCleanup"]);
+    expect(after?.SIGINT).toEqual(["headStoreCleanup"]);
+  }, 30_000);
+
   // The Action stops the CLI by its process group; the pass child leads its own, so the CLI has to take it down itself.
   // The driver is a small program that runs the built runner (`tsc -b` first) as the CLI does.
   describe.each(["SIGTERM", "SIGINT"] as const)("when the CLI gets %s while the child hangs", (signal) => {
