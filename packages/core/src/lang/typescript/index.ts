@@ -38,6 +38,7 @@ export const typescript: LanguageModule = {
   skipPath: (p) => skip(p),
   skipHead: (head) => looksMinified(head) || hasGeneratedHeader(head),
   detectWorkspaces,
+  isManifest: (p) => /(^|\/)(package\.json|project\.json|tsconfig[^/]*\.json|pnpm-workspace\.yaml)$/.test(p),
   unreusable: [],
   parseSource,
   createResolver,

@@ -100,6 +100,10 @@ export function readManifest(file: string, text: string, dir: string): ClojureMa
   return { file, name: null, deps: mapDeps(get(m, ":deps"), dir), builds: false };
 }
 
+/** True for a path named like one of the manifests. */
+export const isClojureManifest = (repoRelPath: string): boolean =>
+  (MANIFESTS as readonly string[]).includes(posix.basename(repoRelPath));
+
 /** The manifests a folder holds, in the order of `MANIFESTS`. */
 function manifestsIn(root: string, dir: string): ClojureManifest[] {
   const abs = dir === "." ? root : join(root, dir);

@@ -580,3 +580,53 @@ describe("heal and precise mode", () => {
     expect(existsSync(marker)).toBe(false);
   });
 });
+
+describe("depends_on from the manifests of other languages", () => {
+  const cases = [
+    {
+      fixture: "go-basic",
+      manifest: "go.mod",
+      source: "internal/text/format.go",
+      add: "require example.com/gobasic/tools v0.0.0\n",
+      edge: { src: "ws:go-basic:example.com/gobasic", dst: "ws:go-basic:example.com/gobasic/tools" },
+    },
+    {
+      fixture: "rust-basic",
+      manifest: "crates/core/Cargo.toml",
+      source: "crates/core/src/lib.rs",
+      add: '\n[dependencies]\nacme-app = { path = "../app" }\n',
+      edge: { src: "ws:rust-basic:acme-core", dst: "ws:rust-basic:acme-app" },
+    },
+  ];
+
+  function dependsOn(paths: CodePlumbPaths) {
+    const s = openStore(paths.dbPath);
+    try {
+      return s.db
+        .prepare("SELECT src, dst FROM edges WHERE layer = 'main' AND kind = 'depends_on' ORDER BY src, dst")
+        .all();
+    } finally {
+      s.close();
+    }
+  }
+
+  for (const c of cases) {
+    it.each([true, false])(`takes the committed ${c.manifest}, source edit too: %s`, async (withSource) => {
+      const fx = await materializeFixture(c.fixture);
+      fixtures.push(fx);
+      const paths = pathsFor(fx.dir);
+      await indexRepo(paths, { layer: "main" });
+      expect(dependsOn(paths)).not.toContainEqual(c.edge);
+      const append = (rel: string, text: string) =>
+        write(fx, rel, `${readFileSync(join(fx.dir, rel), "utf8")}${text}`);
+      const committed = `${readFileSync(join(fx.dir, c.manifest), "utf8")}${c.add}`;
+      write(fx, c.manifest, committed);
+      if (withSource) append(c.source, "\n// edited\n");
+      commit(fx, "require a sibling");
+      // Not committed: the manifest goes back to what it was.
+      write(fx, c.manifest, committed.replace(c.add, ""));
+      expect(await heal(paths)).toMatchObject({ full: false });
+      expect(dependsOn(paths)).toContainEqual(c.edge);
+    });
+  }
+});

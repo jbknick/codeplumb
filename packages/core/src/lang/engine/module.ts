@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import picomatch from "picomatch";
 import { pathOfFileId } from "../../ids.js";
 import type { ParsedFile } from "../../parse/index.js";
@@ -90,12 +91,25 @@ export function buildLanguage(pack: LanguagePack): LanguageModule {
       ? flowCallResolver(pack)
       : typeCallResolver(pack);
   const skip = picomatch([...pack.skipPaths], { dot: true });
+  const { manifests, group } = pack.workspace;
+  // Every file the workspace code reads: the manifests, the files a name is read from, and the group file.
+  const isManifestName = picomatch(
+    [
+      ...manifests.flatMap((r) => [
+        ...r.files,
+        ...r.name.flatMap((s) => ("files" in s && s.files ? s.files : [])),
+      ]),
+      ...(group ? [group.file] : []),
+    ],
+    { dot: true },
+  );
   return {
     id: pack.id as Lang,
     label: pack.label,
     extensions: grammarAvailable(pack) ? pack.extensions : [],
     skipPath: (repoRelPath) => skip(repoRelPath),
     detectWorkspaces: (root, config, repo) => detectPackWorkspaces(pack, root, config, repo),
+    isManifest: (repoRelPath) => isManifestName(posix.basename(repoRelPath)),
     unreusable: pack.nodes.typing?.unnamed ?? [],
     parseSource: (repo, repoRelPath, source) => parseWithPack(pack, repo, repoRelPath, source),
     createResolver: (ctx) => createPackResolver(pack, calls, ctx),
