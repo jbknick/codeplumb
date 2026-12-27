@@ -30,6 +30,7 @@ import type { EdgeRecord, WorkspaceRecord } from "../types.js";
 import { CompletedBudget, RegexRunner } from "./helpers/bounded-regex.js";
 import { boundNames, callReturnKey, type ModelLike, patternBindings } from "./helpers/call-return.js";
 import {
+  isEnvConstant,
   makeReader,
   type PathContext,
   type PathExpr,
@@ -44,7 +45,7 @@ import {
   type RouteFact,
   readOptions,
 } from "./helpers/fs-routes.js";
-import { pathAfterBase } from "./helpers/leading-base.js";
+import { requestPath } from "./helpers/leading-base.js";
 import {
   type AppDecl,
   composeMountGraph,
@@ -879,28 +880,19 @@ function requestCall(node: SgNode): SgNode {
   return kindOf(n) === "call_expression" ? n : node;
 }
 
-/**
- * A receiver prefix and a request path joined with one `/` at the seam: a prefix that does not end in `/` and text that
- * does not start with one (`"/api"` and `"users"`) get one; a prefix that ends in `/` and text that starts with one
- * (`"/api/"` and `"/users"`) lose the doubled one. An empty prefix is no join, and every other pair is joined as written.
- */
-function joinPrefix(prefix: string, path: PathExpr): PathExpr {
-  if (!prefix) return path;
-  const first = path[0];
-  if (typeof first !== "string") return [prefix, ...path];
-  if (prefix.endsWith("/") && first.startsWith("/")) return [prefix + first.slice(1), ...path.slice(1)];
-  if (!prefix.endsWith("/") && !first.startsWith("/")) return [`${prefix}/`, ...path];
-  return [prefix, ...path];
-}
-
 /** A path expression with every constant the reader can resolve (of this or an imported file) replaced by its text. */
-function resolveConstParts(expr: PathExpr, read: ReturnType<typeof makeReader>): PathExpr {
+function resolveConstParts(
+  expr: PathExpr,
+  read: ReturnType<typeof makeReader>,
+  fileOf: (fileId: string) => AdapterFileContext | undefined,
+): PathExpr {
   const out: PathExpr = [];
   for (const part of expr) {
     let piece = part;
     if (typeof part !== "string" && part.sym) {
       const r = read([[part]]);
       if (!r.reason && r.values[0] !== undefined) piece = r.values[0];
+      else if (!part.rebound && isEnvConstant(part.sym, fileOf)) piece = { ...part, env: true };
     }
     const last = out[out.length - 1];
     if (typeof piece === "string" && typeof last === "string") out[out.length - 1] = last + piece;
@@ -1273,23 +1265,17 @@ export function applyRecipe(args: {
         const pathNode = captureNode(m, emit.path);
         const written: PathExpr[] = (
           emit.path.startsWith("=") ? [[emit.path.slice(1)]] : pathsOfCapture(model, pathNode)
-        ).map((p) => resolveConstParts(p, requestRead));
+        ).map((p) => resolveConstParts(p, requestRead, args.fileOf));
         let baseDropped = false;
         const paths: PathExpr[] = [];
         // What stood before each path when `leading-base` dropped it (the linker matches such a path by its end).
         const leads: (BaseLead | null)[] = [];
         for (const p of written) {
-          let q: PathExpr | null = p;
-          if (leadingBase) {
-            q = pathAfterBase(p);
-            if (q && q.length !== p.length) baseDropped = true;
-          } else if (typeof p[0] !== "string") {
-            q = null;
-          }
-          if (q) {
-            paths.push(joinPrefix(prefix, q));
-            leads.push(q.length !== p.length ? pathLead(p) : null);
-          }
+          const read = requestPath(p, prefix, leadingBase);
+          if (!read) continue;
+          if (read.baseDropped) baseDropped = true;
+          paths.push(read.path);
+          leads.push(read.baseDropped ? pathLead(p) : null);
         }
         requestSeen.add(seenKey);
         const unreadable =
