@@ -2,7 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   baseReader,
+  type Cast,
   type CodePlumbConfig,
+  canHoldCasts,
+  castChanges,
   detectSuppressions,
   GitError,
   IGNORE_FILE,
@@ -10,12 +13,16 @@ import {
   isGeneratedPath,
   isTestFilePath,
   matchesAny,
+  movedCasts,
   RULES_FILE,
   type Rules,
   RulesSchema,
   reportableHits,
 } from "@codeplumb/core";
 import type { SuppressionFinding } from "./findings.js";
+
+/** The most files of one change read to find the casts that moved between them (the hook has 1,500 ms). */
+export const MOVE_SCAN_MAX_FILES = 50;
 
 /**
  * The turn-end suppression check (spec section 14): returns a per-file lookup of the suppressions the file adds and
@@ -45,6 +52,31 @@ export function suppressionFindings(
   // The base copy of rules.json could not be read: remembered, so the run asks git once, not once per file.
   let rulesFailed = false;
   const baseOf = baseOfMoved(moves);
+  const readHead = (rel: string): string | undefined => {
+    try {
+      return fs.readFileSync(path.join(root, rel), "utf8");
+    } catch {
+      return undefined;
+    }
+  };
+  // A type escape or removed tests is a soft hit: not reported in a generated file or one the ignore list excludes.
+  const isQuiet = (rel: string): boolean => isGeneratedPath(rel) || matchesAny(config.ignored ?? [], rel);
+  // The files of the change, for the casts that only moved between them; matched once, when the first added cast asks.
+  let change: { rels: readonly string[]; max: number } = { rels: [], max: 0 };
+  let moved: Map<string, Cast[]> | undefined;
+  const matchMoves = (from: ReturnType<typeof baseReader>): Map<string, Cast[]> => {
+    const files = [];
+    for (const rel of change.rels) {
+      // A quiet file gives no cast away, and a renamed file is compared under its new path.
+      if (!canHoldCasts(rel) || isQuiet(rel)) continue;
+      const head = readHead(rel);
+      if (head === undefined && moves?.has(rel) === true) continue;
+      if (files.length >= change.max) break;
+      const was = from.readOutcome(baseOf(rel));
+      if (was.ok) files.push(castChanges(was.text, head, rel));
+    }
+    return movedCasts(files);
+  };
   const lookup = ((rel: string) => {
     try {
       reader ??= gateReader ?? baseReader(root, config.check?.base);
@@ -66,25 +98,23 @@ export function suppressionFindings(
         unreadable.add(rel);
         return [];
       }
-      let head: string | undefined;
-      try {
-        head = fs.readFileSync(path.join(root, rel), "utf8");
-      } catch {
-        head = undefined;
-      }
+      const head = readHead(rel);
       if (head === undefined && movedToTest(root, rel, moves)) return [];
       // A base copy that cannot be read is not an absent one (a new file): that part finds nothing, as the check fails open.
       const baseCopy = reader.readOutcome(baseOf(rel));
       const baseIgnore = reader.readOutcome(IGNORE_FILE);
       if (!baseCopy.ok || !baseIgnore.ok) unreadable.add(rel);
+      let came: Cast[] | undefined;
+      if (change.rels.length > 1 && baseCopy.ok && castChanges(baseCopy.text, head, rel).added.length > 0) {
+        moved ??= matchMoves(reader);
+        came = moved.get(rel);
+      }
       const hits = [
-        ...(baseCopy.ok ? detectSuppressions(baseCopy.text, head, rel) : []),
+        ...(baseCopy.ok ? detectSuppressions(baseCopy.text, head, rel, came) : []),
         ...(baseIgnore.ok ? ignoredThisTurn(baseIgnore.text, readIgnoreHead(root), rel) : []),
       ];
-      // A type escape or removed tests is a soft hit: not reported in a generated file or one the ignore list excludes.
       // A loosened limit is soft too, but a rules file is never quieted (`reportableHits`).
-      const quiet = isGeneratedPath(rel) || matchesAny(config.ignored ?? [], rel);
-      return reportableHits(hits, rel, quiet).map((h) => ({
+      return reportableHits(hits, rel, isQuiet(rel)).map((h) => ({
         kind: "suppression",
         path: rel,
         line: h.line,
@@ -99,6 +129,10 @@ export function suppressionFindings(
   // The base copy of a file, for the size check: the same reader, so the hook and `codeplumb check` agree. A renamed
   // file is read at its old path, as the suppression check does; a file the base has no copy of counts as new.
   lookup.baseOf = baseOf;
+  lookup.changeSet = (rels, max = MOVE_SCAN_MAX_FILES) => {
+    change = { rels, max };
+    moved = undefined;
+  };
   lookup.baseText = (rel) => {
     try {
       reader ??= gateReader ?? baseReader(root, config.check?.base);
@@ -188,6 +222,11 @@ function readIgnoreHead(root: string): string | undefined {
 /** The per-file suppression lookup; `prefetch` is optional, and only saves git calls. */
 export type SuppressionLookup = ((rel: string) => SuppressionFinding[]) & {
   prefetch?: (rels: readonly string[]) => void;
+  /**
+   * The files of the change being looked up. A cast one of them adds and another lost is then no hit; at most `max`
+   * of them (default `MOVE_SCAN_MAX_FILES`) are read for that.
+   */
+  changeSet?: (rels: readonly string[], max?: number) => void;
   /** The path `rel` had at the base: its old path when it was moved, else `rel`. */
   baseOf?: (rel: string) => string;
   /** The base copy of `.codeplumb/rules.json`, or undefined (no base, no file, or it does not parse). */

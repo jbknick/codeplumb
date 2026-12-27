@@ -1067,6 +1067,7 @@ export async function settle(
   // The git reads of the whole batch in two calls (base copies for the suppression check, HEAD copies for the import
   // check) instead of one spawn per file; a file git did not answer is read one by one as before.
   timed("gitBlobs", () => supp.prefetch?.(rows.map((r) => r.path)));
+  supp.changeSet?.(rows.map((r) => r.path));
   const headText = timed("gitBlobs", () =>
     readBlobs(
       paths.root,

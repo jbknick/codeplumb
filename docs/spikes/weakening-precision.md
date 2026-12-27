@@ -188,3 +188,19 @@ Facts for whoever later removes `soft` from a hit (each checked in the code at `
 - Suppressions skip the precision bar (`packages/core/src/rules/modes.ts`, about line 33), so a `block` mode is never downgraded for them by the bar.
 - A soft hit is never Required in CI (`packages/cli/src/hooks/required.ts`, about lines 14 and 15).
 - `docs/SPEC.md` section 14, the "Two more hits" text, would need rewording.
+
+## Rerun after the rules (#490)
+
+Run on 2026-12-27 with the same `collect.ts`, repositories and window, before and after the changes: type tests (`*.test-d.*`, `*.spec-d.*`) are test files, a cast moved between files of one pull request is no hit (`collect.ts` now applies `movedCasts`), and `skipIf`, `runIf`, `xit`, `failing` and `expect.poll(` are counted. The "before" run (`8a279a58`) gave the same 242 hits as `hits.json`. The rules were chosen from these labeled hits, so this is not an independent measurement; no new labels were made, and the verdict (all three warn-only) is unchanged.
+
+| Hit kind           | Hits before and after | Pull requests before and after | Labels used                          | Precision before and after | Recall of the labeled real hits |
+| ------------------ | --------------------: | -----------------------------: | ------------------------------------ | -------------------------- | ------------------------------- |
+| Type escape        |              72, 61   |                       45, 39   | second pass, mixed reading, all 72   | 79.2%, 93.4%               | 57 of 57                        |
+| Type escape        |              72, 61   |                       45, 39   | second pass, mixed reading, first 50 | 90.0%, 95.7%               | 45 of 45                        |
+| Type escape        |              72, 61   |                       45, 39   | strict reading, all 72               | 84.7%, 93.4%               | 57 of 61                        |
+| Removed test cases |             120, 97   |                       46, 40   | first pass, first 50                 | 4.1%, 6.7%                 | 2 of 2                          |
+| Removed assertions |              50, 46   |                       39, 35   | first pass, first 50                 | 22.4%, 24.4%               | 11 of 11                        |
+
+- The four real hits lost under the strict reading are casts in type-test files: query #10510 `queryOptions.test-d.tsx` (lines 290, 304) and query #11736 `queryOptions.test-d.ts` (lines 303, 317).
+- Five hits are new and unlabeled: four are one removed test case each in a type-test file (query #11507 and #11572), now that those files are test files; one is vite #24056, where a deleted `skipIf` test is now a removed test case instead of a removed assertion.
+- Nine unlabeled removed-test-case hits also went away. All nine are tests wrapped in `skipIf` or `runIf`.

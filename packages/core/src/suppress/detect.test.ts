@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { expectProportional } from "../testing/ratio.js";
-import { detectSuppressions, ignoredThisTurn, isRuleFile, isTestFilePath, reportableHits } from "./detect.js";
+import {
+  castChanges,
+  detectSuppressions,
+  ignoredThisTurn,
+  isRuleFile,
+  isTestFilePath,
+  movedCasts,
+  reportableHits,
+} from "./detect.js";
 
 const whats = (base: string | undefined, head: string | undefined, path: string): string[] =>
   detectSuppressions(base, head, path).map((h) => h.what);
@@ -318,6 +326,68 @@ describe("detectSuppressions: conditional and failing test forms", () => {
     expect(whats("", "  Works as well as any.\n", src)).toEqual([]);
     expect(whats("", "const a = (value as any).x;\n", src)).toEqual(["as any"]);
     expect(whats("", "const a = (value as any)\n  .x;\n", src)).toEqual(["as any"]);
+  });
+});
+
+describe("detectSuppressions: false alarms of the precision spike", () => {
+  it("a cast in a type test is no hit", () => {
+    for (const p of ["src/x.test-d.ts", "src/x.spec-d.tsx"])
+      expect(whats("", "const a = b as any;\n", p)).toEqual([]);
+  });
+
+  it("await expect.poll( is an assertion", () => {
+    const f = "src/a.test.ts";
+    const base = "it('a', async () => {\n  expect(await x()).toBe(1);\n});\n";
+    const head = "it('a', async () => {\n  await expect.poll(() => x()).toBe(1);\n});\n";
+    expect(whats(base, head, f)).toEqual([]);
+  });
+
+  const line = "export const a = window as any;\n";
+  const hits = (
+    path: string,
+    base: string,
+    head: string,
+    moved: Map<string, { what: string; text: string }[]>,
+  ) => detectSuppressions(base, head, path, moved.get(path)).map((h) => `${h.what}:${h.line}`);
+
+  it("a cast moved from one file to another is no hit", () => {
+    const moved = movedCasts([castChanges(line, "", "a.ts"), castChanges("", line, "b.ts")]);
+    expect(hits("b.ts", "", line, moved)).toEqual([]);
+    const gone = movedCasts([castChanges(line, undefined, "a.ts"), castChanges("", line, "b.ts")]);
+    expect(hits("b.ts", "", line, gone)).toEqual([]);
+  });
+
+  it("a copied cast, a different line, or a second copy is a hit", () => {
+    const copied = movedCasts([castChanges(line, line, "a.ts"), castChanges("", line, "b.ts")]);
+    expect(hits("b.ts", "", line, copied)).toEqual(["as any:1"]);
+    const other = "const z = q as any;\n";
+    const different = movedCasts([castChanges(line, "", "a.ts"), castChanges("", other, "b.ts")]);
+    expect(hits("b.ts", "", other, different)).toEqual(["as any:1"]);
+    // One removed pays for one added.
+    const two = movedCasts([
+      castChanges(line, "", "a.ts"),
+      castChanges("", line, "b.ts"),
+      castChanges("", line, "c.ts"),
+    ]);
+    expect(hits("b.ts", "", line, two)).toEqual([]);
+    expect(hits("c.ts", "", line, two)).toEqual(["as any:1"]);
+  });
+
+  it("an edited cast line is not a cast that left", () => {
+    const moved = movedCasts([
+      castChanges(line, "export const renamed = window as any;\n", "a.ts"),
+      castChanges("", line, "b.ts"),
+    ]);
+    expect(hits("b.ts", "", line, moved)).toEqual(["as any:1"]);
+  });
+
+  it("reads a multi-line template with an escaped backtick as code after ${", () => {
+    const head = "const s = `\n  \\` // not a comment ${x as any}\n`;\n";
+    expect(whats("", head, "src/a.ts")).toEqual(["as any"]);
+    // After the closing backtick a comment is a comment again.
+    expect(
+      whats("", "const s = `\n`; // cast as any\nconst u = 1 as unknown; // as any\n", "src/a.ts"),
+    ).toEqual([]);
   });
 });
 

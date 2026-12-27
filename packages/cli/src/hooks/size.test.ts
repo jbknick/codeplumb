@@ -330,3 +330,17 @@ describe("a HEAD copy that exists but cannot be read is not a new file", () => {
     }
   });
 });
+
+describe("type escapes moved between files at turn end", () => {
+  it("a cast moved in one turn is not reported, a new one is", async () => {
+    const cast = "export const a = window as any;\n";
+    fx = await materializeFiles({ "package.json": '{"name":"x"}\n', "src/from.ts": cast });
+    await indexRepo(resolvePaths(fx.dir, env), { layer: "main" });
+    await edit("src/from.ts", "export const gone = 1;\n");
+    await edit("src/to.ts", cast);
+    await edit("src/new.ts", "export const n = history as any;\n");
+    const out = await stop();
+    expect(out.text).toContain("added as any at src/new.ts:1");
+    expect(out.text).not.toContain("src/to.ts");
+  });
+});
