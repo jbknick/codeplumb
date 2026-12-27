@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,6 +9,7 @@ import { indexRepo } from "../indexer.js";
 import { resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
 import {
+  baseServesRecords,
   CROSS_REPO_BASE_MARGIN_MS,
   CROSS_REPO_BASE_MAX_TOUCHED,
   CROSS_REPO_BASE_MIN_MS,
@@ -473,6 +475,69 @@ describe("sweepCrossRepoScratch", () => {
       sweepCrossRepoScratch(path.join(dir, "missing"), now);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the base pass in a workspace of several repositories", () => {
+  interface LinkingRepos {
+    repos: { "users-api": string };
+    cleanup(): Promise<void>;
+  }
+  const APP_FILE = "src/app.ts";
+  const SPACED = "src/more routes.ts";
+
+  it("reads base blobs by their paths and re-indexes no sibling repository", async () => {
+    const helper = "../../test/helpers/fixture.js";
+    const { materializeLinkingRepos } = (await import(/* @vite-ignore */ helper)) as {
+      materializeLinkingRepos: () => Promise<LinkingRepos>;
+    };
+    const fixture = await materializeLinkingRepos();
+    try {
+      const root = fixture.repos["users-api"];
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
+          cwd: root,
+          encoding: "utf8",
+        }).trim();
+      const write = (rel: string, text: string) => fs.writeFileSync(path.join(root, rel), text);
+      write(
+        SPACED,
+        'import { Hono } from "hono";\nexport const more = new Hono();\nmore.get("/api/more", (c) => c.text(""));\n',
+      );
+      git("add", "-A");
+      git("commit", "-q", "-m", "more");
+      const head = git("rev-parse", "HEAD");
+      // The working tree renames the users routes, so the web repository's calls of them match nothing at the head.
+      const app = fs.readFileSync(path.join(root, APP_FILE), "utf8");
+      write(APP_FILE, app.replaceAll('"/users', '"/people'));
+      write(SPACED, "export const nothing = 1;\n");
+      const paths = resolvePaths(root, process.env);
+      await indexRepo(paths, { layer: "main" });
+      const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+      try {
+        const base = await baseServesRecords(store, paths, {
+          base: head,
+          head: "working-tree",
+          mergeBase: head,
+          files: [
+            { status: "M", path: APP_FILE },
+            { status: "M", path: SPACED },
+          ],
+          changes: [],
+          importChanges: [],
+        });
+        expect(keys(base)).toEqual(
+          expect.arrayContaining(["serves GET api/more", "serves GET api/users/{}"]),
+        );
+        expect(
+          store.db.prepare("SELECT id FROM files WHERE layer = 'working' AND repo = 'web'").all(),
+        ).toEqual([]);
+      } finally {
+        store.close();
+      }
+    } finally {
+      await fixture.cleanup();
     }
   });
 });

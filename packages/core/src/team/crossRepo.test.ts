@@ -208,6 +208,28 @@ describe("crossRepoKeys", () => {
     const { keys } = crossRepoKeys(records, new Set(records.map((r) => r.symbol_id as string)));
     expect(keys).toHaveLength(200);
   });
+
+  it("keeps room for changed keys when removed keys could fill the limit", () => {
+    const many = (prefix: string, n: number) =>
+      Array.from({ length: n }, (_, i) =>
+        rec("serves", "GET", [`${prefix}${String(i).padStart(3, "0")}`], { symbol_id: `${X}${prefix}${i}` }),
+      );
+    const ask = (removed: number, changed: number) => {
+      const head = many("new", changed);
+      const out = crossRepoKeys(head, new Set(head.map((r) => r.symbol_id as string)), {
+        base: many("old", removed),
+        served: head,
+      });
+      const gone = out.removed.filter(Boolean).length;
+      // removed keys stay first
+      expect(out.removed).toEqual(out.keys.map((_, i) => i < gone));
+      return [gone, out.keys.length - gone];
+    };
+    expect(ask(300, 10)).toEqual([190, 10]);
+    expect(ask(300, 300)).toEqual([150, 50]); // a quarter of the limit is reserved
+    expect(ask(20, 300)).toEqual([20, 180]); // slots the removed keys leave go to the changed ones
+    expect(ask(300, 0)).toEqual([200, 0]);
+  });
 });
 
 describe("foldCrossRepo", () => {
