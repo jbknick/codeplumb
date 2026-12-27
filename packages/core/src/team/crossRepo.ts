@@ -19,6 +19,7 @@ import { indexRepo } from "../indexer.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import { type ReviewDiff, readBlobText, reviewChangedLines, reviewWorkingTree } from "../review/diff.js";
 import { openStore, type Store } from "../store/index.js";
+import { GATE_GIT_TIMEOUT_MS, readBlobs } from "../suppress/base.js";
 import type { AdapterNodeRecord } from "../types.js";
 import { currentBaseBranch, mergeBase } from "./branches.js";
 import { readChangeSetsFull, type TeamCache } from "./cache.js";
@@ -115,7 +116,9 @@ export function stillServed(
  * removed route is never guessed. Without `sides` the keys and their order are those of the head records alone and
  * `removed` is all false.
  *
- * At most `LIMITS.cross_repo_keys`: removed keys first, then `serves` before `calls`, then by method and path.
+ * At most `LIMITS.cross_repo_keys`: removed keys first, then `serves` before `calls`, then by method and path. Changed
+ * keys keep a quarter of the limit (or all of them when fewer), so removed keys cannot crowd them out; the slots one
+ * group does not use go to the other.
  * `possible[i]` is true when every record behind key `i` is a call whose base URL was not read.
  */
 export function crossRepoKeys(
@@ -163,7 +166,11 @@ export function crossRepoKeys(
       Number(a.key.side === "calls") - Number(b.key.side === "calls") ||
       cmp(keyText(a.key), keyText(b.key)),
   );
-  const top = sorted.slice(0, LIMITS.cross_repo_keys);
+  const gone = sorted.filter((t) => t.removed);
+  const kept = sorted.filter((t) => !t.removed);
+  const reserved = Math.min(kept.length, Math.floor(LIMITS.cross_repo_keys / 4));
+  const first = gone.slice(0, LIMITS.cross_repo_keys - reserved);
+  const top = [...first, ...kept.slice(0, LIMITS.cross_repo_keys - first.length)];
   return {
     keys: top.map((t) => t.key),
     possible: top.map((t) => t.possible),
@@ -404,6 +411,7 @@ export async function runBasePass(paths: CodePlumbPaths, input: PassInput): Prom
       runIndexers: false,
       precise: false,
       parseCacheReadOnly: true,
+      noSiblings: true,
     });
     const set = new Set(input.files.map((f) => f.path));
     if (index.parseErrors.some((e) => set.has(e.file))) return null;
@@ -641,7 +649,7 @@ export async function baseServesRecords(
   opts: { parseCacheReadOnly?: boolean } = {},
 ): Promise<EndpointRecord[] | null> {
   const config = loadConfig(paths);
-  const sources = new Map<string, string>();
+  const wanted: string[] = [];
   for (const f of diff.files) {
     if (f.status !== "M" && f.status !== "D") continue;
     // A modified file the head index left out (generated, minified, too large, a symlink...) has no head record, so
@@ -652,9 +660,23 @@ export async function baseServesRecords(
       store.effectiveFile(fileId(paths.repo, f.path)) === undefined
     )
       return null;
-    const text = readBlobText(paths.root, diff.mergeBase, f.path);
+    wanted.push(f.path);
+  }
+  const specOf = (p: string): string => `${diff.mergeBase}:${p}`;
+  // One `git cat-file --batch` for all of them; a path it does not answer is read on its own.
+  let blobs = new Map<string, string | undefined>();
+  try {
+    blobs = readBlobs(paths.root, wanted.map(specOf), GATE_GIT_TIMEOUT_MS);
+  } catch {
+    // every path is then read on its own
+  }
+  const sources = new Map<string, string>();
+  for (const p of wanted) {
+    const spec = specOf(p);
+    let text = blobs.has(spec) ? blobs.get(spec) : readBlobText(paths.root, diff.mergeBase, p);
+    if (text !== undefined && Buffer.byteLength(text) > MAX_FILE_BYTES) text = undefined;
     // A base blob the indexer would have skipped is not indexed either.
-    if (text !== undefined && skipReasonOfText(f.path, text) === undefined) sources.set(f.path, text);
+    if (text !== undefined && skipReasonOfText(p, text) === undefined) sources.set(p, text);
   }
   if (sources.size === 0) return [];
   await indexRepo(paths, {
@@ -664,6 +686,7 @@ export async function baseServesRecords(
     store,
     runIndexers: false,
     precise: false,
+    noSiblings: true,
     ...(opts.parseCacheReadOnly === true ? { parseCacheReadOnly: true } : {}),
   });
   const ids = [...sources.keys()].map((p) => fileId(paths.repo, p));

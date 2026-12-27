@@ -102,6 +102,11 @@ export interface IndexOptions {
   store?: Store;
   /** The adapters to run; default `ADAPTERS`. Tests use it to run one adapter alone. */
   adapters?: readonly Adapter<unknown>[];
+  /**
+   * Internal, for the base pass of the cross-repo lookup: write the repo `paths` names only, so no other repo is
+   * re-resolved or re-linked because of what this run changes.
+   */
+  noSiblings?: boolean;
   /** Index the whole tree of only the repo `paths` names, not every repo of the workspace (a per-repo heal). */
   singleRepo?: boolean;
   /** A recipe to use instead of the one the layer reads (`codeplumb recipe check --nodes` applies a file it was given). */
@@ -311,7 +316,7 @@ export async function indexRepo(paths: CodePlumbPaths, opts: IndexOptions): Prom
       // A targeted run in one repo can change what files of the other repos resolve to (a renamed or removed export
       // that a sibling imports): their importers are re-resolved the same way, and those repos' importers after them.
       const done = new Set<string>();
-      while (!whole && changed.size > 0) {
+      while (!whole && !opts.noSiblings && changed.size > 0) {
         const next = new Map<string, Set<string>>();
         for (const [from, ids] of changed) {
           const byRepo = new Map<string, string[]>();
@@ -343,7 +348,7 @@ export async function indexRepo(paths: CodePlumbPaths, opts: IndexOptions): Prom
       // A repo links its client calls against the endpoints the store holds for the other repos. Every repo whose
       // siblings' endpoints differ from what it linked against is linked again (the endpoints themselves do not
       // depend on the links, so one pass settles it).
-      if (known.size > 1) {
+      if (known.size > 1 && !opts.noSiblings) {
         const after = endpointSignatures(store, opts.layer, known);
         const moved = [...new Set([...endpointsBefore.keys(), ...after.keys()])].filter(
           (r) => endpointsBefore.get(r) !== after.get(r),
