@@ -723,18 +723,21 @@ function methodsOf(m: RuleMatch, c: string, constant?: (name: string) => string[
 }
 
 /**
- * The methods of a request site. Unlike an endpoint's, a method capture that is not string text (an identifier, a
- * call) is not readable: it gives no method rather than its source text upper-cased.
+ * The methods of a request site. Unlike an endpoint's, a method capture that is neither string text nor a member name
+ * (a variable, a call) is not readable: it gives no method rather than its source text upper-cased.
  */
 function requestMethodsOf(m: RuleMatch, c: string): string[] {
   if (c.startsWith("=")) return methodsOf(m, c);
   const n = captureNode(m, c);
   if (!n) return [];
-  const e = parseExpr(n.text());
+  // A captured member name (`$R.$M($URL)`) is the method itself.
+  const e = kindOf(n) === "property_identifier" ? null : parseExpr(n.text());
   const list =
-    isNode(e) && e.type === "ArrayExpression"
-      ? nodeArray(e.elements).map((x) => stringValue(x))
-      : [stringValue(e)];
+    kindOf(n) === "property_identifier"
+      ? [n.text()]
+      : isNode(e) && e.type === "ArrayExpression"
+        ? nodeArray(e.elements).map((x) => stringValue(x))
+        : [stringValue(e)];
   return list
     .filter((x): x is string => x !== null)
     .map((x) => x.toUpperCase())

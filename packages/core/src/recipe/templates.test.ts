@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { indexRepo } from "../indexer.js";
 import { openStore } from "../store/index.js";
+import { readTemplateSites } from "./draft.js";
 import { adoptRecipe, rejectRule } from "./promote.js";
 import { RecipeSchema } from "./schema.js";
 import { proposedRecipeText, proposeFromTemplates, RECIPE_TEMPLATES } from "./templates.js";
@@ -245,6 +246,22 @@ describe("recipe templates", () => {
     });
   });
 
+  it("holds no sites for a rule the lock already names", async () => {
+    const { repo, paths, store } = await indexed(stripRecipe(readTree(join(fixtures, "requests-ky"))));
+    try {
+      await proposeFromTemplates(store, paths);
+      expect([...readTemplateSites(store).keys()]).toContain("ky-instance-read");
+      mkdirSync(join(repo.dir, ".codeplumb"), { recursive: true });
+      writeFileSync(join(repo.dir, ".codeplumb/recipe.json"), proposedRecipeText(store) as string);
+      const { adopted } = await adoptRecipe(paths);
+      expect(adopted).toContain("ky-instance-read");
+      await proposeFromTemplates(store, paths);
+      expect([...readTemplateSites(store).keys()].filter((id) => adopted.includes(id))).toEqual([]);
+    } finally {
+      store.close();
+    }
+  });
+
   describe("request templates", () => {
     const ids = (templateId: string): string[] =>
       (RECIPE_TEMPLATES.find((t) => t.id === templateId)?.rules ?? []).map((r) => String(r.id));
@@ -333,8 +350,8 @@ describe("recipe templates", () => {
       try {
         const got = await proposeFromTemplates(store, paths);
         expect(Object.keys(got.proposed).sort()).toEqual(["axios", "ky", "platform-fetch"]);
-        expect(got.proposed.axios).toEqual(["axios-instance-get", "axios-default-get"]);
-        expect(got.proposed.ky).toEqual(["ky-default-get"]);
+        expect(got.proposed.axios).toEqual(["axios-instance-read", "axios-default-read"]);
+        expect(got.proposed.ky).toEqual(["ky-default-read"]);
       } finally {
         store.close();
       }
