@@ -954,6 +954,33 @@ describe("codeplumb usage", () => {
   });
 });
 
+describe("codeplumb usage and backlog after an index reset", () => {
+  const LINE =
+    "The index is waiting to be rebuilt after an upgrade. The usage log and backlog are kept and show again after codeplumb init.\n";
+
+  it("say that the kept rows are waiting, as text and as JSON, and create no index", async () => {
+    const fx = await fixture("pnpm-turbo");
+    expect(run(fx.dir, ["init"]).code).toBe(0);
+    const { dbPath } = resolvePaths(fx.dir, { HOME: join(dataDir, "home"), CLAUDE_PLUGIN_DATA: dataDir });
+    const store = openStore(dbPath);
+    store.db.prepare("UPDATE meta SET value = '1' WHERE key = 'schema_version'").run();
+    store.close();
+
+    const first = run(fx.dir, ["usage"]); // this run resets the index
+    expect(first).toMatchObject({ code: 0, out: LINE });
+    const usage = run(fx.dir, ["usage", "--json"]);
+    expect(JSON.parse(usage.out)).toEqual([]);
+    expect(usage.err).toBe(LINE);
+    for (const flags of [[], ["--failed"], ["--retry-failed"]]) {
+      expect(run(fx.dir, ["backlog", ...flags])).toMatchObject({ code: 0, out: LINE });
+      const json = JSON.parse(run(fx.dir, ["backlog", ...flags, "--json"]).out);
+      expect(json).toMatchObject({ indexed: false, kept_rows_waiting: true });
+    }
+    expect(existsSync(`${dbPath}.carry`)).toBe(true);
+    expect(existsSync(dbPath)).toBe(false);
+  });
+});
+
 describe("codeplumb config", () => {
   it("sets and gets a value, persisting it in the project config", async () => {
     const fx = await fixture("single-pkg");
@@ -1033,6 +1060,7 @@ describe("codeplumb backlog", () => {
     expect(c.data_dir).toMatch(
       new RegExp(`^${dataDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/repos/[0-9a-f]{16}$`),
     );
+    expect(c).not.toHaveProperty("kept_rows_waiting");
     const text = run(fx.dir, ["backlog"]);
     expect(text.code).toBe(0);
     expect(text.out).toContain(`No CodePlumb index for this repository in ${c.data_dir}`);

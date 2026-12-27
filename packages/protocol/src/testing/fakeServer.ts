@@ -132,8 +132,8 @@ export interface FakeState {
     seed: { main?: EndpointRecord[]; prs?: Record<number, EndpointRecord[]>; org?: string },
   ): void;
   /**
-   * Turns sharing between two repos on or off, in both directions. It is off for every pair until turned on, and a
-   * lookup answers nothing for a repo of another organization whatever the switch says.
+   * Lets a lookup asked for `a` name `b`, or stops it. The reverse direction is its own switch. It is off for every
+   * pair until turned on, and a lookup answers nothing for a repo of another organization whatever the switch says.
    */
   setSharing(a: string, b: string, on: boolean): void;
   /**
@@ -247,7 +247,7 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
       else userRepos.delete(repo);
     },
     setSharing(a, b, on) {
-      const pair = JSON.stringify([a, b].sort());
+      const pair = JSON.stringify([a, b]);
       if (on) sharing.add(pair);
       else sharing.delete(pair);
     },
@@ -439,13 +439,13 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
     );
   }
 
-  /** The other repos of the organization that share with `repo`, with records that meet each key. */
+  /** The other repos of the organization that a lookup for `repo` may name, with records that meet each key. */
   function crossRepoMatches(repo: string, keys: CrossRepoKey[]): CrossRepoMatch[] {
     const matches: CrossRepoMatch[] = [];
     const mine = orgOf(repo);
     for (const [other, entry] of [...state.endpoints.entries()].sort((a, b) => cmpString(a[0], b[0]))) {
       if (other === repo || orgOf(other) !== mine) continue;
-      if (!sharing.has(JSON.stringify([repo, other].sort()))) continue;
+      if (!sharing.has(JSON.stringify([repo, other]))) continue;
       const places: { pr: number | null; records: EndpointRecord[] }[] = [
         { pr: null, records: entry.main },
         ...[...entry.prs.entries()].sort((a, b) => a[0] - b[0]).map(([pr, records]) => ({ pr, records })),
@@ -457,7 +457,9 @@ export async function startFakeServer(opts: FakeServerOptions = {}): Promise<Fak
         // The key is the asking repo's own record; its counterpart is on the other side.
         const role = k.side === "serves" ? "calls" : "serves";
         for (const place of places) {
-          const hit = place.records.find((r) => r.side === role && pathMeets(r, k));
+          const hits = place.records.filter((r) => r.side === role && pathMeets(r, k));
+          // A certain record wins over one from an unread base.
+          const hit = hits.find((r) => r.base_unread !== true) ?? hits[0];
           if (hit !== undefined)
             matches.push({
               repo: other,
