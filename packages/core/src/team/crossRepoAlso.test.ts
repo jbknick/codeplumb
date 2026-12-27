@@ -175,6 +175,24 @@ describe("the working tree (`codeplumb changes`): the pass finds the same two ca
     expect((await ask({}))?.extra).toEqual([]);
   });
 
+  it("asks about no route of a file that is no longer what the index holds", async () => {
+    const extra = helper.ROUTES.replace(
+      'app.get("/posts/:id", getPost);',
+      'app.get("/posts/:id", getPost);\napp.get("/extra", getPost);',
+    );
+    expect(extra).not.toBe(helper.ROUTES);
+    fx.write("routes.ts", extra);
+    await indexRepo(paths(), { layer: "main" });
+    try {
+      fx.write("routes.ts", helper.ROUTES); // reverted: the file is not in the diff, the index still has the route
+      const got = await ask({ "handlers.ts": withHandler });
+      expect(got?.own.base).not.toBeNull(); // the pass ran
+      expect(got?.extra).toEqual([]);
+    } finally {
+      await indexRepo(paths(), { layer: "main" });
+    }
+  });
+
   it("without a pass the user's index is not trusted for lines: nothing is added", async () => {
     const got = await ask({ "routes.ts": withMiddleware }, null);
     expect(got?.own.alsoChanged).toEqual([]);
