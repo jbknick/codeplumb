@@ -19,6 +19,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openStore, resetStaleStore, SCHEMA_VERSION } from "./index.js";
 import { ResetBlockedError, SimulatedCrash } from "./stale.js";
 
+/** Version reads that fail first, as when another process is deleting the store. */
+const failing = vi.hoisted(() => ({ reads: 0 }));
+vi.mock("./db.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./db.js")>();
+  return {
+    ...real,
+    readSchemaVersion: (dbPath: string) => {
+      if (failing.reads > 0) {
+        failing.reads--;
+        throw Object.assign(new Error("disk I/O error"), { code: "SQLITE_IOERR_SHORT_READ" });
+      }
+      return real.readSchemaVersion(dbPath);
+    },
+  };
+});
+
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "../../../..");
 const coreDir = join(here, "../..");
@@ -113,6 +129,13 @@ process.stdout.write(JSON.stringify({ reset: r.reset }));
     expect(versionOnDisk()).toBe(String(SCHEMA_VERSION));
     expect(leftovers()).toEqual([]);
   }, 60_000);
+
+  it("reads the version again after an I/O error from a store that is being deleted", () => {
+    build();
+    failing.reads = 2;
+    expect(resetStaleStore({ dbPath }).reset).toBe(true);
+    expect(failing.reads).toBe(0);
+  });
 
   it("waits on a live holder younger than the limit and then fails without deleting anything", () => {
     build();

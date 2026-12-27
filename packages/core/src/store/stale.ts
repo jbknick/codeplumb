@@ -76,6 +76,27 @@ const tolerant = <T>(f: () => T): T | undefined => {
   }
 };
 
+/** How long a read that meets a store in mid-delete is tried again: a delete by another process takes far less. */
+const VANISHING_MS = 2000;
+
+/**
+ * The first read of the version, before any lock. A process that resets the same store may be deleting it (the sidecars
+ * first), and SQLite then answers with an I/O, cannot-open or read-only error: the read is tried again for a
+ * moment.
+ */
+function firstVersion(dbPath: string): number | undefined {
+  const until = Date.now() + VANISHING_MS;
+  for (;;) {
+    try {
+      return readSchemaVersion(dbPath);
+    } catch (err) {
+      const code = (err as { code?: string }).code ?? "";
+      if (!/^SQLITE_(IOERR|CANTOPEN|READONLY)/.test(code) || Date.now() >= until) throw err;
+      sleep(50);
+    }
+  }
+}
+
 /** The stored version, or undefined when the store is gone; any other failure (a store being replaced) is retried by the caller. */
 function versionNow(dbPath: string): number | undefined | "unknown" {
   try {
@@ -258,7 +279,7 @@ export function resetStaleStore(
   const deadline = Date.now() + (opts.waitMs ?? LOCK_WAIT_MS);
   let first: number | undefined;
   try {
-    first = readSchemaVersion(dbPath);
+    first = firstVersion(dbPath);
   } catch (err) {
     throw unreadableIndex(dbPath, err);
   }

@@ -73,6 +73,23 @@ export function readMeta(dbPath: string, key: string): string | undefined {
   }
 }
 
+/**
+ * Switches the store to WAL. SQLite answers "database is locked" at once, without its busy handler, when another
+ * connection makes the same switch (processes that open a new store together), so the wait is made here.
+ */
+function enableWal(db: Database.Database): void {
+  const until = Date.now() + 5000;
+  for (;;) {
+    try {
+      db.pragma("journal_mode = WAL");
+      return;
+    } catch (err) {
+      if ((err as { code?: string }).code !== "SQLITE_BUSY" || Date.now() >= until) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+}
+
 /** True when this call created the store. */
 function initOrCheck(db: Database.Database, dbPath: string, vec: boolean): boolean {
   // Checked inside BEGIN IMMEDIATE so concurrent first-time openers serialize.
@@ -103,7 +120,7 @@ export function openStore(dbPath: string, opts: { overlayPath?: string; repo?: s
   const db = new Database(dbPath, { timeout: 5000 });
   try {
     db.pragma("busy_timeout = 5000");
-    db.pragma("journal_mode = WAL");
+    enableWal(db);
     db.pragma("synchronous = NORMAL");
     db.pragma("foreign_keys = ON");
     const vec = loadVec(db); // fail open: without sqlite-vec everything but vector search still works
