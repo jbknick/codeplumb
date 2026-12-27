@@ -156,7 +156,7 @@ An internal CodePlumb error exits `0` and the JSON output has a `"failed"` field
 
 ## What is uploaded
 
-Nothing is uploaded until you run `codeplumb upload` (or a CI job does), `codeplumb team publish`, or you switch on session uploads (see below). An upload sends the fields in these tables and nothing else. The protocol schemas are strict, so a field that is not in them is refused, and a guard refuses any field that could carry source code.
+Nothing is uploaded until you run `codeplumb upload` (or a CI job does), `codeplumb team publish`, `codeplumb origin --upload` (or the Action's upload step, for a fix pull request), or you switch on session uploads (see below). An upload sends the fields in these tables and nothing else. The protocol schemas are strict, so a field that is not in them is refused, and a guard refuses any field that could carry source code.
 
 Most ids hold a repo name and a path, for example `sym:acme/api:src/app.ts#createApp`. That is why the tables say "names and paths" for them.
 
@@ -336,6 +336,18 @@ A description is one sentence, written by a model on your machine, about what a 
 | `descriptions[].created_at`     | `2026-12-05T10:00:00.000Z`                      | When it was written                                     |
 
 Once the checkout is linked, `codeplumb config set team.upload.descriptions false` turns descriptions off (the same switch is `upload.descriptions` in the `team` entry of `config.json` in the data directory), and no command sends one. Downloading teammates' descriptions with `codeplumb team sync-descriptions` is not affected: it never uploads.
+
+### Bug-origin report (only for a fix pull request, with `codeplumb origin --upload` or the Action's upload step)
+
+It is sent only for a fix pull request, by `codeplumb origin --upload` or by the Action's upload step when the team inputs are set. The report lists the likely and possible causes of the bug: earlier changes that touched the same lines. It holds the pull request numbers and titles of those earlier changes, file paths, function names, line numbers, commit ids and dates, never file contents. A title is text from the pull request and is marked as untrusted. An explanation, when one is attached (the Action attaches none), is text a model on your machine wrote about the report. The body is at most 64 KiB, and a server that does not know the route gets no request.
+
+| Field                           | Example                                          | Why it is needed                                 |
+| ------------------------------- | ------------------------------------------------ | ------------------------------------------------ |
+| `report.fix.pr`                 | `142`                                            | The pull request the report is filed under       |
+| `report.fix.base`, `head`       | `3f2a...` (40 hex characters)                    | The commits the fix spans                        |
+| `report.fix.untrusted_title`    | `Fix off-by-one in range parsing`                | Shows the fix in a list                          |
+| `report.likely[]`, `possible[]` | paths, symbols, lines, commit ids, titles, dates | The earlier changes that may have caused the bug |
+| `explanation`                   | text, or `null`                                  | Says why each lead is worth checking             |
 
 ### Shared views and groups (only with `codeplumb team publish`)
 

@@ -38,32 +38,48 @@ export interface UploadDeps {
 /** Runs a program with this environment; a program that cannot start is a result with code 127, not a throw. */
 export const defaultUploadExec: UploadExec = (file, args, cwd, env, timeoutMs) =>
   new Promise((resolve) => {
-    const child = spawn(file, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    const limited = timeoutMs !== undefined;
+    // With a limit the child leads its own process group, which is killed at the limit, so a helper that inherited the
+    // pipes cannot outlive it. Without one the call is exactly as it always was.
+    const child = spawn(file, args, {
+      cwd,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+      ...(limited ? { detached: true } : {}),
+    });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let timedOut = false;
-    const timer =
-      timeoutMs === undefined
-        ? undefined
-        : setTimeout(() => {
-            timedOut = true;
-            child.kill("SIGKILL");
-          }, timeoutMs);
+    let timer: NodeJS.Timeout | undefined;
+    const kill = (signal: NodeJS.Signals): void => {
+      try {
+        if (child.pid !== undefined) process.kill(-child.pid, signal);
+      } catch {
+        child.kill(signal);
+      }
+    };
+    if (limited) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        kill("SIGKILL");
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }, timeoutMs);
+    }
+    const done = (result: ExecResult): void => {
+      clearTimeout(timer);
+      resolve(timedOut ? { ...result, timedOut: true } : result);
+    };
     child.stdout.on("data", (b: Buffer) => out.push(b));
     child.stderr.on("data", (b: Buffer) => err.push(b));
-    child.on("error", (e) => {
-      clearTimeout(timer);
-      resolve({ code: 127, stdout: "", stderr: String(e.message) });
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      resolve({
+    child.on("error", (e) => done({ code: 127, stdout: "", stderr: String(e.message) }));
+    child.on("close", (code) =>
+      done({
         code: code ?? 1,
         stdout: Buffer.concat(out).toString("utf8"),
         stderr: Buffer.concat(err).toString("utf8"),
-        ...(timedOut ? { timedOut: true as const } : {}),
-      });
-    });
+      }),
+    );
   });
 
 const PR_RE = /^[1-9]\d{0,8}$/;
@@ -287,7 +303,7 @@ async function uploadOriginReport(
   try {
     const file = originFilePath(env);
     if (file === undefined || readReport(file, fix.number, fix.head) === null) return;
-    const args = ["origin", "--pr", String(fix.number), "--report", file, "--upload"];
+    const args = ["origin", "--pr", String(fix.number), "--report", file, "--head", fix.head, "--upload"];
     const r = await run.exec(
       `${run.home}/bin/codeplumb`,
       args,

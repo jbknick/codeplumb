@@ -11,7 +11,16 @@
 //
 // The report is also left in `$RUNNER_TEMP/codeplumb-origin.json` (exactly the JSON the CLI printed, which parses with
 // `BugOriginReportSchema`), so a later step of the same run reads it instead of computing it again.
-import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  openSync,
+  readSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { type FixEvidence, fixEvidence } from "../../packages/core/src/team/fix.js";
 import { cleanUntrustedText } from "../../packages/core/src/text/untrusted.js";
@@ -91,12 +100,39 @@ const oneLine = (text: string): string => cleanUntrustedText(text, 200);
 const warn = (reason: string): string =>
   `::warning title=CodePlumb::Possible causes of the bug are not shown: ${oneLine(reason)}`;
 
+/**
+ * The text of a regular file of at most `MAX_REPORT_CHARS * 4` bytes, or null. A pipe, a directory or a device (also
+ * one swapped in after the check) is refused: the file is opened without waiting and read up to the cap only.
+ */
+function readRegularFile(path: string): string | null {
+  const cap = MAX_REPORT_CHARS * 4;
+  let fd: number | undefined;
+  try {
+    if (!statSync(path).isFile()) return null;
+    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+    if (!fstatSync(fd).isFile()) return null;
+    const buf = Buffer.alloc(cap + 1);
+    let total = 0;
+    while (total < buf.length) {
+      const n = readSync(fd, buf, total, buf.length - total, null);
+      if (n === 0) break;
+      total += n;
+    }
+    return total > cap ? null : buf.toString("utf8", 0, total);
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
 /** The report in the file, when it is a report of this pull request at this head; otherwise null. */
 export function readReport(path: string | undefined, pr: number, head: string): BugOriginReport | null {
   if (path === undefined) return null;
   try {
-    if (statSync(path).size > MAX_REPORT_CHARS * 4) return null;
-    const parsed = BugOriginReportSchema.safeParse(JSON.parse(readFileSync(path, "utf8")));
+    const text = readRegularFile(path);
+    if (text === null) return null;
+    const parsed = BugOriginReportSchema.safeParse(JSON.parse(text));
     if (!parsed.success) return null;
     const { fix } = parsed.data;
     return fix.kind === "pr" && fix.pr === pr && fix.head === head ? parsed.data : null;

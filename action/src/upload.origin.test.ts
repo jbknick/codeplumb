@@ -2,7 +2,7 @@
 // runUpload with a fake `exec` and files in a temporary RUNNER_TEMP: when the CLI is asked and with what, and what the
 // one log line says. The second part runs the real CLI (bundled the way tsup builds plugin/dist/upload.js) against the
 // fake protocol server, on a copy of fixtures/pnpm-turbo. No network beyond 127.0.0.1.
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -102,7 +102,16 @@ describe("runUpload: the bug-origin report of a fix pull request", () => {
     const r = await run(prEnv(), exec());
     expect(r.outcome).toBe("uploaded");
     expect(calls.map((c) => c.args[0])).toEqual(["upload", "origin"]);
-    expect(originCalls()[0]?.args).toEqual(["origin", "--pr", "7", "--report", file, "--upload"]);
+    expect(originCalls()[0]?.args).toEqual([
+      "origin",
+      "--pr",
+      "7",
+      "--report",
+      file,
+      "--head",
+      HEAD,
+      "--upload",
+    ]);
     expect(originCalls()[0]?.timeoutMs).toBe(ORIGIN_UPLOAD_LIMIT_MS);
     expect(ORIGIN_UPLOAD_LIMIT_MS).toBe(60_000);
     expect(reportLines()).toEqual(["codeplumb-upload: bug-origin report uploaded (PR #7)"]);
@@ -233,6 +242,37 @@ describe("runUpload: the bug-origin report of a fix pull request", () => {
     expect(reportLines()[0]?.startsWith("::warning title=CodePlumb::bug-origin report not uploaded: ")).toBe(
       true,
     );
+  });
+
+  it("sends nothing when the report path is a pipe or a directory", async () => {
+    execFileSync("mkfifo", [join(temp, ORIGIN_FILE)]);
+    await run(prEnv(), exec());
+    rmSync(join(temp, ORIGIN_FILE));
+    mkdirSync(join(temp, ORIGIN_FILE));
+    await run(prEnv(), exec());
+    expect(originCalls()).toEqual([]);
+  });
+
+  it("defaultUploadExec kills the whole process group at the limit, a grandchild holding the pipe included", async () => {
+    const t0 = Date.now();
+    const script = `const {spawn}=require("child_process");const c=spawn(process.execPath,["-e","setTimeout(()=>{},30000)"],{stdio:["ignore","inherit","inherit"]});console.log(c.pid);setTimeout(()=>{},30000)`;
+    const r = await defaultUploadExec(process.execPath, ["-e", script], tmp(), process.env, 500);
+    expect(r.timedOut).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(10_000);
+    const grandchild = Number(r.stdout.trim());
+    await new Promise((res) => setTimeout(res, 200));
+    let alive = true;
+    try {
+      process.kill(grandchild, 0);
+    } catch {
+      alive = false;
+    }
+    expect(alive).toBe(false);
+  });
+
+  it("without a limit defaultUploadExec waits for the child as before", async () => {
+    const r = await defaultUploadExec(process.execPath, ["-e", "console.log('ok')"], tmp(), process.env);
+    expect(r).toEqual({ code: 0, stdout: "ok\n", stderr: "" });
   });
 
   it("defaultUploadExec kills a child that outlives its limit", async () => {
