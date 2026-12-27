@@ -676,6 +676,8 @@ export async function settleBatch(
   }
   const findings: Finding[] = [];
   const teamFindings: Finding[] = [];
+  // The one catch log of a workspace covers every repo of it, so each entry says which repo it is from.
+  const findingRepo = new Map<Finding, string>();
   let cycleCount = 0;
   let teamLine: { line: string; n: number; path: string } | undefined;
   let recipeSite: UncoveredSite | undefined;
@@ -697,6 +699,9 @@ export async function settleBatch(
       });
       // Required in CI (spec section 14): marked from this repo's base rules.json, before the lines are printed.
       markRequired(r.findings, r.baseRules?.());
+      if (paths.workspace.file !== null) {
+        for (const f of [...r.findings, ...r.teamFindings]) findingRepo.set(f, repo);
+      }
       // At most 3 new-cycle findings per turn, across the repos of the workspace.
       findings.push(...r.findings.filter((f) => f.kind !== "cycle" || cycleCount++ < MAX_CYCLE_FINDINGS));
       teamFindings.push(...r.teamFindings);
@@ -750,7 +755,11 @@ export async function settleBatch(
   // then the team line come last of all.
   const all = [...findings, ...teamFindings];
   // The catch log (spec section 14, #234): marks earlier catches of the re-checked files fixed, records the new ones.
-  timed("catchLog", () => logCatches(paths.logsDir, input.sessionId, all, checked, opts.now?.(), sizeNotRun));
+  timed("catchLog", () =>
+    logCatches(paths.logsDir, input.sessionId, all, checked, opts.now?.(), sizeNotRun, (f) =>
+      findingRepo.get(f),
+    ),
+  );
   const text = formatCappedWithNote(
     all,
     [recipeSite === undefined ? undefined : formatRecipeLine(recipeSite), teamLine?.line],

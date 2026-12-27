@@ -78,12 +78,17 @@ export function logCatches(
   now?: number,
   /** The (check, path) pairs this Stop did not evaluate: an open catch of them is not marked fixed. */
   notRun: readonly { check: string; path: string }[] = [],
+  /** In a workspace, the repo a finding is in. */
+  repoOf: (f: Finding) => string | undefined = () => undefined,
 ): void {
   try {
     recordStop(
       logsDir,
       sessionId,
-      findings.map(catchInput),
+      findings.map((f) => {
+        const repo = repoOf(f);
+        return repo === undefined ? catchInput(f) : { ...catchInput(f), repo };
+      }),
       checked,
       now,
       (message) => logHook({ logsDir }, "stop", message),

@@ -38,6 +38,8 @@ export interface CatchEntry {
   members?: string[];
   /** The id of the rule that fired (a forbid rule); absent for the built-in checks. */
   rule?: string;
+  /** In a workspace, whose one log covers several repos: the name of the repo `path` is in. */
+  repo?: string;
 }
 
 /** A finding as the log sees it. */
@@ -51,6 +53,7 @@ export interface CatchInput {
   reprompted: boolean;
   members?: string[];
   rule?: string;
+  repo?: string;
 }
 
 const sha16 = (s: string): string => createHash("sha256").update(s).digest("hex").slice(0, 16);
@@ -226,6 +229,7 @@ export function recordStop(
         reprompted: f.reprompted,
         ...(f.members === undefined ? {} : { members: f.members }),
         ...(f.rule === undefined ? {} : { rule: f.rule }),
+        ...(f.repo === undefined ? {} : { repo: f.repo }),
       });
     }
     appendCatches(logsDir, out, onError);

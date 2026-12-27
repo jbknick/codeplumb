@@ -3,7 +3,8 @@ import { markStale, readCatches } from "../catchlog/log.js";
 import type { CodePlumbConfig } from "../config/index.js";
 import { teamCountsOn } from "../config/team.js";
 import { installId } from "../driftcounts/install.js";
-import { buildLocalCounts } from "../driftcounts/local.js";
+import { pruneLedger, repoCounts, writeLedger } from "../driftcounts/ledger.js";
+import { serializeDriftCounts } from "../driftcounts/serialize.js";
 import { CodePlumbError } from "../errors.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import { loadRules } from "../rules/load.js";
@@ -65,12 +66,29 @@ export async function sendDriftCounts(
   const entries = readCatches(paths.logsDir);
   const rules = loadRules(paths.root).rules;
   const install = installId(env);
+  const team = { server: target.server, org: target.org };
   const sent: { month: string; rows: number }[] = [];
   const notSent: { month: string; message: string }[] = [];
-  for (const month of sendMonths(nowMs)) {
-    const payload: DriftCounts = buildLocalCounts({ month, install, entries, rules });
+  const months = sendMonths(nowMs);
+  pruneLedger(paths, team, months[0]);
+  for (const month of months) {
+    const counts = () => repoCounts({ paths, team, month, install, entries, rules });
     try {
-      await client.sendCounts(paths.repo, payload);
+      writeLedger(paths, team, month, counts().own.rows);
+    } catch (err) {
+      const why = err instanceof Error && "code" in err ? String(err.code) : "error";
+      throw new CodePlumbError("team_config", `The counts ledger could not be written (${why}).`);
+    }
+    try {
+      let payload: DriftCounts = counts().total;
+      // Another worktree can write and send while this request is on its way, and the server keeps the last one it
+      // gets: when the sum has changed, send it again.
+      for (let tries = 0; tries < 3; tries++) {
+        await client.sendCounts(paths.repo, payload);
+        const now = counts().total;
+        if (serializeDriftCounts(now) === serializeDriftCounts(payload)) break;
+        payload = now;
+      }
       sent.push({ month, rows: payload.rows.length });
     } catch (err) {
       if (err instanceof CodePlumbError && err.answer?.status === 400 && err.answer.error === "invalid") {

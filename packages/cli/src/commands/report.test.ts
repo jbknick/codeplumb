@@ -9,6 +9,7 @@ import {
   resolvePaths,
   saveProjectConfig,
   serializeDriftCounts,
+  writeLedger,
 } from "@codeplumb/core";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -123,6 +124,22 @@ describe("codeplumb report counts", () => {
     expect(r.stdout).toBe(`${expected}\n`);
     expect(r.code).toBe(0);
     expect(r.stdout).not.toContain("packages/");
+  });
+
+  it("--dry-run adds what another worktree of the repo left at its last send, as a send would", async () => {
+    seed();
+    turnOn();
+    const other = { ...resolvePaths(process.cwd()), worktreeHash: "0123456789abcdef" };
+    writeLedger(other, { server: "https://codeplumb.example.com", org: "acme" }, "2026-12", [
+      { check: "crossings", group: null, event: "caught", count: 7 },
+    ]);
+    const r = await run(["--dry-run", "--month", "2026-12"]);
+    expect(JSON.parse(r.stdout).rows).toContainEqual({
+      check: "crossings",
+      group: null,
+      event: "caught",
+      count: 11,
+    });
   });
 
   it("--dry-run says team.counts is off on stderr, and nothing when it is on", async () => {
