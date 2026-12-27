@@ -1,4 +1,13 @@
-import { type CatchInput, recordStop } from "@codeplumb/core";
+import {
+  CATCH_STALE_MS,
+  type CatchEntry,
+  type CatchInput,
+  catchKey,
+  catchSession,
+  openCatches,
+  readCatches,
+  recordStop,
+} from "@codeplumb/core";
 import type { Finding } from "./findings.js";
 import { logHook } from "./log.js";
 
@@ -65,8 +74,38 @@ export function catchInput(f: Finding): CatchInput {
       : {}),
     reprompted: BLOCKING.has(f.kind),
     ...(f.kind === "cycle" ? { members: [...f.files].sort() } : {}),
+    // The twin's file too, so deleting it can close the catch. A sibling repo's path means nothing in this one.
+    ...(f.kind === "duplicate" && f.existingRepo === undefined ? { members: [f.path, f.existingPath] } : {}),
     ...(f.kind === "forbid" ? { rule: f.rule } : {}),
   };
+}
+
+/**
+ * The session's open catches of the checks that look only at changed code (duplicate, boundary): a Stop that touches
+ * one of their files checks them again before it may close them. Stale ones are left to `recordStop`.
+ */
+export function openChangedCodeCatches(
+  logsDir: string,
+  sessionId: string,
+  now: () => number = Date.now,
+): CatchEntry[] {
+  const session = catchSession(sessionId);
+  return [...openCatches(readCatches(logsDir, { current: true })).values()].filter(
+    (e) =>
+      e.session === session &&
+      (e.check === "duplicate" || e.check === "boundary") &&
+      // The clock is read only when there is a catch to date: `now` may be the caller's deadline clock.
+      now() - Date.parse(e.ts) <= CATCH_STALE_MS,
+  );
+}
+
+/** True when `f` is the finding of one of the catches in `open`. */
+export function isCaught(f: Finding, open: readonly CatchEntry[]): boolean {
+  const c = catchInput(f);
+  const keys = [c.identity, c.legacyIdentity]
+    .filter((i): i is string => i !== undefined)
+    .map((i) => catchKey(c.check, c.path, i));
+  return open.some((e) => keys.includes(e.key));
 }
 
 /** Turn-end check -> catch log (#234). Cheap and fail-open: `recordStop` never throws. */

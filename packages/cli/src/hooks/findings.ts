@@ -143,6 +143,8 @@ export type Finding =
 
 /** Matches listed per symbol (spec section 14). */
 const PER_SYMBOL = 2;
+/** Matches looked at when an earlier catch is checked again: new matches must not push the caught one out. */
+const EVERY_MATCH = 50;
 
 const FUNCTION_LIKE = new Set<string>(FUNCTION_LIKE_KINDS);
 
@@ -171,8 +173,11 @@ export async function duplicateFindings(
   symbols: SymbolRecord[],
   config: CodePlumbConfig,
   keep?: (f: DupFinding) => boolean,
+  /** Every match (up to `EVERY_MATCH` per symbol), not the two the turn-end text lists. */
+  every = false,
 ): Promise<DupFinding[]> {
   const out: DupFinding[] = [];
+  const listed = keep ? 2 * PER_SYMBOL : PER_SYMBOL;
   const ordered = [...symbols].sort((a, b) => b.startLine - a.startLine || (a.id < b.id ? -1 : 1));
   for (const sym of ordered) {
     const callerPath = pathOfFileId(sym.fileId);
@@ -180,7 +185,7 @@ export async function duplicateFindings(
     const cands = await findDuplicates(
       store,
       { symbol: sym },
-      { tiers: ["exact", "near", "code_vector"], limit: keep ? 2 * PER_SYMBOL : PER_SYMBOL, config },
+      { tiers: ["exact", "near", "code_vector"], limit: every ? EVERY_MATCH : listed, config },
     );
     const mine: DupFinding[] = [];
     for (const c of cands) {
@@ -204,7 +209,12 @@ export async function duplicateFindings(
     }
     // One clear instruction beats a list: when a copy can simply be imported, do not also list the others.
     // The double-check runs before the top two are chosen, so a dropped match makes room for the next one.
-    const kept = (keep ? mine.filter(keep) : mine).slice(0, PER_SYMBOL);
+    const found = keep ? mine.filter(keep) : mine;
+    if (every) {
+      out.push(...found);
+      continue;
+    }
+    const kept = found.slice(0, PER_SYMBOL);
     out.push(...(kept.some((f) => f.inline) ? kept.filter((f) => f.inline) : kept));
   }
   return out;

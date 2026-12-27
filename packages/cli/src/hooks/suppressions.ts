@@ -52,11 +52,13 @@ export function suppressionFindings(
   // The base copy of rules.json could not be read: remembered, so the run asks git once, not once per file.
   let rulesFailed = false;
   const baseOf = baseOfMoved(moves);
-  const readHead = (rel: string): string | undefined => {
+  // `text` undefined: the file is gone. Undefined: it is there and cannot be read, which is not a deletion.
+  const readHead = (rel: string): { text: string | undefined } | undefined => {
     try {
-      return fs.readFileSync(path.join(root, rel), "utf8");
-    } catch {
-      return undefined;
+      return { text: fs.readFileSync(path.join(root, rel), "utf8") };
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      return code === "ENOENT" || code === "ENOTDIR" ? { text: undefined } : undefined;
     }
   };
   // A type escape or removed tests is a soft hit: not reported in a generated file or one the ignore list excludes.
@@ -71,10 +73,14 @@ export function suppressionFindings(
       // either: gone, or taken by a new file (the old base copy would count twice).
       if (!canHoldCasts(rel) || isQuiet(rel)) continue;
       const head = readHead(rel);
-      if (moves?.has(rel) === true && (head === undefined || baseOf(rel) === rel)) continue;
+      if (
+        head === undefined ||
+        (moves?.has(rel) === true && (head.text === undefined || baseOf(rel) === rel))
+      )
+        continue;
       if (files.length >= change.max) break;
       const was = from.readOutcome(baseOf(rel));
-      if (was.ok) files.push(castChanges(was.text, head, rel));
+      if (was.ok) files.push(castChanges(was.text, head.text, rel));
     }
     return movedCasts(files);
   };
@@ -99,7 +105,12 @@ export function suppressionFindings(
         unreadable.add(rel);
         return [];
       }
-      const head = readHead(rel);
+      const read = readHead(rel);
+      if (read === undefined) {
+        unreadable.add(rel);
+        return [];
+      }
+      const head = read.text;
       if (head === undefined && movedToTest(root, rel, moves)) return [];
       // A base copy that cannot be read is not an absent one (a new file): that part finds nothing, as the check fails open.
       const baseCopy = reader.readOutcome(baseOf(rel));
