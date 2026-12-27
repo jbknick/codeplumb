@@ -103,7 +103,8 @@ export function teamCountsOn(config: CodePlumbConfig): boolean {
 
 /**
  * Whether a `main` upload may carry the uses of each forbid rule (`team.upload.counts`, spec section 20). True only
- * when a config file of this machine sets it; the environment and the command line never do. Takes no `env` on purpose.
+ * when a config file of this machine sets it; the environment never does. Takes no `env` on purpose. `codeplumb upload
+ * --rule-uses` asks for them for that one upload without reading this.
  */
 export function teamUploadCountsOn(config: CodePlumbConfig): boolean {
   return config.team?.upload?.counts === true;

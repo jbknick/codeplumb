@@ -128,6 +128,7 @@ Use the default `github.token`. If you pass a personal token, the Action warns, 
 | `team-org`            | empty          | Organization slug on the team server                                                                                                                                                                                                 |
 | `team-token`          | empty          | The team's CI token. Store it as a secret                                                                                                                                                                                            |
 | `team-branches`       | `off`          | `push` also uploads pushed branches that have no pull request                                                                                                                                                                        |
+| `team-rule-uses`      | `off`          | `on` sends each forbid rule's id and use counts with the default branch upload ([below](#rule-uses))                                                                                                                                 |
 | `team-boundary-check` | `auto`         | `auto` lets the server's boundary mode decide whether a crossing fails the job. `off` keeps it a warning                                                                                                                             |
 | `team-hint`           | `on`           | `off` removes the CodePlumb Team line under the overlap section. Any other value counts as `on`                                                                                                                                      |
 | `origin`              | `auto`         | `auto` adds the [possible causes section](#possible-causes-of-a-bug-fix) to the comment of a pull request that looks like a bug fix. `off` leaves it out. Any other value fails the job, as an unknown `mode` does                   |
@@ -253,6 +254,10 @@ With team inputs set, the comment also gets:
 - [Callers in other repositories](#callers-in-other-repositories) and `Endpoints changed in other repositories` sections, when the server speaks protocol 7 and another repository matches.
 
 The comment also keeps the [overlap section](#overlap-with-open-pull-requests) (without the CodePlumb Team line). A pull request can be in both sections. If the server can't be reached, the two team sections are left out, and the job stays green.
+
+### Rule uses
+
+With `team-rule-uses: on`, the upload of the default branch also says how many uses each forbid rule of `.codeplumb/rules.json` still has, so your team server can chart a migration. It sends each rule's id and two numbers (matches, and files with a match), never its message, pattern or any code. **The rule ids are text your team wrote, and they are sent as written.** It is off by default, needs the three team inputs and a forbid rule, and changes nothing about pull request or branch uploads. It needs a `version` whose release has the input: an older release ignores it. See [Rule uses](../docs/TEAM.md#rule-uses-off-by-default-since-protocol-8).
 
 ### Collisions with open changes
 

@@ -193,6 +193,38 @@ describe("runUpload", () => {
     expect(h.calls[0]?.args).toEqual(["upload", "--force-main"]);
   });
 
+  it("adds --rule-uses to the default branch upload only when team-rule-uses is on", async () => {
+    for (const value of ["on", "ON"]) {
+      const h = harness();
+      await runUpload(push({ CODEPLUMB_TEAM_RULE_USES: value }), h.deps);
+      expect(h.calls[0]?.args, value).toEqual(["upload", "--force-main", "--rule-uses"]);
+    }
+    for (const value of [undefined, "", "off", "yes"]) {
+      const h = harness();
+      await runUpload(push({ CODEPLUMB_TEAM_RULE_USES: value }), h.deps);
+      expect(h.calls[0]?.args, String(value)).toEqual(["upload", "--force-main"]);
+    }
+  });
+
+  it("never adds --rule-uses to a pull request or a branch upload", async () => {
+    const onPr = harness();
+    await runUpload(pr("opened", { CODEPLUMB_TEAM_RULE_USES: "on" }), onPr.deps);
+    const onBranch = harness();
+    await runUpload(
+      push({
+        CODEPLUMB_TEAM_RULE_USES: "on",
+        CODEPLUMB_BRANCHES: "push",
+        CODEPLUMB_REF_NAME: "feat/x",
+        GITHUB_REF: "refs/heads/feat/x",
+      }),
+      { ...onBranch.deps, fetch: async () => Response.json([]) },
+    );
+    for (const h of [onPr, onBranch]) {
+      expect(h.calls.length).toBeGreaterThan(0);
+      for (const c of h.calls) expect(c.args).not.toContain("--rule-uses");
+    }
+  });
+
   it("logs and runs nothing on a push to another branch", async () => {
     const h = harness();
     const r = await runUpload(
