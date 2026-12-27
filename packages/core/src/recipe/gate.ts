@@ -8,7 +8,7 @@ import { checkRecipeText, type MatchSite, type RuleCheck } from "./check.js";
 import type { RequestSite } from "./engine.js";
 import { parseRecipe } from "./load.js";
 import { withRecipeStore } from "./nodes.js";
-import { isTextRule, ruleSchemaFor } from "./schema.js";
+import { isTextRule, ruleSchemaFor, ruleSignature } from "./schema.js";
 
 /**
  * The deterministic recipe gate (spec section 5, "Recipe gate"). It runs on submit, at review time and in CI, and
@@ -73,6 +73,11 @@ export interface GateOptions {
   probeSites?: readonly GateSite[];
   /** `conflict`: the nodes of the other approved rules. */
   otherNodes?: readonly GateOtherNode[];
+  /**
+   * `yield`: the rules of the text that are approved. A call is claimed by one rule, so a rule with an approved twin (the
+   * same signature) is measured again without it.
+   */
+  approvedIds?: readonly string[];
   /** `schema`: ids that other rules already use (leave out the rule under update). */
   takenIds?: readonly string[];
   /** `min_matches`: the count a rule needs (a router, a table or a text rule needs 1 at most). */
@@ -223,6 +228,35 @@ const hintOf = (raw: RawRule): string | undefined => {
 };
 
 /**
+ * Fills the counts `report` takes from one run of the recipe (`emits`, `nodes`, `unreadable`, `rejected`) for rule `id`,
+ * and says whether it passes `yield`.
+ */
+function measure(report: GateRuleReport, graph: GateGraph, id: string, kind: unknown): boolean {
+  const nodes = graph.nodes.filter((n) => n.rules.includes(id));
+  const edges = graph.edges.filter((e) => e.rules.includes(id));
+  report.emits = nodes.length + edges.length;
+  report.nodes = {};
+  for (const n of nodes) report.nodes[n.kind] = (report.nodes[n.kind] ?? 0) + 1;
+  for (const e of edges) report.nodes[e.kind] = (report.nodes[e.kind] ?? 0) + 1;
+  report.unreadable = nodes.length > 0 ? nodes.filter((n) => n.unreadable).length / nodes.length : 0;
+  // A request site is no node: the yield is the share of matches with a readable path, and the unreadable share
+  // is that of its sites with no readable path.
+  const requests = (graph.requests ?? []).filter((q) => q.rule === id);
+  if (requests.length > 0) {
+    const readable = requests.filter((q) => q.unreadable === undefined).length;
+    report.emits += readable;
+    if (readable > 0) report.nodes.request = readable;
+    report.unreadable = (requests.length - readable) / requests.length;
+  }
+  // A call the receiver check turned away is another object's, no match of this rule: it is in neither number. A
+  // rule whose every match was turned away made nothing, and still fails.
+  report.rejected = Math.min(graph.rejected?.[id] ?? 0, report.matches);
+  const counted = report.matches - report.rejected;
+  // A router is a fact the mount graph reads (`basePath` adds a prefix to one), not a node of its own.
+  return kind === "router" || (report.emits > 0 && report.emits >= counted * YIELD_MIN);
+}
+
+/**
  * Runs the ten gates over the rules of `recipeText` in the repository of `paths`. The whole recipe runs (a rule can
  * need another's routers), the report is for `ruleIds` (default all). `emits` counts what the run of the whole recipe
  * made through the rule: the nodes and edges that carry its id.
@@ -284,6 +318,22 @@ export async function runGate(
   type Pending = { report: GateRuleReport; failed: Set<GateName> };
   const pending: Pending[] = [];
 
+  /** The other rules of the text that take the same calls as `id` and count: approved, or gated before it and passed. */
+  const approvedIds = new Set(opts.approvedIds ?? []);
+  const twinsOf = (id: string, raw: RawRule): Set<string> => {
+    const signature = ruleSignature(raw);
+    const passed = new Set(pending.filter((p) => p.failed.size === 0).map((p) => p.report.id));
+    return new Set(
+      rawRules
+        .map((r, i) => ({ r, other: idOf(r, i) }))
+        .filter(
+          ({ r, other }) =>
+            other !== id && (approvedIds.has(other) || passed.has(other)) && ruleSignature(r) === signature,
+        )
+        .map(({ other }) => other),
+    );
+  };
+
   for (const id of wanted) {
     const failed = new Set<GateName>();
     const report: GateRuleReport = {
@@ -342,30 +392,17 @@ export async function runGate(
 
     // yield, unreadable, conflict: from the nodes and edges that carry the rule's id
     if (engineOk && report.matches > 0 && loaded.recipe) {
-      const nodes = base.nodes.filter((n) => n.rules.includes(id));
-      const edges = base.edges.filter((e) => e.rules.includes(id));
-      report.emits = nodes.length + edges.length;
-      for (const n of nodes) report.nodes[n.kind] = (report.nodes[n.kind] ?? 0) + 1;
-      for (const e of edges) report.nodes[e.kind] = (report.nodes[e.kind] ?? 0) + 1;
-      report.unreadable = nodes.length > 0 ? nodes.filter((n) => n.unreadable).length / nodes.length : 0;
-      // A request site is no node: the yield is the share of matches with a readable path, and the unreadable share
-      // is that of its sites with no readable path.
-      const requests = (base.requests ?? []).filter((q) => q.rule === id);
-      if (requests.length > 0) {
-        const readable = requests.filter((q) => q.unreadable === undefined).length;
-        report.emits += readable;
-        if (readable > 0) report.nodes.request = readable;
-        report.unreadable = (requests.length - readable) / requests.length;
+      let yieldOk = measure(report, base, id, kind);
+      // A call is claimed by one rule: before a rule fails for what an identical one took, run the recipe without it.
+      const twins = yieldOk ? new Set<string>() : twinsOf(id, raw);
+      if (twins.size > 0) {
+        const rules = rawRules.filter((r, i) => !twins.has(idOf(r, i)));
+        const alone = await graphOf(paths, JSON.stringify({ ...asRecord(parsed), rules }));
+        yieldOk = measure(report, alone, id, kind);
       }
-      // A call the receiver check turned away is another object's, no match of this rule: it is in neither number. A
-      // rule whose every match was turned away made nothing, and still fails.
-      report.rejected = Math.min(base.rejected?.[id] ?? 0, report.matches);
-      const counted = report.matches - report.rejected;
-      // A router is a fact the mount graph reads (`basePath` adds a prefix to one), not a node of its own.
-      if (kind !== "router" && (report.emits === 0 || report.emits < counted * YIELD_MIN))
-        failed.add("yield");
+      if (!yieldOk) failed.add("yield");
       if (report.unreadable > UNREADABLE_MAX) failed.add("unreadable");
-      for (const n of nodes) {
+      for (const n of base.nodes.filter((x) => x.rules.includes(id))) {
         const other = others.get(n.id);
         if (other && (other.label !== n.label || other.kind !== n.kind || other.file !== n.file)) {
           failed.add("conflict");

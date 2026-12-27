@@ -37,6 +37,7 @@ export function resolveTeamTarget(
     hook: config.team?.hook ?? { lines: true },
     counts: config.team?.counts ?? false,
     crossRepo: config.team?.crossRepo ?? true,
+    originUpload: config.team?.originUpload ?? true,
   };
   return { server, org, token, config: { ...config, team } };
 }

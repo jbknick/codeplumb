@@ -1,6 +1,6 @@
 {
   "dismissed": [],
-  "engine": 4,
+  "engine": 5,
   "rules": {
     "hono-app": {
       "drafted": {},
@@ -59,16 +59,16 @@
       },
       "revision": 1
     },
-    "ky-default-delete": {
+    "ky-default-read": {
       "drafted": {},
       "evidence": {
-        "matches": 1,
+        "matches": 6,
         "nodes": {
-          "request": 1
+          "request": 6
         },
         "sha": "0000000000000000000000000000000000000000"
       },
-      "hash": "7389379c8bc08b1fada5172fabeb968d38b6f2b8db457e01b53f04a841289758",
+      "hash": "01e7170587a004dfa8226029a45e5647d4d7cc650007ca8752c5cd67376addf5",
       "origin": "human",
       "review": {
         "by": "human",
@@ -78,7 +78,45 @@
       },
       "revision": 1
     },
-    "ky-default-get": {
+    "ky-default-write": {
+      "drafted": {},
+      "evidence": {
+        "matches": 4,
+        "nodes": {
+          "request": 4
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "03efc5f1285f25d01bccd11c5bec1422ee0aecaf2e49b0ba62d623d8256fadb4",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "ky-instance-read": {
+      "drafted": {},
+      "evidence": {
+        "matches": 9,
+        "nodes": {
+          "request": 7
+        },
+        "sha": "0000000000000000000000000000000000000000"
+      },
+      "hash": "bd1bb676d9f7515e85e353cf40809e85fc2eb2f12687d2214d8b10267f294884",
+      "origin": "human",
+      "review": {
+        "by": "human",
+        "correct": 0,
+        "independent": false,
+        "sampled": 0
+      },
+      "revision": 1
+    },
+    "ky-instance-write": {
       "drafted": {},
       "evidence": {
         "matches": 3,
@@ -87,235 +125,7 @@
         },
         "sha": "0000000000000000000000000000000000000000"
       },
-      "hash": "bac82cd69b6a0ed398a8e665089150686a608e0ffa2f0d45a05a2ec51e15b99e",
-      "origin": "human",
-      "review": {
-        "by": "human",
-        "correct": 0,
-        "independent": false,
-        "sampled": 0
-      },
-      "revision": 1
-    },
-    "ky-default-head": {
-      "drafted": {},
-      "evidence": {
-        "matches": 1,
-        "nodes": {
-          "request": 1
-        },
-        "sha": "0000000000000000000000000000000000000000"
-      },
-      "hash": "b50d914cc0c5a0a51a4ed0041bf05343fb3963f33ecd5bc45cef4ea5bdfa3210",
-      "origin": "human",
-      "review": {
-        "by": "human",
-        "correct": 0,
-        "independent": false,
-        "sampled": 0
-      },
-      "revision": 1
-    },
-    "ky-default-options": {
-      "drafted": {},
-      "evidence": {
-        "matches": 1,
-        "nodes": {
-          "request": 1
-        },
-        "sha": "0000000000000000000000000000000000000000"
-      },
-      "hash": "3e203edd56a2e882459116a241e6a67fbb523046eca3449b563004e093eb8396",
-      "origin": "human",
-      "review": {
-        "by": "human",
-        "correct": 0,
-        "independent": false,
-        "sampled": 0
-      },
-      "revision": 1
-    },
-    "ky-default-patch": {
-      "drafted": {},
-      "evidence": {
-        "matches": 1,
-        "nodes": {
-          "request": 1
-        },
-        "sha": "0000000000000000000000000000000000000000"
-      },
-      "hash": "98c062e7f811494b9446185d1aa97dad2ef2cae3c84b0626f46ce6de6d03a21e",
-      "origin": "human",
-      "review": {
-        "by": "human",
-        "correct": 0,
-        "independent": false,
-        "sampled": 0
-      },
-      "revision": 1
-    },
-    "ky-default-post": {
-      "drafted": {},
-      "evidence": {
-        "matches": 2,
-        "nodes": {
-          "request": 2
-        },
-        "sha": "0000000000000000000000000000000000000000"
-      },
-      "hash": "46bf02649f97e7c1521f67953017755625108a862975c5cc48683b8948636bfb",
-      "origin": "human",
-      "review": {
-        "by": "human",
-        "correct": 0,
-        "independent": false,
-        "sampled": 0
-      },
-      "revision": 1
-    },
-    "ky-default-put": {
-      "drafted": {},
-      "evidence": {
-        "matches": 1,
-        "nodes": {
-          "request": 1
-        },
-        "sha": "0000000000000000000000000000000000000000"
-      },
-      "hash": "77408577fbebbc8738464e5342847a760fcc908d3e4bf16b1a8932123b3a4082",
-      "origin": "human",
-      "review": {
-        "by": "human",
-        "correct": 0,
-        "independent": false,
-        "sampled": 0
-      },
-      "revision": 1
-    },
-    "ky-instance-delete": {
-      "drafted": {},
-      "evidence": {
-        "matches": 1,
-        "nodes": {
-          "request": 1
-        },
-        "sha": "0000000000000000000000000000000000000000"
-      },
-      "hash": "a7ac7999a0b464b54180544970f51c48ca0c46e66c777b03553c208457a48c1d",
-      "origin": "human",
-      "review": {
-        "by": "human",
-        "correct": 0,
-        "independent": false,
-        "sampled": 0
-      },
-      "revision": 1
-    },
-    "ky-instance-get": {
-      "drafted": {},
-      "evidence": {
-        "matches": 6,
-        "nodes": {
-          "request": 4
-        },
-        "sha": "0000000000000000000000000000000000000000"
-      },
-      "hash": "7f76b2536e51ccdc402dd2217590560393e5095a13af75090d672a1043ca6d4c",
-      "origin": "human",
-      "review": {
-        "by": "human",
-        "correct": 0,
-        "independent": false,
-        "sampled": 0
-      },
-      "revision": 1
-    },
-    "ky-instance-head": {
-      "drafted": {},
-      "evidence": {
-        "matches": 1,
-        "nodes": {
-          "request": 1
-        },
-        "sha": "0000000000000000000000000000000000000000"
-      },
-      "hash": "b4a4424bfd93e128f4b376ff161950bc153212ca9ed152be75ace391e2c90dfb",
-      "origin": "human",
-      "review": {
-        "by": "human",
-        "correct": 0,
-        "independent": false,
-        "sampled": 0
-      },
-      "revision": 1
-    },
-    "ky-instance-options": {
-      "drafted": {},
-      "evidence": {
-        "matches": 1,
-        "nodes": {
-          "request": 1
-        },
-        "sha": "0000000000000000000000000000000000000000"
-      },
-      "hash": "e2cb6e9dfddec2ff96b66be7c533f07f0fa7cd38a8095e1aa315fc3ab1ffd2b4",
-      "origin": "human",
-      "review": {
-        "by": "human",
-        "correct": 0,
-        "independent": false,
-        "sampled": 0
-      },
-      "revision": 1
-    },
-    "ky-instance-patch": {
-      "drafted": {},
-      "evidence": {
-        "matches": 1,
-        "nodes": {
-          "request": 1
-        },
-        "sha": "0000000000000000000000000000000000000000"
-      },
-      "hash": "b5e0542e540851cce733f240644adf095430b34e8ea1868afdd59f4c63c87e86",
-      "origin": "human",
-      "review": {
-        "by": "human",
-        "correct": 0,
-        "independent": false,
-        "sampled": 0
-      },
-      "revision": 1
-    },
-    "ky-instance-post": {
-      "drafted": {},
-      "evidence": {
-        "matches": 1,
-        "nodes": {
-          "request": 1
-        },
-        "sha": "0000000000000000000000000000000000000000"
-      },
-      "hash": "c9718a3424c488ed90fcb7a3ffe038cb1682a7c380a57c05a15cb4619cfcf4e1",
-      "origin": "human",
-      "review": {
-        "by": "human",
-        "correct": 0,
-        "independent": false,
-        "sampled": 0
-      },
-      "revision": 1
-    },
-    "ky-instance-put": {
-      "drafted": {},
-      "evidence": {
-        "matches": 1,
-        "nodes": {
-          "request": 1
-        },
-        "sha": "0000000000000000000000000000000000000000"
-      },
-      "hash": "7bae7dff8be97702389c210663b23e71f7be78fa28d60e6ca89d1759a6f863ef",
+      "hash": "e75aeb6a9cc3556219f53162893fb538a692467ea99f355554291af22990ee67",
       "origin": "human",
       "review": {
         "by": "human",
