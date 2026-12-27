@@ -2,6 +2,18 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.21.0 - 2026-12-27
+
+Protocol 10: the bug-origins route accepts a fix pull request's report and an optional explanation; an older server is still supported.
+
+- The cross-repo section of the pull request comment and of `codeplumb changes` now also reports routes the branch removes or re-registers.
+- The base pass behind that section is bounded and can be stopped, so a slow one no longer costs the section; when the check is skipped, the comment says so.
+- Registration-line edits and handlers changed in another file are found.
+- `codeplumb origin --upload` and the `codeplumb_origin_upload` tool send a fix pull request's bug-origin report to the server.
+- A fix pull request's comment lists the possible causes of the bug.
+- The Action uploads the bug-origin report.
+- An index reset after a schema change keeps descriptions, overviews, recipe rule drafts, the backlog and the usage log.
+
 ## 0.20.0 - 2026-12-26
 
 Protocol 9: a `main` upload carries rule uses (protocol 8) and file size metrics in the health record (protocol 9); an older server is still supported.
