@@ -210,4 +210,18 @@ describe("imports of a package a sibling repo publishes", () => {
     // No edge anywhere points at a symbol that no longer exists.
     expect(calls.filter((e) => e.dst.startsWith("sym:") && !symbols.has(e.dst))).toEqual([]);
   });
+
+  it("leaves the other repos' importers as they are in a run that writes one repo only", async () => {
+    const { mr, web, env } = await setup();
+    const { store } = await indexed(web);
+    const webCalls = () =>
+      store.effectiveEdges({ kind: ["calls"] }).filter((e) => e.src.startsWith("sym:web:"));
+    const before = webCalls();
+    expect(before.some((e) => e.dst === FORMAT_DATE)).toBe(true);
+    const file = join(mr.repos.api, "packages/contracts/src/index.ts");
+    writeFileSync(file, readFileSync(file, "utf8").replaceAll("formatDate", "formatDay"));
+    const api = resolvePaths(mr.repos.api, env);
+    await indexRepo(api, { layer: "main", files: ["packages/contracts/src/index.ts"], noSiblings: true });
+    expect(webCalls()).toEqual(before);
+  });
 });
