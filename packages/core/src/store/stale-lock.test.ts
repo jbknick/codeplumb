@@ -56,6 +56,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  failing.reads = 0;
   vi.restoreAllMocks();
   chmodSync(dir, 0o755);
   rmSync(dir, { recursive: true, force: true });

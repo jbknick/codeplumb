@@ -84,7 +84,7 @@ function enableWal(db: Database.Database): void {
       db.pragma("journal_mode = WAL");
       return;
     } catch (err) {
-      if ((err as { code?: string }).code !== "SQLITE_BUSY" || Date.now() >= until) throw err;
+      if (!(err as { code?: string }).code?.startsWith("SQLITE_BUSY") || Date.now() >= until) throw err;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
   }
