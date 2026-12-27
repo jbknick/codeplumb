@@ -249,6 +249,29 @@ describe("Go request sites", () => {
     expect(paths(sites)).toEqual([[["/a"]], [["/c"]], [["/v1", "/e"]]]);
   });
 
+  it("joins the receiver's prefix with one slash at the seam", async () => {
+    const get = (name: string) =>
+      rule(name, oneArg(`$R.${name}($URL)`), {
+        method: "=GET",
+        path: "$URL",
+        receiver: "$R",
+        receiverDecl: ['NewClient\\("([^"]*)"\\)'],
+      });
+    const { sites } = await sitesOf([get("Get")], {
+      "a.go": [
+        "package main",
+        "func load() {",
+        '\ta := NewClient("/api")',
+        '\tb := NewClient("/api/")',
+        '\ta.Get("users")',
+        '\tb.Get("/users")',
+        "}",
+        "",
+      ].join("\n"),
+    });
+    expect(paths(sites)).toEqual([[["/api/", "users"]], [["/api/users"]]]);
+  });
+
   it("two rules on one call give two sites, one per rule", async () => {
     const other = { ...getRule, id: "again", emit: { kind: "request", method: "=PUT", path: "$URL" } };
     const { sites } = await sitesOf([getRule, other], { "a.go": 'package main\n\nfunc f() { get("/x") }\n' });

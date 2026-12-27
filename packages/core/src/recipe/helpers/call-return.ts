@@ -25,7 +25,7 @@ function topLevelDeclarations(root: SgNode): SgNode[] {
   const take = (d: SgNode | null): void => {
     if (!d) return;
     const k = String(d.kind());
-    if (k === "function_declaration") out.push(d);
+    if (k === "function_declaration" || k === "class_declaration") out.push(d);
     else if (k === "lexical_declaration" || k === "variable_declaration")
       for (const c of d.children()) if (String(c.kind()) === "variable_declarator") out.push(c);
   };
@@ -38,14 +38,14 @@ function topLevelDeclarations(root: SgNode): SgNode[] {
 
 /**
  * The function node declared as `name` at the top level of a file: `function name() {}` or `const name = () => {}`,
- * exported or not. A name declared as a function more than once there is none; a function nested inside another is
+ * exported or not. A name with a second top-level binding (another function, a `var`, `let`, `const` or class) is none; a function nested inside another is
  * not a top-level symbol and is never found. The file is read once for all names.
  */
 export function findFunction(root: SgNode, name: string): SgNode | null {
   let index = functionIndex.get(root);
   if (!index) {
     index = new Map();
-    const functions = new Map<string, number>();
+    const bindings = new Map<string, number>();
     for (const decl of topLevelDeclarations(root)) {
       const id = decl.field("name");
       if (!id) continue;
@@ -53,10 +53,10 @@ export function findFunction(root: SgNode, name: string): SgNode | null {
       const isFn = String(decl.kind()) === "function_declaration";
       const v = isFn ? decl : decl.field("value");
       const fn = v && /function|arrow/.test(String(v.kind())) ? v : null;
-      if (fn) functions.set(nm, (functions.get(nm) ?? 0) + 1);
+      bindings.set(nm, (bindings.get(nm) ?? 0) + 1);
       if (!index.has(nm)) index.set(nm, fn);
     }
-    for (const [nm, count] of functions) if (count > 1) index.set(nm, null);
+    for (const [nm, count] of bindings) if (count > 1) index.set(nm, null);
     functionIndex.set(root, index);
   }
   return index.get(name) ?? null;
@@ -123,25 +123,50 @@ function rootName(expr: SgNode): string | null {
   return kindOf(n) === "identifier" ? n.text() : null;
 }
 
+/** The names a binding pattern declares; a default value, a type and a property key are not among them. */
+export function patternBindings(n: SgNode): string[] {
+  switch (kindOf(n)) {
+    case "identifier":
+    case "shorthand_property_identifier_pattern":
+      return [n.text()];
+    case "required_parameter":
+    case "optional_parameter": {
+      const p = n.field("pattern");
+      return p ? patternBindings(p) : [];
+    }
+    case "assignment_pattern":
+    case "object_assignment_pattern": {
+      const left = n.field("left");
+      return left ? patternBindings(left) : [];
+    }
+    case "pair_pattern": {
+      const value = n.field("value");
+      return value ? patternBindings(value) : [];
+    }
+    case "formal_parameters":
+    case "object_pattern":
+    case "array_pattern":
+    case "rest_pattern":
+      return n
+        .children()
+        .filter((c) => c.isNamed())
+        .flatMap(patternBindings);
+    default:
+      return [];
+  }
+}
+
 /** Every name a function binds in its own body: its parameters, and what it declares (not what a function inside it does). */
 export function boundNames(fn: SgNode): { params: Set<string>; locals: Map<string, number> } {
   const params = new Set<string>();
   const locals = new Map<string, number>();
-  const namesIn = (n: SgNode): string[] =>
-    kindOf(n) === "identifier"
-      ? [n.text()]
-      : n
-          .findAll({
-            rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier_pattern" }] },
-          })
-          .map((x) => x.text());
   for (const holder of [fn.field("parameters"), fn.field("parameter")]) {
-    if (holder) for (const nm of namesIn(holder)) params.add(nm);
+    if (holder) for (const nm of patternBindings(holder)) params.add(nm);
   }
   const own = (n: SgNode): boolean =>
     enclosingFunctions(n)[0]?.range().start.index === fn.range().start.index;
   const add = (n: SgNode): void => {
-    for (const nm of namesIn(n)) locals.set(nm, (locals.get(nm) ?? 0) + 1);
+    for (const nm of patternBindings(n)) locals.set(nm, (locals.get(nm) ?? 0) + 1);
   };
   for (const d of fn.findAll({ rule: { kind: "variable_declarator" } })) {
     const id = d.field("name");

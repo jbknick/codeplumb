@@ -3,6 +3,7 @@ import {
   type BacklogCounts,
   backlogCounts,
   failedItems,
+  hasCarry,
   isIndexed,
   openStore,
   resetStaleStore,
@@ -10,7 +11,7 @@ import {
   retryFailed,
 } from "@codeplumb/core";
 import type { Command } from "commander";
-import { EXIT_OK, fail, writeStdout } from "./shared.js";
+import { EXIT_OK, fail, KEPT_ROWS_WAITING, writeStdout } from "./shared.js";
 
 const EMPTY: BacklogCounts = {
   total: 0,
@@ -41,10 +42,13 @@ export function registerBacklog(program: Command): void {
         const where = { data_dir: paths.dataDir };
         // Read-only: a repository with no index here gets no data dir created (#147).
         if (!fs.existsSync(paths.dbPath)) {
+          const waiting = hasCarry(paths.dbPath);
           if (opts.json) {
             const body = opts.failed ? { failed: [] } : opts.retryFailed ? { retried: 0 } : EMPTY;
-            writeStdout(`${JSON.stringify({ ...body, ...where, indexed: false }, null, 2)}\n`);
-          } else {
+            const note = waiting ? { kept_rows_waiting: true } : {};
+            writeStdout(`${JSON.stringify({ ...body, ...where, indexed: false, ...note }, null, 2)}\n`);
+          } else if (waiting) writeStdout(`${KEPT_ROWS_WAITING}\n`);
+          else {
             writeStdout(
               `${[`No CodePlumb index for this repository in ${paths.dataDir}. Run /codeplumb:init (or codeplumb init).`].join("\n")}\n`,
             );
