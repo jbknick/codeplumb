@@ -1116,7 +1116,9 @@ async function indexOneRepo(
 
     if (layer === "main") {
       if (full) removeStaleMain(store, repo, new Set([...existsNow, ...pkgIds]), !rebuildFts);
-      writeDependsOn(store, root, workspaces, wsEdges);
+      // A run given `sources` is the incremental heal: no manifest changed at HEAD (that forces a full run), and the
+      // manifests on disk may hold uncommitted edits, so the stored rows stay as they are.
+      if (!opts.sources) writeDependsOn(store, root, workspaces, wsEdges);
       if (full) {
         result.edges += wsEdges.length;
         const sha = headSha(root);

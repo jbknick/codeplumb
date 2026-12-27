@@ -293,6 +293,48 @@ describe("heal: fallbacks and no-ops", () => {
     s.close();
     expect(names).toEqual(["alphaLabel"]);
   });
+
+  /** The manifest row of `apps/api` in the main layer and the `depends_on` edges stored with it. */
+  function manifest(paths: CodePlumbPaths) {
+    const s = openStore(paths.dbPath);
+    try {
+      const id = "file:pnpm-turbo:apps/api/package.json";
+      return {
+        row: s.db.prepare("SELECT content_hash FROM files WHERE layer = 'main' AND id = ?").get(id),
+        edges: s.db
+          .prepare("SELECT dst FROM edges WHERE layer = 'main' AND file_id = ? ORDER BY dst")
+          .all(id),
+      };
+    } finally {
+      s.close();
+    }
+  }
+  const addDependency = (fx: MaterializedFixture): void => {
+    const file = "apps/api/package.json";
+    const text = readFileSync(join(fx.dir, file), "utf8");
+    write(fx, file, text.replace('"@acme/db":', '"@acme/utils": "workspace:*", "@acme/db":'));
+  };
+
+  it("keeps an uncommitted manifest edit out of the main layer", async () => {
+    const { fx, paths } = await setup();
+    const before = manifest(paths);
+    expect(before.edges.length).toBeGreaterThan(0);
+    featureCommit(fx, "alpha");
+    addDependency(fx); // not committed
+    expect(await heal(paths)).toMatchObject({ full: false });
+    expect(manifest(paths)).toEqual(before);
+  });
+
+  it("takes a committed manifest change", async () => {
+    const { fx, paths } = await setup();
+    const before = manifest(paths);
+    addDependency(fx);
+    commit(fx, "add a dependency");
+    await heal(paths);
+    const after = manifest(paths);
+    expect(after.row).not.toEqual(before.row);
+    expect(after.edges.length).toBe(before.edges.length + 1);
+  });
 });
 
 describe("heal and the working layer", () => {
