@@ -1,3 +1,4 @@
+export { hasCarry } from "./carry.js";
 export {
   openStore,
   readMeta,
