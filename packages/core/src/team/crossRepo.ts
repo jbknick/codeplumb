@@ -430,12 +430,22 @@ export async function runBasePass(paths: CodePlumbPaths, input: PassInput): Prom
     if (served === null) return null;
     // Read before the base blobs are written into the copy. A failure here only loses these keys.
     let alsoChanged: EndpointRecord[] = [];
+    // One file can hold many routes: each is read and hashed once.
+    const unchanged = new Map<string, boolean>();
+    const current = (id: string): boolean => {
+      let known = unchanged.get(id);
+      if (known === undefined) {
+        known = isCurrent(scratch as Store, paths.root, id);
+        unchanged.set(id, known);
+      }
+      return known;
+    };
     try {
       alsoChanged = alsoChangedRecords(scratch, paths.repo, {
         touched,
         changed: new Set(input.changed),
         lines: reviewChangedLines(paths, input.mergeBase, null),
-        current: (id) => isCurrent(scratch as Store, paths.root, id),
+        current,
       });
     } catch {
       alsoChanged = [];
