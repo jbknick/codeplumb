@@ -124,7 +124,10 @@ describe("mount prefixes: no prefix an endpoint does not have", () => {
       .map((n) => n.label)
       .sort();
   }
-  const cases: [string, Record<string, string>, string[]][] = [
+  const get = `app.get("/x", ${handler});`;
+  const top = `${hono}const app = new Hono();\n`;
+  type Case = [string, Record<string, string>, string[]];
+  const cases: Case[] = [
     [
       "two factories of one file that each declare `const app`, mounted at /p1 and /p2",
       {
@@ -243,6 +246,90 @@ describe("mount prefixes: no prefix an endpoint does not have", () => {
       },
       ["GET /p/x"],
     ],
+    // A call that only passes the parameter on is no evidence either way, and never a loop.
+    ...(
+      [
+        ["calls itself", `function routes(app: Hono) {\n  ${get}\n  if (0) routes(app);\n}\nroutes(app);\n`],
+        [
+          "and a second one call each other",
+          `function r1(app: Hono) {\n  ${get}\n  r2(app);\n}\nfunction r2(app: Hono) {\n  r1(app);\n}\nr1(app);\n`,
+        ],
+      ] as const
+    ).map(
+      ([what, body]): Case => [
+        `a registering function that ${what}`,
+        { "app.ts": `${top}${body}` },
+        ["GET /x"],
+      ],
+    ),
+    // A name in a default value, a type or a property key binds nothing.
+    ...[
+      "export function register(target = app) {",
+      "export function register(o = { app }) {",
+      "export function register(o: typeof app) {",
+      "export function register({ app: other }: any) {",
+      "export function register(ctx: any) {\n  const { app: other } = ctx;",
+      "export function register(ctx: any) {\n  const { a = app } = ctx;",
+      "export function register(ctx: any) {\n  const other: typeof app = ctx;",
+    ].map(
+      (head): Case => [
+        `a use of the name that is no binding: ${head.replace(/\n\s*/g, " ")}`,
+        { "app.ts": `${top}${head}\n  ${get}\n}\n` },
+        ["GET /x"],
+      ],
+    ),
+    [
+      "a parameter default that names a router binds only the parameter",
+      {
+        "app.ts": `${hono}const root = new Hono();\nconst sub = new Hono();\nsub.get("/x", ${handler});\nexport const go = (s = sub) => {\n  root.route("/p", sub);\n};\n`,
+      },
+      ["GET /p/x"],
+    ],
+    ...["const", "export const"].map(
+      (decl): Case => [
+        `a router declared by ${decl} in a namespace`,
+        { "app.ts": `${hono}export namespace Api {\n  ${decl} app = new Hono();\n  ${get}\n}\n` },
+        ["GET /x"],
+      ],
+    ),
+    // A loop variable, a switch case, a destructured name and a hoisted `var` are bindings like any other.
+    ...[
+      `for (const app of [] as any[]) {\n  WRONG\n}`,
+      `for (const { app } of [] as any[]) {\n  WRONG\n}`,
+      `for (const app in {} as any) {\n  WRONG\n}`,
+      `for (let app: any = 1; ; ) {\n  WRONG\n}`,
+      `export function f(k: any) {\n  switch (k) {\n    case 1:\n      const app = k;\n      WRONG\n  }\n}`,
+      `export function f(o: any) {\n  const { app } = o;\n  WRONG\n}`,
+      `export function f(o: any) {\n  const { app = 1 } = o;\n  WRONG\n}`,
+      `export function f(o: any) {\n  if (o) {\n    var app = o;\n  }\n  WRONG\n}`,
+    ].map(
+      (body): Case => [
+        `no mount of a name bound again: ${body.replace(/\n\s*/g, " ")}`,
+        {
+          "app.ts": `${hono}const root = new Hono();\nconst app = new Hono();\n${get}\n${body.replace("WRONG", 'root.route("/wrong", app);')}\n`,
+        },
+        ["GET /x"],
+      ],
+    ),
+    ...(
+      [
+        [
+          "a switch case",
+          `export function f(k: string) {\n  switch (k) {\n    case "a":\n      const app = new Hono();\n      ${get}\n  }\n}\n`,
+        ],
+        [
+          "a for initializer",
+          `export function f() {\n  for (const app = new Hono(); ; ) {\n    ${get}\n  }\n}\n`,
+        ],
+        [
+          "a `var` of an inner block of a function",
+          `export function f() {\n  if (1) {\n    var app = new Hono();\n  }\n  ${get}\n}\n`,
+        ],
+        ["a `var` of a top-level block", `if (process.env.X) {\n  var app = new Hono();\n}\n${get}\n`],
+      ] as const
+    ).map(
+      ([where, body]): Case => [`a router declared in ${where}`, { "app.ts": `${hono}${body}` }, ["GET /x"]],
+    ),
   ];
   for (const [name, files, want] of cases) {
     it(`${name}: built-in adapter`, async () => expect(await read(files, builtIn)).toEqual(want));

@@ -28,7 +28,7 @@ import { isNode, type Node, nodeArray } from "../parse/ast.js";
 import type { ParsedFile } from "../parse/index.js";
 import type { EdgeRecord, WorkspaceRecord } from "../types.js";
 import { CompletedBudget, RegexRunner } from "./helpers/bounded-regex.js";
-import { boundNames, callReturnKey, type ModelLike } from "./helpers/call-return.js";
+import { boundNames, callReturnKey, type ModelLike, patternBindings } from "./helpers/call-return.js";
 import {
   makeReader,
   type PathContext,
@@ -649,36 +649,66 @@ function declarationOf(st: SgNode, name: string): SgNode | null {
     inner.children().find((d) => {
       if (kindOf(d) !== "variable_declarator") return false;
       const id = d.field("name");
-      return (
-        !!id &&
-        id
-          .findAll({ rule: { kind: "identifier" } })
-          .concat(kindOf(id) === "identifier" ? [id] : [])
-          .some((x) => x.text() === name)
-      );
+      return !!id && patternBindings(id).includes(name);
     }) ?? null
+  );
+}
+
+/** The `var` declarator of `name` in an inner block of `scope` (a function or the file), outside any function in it. */
+function hoistedVarOf(scope: SgNode, name: string): SgNode | null {
+  const own = (d: SgNode): boolean => {
+    for (let a = d.parent(); a && rk(a) !== rk(scope); a = a.parent()) if (isFunctionNode(a)) return false;
+    return true;
+  };
+  return (
+    scope
+      .findAll({ rule: { kind: "variable_declaration" } })
+      .filter(own)
+      .map((st) => declarationOf(st, name))
+      .find((d) => d !== null) ?? null
   );
 }
 
 /**
  * Whether the parameter `name` of `fn` stands for the top-level router of the same name: `function routes(app) {...};
- * routes(app)`. Every call of the function in the file must pass that router, and one does.
+ * routes(app)`. Every call of the function in the file must pass that router, and one does. A call that passes on a
+ * parameter of the same name is read by the calls of its own function, each function once.
  */
-function passedAsItself(an: Analysis, fn: SgNode, name: string): boolean {
-  const fnName = functionName(fn);
-  const index = parametersOf(fn).findIndex((p) => p.text() === name);
-  if (!fnName || index < 0) return false;
+function passedAsItself(fn: SgNode, name: string): boolean {
   const top = fn.getRoot().root();
+  const allCalls = top.findAll({ rule: { kind: "call_expression" } });
+  const todo = [fn];
+  const seen = new Set([rk(fn)]);
   let calls = 0;
-  for (const call of top.findAll({ rule: { kind: "call_expression" } })) {
-    const callee = call.field("function");
-    if (callee?.text() !== fnName) continue;
-    const args = call.field("arguments");
-    const arg = args ? named(args)[index] : undefined;
-    if (!arg || arg.text() !== name || !seesRouter(an, arg, name)) return false;
-    calls++;
+  for (const f of todo) {
+    const fnName = functionName(f);
+    const index = parametersOf(f).findIndex((p) => p.text() === name);
+    if (!fnName || index < 0) return false;
+    for (const call of allCalls) {
+      if (call.field("function")?.text() !== fnName) continue;
+      const args = call.field("arguments");
+      const arg = args ? named(args)[index] : undefined;
+      if (!arg || arg.text() !== name) return false;
+      if (!bindsAround(arg, name)) {
+        calls++;
+        continue;
+      }
+      const from = passedOn(arg, name);
+      if (!from) return false;
+      if (!seen.has(rk(from))) todo.push(from);
+      seen.add(rk(from));
+    }
   }
   return calls > 0;
+}
+
+/** The function whose parameter `name` is what the name means at `use`; null when something else binds it. */
+function passedOn(use: SgNode, name: string): SgNode | null {
+  for (let a = use.parent(); a; a = a.parent()) {
+    if (isFunctionNode(a) && parametersOf(a).some((p) => p.text() === name)) return a;
+    if (bindsAt(a, name)) return null;
+  }
+  return null;
 }
 
 /**
@@ -687,23 +717,29 @@ function passedAsItself(an: Analysis, fn: SgNode, name: string): boolean {
  */
 function seesRouter(an: Analysis, use: SgNode, name: string): boolean {
   const routers = new Set((an.decls.get(name) ?? []).map(rk));
+  const isRouter = (d: SgNode | null | undefined): boolean => !!d && routers.has(rk(d));
+  const inOneOf = (statements: SgNode[]): SgNode | null =>
+    statements.map((st) => (st.isNamed() ? declarationOf(st, name) : null)).find((d) => d !== null) ?? null;
   for (let a = use.parent(); a; a = a.parent()) {
     const k = kindOf(a);
     if (isFunctionNode(a)) {
-      if (boundNames(a).params.has(name)) return passedAsItself(an, a, name);
+      if (boundNames(a).params.has(name)) return passedAsItself(a, name);
+      const d = hoistedVarOf(a, name);
+      if (d) return isRouter(d);
     } else if (k === "statement_block") {
-      for (const st of a.children()) {
-        const d = st.isNamed() ? declarationOf(st, name) : null;
-        if (d) return routers.has(rk(d));
-      }
-    } else if (k === "catch_clause") {
-      const p = a.field("parameter");
-      if (p?.findAll({ rule: { kind: "identifier" } }).some((x) => x.text() === name)) return false;
+      const d = inOneOf(a.children());
+      if (d) return isRouter(d);
+    } else if (k === "switch_body") {
+      const d = inOneOf(a.children().flatMap((c) => (c.isNamed() ? c.children() : [])));
+      if (d) return isRouter(d);
+    } else if (k === "for_statement") {
+      const i = a.field("initializer");
+      const d = i ? declarationOf(i, name) : null;
+      if (d) return isRouter(d);
+    } else if (k === "catch_clause" || k === "for_in_statement") {
+      if (bindsAt(a, name)) return false;
     } else if (k === "program") {
-      return a.children().some((st) => {
-        const d = st.isNamed() ? declarationOf(st, name) : null;
-        return !!d && routers.has(rk(d));
-      });
+      return isRouter(inOneOf(a.children()) ?? hoistedVarOf(a, name));
     }
   }
   return false;
@@ -715,29 +751,34 @@ function seesRouter(an: Analysis, use: SgNode, name: string): boolean {
  * top-level one of the file. Only the ancestors of the node are read.
  */
 function bindsAround(node: SgNode, name: string): boolean {
+  for (let a = node.parent(); a; a = a.parent()) if (bindsAt(a, name)) return true;
+  return false;
+}
+
+/** Whether the ancestor `a` itself binds `name` (see `bindsAround`). */
+function bindsAt(a: SgNode, name: string): boolean {
   const declares = (st: SgNode): boolean => declarationOf(st, name) !== null;
-  for (let a = node.parent(); a; a = a.parent()) {
-    const k = kindOf(a);
-    if (isFunctionNode(a)) {
-      const { params, locals } = boundNames(a);
-      if (params.has(name) || locals.has(name)) return true;
-    } else if (k === "statement_block" || k === "class_body") {
-      if (a.children().some((st) => st.isNamed() && declares(st))) return true;
-    } else if (k === "catch_clause") {
-      const p = a.field("parameter");
-      if (p?.findAll({ rule: { kind: "identifier" } }).some((x) => x.text() === name)) return true;
-    } else if (k === "for_statement") {
-      const i = a.field("initializer");
-      if (i && declares(i)) return true;
-    } else if (k === "for_in_statement") {
-      const l = a.field("left");
-      if (l && l.text() === name) return true;
-      if (a.children().some((c) => kindOf(c) === "identifier" && c.text() === name)) return true;
-    } else if (k === "switch_body") {
-      if (a.children().some((c) => c.isNamed() && c.children().some((st) => st.isNamed() && declares(st))))
-        return true;
-    }
+  const k = kindOf(a);
+  if (isFunctionNode(a)) {
+    const { params, locals } = boundNames(a);
+    return params.has(name) || locals.has(name);
   }
+  if (k === "statement_block" || k === "class_body")
+    return a.children().some((st) => st.isNamed() && declares(st));
+  if (k === "catch_clause") {
+    const p = a.field("parameter");
+    return !!p && patternBindings(p).includes(name);
+  }
+  if (k === "for_statement") {
+    const i = a.field("initializer");
+    return !!i && declares(i);
+  }
+  if (k === "for_in_statement") {
+    const l = a.field("left");
+    return !!l && patternBindings(l).includes(name);
+  }
+  if (k === "switch_body")
+    return a.children().some((c) => c.isNamed() && c.children().some((st) => st.isNamed() && declares(st)));
   return false;
 }
 
