@@ -235,23 +235,52 @@ class FileReader {
    * Whether the parameter `name` (number `index` of the function `fn`) stands for the top-level app of the same name:
    * `function routes(app) {...}; routes(app)`. Every call of the function in the file must pass that app, and one does.
    * A call that passes on a parameter of the same name is read by the calls of its own function, each function once.
+   * Every use of the parameter asks, so the answer is kept.
    */
   private passedAsItself(param: { fn: string; index: number }, name: string): boolean {
     if (!this.topApps.has(name)) return false;
+    const asked = `${param.fn}:${param.index}:${name}`;
+    let answer = this.passed.get(asked);
+    if (answer === undefined) {
+      answer = this.readPassed(param, name);
+      this.passed.set(asked, answer);
+    }
+    return answer;
+  }
+
+  private readonly passed = new Map<string, boolean>();
+  private calls: Map<string, Node[]> | undefined;
+
+  /** The calls of the file by the name of a plain callee, read once. */
+  private callsOf(callee: string): Node[] {
+    if (!this.calls) {
+      const calls = new Map<string, Node[]>();
+      visit(this.program, (n) => {
+        if (n.type !== "CallExpression") return undefined;
+        const c = unwrap(n.callee);
+        if (!isNode(c) || c.type !== "Identifier") return undefined;
+        const list = calls.get(c.name as string);
+        if (list) list.push(n);
+        else calls.set(c.name as string, [n]);
+        return undefined;
+      });
+      this.calls = calls;
+    }
+    return this.calls.get(callee) ?? [];
+  }
+
+  private readPassed(param: { fn: string; index: number }, name: string): boolean {
     const todo = [param];
     const seen = new Set([`${param.fn}:${param.index}`]);
     let calls = 0;
     let other = false;
     for (const { fn, index } of todo) {
       if (!this.functions.has(fn)) return false;
-      visit(this.program, (n) => {
-        if (n.type !== "CallExpression") return undefined;
-        const callee = unwrap(n.callee);
-        if (!isNode(callee) || callee.type !== "Identifier" || callee.name !== fn) return undefined;
+      for (const n of this.callsOf(fn)) {
         const arg = unwrap(nodeArray(n.arguments)[index]);
         if (!isNode(arg) || arg.type !== "Identifier" || arg.name !== name) {
           other = true;
-          return undefined;
+          continue;
         }
         const binding = this.bindingAt(name, arg.start);
         if (!binding) calls++;
@@ -260,8 +289,7 @@ class FileReader {
           if (!seen.has(key)) todo.push(binding.param);
           seen.add(key);
         } else other = true;
-        return undefined;
-      });
+      }
     }
     return calls > 0 && !other;
   }
