@@ -368,7 +368,7 @@ process.stdin.on("data", (d) => (t += d));
 process.stdin.on("end", () => {
   const i = JSON.parse(t);
   require("node:fs").writeFileSync(i.scratchPath, "x");
-  setInterval(() => {}, 1000);
+  setTimeout(() => {}, 60000); // hangs past every limit here, yet ends by itself if the test run is killed
 });
 `,
     );
