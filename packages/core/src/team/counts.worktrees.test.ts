@@ -5,10 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import type { DriftCounts } from "@codeplumb/protocol";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appendCatches, type CatchEntry } from "../catchlog/log.js";
 import type { CodePlumbConfig } from "../config/index.js";
-import { repoCounts } from "../driftcounts/ledger.js";
+import { repoCounts, writeLedger } from "../driftcounts/ledger.js";
 import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { resetTeamProtocolCache } from "./client.js";
 import { sendDriftCounts } from "./counts.js";
@@ -172,6 +172,38 @@ describe("counts from several worktrees", () => {
     };
     await send(a, { fetch: racing });
     expect(held()).toBe(5);
+  });
+
+  it("gives two creators at once the same id", () => {
+    const team = { server: fake.url, org: "acme" };
+    const write = () => writeLedger(a, team, CUR, []);
+    const link = fs.linkSync;
+    const spy = vi.spyOn(fs, "linkSync").mockImplementationOnce((from, to) => {
+      write(); // the other creator, between this one's temporary file and its link
+      link(from, to);
+    });
+    try {
+      write();
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+    }
+    const id = fs.readFileSync(path.join(a.logsDir, "ledger-id"), "utf8");
+    expect(ledgerFiles().map((f) => path.basename(f))).toEqual([`${id}.json`]);
+    expect(fs.readdirSync(a.logsDir).filter((n) => n.startsWith("ledger-id"))).toEqual(["ledger-id"]);
+  });
+
+  it.each([
+    ["an empty", ""],
+    ["an invalid", "not-an-id"],
+  ])("replaces %s id file and sends again", async (_name, text) => {
+    caught(a, 2);
+    const file = path.join(a.logsDir, "ledger-id");
+    fs.writeFileSync(file, text);
+    await send(a);
+    expect(held()).toBe(2);
+    expect(fs.readFileSync(file, "utf8")).toMatch(/^[0-9a-f]{16}$/);
+    expect(fs.readdirSync(a.logsDir).filter((n) => n.startsWith("ledger-id"))).toEqual(["ledger-id"]);
   });
 
   it("keeps files with check, group, event and count only, readable by their owner only", async () => {

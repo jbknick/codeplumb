@@ -42,6 +42,35 @@ function repoDir(paths: CodePlumbPaths, team: LedgerTeam): string | undefined {
 
 const LOG_ID = /^[0-9a-f]{16}$/;
 
+function readId(file: string): string | undefined {
+  try {
+    const id = fs.readFileSync(file, "utf8");
+    return LOG_ID.test(id) ? id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Writes an id when `file` has none. The id is written to a temporary file and then linked in place, so no process or
+ * crash leaves half an id, and of two processes that start together one id wins. An empty or invalid file is replaced.
+ */
+function makeId(file: string): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const tmp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    fs.writeFileSync(tmp, randomBytes(8).toString("hex"), { mode: 0o600, flag: "wx" });
+    try {
+      fs.linkSync(tmp, file);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      if (readId(file) === undefined) fs.renameSync(tmp, file);
+    }
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
 /**
  * The file name of this worktree's catch log: a random id kept beside the log. A log that is deleted (an uninstall)
  * takes its id with it, so the next log writes a new file and the old one's counts stay. `undefined` when this log has
@@ -49,21 +78,9 @@ const LOG_ID = /^[0-9a-f]{16}$/;
  */
 function ownFile(paths: CodePlumbPaths, create = false): string | undefined {
   const file = path.join(paths.logsDir, "ledger-id");
-  if (create) {
-    fs.mkdirSync(paths.logsDir, { recursive: true, mode: 0o700 });
-    try {
-      // `wx`: of two processes that start together, one id wins and both read it.
-      fs.writeFileSync(file, randomBytes(8).toString("hex"), { mode: 0o600, flag: "wx" });
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-    }
-  }
-  try {
-    const id = fs.readFileSync(file, "utf8");
-    return LOG_ID.test(id) ? `${id}.json` : undefined;
-  } catch {
-    return undefined;
-  }
+  if (create && readId(file) === undefined) makeId(file);
+  const id = readId(file);
+  return id === undefined ? undefined : `${id}.json`;
 }
 
 function readRows(file: string): DriftCountRow[] {
