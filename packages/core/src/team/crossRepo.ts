@@ -20,7 +20,7 @@ import { indexRepo } from "../indexer.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import { type ReviewDiff, readBlobText, reviewChangedLines, reviewWorkingTree } from "../review/diff.js";
 import { openStore, type Store } from "../store/index.js";
-import { GATE_GIT_TIMEOUT_MS, readBlobs } from "../suppress/base.js";
+import { BASE_FALLBACK_MAX_READS, GATE_GIT_TIMEOUT_MS, readBlobs } from "../suppress/base.js";
 import type { AdapterNodeRecord } from "../types.js";
 import { currentBaseBranch, mergeBase } from "./branches.js";
 import { readChangeSetsFull, type TeamCache } from "./cache.js";
@@ -684,13 +684,16 @@ export async function baseServesRecords(
     wanted.push(f.path);
   }
   const specOf = (p: string): string => `${diff.mergeBase}:${p}`;
-  // One `git cat-file --batch` for all of them; a path it does not answer is read on its own.
-  let blobs = new Map<string, string | undefined>();
+  // One `git cat-file --batch` for all of them; a path it does not answer is read on its own, up to
+  // `BASE_FALLBACK_MAX_READS` of them. A batch that fails or times out gives no base: one `git show` per file of a git
+  // that does not answer would have no bound.
+  let blobs: Map<string, string | undefined>;
   try {
     blobs = readBlobs(paths.root, wanted.map(specOf), GATE_GIT_TIMEOUT_MS);
   } catch {
-    // every path is then read on its own
+    return null;
   }
+  if (wanted.filter((p) => !blobs.has(specOf(p))).length > BASE_FALLBACK_MAX_READS) return null;
   const sources = new Map<string, string>();
   for (const p of wanted) {
     const spec = specOf(p);

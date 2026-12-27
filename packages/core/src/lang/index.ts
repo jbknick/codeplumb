@@ -59,6 +59,8 @@ export interface LanguageModule {
   skipHead?: (head: string) => boolean;
   /** Workspace discovery from manifests. */
   detectWorkspaces: typeof detectWorkspaces;
+  /** True for a path that workspace discovery or `depends_on` reads for this language. */
+  isManifest: (repoRelPath: string) => boolean;
   /** Names of symbols that are never offered as duplicates of one another (many per package, never reused). */
   unreusable: readonly string[];
   /** Parsing to symbols, imports and exports. */
@@ -96,6 +98,10 @@ export function languageModule(id: Lang): LanguageModule {
   if (!m) throw new Error(`Unknown language: ${id}`);
   return m;
 }
+
+/** True when workspace discovery or `depends_on` of any language reads the file at this path. */
+export const isManifestPath = (repoRelPath: string): boolean =>
+  MODULES.some((m) => m.isManifest(repoRelPath));
 
 /** The ids of all languages: TypeScript, every registered pack and Clojure, for validating `--lang` and the MCP `lang` input. */
 export const LANG_IDS: readonly Lang[] = ["typescript", ...PACKS.map((p) => p.id), clojure.id];
