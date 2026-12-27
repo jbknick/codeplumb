@@ -4,10 +4,10 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { indexRepo } from "../indexer.js";
 import { openStore } from "../store/index.js";
-import { adoptRecipe } from "./promote.js";
+import { adoptRecipe, rejectRule } from "./promote.js";
 import { RecipeSchema } from "./schema.js";
 import { proposedRecipeText, proposeFromTemplates, RECIPE_TEMPLATES } from "./templates.js";
-import { indexGraph, makeRepo, pathsFor } from "./testkit.js";
+import { endpointLabels, indexGraph, makeRepo, pathsFor } from "./testkit.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = join(here, "../../../../fixtures");
@@ -163,6 +163,86 @@ describe("recipe templates", () => {
     } finally {
       store.close();
     }
+  });
+
+  describe("twin rules of two templates", () => {
+    const pkg = (name: string, deps: string[]) =>
+      JSON.stringify({ name, dependencies: Object.fromEntries(deps.map((d) => [d, "^1.0.0"])) });
+    const hono = [
+      'import { Hono } from "hono";',
+      "export const app = new Hono();",
+      "const sub = new Hono();",
+      'sub.get("/one", (c) => c.text("ok"));',
+      'sub.get("/two", (c) => c.text("ok"));',
+      'sub.get("/three", (c) => c.text("ok"));',
+      'app.route("/a", sub);',
+      "",
+    ].join("\n");
+    /** A file of `OpenAPIHono` routes: what both templates' plain route rules match. */
+    const openapi = (paths: string[]) =>
+      [
+        'import { OpenAPIHono } from "@hono/zod-openapi";',
+        "export const api = new OpenAPIHono();",
+        ...paths.map((p) => `api.get("${p}", (c) => c.text("ok"));`),
+        "",
+      ].join("\n");
+    const workspaces = {
+      "package.json": JSON.stringify({ name: "root", private: true }),
+      "pnpm-workspace.yaml": 'packages:\n  - "apps/*"\n',
+      "apps/a/package.json": pkg("@t/a", ["hono", "@hono/zod-openapi"]),
+      "apps/a/src/app.ts": hono,
+    };
+
+    const writeProposed = (dir: string, store: Parameters<typeof proposedRecipeText>[0]) => {
+      mkdirSync(join(dir, ".codeplumb"), { recursive: true });
+      writeFileSync(join(dir, ".codeplumb/recipe.json"), proposedRecipeText(store) as string);
+    };
+
+    it("adopt passes a rule whose calls an identical approved rule claims, and records the rest", async () => {
+      const { repo, paths, store } = await indexed({
+        ...workspaces,
+        "apps/a/src/api.ts": openapi(["/x", "/y", "/z"]),
+        "apps/b/package.json": pkg("@t/b", ["@hono/zod-openapi"]),
+        "apps/b/src/app.ts": openapi(["/b"]),
+      });
+      try {
+        await proposeFromTemplates(store, paths);
+        writeProposed(repo.dir, store);
+        const result = await adoptRecipe(paths);
+        expect(result.report.rules.filter((r) => r.id === "openapi-route-plain")).toMatchObject([
+          { passed: true },
+        ]);
+        expect(result.adopted).toContain("openapi-route-plain");
+      } finally {
+        store.close();
+      }
+      repo.git(["add", "-A"]);
+      repo.git(["commit", "-qm", "recipe"]);
+      const g = await indexGraph(repo.dir);
+      expect(endpointLabels(g)).toEqual([
+        "GET /a/one",
+        "GET /a/three",
+        "GET /a/two",
+        "GET /b",
+        "GET /x",
+        "GET /y",
+        "GET /z",
+      ]);
+    });
+
+    it("does not propose a rejected rule again under another name", async () => {
+      const { paths, store } = await indexed(workspaces);
+      try {
+        const first = await proposeFromTemplates(store, paths);
+        expect(first.proposed.hono).toContain("hono-mount");
+        rejectRule(paths, "hono-mount");
+        const second = await proposeFromTemplates(store, paths);
+        expect(Object.values(second.proposed).flat()).not.toContain("openapi-mount");
+        expect(second.dropped).not.toContain("openapi-mount");
+      } finally {
+        store.close();
+      }
+    });
   });
 
   describe("request templates", () => {
