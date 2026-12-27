@@ -164,8 +164,9 @@ export interface CrossRepoContext extends TeamContext {
   /**
    * Called with why removed routes were not checked, when the child says so (`skipped` of its answer), and whether a
    * route may have been removed (`unchecked`: the note is then printed even when the section has no other line).
+   * `unfinished`: the child was stopped at the Action's limit, so there is no answer at all.
    */
-  onSkipped?: (why: CrossRepoSkipped, unchecked: boolean) => void;
+  onSkipped?: (why: CrossRepoSkipped | "unfinished", unchecked: boolean) => void;
 }
 
 /** Why the child did not check removed routes: the store is too large, the check took too long, or too many files. */
@@ -227,7 +228,10 @@ export async function teamCrossRepo(
   const call = (): Promise<ExecResult> => ctx.exec(ctx.codeplumb, args, ctx.cwd, childEnv, ctx.limitMs);
   try {
     const run = await (ctx.timed ? ctx.timed("team cross-repo", call) : call());
-    if (run.timedOut === true) throw new Error("codeplumb team cross-repo timed out");
+    if (run.timedOut === true) {
+      ctx.onSkipped?.("unfinished", true);
+      throw new Error("codeplumb team cross-repo timed out");
+    }
     if (run.code !== 0) throw failure("codeplumb team cross-repo", run);
     if (run.stderr.trim() !== "")
       ctx.log(

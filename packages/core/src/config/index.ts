@@ -44,8 +44,8 @@ const TeamSchema = z.object({
       working: z.boolean().default(false),
       /**
        * Whether a `main` upload may carry how many uses each forbid rule still has (spec section 20, rule-use records).
-       * Off unless a config file of this machine sets it with `codeplumb config set team.upload.counts true`. The rule
-       * ids are text a team wrote, and they are uploaded.
+       * Off unless a config file of this machine sets it with `codeplumb config set team.upload.counts true`, or the
+       * upload is run with `--rule-uses`. The rule ids are text a team wrote, and they are uploaded.
        */
       counts: z.boolean().default(false),
     })
@@ -63,6 +63,11 @@ const TeamSchema = z.object({
    * with `codeplumb config set team.crossRepo false`; the environment variable `CODEPLUMB_CROSS_REPO` also turns it off when it is `off`, `false`, `no`, `n`, `0`, `disable`, `disabled` or `none` (any case).
    */
   crossRepo: z.boolean().default(true),
+  /**
+   * Whether the MCP server offers `codeplumb_origin_upload` (spec section 15). On unless set to `false` with
+   * `codeplumb config set team.originUpload false`; the server reads it at start and the tool again on each call.
+   */
+  originUpload: z.boolean().default(true),
 });
 
 export const CodePlumbConfigSchema = z.object({

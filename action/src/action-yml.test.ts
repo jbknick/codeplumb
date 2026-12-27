@@ -162,6 +162,37 @@ describe("action.yml", () => {
     ]);
   });
 
+  it("has the team-rule-uses input, off by default, and passes on or off to the upload step", () => {
+    expect(yml.match(/^ {2}team-rule-uses:/gm)).toHaveLength(1);
+    const at = yml.indexOf("\n  team-rule-uses:\n");
+    const block = yml.slice(at, yml.indexOf("\n\n", at));
+    expect(block).toContain("required: false");
+    expect(block).toContain('default: "off"');
+    expect(step("upload").env.get("CODEPLUMB_TEAM_RULE_USES")).toBe(
+      expr("inputs.team-rule-uses == 'on' && 'on' || 'off'"),
+    );
+  });
+
+  it("warns once about a team-rule-uses value that is neither off nor on", () => {
+    const run = (value: string) =>
+      spawnSync("bash", ["-c", scriptOf("inputs")], {
+        env: {
+          PATH: process.env.PATH ?? "",
+          CODEPLUMB_MODE: "comment",
+          CODEPLUMB_RULE_USES_INPUT: value,
+        },
+        encoding: "utf8",
+      });
+    for (const ok of ["off", "on", "ON"]) expect(run(ok).stdout, ok).toBe("");
+    const bad = run("yes\n::error::x");
+    expect(bad.status).toBe(0);
+    expect(bad.stdout.trim().split("\n")).toEqual([
+      expect.stringMatching(
+        /^::warning title=CodePlumb::team-rule-uses must be off or on, so it counts as off/,
+      ),
+    ]);
+  });
+
   it("runs the upload step after the comment step, only with all three inputs set", () => {
     const all = steps().map((s) => s.id);
     expect(all.indexOf("upload")).toBeGreaterThan(all.indexOf("comment"));
@@ -201,6 +232,7 @@ describe("action.yml", () => {
         "CODEPLUMB_REF_NAME",
         "CODEPLUMB_REF_TYPE",
         "CODEPLUMB_SERVER",
+        "CODEPLUMB_TEAM_RULE_USES",
         "CODEPLUMB_TOKEN",
         "GITHUB_TOKEN",
       ].sort(),
@@ -696,6 +728,7 @@ describe("action.yml", () => {
         CODEPLUMB_LANDING_ORDER: expr("inputs.landing-order"),
         CODEPLUMB_PRECISE_INPUT: expr("inputs.precise"),
         CODEPLUMB_ORIGIN: expr("inputs.origin"),
+        CODEPLUMB_RULE_USES_INPUT: expr("inputs.team-rule-uses"),
       });
       expect(scriptOf("inputs")).not.toContain(expr("").slice(0, 3));
     });
