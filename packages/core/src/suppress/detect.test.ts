@@ -592,8 +592,11 @@ describe("detectSuppressions: weakened rule files", () => {
       );
 
     it("test-file path with repeated .test. and _test.", slow, () => {
-      linear((n) => isTestFilePath(`${".test.".repeat(n)}/`));
-      linear((n) => isTestFilePath(`${"_test.".repeat(n)}/`));
+      // The paths are built once: timing their construction measured the allocator, which is not linear in the size.
+      for (const unit of [".test.", "_test."]) {
+        const paths = new Map([N / 8, N].map((n) => [n, `${unit.repeat(n)}/`]));
+        linear((n) => isTestFilePath(paths.get(n) as string));
+      }
       expect(isTestFilePath("src/a.test.ts")).toBe(true);
       expect(isTestFilePath("src/a_test.go")).toBe(true);
       expect(isTestFilePath("src/a.spec.js")).toBe(true);
