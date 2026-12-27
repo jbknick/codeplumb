@@ -48,8 +48,8 @@ const UNKNOWN: UrlPart = { unknown: true };
 
 const FN_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
 
-/** The names a binding pattern declares. */
-function patternNames(p: unknown, out: string[]): void {
+/** The names a binding pattern declares; a default value, a type and a property key are not among them. */
+export function patternNames(p: unknown, out: string[]): void {
   const v = unwrap(p);
   if (!isNode(v)) return;
   switch (v.type) {
@@ -58,6 +58,9 @@ function patternNames(p: unknown, out: string[]): void {
       return;
     case "AssignmentPattern":
       patternNames(v.left, out);
+      return;
+    case "TSParameterProperty":
+      patternNames(v.parameter, out);
       return;
     case "RestElement":
       patternNames(v.argument, out);
