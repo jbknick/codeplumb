@@ -442,6 +442,14 @@ describe("readPassInput with the Action's temporary store", () => {
           mine,
         ),
       ).toBeNull();
+      // the pass writes into the store, so the child's own data directory is never one
+      expect(
+        readPassInput(
+          body("real/a.ts", scratch, { ...store, dataDir: tmpData }),
+          `${tmpData}${path.sep}`,
+          mine,
+        ),
+      ).toBeNull();
       // a link under the store's root is refused
       expect(readPassInput(body("link/a.ts", scratch, store), path.join(mine, "data"), mine)).toBeNull();
       // a store that is not absolute paths is refused

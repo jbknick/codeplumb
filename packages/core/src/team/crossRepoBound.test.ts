@@ -365,8 +365,8 @@ describe("the pass child of the Action's lookup", () => {
           scratchPath: path.join(data, "crossrepo-1-1.db"),
           ...(store ? { store: { dataDir: data, repo: "r", root: base } } : {}),
         });
-      expect(readPassInput(body(2000, true), data, base)?.files).toHaveLength(2000);
-      expect(readPassInput(body(2001, true), data, base)).toBeNull();
+      expect(readPassInput(body(2000, true), path.join(base, "mine"), base)?.files).toHaveLength(2000);
+      expect(readPassInput(body(2001, true), path.join(base, "mine"), base)).toBeNull();
       expect(readPassInput(body(200, false), data, base)?.files).toHaveLength(200);
       expect(readPassInput(body(201, false), data, base)).toBeNull();
     } finally {

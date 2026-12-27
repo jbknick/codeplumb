@@ -150,6 +150,7 @@ export function readPassInput(text: string, dataDir: string, root: string): Pass
     if (typeof o?.dataDir !== "string" || !path.isAbsolute(o.dataDir)) return null;
     if (typeof o.root !== "string" || !path.isAbsolute(o.root)) return null;
     if (typeof o.repo !== "string" || o.repo === "" || o.repo.length > 1024) return null;
+    if (path.resolve(o.dataDir) === path.resolve(dataDir)) return null; // the pass writes into it: never the user's
     store = { dataDir: path.resolve(o.dataDir), repo: o.repo, root: path.resolve(o.root) };
   }
   if (
