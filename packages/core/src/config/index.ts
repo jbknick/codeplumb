@@ -44,8 +44,8 @@ const TeamSchema = z.object({
       working: z.boolean().default(false),
       /**
        * Whether a `main` upload may carry how many uses each forbid rule still has (spec section 20, rule-use records).
-       * Off unless a config file of this machine sets it with `codeplumb config set team.upload.counts true`. The rule
-       * ids are text a team wrote, and they are uploaded.
+       * Off unless a config file of this machine sets it with `codeplumb config set team.upload.counts true`, or the
+       * upload is run with `--rule-uses`. The rule ids are text a team wrote, and they are uploaded.
        */
       counts: z.boolean().default(false),
     })

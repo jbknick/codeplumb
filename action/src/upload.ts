@@ -233,6 +233,7 @@ export async function runUpload(env: NodeJS.ProcessEnv, deps: UploadDeps = {}): 
         args = ["upload", "--branch", branch, "--base-branch", def];
       } else {
         args = ["upload", "--force-main"];
+        if (val("CODEPLUMB_TEAM_RULE_USES").toLowerCase() === "on") args.push("--rule-uses");
       }
     } else if (
       event === "delete" &&
