@@ -13,8 +13,9 @@ const readStdin = async (): Promise<string> => {
  * `codeplumb team base-pass` (hidden): the child process of the removed-route pass of `codeplumb changes`. Reads one
  * JSON object on stdin (`PassInput`: the merge base, the touched files and the scratch file to use, which must be a
  * `crossrepo-*.db` in the data directory), makes a scratch copy of the index there, and prints one line: the
- * `PassResult` as JSON, or `null` for "ask about head keys only". It never writes the index. The caller stops it with
- * SIGKILL at its limit and deletes the scratch copy.
+ * `PassResult` as JSON, or `null` for "ask about head keys only". It never writes the user's index; the throwaway index
+ * of the Action's lookup (`store` of the input) it writes directly, with no copy. The caller stops it with SIGKILL at its
+ * limit and deletes the scratch copy.
  */
 export async function teamBasePass(
   ctx: TeamContext,

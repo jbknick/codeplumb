@@ -33,10 +33,10 @@ export interface PassInput {
   /** The scratch copy to make: `crossrepo-<pid>-<n>.db` in the data directory. The parent deletes it afterwards. */
   scratchPath: string;
   /**
-   * The store to copy, when it is not the one of the directory the child runs in: the temporary store of the Action's
-   * lookup (`withHeadStore`): the detached checkout of `HEAD` at `root`, whose data directory is `dataDir` and whose
-   * repository is `repo`. The scratch copy then goes in that directory. Without it the child uses its own paths, as
-   * `codeplumb changes` does.
+   * The store to write the base into, when it is not the one of the directory the child runs in: the temporary store of
+   * the Action's lookup (`withHeadStore`): the detached checkout of `HEAD` at `root`, whose data directory is `dataDir` and whose
+   * repository is `repo`. No copy is made of it, and `scratchPath` (in that directory) is not used. Without `store` the
+   * child copies the store of its own paths, as `codeplumb changes` does.
    */
   store?: { dataDir: string; repo: string; root: string };
 }
