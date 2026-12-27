@@ -1379,8 +1379,8 @@ describe("cross-repo sections in the pull request comment run", () => {
     expect(crossCalls(exec)[0]?.args).toContain("--limit-ms=4321");
   });
 
-  // What stays true of a child that is killed at the Action's limit (the child itself keeps its base pass well inside
-  // that limit, so this is the last resort): it prints nothing, so there is no section and no note.
+  // The child keeps its base pass well inside the Action's limit, so a kill there is the last resort: it prints nothing,
+  // and the section says only that the lookup did not finish.
   it.each([
     ["private", true],
     ["public", false],

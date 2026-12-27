@@ -164,8 +164,8 @@ export interface CrossRepoContext extends TeamContext {
   /**
    * Called with why removed routes were not checked, when the child says so (`skipped` of its answer), and whether a
    * route may have been removed (`unchecked`: the note is then printed even when the section has no other line).
+   * `unfinished`: the child was stopped at the Action's limit, so there is no answer at all.
    */
-  /** `unfinished`: the child was stopped at the Action's limit, so there is no answer at all. */
   onSkipped?: (why: CrossRepoSkipped | "unfinished", unchecked: boolean) => void;
 }
 
