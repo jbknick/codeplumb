@@ -413,12 +413,16 @@ export function backlogCounts(store: Store): BacklogCounts {
  * Whether this store holds a CodePlumb index whose backlog was built (`codeplumb init` ran against this data dir). A store
  * that only a lookup, a hook or the MCP lazy refresh created has symbols but no backlog, so an empty claim there
  * means "not initialized", never "backlog empty" (#147). Stores from before `meta.backlog_synced_at` count as
- * indexed when they hold any backlog row or description.
+ * indexed when they hold a repo and any backlog row or description; the rows a schema reset carries into an empty
+ * store (spec section 9) do not make it indexed.
  */
 export function isIndexed(store: Store): boolean {
   if (store.getMeta("backlog_synced_at") !== undefined) return true;
   const any = (sql: string): boolean => store.db.prepare(sql).get() !== undefined;
-  return any("SELECT 1 FROM backlog LIMIT 1") || any("SELECT 1 FROM descriptions LIMIT 1");
+  return (
+    any("SELECT 1 FROM repos LIMIT 1") &&
+    (any("SELECT 1 FROM backlog LIMIT 1") || any("SELECT 1 FROM descriptions LIMIT 1"))
+  );
 }
 
 export interface FailedItem {

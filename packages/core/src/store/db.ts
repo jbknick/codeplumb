@@ -2,13 +2,14 @@ import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
 import { createVecTables, loadVec } from "../embed/vec.js";
+import { absorbCarry, dropCarry } from "./carry.js";
 import { attachOverlay } from "./overlay.js";
 import { createStore, type Store } from "./repo.js";
 import { SCHEMA } from "./schema.js";
 
 /**
  * The one store schema version (spec section 9). There are no numbered migrations: a store whose `meta.schema_version`
- * is not this number is deleted and rebuilt from scratch by the next non-hook command (`resetStaleStore`). Any change
+ * is not this number is replaced by an empty one by the next non-hook command (`resetStaleStore`), which carries over the tables that do not come from the source files (spec section 9). Any change
  * that makes a full re-index necessary bumps it: a schema change, or a change to what indexing writes for unchanged
  * files (the extractor, an adapter or the resolver), because incremental indexing only rewrites changed files.
  */
@@ -65,18 +66,23 @@ export function readMeta(dbPath: string, key: string): string | undefined {
   }
 }
 
-function initOrCheck(db: Database.Database, dbPath: string, vec: boolean): void {
+/** True when this call created the store. */
+function initOrCheck(db: Database.Database, dbPath: string, vec: boolean): boolean {
   // Checked inside BEGIN IMMEDIATE so concurrent first-time openers serialize.
-  db.transaction(() => {
-    const found = storedVersion(db);
-    if (found === undefined) {
-      db.exec(SCHEMA);
-      if (vec) createVecTables(db);
-      db.prepare("INSERT INTO meta(key, value) VALUES ('schema_version', ?)").run(String(SCHEMA_VERSION));
-    } else if (found !== SCHEMA_VERSION) {
-      throw new StaleStoreError(found, SCHEMA_VERSION, dbPath);
-    }
-  }).immediate();
+  return db
+    .transaction(() => {
+      const found = storedVersion(db);
+      if (found === undefined) {
+        db.exec(SCHEMA);
+        if (vec) createVecTables(db);
+        db.prepare("INSERT INTO meta(key, value) VALUES ('schema_version', ?)").run(String(SCHEMA_VERSION));
+        if (dbPath !== ":memory:") absorbCarry(db, dbPath); // the rows a schema reset kept (spec section 9)
+        return true;
+      }
+      if (found !== SCHEMA_VERSION) throw new StaleStoreError(found, SCHEMA_VERSION, dbPath);
+      return false;
+    })
+    .immediate();
 }
 
 /**
@@ -94,7 +100,7 @@ export function openStore(dbPath: string, opts: { overlayPath?: string; repo?: s
     db.pragma("synchronous = NORMAL");
     db.pragma("foreign_keys = ON");
     const vec = loadVec(db); // fail open: without sqlite-vec everything but vector search still works
-    initOrCheck(db, dbPath, vec);
+    if (initOrCheck(db, dbPath, vec) && dbPath !== ":memory:") dropCarry(dbPath);
     db.prepare(
       "INSERT INTO meta(key, value) VALUES ('vec_available', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
     ).run(vec ? "1" : "0");
