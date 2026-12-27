@@ -13,7 +13,15 @@ import { SCHEMA } from "./schema.js";
  * that makes a full re-index necessary bumps it: a schema change, or a change to what indexing writes for unchanged
  * files (the extractor, an adapter or the resolver), because incremental indexing only rewrites changed files.
  */
-export const SCHEMA_VERSION = 34;
+export const SCHEMA_VERSION = 35;
+
+/** The time (ms) a statement waits on another process's write lock. Hooks keep it, so that they never stall. */
+const BUSY_TIMEOUT_MS = 5000;
+/**
+ * The `createWaitMs` of long-running commands and servers: the creator of a new store holds the write lock while it
+ * absorbs the rows a schema reset kept, which can take longer than the busy timeout with millions of them.
+ */
+export const LONG_CREATE_WAIT_MS = 120_000;
 
 /** The store was built by a different version of CodePlumb (older, or newer) than this one. */
 export class StaleStoreError extends Error {
@@ -114,15 +122,23 @@ function initOrCheck(db: Database.Database, dbPath: string, vec: boolean): boole
  * The overlay defaults to `overlay.db` beside `dbPath`; callers that have `CodePlumbPaths` pass `paths.overlayPath`.
  * `repo` is the repo the caller works in (`paths.repo`): `store.repo()` answers it, which a store of several repos
  * cannot know on its own.
+ * `createWaitMs` is the busy timeout while the store is created, for a caller that can wait for another process to
+ * finish creating it. A store that already has a version, and every later statement, waits `BUSY_TIMEOUT_MS`.
  */
-export function openStore(dbPath: string, opts: { overlayPath?: string; repo?: string } = {}): Store {
+export function openStore(
+  dbPath: string,
+  opts: { overlayPath?: string; repo?: string; createWaitMs?: number } = {},
+): Store {
   if (dbPath !== ":memory:") mkdirSync(dirname(dbPath), { recursive: true });
-  const db = new Database(dbPath, { timeout: 5000 });
+  const db = new Database(dbPath, { timeout: BUSY_TIMEOUT_MS });
   try {
-    db.pragma("busy_timeout = 5000");
+    db.pragma(`busy_timeout = ${BUSY_TIMEOUT_MS}`);
     enableWal(db);
     db.pragma("synchronous = NORMAL");
     db.pragma("foreign_keys = ON");
+    // The long wait is for a store that is being created: one that has a version waits as usual.
+    if (opts.createWaitMs !== undefined && storedVersion(db) === undefined)
+      db.pragma(`busy_timeout = ${Math.trunc(opts.createWaitMs)}`);
     const vec = loadVec(db); // fail open: without sqlite-vec everything but vector search still works
     // A carry file never waits beside a committed current store: the creator absorbed it inside the creating transaction
     // (an opener that did not create the store waited for that commit), so what is left is removed.
@@ -130,6 +146,7 @@ export function openStore(dbPath: string, opts: { overlayPath?: string; repo?: s
       initOrCheck(db, dbPath, vec);
       dropCarry(dbPath);
     } else initOrCheck(db, dbPath, vec);
+    db.pragma(`busy_timeout = ${BUSY_TIMEOUT_MS}`);
     db.prepare(
       "INSERT INTO meta(key, value) VALUES ('vec_available', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
     ).run(vec ? "1" : "0");

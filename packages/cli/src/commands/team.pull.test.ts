@@ -45,7 +45,9 @@ beforeEach(async () => {
     logsDir: path.join(tmp, "data", "logs"),
     configPath: path.join(tmp, "data", "config.json"),
     globalConfigPath: path.join(tmp, "global.json"),
-  } as CodePlumbPaths;
+    worktreeHash: "0123456789abcdef",
+    workspace: { file: null, repos: [] },
+  } as unknown as CodePlumbPaths;
   fs.mkdirSync(paths.logsDir, { recursive: true });
   appendCatches(paths.logsDir, [
     {

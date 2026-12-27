@@ -2,6 +2,7 @@ import {
   type CodePlumbPaths,
   ensureDataDir,
   heal,
+  LONG_CREATE_WAIT_MS,
   openStore,
   refreshWorking,
   resetStaleStore,
@@ -14,9 +15,16 @@ export async function openFresh(cwd: string): Promise<{ paths: CodePlumbPaths; s
   const paths = resolvePaths(cwd);
   resetStaleStore(paths);
   ensureDataDir(paths);
+  const open = (): Store =>
+    openStore(paths.dbPath, {
+      overlayPath: paths.overlayPath,
+      repo: paths.repo,
+      createWaitMs: LONG_CREATE_WAIT_MS,
+    });
+  open().close(); // `heal` opens the store itself: wait here for another process that is creating it
   await heal(paths);
   await refreshWorking(paths);
-  return { paths, store: openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo }) };
+  return { paths, store: open() };
 }
 
 /** Fixed-width, left-aligned table without colors (identical on a TTY and in a pipe). */
