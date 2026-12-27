@@ -160,3 +160,41 @@ export function describeCarry(results: CarryResult[]): string | undefined {
   if (lost.length > 0) parts.push(`could not keep ${lost.join(", ")}`);
   return `codeplumb: ${parts.join("; ")}\n`;
 }
+
+/** The rows now in each carried table of `db` (the tables with none are left out), as results with nothing lost. */
+export function countCarried(db: Database.Database): CarryResult[] {
+  const out: CarryResult[] = [];
+  for (const spec of CARRIED) {
+    const where = spec.where ? ` WHERE ${spec.where}` : "";
+    const n = tolerantCount(db, `SELECT count(*) AS n FROM "${spec.table}"${where}`);
+    if (n > 0) out.push({ table: spec.table, kept: n, lost: 0, failed: false });
+  }
+  return out;
+}
+
+function tolerantCount(db: Database.Database, sql: string): number {
+  try {
+    return (db.prepare(sql).get() as { n: number }).n;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Merges the rows of the complete carry file `codeplumb.db.carry` into `to` (a store-shaped database that already holds
+ * the stale store's rows): `INSERT OR IGNORE`, so a row of `to` wins on the same key and a row only the file has is kept.
+ * Read like any carry file: a regular file, real tables only. Returns "unreadable" when it cannot be read at all.
+ */
+export function mergeCarryFile(dbPath: string, to: Database.Database): CarryResult[] | "unreadable" {
+  let src: Database.Database | undefined;
+  try {
+    const file = carryPath(dbPath);
+    if (!statSync(file).isFile()) return "unreadable";
+    src = new Database(file, { readonly: true, fileMustExist: true, timeout: 5000 });
+    return carryTables(src, to).filter((r) => r.failed);
+  } catch {
+    return "unreadable";
+  } finally {
+    src?.close();
+  }
+}

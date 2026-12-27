@@ -210,7 +210,7 @@ describe("a schema reset carries the tables that do not come from source", () =>
     writeFileSync(lock, JSON.stringify({ pid: process.pid, token: "old" })); // a live process, but the lock is older than the limit
     const old = new Date(Date.now() - 200_000);
     utimesSync(lock, old, old);
-    expect(resetStaleStore({ dbPath })).toMatchObject({ reset: true });
+    expect(resetStaleStore({ dbPath }, { takeoverMs: 100_000 })).toMatchObject({ reset: true });
     reopen();
     expect(all("descriptions")).toHaveLength(2);
     expect(existsSync(lock)).toBe(false);

@@ -97,7 +97,7 @@ process.stdout.write(JSON.stringify({ reset: r.reset }));
       { length: 5 },
       () =>
         new Promise<{ code: number | null; out: string }>((resolve) => {
-          const c = spawn("node", ["--import", "tsx", script, dbPath], { cwd: repoRoot });
+          const c = spawn(process.execPath, ["--import", "tsx", script, dbPath], { cwd: repoRoot });
           let out = "";
           c.stdout.on("data", (d) => {
             out += String(d);
@@ -140,15 +140,18 @@ process.stdout.write(JSON.stringify({ reset: r.reset }));
 
   it("abandons before the rename when the lock is no longer its own, and touches nothing of the other process", () => {
     build();
-    const result = resetStaleStore(
-      { dbPath },
-      {
-        step: (name) => {
-          if (name === "before-rename") writeFileSync(lock, otherLock); // another process took over
+    // Another process took over; this one goes back to waiting on it and fails at the deadline, deleting nothing.
+    expect(() =>
+      resetStaleStore(
+        { dbPath },
+        {
+          waitMs: 300,
+          step: (name) => {
+            if (name === "before-rename") writeFileSync(lock, otherLock);
+          },
         },
-      },
-    );
-    expect(result).toEqual({ reset: false });
+      ),
+    ).toThrow(ResetBlockedError);
     expect(versionOnDisk()).toBe("6");
     expect(readFileSync(lock, "utf8")).toBe(otherLock);
     expect(leftovers()).toEqual(["codeplumb.db.reset-lock"]);
@@ -156,15 +159,17 @@ process.stdout.write(JSON.stringify({ reset: r.reset }));
 
   it("abandons before the delete when the lock is no longer its own: the store and the other's lock stay", () => {
     build();
-    const result = resetStaleStore(
-      { dbPath },
-      {
-        step: (name) => {
-          if (name === "before-delete") writeFileSync(lock, otherLock);
+    expect(() =>
+      resetStaleStore(
+        { dbPath },
+        {
+          waitMs: 300,
+          step: (name) => {
+            if (name === "before-delete") writeFileSync(lock, otherLock);
+          },
         },
-      },
-    );
-    expect(result).toEqual({ reset: false });
+      ),
+    ).toThrow(ResetBlockedError);
     expect(versionOnDisk()).toBe("6");
     expect(readFileSync(lock, "utf8")).toBe(otherLock);
   });
@@ -191,9 +196,7 @@ process.stdout.write(JSON.stringify({ reset: r.reset }));
     build();
     mkdirSync(lock);
     const t0 = Date.now();
-    expect(() => resetStaleStore({ dbPath }, { waitMs: 300 })).toThrow(
-      /another codeplumb process is rebuilding the index/,
-    );
+    expect(() => resetStaleStore({ dbPath }, { waitMs: 300 })).toThrow(/reset lock .* cannot be read/);
     expect(Date.now() - t0).toBeLessThan(5000);
     expect(versionOnDisk()).toBe("6");
   });
@@ -210,7 +213,7 @@ process.stdout.write(JSON.stringify({ reset: r.reset }));
     chmodSync(dir, 0o755);
     if (statSync(dir).uid === 0) return; // root can write anywhere; nothing to test
     expect(error).toBeInstanceOf(Error);
-    expect((error as Error).message).toMatch(/cannot open the index/);
+    expect((error as Error).message).toMatch(/cannot write to the data directory/);
     expect(versionOnDisk()).toBe("6");
   });
 
@@ -239,6 +242,7 @@ describe("the staging file after a crash", () => {
       `import { createRequire } from "node:module";
 const D = createRequire(${JSON.stringify(join(coreDir, "package.json"))})("better-sqlite3");
 const db = new D(process.argv[2]);
+globalThis.keepAlive = db; // the engine must not collect the handle: its finalizer would close it and checkpoint the WAL
 db.pragma("journal_mode = WAL");
 db.pragma("wal_autocheckpoint = 0");
 db.prepare("INSERT INTO descriptions(content_key, behavior) VALUES ('walonly:2', 'only in the WAL')").run();
@@ -246,11 +250,17 @@ process.stdout.write("ready");
 setInterval(() => {}, 1000);
 `,
     );
-    const child = spawn("node", [holder, dbPath]);
+    const child = spawn(process.execPath, [holder, dbPath]);
+    let childErr = "";
+    child.stderr.on("data", (d) => {
+      childErr += String(d);
+    });
     await new Promise<void>((resolve) => child.stdout.once("data", () => resolve()));
+    expect(existsSync(`${dbPath}-wal`) && statSync(`${dbPath}-wal`).size > 0).toBe(true); // alive and holding the WAL
     child.kill("SIGKILL");
     await new Promise((resolve) => child.once("close", resolve));
-    expect(existsSync(`${dbPath}-wal`)).toBe(true);
+    expect(childErr).toBe("");
+    expect(existsSync(`${dbPath}-wal`) && statSync(`${dbPath}-wal`).size > 0).toBe(true);
     // The process dies after the carry file is in place and before the old store is deleted.
     expect(() =>
       resetStaleStore(
@@ -315,5 +325,69 @@ setInterval(() => {}, 1000);
     mkdirSync(`${dbPath}.carry`);
     openStore(dbPath).close();
     expect(versionOnDisk()).toBe(String(SCHEMA_VERSION));
+  });
+
+  it("a stale store with newer rows than a complete carry file keeps both sets, the store's row winning on a key; the line is printed", () => {
+    build(); // k0..k2 with "does N"
+    resetStaleStore({ dbPath }); // the carry file holds k0..k2 and the overview
+    // An older build creates its own store at the same path and writes to it, then it goes stale again.
+    const old = new Database(dbPath);
+    old.exec(readFileSync(join(here, "schema.sql"), "utf8"));
+    old.prepare("INSERT INTO meta(key, value) VALUES ('schema_version', '5')").run();
+    old
+      .prepare(
+        "INSERT INTO descriptions(content_key, behavior) VALUES ('k1:2', 'newer wording'), ('new:2', 'newer row')",
+      )
+      .run();
+    old.close();
+    stderr.length = 0;
+    expect(resetStaleStore({ dbPath }).reset).toBe(true);
+    expect(stderr.join("")).toContain("kept 4 function descriptions, 1 overview");
+    openStore(dbPath).close();
+    const d = Object.fromEntries(rows("descriptions").map((r) => [r.content_key, r.behavior]));
+    expect(d).toEqual({ "k0:2": "does 0", "k1:2": "newer wording", "k2:2": "does 2", "new:2": "newer row" });
+    expect(rows("overviews")).toHaveLength(1);
+    expect(leftovers()).toEqual([]);
+  });
+
+  it("an unreadable carry file is counted as not kept and the stale store's rows are still carried", () => {
+    build();
+    writeFileSync(`${dbPath}.carry`, "not a database, and not empty either");
+    expect(resetStaleStore({ dbPath }).reset).toBe(true);
+    expect(stderr.join("")).toContain("could not keep");
+    openStore(dbPath).close();
+    expect(rows("descriptions")).toHaveLength(3);
+  });
+
+  it("a process that abandons waits for the other, and proceeds once the other has finished", () => {
+    build();
+    let waits = 0;
+    const result = resetStaleStore(
+      { dbPath },
+      {
+        waitMs: 5000,
+        step: (name) => {
+          if (name === "before-rename") writeFileSync(lock, otherLock);
+        },
+        onWait: () => {
+          if (waits++ === 0) {
+            // the other process finishes: the store is replaced by a current one and its lock goes
+            for (const f of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) rmSync(f, { force: true });
+            openStore(dbPath).close();
+            rmSync(lock, { force: true });
+          }
+        },
+      },
+    );
+    expect(result).toEqual({ reset: false });
+    expect(versionOnDisk()).toBe(String(SCHEMA_VERSION));
+  });
+
+  it("a file that is not a database fails with a line that says so, not one about permissions", () => {
+    writeFileSync(
+      dbPath,
+      "this is not a database file, but it is long enough to be read as one by sqlite....",
+    );
+    expect(() => resetStaleStore({ dbPath })).toThrow(/cannot be read as a database/);
   });
 });
