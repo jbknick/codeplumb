@@ -5,7 +5,7 @@ import { CLOJURE_EXTENSIONS, CLOJURE_ID, CLOJURE_SKIP_PATHS } from "./ids.js";
 import { parseClojure } from "./parse.js";
 import { createClojureResolver } from "./resolve.js";
 import { clojureEmbeddingText, clojureStreams } from "./streams.js";
-import { detectClojureWorkspaces } from "./workspace.js";
+import { detectClojureWorkspaces, isClojureManifest } from "./workspace.js";
 
 const KIND_LABELS: Record<SymbolKind, string> = {
   function: "function",
@@ -33,6 +33,7 @@ export const clojure: LanguageModule = {
   extensions: [...CLOJURE_EXTENSIONS],
   skipPath: (p) => skip(p),
   detectWorkspaces: detectClojureWorkspaces,
+  isManifest: isClojureManifest,
   unreusable: [],
   parseSource: parseClojure,
   createResolver: createClojureResolver,

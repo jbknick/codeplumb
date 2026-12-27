@@ -94,6 +94,11 @@ export interface IndexOptions {
   /** In-memory text per repo-relative path (for example staged blobs); wins over the working tree. */
   sources?: Map<string, string>;
   /**
+   * In a run given `sources`: a folder that holds the manifests of the commit being indexed, from which `depends_on`
+   * is read. Without it such a run leaves the manifest rows as they are.
+   */
+  manifestRoot?: string;
+  /**
    * Internal, set by `indexRepo` for the other repos of a targeted run: repo-relative paths of files to re-resolve
    * because a file they import in a sibling repo changed. They go through the importer walk.
    */
@@ -1116,7 +1121,20 @@ async function indexOneRepo(
 
     if (layer === "main") {
       if (full) removeStaleMain(store, repo, new Set([...existsNow, ...pkgIds]), !rebuildFts);
-      writeDependsOn(store, root, workspaces, wsEdges);
+      // A run given `sources` is the incremental heal. The manifests on disk may hold uncommitted edits, so it does
+      // not read them: it takes the committed ones when the diff holds a manifest, and leaves the rows otherwise.
+      if (!opts.sources) writeDependsOn(store, root, workspaces, wsEdges);
+      else if (opts.manifestRoot !== undefined) {
+        const at = opts.manifestRoot;
+        const committed = detectAllWorkspaces(at, config, repo);
+        const edges = createLangResolver({
+          root: at,
+          repo,
+          workspaces: committed,
+          parsed: new Map(),
+        }).workspaceEdges();
+        writeDependsOn(store, at, committed, edges);
+      }
       if (full) {
         result.edges += wsEdges.length;
         const sha = headSha(root);

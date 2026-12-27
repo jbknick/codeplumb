@@ -293,6 +293,48 @@ describe("heal: fallbacks and no-ops", () => {
     s.close();
     expect(names).toEqual(["alphaLabel"]);
   });
+
+  /** The manifest row of `apps/api` in the main layer and the `depends_on` edges stored with it. */
+  function manifest(paths: CodePlumbPaths) {
+    const s = openStore(paths.dbPath);
+    try {
+      const id = "file:pnpm-turbo:apps/api/package.json";
+      return {
+        row: s.db.prepare("SELECT content_hash FROM files WHERE layer = 'main' AND id = ?").get(id),
+        edges: s.db
+          .prepare("SELECT dst FROM edges WHERE layer = 'main' AND file_id = ? ORDER BY dst")
+          .all(id),
+      };
+    } finally {
+      s.close();
+    }
+  }
+  const addDependency = (fx: MaterializedFixture): void => {
+    const file = "apps/api/package.json";
+    const text = readFileSync(join(fx.dir, file), "utf8");
+    write(fx, file, text.replace('"@acme/db":', '"@acme/utils": "workspace:*", "@acme/db":'));
+  };
+
+  it("keeps an uncommitted manifest edit out of the main layer", async () => {
+    const { fx, paths } = await setup();
+    const before = manifest(paths);
+    expect(before.edges.length).toBeGreaterThan(0);
+    featureCommit(fx, "alpha");
+    addDependency(fx); // not committed
+    expect(await heal(paths)).toMatchObject({ full: false });
+    expect(manifest(paths)).toEqual(before);
+  });
+
+  it("takes a committed manifest change", async () => {
+    const { fx, paths } = await setup();
+    const before = manifest(paths);
+    addDependency(fx);
+    commit(fx, "add a dependency");
+    await heal(paths);
+    const after = manifest(paths);
+    expect(after.row).not.toEqual(before.row);
+    expect(after.edges.length).toBe(before.edges.length + 1);
+  });
 });
 
 describe("heal and the working layer", () => {
@@ -537,4 +579,90 @@ describe("heal and precise mode", () => {
     await rebuildIndex(pathsFor(fx.dir));
     expect(existsSync(marker)).toBe(false);
   });
+});
+
+describe("depends_on from the manifests of other languages", () => {
+  const cases = [
+    {
+      fixture: "go-basic",
+      manifest: "go.mod",
+      source: "internal/text/format.go",
+      add: "require example.com/gobasic/tools v0.0.0\n",
+      edge: { src: "ws:go-basic:example.com/gobasic", dst: "ws:go-basic:example.com/gobasic/tools" },
+    },
+    {
+      fixture: "rust-basic",
+      manifest: "crates/core/Cargo.toml",
+      source: "crates/core/src/lib.rs",
+      add: '\n[dependencies]\nacme-app = { path = "../app" }\n',
+      edge: { src: "ws:rust-basic:acme-core", dst: "ws:rust-basic:acme-app" },
+    },
+  ];
+
+  function dependsOn(paths: CodePlumbPaths) {
+    const s = openStore(paths.dbPath);
+    try {
+      return s.db
+        .prepare("SELECT src, dst FROM edges WHERE layer = 'main' AND kind = 'depends_on' ORDER BY src, dst")
+        .all();
+    } finally {
+      s.close();
+    }
+  }
+
+  it("writes manifests only inside the temporary directory", async () => {
+    const fx = await materializeFixture("go-basic");
+    fixtures.push(fx);
+    const paths = pathsFor(fx.dir);
+    await indexRepo(paths, { layer: "main" });
+    const c = cases[0] as (typeof cases)[number];
+    write(fx, c.manifest, `${readFileSync(join(fx.dir, c.manifest), "utf8")}${c.add}`);
+    commit(fx, "require a sibling");
+
+    // Adds `a/../../../go.mod` to the commit. Git writes such a tree only when asked to take it literally.
+    const object = (args: string[], input: string | Buffer): string =>
+      execFileSync("git", args, { cwd: fx.dir, input, encoding: "utf8" }).trim();
+    const tree = (mode: string, name: string, sha: string): string =>
+      object(
+        ["hash-object", "-w", "-t", "tree", "--literally", "--stdin"],
+        Buffer.concat([Buffer.from(`${mode} ${name}\0`), Buffer.from(sha, "hex")]),
+      );
+    let sha = tree(
+      "100644",
+      "go.mod",
+      object(["hash-object", "-w", "--stdin"], "module example.com/other\n"),
+    );
+    for (let i = 0; i < 3; i++) sha = tree("40000", "..", sha);
+    const top = object(["mktree"], `${fx.git(["ls-tree", "HEAD"]).trim()}\n040000 tree ${sha}\ta\n`);
+    fx.git(["update-ref", "HEAD", object(["commit-tree", top, "-p", "HEAD", "-m", "add a path"], "")]);
+
+    // Three levels up from the folder the manifests are written to is the temporary directory itself.
+    const temp = mkdtempSync(join(tmpdir(), "codeplumb-heal-tmp-"));
+    dataDirs.push(temp);
+    vi.stubEnv("TMPDIR", temp);
+    expect(await heal(paths)).toMatchObject({ full: false });
+    expect(existsSync(join(temp, "go.mod"))).toBe(false);
+    // The root manifest and the nested `tools/go.mod` were both read.
+    expect(dependsOn(paths)).toContainEqual(c.edge);
+  });
+
+  for (const c of cases) {
+    it.each([true, false])(`takes the committed ${c.manifest}, source edit too: %s`, async (withSource) => {
+      const fx = await materializeFixture(c.fixture);
+      fixtures.push(fx);
+      const paths = pathsFor(fx.dir);
+      await indexRepo(paths, { layer: "main" });
+      expect(dependsOn(paths)).not.toContainEqual(c.edge);
+      const append = (rel: string, text: string) =>
+        write(fx, rel, `${readFileSync(join(fx.dir, rel), "utf8")}${text}`);
+      const committed = `${readFileSync(join(fx.dir, c.manifest), "utf8")}${c.add}`;
+      write(fx, c.manifest, committed);
+      if (withSource) append(c.source, "\n// edited\n");
+      commit(fx, "require a sibling");
+      // Not committed: the manifest goes back to what it was.
+      write(fx, c.manifest, committed.replace(c.add, ""));
+      expect(await heal(paths)).toMatchObject({ full: false });
+      expect(dependsOn(paths)).toContainEqual(c.edge);
+    });
+  }
 });
