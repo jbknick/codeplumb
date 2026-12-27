@@ -618,9 +618,9 @@ describe("entry points", () => {
   it("pre-commit stays under 1 s for 20 staged files", async () => {
     const fx = await indexed();
     const p = pathsOf(fx.dir);
-    // Best of three attempts on new files (each is staged on its own and unstaged after), minus the best of three
-    // starts of the bundle that do no work: that is what starting a process and loading the modules costs on this
-    // machine at this moment. The rest of the run, its fixed cost included, is held to the limit.
+    // Best of three runs of preCommit on 20 new files (each set is removed after its run). It runs in this process, so no
+    // process start is paid and none is subtracted: the whole run, its git calls and store open included, is held to
+    // the limit.
     const attempt = async (n: number): Promise<number> => {
       for (let i = 0; i < 20; i++) {
         writeFileSync(
@@ -634,18 +634,12 @@ describe("entry points", () => {
       const ms = performance.now() - t0;
       expect(added).toBe(20);
       git(fx.dir, ["reset", "-q"]);
+      // Removed, so that the next attempt stages its own 20 and not these too.
+      for (let i = 0; i < 20; i++) rmSync(join(fx.dir, `packages/utils/src/bulk${n}x${i}.ts`));
       return ms;
     };
     const attempts = [await attempt(0), await attempt(1), await attempt(2)];
-    await expectWithinHookBudget(
-      attempts,
-      async () => {
-        const t0 = performance.now();
-        expect(codeplumb(fx.dir, ["--version"]).code).toBe(0);
-        return performance.now() - t0;
-      },
-      1000,
-    );
+    await expectWithinHookBudget(attempts, async () => 0, 1000);
   });
 
   it("post-checkout, post-merge and post-rewrite heal the main graph", async () => {
