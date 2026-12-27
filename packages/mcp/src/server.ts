@@ -2,10 +2,12 @@ import {
   type CodePlumbPaths,
   ensureDataDir,
   LONG_CREATE_WAIT_MS,
+  loadConfig,
   NotAGitRepoError,
   openStore,
   resetStaleStore,
   resolvePaths,
+  teamOriginUploadOn,
 } from "@codeplumb/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { cachedEmbedder } from "./embedder.js";
@@ -22,6 +24,7 @@ import { createSessionUploader, type SessionUploader, type SessionUploaderOption
 import { createTeamPuller, type TeamPuller } from "./team-pull.js";
 import type { Tool, ToolContext } from "./tool.js";
 import { TOOLS } from "./tools/index.js";
+import { originUploadTool } from "./tools/origin-upload.js";
 
 export const SERVER_NAME = "codeplumb";
 
@@ -113,6 +116,19 @@ async function runTool(
   }
 }
 
+/**
+ * The tools the server offers: `codeplumb_origin_upload` is left out when the config of this machine sets
+ * `team.originUpload` to `false`. Outside a repository, or with a config that cannot be read, nothing is left out.
+ */
+function offered(tools: Tool[], paths: CodePlumbPaths | undefined): Tool[] {
+  try {
+    if (paths === undefined || teamOriginUploadOn(loadConfig(paths))) return tools;
+  } catch {
+    return tools;
+  }
+  return tools.filter((t) => t.name !== originUploadTool.name);
+}
+
 /** The `codeplumb` MCP server with every registered tool attached. Connect it to a transport to serve. */
 export function createServer(opts: ServerOptions = {}): McpServer {
   const cwd = opts.cwd ?? process.cwd();
@@ -157,7 +173,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
 
   // Calls run one at a time: the refresh and the claim bookkeeping write the same database.
   let queue: Promise<unknown> = Promise.resolve();
-  for (const tool of opts.tools ?? TOOLS) {
+  for (const tool of offered(opts.tools ?? TOOLS, startPaths)) {
     server.registerTool(
       tool.name,
       { description: tool.description, inputSchema: tool.inputSchema },

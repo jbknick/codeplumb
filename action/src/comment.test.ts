@@ -1010,6 +1010,19 @@ describe("the cross-repo note when removed routes were not checked", () => {
   });
 });
 
+describe("the cross-repo note when the lookup did not finish", () => {
+  it("is the whole section", () => {
+    const none = buildComment(input({ crossRepo: null }));
+    const body = buildComment(input({ crossRepoSkipped: "unfinished", crossRepoUnchecked: true }));
+    const golden = readFileSync(
+      join(import.meta.dirname, "../fixtures/comment-cross-repo-unfinished.md"),
+      "utf8",
+    );
+    expect(body.replace(`\n${golden}`, "")).toBe(none);
+    expect(body).toContain(golden);
+  });
+});
+
 describe("the cross-repo sections", () => {
   type Line = NonNullable<CommentInput["crossRepo"]>[number];
   const calls = (over: Partial<Line> & { repo: string }): Line => ({
