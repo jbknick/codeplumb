@@ -5,9 +5,11 @@
  * The data is `fixtures/pnpm-turbo`, indexed in a temporary copy, with the repo named `fixture/pnpm-turbo`. The
  * output is deterministic, so running it again changes nothing. `packages/protocol/src/examples.test.ts` parses
  * every file with its schema.
+ *
+ * The `bug-origin-*.json` files in the same directory are written by hand: this script does not touch them.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { contentKey, indexRepo, openStore, resolvePaths } from "../packages/core/src/index.js";
@@ -104,8 +106,11 @@ const json = (name: string, value: unknown): void =>
   writeFileSync(join(OUT, name), `${JSON.stringify(value, null, 2)}\n`);
 
 async function main(): Promise<void> {
-  rmSync(OUT, { recursive: true, force: true });
   mkdirSync(OUT, { recursive: true });
+  // A run with fewer parts than the last one must leave none of its parts behind.
+  for (const name of readdirSync(OUT)) {
+    if (/^(main-snapshot|change-set)\.part-\d+\.ndjson\.gz$/.test(name)) rmSync(join(OUT, name));
+  }
   const snap = await snapshot();
   const endpointFile = snap.files[0]?.id;
   if (endpointFile === undefined) throw new Error("the fixture has no file for the endpoint examples");
