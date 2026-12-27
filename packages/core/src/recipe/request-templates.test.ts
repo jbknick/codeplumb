@@ -1054,7 +1054,7 @@ oa.route("/items", items);
     ).toEqual(["get -> ep:repo:@m/api:GET /oa/all"]);
   });
 
-  it("after hono-mount is rejected, a second init does not propose it again, and openapi-mount is tried and dropped by the gate", async () => {
+  it("after hono-mount is rejected, a second init proposes it under neither name", async () => {
     const repo = await makeRepo({
       ...root,
       "apps/api/package.json": pkg(`${HONO}, ${OA}`),
@@ -1070,14 +1070,12 @@ oa.route("/items", items);
       expect(Object.values(first.proposed).flat()).not.toContain("openapi-mount");
       expect(rejectRule(paths, "hono-mount").rejectedInStore).toBe(1);
       const second = await proposeFromTemplates(store, paths);
-      // The rejected rule stays rejected, and no longer holds the coverage: openapi-mount is tried on the workspace that
-      // declares @hono/zod-openapi. Run alone (the app rule that finds the sub app is a stored proposal, not part of
-      // the gated text) it makes no record, so the gate drops it with `yield`. Pinned: a rejected rule does not make a
-      // different rule skipped, and the gate decides what replaces it.
+      // The rejected rule stays rejected, and `openapi-mount`, the same rule under another name, is not tried.
       expect(Object.values(second.proposed).flat()).not.toContain("hono-mount");
       expect(second.proposed["hono-openapi"] ?? []).not.toContain("openapi-mount");
-      expect(second.droppedWhy.find((d) => d.rule === "openapi-mount")?.failed).toEqual(["yield"]);
-      expect(second.droppedWhy.some((d) => d.rule === "hono-mount")).toBe(false);
+      expect(second.droppedWhy.some((d) => d.rule === "openapi-mount" || d.rule === "hono-mount")).toBe(
+        false,
+      );
       // A third run has nothing new.
       expect((await proposeFromTemplates(store, paths)).proposed).toEqual({});
     } finally {
