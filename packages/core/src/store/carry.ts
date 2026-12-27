@@ -234,7 +234,7 @@ export function countCarried(db: Database.Database): CarryResult[] {
   return out;
 }
 
-function tolerantCount(db: Database.Database, sql: string): number {
+export function tolerantCount(db: Database.Database, sql: string): number {
   try {
     return (db.prepare(sql).get() as { n: number }).n;
   } catch {
