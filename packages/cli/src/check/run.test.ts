@@ -741,6 +741,23 @@ describe("codeplumb check", () => {
     expect(r.code).toBe(0);
   });
 
+  it("an ignore entry the change adds does not quiet the change's own soft hits", async () => {
+    g("add", "-A");
+    g("commit", "-m", "work");
+    g("checkout", "-q", "-b", "self-quiet");
+    put(
+      ".codeplumb/ignore.json",
+      JSON.stringify({
+        version: 1,
+        entries: [{ glob: "src/legacy/**", kind: "build", reason: "r", source: "agent" }],
+      }),
+    );
+    put("src/legacy/old.ts", "export const a = 1 as any;\n");
+    const r = await cli(["--base", "feature", "--json"]);
+    const found = (JSON.parse(r.out) as { findings: { message: string }[] }).findings.map((f) => f.message);
+    expect(found).toContain("added as any at src/legacy/old.ts:1");
+  });
+
   it("a type escape in a file the ignore list excludes or in a generated file is no hit; a @ts-ignore there still is", async () => {
     put(
       ".codeplumb/ignore.json",

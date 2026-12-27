@@ -43,7 +43,7 @@ interface Family {
 }
 
 /** The modifiers a test call can chain next to `skip` (`it.concurrent.skip(`); one list for the skip and test-case patterns. */
-const TEST_MODIFIERS = "concurrent|sequential|fails|each";
+const TEST_MODIFIERS = "concurrent|sequential|fails|failing|each";
 
 const FAMILIES: Family[] = [
   {
@@ -66,9 +66,9 @@ const FAMILIES: Family[] = [
       { re: /\bxdescribe\(/g },
       // Type escapes: soft hits, and normal in test files.
       // `as any` ends a cast: the end of the line, a closing token, `?`, a comment, or `as` / `satisfies` follows, so
-      // prose ("as any other") is no hit. A match in a comment or a string literal on its line is none either.
+      // prose ("as any other", JSX text ending "as any.") is no hit. A match in a comment or a string literal on its line is none either.
       {
-        re: /\bas any(?=\s*(?:$|[);,[\]}.>|&=:?]|\/[/*]|(?:as|satisfies)\b))/g,
+        re: /\bas any(?=\s*(?:$|[);,[\]}>|&=:?]|\/[/*]|(?:as|satisfies)\b))/g,
         label: "as any",
         soft: true,
         skipTests: true,
@@ -166,8 +166,12 @@ function occurrences(text: string, path: string): Occurrence[] {
 }
 
 // Test cases and assertions: anchored on a call, no nested quantifiers, so a long line cannot make them backtrack.
-// A dotted form (`it.skip(`, `test.each(`) is a test case too, so skipping a test is not also a removed one.
-const TEST_CASE = new RegExp(`(?<![\\w.$])(?:it|test)(?:\\.(?:skip|todo|only|${TEST_MODIFIERS}))*\\(`, "g");
+// A dotted form (`it.skip(`, `test.each(`) or `xit(` is a test case too, so skipping a test is not also a removed one.
+// `skipIf(` / `runIf(` count at their opening parenthesis, so the condition is never read, however it is written.
+const TEST_CASE = new RegExp(
+  `(?<![\\w.$])(?:(?:it|test)(?:\\.(?:skip|todo|only|${TEST_MODIFIERS}))*(?:\\.(?:skipIf|runIf))?|xit)\\(`,
+  "g",
+);
 const ASSERTION = /(?<![\w.$])(?:expect(?:\.soft)?|assert(?:\.\w{1,40})?)\(/g;
 
 function countCalls(text: string, re: RegExp): number {
