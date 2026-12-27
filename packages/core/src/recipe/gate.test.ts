@@ -209,6 +209,19 @@ describe("recipe gate on fixtures/adapters", () => {
     expect(r.failed).toContain("yield");
   });
 
+  it("yield: a rule that records nothing still fails beside an approved twin", async () => {
+    const noisy = {
+      id: "noisy-get",
+      language: "typescript",
+      rule: { pattern: "$A.get($$$B)" },
+      emit: { kind: "endpoint", receiver: "$A", method: "=GET", path: "=/noise", handler: "$A" },
+      examples: { match: ["cache.get(1)", "cache.get(2)"], noMatch: ["cache.set(1)", "other(2)"] },
+    };
+    const text = withRules(fx.recipe, [...rulesOf(fx.recipe), { ...noisy, id: "noisy-twin" }, noisy]);
+    const rep = await runGate(paths, text, { ...MODEL, ruleIds: ["noisy-get"], approvedIds: ["noisy-twin"] });
+    expect(only(rep, "noisy-get").failed).toContain("yield");
+  });
+
   it("unreadable: a table rule of readable names passes", async () => {
     const rep = await runGate(paths, fx.text, {
       origin: "human",

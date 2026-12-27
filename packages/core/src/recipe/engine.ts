@@ -28,8 +28,9 @@ import { isNode, type Node, nodeArray } from "../parse/ast.js";
 import type { ParsedFile } from "../parse/index.js";
 import type { EdgeRecord, WorkspaceRecord } from "../types.js";
 import { CompletedBudget, RegexRunner } from "./helpers/bounded-regex.js";
-import { boundNames, callReturnKey, type ModelLike } from "./helpers/call-return.js";
+import { boundNames, callReturnKey, type ModelLike, patternBindings } from "./helpers/call-return.js";
 import {
+  isEnvConstant,
   makeReader,
   type PathContext,
   type PathExpr,
@@ -44,7 +45,7 @@ import {
   type RouteFact,
   readOptions,
 } from "./helpers/fs-routes.js";
-import { pathAfterBase } from "./helpers/leading-base.js";
+import { requestPath } from "./helpers/leading-base.js";
 import {
   type AppDecl,
   composeMountGraph,
@@ -285,6 +286,10 @@ interface Analysis {
   declared: Map<string, string>;
   /** The declarator of every router bound to a name, by name: a name bound twice is no name to trust (call-return). */
   decls: Map<string, SgNode[]>;
+  /** What `passedAsItself` answered, by function and name: every use of a parameter asks. */
+  passed: Map<string, boolean>;
+  /** The calls of the file by the text of the callee, read on the first ask. */
+  calls?: Map<string, SgNode[]>;
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -472,7 +477,7 @@ function constCallsOf(root: SgNode): ConstCalls {
 function analysis(env: Env, model: FileFacts): Analysis {
   const hit = env.analyses.get(model.file.fileId);
   if (hit) return hit;
-  const an: Analysis = { sites: new Map(), declared: new Map(), decls: new Map() };
+  const an: Analysis = { sites: new Map(), declared: new Map(), decls: new Map(), passed: new Map() };
   env.analyses.set(model.file.fileId, an);
   const path = model.file.path;
   const exported = exportedAliases(rootOf(model.file));
@@ -562,7 +567,8 @@ function receiver(
   const k = kindOf(n);
   if (k === "identifier") {
     const name = n.text();
-    const declaredKey = an.declared.get(name);
+    // A router of another function or block, or one a parameter or a local hides, is not what the name means here.
+    const declaredKey = an.declared.has(name) && seesRouter(an, n, name) ? an.declared.get(name) : undefined;
     if (!declaredKey && calls === "child") {
       // A top-level `const` that holds the call of a function, mounted by its name (this file's or an import's).
       const held = constCallKey(env, model, name, depth);
@@ -635,54 +641,174 @@ function constCallKey(env: Env, model: FileFacts, name: string, depth: number): 
   );
 }
 
+/** The declarator, function or class declaration of `name` that the statement `st` is or holds; null when none. */
+function declarationOf(st: SgNode, name: string): SgNode | null {
+  const k = kindOf(st);
+  const inner = k === "export_statement" ? st.field("declaration") : st;
+  if (!inner) return null;
+  const ik = kindOf(inner);
+  if (ik === "function_declaration" || ik === "class_declaration")
+    return inner.field("name")?.text() === name ? inner : null;
+  if (ik !== "lexical_declaration" && ik !== "variable_declaration") return null;
+  return (
+    inner.children().find((d) => {
+      if (kindOf(d) !== "variable_declarator") return false;
+      const id = d.field("name");
+      return !!id && patternBindings(id).includes(name);
+    }) ?? null
+  );
+}
+
+/** The `var` declarator of `name` in an inner block of `scope` (a function or the file), outside any function in it. */
+function hoistedVarOf(scope: SgNode, name: string): SgNode | null {
+  const own = (d: SgNode): boolean => {
+    for (let a = d.parent(); a && rk(a) !== rk(scope); a = a.parent()) if (isFunctionNode(a)) return false;
+    return true;
+  };
+  return (
+    scope
+      .findAll({ rule: { kind: "variable_declaration" } })
+      .filter(own)
+      .map((st) => declarationOf(st, name))
+      .find((d) => d !== null) ?? null
+  );
+}
+
+/**
+ * Whether the parameter `name` of `fn` stands for the top-level router of the same name: `function routes(app) {...};
+ * routes(app)`. Every call of the function in the file must pass that router, and one does. A call that passes on a
+ * parameter of the same name is read by the calls of its own function, each function once.
+ */
+function passedAsItself(an: Analysis, fn: SgNode, name: string): boolean {
+  const asked = `${rk(fn)}:${name}`;
+  let answer = an.passed.get(asked);
+  if (answer === undefined) {
+    answer = readPassed(an, fn, name);
+    an.passed.set(asked, answer);
+  }
+  return answer;
+}
+
+/** The calls of the file of `node` by the text of the callee, read once. */
+function callsOf(an: Analysis, node: SgNode, callee: string): SgNode[] {
+  if (!an.calls) {
+    an.calls = new Map();
+    for (const call of node
+      .getRoot()
+      .root()
+      .findAll({ rule: { kind: "call_expression" } })) {
+      const text = call.field("function")?.text();
+      if (text === undefined) continue;
+      const list = an.calls.get(text);
+      if (list) list.push(call);
+      else an.calls.set(text, [call]);
+    }
+  }
+  return an.calls.get(callee) ?? [];
+}
+
+function readPassed(an: Analysis, fn: SgNode, name: string): boolean {
+  const todo = [fn];
+  const seen = new Set([rk(fn)]);
+  let calls = 0;
+  for (const f of todo) {
+    const fnName = functionName(f);
+    const index = parametersOf(f).findIndex((p) => p.text() === name);
+    if (!fnName || index < 0) return false;
+    for (const call of callsOf(an, fn, fnName)) {
+      const args = call.field("arguments");
+      const arg = args ? named(args)[index] : undefined;
+      if (!arg || arg.text() !== name) return false;
+      if (!bindsAround(arg, name)) {
+        calls++;
+        continue;
+      }
+      const from = passedOn(arg, name);
+      if (!from) return false;
+      if (!seen.has(rk(from))) todo.push(from);
+      seen.add(rk(from));
+    }
+  }
+  return calls > 0;
+}
+
+/** The function whose parameter `name` is what the name means at `use`; null when something else binds it. */
+function passedOn(use: SgNode, name: string): SgNode | null {
+  for (let a = use.parent(); a; a = a.parent()) {
+    if (isFunctionNode(a) && parametersOf(a).some((p) => p.text() === name)) return a;
+    if (bindsAt(a, name)) return null;
+  }
+  return null;
+}
+
+/**
+ * Whether `name` at `use` can be a router the file declares: the innermost function or block around the use that binds
+ * the name declares that router; with no binding around it, a router declared at the top level.
+ */
+function seesRouter(an: Analysis, use: SgNode, name: string): boolean {
+  const routers = new Set((an.decls.get(name) ?? []).map(rk));
+  const isRouter = (d: SgNode | null | undefined): boolean => !!d && routers.has(rk(d));
+  const inOneOf = (statements: SgNode[]): SgNode | null =>
+    statements.map((st) => (st.isNamed() ? declarationOf(st, name) : null)).find((d) => d !== null) ?? null;
+  for (let a = use.parent(); a; a = a.parent()) {
+    const k = kindOf(a);
+    if (isFunctionNode(a)) {
+      if (boundNames(a).params.has(name)) return passedAsItself(an, a, name);
+      const d = hoistedVarOf(a, name);
+      if (d) return isRouter(d);
+    } else if (k === "statement_block") {
+      const d = inOneOf(a.children());
+      if (d) return isRouter(d);
+    } else if (k === "switch_body") {
+      const d = inOneOf(a.children().flatMap((c) => (c.isNamed() ? c.children() : [])));
+      if (d) return isRouter(d);
+    } else if (k === "for_statement") {
+      const i = a.field("initializer");
+      const d = i ? declarationOf(i, name) : null;
+      if (d) return isRouter(d);
+    } else if (k === "catch_clause" || k === "for_in_statement") {
+      if (bindsAt(a, name)) return false;
+    } else if (k === "program") {
+      return isRouter(inOneOf(a.children()) ?? hoistedVarOf(a, name));
+    }
+  }
+  return false;
+}
+
 /**
  * Whether a function or block around `node` binds `name`: a parameter, a declaration (also of a nested block, for a
  * function), a function or class declaration, a catch parameter or a loop variable. Then the name there is not the
  * top-level one of the file. Only the ancestors of the node are read.
  */
 function bindsAround(node: SgNode, name: string): boolean {
-  const declares = (st: SgNode): boolean => {
-    const k = kindOf(st);
-    const inner = k === "export_statement" ? st.field("declaration") : st;
-    if (!inner) return false;
-    const ik = kindOf(inner);
-    if (ik === "function_declaration" || ik === "class_declaration")
-      return inner.field("name")?.text() === name;
-    if (ik !== "lexical_declaration" && ik !== "variable_declaration") return false;
-    return inner.children().some((d) => {
-      if (kindOf(d) !== "variable_declarator") return false;
-      const id = d.field("name");
-      return (
-        !!id &&
-        id
-          .findAll({ rule: { kind: "identifier" } })
-          .concat(kindOf(id) === "identifier" ? [id] : [])
-          .some((x) => x.text() === name)
-      );
-    });
-  };
-  for (let a = node.parent(); a; a = a.parent()) {
-    const k = kindOf(a);
-    if (isFunctionNode(a)) {
-      const { params, locals } = boundNames(a);
-      if (params.has(name) || locals.has(name)) return true;
-    } else if (k === "statement_block" || k === "class_body") {
-      if (a.children().some((st) => st.isNamed() && declares(st))) return true;
-    } else if (k === "catch_clause") {
-      const p = a.field("parameter");
-      if (p?.findAll({ rule: { kind: "identifier" } }).some((x) => x.text() === name)) return true;
-    } else if (k === "for_statement") {
-      const i = a.field("initializer");
-      if (i && declares(i)) return true;
-    } else if (k === "for_in_statement") {
-      const l = a.field("left");
-      if (l && l.text() === name) return true;
-      if (a.children().some((c) => kindOf(c) === "identifier" && c.text() === name)) return true;
-    } else if (k === "switch_body") {
-      if (a.children().some((c) => c.isNamed() && c.children().some((st) => st.isNamed() && declares(st))))
-        return true;
-    }
+  for (let a = node.parent(); a; a = a.parent()) if (bindsAt(a, name)) return true;
+  return false;
+}
+
+/** Whether the ancestor `a` itself binds `name` (see `bindsAround`). */
+function bindsAt(a: SgNode, name: string): boolean {
+  const declares = (st: SgNode): boolean => declarationOf(st, name) !== null;
+  const k = kindOf(a);
+  if (isFunctionNode(a)) {
+    const { params, locals } = boundNames(a);
+    return params.has(name) || locals.has(name);
   }
+  if (k === "statement_block" || k === "class_body")
+    return a.children().some((st) => st.isNamed() && declares(st));
+  if (k === "catch_clause") {
+    const p = a.field("parameter");
+    return !!p && patternBindings(p).includes(name);
+  }
+  if (k === "for_statement") {
+    const i = a.field("initializer");
+    return !!i && declares(i);
+  }
+  if (k === "for_in_statement") {
+    const l = a.field("left");
+    return !!l && patternBindings(l).includes(name);
+  }
+  if (k === "switch_body")
+    return a.children().some((c) => c.isNamed() && c.children().some((st) => st.isNamed() && declares(st)));
   return false;
 }
 
@@ -722,18 +848,21 @@ function methodsOf(m: RuleMatch, c: string, constant?: (name: string) => string[
 }
 
 /**
- * The methods of a request site. Unlike an endpoint's, a method capture that is not string text (an identifier, a
- * call) is not readable: it gives no method rather than its source text upper-cased.
+ * The methods of a request site. Unlike an endpoint's, a method capture that is neither string text nor a member name
+ * (a variable, a call) is not readable: it gives no method rather than its source text upper-cased.
  */
 function requestMethodsOf(m: RuleMatch, c: string): string[] {
   if (c.startsWith("=")) return methodsOf(m, c);
   const n = captureNode(m, c);
   if (!n) return [];
-  const e = parseExpr(n.text());
+  // A captured member name (`$R.$M($URL)`) is the method itself.
+  const e = kindOf(n) === "property_identifier" ? null : parseExpr(n.text());
   const list =
-    isNode(e) && e.type === "ArrayExpression"
-      ? nodeArray(e.elements).map((x) => stringValue(x))
-      : [stringValue(e)];
+    kindOf(n) === "property_identifier"
+      ? [n.text()]
+      : isNode(e) && e.type === "ArrayExpression"
+        ? nodeArray(e.elements).map((x) => stringValue(x))
+        : [stringValue(e)];
   return list
     .filter((x): x is string => x !== null)
     .map((x) => x.toUpperCase())
@@ -741,27 +870,32 @@ function requestMethodsOf(m: RuleMatch, c: string): string[] {
 }
 
 /**
- * A receiver prefix and a request path joined with one `/` at the seam: a prefix that does not end in `/` and text that
- * does not start with one (`"/api"` and `"users"`) get one; a prefix that ends in `/` and text that starts with one
- * (`"/api/"` and `"/users"`) lose the doubled one. An empty prefix is no join, and every other pair is joined as written.
+ * The call a `request` rule's match stands for: a pattern such as `await fetch($URL)` or `(fetch($URL))` matches the
+ * node around the call, and the site is the call itself. The matched node when there is no call inside.
  */
-function joinPrefix(prefix: string, path: PathExpr): PathExpr {
-  if (!prefix) return path;
-  const first = path[0];
-  if (typeof first !== "string") return [prefix, ...path];
-  if (prefix.endsWith("/") && first.startsWith("/")) return [prefix + first.slice(1), ...path.slice(1)];
-  if (!prefix.endsWith("/") && !first.startsWith("/")) return [`${prefix}/`, ...path];
-  return [prefix, ...path];
+function requestCall(node: SgNode): SgNode {
+  let n = node;
+  while (kindOf(n) === "await_expression" || kindOf(n) === "parenthesized_expression") {
+    const inner = named(n)[0];
+    if (!inner) break;
+    n = inner;
+  }
+  return kindOf(n) === "call_expression" ? n : node;
 }
 
 /** A path expression with every constant the reader can resolve (of this or an imported file) replaced by its text. */
-function resolveConstParts(expr: PathExpr, read: ReturnType<typeof makeReader>): PathExpr {
+function resolveConstParts(
+  expr: PathExpr,
+  read: ReturnType<typeof makeReader>,
+  fileOf: (fileId: string) => AdapterFileContext | undefined,
+): PathExpr {
   const out: PathExpr = [];
   for (const part of expr) {
     let piece = part;
     if (typeof part !== "string" && part.sym) {
       const r = read([[part]]);
       if (!r.reason && r.values[0] !== undefined) piece = r.values[0];
+      else if (!part.rebound && isEnvConstant(part.sym, fileOf)) piece = { ...part, env: true };
     }
     const last = out[out.length - 1];
     if (typeof piece === "string" && typeof last === "string") out[out.length - 1] = last + piece;
@@ -1102,7 +1236,8 @@ export function applyRecipe(args: {
         }
       } else if (emit.kind === "request") {
         if (skippedRequests.has(m.rule.id)) continue;
-        const seenKey = `${m.rule.id}\0${model.file.fileId}\0${m.node.range().start.index}`;
+        const at = requestCall(m.node);
+        const seenKey = `${m.rule.id}\0${model.file.fileId}\0${at.range().start.index}`;
         if (requestSeen.has(seenKey)) continue;
         let prefix = "";
         if (emit.receiver) {
@@ -1133,23 +1268,17 @@ export function applyRecipe(args: {
         const pathNode = captureNode(m, emit.path);
         const written: PathExpr[] = (
           emit.path.startsWith("=") ? [[emit.path.slice(1)]] : pathsOfCapture(model, pathNode)
-        ).map((p) => resolveConstParts(p, requestRead));
+        ).map((p) => resolveConstParts(p, requestRead, args.fileOf));
         let baseDropped = false;
         const paths: PathExpr[] = [];
         // What stood before each path when `leading-base` dropped it (the linker matches such a path by its end).
         const leads: (BaseLead | null)[] = [];
         for (const p of written) {
-          let q: PathExpr | null = p;
-          if (leadingBase) {
-            q = pathAfterBase(p);
-            if (q && q.length !== p.length) baseDropped = true;
-          } else if (typeof p[0] !== "string") {
-            q = null;
-          }
-          if (q) {
-            paths.push(joinPrefix(prefix, q));
-            leads.push(q.length !== p.length ? pathLead(p) : null);
-          }
+          const read = requestPath(p, prefix, leadingBase);
+          if (!read) continue;
+          if (read.baseDropped) baseDropped = true;
+          paths.push(read.path);
+          leads.push(read.baseDropped ? pathLead(p) : null);
         }
         requestSeen.add(seenKey);
         const unreadable =
@@ -1161,10 +1290,10 @@ export function applyRecipe(args: {
         requestSites.push({
           rule: m.rule.id,
           file: model.file.path,
-          line,
-          start: m.node.range().start.index,
+          line: at.range().start.line + 1,
+          start: at.range().start.index,
           order: ruleIndex.get(m.rule.id) ?? 0,
-          caller: enclosingSymbol(model.file.parsed, model.file.fileId, m.node.range().start.index),
+          caller: enclosingSymbol(model.file.parsed, model.file.fileId, at.range().start.index),
           methods,
           paths,
           baseDropped,

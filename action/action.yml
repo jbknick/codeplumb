@@ -64,6 +64,11 @@ inputs:
     required: false
     default: "off"
 
+  team-rule-uses:
+    description: "off (the default) sends no rule uses. on sends, with the default branch upload, each forbid rule's id and how many uses and files match it; the rule ids are text your team wrote and are sent as written. Needs team-server, team-org, team-token and a forbid rule in .codeplumb/rules.json. Any other value counts as off and logs a warning."
+    required: false
+    default: "off"
+
   mode:
     description: "Where the gate's result shows. comment (the default) puts a Gate section in the pull request comment (needs pull-requests: write). check creates a CodePlumb check run with one annotation per new finding and posts no comment (needs checks: write and pull-requests: read, never contents: write). both does both. The gate (codeplumb check, against the base commit's rules) runs in every mode and fails the job on a blocking finding. Any other value fails the job."
     required: false
@@ -126,6 +131,7 @@ runs:
         CODEPLUMB_LANDING_ORDER: ${{ inputs.landing-order }}
         CODEPLUMB_PRECISE_INPUT: ${{ inputs.precise }}
         CODEPLUMB_ORIGIN: ${{ inputs.origin }}
+        CODEPLUMB_RULE_USES_INPUT: ${{ inputs.team-rule-uses }}
       run: |
         set -uo pipefail
         case "$CODEPLUMB_MODE" in
@@ -150,6 +156,13 @@ runs:
           *)
             got=$(printf '%s' "$CODEPLUMB_PRECISE_INPUT" | tr -c 'A-Za-z0-9 ._:,;()/=@+-' ' ' | cut -c1-60)
             echo "::warning title=CodePlumb::precise must be off or on, so it counts as off (got $got)"
+            ;;
+        esac
+        case "$(printf '%s' "${CODEPLUMB_RULE_USES_INPUT-off}" | tr 'A-Z' 'a-z')" in
+          on|off) ;;
+          *)
+            got=$(printf '%s' "$CODEPLUMB_RULE_USES_INPUT" | tr -c 'A-Za-z0-9 ._:,;()/=@+-' ' ' | cut -c1-60)
+            echo "::warning title=CodePlumb::team-rule-uses must be off or on, so it counts as off (got $got)"
             ;;
         esac
         # A pull request whose head repository differs from this one, or is gone, is from a fork.
@@ -379,6 +392,7 @@ runs:
         # Only for the pull request lookup of a pushed branch (team-branches: push); it is sent to api.github.com only.
         GITHUB_TOKEN: ${{ github.token }}
         CODEPLUMB_BRANCHES: ${{ inputs.team-branches }}
+        CODEPLUMB_TEAM_RULE_USES: ${{ inputs.team-rule-uses == 'on' && 'on' || 'off' }}
         CODEPLUMB_EVENT: ${{ github.event_name }}
         CODEPLUMB_EVENT_ACTION: ${{ github.event.action }}
         CODEPLUMB_REF_NAME: ${{ github.ref_name }}

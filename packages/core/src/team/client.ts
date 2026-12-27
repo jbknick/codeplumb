@@ -159,6 +159,27 @@ export type DeviceCode = z.output<typeof DeviceCodeResponseSchema>;
 /** The most of the answer to a bug-origin upload that is read. */
 const BUG_ORIGIN_ANSWER_MAX_BYTES = 4096;
 
+/** The most that is read of an answer that is a few bytes long; an ordinary error page still fits. */
+const SMALL_ANSWER_MAX_BYTES = 64 * 1024;
+
+/** The routes whose answer is read with `SMALL_ANSWER_MAX_BYTES` unless the caller names a cap. */
+const SMALL_ANSWER_ROUTES: ReadonlySet<string> = new Set([
+  "whoami",
+  "beginUpload",
+  "putPart",
+  "uploadStatus",
+  "closeChangeSet",
+  "putDescriptions",
+  "sendCounts",
+  "putGroup",
+  "deleteGroup",
+  "putView",
+  "deleteView",
+]);
+
+/** The redirect statuses; 304 is not one. */
+const REDIRECTS: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+
 const TOO_LARGE = "The server's answer is over the size limit.";
 
 /**
@@ -194,8 +215,9 @@ async function readCapped(res: Response, maxBytes: number): Promise<string> {
 }
 
 /**
- * The single `fetch` wrapper: a failure to connect, or a timeout, is `team_unreachable`. With `maxBytes` the body is
- * read with that hard cap, and a longer one is a `team_rejected` error.
+ * The single `fetch` wrapper: a failure to connect, or a timeout, is `team_unreachable`. A redirect is never followed,
+ * not even to the same origin (a 307 would send the body and the organization header to the new address), and is a
+ * `team_rejected` error. With `maxBytes` the body is read with that hard cap, and a longer one is `team_rejected`.
  */
 async function exchange(
   doFetch: typeof fetch,
@@ -209,8 +231,17 @@ async function exchange(
     const timeout = AbortSignal.timeout(timeoutMs);
     const res = await doFetch(url, {
       ...init,
+      redirect: "manual",
       signal: signal === undefined ? timeout : AbortSignal.any([timeout, signal]),
     });
+    if (REDIRECTS.has(res.status)) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new CodePlumbError(
+        "team_rejected",
+        "The server answered with a redirect, which is not followed. Check the server URL.",
+        { status: res.status },
+      );
+    }
     const text = maxBytes === undefined ? await res.text() : await readCapped(res, maxBytes);
     return { status: res.status, headers: res.headers, text };
   } catch (err) {
@@ -301,7 +332,7 @@ export function teamClient(paths: CodePlumbPaths, config: CodePlumbConfig, opts:
       url,
       { method: route.method, headers, ...(body === undefined ? {} : { body: body as RequestInit["body"] }) },
       timeoutMs,
-      o.maxBytes,
+      o.maxBytes ?? (SMALL_ANSWER_ROUTES.has(key) ? SMALL_ANSWER_MAX_BYTES : undefined),
       opts.signal,
     );
     learnFrom(res.headers);
@@ -341,7 +372,7 @@ export function teamClient(paths: CodePlumbPaths, config: CodePlumbConfig, opts:
         body: JSON.stringify(body),
       },
       timeoutMs,
-      undefined,
+      SMALL_ANSWER_MAX_BYTES,
       opts.signal,
     );
   }
