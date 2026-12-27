@@ -288,7 +288,7 @@ process.stdin.on("end", () => {
   const i = JSON.parse(t);
   require("node:fs").writeFileSync(i.scratchPath, "x");
   require("node:fs").writeFileSync(i.scratchPath + "-wal", "x");
-  setInterval(() => {}, 1000);
+  setTimeout(() => {}, 60000); // hangs past every limit here, yet ends by itself if the test run is killed
 });
 `,
     );
@@ -307,17 +307,23 @@ process.stdin.on("end", () => {
       }, 50);
       return 2200;
     };
+    // The child's limit is read from the call: the clock only shows that the child is stopped at all (it never ends by
+    // itself) and that the wait for it is not a blocking one, which would stop the ticker for at least that limit.
+    const limits: number[] = [];
+    const real = spawnPassRunner({ cli: stub, root: fx.dir, env: process.env });
+    const pass: PassRunner = (input, timeoutMs) => {
+      limits.push(timeoutMs);
+      return real(input, timeoutMs);
+    };
     try {
       const started = performance.now();
-      const out = await ownEndpointRecords(store, paths, "main", {
-        step,
-        pass: spawnPassRunner({ cli: stub, root: fx.dir, env: process.env }),
-      });
+      const out = await ownEndpointRecords(store, paths, "main", { step, pass });
       const took = performance.now() - started;
       expect(out?.base).toBeNull();
       expect(out?.records.length).toBeGreaterThan(0);
-      expect(took).toBeLessThan(2200 - CROSS_REPO_BASE_MARGIN_MS + 600);
-      expect(gap).toBeLessThan(250);
+      expect(limits).toEqual([2200 - CROSS_REPO_BASE_MARGIN_MS]);
+      expect(took).toBeLessThan(10_000);
+      expect(gap).toBeLessThan(1000);
     } finally {
       clearInterval(tick);
       store.close();

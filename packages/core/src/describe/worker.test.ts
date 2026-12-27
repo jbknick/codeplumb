@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type CodePlumbConfig, loadConfig } from "../config/index.js";
 import { pathOfFileId } from "../ids.js";
 import type { Store } from "../store/index.js";
@@ -424,19 +424,27 @@ describe("describeWithRetry", () => {
   });
 
   it("skips the retry pass when no time is left", async () => {
-    fake.configure({ mode: "invalid", delayMs: 300 });
-    const r = await describeWithRetry(ix.store, sheets.slice(0, 2), {
-      task: "describe.precommit",
-      deadlineMs: 400,
-      config,
-      env: { ...process.env },
-      batchSize: 40,
-    });
-    expect(r.described).toBe(0);
-    // Under load the first call may not start at all; what matters is that the retry model is never called.
-    const models = fake.runCalls().map((c) => c.model);
-    expect(models).not.toContain("sonnet");
-    expect(models.length).toBeLessThanOrEqual(1);
+    fake.configure({ mode: "invalid" });
+    const list = sheets.slice(0, 2);
+    // The clock jumps past the deadline once the first call is under way, however fast the machine is.
+    const real = Date.now.bind(Date);
+    const clock = vi
+      .spyOn(Date, "now")
+      .mockImplementation(() => real() + (fake.runCalls().length > 0 ? 3_600_000 : 0));
+    try {
+      const r = await describeWithRetry(ix.store, list, {
+        task: "describe.precommit",
+        deadlineMs: 20_000,
+        config,
+        env: { ...process.env },
+        batchSize: 40,
+      });
+      expect(r).toMatchObject({ described: 0, failed: 2 });
+    } finally {
+      clock.mockRestore();
+    }
+    expect(fake.runCalls().map((c) => c.model)).toEqual(["haiku"]);
+    expect(status(list[0]?.contentKey as string)).toMatchObject({ attempts: 1 });
   });
 
   it("a function is tried at most MAX_DESCRIBE_ATTEMPTS times in total across the worker and the MCP submit path", async () => {

@@ -78,6 +78,14 @@ export function teamCrossRepoOn(config: CodePlumbConfig, env: NodeJS.ProcessEnv 
   return config.team?.crossRepo !== false;
 }
 
+/**
+ * Whether the MCP tool `codeplumb_origin_upload` may send a report (`team.originUpload`, spec section 5): on unless the
+ * config says `false`. The CLI's `origin --upload` and the Action's upload step do not read it.
+ */
+export function teamOriginUploadOn(config: CodePlumbConfig): boolean {
+  return config.team?.originUpload !== false;
+}
+
 /** What `codeplumb team status` prints when no team is linked; the bug-origin upload says the same. */
 export const NOT_LINKED_LINE = "Not linked. Run codeplumb team link --server <url> --org <slug>.";
 
@@ -95,7 +103,8 @@ export function teamCountsOn(config: CodePlumbConfig): boolean {
 
 /**
  * Whether a `main` upload may carry the uses of each forbid rule (`team.upload.counts`, spec section 20). True only
- * when a config file of this machine sets it; the environment and the command line never do. Takes no `env` on purpose.
+ * when a config file of this machine sets it; the environment never does. Takes no `env` on purpose. `codeplumb upload
+ * --rule-uses` asks for them for that one upload without reading this.
  */
 export function teamUploadCountsOn(config: CodePlumbConfig): boolean {
   return config.team?.upload?.counts === true;

@@ -39,7 +39,8 @@ it("leaves the checkout unchanged and removes its temporary copy when terminated
   const running = join(dir, "mutation-running");
   // first call (the baseline) exits 0 at once; the next (a mutation in place) hangs until killed
   const stub = `node -e "const f=require('fs');if(!f.existsSync('${marker}')){f.writeFileSync('${marker}','1');process.exit(0)}f.writeFileSync('${running}','1');setTimeout(()=>{},60000)"`;
-  const child = spawn(join(root, "node_modules", ".bin", "tsx"), ["scripts/describe-mutations.ts"], {
+  // node with the tsx loader, so that the signal below reaches the script itself and no wrapper in between
+  const child = spawn(process.execPath, ["--import", "tsx", "scripts/describe-mutations.ts"], {
     cwd: root,
     env: {
       ...process.env,
@@ -54,15 +55,14 @@ it("leaves the checkout unchanged and removes its temporary copy when terminated
   await wait(() => existsSync(running), 25_000);
   expect(existsSync(running)).toBe(true);
   expect(copies(privateTmp)).toHaveLength(1); // the copy exists while the mutation is in place
-  // signal the tsx child directly: pnpm and tsx forward it to the script
   child.kill("SIGTERM");
   await exited;
-  await new Promise((r) => setTimeout(r, 300));
+  await wait(() => copies(privateTmp).length === 0, 20_000);
   expect(readFileSync(join(dir, "validate.ts"), "utf8")).toBe(original);
   expect(readFileSync(validatePath, "utf8")).toBe(original);
   expect(copies(privateTmp)).toEqual([]);
   if (before === "") expect(gitStatus()).toBe("");
-}, 40_000);
+}, 90_000);
 
 it("applies the mutation to the copy in the test command's cwd, not to the checkout", async () => {
   const out = scratchDir("marker");

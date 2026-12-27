@@ -289,7 +289,10 @@ function runHookCommand(
     const ms = Date.now() - started;
     if (r.error && (r.error as NodeJS.ErrnoException).code === "ETIMEDOUT")
       return { ok: false, detail: `hook stop did not finish within ${timeoutMs} ms` };
-    if (r.error) return { ok: false, detail: `hook stop could not run: ${r.error.message}` };
+    // A hook that exits without reading its input can fail the write of it with EPIPE (seen on Linux): it still ran, and
+    // its exit status says how.
+    const unread = (r.error as NodeJS.ErrnoException | undefined)?.code === "EPIPE" && r.status !== null;
+    if (r.error && !unread) return { ok: false, detail: `hook stop could not run: ${r.error.message}` };
     if (r.status !== 0) return { ok: false, detail: `hook stop exited ${r.status ?? r.signal}` };
     return { ok: true, detail: `hook stop finished in ${ms} ms, exit 0`, ms };
   } finally {

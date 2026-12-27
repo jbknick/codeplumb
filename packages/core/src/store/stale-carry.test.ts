@@ -1,9 +1,23 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadVec, vecToBlob } from "../embed/vec.js";
 import { openStore, resetStaleStore, SCHEMA_VERSION } from "./index.js";
+import { SimulatedCrash } from "./stale.js";
 
 let dir: string;
 let dbPath: string;
@@ -226,4 +240,153 @@ describe("a schema reset carries the tables that do not come from source", () =>
     reopen();
     expect(all("descriptions")).toEqual([]);
   });
+
+  /** Puts usage records straight into a database file (the store or the waiting carry file). */
+  function logRecords(file: string, rows: [number, string][]): void {
+    const db = new Database(file);
+    const insert = db.prepare("INSERT INTO usage_log(id, at, task) VALUES (?, ?, 'describe')");
+    for (const [id, at] of rows) insert.run(id, at);
+    db.close();
+  }
+
+  const times = (): unknown[] =>
+    all("usage_log")
+      .map((r) => r.at)
+      .sort();
+
+  /** A waiting carry file with records `extra` beside record 7, and a stale index made after it. */
+  function waitingBesideStale(extra: [number, string][], edit?: (db: Database.Database) => void): void {
+    build(6);
+    resetStaleStore({ dbPath }); // the file holds record 7 at 't'
+    logRecords(`${dbPath}.carry`, extra);
+    renameSync(`${dbPath}.carry`, `${dbPath}.aside`);
+    build(6, edit);
+    renameSync(`${dbPath}.aside`, `${dbPath}.carry`);
+    stderr.length = 0;
+  }
+
+  const differing = (db: Database.Database): void => {
+    db.exec("UPDATE usage_log SET at = 'index-7' WHERE id = 7");
+    db.exec("INSERT INTO usage_log(id, at, task) VALUES (8, 'index-8', 'describe')");
+  };
+
+  it("keeps every usage record when the waiting file and the stale index use the same ids", () => {
+    waitingBesideStale([[8, "file-8"]], differing);
+    resetStaleStore({ dbPath });
+    expect(stderr.join("")).toContain("4 usage records");
+    reopen();
+    expect(times()).toEqual(["file-8", "index-7", "index-8", "t"]);
+  });
+
+  it("adds no usage record when a reset that died before the delete runs again", () => {
+    waitingBesideStale([[8, "file-8"]], differing);
+    const step = (name: string) => {
+      if (name === "before-delete") throw new SimulatedCrash();
+    };
+    expect(() => resetStaleStore({ dbPath }, { step })).toThrow(SimulatedCrash);
+    rmSync(`${dbPath}.reset-lock`); // the lock of the dead process; here its pid is this one
+    resetStaleStore({ dbPath });
+    reopen();
+    expect(times()).toEqual(["file-8", "index-7", "index-8", "t"]);
+  });
+
+  it("keeps two equal usage records of one source as two", () => {
+    waitingBesideStale([
+      [8, "twin"],
+      [9, "twin"],
+    ]);
+    resetStaleStore({ dbPath });
+    reopen();
+    expect(times()).toEqual(["t", "twin", "twin"]);
+  });
+
+  const EMBED_LINE =
+    "codeplumb: the old index had embeddings, which are not kept; once the index is rebuilt, run codeplumb embed\n";
+  const embedLines = (): number => stderr.filter((l) => l === EMBED_LINE).length;
+
+  const withVector = (table: string) => (db: Database.Database) => {
+    expect(loadVec(db)).toBe(true);
+    db.prepare(`INSERT INTO ${table} (content_key, embedding) VALUES ('k1:2', ?)`).run(
+      vecToBlob(new Float32Array(768).fill(0.5)),
+    );
+  };
+
+  it.each(["vec_code", "vec_descriptions"])("says once that the vectors of %s are not kept", (table) => {
+    build(6, withVector(table));
+    resetStaleStore({ dbPath });
+    expect(embedLines()).toBe(1);
+    expect(stderr.at(-1)).toBe(EMBED_LINE); // after the "kept ..." line
+  });
+
+  it("says nothing about embeddings when the old store had empty vector tables or none", () => {
+    build(6);
+    resetStaleStore({ dbPath });
+    rmSync(`${dbPath}.carry`);
+    build(6, (db) => {
+      loadVec(db);
+      db.exec("DROP TABLE vec_code");
+      db.exec("DROP TABLE vec_descriptions");
+    });
+    resetStaleStore({ dbPath });
+    expect(embedLines()).toBe(0);
+  });
+
+  it("reads no view that has the name of a vector table", () => {
+    build(6, (db) => {
+      loadVec(db);
+      db.exec("DROP TABLE vec_code");
+      db.exec("CREATE VIEW vec_code_rowids AS SELECT 1 AS rowid");
+    });
+    resetStaleStore({ dbPath });
+    expect(embedLines()).toBe(0);
+  });
+
+  it("says that the vectors are not kept when the copy of the kept tables fails too", () => {
+    build(6, withVector("vec_code"));
+    mkdirSync(`${dbPath}.carry`); // a directory where the carry file must go
+    resetStaleStore({ dbPath });
+    expect(stderr.join("")).toContain("could not keep descriptions and overviews");
+    expect(embedLines()).toBe(1);
+  });
+});
+
+describe("opening a store that another process is creating", () => {
+  /** Holds the write lock of a new database; told to go on, it commits 6 s later, past the usual 5 s wait. */
+  const creator = `
+    const Database = require(process.argv[1]);
+    const db = new Database(process.argv[2]);
+    db.pragma("journal_mode = WAL");
+    db.exec("BEGIN IMMEDIATE");
+    process.stdin.once("data", () => setTimeout(() => { db.exec("COMMIT"); process.exit(0); }, 6000));
+    process.stdout.write("locked");
+  `;
+
+  it("does not give an existing store the long wait", async () => {
+    openStore(dbPath).close();
+    const sqlite = createRequire(import.meta.url).resolve("better-sqlite3");
+    const child = spawn(process.execPath, ["-e", creator, sqlite, dbPath]);
+    try {
+      await once(child.stdout, "data"); // holds the write lock until told to go on
+      const before = Date.now();
+      expect(() => openStore(dbPath, { createWaitMs: 60_000 })).toThrow(/database is locked/);
+      expect(Date.now() - before).toBeLessThan(30_000);
+    } finally {
+      child.kill();
+    }
+  }, 90_000);
+
+  it("waits createWaitMs for the creator, then keeps the usual busy timeout", async () => {
+    const sqlite = createRequire(import.meta.url).resolve("better-sqlite3");
+    const child = spawn(process.execPath, ["-e", creator, sqlite, dbPath]);
+    try {
+      await once(child.stdout, "data");
+      expect(() => openStore(dbPath, { createWaitMs: 50 })).toThrow(/database is locked/);
+      child.stdin.end("go"); // the open below blocks this process; the child commits on its own clock
+      const store = openStore(dbPath, { createWaitMs: 60_000 });
+      expect(store.db.pragma("busy_timeout", { simple: true })).toBe(5000);
+      store.close();
+    } finally {
+      child.kill();
+    }
+  }, 60_000);
 });

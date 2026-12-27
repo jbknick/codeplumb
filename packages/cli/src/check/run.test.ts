@@ -715,6 +715,65 @@ describe("codeplumb check", () => {
     ).toBe(false);
   });
 
+  it("a raised size limit is a warning with exit 0, also with suppressions at block", async () => {
+    const sized = (maxLines: number): string =>
+      JSON.stringify({
+        version: 2,
+        groups: [],
+        size: { maxLines },
+        checks: { size: "warn", suppressions: "block" },
+      });
+    g("add", "-A");
+    g("commit", "-m", "work");
+    g("checkout", "-q", "main");
+    g("merge", "-q", "feature");
+    put(".codeplumb/rules.json", sized(600));
+    g("add", "-A");
+    g("commit", "-m", "base limits");
+    g("checkout", "-q", "-b", "looser");
+    put(".codeplumb/rules.json", sized(800));
+    const r = await cli(["--base", "main", "--json"]);
+    const found = (JSON.parse(r.out) as { findings: { check: string; level: string; message: string }[] })
+      .findings;
+    expect(found.filter((f) => f.check === "suppression").map((f) => [f.level, f.message])).toEqual([
+      ["warning", "rules.json size.maxLines raised 600 -> 800 in .codeplumb/rules.json"],
+    ]);
+    expect(r.code).toBe(0);
+  });
+
+  it("an ignore entry the change adds does not quiet the change's own soft hits", async () => {
+    g("add", "-A");
+    g("commit", "-m", "work");
+    g("checkout", "-q", "-b", "self-quiet");
+    put(
+      ".codeplumb/ignore.json",
+      JSON.stringify({
+        version: 1,
+        entries: [{ glob: "src/legacy/**", kind: "build", reason: "r", source: "agent" }],
+      }),
+    );
+    put("src/legacy/old.ts", "export const a = 1 as any;\n");
+    const r = await cli(["--base", "feature", "--json"]);
+    const found = (JSON.parse(r.out) as { findings: { message: string }[] }).findings.map((f) => f.message);
+    expect(found).toContain("added as any at src/legacy/old.ts:1");
+  });
+
+  it("a cast moved between two files of the change is no hit, a copied one is", async () => {
+    put("src/from.ts", "export const a = window as any;\n");
+    put("src/kept.ts", "export const b = document as any;\n");
+    g("add", "-A");
+    g("commit", "-m", "casts");
+    g("checkout", "-q", "-b", "move");
+    put("src/from.ts", "export const gone = 1;\n");
+    put("src/to.ts", "export const a = window as any;\n");
+    put("src/copy.ts", "export const b = document as any;\n");
+    const r = await cli(["--base", "feature", "--json"]);
+    const found = (JSON.parse(r.out) as { findings: { check: string; message: string }[] }).findings
+      .filter((f) => f.check === "suppression")
+      .map((f) => f.message);
+    expect(found).toEqual(["added as any at src/copy.ts:1"]);
+  });
+
   it("a type escape in a file the ignore list excludes or in a generated file is no hit; a @ts-ignore there still is", async () => {
     put(
       ".codeplumb/ignore.json",
