@@ -32,6 +32,13 @@ export interface PassInput {
   changed: string[];
   /** The scratch copy to make: `crossrepo-<pid>-<n>.db` in the data directory. The parent deletes it afterwards. */
   scratchPath: string;
+  /**
+   * The store to copy, when it is not the one of the directory the child runs in: the temporary store of the Action's
+   * lookup (`withHeadStore`): the detached checkout of `HEAD` at `root`, whose data directory is `dataDir` and whose
+   * repository is `repo`. The scratch copy then goes in that directory. Without it the child uses its own paths, as
+   * `codeplumb changes` does.
+   */
+  store?: { dataDir: string; repo: string; root: string };
 }
 
 /** Runs the base pass and answers its result, or null for "ask about head keys only". Never rejects. */
@@ -39,6 +46,12 @@ export type PassRunner = (input: PassInput, timeoutMs: number) => Promise<PassRe
 
 /** The most files a pass is given (the same number as `CROSS_REPO_BASE_MAX_TOUCHED`, kept here to avoid a cycle). */
 const MAX_PASS_FILES = 200;
+/**
+ * The most modified and deleted files the Action's pass is given (`PassInput.store` set; the local interactive path
+ * keeps 200). The pass reads each one's blob at the merge base once; a pull request that changes more is skipped as
+ * `many`. 10 times the local limit: a pass that gets this many still fits in its 60 s on a hosted runner.
+ */
+export const CROSS_REPO_ACTION_MAX_TOUCHED = 2000;
 /** The most changed symbol ids a pass is given. */
 export const MAX_PASS_CHANGED = 20_000;
 /** The most bytes of the child's answer that are read. */
@@ -131,14 +144,26 @@ export function readPassInput(text: string, dataDir: string, root: string): Pass
   if (typeof value !== "object" || value === null) return null;
   const v = value as Record<string, unknown>;
   if (typeof v.mergeBase !== "string" || !/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(v.mergeBase)) return null;
-  if (!Array.isArray(v.files) || v.files.length > MAX_PASS_FILES) return null;
+  let store: PassInput["store"];
+  if (v.store !== undefined) {
+    const o = v.store as { dataDir?: unknown; repo?: unknown; root?: unknown } | null;
+    if (typeof o?.dataDir !== "string" || !path.isAbsolute(o.dataDir)) return null;
+    if (typeof o.root !== "string" || !path.isAbsolute(o.root)) return null;
+    if (typeof o.repo !== "string" || o.repo === "" || o.repo.length > 1024) return null;
+    store = { dataDir: path.resolve(o.dataDir), repo: o.repo, root: path.resolve(o.root) };
+  }
+  if (
+    !Array.isArray(v.files) ||
+    v.files.length > (store === undefined ? MAX_PASS_FILES : CROSS_REPO_ACTION_MAX_TOUCHED)
+  )
+    return null;
   const files: PassInput["files"] = [];
   for (const f of v.files) {
     const e = f as { path?: unknown; status?: unknown } | null;
     if (typeof e?.path !== "string" || e.path === "" || e.path.length > 1024) return null;
     if (e.path.startsWith("/") || e.path.split("/").includes("..") || e.path.includes("\0")) return null;
     if (e.status !== "A" && e.status !== "M" && e.status !== "D" && e.status !== "R") return null;
-    if (underSymlink(root, e.path)) return null;
+    if (underSymlink(store?.root ?? root, e.path)) return null;
     files.push({ path: e.path, status: e.status });
   }
   const changed: string[] = [];
@@ -152,11 +177,17 @@ export function readPassInput(text: string, dataDir: string, root: string): Pass
   if (typeof v.scratchPath !== "string") return null;
   const scratch = path.resolve(v.scratchPath);
   if (
-    path.dirname(scratch) !== path.resolve(dataDir) ||
+    path.dirname(scratch) !== (store?.dataDir ?? path.resolve(dataDir)) ||
     !/^crossrepo-[\w.-]+\.db$/.test(path.basename(scratch))
   )
     return null;
-  return { mergeBase: v.mergeBase, files, changed, scratchPath: scratch };
+  return {
+    mergeBase: v.mergeBase,
+    files,
+    changed,
+    scratchPath: scratch,
+    ...(store === undefined ? {} : { store }),
+  };
 }
 
 /**
@@ -170,6 +201,16 @@ export function findCliBundle(fromUrl: string, up = 4): string | undefined {
   return [path.join(here, "cli.js"), source].find((p) => fs.existsSync(p));
 }
 
+/** SIGKILL to the child, or to its whole process group when it leads one. */
+function killChild(child: ChildProcess, grouped: boolean): void {
+  try {
+    if (grouped && child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
+    else child.kill("SIGKILL");
+  } catch {
+    child.kill("SIGKILL");
+  }
+}
+
 /**
  * A `PassRunner` that starts `node <cli> team base-pass` (no shell, arguments as an array, the working directory the
  * repository root, `env` as given), writes the input to its stdin and reads one JSON line from its stdout. At
@@ -177,7 +218,14 @@ export function findCliBundle(fromUrl: string, up = 4): string | undefined {
  * the caller alive, and the answer is `null` for a child that is too slow, fails to start, exits non-zero or prints
  * anything that is not a result.
  */
-export function spawnPassRunner(o: { cli: string; root: string; env: NodeJS.ProcessEnv }): PassRunner {
+export function spawnPassRunner(o: {
+  cli: string;
+  root: string;
+  env: NodeJS.ProcessEnv;
+  /** The child leads its own process group and the kill reaches all of it (git's helpers too); not on Windows. */
+  group?: boolean;
+}): PassRunner {
+  const grouped = o.group === true && process.platform !== "win32";
   return (input, timeoutMs) =>
     new Promise<PassResult | null>((resolve) => {
       let child: ChildProcess;
@@ -187,6 +235,7 @@ export function spawnPassRunner(o: { cli: string; root: string; env: NodeJS.Proc
           env: o.env,
           stdio: ["pipe", "pipe", "ignore"],
           windowsHide: true,
+          ...(grouped ? { detached: true } : {}),
         });
       } catch {
         resolve(null);
@@ -196,9 +245,30 @@ export function spawnPassRunner(o: { cli: string; root: string; env: NodeJS.Proc
       let size = 0;
       let done = false;
       let exited = false;
+      // A child that leads its own process group is not reached by a kill of ours (the Action stops the CLI by its
+      // group): when this process is told to stop, or exits, the child's group goes first.
+      const onSignal = (signal: NodeJS.Signals): void => {
+        killChild(child, grouped);
+        dropHandlers();
+        process.kill(process.pid, signal);
+      };
+      const onExit = (): void => killChild(child, grouped);
+      const dropHandlers = (): void => {
+        process.off("SIGTERM", onSignal);
+        process.off("SIGINT", onSignal);
+        process.off("exit", onExit);
+      };
+      if (grouped) {
+        // First in line: the head store's own handler (registered earlier) deletes a temporary checkout and store
+        // synchronously, which can outlast the caller's wait before its SIGKILL; the group kill is instant.
+        process.prependListener("SIGTERM", onSignal);
+        process.prependListener("SIGINT", onSignal);
+        process.on("exit", onExit);
+      }
       const finish = (result: PassResult | null): void => {
         if (done) return;
         done = true;
+        dropHandlers();
         clearTimeout(timer);
         const cleanup = (): void => {
           child.stdout?.destroy();
@@ -210,7 +280,7 @@ export function spawnPassRunner(o: { cli: string; root: string; env: NodeJS.Proc
           cleanup();
           return;
         }
-        child.kill("SIGKILL");
+        killChild(child, grouped);
         // SIGKILL ends the child at once; wait for it so that it cannot create the copy again after we delete it.
         const wait = setTimeout(cleanup, 500);
         child.once("exit", () => {

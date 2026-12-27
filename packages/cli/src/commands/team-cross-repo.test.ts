@@ -175,6 +175,8 @@ describe("codeplumb team cross-repo: a route whose path changes on its registrat
     await fx2.cleanup();
   });
 
+  // This one runs the real pass child, which is the built CLI bundle (`plugin/dist/cli.js`, from `pnpm build`): a stale
+  // or missing build fails here loudly (the removed key is not found) instead of passing on head keys only.
   it("asks about the old key as removed and the new key as changed, and names who calls the old one", async () => {
     await serve();
     const context: TeamContext = {
@@ -224,6 +226,90 @@ describe("codeplumb team cross-repo: a route whose path changes on its registrat
     expect(findings()[0]).toMatchObject({ removed: true, path: "/posts/{}" });
     // the change set the upload sends does not hold the removed key
     expect(uploaded.has("serves GET posts/{}")).toBe(false);
+  });
+
+  it("with no time to spare it skips the base pass: the head keys only, one line saying why, exit 0", async () => {
+    await serve();
+    const context: TeamContext = {
+      paths: resolvePaths(fx2.dir, env),
+      env,
+      out: (t) => stdout.push(t),
+      err: (t) => stderr.push(t),
+      fetch: watching(),
+    };
+    // a limit the head index has used up before the pass could start
+    expect(
+      await teamCrossRepo(context, {
+        ...opts(),
+        base: base2,
+        head: head2,
+        names: true,
+        json: true,
+        limitMs: 100,
+        pass: () => Promise.reject(new Error("the pass must not start")),
+      }),
+    ).toBe(0);
+    expect(stderr).toEqual(["removed routes were not checked on this run: the check took too long\n"]);
+    const out = JSON.parse(stdout.join("")) as {
+      skipped?: string;
+      unchecked?: boolean;
+      findings: CrossRepoFinding[];
+    };
+    expect(out.skipped).toBe("slow");
+    // the route file of this branch is modified and serves routes: a removed route is possible
+    expect(out.unchecked).toBe(true);
+    // the lookup still ran, from the head's keys: the new route is asked about, the removed one is not
+    const request = JSON.parse(sent[0] ?? "{}") as { keys: { segs: string[] }[] };
+    expect(request.keys.map((k) => k.segs.join("/"))).toContain("articles/{}");
+    expect(out.findings.some((f) => f.removed === true)).toBe(false);
+  });
+
+  it.each(["0", "-5", "abc", "1.5", ""])(
+    "an invalid --limit-ms (%j) is one stderr line and the default is used",
+    async (bad) => {
+      await serve();
+      const limits: number[] = [];
+      const context: TeamContext = {
+        paths: resolvePaths(fx2.dir, env),
+        env,
+        out: (t) => stdout.push(t),
+        err: (t) => stderr.push(t),
+        fetch: watching(),
+      };
+      expect(
+        await teamCrossRepo(context, {
+          ...opts(),
+          base: base2,
+          head: head2,
+          names: true,
+          json: true,
+          limitMs: bad,
+          pass: async (_input, timeoutMs) => {
+            limits.push(timeoutMs);
+            return null;
+          },
+        }),
+      ).toBe(0);
+      expect(stderr).toEqual(["--limit-ms must be a whole number of milliseconds above 0; using 180000\n"]);
+      // the default limit gave the pass its full cap
+      expect(limits).toEqual([60_000]);
+    },
+  );
+
+  it("a finished pass prints no skipped field and nothing on stderr", async () => {
+    await serve();
+    const context: TeamContext = {
+      paths: resolvePaths(fx2.dir, env),
+      env,
+      out: (t) => stdout.push(t),
+      err: (t) => stderr.push(t),
+      fetch: watching(),
+    };
+    expect(
+      await teamCrossRepo(context, { ...opts(), base: base2, head: head2, names: true, json: true }),
+    ).toBe(0);
+    expect(stderr).toEqual([]);
+    expect(Object.keys(JSON.parse(stdout.join("")))).toEqual(["findings"]);
   });
 
   it("an unchanged branch gives no removed key", async () => {

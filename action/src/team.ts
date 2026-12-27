@@ -159,8 +159,35 @@ export interface CrossRepoContext extends TeamContext {
   createdAt?: string;
   /** The pull request's repository is private, so its readers are its own: names and numbers may be shown. */
   names: boolean;
-  /** A time limit for the child, in milliseconds. */
+  /** A time limit for the child, in milliseconds. The child keeps its base pass inside it (`--limit-ms`). */
   limitMs?: number;
+  /**
+   * Called with why removed routes were not checked, when the child says so (`skipped` of its answer), and whether a
+   * route may have been removed (`unchecked`: the note is then printed even when the section has no other line).
+   */
+  onSkipped?: (why: CrossRepoSkipped, unchecked: boolean) => void;
+}
+
+/** Why the child did not check removed routes: the store is too large, the check took too long, or too many files. */
+export type CrossRepoSkipped = "large" | "slow" | "many";
+
+/** The `skipped` of the child's answer, only the three values it knows; anything else is none. */
+export function parseCrossRepoSkipped(text: string): CrossRepoSkipped | undefined {
+  try {
+    const v = (JSON.parse(text) as { skipped?: unknown } | null)?.skipped;
+    return v === "large" || v === "slow" || v === "many" ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The `unchecked` of the child's answer: exactly `true`. */
+export function parseCrossRepoUnchecked(text: string): boolean {
+  try {
+    return (JSON.parse(text) as { unchecked?: unknown } | null)?.unchecked === true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -194,6 +221,7 @@ export async function teamCrossRepo(
     `--base-branch=${ctx.baseBranch}`,
     ...(ctx.createdAt ? [`--created-at=${ctx.createdAt}`] : []),
     ...(ctx.names ? ["--private"] : []),
+    ...(ctx.limitMs === undefined ? [] : [`--limit-ms=${ctx.limitMs}`]),
     "--json",
   ];
   const call = (): Promise<ExecResult> => ctx.exec(ctx.codeplumb, args, ctx.cwd, childEnv, ctx.limitMs);
@@ -205,7 +233,10 @@ export async function teamCrossRepo(
       ctx.log(
         `codeplumb-action: ${run.stderr.trim().split("\n")[0]?.slice(0, 200)}`.split(teamToken).join("***"),
       );
-    return parseTeamCrossRepo(run.stdout, ctx.names);
+    const lines = parseTeamCrossRepo(run.stdout, ctx.names);
+    const skipped = parseCrossRepoSkipped(run.stdout);
+    if (skipped !== undefined) ctx.onSkipped?.(skipped, parseCrossRepoUnchecked(run.stdout));
+    return lines;
   } catch (err) {
     const reason = (err instanceof Error ? err.message : String(err))
       .split(teamToken)

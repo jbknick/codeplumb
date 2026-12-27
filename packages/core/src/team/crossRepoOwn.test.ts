@@ -404,6 +404,52 @@ describe("readPassInput", () => {
   });
 });
 
+describe("readPassInput with the Action's temporary store", () => {
+  it("takes the scratch file from the store's data directory and checks links under the store's root", () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-input-"));
+    try {
+      const mine = path.join(base, "mine");
+      const tmpRoot = path.join(base, "tmp-root");
+      const tmpData = path.join(base, "tmp-data");
+      for (const d of [mine, tmpRoot, tmpData, path.join(tmpRoot, "real")])
+        fs.mkdirSync(d, { recursive: true });
+      fs.symlinkSync(path.join(tmpRoot, "real"), path.join(tmpRoot, "link"));
+      const body = (file: string, scratchPath: string, store: unknown) =>
+        JSON.stringify({
+          mergeBase: "a".repeat(40),
+          files: [{ path: file, status: "M" }],
+          scratchPath,
+          store,
+        });
+      const store = { dataDir: tmpData, repo: "r", root: tmpRoot };
+      const scratch = path.join(tmpData, "crossrepo-1-1.db");
+      expect(readPassInput(body("real/a.ts", scratch, store), path.join(mine, "data"), mine)?.store).toEqual(
+        store,
+      );
+      // the scratch file must be in the store's data directory, not in the child's own
+      expect(
+        readPassInput(
+          body("real/a.ts", path.join(mine, "data", "crossrepo-1-1.db"), store),
+          path.join(mine, "data"),
+          mine,
+        ),
+      ).toBeNull();
+      // a link under the store's root is refused
+      expect(readPassInput(body("link/a.ts", scratch, store), path.join(mine, "data"), mine)).toBeNull();
+      // a store that is not absolute paths is refused
+      expect(
+        readPassInput(
+          body("real/a.ts", scratch, { ...store, root: "tmp-root" }),
+          path.join(mine, "data"),
+          mine,
+        ),
+      ).toBeNull();
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("sweepCrossRepoScratch", () => {
   it("removes a copy older than an hour with its -wal and -shm files, and keeps a younger one", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-sweep-"));

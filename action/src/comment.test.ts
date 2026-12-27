@@ -966,6 +966,50 @@ describe("the CodePlumb Team line under the overlap section (issue #431)", () =>
   });
 });
 
+describe("the cross-repo note when removed routes were not checked", () => {
+  const found = [{ role: "calls", method: "GET", path: "/u", possible: false, repos: 2 }] as NonNullable<
+    CommentInput["crossRepo"]
+  >;
+  const NOTES = {
+    large: "<sub>Removed routes were not checked on this run: the repository is too large.</sub>",
+    slow: "<sub>Removed routes were not checked on this run: the check took too long.</sub>",
+    many: "<sub>Removed routes were not checked on this run: this pull request changes too many files.</sub>",
+  } as const;
+  it("adds one line after the section for each reason, whether or not a route may have been removed", () => {
+    const plain = buildComment(input({ crossRepo: found }));
+    for (const why of ["large", "slow", "many"] as const) {
+      for (const unchecked of [false, true]) {
+        const body = buildComment(
+          input({ crossRepo: found, crossRepoSkipped: why, crossRepoUnchecked: unchecked }),
+        );
+        expect(body).toBe(
+          plain.replace("from 2 other repositories.\n", `from 2 other repositories.\n\n${NOTES[why]}\n`),
+        );
+      }
+    }
+    expect(buildComment(input({ crossRepo: found, crossRepoSkipped: null }))).toBe(plain);
+  });
+  it("prints the note alone when no line is left and a route may have been removed, and nothing otherwise", () => {
+    const none = buildComment(input({ crossRepo: [] }));
+    expect(buildComment(input({ crossRepo: null, crossRepoSkipped: "slow" }))).toBe(none);
+    expect(buildComment(input({ crossRepo: [], crossRepoSkipped: "slow", crossRepoUnchecked: false }))).toBe(
+      none,
+    );
+    expect(buildComment(input({ crossRepo: [], crossRepoUnchecked: true }))).toBe(none);
+    const golden: string[] = [];
+    for (const why of ["large", "slow", "many"] as const) {
+      const body = buildComment(input({ crossRepo: [], crossRepoSkipped: why, crossRepoUnchecked: true }));
+      expect(body).not.toBe(none);
+      expect(body).toContain(`${NOTES[why]}\n`);
+      expect(body.replace(`\n### Callers in other repositories\n\n${NOTES[why]}\n`, "")).toBe(none);
+      golden.push(`### Callers in other repositories\n\n${NOTES[why]}`);
+    }
+    expect(`${golden.join("\n\n")}\n`).toBe(
+      readFileSync(join(import.meta.dirname, "../fixtures/comment-cross-repo-note-only.md"), "utf8"),
+    );
+  });
+});
+
 describe("the cross-repo sections", () => {
   type Line = NonNullable<CommentInput["crossRepo"]>[number];
   const calls = (over: Partial<Line> & { repo: string }): Line => ({

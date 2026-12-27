@@ -14,6 +14,7 @@ import {
   teamHintShown,
 } from "./run.js";
 import { sampleDuplicates, sampleReview } from "./sample.js";
+import { parseCrossRepoSkipped } from "./team.js";
 import { type FakeGithub, startFakeGithub } from "./testkit.js";
 
 let dir: string;
@@ -1162,6 +1163,7 @@ describe("cross-repo sections in the pull request comment run", () => {
         "--base-branch=main",
         "--created-at=2026-01-02T03:04:05Z",
         "--private",
+        "--limit-ms=180000",
         "--json",
       ],
     ]);
@@ -1370,10 +1372,90 @@ describe("cross-repo sections in the pull request comment run", () => {
     expect(logs.join("\n")).not.toContain(TEAM_TOKEN);
   });
 
-  it("passes the child the time limit it was given", async () => {
+  it("passes the child the time limit it was given, as its own limit too", async () => {
     const api = await start();
     const exec = stub(answer([]));
     await run(env(api, event(), { ...gh(), ...TEAM }), { ...deps(exec), crossRepoLimitMs: 4321 });
     expect(crossCalls(exec)[0]?.timeoutMs).toBe(4321);
+    expect(crossCalls(exec)[0]?.args).toContain("--limit-ms=4321");
+  });
+
+  // What stays true of a child that is killed at the Action's limit (the child itself keeps its base pass well inside
+  // that limit, so this is the last resort): it prints nothing, so there is no section and no note.
+  it("a child killed at the Action's limit gives no section and no note, only one log line", async () => {
+    const api = await start();
+    const plain = await run(env(api, event(), gh()), deps(stub(answer([]))));
+    const logs: string[] = [];
+    const r = await run(env(api, event({ repository: { private: true } }), { ...gh(), ...TEAM }), {
+      ...deps(stub({ code: 143, stdout: "", stderr: "", timedOut: true })),
+      log: (l) => logs.push(l),
+    });
+    expect(r.body).toBe(plain.body);
+    expect(logs.filter((l) => l.includes("cross-repo lookup unavailable"))).toHaveLength(1);
+  });
+
+  it.each([
+    ["large", "the repository is too large"],
+    ["slow", "the check took too long"],
+    ["many", "this pull request changes too many files"],
+  ])(
+    "a child that skipped the removed-route check (%s) keeps its lines and adds one note after them",
+    async (why, text) => {
+      const api = await start();
+      const note = `<sub>Removed routes were not checked on this run: ${text}.</sub>`;
+      const priv = event({ repository: { private: true } });
+      const r = await run(
+        env(api, priv, { ...gh(), ...TEAM }),
+        deps(stub(ok(JSON.stringify({ findings: COUNTED, skipped: why })))),
+      );
+      expect(r.body).toContain("- `GET /users/{}` is called from 2 other repositories.");
+      expect(r.body).toContain(note);
+      expect(r.body.indexOf(note)).toBeGreaterThan(r.body.indexOf("is changed in 1 other repository"));
+      expect(r.body.indexOf(note)).toBeLessThan(r.body.indexOf("### Consumers"));
+      const plain = await run(
+        env(api, priv, { ...gh(), ...TEAM }),
+        deps(stub(ok(JSON.stringify({ findings: COUNTED })))),
+      );
+      expect(plain.body).not.toContain("Removed routes were not checked");
+      expect(r.body.replace(`\n${note}\n`, "")).toBe(plain.body);
+    },
+  );
+
+  it("a child that skipped the check with no line left prints the note alone only when a route may have been removed", async () => {
+    const api = await start();
+    const priv = event({ repository: { private: true } });
+    const plain = await run(env(api, priv, { ...gh(), ...TEAM }), deps(stub(answer([]))));
+    const alone = await run(
+      env(api, priv, { ...gh(), ...TEAM }),
+      deps(stub(ok(JSON.stringify({ findings: [], skipped: "many", unchecked: true })))),
+    );
+    const note =
+      "<sub>Removed routes were not checked on this run: this pull request changes too many files.</sub>";
+    expect(alone.body).toContain(note);
+    expect(alone.body.replace(`\n### Callers in other repositories\n\n${note}\n`, "")).toBe(plain.body);
+    for (const answerOf of [
+      { findings: [], skipped: "slow" },
+      { findings: [], skipped: "slow", unchecked: "yes" },
+    ]) {
+      const r = await run(env(api, priv, { ...gh(), ...TEAM }), deps(stub(ok(JSON.stringify(answerOf)))));
+      expect(r.body).toBe(plain.body);
+    }
+  });
+
+  it("parseCrossRepoSkipped accepts exactly large, slow and many", () => {
+    for (const v of ["large", "slow", "many"])
+      expect(parseCrossRepoSkipped(JSON.stringify({ skipped: v }))).toBe(v);
+    for (const v of ["", "Large", "none", 1, true, null, ["slow"]])
+      expect(parseCrossRepoSkipped(JSON.stringify({ skipped: v }))).toBeUndefined();
+    expect(parseCrossRepoSkipped("oops")).toBeUndefined();
+  });
+
+  it("a value of skipped that the Action does not know is no note", async () => {
+    const api = await start();
+    const r = await run(
+      env(api, event({ repository: { private: true } }), { ...gh(), ...TEAM }),
+      deps(stub(ok(JSON.stringify({ findings: COUNTED, skipped: "<b>x</b>" })))),
+    );
+    expect(r.body).not.toContain("Removed routes were not checked");
   });
 });
