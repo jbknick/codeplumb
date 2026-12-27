@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   existsSync,
   mkdirSync,
@@ -8,6 +10,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -345,4 +348,45 @@ describe("a schema reset carries the tables that do not come from source", () =>
     expect(stderr.join("")).toContain("could not keep descriptions and overviews");
     expect(embedLines()).toBe(1);
   });
+});
+
+describe("opening a store that another process is creating", () => {
+  /** Holds the write lock of a new database; told to go on, it commits 6 s later, past the usual 5 s wait. */
+  const creator = `
+    const Database = require(process.argv[1]);
+    const db = new Database(process.argv[2]);
+    db.pragma("journal_mode = WAL");
+    db.exec("BEGIN IMMEDIATE");
+    process.stdin.once("data", () => setTimeout(() => { db.exec("COMMIT"); process.exit(0); }, 6000));
+    process.stdout.write("locked");
+  `;
+
+  it("does not give an existing store the long wait", async () => {
+    openStore(dbPath).close();
+    const sqlite = createRequire(import.meta.url).resolve("better-sqlite3");
+    const child = spawn(process.execPath, ["-e", creator, sqlite, dbPath]);
+    try {
+      await once(child.stdout, "data"); // holds the write lock until told to go on
+      const before = Date.now();
+      expect(() => openStore(dbPath, { createWaitMs: 60_000 })).toThrow(/database is locked/);
+      expect(Date.now() - before).toBeLessThan(30_000);
+    } finally {
+      child.kill();
+    }
+  }, 90_000);
+
+  it("waits createWaitMs for the creator, then keeps the usual busy timeout", async () => {
+    const sqlite = createRequire(import.meta.url).resolve("better-sqlite3");
+    const child = spawn(process.execPath, ["-e", creator, sqlite, dbPath]);
+    try {
+      await once(child.stdout, "data");
+      expect(() => openStore(dbPath, { createWaitMs: 50 })).toThrow(/database is locked/);
+      child.stdin.end("go"); // the open below blocks this process; the child commits on its own clock
+      const store = openStore(dbPath, { createWaitMs: 60_000 });
+      expect(store.db.pragma("busy_timeout", { simple: true })).toBe(5000);
+      store.close();
+    } finally {
+      child.kill();
+    }
+  }, 60_000);
 });
