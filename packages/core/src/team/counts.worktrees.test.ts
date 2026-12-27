@@ -150,6 +150,30 @@ describe("counts from several worktrees", () => {
     expect(held()).toBe(5);
   });
 
+  it("keeps the counts of a log that was deleted, as an uninstall does", async () => {
+    caught(a, 2);
+    await send(a);
+    fs.rmSync(a.dataDir, { recursive: true, force: true });
+    caught(a, 1);
+    await send(a);
+    expect(held()).toBe(3);
+  });
+
+  it("sends again when another send from the same worktree saw more of the log", async () => {
+    caught(a, 2);
+    let raced = false;
+    const racing: typeof fetch = async (input, init) => {
+      if (!raced && String(init?.body).includes(`"month":"${CUR}"`)) {
+        raced = true;
+        caught(a, 3); // the same keys again plus one more: three catches more in the log
+        await send(a);
+      }
+      return fetch(input, init);
+    };
+    await send(a, { fetch: racing });
+    expect(held()).toBe(5);
+  });
+
   it("keeps files with check, group, event and count only, readable by their owner only", async () => {
     caught(a, 1);
     await send(a);

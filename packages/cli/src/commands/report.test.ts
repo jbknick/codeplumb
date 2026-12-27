@@ -129,7 +129,7 @@ describe("codeplumb report counts", () => {
   it("--dry-run adds what another worktree of the repo left at its last send, as a send would", async () => {
     seed();
     turnOn();
-    const other = { ...resolvePaths(process.cwd()), worktreeHash: "0123456789abcdef" };
+    const other = { ...resolvePaths(process.cwd()), logsDir: path.join(dir, "other-logs") };
     writeLedger(other, { server: "https://codeplumb.example.com", org: "acme" }, "2026-12", [
       { check: "crossings", group: null, event: "caught", count: 7 },
     ]);

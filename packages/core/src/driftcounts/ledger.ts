@@ -40,8 +40,31 @@ function repoDir(paths: CodePlumbPaths, team: LedgerTeam): string | undefined {
   return path.join(path.dirname(paths.globalConfigPath), "counts", id);
 }
 
-/** This worktree's file: its data dir holds the log, and a workspace's data dir holds several repos. */
-const ownFile = (paths: CodePlumbPaths): string => `${sha16(`${paths.dataDir}\0${paths.worktreeHash}`)}.json`;
+const LOG_ID = /^[0-9a-f]{16}$/;
+
+/**
+ * The file name of this worktree's catch log: a random id kept beside the log. A log that is deleted (an uninstall)
+ * takes its id with it, so the next log writes a new file and the old one's counts stay. `undefined` when this log has
+ * no id yet, which means it has no file in the ledger. With `create` the id is made.
+ */
+function ownFile(paths: CodePlumbPaths, create = false): string | undefined {
+  const file = path.join(paths.logsDir, "ledger-id");
+  if (create) {
+    fs.mkdirSync(paths.logsDir, { recursive: true, mode: 0o700 });
+    try {
+      // `wx`: of two processes that start together, one id wins and both read it.
+      fs.writeFileSync(file, randomBytes(8).toString("hex"), { mode: 0o600, flag: "wx" });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    }
+  }
+  try {
+    const id = fs.readFileSync(file, "utf8");
+    return LOG_ID.test(id) ? `${id}.json` : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function readRows(file: string): DriftCountRow[] {
   try {
@@ -81,8 +104,9 @@ export function repoCounts(input: {
   } catch {
     return { own, total: own };
   }
+  const mine = ownFile(paths);
   const others = names
-    .filter((n) => FILE.test(n) && n !== ownFile(paths))
+    .filter((n) => FILE.test(n) && n !== mine)
     .flatMap((n) => readRows(path.join(dir, month, n)));
   const rows = finishRows([...own.rows, ...others], LIMITS.drift_rows) as LocalCounts["rows"];
   return { own, total: { ...own, rows } };
@@ -97,9 +121,11 @@ export function writeLedger(
 ): void {
   const dir = repoDir(paths, team);
   if (dir === undefined) return;
+  const name = ownFile(paths, true);
+  if (name === undefined) throw new Error("the ledger id beside the catch log is not valid");
   const monthDir = path.join(dir, month);
   fs.mkdirSync(monthDir, { recursive: true, mode: 0o700 });
-  const file = path.join(monthDir, ownFile(paths));
+  const file = path.join(monthDir, name);
   const tmp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(rows), { mode: 0o600 });
   fs.renameSync(tmp, file);
