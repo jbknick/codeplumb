@@ -67,10 +67,11 @@ export function suppressionFindings(
   const matchMoves = (from: ReturnType<typeof baseReader>): Map<string, Cast[]> => {
     const files = [];
     for (const rel of change.rels) {
-      // A quiet file gives no cast away, and a renamed file is compared under its new path, also when a new file
-      // took the old one (the old base copy would count twice).
-      if (!canHoldCasts(rel) || isQuiet(rel) || (moves?.has(rel) === true && baseOf(rel) === rel)) continue;
+      // A quiet file gives no cast away. A renamed file is compared under its new path, so its old one gives none
+      // either: gone, or taken by a new file (the old base copy would count twice).
+      if (!canHoldCasts(rel) || isQuiet(rel)) continue;
       const head = readHead(rel);
+      if (moves?.has(rel) === true && (head === undefined || baseOf(rel) === rel)) continue;
       if (files.length >= change.max) break;
       const was = from.readOutcome(baseOf(rel));
       if (was.ok) files.push(castChanges(was.text, head, rel));

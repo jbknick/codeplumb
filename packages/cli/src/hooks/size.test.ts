@@ -374,3 +374,36 @@ describe("a renamed file whose old path is used again", () => {
     expect(out.text).toContain("added as any at src/c.ts:1");
   });
 });
+
+describe("a file renamed twice in one turn", () => {
+  it("gives no cast away at the name in between: the same cast added elsewhere is reported", async () => {
+    const cast = "export const a = window as any;\n";
+    fx = await materializeFiles({ "package.json": '{"name":"x"}\n', "src/a.ts": cast });
+    await indexRepo(resolvePaths(fx.dir, env), { layer: "main" });
+    writeFileSync(join(fx.dir, "src/c.ts"), cast);
+    rmSync(join(fx.dir, "src/a.ts"));
+    for (const [from, to] of [
+      ["src/a.ts", "src/b.ts"],
+      ["src/b.ts", "src/c.ts"],
+    ])
+      await runHook(
+        "post-tool-use",
+        [],
+        fx.dir,
+        env,
+        () => undefined,
+        JSON.stringify({
+          session_id: "s1",
+          cwd: fx.dir,
+          tool_name: "apply_patch",
+          tool_input: {
+            command: `*** Begin Patch\n*** Update File: ${from}\n*** Move to: ${to}\n*** End Patch\n`,
+          },
+        }),
+        "codex",
+      );
+    await edit("src/d.ts", cast);
+    const out = await stop();
+    expect(out.text).toContain("added as any at src/d.ts:1");
+  });
+});
