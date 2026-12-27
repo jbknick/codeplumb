@@ -966,6 +966,30 @@ describe("the CodePlumb Team line under the overlap section (issue #431)", () =>
   });
 });
 
+describe("the cross-repo note when removed routes were not checked", () => {
+  const found = [{ role: "calls", method: "GET", path: "/u", possible: false, repos: 2 }] as NonNullable<
+    CommentInput["crossRepo"]
+  >;
+  it("adds one line after the section for large and for slow, and never without lines", () => {
+    const plain = buildComment(input({ crossRepo: found }));
+    for (const [why, text] of [
+      ["large", "the repository is too large"],
+      ["slow", "the check took too long"],
+    ] as const) {
+      const body = buildComment(input({ crossRepo: found, crossRepoSkipped: why }));
+      expect(body).toBe(
+        plain.replace(
+          "from 2 other repositories.\n",
+          `from 2 other repositories.\n\n<sub>Removed routes were not checked on this run: ${text}.</sub>\n`,
+        ),
+      );
+    }
+    expect(buildComment(input({ crossRepo: found, crossRepoSkipped: null }))).toBe(plain);
+    const none = buildComment(input({ crossRepo: [] }));
+    expect(buildComment(input({ crossRepo: [], crossRepoSkipped: "slow" }))).toBe(none);
+  });
+});
+
 describe("the cross-repo sections", () => {
   type Line = NonNullable<CommentInput["crossRepo"]>[number];
   const calls = (over: Partial<Line> & { repo: string }): Line => ({

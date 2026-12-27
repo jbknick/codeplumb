@@ -178,7 +178,11 @@ export function repositoryIsPrivate(event: EventPayload): boolean {
   return repo.visibility === undefined || repo.visibility === "private";
 }
 
-/** The time the cross-repo child (a change set build and one lookup) may take. */
+/**
+ * The time the cross-repo child (a change set build, its base pass and one lookup) may take. The child is told this
+ * limit and keeps its base pass inside it (`codeplumb team cross-repo --limit-ms`), so a slow pass costs the check of
+ * removed routes and never the section.
+ */
 const CROSS_REPO_LIMIT_MS = 180_000;
 /**
  * The values of `CODEPLUMB_CROSS_REPO` (trimmed, lower case) that skip the lookup. The Action does not import core, so
@@ -536,6 +540,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
     // the repository is private (a missing or non-boolean value counts as public), else counts. It fails open: no answer
     // is no section and one plain log line.
     let crossRepoInput: CommentInput["crossRepo"];
+    let crossRepoSkipped: CommentInput["crossRepoSkipped"];
     if (
       teamServer !== "" &&
       teamOrg !== "" &&
@@ -564,6 +569,9 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
         ...(pr?.created_at ? { createdAt: pr.created_at } : {}),
         names: repositoryIsPrivate(event),
         limitMs: deps.crossRepoLimitMs ?? CROSS_REPO_LIMIT_MS,
+        onSkipped: (why) => {
+          crossRepoSkipped = why;
+        },
       });
       if (found !== null) crossRepoInput = found;
     }
@@ -660,6 +668,7 @@ export async function run(env: NodeJS.ProcessEnv, deps: RunDeps = {}): Promise<R
       ...(statusLine === undefined ? {} : { boundaryCheck: statusLine }),
       ...(collisionInput === undefined ? {} : { collisions: collisionInput }),
       ...(crossRepoInput === undefined ? {} : { crossRepo: crossRepoInput }),
+      ...(crossRepoSkipped === undefined ? {} : { crossRepoSkipped }),
       ...(gate === null ? {} : { gate }),
       ...(overlap === undefined ? {} : { overlap }),
       ...(origin === undefined ? {} : { origin }),

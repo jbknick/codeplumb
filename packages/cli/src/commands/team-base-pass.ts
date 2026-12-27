@@ -1,3 +1,4 @@
+import path from "node:path";
 import { readPassInput, runBasePass } from "@codeplumb/core";
 import { EXIT_ERROR, EXIT_OK } from "./shared.js";
 import type { TeamContext } from "./team.js";
@@ -21,7 +22,23 @@ export async function teamBasePass(
 ): Promise<number> {
   try {
     const input = readPassInput(await read(), ctx.paths.dataDir, ctx.paths.root);
-    const result = input === null ? null : await runBasePass(ctx.paths, input);
+    // The Action's lookup runs this in its temporary checkout, over its temporary store (`input.store`).
+    const paths =
+      input?.store === undefined
+        ? ctx.paths
+        : {
+            ...ctx.paths,
+            repo: input.store.repo,
+            root: input.store.root,
+            workspace: { file: null, repos: [{ name: input.store.repo, root: input.store.root }] },
+            dataDir: input.store.dataDir,
+            dbPath: path.join(input.store.dataDir, "codeplumb.db"),
+            overlayPath: path.join(input.store.dataDir, "overlay.db"),
+            configPath: path.join(input.store.dataDir, "config.json"),
+            catalogDir: path.join(input.store.dataDir, "catalog"),
+            logsDir: path.join(input.store.dataDir, "logs"),
+          };
+    const result = input === null ? null : await runBasePass(paths, input);
     ctx.out(`${JSON.stringify(result)}\n`);
     return EXIT_OK;
   } catch {

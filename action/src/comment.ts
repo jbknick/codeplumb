@@ -113,6 +113,11 @@ export interface CommentInput {
    * (`codeplumb team cross-repo --json`, only for a repository that may see them); absent or empty: no section.
    */
   crossRepo?: CrossRepoLine[] | null;
+  /**
+   * Why the child did not check for removed routes (`large`: the repository is too large, `slow`: the check took too
+   * long); the section then ends with a line that says so. Absent: it was checked, or there was nothing to check.
+   */
+  crossRepoSkipped?: "large" | "slow" | null;
   /** The other open pull requests that change the same files (`overlap.ts`); absent or empty: no section. */
   overlap?: Overlap[] | null;
   /** Whether the line about CodePlumb Team follows the overlap section (issue #431, the input `team-hint`, run.ts). */
@@ -682,7 +687,10 @@ function crossRepoLine(f: CrossRepoLine): string {
  * repositories (what it calls, served and changed elsewhere), each at most `CAPS.crossRepo` lines and then "and N
  * more"; `(n)` is the full count. No line means no section and no "all clear".
  */
-function crossRepoSection(found: CommentInput["crossRepo"]): string {
+function crossRepoSection(
+  found: CommentInput["crossRepo"],
+  skipped?: CommentInput["crossRepoSkipped"],
+): string {
   if (!found || found.length === 0) return "";
   const parts: string[] = [];
   for (const [role, title] of [
@@ -699,6 +707,10 @@ function crossRepoSection(found: CommentInput["crossRepo"]): string {
     if (mine.length > CAPS.crossRepo) lines.push(`- and ${mine.length - CAPS.crossRepo} more`);
     parts.push(`${lines.join("\n")}\n`);
   }
+  if (skipped === "large" || skipped === "slow")
+    parts.push(
+      `<sub>Removed routes were not checked on this run: ${skipped === "large" ? "the repository is too large" : "the check took too long"}.</sub>\n`,
+    );
   return parts.join("\n");
 }
 
@@ -980,7 +992,7 @@ const OMITTED = "\n_Part of this comment was left out to stay under GitHub's com
  */
 export function buildComment(input: CommentInput, limit = MAX_BODY): string {
   const collisions = collisionsSection(input.collisions);
-  const crossRepo = crossRepoSection(input.crossRepo);
+  const crossRepo = crossRepoSection(input.crossRepo, input.crossRepoSkipped);
   const overlap = overlapSection(input.overlap ?? [], collisions !== "");
   const sections = {
     header: headerSection(input),

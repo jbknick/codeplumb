@@ -559,8 +559,13 @@ export function registerTeam(program: Command): void {
     .option("--created-at <iso>", "when the pull request was opened (env CODEPLUMB_PR_CREATED_AT)")
     .option("--private", "the asking repository is private: name the other repositories and pull requests")
     .option("--json", "print { findings } as JSON")
+    .option(
+      "--limit-ms <n>",
+      "the time limit of this command, in milliseconds (the base pass stays inside it)",
+    )
     .action(
       (opts: {
+        limitMs?: string;
         base: string;
         head: string;
         pr: string;
@@ -577,6 +582,9 @@ export function registerTeam(program: Command): void {
             return Promise.resolve(2);
           }
           return teamCrossRepo(ctx, {
+            ...(opts.limitMs !== undefined && /^[1-9]\d{0,8}$/.test(opts.limitMs)
+              ? { limitMs: Number(opts.limitMs) }
+              : {}),
             base: opts.base,
             head: opts.head,
             pr: Number(opts.pr),
