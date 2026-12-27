@@ -22,6 +22,7 @@ export default defineConfig({
       "plugin/*.test.ts",
       "scripts/*.test.ts",
       "docs/spikes/**/*.test.ts",
+      "scripts/spikes/**/*.test.ts",
       "evals/**/*.test.ts",
     ],
   },

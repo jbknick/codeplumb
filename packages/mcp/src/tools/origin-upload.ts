@@ -1,4 +1,4 @@
-import { loadConfig, uploadOriginReport } from "@codeplumb/core";
+import { loadConfig, teamOriginUploadOn, uploadOriginReport } from "@codeplumb/core";
 import { checkBugOriginUpload } from "@codeplumb/protocol";
 import { z } from "zod";
 import { defineTool } from "../tool.js";
@@ -17,6 +17,18 @@ export const originUploadTool = defineTool({
       .describe("report_id from codeplumb_origin"),
   },
   async run(args, { paths, env }) {
+    let config: ReturnType<typeof loadConfig>;
+    try {
+      config = loadConfig(paths);
+    } catch {
+      return { error: "not_linked", message: "the settings could not be read" };
+    }
+    // The server leaves the tool out when it starts with the switch off; this catches a switch turned off since.
+    if (!teamOriginUploadOn(config))
+      return {
+        error: "not_allowed",
+        message: "not_allowed: the upload tool is switched off (team.originUpload)",
+      };
     const explained = loadExplained(paths, args.report_id);
     const report = explained?.report ?? loadReport(paths, args.report_id);
     if (report === undefined)
@@ -32,7 +44,7 @@ export const originUploadTool = defineTool({
         : null;
     let result: Awaited<ReturnType<typeof uploadOriginReport>>;
     try {
-      result = await uploadOriginReport(paths, loadConfig(paths), { report, explanation }, { env });
+      result = await uploadOriginReport(paths, config, { report, explanation }, { env });
     } catch {
       return { error: "not_linked", message: "the settings could not be read" };
     }

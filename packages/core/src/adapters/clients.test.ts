@@ -816,9 +816,9 @@ describe("request sites of a recipe rule", () => {
     expect(g.edges.filter(withHost)).toEqual([]);
     // A path the rule reads, with no endpoint behind it.
     expect(gapsOf(g, "nothing")).toEqual([["recipe", "no_endpoint", "GET /api/nothing"]]);
-    // A concatenated path is not read.
-    expect(requests(g, call("joined"))).toEqual([]);
-    expect(gapsOf(g, "joined")).toEqual([["recipe", "dynamic_url", "GET <dynamic>"]]);
+    // A rule does not read a concatenated path; the built-in reader does, so its edge stays and there is no gap.
+    expect(requests(g, call("joined")).map((r) => r.slice(0, 2))).toEqual([[users, "high"]]);
+    expect(gapsOf(g, "joined")).toEqual([]);
     // No rule covers a call with an init object: the built-in record stays.
     expect(gapsOf(g, "withInit")).toEqual([["fetch", "no_endpoint", "POST /api/other"]]);
   });

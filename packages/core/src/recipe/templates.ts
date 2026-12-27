@@ -6,7 +6,7 @@ import { whenApplies } from "./engine.js";
 import { type GateDeps, type GateName, type GateReport, runGate } from "./gate.js";
 import { loadRecipe, parseRecipe } from "./load.js";
 import { loadRecipeLock, ruleHash, ruleStates } from "./lock.js";
-import { HELPER_NAMES, type RecipeRule } from "./schema.js";
+import { HELPER_NAMES, type RecipeRule, ruleSignature } from "./schema.js";
 import axios from "./templates/axios.json" with { type: "json" };
 import chi from "./templates/chi.json" with { type: "json" };
 import drizzle from "./templates/drizzle.json" with { type: "json" };
@@ -49,38 +49,6 @@ export const RECIPE_TEMPLATES: readonly RecipeTemplate[] = [
 
 const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const ruleId = (r: Record<string, unknown>): string => String(r.id);
-/**
- * What a rule finds and records, independent of its name and its `when`, with object keys sorted. Two rules with the same
- * signature make the same records in the workspaces both apply to. The fields of a rule:
- * - `language`, `files`, `rule`, `constraints`, `emit`: in the signature, they decide what is matched and recorded;
- * - `uncalled` (Go): in the signature, it adds the routes of functions that nothing calls;
- * - `when`: not in the signature, `proposeFromTemplates` compares it workspace by workspace (`whenApplies`), because
- *   it decides where the rule runs, not what it records;
- * - `id` and `examples`: not in the signature, they only name and describe (the examples are checked by `recipe check`).
- */
-const ruleSignature = (r: unknown): string => {
-  const o = (r ?? {}) as Record<string, unknown>;
-  const sorted = (v: unknown): unknown =>
-    Array.isArray(v)
-      ? v.map(sorted)
-      : v && typeof v === "object"
-        ? Object.fromEntries(
-            Object.entries(v as Record<string, unknown>)
-              .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-              .map(([k, x]) => [k, sorted(x)]),
-          )
-        : v;
-  return JSON.stringify(
-    sorted({
-      language: o.language,
-      files: o.files,
-      rule: o.rule,
-      constraints: o.constraints,
-      emit: o.emit,
-      uncalled: o.uncalled,
-    }),
-  );
-};
 const whenOf = (r: unknown): RecipeRule["when"] => (r as { when?: RecipeRule["when"] } | null)?.when;
 const whenDeps = (r: unknown): string[] => {
   const when = (r as { when?: { dependency?: unknown } } | null)?.when;
@@ -133,8 +101,8 @@ export async function proposeFromTemplates(
   const repo = store.repo();
 
   const approved = new Set<string>();
-  // The rules the repository already holds (approved in the recipe, or stored as proposed or approved; a rejected rule is
-  // not held) and, below, the rules proposed in this run: their signatures, each with the `when` of every holder. A
+  // The rules the repository already holds (approved in the recipe, or stored as proposed or approved; a rejected one too,
+  // so it is not proposed again under another name) and, below, the rules proposed in this run: their signatures, each with the `when` of every holder. A
   // template rule that makes the same records is left out only where a holder covers it (see `covered`).
   const held = new Map<string, RecipeRule["when"][]>();
   const hold = (r: unknown) => {
@@ -164,7 +132,7 @@ export async function proposeFromTemplates(
   }[];
   const stored = new Set(rows.map((r) => r.rule_id));
   for (const r of rows) {
-    if (r.state !== "approved" && r.state !== "proposed") continue;
+    if (r.state !== "approved" && r.state !== "proposed" && r.state !== "rejected") continue;
     try {
       const body = JSON.parse(r.body);
       hold(body);
@@ -293,11 +261,14 @@ async function refreshHeldSites(
   holds: TemplateSites,
   sitesOf: (all: readonly RequestSiteAt[], id: string) => SiteLines,
 ): Promise<void> {
-  const rows = store.db
+  const all = store.db
     .prepare(
       "SELECT rule_id, body, shell FROM recipe_rules WHERE repo = ? AND state = 'proposed' AND origin = 'template' ORDER BY rowid",
     )
     .all(store.repo()) as { rule_id: string; body: string; shell: string }[];
+  // A rule the lock names is adopted (its row stays `proposed`): detection ignores its holds, so none are read again.
+  const locked = loadRecipeLock(paths.root, { layer: "working" }).lock?.rules ?? {};
+  const rows = all.filter((r) => !Object.hasOwn(locked, r.rule_id));
   const live = new Set(rows.map((r) => r.rule_id));
   for (const id of [...holds.keys()]) if (!live.has(id)) holds.delete(id);
   const byShell = new Map<string, { ids: string[]; rules: unknown[] }>();
