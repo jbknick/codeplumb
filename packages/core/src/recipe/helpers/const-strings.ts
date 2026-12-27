@@ -17,8 +17,11 @@ import { chainName, isNode, type Node, nodeArray, unwrap, visit } from "../../pa
  * section 9) and the site gets a `reason`.
  */
 
-/** A piece that is not text: `env` marks an environment member written in place (`process.env.X`). */
-export type PathPart = string | { name: string; sym?: string; param?: boolean; env?: true };
+/**
+ * A piece that is not text: `env` marks an environment member written in place (`process.env.X`), `rebound` an imported
+ * name the file also binds itself.
+ */
+export type PathPart = string | { name: string; sym?: string; param?: boolean; env?: true; rebound?: true };
 export type PathExpr = PathPart[];
 
 export interface PathContext {
@@ -97,13 +100,14 @@ function constRef(pc: PathContext, name: string): PathPart | null {
   if (local !== undefined) return local;
   if (!pc.params.has(name) && envConstants(pc.ctx.program()).has(name)) return { name, env: true };
   const imp = pc.ctx.parsed?.imports.find((i) => i.local === name);
-  // An imported name that the file also binds itself may mean the other one.
-  const program = pc.ctx.program();
-  if (!imp || (program && bindingCounts(program).has(name))) return null;
+  if (!imp) return null;
   const sym = symbolForName(pc.ctx.parsed, pc.ctx.fileId, name, pc.ctx.resolver);
   const s = pc.ctx.parsed?.symbols.find((x) => x.id === sym);
   if (s && s.kind !== "const") return null;
-  return sym ? { name, sym } : { name };
+  if (!sym) return { name };
+  // The name may mean the file's own binding where it is used, so it is not taken for an environment base.
+  const program = pc.ctx.program();
+  return program && bindingCounts(program).has(name) ? { name, sym, rebound: true } : { name, sym };
 }
 
 /** The path an expression stands for; null when it is not a path (a handler, a number). `more`: other arguments follow. */

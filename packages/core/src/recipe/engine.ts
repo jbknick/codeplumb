@@ -767,7 +767,7 @@ function resolveConstParts(
     if (typeof part !== "string" && part.sym) {
       const r = read([[part]]);
       if (!r.reason && r.values[0] !== undefined) piece = r.values[0];
-      else if (isEnvConstant(part.sym, fileOf)) piece = { ...part, env: true };
+      else if (!part.rebound && isEnvConstant(part.sym, fileOf)) piece = { ...part, env: true };
     }
     const last = out[out.length - 1];
     if (typeof piece === "string" && typeof last === "string") out[out.length - 1] = last + piece;

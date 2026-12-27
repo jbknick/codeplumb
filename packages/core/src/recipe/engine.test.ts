@@ -1,5 +1,6 @@
 import { Lang, parse } from "@ast-grep/napi";
 import { describe, expect, it, vi } from "vitest";
+import { honoAdapter } from "../adapters/hono.js";
 import { recipeAdapter } from "../adapters/recipe.js";
 import type { WorkspaceRecord } from "../types.js";
 import { checkRecipeText, recipeCheckOk } from "./check.js";
@@ -523,6 +524,30 @@ describe("request sites", () => {
       ].join("\n"),
     });
     expect(sites.map((x) => [x.line, x.paths])).toEqual([[4, [["/api", "/users"]]]]);
+  });
+});
+
+describe("an imported constant whose name the file also binds", () => {
+  it("is still the mount prefix, in both readers", async () => {
+    const repo = await makeRepo({
+      "package.json": JSON.stringify({ name: "app", version: "0.0.0", dependencies: { hono: "^4.0.0" } }),
+      ".codeplumb/recipe.json": adaptersRecipeText(),
+      "src/p.ts": 'export const PREFIX = "/api";\n',
+      "src/app.ts": [
+        'import { Hono } from "hono";',
+        'import { PREFIX } from "./p";',
+        "const sub = new Hono();",
+        'sub.get("/x", (c) => c.text("x"));',
+        "export const app = new Hono();",
+        "app.route(PREFIX, sub);",
+        "export const other = (PREFIX: string) => PREFIX;",
+        "",
+      ].join("\n"),
+    });
+    for (const adapters of [[honoAdapter], [recipeAdapter]]) {
+      const g = await indexGraph(repo.dir, { adapters: adapters as never });
+      expect(g.nodes.filter((n) => n.kind === "endpoint").map((n) => n.label)).toEqual(["GET /api/x"]);
+    }
   });
 });
 
