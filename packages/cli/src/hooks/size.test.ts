@@ -344,3 +344,33 @@ describe("type escapes moved between files at turn end", () => {
     expect(out.text).not.toContain("src/to.ts");
   });
 });
+
+describe("a renamed file whose old path is used again", () => {
+  it("gives no cast away: the same cast added elsewhere is reported", async () => {
+    const cast = "export const a = window as any;\n";
+    fx = await materializeFiles({ "package.json": '{"name":"x"}\n', "src/a.ts": cast });
+    await indexRepo(resolvePaths(fx.dir, env), { layer: "main" });
+    writeFileSync(join(fx.dir, "src/b.ts"), cast);
+    writeFileSync(join(fx.dir, "src/a.ts"), "export const fresh = 1;\n");
+    await runHook(
+      "post-tool-use",
+      [],
+      fx.dir,
+      env,
+      () => undefined,
+      JSON.stringify({
+        session_id: "s1",
+        cwd: fx.dir,
+        tool_name: "apply_patch",
+        tool_input: {
+          command:
+            "*** Begin Patch\n*** Update File: src/a.ts\n*** Move to: src/b.ts\n*** Add File: src/a.ts\n*** End Patch\n",
+        },
+      }),
+      "codex",
+    );
+    await edit("src/c.ts", cast);
+    const out = await stop();
+    expect(out.text).toContain("added as any at src/c.ts:1");
+  });
+});
