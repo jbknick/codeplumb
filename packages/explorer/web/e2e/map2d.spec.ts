@@ -215,8 +215,15 @@ test("large scenario: the whole diagram fits the canvas and every workspace titl
     const box = await surface(page).boundingBox();
     if (!box) throw new Error("no canvas");
     // Wait for the layout to publish all 11 workspace boxes instead of reading the probe once.
-    await expect.poll(async () => (await probe(page)).regions.length).toBe(11);
-    const p = await probe(page);
+    // Assert on the snapshot the poll accepted: when the canvas lays out again the last frame stays on screen,
+    // but until the new layout draws, a second read finds the probe's lists empty.
+    let p!: Probe;
+    await expect
+      .poll(async () => {
+        p = await probe(page);
+        return p.regions.length;
+      })
+      .toBe(11);
     expect(p.regions).toHaveLength(11);
     for (const r of p.regions) {
       expect(r.x, `${level} ${r.id}`).toBeGreaterThanOrEqual(0);
