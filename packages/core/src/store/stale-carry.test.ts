@@ -331,6 +331,16 @@ describe("a schema reset carries the tables that do not come from source", () =>
     expect(embedLines()).toBe(0);
   });
 
+  it("reads no view that has the name of a vector table", () => {
+    build(6, (db) => {
+      loadVec(db);
+      db.exec("DROP TABLE vec_code");
+      db.exec("CREATE VIEW vec_code_rowids AS SELECT 1 AS rowid");
+    });
+    resetStaleStore({ dbPath });
+    expect(embedLines()).toBe(0);
+  });
+
   it("says that the vectors are not kept when the copy of the kept tables fails too", () => {
     build(6, withVector("vec_code"));
     mkdirSync(`${dbPath}.carry`); // a directory where the carry file must go

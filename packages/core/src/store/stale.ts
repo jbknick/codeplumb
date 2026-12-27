@@ -13,6 +13,7 @@ import {
   describeCarry,
   EARLIER_CARRY,
   hasCarry,
+  kindOf,
   mergeCarryFile,
   tolerantCount,
 } from "./carry.js";
@@ -245,7 +246,8 @@ function hasEmbeddings(dbPath: string): boolean {
     const open = new Database(dbPath, { readonly: true, fileMustExist: true, timeout: 5000 });
     db = open;
     return ["vec_code_rowids", "vec_descriptions_rowids"].some(
-      (t) => tolerantCount(open, `SELECT count(*) AS n FROM ${t}`) > 0,
+      // A view of that name is not read.
+      (t) => kindOf(open, t) === "table" && tolerantCount(open, `SELECT count(*) AS n FROM ${t}`) > 0,
     );
   } catch {
     return false;
