@@ -610,6 +610,42 @@ describe("depends_on from the manifests of other languages", () => {
     }
   }
 
+  it("writes manifests only inside the temporary directory", async () => {
+    const fx = await materializeFixture("go-basic");
+    fixtures.push(fx);
+    const paths = pathsFor(fx.dir);
+    await indexRepo(paths, { layer: "main" });
+    const c = cases[0] as (typeof cases)[number];
+    write(fx, c.manifest, `${readFileSync(join(fx.dir, c.manifest), "utf8")}${c.add}`);
+    commit(fx, "require a sibling");
+
+    // Adds `a/../../../go.mod` to the commit. Git writes such a tree only when asked to take it literally.
+    const object = (args: string[], input: string | Buffer): string =>
+      execFileSync("git", args, { cwd: fx.dir, input, encoding: "utf8" }).trim();
+    const tree = (mode: string, name: string, sha: string): string =>
+      object(
+        ["hash-object", "-w", "-t", "tree", "--literally", "--stdin"],
+        Buffer.concat([Buffer.from(`${mode} ${name}\0`), Buffer.from(sha, "hex")]),
+      );
+    let sha = tree(
+      "100644",
+      "go.mod",
+      object(["hash-object", "-w", "--stdin"], "module example.com/other\n"),
+    );
+    for (let i = 0; i < 3; i++) sha = tree("40000", "..", sha);
+    const top = object(["mktree"], `${fx.git(["ls-tree", "HEAD"]).trim()}\n040000 tree ${sha}\ta\n`);
+    fx.git(["update-ref", "HEAD", object(["commit-tree", top, "-p", "HEAD", "-m", "add a path"], "")]);
+
+    // Three levels up from the folder the manifests are written to is the temporary directory itself.
+    const temp = mkdtempSync(join(tmpdir(), "codeplumb-heal-tmp-"));
+    dataDirs.push(temp);
+    vi.stubEnv("TMPDIR", temp);
+    expect(await heal(paths)).toMatchObject({ full: false });
+    expect(existsSync(join(temp, "go.mod"))).toBe(false);
+    // The root manifest and the nested `tools/go.mod` were both read.
+    expect(dependsOn(paths)).toContainEqual(c.edge);
+  });
+
   for (const c of cases) {
     it.each([true, false])(`takes the committed ${c.manifest}, source edit too: %s`, async (withSource) => {
       const fx = await materializeFixture(c.fixture);
