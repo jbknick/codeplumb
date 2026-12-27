@@ -7,7 +7,7 @@
   },
   "rules": [
     {
-      "id": "ky-instance-get",
+      "id": "ky-instance-read",
       "language": "typescript",
       "when": {
         "dependency": ["ky"]
@@ -17,10 +17,10 @@
           {
             "any": [
               {
-                "pattern": "$R.get($URL)"
+                "pattern": "$R.$M($URL)"
               },
               {
-                "pattern": "$R.get($URL, { $$$C })"
+                "pattern": "$R.$M($URL, { $$$C })"
               }
             ]
           },
@@ -39,6 +39,9 @@
         ]
       },
       "constraints": {
+        "M": {
+          "regex": "^(get|delete|head|options)$"
+        },
         "URL": {
           "all": [
             {
@@ -64,7 +67,7 @@
       },
       "emit": {
         "kind": "request",
-        "method": "=GET",
+        "method": "$M",
         "path": "$URL",
         "receiver": "$R",
         "receiverDecl": [
@@ -72,222 +75,26 @@
         ]
       },
       "examples": {
-        "match": ["api.get(\"users\");", "api.get(`users/${id}`, { json });"],
-        "noMatch": ["api.get(path);", "api.get(\"/users\");", "api.get(\"https://example.com/users\");"]
-      }
-    },
-    {
-      "id": "ky-instance-delete",
-      "language": "typescript",
-      "when": {
-        "dependency": ["ky"]
-      },
-      "rule": {
-        "all": [
-          {
-            "any": [
-              {
-                "pattern": "$R.delete($URL)"
-              },
-              {
-                "pattern": "$R.delete($URL, { $$$C })"
-              }
-            ]
-          },
-          {
-            "not": {
-              "has": {
-                "stopBy": "end",
-                "kind": "pair",
-                "has": {
-                  "field": "key",
-                  "regex": "^prefixUrl$"
-                }
-              }
-            }
-          }
-        ]
-      },
-      "constraints": {
-        "URL": {
-          "all": [
-            {
-              "any": [
-                {
-                  "kind": "string"
-                },
-                {
-                  "kind": "template_string"
-                }
-              ]
-            },
-            {
-              "regex": "^[\"'`]"
-            },
-            {
-              "not": {
-                "regex": "^[\"'`](/|\\$\\{|[A-Za-z][A-Za-z0-9+.\\-]*:)"
-              }
-            }
-          ]
-        }
-      },
-      "emit": {
-        "kind": "request",
-        "method": "=DELETE",
-        "path": "$URL",
-        "receiver": "$R",
-        "receiverDecl": [
-          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*ky\\.(?:create|extend)\\(\\s*\\{(?:(?!\\.\\.\\.)[^{}]){0,300}?\\bprefixUrl\\s*:\\s*[\"'`]([^\"'`$\\\\\\n]{1,200})[\"'`]\\s*(?:\\}|,(?:(?!\\.\\.\\.)[^{}]){0,300}\\})"
-        ]
-      },
-      "examples": {
-        "match": ["api.delete(\"users\");", "api.delete(`users/${id}`, { json });"],
+        "match": [
+          "api.get(\"users\");",
+          "api.get(`users/${id}`, { json });",
+          "api.delete(\"users\");",
+          "api.delete(`users/${id}`, { json });",
+          "api.head(\"users\");",
+          "api.head(`users/${id}`, { json });",
+          "api.options(\"users\");",
+          "api.options(`users/${id}`, { json });"
+        ],
         "noMatch": [
+          "api.get(path);",
+          "api.get(\"/users\");",
+          "api.get(\"https://example.com/users\");",
           "api.delete(path);",
           "api.delete(\"/users\");",
-          "api.delete(\"https://example.com/users\");"
-        ]
-      }
-    },
-    {
-      "id": "ky-instance-head",
-      "language": "typescript",
-      "when": {
-        "dependency": ["ky"]
-      },
-      "rule": {
-        "all": [
-          {
-            "any": [
-              {
-                "pattern": "$R.head($URL)"
-              },
-              {
-                "pattern": "$R.head($URL, { $$$C })"
-              }
-            ]
-          },
-          {
-            "not": {
-              "has": {
-                "stopBy": "end",
-                "kind": "pair",
-                "has": {
-                  "field": "key",
-                  "regex": "^prefixUrl$"
-                }
-              }
-            }
-          }
-        ]
-      },
-      "constraints": {
-        "URL": {
-          "all": [
-            {
-              "any": [
-                {
-                  "kind": "string"
-                },
-                {
-                  "kind": "template_string"
-                }
-              ]
-            },
-            {
-              "regex": "^[\"'`]"
-            },
-            {
-              "not": {
-                "regex": "^[\"'`](/|\\$\\{|[A-Za-z][A-Za-z0-9+.\\-]*:)"
-              }
-            }
-          ]
-        }
-      },
-      "emit": {
-        "kind": "request",
-        "method": "=HEAD",
-        "path": "$URL",
-        "receiver": "$R",
-        "receiverDecl": [
-          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*ky\\.(?:create|extend)\\(\\s*\\{(?:(?!\\.\\.\\.)[^{}]){0,300}?\\bprefixUrl\\s*:\\s*[\"'`]([^\"'`$\\\\\\n]{1,200})[\"'`]\\s*(?:\\}|,(?:(?!\\.\\.\\.)[^{}]){0,300}\\})"
-        ]
-      },
-      "examples": {
-        "match": ["api.head(\"users\");", "api.head(`users/${id}`, { json });"],
-        "noMatch": ["api.head(path);", "api.head(\"/users\");", "api.head(\"https://example.com/users\");"]
-      }
-    },
-    {
-      "id": "ky-instance-options",
-      "language": "typescript",
-      "when": {
-        "dependency": ["ky"]
-      },
-      "rule": {
-        "all": [
-          {
-            "any": [
-              {
-                "pattern": "$R.options($URL)"
-              },
-              {
-                "pattern": "$R.options($URL, { $$$C })"
-              }
-            ]
-          },
-          {
-            "not": {
-              "has": {
-                "stopBy": "end",
-                "kind": "pair",
-                "has": {
-                  "field": "key",
-                  "regex": "^prefixUrl$"
-                }
-              }
-            }
-          }
-        ]
-      },
-      "constraints": {
-        "URL": {
-          "all": [
-            {
-              "any": [
-                {
-                  "kind": "string"
-                },
-                {
-                  "kind": "template_string"
-                }
-              ]
-            },
-            {
-              "regex": "^[\"'`]"
-            },
-            {
-              "not": {
-                "regex": "^[\"'`](/|\\$\\{|[A-Za-z][A-Za-z0-9+.\\-]*:)"
-              }
-            }
-          ]
-        }
-      },
-      "emit": {
-        "kind": "request",
-        "method": "=OPTIONS",
-        "path": "$URL",
-        "receiver": "$R",
-        "receiverDecl": [
-          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*ky\\.(?:create|extend)\\(\\s*\\{(?:(?!\\.\\.\\.)[^{}]){0,300}?\\bprefixUrl\\s*:\\s*[\"'`]([^\"'`$\\\\\\n]{1,200})[\"'`]\\s*(?:\\}|,(?:(?!\\.\\.\\.)[^{}]){0,300}\\})"
-        ]
-      },
-      "examples": {
-        "match": ["api.options(\"users\");", "api.options(`users/${id}`, { json });"],
-        "noMatch": [
+          "api.delete(\"https://example.com/users\");",
+          "api.head(path);",
+          "api.head(\"/users\");",
+          "api.head(\"https://example.com/users\");",
           "api.options(path);",
           "api.options(\"/users\");",
           "api.options(\"https://example.com/users\");"
@@ -295,7 +102,7 @@
       }
     },
     {
-      "id": "ky-instance-post",
+      "id": "ky-instance-write",
       "language": "typescript",
       "when": {
         "dependency": ["ky"]
@@ -305,13 +112,13 @@
           {
             "any": [
               {
-                "pattern": "$R.post($URL)"
+                "pattern": "$R.$M($URL)"
               },
               {
-                "pattern": "$R.post($URL, $BODY)"
+                "pattern": "$R.$M($URL, $BODY)"
               },
               {
-                "pattern": "$R.post($URL, $BODY, { $$$C })"
+                "pattern": "$R.$M($URL, $BODY, { $$$C })"
               }
             ]
           },
@@ -330,6 +137,9 @@
         ]
       },
       "constraints": {
+        "M": {
+          "regex": "^(post|put|patch)$"
+        },
         "URL": {
           "all": [
             {
@@ -367,7 +177,7 @@
       },
       "emit": {
         "kind": "request",
-        "method": "=POST",
+        "method": "$M",
         "path": "$URL",
         "receiver": "$R",
         "receiverDecl": [
@@ -375,12 +185,29 @@
         ]
       },
       "examples": {
-        "match": ["api.post(\"users\");", "api.post(`users/${id}`, { json });"],
-        "noMatch": ["api.post(path);", "api.post(\"/users\");", "api.post(\"https://example.com/users\");"]
+        "match": [
+          "api.post(\"users\");",
+          "api.post(`users/${id}`, { json });",
+          "api.put(\"users\");",
+          "api.put(`users/${id}`, { json });",
+          "api.patch(\"users\");",
+          "api.patch(`users/${id}`, { json });"
+        ],
+        "noMatch": [
+          "api.post(path);",
+          "api.post(\"/users\");",
+          "api.post(\"https://example.com/users\");",
+          "api.put(path);",
+          "api.put(\"/users\");",
+          "api.put(\"https://example.com/users\");",
+          "api.patch(path);",
+          "api.patch(\"/users\");",
+          "api.patch(\"https://example.com/users\");"
+        ]
       }
     },
     {
-      "id": "ky-instance-put",
+      "id": "ky-default-read",
       "language": "typescript",
       "when": {
         "dependency": ["ky"]
@@ -390,13 +217,10 @@
           {
             "any": [
               {
-                "pattern": "$R.put($URL)"
+                "pattern": "ky.$M($URL)"
               },
               {
-                "pattern": "$R.put($URL, $BODY)"
-              },
-              {
-                "pattern": "$R.put($URL, $BODY, { $$$C })"
+                "pattern": "ky.$M($URL, { $$$C })"
               }
             ]
           },
@@ -415,57 +239,77 @@
         ]
       },
       "constraints": {
-        "URL": {
-          "all": [
-            {
-              "any": [
-                {
-                  "kind": "string"
-                },
-                {
-                  "kind": "template_string"
-                }
-              ]
-            },
-            {
-              "regex": "^[\"'`]"
-            },
-            {
-              "not": {
-                "regex": "^[\"'`](/|\\$\\{|[A-Za-z][A-Za-z0-9+.\\-]*:)"
-              }
-            }
-          ]
+        "M": {
+          "regex": "^(get|delete|head|options)$"
         },
-        "BODY": {
-          "not": {
-            "any": [
-              {
-                "kind": "arrow_function"
-              },
-              {
-                "kind": "function_expression"
-              }
-            ]
-          }
+        "URL": {
+          "all": [
+            {
+              "any": [
+                {
+                  "kind": "string"
+                },
+                {
+                  "kind": "template_string"
+                }
+              ]
+            },
+            {
+              "any": [
+                {
+                  "all": [
+                    {
+                      "regex": "^[\"'`]/"
+                    },
+                    {
+                      "not": {
+                        "regex": "^[\"'`]//"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "regex": "^[\"'`]https?://"
+                }
+              ]
+            }
+          ]
         }
       },
       "emit": {
         "kind": "request",
-        "method": "=PUT",
-        "path": "$URL",
-        "receiver": "$R",
-        "receiverDecl": [
-          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*ky\\.(?:create|extend)\\(\\s*\\{(?:(?!\\.\\.\\.)[^{}]){0,300}?\\bprefixUrl\\s*:\\s*[\"'`]([^\"'`$\\\\\\n]{1,200})[\"'`]\\s*(?:\\}|,(?:(?!\\.\\.\\.)[^{}]){0,300}\\})"
-        ]
+        "method": "$M",
+        "path": "$URL"
       },
       "examples": {
-        "match": ["api.put(\"users\");", "api.put(`users/${id}`, { json });"],
-        "noMatch": ["api.put(path);", "api.put(\"/users\");", "api.put(\"https://example.com/users\");"]
+        "match": [
+          "ky.get(\"/users\");",
+          "ky.get(`/users/${id}`, { json });",
+          "ky.delete(\"/users\");",
+          "ky.delete(`/users/${id}`, { json });",
+          "ky.head(\"/users\");",
+          "ky.head(`/users/${id}`, { json });",
+          "ky.options(\"/users\");",
+          "ky.options(`/users/${id}`, { json });"
+        ],
+        "noMatch": [
+          "ky.get(path);",
+          "ky.get(\"users\");",
+          "http.get(\"/users\");",
+          "ky.delete(path);",
+          "ky.delete(\"users\");",
+          "http.delete(\"/users\");",
+          "ky.head(path);",
+          "ky.head(\"users\");",
+          "http.head(\"/users\");",
+          "ky.options(path);",
+          "ky.options(\"users\");",
+          "http.options(\"/users\");"
+        ]
       }
     },
     {
-      "id": "ky-instance-patch",
+      "id": "ky-default-write",
       "language": "typescript",
       "when": {
         "dependency": ["ky"]
@@ -475,13 +319,13 @@
           {
             "any": [
               {
-                "pattern": "$R.patch($URL)"
+                "pattern": "ky.$M($URL)"
               },
               {
-                "pattern": "$R.patch($URL, $BODY)"
+                "pattern": "ky.$M($URL, $BODY)"
               },
               {
-                "pattern": "$R.patch($URL, $BODY, { $$$C })"
+                "pattern": "ky.$M($URL, $BODY, { $$$C })"
               }
             ]
           },
@@ -500,399 +344,9 @@
         ]
       },
       "constraints": {
-        "URL": {
-          "all": [
-            {
-              "any": [
-                {
-                  "kind": "string"
-                },
-                {
-                  "kind": "template_string"
-                }
-              ]
-            },
-            {
-              "regex": "^[\"'`]"
-            },
-            {
-              "not": {
-                "regex": "^[\"'`](/|\\$\\{|[A-Za-z][A-Za-z0-9+.\\-]*:)"
-              }
-            }
-          ]
+        "M": {
+          "regex": "^(post|put|patch)$"
         },
-        "BODY": {
-          "not": {
-            "any": [
-              {
-                "kind": "arrow_function"
-              },
-              {
-                "kind": "function_expression"
-              }
-            ]
-          }
-        }
-      },
-      "emit": {
-        "kind": "request",
-        "method": "=PATCH",
-        "path": "$URL",
-        "receiver": "$R",
-        "receiverDecl": [
-          "(?:^|[\\s,.]){prop}\\s*(?::[^=;]{0,200})?=\\s*ky\\.(?:create|extend)\\(\\s*\\{(?:(?!\\.\\.\\.)[^{}]){0,300}?\\bprefixUrl\\s*:\\s*[\"'`]([^\"'`$\\\\\\n]{1,200})[\"'`]\\s*(?:\\}|,(?:(?!\\.\\.\\.)[^{}]){0,300}\\})"
-        ]
-      },
-      "examples": {
-        "match": ["api.patch(\"users\");", "api.patch(`users/${id}`, { json });"],
-        "noMatch": ["api.patch(path);", "api.patch(\"/users\");", "api.patch(\"https://example.com/users\");"]
-      }
-    },
-    {
-      "id": "ky-default-get",
-      "language": "typescript",
-      "when": {
-        "dependency": ["ky"]
-      },
-      "rule": {
-        "all": [
-          {
-            "any": [
-              {
-                "pattern": "ky.get($URL)"
-              },
-              {
-                "pattern": "ky.get($URL, { $$$C })"
-              }
-            ]
-          },
-          {
-            "not": {
-              "has": {
-                "stopBy": "end",
-                "kind": "pair",
-                "has": {
-                  "field": "key",
-                  "regex": "^prefixUrl$"
-                }
-              }
-            }
-          }
-        ]
-      },
-      "constraints": {
-        "URL": {
-          "all": [
-            {
-              "any": [
-                {
-                  "kind": "string"
-                },
-                {
-                  "kind": "template_string"
-                }
-              ]
-            },
-            {
-              "any": [
-                {
-                  "all": [
-                    {
-                      "regex": "^[\"'`]/"
-                    },
-                    {
-                      "not": {
-                        "regex": "^[\"'`]//"
-                      }
-                    }
-                  ]
-                },
-                {
-                  "regex": "^[\"'`]https?://"
-                }
-              ]
-            }
-          ]
-        }
-      },
-      "emit": {
-        "kind": "request",
-        "method": "=GET",
-        "path": "$URL"
-      },
-      "examples": {
-        "match": ["ky.get(\"/users\");", "ky.get(`/users/${id}`, { json });"],
-        "noMatch": ["ky.get(path);", "ky.get(\"users\");", "http.get(\"/users\");"]
-      }
-    },
-    {
-      "id": "ky-default-delete",
-      "language": "typescript",
-      "when": {
-        "dependency": ["ky"]
-      },
-      "rule": {
-        "all": [
-          {
-            "any": [
-              {
-                "pattern": "ky.delete($URL)"
-              },
-              {
-                "pattern": "ky.delete($URL, { $$$C })"
-              }
-            ]
-          },
-          {
-            "not": {
-              "has": {
-                "stopBy": "end",
-                "kind": "pair",
-                "has": {
-                  "field": "key",
-                  "regex": "^prefixUrl$"
-                }
-              }
-            }
-          }
-        ]
-      },
-      "constraints": {
-        "URL": {
-          "all": [
-            {
-              "any": [
-                {
-                  "kind": "string"
-                },
-                {
-                  "kind": "template_string"
-                }
-              ]
-            },
-            {
-              "any": [
-                {
-                  "all": [
-                    {
-                      "regex": "^[\"'`]/"
-                    },
-                    {
-                      "not": {
-                        "regex": "^[\"'`]//"
-                      }
-                    }
-                  ]
-                },
-                {
-                  "regex": "^[\"'`]https?://"
-                }
-              ]
-            }
-          ]
-        }
-      },
-      "emit": {
-        "kind": "request",
-        "method": "=DELETE",
-        "path": "$URL"
-      },
-      "examples": {
-        "match": ["ky.delete(\"/users\");", "ky.delete(`/users/${id}`, { json });"],
-        "noMatch": ["ky.delete(path);", "ky.delete(\"users\");", "http.delete(\"/users\");"]
-      }
-    },
-    {
-      "id": "ky-default-head",
-      "language": "typescript",
-      "when": {
-        "dependency": ["ky"]
-      },
-      "rule": {
-        "all": [
-          {
-            "any": [
-              {
-                "pattern": "ky.head($URL)"
-              },
-              {
-                "pattern": "ky.head($URL, { $$$C })"
-              }
-            ]
-          },
-          {
-            "not": {
-              "has": {
-                "stopBy": "end",
-                "kind": "pair",
-                "has": {
-                  "field": "key",
-                  "regex": "^prefixUrl$"
-                }
-              }
-            }
-          }
-        ]
-      },
-      "constraints": {
-        "URL": {
-          "all": [
-            {
-              "any": [
-                {
-                  "kind": "string"
-                },
-                {
-                  "kind": "template_string"
-                }
-              ]
-            },
-            {
-              "any": [
-                {
-                  "all": [
-                    {
-                      "regex": "^[\"'`]/"
-                    },
-                    {
-                      "not": {
-                        "regex": "^[\"'`]//"
-                      }
-                    }
-                  ]
-                },
-                {
-                  "regex": "^[\"'`]https?://"
-                }
-              ]
-            }
-          ]
-        }
-      },
-      "emit": {
-        "kind": "request",
-        "method": "=HEAD",
-        "path": "$URL"
-      },
-      "examples": {
-        "match": ["ky.head(\"/users\");", "ky.head(`/users/${id}`, { json });"],
-        "noMatch": ["ky.head(path);", "ky.head(\"users\");", "http.head(\"/users\");"]
-      }
-    },
-    {
-      "id": "ky-default-options",
-      "language": "typescript",
-      "when": {
-        "dependency": ["ky"]
-      },
-      "rule": {
-        "all": [
-          {
-            "any": [
-              {
-                "pattern": "ky.options($URL)"
-              },
-              {
-                "pattern": "ky.options($URL, { $$$C })"
-              }
-            ]
-          },
-          {
-            "not": {
-              "has": {
-                "stopBy": "end",
-                "kind": "pair",
-                "has": {
-                  "field": "key",
-                  "regex": "^prefixUrl$"
-                }
-              }
-            }
-          }
-        ]
-      },
-      "constraints": {
-        "URL": {
-          "all": [
-            {
-              "any": [
-                {
-                  "kind": "string"
-                },
-                {
-                  "kind": "template_string"
-                }
-              ]
-            },
-            {
-              "any": [
-                {
-                  "all": [
-                    {
-                      "regex": "^[\"'`]/"
-                    },
-                    {
-                      "not": {
-                        "regex": "^[\"'`]//"
-                      }
-                    }
-                  ]
-                },
-                {
-                  "regex": "^[\"'`]https?://"
-                }
-              ]
-            }
-          ]
-        }
-      },
-      "emit": {
-        "kind": "request",
-        "method": "=OPTIONS",
-        "path": "$URL"
-      },
-      "examples": {
-        "match": ["ky.options(\"/users\");", "ky.options(`/users/${id}`, { json });"],
-        "noMatch": ["ky.options(path);", "ky.options(\"users\");", "http.options(\"/users\");"]
-      }
-    },
-    {
-      "id": "ky-default-post",
-      "language": "typescript",
-      "when": {
-        "dependency": ["ky"]
-      },
-      "rule": {
-        "all": [
-          {
-            "any": [
-              {
-                "pattern": "ky.post($URL)"
-              },
-              {
-                "pattern": "ky.post($URL, $BODY)"
-              },
-              {
-                "pattern": "ky.post($URL, $BODY, { $$$C })"
-              }
-            ]
-          },
-          {
-            "not": {
-              "has": {
-                "stopBy": "end",
-                "kind": "pair",
-                "has": {
-                  "field": "key",
-                  "regex": "^prefixUrl$"
-                }
-              }
-            }
-          }
-        ]
-      },
-      "constraints": {
         "URL": {
           "all": [
             {
@@ -941,196 +395,29 @@
       },
       "emit": {
         "kind": "request",
-        "method": "=POST",
+        "method": "$M",
         "path": "$URL"
       },
       "examples": {
-        "match": ["ky.post(\"/users\");", "ky.post(`/users/${id}`, { json });"],
-        "noMatch": ["ky.post(path);", "ky.post(\"users\");", "http.post(\"/users\");"]
-      }
-    },
-    {
-      "id": "ky-default-put",
-      "language": "typescript",
-      "when": {
-        "dependency": ["ky"]
-      },
-      "rule": {
-        "all": [
-          {
-            "any": [
-              {
-                "pattern": "ky.put($URL)"
-              },
-              {
-                "pattern": "ky.put($URL, $BODY)"
-              },
-              {
-                "pattern": "ky.put($URL, $BODY, { $$$C })"
-              }
-            ]
-          },
-          {
-            "not": {
-              "has": {
-                "stopBy": "end",
-                "kind": "pair",
-                "has": {
-                  "field": "key",
-                  "regex": "^prefixUrl$"
-                }
-              }
-            }
-          }
+        "match": [
+          "ky.post(\"/users\");",
+          "ky.post(`/users/${id}`, { json });",
+          "ky.put(\"/users\");",
+          "ky.put(`/users/${id}`, { json });",
+          "ky.patch(\"/users\");",
+          "ky.patch(`/users/${id}`, { json });"
+        ],
+        "noMatch": [
+          "ky.post(path);",
+          "ky.post(\"users\");",
+          "http.post(\"/users\");",
+          "ky.put(path);",
+          "ky.put(\"users\");",
+          "http.put(\"/users\");",
+          "ky.patch(path);",
+          "ky.patch(\"users\");",
+          "http.patch(\"/users\");"
         ]
-      },
-      "constraints": {
-        "URL": {
-          "all": [
-            {
-              "any": [
-                {
-                  "kind": "string"
-                },
-                {
-                  "kind": "template_string"
-                }
-              ]
-            },
-            {
-              "any": [
-                {
-                  "all": [
-                    {
-                      "regex": "^[\"'`]/"
-                    },
-                    {
-                      "not": {
-                        "regex": "^[\"'`]//"
-                      }
-                    }
-                  ]
-                },
-                {
-                  "regex": "^[\"'`]https?://"
-                }
-              ]
-            }
-          ]
-        },
-        "BODY": {
-          "not": {
-            "any": [
-              {
-                "kind": "arrow_function"
-              },
-              {
-                "kind": "function_expression"
-              }
-            ]
-          }
-        }
-      },
-      "emit": {
-        "kind": "request",
-        "method": "=PUT",
-        "path": "$URL"
-      },
-      "examples": {
-        "match": ["ky.put(\"/users\");", "ky.put(`/users/${id}`, { json });"],
-        "noMatch": ["ky.put(path);", "ky.put(\"users\");", "http.put(\"/users\");"]
-      }
-    },
-    {
-      "id": "ky-default-patch",
-      "language": "typescript",
-      "when": {
-        "dependency": ["ky"]
-      },
-      "rule": {
-        "all": [
-          {
-            "any": [
-              {
-                "pattern": "ky.patch($URL)"
-              },
-              {
-                "pattern": "ky.patch($URL, $BODY)"
-              },
-              {
-                "pattern": "ky.patch($URL, $BODY, { $$$C })"
-              }
-            ]
-          },
-          {
-            "not": {
-              "has": {
-                "stopBy": "end",
-                "kind": "pair",
-                "has": {
-                  "field": "key",
-                  "regex": "^prefixUrl$"
-                }
-              }
-            }
-          }
-        ]
-      },
-      "constraints": {
-        "URL": {
-          "all": [
-            {
-              "any": [
-                {
-                  "kind": "string"
-                },
-                {
-                  "kind": "template_string"
-                }
-              ]
-            },
-            {
-              "any": [
-                {
-                  "all": [
-                    {
-                      "regex": "^[\"'`]/"
-                    },
-                    {
-                      "not": {
-                        "regex": "^[\"'`]//"
-                      }
-                    }
-                  ]
-                },
-                {
-                  "regex": "^[\"'`]https?://"
-                }
-              ]
-            }
-          ]
-        },
-        "BODY": {
-          "not": {
-            "any": [
-              {
-                "kind": "arrow_function"
-              },
-              {
-                "kind": "function_expression"
-              }
-            ]
-          }
-        }
-      },
-      "emit": {
-        "kind": "request",
-        "method": "=PATCH",
-        "path": "$URL"
-      },
-      "examples": {
-        "match": ["ky.patch(\"/users\");", "ky.patch(`/users/${id}`, { json });"],
-        "noMatch": ["ky.patch(path);", "ky.patch(\"users\");", "http.patch(\"/users\");"]
       }
     }
   ]

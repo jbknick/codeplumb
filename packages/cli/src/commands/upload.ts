@@ -200,6 +200,8 @@ export interface UploadOptions {
   descriptions?: boolean;
   merged?: boolean;
   forceMain?: boolean;
+  /** `--rule-uses`: this main upload carries the uses of each forbid rule, whatever `team.upload.counts` says. */
+  ruleUses?: boolean;
   /** `--collisions <file>`: the file the Action's comment step wrote (see `readCollisionsFile`); `--pr` uploads only. */
   collisions?: string;
   /** `--counts <file>`: the gate's JSON report (`check.json`) the Action's gate step wrote; `--pr` uploads only. */
@@ -394,6 +396,9 @@ export async function runUpload(ctx: UploadContext, opts: UploadOptions): Promis
     return usage("--branch cannot be combined with --pr, --descriptions or --force-main");
   }
   if (branchMode && opts.merged === true) return usage("--merged does not apply to --branch");
+  if (opts.ruleUses === true && (branchMode || pr !== undefined || opts.close || opts.descriptions)) {
+    return usage("--rule-uses only applies to a main upload");
+  }
   if (!branchMode && opts.close === true && (pr === undefined || (opts.head ?? "") === "")) {
     return usage("--close needs --pr and --head");
   }
@@ -855,10 +860,10 @@ async function loadRecords(ctx: UploadContext, opts: UploadOptions, a: PrArgs): 
   if (a.pr === undefined && a.branch === undefined) {
     // The main snapshot never comes from the user's own index: it is built from a fresh index of HEAD.
     // Health is always built; the sender drops it for a server that does not speak protocol 5 (`runUpload`).
-    // The rule uses are counted only when `team.upload.counts` is on and the checkout has a forbid rule.
+    // The rule uses are counted only with `--rule-uses` or `team.upload.counts` on, and a forbid rule in the checkout.
     const built = await buildMainSnapshotOfHead(ctx.paths, {
       health: true,
-      ruleUses: teamUploadCountsOn(loadConfig(ctx.paths)),
+      ruleUses: opts.ruleUses === true || teamUploadCountsOn(loadConfig(ctx.paths)),
     });
     const sha = built.snapshot.sha;
     return {
@@ -1238,6 +1243,7 @@ export function registerUpload(program: Command): void {
       "with --pr: also send the gate's counts built from this JSON report (the Action's gate step writes it); only to a server that takes them",
     )
     .option("--force-main", "upload this checkout as main even when it is not on the default branch")
+    .option("--rule-uses", "with a main upload, also send the uses of each forbid rule")
     .option("--dry-run", "print exactly what would be sent and send nothing (needs no server or token)")
     .option("--summary", "with --dry-run: print counts and sizes per field instead of the body")
     .option("--timeout <s>", `seconds to wait for the server to finish (default ${DEFAULT_TIMEOUT_S})`)

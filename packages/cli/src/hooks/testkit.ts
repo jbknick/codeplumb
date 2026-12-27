@@ -53,6 +53,8 @@ export const HOOK_BUDGET_MS = 1500;
  * the best of the attempts (each a full run of the hook on fresh work), minus the best of three no-op runs of the same
  * bundle (`noop` runs it on input that does nothing, so node and bundle start-up under the current load is taken off),
  * is below the limit. One slow attempt is not a failure; every attempt slow is. The limit is the product's, unchanged.
+ * It catches a hook that gets slower by more than its headroom under the limit (about 1.3 s for a hook that takes
+ * 200 ms) and not a smaller slowdown, such as 700 ms: no tighter bound is stable under load.
  */
 export async function expectWithinHookBudget(
   attemptsMs: number[],

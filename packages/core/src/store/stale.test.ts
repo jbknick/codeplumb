@@ -37,9 +37,9 @@ const sha = (f: string): string => createHash("sha256").update(readFileSync(f)).
 
 describe("a store from another version of CodePlumb", () => {
   it("is the current version when new", () => {
-    expect(SCHEMA_VERSION).toBe(34);
+    expect(SCHEMA_VERSION).toBe(35);
     const s = openStore(dbPath);
-    expect(s.getMeta("schema_version")).toBe("34");
+    expect(s.getMeta("schema_version")).toBe("35");
     s.close();
   });
 

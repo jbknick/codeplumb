@@ -125,16 +125,25 @@ describe("one verdict per declaration", () => {
 
 describe("the run budget of the receiver check", () => {
   it("completed jobs are not charged to a small run budget, and are when charged normally", () => {
-    const free = new RegexRunner(100, 30);
-    const charged = new RegexRunner(100, 30);
+    // The runner reads the clock before and after each job: here every job takes exactly 1,000 ms, whatever the
+    // machine does. The budgets are far above a real job, so no job times out.
+    let now = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => {
+      now += 1000;
+      return now;
+    });
+    const free = new RegexRunner(10_000, 10_000);
+    const charged = new RegexRunner(10_000, 10_000);
     const budget = new CompletedBudget(60_000);
     try {
       const results = (r: RegexRunner, opts: { completed?: CompletedBudget }) =>
-        Array.from({ length: 10_000 }, (_, i) => r.run("b", "s", `${"a".repeat(200)}b${i}`, true, opts).ok);
-      expect(results(free, { completed: budget }).every(Boolean)).toBe(true);
+        Array.from({ length: 20 }, (_, i) => r.run("b", "s", `${"a".repeat(200)}b${i}`, true, opts).ok);
+      expect(results(free, { completed: budget })).toEqual(Array(20).fill(true));
       expect(budget.spentMs).toBeGreaterThan(0);
-      expect(results(charged, {}).every(Boolean)).toBe(false);
+      // Ten jobs of 1,000 ms use up the run budget; the rest are refused.
+      expect(results(charged, {})).toEqual([...Array(10).fill(true), ...Array(10).fill(false)]);
     } finally {
+      clock.mockRestore();
       free.close();
       charged.close();
     }

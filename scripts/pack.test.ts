@@ -135,7 +135,7 @@ describe("packRelease", () => {
     expect(readFileSync(join(out, "codeplumb/dist/cli.js"), "utf8")).toBe("console.log('cli');\n");
     expect(readFileSync(join(out, "codeplumb/package-lock.json"), "utf8")).toBe('{"lockfileVersion":3}\n');
     const verbose = execFileSync("tar", ["-tvzf", tarball], { encoding: "utf8" });
-    expect(verbose).toMatch(/^-rwxr-xr-x +\d+ 0 +0 +\d+ .* codeplumb\/bin\/codeplumb$/m);
+    expect(verbose).toMatch(/^-rwxr-xr-x +(\d+ 0 +0|0\/0) +\d+ .* codeplumb\/bin\/codeplumb$/m);
     const pkg = JSON.parse(readFileSync(join(out, "codeplumb/package.json"), "utf8"));
     expect(pkg).toEqual({
       name: "codeplumb-cli",

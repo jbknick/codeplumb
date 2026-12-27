@@ -472,3 +472,36 @@ export type Recipe = z.infer<typeof RecipeSchema>;
 
 export const zodMessage = (err: z.ZodError): string =>
   err.issues.map((i) => `${i.path.length ? `${i.path.join(".")}: ` : ""}${i.message}`).join("; ");
+
+/**
+ * What a rule finds and records, independent of its name and its `when`, with object keys sorted. Two rules with the same
+ * signature make the same records in the workspaces both apply to. The fields of a rule:
+ * - `language`, `files`, `rule`, `constraints`, `emit`: in the signature, they decide what is matched and recorded;
+ * - `uncalled` (Go): in the signature, it adds the routes of functions that nothing calls;
+ * - `when`: not in the signature, `proposeFromTemplates` compares it workspace by workspace (`whenApplies`), because
+ *   it decides where the rule runs, not what it records;
+ * - `id` and `examples`: not in the signature, they only name and describe (the examples are checked by `recipe check`).
+ */
+export const ruleSignature = (r: unknown): string => {
+  const o = (r ?? {}) as Record<string, unknown>;
+  const sorted = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(sorted)
+      : v && typeof v === "object"
+        ? Object.fromEntries(
+            Object.entries(v as Record<string, unknown>)
+              .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+              .map(([k, x]) => [k, sorted(x)]),
+          )
+        : v;
+  return JSON.stringify(
+    sorted({
+      language: o.language,
+      files: o.files,
+      rule: o.rule,
+      constraints: o.constraints,
+      emit: o.emit,
+      uncalled: o.uncalled,
+    }),
+  );
+};

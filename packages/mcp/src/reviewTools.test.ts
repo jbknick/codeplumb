@@ -1,4 +1,5 @@
-import { statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type CatchEntry,
@@ -8,6 +9,8 @@ import {
   prepareReview,
   readCatches,
   readReview,
+  repoCounts,
+  resolvePaths,
 } from "@codeplumb/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Connected, call, connect, makeRepo, type Repo } from "./testkit.js";
@@ -196,5 +199,59 @@ describe("review tools", () => {
       ["judgment", "caught", "no-magic"],
       ["judgment", "disputed", "no-magic"],
     ]);
+  });
+});
+
+describe("review catches in a workspace", () => {
+  it("name their repo, so that repo's counts hold them", async () => {
+    const helperPath = "../../core/test/helpers/fixture.js";
+    const { materializeMultirepo } = (await import(/* @vite-ignore */ helperPath)) as {
+      materializeMultirepo: () => Promise<{ repos: { api: string }; cleanup(): Promise<void> }>;
+    };
+    const mr = await materializeMultirepo();
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-review-workspace-"));
+    try {
+      const dir = mr.repos.api;
+      const env = { ...process.env, HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data };
+      mkdirSync(join(dir, ".codeplumb"), { recursive: true });
+      writeFileSync(join(dir, ".codeplumb/rules.json"), JSON.stringify({ version: 1, judgment: [RULE] }));
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(join(dir, "src/math.ts"), EDIT);
+      const paths = resolvePaths(dir, env);
+      const rules = loadRules(dir).rules.judgment as JudgmentRule[];
+      const rec = prepareReview(paths, rules, ["src/math.ts"], { session: "abcd" });
+      if (!rec) throw new Error("no review");
+      const conn = await connect({ dir, env } as unknown as Repo);
+      conns.push(conn);
+      const finding = {
+        rule_id: "no-magic",
+        path: "src/math.ts",
+        line: 2,
+        evidence: "Math.min(value, 4242)",
+        fix: "Name it.",
+      };
+      await call(conn.client, "codeplumb_review_submit", { review_id: rec.id, findings: [finding] });
+      const { total } = repoCounts({
+        paths,
+        team: {},
+        month: new Date().toISOString().slice(0, 7),
+        install: "0".repeat(16),
+        entries: readCatches(paths.logsDir),
+      });
+      expect(total.rows).toContainEqual({ check: "other", group: null, event: "caught", count: 1 });
+      await call(conn.client, "codeplumb_review_dispute", {
+        review_id: rec.id,
+        rule_id: "no-magic",
+        path: "src/math.ts",
+        reason: "A test value.",
+      });
+      expect(readCatches(paths.logsDir).map((e) => [e.event, e.repo])).toEqual([
+        ["caught", paths.repo],
+        ["disputed", paths.repo],
+      ]);
+    } finally {
+      rmSync(data, { recursive: true, force: true });
+      await mr.cleanup();
+    }
   });
 });
