@@ -511,4 +511,31 @@ describe("a call a request rule covers keeps the better reading", () => {
     });
     expect(r.get("o")).toEqual(["edge GET /api/users high"]);
   });
+
+  it("a local of the name of an environment constant is not that environment base", async () => {
+    const env = "const BASE = process.env.API_URL;";
+    const call = "fetch(`${BASE}/api/users`)";
+    const bodies = {
+      destructuredParam: `({ BASE }: any) => ${call}`,
+      objectPattern: `(o: any) => { const { BASE } = o; return ${call}; }`,
+      arrayPattern: `(o: any) => { const [BASE] = o; return ${call}; }`,
+      caught: `() => { try { g(); } catch (BASE) { return ${call}; } }`,
+      declaredFunction: `() => { function BASE() {} return ${call}; }`,
+    };
+    const files = Object.fromEntries(
+      Object.entries(bodies).map(([name, body]) => [
+        `apps/web/src/${name}.ts`,
+        `${env}\nexport const ${name} = ${body};\n`,
+      ]),
+    );
+    const r = await recordsOf({
+      ...files,
+      ...recipe,
+      "apps/web/src/env.ts": "export const SHARED = process.env.API_URL;\n",
+      "apps/web/src/rebound.ts":
+        'import { SHARED } from "./env";\nexport const rebound = (o: any) => { const { SHARED } = o; return fetch(`${SHARED}/api/users`); };\n',
+    });
+    for (const name of [...Object.keys(bodies), "rebound"])
+      expect(r.get(name)?.join(), name).not.toMatch(/ high$/);
+  });
 });
