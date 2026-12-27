@@ -292,10 +292,15 @@ async function runChecks(
         : (changed?.files ?? []);
     const rules = policy.rules;
     const checks = rules.checks;
+    // Which changed files are left out is policy: the ignore list of the policy commit, not the working tree's.
+    const ignore = policyIgnoreGlobs(policy.read(IGNORE_FILE));
+    if (ignore.error !== undefined && opts.quiet !== true)
+      process.stderr.write(`check: ${ignore.error}; no ignore glob counts\n`);
+    const policyConfig = { ...config, ignored: ignore.globs };
     // The same suppression lookup the hook uses; it resolves the base itself, so give it this run's base.
     const supp = suppressionFindings(
       root,
-      { ...config, check: { ...config.check, base: baseRef } },
+      { ...policyConfig, check: { ...config.check, base: baseRef } }, // the policy's ignore list: the head cannot quiet its own hits
       changed?.moves,
       checks.suppressions === "off", // the switch comes from the policy commit, not the base
       base,
@@ -311,11 +316,6 @@ async function runChecks(
       }),
       allEdges: true,
     };
-    // Which changed files are left out is policy: the ignore list of the policy commit, not the working tree's.
-    const ignore = policyIgnoreGlobs(policy.read(IGNORE_FILE));
-    if (ignore.error !== undefined && opts.quiet !== true)
-      process.stderr.write(`check: ${ignore.error}; no ignore glob counts\n`);
-    const policyConfig = { ...config, ignored: ignore.globs };
     const movedFrom = new Map([...(changed?.moves ?? [])].map(([from, to]) => [to, from]));
     const unchecked: CheckItem[] = [];
     const unparsedMode = uncheckedMode(rules, ctx.groups.required === true);

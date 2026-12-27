@@ -293,6 +293,34 @@ describe("detectSuppressions: type escapes and removed tests (soft hits)", () =>
   });
 });
 
+describe("detectSuppressions: conditional and failing test forms", () => {
+  const file = "src/a.test.ts";
+  const base = "it('a', () => {});\n";
+
+  it.each([
+    "xit('a', () => {});",
+    "it.failing('a', () => {});",
+    "test.failing('a', () => {});",
+    "it.skipIf(c)('a', () => {});",
+    "test.runIf(isBuild())('a', () => {});",
+    "it.concurrent.skipIf(c).each([1])('a %i', () => {});",
+    "it.skipIf(\n  c,\n)('a', () => {});",
+  ])("%s is no removed test case", (head) => {
+    expect(whats(base, `${head}\n`, file).filter((w) => w.includes("removed"))).toEqual([]);
+  });
+
+  it("xit still reports its skip hit", () => {
+    expect(whats(base, "xit('a', () => {});\n", file)).toEqual(["xit("]);
+  });
+
+  it("JSX text ending 'as any.' is no hit, a cast before member access still is", () => {
+    const src = "src/a.tsx";
+    expect(whats("", "  Works as well as any.\n", src)).toEqual([]);
+    expect(whats("", "const a = (value as any).x;\n", src)).toEqual(["as any"]);
+    expect(whats("", "const a = (value as any)\n  .x;\n", src)).toEqual(["as any"]);
+  });
+});
+
 describe("detectSuppressions: weakened rule files", () => {
   const sized = (size?: object, checks: object = { size: "warn" }, extra: object = {}): string =>
     JSON.stringify({ version: 2, ...(size === undefined ? {} : { size }), checks, ...extra });
