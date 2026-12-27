@@ -1,0 +1,496 @@
+{
+  "completeness": {
+    "names": 50,
+    "code_lines": 4185,
+    "covered": 292,
+    "pooled": 0.06977299880525686,
+    "bar": 0.9,
+    "passed": 0,
+    "comment_or_string_lines": 1424,
+    "document_lines": 788,
+    "missed_import_lines": 31,
+    "by_name": [
+      {
+        "code_lines": 1,
+        "covered": 1,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 2,
+        "covered": 2,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 10,
+        "covered": 6,
+        "score": 0.6,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 2,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 3620,
+        "covered": 51,
+        "score": 0.01408839779005525,
+        "comment_or_string_lines": 139,
+        "document_lines": 56,
+        "definitions": 6,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 3,
+        "covered": 3,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 7,
+        "covered": 4,
+        "score": 0.5714285714285714,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 3
+      },
+      {
+        "code_lines": 3,
+        "covered": 2,
+        "score": 0.6666666666666666,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 1
+      },
+      {
+        "code_lines": 3,
+        "covered": 2,
+        "score": 0.6666666666666666,
+        "comment_or_string_lines": 12,
+        "document_lines": 11,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 2,
+        "covered": 2,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 5,
+        "covered": 1,
+        "score": 0.2,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 2
+      },
+      {
+        "code_lines": 6,
+        "covered": 5,
+        "score": 0.8333333333333334,
+        "comment_or_string_lines": 1,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 3,
+        "covered": 3,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 2,
+        "covered": 1,
+        "score": 0.5,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 7,
+        "covered": 4,
+        "score": 0.5714285714285714,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 1
+      },
+      {
+        "code_lines": 3,
+        "covered": 2,
+        "score": 0.6666666666666666,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 1
+      },
+      {
+        "code_lines": 5,
+        "covered": 2,
+        "score": 0.4,
+        "comment_or_string_lines": 3,
+        "document_lines": 24,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 1,
+        "covered": 1,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 3,
+        "covered": 3,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 1,
+        "covered": 1,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 2,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 94,
+        "covered": 19,
+        "score": 0.20212765957446807,
+        "comment_or_string_lines": 789,
+        "document_lines": 410,
+        "definitions": 6,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 6,
+        "covered": 3,
+        "score": 0.5,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 47,
+        "covered": 12,
+        "score": 0.2553191489361702,
+        "comment_or_string_lines": 143,
+        "document_lines": 159,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 3,
+        "covered": 1,
+        "score": 0.3333333333333333,
+        "comment_or_string_lines": 1,
+        "document_lines": 3,
+        "definitions": 1,
+        "missed_import_lines": 1
+      },
+      {
+        "code_lines": 1,
+        "covered": 1,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 15,
+        "covered": 5,
+        "score": 0.3333333333333333,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 4
+      },
+      {
+        "code_lines": 2,
+        "covered": 2,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 6,
+        "covered": 5,
+        "score": 0.8333333333333334,
+        "comment_or_string_lines": 1,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 1,
+        "covered": 1,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 2,
+        "covered": 2,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 149,
+        "covered": 7,
+        "score": 0.04697986577181208,
+        "comment_or_string_lines": 324,
+        "document_lines": 93,
+        "definitions": 2,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 2,
+        "covered": 2,
+        "score": 1,
+        "comment_or_string_lines": 9,
+        "document_lines": 30,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 1,
+        "covered": 1,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 7,
+        "covered": 7,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 2,
+        "covered": 2,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 3,
+        "covered": 3,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 10,
+        "covered": 8,
+        "score": 0.8,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 1
+      },
+      {
+        "code_lines": 2,
+        "covered": 2,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 9,
+        "covered": 5,
+        "score": 0.5555555555555556,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 4
+      },
+      {
+        "code_lines": 51,
+        "covered": 43,
+        "score": 0.8431372549019608,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 2
+      },
+      {
+        "code_lines": 22,
+        "covered": 22,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 5,
+        "covered": 5,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 24,
+        "covered": 17,
+        "score": 0.7083333333333334,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 2,
+        "missed_import_lines": 7
+      },
+      {
+        "code_lines": 3,
+        "covered": 3,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 4,
+        "covered": 1,
+        "score": 0.25,
+        "comment_or_string_lines": 1,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 3,
+        "covered": 1,
+        "score": 0.3333333333333333,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 1
+      },
+      {
+        "code_lines": 7,
+        "covered": 7,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 9,
+        "covered": 1,
+        "score": 0.1111111111111111,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 3
+      },
+      {
+        "code_lines": 5,
+        "covered": 5,
+        "score": 1,
+        "comment_or_string_lines": 1,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 2,
+        "covered": 2,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      },
+      {
+        "code_lines": 1,
+        "covered": 1,
+        "score": 1,
+        "comment_or_string_lines": 0,
+        "document_lines": 0,
+        "definitions": 1,
+        "missed_import_lines": 0
+      }
+    ]
+  },
+  "share": {
+    "transcript_files": 681,
+    "lines_read": 179234,
+    "lines_unparsed": 2,
+    "repeated_calls_skipped": 12,
+    "dropped_other_directory": 617,
+    "dropped_gone_directory": 8,
+    "dropped_no_directory": 0,
+    "sessions": 38,
+    "first_day": 20261206,
+    "last_day": 20261225,
+    "search_calls": 12,
+    "search_calls_by_tool": {
+      "grep": 0,
+      "glob": 0,
+      "bash": 12
+    },
+    "identifier_calls": 1,
+    "symbol_calls": 0,
+    "symbol_calls_by_tool": {
+      "grep": 0,
+      "glob": 0,
+      "bash": 0
+    },
+    "share": 0,
+    "share_bar": 0.2,
+    "min_search_calls": 500,
+    "share_passed": 0,
+    "compound_calls_reading_files": 6586,
+    "compound_calls_filtering_a_pipe": 2946
+  }
+}

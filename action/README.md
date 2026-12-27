@@ -128,6 +128,7 @@ Use the default `github.token`. If you pass a personal token, the Action warns, 
 | `team-org`            | empty          | Organization slug on the team server                                                                                                                                                                                                 |
 | `team-token`          | empty          | The team's CI token. Store it as a secret                                                                                                                                                                                            |
 | `team-branches`       | `off`          | `push` also uploads pushed branches that have no pull request                                                                                                                                                                        |
+| `team-rule-uses`      | `off`          | `on` sends each forbid rule's id and use counts with the default branch upload ([below](#rule-uses))                                                                                                                                 |
 | `team-boundary-check` | `auto`         | `auto` lets the server's boundary mode decide whether a crossing fails the job. `off` keeps it a warning                                                                                                                             |
 | `team-hint`           | `on`           | `off` removes the CodePlumb Team line under the overlap section. Any other value counts as `on`                                                                                                                                      |
 | `origin`              | `auto`         | `auto` adds the [possible causes section](#possible-causes-of-a-bug-fix) to the comment of a pull request that looks like a bug fix. `off` leaves it out. Any other value fails the job, as an unknown `mode` does                   |
@@ -254,6 +255,10 @@ With team inputs set, the comment also gets:
 
 The comment also keeps the [overlap section](#overlap-with-open-pull-requests) (without the CodePlumb Team line). A pull request can be in both sections. If the server can't be reached, the two team sections are left out, and the job stays green.
 
+### Rule uses
+
+With `team-rule-uses: on`, the upload of the default branch also says how many uses each forbid rule of `.codeplumb/rules.json` still has, so your team server can chart a migration. It sends each rule's id and two numbers (matches, and files with a match), never its message, pattern or any code. **The rule ids are text your team wrote, and they are sent as written.** It is off by default, needs the three team inputs and a forbid rule, and changes nothing about pull request or branch uploads. It needs a `version` whose release has the input: an older release ignores it. See [Rule uses](../docs/TEAM.md#rule-uses-off-by-default-since-protocol-8).
+
 ### Collisions with open changes
 
 The section names the open pull requests, branches and agent sessions that collide with this pull request, the code they share and which change should land first:
@@ -274,7 +279,7 @@ When another person's change should land first, the job also prints one warning 
 
 ### Callers in other repositories
 
-When the team server shares this repository's endpoints with other repositories of your organization (an owner turns sharing on for each pair), the comment names the repositories that call what this pull request serves, and the repositories that serve, and are changing, what it calls. The Action sends one request of at most 200 methods and path shapes (`GET /users/{}`), never a host, a file or code. It runs only with the three team inputs set and never for a pull request from a fork.
+When the team server shares this repository's endpoints with other repositories of your organization (an owner turns sharing on, one direction at a time), the comment names the repositories that call what this pull request serves, and the repositories that serve, and are changing, what it calls. The Action sends one request of at most 200 methods and path shapes (`GET /users/{}`), never a host, a file or code. It runs only with the three team inputs set and never for a pull request from a fork.
 
 For a **private** repository the section names repositories and pull requests:
 

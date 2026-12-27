@@ -243,9 +243,9 @@ describe("fake server: the cross-repo lookup", () => {
     expect(r.json).toEqual({ matches: [] });
   });
 
-  it("answers from the other repo's main and open pull requests once the pair is on, in both directions", async () => {
+  it("answers from the other repo's main and open pull requests once sharing is on", async () => {
     await seeded();
-    server.state.setSharing(OTHER, STORE, true);
+    server.state.setSharing(STORE, OTHER, true);
     expect((await lookup(STORE, [callKey])).matches).toEqual([
       { repo: OTHER, pr: null, role: "serves", method: "GET", key: 0 },
     ]);
@@ -257,8 +257,15 @@ describe("fake server: the cross-repo lookup", () => {
     expect(
       (await lookup(STORE, [{ side: "serves", method: "POST", segs: ["v1", "orders"] }])).matches,
     ).toEqual([{ repo: OTHER, pr: null, role: "calls", method: "POST", key: 0 }]);
-    // the pair is shared in both directions: the other repo is answered from the store's records too
+  });
+
+  it("lets the asking repo learn of the other, and not the reverse", async () => {
+    await seeded();
     server.state.seedEndpoints(STORE, { main: [rec("calls", "GET", ["api", "users", "{}"])] });
+    server.state.setSharing(STORE, OTHER, true);
+    expect((await lookup(STORE, [callKey])).matches.map((m) => m.repo)).toEqual([OTHER]);
+    expect((await lookup(OTHER, [servesKey])).matches).toEqual([]);
+    server.state.setSharing(OTHER, STORE, true);
     expect((await lookup(OTHER, [servesKey])).matches).toEqual([
       { repo: STORE, pr: null, role: "calls", method: "GET", key: 0 },
     ]);
@@ -266,7 +273,7 @@ describe("fake server: the cross-repo lookup", () => {
 
   it("matches a method by equality or `*` and a parameter segment against any segment, and nothing else", async () => {
     await seeded();
-    server.state.setSharing(OTHER, STORE, true);
+    server.state.setSharing(STORE, OTHER, true);
     const keys: CrossRepoKey[] = [
       { side: "calls", method: "POST", segs: ["api", "users", "1"] },
       { side: "calls", method: "GET", segs: ["api", "users"] },
@@ -284,7 +291,7 @@ describe("fake server: the cross-repo lookup", () => {
   it("is off for a pair that was never turned on, even when another pair is, and off again after it is turned off", async () => {
     await seeded();
     server.state.seedEndpoints("acme/third", { main: [rec("serves", "GET", ["api", "users", "{}"])] });
-    server.state.setSharing(OTHER, STORE, true);
+    server.state.setSharing(STORE, OTHER, true);
     expect((await lookup(STORE, [callKey])).matches.map((m) => m.repo)).toEqual([OTHER]);
     server.state.setSharing(STORE, OTHER, false);
     expect((await lookup(STORE, [callKey])).matches).toEqual([]);
@@ -292,9 +299,9 @@ describe("fake server: the cross-repo lookup", () => {
 
   it("never answers across organizations, whatever the switch says", async () => {
     await seeded();
-    server.state.setSharing(FOREIGN, STORE, true);
+    server.state.setSharing(STORE, FOREIGN, true);
     expect((await lookup(STORE, [callKey])).matches).toEqual([]);
-    server.state.setSharing(OTHER, STORE, true);
+    server.state.setSharing(STORE, OTHER, true);
     expect((await lookup(STORE, [callKey])).matches.map((m) => m.repo)).toEqual([OTHER]);
   });
 
@@ -304,6 +311,7 @@ describe("fake server: the cross-repo lookup", () => {
     server.state.seedEndpoints(OTHER, { main: [rec("calls", "GET", ["api", "users", "{}"])] });
     expect(await upload("main", [serves])).toMatchObject({ status: "done" });
     expect(await upload("change_set", [serves])).toMatchObject({ status: "done" });
+    server.state.setSharing(OTHER, REPO, true);
     server.state.setSharing(REPO, OTHER, true);
     expect((await lookup(OTHER, [callKey])).matches).toEqual([
       { repo: REPO, pr: null, role: "serves", method: "GET", key: 0 },
@@ -343,8 +351,8 @@ describe("fake server: the cross-repo lookup", () => {
       prs: { 3: [rec("calls", "GET", ["api", "users", "{}"])] },
     });
     server.state.seedEndpoints("acme/api", { main: [rec("serves", "GET", ["api", "users", "{}"])] });
-    server.state.setSharing(OTHER, STORE, true);
-    server.state.setSharing("acme/api", STORE, true);
+    server.state.setSharing(STORE, OTHER, true);
+    server.state.setSharing(STORE, "acme/api", true);
     const r = await lookup(STORE, [servesKey]);
     expect(r.matches).toEqual([
       { repo: OTHER, pr: null, role: "calls", method: "GET", key: 0, base_unread: true },
@@ -360,6 +368,25 @@ describe("fake server: the cross-repo lookup", () => {
     expect(served.matches).toEqual([{ repo: "acme/api", pr: null, role: "serves", method: "GET", key: 0 }]);
   });
 
+  it.each([
+    ["certain first", [false, true]],
+    ["unread first", [true, false]],
+  ])("answers with the certain record of a place over a base_unread one, %s", async (_, order) => {
+    server = await startFakeServer({ repo: STORE });
+    for (const repo of [STORE, OTHER]) server.state.setUserAccess(repo, true);
+    server.state.seedEndpoints(STORE, { main: [rec("serves", "GET", ["api", "users", "{}"])] });
+    const records = order.map((unread) => ({
+      ...rec("calls", "GET", ["api", "users", "{}"]),
+      ...(unread ? { base_unread: true as const } : {}),
+    }));
+    server.state.seedEndpoints(OTHER, { main: records, prs: { 3: records } });
+    server.state.setSharing(STORE, OTHER, true);
+    expect((await lookup(STORE, [servesKey])).matches).toEqual([
+      { repo: OTHER, pr: null, role: "calls", method: "GET", key: 0 },
+      { repo: OTHER, pr: 3, role: "calls", method: "GET", key: 0 },
+    ]);
+  });
+
   it("stores an upload's base_unread record as sent", async () => {
     server = await startFakeServer();
     const unread = { ...rec("calls", "GET", ["v1", "rates"]), base_unread: true as const };
@@ -370,7 +397,8 @@ describe("fake server: the cross-repo lookup", () => {
   it("is 404 for a user who may not see the repo, whatever the sharing: the probe of a hidden repo", async () => {
     await seeded();
     server.state.setUserAccess(OTHER, false);
-    server.state.setSharing(OTHER, STORE, true);
+    // sharing is on for each direction asked below, so only the hidden repo stands between the probe and an answer
+    for (const asker of [OTHER, "acme/never", FOREIGN]) server.state.setSharing(asker, STORE, true);
     const probe: CrossRepoKey = { side: "calls", method: "*", segs: ["{}", "admin"] };
     expect((await lookup(OTHER, [probe])).status).toBe(404);
     // a repo seeded for no user is hidden by default, and so is a repo of another organization
@@ -381,7 +409,7 @@ describe("fake server: the cross-repo lookup", () => {
 
   it("answers a key that meets none of the asking repo's own records with no matches", async () => {
     await seeded();
-    server.state.setSharing(OTHER, STORE, true);
+    server.state.setSharing(STORE, OTHER, true);
     const unrelated: CrossRepoKey = { side: "calls", method: "*", segs: ["{}", "admin"] };
     expect((await lookup(STORE, [unrelated])).json).toEqual({ matches: [] });
     // the same path on the wrong side of the asker's records, and a pull request's own record, are told apart
@@ -418,7 +446,7 @@ describe("fake server: the cross-repo lookup", () => {
       server.state.seedEndpoints(OTHER, {
         main: [rec("calls", "GET", ["api", "health"]), rec("calls", "DELETE", ["api", "admin-purge"])],
       });
-      server.state.setSharing(OTHER, STORE, true);
+      server.state.setSharing(STORE, OTHER, true);
     }
     const ask = async (key: CrossRepoKey) => (await lookup(STORE, [key])).matches.map((m) => m.method);
 
