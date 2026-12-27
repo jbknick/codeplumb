@@ -33,9 +33,10 @@ async function search(cwd: string, n: number, firstParent: boolean): Promise<Fou
     const [sha, subject, body] = rec.replace(/^\n/, "").split("\x1f");
     if (sha === undefined || subject === undefined || !/^[0-9a-f]{40}$/.test(sha)) continue;
     const suffix = ` (#${n})`;
-    if (subject.endsWith(suffix)) found.push({ sha, title: subject.slice(0, -suffix.length) });
-    else if (subject.startsWith(`Merge pull request #${n} `) || subject === `Merge pull request #${n}`)
-      found.push({ sha, title: mergeTitle(subject, body ?? "") as string });
+    const squash = subject.endsWith(suffix);
+    if (squash || subject.startsWith(`Merge pull request #${n} `) || subject === `Merge pull request #${n}`)
+      // A merge subject that also ends `(#n)` is still titled as a merge: the subject names the branch owner.
+      found.push({ sha, title: mergeTitle(subject, body ?? "") ?? subject.slice(0, -suffix.length) });
   }
   return found;
 }

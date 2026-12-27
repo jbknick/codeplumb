@@ -25,6 +25,7 @@ const SHA = /^[0-9a-f]{40}$/;
 const INFO_CHUNK = 200;
 const SQUASH = /\(#([1-9][0-9]*)\)$/;
 const MERGE = /^Merge pull request #([1-9][0-9]*)(?!\d)/;
+const TRAILER = /^[a-z][a-z0-9-]*-by:/i;
 const TITLE_MAX = 200;
 
 const prOf = (subject: string): number | null => {
@@ -33,8 +34,8 @@ const prOf = (subject: string): number | null => {
 };
 
 /**
- * The title of a `Merge pull request` commit: the first non-blank line of its body. With no body it is `Merge pull
- * request #<n>`, without the subject's `from <owner>/<branch>`, which names a person. Any other subject gives null.
+ * The title of a `Merge pull request` commit: the first non-blank line of its body that is not a `...-by:` trailer
+ * (those hold a name and an email). With no such line it is `Merge pull request #<n>`, without the subject's `from <owner>/<branch>`, which names a person. Any other subject gives null.
  */
 export function mergeTitle(subject: string, body: string): string | null {
   const merge = MERGE.exec(subject);
@@ -42,8 +43,8 @@ export function mergeTitle(subject: string, body: string): string | null {
   return (
     body
       .split("\n")
-      .find((l) => l.trim() !== "")
-      ?.trim() ?? merge[0]
+      .map((l) => l.trim())
+      .find((l) => l !== "" && !TRAILER.test(l)) ?? merge[0]
   );
 }
 
