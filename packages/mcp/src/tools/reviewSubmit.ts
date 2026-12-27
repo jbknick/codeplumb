@@ -79,6 +79,8 @@ export const reviewSubmitTool = defineTool({
           event: "caught",
           reprompted: true,
           rule: f.rule_id,
+          // A workspace's one log covers every repo of it (the `fixed` and `stale` lines copy this).
+          ...(paths.workspace.file === null ? {} : { repo: rec.repo }),
         });
       }
       // A clean review closes the judgment catches this session still had open.

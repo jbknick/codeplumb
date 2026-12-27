@@ -37,6 +37,7 @@ export const reviewDisputeTool = defineTool({
         event: "disputed",
         reprompted: false,
         rule: rule_id,
+        ...(paths.workspace.file === null ? {} : { repo: rec.repo }),
       },
     ]);
     return { review_id: id, status, open: openFindings(rec).length, accepted: isAccepted(paths, rec.hash) };

@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  type CatchCheckedFile,
   type CatchEntry,
+  type CatchNotRun,
   type CodePlumbConfig,
   type CodePlumbPaths,
   cleanUntrustedText,
@@ -679,6 +681,8 @@ export async function settleBatch(
   }
   const findings: Finding[] = [];
   const teamFindings: Finding[] = [];
+  // The one catch log of a workspace covers every repo of it, so each entry says which repo it is from.
+  const findingRepo = new Map<Finding, string>();
   let cycleCount = 0;
   let teamLine: { line: string; n: number; path: string } | undefined;
   let recipeSite: UncoveredSite | undefined;
@@ -686,8 +690,8 @@ export async function settleBatch(
   let remaining = 0;
   let rulesUnreadable = false;
   let baseNotCompared = 0;
-  const checked: string[] = [];
-  const sizeNotRun: { check: string; path: string }[] = [];
+  const checked: CatchCheckedFile[] = [];
+  const sizeNotRun: CatchNotRun[] = [];
   const stillCaught: Finding[] = [];
   const openCatches = openChangedCodeCatches(paths.logsDir, input.sessionId, opts.now);
   let teamSpentMs = 0;
@@ -704,6 +708,11 @@ export async function settleBatch(
       stillCaught.push(...(r.stillCaught ?? []));
       // Required in CI (spec section 14): marked from this repo's base rules.json, before the lines are printed.
       markRequired(r.findings, r.baseRules?.());
+      const inRepo = paths.workspace.file === null ? {} : { repo };
+      if (inRepo.repo !== undefined) {
+        for (const f of [...r.findings, ...r.teamFindings, ...(r.stillCaught ?? [])])
+          findingRepo.set(f, repo);
+      }
       // At most 3 new-cycle findings per turn, across the repos of the workspace.
       findings.push(...r.findings.filter((f) => f.kind !== "cycle" || cycleCount++ < MAX_CYCLE_FINDINGS));
       teamFindings.push(...r.teamFindings);
@@ -712,9 +721,9 @@ export async function settleBatch(
       remaining += r.remaining;
       rulesUnreadable ||= r.rulesUnreadable === true;
       baseNotCompared += r.baseNotCompared ?? 0;
-      checked.push(...r.files);
-      for (const f of r.sizeNotRun ?? []) sizeNotRun.push({ check: "size", path: f });
-      sizeNotRun.push(...(r.notRun ?? []));
+      checked.push(...r.files.map((file) => ({ path: file, ...inRepo })));
+      for (const f of r.sizeNotRun ?? []) sizeNotRun.push({ check: "size", path: f, ...inRepo });
+      sizeNotRun.push(...(r.notRun ?? []).map((n) => ({ ...n, ...inRepo })));
       // A settled file a judgment rule covers waits for its review, even when this Stop sends the agent back for
       // something else (spec section 14).
       try {
@@ -759,7 +768,15 @@ export async function settleBatch(
   // The catch log (spec section 14, #234): marks earlier catches of the re-checked files fixed, records the new ones.
   // The catches found again are only logged (they stay open): they are not printed and send nothing back.
   timed("catchLog", () =>
-    logCatches(paths.logsDir, input.sessionId, [...all, ...stillCaught], checked, opts.now?.(), sizeNotRun),
+    logCatches(
+      paths.logsDir,
+      input.sessionId,
+      [...all, ...stillCaught],
+      checked,
+      opts.now?.(),
+      sizeNotRun,
+      (f) => findingRepo.get(f),
+    ),
   );
   const text = formatCappedWithNote(
     all,
@@ -1247,10 +1264,12 @@ async function recheckCatches(
   log: SettleOptions["log"],
 ): Promise<void> {
   const inBatch = new Set(out.files);
-  const touched = open.filter((e) => [e.path, ...(e.members ?? [])].some((p) => inBatch.has(p)));
+  const repo = ctx.store.repo();
+  // The one log of a workspace holds every repo's catches: a path means a file of the catch's own repo only.
+  const own = open.filter((e) => e.repo === undefined || e.repo === repo);
+  const touched = own.filter((e) => [e.path, ...(e.members ?? [])].some((p) => inBatch.has(p)));
   const done = new Map<string, boolean>();
   let runs = 0;
-  const repo = ctx.store.repo();
   for (const e of touched) {
     const id = `${e.check}\0${e.path}`;
     let ran = done.get(id);
@@ -1294,7 +1313,7 @@ async function recheckCatches(
               );
           }
           out.stillCaught ??= [];
-          out.stillCaught.push(...found.filter((f) => ctx.check(f) && isCaught(f, open)));
+          out.stillCaught.push(...found.filter((f) => ctx.check(f) && isCaught(f, own)));
         } catch (err) {
           ran = false;
           log?.(`catch re-check failed: ${err instanceof Error ? err.message : String(err)}`);

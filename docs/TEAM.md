@@ -383,6 +383,8 @@ When the Action uploads a pull request's change set it also sends that run's gat
 
 #### When counts are sent
 
+Counts of several worktrees or clones of one repository on your machine are added together: each send keeps that worktree's numbers (check, group, event and count only) under `~/.codeplumb/counts/` and sends the sum, so sending from one worktree does not replace what another sent. A worktree adds its numbers when it sends; one removed before it ever sent is not counted.
+
 Counts leave your machine only when you run `codeplumb report send` or `codeplumb team pull`, and only when `team.counts` is `true`. Each sends last month's and this month's counts (the server takes only those two), one request per month, with the same bytes `codeplumb report counts --dry-run --month <m>` prints. It sends nothing when the switch is off, when no team is linked, when you are not signed in as a user (`codeplumb team login`; a CI token does not send local counts) or when the server is too old for the route, and says which. A hook never sends them, `codeplumb team status --pull` never sends them, and neither does the MCP server. A failed send after `team pull` prints `counts not sent: <reason>` and does not change the pull.
 
 ### Session change sets (off by default)

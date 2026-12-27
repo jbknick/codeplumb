@@ -1,7 +1,9 @@
 import {
   CATCH_STALE_MS,
+  type CatchCheckedFile,
   type CatchEntry,
   type CatchInput,
+  type CatchNotRun,
   catchKey,
   catchSession,
   openCatches,
@@ -113,16 +115,21 @@ export function logCatches(
   logsDir: string,
   sessionId: string,
   findings: Finding[],
-  checked: string[],
+  checked: CatchCheckedFile[],
   now?: number,
   /** The (check, path) pairs this Stop did not evaluate: an open catch of them is not marked fixed. */
-  notRun: readonly { check: string; path: string }[] = [],
+  notRun: readonly CatchNotRun[] = [],
+  /** In a workspace, the repo a finding is in. */
+  repoOf: (f: Finding) => string | undefined = () => undefined,
 ): void {
   try {
     recordStop(
       logsDir,
       sessionId,
-      findings.map(catchInput),
+      findings.map((f) => {
+        const repo = repoOf(f);
+        return repo === undefined ? catchInput(f) : { ...catchInput(f), repo };
+      }),
       checked,
       now,
       (message) => logHook({ logsDir }, "stop", message),

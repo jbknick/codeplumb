@@ -210,6 +210,44 @@ describe("the re-check of an open duplicate catch", () => {
     expect(events(paths.logsDir)).toEqual(["duplicate:caught"]);
   });
 
+  it("in a workspace, an open catch is closed only by a check of its own repo", async () => {
+    const mr = await materializeMultirepo();
+    fx = { dir: mr.repos.api, git: (a) => mr.git("api", a), cleanup: () => mr.cleanup() };
+    const put = (repo: "web" | "api", rel: string, text: string) => {
+      mkdirSync(join(mr.repos[repo], rel, ".."), { recursive: true });
+      writeFileSync(join(mr.repos[repo], rel), text);
+    };
+    put("api", "src/zorig.ts", SLUG);
+    put("api", "src/zcopy.ts", "export const c = 1;\n");
+    put("web", "src/zcopy.ts", "export const web = 1;\n");
+    for (const repo of ["web", "api"] as const) {
+      mr.git(repo, ["add", "-A"]);
+      mr.git(repo, ["commit", "-q", "-m", "z"]);
+    }
+    const paths = resolvePaths(mr.repos.api, env);
+    await indexRepo(paths, { layer: "main" });
+    await turn("src/zcopy.ts", COPY);
+    expect(events(paths.logsDir)).toEqual(["duplicate:caught"]);
+    put("web", "src/zcopy.ts", "export const web = 2;\n");
+    await runHook(
+      "post-tool-use",
+      [],
+      mr.repos.web,
+      env,
+      () => undefined,
+      JSON.stringify({
+        session_id: "s1",
+        cwd: mr.repos.web,
+        tool_name: "Write",
+        tool_input: { file_path: join(mr.repos.web, "src/zcopy.ts") },
+      }),
+    );
+    await stop();
+    expect(events(paths.logsDir)).toEqual(["duplicate:caught"]);
+    await turn("src/zcopy.ts", UNIQUE(3));
+    expect(events(paths.logsDir)).toEqual(["duplicate:caught", "duplicate:fixed"]);
+  });
+
   it.skipIf(process.getuid?.() === 0)("a twin that cannot be read leaves it open", async () => {
     const paths = await caught();
     chmodSync(join(fx.dir, "src/orig.ts"), 0o000);

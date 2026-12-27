@@ -38,6 +38,17 @@ export interface CatchEntry {
   members?: string[];
   /** The id of the rule that fired (a forbid rule); absent for the built-in checks. */
   rule?: string;
+  /** In a workspace, whose one log covers several repos: the name of the repo `path` is in. */
+  repo?: string;
+}
+
+/** A file a Stop checked. A plain string is the path; in a workspace the repo is named too. */
+export type CatchCheckedFile = string | { path: string; repo?: string };
+/** A (check, path) pair a Stop did not evaluate, with the repo of the path in a workspace. */
+export interface CatchNotRun {
+  check: string;
+  path: string;
+  repo?: string;
 }
 
 /** A finding as the log sees it. */
@@ -51,6 +62,7 @@ export interface CatchInput {
   reprompted: boolean;
   members?: string[];
   rule?: string;
+  repo?: string;
 }
 
 const sha16 = (s: string): string => createHash("sha256").update(s).digest("hex").slice(0, 16);
@@ -163,7 +175,7 @@ export function markStale(logsDir: string, now: number = Date.now(), entries?: C
 
 /**
  * One Stop of `sessionId`. `found` are the findings of this check, `checked` the files it re-checked. An earlier
- * open key of this session whose file was re-checked and whose finding is gone is `fixed`; a finding with no open key
+ * open key of this session whose file (in its repo) was re-checked and whose finding is gone is `fixed`; a finding with no open key
  * is `caught`; stale keys of every session are marked on the way. `notRun` names the (check, path) pairs this Stop did
  * not evaluate (the check was off, its rules or its input could not be read, or the file's code was as the turn began
  * and the check only looks at changed code): a gone finding of such a pair is not a fix, so its open key stays open.
@@ -173,16 +185,24 @@ export function recordStop(
   logsDir: string,
   sessionId: string,
   found: CatchInput[],
-  checked: Iterable<string>,
+  checked: Iterable<CatchCheckedFile>,
   now: number = Date.now(),
   onError?: (message: string) => void,
-  notRun: Iterable<{ check: string; path: string }> = [],
+  notRun: Iterable<CatchNotRun> = [],
 ): void {
   try {
     const file = path.join(logsDir, CATCH_LOG);
-    const checkedSet = new Set(checked);
-    const notRunSet = new Set([...notRun].map((n) => `${n.check}\0${n.path}`));
-    if (found.length === 0 && checkedSet.size === 0) return;
+    // Checked path -> the repos it was checked in (undefined outside a workspace).
+    const checkedRepos = new Map<string, Set<string | undefined>>();
+    for (const c of checked) {
+      const { path: p, repo } = typeof c === "string" ? { path: c, repo: undefined } : c;
+      const repos = checkedRepos.get(p) ?? new Set();
+      checkedRepos.set(p, repos.add(repo));
+    }
+    const notRunKey = (check: string, p: string, repo: string | undefined): string =>
+      `${check}\0${p}\0${repo ?? ""}`;
+    const notRunSet = new Set([...notRun].map((n) => notRunKey(n.check, n.path, n.repo)));
+    if (found.length === 0 && checkedRepos.size === 0) return;
     if (found.length === 0 && !fs.existsSync(file)) return;
     const session = catchSession(sessionId);
     const entries = readCatches(logsDir, { current: true });
@@ -197,7 +217,13 @@ export function recordStop(
     // A catch is fixed by a run that evaluated its check on one of its files (a cycle has several): a file checked
     // but listed as not run for this check does not count.
     const evaluated = (e: CatchEntry): boolean =>
-      [e.path, ...(e.members ?? [])].some((p) => checkedSet.has(p) && !notRunSet.has(`${e.check}\0${p}`));
+      [e.path, ...(e.members ?? [])].some((p) =>
+        [...(checkedRepos.get(p) ?? [])].some(
+          (repo) =>
+            (e.repo === undefined || repo === undefined || e.repo === repo) &&
+            !notRunSet.has(notRunKey(e.check, p, repo)),
+        ),
+      );
     for (const [id, e] of open) {
       if (now - Date.parse(e.ts) > CATCH_STALE_MS) out.push({ ...e, ts, event: "stale" });
       else if (e.session === session && evaluated(e) && !keys.has(e.key))
@@ -226,6 +252,7 @@ export function recordStop(
         reprompted: f.reprompted,
         ...(f.members === undefined ? {} : { members: f.members }),
         ...(f.rule === undefined ? {} : { rule: f.rule }),
+        ...(f.repo === undefined ? {} : { repo: f.repo }),
       });
     }
     appendCatches(logsDir, out, onError);
