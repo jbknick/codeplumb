@@ -3,7 +3,8 @@ import { markStale, readCatches } from "../catchlog/log.js";
 import type { CodePlumbConfig } from "../config/index.js";
 import { teamCountsOn } from "../config/team.js";
 import { installId } from "../driftcounts/install.js";
-import { buildLocalCounts } from "../driftcounts/local.js";
+import { pruneLedger, repoCounts, writeLedger } from "../driftcounts/ledger.js";
+import { serializeDriftCounts } from "../driftcounts/serialize.js";
 import { CodePlumbError } from "../errors.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import { loadRules } from "../rules/load.js";
@@ -62,15 +63,39 @@ export async function sendDriftCounts(
   const nowMs = (opts.now ?? Date.now)();
   // Like `codeplumb report counts`: keys left open for a day count as stale, so a send and a dry run read the same log.
   markStale(paths.logsDir, nowMs);
-  const entries = readCatches(paths.logsDir);
   const rules = loadRules(paths.root).rules;
   const install = installId(env);
+  const team = { server: target.server, org: target.org };
+  const record = (month: string, rows: DriftCounts["rows"]): void => {
+    try {
+      writeLedger(paths, team, month, rows);
+    } catch (err) {
+      const why = err instanceof Error && "code" in err ? String(err.code) : "error";
+      throw new CodePlumbError("team_config", `The counts ledger could not be written (${why}).`);
+    }
+  };
   const sent: { month: string; rows: number }[] = [];
   const notSent: { month: string; message: string }[] = [];
-  for (const month of sendMonths(nowMs)) {
-    const payload: DriftCounts = buildLocalCounts({ month, install, entries, rules });
+  const months = sendMonths(nowMs);
+  pruneLedger(paths, team, months[0]);
+  for (const month of months) {
+    // The log is read again each time: another send from this worktree may have seen more of it.
+    const counts = () =>
+      repoCounts({ paths, team, month, install, entries: readCatches(paths.logsDir), rules });
     try {
-      await client.sendCounts(paths.repo, payload);
+      const first = counts();
+      record(month, first.own.rows);
+      let payload: DriftCounts = first.total;
+      // Another send can run while this request is on its way, and the server keeps the last one it gets: when the
+      // sum has changed, send it again, at most 3 times in all.
+      for (let tries = 1; ; tries++) {
+        await client.sendCounts(paths.repo, payload);
+        if (tries === 3) break;
+        const now = counts();
+        if (serializeDriftCounts(now.total) === serializeDriftCounts(payload)) break;
+        record(month, now.own.rows);
+        payload = now.total;
+      }
       sent.push({ month, rows: payload.rows.length });
     } catch (err) {
       if (err instanceof CodePlumbError && err.answer?.status === 400 && err.answer.error === "invalid") {

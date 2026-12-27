@@ -17,11 +17,32 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { dumpGraph, indexRepo } from "../indexer.js";
 import { resolvePaths } from "../paths/index.js";
 import { openStore } from "../store/index.js";
+import { expectProportional } from "../testing/ratio.js";
 import { detectAndSync } from "./detect.js";
 import { RegexRunner } from "./helpers/bounded-regex.js";
 import { adoptRecipe, rejectRule } from "./promote.js";
 import { proposedRecipeText, proposeFromTemplates, RECIPE_TEMPLATES, templateLines } from "./templates.js";
 import { type Graph, indexGraph, makeRepo, pathsFor } from "./testkit.js";
+
+// The recipe's regexes run under a wall-clock budget (100 ms a job, 600 ms for the completed jobs of a run) that drops
+// rules on a busy machine. No test here reads that budget from the defaults, so they are long; a test that names a
+// budget still gets the one it names.
+vi.mock("./helpers/bounded-regex.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./helpers/bounded-regex.js")>();
+  return {
+    ...real,
+    CompletedBudget: class extends real.CompletedBudget {
+      constructor(limit = 600_000) {
+        super(limit);
+      }
+    },
+    RegexRunner: class extends real.RegexRunner {
+      constructor(job = 60_000, run = 600_000) {
+        super(job, run);
+      }
+    },
+  };
+});
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = join(here, "../../../../fixtures");
@@ -36,10 +57,6 @@ function readTree(root: string, dir = root, out: Record<string, string> = {}): R
 }
 const withoutRecipe = (files: Record<string, string>): Record<string, string> =>
   Object.fromEntries(Object.entries(files).filter(([p]) => !p.startsWith(".codeplumb/")));
-
-// A test that indexes several repositories (the linking-repos one: six git repos, six indexRepo calls) takes seconds
-// alone and longer when other test files run beside it.
-vi.setConfig({ testTimeout: 15_000 });
 
 const cleanups: (() => void)[] = [];
 afterAll(() => {
@@ -343,33 +360,48 @@ describe("template regular expressions", () => {
     ),
   );
 
-  it("runs every receiverDecl pattern on hostile text inside the time budget", () => {
+  // A linear pattern costs about 8 times as much on a text 8 times as long, on any machine; a backtracking one costs
+  // 64 times or more. `r.ok` says that the runner finishes each pattern on the full text at all.
+  it("runs every receiverDecl pattern on hostile text inside the time budget", {
+    timeout: 120_000,
+    retry: 2,
+  }, () => {
     expect(decls.length).toBeGreaterThan(0);
-    const runner = new RegexRunner();
-    const hostile = [
-      `${"api = axios.create({ ".repeat(3000)}`,
-      `${"api ".repeat(20000)}= ky.create(`,
-      `api: ${"x ".repeat(40000)}`,
-      `const api = axios.create({${" ".repeat(60000)}`,
-      `const api = ky.create({ ${"a".repeat(60000)}`,
-      `const api = axios.create({ baseURL: "${"/a".repeat(30000)}`,
-      `${"api = ky.create(".repeat(4000)} prefixUrl`,
-      `${"api = axios.create(".repeat(4000)} baseURL`,
-      // The whole-value and spread checks of the base: a long config after the literal, many spreads, a value that never closes.
-      `const api = axios.create({ baseURL: "/a", ${"x: 1, ".repeat(20000)}`,
-      `const api = ky.create({ prefixUrl: "/a", ${"...a, ".repeat(10000)}`,
-      `const api = axios.create({ ${"...a, ".repeat(10000)}baseURL: "/a" }`,
-      `const api = axios.create({ ${"baseURL ".repeat(8000)}`,
-      `const api = ky.create({ prefixUrl: "${"/a".repeat(30000)}" + `,
-    ];
+    const runner = new RegexRunner(10_000, 600_000);
+    /** The hostile texts, each repeated part `1 / divisor` as often. */
+    const hostile = (divisor: number): string[] => {
+      const x = (part: string, n: number): string => part.repeat(n / divisor);
+      return [
+        `${x("api = axios.create({ ", 3000)}`,
+        `${x("api ", 20000)}= ky.create(`,
+        `api: ${x("x ", 40000)}`,
+        `const api = axios.create({${x(" ", 60000)}`,
+        `const api = ky.create({ ${x("a", 60000)}`,
+        `const api = axios.create({ baseURL: "${x("/a", 30000)}`,
+        `${x("api = ky.create(", 4000)} prefixUrl`,
+        `${x("api = axios.create(", 4000)} baseURL`,
+        // The whole-value and spread checks of the base: a long config after the literal, many spreads, a value that never closes.
+        `const api = axios.create({ baseURL: "/a", ${x("x: 1, ", 20000)}`,
+        `const api = ky.create({ prefixUrl: "/a", ${x("...a, ", 10000)}`,
+        `const api = axios.create({ ${x("...a, ", 10000)}baseURL: "/a" }`,
+        `const api = axios.create({ ${x("baseURL ", 8000)}`,
+        `const api = ky.create({ prefixUrl: "${x("/a", 30000)}" + `,
+      ];
+    };
+    const full = hostile(1);
+    const eighth = hostile(8);
     try {
-      for (const [id, re] of decls) {
-        for (const text of hostile) {
-          const t0 = performance.now();
-          const r = runner.run(re.replaceAll("{prop}", "api"), "s", text, true);
-          expect(r.ok, `${id} on ${text.slice(0, 20)}`).toBe(true);
-          expect(performance.now() - t0, id).toBeLessThan(100);
-        }
+      // Several rules share a pattern; each distinct one is run once.
+      for (const [re, id] of new Map(decls.map(([id, re]) => [re, id]))) {
+        const source = re.replaceAll("{prop}", "api");
+        const rx = new RegExp(source, "sd");
+        for (const text of full)
+          expect(runner.run(source, "s", text, true).ok, `${id} on ${text.slice(0, 20)}`).toBe(true);
+        expectProportional(
+          () => eighth.map((text) => rx.exec(text)),
+          () => full.map((text) => rx.exec(text)),
+          8,
+        );
       }
     } finally {
       runner.close();
@@ -1054,7 +1086,7 @@ oa.route("/items", items);
     ).toEqual(["get -> ep:repo:@m/api:GET /oa/all"]);
   });
 
-  it("after hono-mount is rejected, a second init does not propose it again, and openapi-mount is tried and dropped by the gate", async () => {
+  it("after hono-mount is rejected, a second init proposes it under neither name", async () => {
     const repo = await makeRepo({
       ...root,
       "apps/api/package.json": pkg(`${HONO}, ${OA}`),
@@ -1070,14 +1102,12 @@ oa.route("/items", items);
       expect(Object.values(first.proposed).flat()).not.toContain("openapi-mount");
       expect(rejectRule(paths, "hono-mount").rejectedInStore).toBe(1);
       const second = await proposeFromTemplates(store, paths);
-      // The rejected rule stays rejected, and no longer holds the coverage: openapi-mount is tried on the workspace that
-      // declares @hono/zod-openapi. Run alone (the app rule that finds the sub app is a stored proposal, not part of
-      // the gated text) it makes no record, so the gate drops it with `yield`. Pinned: a rejected rule does not make a
-      // different rule skipped, and the gate decides what replaces it.
+      // The rejected rule stays rejected, and `openapi-mount`, the same rule under another name, is not tried.
       expect(Object.values(second.proposed).flat()).not.toContain("hono-mount");
       expect(second.proposed["hono-openapi"] ?? []).not.toContain("openapi-mount");
-      expect(second.droppedWhy.find((d) => d.rule === "openapi-mount")?.failed).toEqual(["yield"]);
-      expect(second.droppedWhy.some((d) => d.rule === "hono-mount")).toBe(false);
+      expect(second.droppedWhy.some((d) => d.rule === "openapi-mount" || d.rule === "hono-mount")).toBe(
+        false,
+      );
       // A third run has nothing new.
       expect((await proposeFromTemplates(store, paths)).proposed).toEqual({});
     } finally {
@@ -1196,7 +1226,7 @@ export function readers(searchParams: URLSearchParams, headers: Headers, map: Ma
     }
   }
 
-  it("keeps ky-instance-get: three calls on the instance beside four on other objects", async () => {
+  it("keeps ky-instance-read: three calls on the instance beside four on other objects", async () => {
     const got = await proposed({
       "apps/web/package.json": pkg('"ky": "^1.7.0"'),
       "apps/web/src/calls.ts": `import ky from "ky";
@@ -1206,11 +1236,11 @@ export const b = () => api.get("orders");
 export const c = () => api.get("items");
 ${others}`,
     });
-    expect(got.kept).toContain("ky-instance-get");
-    expect(got.why.some((l) => l.includes("ky-instance-get dropped"))).toBe(false);
+    expect(got.kept).toContain("ky-instance-read");
+    expect(got.why.some((l) => l.includes("ky-instance-read dropped"))).toBe(false);
   });
 
-  it("keeps axios-instance-get: two calls on an instance that is not exported beside three on the default import", async () => {
+  it("keeps axios-instance-read: two calls on an instance that is not exported beside three on the default import", async () => {
     const got = await proposed({
       "apps/web/package.json": pkg('"axios": "^1.7.0"'),
       "apps/web/src/calls.ts": `import axios from "axios";
@@ -1222,7 +1252,7 @@ export const d = () => axios.get("/y");
 export const e = () => axios.get("/z");
 ${others}`,
     });
-    expect(got.kept).toContain("axios-instance-get");
+    expect(got.kept).toContain("axios-instance-read");
   });
 
   describe("the sites a kept rule holds against the candidate detector", () => {
@@ -1260,10 +1290,10 @@ export const c = () => client.get("/three");
       const t = await open(axiosCalls);
       try {
         expect(await proposeFromTemplates(t.store, t.paths)).toMatchObject({
-          proposed: { axios: ["axios-instance-get"] },
+          proposed: { axios: ["axios-instance-read"] },
         });
         expect(t.requests()).toEqual([]);
-        expect(rejectRule(t.paths, "axios-instance-get").rejectedInStore).toBe(1);
+        expect(rejectRule(t.paths, "axios-instance-read").rejectedInStore).toBe(1);
         expect(t.requests().map((c) => c.sites)).toEqual([3]);
       } finally {
         t.store.close();
@@ -1307,7 +1337,7 @@ export const c = () => client.get("/three");
         const text = proposedRecipeText(t.store) as string;
         mkdirSync(join(t.repo.dir, ".codeplumb"), { recursive: true });
         writeFileSync(join(t.repo.dir, ".codeplumb/recipe.json"), text);
-        expect((await adoptRecipe(t.paths)).adopted).toContain("axios-instance-get");
+        expect((await adoptRecipe(t.paths)).adopted).toContain("axios-instance-read");
         await t.edit(axiosCalls);
         // Committed with its lock and indexed: the hold is gone and the `requests` edges cover the three calls.
         expect(t.requests()).toEqual([]);
@@ -1322,7 +1352,7 @@ export const c = () => client.get("/three");
       "apps/web/package.json": pkg('"ky": "^1.7.0"'),
       "apps/web/src/calls.ts": `import ky from "ky";\n${others}`,
     });
-    expect(got.kept).not.toContain("ky-instance-get");
+    expect(got.kept).not.toContain("ky-instance-read");
   });
 });
 
@@ -1346,7 +1376,7 @@ describe("init says which template rules the gate dropped", () => {
   }
 
   it("names every rule of a template for the repository's own dependency that proposed nothing", async () => {
-    // The base comes from the environment: the one call matches `axios-instance-get` and makes no record (its base is
+    // The base comes from the environment: the one call matches `axios-instance-read` and makes no record (its base is
     // not a literal), and no other axios rule matches. Without these lines the repo would hear nothing.
     const got = await lines({
       "apps/web/package.json": pkg('"axios": "^1.7.0"'),
@@ -1356,12 +1386,11 @@ export const list = () => api.get("/users");
 `,
     });
     expect(got.lines).toEqual([
-      "recipe template: axios, rule axios-instance-get dropped: yield (1 match, 0 records, at least half of the matches must make one)",
-      "recipe template: axios, rule axios-instance-delete dropped: min_matches (0 matches, at least 1 needed)",
-      "recipe template: axios, rule axios-instance-head dropped: min_matches (0 matches, at least 1 needed)",
-      "recipe template: axios, rule axios-instance-options dropped: min_matches (0 matches, at least 1 needed)",
-      "recipe template: axios, rule axios-instance-post dropped: min_matches (0 matches, at least 1 needed)",
-      "recipe template: 10 more rules dropped",
+      "recipe template: axios, rule axios-instance-read dropped: yield (1 match, 0 records, at least half of the matches must make one)",
+      "recipe template: axios, rule axios-instance-write dropped: min_matches (0 matches, at least 1 needed)",
+      "recipe template: axios, rule axios-instance-request dropped: min_matches (0 matches, at least 1 needed)",
+      "recipe template: axios, rule axios-default-read dropped: min_matches (0 matches, at least 1 needed)",
+      "recipe template: axios, rule axios-default-write dropped: min_matches (0 matches, at least 1 needed)",
     ]);
     // The same rules that no `fetch` call needs are not named: `platform-fetch` is offered to every repository.
     expect(got.dropped).toEqual(expect.arrayContaining(["fetch-get", "fetch-method"]));

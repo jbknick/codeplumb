@@ -406,6 +406,28 @@ function readInstances(ctx: AdapterFileContext): Pick<ClientFacts, "instances" |
     });
     return out;
   };
+  /** The names a function declares once, as a `const` holding a string literal, and no parameter has. */
+  const literalConsts = (fn: Node): Set<string> => {
+    const count = new Map<string, number>();
+    const literal = new Set<string>();
+    for (const p of nodeArray(fn.params))
+      visit(p, (n) => {
+        if (n.type === "Identifier") count.set(n.name as string, 1);
+        return undefined;
+      });
+    visit(fn.body, (n) => {
+      if (n.type !== "VariableDeclaration") return undefined;
+      for (const d of nodeArray(n.declarations)) {
+        const id = unwrap(d.id);
+        if (!isNode(id) || id.type !== "Identifier") continue;
+        const name = id.name as string;
+        count.set(name, (count.get(name) ?? 0) + 1);
+        if (n.kind === "const" && stringValue(d.init) !== null) literal.add(name);
+      }
+      return undefined;
+    });
+    return new Set([...literal].filter((name) => count.get(name) === 1));
+  };
   // A name declared more than once (a function and a const, two functions) is no factory: it is not known which one runs.
   const declared = new Map<string, number>();
   const functions: { name: string; fn: Node }[] = [];
@@ -436,10 +458,13 @@ function readInstances(ctx: AdapterFileContext): Pick<ClientFacts, "instances" |
         // A base the factory takes from its own parameters or locals has no value to read here, whatever a default says.
         let local = false;
         const bound = boundNames(fn);
+        // A local `const` that holds a string is read like any constant.
+        const literals = literalConsts(fn);
         const baseNode = made.base === null ? null : nodeAt(program, made.base);
         if (baseNode)
           visit(baseNode, (n) => {
-            if (n.type === "Identifier" && bound.has(n.name as string)) local = true;
+            if (n.type === "Identifier" && bound.has(n.name as string) && !literals.has(n.name as string))
+              local = true;
             return undefined;
           });
         factories.push({
@@ -810,6 +835,23 @@ interface Hit {
   call?: EdgeCall;
 }
 
+/**
+ * The records of a call a `request` rule covers: the rule's (`rule`), except where the built-in reader's resolves to an
+ * endpoint and the rule's is no better: the URL it could not read (`dynamic_url`), or a choice between endpoints that
+ * includes the built-in one (`ambiguous`). Never both.
+ */
+function betterReading(
+  rule: Omit<Hit, "from" | "line">[],
+  builtIn: Omit<Hit, "from" | "line"> | undefined,
+): Omit<Hit, "from" | "line">[] {
+  if (!builtIn || builtIn.dsts.length === 0) return rule;
+  if (rule.every((h) => h.reason === "dynamic_url")) return [builtIn];
+  const out = rule.map((h) =>
+    h.reason === "ambiguous" && builtIn.dsts.every((d) => h.candidates?.includes(d)) ? builtIn : h,
+  );
+  return [...new Set(out)];
+}
+
 type MethodSrc = { fixed: string } | { param: number } | { init: number } | { unknown: true };
 interface Via {
   lib: "axios" | "ky";
@@ -1088,9 +1130,9 @@ export const clientsAdapter: Adapter<ClientFacts> = {
     const urlTexts = (scope: UrlScope | null, expr: unknown, base = false): UrlText[] =>
       readUrlTexts((scope ? evalUrl(expr, scope) : null) ?? [], base);
     /** The alternatives of an instance's base URL (written at `at`, or none): a path, an absolute URL or empty. */
-    const baseTexts = (file: AdapterFileContext, at: number | null): UrlText[] => {
+    const baseTexts = (file: AdapterFileContext, at: number | null, inFunction = false): UrlText[] => {
       if (at === null) return [{ text: "", full: true }];
-      const scope = moduleScopeOf(file);
+      const scope = inFunction ? scopeAt(file, at) : moduleScopeOf(file);
       const out: UrlText[] = [];
       for (const t of urlTexts(scope, nodeAt(file.program(), at), true)) {
         const text = stripQuery(t.text);
@@ -1124,7 +1166,7 @@ export const clientsAdapter: Adapter<ClientFacts> = {
             lib: made.f.lib,
             bases: made.f.unread
               ? [{ text: "", full: true, lead: "unread" }]
-              : baseTexts(made.file, made.f.base),
+              : baseTexts(made.file, made.f.base, true),
           });
       }
     }
@@ -1548,8 +1590,10 @@ export const clientsAdapter: Adapter<ClientFacts> = {
       sites.push(q);
     }
     sites.sort((a, b) => cmp(a.file, b.file) || a.line - b.line || a.start - b.start || a.order - b.order);
-    // A built-in hit is replaced only when its call is the very node a rule matched.
+    // A built-in hit is set aside only when its call is the very node a rule matched; the better reading of the two is
+    // chosen once the rule's is known.
     const ruleSites = new Set(sites.map((q) => `${q.file}\0${q.start}`));
+    const builtInAt = new Map<string, Omit<Hit, "from" | "line">>();
     for (const { file, facts } of ctx.files) {
       if (!facts) continue;
       const pf = file.parsed;
@@ -1628,10 +1672,14 @@ export const clientsAdapter: Adapter<ClientFacts> = {
         if (!chain) return undefined;
         const from = enclosingSymbol(pf, file.fileId, n.start);
         const at = line(n.start);
-        // A call a `request` rule covers is recorded from the rule alone.
-        const covered = ruleSites.has(`${file.path}\0${n.start}`);
+        // A call a `request` rule covers is recorded once, from whichever of the two reads it better.
+        const site = `${file.path}\0${n.start}`;
+        const covered = ruleSites.has(site);
         const push = (h: Omit<Hit, "from" | "line">) => {
-          if (covered && (h.rule === "fetch" || h.rule === "instance" || h.rule === "wrapper")) return;
+          if (covered && (h.rule === "fetch" || h.rule === "instance" || h.rule === "wrapper")) {
+            builtInAt.set(site, h);
+            return;
+          }
           hits.push({ file, hit: { ...h, from, line: at } });
         };
 
@@ -1811,12 +1859,18 @@ export const clientsAdapter: Adapter<ClientFacts> = {
     for (const q of sites) {
       const file = ctx.file(makeFileId(ctx.repo, q.file));
       if (!file) continue;
-      const push = (h: Omit<Hit, "from" | "line">) =>
+      const record = (h: Omit<Hit, "from" | "line">) =>
         hits.push({ file, hit: { ...h, from: q.caller, line: q.line, ruleId: q.rule } });
+      /** What the rule reads of this call, before it is compared with the built-in reading. */
+      const read: Omit<Hit, "from" | "line">[] = [];
+      const push = (h: Omit<Hit, "from" | "line">) => read.push(h);
+      const flush = () => {
+        for (const h of betterReading(read, builtInAt.get(`${q.file}\0${q.start}`))) record(h);
+      };
       // The body of a wrapper makes the request its callers make: the site stands in the wrapper's gap, as a built-in call.
       const own = wrappers.get(q.caller);
       if (own !== undefined && (own.all || own.starts.has(q.start))) {
-        push({
+        record({
           rule: "wrapper",
           label: `wrapper ${own.name}`,
           dsts: [],
@@ -1837,6 +1891,7 @@ export const clientsAdapter: Adapter<ClientFacts> = {
       if (q.unreadable !== undefined || q.methods.length === 0) {
         if (q.methods.length === 0) dynamic(null);
         else for (const method of q.methods) dynamic(method);
+        flush();
         continue;
       }
       const urls: UrlText[] = [];
@@ -1857,6 +1912,7 @@ export const clientsAdapter: Adapter<ClientFacts> = {
       }
       const finish = makeFinish(file, push);
       for (const method of q.methods) finish("recipe", null, method, urls);
+      flush();
     }
 
     // A sub-client alias that no call went through is passed around (a default parameter, a constructor argument),

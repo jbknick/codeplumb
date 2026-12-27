@@ -4,6 +4,7 @@ import {
   ensureDataDir,
   indexRepo,
   type Layer,
+  LONG_CREATE_WAIT_MS,
   openStore,
   reattachOverlay,
   rebuildSimilarEdges,
@@ -54,7 +55,11 @@ export function registerIndex(program: Command): void {
           resetStaleStore(paths);
           if (opts.layer === "main" && !opts.files) noteFreshIndex(paths);
           ensureDataDir(paths);
-          const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+          const store = openStore(paths.dbPath, {
+            overlayPath: paths.overlayPath,
+            repo: paths.repo,
+            createWaitMs: LONG_CREATE_WAIT_MS,
+          });
           try {
             const r = await indexRepo(paths, {
               layer: opts.layer as Layer,

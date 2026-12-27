@@ -22,7 +22,7 @@ import {
 } from "./go.js";
 import { CompletedBudget, RegexRunner } from "./helpers/bounded-regex.js";
 import type { PathExpr } from "./helpers/const-strings.js";
-import { pathAfterBase } from "./helpers/leading-base.js";
+import { requestPath } from "./helpers/leading-base.js";
 import { ReceiverCheck } from "./helpers/receiver-check.js";
 import { runFailure, type TextRun } from "./helpers/text-rules.js";
 import type { Recipe } from "./schema.js";
@@ -444,15 +444,9 @@ export function goRequestSites(args: GoRequestArgs): RequestSite[] {
         : pathNode
           ? reader.parts(file, pathNode)
           : null;
-      let baseDropped = false;
-      let q: PathExpr | null = written;
-      if (written) {
-        if (leadingBase) {
-          q = pathAfterBase(written);
-          if (q && q.length !== written.length) baseDropped = true;
-        } else if (typeof written[0] !== "string") q = null;
-      }
-      const paths: PathExpr[] = q ? [prefix ? [prefix, ...q] : q] : [];
+      const read = written ? requestPath(written, prefix, leadingBase) : null;
+      const baseDropped = read?.baseDropped ?? false;
+      const paths: PathExpr[] = read ? [read.path] : [];
       seen.add(key);
       const methods = method ? [method] : [];
       const unreadable =

@@ -13,7 +13,9 @@ import {
   describeCarry,
   EARLIER_CARRY,
   hasCarry,
+  kindOf,
   mergeCarryFile,
+  tolerantCount,
 } from "./carry.js";
 import { readSchemaVersion, SCHEMA_VERSION } from "./db.js";
 import { SCHEMA } from "./schema.js";
@@ -75,6 +77,27 @@ const tolerant = <T>(f: () => T): T | undefined => {
     return undefined;
   }
 };
+
+/** How long a read that meets a store in mid-delete is tried again: a delete by another process takes far less. */
+const VANISHING_MS = 2000;
+
+/**
+ * The first read of the version, before any lock. A process that resets the same store may be deleting it (the sidecars
+ * first), and SQLite then answers with an I/O, cannot-open or read-only error: the read is tried again for a
+ * moment.
+ */
+function firstVersion(dbPath: string): number | undefined {
+  const until = Date.now() + VANISHING_MS;
+  for (;;) {
+    try {
+      return readSchemaVersion(dbPath);
+    } catch (err) {
+      const code = (err as { code?: string }).code ?? "";
+      if (!/^SQLITE_(IOERR|CANTOPEN|READONLY)/.test(code) || Date.now() >= until) throw err;
+      sleep(50);
+    }
+  }
+}
 
 /** The stored version, or undefined when the store is gone; any other failure (a store being replaced) is retried by the caller. */
 function versionNow(dbPath: string): number | undefined | "unknown" {
@@ -231,6 +254,29 @@ function carryAndRemove(dbPath: string, lock: Lock, opts: ResetOptions): CarryRe
   return results;
 }
 
+const EMBEDDINGS_DROPPED =
+  "codeplumb: the old index had embeddings, which are not kept; once the index is rebuilt, run codeplumb embed\n";
+
+/**
+ * Whether the store holds any vector. The `_rowids` tables are ordinary tables that sqlite-vec keeps for its virtual
+ * ones, so they can be counted without the extension. False when they are missing or the store cannot be read.
+ */
+function hasEmbeddings(dbPath: string): boolean {
+  let db: Database.Database | undefined;
+  try {
+    const open = new Database(dbPath, { readonly: true, fileMustExist: true, timeout: 5000 });
+    db = open;
+    return ["vec_code_rowids", "vec_descriptions_rowids"].some(
+      // A view of that name is not read.
+      (t) => kindOf(open, t) === "table" && tolerantCount(open, `SELECT count(*) AS n FROM ${t}`) > 0,
+    );
+  } catch {
+    return false;
+  } finally {
+    db?.close();
+  }
+}
+
 /**
  * Replaces a store that was built by another version of CodePlumb (spec section 9): when `codeplumb.db` exists and its
  * `meta.schema_version` is not `SCHEMA_VERSION` (an older or a newer one), says why on stderr, copies the tables that do
@@ -258,7 +304,7 @@ export function resetStaleStore(
   const deadline = Date.now() + (opts.waitMs ?? LOCK_WAIT_MS);
   let first: number | undefined;
   try {
-    first = readSchemaVersion(dbPath);
+    first = firstVersion(dbPath);
   } catch (err) {
     throw unreadableIndex(dbPath, err);
   }
@@ -278,6 +324,7 @@ export function resetStaleStore(
           `codeplumb: the index was built by an older version of CodePlumb (schema ${found}, now ${SCHEMA_VERSION}); rebuilding it\n`,
         );
       }
+      const embedded = hasEmbeddings(dbPath);
       let carried: CarryResult[] | undefined;
       try {
         carried = carryAndRemove(dbPath, lock, opts);
@@ -290,12 +337,14 @@ export function resetStaleStore(
         if (lock.holds() && v !== undefined && v !== "unknown" && v !== SCHEMA_VERSION) {
           removeStore(dbPath);
           process.stderr.write("codeplumb: could not keep descriptions and overviews from the old index\n");
+          if (embedded) process.stderr.write(EMBEDDINGS_DROPPED);
           return { reset: true, found };
         }
       }
       if (carried !== undefined) {
         const line = describeCarry(carried);
         if (line) process.stderr.write(line);
+        if (embedded) process.stderr.write(EMBEDDINGS_DROPPED);
         return carried.length > 0 ? { reset: true, found, carried } : { reset: true, found };
       }
       // Abandoned (the lock or the store changed under this process): wait on whoever took over, within the deadline.

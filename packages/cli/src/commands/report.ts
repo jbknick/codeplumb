@@ -1,14 +1,16 @@
 import {
-  buildLocalCounts,
   CodePlumbError,
   type CodePlumbPaths,
   type DriftCounts,
   installId,
+  type LedgerTeam,
   loadConfig,
   loadRules,
   markStale,
   readCatches,
+  repoCounts,
   resolvePaths,
+  resolveTeamSettings,
   type SendCountsResult,
   sendDriftCounts,
   serializeDriftCounts,
@@ -116,6 +118,15 @@ export async function reportSend(ctx: ReportContext, opts: { json?: boolean }): 
   }
 }
 
+/** The linked team, or none when the settings cannot be read: the local counts are shown either way. */
+function linkedTeam(config: ReturnType<typeof loadConfig>): LedgerTeam {
+  try {
+    return resolveTeamSettings(config);
+  } catch {
+    return {};
+  }
+}
+
 export function registerReport(program: Command): void {
   const report = program.command("report").description("Local reports built from the catch log (no network)");
   report
@@ -135,11 +146,15 @@ export function registerReport(program: Command): void {
           return;
         }
         const paths = resolvePaths(process.cwd());
-        const countsOn = teamCountsOn(loadConfig(paths));
+        const config = loadConfig(paths);
+        const countsOn = teamCountsOn(config);
         markStale(paths.logsDir);
         const entries = readCatches(paths.logsDir);
         const plain = opts.dryRun !== true && opts.json !== true;
-        const payload = buildLocalCounts({
+        // What a send would hold: this worktree's log and what the other worktrees of the repo left at their sends.
+        const { total: payload } = repoCounts({
+          paths,
+          team: linkedTeam(config),
           month,
           // The table shows no install id, so a plain run does not create the id file.
           install: plain ? "0".repeat(16) : installId(),
