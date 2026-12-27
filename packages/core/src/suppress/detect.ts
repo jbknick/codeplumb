@@ -1,4 +1,5 @@
 import { matchesAny } from "../config/index.js";
+import { DEFAULT_SIZE_LIMITS, RULES_FILE } from "../rules/schema.js";
 import { codeColumns } from "../text/codeColumns.js";
 import { cleanUntrustedText } from "../text/untrusted.js";
 
@@ -10,7 +11,7 @@ import { cleanUntrustedText } from "../text/untrusted.js";
 export interface SuppressionHit {
   line: number;
   what: string;
-  /** Set on a type escape or removed tests: a warning that never blocks, whatever `checks.suppressions` says. */
+  /** Set on a type escape, removed tests or a loosened limit: a warning that never blocks, whatever `checks.suppressions` says. */
   soft?: true;
 }
 
@@ -42,7 +43,7 @@ interface Family {
 }
 
 /** The modifiers a test call can chain next to `skip` (`it.concurrent.skip(`); one list for the skip and test-case patterns. */
-const TEST_MODIFIERS = "concurrent|sequential|fails|each";
+const TEST_MODIFIERS = "concurrent|sequential|fails|failing|each";
 
 const FAMILIES: Family[] = [
   {
@@ -65,9 +66,9 @@ const FAMILIES: Family[] = [
       { re: /\bxdescribe\(/g },
       // Type escapes: soft hits, and normal in test files.
       // `as any` ends a cast: the end of the line, a closing token, `?`, a comment, or `as` / `satisfies` follows, so
-      // prose ("as any other") is no hit. A match in a comment or a string literal on its line is none either.
+      // prose ("as any other", JSX text ending "as any.") is no hit. A match in a comment or a string literal on its line is none either.
       {
-        re: /\bas any(?=\s*(?:$|[);,[\]}.>|&=:?]|\/[/*]|(?:as|satisfies)\b))/g,
+        re: /\bas any(?=\s*(?:$|[);,[\]}>|&=:?]|\/[/*]|(?:as|satisfies)\b))/g,
         label: "as any",
         soft: true,
         skipTests: true,
@@ -122,6 +123,11 @@ export function isTestFilePath(p: string): boolean {
   if (spec >= 0 && name.length > spec + ".spec.".length) return true;
   const us = name.indexOf("_test.");
   if (us >= 0 && name.length > us + "_test.".length) return true;
+  // Type tests (`*.test-d.ts`, `*.spec-d.ts`).
+  for (const mark of [".test-d.", ".spec-d."]) {
+    const at = name.indexOf(mark);
+    if (at >= 0 && name.length > at + mark.length) return true;
+  }
   if (name.startsWith("test_") && name.length >= "test_.py".length && name.endsWith(".py")) return true;
   return p.endsWith("Test.java") || p.endsWith("Tests.cs");
 }
@@ -133,16 +139,110 @@ interface Occurrence {
   soft: boolean;
 }
 
+/** A cheap test before the cast patterns are run over a whole text. */
+const mayHoldCast = (text: string): boolean => text.includes("as any") || text.includes("as unknown as");
+
+/** True for a file whose type escapes are reported at all: JS or TS, and not a test file. */
+export const canHoldCasts = (path: string): boolean => JS.test(path) && !isTestFilePath(path);
+
+/** A type escape by what it is and the trimmed text of its line: how a moved one is recognized. */
+export interface Cast {
+  what: string;
+  text: string;
+}
+
+/** The type escapes a change adds to and takes from one file. */
+export interface CastChanges {
+  path: string;
+  /** Casts on lines the base does not have. */
+  added: Cast[];
+  /** Casts on lines the head does not have. */
+  removed: Cast[];
+  /** Per `what`, how many fewer the head has: at most this many of `removed` can have left the file. */
+  lost: Map<string, number>;
+}
+
+const castKey = (c: Cast): string => `${c.what}\n${c.text}`;
+
+/** The occurrences of `list` beyond those `other` has on a line of the same text. */
+function beyond<T extends Cast>(list: T[], other: Cast[]): T[] {
+  const left = new Map<string, number>();
+  for (const o of other) left.set(castKey(o), (left.get(castKey(o)) ?? 0) + 1);
+  return list.filter((o) => {
+    const n = left.get(castKey(o)) ?? 0;
+    if (n > 0) left.set(castKey(o), n - 1);
+    return n === 0;
+  });
+}
+
+/** `headText` undefined: the file is gone. */
+export function castChanges(
+  baseText: string | undefined,
+  headText: string | undefined,
+  path: string,
+): CastChanges {
+  const casts = (text: string | undefined): Occurrence[] =>
+    text === undefined || !canHoldCasts(path) || !mayHoldCast(text)
+      ? []
+      : occurrences(text, path).filter((o) => o.soft);
+  const was = casts(baseText);
+  const now = casts(headText);
+  const lost = new Map<string, number>();
+  for (const o of was) lost.set(o.what, (lost.get(o.what) ?? 0) + 1);
+  for (const o of now) lost.set(o.what, (lost.get(o.what) ?? 0) - 1);
+  const plain = (o: Occurrence): Cast => ({ what: o.what, text: o.text });
+  return { path, added: beyond(now, was).map(plain), removed: beyond(was, now).map(plain), lost };
+}
+
+/**
+ * The casts that only moved between files of one change: per path, the added ones that another file lost, matched one
+ * for one on `what` and line text, in the order the files are given. Pure.
+ */
+export function movedCasts(files: CastChanges[]): Map<string, Cast[]> {
+  const sources = new Map<string, CastChanges[]>();
+  const left = new Map<CastChanges, { lost: Map<string, number>; lines: Map<string, number> }>();
+  for (const f of files) {
+    const lines = new Map<string, number>();
+    for (const c of f.removed) {
+      const key = castKey(c);
+      if (!lines.has(key)) sources.set(key, [...(sources.get(key) ?? []), f]);
+      lines.set(key, (lines.get(key) ?? 0) + 1);
+    }
+    left.set(f, { lost: new Map(f.lost), lines });
+  }
+  const out = new Map<string, Cast[]>();
+  for (const f of files)
+    for (const c of f.added) {
+      const key = castKey(c);
+      for (const from of sources.get(key) ?? []) {
+        const s = left.get(from);
+        if (from.path === f.path || s === undefined) continue;
+        const lines = s.lines.get(key) ?? 0;
+        const lost = s.lost.get(c.what) ?? 0;
+        if (lines <= 0 || lost <= 0) continue;
+        s.lines.set(key, lines - 1);
+        s.lost.set(c.what, lost - 1);
+        out.set(f.path, [...(out.get(f.path) ?? []), c]);
+        break;
+      }
+    }
+  return out;
+}
+
 function occurrences(text: string, path: string): Occurrence[] {
   const fams = FAMILIES.filter((f) => f.files.test(path));
   if (fams.length === 0) return [];
   const out: Occurrence[] = [];
   const inTest = isTestFilePath(path);
   const lines = text.split("\n");
+  // A multi-line template literal is followed from line to line, only for a file that can hold a cast.
+  const carry = !inTest && JS.test(path) && mayHoldCast(text) ? { template: false } : undefined;
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i] ?? "";
     const trimmed = l.trim(); // once per line: a line with many matches shares it
-    let columns: boolean[] | undefined; // `codeColumns`, only for a line with a match of a `codeOnly` pattern
+    // `codeColumns`, for a line with a match of a `codeOnly` pattern, and for one that can open or close a template.
+    let columns: boolean[] | undefined =
+      carry !== undefined && (carry.template || l.includes("`")) ? codeColumns(l, carry) : undefined;
     for (const fam of fams)
       for (const p of fam.patterns) {
         if (p.skipTests === true && inTest) continue;
@@ -165,9 +265,13 @@ function occurrences(text: string, path: string): Occurrence[] {
 }
 
 // Test cases and assertions: anchored on a call, no nested quantifiers, so a long line cannot make them backtrack.
-// A dotted form (`it.skip(`, `test.each(`) is a test case too, so skipping a test is not also a removed one.
-const TEST_CASE = new RegExp(`(?<![\\w.$])(?:it|test)(?:\\.(?:skip|todo|only|${TEST_MODIFIERS}))*\\(`, "g");
-const ASSERTION = /(?<![\w.$])(?:expect(?:\.soft)?|assert(?:\.\w{1,40})?)\(/g;
+// A dotted form (`it.skip(`, `test.each(`) or `xit(` is a test case too, so skipping a test is not also a removed one.
+// `skipIf(` / `runIf(` count at their opening parenthesis, so the condition is never read, however it is written.
+const TEST_CASE = new RegExp(
+  `(?<![\\w.$])(?:(?:it|test)(?:\\.(?:skip|todo|only|${TEST_MODIFIERS}))*(?:\\.(?:skipIf|runIf))?|xit)\\(`,
+  "g",
+);
+const ASSERTION = /(?<![\w.$])(?:expect(?:\.(?:soft|poll))?|assert(?:\.\w{1,40})?)\(/g;
 
 function countCalls(text: string, re: RegExp): number {
   let n = 0;
@@ -195,7 +299,12 @@ function removedTests(baseText: string | undefined, headText: string, path: stri
 const SOFT_HITS_MAX = 20;
 
 /** Occurrences whose count per `what` is higher than at the base; the ones on lines the base does not have come first. */
-function addedOccurrences(baseText: string | undefined, headText: string, path: string): SuppressionHit[] {
+function addedOccurrences(
+  baseText: string | undefined,
+  headText: string,
+  path: string,
+  moved: readonly Cast[],
+): SuppressionHit[] {
   const head = occurrences(headText, path);
   if (head.length === 0) return [];
   const base = baseText === undefined ? [] : occurrences(baseText, path);
@@ -216,7 +325,7 @@ function addedOccurrences(baseText: string | undefined, headText: string, path: 
   }
   const hits: SuppressionHit[] = [];
   for (const [what, occ] of byWhat) {
-    const extra = occ.length - (baseCount.get(what) ?? 0);
+    let extra = occ.length - (baseCount.get(what) ?? 0);
     if (extra <= 0) continue;
     // Occurrences on a line that the base also has (same text) are the old ones; the rest are new.
     const left = new Map(baseLines.get(what));
@@ -229,7 +338,12 @@ function addedOccurrences(baseText: string | undefined, headText: string, path: 
         old.push(o);
       } else fresh.push(o);
     }
-    const chosen = [...fresh, ...old.reverse()].slice(0, extra);
+    // A cast that came from another file of the change is not a new one.
+    const came = moved.filter((c) => c.what === what);
+    const added = came.length === 0 ? fresh : beyond(fresh, came);
+    extra -= fresh.length - added.length;
+    if (extra <= 0) continue;
+    const chosen = [...added, ...old.reverse()].slice(0, extra);
     // A soft hit is capped per file: the first SOFT_HITS_MAX, with the rest counted in the last one's text.
     const capped = chosen[0]?.soft === true && chosen.length > SOFT_HITS_MAX;
     const shown = capped ? chosen.slice(0, SOFT_HITS_MAX).sort((a, b) => a.line - b.line) : chosen;
@@ -258,7 +372,50 @@ const isObj = (v: unknown): v is Record<string, unknown> =>
 const OFF_BY_DEFAULT: readonly string[] = ["size"];
 const LOWERABLE_CHECKS = ["cycles", "duplicates", "suppressions", "crossings"] as const;
 
-/** `.codeplumb/rules.json`: a group removed, a check or group mode lowered from block, a `mayUse` entry added (or a boundary lifted), a check turned `off`. */
+/**
+ * The numeric limits of rules.json: the key is both the block's name and its `checks` switch, the value holds each
+ * limit's default. A higher number is a looser limit.
+ */
+const NUMERIC_LIMITS = { size: DEFAULT_SIZE_LIMITS };
+
+/** A limit raised, or a block of limits deleted, while its check is `warn` at the base and the head. */
+function loosenedLimits(b: Record<string, unknown>, h: Record<string, unknown>): string[] {
+  const hits: string[] = [];
+  const switchOf = (v: Record<string, unknown>, k: string): unknown =>
+    isObj(v.checks) ? v.checks[k] : undefined;
+  for (const [name, defaults] of Object.entries(NUMERIC_LIMITS)) {
+    // With the check off at the base no limit was in force; turning it off has its own hit.
+    if (switchOf(b, name) !== "warn" || switchOf(h, name) !== "warn") continue;
+    const was = b[name];
+    const now = h[name];
+    if (isObj(was) && !isObj(now)) {
+      hits.push(`rules.json ${name} limits removed`);
+      continue;
+    }
+    for (const [key, fallback] of Object.entries(defaults)) {
+      const limit = (block: unknown): number => {
+        const v = isObj(block) ? block[key] : undefined;
+        return typeof v === "number" ? v : fallback;
+      };
+      if (limit(now) > limit(was))
+        hits.push(`rules.json ${name}.${key} raised ${limit(was)} -> ${limit(now)}`);
+    }
+  }
+  return hits;
+}
+
+/** A rules file, at any depth. Its soft hits are reported even where the soft hits of other files are dropped. */
+const isRulesJson = (p: string): boolean => p === RULES_FILE || p.endsWith(`/${RULES_FILE}`);
+
+/**
+ * The hits to report for a file. `quiet` (the caller's test of a generated or ignored file) drops the soft ones,
+ * except those of a rules file.
+ */
+export function reportableHits<T extends { soft?: true }>(hits: T[], path: string, quiet: boolean): T[] {
+  return !quiet || isRulesJson(path) ? hits : hits.filter((h) => h.soft !== true);
+}
+
+/** `.codeplumb/rules.json`: a group removed, a check or group mode lowered from block, a `mayUse` entry added (or a boundary lifted), a check turned `off`, a numeric limit loosened. */
 function weakenedRules(baseText: string | undefined, headText: string): SuppressionHit[] {
   const b = parseJson(baseText);
   const h = parseJson(headText);
@@ -329,7 +486,6 @@ function weakenedRules(baseText: string | undefined, headText: string): Suppress
   const hc = checks(h);
   // A check missing from the file reads as its default: `warn` for the older checks, `off` for `size`, so adding
   // `size: off` to a base without it is no weakening, and dropping a base `size: warn` is the same as turning it off.
-  // The `size` limits (`maxLines`, `minGrowth`) are not compared: like the other numeric settings, they are not a switch.
   const baseValue = (k: string): unknown => bc[k] ?? (OFF_BY_DEFAULT.includes(k) ? "off" : "warn");
   for (const [k, v] of Object.entries(hc))
     if (v === "off" && baseValue(k) !== "off") hits.push(`rules.json checks.${k} off`);
@@ -340,7 +496,10 @@ function weakenedRules(baseText: string | undefined, headText: string): Suppress
   for (const k of LOWERABLE_CHECKS)
     if (bc[k] === "block" && (hc[k] === undefined || hc[k] === "warn"))
       hits.push(`rules.json checks.${k} block -> warn`);
-  return hits.map((what) => ({ line: 0, what: clean(what) }));
+  return [
+    ...hits.map((what) => ({ line: 0, what: clean(what) })),
+    ...loosenedLimits(b, h).map((what) => ({ line: 0, what: clean(what), soft: true as const })),
+  ];
 }
 
 const isIgnoreFile = (p: string): boolean =>
@@ -470,8 +629,7 @@ function grown(was: Set<string>, now: Set<string>, label: string): SuppressionHi
 export function isRuleFile(path: string): boolean {
   const name = base(path);
   return (
-    path === ".codeplumb/rules.json" ||
-    path.endsWith("/.codeplumb/rules.json") ||
+    isRulesJson(path) ||
     isIgnoreFile(path) ||
     /^\.eslintrc/.test(name) ||
     /^eslint\.config\./.test(name) ||
@@ -486,8 +644,7 @@ export function isRuleFile(path: string): boolean {
 
 function weakened(baseText: string | undefined, headText: string, path: string): SuppressionHit[] {
   const name = base(path);
-  if (path === ".codeplumb/rules.json" || path.endsWith("/.codeplumb/rules.json"))
-    return weakenedRules(baseText, headText);
+  if (isRulesJson(path)) return weakenedRules(baseText, headText);
   if (isIgnoreFile(path)) return weakenedIgnores(baseText, headText);
   if (/^\.eslintrc/.test(name) || /^eslint\.config\./.test(name))
     return newlyOff(baseText, headText, ESLINT_OFF, "eslint");
@@ -502,17 +659,19 @@ function weakened(baseText: string | undefined, headText: string, path: string):
 /**
  * The suppressions the head adds and the rule files it weakens, against the base text of the same file (spec section
  * 14). `baseText` is undefined when the file is new; `headText` is undefined when it is gone. Line based; a JSON
- * parse only for rules.json. Pure.
+ * parse only for rules.json. `moved` are the casts of this file that came from another file of the same change
+ * (`movedCasts`). Pure.
  */
 export function detectSuppressions(
   baseText: string | undefined,
   headText: string | undefined,
   path: string,
+  moved: readonly Cast[] = [],
 ): SuppressionHit[] {
   if (headText === undefined)
     return baseText !== undefined && isTestFilePath(path) ? [{ line: 0, what: "test file deleted" }] : [];
   return [
-    ...addedOccurrences(baseText, headText, path),
+    ...addedOccurrences(baseText, headText, path, moved),
     ...weakened(baseText, headText, path),
     ...removedTests(baseText, headText, path),
   ];

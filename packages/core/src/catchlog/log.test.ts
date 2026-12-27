@@ -193,3 +193,33 @@ describe("catch log writes that go wrong", () => {
     expect(messages[0]).toMatch(/catch log not written \(EACCES\): 1 entry dropped/);
   });
 });
+
+describe("catch log of a workspace", () => {
+  const inApi = { ...f("duplicate", "a.ts"), repo: "api" };
+  const events = () => readCatches(dir).map((e) => e.event);
+
+  it("closes a catch only by a check of its own repo", () => {
+    recordStop(dir, "s1", [inApi], [{ path: "a.ts", repo: "api" }], T0);
+    recordStop(dir, "s1", [], [{ path: "a.ts", repo: "web" }], T0 + 1000);
+    expect(events()).toEqual(["caught"]);
+    recordStop(dir, "s1", [], [{ path: "a.ts", repo: "api" }], T0 + 2000);
+    expect(events()).toEqual(["caught", "fixed"]);
+  });
+
+  it("keeps a catch open when the check did not run in its repo, whatever ran in another", () => {
+    recordStop(dir, "s1", [inApi], [{ path: "a.ts", repo: "api" }], T0);
+    const checked = [
+      { path: "a.ts", repo: "api" },
+      { path: "a.ts", repo: "web" },
+    ];
+    recordStop(dir, "s1", [], checked, T0 + 1000, undefined, [
+      { check: "duplicate", path: "a.ts", repo: "api" },
+    ]);
+    expect(events()).toEqual(["caught"]);
+    // Not run in another repo does not hold it open.
+    recordStop(dir, "s1", [], checked, T0 + 2000, undefined, [
+      { check: "duplicate", path: "a.ts", repo: "web" },
+    ]);
+    expect(events()).toEqual(["caught", "fixed"]);
+  });
+});

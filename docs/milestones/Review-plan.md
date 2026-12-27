@@ -40,7 +40,7 @@ M17 waits for the repo part in stable IDs so that overlay entries are not re-key
 
 - **`codeplumb duplicates [--json] [--since <ref>] [--workspace <w>]`.** The ranked groups of the Duplicates view from the same engine (section 17), with the totals strip. `--since` keeps only groups with a member added or changed after `<ref>`. Exits 0. This is the command the README Status table lists as not built.
 - **PR comment.** A composite GitHub Action that indexes the checkout, runs `codeplumb review <base>...<head> --json` and the duplicate check on the symbols that are new or changed against the base (the pre-commit check, section 14), and posts one comment, updated in place on each push. No model calls. Exact and near tiers by default; the code-vector tier only when the workflow opts into `codeplumb embed`.
-- The Action is something CodePlumb ships for users' repos. It is not CI for this repo, which keeps its rule of no CI service (section 1). CodePlumb never writes the workflow file into a target repo: the user adds it.
+- The Action is something CodePlumb ships for users' repos. It is not this repo's own CI, which is `.github/workflows/check.yml`. CodePlumb never writes the workflow file into a target repo: the user adds it.
 - **Install in a runner.** `pnpm release` builds a tarball that a tagged GitHub release carries (#281); the Action downloads it by tag and checksum. The tarball holds the bundled CLI and a lockfile for its native dependencies (`better-sqlite3`, `sqlite-vec`, the parsers), which the runner installs with `npm ci`; there is one tarball, not one per platform. No package registry for CodePlumb itself.
 - **Issues:** #279 (spike), #280, #281, #282.
 - **Unverified:** cold index plus review time on GitHub's runner; the comment size limit on large PRs; pull requests from forks, whose token cannot comment.
@@ -91,7 +91,7 @@ Each is a report under `docs/spikes/<name>.md` with a verdict, on public repos p
 | overlay-ids (#284) | Replaying at least 500 commits of a pinned repo, what share of id-keyed overlay entries on symbols that still exist survive renames and moves, with and without re-attaching by `exactHash`?                     | At least 90% survive with re-attaching.                                                                              | M17    |
 | blast-depth (#292) | On at least 50 merged PRs from two pinned repos: radius size per hop when the walk runs to the end; time on a 10,000-file repo; the hub threshold and node cap; where the consumers a follow-up fix edited rank. | The walk takes 2 s or less at 10,000 files; the report fixes the hub threshold and node cap as numbers.              | M18    |
 
-The sandbox repo for `ci-install` is created by the maintainer; this repo keeps its rule of no CI service.
+The sandbox repo for `ci-install` is created by the maintainer; it is separate from this repo's own CI (`.github/workflows/check.yml`).
 
 ## Verification
 

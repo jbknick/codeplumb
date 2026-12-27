@@ -1,10 +1,13 @@
 import {
   type CodePlumbPaths,
   ensureDataDir,
+  LONG_CREATE_WAIT_MS,
+  loadConfig,
   NotAGitRepoError,
   openStore,
   resetStaleStore,
   resolvePaths,
+  teamOriginUploadOn,
 } from "@codeplumb/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { cachedEmbedder } from "./embedder.js";
@@ -21,6 +24,7 @@ import { createSessionUploader, type SessionUploader, type SessionUploaderOption
 import { createTeamPuller, type TeamPuller } from "./team-pull.js";
 import type { Tool, ToolContext } from "./tool.js";
 import { TOOLS } from "./tools/index.js";
+import { originUploadTool } from "./tools/origin-upload.js";
 
 export const SERVER_NAME = "codeplumb";
 
@@ -68,6 +72,8 @@ async function runTool(
     getEmbedder: ToolContext["getEmbedder"];
     teamPuller: TeamPuller;
     uploader: SessionUploader | undefined;
+    /** The wait for a store that another process is creating: given once, to the server's first open. */
+    takeCreateWait: () => number | undefined;
   },
 ): Promise<ToolResponse> {
   try {
@@ -81,12 +87,15 @@ async function runTool(
     resetStaleStore(paths);
     ensureDataDir(paths);
     await o.teamPuller.beforeCall(paths);
-    await lazyRefresh(paths, o.log);
+    await lazyRefresh(paths, o.log, o.takeCreateWait());
     // The PostToolUse hook indexes an edit into the working layer before the next call, so this refresh can find
     // nothing new even though the session changed code: every call tells the uploader, which does nothing unless
     // `team.upload.working` is on, spaces its uploads 60 s apart and sends nothing when the payload is the same.
     o.uploader?.notifyChanged();
-    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    const store = openStore(paths.dbPath, {
+      overlayPath: paths.overlayPath,
+      repo: paths.repo,
+    });
     try {
       const result = await tool.run(args, {
         paths,
@@ -105,6 +114,19 @@ async function runTool(
     o.log.error(`tool ${tool.name} failed`, err);
     return errorEnvelope("internal_error", err instanceof Error ? err.message : String(err));
   }
+}
+
+/**
+ * The tools the server offers: `codeplumb_origin_upload` is left out when the config of this machine sets
+ * `team.originUpload` to `false`. Outside a repository, or with a config that cannot be read, nothing is left out.
+ */
+function offered(tools: Tool[], paths: CodePlumbPaths | undefined): Tool[] {
+  try {
+    if (paths === undefined || teamOriginUploadOn(loadConfig(paths))) return tools;
+  } catch {
+    return tools;
+  }
+  return tools.filter((t) => t.name !== originUploadTool.name);
 }
 
 /** The `codeplumb` MCP server with every registered tool attached. Connect it to a transport to serve. */
@@ -141,15 +163,32 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         });
   if (uploader !== undefined) closers.set(server, () => uploader.close());
 
+  // Only the first call may block for the creation of the store; a later one must answer soon.
+  let createWaitMs: number | undefined = LONG_CREATE_WAIT_MS;
+  const takeCreateWait = (): number | undefined => {
+    const wait = createWaitMs;
+    createWaitMs = undefined;
+    return wait;
+  };
+
   // Calls run one at a time: the refresh and the claim bookkeeping write the same database.
   let queue: Promise<unknown> = Promise.resolve();
-  for (const tool of opts.tools ?? TOOLS) {
+  for (const tool of offered(opts.tools ?? TOOLS, startPaths)) {
     server.registerTool(
       tool.name,
       { description: tool.description, inputSchema: tool.inputSchema },
       (args: unknown) => {
         const run = queue.then(() =>
-          runTool(tool, args, { cwd, env, log, version: opts.version, getEmbedder, teamPuller, uploader }),
+          runTool(tool, args, {
+            cwd,
+            env,
+            log,
+            version: opts.version,
+            getEmbedder,
+            teamPuller,
+            uploader,
+            takeCreateWait,
+          }),
         );
         queue = run.catch(() => undefined);
         return run;

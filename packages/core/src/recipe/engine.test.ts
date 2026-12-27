@@ -1,5 +1,6 @@
 import { Lang, parse } from "@ast-grep/napi";
 import { describe, expect, it, vi } from "vitest";
+import { honoAdapter } from "../adapters/hono.js";
 import { recipeAdapter } from "../adapters/recipe.js";
 import type { WorkspaceRecord } from "../types.js";
 import { checkRecipeText, recipeCheckOk } from "./check.js";
@@ -425,6 +426,66 @@ describe("request sites", () => {
     });
   });
 
+  // A client library makes the built-in reader scan the workspace too.
+  const clientPkg = JSON.stringify({ name: "web", version: "0.0.0", dependencies: { axios: "1.0.0" } });
+
+  it("covers the call inside a matched await or parenthesized expression: one record, not two", async () => {
+    for (const [pattern, code] of [
+      ["await fetch($URL)", 'export async function f() {\n  await fetch("/api/users");\n}\n'],
+      ["(fetch($URL))", 'export const f = () => (fetch("/api/users"));\n'],
+    ] as const) {
+      const wrapped = {
+        ...requestRule("wrapped", pattern, { method: "=POST", path: "$URL" }),
+        examples: { match: [code], noMatch: [] },
+      };
+      const repo = await makeRepo({
+        "package.json": clientPkg,
+        ".codeplumb/recipe.json": JSON.stringify({ version: 1, helpers: [], rules: [wrapped] }),
+        "src/a.ts": code,
+      });
+      const g = await indexGraph(repo.dir);
+      const records = g.nodes.filter((n) => n.kind === "client_call");
+      // Only the rule reads POST: a "GET /api/users" record would be the built-in reader's, not replaced.
+      expect(
+        records.map((n) => n.label),
+        pattern,
+      ).toEqual(["POST /api/users"]);
+    }
+  });
+
+  it("gives one record when two rules match a call and the await around it", async () => {
+    const awaited = requestRule("awaited", "await fetch($URL)", { method: "=POST", path: "$URL" });
+    const examples = { match: ['await fetch("/api/users")'], noMatch: [] };
+    const repo = await makeRepo({
+      "package.json": clientPkg,
+      ".codeplumb/recipe.json": JSON.stringify({
+        version: 1,
+        helpers: [],
+        rules: [
+          { ...fetchOne, examples },
+          { ...awaited, examples },
+        ],
+      }),
+      "src/a.ts": 'export async function f() {\n  await fetch("/api/users");\n}\n',
+    });
+    const g = await indexGraph(repo.dir);
+    expect(g.nodes.filter((n) => n.kind === "client_call").map((n) => n.label)).toEqual(["GET /api/users"]);
+  });
+
+  it("reads the method from a captured member name, and none from a variable or a computed member", async () => {
+    const member = requestRule("member", "api.$M($URL)", { method: "$M", path: "$URL" });
+    const { sites } = await sitesOf([member], {
+      "src/a.ts": 'declare const api: any, verb: string;\napi.get("/x");\napi[verb]("/y");\n',
+    });
+    expect(sites.map((x) => [x.line, x.methods])).toEqual([[2, ["GET"]]]);
+
+    const bound = requestRule("bound", "send($M, $URL)", { method: "$M", path: "$URL" });
+    const { sites: unread } = await sitesOf([bound], {
+      "src/a.ts": 'declare const verb: string;\nsend(verb, "/x");\n',
+    });
+    expect(unread.map((x) => [x.methods, x.unreadable])).toEqual([[[], "method is not readable"]]);
+  });
+
   it("does not read a concatenated path", async () => {
     const files = { "src/a.ts": 'const API_URL = "/api";\nfetch(API_URL + "/users");\n' };
     for (const helpers of [[], ["leading-base"]]) {
@@ -480,6 +541,30 @@ describe("request sites", () => {
   });
 });
 
+describe("an imported constant whose name the file also binds", () => {
+  it("is still the mount prefix, in both readers", async () => {
+    const repo = await makeRepo({
+      "package.json": JSON.stringify({ name: "app", version: "0.0.0", dependencies: { hono: "^4.0.0" } }),
+      ".codeplumb/recipe.json": adaptersRecipeText(),
+      "src/p.ts": 'export const PREFIX = "/api";\n',
+      "src/app.ts": [
+        'import { Hono } from "hono";',
+        'import { PREFIX } from "./p";',
+        "const sub = new Hono();",
+        'sub.get("/x", (c) => c.text("x"));',
+        "export const app = new Hono();",
+        "app.route(PREFIX, sub);",
+        "export const other = (PREFIX: string) => PREFIX;",
+        "",
+      ].join("\n"),
+    });
+    for (const adapters of [[honoAdapter], [recipeAdapter]]) {
+      const g = await indexGraph(repo.dir, { adapters: adapters as never });
+      expect(g.nodes.filter((n) => n.kind === "endpoint").map((n) => n.label)).toEqual(["GET /api/x"]);
+    }
+  });
+});
+
 describe("findFunction", () => {
   it("reads the top level only: exported forms found, a name declared twice or only nested is none", () => {
     const root = parse(
@@ -497,8 +582,15 @@ describe("findFunction", () => {
         "function sig(x?: string): void {}",
         "function t() {}",
         "function w() { const t = () => 2; }",
+        "var i = 5;",
+        "function i() {}",
+        "function j() {}",
+        "var j = 5;",
+        "function k() {}",
+        "class k {}",
       ].join("\n"),
     ).root();
+    for (const name of ["i", "j", "k"]) expect(findFunction(root, name), name).toBeNull();
     expect(findFunction(root, "a")).toBeNull();
     expect(findFunction(root, "b")?.text()).toBe("() => 1");
     expect(findFunction(root, "c")).toBeNull();

@@ -1,5 +1,5 @@
-// `codeplumb upload` of `main`: how many uses each forbid rule still has rides along as `l` records, only when
-// `team.upload.counts` is on, the checkout has a forbid rule and the server takes them.
+// `codeplumb upload` of `main`: how many uses each forbid rule still has rides along as `l` records, only with
+// `--rule-uses` or when `team.upload.counts` is on, and the checkout has a forbid rule and the server takes them.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -151,6 +151,34 @@ describe("codeplumb upload: rule uses of main", () => {
     expect(ls(run)).toEqual([]);
     expect(beginOf(run).counts).not.toHaveProperty("rule_uses");
     expect(fake.state.snapshots.get(REPO)?.rule_uses).toBeUndefined();
+  });
+
+  it("sends them with --rule-uses and the switch off", async () => {
+    setSwitch(false);
+    const run = await upload({ ...MAIN, ruleUses: true });
+    expect(run).toMatchObject({ code: 0, err: "" });
+    expect(ls(run).map((r) => r.rule)).toEqual(["no-never", "no-replace"]);
+    expect(beginOf(run).counts.rule_uses).toBe(2);
+    setSwitch(false);
+    const dry = await upload({ ...MAIN, ruleUses: true, dryRun: true });
+    expect(dry.out.match(/\{"t":"l","rule":"no-(never|replace)"/g)).toHaveLength(2);
+  });
+
+  it("refuses --rule-uses with anything but a main upload, and sends nothing", async () => {
+    for (const opts of [
+      { pr: "1" },
+      { branch: true },
+      { pr: "1", close: true, head: "ruled" },
+      { descriptions: true },
+    ] satisfies UploadOptions[]) {
+      const run = await upload({ ...opts, ruleUses: true });
+      expect(run, JSON.stringify(opts)).toMatchObject({
+        code: 2,
+        err: "--rule-uses only applies to a main upload\n",
+        bodies: [],
+        raws: [],
+      });
+    }
   });
 
   it("sends nothing for a repository with no forbid rule", async () => {

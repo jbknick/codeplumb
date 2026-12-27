@@ -1,12 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { snapshot, tempCtx } from "./harness.testkit.js";
 import { runSetup, runSetupUninstall } from "./index.js";
 import { recordAntigravity } from "./state.js";
 
 let done: (() => void) | undefined;
-afterEach(() => done?.());
+afterEach(() => {
+  done?.();
+  vi.unstubAllEnvs();
+});
 
 const all = ["codex", "grok", "opencode", "copilot"] as const;
 const opts = { harnesses: [...all], cliPath: "/x/cli.js", nodePath: "/x/node" };
@@ -16,7 +19,8 @@ const files = (dir: string): string[] => Object.keys(snapshot(dir));
 
 describe("uninstall leftovers", () => {
   it("leaves no backup, shim, setup.json or trust entry once no harness is set up", () => {
-    for (const k of ["CODEX_HOME", "COPILOT_HOME", "XDG_CONFIG_HOME"]) expect(process.env[k]).toBeUndefined();
+    // Each of these, when set (a CI runner sets XDG_CONFIG_HOME), moves a harness's config out of the temporary home.
+    for (const k of ["CODEX_HOME", "COPILOT_HOME", "XDG_CONFIG_HOME"]) vi.stubEnv(k, undefined);
     const t = tempCtx();
     done = t.done;
     const dir = path.join(t.home, ".codex");

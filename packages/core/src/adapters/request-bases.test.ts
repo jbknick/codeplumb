@@ -449,3 +449,93 @@ describe("wrong high edges", () => {
     expect(r.get("absOk")).toEqual(["edge GET /api/users high"]);
   });
 });
+
+describe("a call a request rule covers keeps the better reading", () => {
+  const rule = (id: string, pattern: string, emit: Record<string, unknown>) => ({
+    id,
+    language: "typescript",
+    rule: { pattern },
+    emit: { kind: "request", ...emit },
+    examples: { match: ['fetch("/a")'], noMatch: [] },
+  });
+  const recipe = {
+    ".codeplumb/recipe.json": JSON.stringify({
+      version: 1,
+      helpers: ["leading-base"],
+      rules: [rule("plain", "fetch($URL)", { method: "=GET", path: "$URL" })],
+    }),
+  };
+  const same = async (files: Record<string, string>) => {
+    const [builtInOnly, ruled] = [await recordsOf(files), await recordsOf({ ...files, ...recipe })];
+    expect([...ruled].sort()).toEqual([...builtInOnly].sort());
+    return ruled;
+  };
+
+  it("an unreadable or ambiguous rule reading gives way to the built-in edge", async () => {
+    const r = await same({
+      "apps/web/src/a.ts": [
+        "declare const user: { id: string };",
+        "export const member = () => fetch(`/api/users/${user.id}`);",
+        'export const either = (f: boolean) => fetch(f ? "/api/users" : "/api/users");',
+        'export function local() { const url = "/api/users"; return fetch(url); }',
+      ].join("\n"),
+      "apps/api/src/user.ts": 'import { app } from "./app";\napp.get("/api/users/:id", (c) => c.json({}));\n',
+    });
+    expect(r.get("member")).toEqual(["edge GET /api/users/:id high"]);
+    expect(r.get("either")).toEqual(["edge GET /api/users high"]);
+    expect(r.get("local")).toEqual(["edge GET /api/users high"]);
+  });
+
+  it("a base that is a constant holding an environment read is an environment base, local or imported", async () => {
+    const r = await same({
+      "apps/web/src/env.ts": "export const SHARED = process.env.API_URL;\n",
+      "apps/web/src/a.ts": [
+        'import { SHARED } from "./env";',
+        'const BASE = process.env.API_URL ?? "http://localhost:3000";',
+        "export const local = () => fetch(`${BASE}/api/users`);",
+        "export const imported = () => fetch(`${SHARED}/api/users`);",
+      ].join("\n"),
+    });
+    expect(r.get("local")).toEqual(["edge GET /api/users high"]);
+    expect(r.get("imported")).toEqual(["edge GET /api/users high"]);
+  });
+
+  it("a factory whose base is a local constant string is read as that string", async () => {
+    const r = await same({
+      "apps/web/src/lib.ts": [
+        'import axios from "axios";',
+        'export function makeApi() { const base = "/api"; return axios.create({ baseURL: base }); }',
+        "export const one = makeApi();",
+      ].join("\n"),
+      "apps/web/src/use.ts": 'import { one } from "./lib";\nexport const o = () => one.get("/users");\n',
+    });
+    expect(r.get("o")).toEqual(["edge GET /api/users high"]);
+  });
+
+  it("a local of the name of an environment constant is not that environment base", async () => {
+    const env = "const BASE = process.env.API_URL;";
+    const call = "fetch(`${BASE}/api/users`)";
+    const bodies = {
+      destructuredParam: `({ BASE }: any) => ${call}`,
+      objectPattern: `(o: any) => { const { BASE } = o; return ${call}; }`,
+      arrayPattern: `(o: any) => { const [BASE] = o; return ${call}; }`,
+      caught: `() => { try { g(); } catch (BASE) { return ${call}; } }`,
+      declaredFunction: `() => { function BASE() {} return ${call}; }`,
+    };
+    const files = Object.fromEntries(
+      Object.entries(bodies).map(([name, body]) => [
+        `apps/web/src/${name}.ts`,
+        `${env}\nexport const ${name} = ${body};\n`,
+      ]),
+    );
+    const r = await recordsOf({
+      ...files,
+      ...recipe,
+      "apps/web/src/env.ts": "export const SHARED = process.env.API_URL;\n",
+      "apps/web/src/rebound.ts":
+        'import { SHARED } from "./env";\nexport const rebound = (o: any) => { const { SHARED } = o; return fetch(`${SHARED}/api/users`); };\n',
+    });
+    for (const name of [...Object.keys(bodies), "rebound"])
+      expect(r.get(name)?.join(), name).not.toMatch(/ high$/);
+  });
+});

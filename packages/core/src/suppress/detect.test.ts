@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { expectProportional } from "../testing/ratio.js";
-import { detectSuppressions, ignoredThisTurn, isRuleFile, isTestFilePath } from "./detect.js";
+import {
+  castChanges,
+  detectSuppressions,
+  ignoredThisTurn,
+  isRuleFile,
+  isTestFilePath,
+  movedCasts,
+  reportableHits,
+} from "./detect.js";
 
 const whats = (base: string | undefined, head: string | undefined, path: string): string[] =>
   detectSuppressions(base, head, path).map((h) => h.what);
@@ -293,7 +301,133 @@ describe("detectSuppressions: type escapes and removed tests (soft hits)", () =>
   });
 });
 
+describe("detectSuppressions: conditional and failing test forms", () => {
+  const file = "src/a.test.ts";
+  const base = "it('a', () => {});\n";
+
+  it.each([
+    "xit('a', () => {});",
+    "it.failing('a', () => {});",
+    "test.failing('a', () => {});",
+    "it.skipIf(c)('a', () => {});",
+    "test.runIf(isBuild())('a', () => {});",
+    "it.concurrent.skipIf(c).each([1])('a %i', () => {});",
+    "it.skipIf(\n  c,\n)('a', () => {});",
+  ])("%s is no removed test case", (head) => {
+    expect(whats(base, `${head}\n`, file).filter((w) => w.includes("removed"))).toEqual([]);
+  });
+
+  it("xit still reports its skip hit", () => {
+    expect(whats(base, "xit('a', () => {});\n", file)).toEqual(["xit("]);
+  });
+
+  it("JSX text ending 'as any.' is no hit, a cast before member access still is", () => {
+    const src = "src/a.tsx";
+    expect(whats("", "  Works as well as any.\n", src)).toEqual([]);
+    expect(whats("", "const a = (value as any).x;\n", src)).toEqual(["as any"]);
+    expect(whats("", "const a = (value as any)\n  .x;\n", src)).toEqual(["as any"]);
+  });
+});
+
+describe("detectSuppressions: false alarms of the precision spike", () => {
+  it("a cast in a type test is no hit", () => {
+    for (const p of ["src/x.test-d.ts", "src/x.spec-d.tsx"])
+      expect(whats("", "const a = b as any;\n", p)).toEqual([]);
+  });
+
+  it("await expect.poll( is an assertion", () => {
+    const f = "src/a.test.ts";
+    const base = "it('a', async () => {\n  expect(await x()).toBe(1);\n});\n";
+    const head = "it('a', async () => {\n  await expect.poll(() => x()).toBe(1);\n});\n";
+    expect(whats(base, head, f)).toEqual([]);
+  });
+
+  const line = "export const a = window as any;\n";
+  const hits = (
+    path: string,
+    base: string,
+    head: string,
+    moved: Map<string, { what: string; text: string }[]>,
+  ) => detectSuppressions(base, head, path, moved.get(path)).map((h) => `${h.what}:${h.line}`);
+
+  it("a cast moved from one file to another is no hit", () => {
+    const moved = movedCasts([castChanges(line, "", "a.ts"), castChanges("", line, "b.ts")]);
+    expect(hits("b.ts", "", line, moved)).toEqual([]);
+    const gone = movedCasts([castChanges(line, undefined, "a.ts"), castChanges("", line, "b.ts")]);
+    expect(hits("b.ts", "", line, gone)).toEqual([]);
+  });
+
+  it("a copied cast, a different line, or a second copy is a hit", () => {
+    const copied = movedCasts([castChanges(line, line, "a.ts"), castChanges("", line, "b.ts")]);
+    expect(hits("b.ts", "", line, copied)).toEqual(["as any:1"]);
+    const other = "const z = q as any;\n";
+    const different = movedCasts([castChanges(line, "", "a.ts"), castChanges("", other, "b.ts")]);
+    expect(hits("b.ts", "", other, different)).toEqual(["as any:1"]);
+    // One removed pays for one added.
+    const two = movedCasts([
+      castChanges(line, "", "a.ts"),
+      castChanges("", line, "b.ts"),
+      castChanges("", line, "c.ts"),
+    ]);
+    expect(hits("b.ts", "", line, two)).toEqual([]);
+    expect(hits("c.ts", "", line, two)).toEqual(["as any:1"]);
+  });
+
+  it("an edited cast line is not a cast that left", () => {
+    const moved = movedCasts([
+      castChanges(line, "export const renamed = window as any;\n", "a.ts"),
+      castChanges("", line, "b.ts"),
+    ]);
+    expect(hits("b.ts", "", line, moved)).toEqual(["as any:1"]);
+  });
+
+  it("reads a multi-line template with an escaped backtick as code after ${", () => {
+    const head = "const s = `\n  \\` // not a comment ${x as any}\n`;\n";
+    expect(whats("", head, "src/a.ts")).toEqual(["as any"]);
+    // After the closing backtick a comment is a comment again.
+    expect(
+      whats("", "const s = `\n`; // cast as any\nconst u = 1 as unknown; // as any\n", "src/a.ts"),
+    ).toEqual([]);
+  });
+});
+
 describe("detectSuppressions: weakened rule files", () => {
+  const sized = (size?: object, checks: object = { size: "warn" }, extra: object = {}): string =>
+    JSON.stringify({ version: 2, ...(size === undefined ? {} : { size }), checks, ...extra });
+  const limitHits = (base: string, head: string) => detectSuppressions(base, head, ".codeplumb/rules.json");
+
+  it("rules.json: a raised limit is a soft hit", () => {
+    const base = sized({ maxLines: 600, minGrowth: 20 });
+    expect(limitHits(base, sized({ maxLines: 800, minGrowth: 20 }))).toEqual([
+      { line: 0, what: "rules.json size.maxLines raised 600 -> 800", soft: true },
+    ]);
+    expect(limitHits(base, sized({ maxLines: 600, minGrowth: 50 }))).toEqual([
+      { line: 0, what: "rules.json size.minGrowth raised 20 -> 50", soft: true },
+    ]);
+  });
+
+  it("rules.json: a deleted size block is one soft hit, a removed key counts as the default", () => {
+    expect(limitHits(sized({ maxLines: 200, minGrowth: 5 }), sized())).toEqual([
+      { line: 0, what: "rules.json size limits removed", soft: true },
+    ]);
+    expect(limitHits(sized({ maxLines: 200 }), sized({ minGrowth: 20 }))).toEqual([
+      { line: 0, what: "rules.json size.maxLines raised 200 -> 600", soft: true },
+    ]);
+  });
+
+  it("rules.json: a lowered limit, an unrelated edit or a size check off at the base is no limit hit", () => {
+    const base = sized({ maxLines: 600, minGrowth: 20 });
+    expect(limitHits(base, sized({ maxLines: 400, minGrowth: 10 }))).toEqual([]);
+    expect(
+      limitHits(base, sized({ maxLines: 600, minGrowth: 20 }, { size: "warn" }, { groups: [] })),
+    ).toEqual([]);
+    expect(limitHits(sized({ maxLines: 200 }, {}), sized({ maxLines: 900 }, {}))).toEqual([]);
+    expect(limitHits(sized({ maxLines: 200 }, { size: "off" }), sized({ maxLines: 900 }))).toEqual([]);
+    expect(whats(base, sized({ maxLines: 900 }, { size: "off" }), ".codeplumb/rules.json")).toEqual([
+      "rules.json checks.size off",
+    ]);
+  });
+
   const rules = (o: object): string => JSON.stringify({ version: 1, ...o });
 
   it("rules.json: a group removed, a mayUse entry added, a boundary lifted, a check off", () => {
@@ -411,15 +545,6 @@ describe("detectSuppressions: weakened rule files", () => {
       ["warn", "warn", { size: "warn" }, { size: "warn" }, none],
     ];
     for (const [b, h, bc, hc, hits] of table) expect(whats(v2(bc), v2(hc), f), `${b} -> ${h}`).toEqual(hits);
-  });
-
-  it("rules.json: the size limits are not compared (raising maxLines or minGrowth, or dropping the block)", () => {
-    const f = ".codeplumb/rules.json";
-    const base = rules({ version: 2, checks: { size: "warn" }, size: { maxLines: 600, minGrowth: 20 } });
-    const raised = rules({ version: 2, checks: { size: "warn" }, size: { maxLines: 5000, minGrowth: 900 } });
-    const dropped = rules({ version: 2, checks: { size: "warn" } });
-    expect(whats(base, raised, f)).toEqual([]);
-    expect(whats(base, dropped, f)).toEqual([]);
   });
 
   it("rules.json: the older checks still read a missing key as warn", () => {
@@ -592,8 +717,11 @@ describe("detectSuppressions: weakened rule files", () => {
       );
 
     it("test-file path with repeated .test. and _test.", slow, () => {
-      linear((n) => isTestFilePath(`${".test.".repeat(n)}/`));
-      linear((n) => isTestFilePath(`${"_test.".repeat(n)}/`));
+      // The paths are built once: timing their construction measured the allocator, which is not linear in the size.
+      for (const unit of [".test.", "_test."]) {
+        const paths = new Map([N / 8, N].map((n) => [n, `${unit.repeat(n)}/`]));
+        linear((n) => isTestFilePath(paths.get(n) as string));
+      }
       expect(isTestFilePath("src/a.test.ts")).toBe(true);
       expect(isTestFilePath("src/a_test.go")).toBe(true);
       expect(isTestFilePath("src/a.spec.js")).toBe(true);
@@ -619,5 +747,18 @@ describe("detectSuppressions: weakened rule files", () => {
         ".golangci.yml ignore list gained a",
       ]);
     });
+  });
+});
+
+describe("reportableHits", () => {
+  it("quiet drops the soft hits and keeps the others, except in a rules file", () => {
+    const hits = [
+      { what: "as any", soft: true as const },
+      { what: "1 test case removed", soft: true as const },
+    ];
+    const kept: { what: string; soft?: true } = { what: "@ts-ignore" };
+    expect(reportableHits([...hits, kept], "src/a.ts", false)).toEqual([...hits, kept]);
+    expect(reportableHits([...hits, kept], "src/a.ts", true)).toEqual([kept]);
+    expect(reportableHits(hits, "apps/web/.codeplumb/rules.json", true)).toEqual(hits);
   });
 });

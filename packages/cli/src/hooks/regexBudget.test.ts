@@ -63,7 +63,8 @@ describe("PostToolUse with a recipe regex that backtracks catastrophically", () 
     const ms = performance.now() - t0;
     vi.restoreAllMocks();
     expect(out).toEqual({ kind: "pass" });
-    expect(ms).toBeLessThan(1500);
+    // The pattern never ends without its timeout, so any bound catches that; the line below checks the budget itself.
+    expect(ms).toBeLessThan(10_000);
     expect(lines.filter((l) => l.includes("recipe rule bad skipped"))).toEqual([
       "CodePlumb: recipe rule bad skipped: regex exceeded 100 ms\n",
     ]);

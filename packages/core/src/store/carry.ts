@@ -8,6 +8,8 @@ interface CarriedTable {
   where?: string;
   singular: string;
   plural: string;
+  /** An append-only log whose integer `id` names nothing, so a merge of two copies matches rows by content. */
+  log?: boolean;
 }
 
 /**
@@ -33,7 +35,7 @@ export const CARRIED: readonly CarriedTable[] = [
     singular: "function waiting for a description",
     plural: "functions waiting for a description",
   },
-  { table: "usage_log", singular: "usage record", plural: "usage records" },
+  { table: "usage_log", singular: "usage record", plural: "usage records", log: true },
 ];
 
 /** What the carry did for one table. `lost` counts rows the target could not take; `failed` is a table skipped whole. */
@@ -51,7 +53,7 @@ export const EARLIER_CARRY = "(earlier carry file)";
 export const carryPath = (dbPath: string): string => `${dbPath}.carry`;
 
 /** The kind `sqlite_master` gives `name` (`table`, `view`, ...); undefined when nothing has that name. */
-function kindOf(db: Database.Database, name: string): string | undefined {
+export function kindOf(db: Database.Database, name: string): string | undefined {
   return (
     db.prepare("SELECT type FROM sqlite_master WHERE name = ?").get(name) as { type: string } | undefined
   )?.type;
@@ -70,6 +72,7 @@ function carryTable(
   from: Database.Database,
   to: Database.Database,
   spec: CarriedTable,
+  merging: boolean,
 ): CarryResult | undefined {
   const kind = kindOf(from, spec.table);
   if (kind === undefined) return undefined;
@@ -85,6 +88,8 @@ function carryTable(
     if (total === 0) return undefined;
     const common = columnsOf(to, spec.table).filter((c) => fromCols.includes(c));
     if (common.length === 0) return { table: spec.table, kept: 0, lost: total, failed: true };
+    if (merging && spec.log)
+      return { table: spec.table, kept: mergeLog(from, to, spec.table, common), lost: 0, failed: false };
     const list = common.map((c) => `"${c}"`).join(", ");
     const insert = to.prepare(
       `INSERT OR IGNORE INTO "${spec.table}" (${list}) VALUES (${common.map(() => "?").join(", ")})`,
@@ -100,11 +105,63 @@ function carryTable(
   }
 }
 
+/**
+ * Adds to `to` the rows of a log that it does not hold yet, comparing `columns` (those both databases have). The rows are
+ * a multiset: a row already in `to` accounts for one row of `from`, so merging again adds nothing and two equal records
+ * stay two. A row with the same id and content is matched first, then one equal in everything but the id. A new row
+ * keeps its id when `to` does not use it, and gets a new one when it does. Returns the number of rows added.
+ */
+function mergeLog(from: Database.Database, to: Database.Database, table: string, columns: string[]): number {
+  const data = columns.filter((c) => c !== "id");
+  const hasId = columns.includes("id");
+  const list = (cols: string[]): string => cols.map((c) => `"${c}"`).join(", ");
+  const rows = from
+    .prepare(`SELECT ${list(hasId ? ["id", ...data] : data)} FROM "${table}"`)
+    .raw()
+    .all() as unknown[][];
+  const values = (row: unknown[]): unknown[] => (hasId ? row.slice(1) : row);
+  const same = data.map((c) => `"${c}" IS ?`).join(" AND ") || "1";
+  return to.transaction(() => {
+    const exact = hasId
+      ? to.prepare(`SELECT id FROM "${table}" WHERE id IS ? AND ${same}`).pluck()
+      : undefined;
+    const alike = to.prepare(`SELECT id FROM "${table}" WHERE ${same}`).pluck();
+    const used = new Set<unknown>();
+    const unmatched = rows.filter((row) => {
+      const id = exact?.get(row);
+      if (id === undefined) return true;
+      used.add(id);
+      return false;
+    });
+    const missing = unmatched.filter((row) => {
+      for (const id of alike.iterate(values(row))) {
+        if (used.has(id)) continue;
+        used.add(id);
+        return false;
+      }
+      return true;
+    });
+    const marks = (cols: string[]): string => cols.map(() => "?").join(", ");
+    const withId = ["id", ...data];
+    const taken = to.prepare(`SELECT 1 FROM "${table}" WHERE id = ?`);
+    const insert = to.prepare(`INSERT INTO "${table}" (${list(data)}) VALUES (${marks(data)})`);
+    const insertWithId = to.prepare(`INSERT INTO "${table}" (${list(withId)}) VALUES (${marks(withId)})`);
+    // Rows that keep their id go in first, so that a newly numbered row cannot take the id of one of them.
+    const renumbered: unknown[][] = [];
+    for (const row of missing) {
+      if (hasId && !taken.get(row[0])) insertWithId.run(row);
+      else renumbered.push(values(row));
+    }
+    for (const row of renumbered) insert.run(row);
+    return missing.length;
+  })();
+}
+
 /** Copies every carried table from `from` into `to`; the tables with nothing to carry have no entry. Never throws. */
-export function carryTables(from: Database.Database, to: Database.Database): CarryResult[] {
+export function carryTables(from: Database.Database, to: Database.Database, merging = false): CarryResult[] {
   const results: CarryResult[] = [];
   for (const spec of CARRIED) {
-    const r = carryTable(from, to, spec);
+    const r = carryTable(from, to, spec, merging);
     if (r) results.push(r);
   }
   return results;
@@ -177,7 +234,7 @@ export function countCarried(db: Database.Database): CarryResult[] {
   return out;
 }
 
-function tolerantCount(db: Database.Database, sql: string): number {
+export function tolerantCount(db: Database.Database, sql: string): number {
   try {
     return (db.prepare(sql).get() as { n: number }).n;
   } catch {
@@ -188,6 +245,7 @@ function tolerantCount(db: Database.Database, sql: string): number {
 /**
  * Merges the rows of the complete carry file `codeplumb.db.carry` into `to` (a store-shaped database that already holds
  * the stale store's rows): `INSERT OR IGNORE`, so a row of `to` wins on the same key and a row only the file has is kept.
+ * The usage log has no key that means anything, so it is merged by content (`mergeLog`) and no record is lost.
  * Read like any carry file: a regular file, real tables only. Returns "unreadable" when it cannot be read at all.
  */
 export function mergeCarryFile(dbPath: string, to: Database.Database): CarryResult[] | "unreadable" {
@@ -196,7 +254,7 @@ export function mergeCarryFile(dbPath: string, to: Database.Database): CarryResu
     const file = carryPath(dbPath);
     if (!statSync(file).isFile()) return "unreadable";
     src = new Database(file, { readonly: true, fileMustExist: true, timeout: 5000 });
-    return carryTables(src, to).filter((r) => r.failed);
+    return carryTables(src, to, true).filter((r) => r.failed);
   } catch {
     return "unreadable";
   } finally {
