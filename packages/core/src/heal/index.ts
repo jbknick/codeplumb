@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { writeCatalog } from "../catalog/index.js";
 import { loadConfig } from "../config/index.js";
@@ -8,6 +9,7 @@ import { isIndexable } from "../discover/index.js";
 import { rebuildSimilarEdges } from "../dup/index.js";
 import { fileId } from "../ids.js";
 import { indexRepo } from "../indexer.js";
+import { isManifestPath } from "../lang/index.js";
 import { reattachOverlay } from "../overlay/reattach.js";
 import { type CodePlumbPaths, pathsForRepo } from "../paths/index.js";
 import { recordWrapperAnchors, syncDriftWork } from "../recipe/drift.js";
@@ -100,6 +102,34 @@ function readBlobs(root: string, rev: string, paths: string[], timeoutMs?: numbe
     pos += size + 1;
   }
   return out;
+}
+
+/**
+ * Runs `fn` on a temporary folder that holds the manifests of `rev`, so that `depends_on` is read from the commit and
+ * an uncommitted manifest edit stays out of main. The folder has the repo's name, which can name its root workspace.
+ */
+async function withManifestsAt(
+  root: string,
+  rev: string,
+  timeoutMs: number | undefined,
+  fn: (dir: string | undefined) => Promise<unknown>,
+): Promise<void> {
+  const ls = git(root, ["ls-tree", "-r", "-z", "--name-only", rev], undefined, timeoutMs);
+  if (!ls.ok && timeoutMs !== undefined) throw new GitError("git ls-tree failed");
+  if (!ls.ok) return void (await fn(undefined));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-manifests-"));
+  try {
+    const dir = path.join(tmp, path.basename(root));
+    fs.mkdirSync(dir);
+    const names = ls.out.toString("utf8").split("\0").filter(isManifestPath);
+    for (const [p, text] of readBlobs(root, rev, names, timeoutMs)) {
+      fs.mkdirSync(path.join(dir, path.dirname(p)), { recursive: true });
+      fs.writeFileSync(path.join(dir, p), text);
+    }
+    await fn(dir);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 interface FileRow {
@@ -286,6 +316,8 @@ async function healRepo(
     const structural = diff?.some(([, p]) => STRUCTURAL.test(p)) ?? false;
     const full = !diff || structural || total === 0 || changedPaths.length > total * FULL_REINDEX_RATIO;
 
+    const manifestChanged = !full && (diff?.some(([, p]) => isManifestPath(p)) ?? false);
+
     let changed: number;
     if (full) {
       const r = await indexRepo(paths, { layer: "main", store, singleRepo: true, runIndexers: false });
@@ -296,16 +328,20 @@ async function healRepo(
       const live = changedPaths.filter(([s]) => s !== "D").map(([, p]) => p);
       const gone = changedPaths.filter(([s]) => s === "D").map(([, p]) => p);
       changed = changedPaths.length;
-      if (changed > 0) {
+      // A commit that changes only a manifest still has its `depends_on` edges to take.
+      if (changed > 0 || manifestChanged) {
         // Blobs, not the working tree: main must equal HEAD whatever the tree looks like.
         const sources = readBlobs(root, newSha, live, ms);
         const ghosts = live.filter((p) => !sources.has(p)); // not a blob at `new` (e.g. a submodule)
-        await indexRepo(paths, {
-          layer: "main",
-          files: [...sources.keys(), ...gone, ...ghosts],
-          sources,
-          store,
-        });
+        const run = (manifestRoot: string | undefined) =>
+          indexRepo(paths, {
+            layer: "main",
+            files: [...sources.keys(), ...gone, ...ghosts],
+            sources,
+            manifestRoot,
+            store,
+          });
+        await (manifestChanged ? withManifestsAt(root, newSha, ms, run) : run(undefined));
         store.setMeta("indexed_at", new Date().toISOString());
         pruneWorking(
           store,
