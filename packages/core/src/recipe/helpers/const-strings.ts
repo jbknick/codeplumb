@@ -5,9 +5,10 @@ import {
   stringValue,
   symbolForName,
 } from "../../adapters/framework.js";
-import { envRead } from "../../adapters/urlEval.js";
+import { urlTexts } from "../../adapters/requestBase.js";
+import { envRead, evalUrl, moduleScope } from "../../adapters/urlEval.js";
 import { fileIdOfSymId, nameOfSymId } from "../../ids.js";
-import { chainName, isNode, nodeArray, unwrap } from "../../parse/ast.js";
+import { chainName, isNode, type Node, nodeArray, unwrap, visit } from "../../parse/ast.js";
 
 /**
  * Helper `const-strings`: a path argument that is an identifier reads the `const` string it names, also when the
@@ -37,10 +38,42 @@ export const pathContext = (
   params,
 });
 
+const envConstCache = new WeakMap<Node[], Set<string>>();
+
+/**
+ * The top-level `const`s of a program that hold an environment read (`const base = process.env.API_URL`, also with a
+ * development default), judged as the built-in client rules judge them: every alternative is an environment base with
+ * no path. A name declared anywhere else in the file is left out, since a use of it may mean the other one.
+ */
+function envConstants(program: Node[] | null): Set<string> {
+  if (!program) return new Set();
+  const hit = envConstCache.get(program);
+  if (hit) return hit;
+  const declared = new Map<string, number>();
+  visit(program, (n) => {
+    const id = n.type === "VariableDeclarator" ? unwrap(n.id) : null;
+    if (isNode(id) && id.type === "Identifier")
+      declared.set(id.name as string, (declared.get(id.name as string) ?? 0) + 1);
+    return undefined;
+  });
+  const out = new Set<string>();
+  const scope = moduleScope(program);
+  for (const [name, n] of declared) {
+    const b = n === 1 ? scope.lookup(name) : null;
+    const alts = b?.kind === "const" ? evalUrl(b.init, b.scope) : null;
+    if (!alts) continue;
+    const texts = urlTexts(alts, true);
+    if (texts.length > 0 && texts.every((t) => t.lead === "env" && t.text === "")) out.add(name);
+  }
+  envConstCache.set(program, out);
+  return out;
+}
+
 /** Reference to a string constant named `name`, or null when the name is not one. */
 function constRef(pc: PathContext, name: string): PathPart | null {
   const local = pc.consts.get(name);
   if (local !== undefined) return local;
+  if (!pc.params.has(name) && envConstants(pc.ctx.program()).has(name)) return { name, env: true };
   const imp = pc.ctx.parsed?.imports.find((i) => i.local === name);
   if (!imp) return null;
   const sym = symbolForName(pc.ctx.parsed, pc.ctx.fileId, name, pc.ctx.resolver);
@@ -65,7 +98,7 @@ export function pathOf(pc: PathContext, arg: unknown, more: boolean): PathExpr |
       const e = unwrap(es[i]);
       if (!isNode(e)) return;
       const ref = e.type === "Identifier" ? constRef(pc, e.name as string) : null;
-      out.push(ref ?? { name: chainName(e) ?? "expr", ...paramFlag(pc, e), ...envFlag(e) });
+      out.push(ref ?? { name: chainName(e) ?? "expr", ...paramFlag(pc, e), ...envFlag(pc, e) });
     });
     return out;
   }
@@ -80,7 +113,14 @@ export function pathOf(pc: PathContext, arg: unknown, more: boolean): PathExpr |
   return null;
 }
 
-const envFlag = (e: unknown): { env?: true } => (envRead(e) !== null ? { env: true } : {});
+const envFlag = (pc: PathContext, e: unknown): { env?: true } =>
+  envRead(e) !== null ||
+  (isNode(e) &&
+    e.type === "Identifier" &&
+    !pc.params.has(e.name as string) &&
+    envConstants(pc.ctx.program()).has(e.name as string))
+    ? { env: true }
+    : {};
 
 const paramFlag = (pc: PathContext, e: unknown): { param?: true } =>
   isNode(e) && e.type === "Identifier" && pc.params.has(e.name as string) ? { param: true } : {};
@@ -95,6 +135,15 @@ export function pathsOf(pc: PathContext, arg: unknown): PathExpr[] {
   }
   const p = pathOf(pc, v, true);
   return p ? [p] : [];
+}
+
+/** Whether an imported constant (`sym`) holds an environment read. */
+export function isEnvConstant(
+  sym: string,
+  fileOf: (fileId: string) => AdapterFileContext | undefined,
+): boolean {
+  const file = fileOf(fileIdOfSymId(sym) ?? sym);
+  return file ? envConstants(file.program()).has(nameOfSymId(sym) ?? "") : false;
 }
 
 export interface ReadPath {
