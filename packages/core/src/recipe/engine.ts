@@ -285,6 +285,10 @@ interface Analysis {
   declared: Map<string, string>;
   /** The declarator of every router bound to a name, by name: a name bound twice is no name to trust (call-return). */
   decls: Map<string, SgNode[]>;
+  /** What `passedAsItself` answered, by function and name: every use of a parameter asks. */
+  passed: Map<string, boolean>;
+  /** The calls of the file by the text of the callee, read on the first ask. */
+  calls?: Map<string, SgNode[]>;
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -472,7 +476,7 @@ function constCallsOf(root: SgNode): ConstCalls {
 function analysis(env: Env, model: FileFacts): Analysis {
   const hit = env.analyses.get(model.file.fileId);
   if (hit) return hit;
-  const an: Analysis = { sites: new Map(), declared: new Map(), decls: new Map() };
+  const an: Analysis = { sites: new Map(), declared: new Map(), decls: new Map(), passed: new Map() };
   env.analyses.set(model.file.fileId, an);
   const path = model.file.path;
   const exported = exportedAliases(rootOf(model.file));
@@ -674,9 +678,35 @@ function hoistedVarOf(scope: SgNode, name: string): SgNode | null {
  * routes(app)`. Every call of the function in the file must pass that router, and one does. A call that passes on a
  * parameter of the same name is read by the calls of its own function, each function once.
  */
-function passedAsItself(fn: SgNode, name: string): boolean {
-  const top = fn.getRoot().root();
-  const allCalls = top.findAll({ rule: { kind: "call_expression" } });
+function passedAsItself(an: Analysis, fn: SgNode, name: string): boolean {
+  const asked = `${rk(fn)}:${name}`;
+  let answer = an.passed.get(asked);
+  if (answer === undefined) {
+    answer = readPassed(an, fn, name);
+    an.passed.set(asked, answer);
+  }
+  return answer;
+}
+
+/** The calls of the file of `node` by the text of the callee, read once. */
+function callsOf(an: Analysis, node: SgNode, callee: string): SgNode[] {
+  if (!an.calls) {
+    an.calls = new Map();
+    for (const call of node
+      .getRoot()
+      .root()
+      .findAll({ rule: { kind: "call_expression" } })) {
+      const text = call.field("function")?.text();
+      if (text === undefined) continue;
+      const list = an.calls.get(text);
+      if (list) list.push(call);
+      else an.calls.set(text, [call]);
+    }
+  }
+  return an.calls.get(callee) ?? [];
+}
+
+function readPassed(an: Analysis, fn: SgNode, name: string): boolean {
   const todo = [fn];
   const seen = new Set([rk(fn)]);
   let calls = 0;
@@ -684,8 +714,7 @@ function passedAsItself(fn: SgNode, name: string): boolean {
     const fnName = functionName(f);
     const index = parametersOf(f).findIndex((p) => p.text() === name);
     if (!fnName || index < 0) return false;
-    for (const call of allCalls) {
-      if (call.field("function")?.text() !== fnName) continue;
+    for (const call of callsOf(an, fn, fnName)) {
       const args = call.field("arguments");
       const arg = args ? named(args)[index] : undefined;
       if (!arg || arg.text() !== name) return false;
@@ -723,7 +752,7 @@ function seesRouter(an: Analysis, use: SgNode, name: string): boolean {
   for (let a = use.parent(); a; a = a.parent()) {
     const k = kindOf(a);
     if (isFunctionNode(a)) {
-      if (boundNames(a).params.has(name)) return passedAsItself(a, name);
+      if (boundNames(a).params.has(name)) return passedAsItself(an, a, name);
       const d = hoistedVarOf(a, name);
       if (d) return isRouter(d);
     } else if (k === "statement_block") {

@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { indexGraph, makeRepo } from "../recipe/testkit.js";
+import { expectProportionalAsync } from "../testing/ratio.js";
 import type { Adapter } from "./framework.js";
 import { honoAdapter } from "./hono.js";
 import { recipeAdapter } from "./recipe.js";
@@ -335,5 +336,42 @@ describe("mount prefixes: no prefix an endpoint does not have", () => {
     it(`${name}: built-in adapter`, async () => expect(await read(files, builtIn)).toEqual(want));
     it(`${name}: recipe adapter`, async () => expect(await read(files, recipe)).toEqual(want));
     it(`${name}: both together`, async () => expect(await read(files)).toEqual(want));
+  }
+});
+
+describe("registering functions that are passed the top-level router", () => {
+  const repoOf = (count: number) => {
+    let src = 'import { Hono } from "hono";\nconst app = new Hono();\n';
+    for (let i = 0; i < count; i++) {
+      src += `function f${i}(app: Hono) {\n`;
+      for (let j = 0; j < 10; j++) src += `  app.get("/r${i}_${j}", (c) => c.text("x"));\n`;
+      src += `}\nf${i}(app);\n`;
+    }
+    const tree = readTree(root);
+    return makeRepo({
+      "package.json": JSON.stringify({ name: "w", version: "0.0.0", dependencies: { hono: "^4.0.0" } }),
+      ".codeplumb/recipe.json": tree[".codeplumb/recipe.json"] as string,
+      ".codeplumb/recipe.lock.json": tree[".codeplumb/recipe.lock.json"] as string,
+      "src/app.ts": src,
+    });
+  };
+
+  // Every use of the router asks whether its parameter stands for it: that must not read the file each time.
+  for (const [name, adapters] of [
+    ["built-in", builtIn],
+    ["recipe", recipe],
+  ] as const) {
+    it(`${name} adapter: the cost grows with the file, not its square`, {
+      timeout: 600_000,
+      retry: 2,
+    }, async () => {
+      const [small, big] = [await repoOf(20), await repoOf(160)];
+      const read = async (dir: string) => (await indexGraph(dir, { adapters })).nodes.length;
+      await expectProportionalAsync(
+        () => read(small.dir),
+        () => read(big.dir),
+        8,
+      );
+    });
   }
 });
