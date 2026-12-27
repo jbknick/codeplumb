@@ -8,12 +8,12 @@ import {
   IGNORE_FILE,
   ignoredThisTurn,
   isGeneratedPath,
-  isRulesJson,
   isTestFilePath,
   matchesAny,
   RULES_FILE,
   type Rules,
   RulesSchema,
+  reportableHits,
 } from "@codeplumb/core";
 import type { SuppressionFinding } from "./findings.js";
 
@@ -82,17 +82,15 @@ export function suppressionFindings(
         ...(baseIgnore.ok ? ignoredThisTurn(baseIgnore.text, readIgnoreHead(root), rel) : []),
       ];
       // A type escape or removed tests is a soft hit: not reported in a generated file or one the ignore list excludes.
-      // A loosened limit is soft too, but a rules file is never quieted.
-      const quiet = !isRulesJson(rel) && (isGeneratedPath(rel) || matchesAny(config.ignored ?? [], rel));
-      return hits
-        .filter((h) => !(quiet && h.soft === true))
-        .map((h) => ({
-          kind: "suppression",
-          path: rel,
-          line: h.line,
-          what: h.what,
-          ...(h.soft === true ? { soft: true as const } : {}),
-        }));
+      // A loosened limit is soft too, but a rules file is never quieted (`reportableHits`).
+      const quiet = isGeneratedPath(rel) || matchesAny(config.ignored ?? [], rel);
+      return reportableHits(hits, rel, quiet).map((h) => ({
+        kind: "suppression",
+        path: rel,
+        line: h.line,
+        what: h.what,
+        ...(h.soft === true ? { soft: true as const } : {}),
+      }));
     } catch (err) {
       if (err instanceof GitError) throw err;
       return [];
