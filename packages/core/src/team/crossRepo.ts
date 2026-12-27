@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -425,11 +426,22 @@ export async function runBasePass(paths: CodePlumbPaths, input: PassInput): Prom
     if (served === null) return null;
     // Read before the base blobs are written into the copy. A failure here only loses these keys.
     let alsoChanged: EndpointRecord[] = [];
+    // One file can hold many routes: each is read and hashed once.
+    const unchanged = new Map<string, boolean>();
+    const current = (id: string): boolean => {
+      let known = unchanged.get(id);
+      if (known === undefined) {
+        known = isCurrent(scratch as Store, paths.root, id);
+        unchanged.set(id, known);
+      }
+      return known;
+    };
     try {
       alsoChanged = alsoChangedRecords(scratch, paths.repo, {
         touched,
         changed: new Set(input.changed),
         lines: reviewChangedLines(paths, input.mergeBase, null),
+        current,
       });
     } catch {
       alsoChanged = [];
@@ -440,6 +452,18 @@ export async function runBasePass(paths: CodePlumbPaths, input: PassInput): Prom
     real?.close();
     scratch?.close();
     removeScratchFiles(input.scratchPath);
+  }
+}
+
+/** Whether the file `id` on disk still has the bytes `store` indexed (the indexer's hash); a missing file does not. */
+function isCurrent(store: Store, root: string, id: string): boolean {
+  const file = store.effectiveFile(id);
+  if (file === undefined) return false;
+  try {
+    const bytes = fs.readFileSync(path.join(root, file.path));
+    return createHash("sha256").update(bytes).digest("hex") === file.contentHash;
+  } catch {
+    return false;
   }
 }
 
@@ -568,6 +592,8 @@ export function servedRecords(store: Store, repo: string): EndpointRecord[] | nu
  *   registration that spans several, gives nothing; a node with no line (a file-based route) gives nothing either, and
  *   neither does a line that endpoints with more than one distinct path or handler share (a chained call).
  * - a route of the repository whose handler (a `handles` edge) is a symbol in `changed`, whatever file the route is in.
+ *   A route in a file the change does not touch is left out when `current` says its file is no longer what `store`
+ *   indexed, since the route may be gone.
  *
  * `[]` when the records are over their limit. Pure reading: nothing is written.
  */
@@ -578,6 +604,7 @@ export function alsoChangedRecords(
     touched: readonly string[];
     changed: ReadonlySet<string>;
     lines: ReadonlyMap<string, readonly (readonly [number, number])[]>;
+    current?: (fileId: string) => boolean;
   },
 ): EndpointRecord[] {
   const touched = new Set(input.touched);
@@ -612,7 +639,7 @@ export function alsoChangedRecords(
     handlersAt.set(key, hs);
   }
   const nodes = all.filter((n) => {
-    if (handled.has(n.id)) return true;
+    if (handled.has(n.id) && (touched.has(n.fileId) || (input.current?.(n.fileId) ?? true))) return true;
     const line = lineOf(n);
     const ranges = rangesOf.get(n.fileId);
     return (
