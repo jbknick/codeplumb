@@ -141,7 +141,7 @@ Read-only commands (`backlog`, `usage`, `heal`) and the hooks never create a dat
 
 ### After an upgrade
 
-When an update changes the store schema, the first non-hook command rebuilds the index and says why in one line. Hooks leave a stale index alone, and the session-start hook reminds you to run `/codeplumb:init`. Descriptions and embeddings are lost, so run `/codeplumb:sync` afterwards.
+When an update changes the store schema, the first non-hook command rebuilds the index and says why in one line. Hooks leave a stale index alone, and the session-start hook reminds you to run `/codeplumb:init`. The rebuild keeps what was written with model calls (function descriptions, folder overviews, recipe rule drafts, the description backlog and the usage log) and says in a second line how many rows it kept; embeddings are written again by `codeplumb embed`.
 
 To start over, run `codeplumb uninstall` in the repo and then `/codeplumb:init`.
 

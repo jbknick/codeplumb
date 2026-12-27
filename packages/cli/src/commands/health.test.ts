@@ -118,6 +118,38 @@ describe("codeplumb health", () => {
     expect(fx.git(["status", "--porcelain", "--ignored"]).replace("?? .codeplumb/rules.json\n", "")).toBe("");
   });
 
+  it("keeps descriptions and overviews when a schema bump rebuilds the index (#502)", async () => {
+    const { fx, data } = await indexed("pnpm-turbo");
+    const paths = resolvePaths(fx.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    store.db
+      .prepare(
+        "INSERT INTO descriptions(content_key, behavior, search_terms, name_fits, provenance, model, prompt_version, created_at) VALUES ('k:2', 'adds two numbers', '[]', 1, 'model', 'm', 'p', 't')",
+      )
+      .run();
+    store.db
+      .prepare(
+        "INSERT INTO overviews(node_id, text, input_key, model, created_at) VALUES ('dir:src', 'text', 'ik', 'm', 't')",
+      )
+      .run();
+    store.setMeta("schema_version", "1"); // the store of an older version
+    store.close();
+    const r = run(fx.dir, data, ["health"]);
+    expect(r.code).toBe(0);
+    expect(r.err).toMatch(/kept \d+ function descriptions, 1 overview/);
+    const after = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    try {
+      expect(after.db.prepare("SELECT behavior FROM descriptions WHERE content_key = 'k:2'").get()).toEqual({
+        behavior: "adds two numbers",
+      });
+      expect(after.db.prepare("SELECT text FROM overviews WHERE node_id = 'dir:src'").get()).toEqual({
+        text: "text",
+      });
+    } finally {
+      after.close();
+    }
+  });
+
   it("prints the header, one repo row, then workspace and group rows", async () => {
     const { fx, data } = await indexed("pnpm-turbo");
     const r = run(fx.dir, data, ["health"]);

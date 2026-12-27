@@ -1,0 +1,229 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import Database from "better-sqlite3";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openStore, resetStaleStore, SCHEMA_VERSION } from "./index.js";
+
+let dir: string;
+let dbPath: string;
+let stderr: string[];
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "codeplumb-carry-"));
+  dbPath = join(dir, "codeplumb.db");
+  stderr = [];
+  vi.spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array) => {
+    stderr.push(String(chunk));
+    return true;
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/** A store at `version` with a row in every carried table and in some derived ones; `edit` changes the raw file after. */
+function build(version: number, edit?: (db: Database.Database) => void): void {
+  const s = openStore(dbPath);
+  s.upsertRepo("r", "/somewhere");
+  s.close();
+  const db = new Database(dbPath);
+  db.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(version));
+  db.prepare("INSERT INTO meta(key, value) VALUES ('indexed_at', 'then')").run();
+  db.prepare(
+    "INSERT INTO descriptions(content_key, behavior, search_terms, name_fits, suggested_name, provenance, model, prompt_version, created_at) VALUES ('k1:2', 'does a thing', '[\"a\"]', 1, NULL, 'model', 'm', 'p1', '2026-01-01'), ('k2:2', 'does another', '[]', 0, 'better', 'model', 'm', 'p1', '2026-01-02')",
+  ).run();
+  db.prepare(
+    "INSERT INTO overviews(node_id, text, input_key, model, created_at) VALUES ('dir:src', 'The src folder', 'ik', 'm', '2026-01-03')",
+  ).run();
+  db.prepare(
+    "INSERT INTO recipe_rules(repo, rule_id, revision, rule_hash, body, shell, state, origin, drafted_by, promoted) VALUES ('r', 'rule-a', 1, 'h', '{}', 's', 'proposed', 'model', 'w1', 0)",
+  ).run();
+  db.prepare(
+    "INSERT INTO recipe_work(id, repo, task, target, reasons, priority, status, attempts) VALUES ('review:r:rule-a@1', 'r', 'review', 'rule:rule-a@1', '{}', 0, 'pending', 0), ('drift1', 'r', 'review', 'drift:rule-a', '{}', 100, 'pending', 0), ('upd1', 'r', 'update', 'rule:rule-a', '{}', 1, 'pending', 0), ('done1', 'r', 'review', 'rule:rule-b@1', '{}', 0, 'done', 0)",
+  ).run();
+  db.prepare(
+    "INSERT INTO backlog(content_key, symbol_id, priority, status, claimed_by, claimed_at, attempts, last_error) VALUES ('k3:2', 'sym:x', 5, 'failed', 'w', 't', 2, 'shape: bad')",
+  ).run();
+  db.prepare(
+    "INSERT INTO usage_log(id, at, task, model, effort, functions, input_tokens, output_tokens, cost_estimate_usd, source) VALUES (7, 't', 'describe', 'm', 'low', 3, 100, 20, 0.5, 'cli')",
+  ).run();
+  db.prepare("INSERT INTO workspaces(id, repo, name, dir, kind) VALUES ('w', 'r', 'n', '.', 'app')").run();
+  db.prepare(
+    "INSERT INTO pending_files(session_id, repo, path, baseline, created_at) VALUES ('s', 'r', 'a.ts', 'b', 't')",
+  ).run();
+  edit?.(db);
+  db.close();
+}
+
+function all(table: string): Record<string, unknown>[] {
+  const db = new Database(dbPath, { readonly: true });
+  try {
+    return db.prepare(`SELECT * FROM ${table}`).all() as Record<string, unknown>[];
+  } finally {
+    db.close();
+  }
+}
+
+/** The files in the data directory but the overlay, which a reset leaves alone. */
+function files(): string[] {
+  return readdirSync(dir)
+    .filter((f) => !f.startsWith("overlay.db"))
+    .sort();
+}
+
+/** What the next command does after a reset: opens (and so creates) the new store. */
+function reopen(): void {
+  openStore(dbPath).close();
+}
+
+describe("a schema reset carries the tables that do not come from source", () => {
+  it("keeps every row of each carried table, equal, and rebuilds the derived tables", () => {
+    build(6);
+    const names = ["descriptions", "overviews", "recipe_rules", "backlog", "usage_log"];
+    const before = Object.fromEntries(names.map((n) => [n, all(n)]));
+    writeFileSync(join(dir, "parse-cache.db"), "");
+    const r = resetStaleStore({ dbPath });
+    expect(r).toMatchObject({ reset: true, found: 6 });
+    // The old store is gone as before; the carried rows wait in one file for the store the next command creates.
+    expect(files()).toEqual(["codeplumb.db.carry"]);
+    reopen();
+    expect(files()).toEqual(["codeplumb.db"]);
+    for (const n of names) expect(all(n)).toEqual(before[n]);
+    // Only the queued review of a drafted rule is carried from the work queue.
+    expect(all("recipe_work").map((w) => w.id)).toEqual(["review:r:rule-a@1"]);
+    for (const t of ["repos", "workspaces", "pending_files", "files", "symbols", "edges"])
+      expect(all(t)).toEqual([]);
+    const meta = Object.fromEntries(all("meta").map((m) => [m.key, m.value]));
+    expect(meta.schema_version).toBe(String(SCHEMA_VERSION));
+    expect(meta.indexed_at).toBeUndefined();
+    expect(stderr.join("")).toBe(
+      `codeplumb: the index was built by an older version of CodePlumb (schema 6, now ${SCHEMA_VERSION}); rebuilding it\n` +
+        "codeplumb: kept 2 function descriptions, 1 overview, 1 recipe rule draft, 1 queued recipe rule review, 1 function waiting for a description, 1 usage record\n",
+    );
+    expect(resetStaleStore({ dbPath })).toEqual({ reset: false });
+  });
+
+  it("keeps what fits when a table gained a column, lost one with a default, or has a different shape", () => {
+    build(6, (db) => {
+      db.exec("ALTER TABLE descriptions ADD COLUMN retired_column TEXT");
+      db.exec("UPDATE descriptions SET retired_column = 'x'");
+      db.exec("ALTER TABLE backlog DROP COLUMN attempts"); // the new column has a default
+      db.exec("ALTER TABLE usage_log DROP COLUMN source");
+    });
+    resetStaleStore({ dbPath });
+    reopen();
+    expect(all("descriptions").map((d) => d.content_key)).toEqual(["k1:2", "k2:2"]);
+    expect(all("descriptions")[0]).not.toHaveProperty("retired_column");
+    expect(all("backlog")).toEqual([
+      {
+        content_key: "k3:2",
+        symbol_id: "sym:x",
+        priority: 5,
+        status: "failed",
+        claimed_by: "w",
+        claimed_at: "t",
+        attempts: 0,
+        last_error: "shape: bad",
+      },
+    ]);
+    expect(all("usage_log")).toMatchObject([{ id: 7, task: "describe", source: null, input_tokens: 100 }]);
+    expect(stderr.join("")).not.toContain("could not keep");
+  });
+
+  it("skips a table whose copy fails, keeps the others, and finishes the reset", () => {
+    build(6, (db) => {
+      db.exec("DROP TABLE overviews");
+      db.exec("CREATE TABLE overviews(unrelated TEXT)");
+      db.exec("INSERT INTO overviews VALUES ('a'), ('b')");
+      db.exec("DROP TABLE recipe_work");
+      db.exec("CREATE TABLE recipe_work(id TEXT, target TEXT)"); // no `task`: the filter cannot run
+      db.exec("INSERT INTO recipe_work VALUES ('x', 'rule:a@1')");
+      db.exec("DROP TABLE recipe_rules");
+      db.exec("CREATE TABLE recipe_rules(rule_id TEXT, revision INTEGER, body TEXT)"); // no `repo`: NOT NULL in the new one
+      db.exec("INSERT INTO recipe_rules VALUES ('a', 1, '{}')");
+    });
+    const r = resetStaleStore({ dbPath });
+    expect(r.reset).toBe(true);
+    reopen();
+    expect(all("descriptions")).toHaveLength(2);
+    expect(all("backlog")).toHaveLength(1);
+    expect(all("usage_log")).toHaveLength(1);
+    expect(all("overviews")).toEqual([]);
+    expect(all("recipe_rules")).toEqual([]);
+    expect(all("recipe_work")).toEqual([]);
+    const out = stderr.join("");
+    expect(out).toContain(
+      "kept 2 function descriptions, 1 function waiting for a description, 1 usage record",
+    );
+    expect(out).toContain("could not keep 2 overviews, 1 recipe rule draft, queued recipe rule reviews");
+    expect(files().filter((f) => /\.(carry|tmp|reset-lock)$/.test(f))).toEqual([]);
+  });
+
+  it("skips a table the old store does not have and prints nothing about it", () => {
+    build(6, (db) => {
+      db.exec("DROP TABLE overviews");
+      db.exec("DELETE FROM descriptions");
+      db.exec("DELETE FROM recipe_rules");
+      db.exec("DELETE FROM recipe_work");
+      db.exec("DELETE FROM backlog");
+      db.exec("DELETE FROM usage_log");
+    });
+    expect(resetStaleStore({ dbPath })).toEqual({ reset: true, found: 6 });
+    expect(stderr.join("")).not.toContain("kept");
+    expect(files()).toEqual([]); // nothing to carry, no carry file
+    reopen();
+    expect(all("overviews")).toEqual([]);
+  });
+
+  it("leaves rows keyed by something the new index lacks, and never writes the old store", () => {
+    build(6);
+    resetStaleStore({ dbPath });
+    reopen();
+    expect(all("backlog").map((b) => b.symbol_id)).toEqual(["sym:x"]); // no symbol "sym:x" in the new store, not pruned
+  });
+
+  it("deletes the old store as before when the new one cannot be built, and says so", () => {
+    build(6);
+    mkdirSync(`${dbPath}.carry`); // a directory where the carry file must go
+    expect(resetStaleStore({ dbPath })).toEqual({ reset: true, found: 6 });
+    expect(existsSync(dbPath)).toBe(false);
+    expect(stderr.join("")).toContain("could not keep descriptions and overviews from the old index");
+  });
+
+  it("a leftover half-built file and a dead process's lock do not stop the next reset", () => {
+    build(6);
+    writeFileSync(`${dbPath}.carry.2147483646.abcdef.tmp`, "half built"); // a dead process's temp file
+    writeFileSync(`${dbPath}.reset-lock`, JSON.stringify({ pid: 2147483646, token: "dead" })); // no such process
+    const r = resetStaleStore({ dbPath });
+    expect(r).toMatchObject({ reset: true });
+    reopen();
+    expect(all("descriptions")).toHaveLength(2);
+    expect(files().filter((f) => /\.(carry|tmp|reset-lock)$/.test(f))).toEqual([]);
+  });
+
+  it("takes over a reset lock that is older than the limit", () => {
+    build(6);
+    const lock = `${dbPath}.reset-lock`;
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, token: "old" })); // a live process, but the lock is older than the limit
+    const old = new Date(Date.now() - 200_000);
+    utimesSync(lock, old, old);
+    expect(resetStaleStore({ dbPath }, { takeoverMs: 100_000 })).toMatchObject({ reset: true });
+    reopen();
+    expect(all("descriptions")).toHaveLength(2);
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it("a store created without a carry file starts empty, and a second store does not absorb the first one's rows", () => {
+    build(6);
+    resetStaleStore({ dbPath });
+    reopen();
+    rmSync(dbPath);
+    rmSync(`${dbPath}-wal`, { force: true });
+    rmSync(`${dbPath}-shm`, { force: true });
+    reopen();
+    expect(all("descriptions")).toEqual([]);
+  });
+});

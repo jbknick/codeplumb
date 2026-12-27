@@ -87,9 +87,11 @@ function fit(p: Payload): Record<string, unknown> {
 }
 
 /** The data dir has an index for this repo: a synced backlog (`init` ran) or any recipe work item (`recipe detect` ran). */
-const indexed = (store: Store): boolean =>
+export const indexed = (store: Store): boolean =>
   isIndexed(store) ||
-  store.db.prepare("SELECT 1 FROM recipe_work WHERE repo = ? LIMIT 1").get(store.repo()) !== undefined;
+  // A repo row too: the review items a schema reset carries into an empty store do not make it indexed.
+  (store.db.prepare("SELECT 1 FROM repos LIMIT 1").get() !== undefined &&
+    store.db.prepare("SELECT 1 FROM recipe_work WHERE repo = ? LIMIT 1").get(store.repo()) !== undefined);
 
 const left = (store: Store): number =>
   Number(
