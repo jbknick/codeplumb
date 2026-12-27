@@ -7,12 +7,14 @@ import {
   detectAndSync,
   detectionLines,
   type Estimate,
+  ensureDataDir,
   estimate,
   heal,
   importRules,
   indexCounts,
   indexRepo,
   inferAndWriteRules,
+  LONG_CREATE_WAIT_MS,
   loadConfig,
   loadIgnores,
   openStore,
@@ -94,11 +96,22 @@ export async function initRepo(
 ): Promise<void> {
   resetStaleStore(paths);
   noteFreshIndex(paths);
+  // `indexRepo` opens the store itself: wait here for another process that is creating it.
+  ensureDataDir(paths);
+  openStore(paths.dbPath, {
+    overlayPath: paths.overlayPath,
+    repo: paths.repo,
+    createWaitMs: LONG_CREATE_WAIT_MS,
+  }).close();
   const r = await indexRepo(paths, { layer: "main", ...(opts.precise === false ? { precise: false } : {}) });
   for (const line of recipeLines(r)) process.stderr.write(`${line}\n`);
   await heal(paths);
   await syncTeamDescriptionsBeforeBacklog(paths, env);
-  const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+  const store = openStore(paths.dbPath, {
+    overlayPath: paths.overlayPath,
+    repo: paths.repo,
+    createWaitMs: LONG_CREATE_WAIT_MS,
+  });
   try {
     reattachOverlay(store);
     syncBacklog(store, { root: paths.root });

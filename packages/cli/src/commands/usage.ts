@@ -1,8 +1,8 @@
 import fs from "node:fs";
-import { openStore, resetStaleStore, resolvePaths, usageSummary } from "@codeplumb/core";
+import { hasCarry, openStore, resetStaleStore, resolvePaths, usageSummary } from "@codeplumb/core";
 import type { Command } from "commander";
 import { table } from "./lookup.js";
-import { EXIT_OK, fail, writeStdout } from "./shared.js";
+import { EXIT_OK, fail, KEPT_ROWS_WAITING, writeStdout } from "./shared.js";
 
 export function registerUsage(program: Command): void {
   program
@@ -19,7 +19,12 @@ export function registerUsage(program: Command): void {
           : undefined;
         try {
           const rows = store ? usageSummary(store) : [];
-          if (opts.json) writeStdout(`${JSON.stringify(rows, null, 2)}\n`);
+          // The rows a schema reset kept wait in a file until a command creates the new index.
+          const waiting = !store && hasCarry(paths.dbPath);
+          if (opts.json) {
+            writeStdout(`${JSON.stringify(rows, null, 2)}\n`);
+            if (waiting) process.stderr.write(`${KEPT_ROWS_WAITING}\n`);
+          } else if (waiting) writeStdout(`${KEPT_ROWS_WAITING}\n`);
           else {
             writeStdout(
               table(
