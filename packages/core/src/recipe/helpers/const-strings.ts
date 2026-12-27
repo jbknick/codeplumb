@@ -6,7 +6,7 @@ import {
   symbolForName,
 } from "../../adapters/framework.js";
 import { urlTexts } from "../../adapters/requestBase.js";
-import { envRead, evalUrl, moduleScope } from "../../adapters/urlEval.js";
+import { envRead, evalUrl, moduleScope, patternNames } from "../../adapters/urlEval.js";
 import { fileIdOfSymId, nameOfSymId } from "../../ids.js";
 import { chainName, isNode, type Node, nodeArray, unwrap, visit } from "../../parse/ast.js";
 
@@ -38,27 +38,49 @@ export const pathContext = (
   params,
 });
 
+const bindingCache = new WeakMap<Node[], Map<string, number>>();
+
+/**
+ * How many bindings other than an import each name of a program has, at any depth: a declarator (also destructured), a
+ * parameter, a catch parameter, a function or a class.
+ */
+function bindingCounts(program: Node[]): Map<string, number> {
+  const hit = bindingCache.get(program);
+  if (hit) return hit;
+  const out = new Map<string, number>();
+  const add = (pattern: unknown): void => {
+    const names: string[] = [];
+    patternNames(pattern, names);
+    for (const n of names) out.set(n, (out.get(n) ?? 0) + 1);
+  };
+  visit(program, (n) => {
+    if (n.type === "VariableDeclarator") add(n.id);
+    else if (n.type === "CatchClause") add(n.param);
+    else if (n.type === "ClassDeclaration" || n.type === "ClassExpression") add(n.id);
+    else if (/^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/.test(n.type)) {
+      add(n.id);
+      for (const p of nodeArray(n.params)) add(p);
+    }
+    return undefined;
+  });
+  bindingCache.set(program, out);
+  return out;
+}
+
 const envConstCache = new WeakMap<Node[], Set<string>>();
 
 /**
  * The top-level `const`s of a program that hold an environment read (`const base = process.env.API_URL`, also with a
  * development default), judged as the built-in client rules judge them: every alternative is an environment base with
- * no path. A name declared anywhere else in the file is left out, since a use of it may mean the other one.
+ * no path. A name bound anywhere else in the file is left out, since a use of it may mean the other one.
  */
 function envConstants(program: Node[] | null): Set<string> {
   if (!program) return new Set();
   const hit = envConstCache.get(program);
   if (hit) return hit;
-  const declared = new Map<string, number>();
-  visit(program, (n) => {
-    const id = n.type === "VariableDeclarator" ? unwrap(n.id) : null;
-    if (isNode(id) && id.type === "Identifier")
-      declared.set(id.name as string, (declared.get(id.name as string) ?? 0) + 1);
-    return undefined;
-  });
   const out = new Set<string>();
   const scope = moduleScope(program);
-  for (const [name, n] of declared) {
+  for (const [name, n] of bindingCounts(program)) {
     const b = n === 1 ? scope.lookup(name) : null;
     const alts = b?.kind === "const" ? evalUrl(b.init, b.scope) : null;
     if (!alts) continue;
@@ -75,7 +97,9 @@ function constRef(pc: PathContext, name: string): PathPart | null {
   if (local !== undefined) return local;
   if (!pc.params.has(name) && envConstants(pc.ctx.program()).has(name)) return { name, env: true };
   const imp = pc.ctx.parsed?.imports.find((i) => i.local === name);
-  if (!imp) return null;
+  // An imported name that the file also binds itself may mean the other one.
+  const program = pc.ctx.program();
+  if (!imp || (program && bindingCounts(program).has(name))) return null;
   const sym = symbolForName(pc.ctx.parsed, pc.ctx.fileId, name, pc.ctx.resolver);
   const s = pc.ctx.parsed?.symbols.find((x) => x.id === sym);
   if (s && s.kind !== "const") return null;
