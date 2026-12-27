@@ -472,6 +472,20 @@ describe("request sites", () => {
     expect(g.nodes.filter((n) => n.kind === "client_call").map((n) => n.label)).toEqual(["GET /api/users"]);
   });
 
+  it("reads the method from a captured member name, and none from a variable or a computed member", async () => {
+    const member = requestRule("member", "api.$M($URL)", { method: "$M", path: "$URL" });
+    const { sites } = await sitesOf([member], {
+      "src/a.ts": 'declare const api: any, verb: string;\napi.get("/x");\napi[verb]("/y");\n',
+    });
+    expect(sites.map((x) => [x.line, x.methods])).toEqual([[2, ["GET"]]]);
+
+    const bound = requestRule("bound", "send($M, $URL)", { method: "$M", path: "$URL" });
+    const { sites: unread } = await sitesOf([bound], {
+      "src/a.ts": 'declare const verb: string;\nsend(verb, "/x");\n',
+    });
+    expect(unread.map((x) => [x.methods, x.unreadable])).toEqual([[[], "method is not readable"]]);
+  });
+
   it("does not read a concatenated path", async () => {
     const files = { "src/a.ts": 'const API_URL = "/api";\nfetch(API_URL + "/users");\n' };
     for (const helpers of [[], ["leading-base"]]) {

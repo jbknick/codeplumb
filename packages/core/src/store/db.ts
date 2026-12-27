@@ -13,7 +13,7 @@ import { SCHEMA } from "./schema.js";
  * that makes a full re-index necessary bumps it: a schema change, or a change to what indexing writes for unchanged
  * files (the extractor, an adapter or the resolver), because incremental indexing only rewrites changed files.
  */
-export const SCHEMA_VERSION = 34;
+export const SCHEMA_VERSION = 35;
 
 /** The time (ms) a statement waits on another process's write lock. Hooks keep it, so that they never stall. */
 const BUSY_TIMEOUT_MS = 5000;

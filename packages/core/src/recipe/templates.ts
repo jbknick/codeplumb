@@ -261,11 +261,14 @@ async function refreshHeldSites(
   holds: TemplateSites,
   sitesOf: (all: readonly RequestSiteAt[], id: string) => SiteLines,
 ): Promise<void> {
-  const rows = store.db
+  const all = store.db
     .prepare(
       "SELECT rule_id, body, shell FROM recipe_rules WHERE repo = ? AND state = 'proposed' AND origin = 'template' ORDER BY rowid",
     )
     .all(store.repo()) as { rule_id: string; body: string; shell: string }[];
+  // A rule the lock names is adopted (its row stays `proposed`): detection ignores its holds, so none are read again.
+  const locked = loadRecipeLock(paths.root, { layer: "working" }).lock?.rules ?? {};
+  const rows = all.filter((r) => !Object.hasOwn(locked, r.rule_id));
   const live = new Set(rows.map((r) => r.rule_id));
   for (const id of [...holds.keys()]) if (!live.has(id)) holds.delete(id);
   const byShell = new Map<string, { ids: string[]; rules: unknown[] }>();

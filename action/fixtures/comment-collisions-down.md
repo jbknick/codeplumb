@@ -1,7 +1,7 @@
 <!-- codeplumb:pr-comment -->
 ## CodePlumb: what this pull request changes
 
-**Risk: low (12/100)** · 1 file · 1 symbol change (1 modified) · `4fcff83...5fdbb29`
+**Risk: low (12/100)** · 1 file · 1 symbol change (1 modified) · `bf11864...54bdbbb`
 - `+2 1 direct callers`
 - `+10 changed function in a file no test imports`
 
@@ -33,4 +33,4 @@ Directly affected (1):
 
 </details>
 
-<sub>CodePlumb · duplicate tiers: exact and near · deterministic checks · updated for 5fdbb29</sub>
+<sub>CodePlumb · duplicate tiers: exact and near · deterministic checks · updated for 54bdbbb</sub>
