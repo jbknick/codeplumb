@@ -1275,7 +1275,6 @@ describe("cross-repo sections in the pull request comment run", () => {
       "401, 403, 404, 413, 429 or 5xx: the child exits 1",
       { code: 1, stdout: "", stderr: `team_unauthorized: ${TEAM_TOKEN}\n` },
     ],
-    ["a timeout", { code: 143, stdout: "", stderr: "", timedOut: true as const }],
     ["a body that is not JSON", ok("oops")],
     ["a body without findings", ok("{}")],
     [
@@ -1380,19 +1379,28 @@ describe("cross-repo sections in the pull request comment run", () => {
     expect(crossCalls(exec)[0]?.args).toContain("--limit-ms=4321");
   });
 
-  // What stays true of a child that is killed at the Action's limit (the child itself keeps its base pass well inside
-  // that limit, so this is the last resort): it prints nothing, so there is no section and no note.
-  it("a child killed at the Action's limit gives no section and no note, only one log line", async () => {
-    const api = await start();
-    const plain = await run(env(api, event(), gh()), deps(stub(answer([]))));
-    const logs: string[] = [];
-    const r = await run(env(api, event({ repository: { private: true } }), { ...gh(), ...TEAM }), {
-      ...deps(stub({ code: 143, stdout: "", stderr: "", timedOut: true })),
-      log: (l) => logs.push(l),
-    });
-    expect(r.body).toBe(plain.body);
-    expect(logs.filter((l) => l.includes("cross-repo lookup unavailable"))).toHaveLength(1);
-  });
+  // The child keeps its base pass well inside the Action's limit, so a kill there is the last resort: it prints nothing,
+  // and the section says only that the lookup did not finish.
+  it.each([
+    ["private", true],
+    ["public", false],
+  ])(
+    "a child killed at the Action's limit says so in a %s repository's comment, with one log line",
+    async (_label, isPrivate) => {
+      const api = await start();
+      const plain = await run(env(api, event(), gh()), deps(stub(answer([]))));
+      const logs: string[] = [];
+      const r = await run(env(api, event({ repository: { private: isPrivate } }), { ...gh(), ...TEAM }), {
+        ...deps(stub({ code: 143, stdout: "", stderr: "", timedOut: true })),
+        log: (l) => logs.push(l),
+      });
+      const note =
+        "### Callers in other repositories\n\n<sub>The cross-repo lookup did not finish on this run.</sub>\n";
+      expect(r.body).toContain(note);
+      expect(r.body.replace(`\n${note}`, "")).toBe(plain.body);
+      expect(logs.filter((l) => l.includes("cross-repo lookup unavailable"))).toHaveLength(1);
+    },
+  );
 
   it.each([
     ["large", "the repository is too large"],
