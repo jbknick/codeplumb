@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { FIELD_SINCE, PROTOCOL_VERSION, supports } from "@codeplumb/protocol";
@@ -396,5 +398,112 @@ describe("an already serialized body", () => {
     const sent = rec.calls.find((c) => c.url.endsWith("/close"));
     expect(sent?.body).toBe(exact);
     await expect(client.closeChangeSet("fixture/pnpm-turbo", "x", `{"merged":true}`)).rejects.toThrow();
+  });
+});
+
+/** A local server that records each request path and answers with `answer`. */
+async function listen(answer: (path: string) => { status: number; headers?: Record<string, string> }) {
+  const seen: string[] = [];
+  const server: Server = createServer((req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    req.resume();
+    const a = answer(req.url ?? "");
+    res.writeHead(a.status, a.headers).end();
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    seen,
+    close: () => new Promise((done) => server.close(done)),
+  };
+}
+
+describe("redirects", () => {
+  const REPO = "acme/storefront";
+  const sha = "7e3d9a1c5b8f20466d1ae9c3b7f45082d6c1e9ab";
+  const start = {
+    kind: "main",
+    sha,
+    counts: { workspaces: 0, files: 0, symbols: 0, edges: 0, adapter_nodes: 0 },
+  };
+  /** One request of each method the client uses (GET, POST, PUT, DELETE), and the two sign-in requests. */
+  const requests: [string, (c: ReturnType<typeof teamClient>) => Promise<unknown>][] = [
+    ["GET whoami", (c) => c.whoami()],
+    ["GET upload status", (c) => c.uploadStatus("u1")],
+    ["GET pull", (c) => c.pullPage({ repo: REPO }, '"etag"')],
+    ["POST upload start", (c) => c.beginUpload(REPO, start, "main")],
+    ["POST close", (c) => c.closeChangeSet(REPO, "cs:pr:acme/storefront#1", { head_sha: sha, merged: true })],
+    [
+      "PUT group",
+      (c) => c.putGroup(REPO, "g", { id: "g", name: "G", selectors: [{ type: "glob", glob: "a/**" }] }),
+    ],
+    ["DELETE view", (c) => c.deleteView(REPO, "v")],
+    ["POST device code", (c) => c.deviceCode()],
+    ["POST device token", (c) => c.deviceToken("code")],
+  ];
+
+  for (const where of ["another origin", "the same origin"] as const) {
+    for (const status of [301, 302, 303, 307, 308]) {
+      it(`follows no ${status} to ${where}, whatever the method`, async () => {
+        await teamClient(paths, configFor(fake.url), { env, token: USER_TOKEN }).ready();
+        const other = await listen(() => ({ status: 200 }));
+        const first = await listen((url) =>
+          url === "/elsewhere"
+            ? { status: 200 }
+            : {
+                status,
+                headers: { location: where === "another origin" ? `${other.url}/elsewhere` : "/elsewhere" },
+              },
+        );
+        try {
+          const client = teamClient(paths, configFor(first.url), { env, token: USER_TOKEN });
+          for (const [name, send] of requests) {
+            const before = first.seen.length;
+            const err = await failureOf(send(client));
+            expect(err.code, name).toBe("team_rejected");
+            expect(err.message, name).toBe(
+              "The server answered with a redirect, which is not followed. Check the server URL.",
+            );
+            expect(first.seen.length, name).toBe(before + 1);
+          }
+          expect(first.seen.some((r) => r.endsWith("/elsewhere"))).toBe(false);
+          expect(other.seen).toEqual([]);
+        } finally {
+          await first.close();
+          await other.close();
+        }
+      });
+    }
+  }
+
+  it("still reads a 304 of a conditional pull as not modified", async () => {
+    await teamClient(paths, configFor(fake.url), { env, token: USER_TOKEN }).ready();
+    const server = await listen(() => ({ status: 304 }));
+    try {
+      const client = teamClient(paths, configFor(server.url), { env, token: USER_TOKEN });
+      expect(await client.pullPage({ repo: REPO }, '"etag"')).toEqual({ notModified: true });
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+describe("the size cap of a short answer", () => {
+  const big = (status: number): typeof fetch => {
+    return async () => new Response("x".repeat(64 * 1024 + 1), { status });
+  };
+
+  it("refuses an answer over 64 KiB on a capped route and on a sign-in request", async () => {
+    const client = teamClient(paths, configFor(fake.url), { env, token: USER_TOKEN, fetch: big(200) });
+    for (const send of [() => client.whoami(), () => client.deviceCode(), () => client.deviceToken("c")]) {
+      const err = await failureOf(send());
+      expect(err.code).toBe("team_rejected");
+      expect(err.message).toBe("The server's answer is over the size limit.");
+    }
+  });
+
+  it("still maps a 401 with a normal error body", async () => {
+    const client = teamClient(paths, configFor(fake.url), { env, token: "nope" });
+    expect((await failureOf(client.whoami())).code).toBe("team_unauthorized");
   });
 });

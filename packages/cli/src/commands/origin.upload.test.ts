@@ -207,6 +207,20 @@ describe("codeplumb origin --pr N --upload", () => {
     expect(fake.state.bugOrigins(repo)).toHaveLength(1); // the second upload replaced the first
   });
 
+  it("still uploads when team.originUpload, which switches off only the MCP tool, is false", async () => {
+    const fake = await server();
+    const paths = resolvePaths(history.dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
+    const team = { server: fake.url, org: "acme", originUpload: false };
+    writeFileSync(paths.configPath, JSON.stringify({ team }));
+    try {
+      const r = await run(["origin", "--pr", "4", "--upload"], linked(fake));
+      expect(r.err).toBe("report uploaded (PR #4)\n");
+      expect(fake.state.bugOrigins(repo)).toHaveLength(1);
+    } finally {
+      rmSync(paths.configPath);
+    }
+  });
+
   it("uploads as a CI token too", async () => {
     const fake = await server();
     const r = await run(["origin", "--pr", "4", "--upload"], linked(fake, { CODEPLUMB_TOKEN: "gct_fake" }));

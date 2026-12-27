@@ -16,7 +16,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { detectSuppressions } from "../../../packages/core/dist/index.js";
+import { castChanges, detectSuppressions, movedCasts } from "../../../packages/core/dist/index.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cfg = JSON.parse(readFileSync(join(here, "repos.json"), "utf8")) as {
@@ -255,12 +255,19 @@ for (const r of cfg.repos) {
       .flatMap((c) => [c.baseOid, c.headOid])
       .filter((o) => !ZERO.test(o));
     const blobs = readBlobs(git, [...new Set(oids)]);
-    for (const c of t.ch) {
-      if (!JS.test(c.path)) continue;
-      const baseText = ZERO.test(c.baseOid) ? undefined : blobs.get(c.baseOid);
-      const headText = ZERO.test(c.headOid) ? undefined : blobs.get(c.headOid);
+    const files = t.ch
+      .filter((c) => JS.test(c.path))
+      .map((c) => ({
+        path: c.path,
+        baseText: ZERO.test(c.baseOid) ? undefined : blobs.get(c.baseOid),
+        headText: ZERO.test(c.headOid) ? undefined : blobs.get(c.headOid),
+      }));
+    // A cast that only moved between files of the pull request is no hit, as in the product.
+    const moved = movedCasts(files.map((f) => castChanges(f.baseText, f.headText, f.path)));
+    for (const c of files) {
+      const { baseText, headText } = c;
       if (headText === undefined) continue; // deleted file: no soft hit
-      for (const h of detectSuppressions(baseText, headText, c.path)) {
+      for (const h of detectSuppressions(baseText, headText, c.path, moved.get(c.path))) {
         if (h.soft !== true) continue;
         hits.push({
           repo: r.name,

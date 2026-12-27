@@ -2,6 +2,9 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  type CatchCheckedFile,
+  type CatchEntry,
+  type CatchNotRun,
   type CodePlumbConfig,
   type CodePlumbPaths,
   cleanUntrustedText,
@@ -41,7 +44,7 @@ import {
   type TeamCache,
 } from "@codeplumb/core";
 import { crossingFindings } from "./boundaries.js";
-import { logCatches } from "./catchLog.js";
+import { isCaught, logCatches, openChangedCodeCatches } from "./catchLog.js";
 import {
   type CrossingFinding,
   type CycleFinding,
@@ -75,6 +78,8 @@ const PATCH_MARKERS = ["*** Add File: ", "*** Update File: ", "*** Delete File: 
 const REINDEX_CHUNK = 8;
 /** New-cycle findings reported per turn (spec section 14). */
 const MAX_CYCLE_FINDINGS = 3;
+/** Files whose open duplicate or boundary catches one settle checks again; the rest stay open. */
+const MAX_CATCH_RECHECKS = 10;
 /** Key of a batch row's baseline JSON that holds the path a Codex patch moved the file to (no symbol id looks like it). */
 const MOVED_TO_KEY = "moved_to";
 /** Key of a batch row's baseline JSON that holds the file's imports as the first edit of the batch found them. */
@@ -685,8 +690,10 @@ export async function settleBatch(
   let remaining = 0;
   let rulesUnreadable = false;
   let baseNotCompared = 0;
-  const checked: string[] = [];
-  const sizeNotRun: { check: string; path: string }[] = [];
+  const checked: CatchCheckedFile[] = [];
+  const sizeNotRun: CatchNotRun[] = [];
+  const stillCaught: Finding[] = [];
+  const openCatches = openChangedCodeCatches(paths.logsDir, input.sessionId, opts.now);
   let teamSpentMs = 0;
   for (const repo of repos) {
     const p = pathsForRepo(paths, repo);
@@ -696,11 +703,15 @@ export async function settleBatch(
       const r = await settle(p, store, input.sessionId, config, {
         ...opts,
         maxFiles: (opts.maxFiles ?? Number.POSITIVE_INFINITY) - settled,
+        openCatches,
       });
+      stillCaught.push(...(r.stillCaught ?? []));
       // Required in CI (spec section 14): marked from this repo's base rules.json, before the lines are printed.
       markRequired(r.findings, r.baseRules?.());
-      if (paths.workspace.file !== null) {
-        for (const f of [...r.findings, ...r.teamFindings]) findingRepo.set(f, repo);
+      const inRepo = paths.workspace.file === null ? {} : { repo };
+      if (inRepo.repo !== undefined) {
+        for (const f of [...r.findings, ...r.teamFindings, ...(r.stillCaught ?? [])])
+          findingRepo.set(f, repo);
       }
       // At most 3 new-cycle findings per turn, across the repos of the workspace.
       findings.push(...r.findings.filter((f) => f.kind !== "cycle" || cycleCount++ < MAX_CYCLE_FINDINGS));
@@ -710,9 +721,9 @@ export async function settleBatch(
       remaining += r.remaining;
       rulesUnreadable ||= r.rulesUnreadable === true;
       baseNotCompared += r.baseNotCompared ?? 0;
-      checked.push(...r.files);
-      for (const f of r.sizeNotRun ?? []) sizeNotRun.push({ check: "size", path: f });
-      sizeNotRun.push(...(r.notRun ?? []));
+      checked.push(...r.files.map((file) => ({ path: file, ...inRepo })));
+      for (const f of r.sizeNotRun ?? []) sizeNotRun.push({ check: "size", path: f, ...inRepo });
+      sizeNotRun.push(...(r.notRun ?? []).map((n) => ({ ...n, ...inRepo })));
       // A settled file a judgment rule covers waits for its review, even when this Stop sends the agent back for
       // something else (spec section 14).
       try {
@@ -755,9 +766,16 @@ export async function settleBatch(
   // then the team line come last of all.
   const all = [...findings, ...teamFindings];
   // The catch log (spec section 14, #234): marks earlier catches of the re-checked files fixed, records the new ones.
+  // The catches found again are only logged (they stay open): they are not printed and send nothing back.
   timed("catchLog", () =>
-    logCatches(paths.logsDir, input.sessionId, all, checked, opts.now?.(), sizeNotRun, (f) =>
-      findingRepo.get(f),
+    logCatches(
+      paths.logsDir,
+      input.sessionId,
+      [...all, ...stillCaught],
+      checked,
+      opts.now?.(),
+      sizeNotRun,
+      (f) => findingRepo.get(f),
     ),
   );
   const text = formatCappedWithNote(
@@ -955,6 +973,8 @@ export interface SettleOptions {
   lockWaitMs?: number;
   /** At most this many source files per settle (the rest stays in the batch). Default: no cap. */
   maxFiles?: number;
+  /** The session's open duplicate and boundary catches, checked again when the batch holds one of their files. */
+  openCatches?: readonly CatchEntry[];
   /** Test seam: runs right after the batch rows are read. */
   afterRead?: () => void;
   /** Test seam: the clock compared with `deadline`. Default `Date.now`. */
@@ -975,6 +995,8 @@ export interface SettleResult {
   untouched?: string[];
   /** The first file of the batch (path order) that gained a probe site no approved rule covers (spec section 14). */
   recipeSite?: UncoveredSite;
+  /** Findings of open catches that are still there (`openCatches`): for the catch log only. */
+  stillCaught?: Finding[];
   /** Files left in the batch: out of time, or the write lock was busy. */
   remaining: number;
   /** Files not compared with the base branch because git could not read their base copy quickly enough. */
@@ -1076,6 +1098,7 @@ export async function settle(
   // The git reads of the whole batch in two calls (base copies for the suppression check, HEAD copies for the import
   // check) instead of one spawn per file; a file git did not answer is read one by one as before.
   timed("gitBlobs", () => supp.prefetch?.(rows.map((r) => r.path)));
+  supp.changeSet?.(rows.map((r) => r.path));
   const headText = timed("gitBlobs", () =>
     readBlobs(
       paths.root,
@@ -1198,6 +1221,10 @@ export async function settle(
       out.settled++;
       out.remaining--;
     }
+    if (opts.openCatches !== undefined)
+      await timed("recheck", () =>
+        recheckCatches(ctx, opts.openCatches ?? [], out, loaded.errors.length > 0, late, opts.log),
+      );
     // New import cycles (spec section 14): from the files this settle checked, after the loop so that the whole batch is
     // in the working layer. Read-only; fails open.
     if (checks.cycles === "off") {
@@ -1220,6 +1247,85 @@ export async function settle(
     if (notCompared > 0) out.baseNotCompared = notCompared;
   }
   return out;
+}
+
+/**
+ * The duplicate and boundary checks look only at the functions and edges a turn changed, so an edit elsewhere in a
+ * file would close its catch. Each open one whose path or member is in this batch is run again on the catch's file,
+ * with all its functions treated as changed; what is still there goes to `out.stillCaught`. A check that cannot run
+ * (switched off, rules unreadable, file unreadable, out of time or over the cap) marks the catch's files as not run.
+ */
+async function recheckCatches(
+  ctx: CheckContext,
+  open: readonly CatchEntry[],
+  out: SettleResult,
+  rulesUnreadable: boolean,
+  late: () => boolean,
+  log: SettleOptions["log"],
+): Promise<void> {
+  const inBatch = new Set(out.files);
+  const repo = ctx.store.repo();
+  // The one log of a workspace holds every repo's catches: a path means a file of the catch's own repo only.
+  const own = open.filter((e) => e.repo === undefined || e.repo === repo);
+  const touched = own.filter((e) => [e.path, ...(e.members ?? [])].some((p) => inBatch.has(p)));
+  const done = new Map<string, boolean>();
+  let runs = 0;
+  for (const e of touched) {
+    const id = `${e.check}\0${e.path}`;
+    let ran = done.get(id);
+    if (ran === undefined) {
+      const off = e.check === "duplicate" ? ctx.checks.duplicates : ctx.checks.crossings;
+      // Each of the catch's files must be readable or gone (ENOTDIR: its folder became a file). Its own file counts
+      // as gone only when this batch saw it go: the same path can be missing in another repo of the workspace.
+      const canEvaluate = (p: string): boolean => {
+        try {
+          fs.accessSync(path.join(ctx.paths.root, p), fs.constants.R_OK);
+          return true;
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException).code;
+          return (code === "ENOENT" || code === "ENOTDIR") && (p !== e.path || inBatch.has(p));
+        }
+      };
+      ran =
+        !rulesUnreadable &&
+        off !== "off" &&
+        runs < MAX_CATCH_RECHECKS &&
+        !late() &&
+        [e.path, ...(e.members ?? [])].every(canEvaluate);
+      if (ran) {
+        runs++;
+        // A failed re-check must not lose the Stop's findings.
+        try {
+          const changed = changedSymbols(
+            ctx.store.effectiveSymbols({ fileId: fileId(repo, e.path) }),
+            new Map(),
+          );
+          const found: Finding[] = [];
+          if (e.check === "duplicate")
+            found.push(...(await duplicateFindings(ctx.store, changed, ctx.config, ctx.check, true)));
+          else {
+            const opts = { allEdges: true };
+            const local = ctx.groups.local ? { groups: ctx.groups.local } : {};
+            found.push(...crossingFindings(ctx.store, changed, [e.path], { ...local, ...opts }));
+            if (ctx.groups.team.length > 0)
+              found.push(
+                ...crossingFindings(ctx.store, changed, [e.path], { groups: ctx.groups.team, ...opts }),
+              );
+          }
+          out.stillCaught ??= [];
+          out.stillCaught.push(...found.filter((f) => ctx.check(f) && isCaught(f, own)));
+        } catch (err) {
+          ran = false;
+          log?.(`catch re-check failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      done.set(id, ran);
+    }
+    if (!ran) {
+      out.notRun ??= [];
+      for (const p of [e.path, ...(e.members ?? [])]) out.notRun.push({ check: e.check, path: p });
+    }
+  }
 }
 
 /** The catch-log checks whose switch or rules come from `.codeplumb/rules.json` of the working copy. */
@@ -1321,7 +1427,8 @@ export async function checkFile(
   } catch (err) {
     text = undefined;
     // A file that is gone is not an unreadable one: its checks have nothing left to find. Any other failure is.
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") notRun.push("forbid", "import", "size");
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT")
+      notRun.push("forbid", "import", "size", "suppression");
   }
   if (text !== undefined) {
     let beforeText: string | undefined;

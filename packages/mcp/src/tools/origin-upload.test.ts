@@ -1,5 +1,7 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { dirname, join } from "node:path";
 import { BugOriginReportSchema, PROTOCOL_VERSION, reportHash } from "@codeplumb/protocol";
 import { type FakeServer, startFakeServer } from "@codeplumb/protocol/testing";
 import { afterEach, describe, expect, it } from "vitest";
@@ -26,6 +28,12 @@ const slug = (variant: string): string => `export function slugify(input: string
   return cleaned;
 }
 `;
+
+function switchUpload(repo: Repo, originUpload: boolean): void {
+  mkdirSync(dirname(repo.paths.configPath), { recursive: true });
+  const team = { server: "https://codeplumb.example.com", org: "acme", originUpload };
+  writeFileSync(repo.paths.configPath, JSON.stringify({ team }));
+}
 
 /** A repo with an earlier change to `slugify` (#11) and its fix (#12), linked to a fake team server unless `link` is false. */
 async function linkedRepo(opts: { protocolMax?: number; link?: boolean } = {}) {
@@ -162,5 +170,59 @@ describe("codeplumb_origin_upload", () => {
       message: "the team server does not support bug-origin reports yet",
     });
     expect(old.fake.state.bugOrigins(old.name)).toEqual([]);
+  });
+
+  it("is not listed, and every other tool is, when team.originUpload is false at server start", async () => {
+    const repo = makeRepo();
+    repos.push(repo);
+    switchUpload(repo, false);
+    const conn = await connect(repo);
+    conns.push(conn);
+    const names = (await conn.client.listTools()).tools.map((t) => t.name).sort();
+    expect(names).toEqual(
+      TOOLS.map((t) => t.name)
+        .filter((n) => n !== originUploadTool.name)
+        .sort(),
+    );
+
+    const given = await connect(repo, { tools: [originUploadTool, ...TOOLS.slice(0, 1)] });
+    conns.push(given);
+    expect((await given.client.listTools()).tools.map((t) => t.name)).toEqual([TOOLS[0]?.name]);
+  });
+
+  it("is listed when the config cannot be read at server start", async () => {
+    const repo = makeRepo();
+    repos.push(repo);
+    mkdirSync(dirname(repo.paths.configPath), { recursive: true });
+    writeFileSync(repo.paths.configPath, "{ not json");
+    const conn = await connect(repo);
+    conns.push(conn);
+    const names = (await conn.client.listTools()).tools.map((t) => t.name);
+    expect(names).toContain(originUploadTool.name);
+  });
+
+  it("refuses without a request once the switch is turned off after the server started", async () => {
+    const { repo, client, fake } = await linkedRepo();
+    const made = await call(client, "codeplumb_origin", { pr: 12 });
+    switchUpload(repo, false);
+    // A server of this test's own that only counts, so any request at all is seen.
+    let requests = 0;
+    const counter = createHttpServer((_req, res) => {
+      requests++;
+      res.writeHead(500).end();
+    });
+    await new Promise<void>((done) => counter.listen(0, "127.0.0.1", done));
+    repo.env.CODEPLUMB_SERVER = `http://127.0.0.1:${(counter.address() as AddressInfo).port}`;
+    try {
+      const r = await call(client, "codeplumb_origin_upload", { report_id: made.json.report_id });
+      expect(r.json).toEqual({
+        error: "not_allowed",
+        message: "not_allowed: the upload tool is switched off (team.originUpload)",
+      });
+      expect(requests).toBe(0);
+    } finally {
+      counter.close();
+    }
+    expect(fake.state.bugOrigins(repo.paths.repo)).toEqual([]);
   });
 });

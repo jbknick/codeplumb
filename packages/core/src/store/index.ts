@@ -1,4 +1,6 @@
+export { hasCarry } from "./carry.js";
 export {
+  LONG_CREATE_WAIT_MS,
   openStore,
   readMeta,
   readSchemaVersion,

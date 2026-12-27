@@ -148,7 +148,12 @@ export async function adoptRecipe(
   const report = await runGate(
     paths,
     text,
-    { origin: "human", ruleIds: todo, minMatches: config.recipes.minMatches },
+    {
+      origin: "human",
+      ruleIds: todo,
+      approvedIds: ids.filter((id) => states.get(id) === "approved"),
+      minMatches: config.recipes.minMatches,
+    },
     deps,
   );
   const passed = report.rules.filter((r) => r.passed);
