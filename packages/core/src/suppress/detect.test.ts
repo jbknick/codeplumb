@@ -294,6 +294,42 @@ describe("detectSuppressions: type escapes and removed tests (soft hits)", () =>
 });
 
 describe("detectSuppressions: weakened rule files", () => {
+  const sized = (size?: object, checks: object = { size: "warn" }, extra: object = {}): string =>
+    JSON.stringify({ version: 2, ...(size === undefined ? {} : { size }), checks, ...extra });
+  const limitHits = (base: string, head: string) => detectSuppressions(base, head, ".codeplumb/rules.json");
+
+  it("rules.json: a raised limit is a soft hit", () => {
+    const base = sized({ maxLines: 600, minGrowth: 20 });
+    expect(limitHits(base, sized({ maxLines: 800, minGrowth: 20 }))).toEqual([
+      { line: 0, what: "rules.json size.maxLines raised 600 -> 800", soft: true },
+    ]);
+    expect(limitHits(base, sized({ maxLines: 600, minGrowth: 50 }))).toEqual([
+      { line: 0, what: "rules.json size.minGrowth raised 20 -> 50", soft: true },
+    ]);
+  });
+
+  it("rules.json: a deleted size block is one soft hit, a removed key counts as the default", () => {
+    expect(limitHits(sized({ maxLines: 200, minGrowth: 5 }), sized())).toEqual([
+      { line: 0, what: "rules.json size limits removed", soft: true },
+    ]);
+    expect(limitHits(sized({ maxLines: 200 }), sized({ minGrowth: 20 }))).toEqual([
+      { line: 0, what: "rules.json size.maxLines raised 200 -> 600", soft: true },
+    ]);
+  });
+
+  it("rules.json: a lowered limit, an unrelated edit or a size check off at the base is no limit hit", () => {
+    const base = sized({ maxLines: 600, minGrowth: 20 });
+    expect(limitHits(base, sized({ maxLines: 400, minGrowth: 10 }))).toEqual([]);
+    expect(
+      limitHits(base, sized({ maxLines: 600, minGrowth: 20 }, { size: "warn" }, { groups: [] })),
+    ).toEqual([]);
+    expect(limitHits(sized({ maxLines: 200 }, {}), sized({ maxLines: 900 }, {}))).toEqual([]);
+    expect(limitHits(sized({ maxLines: 200 }, { size: "off" }), sized({ maxLines: 900 }))).toEqual([]);
+    expect(whats(base, sized({ maxLines: 900 }, { size: "off" }), ".codeplumb/rules.json")).toEqual([
+      "rules.json checks.size off",
+    ]);
+  });
+
   const rules = (o: object): string => JSON.stringify({ version: 1, ...o });
 
   it("rules.json: a group removed, a mayUse entry added, a boundary lifted, a check off", () => {
@@ -411,15 +447,6 @@ describe("detectSuppressions: weakened rule files", () => {
       ["warn", "warn", { size: "warn" }, { size: "warn" }, none],
     ];
     for (const [b, h, bc, hc, hits] of table) expect(whats(v2(bc), v2(hc), f), `${b} -> ${h}`).toEqual(hits);
-  });
-
-  it("rules.json: the size limits are not compared (raising maxLines or minGrowth, or dropping the block)", () => {
-    const f = ".codeplumb/rules.json";
-    const base = rules({ version: 2, checks: { size: "warn" }, size: { maxLines: 600, minGrowth: 20 } });
-    const raised = rules({ version: 2, checks: { size: "warn" }, size: { maxLines: 5000, minGrowth: 900 } });
-    const dropped = rules({ version: 2, checks: { size: "warn" } });
-    expect(whats(base, raised, f)).toEqual([]);
-    expect(whats(base, dropped, f)).toEqual([]);
   });
 
   it("rules.json: the older checks still read a missing key as warn", () => {

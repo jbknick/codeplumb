@@ -8,6 +8,7 @@ import {
   IGNORE_FILE,
   ignoredThisTurn,
   isGeneratedPath,
+  isRulesJson,
   isTestFilePath,
   matchesAny,
   RULES_FILE,
@@ -81,7 +82,8 @@ export function suppressionFindings(
         ...(baseIgnore.ok ? ignoredThisTurn(baseIgnore.text, readIgnoreHead(root), rel) : []),
       ];
       // A type escape or removed tests is a soft hit: not reported in a generated file or one the ignore list excludes.
-      const quiet = isGeneratedPath(rel) || matchesAny(config.ignored ?? [], rel);
+      // A loosened limit is soft too, but a rules file is never quieted.
+      const quiet = !isRulesJson(rel) && (isGeneratedPath(rel) || matchesAny(config.ignored ?? [], rel));
       return hits
         .filter((h) => !(quiet && h.soft === true))
         .map((h) => ({

@@ -715,6 +715,32 @@ describe("codeplumb check", () => {
     ).toBe(false);
   });
 
+  it("a raised size limit is a warning with exit 0, also with suppressions at block", async () => {
+    const sized = (maxLines: number): string =>
+      JSON.stringify({
+        version: 2,
+        groups: [],
+        size: { maxLines },
+        checks: { size: "warn", suppressions: "block" },
+      });
+    g("add", "-A");
+    g("commit", "-m", "work");
+    g("checkout", "-q", "main");
+    g("merge", "-q", "feature");
+    put(".codeplumb/rules.json", sized(600));
+    g("add", "-A");
+    g("commit", "-m", "base limits");
+    g("checkout", "-q", "-b", "looser");
+    put(".codeplumb/rules.json", sized(800));
+    const r = await cli(["--base", "main", "--json"]);
+    const found = (JSON.parse(r.out) as { findings: { check: string; level: string; message: string }[] })
+      .findings;
+    expect(found.filter((f) => f.check === "suppression").map((f) => [f.level, f.message])).toEqual([
+      ["warning", "rules.json size.maxLines raised 600 -> 800 in .codeplumb/rules.json"],
+    ]);
+    expect(r.code).toBe(0);
+  });
+
   it("a type escape in a file the ignore list excludes or in a generated file is no hit; a @ts-ignore there still is", async () => {
     put(
       ".codeplumb/ignore.json",
