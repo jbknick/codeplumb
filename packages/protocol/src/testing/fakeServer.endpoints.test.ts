@@ -397,7 +397,8 @@ describe("fake server: the cross-repo lookup", () => {
   it("is 404 for a user who may not see the repo, whatever the sharing: the probe of a hidden repo", async () => {
     await seeded();
     server.state.setUserAccess(OTHER, false);
-    server.state.setSharing(STORE, OTHER, true);
+    // sharing is on for each direction asked below, so only the hidden repo stands between the probe and an answer
+    for (const asker of [OTHER, "acme/never", FOREIGN]) server.state.setSharing(asker, STORE, true);
     const probe: CrossRepoKey = { side: "calls", method: "*", segs: ["{}", "admin"] };
     expect((await lookup(OTHER, [probe])).status).toBe(404);
     // a repo seeded for no user is hidden by default, and so is a repo of another organization
