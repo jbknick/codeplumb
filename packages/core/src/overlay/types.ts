@@ -62,6 +62,29 @@ export const SavedViewSchema = z
 /** `text` "" removes the label. */
 export const LabelSchema = z.object({ nodeId: NodeIdSchema, text: z.string().max(80) }).strict();
 
+/** At most this many nodes in a proposed area. */
+export const MAX_AREA_NODES = 40;
+
+/** `plan:file:<repo-relative path>`, `plan:text:<hash>`, or `plan:ticket:<key>` (reserved: nothing here produces it). */
+export const PlanIdSchema = z
+  .string()
+  .max(1100)
+  .regex(/^plan:(file|text|ticket):.+$/);
+
+export const AreaEntrySchema = z.object({ id: NodeIdSchema, confidence: z.number().min(0).max(1) }).strict();
+
+/** The area of the code a plan will probably touch. It never holds the plan's text. */
+export const PlanEstimateSchema = z
+  .object({
+    plan_id: PlanIdSchema,
+    state: z.enum(["proposed", "confirmed"]),
+    base_sha: z.string().min(1).max(64),
+    area: z.array(AreaEntrySchema).max(MAX_AREA_NODES),
+  })
+  .strict();
+
+export type AreaEntry = z.infer<typeof AreaEntrySchema>;
+export type PlanEstimate = z.infer<typeof PlanEstimateSchema>;
 export type Selector = z.infer<typeof SelectorSchema>;
 export type FilterSpec = z.infer<typeof FilterSpecSchema>;
 /**

@@ -106,6 +106,7 @@ describe("overview containment (#35)", () => {
         "codeplumb_review_dispute",
         { review_id: "0123456789abcdef", rule_id: "r", path: "a.ts", reason: MARKER },
       ],
+      ["codeplumb_propose_change", { plan_text: MARKER, area: [{ id: MARKER, confidence: 1 }] }],
       ["codeplumb_origin", {}],
       ["codeplumb_origin", { base: "no-such-ref", head: "HEAD" }],
       [

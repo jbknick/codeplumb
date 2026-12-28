@@ -13,6 +13,7 @@ import { originTool } from "./origin.js";
 import { originUploadTool } from "./origin-upload.js";
 import { originExplainTool } from "./originExplain.js";
 import { getOverviewTool, saveOverviewTool } from "./overview.js";
+import { proposeChangeTool } from "./proposeChange.js";
 import { recipeClaimTool } from "./recipeClaim.js";
 import { recipeReviewTool } from "./recipeReview.js";
 import { recipeStatusTool } from "./recipeStatus.js";
@@ -60,4 +61,5 @@ export const TOOLS: Tool[] = [
   reviewClaimTool,
   reviewSubmitTool,
   reviewDisputeTool,
+  proposeChangeTool,
 ];
