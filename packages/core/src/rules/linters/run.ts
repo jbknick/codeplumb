@@ -44,6 +44,8 @@ export interface LintOptions {
   env?: NodeJS.ProcessEnv;
   timeoutMs?: number;
   maxBytes?: number;
+  /** The inventory of the repository, when the caller has it already. */
+  inventory?: LinterInventory;
 }
 
 /** One start of one linter. */
@@ -150,7 +152,7 @@ export function planLint(
   const realRoot = fs.realpathSync.native(root);
   const present = [...new Set(files.flatMap((f) => repoFile(realRoot, f) ?? []))].sort();
   plan.covered = present.filter((f) => rules.some((r) => ruleAppliesTo(r, f)));
-  const inventory = linterInventory(realRoot, { env: options.env ?? process.env });
+  const inventory = options.inventory ?? linterInventory(realRoot, { env: options.env ?? process.env });
   for (const tool of [...new Set(rules.map((r) => r.tool))].sort()) {
     const adapter = LINT_ADAPTERS[tool];
     const mine = rules.filter((r) => r.tool === tool);

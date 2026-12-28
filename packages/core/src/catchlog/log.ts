@@ -13,7 +13,10 @@ export const CATCH_LOG_MAX_BYTES = 5 * 1024 * 1024;
 /** A key still open this long after it was caught, with no fix, is marked stale. */
 export const CATCH_STALE_MS = 24 * 60 * 60 * 1000;
 
-/** The finding kinds map to `boundary`, `cycle`, `duplicate`, `suppression` and `import`; a new kind (`forbid`, `size`) logs under its own name. */
+/**
+ * The finding kinds map to `boundary`, `cycle`, `duplicate`, `suppression` and `import`; a new kind (`forbid`, `size`)
+ * logs under its own name. `lint` is written by `codeplumb rules lint`, not by a hook.
+ */
 export type CatchCheck =
   | "boundary"
   | "cycle"
@@ -21,6 +24,7 @@ export type CatchCheck =
   | "suppression"
   | "import"
   | "size"
+  | "lint"
   | (string & {});
 /** `disputed` is written when the agent disputes a finding (a later change); it is not part of a key's lifecycle and `summarize` skips it. */
 export type CatchEvent = "caught" | "fixed" | "stale" | "disputed";

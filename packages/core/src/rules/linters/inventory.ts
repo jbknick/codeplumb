@@ -46,6 +46,8 @@ export interface LinterInventory {
 export interface LinterInventoryOptions {
   /** Where `PATH` and `HOME` are read from; `process.env` when absent. */
   env?: NodeJS.ProcessEnv;
+  /** `false`: the files are not counted and `languages` is empty (a hook has no time for it). */
+  languages?: boolean;
   /** The configuration whose `exclude` list applies to `languages`; the global one and ignore.json when absent. */
   config?: CodePlumbConfig;
 }
@@ -514,7 +516,10 @@ export function linterInventory(root: string, options: LinterInventoryOptions = 
   const realRoot = attempt(() => fs.realpathSync.native(root));
   if (realRoot === undefined) return { languages: [], linters: [] };
   const roots = [...new Set([realRoot, path.resolve(root)])];
-  const languages = attempt(() => countLanguages(realRoot, options.config ?? defaultConfig(realRoot, env)));
+  const languages =
+    options.languages === false
+      ? []
+      : attempt(() => countLanguages(realRoot, options.config ?? defaultConfig(realRoot, env)));
   const listed = attempt(() => listTrackedFiles(realRoot));
   const tracked = listed && new Set(listed.map(fold));
   const files = (listed ?? []).filter((f) => !/(?:^|\/)(?:node_modules|vendor)\//.test(f)).sort(byText);

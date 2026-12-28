@@ -110,6 +110,35 @@ export function isCaught(f: Finding, open: readonly CatchEntry[]): boolean {
   return open.some((e) => keys.includes(e.key));
 }
 
+/** The session `codeplumb rules lint` records under: it has none of its own. */
+export const LINT_CATCH_SESSION = "rules-lint";
+
+/**
+ * One run of `codeplumb rules lint` -> catch log, check `lint`. `checked` are the files every linter that should have
+ * checked did: a finding of one of them that is gone is `fixed`.
+ */
+export function logLintRun(
+  logsDir: string,
+  findings: readonly { path: string; id: string }[],
+  checked: readonly string[],
+  repo?: string,
+): void {
+  const inRepo = repo === undefined ? {} : { repo };
+  recordStop(
+    logsDir,
+    LINT_CATCH_SESSION,
+    findings.map((f) => ({
+      check: "lint",
+      path: f.path,
+      identity: f.id,
+      rule: f.id,
+      reprompted: false,
+      ...inRepo,
+    })),
+    checked.map((path) => ({ path, ...inRepo })),
+  );
+}
+
 /** Turn-end check -> catch log (#234). Cheap and fail-open: `recordStop` never throws. */
 export function logCatches(
   logsDir: string,

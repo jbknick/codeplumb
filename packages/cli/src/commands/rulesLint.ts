@@ -7,11 +7,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import {
+  type CodePlumbPaths,
   cleanUntrustedText,
   grantLintConsent,
   hasLintConsent,
+  type LintReceiptResult,
   type LintRule,
   lintConsentPath,
+  lintContentHash,
+  linterInventory,
+  lintStateHash,
   loadRules,
   plainText,
   planLint,
@@ -19,7 +24,9 @@ import {
   resolvePaths,
   runLint,
   verifyLintRule,
+  writeLintReceipt,
 } from "@codeplumb/core";
+import { logLintRun } from "../hooks/catchLog.js";
 import { writeStdout } from "./shared.js";
 
 /** 0 clean, 1 with findings, 2 when a tool could not run (and for every other error: nothing was checked). */
@@ -165,8 +172,32 @@ async function verify(root: string, rule: LintRule, json: boolean, prompt: LintP
   return result.status === "failed" || result.status === "not_enabled" ? LINT_FINDINGS : LINT_NOT_RUN;
 }
 
+/**
+ * The receipt of a `--changed` run of every rule, taken before the run so that it holds what was linted. Returns a
+ * function that writes it. A file that no linter checked is `unavailable`, never `clean`: the Stop hook then does not
+ * ask for that content again.
+ */
+function receiptFor(paths: CodePlumbPaths, rules: readonly LintRule[], covered: readonly string[]) {
+  const hash = lintStateHash(paths.root, rules, linterInventory(paths.root, { languages: false }));
+  const contents = covered.map((f) => [f, lintContentHash(paths.root, f)] as const);
+  return (resultOf: (file: string) => LintReceiptResult): void => {
+    const files = Object.fromEntries(
+      contents.flatMap(([f, content]) =>
+        content === undefined ? [] : [[f, { content, result: resultOf(f) }]],
+      ),
+    );
+    if (Object.keys(files).length === 0) return;
+    try {
+      writeLintReceipt(paths.dataDir, { version: 1, repo: paths.repo, hash, files });
+    } catch (err) {
+      note(`the result was not recorded: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+}
+
 async function lint(o: LintCliOptions, cwd: string, prompt: LintPrompt): Promise<number> {
-  const root = resolvePaths(cwd).root;
+  const paths = resolvePaths(cwd);
+  const root = paths.root;
   const { rules, errors } = loadRules(root);
   if (errors[0] !== undefined) throw new Error(errors[0]);
   const all = rules.lint ?? [];
@@ -179,10 +210,23 @@ async function lint(o: LintCliOptions, cwd: string, prompt: LintPrompt): Promise
   const picked = o.rule === undefined ? all : [findRule(all, o.rule)];
   const files = o.files === undefined ? changedFiles(root) : namedFiles(root, cwd, o.files);
   const plan = planLint(root, picked, files);
-  if (plan.jobs.length > 0 && !(await allowed(root, plan.jobs, prompt))) return LINT_NOT_RUN;
+  // Only a run of every rule over the changed files speaks for them to the Stop hook.
+  const receipt =
+    o.files === undefined && o.rule === undefined && all.length > 0
+      ? receiptFor(paths, all, plan.covered)
+      : undefined;
+  if (plan.jobs.length > 0 && !(await allowed(root, plan.jobs, prompt))) {
+    receipt?.(() => "unavailable");
+    return LINT_NOT_RUN;
+  }
   const run = await runLint(root, picked, files);
   if (run.status === "no_consent") return LINT_NOT_RUN;
   const { findings, problems, linted, notLinted } = run;
+  const unchecked = new Set(notLinted);
+  const found = new Set(findings.map((f) => f.path));
+  receipt?.((f) => (unchecked.has(f) ? "unavailable" : found.has(f) ? "findings" : "clean"));
+  if (o.rule === undefined)
+    logLintRun(paths.logsDir, findings, linted, paths.workspace.file === null ? undefined : paths.repo);
   if (o.json) writeStdout(`${JSON.stringify({ findings, problems, linted, notLinted }, null, 2)}\n`);
   else {
     const out = findings.map((f) => {

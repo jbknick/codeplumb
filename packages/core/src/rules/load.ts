@@ -153,6 +153,7 @@ export function writeRules(root: string, rules: Rules): void {
       ...checks,
       ...(r.checks.forbid === "warn" ? {} : { forbid: r.checks.forbid }),
       ...(r.version === 2 && r.checks.size !== undefined ? { size: r.checks.size } : {}),
+      ...(r.checks.lint === "off" ? { lint: r.checks.lint } : {}),
     },
   };
   const file = rulesPath(root);

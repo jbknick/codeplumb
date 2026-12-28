@@ -189,6 +189,7 @@ export async function runHook(
         });
         // Stop no file after this point, so the findings of the files already checked are printed in time.
         const settleOpts = {
+          env,
           deadline: startedAt + ms - Math.min(STOP_MARGIN_MS, ms / 4),
           log: (message: string) => logHook(paths, name, message),
         };
