@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,6 +28,12 @@ const SLUG = "packages/utils/src/slug.ts";
 const SLUGIFY = `sym:${REPO}:${SLUG}#slugify`;
 const VERSION = `sym:${REPO}:${SLUG}#SLUG_VERSION`;
 const DATE_FN = `sym:${REPO}:packages/utils/src/date.ts#formatRelativeDate`;
+// A chain of six calls, added to the fixture so that one node has callers in every radius tier.
+const CHAIN = "packages/utils/src/chain.ts";
+const CHAIN_HEAD = `sym:${REPO}:${CHAIN}#step0`;
+const CHAIN_SOURCE = [0, 1, 2, 3, 4, 5]
+  .map((n) => `export function step${n}(): number {\n  return ${n === 0 ? "1" : `step${n - 1}()`};\n}\n`)
+  .join("\n");
 const PROPOSED: AreaEntry[] = [
   { id: SLUGIFY, confidence: 0.86 },
   { id: VERSION, confidence: 0.31 },
@@ -67,6 +73,7 @@ test.beforeAll(async () => {
   tmp = mkdtempSync(join(tmpdir(), "codeplumb-plan-e2e-"));
   const repo = join(tmp, "pnpm-turbo");
   cpSync(join(repoRoot, "fixtures/pnpm-turbo"), repo, { recursive: true });
+  writeFileSync(join(repo, CHAIN), CHAIN_SOURCE);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     HOME: join(tmp, "home"),
@@ -132,10 +139,47 @@ const probe = (page: Page) =>
     return JSON.parse((el as HTMLElement).dataset.probe ?? "{}") as {
       plan: {
         rings: number;
-        tiles: { id: string; step: number; confidence: number; labelled: boolean }[];
+        tiles: {
+          id: string;
+          step: number;
+          confidence: number;
+          labelled: boolean;
+          x: number;
+          y: number;
+          w: number;
+          h: number;
+        }[];
       } | null;
     };
   });
+
+/** A highlighted tile that the reader can see: its middle is on the map, with no panel, inspector or menu over it. */
+async function expectTileInView(page: Page) {
+  await expect
+    .poll(async () => {
+      const tiles = (await probe(page)).plan?.tiles ?? [];
+      return map(page).evaluate((el, rects) => {
+        const box = el.getBoundingClientRect();
+        return rects.some((r) => {
+          const x = r.x + r.w / 2;
+          const y = r.y + r.h / 2;
+          if (x < 0 || y < 0 || x > box.width || y > box.height) return false;
+          return document.elementFromPoint(box.x + x, box.y + y) === el;
+        });
+      }, tiles);
+    })
+    .toBe(true);
+}
+
+/** The map ends where the panel starts: beside it, or above it on a narrow screen. */
+async function expectMapClearOfPanel(page: Page) {
+  await expect
+    .poll(async () => {
+      const [m, p] = [await map(page).boundingBox(), await panel(page).boundingBox()];
+      return m !== null && p !== null && (m.x + m.width <= p.x || m.y + m.height <= p.y);
+    })
+    .toBe(true);
+}
 
 async function openMap(page: Page, level = "files") {
   await page.goto(`${url}#/project-map?level=${level}`);
@@ -144,14 +188,18 @@ async function openMap(page: Page, level = "files") {
 
 /** Clicks the function's tile: the canvas zooms to it, then the click lands in the middle of the free area. */
 async function selectOnMap(page: Page, id: string) {
-  await page.getByTestId("graph-canvas").evaluate((el, nodeId) => {
-    el.dispatchEvent(new CustomEvent("codeplumb:zoom-to", { detail: { id: nodeId } }));
-  }, id);
-  await page.waitForTimeout(300);
-  const box = await map(page).boundingBox();
-  if (!box) throw new Error("no map");
-  await page.mouse.click(box.x + (280 + box.width - 60) / 2, box.y + (80 + box.height - 76) / 2);
-  await expect.poll(() => decodeURIComponent(page.url())).toContain(`sel=${id}`);
+  // A layout made for a canvas that just changed size can move the camera under the click: try again.
+  await expect(async () => {
+    await page.getByTestId("graph-canvas").evaluate((el, nodeId) => {
+      el.dispatchEvent(new CustomEvent("codeplumb:zoom-to", { detail: { id: nodeId } }));
+    }, id);
+    await page.waitForTimeout(300);
+    const box = await map(page).boundingBox();
+    if (!box) throw new Error("no map");
+    await page.mouse.click(box.x + (280 + box.width - 60) / 2, box.y + (80 + box.height - 76) / 2);
+    await page.waitForTimeout(100);
+    expect(decodeURIComponent(page.url())).toContain(`sel=${id}`);
+  }).toPass({ timeout: 15_000 });
 }
 
 test("choosing an estimate highlights its nodes; remove, add and confirm survive a reload", async ({
@@ -202,7 +250,23 @@ test("choosing an estimate highlights its nodes; remove, add and confirm survive
   await expect(rows(page)).toHaveCount(2);
   await expect(panel(page)).toContainText("slugify");
   await expect(panel(page)).toContainText("formatRelativeDate");
+  // The reload keeps the selection, so the inspector is open beside the panel: the planned area is still in view.
+  await expect(page.locator(".inspector")).toBeVisible();
+  await expectMapClearOfPanel(page);
+  await expectTileInView(page);
   await shot(page, "confirmed");
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.locator(".inspector")).toBeHidden();
+  await expectMapClearOfPanel(page);
+  await expectTileInView(page);
+  await shot(page, "confirmed-1280");
+
+  await page.setViewportSize({ width: 720, height: 900 });
+  await expectMapClearOfPanel(page);
+  await expectTileInView(page);
+  await expect(page.locator(".inspector")).toBeHidden();
+  await shot(page, "confirmed-narrow");
 });
 
 test("ids that left the index are listed apart", async ({ page }) => {
@@ -226,21 +290,35 @@ test("ids that left the index are listed apart", async ({ page }) => {
   await shot(page, "missing-nodes");
 });
 
-test("a 41st node is refused with a message", async ({ page }) => {
-  seed([
-    ...PROPOSED,
-    ...Array.from({ length: 38 }, (_, i) => ({ id: `sym:${REPO}:${SLUG}#gone${i}`, confidence: 0.2 })),
-  ]);
+test("a 41st node is refused with a message, and the buttons stay in view", async ({ page }) => {
+  const indexed: string[] = [];
+  withStore((store) => {
+    indexed.push(...store.effectiveSymbols({}).map((s) => s.id), ...store.effectiveFiles().map((f) => f.id));
+  });
+  const rest = indexed.filter((id) => id !== DATE_FN && id !== SLUGIFY && id !== VERSION);
+  seed([...PROPOSED, ...rest.slice(0, 38).map((id) => ({ id, confidence: 0.2 }))]);
   await openMap(page, "symbols");
   await toggle(page).click();
-  await expect(rows(page)).toHaveCount(2);
+  await expect(panel(page)).toContainText("Area 40of 40");
   await selectOnMap(page, DATE_FN);
   await page.getByRole("button", { name: "Add selected node" }).click();
   await expect(panel(page).getByRole("alert")).toHaveText(
     "A planned area holds at most 40 nodes. Remove one to add another.",
   );
-  await expect(rows(page)).toHaveCount(2);
+  await expect(panel(page)).toContainText("Area 40of 40");
+  for (const name of ["Add selected node", "Confirm area", "Hide the Plan layer"])
+    await expect(page.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
   await shot(page, "error");
+});
+
+test("a node with callers in every tier has a ring for each", async ({ page }) => {
+  seed([{ id: CHAIN_HEAD, confidence: 0.9 }]);
+  await openMap(page);
+  await toggle(page).click();
+  await expect(page.getByTestId("plan-radius")).toHaveText("1 direct, 2 potential, 2 reachable");
+  await expect.poll(async () => (await probe(page)).plan?.rings).toBe(3);
+  await expectTileInView(page);
+  await shot(page, "reachable");
 });
 
 test("keyboard only: reach Plan, remove a row and confirm", async ({ page }) => {

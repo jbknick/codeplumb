@@ -1067,6 +1067,7 @@ export function TreemapCanvas({
     // A canvas that changed size a lot (the inspector opened, the window was resized) gets a layout made for its
     // new size, so titles and gaps keep their readable size. Otherwise the camera just refits.
     let relayoutTimer: ReturnType<typeof setTimeout> | undefined;
+    let sized = size();
     const resizeObserver = new ResizeObserver(() => {
       setTooltip(null);
       const { w, h } = size();
@@ -1078,7 +1079,15 @@ export function TreemapCanvas({
         h > 0 &&
         (!made || Math.abs(fw - made.w) / made.w > 0.12 || Math.abs(fh - made.h) / made.h > 0.12);
       if (!userMoved) doFit(false);
-      else requestDraw();
+      else if (wrapRef.current?.classList.contains("plan-on")) {
+        // The Plan layer narrows the canvas: what was in the middle (a selected node) stays in the middle.
+        const from = animTarget ?? cam;
+        cancelAnimationFrame(anim);
+        animTarget = null;
+        delete box.dataset.moving;
+        setCam({ scale: from.scale, tx: from.tx + (w - sized.w) / 2, ty: from.ty + (h - sized.h) / 2 });
+      } else requestDraw();
+      sized = { w, h };
       if (changed && !userMoved) {
         clearTimeout(relayoutTimer);
         relayoutTimer = setTimeout(() => setTick((t) => t + 1), 160);
@@ -1284,7 +1293,7 @@ export function TreemapCanvas({
 
   return (
     <div
-      className={teamOn || planOn ? "gc gc-map team-on" : "gc gc-map"}
+      className={planOn ? "gc gc-map team-on plan-on" : teamOn ? "gc gc-map team-on" : "gc gc-map"}
       ref={wrapRef}
       data-testid="graph-canvas"
     >

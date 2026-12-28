@@ -122,7 +122,15 @@ export function estimateWrite(ctx: ApiContext, method: string, pathname: string,
   if (!parsed.success) throw new HttpError(400, "Invalid estimate");
   const { area, state, version } = parsed.data;
   if (new Set(area.map((a) => a.id)).size > MAX_AREA_NODES) throw new HttpError(400, "area_too_large");
-  const before = find(ctx, planId);
-  if (versionOf(before) !== version) throw new HttpError(409, "estimate_changed");
-  return detail(ctx, saveEstimate(ctx.store, { ...before, area, state }));
+  // One transaction, so no other process saves between the version check and the write.
+  const saved = ctx.store.tx(() => {
+    const before = find(ctx, planId);
+    if (versionOf(before) !== version) throw new HttpError(409, "estimate_changed");
+    // An id that left the index may stay in the area; a new one must name something the index holds.
+    const had = new Set(before.area.map((a) => a.id));
+    if (area.some((a) => !had.has(a.id) && !isAreaNode(ctx.store, a.id)))
+      throw new HttpError(400, "not_in_index");
+    return saveEstimate(ctx.store, { ...before, area, state });
+  });
+  return detail(ctx, saved);
 }

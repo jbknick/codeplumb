@@ -6,7 +6,7 @@ import type { EstimateDetail } from "../api.ts";
 import { viewFromRoute } from "../curation.ts";
 import { StoreProvider } from "../store.tsx";
 import { installMockFetch } from "../testUtils.tsx";
-import { CHANGED, estimateStore, usePlanLayer } from "./estimateStore.ts";
+import { CHANGED, estimateStore, NOT_INDEXED, usePlanLayer } from "./estimateStore.ts";
 import { PlanLayerToggle } from "./PlanLayerToggle.tsx";
 import { PlanPanel } from "./PlanPanel.tsx";
 import { confidenceStep, planTiles, TOO_MANY, viewFilters } from "./planModel.ts";
@@ -41,12 +41,19 @@ const detail = (): EstimateDetail => ({
 });
 
 /** A server with one estimate (or none); a PUT saves the body it was given under a new version. */
-function server(opts: { none?: boolean; refuse?: boolean } = {}) {
+function server(
+  opts: { none?: boolean; refuse?: string; full?: boolean; two?: boolean; slow?: boolean } = {},
+) {
   let current = detail();
+  if (opts.full) {
+    const more = Array.from({ length: 37 }, (_, i) => ({ id: `sym:r:${SLUG}#n${i}`, confidence: 0.2 }));
+    current.estimate.area.push(...more);
+  }
   const summary = { plan_id: PLAN, state: "proposed", base_sha: current.estimate.base_sha, area_total: 3 };
+  const second = { ...summary, plan_id: "plan:file:docs/other.md" };
+  const list = opts.two ? [summary, second] : [summary];
   const inner = installMockFetch((url) => {
-    if (url.pathname === "/api/estimates")
-      return { status: 200, body: { estimates: opts.none ? [] : [summary] } };
+    if (url.pathname === "/api/estimates") return { status: 200, body: { estimates: opts.none ? [] : list } };
     if (url.pathname.startsWith("/api/estimates/")) return { status: 200, body: current };
     return undefined;
   });
@@ -57,7 +64,8 @@ function server(opts: { none?: boolean; refuse?: boolean } = {}) {
     if (init?.method !== "PUT") return mock(input, init);
     const body = JSON.parse(String(init.body));
     puts.push({ url: String(input), body });
-    if (opts.refuse) return Response.json({ error: "area_too_large" }, { status: 400 });
+    if (opts.slow) await new Promise((r) => setTimeout(r, 200));
+    if (opts.refuse) return Response.json({ error: opts.refuse }, { status: 400 });
     if (body.version !== current.version)
       return Response.json({ error: "estimate_changed" }, { status: 409 });
     const { version: _sent, ...saved } = body;
@@ -79,7 +87,8 @@ function server(opts: { none?: boolean; refuse?: boolean } = {}) {
       nodes: current.nodes.filter((n) => n.id === VERSION),
     };
   };
-  return { ...inner, puts, propose };
+  const another = () => list.push(second);
+  return { ...inner, puts, propose, another };
 }
 
 function open(hash = "#/project-map") {
@@ -113,7 +122,7 @@ describe("Plan panel", () => {
     expect(window.location.hash).toContain(`plan=${encodeURIComponent(PLAN).replace(/%20/g, "+")}`);
     const area = screen.getByRole("region", { name: "Planned area" });
     expect(area.textContent).toContain(SLUG);
-    expect(area.textContent).toContain("Area 2of 40");
+    expect(area.textContent).toContain("Area 3of 40");
     expect(area.textContent).toContain("0.86");
     expect(within(screen.getByTestId("plan-missing")).getByText("cacheSlug")).toBeDefined();
     expect(screen.getByTestId("plan-radius").textContent).toBe("3 direct, 8 potential, 27 reachable");
@@ -135,6 +144,66 @@ describe("Plan panel", () => {
       version: "v1",
     });
     await waitFor(() => expect(screen.queryByRole("button", { name: "Remove slugify" })).toBeNull());
+  });
+
+  it("removes an id that left the index", async () => {
+    const { puts } = server();
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Remove cacheSlug" }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]?.body.area.map((a) => a.id)).toEqual([SLUGIFY, VERSION]);
+  });
+
+  it("says why an id that left the index was not added", async () => {
+    server({ refuse: "not_in_index" });
+    open(`#/project-map?sel=${encodeURIComponent(FILE)}`);
+    await screen.findByText("slugify");
+    fireEvent.click(screen.getByRole("button", { name: "Add selected node" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(NOT_INDEXED);
+  });
+
+  it("keeps the header, the message and the buttons outside the part that scrolls", async () => {
+    server({ refuse: "area_too_large" });
+    open(`#/project-map?sel=${encodeURIComponent(FILE)}`);
+    await screen.findByText("slugify");
+    fireEvent.click(screen.getByRole("button", { name: "Add selected node" }));
+    const scroll = screen.getByRole("region", { name: "Planned area" }).closest(".pl-scroll");
+    expect(scroll).not.toBeNull();
+    for (const el of [
+      await screen.findByRole("alert"),
+      screen.getByRole("button", { name: "Confirm area" }),
+      screen.getByRole("button", { name: "Add selected node" }),
+      screen.getByTestId("plan-state"),
+    ])
+      expect(scroll?.contains(el)).toBe(false);
+  });
+
+  it("starts the group of ids that left the index closed when the area is full", async () => {
+    server({ full: true });
+    open();
+    const trigger = await screen.findByRole("button", { name: /No longer in the index/ });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("sends an edit queued before another estimate is picked, and holds the picker until then", async () => {
+    const { puts } = server({ two: true, slow: true });
+    open(`#/project-map?plan=${encodeURIComponent(PLAN)}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove slugify" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm area" }));
+    const picker = screen.getByRole("combobox", { name: "Estimate" }) as HTMLSelectElement;
+    await waitFor(() => expect(picker.disabled).toBe(true));
+    await waitFor(() => expect(picker.disabled).toBe(false), { timeout: 3000 });
+    expect(puts.map((p) => p.body.state)).toEqual(["proposed", "confirmed"]);
+  });
+
+  it("reads the list again when the tab gets focus, so a new plan can be picked", async () => {
+    const { another } = server();
+    open();
+    await screen.findByText("slugify");
+    expect(screen.queryByRole("combobox", { name: "Estimate" })).toBeNull();
+    another();
+    fireEvent.focus(window);
+    await screen.findByRole("combobox", { name: "Estimate" });
   });
 
   it("adds the selected node with confidence 1", async () => {
@@ -165,7 +234,7 @@ describe("Plan panel", () => {
   });
 
   it("shows the message when a 41st node is refused", async () => {
-    server({ refuse: true });
+    server({ refuse: "area_too_large" });
     open(`#/project-map?sel=${encodeURIComponent(FILE)}`);
     await screen.findByText("slugify");
     fireEvent.click(screen.getByRole("button", { name: "Add selected node" }));
