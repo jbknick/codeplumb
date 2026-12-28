@@ -1395,6 +1395,36 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
       expect(contextOf(stop(fx).out)).toContain("@ts-ignore");
     });
 
+    it("a pattern over its time budget is dropped with one log line, and the hook still exits", async () => {
+      const fx = await indexedFx();
+      // Quadratic in the number literals: minutes on this file, inside one native ast-grep call.
+      const has = { stopBy: "end", kind: "number", regex: "^9$" };
+      const rule = { all: [{ kind: "number" }, { inside: { stopBy: "end", kind: "program", has } }] };
+      writeFileSync(
+        join(fx.dir, ".codeplumb", "rules.json"),
+        JSON.stringify({
+          version: 2,
+          forbid: [
+            {
+              id: "slow",
+              files: ["apps/web/src/lib/**"],
+              pattern: { lang: "ts", rule, examples: { bad: ["9"], good: ["x"] } },
+              message: "no",
+            },
+          ],
+        }),
+      );
+      const text = `export const x = [${"[1,[2,[3,[4,[5]]]]],".repeat(1500)}];\n`;
+      const t0 = Date.now();
+      const out = edit(fx, "apps/web/src/lib/slow.ts", text);
+      // The match alone takes far longer than this; the margin is for a loaded machine.
+      expect(Date.now() - t0).toBeLessThan(25_000);
+      expect(out.code).toBe(0);
+      expect(out.out).not.toContain("forbidden by rule slow");
+      const log = readFileSync(join(pathsOf(fx.dir).logsDir, "hooks.log"), "utf8");
+      expect(log.match(/forbid rule slow skipped for this run \(timeout\)/g)).toHaveLength(1);
+    }, 120_000);
+
     it("a source file with a forbidden line keeps it: a pure move is no new forbid match", async () => {
       const { fx } = await setup("mv-e");
       const g = (...a: string[]) =>

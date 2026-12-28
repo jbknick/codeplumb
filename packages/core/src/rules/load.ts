@@ -110,6 +110,7 @@ export function writeRules(root: string, rules: Rules): void {
             files: f.files,
             ...(f.regex === undefined ? {} : { regex: f.regex }),
             ...(f.imports === undefined ? {} : { imports: f.imports }),
+            ...(f.pattern === undefined ? {} : { pattern: f.pattern }),
             ...(f.flags === undefined || f.flags === "" ? {} : { flags: f.flags }),
             message: f.message,
             ...(f.use === undefined ? {} : { use: f.use }),

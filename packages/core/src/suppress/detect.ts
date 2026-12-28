@@ -416,6 +416,13 @@ export function reportableHits<T extends { soft?: true }>(hits: T[], path: strin
 }
 
 /** `.codeplumb/rules.json`: a group removed, a check or group mode lowered from block, a `mayUse` entry added (or a boundary lifted), a check turned `off`, a numeric limit loosened. */
+/** JSON with object keys sorted, so two values that differ only in key order are equal. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, v) =>
+    isObj(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v,
+  );
+}
+
 function weakenedRules(baseText: string | undefined, headText: string): SuppressionHit[] {
   const b = parseJson(baseText);
   const h = parseJson(headText);
@@ -481,6 +488,18 @@ function weakenedRules(baseText: string | undefined, headText: string): Suppress
       if (typeof x === "string" && !now.includes(x))
         hits.push(`rules.json ${id} no longer forbids import ${x}`);
   }
+  // A syntax pattern that is changed or gone, on a rule that is still there, can no longer catch what it did.
+  const patternsOf = (v: Record<string, unknown>): Map<string, string> => {
+    const m = new Map<string, string>();
+    if (Array.isArray(v.forbid))
+      for (const r of v.forbid)
+        if (isObj(r) && typeof r.id === "string" && isObj(r.pattern))
+          m.set(r.id, canonicalJson([r.pattern.lang, r.pattern.rule]));
+    return m;
+  };
+  const headPatterns = patternsOf(h);
+  for (const [id, was] of patternsOf(b))
+    if (headIds.has(id) && headPatterns.get(id) !== was) hits.push(`rules.json ${id} pattern changed`);
   const checks = (v: Record<string, unknown>): Record<string, unknown> => (isObj(v.checks) ? v.checks : {});
   const bc = checks(b);
   const hc = checks(h);

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { GroupIdSchema, GroupSchema } from "../overlay/types.js";
+import { astRule } from "../recipe/schema.js";
 
 /** `.codeplumb/rules.json` v1 (spec section 14, "Rules file"): the committed, reviewable architecture rules. */
 export const RULES_FILE = ".codeplumb/rules.json";
@@ -115,7 +116,7 @@ export function importsRegex(imports: readonly string[]): string {
   return `(?<![\\w$]|(?<!\\.\\.)\\.)(?:from|import|require)\\s*(?:\\(\\s*(?:\\/\\*[^\\n]{0,200}?\\*\\/\\s*)?)?(["'\`])(?:${imports.map(escapeSpecifier).join("|")})(?:/[^"'\`\\n]*)?\\1`;
 }
 
-/** The regex and flags a forbid rule runs, for either form. Every reader of a rule's pattern goes through here. */
+/** The regex and flags of a `regex` or `imports` rule. A `pattern` rule has none: handle it before calling this. */
 export function forbidPattern(rule: { regex?: string; flags?: string; imports?: readonly string[] }): {
   regex: string;
   flags: string | undefined;
@@ -124,15 +125,57 @@ export function forbidPattern(rule: { regex?: string; flags?: string; imports?: 
   return { regex: rule.regex ?? "", flags: rule.flags };
 }
 
+/** The languages a syntax pattern can be written for; `ts` also covers JavaScript files. */
+export const PATTERN_LANGS = ["ts", "tsx", "go", "java", "python", "csharp", "rust"] as const;
+export type PatternLang = (typeof PATTERN_LANGS)[number];
+/** The longest a pattern's `rule` may be as JSON, and how many objects may nest in it (the rule itself is one). */
+export const PATTERN_RULE_MAX_CHARS = 4000;
+export const PATTERN_RULE_MAX_DEPTH = 10;
+
+/** How many objects nest in `value` (an array adds a level only inside an array); stops one past the limit. */
+function objectDepth(value: unknown, level = 0): number {
+  if (typeof value !== "object" || value === null || level > PATTERN_RULE_MAX_DEPTH) return level;
+  const here = Array.isArray(value) && !value.some(Array.isArray) ? level : level + 1;
+  let deepest = here;
+  for (const child of Object.values(value)) deepest = Math.max(deepest, objectDepth(child, here));
+  return deepest;
+}
+
+/** An ast-grep rule object, kept as written (no key is reordered), checked with the recipe engine's schema. */
+const PatternRuleField = z.custom<Record<string, unknown>>().superRefine((value, ctx) => {
+  const bad = (message: string) => ctx.addIssue({ code: "custom", message });
+  if (objectDepth(value) > PATTERN_RULE_MAX_DEPTH)
+    return bad(`nests more than ${PATTERN_RULE_MAX_DEPTH} levels`);
+  const parsed = astRule.safeParse(value);
+  if (!parsed.success) {
+    const i = parsed.error.issues[0];
+    return bad(`not an ast-grep rule (${i ? `${i.path.join(".") || "rule"}: ${i.message}` : "invalid"})`);
+  }
+  if (JSON.stringify(value).length > PATTERN_RULE_MAX_CHARS)
+    return bad(`is longer than ${PATTERN_RULE_MAX_CHARS} characters`);
+});
+
+const ExamplesField = z.array(z.string().min(1).max(500)).min(1).max(3);
+
+export const ForbidPatternSchema = z
+  .object({
+    lang: z.enum(PATTERN_LANGS),
+    rule: PatternRuleField,
+    examples: z.object({ bad: ExamplesField, good: ExamplesField }).strict(),
+  })
+  .strict();
+
 /** A deterministic text pattern that sends the agent back at turn end when an edit adds a match. */
 export const ForbidRuleSchema = z
   .object({
     id: RuleIdSchema,
     files: FilesSchema,
-    /** A pattern, or `imports`: exactly one of the two. */
+    /** A regex, `imports` or `pattern`: exactly one of the three. */
     regex: z.string().min(1).max(500).optional(),
     /** Version 2 only: module specifiers; `moment` matches that package and its subpaths. */
     imports: z.array(z.string().min(1).max(200)).min(1).max(20).optional(),
+    /** Version 2 only: an ast-grep rule for one language, which matches code and not comments or strings. */
+    pattern: ForbidPatternSchema.optional(),
     flags: z
       .string()
       .regex(/^[imsu]*$/)
@@ -144,13 +187,13 @@ export const ForbidRuleSchema = z
   })
   .strict()
   .superRefine((r, ctx) => {
-    if ((r.regex === undefined) === (r.imports === undefined))
+    if ([r.regex, r.imports, r.pattern].filter((x) => x !== undefined).length !== 1)
       ctx.addIssue({
         code: "custom",
         path: ["regex"],
-        message: "give regex or imports, not both and not neither",
+        message: "give exactly one of regex, imports or pattern",
       });
-    if (r.imports !== undefined && r.flags !== undefined)
+    if (r.regex === undefined && r.flags !== undefined)
       ctx.addIssue({ code: "custom", path: ["flags"], message: "flags go with regex only" });
     if (r.regex !== undefined && !compiles(r.regex, r.flags))
       ctx.addIssue({ code: "custom", path: ["regex"], message: "does not compile" });
@@ -205,7 +248,7 @@ export const RulesV1Schema = z
       }
     });
     r.forbid.forEach((f, i) => {
-      for (const key of ["use", "imports"] as const)
+      for (const key of ["use", "imports", "pattern"] as const)
         if (f[key] !== undefined)
           ctx.addIssue({ code: "custom", path: ["forbid", i, key], message: "needs version 2" });
     });
@@ -265,7 +308,7 @@ export function needsV2(rules: Rules): boolean {
     rules.checks.size === "warn" ||
     rules.size !== undefined ||
     rules.groups.some((g) => g.mode !== undefined) ||
-    rules.forbid.some((f) => f.use !== undefined || f.imports !== undefined)
+    rules.forbid.some((f) => f.use !== undefined || f.imports !== undefined || f.pattern !== undefined)
   );
 }
 

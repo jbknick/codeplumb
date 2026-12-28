@@ -49,7 +49,7 @@ const patternObject = z.strictObject({
 });
 
 /** An ast-grep rule object, as `findAll` takes it. The keys are the ones ast-grep documents; nothing else passes. */
-const astRule: z.ZodType<AstRule> = z.lazy(() =>
+export const astRule: z.ZodType<AstRule> = z.lazy(() =>
   z
     .strictObject({
       pattern: z.union([z.string().min(1), patternObject]).optional(),

@@ -243,7 +243,14 @@ export function runRulesBacktest(o: BacktestOptions, cwd: string = process.cwd()
       ...out.hits.slice(0, 50).map((h) => `  ${h.sha.slice(0, 8)}  ${plainText(h.path)}:${h.line}`),
     ];
     if (out.hits.length > 50) lines.push(`  ... ${out.hits.length - 50} more (use --json)`);
-    if (skipped !== undefined) lines.push("The rule's regex ran out of time, so the result is partial.");
+    if (skipped !== undefined)
+      lines.push(
+        rule.pattern === undefined
+          ? "The rule's regex ran out of time, so the result is partial."
+          : skipped === "timeout"
+            ? "The rule's pattern ran out of time, so the result is partial."
+            : "The rule's pattern could not run, so the result is partial.",
+      );
     if (out.notScanned !== undefined)
       lines.push(
         `${out.notScanned} changed file${out.notScanned === 1 ? "" : "s"} matching the rule's files ${out.notScanned === 1 ? "is" : "are"} not source files, which forbid rules do not check, so the rule would not fire on ${out.notScanned === 1 ? "it" : "them"}.`,

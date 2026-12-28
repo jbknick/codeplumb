@@ -1,6 +1,7 @@
 import picomatch from "picomatch";
 import { RegexRunner } from "../recipe/helpers/bounded-regex.js";
 import { codeColumns } from "../text/codeColumns.js";
+import { PatternRunner, patternGrammar } from "./patternRunner.js";
 import { type ForbidRule, forbidPattern, type JudgmentRule } from "./schema.js";
 
 /** A line that a forbid rule matched and that the change added. `message` is repo-written text: print it through `cleanUntrustedText`. */
@@ -28,13 +29,16 @@ export function ruleAppliesTo(rule: { files: readonly string[] }, path: string):
   return rule.files.some((g) => globMatcher(g)(path));
 }
 
+export type DropReason = "timeout" | "invalid" | "unavailable";
+
 /**
  * One `RegexRunner` for a whole run (a settle, a check, a pre-commit or a backtest), created only when a rule needs
- * it. A rule whose regex timed out is dropped for the rest of the run, with one log line. Call `close` in `finally`.
+ * it. A rule whose regex or pattern timed out is dropped for the rest of the run, with one log line. Call `close` in `finally`.
  */
 export class ForbidRunner {
   private runner: RegexRunner | undefined;
-  private readonly dropped = new Set<string>();
+  private patternRunner: PatternRunner | undefined;
+  private readonly dropped = new Map<string, DropReason>();
 
   constructor(
     private readonly onLog?: (message: string) => void,
@@ -47,13 +51,24 @@ export class ForbidRunner {
     return this.runner;
   }
 
+  /** The runner of `pattern` rules; it spends the run budget of the regex runner. */
+  patterns(): PatternRunner {
+    this.patternRunner ??= new PatternRunner(this.get());
+    return this.patternRunner;
+  }
+
+  /** Why a rule was dropped, or undefined when it was not. */
+  dropReason(id: string): DropReason | undefined {
+    return this.dropped.get(id);
+  }
+
   isDropped(id: string): boolean {
     return this.dropped.has(id);
   }
 
-  drop(id: string, why: string): void {
+  drop(id: string, why: DropReason): void {
     if (this.dropped.has(id)) return;
-    this.dropped.add(id);
+    this.dropped.set(id, why);
     try {
       this.onLog?.(`forbid rule ${id.slice(0, 64)} skipped for this run (${why})`);
     } catch {
@@ -62,6 +77,8 @@ export class ForbidRunner {
   }
 
   close(): void {
+    this.patternRunner?.close();
+    this.patternRunner = undefined;
     this.runner?.close();
     this.runner = undefined;
   }
@@ -104,14 +121,38 @@ interface Occurrence {
   text: string;
 }
 
-/** Every match of the rule in `text` (an `imports` rule: only where the keyword is code), as the line of its start and the text of that line. Undefined when the regex timed out or is unusable. */
-function occurrences(runner: ForbidRunner, rule: ForbidRule, text: string): Occurrence[] | undefined {
-  const pattern = forbidPattern(rule);
-  const r = runner.get().run(pattern.regex, lineFlags(pattern.flags), text);
-  if (!r.ok) {
+/** The start offset of every match of the rule in `text`. Undefined when the rule was dropped. */
+function matchOffsets(
+  runner: ForbidRunner,
+  rule: ForbidRule,
+  text: string,
+  path: string,
+): number[] | undefined {
+  // Before `forbidPattern`: a `pattern` rule has no regex, and an empty one matches everything.
+  if (rule.pattern !== undefined) {
+    const grammar = patternGrammar(rule.pattern.lang, path);
+    if (grammar === undefined) return [];
+    const r = runner.patterns().run(rule.pattern.rule, grammar, text);
+    if (r.ok) return r.matches;
     runner.drop(rule.id, r.reason);
     return undefined;
   }
+  const pattern = forbidPattern(rule);
+  const r = runner.get().run(pattern.regex, lineFlags(pattern.flags), text);
+  if (r.ok) return r.matches.map((m) => m.index);
+  runner.drop(rule.id, r.reason);
+  return undefined;
+}
+
+/** Every match of the rule in `text` (an `imports` rule: only where the keyword is code), as the line of its start and the text of that line. Undefined when the rule timed out or is unusable. */
+function occurrences(
+  runner: ForbidRunner,
+  rule: ForbidRule,
+  text: string,
+  path: string,
+): Occurrence[] | undefined {
+  const matches = matchOffsets(runner, rule, text, path);
+  if (matches === undefined) return undefined;
   const lines = text.split("\n");
   const out: Occurrence[] = [];
   // Offsets of line starts, to turn a match index into a line number.
@@ -123,12 +164,12 @@ function occurrences(runner: ForbidRunner, rule: ForbidRule, text: string): Occu
   }
   let codeLine = -1; // the line `columns` was computed for: a long line with many matches is scanned once
   let columns: boolean[] = [];
-  for (const m of r.matches) {
+  for (const index of matches) {
     let lo = 0;
     let hi = starts.length - 1;
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
-      if ((starts[mid] ?? 0) <= m.index) lo = mid;
+      if ((starts[mid] ?? 0) <= index) lo = mid;
       else hi = mid - 1;
     }
     const full = lines[lo] ?? "";
@@ -139,7 +180,7 @@ function occurrences(runner: ForbidRunner, rule: ForbidRule, text: string): Occu
           codeLine = lo;
           columns = codeColumns(full);
         }
-        const col = m.index - (starts[lo] ?? 0);
+        const col = index - (starts[lo] ?? 0);
         if (columns[col] === false && !regexLooking(full, col)) continue;
       }
     }
@@ -162,7 +203,7 @@ export interface ForbidUses {
 /**
  * The uses each forbid rule still has in `files` (repo-relative posix paths with their text; the caller limits them to
  * indexable, non-excluded files). One pass: each file is looked at once for all rules, and only by the rules whose
- * `files` globs match it. A `regex` and an `imports` rule go through the same `occurrences` as the turn-end check. A rule
+ * `files` globs match it. Every form of rule goes through the same `occurrences` as the turn-end check. A rule
  * whose regex times out gets `timedOut: true` and no numbers, and is skipped for the rest of the run; the others go on.
  */
 export function forbidUses(
@@ -175,7 +216,7 @@ export function forbidUses(
     rules.forEach((rule, i) => {
       const row = rows[i];
       if (row === undefined || row.timedOut || !ruleAppliesTo(rule, f.path)) return;
-      const found = occurrences(runner, rule, f.text);
+      const found = occurrences(runner, rule, f.text, f.path);
       if (found === undefined) {
         row.timedOut = true;
         row.uses = 0;
@@ -192,18 +233,20 @@ export function forbidUses(
 /**
  * Matches of one rule that `text` has and `headText` does not: per distinct line text, the count above the count at
  * HEAD (a second copy of an existing bad line counts), the later ones reported. `headText` undefined is a new file.
- * Undefined when the regex timed out.
+ * `path` (and `headPath` after a rename) picks the grammar of a `pattern` rule. Undefined when the rule was dropped.
  */
 export function addedMatches(
   runner: ForbidRunner,
   rule: ForbidRule,
   text: string,
   headText: string | undefined,
+  path: string,
+  headPath: string = path,
 ): number[] | undefined {
   if (runner.isDropped(rule.id)) return undefined;
-  const now = occurrences(runner, rule, text);
+  const now = occurrences(runner, rule, text, path);
   if (now === undefined || now.length === 0) return now === undefined ? undefined : [];
-  const before = headText === undefined ? [] : occurrences(runner, rule, headText);
+  const before = headText === undefined ? [] : occurrences(runner, rule, headText, headPath);
   if (before === undefined) return undefined;
   const old = new Map<string, number>();
   for (const o of before) old.set(o.text, (old.get(o.text) ?? 0) + 1);
@@ -217,7 +260,7 @@ export function addedMatches(
 }
 
 /**
- * The forbid findings of one source file: for each rule whose `files` match `path`, the matches of its regex on lines
+ * The forbid findings of one source file: for each rule whose `files` match `path`, its matches on lines
  * the change added (see `addedMatches`). `headText` is the file at HEAD (undefined for a new file). The runner is
  * only started when a rule matches the path. A timed-out rule finds nothing and never blocks. `headPath` is the path
  * `headText` was read at, when the file was renamed: a rule counts a line as already there only when that old path is
@@ -235,7 +278,7 @@ export function forbidFindings(
   for (const rule of rules) {
     if (!ruleAppliesTo(rule, path)) continue;
     const before = headPath === path || ruleAppliesTo(rule, headPath) ? headText : undefined;
-    const lines = addedMatches(runner, rule, text, before);
+    const lines = addedMatches(runner, rule, text, before, path, headPath);
     for (const line of lines ?? [])
       out.push({
         rule: rule.id,
@@ -257,4 +300,48 @@ export function rulesMatching(
     forbid: rules.forbid.filter((r) => ruleAppliesTo(r, path)),
     judgment: rules.judgment.filter((r) => ruleAppliesTo(r, path)),
   };
+}
+
+/** The longest one example may take; all examples of a rule together have the run budget. */
+const EXAMPLE_JOB_BUDGET_MS = 2000;
+const EXAMPLE_RUN_BUDGET_MS = 10_000;
+
+export interface ForbidExampleResult {
+  /** The `bad` examples that did not match and the `good` ones that did. */
+  failed: { kind: "bad" | "good"; example: string }[];
+  /** Set when the examples could not all be run: `failed` is then partial. */
+  error?: DropReason;
+}
+
+/** Runs a `pattern` rule's examples: every `bad` must match and no `good` may. Another rule has no examples. */
+export function checkForbidExamples(rule: ForbidRule): ForbidExampleResult {
+  const out: ForbidExampleResult = { failed: [] };
+  const pattern = rule.pattern;
+  if (pattern === undefined) return out;
+  const runner = new ForbidRunner(undefined, EXAMPLE_JOB_BUDGET_MS, EXAMPLE_RUN_BUDGET_MS);
+  // A `ts` example may be JavaScript with JSX, which only the TSX grammar reads.
+  const paths =
+    pattern.lang === "ts"
+      ? ["example.ts", "example.jsx"]
+      : [
+          `example.${{ tsx: "tsx", go: "go", java: "java", python: "py", csharp: "cs", rust: "rs" }[pattern.lang]}`,
+        ];
+  try {
+    for (const kind of ["bad", "good"] as const)
+      for (const example of pattern.examples[kind]) {
+        let matched = false;
+        for (const path of paths) {
+          const found = occurrences(runner, rule, example, path);
+          if (found === undefined) {
+            out.error = runner.dropReason(rule.id) ?? "unavailable";
+            return out;
+          }
+          matched ||= found.length > 0;
+        }
+        if (matched !== (kind === "bad")) out.failed.push({ kind, example });
+      }
+  } finally {
+    runner.close();
+  }
+  return out;
 }

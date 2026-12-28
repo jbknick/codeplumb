@@ -39,7 +39,7 @@ export interface BacktestResult {
   commits: number;
   hits: BacktestHit[];
   commitsWithHits: number;
-  /** Set when the rule's regex timed out and the rest of the run skipped it. */
+  /** Set when the rule's regex or pattern timed out or could not run, and the rest of the run skipped it. */
   skipped?: "timeout" | "invalid" | "unavailable";
   /**
    * Set when the rule's `files` globs matched files that commits in the window changed but that a forbid rule never
@@ -131,9 +131,9 @@ export function backtestForbid(
         rules.forEach((rule, i) => {
           const res = results[i];
           if (res === undefined || !ruleAppliesTo(rule, p)) return;
-          const lines = addedMatches(runner, rule, text, before);
+          const lines = addedMatches(runner, rule, text, before, p);
           if (lines === undefined) {
-            res.skipped ??= "timeout";
+            res.skipped ??= runner.dropReason(rule.id) ?? "timeout";
             return;
           }
           for (const line of lines) res.hits.push({ sha: c.sha, path: p, line });
