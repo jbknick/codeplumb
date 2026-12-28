@@ -120,6 +120,23 @@ describe("codeplumb rules lint consent", () => {
     nothingRan();
   });
 
+  it("--allow asks with no lint rule recorded, stores only a typed yes and lints nothing", async () => {
+    put(".codeplumb/rules.json", JSON.stringify({ version: 2 }));
+    expect(await lint({ allow: true }, person("y", false))).toBe(2);
+    expect(await lint({ allow: true }, person("n"))).toBe(2);
+    nothingRan();
+    expect(await lint({ allow: true })).toBe(0);
+    expect(asked.at(-1)).toContain("node_modules/.bin/eslint");
+    expect(fs.existsSync(lintConsentPath())).toBe(true);
+    expect(fs.existsSync(ran)).toBe(false);
+  });
+
+  it("takes --allow alone", async () => {
+    expect(await lint({ allow: true, changed: true })).toBe(2);
+    expect(err).toContain("--allow goes alone");
+    nothingRan();
+  });
+
   it("asks once, then runs without asking, also non-interactively", async () => {
     expect(await lint()).toBe(1);
     expect(asked[0]).toContain("node_modules/.bin/eslint");

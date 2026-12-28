@@ -12,6 +12,7 @@ import {
   hasLintConsent,
   type LintRule,
   lintConsentPath,
+  linterInventory,
   loadRules,
   plainText,
   planLint,
@@ -33,6 +34,8 @@ export interface LintCliOptions {
   rule?: string;
   verify?: string;
   json?: boolean;
+  /** Only ask for the yes: nothing is linted. */
+  allow?: boolean;
 }
 
 export interface LintPrompt {
@@ -165,8 +168,28 @@ async function verify(root: string, rule: LintRule, json: boolean, prompt: LintP
   return result.status === "failed" || result.status === "not_enabled" ? LINT_FINDINGS : LINT_NOT_RUN;
 }
 
+/** `--allow`: the question of a first run, before any lint rule is recorded. Starts nothing. */
+async function allow(root: string, prompt: LintPrompt): Promise<number> {
+  const linters = linterInventory(root).linters.flatMap((l) =>
+    l.runnable && l.binary !== undefined ? [{ tool: l.tool, binary: path.resolve(root, l.binary) }] : [],
+  );
+  if (linters.length === 0) {
+    note("no linter that CodePlumb can run is installed here, so there is nothing to allow.");
+    return LINT_NOT_RUN;
+  }
+  if (!(await allowed(root, linters, prompt))) return LINT_NOT_RUN;
+  note(`linters may run in ${clean(root)}; nothing was run now.`);
+  return LINT_CLEAN;
+}
+
 async function lint(o: LintCliOptions, cwd: string, prompt: LintPrompt): Promise<number> {
   const root = resolvePaths(cwd).root;
+  if (o.allow === true) {
+    const { allow: _allow, ...others } = o;
+    if (Object.values(others).some((v) => v !== undefined && v !== false))
+      throw new Error("--allow goes alone");
+    return allow(root, prompt);
+  }
   const { rules, errors } = loadRules(root);
   if (errors[0] !== undefined) throw new Error(errors[0]);
   const all = rules.lint ?? [];

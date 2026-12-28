@@ -42,6 +42,7 @@ describe("rulesForPath", () => {
       public_interfaces_here: [],
       checks: { cycles: "warn", duplicates: "warn", suppressions: "warn", crossings: "warn", forbid: "warn" },
       forbid: [],
+      lint: [],
       judgment: [],
       rules_errors: [],
     });

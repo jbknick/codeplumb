@@ -1,6 +1,8 @@
 // Containment for #35: a stored overview is model-written and untrusted (spec section 8, "Limits of this layer").
 // The marker below may leave the store only as the value of `untrusted_overview`, in every MCP tool and /api/* route.
-import { loadConfig, openStore, saveOverview } from "@codeplumb/core";
+import { chmodSync } from "node:fs";
+import { join } from "node:path";
+import { grantLintConsent, loadConfig, openStore, saveOverview } from "@codeplumb/core";
 import { HttpError, handleApi, listViews } from "@codeplumb/explorer";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Connected, call, connect, fn, indexAndSync, makeRepo, type Repo } from "./testkit.js";
@@ -170,5 +172,69 @@ describe("overview containment (#35)", () => {
     } finally {
       store.close();
     }
+  });
+});
+
+describe("linter output containment (#425)", () => {
+  it("leaves the audit tools only in untrusted_ fields", async () => {
+    const lintMarker = "ZetaNineLinterMarker";
+    const repo = makeRepo({
+      "CLAUDE.md": "- Never leave a debugger statement.\n",
+      ".gitignore": "node_modules/\n",
+      "src/a.js": "debugger;\n",
+    });
+    repos.push(repo);
+    await indexAndSync(repo);
+    // Findings on a run over files; a failure with output where the config is printed for a `.mjs` example.
+    repo.write(
+      "node_modules/.bin/eslint",
+      `#!${process.execPath}
+const path = require("node:path");
+const args = process.argv.slice(2);
+if (args[0] === "--print-config") {
+  if (args[1].endsWith(".mjs")) { console.error("${lintMarker} broke"); process.exit(2); }
+  console.log(JSON.stringify({ rules: { "no-debugger": [2] } }));
+} else {
+  const stdin = args.includes("--stdin");
+  const text = stdin ? require("node:fs").readFileSync(0, "utf8") : "debugger";
+  const files = stdin ? [args.at(-1)] : args.filter((a) => a.startsWith("./"));
+  console.log(JSON.stringify(files.map((f) => ({
+    filePath: path.resolve(f),
+    messages: text.includes("debugger") ? [{ ruleId: "no-debugger", message: "${lintMarker}", line: 1 }] : [],
+  }))));
+}
+`,
+    );
+    chmodSync(join(repo.dir, "node_modules/.bin/eslint"), 0o755);
+    repo.env.PATH = "/usr/bin:/bin";
+    grantLintConsent(repo.dir, repo.env);
+    const conn = await connect(repo);
+    conns.push(conn);
+    const page = (await call(conn.client, "codeplumb_rules_audit_status", { file: "CLAUDE.md" })).json as {
+      untrusted_rules: { id: string }[];
+    };
+    const found: string[] = [];
+    for (const path of ["src/x.js", "src/x.mjs"]) {
+      const lint = {
+        id: "d",
+        tool: "eslint",
+        rule: "no-debugger",
+        files: ["src/**"],
+        message: "m",
+        examples: { path, bad: "debugger;", good: "run();" },
+      };
+      for (const apply of [false, true]) {
+        const r = await call(conn.client, "codeplumb_rules_audit_submit", {
+          proposals: [{ rule_id: page.untrusted_rules[0]?.id, class: "lint", lint }],
+          run_linters: true,
+          apply,
+        });
+        const hits = leaves(r.json).filter((l) => l.text.includes(lintMarker));
+        for (const h of hits) expect(h.key).toMatch(/^untrusted_linter_(message|output)$/);
+        found.push(...hits.map((h) => h.key));
+      }
+    }
+    // not vacuous: both kinds of linter output reach the answers
+    expect(new Set(found)).toEqual(new Set(["untrusted_linter_message", "untrusted_linter_output"]));
   });
 });
