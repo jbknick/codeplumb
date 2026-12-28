@@ -299,6 +299,16 @@ export function PlanPanel() {
   useEffect(() => {
     panel.current?.focus({ preventScroll: true });
   }, []);
+  // Narrowing the window hides the inspector (plan.css): focus inside it moves here instead of dropping to the page.
+  useEffect(() => {
+    const narrow = window.matchMedia?.("(max-width: 1399px)");
+    const onChange = () => {
+      if (narrow?.matches && document.activeElement?.closest(".inspector"))
+        panel.current?.focus({ preventScroll: true });
+    };
+    narrow?.addEventListener?.("change", onChange);
+    return () => narrow?.removeEventListener?.("change", onChange);
+  }, []);
   // With one estimate there is nothing to choose.
   const only = list?.length === 1 ? list[0]?.plan_id : undefined;
   // Not while the panel is on its way out: closing drops the plan, and writing it back would open the layer again.

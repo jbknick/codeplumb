@@ -12,6 +12,8 @@ import {
   resolvePaths,
   type Store,
   saveEstimate,
+  seedTeamCache,
+  teamCachePath,
 } from "@codeplumb/core";
 import { expect, type Page, test } from "playwright/test";
 
@@ -167,6 +169,8 @@ const probe = (page: Page) =>
     return JSON.parse((el as HTMLElement).dataset.probe ?? "{}") as {
       scale: number;
       fitScale: number;
+      hash: string | number;
+      regions: { id: string; x: number; y: number; w: number; h: number }[];
       plan: {
         rings: number;
         tiles: {
@@ -367,9 +371,114 @@ test("zooming right after the panel opens is not undone by a re-layout", async (
       .querySelector("[data-testid=graph-canvas]")
       ?.dispatchEvent(new CustomEvent("codeplumb:zoom-to", { detail: { id } }));
   }, DATE_FN);
-  await page.waitForTimeout(800);
-  const { scale, fitScale } = await probe(page);
-  expect(scale).toBeGreaterThan(fitScale * 2);
+  const zoomed = async () => {
+    const { scale, fitScale } = await probe(page);
+    return scale / fitScale;
+  };
+  await expect.poll(zoomed).toBeGreaterThan(2);
+  // A re-layout made for the new size would land after the zoom.
+  await page.waitForTimeout(600);
+  expect(await zoomed()).toBeGreaterThan(2);
+});
+
+/** Where the utils workspace's box is drawn, once the camera has stopped. */
+async function placeOfUtils(page: Page) {
+  await page.waitForTimeout(500);
+  const box = await map(page).boundingBox();
+  const region = (await probe(page)).regions.find((r) => r.id.endsWith("utils"));
+  if (!box || !region) throw new Error("utils is not drawn");
+  return { x: Math.round(box.x + region.x), y: Math.round(box.y + region.y) };
+}
+
+test("opening and closing layers leaves a zoomed map where it was", async ({ page }) => {
+  seed(PROPOSED);
+  const cache = teamCachePath(paths);
+  seedTeamCache(cache, join(repoRoot, "fixtures/team-changesets/change-sets.json"));
+  try {
+    await openMap(page, "symbols");
+    await expect(toggle(page)).toBeVisible();
+    const openAndClose = async () => {
+      const before = await placeOfUtils(page);
+      for (let i = 0; i < 3; i++) {
+        await toggle(page).click();
+        await expect(rows(page)).toHaveCount(2);
+        await toggle(page).click();
+        await expect(panel(page)).toHaveCount(0);
+      }
+      expect(await placeOfUtils(page)).toEqual(before);
+      // By way of the Team layer: Plan, then Team, then close.
+      await toggle(page).click();
+      await expect(rows(page)).toHaveCount(2);
+      await page.getByTestId("team-toggle").click();
+      await expect(page.getByTestId("team-panel")).toBeVisible();
+      await page.getByTestId("team-toggle").click();
+      await expect(page.getByTestId("team-panel")).toHaveCount(0);
+      expect(await placeOfUtils(page)).toEqual(before);
+    };
+    await map(page).hover();
+    await page.mouse.wheel(0, -200);
+    await openAndClose();
+    await selectOnMap(page, DATE_FN);
+    await expect(page.locator(".inspector")).toBeVisible();
+    await openAndClose();
+  } finally {
+    rmSync(cache, { force: true });
+  }
+});
+
+test("a press the browser cancels selects nothing and does not hold the layout", async ({ page }) => {
+  seed(PROPOSED);
+  await openMap(page);
+  await page.waitForTimeout(500);
+  const box = await map(page).boundingBox();
+  const region = (await probe(page)).regions.find((r) => r.id.endsWith("utils"));
+  if (!box || !region) throw new Error("utils is not drawn");
+  const cancelledPress = async () => {
+    await page.mouse.move(box.x + region.x + region.w / 2, box.y + region.y + region.h / 2);
+    await page.mouse.down();
+    await map(page).evaluate((el) => el.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 1 })));
+  };
+  await cancelledPress();
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  expect(page.url()).not.toContain("sel=");
+  const { hash } = await probe(page);
+  await cancelledPress();
+  await page.setViewportSize({ width: 720, height: 900 });
+  await expect.poll(async () => (await probe(page)).hash).not.toBe(hash);
+  await page.mouse.up();
+});
+
+test("below 1400px focus, Escape and Filters work beside the hidden inspector", async ({ page }) => {
+  seed(PROPOSED);
+  await openMap(page, "symbols");
+  await toggle(page).click();
+  await expect(rows(page)).toHaveCount(2);
+  await selectOnMap(page, DATE_FN);
+  const inspector = page.locator(".inspector");
+  await inspector.getByRole("button", { name: "Show callers & callees" }).focus();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(inspector).toBeHidden();
+  await expect(panel(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("plan-selected")).toContainText("formatRelativeDate");
+  await page.getByRole("button", { name: /Filters/ }).click();
+  const sheet = page.getByTestId("filters-sheet");
+  await expect(sheet).toBeVisible();
+  await expect
+    .poll(async () => {
+      const [s, p] = [await sheet.boundingBox(), await panel(page).boundingBox()];
+      return s !== null && p !== null && s.x + s.width <= p.x;
+    })
+    .toBe(true);
+  // Escape still closes the sheet, and the selection is the inspector's again when the window widens.
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await page.setViewportSize(WIDE);
+  await expect(inspector).toContainText("formatRelativeDate");
+  await page.keyboard.press("Escape");
+  await expect(inspector).toHaveCount(0);
 });
 
 test("keyboard only: reach Plan, remove a row and confirm", async ({ page }) => {

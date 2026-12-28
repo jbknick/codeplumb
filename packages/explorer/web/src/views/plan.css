@@ -228,6 +228,12 @@
     display: none;
   }
 }
+/* The Filters sheet keeps left of the inspector, which would leave it over the edge of the wider Plan panel. */
+@media (min-width: 980px) and (max-width: 1399px) {
+  .app.has-inspector:has(.gc-map.plan-on) .filter-sheet {
+    right: calc(var(--shell-edge) + var(--team-panel-w) + var(--shell-gap));
+  }
+}
 /* Narrow: no room side by side, so the panel takes the lower half, right of the menu, and the map the upper one. */
 @media (max-width: 760px) {
   .gc-map.plan-on .gc-under,

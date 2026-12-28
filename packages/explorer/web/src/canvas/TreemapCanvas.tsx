@@ -22,7 +22,7 @@ import { HealthOverlay } from "../views/HealthOverlay.tsx";
 import { PlanLayerToggle } from "../views/PlanLayerToggle.tsx";
 import { PlanPanel } from "../views/PlanPanel.tsx";
 import { initialColours, personColour } from "../views/personColours.ts";
-import { planTiles, viewFilters } from "../views/planModel.ts";
+import { inspectorHidden, planTiles, viewFilters } from "../views/planModel.ts";
 import { useReviewFocus } from "../views/reviewFocus.ts";
 import {
   focusedChange,
@@ -961,6 +961,12 @@ export function TreemapCanvas({
       if (cell === null && hoverEdge) return;
       callbacks.current.onSelect(cell === null ? null : realId(cell));
     };
+    // The browser took the pointer back (a touch that became a gesture): the press is over and selects nothing.
+    const onCancel = (e: PointerEvent) => {
+      if (!drag) return;
+      drag = null;
+      box.releasePointerCapture?.(e.pointerId);
+    };
     const onLeave = () => {
       setTooltip(null);
       setHoverEdge(null);
@@ -984,6 +990,7 @@ export function TreemapCanvas({
     box.addEventListener("pointerdown", onDown);
     box.addEventListener("pointermove", onMove);
     box.addEventListener("pointerup", onUp);
+    box.addEventListener("pointercancel", onCancel);
     box.addEventListener("pointerleave", onLeave);
     box.addEventListener("dblclick", onDouble);
     box.addEventListener("wheel", onWheel, { passive: false });
@@ -1089,14 +1096,21 @@ export function TreemapCanvas({
         h > 0 &&
         (!made || Math.abs(fw - made.w) / made.w > 0.12 || Math.abs(fh - made.h) / made.h > 0.12);
       if (!userMoved) doFit(false);
-      else if (wrapRef.current?.classList.contains("plan-on")) {
-        // The Plan layer narrows the canvas: what was in the middle (a selected node) stays in the middle.
+      else {
+        // What was in the middle (a selected node) stays in the middle. On every resize, so that opening a panel and
+        // closing it again ends where it began.
         const from = animTarget ?? cam;
+        const dx = (w - sized.w) / 2;
+        const dy = (h - sized.h) / 2;
         cancelAnimationFrame(anim);
         animTarget = null;
         delete box.dataset.moving;
-        setCam({ scale: from.scale, tx: from.tx + (w - sized.w) / 2, ty: from.ty + (h - sized.h) / 2 });
-      } else requestDraw();
+        if (drag) {
+          drag.tx += dx;
+          drag.ty += dy;
+        }
+        setCam({ scale: from.scale, tx: from.tx + dx, ty: from.ty + dy });
+      }
       sized = { w, h };
       if (changed && !userMoved) {
         clearTimeout(relayoutTimer);
@@ -1131,6 +1145,7 @@ export function TreemapCanvas({
       box.removeEventListener("pointerdown", onDown);
       box.removeEventListener("pointermove", onMove);
       box.removeEventListener("pointerup", onUp);
+      box.removeEventListener("pointercancel", onCancel);
       box.removeEventListener("pointerleave", onLeave);
       box.removeEventListener("dblclick", onDouble);
       box.removeEventListener("wheel", onWheel);
@@ -1226,7 +1241,8 @@ export function TreemapCanvas({
       if (e.key === "+" || e.key === "=") engine.current?.zoom(1.6);
       else if (e.key === "-" || e.key === "_") engine.current?.zoom(1 / 1.6);
       else if (e.key === "0") engine.current?.fit(true);
-      else if (e.key === "Escape") callbacks.current.onSelect(null);
+      // With the inspector hidden behind the Plan layer, Escape leaves the selection that its panel names.
+      else if (e.key === "Escape" && !inspectorHidden()) callbacks.current.onSelect(null);
       else return;
       e.preventDefault();
     };
