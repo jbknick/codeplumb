@@ -2,6 +2,23 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.23.0 - 2026-12-28
+
+Store schema 36: the index is rebuilt once on first use. Descriptions, labels, ignores and waiting reviews are kept; embeddings must be made again with `codeplumb embed`. Protocol stays at 10.
+
+- The recipe reviewer can approve or reject template rules again. If you have template rules stuck in review, run the reviewer again (`/codeplumb:sync`, and say yes to recipes) and repeat while it reports more work: it stops after 8 items a run. You do not need a new init.
+- A flagged template rule now stays proposed, and `codeplumb recipe status` and `recipe adopt` show the reviewer's reasons.
+- Precise mode: calls and other edges are no longer lost when scip-typescript is installed. An inferred edge stays where the indexer does not resolve the reference. Measured on TypeScript only; Go, Java, Python, C# and Rust share the rule, and Clojure is unchanged.
+- Your own `core.hooksPath` survives an index rebuild. If you already ran `codeplumb hooks uninstall` after such a rebuild, set your path again by hand.
+- `forbid` rules in `rules.json` can use a syntax `pattern` in place of a regex, so a ban matches code and not comments or strings: TypeScript and JavaScript, TSX, Go, Java, Python, C# and Rust.
+- New `/codeplumb:plan`: turns a plan in words into a proposed area with its blast radius, saved on your machine without the plan text. The map does not show the area yet.
+- The project map has a `Color by` choice: duplication, crossings, hubs or largest fan-in.
+- `codeplumb init`, `index` and `doctor` now name the recipe rules that were skipped because they ran out of time.
+- Pull request comment: the new `origin-bug-labels` input names your bug labels, and text from the repository no longer creates live references.
+- Bug origin: owner names are kept out of revert, branch merge and Bitbucket merge titles.
+- Team: concurrent uploads from one clone no longer break each other's checkout.
+- Team: uploads and the cross-repo lookup include routes that move because a mount prefix changed in another file.
+
 ## 0.22.0 - 2026-12-28
 
 Store schema 35: every local index is rebuilt once after the update. Protocol stays at 10.
