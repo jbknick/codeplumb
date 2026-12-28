@@ -4,8 +4,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { indexRepo } from "../indexer.js";
 import { openStore } from "../store/index.js";
+import { recipeStatus, recipeStatusText } from "./detect.js";
 import { readTemplateSites } from "./draft.js";
-import { adoptRecipe, rejectRule } from "./promote.js";
+import { adoptRecipe, promoteRecipe, rejectRule } from "./promote.js";
 import { buildReviewSample, type ReviewInput, submitReview } from "./review-gate.js";
 import { RecipeSchema } from "./schema.js";
 import { proposedRecipeText, proposeFromTemplates, RECIPE_TEMPLATES } from "./templates.js";
@@ -508,41 +509,134 @@ describe("review of a template rule", () => {
   });
 });
 
-describe("review of every template rule", () => {
-  // Together these fixtures get rules from the chi, gin, hono, drizzle, tanstack and platform-fetch templates. Their
-  // verb, mount and query rules emit nothing without the other rules of their template.
-  it.each(["go-recipes", "adapters"])(
-    "approves each rule proposed on fixtures/%s",
+describe("review of whole templates", () => {
+  type Indexed = Awaited<ReturnType<typeof indexed>>;
+  type Decision = ReviewInput["decision"];
+  const STATE = { approve: "approved", revise: "proposed", reject: "rejected" } as const;
+
+  const proposedFrom = async (fixture: string) => {
+    const repo = await indexed(stripRecipe(readTree(join(fixtures, fixture))));
+    const proposal = await proposeFromTemplates(repo.store, repo.paths);
+    return { ...repo, ids: Object.values(proposal.proposed).flat() };
+  };
+
+  /** Claims every queued review, answers each sampled site as correct and decides what `decide` says. */
+  async function reviewAll({ store, paths }: Indexed, decide: (ruleId: string) => Decision) {
+    for (;;) {
+      const item = claimRecipeWork(store, { workerId: "reviewer", role: "reviewer" });
+      if (!item) return;
+      const ruleId = item.target.replace(/^rule:|@\d+$/g, "");
+      const decision = decide(ruleId);
+      const sample = await buildReviewSample(store, paths, item);
+      const result = await submitReview(
+        store,
+        paths,
+        item.id,
+        {
+          decision,
+          reason: decision === "approve" ? "none" : "too_broad",
+          verdicts: sample.map((s) => ({
+            site: s.id as string,
+            verdict: s.group === "unmatched" ? "correctly_unmatched" : "correct",
+          })),
+        },
+        { workerId: "reviewer" },
+      );
+      // The answer is what is stored.
+      expect(result, ruleId).toMatchObject({ rule_id: ruleId, state: STATE[decision] });
+    }
+  }
+
+  const states = ({ store }: Indexed) =>
+    Object.fromEntries(
+      (
+        store.db.prepare("SELECT rule_id, state FROM recipe_rules ORDER BY rowid").all() as {
+          rule_id: string;
+          state: string;
+        }[]
+      ).map((r) => [r.rule_id, r.state]),
+    );
+
+  // Together: the chi, gin, drizzle, hono, hono-openapi, tanstack, platform-fetch, ky and axios templates.
+  const FIXTURES = ["go-recipes", "adapters", "openapi-routes", "requests-ky", "requests-axios"];
+
+  it.each(FIXTURES)(
+    "%s: any mix of approve, revise and reject, in either order, stores what was answered",
     async (fixture) => {
-      const { paths, store } = await indexed(stripRecipe(readTree(join(fixtures, fixture))));
-      try {
-        const proposed = Object.values((await proposeFromTemplates(store, paths)).proposed).flat();
-        const approved: string[] = [];
-        for (;;) {
-          const item = claimRecipeWork(store, { workerId: "reviewer", role: "reviewer" });
-          if (!item) break;
-          const sample = await buildReviewSample(store, paths, item);
-          const result = await submitReview(
-            store,
-            paths,
-            item.id,
-            {
-              decision: "approve",
-              reason: "none",
-              verdicts: sample.map((s) => ({
-                site: s.id as string,
-                verdict: s.group === "unmatched" ? "correctly_unmatched" : "correct",
-              })),
-            },
-            { workerId: "reviewer" },
-          );
-          if ("state" in result && result.state === "approved") approved.push(result.rule_id);
+      const mix: Decision[] = ["approve", "revise", "reject"];
+      for (const shift of [0, 1, 2]) {
+        const repo = await proposedFrom(fixture);
+        try {
+          // The queue is read by priority, then id: a priority by position reverses the order of the second run.
+          if (shift === 1)
+            repo.ids.forEach((id, i) => {
+              repo.store.db
+                .prepare("UPDATE recipe_work SET priority = ? WHERE target = ?")
+                .run(i + 1, `rule:${id}@1`);
+            });
+          const decide = (id: string) => mix[(repo.ids.indexOf(id) + shift) % 3] as Decision;
+          await reviewAll(repo, decide);
+          expect(states(repo)).toEqual(Object.fromEntries(repo.ids.map((id) => [id, STATE[decide(id)]])));
+          // A later init neither proposes a reviewed rule again nor queues it.
+          expect((await proposeFromTemplates(repo.store, repo.paths)).proposed).toEqual({});
+        } finally {
+          repo.store.close();
         }
-        expect(approved.sort()).toEqual(proposed.sort());
-      } finally {
-        store.close();
       }
     },
-    120_000,
+    600_000,
   );
+
+  it("a rejected router does not stop the other rules of its template from being approved", async () => {
+    const repo = await proposedFrom("go-recipes");
+    try {
+      const routers = ["chi-router", "gin-engine"];
+      // The routers go first.
+      for (const id of routers)
+        repo.store.db.prepare("UPDATE recipe_work SET priority = 1 WHERE target = ?").run(`rule:${id}@1`);
+      await reviewAll(repo, (id) => (routers.includes(id) ? "reject" : "approve"));
+      expect(states(repo)).toEqual(
+        Object.fromEntries(repo.ids.map((id) => [id, routers.includes(id) ? "rejected" : "approved"])),
+      );
+    } finally {
+      repo.store.close();
+    }
+  }, 120_000);
+
+  it("revise on a template rule keeps it proposed, lists it for a person and is not promoted", async () => {
+    const repo = await proposedFrom("go-recipes");
+    try {
+      await reviewAll(repo, (id) => (id === "chi-use" ? "revise" : "approve"));
+      expect(states(repo)["chi-use"]).toBe("proposed");
+      expect(
+        repo.store.db.prepare("SELECT COUNT(*) AS n FROM recipe_work WHERE status <> 'done'").get(),
+      ).toEqual({ n: 0 });
+
+      const status = recipeStatus(repo.paths);
+      expect(status.flagged).toMatchObject([
+        { rule_id: "chi-use", reasons: ["too_broad"], rule: { id: "chi-use" } },
+      ]);
+      const text = recipeStatusText(status);
+      expect(text).toContain("chi-use: too_broad");
+      expect(text).toContain("codeplumb recipe reject");
+
+      const promoted = promoteRecipe(repo.paths);
+      expect(promoted.wrote).toBe(true);
+      expect(promoted.added.sort()).toEqual(repo.ids.filter((id) => id !== "chi-use").sort());
+
+      // A person who adds it to the recipe, beside the rules it needs, sees the reasons when adopting it.
+      const file = join(repo.repo.dir, ".codeplumb/recipe.json");
+      const recipe = JSON.parse(readFileSync(file, "utf8")) as { rules: unknown[] };
+      writeFileSync(file, JSON.stringify({ ...recipe, rules: [...recipe.rules, status.flagged?.[0]?.rule] }));
+      const adopted = await adoptRecipe(repo.paths);
+      expect(adopted.adopted).toEqual(["chi-use"]);
+      expect(adopted.flagged).toEqual([{ rule_id: "chi-use", reasons: ["too_broad"] }]);
+      expect(recipeStatus(repo.paths).flagged).toBeUndefined();
+
+      rejectRule(repo.paths, "chi-use");
+      expect(states(repo)["chi-use"]).toBe("rejected");
+    } finally {
+      repo.store.close();
+    }
+  }, 120_000);
 });

@@ -120,6 +120,33 @@ function draftedByOf(store: Store, row: WorkRow): string | undefined {
   return r?.drafted_by ?? undefined;
 }
 
+/** A rule a reviewer asked to revise and no author redrafts (a template rule): a person decides about it. */
+export interface FlaggedRule {
+  rule_id: string;
+  /** The reviewer's fixed reason codes. */
+  reasons: string[];
+  rule: Record<string, unknown>;
+  shell: Record<string, unknown>;
+}
+
+export function flaggedRules(store: Store): FlaggedRule[] {
+  const rows = store.db
+    .prepare(
+      `SELECT rule_id, body, shell, review FROM recipe_rules WHERE repo = ? AND state = 'proposed'
+       AND json_extract(CASE WHEN json_valid(review) THEN review END, '$.why') = 'revise' ORDER BY rowid`,
+    )
+    .all(store.repo()) as { rule_id: string; body: string; shell: string | null; review: string }[];
+  return rows.map((r) => {
+    const { reasons } = parseReasons(r.review);
+    return {
+      rule_id: r.rule_id,
+      reasons: Array.isArray(reasons) ? reasons.filter((c) => typeof c === "string") : [],
+      rule: parseReasons(r.body),
+      shell: parseReasons(r.shell),
+    };
+  });
+}
+
 export interface ClaimOptions {
   workerId: string;
   role: RecipeRole;

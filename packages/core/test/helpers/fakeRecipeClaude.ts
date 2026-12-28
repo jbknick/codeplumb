@@ -11,7 +11,7 @@ export interface FakeRecipeConfig {
   /** Structured output of the author calls, in order. */
   authorReplies: unknown[];
   /** `crash`: the reviewer call exits 3 with no output. */
-  reviewerMode: "approve" | "crash";
+  reviewerMode: "approve" | "crash" | "revise";
 }
 
 export interface FakeRecipeCall {
@@ -54,7 +54,7 @@ process.stdin.on("end", () => {
   const sheet = JSON.parse(input.slice(input.indexOf("\\n") + 1));
   reply({
     verdicts: sheet.sample.map((s) => ({ site_id: s.id, verdict: s.group === "unmatched" ? "correctly_unmatched" : "correct" })),
-    decision: "approve",
+    decision: cfg.reviewerMode === "revise" ? "revise" : "approve",
     reason: "none",
     note: "Looks right.",
   });

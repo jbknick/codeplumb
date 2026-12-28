@@ -77,6 +77,23 @@ async function setup() {
 }
 
 describe("runRecipeWorker", () => {
+  it("counts a template rule sent back with revise, which stays proposed", async () => {
+    const { store, paths, rule, config } = await setup();
+    const fake = writeFakeRecipeClaude(fakeDir, {
+      authorReplies: [{ rules: [rule] }],
+      reviewerMode: "revise",
+    });
+    try {
+      await runRecipeWorker(store, paths, { config: config(fake.bin), role: "author", limit: 1 });
+      store.db.prepare("UPDATE recipe_rules SET origin = 'template', drafted_by = 'template:hono'").run();
+      const r = await runRecipeWorker(store, paths, { config: config(fake.bin), role: "reviewer", limit: 1 });
+      expect(r).toMatchObject({ reviewed: 1, revised: 1, approved: 0, rejectedRules: 0 });
+      expect(store.db.prepare("SELECT state FROM recipe_rules").get()).toEqual({ state: "proposed" });
+    } finally {
+      store.close();
+    }
+  });
+
   it("drives one item through draft and review as two processes with two worker ids", async () => {
     const { store, paths, rule, config, workId } = await setup();
     const fake = writeFakeRecipeClaude(fakeDir, { authorReplies: [{ rules: [rule] }] });

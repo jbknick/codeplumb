@@ -1,6 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { openStore, promoteRecipe, RECIPE_LOCK_PATH, resetStaleStore } from "@codeplumb/core";
+import {
+  heal,
+  openStore,
+  promoteRecipe,
+  proposeFromTemplates,
+  RECIPE_LOCK_PATH,
+  resetStaleStore,
+} from "@codeplumb/core";
 import { describe, expect, it } from "vitest";
 import { conns, type Json, registerCleanup, repos, setup } from "./recipeTestkit.js";
 import { call, connect, makeRepo } from "./testkit.js";
@@ -168,6 +175,36 @@ describe("recipe tools", () => {
     } finally {
       fresh.close();
     }
+  });
+
+  it("says what follows a revise of a template rule", async () => {
+    const repo = makeRepo({
+      "package.json": JSON.stringify({ name: "solo", dependencies: { react: "^19.0.0" } }),
+      "src/calls.ts": 'export const a = () => fetch("/api/a");\nexport const b = () => fetch("/api/b");\n',
+    });
+    repos.push(repo);
+    await heal(repo.paths);
+    const store = openStore(repo.paths.dbPath, {
+      overlayPath: repo.paths.overlayPath,
+      repo: repo.paths.repo,
+    });
+    try {
+      await proposeFromTemplates(store, repo.paths);
+    } finally {
+      store.close();
+    }
+    const conn = await connect(repo, { getEmbedder: async () => undefined });
+    conns.push(conn);
+    const claim = await call(conn.client, "codeplumb_recipe_claim", { worker_id: "r1", role: "reviewer" });
+    const review = await call(conn.client, "codeplumb_recipe_review", {
+      work_id: claim.json.work_id,
+      claim_token: claim.json.claim_token,
+      verdicts: [],
+      decision: "revise",
+      reason: "too_broad",
+    });
+    expect(review.json).toMatchObject({ rule_id: "fetch-get", state: "proposed", why: "revise" });
+    expect(review.json.next).toContain("codeplumb recipe reject");
   });
 
   it("rejects a missing or wrong claim token, and an author cannot review its own rule through another claim", async () => {

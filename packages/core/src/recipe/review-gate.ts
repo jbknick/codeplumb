@@ -178,14 +178,13 @@ interface RuleRun {
 
 /**
  * The other rules `init` proposed from the same template. It gated them together (a verb rule emits nothing without the
- * router rule), so review runs them together too.
+ * router rule), so review runs them together too, whatever their state is now: rejecting one does not fail the rest.
  */
 function templateSiblings(store: Store, row: RuleRow): unknown[] {
   if (row.origin !== "template") return [];
   const rows = store.db
     .prepare(
-      `SELECT body FROM recipe_rules WHERE repo = ? AND drafted_by = ? AND rule_id <> ?
-       AND state IN ('proposed','approved') ORDER BY rowid`,
+      "SELECT body FROM recipe_rules WHERE repo = ? AND drafted_by = ? AND rule_id <> ? ORDER BY rowid",
     )
     .all(store.repo(), row.drafted_by, row.rule_id) as { body: string }[];
   return rows.flatMap((r) => {
@@ -310,8 +309,11 @@ export interface ReviewOptions {
   independent?: boolean;
 }
 
+/** `revise` of a template rule: no author redrafts it, so it stays `proposed` for a person to decide. */
+export type TemplateRevise = { state: "proposed"; why: "revise"; reasons: ReviewReason[] };
+
 export type ReviewResult =
-  | (ReviewOutcome & { rule_id: string })
+  | ((ReviewOutcome | TemplateRevise) & { rule_id: string })
   | { error: "unknown_item" | "not_review" | "not_claimed" | "own_draft" | "schema" };
 
 const NOTE_OK = (raw: unknown): string | undefined => {
@@ -415,7 +417,7 @@ export async function submitReview(
     );
     gatePassed = report.rules.find((r) => r.id === row.rule_id)?.passed === true;
   }
-  const outcome = decideReview({
+  const decided = decideReview({
     decision: input.decision,
     reason: input.reason,
     wrong: counts.wrong,
@@ -424,6 +426,11 @@ export async function submitReview(
     gatePassed,
     revisions,
   });
+  // A template rule has no draft item to reopen. Closing its revision as `rejected` would lose it.
+  const outcome: ReviewOutcome | TemplateRevise =
+    decided.state === "draft" && row.origin === "template"
+      ? { state: "proposed", why: "revise", reasons: decided.reasons }
+      : decided;
   const note = NOTE_OK(input.note);
   const review = JSON.stringify({
     outcome: outcome.state,
@@ -431,7 +438,7 @@ export async function submitReview(
     reason: input.reason,
     independent: opts.independent ?? true,
     ...counts,
-    ...(outcome.state === "draft" ? { reasons: outcome.reasons } : {}),
+    ...("reasons" in outcome ? { reasons: outcome.reasons } : {}),
     ...(outcome.state === "proposed" ? { why: outcome.why } : {}),
   });
 

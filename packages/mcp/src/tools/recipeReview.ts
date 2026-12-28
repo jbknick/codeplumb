@@ -10,6 +10,11 @@ import { z } from "zod";
 import { defineTool } from "../tool.js";
 import { sameContext, workerForToken } from "./recipeToken.js";
 
+/** What follows a `revise` of a template rule. */
+const TEMPLATE_REVISE_NEXT =
+  "No author redrafts a template rule. A person decides: `codeplumb recipe status` lists it with the reasons, " +
+  "`codeplumb recipe reject <rule-id>` drops it, and adding it to .codeplumb/recipe.json then `codeplumb recipe adopt` keeps it.";
+
 const verdicts = z
   .array(z.object({ site_id: z.string().min(1).max(300), verdict: z.string().min(1).max(40) }))
   .max(40);
@@ -20,7 +25,7 @@ export const recipeReviewTool = defineTool({
     "Recipe reviewer agents only. Submits your judgment of a claimed review item as {work_id, claim_token, verdicts: [{site_id, verdict}], unmatched?: [{site_id, verdict}], decision, reason, note?}. " +
     "verdicts cover the sites of the claim: correct, wrong or unsure. unmatched covers the unmatched list: should_match, correctly_unmatched or unsure. A site you leave out counts as unsure. " +
     "decision is approve, revise or reject and reason one of the fixed codes (none when approving); it is a request: the host re-runs the gate and applies its own thresholds. note is at most 200 characters of plain text. " +
-    "The answer is {rule_id, state: approved | proposed | rejected, why} with a fixed why code, or {error}. You must hold the claim, and the rule must not be one your own id drafted.",
+    "The answer is {rule_id, state: approved | proposed | rejected, why, next?} with a fixed why code, or {error}; next says what happens to a template rule sent back with revise. You must hold the claim, and the rule must not be one your own id drafted.",
   inputSchema: {
     work_id: z.string().min(1).max(300).describe("The work_id returned by codeplumb_recipe_claim"),
     claim_token: z.string().max(200).optional().describe("The claim_token returned with the claim"),
@@ -60,7 +65,12 @@ export const recipeReviewTool = defineTool({
       case "rejected":
         return { rule_id: r.rule_id, state: "rejected", why: "rejected" };
       case "proposed":
-        return { rule_id: r.rule_id, state: "proposed", why: r.why };
+        return {
+          rule_id: r.rule_id,
+          state: "proposed",
+          why: r.why,
+          ...(r.why === "revise" ? { next: TEMPLATE_REVISE_NEXT } : {}),
+        };
       case "draft":
         return { rule_id: r.rule_id, state: "proposed", why: "revise" };
     }

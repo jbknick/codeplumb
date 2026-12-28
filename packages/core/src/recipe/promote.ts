@@ -17,6 +17,7 @@ import {
   serializeLock,
   shellHash,
 } from "./lock.js";
+import { flaggedRules } from "./work.js";
 
 /** Writes `text` to `file` through a temp file in the same directory, then renames it over `file`. */
 export function writeFileAtomic(file: string, text: string): void {
@@ -93,6 +94,21 @@ export interface AdoptResult {
   /** True when the lock file was written. */
   wrote: boolean;
   errors: string[];
+  /** Adopted rules that a reviewer asked to revise; absent when there is none. */
+  flagged?: { rule_id: string; reasons: string[] }[];
+}
+
+/** The reviewer's flags on `ids`, from the store; empty without a store. */
+function flagsOf(paths: CodePlumbPaths, ids: readonly string[]): { rule_id: string; reasons: string[] }[] {
+  const store = openOf(paths);
+  if (!store) return [];
+  try {
+    return flaggedRules(store)
+      .filter((r) => ids.includes(r.rule_id))
+      .map(({ rule_id, reasons }) => ({ rule_id, reasons }));
+  } finally {
+    store.close();
+  }
 }
 
 /**
@@ -163,7 +179,17 @@ export async function adoptRecipe(
 
   const lock = adoptIntoLock(prev, recipe, passed, headSha(paths.root));
   writeFileAtomic(join(paths.root, RECIPE_LOCK_PATH), serializeLock(lock));
-  return { report, adopted: passed.map((r) => r.id), unknown: [], alreadyApproved, wrote: true, errors: [] };
+  const adopted = passed.map((r) => r.id);
+  const flagged = flagsOf(paths, adopted);
+  return {
+    report,
+    adopted,
+    unknown: [],
+    alreadyApproved,
+    wrote: true,
+    errors: [],
+    ...(flagged.length > 0 ? { flagged } : {}),
+  };
 }
 
 // ---- promote / reject (spec section 5, "Recipe lock", and section 10) ----

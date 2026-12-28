@@ -103,6 +103,8 @@ export function recipeAdoptText(r: Awaited<ReturnType<typeof adoptRecipe>>): str
   for (const e of r.errors) lines.push(`error: ${e}`);
   if (r.report.rules.length > 0) lines.push(recipeGateText(r.report).trimEnd());
   for (const id of r.alreadyApproved) lines.push(`${id}: already approved`);
+  for (const f of r.flagged ?? [])
+    lines.push(`${f.rule_id}: the reviewer asked for a revision (${f.reasons.join(", ")}) and none was made`);
   if (r.wrote) lines.push(`adopted ${r.adopted.join(", ")} (wrote .codeplumb/recipe.lock.json)`);
   else lines.push("nothing adopted; the lock was not changed");
   return `${lines.join("\n")}\n`;
@@ -369,7 +371,10 @@ export function registerRecipe(program: Command): void {
   recipe
     .command("status")
     .description("Show the recipe's rules, the work queue and the candidates; read-only")
-    .option("--json", "print { rules, work, candidates, promoted_pending, data_dir, indexed } as JSON")
+    .option(
+      "--json",
+      "print { rules, work, candidates, promoted_pending, flagged?, data_dir, indexed } as JSON",
+    )
     .action((opts: { json?: boolean }) => {
       try {
         const s = recipeStatus(resolvePaths(process.cwd()));
