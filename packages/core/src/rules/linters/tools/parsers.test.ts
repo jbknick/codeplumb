@@ -24,7 +24,7 @@ const RECORDED = {
     errors: 0,
   },
   biome: {
-    stdout: `{"summary":{"errors":2,"diagnosticsNotPrinted":0},"diagnostics":[{"severity":"error","message":"Using == may be unsafe.","category":"lint/suspicious/noDoubleEquals","location":{"path":"a.js","start":{"line":2,"column":7},"end":{"line":2,"column":9}},"advices":[]},{"severity":"error","message":"expected \`,\`","category":"parse","location":{"path":"b.js","start":{"line":1,"column":9},"end":{"line":1,"column":10}},"advices":[]}],"command":"lint"}`,
+    stdout: `{"summary":{"errors":2,"changed":0,"unchanged":2,"diagnosticsNotPrinted":0},"diagnostics":[{"severity":"error","message":"Using == may be unsafe.","category":"lint/suspicious/noDoubleEquals","location":{"path":"a.js","start":{"line":2,"column":7},"end":{"line":2,"column":9}},"advices":[]},{"severity":"error","message":"expected \`,\`","category":"parse","location":{"path":"b.js","start":{"line":1,"column":9},"end":{"line":1,"column":10}},"advices":[]}],"command":"lint"}`,
     result: { path: "a.js", line: 2, rule: "suspicious/noDoubleEquals", message: "Using == may be unsafe." },
     errors: 1,
   },
@@ -102,7 +102,7 @@ const RECORDED = {
     errors: 0,
   },
   "clj-kondo": {
-    stdout: `{"findings":[{"end-row":2,"type":"unused-binding","level":"warning","filename":"a.clj","col":10,"end-col":11,"langs":[],"message":"unused binding x","row":2},{"type":"syntax","filename":"b.clj","row":1,"col":1,"message":"Found an opening ( with no matching )","level":"error","langs":[]}],"summary":{"error":1,"warning":1}}`,
+    stdout: `{"findings":[{"end-row":2,"type":"unused-binding","level":"warning","filename":"a.clj","col":10,"end-col":11,"langs":[],"message":"unused binding x","row":2},{"type":"syntax","filename":"b.clj","row":1,"col":1,"message":"Found an opening ( with no matching )","level":"error","langs":[]}],"summary":{"error":1,"warning":1,"files":2}}`,
     result: { path: "a.clj", line: 2, rule: "unused-binding", message: "unused binding x" },
     errors: 1,
   },
@@ -133,7 +133,7 @@ it("refuses the output of Biome before 2.4 and a failed cargo build is an error"
   const old = `{"summary":{"diagnosticsNotPrinted":0},"diagnostics":[{"category":"lint/a/b","description":"x","location":{"path":{"file":"a.js"},"span":[0,1]}}]}`;
   expect(() => LINT_ADAPTERS.biome.parse(old)).toThrow(OutputError);
   expect(LINT_ADAPTERS.clippy.parse('{"reason":"build-finished","success":false}').errors).toEqual([
-    "the build failed",
+    { message: "the build failed" },
   ]);
 });
 
@@ -150,6 +150,50 @@ it("matches the names a config may use for a rule", () => {
   expect(match("oxlint", "jsx-key", "eslint-plugin-react/jsx-key")).toBe(false);
   expect(match("clippy", "len_zero", "clippy::len_zero")).toBe(true);
   expect(match("eslint", "no-debugger", "@x/no-debugger")).toBe(false);
+});
+
+// Oxlint before 1.63 printed the long plugin names, later releases print the short ones.
+it.each([
+  ["@typescript-eslint/no-explicit-any", "typescript-eslint", "typescript"],
+  ["typescript-eslint/no-explicit-any", "typescript-eslint", "typescript"],
+  ["typescript/no-explicit-any", "typescript-eslint", "typescript"],
+  ["react-hooks/rules-of-hooks", "eslint-plugin-react-hooks", "react"],
+  ["react/rules-of-hooks", "eslint-plugin-react", "react"],
+  ["nextjs/no-img-element", "eslint-plugin-next", "next"],
+  ["@next/next/no-img-element", "eslint-plugin-next", "next"],
+  ["@next/no-img-element", "eslint-plugin-next", "next"],
+  ["jsx_a11y/alt-text", "eslint-plugin-jsx-a11y", "jsx-a11y"],
+  ["react_perf/x", "eslint-plugin-react-perf", "react-perf"],
+  ["import-x/no-cycle", "eslint-plugin-import", "import"],
+])("oxlint: %s names a rule printed with old and new codes", (recorded, before, after) => {
+  const name = recorded.slice(recorded.lastIndexOf("/") + 1);
+  for (const scope of [before, after]) {
+    const [result] = LINT_ADAPTERS.oxlint.parse(
+      JSON.stringify({
+        diagnostics: [
+          { message: "m", code: `${scope}(${name})`, filename: "a.ts", labels: [{ span: span(1) }] },
+        ],
+        number_of_files: 1,
+      }),
+    ).results;
+    expect(LINT_ADAPTERS.oxlint.matches(recorded, result as never)).toBe(true);
+    expect(LINT_ADAPTERS.oxlint.matches(`unicorn/${name}`, result as never)).toBe(false);
+  }
+});
+
+it("reads the files a linter ignored or counted, and a notebook cell", () => {
+  const ignored = [
+    {
+      filePath: "/r/a.md",
+      messages: [{ ruleId: null, message: "File ignored because no matching configuration was supplied." }],
+    },
+  ];
+  expect(LINT_ADAPTERS.eslint.parse(JSON.stringify(ignored)).ignored).toEqual(["/r/a.md"]);
+  expect(LINT_ADAPTERS.biome.parse(RECORDED.biome.stdout).checked).toBe(2);
+  expect(LINT_ADAPTERS.oxlint.parse(RECORDED.oxlint.stdout).checked).toBe(2);
+  expect(LINT_ADAPTERS["clj-kondo"].parse(RECORDED["clj-kondo"].stdout).checked).toBe(2);
+  const cell = [{ code: "F401", filename: "/r/a.ipynb", cell: 3, location: { row: 2 }, message: "m" }];
+  expect(LINT_ADAPTERS.ruff.parse(JSON.stringify(cell)).results[0]).toMatchObject({ cell: 3, line: 2 });
 });
 
 it("reads whether --print-config has a rule on", () => {

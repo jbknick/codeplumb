@@ -14,7 +14,9 @@ import {
 function parse(stdout: string): ParsedOutput {
   const out: ParsedOutput = { results: [], errors: [] };
   const report = object(json(stdout));
-  if (number(object(report.summary).diagnosticsNotPrinted) !== 0) throw new OutputError();
+  const summary = object(report.summary);
+  if (number(summary.diagnosticsNotPrinted) !== 0) throw new OutputError();
+  out.checked = number(summary.changed) + number(summary.unchanged);
   for (const d of array(report.diagnostics).map(object)) {
     const category = d.category === undefined ? "" : string(d.category);
     const message = string(d.message);
@@ -28,14 +30,14 @@ function parse(stdout: string): ParsedOutput {
       });
     } else if (d.severity === "error" || d.severity === "fatal") {
       const path = d.location === undefined ? "" : string(object(d.location).path);
-      out.errors.push(path === "" ? message : `${path}: ${message}`);
+      out.errors.push(path === "" ? { message } : { path, message });
     }
   }
   return out;
 }
 
 export const biome: LintAdapter = {
-  extensions: [...JS_EXTENSIONS, "json", "jsonc", "css", "graphql", "gql"],
+  extensions: [...JS_EXTENSIONS, "vue", "svelte", "astro", "json", "jsonc", "css", "graphql", "gql"],
   okCodes: [0, 1],
   unit: "file",
   args: (files) => [

@@ -3,15 +3,39 @@
  * and its config are code of the repository, so the record lives in the user's home and nothing a repository ships
  * can stand for it.
  */
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { listTrackedFiles } from "../../discover/index.js";
 
+interface Consent {
+  allowedAt: string;
+  /** The git directory the yes was given to (`gitIdentity`). */
+  git: string;
+}
+
 interface ConsentFile {
   version: 1;
   /** By the real path of the work tree root. */
-  repos: Record<string, { allowedAt: string }>;
+  repos: Record<string, Consent>;
+}
+
+/**
+ * Which git directory the work tree at `root` has: its device, inode and creation time. Another repository put at the
+ * same path has another one.
+ */
+function gitIdentity(root: string): string {
+  const env = { ...process.env };
+  for (const name of ["GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE"]) delete env[name];
+  const dir = execFileSync("git", ["rev-parse", "--absolute-git-dir"], {
+    cwd: root,
+    env,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  }).replace(/\r?\n$/, "");
+  const st = fs.statSync(dir, { bigint: true });
+  return `${st.dev}:${st.ino}:${st.birthtimeNs}`;
 }
 
 export function lintConsentPath(env: NodeJS.ProcessEnv = process.env): string {
@@ -49,7 +73,11 @@ export function hasLintConsent(root: string, env: NodeJS.ProcessEnv = process.en
   if (!path.isAbsolute(file)) return false;
   try {
     const real = fs.realpathSync.native(root);
-    return Object.hasOwn(read(file), real) && !shipped(real, file);
+    const repos = read(file);
+    const entry = Object.hasOwn(repos, real) ? (repos[real] as Partial<Consent> | null | false) : undefined;
+    // Only a record of the shape this module writes is a yes.
+    if (typeof entry !== "object" || entry === null || typeof entry.allowedAt !== "string") return false;
+    return entry.git === gitIdentity(real) && !shipped(real, file);
   } catch {
     return false;
   }
@@ -60,7 +88,8 @@ export function grantLintConsent(root: string, env: NodeJS.ProcessEnv = process.
   const file = lintConsentPath(env);
   if (!path.isAbsolute(file)) throw new Error("HOME is not an absolute path, so the answer cannot be stored");
   const repos = read(file);
-  repos[fs.realpathSync.native(root)] = { allowedAt: new Date().toISOString() };
+  const real = fs.realpathSync.native(root);
+  repos[real] = { allowedAt: new Date().toISOString(), git: gitIdentity(real) };
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify({ version: 1, repos }, null, 2)}\n`, { mode: 0o600 });

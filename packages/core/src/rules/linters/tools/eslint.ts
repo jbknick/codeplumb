@@ -12,13 +12,14 @@ import {
 } from "./types.js";
 
 function parse(stdout: string): ParsedOutput {
-  const out: ParsedOutput = { results: [], errors: [] };
+  const out: ParsedOutput = { results: [], errors: [], ignored: [] };
   for (const file of array(json(stdout)).map(object)) {
     const path = string(file.filePath);
     for (const m of array(file.messages).map(object)) {
       const message = string(m.message);
-      if (m.fatal === true) out.errors.push(`${path}: ${message}`);
-      // A warning about the run (an ignored file) has no rule.
+      if (m.fatal === true) out.errors.push({ path, message });
+      else if (m.ruleId === null && message.startsWith("File ignored")) out.ignored?.push(path);
+      // Another warning about the run has no rule.
       else if (m.ruleId !== null)
         out.results.push({ path, line: number(m.line), rule: string(m.ruleId), message });
     }
@@ -35,6 +36,12 @@ export const eslint: LintAdapter = {
   parse,
   matches: exact,
 };
+
+/**
+ * What `@eslint/json`, `@eslint/css` and `@eslint/markdown` lint. They are plugins of a flat config only: without a
+ * matching one ESLint reports the file as ignored.
+ */
+export const FLAT_EXTENSIONS = ["json", "jsonc", "json5", "css", "md"] as const;
 
 /** The arguments that print the configuration ESLint applies to `name`. */
 export const printConfigArgs = (name: string): string[] => ["--print-config", name];

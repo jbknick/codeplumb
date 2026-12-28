@@ -403,7 +403,7 @@ export function registerRules(program: Command): void {
   rules
     .command("lint")
     .description(
-      "Run the installed linters of the recorded lint rules (asks first on each machine: a linter runs this repository's code)",
+      "Run the installed linters of the recorded lint rules (asks first, once per repository on each machine: a linter runs this repository's code)",
     )
     .option("--changed", "files that differ from HEAD, and untracked ones (the default)")
     .option("--files <path...>", "these files")

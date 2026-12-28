@@ -9,12 +9,18 @@ export interface LintResult {
   message: string;
   /** A second name of the same rule, where the linter has one. */
   alias?: string;
+  /** The notebook cell `line` counts in. */
+  cell?: number;
 }
 
 export interface ParsedOutput {
   results: LintResult[];
-  /** What the linter could not check (a syntax error, a broken config). */
-  errors: string[];
+  /** What the linter could not check (a syntax error, a broken config), with the file where it names one. */
+  errors: { path?: string; message: string }[];
+  /** Files the linter says it ignored. */
+  ignored?: string[];
+  /** How many files the linter says it checked, where it counts them. */
+  checked?: number;
 }
 
 export interface LintAdapter {
@@ -25,6 +31,8 @@ export interface LintAdapter {
   /** `targets` are `./`-prefixed files, or package directories where `unit` is `package`. */
   args(targets: readonly string[]): string[];
   unit: "file" | "package";
+  /** Prints the files of `targets` the linter would check, one per line, where it can say so. */
+  listArgs?(targets: readonly string[]): string[];
   /** Lints stdin as though it were the file `name`; absent when the linter has no such mode. */
   stdinArgs?(name: string): string[];
   /** Throws `OutputError` on a shape it does not know. */

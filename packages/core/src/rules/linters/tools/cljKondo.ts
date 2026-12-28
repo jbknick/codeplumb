@@ -3,11 +3,13 @@ import { array, exact, json, type LintAdapter, number, object, type ParsedOutput
 
 function parse(stdout: string): ParsedOutput {
   const out: ParsedOutput = { results: [], errors: [] };
-  for (const f of array(object(json(stdout)).findings).map(object)) {
+  const report = object(json(stdout));
+  out.checked = number(object(report.summary).files);
+  for (const f of array(report.findings).map(object)) {
     const path = string(f.filename);
     const message = string(f.message);
     const type = string(f.type);
-    if (type === "syntax" || type === "file") out.errors.push(`${path}: ${message}`);
+    if (type === "syntax" || type === "file") out.errors.push({ path, message });
     else out.results.push({ path, line: number(f.row), rule: type, message });
   }
   return out;
@@ -17,7 +19,7 @@ function parse(stdout: string): ParsedOutput {
 const FLAGS = ["--config", "{:output {:format :json}}", "--cache", "false"];
 
 export const cljKondo: LintAdapter = {
-  extensions: ["clj", "cljs", "cljc", "bb"],
+  extensions: ["clj", "cljs", "cljc", "bb", "edn"],
   okCodes: [0, 2, 3],
   unit: "file",
   args: (files) => ["--lint", ...files, ...FLAGS],

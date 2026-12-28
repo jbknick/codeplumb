@@ -60,16 +60,21 @@ export function execLinter(file: string, args: readonly string[], options: ExecO
         child.kill("SIGKILL");
       }
     };
-    const stop = (why: string): void => {
-      failed ??= why;
-      kill();
-    };
     const interrupted = (signal: NodeJS.Signals): void => {
       kill();
       process.kill(process.pid, signal);
     };
-    process.once("SIGINT", interrupted);
-    process.once("SIGTERM", interrupted);
+    const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+    for (const s of signals) process.once(s, interrupted);
+    // A limit settles at once: a descendant in a session of its own survives the kill and may hold the pipes open.
+    const stop = (why: string): void => {
+      failed = why;
+      kill();
+      child.stdin.destroy();
+      child.stdout.destroy();
+      child.stderr.destroy();
+      done({ failed: why });
+    };
     const timer = setTimeout(() => stop(`timed out after ${timeoutMs / 1000} s`), timeoutMs);
     const collect = (into: Buffer[]) => (chunk: Buffer) => {
       bytes += chunk.length;
@@ -80,11 +85,12 @@ export function execLinter(file: string, args: readonly string[], options: ExecO
     child.stderr.on("data", collect(err));
     const done = (result: ExecResult): void => {
       clearTimeout(timer);
-      process.removeListener("SIGINT", interrupted);
-      process.removeListener("SIGTERM", interrupted);
+      for (const s of signals) process.removeListener(s, interrupted);
       resolve(result);
     };
     child.on("error", (e) => done({ failed: e.message }));
+    // What the linter started and left running ends with it.
+    child.on("exit", kill);
     child.on("close", (code, signal) => {
       if (failed !== undefined) done({ failed });
       else if (code === null) done({ failed: `ended by ${signal}` });

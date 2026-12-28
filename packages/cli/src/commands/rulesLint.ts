@@ -1,6 +1,6 @@
 /**
  * `codeplumb rules lint` (spec section 14, "Lint rules"). Linters are code of the repository, so the user is asked
- * once on each machine before the first run; only a yes typed at a terminal is stored.
+ * once per repository on each machine before the first run; only a yes typed at a terminal is stored.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -59,6 +59,10 @@ export function terminalPrompt(): LintPrompt {
 
 const clean = (text: string): string => cleanUntrustedText(plainText(text), 300).replace(/\s+/g, " ");
 
+/** What a linter printed, marked as such on its line. */
+const quoted = (output: string | undefined): string =>
+  output === undefined ? "" : `; untrusted linter output: ${JSON.stringify(plainText(output))}`;
+
 function note(line: string): void {
   process.stderr.write(`codeplumb: ${line}\n`);
 }
@@ -72,16 +76,21 @@ async function allowed(
   if (hasLintConsent(root)) return true;
   if (!prompt.interactive) {
     note(
-      `nothing was run. A linter and its config are code of this repository, so CodePlumb asks once on each machine before running one, and only a yes typed at a terminal counts. Run "codeplumb rules lint" in a terminal in ${clean(root)} to answer.`,
+      `nothing was run. A linter and its config are code of this repository, so CodePlumb asks once per repository on each machine before running one, and only a yes typed at a terminal counts. Run "codeplumb rules lint" in a terminal in ${clean(root)} to answer.`,
     );
     return false;
   }
   const lines = [...new Set(linters.map((l) => `  ${l.tool}: ${clean(l.binary)}`))];
+  if (linters.some((l) => l.tool === "clippy"))
+    lines.push(
+      "Clippy builds the project: it runs its build scripts and procedural macros, and writes target/ and maybe Cargo.lock.",
+    );
   const answer = await prompt.ask(
     [
       "CodePlumb is about to run linters in this repository:",
       ...lines,
-      "A linter and its config are code of the repository and run with your permissions. Allow it only for a repository you trust.",
+      "A linter and its config are code of the repository. They run with your permissions and environment.",
+      "A yes covers every later run in this folder without asking, also one started by an agent or a script; other linters than those listed; and any code that a pull, a branch or a checked-out pull request brings in. Allow it only for a repository you trust.",
       `Allow CodePlumb to run linters in ${clean(root)} on this machine? [y/N] `,
     ].join("\n"),
   );
@@ -147,7 +156,11 @@ async function verify(root: string, rule: LintRule, json: boolean, prompt: LintP
   if (result.status === "no_consent") return LINT_NOT_RUN;
   const reason = "reason" in result ? result.reason : undefined;
   if (json) writeStdout(`${JSON.stringify({ id: rule.id, ...result }, null, 2)}\n`);
-  else writeStdout(`${rule.id}: ${result.status}${reason === undefined ? "" : ` (${plainText(reason)})`}\n`);
+  else {
+    const output = "untrusted_linter_output" in result ? result.untrusted_linter_output : undefined;
+    const why = reason === undefined ? "" : ` (${plainText(reason)})`;
+    writeStdout(`${rule.id}: ${result.status}${why}${quoted(output)}\n`);
+  }
   if (result.status === "verified") return LINT_CLEAN;
   return result.status === "failed" || result.status === "not_enabled" ? LINT_FINDINGS : LINT_NOT_RUN;
 }
@@ -169,15 +182,22 @@ async function lint(o: LintCliOptions, cwd: string, prompt: LintPrompt): Promise
   if (plan.jobs.length > 0 && !(await allowed(root, plan.jobs, prompt))) return LINT_NOT_RUN;
   const run = await runLint(root, picked, files);
   if (run.status === "no_consent") return LINT_NOT_RUN;
-  const { findings, problems } = run;
-  if (o.json) writeStdout(`${JSON.stringify({ findings, problems }, null, 2)}\n`);
-  else if (findings.length > 0)
-    writeStdout(
-      `${findings.map((f) => `${plainText(f.path)}:${f.line} ${f.id} ${clean(f.message)}`).join("\n")}\n`,
-    );
-  else if (problems.length === 0)
-    writeStdout(all.length === 0 ? "No lint rules in .codeplumb/rules.json.\n" : "No findings.\n");
-  for (const p of problems) note(`${p.tool} could not run: ${plainText(p.message)}`);
+  const { findings, problems, linted, notLinted } = run;
+  if (o.json) writeStdout(`${JSON.stringify({ findings, problems, linted, notLinted }, null, 2)}\n`);
+  else {
+    const out = findings.map((f) => {
+      const cell = f.cell === undefined ? "" : ` (notebook cell ${f.cell})`;
+      return `${plainText(f.path)}:${f.line} ${f.id} ${clean(f.message)}${cell}`;
+    });
+    // With nothing linted and files left out, "No findings." would read as clean.
+    if (out.length === 0 && problems.length === 0 && (linted.length > 0 || notLinted.length === 0))
+      out.push(all.length === 0 ? "No lint rules in .codeplumb/rules.json." : "No findings.");
+    if (notLinted.length > 0)
+      out.push(`not linted: ${notLinted.length} file${notLinted.length === 1 ? "" : "s"}`);
+    if (out.length > 0) writeStdout(`${out.join("\n")}\n`);
+  }
+  for (const p of problems)
+    note(`${p.tool} could not run: ${plainText(p.message)}${quoted(p.untrusted_linter_output)}`);
   if (problems.length > 0) return LINT_NOT_RUN;
   return findings.length > 0 ? LINT_FINDINGS : LINT_CLEAN;
 }

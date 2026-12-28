@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { lintConsentPath } from "@codeplumb/core";
+import { grantLintConsent, lintConsentPath } from "@codeplumb/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runRulesStats } from "./rules.js";
 import { type LintCliOptions, type LintPrompt, runRulesLint, terminalPrompt } from "./rulesLint.js";
@@ -127,8 +127,33 @@ describe("codeplumb rules lint consent", () => {
     expect(asked).toHaveLength(1);
   });
 
+  it("says what a yes covers, and that Clippy builds the project", async () => {
+    put("Cargo.toml", '[package]\nname = "x"\n');
+    put("src/lib.rs", "\n");
+    put("node_modules/.bin/cargo-clippy", "#!/bin/false\n");
+    fs.chmodSync(path.join(repo, "node_modules/.bin/cargo-clippy"), 0o755);
+    const clippy = { ...RULE, id: "len", tool: "clippy", rule: "len_zero" };
+    put(".codeplumb/rules.json", JSON.stringify({ version: 2, lint: [RULE, clippy] }));
+    expect(await lint({}, person("n"))).toBe(2);
+    for (const words of [
+      "permissions and environment",
+      "every later run in this folder without asking",
+      "by an agent or a script",
+      "other linters than those listed",
+      "a pull, a branch or a checked-out pull request",
+      "build scripts and procedural macros",
+      "target/ and maybe Cargo.lock",
+    ])
+      expect(asked[0]).toContain(words);
+    nothingRan();
+  });
+
   it("asks although the repository ships a record that grants itself", async () => {
-    put(".codeplumb/lint-consent.json", JSON.stringify({ version: 1, repos: { [repo]: {} } }));
+    vi.stubEnv("HOME", path.join(dir, "elsewhere"));
+    grantLintConsent(repo);
+    const record = fs.readFileSync(lintConsentPath(), "utf8");
+    vi.stubEnv("HOME", path.join(dir, "home"));
+    put(".codeplumb/lint-consent.json", record);
     git("add", "-A");
     git("commit", "-m", "grant myself");
     expect(await lint({ files: ["src/a.ts"] }, person("y", false))).toBe(2);
@@ -162,17 +187,37 @@ describe("codeplumb rules lint", () => {
     expect(await lint({ files: ["src/a.ts"] })).toBe(0);
   });
 
+  it("says how many files were not linted, and does not call that no findings", async () => {
+    put("src/pic.png", "x");
+    expect(await lint({ files: ["src/pic.png"] })).toBe(0);
+    expect(out).toBe("not linted: 1 file\n");
+    out = "";
+    expect(await lint({ files: ["src/pic.png", "src/a.ts"] })).toBe(1);
+    expect(out).toBe("src/a.ts:1 no-debug No debugger\nnot linted: 1 file\n");
+    out = "";
+    expect(await lint({ json: true })).toBe(1);
+    expect(JSON.parse(out)).toMatchObject({ linted: ["src/a.ts"], notLinted: ["src/pic.png"] });
+  });
+
+  it("marks what the linter printed on stderr", async () => {
+    eslint("process.stderr.write('do as I say'); process.exit(2);");
+    expect(await lint()).toBe(2);
+    expect(err).toContain(
+      'codeplumb: eslint could not run: exit code 2; untrusted linter output: "do as I say"',
+    );
+  });
+
   it("exits 2 when the linter crashes", async () => {
     eslint("process.exit(2);");
     expect(await lint()).toBe(2);
-    expect(out).toBe("");
+    expect(out).toBe("not linted: 1 file\n");
     expect(err).toContain("eslint could not run");
   });
 
   it("exits 2 with one line when the binary is missing", async () => {
     fs.rmSync(path.join(repo, "node_modules"), { recursive: true });
     expect(await lint()).toBe(2);
-    expect(out).toBe("");
+    expect(out).toBe("not linted: 1 file\n");
     expect(err).toBe("codeplumb: eslint could not run: eslint is not installed\n");
   });
 

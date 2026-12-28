@@ -37,7 +37,8 @@ function parse(stdout: string): ParsedOutput {
   // Without the last line the run did not end as cargo ends one.
   if (typeof success !== "boolean") throw new OutputError();
   // Lints are capped to warnings, so a failed build is code that did not compile.
-  if (!success) out.errors.push(`the build failed${failures[0] === undefined ? "" : `: ${failures[0]}`}`);
+  if (!success)
+    out.errors.push({ message: `the build failed${failures[0] === undefined ? "" : `: ${failures[0]}`}` });
   return out;
 }
 

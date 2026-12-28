@@ -9,7 +9,7 @@ function parse(stdout: string): ParsedOutput {
   for (const d of array(json(stdout)).map(object)) {
     const path = string(d.filename);
     const message = string(d.message);
-    if (d.code === null || NOT_A_RULE.has(string(d.code))) out.errors.push(`${path}: ${message}`);
+    if (d.code === null || NOT_A_RULE.has(string(d.code))) out.errors.push({ path, message });
     else {
       out.results.push({
         path,
@@ -17,6 +17,7 @@ function parse(stdout: string): ParsedOutput {
         rule: string(d.code),
         message,
         ...(typeof d.name === "string" ? { alias: d.name } : {}),
+        ...(typeof d.cell === "number" ? { cell: d.cell } : {}),
       });
     }
   }
@@ -35,10 +36,12 @@ const CHECK = [
 ];
 
 export const ruff: LintAdapter = {
-  extensions: ["py", "pyi"],
+  extensions: ["py", "pyi", "ipynb"],
   okCodes: [0, 1],
   unit: "file",
   args: (files) => [...CHECK, ...files],
+  // Ruff drops an excluded file without a word.
+  listArgs: (files) => ["check", "--show-files", "--force-exclude", ...files],
   stdinArgs: (name) => [...CHECK, "--stdin-filename", name, "-"],
   parse,
   matches: exact,

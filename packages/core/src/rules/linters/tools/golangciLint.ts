@@ -1,18 +1,18 @@
-/** golangci-lint 2.x, `run --output.json.path stdout`. It lints packages and has no stdin mode. */
+/** golangci-lint 2.1 and later, `run --output.json.path stdout`. It lints packages and has no stdin mode. */
 import { array, exact, json, type LintAdapter, number, object, type ParsedOutput, string } from "./types.js";
 
 function parse(stdout: string): ParsedOutput {
   const out: ParsedOutput = { results: [], errors: [] };
   const report = object(json(stdout));
   const error = report.Report === undefined ? undefined : object(report.Report).Error;
-  if (typeof error === "string" && error !== "") out.errors.push(error);
+  if (typeof error === "string" && error !== "") out.errors.push({ message: error });
   // Go writes `null` for a run with no issues.
   for (const issue of report.Issues === null ? [] : array(report.Issues).map(object)) {
     const linter = string(issue.FromLinter);
     const message = string(issue.Text);
     const pos = object(issue.Pos);
     const path = string(pos.Filename);
-    if (linter === "typecheck") out.errors.push(`${path}: ${message}`);
+    if (linter === "typecheck") out.errors.push({ path, message });
     else out.results.push({ path, line: number(pos.Line), rule: linter, message });
   }
   return out;

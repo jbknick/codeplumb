@@ -11,7 +11,7 @@ import type { LintRule, LintTool } from "../schema.js";
 import { hasLintConsent } from "./consent.js";
 import { type ExecResult, execLinter } from "./exec.js";
 import { type LinterInventory, linterInventory } from "./inventory.js";
-import { printConfigArgs, ruleEnabled } from "./tools/eslint.js";
+import { FLAT_EXTENSIONS, printConfigArgs, ruleEnabled } from "./tools/eslint.js";
 import { LINT_ADAPTERS } from "./tools/index.js";
 import { type LintAdapter, OutputError, type ParsedOutput } from "./tools/types.js";
 
@@ -27,11 +27,16 @@ export interface LintFinding {
   message: string;
   /** What the linter printed: untrusted text. */
   untrusted_linter_message: string;
+  /** The notebook cell `line` counts in. */
+  cell?: number;
 }
 
 export interface LintProblem {
   tool: LintTool;
+  /** CodePlumb's words. */
   message: string;
+  /** What the linter printed about it: untrusted text. */
+  untrusted_linter_output?: string;
 }
 
 export interface LintOptions {
@@ -57,6 +62,10 @@ export interface LintJob {
 export interface LintPlan {
   jobs: LintJob[];
   problems: LintProblem[];
+  /** Files among those asked for that a rule covers. */
+  covered: string[];
+  /** Covered files a tool should have linted and will not. */
+  dropped: string[];
 }
 
 const posix = (p: string): string => p.split(path.sep).join("/");
@@ -95,10 +104,12 @@ function isDirectory(dir: string): boolean {
   }
 }
 
+/** The directory a config file is for; clj-kondo's sits in a directory of its own. */
+const configHome = (config: string): string => parentOf(config).replace(/(?:^|\/)\.clj-kondo$/, "");
+
 /** The directory of the nearest config of the tool at or above `dir`, else the root (""). */
 function configDir(configs: readonly string[], dir: string): string {
-  // clj-kondo's config sits in a directory of its own.
-  const dirs = new Set(configs.map((c) => parentOf(c).replace(/(?:^|\/)\.clj-kondo$/, "")));
+  const dirs = new Set(configs.map(configHome));
   return upward(dir).find((d) => dirs.has(d)) ?? "";
 }
 
@@ -134,23 +145,28 @@ export function planLint(
   files: readonly string[],
   options: LintOptions = {},
 ): LintPlan {
-  const plan: LintPlan = { jobs: [], problems: [] };
+  const plan: LintPlan = { jobs: [], problems: [], covered: [], dropped: [] };
   if (rules.length === 0) return plan;
   const realRoot = fs.realpathSync.native(root);
   const present = [...new Set(files.flatMap((f) => repoFile(realRoot, f) ?? []))].sort();
+  plan.covered = present.filter((f) => rules.some((r) => ruleAppliesTo(r, f)));
   const inventory = linterInventory(realRoot, { env: options.env ?? process.env });
   for (const tool of [...new Set(rules.map((r) => r.tool))].sort()) {
     const adapter = LINT_ADAPTERS[tool];
     const mine = rules.filter((r) => r.tool === tool);
+    const entry = entryOf(inventory, tool);
+    const flat = tool === "eslint" && entry?.config.some((c) => /(?:^|\/)eslint\.config\./.test(c));
+    const extensions: readonly string[] = flat
+      ? [...adapter.extensions, ...FLAT_EXTENSIONS]
+      : adapter.extensions;
     const targets = present.filter(
       (f) =>
-        adapter.extensions.includes(path.extname(f).slice(1).toLowerCase()) &&
-        mine.some((r) => ruleAppliesTo(r, f)),
+        extensions.includes(path.extname(f).slice(1).toLowerCase()) && mine.some((r) => ruleAppliesTo(r, f)),
     );
     if (targets.length === 0) continue;
-    const entry = entryOf(inventory, tool);
     if (entry?.binary === undefined) {
       plan.problems.push(missing(tool));
+      plan.dropped.push(...targets);
       continue;
     }
     const binary = path.resolve(realRoot, entry.binary);
@@ -162,6 +178,7 @@ export function planLint(
         const pkg = manifestDir(realRoot, parentOf(file), "Cargo.toml");
         if (pkg === undefined) {
           plan.problems.push({ tool, message: `${clean(file)} is in no Cargo package` });
+          plan.dropped.push(file);
           continue;
         }
         cwd = pkg;
@@ -187,30 +204,76 @@ export function planLint(
   return plan;
 }
 
+/** Why a start gave no results. */
+interface Failure {
+  message: string;
+  untrusted_linter_output?: string;
+}
+
+const linterOutput = (text: string): Pick<Failure, "untrusted_linter_output"> =>
+  text.trim() === "" ? {} : { untrusted_linter_output: clean(text) };
+
+const exitFailure = (result: { code: number; stderr: string }): Failure => ({
+  message: `exit code ${result.code}`,
+  ...linterOutput(result.stderr),
+});
+
 /** The output of one start as results and errors, or why there is none. */
-function read(adapter: LintAdapter, result: ExecResult): ParsedOutput | string {
-  if ("failed" in result) return result.failed;
-  const exit = `exit code ${result.code}${result.stderr.trim() === "" ? "" : `: ${result.stderr.trim()}`}`;
+function read(adapter: LintAdapter, result: ExecResult): ParsedOutput | Failure {
+  if ("failed" in result) return { message: clean(result.failed) };
+  const ok = adapter.okCodes.includes(result.code);
   try {
     const parsed = adapter.parse(result.stdout);
     // An exit code of a failed run is never clean, whatever was printed.
-    if (!adapter.okCodes.includes(result.code) && parsed.errors.length === 0) return exit;
-    return parsed;
+    return !ok && parsed.errors.length === 0 ? exitFailure(result) : parsed;
   } catch (e) {
     if (!(e instanceof OutputError)) throw e;
     // What the linter wrote to stderr says more than the shape of what it did not print.
-    return adapter.okCodes.includes(result.code) && result.stderr.trim() === "" ? e.message : exit;
+    return ok && result.stderr.trim() === "" ? { message: e.message } : exitFailure(result);
   }
 }
+
+const errorProblem = (tool: LintTool, error: ParsedOutput["errors"][number]): LintProblem => ({
+  tool,
+  message: "the linter could not check everything",
+  ...linterOutput(error.path === undefined ? error.message : `${error.path}: ${error.message}`),
+});
 
 function targetsOf(realRoot: string, job: LintJob, adapter: LintAdapter): string[] {
   const rel = job.files.map((f) => posix(path.relative(job.cwd, path.join(realRoot, f))));
   return [...new Set(rel.map((f) => dotted(adapter.unit === "package" ? parentOf(f) : f)))];
 }
 
+/** The files of the job the linter did not check, or cannot be said to have checked. */
+function unchecked(realRoot: string, job: LintJob, adapter: LintAdapter, parsed: ParsedOutput): string[] {
+  const inJob = (file: string): string | undefined => {
+    const found = repoFile(realRoot, path.resolve(job.cwd, file));
+    return found !== undefined && job.files.includes(found) ? found : undefined;
+  };
+  const out = (parsed.ignored ?? []).flatMap((f) => inJob(f) ?? []);
+  // Fewer checked than given, with no word on which: none of them is known to be checked.
+  if (parsed.checked !== undefined && parsed.checked < job.files.length - out.length) return job.files;
+  for (const error of parsed.errors) {
+    const file = error.path === undefined ? undefined : inJob(error.path);
+    // A package that did not build, or an error that names no file of the job.
+    if (file === undefined || adapter.unit === "package") return job.files;
+    out.push(file);
+  }
+  return out;
+}
+
 export type LintRun =
   /** The user has not allowed it on this machine: nothing was started. */
-  { status: "no_consent" } | { status: "ran"; findings: LintFinding[]; problems: LintProblem[] };
+  | { status: "no_consent" }
+  | {
+      status: "ran";
+      findings: LintFinding[];
+      problems: LintProblem[];
+      /** Files a rule covers that a linter checked (repo-relative). */
+      linted: string[];
+      /** Files a rule covers that no linter checked, or not every one that should have: never clean. */
+      notLinted: string[];
+    };
 
 /** Lints `files` (repo-relative) and keeps what is of a recorded rule on a path that rule covers. */
 export async function runLint(
@@ -224,28 +287,62 @@ export async function runLint(
   if (plan.jobs.length > 0 && !hasLintConsent(root, env)) return { status: "no_consent" };
   const findings = new Map<string, LintFinding>();
   const problems = [...plan.problems];
+  const attempted = new Set<string>();
+  const skipped = new Set(plan.dropped);
+  const skip = (list: readonly string[]): void => {
+    for (const f of list) skipped.add(f);
+  };
   const realRoot = fs.realpathSync.native(root);
   for (const job of plan.jobs) {
     const adapter = LINT_ADAPTERS[job.tool];
-    const result = await execLinter(job.binary, adapter.args(targetsOf(realRoot, job, adapter)), {
-      ...options,
-      env,
-      cwd: job.cwd,
-    });
-    const parsed = read(adapter, result);
-    if (typeof parsed === "string") {
-      problems.push({ tool: job.tool, message: clean(parsed) });
+    const targets = targetsOf(realRoot, job, adapter);
+    const exec = (args: string[]): Promise<ExecResult> =>
+      execLinter(job.binary, args, { ...options, env, cwd: job.cwd });
+    for (const f of job.files) attempted.add(f);
+    if (adapter.listArgs !== undefined) {
+      const listed = await exec(adapter.listArgs(targets));
+      if ("failed" in listed || listed.code !== 0) {
+        const why = "failed" in listed ? { message: clean(listed.failed) } : exitFailure(listed);
+        problems.push({ tool: job.tool, ...why });
+        skip(job.files);
+        continue;
+      }
+      const known = new Set(
+        listed.stdout.split("\n").flatMap((l) => repoFile(realRoot, path.resolve(job.cwd, l.trim())) ?? []),
+      );
+      skip(job.files.filter((f) => !known.has(f)));
+    }
+    const parsed = read(adapter, await exec(adapter.args(targets)));
+    if ("message" in parsed) {
+      problems.push({ tool: job.tool, ...parsed });
+      skip(job.files);
       continue;
     }
-    for (const error of parsed.errors) problems.push({ tool: job.tool, message: clean(error) });
+    for (const error of parsed.errors) problems.push(errorProblem(job.tool, error));
+    skip(unchecked(realRoot, job, adapter, parsed));
     const wanted = new Set(job.files);
     for (const found of parsed.results) {
-      const file = repoFile(realRoot, path.resolve(job.base, found.path));
-      if (file === undefined || !wanted.has(file)) continue;
-      for (const r of rules) {
-        if (r.tool !== job.tool || !ruleAppliesTo(r, file) || !adapter.matches(r.rule, found)) continue;
+      const mine = rules.filter((r) => r.tool === job.tool && adapter.matches(r.rule, found));
+      if (mine.length === 0) continue;
+      // Cargo's paths start at the workspace root, or at the package for a crate the workspace leaves out.
+      const candidates = [job.base, job.cwd].flatMap(
+        (d) => repoFile(realRoot, path.resolve(d, found.path)) ?? [],
+      );
+      if (candidates.length === 0) {
+        problems.push({
+          tool: job.tool,
+          message: "a recorded rule was reported on a path that is no file of the repository",
+          ...linterOutput(found.path),
+        });
+        skip(job.files);
+        continue;
+      }
+      const file = candidates.find((f) => wanted.has(f));
+      if (file === undefined) continue;
+      for (const r of mine) {
+        if (!ruleAppliesTo(r, file)) continue;
         // Test and library builds report one line twice.
-        findings.set(JSON.stringify([file, found.line, r.id, found.message]), {
+        findings.set(JSON.stringify([file, found.cell, found.line, r.id, found.message]), {
           path: file,
           line: found.line,
           id: r.id,
@@ -253,30 +350,47 @@ export async function runLint(
           rule: r.rule,
           message: r.message,
           untrusted_linter_message: clean(found.message),
+          ...(found.cell === undefined ? {} : { cell: found.cell }),
         });
       }
     }
   }
   const sorted = [...findings.values()].sort(
-    (a, b) => a.path.localeCompare(b.path) || a.line - b.line || a.id.localeCompare(b.id),
+    (a, b) =>
+      a.path.localeCompare(b.path) ||
+      (a.cell ?? 0) - (b.cell ?? 0) ||
+      a.line - b.line ||
+      a.id.localeCompare(b.id),
   );
-  return { status: "ran", findings: sorted, problems };
+  const clear = (f: string): boolean => attempted.has(f) && !skipped.has(f);
+  return {
+    status: "ran",
+    findings: sorted,
+    problems,
+    linted: plan.covered.filter(clear),
+    notLinted: plan.covered.filter((f) => !clear(f)),
+  };
 }
 
 /** Why there is no verdict: the tool or the rule cannot be checked, or the check did not run. */
 export interface LintUnchecked {
   status: "unsupported" | "cannot_run";
   reason: string;
+  untrusted_linter_output?: string;
 }
 
 export type LintVerification =
   | { status: "verified" }
   /** `not_enabled`: the config has the rule off. `failed`: the examples do not behave as recorded. */
-  | { status: "not_enabled" | "failed"; reason: string }
+  | { status: "failed"; reason: string }
+  /** `config`: the file that decides it, repo-relative, where there is one. */
+  | { status: "not_enabled"; reason: string; config?: string }
   | LintUnchecked
   | { status: "no_consent" };
 
-export type LintVerifyPlan = LintUnchecked | { status: "ready"; binary: string; cwd: string; name: string };
+export type LintVerifyPlan =
+  | LintUnchecked
+  | { status: "ready"; binary: string; cwd: string; name: string; config?: string };
 
 /** What verifying `rule` would start. Starts nothing. */
 export function planVerify(root: string, rule: LintRule, options: LintOptions = {}): LintVerifyPlan {
@@ -286,11 +400,19 @@ export function planVerify(root: string, rule: LintRule, options: LintOptions = 
   if (examples === undefined) return { status: "unsupported", reason: "the rule records no examples" };
   const realRoot = fs.realpathSync.native(root);
   const file = posix(path.normalize(examples.path));
-  if (!LINT_ADAPTERS[tool].extensions.includes(path.extname(file).slice(1).toLowerCase()))
+  const known: readonly string[] =
+    tool === "eslint"
+      ? [...LINT_ADAPTERS[tool].extensions, ...FLAT_EXTENSIONS]
+      : LINT_ADAPTERS[tool].extensions;
+  if (!known.includes(path.extname(file).slice(1).toLowerCase()))
     return { status: "unsupported", reason: `${tool} does not lint ${clean(file)}` };
+  // A notebook's examples would have to be whole notebooks.
+  if (file.endsWith(".ipynb"))
+    return { status: "unsupported", reason: "examples cannot be checked for a notebook" };
   const entry = entryOf(linterInventory(realRoot, { env: options.env ?? process.env }), tool);
   if (entry?.binary === undefined) return { status: "cannot_run", reason: missing(tool).message };
   let cwd = configDir(entry.config, parentOf(file));
+  const config = entry.config.find((c) => configHome(c) === cwd);
   // The example's directory need not exist.
   cwd = upward(cwd).find((d) => isDirectory(path.join(realRoot, d))) ?? "";
   return {
@@ -298,6 +420,7 @@ export function planVerify(root: string, rule: LintRule, options: LintOptions = 
     binary: path.resolve(realRoot, entry.binary),
     cwd: path.join(realRoot, cwd),
     name: dotted(posix(path.relative(path.join(realRoot, cwd), path.join(realRoot, file)))),
+    ...(config === undefined ? {} : { config }),
   };
 }
 
@@ -320,18 +443,28 @@ export async function verifyLintRule(
       cwd: plan.cwd,
       ...(input === undefined ? {} : { input }),
     });
-  const cannot = (why: string): LintVerification => ({ status: "cannot_run", reason: clean(why) });
+  const cannot = (why: Failure): LintVerification => ({
+    status: "cannot_run",
+    reason: why.message,
+    ...(why.untrusted_linter_output === undefined
+      ? {}
+      : { untrusted_linter_output: why.untrusted_linter_output }),
+  });
 
   if (rule.tool === "eslint") {
     const printed = await exec(printConfigArgs(plan.name));
-    if ("failed" in printed) return cannot(printed.failed);
-    if (printed.code !== 0) return cannot(`exit code ${printed.code}: ${printed.stderr}`);
+    if ("failed" in printed) return cannot({ message: clean(printed.failed) });
+    if (printed.code !== 0) return cannot(exitFailure(printed));
     try {
       if (!ruleEnabled(printed.stdout, rule.rule))
-        return { status: "not_enabled", reason: `the config of ${clean(examples.path)} has the rule off` };
+        return {
+          status: "not_enabled",
+          reason: `${plan.config === undefined ? "ESLint (no config file)" : clean(plan.config)} has the rule off for ${clean(examples.path)}`,
+          ...(plan.config === undefined ? {} : { config: plan.config }),
+        };
     } catch (e) {
       if (!(e instanceof OutputError)) throw e;
-      return cannot(e.message);
+      return cannot({ message: e.message });
     }
   }
   for (const [name, code, expected] of [
@@ -339,8 +472,10 @@ export async function verifyLintRule(
     ["good", examples.good, false],
   ] as const) {
     const parsed = read(adapter, await exec((adapter.stdinArgs as (n: string) => string[])(plan.name), code));
-    if (typeof parsed === "string") return cannot(parsed);
-    if (parsed.errors[0] !== undefined) return cannot(`the ${name} example: ${parsed.errors[0]}`);
+    if ("message" in parsed) return cannot(parsed);
+    const error = parsed.errors[0];
+    if (error !== undefined)
+      return cannot({ message: `the ${name} example could not be checked`, ...linterOutput(error.message) });
     if (parsed.results.some((r) => adapter.matches(rule.rule, r)) !== expected)
       return {
         status: "failed",
