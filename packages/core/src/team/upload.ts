@@ -143,28 +143,88 @@ function real(p: string): string {
   }
 }
 
+const ADD_ATTEMPTS = 3;
+
+/**
+ * Removes the registration and directory of one worktree of ours, also when the directory is gone or the entry is still
+ * locked. Tried again because git reads every entry of the repository first, and fails on one that another run is
+ * creating or removing at that moment.
+ */
+function removeWorktree(root: string, dir: string): void {
+  for (let i = 0; i < ADD_ATTEMPTS; i++) {
+    const r = gitIn(root, ["worktree", "remove", "--force", "--force", dir]);
+    if (r.status === 0 || r.stderr?.includes("is not a working tree")) return;
+  }
+}
+
+/**
+ * A detached worktree of `commit` at `dir`, a directory inside a temp dir of this run; git hooks off, no smudge or
+ * process filter run. Git names the entry under `.git/worktrees` after the last part of the path it adds, and runs
+ * that share a name delete each other's files (`Could not write new index file`). So the worktree is added under a
+ * name no other run has and then moved to `dir`, whose own name the index can read (a root workspace with no package
+ * name is called after it). A failed attempt is tried again (see `removeWorktree`), a timed-out one is not.
+ */
+function addWorktree(
+  root: string,
+  dir: string,
+  commit: string,
+  timeoutMs?: number,
+): ReturnType<typeof gitIn> {
+  const staged = `${dir}-${path.basename(path.dirname(dir)).slice(TEMP_PREFIX.length)}`;
+  const filters = filterNames(root).flatMap((n) => [
+    "-c",
+    `filter.${n}.smudge=`,
+    "-c",
+    `filter.${n}.process=`,
+    "-c",
+    `filter.${n}.required=false`,
+  ]);
+  const env = { ...process.env, GIT_LFS_SKIP_SMUDGE: "1" };
+  for (let attempt = 1; ; attempt++) {
+    let r = gitIn(
+      root,
+      [...filters, "worktree", "add", "--detach", "--quiet", staged, commit],
+      env,
+      timeoutMs,
+    );
+    if (r.status === 0) r = gitIn(root, ["worktree", "move", staged, dir], undefined, timeoutMs);
+    if (r.status === 0) return r;
+    removeWorktree(root, staged);
+    fs.rmSync(staged, { recursive: true, force: true });
+    if (r.error !== undefined || attempt === ADD_ATTEMPTS) return r;
+  }
+}
+
 /**
  * Removes what an earlier main upload left behind when it was killed: the worktrees registered in the repo that sit
  * under the temp dir with the upload prefix and are gone or older than an hour, then the temp dirs with that prefix
- * older than an hour. A younger one belongs to an upload that may still be running and is left alone.
+ * older than an hour. A younger one belongs to an upload that may still be running and is left alone. The repository is
+ * never pruned as a whole: a prune can delete the entry another run is creating.
  */
 export function sweepUploadLeftovers(repoRoot: string, now: number = Date.now()): void {
   const tmp = os.tmpdir();
   const prefixes = [path.join(tmp, TEMP_PREFIX), path.join(real(tmp), TEMP_PREFIX)];
+  const age = (p: string): number | undefined => {
+    try {
+      return now - fs.statSync(p).mtimeMs;
+    } catch {
+      return undefined;
+    }
+  };
   const listed = gitIn(repoRoot, ["worktree", "list", "--porcelain"]);
   if (listed.status === 0) {
     for (const line of listed.stdout.split("\n")) {
       if (!line.startsWith("worktree ")) continue;
       const dir = line.slice("worktree ".length);
-      if (!prefixes.some((pre) => dir.startsWith(pre))) continue;
-      let old = true;
-      try {
-        old = now - fs.statSync(dir).mtimeMs > STALE_MS;
-      } catch {
-        // the directory is gone: prune below drops the registration
-      }
-      if (old) {
-        gitIn(repoRoot, ["worktree", "remove", "--force", dir]);
+      const prefix = prefixes.find((pre) => dir.startsWith(pre));
+      if (prefix === undefined) continue;
+      let dead = (age(dir) ?? Number.POSITIVE_INFINITY) > STALE_MS;
+      // A directory that is gone inside a young temp dir of a run is that run moving its worktree into place.
+      const run = dir.slice(0, prefix.length) + (dir.slice(prefix.length).split(/[\\/]/)[0] ?? "");
+      if (dead && age(dir) === undefined && run !== dir)
+        dead = (age(run) ?? Number.POSITIVE_INFINITY) > STALE_MS;
+      if (dead) {
+        removeWorktree(repoRoot, dir);
         fs.rmSync(dir, { recursive: true, force: true });
       }
     }
@@ -183,7 +243,6 @@ export function sweepUploadLeftovers(repoRoot: string, now: number = Date.now())
       // gone already
     }
   }
-  gitIn(repoRoot, ["worktree", "prune"]);
 }
 
 /** Names of the git filters set in the configuration of `root` (git-lfs, or any other clean and smudge pair). */
@@ -249,16 +308,17 @@ export async function withHeadStore<T>(
   use: (store: Store, tmpPaths: CodePlumbPaths, index: IndexResult) => T | Promise<T>,
 ): Promise<T> {
   headSha(paths); // a clear error when there is no commit
-  sweepUploadLeftovers(paths.root);
+  for (const root of new Set([paths.root, ...paths.workspace.repos.map((r) => r.root)])) {
+    sweepUploadLeftovers(root);
+  }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), TEMP_PREFIX));
   const added: { root: string; dir: string }[] = [];
   let cleaned = false;
   const cleanup = (): void => {
     if (cleaned) return;
     cleaned = true;
-    for (const w of added) gitIn(w.root, ["worktree", "remove", "--force", w.dir]);
+    for (const w of added) removeWorktree(w.root, w.dir);
     fs.rmSync(tmp, { recursive: true, force: true });
-    for (const w of added) gitIn(w.root, ["worktree", "prune"]);
   };
   const onSignal = (signal: NodeJS.Signals): void => {
     cleanup();
@@ -279,18 +339,7 @@ export async function withHeadStore<T>(
       const mine = r.name === paths.repo;
       if (!mine && gitIn(r.root, ["rev-parse", "--verify", "--quiet", "HEAD"]).status !== 0) continue;
       const dir = path.join(tmp, `repo${i}`);
-      const filters = filterNames(r.root).flatMap((n) => [
-        "-c",
-        `filter.${n}.smudge=`,
-        "-c",
-        `filter.${n}.process=`,
-        "-c",
-        `filter.${n}.required=false`,
-      ]);
-      const add = gitIn(r.root, [...filters, "worktree", "add", "--detach", "--quiet", dir, "HEAD"], {
-        ...process.env,
-        GIT_LFS_SKIP_SMUDGE: "1",
-      });
+      const add = addWorktree(r.root, dir, "HEAD");
       if (add.status !== 0) {
         if (mine) throw new Error(`cannot check out HEAD to build the index: ${add.stderr.trim()}`);
         continue;
@@ -904,9 +953,8 @@ export async function withDetachedCheckout<T>(
   const cleanup = (): void => {
     if (cleaned) return;
     cleaned = true;
-    if (added) gitIn(paths.root, ["worktree", "remove", "--force", dir]);
+    if (added) removeWorktree(paths.root, dir);
     fs.rmSync(tmp, { recursive: true, force: true });
-    gitIn(paths.root, ["worktree", "prune"]);
   };
   const onSignal = (signal: NodeJS.Signals): void => {
     cleanup();
@@ -917,21 +965,8 @@ export async function withDetachedCheckout<T>(
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
   try {
-    const filters = filterNames(paths.root).flatMap((n) => [
-      "-c",
-      `filter.${n}.smudge=`,
-      "-c",
-      `filter.${n}.process=`,
-      "-c",
-      `filter.${n}.required=false`,
-    ]);
-    const add = gitIn(
-      paths.root,
-      [...filters, "worktree", "add", "--detach", "--quiet", dir, sha],
-      { ...process.env, GIT_LFS_SKIP_SMUDGE: "1" },
-      GIT_TIMEOUT_MS,
-    );
-    // A timed-out add may still have registered the worktree, so cleanup removes it either way.
+    const add = addWorktree(paths.root, dir, sha, GIT_TIMEOUT_MS);
+    // A timed-out move may still have registered the worktree, so cleanup removes it either way.
     added = true;
     if (add.status !== 0)
       throw new Error(

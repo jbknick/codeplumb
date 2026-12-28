@@ -1,7 +1,17 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { rebuildSimilarEdges } from "../dup/index.js";
@@ -11,7 +21,13 @@ import { type CodePlumbPaths, resolvePaths } from "../paths/index.js";
 import { restrictScipEdges, type ScipResult } from "../scip/index.js";
 import { openStore } from "../store/index.js";
 import type { EdgeRecord } from "../types.js";
-import { buildMainSnapshotChecked, buildMainSnapshotOfHead, sweepUploadLeftovers } from "./upload.js";
+import {
+  buildMainSnapshotChecked,
+  buildMainSnapshotOfHead,
+  sweepUploadLeftovers,
+  withDetachedCheckout,
+  withHeadStore,
+} from "./upload.js";
 
 interface Fixture {
   dir: string;
@@ -272,5 +288,79 @@ describe("the sweep of leftovers", () => {
     expect(listed).toContain("codeplumb-upload-head-young");
     expect(listed).not.toContain("codeplumb-upload-head-stale");
     expect(listed).not.toContain("codeplumb-upload-head-gone");
+  });
+});
+
+// Uploads from worktrees of one clone share `.git/worktrees`: what one run does there must not touch another's.
+describe("the temporary worktrees of runs that share a clone", () => {
+  const entries = (dir: string): string[] => {
+    try {
+      return readdirSync(join(dir, ".git", "worktrees"));
+    } catch {
+      return [];
+    }
+  };
+
+  it("are named for one run each, keep the checkout's own directory name, and are removed", async () => {
+    const { fx, paths } = await upload();
+    const seen: { entry: string; dir: string }[] = [];
+    for (let i = 0; i < 2; i++) {
+      await withHeadStore(paths, {}, (_store, tmp) => {
+        seen.push({ entry: entries(fx.dir).join(), dir: basename(tmp.root) });
+      });
+    }
+    await withDetachedCheckout(paths, "HEAD", async (tmp) => {
+      seen.push({ entry: entries(fx.dir).join(), dir: basename(tmp.root) });
+    });
+    expect(seen.map((s) => s.dir)).toEqual(["repo0", "repo0", "repo"]);
+    expect(seen.map((s) => s.entry.replace(/-.*/, ""))).toEqual(["repo0", "repo0", "repo"]);
+    expect(new Set(seen.map((s) => s.entry)).size).toBe(3);
+    for (const s of seen) expect(s.entry).toContain("-");
+    expect(entries(fx.dir)).toEqual([]);
+  });
+
+  it("leaves entries that are not its own, also ones whose directory is not there", async () => {
+    const { fx, paths } = await upload();
+    const scratch = mkdtempSync(join(tmpdir(), "codeplumb-others-"));
+    cleanups.push(() => rmSync(scratch, { recursive: true, force: true }));
+    const run = mkdtempSync(join(tmpdir(), "codeplumb-upload-head-"));
+    cleanups.push(() => rmSync(run, { recursive: true, force: true }));
+    // A user's deleted worktree, and another run's worktree between the two steps of a move.
+    for (const dir of [join(scratch, "mine"), join(run, "moving")]) {
+      fx.git(["worktree", "add", "--detach", "-q", dir, "HEAD"]);
+      rmSync(dir, { recursive: true, force: true });
+    }
+    await withHeadStore(paths, {}, () => {});
+    await withDetachedCheckout(paths, "HEAD", async () => {});
+    expect(entries(fx.dir).sort()).toEqual(["mine", "moving"]);
+  });
+
+  it("adds the worktree again when git fails once", async () => {
+    const { paths } = await upload();
+    const bin = mkdtempSync(join(tmpdir(), "codeplumb-git-shim-"));
+    cleanups.push(() => rmSync(bin, { recursive: true, force: true }));
+    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    writeFileSync(
+      join(bin, "git"),
+      `#!/bin/sh
+case "$*" in *"worktree add"*)
+  if [ ! -e "${bin}/failed" ]; then
+    : > "${bin}/failed"
+    echo "fatal: Could not write new index file." >&2
+    exit 128
+  fi ;;
+esac
+exec "${real}" "$@"
+`,
+    );
+    chmodSync(join(bin, "git"), 0o755);
+    const saved = process.env.PATH;
+    process.env.PATH = `${bin}${delimiter}${saved ?? ""}`;
+    cleanups.push(() => {
+      process.env.PATH = saved;
+    });
+    const built = await buildMainSnapshotOfHead(paths);
+    expect(existsSync(join(bin, "failed"))).toBe(true);
+    expect(built.snapshot.symbols.length).toBeGreaterThan(0);
   });
 });
