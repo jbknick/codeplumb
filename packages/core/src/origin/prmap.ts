@@ -26,6 +26,12 @@ const INFO_CHUNK = 200;
 const SQUASH = /\(#([1-9][0-9]*)\)$/;
 const MERGE = /^Merge pull request #([1-9][0-9]*)(?!\d)/;
 const TRAILER = /^[a-z][a-z0-9-]*-by:/i;
+/** The `Revert "` and `Reapply "` that open a subject git wrote for a revert. */
+const REVERTS = /^(?:(?:Revert|Reapply) ")*/;
+const MERGE_FROM = /^(Merge pull request #[1-9][0-9]*) from \S+$/;
+/** Bitbucket's merge subject: the name is the branch, with its owner or repository for a fork. */
+const BITBUCKET = /^Merged in \S+ \(pull request (#[1-9][0-9]*)\)$/;
+const BRANCH = /^Merge branch '([^']+)'(?: into ('[^']+'|\S+))?$/;
 const TITLE_MAX = 200;
 
 const prOf = (subject: string): number | null => {
@@ -34,22 +40,47 @@ const prOf = (subject: string): number | null => {
 };
 
 /**
- * The title of a `Merge pull request` commit: the first non-blank line of its body that is not a `...-by:` trailer
- * (those hold a name and an email). With no such line it is `Merge pull request #<n>`, without the subject's `from <owner>/<branch>`, which names a person. Any other subject gives null.
+ * A subject, or the title line of a merge, without the name it holds, for the forms whose shape is known. Any other
+ * text is given back as written: a name is never guessed at.
  */
-export function mergeTitle(subject: string, body: string): string | null {
-  const merge = MERGE.exec(subject);
-  if (merge === null) return null;
-  return (
-    body
-      .split("\n")
-      .map((l) => l.trim())
-      .find((l) => l !== "" && !TRAILER.test(l)) ?? merge[0]
-  );
+function nameless(line: string): string {
+  const bitbucket = BITBUCKET.exec(line);
+  if (bitbucket !== null) return `Merged pull request ${bitbucket[1]}`;
+  const branch = BRANCH.exec(line);
+  if (branch === null) return MERGE_FROM.exec(line)?.[1] ?? line;
+  // A branch name with a `/` may start with its owner's login, so the whole name is left out.
+  const [, from = "", into] = branch;
+  const source = from.includes("/") ? "" : ` '${from}'`;
+  const target = into === undefined || into.includes("/") ? "" : ` into ${into}`;
+  return `Merge branch${source}${target}`;
+}
+
+/** `nameless` of the subject inside `Revert "..."` and `Reapply "..."`, however many of them wrap it. */
+function namelessSubject(subject: string): string {
+  const open = REVERTS.exec(subject)?.[0] ?? "";
+  const close = '"'.repeat(open.split('"').length - 1);
+  if (!subject.endsWith(close)) return subject;
+  return `${open}${nameless(subject.slice(open.length, subject.length - close.length))}${close}`;
+}
+
+/**
+ * The title a commit is shown by, from its subject (without ` (#<n>)`) and body. A merge of a pull request (GitHub's
+ * `Merge pull request #<n>`, Bitbucket's `Merged in ...`) is titled by the first non-blank line of its body that is not
+ * a `...-by:` trailer (those hold a name and an email), else by its number. No title keeps the owner or branch name a
+ * known subject form carries.
+ */
+export function commitTitle(subject: string, body: string): string {
+  if (!MERGE.test(subject) && !BITBUCKET.test(subject)) return namelessSubject(subject);
+  const line = body
+    .split("\n")
+    .map((l) => l.trim())
+    .find((l) => l !== "" && !TRAILER.test(l));
+  // With no title in the body, a merge subject gives its number only.
+  return namelessSubject(line ?? MERGE.exec(subject)?.[0] ?? subject);
 }
 
 function titleOf(c: CommitInfo): string {
-  const t = mergeTitle(c.subject, c.body) ?? c.subject.replace(/\s*\(#[1-9][0-9]*\)$/, "");
+  const t = commitTitle(c.subject.replace(/\s*\(#[1-9][0-9]*\)$/, ""), c.body);
   if (t.length <= TITLE_MAX) return t;
   const cut = t.slice(0, TITLE_MAX);
   const last = cut.charCodeAt(TITLE_MAX - 1);
