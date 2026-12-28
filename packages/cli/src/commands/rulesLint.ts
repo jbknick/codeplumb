@@ -40,6 +40,8 @@ export interface LintCliOptions {
   rule?: string;
   verify?: string;
   json?: boolean;
+  /** Only ask for the yes: nothing is linted. */
+  allow?: boolean;
 }
 
 export interface LintPrompt {
@@ -79,11 +81,12 @@ async function allowed(
   root: string,
   linters: readonly { tool: string; binary: string }[],
   prompt: LintPrompt,
+  heading = "CodePlumb is about to run linters in this repository:",
 ): Promise<boolean> {
   if (hasLintConsent(root)) return true;
   if (!prompt.interactive) {
     note(
-      `nothing was run. A linter and its config are code of this repository, so CodePlumb asks once per repository on each machine before running one, and only a yes typed at a terminal counts. Run "codeplumb rules lint" in a terminal in ${clean(root)} to answer.`,
+      `nothing was run. A linter and its config are code of this repository, so CodePlumb asks once per repository on each machine before running one, and only a yes typed at a terminal counts. Ask the user to run "codeplumb rules lint --allow" in a terminal in ${clean(root)} and to answer it themselves. Do not answer for them, and do not run the linter another way.`,
     );
     return false;
   }
@@ -94,9 +97,10 @@ async function allowed(
     );
   const answer = await prompt.ask(
     [
-      "CodePlumb is about to run linters in this repository:",
+      heading,
       ...lines,
       "A linter and its config are code of the repository. They run with your permissions and environment.",
+      "An agent can also start them through CodePlumb's MCP server, outside your agent's sandbox and command approvals.",
       "A yes covers every later run in this folder without asking, also one started by an agent or a script; other linters than those listed; and any code that a pull, a branch or a checked-out pull request brings in. Allow it only for a repository you trust.",
       `Allow CodePlumb to run linters in ${clean(root)} on this machine? [y/N] `,
     ].join("\n"),
@@ -172,8 +176,24 @@ async function verify(root: string, rule: LintRule, json: boolean, prompt: LintP
   return result.status === "failed" || result.status === "not_enabled" ? LINT_FINDINGS : LINT_NOT_RUN;
 }
 
+/** `--allow`: the question of a first run, before any lint rule is recorded. Starts nothing. */
+async function allow(root: string, prompt: LintPrompt): Promise<number> {
+  const linters = linterInventory(root).linters.flatMap((l) =>
+    l.runnable && l.binary !== undefined ? [{ tool: l.tool, binary: path.resolve(root, l.binary) }] : [],
+  );
+  if (linters.length === 0) {
+    note("no linter that CodePlumb can run is installed here, so there is nothing to allow.");
+    return LINT_NOT_RUN;
+  }
+  const heading =
+    "Nothing runs now. CodePlumb asks whether it may run these linters in this repository later:";
+  if (!(await allowed(root, linters, prompt, heading))) return LINT_NOT_RUN;
+  note(`linters may run in ${clean(root)}; nothing was run now.`);
+  return LINT_CLEAN;
+}
+
 /**
- * The receipt of a `--changed` run of every rule, taken before the run so that it holds what was linted. Returns a
+ * The receipt of a run of every rule, over the changed files or the named ones, taken before the run so that it holds what was linted. Returns a
  * function that writes it. A file that no linter checked is `unavailable`, never `clean`: the Stop hook then does not
  * ask for that content again.
  */
@@ -198,6 +218,12 @@ function receiptFor(paths: CodePlumbPaths, rules: readonly LintRule[], covered: 
 async function lint(o: LintCliOptions, cwd: string, prompt: LintPrompt): Promise<number> {
   const paths = resolvePaths(cwd);
   const root = paths.root;
+  if (o.allow === true) {
+    const { allow: _allow, ...others } = o;
+    if (Object.values(others).some((v) => v !== undefined && v !== false))
+      throw new Error("--allow goes alone");
+    return allow(root, prompt);
+  }
   const { rules, errors } = loadRules(root);
   if (errors[0] !== undefined) throw new Error(errors[0]);
   const all = rules.lint ?? [];
@@ -210,21 +236,16 @@ async function lint(o: LintCliOptions, cwd: string, prompt: LintPrompt): Promise
   const picked = o.rule === undefined ? all : [findRule(all, o.rule)];
   const files = o.files === undefined ? changedFiles(root) : namedFiles(root, cwd, o.files);
   const plan = planLint(root, picked, files);
-  // Only a run of every rule over the changed files speaks for them to the Stop hook.
-  const receipt =
-    o.files === undefined && o.rule === undefined && all.length > 0
-      ? receiptFor(paths, all, plan.covered)
-      : undefined;
-  if (plan.jobs.length > 0 && !(await allowed(root, plan.jobs, prompt))) {
-    receipt?.(() => "unavailable");
-    return LINT_NOT_RUN;
-  }
+  // Only a run of every rule speaks to the Stop hook, and only for the files it covered.
+  const receipt = o.rule === undefined && all.length > 0 ? receiptFor(paths, all, plan.covered) : undefined;
+  if (plan.jobs.length > 0 && !(await allowed(root, plan.jobs, prompt))) return LINT_NOT_RUN;
   const run = await runLint(root, picked, files);
   if (run.status === "no_consent") return LINT_NOT_RUN;
   const { findings, problems, linted, notLinted } = run;
   const unchecked = new Set(notLinted);
   const found = new Set(findings.map((f) => f.path));
-  receipt?.((f) => (unchecked.has(f) ? "unavailable" : found.has(f) ? "findings" : "clean"));
+  // A finding stands even when another linter could not check the file.
+  receipt?.((f) => (found.has(f) ? "findings" : unchecked.has(f) ? "unavailable" : "clean"));
   if (o.rule === undefined)
     logLintRun(paths.logsDir, findings, linted, paths.workspace.file === null ? undefined : paths.repo);
   if (o.json) writeStdout(`${JSON.stringify({ findings, problems, linted, notLinted }, null, 2)}\n`);
@@ -233,11 +254,17 @@ async function lint(o: LintCliOptions, cwd: string, prompt: LintPrompt): Promise
       const cell = f.cell === undefined ? "" : ` (notebook cell ${f.cell})`;
       return `${plainText(f.path)}:${f.line} ${f.id} ${clean(f.message)}${cell}`;
     });
+    // A named file that was not linted counts, whether or not a rule covers it.
+    const checked = new Set(linted);
+    const left =
+      o.files === undefined ? notLinted.length : new Set(files.filter((f) => !checked.has(f))).size;
     // With nothing linted and files left out, "No findings." would read as clean.
-    if (out.length === 0 && problems.length === 0 && (linted.length > 0 || notLinted.length === 0))
-      out.push(all.length === 0 ? "No lint rules in .codeplumb/rules.json." : "No findings.");
-    if (notLinted.length > 0)
-      out.push(`not linted: ${notLinted.length} file${notLinted.length === 1 ? "" : "s"}`);
+    const nothingLeft = o.files === undefined ? linted.length > 0 || left === 0 : left === 0;
+    if (out.length === 0 && problems.length === 0) {
+      if (all.length === 0) out.push("No lint rules in .codeplumb/rules.json.");
+      else if (nothingLeft) out.push("No findings.");
+    }
+    if (left > 0) out.push(`not linted: ${left} file${left === 1 ? "" : "s"}`);
     if (out.length > 0) writeStdout(`${out.join("\n")}\n`);
   }
   for (const p of problems)

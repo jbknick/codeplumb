@@ -60,7 +60,7 @@ import {
   type UncoveredSite,
   uncoveredSiteGained,
 } from "./findings.js";
-import { LINT_REQUEST, lintWanted } from "./lintRequest.js";
+import { type LintAsk, lintRequest, lintWanted } from "./lintRequest.js";
 import { markRequired } from "./required.js";
 import { type HookResult, PASS } from "./result.js";
 import { hasReviewWork, reviewStep, trackReviewFiles } from "./review.js";
@@ -691,7 +691,7 @@ export async function settleBatch(
   let remaining = 0;
   let rulesUnreadable = false;
   let baseNotCompared = 0;
-  let wantsLint = false;
+  const lintAsks: LintAsk[] = [];
   const checked: CatchCheckedFile[] = [];
   const sizeNotRun: CatchNotRun[] = [];
   const stillCaught: Finding[] = [];
@@ -727,7 +727,7 @@ export async function settleBatch(
       for (const f of r.sizeNotRun ?? []) sizeNotRun.push({ check: "size", path: f, ...inRepo });
       sizeNotRun.push(...(r.notRun ?? []).map((n) => ({ ...n, ...inRepo })));
       // Spec section 14, "Lint at Stop": the settled files a lint rule covers and no receipt speaks for.
-      wantsLint ||= timed("lintRequest", () =>
+      const unlinted = timed("lintRequest", () =>
         lintWanted(p, r.files, {
           ...(opts.env === undefined ? {} : { env: opts.env }),
           ...(opts.deadline === undefined ? {} : { deadline: opts.deadline }),
@@ -735,6 +735,8 @@ export async function settleBatch(
           ...(opts.log === undefined ? {} : { log: opts.log }),
         }),
       );
+      if (unlinted.length > 0)
+        lintAsks.push({ ...(repo === paths.repo ? {} : { dir: p.root }), files: unlinted });
       // A settled file a judgment rule covers waits for its review, even when this Stop sends the agent back for
       // something else (spec section 14).
       try {
@@ -806,16 +808,21 @@ export async function settleBatch(
       f.kind === "suppression" ||
       f.kind === "forbid",
   );
+  const elsewhere = lintAsks.some((a) => a.dir !== undefined);
+  const asked = lintRequest(
+    elsewhere ? lintAsks.map((a) => ({ dir: a.dir ?? paths.root, files: a.files })) : lintAsks,
+    opts.log,
+  );
   if (text !== "" && blocking.length > 0) {
     const required = blocking.filter((f) => f.requiredInCi === true).length;
     return {
       kind: "reprompt",
-      text: `CodePlumb turn-end check found ${blocking.length} issue(s). Fix them or say why they are intended:\n${text}${wantsLint ? `\n${LINT_REQUEST}` : ""}`,
+      text: `CodePlumb turn-end check found ${blocking.length} issue(s). Fix them or say why they are intended:\n${text}${asked === "" ? "" : `\n${asked}`}`,
       ...(required > 0 ? { required } : {}),
     };
   }
   // The lint request comes after the checks' findings and before the review, which keeps its files for the next Stop.
-  if (wantsLint) return { kind: "reprompt", text: text === "" ? LINT_REQUEST : `${LINT_REQUEST}\n${text}` };
+  if (asked !== "") return { kind: "reprompt", text: text === "" ? asked : `${asked}\n${text}` };
   // The rule review (spec section 14): only when every check passed, the whole batch was settled and there is time
   // left. It never calls a model: it asks the agent to have the diff reviewed. The wrapper's cap counts it.
   if (remaining === 0 && hasReviewWork(paths, input.sessionId)) {

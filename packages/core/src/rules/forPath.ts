@@ -1,9 +1,9 @@
 import { matchAny } from "../overlay/select.js";
 import type { Group } from "../overlay/types.js";
 import { cleanUntrustedText } from "../text/untrusted.js";
-import { rulesMatching } from "./forbid.js";
+import { ruleAppliesTo, rulesMatching } from "./forbid.js";
 import { ruleGroupCounts } from "./load.js";
-import { RULES_FILE, type RuleChecks, type Rules } from "./schema.js";
+import { type LintTool, RULES_FILE, type RuleChecks, type Rules } from "./schema.js";
 
 export type RulesForOrigin = "rules" | "overlay" | "team";
 
@@ -21,6 +21,14 @@ export interface RulesForForbid {
   untrusted_message: string;
   untrusted_use?: string;
 }
+/** A rule of an installed linter; `codeplumb rules lint` runs it. */
+export interface RulesForLint {
+  id: string;
+  tool: LintTool;
+  /** The linter's own rule name. */
+  rule: string;
+  untrusted_message: string;
+}
 export interface RulesForJudgment {
   id: string;
   untrusted_text: string;
@@ -35,6 +43,8 @@ export interface RulesForResult {
   checks: RuleChecks;
   /** Forbid rules whose `files` match this path: a matching line an edit adds is sent back at turn end. */
   forbid: RulesForForbid[];
+  /** Lint rules whose `files` match this path. */
+  lint: RulesForLint[];
   /** Judgment rules whose `files` match this path: prose a reviewer reads. */
   judgment: RulesForJudgment[];
   rules_errors: string[];
@@ -202,6 +212,15 @@ export function rulesForPath(path: string, input: RulesForInput): RulesForResult
       untrusted_message: cleanUntrustedText(r.message, MESSAGE_MAX),
       ...(r.use === undefined ? {} : { untrusted_use: cleanUntrustedText(r.use, MESSAGE_MAX) }),
     })),
+    lint: (input.rules.lint ?? [])
+      .filter((r) => ruleAppliesTo(r, path))
+      .slice(0, LIST_MAX)
+      .map((r) => ({
+        id: r.id,
+        tool: r.tool,
+        rule: r.rule,
+        untrusted_message: cleanUntrustedText(r.message, MESSAGE_MAX),
+      })),
     judgment: matched.judgment
       .slice(0, LIST_MAX)
       .map((r) => ({ id: r.id, untrusted_text: cleanUntrustedText(r.text, TEXT_MAX) })),

@@ -410,6 +410,7 @@ export function registerRules(program: Command): void {
     .option("--rule <id>", "one lint rule of .codeplumb/rules.json")
     .option("--verify <id>", "check the recorded examples of one lint rule")
     .option("--json", "print JSON")
+    .option("--allow", "only ask whether linters may run here; nothing is linted")
     .action(async (opts: LintCliOptions) => {
       process.exitCode = await runRulesLint(opts);
     });

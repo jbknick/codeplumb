@@ -46,6 +46,8 @@ export interface LintOptions {
   maxBytes?: number;
   /** The inventory of the repository, when the caller has it already. */
   inventory?: LinterInventory;
+  /** Epoch ms after which no linter is started, and at which a running one ends. */
+  deadline?: number;
 }
 
 /** One start of one linter. */

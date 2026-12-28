@@ -184,4 +184,26 @@ describe("codeplumb_rules_for", () => {
       expect(r.json.message).toBe("path outside workspace");
     }
   });
+
+  it("lists the lint rules of the path, at most 10 of 40, under 4,000 characters", async () => {
+    const lint = Array.from({ length: 40 }, (_, n) => ({
+      id: `l${n}`,
+      tool: "eslint",
+      rule: "no-debugger",
+      files: [n === 0 ? "apps/api/**" : "apps/web/**"],
+      message: "m".repeat(200),
+    }));
+    const { client } = await setup({ rules: { version: 2, lint } });
+    const r = await call(client, "codeplumb_rules_for", { path: "apps/web/src/x.ts" });
+    expect(r.text.length).toBeLessThan(4000);
+    expect(r.json.truncated).toBeUndefined();
+    const listed = r.json.lint as { id: string; tool: string; rule: string; untrusted_message: string }[];
+    expect(listed).toHaveLength(10);
+    expect(listed[0]).toEqual({
+      id: "l1",
+      tool: "eslint",
+      rule: "no-debugger",
+      untrusted_message: "m".repeat(200),
+    });
+  });
 });
