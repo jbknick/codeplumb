@@ -9,3 +9,7 @@
 ### Callers in other repositories
 
 <sub>Removed routes were not checked on this run: this pull request changes too many files.</sub>
+
+### Callers in other repositories
+
+<sub>Removed routes were not checked on this run: the base could not be compared.</sub>

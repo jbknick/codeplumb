@@ -9,6 +9,7 @@ import {
   changeSetIdForBranch,
   changeSetIdForPr,
   changeSetIdForSession,
+  type EndpointRecord,
   type MainSnapshot,
   MainSnapshotSchema,
   mainSnapshotRecords,
@@ -39,6 +40,7 @@ import { hasHiddenText } from "../text/untrusted.js";
 import type { SymbolKind } from "../types.js";
 import { branchStartedAt, branchTip, mergeBase } from "./branches.js";
 import { buildEndpointRecords, type EndpointDrops } from "./endpoints.js";
+import { type MovedRoutes, movedRoutes } from "./movedRoutes.js";
 import { buildRuleUseRecords, noRuleUseDrops, type RuleUseDrops } from "./ruleUses.js";
 
 /**
@@ -616,6 +618,8 @@ export interface BuiltChangeSet {
    * of it is sent.
    */
   diff: ReviewDiff;
+  /** In memory only: the base `serves` records of the files outside the diff whose routes moved (`movedRoutes`). */
+  movedBase: EndpointRecord[];
 }
 
 const tierOf = (hop: number): RadiusEntry["tier"] =>
@@ -694,8 +698,11 @@ export async function buildChangeSet(
   store: Store,
   paths: CodePlumbPaths,
   input: ChangeSetInput | BranchChangeSetInput | SessionChangeSetInput,
-  /** Cut sizes; a test lowers them. The wire values are the defaults. */
-  caps: { nodes?: number; near?: number; reachable?: number } = {},
+  /**
+   * Cut sizes; a test lowers them. The wire values are the defaults. `moved: false` leaves out the routes moved from
+   * another file, for a caller that looks for them where it can be stopped.
+   */
+  caps: { nodes?: number; near?: number; reachable?: number; moved?: false } = {},
 ): Promise<BuiltChangeSet> {
   if (typeof input.base_branch !== "string" || input.base_branch === "") {
     throw new Error("buildChangeSet: base_branch is required");
@@ -773,13 +780,32 @@ export async function buildChangeSet(
   const cut = cutRadius({ merged, unlisted }, caps.near, caps.reachable);
   if (cut.warning !== undefined) warnings.push(cut.warning);
 
-  // The endpoints and requests of the files the change touches, so a server can compare them with the rows of `main`.
+  // The endpoints and requests of the files the change touches, so a server can compare them with the rows of `main`,
+  // and of the files whose routes it moves from elsewhere (a mount prefix). Not for a session: it is built on a timer
+  // from the user's own index.
   const touched = diff.files.map((f) => makeFileId(paths.repo, f.path));
-  const found = buildEndpointRecords(
-    store.effectiveAdapterNodesOfFiles(touched),
-    store.effectiveEdgesOfFiles(touched).filter((e) => inRepo(e.src, paths.repo)),
-    { name: "endpoint_records_change_set" },
-  );
+  let moved: MovedRoutes = { files: [], base: [] };
+  if (input.source !== "session" && caps.moved !== false) {
+    try {
+      moved = await movedRoutes(store, paths, diff);
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      warnings.push(`routes moved from another file were not looked for: ${why}`);
+    }
+  }
+  const endpointsOf = (ids: string[]) =>
+    buildEndpointRecords(
+      store.effectiveAdapterNodesOfFiles(ids),
+      store.effectiveEdgesOfFiles(ids).filter((e) => inRepo(e.src, paths.repo)),
+      { name: "endpoint_records_change_set" },
+    );
+  let found = endpointsOf([...touched, ...moved.files]);
+  // Over the limit no record is sent: keep those of the touched files rather than lose all of them.
+  if (found.warning !== undefined && moved.files.length > 0) {
+    warnings.push(`routes moved from another file were left out: over the endpoint record limit`);
+    moved = { files: [], base: [] };
+    found = endpointsOf(touched);
+  }
   if (found.warning !== undefined) warnings.push(found.warning);
 
   const now = input.now ?? new Date().toISOString();
@@ -807,7 +833,7 @@ export async function buildChangeSet(
     ...(found.records.length > 0 ? { endpoints: found.records } : {}),
     ...(healthDelta === undefined ? {} : { health_delta: healthDelta }),
   });
-  return { changeSet, warnings, endpointDrops: found.drops, diff };
+  return { changeSet, warnings, endpointDrops: found.drops, diff, movedBase: moved.base };
 }
 
 function revParse(paths: CodePlumbPaths, ref: string): string {

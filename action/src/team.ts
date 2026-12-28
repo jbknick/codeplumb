@@ -169,14 +169,17 @@ export interface CrossRepoContext extends TeamContext {
   onSkipped?: (why: CrossRepoSkipped | "unfinished", unchecked: boolean) => void;
 }
 
-/** Why the child did not check removed routes: the store is too large, the check took too long, or too many files. */
-export type CrossRepoSkipped = "large" | "slow" | "many";
+/**
+ * Why the child did not check removed routes: the store is too large, the check took too long, too many files, or the
+ * base could not be read.
+ */
+export type CrossRepoSkipped = "large" | "slow" | "many" | "unread";
 
-/** The `skipped` of the child's answer, only the three values it knows; anything else is none. */
+/** The `skipped` of the child's answer, only the values it knows; anything else is none. */
 export function parseCrossRepoSkipped(text: string): CrossRepoSkipped | undefined {
   try {
     const v = (JSON.parse(text) as { skipped?: unknown } | null)?.skipped;
-    return v === "large" || v === "slow" || v === "many" ? v : undefined;
+    return v === "large" || v === "slow" || v === "many" || v === "unread" ? v : undefined;
   } catch {
     return undefined;
   }

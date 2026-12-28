@@ -157,19 +157,20 @@ describe("buildCrossRepoOfHead with a bounded base pass", () => {
     expect(performance.now() - started).toBeLessThan(180_000 - 30_000);
   }, 60_000);
 
-  it("a pass that answers nothing at once is a doubt, not a skip", async () => {
+  // The fixture has routes in files outside the diff, which a change could move: no answer leaves them unchecked.
+  it("a pass that answers nothing at once leaves the moved routes unchecked, as `unread`", async () => {
     const out = await buildCrossRepoOfHead(paths(), input(), {
       pass: async () => null,
       limitMs: 180_000,
       startedAt: performance.now(),
     });
-    expect(out.skipped).toBeUndefined();
+    expect(out).toMatchObject({ skipped: "unread", unchecked: true });
     expect(out.base).toBeNull();
     expect(out.records.length).toBeGreaterThan(0);
   });
 
   it("skips a pull request with more modified and deleted files than the limit, as `many`", async () => {
-    const pass = vi.fn<PassRunner>(async () => null);
+    const pass = vi.fn<PassRunner>(async () => ({ records: [], served: [], base: [], alsoChanged: [] }));
     const bound = { pass, limitMs: 180_000, startedAt: performance.now() };
     const over = await buildCrossRepoOfHead(paths(), input(), { ...bound, guards: { maxTouched: 0 } });
     expect(pass).not.toHaveBeenCalled();
@@ -276,7 +277,7 @@ describe("buildCrossRepoOfHead with a bounded base pass", () => {
     }
   }, 60_000);
 
-  it("says a removed route is possible (`unchecked`) for a modified file that serves a route and for a deleted source file, and for nothing else", async () => {
+  it("says a removed route is possible (`unchecked`) for a modified or deleted source file while a route could have gone or moved", async () => {
     const skip = () => ({
       pass: vi.fn<PassRunner>(async () => null),
       limitMs: 10_000,
@@ -313,13 +314,13 @@ describe("buildCrossRepoOfHead with a bounded base pass", () => {
         await other.cleanup();
       }
     };
-    // a modified file that serves no route at the head
+    // a modified file that serves no route at the head: unchecked still, for the routes it may move in other files
     const quiet = await onBranch("feat/quiet", (dir) => {
       const file = path.join(dir, "packages/utils/src/slug.ts");
       fs.writeFileSync(file, `// edited\n${fs.readFileSync(file, "utf8")}`);
     });
     expect(quiet.skipped).toBe("slow");
-    expect(quiet.unchecked).toBeUndefined();
+    expect(quiet.unchecked).toBe(true);
     // a deleted indexed source file
     const deleted = await onBranch("feat/del", (dir) =>
       fs.rmSync(path.join(dir, "packages/utils/src/time.ts")),

@@ -35,6 +35,7 @@ const SKIPPED_LINE: Record<CrossRepoSkip, string> = {
   large: "removed routes were not checked on this run: the repository is too large",
   slow: "removed routes were not checked on this run: the check took too long",
   many: "removed routes were not checked on this run: this pull request changes too many files",
+  unread: "removed routes were not checked on this run: the base could not be compared",
 };
 
 /** `--limit-ms` as a number: a whole number of milliseconds above 0; else one stderr line and the default. */
@@ -142,6 +143,8 @@ export async function teamCrossRepo(
           startedAt: started,
         },
       );
+      if (built.unmoved !== undefined)
+        ctx.err(`routes moved from another file were not looked for: ${built.unmoved}\n`);
       skipped = built.skipped;
       unchecked = built.unchecked === true;
       const { keys, possible, removed } = crossRepoKeys(

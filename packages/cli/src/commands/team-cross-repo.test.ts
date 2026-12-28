@@ -228,6 +228,34 @@ describe("codeplumb team cross-repo: a route whose path changes on its registrat
     expect(uploaded.has("serves GET posts/{}")).toBe(false);
   });
 
+  it("says on stderr why moved routes were not looked for", async () => {
+    await serve();
+    // The checkout is one commit past the head: another file there serves a route.
+    fx2.git(["checkout", "-q", "-b", "past-head"]);
+    try {
+      fs.writeFileSync(
+        path.join(fx2.dir, "apps/api/src/extra.ts"),
+        'import { Hono } from "hono";\nexport const extra = new Hono();\nextra.get("/extra", (c) => c.text("x"));\n',
+      );
+      fx2.git(["add", "-A"]);
+      fx2.git(["commit", "-q", "-m", "extra"]);
+      const context: TeamContext = {
+        paths: resolvePaths(fx2.dir, env),
+        env,
+        out: (t) => stdout.push(t),
+        err: (t) => stderr.push(t),
+        fetch: watching(),
+      };
+      expect(await teamCrossRepo(context, { ...opts(), base: base2, head: head2, json: true })).toBe(0);
+      expect(stderr.join("")).toContain(
+        "routes moved from another file were not looked for: the checkout is not the head of the change\n",
+      );
+    } finally {
+      fx2.git(["checkout", "-q", "feat/articles"]);
+      fx2.git(["branch", "-q", "-D", "past-head"]);
+    }
+  });
+
   it("with no time to spare it skips the base pass: the head keys only, one line saying why, exit 0", async () => {
     await serve();
     const context: TeamContext = {
@@ -286,7 +314,7 @@ describe("codeplumb team cross-repo: a route whose path changes on its registrat
           limitMs: bad,
           pass: async (_input, timeoutMs) => {
             limits.push(timeoutMs);
-            return null;
+            return { records: [], served: [], base: [], alsoChanged: [] };
           },
         }),
       ).toBe(0);

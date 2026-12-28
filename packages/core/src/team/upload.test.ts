@@ -153,13 +153,17 @@ describe("buildMainSnapshot", () => {
   });
 });
 
+// The fixture uploads a pull request from a checkout of `main`, where moved routes are not looked for.
+const NOT_AT_HEAD =
+  "routes moved from another file were not looked for: the checkout is not the head of the change";
+
 describe("buildChangeSet", () => {
   it("matches the committed fixture byte for byte, on two runs", async () => {
     const a = await buildChangeSet(store, paths, INPUT);
     const b = await buildChangeSet(store, paths, INPUT);
     expect(json(b.changeSet)).toBe(json(a.changeSet));
     await expect(json(a.changeSet)).toMatchFileSnapshot("../../../../fixtures/team-upload/change-set.json");
-    expect(a.warnings).toEqual([]);
+    expect(a.warnings).toEqual([NOT_AT_HEAD]);
   });
 
   it("is a pull request change set that names slugify and the files it edits", async () => {
@@ -218,7 +222,7 @@ describe("buildChangeSet", () => {
     expect(changeSet.nodes.length).toBe(1);
     expect(changeSet.nodes_total).toBe(2);
     expect(changeSet.radius).toEqual([]);
-    expect(warnings).toEqual(["nodes: sent 1 of 2", "radius: sent 0 of 1"]);
+    expect(warnings).toEqual(["nodes: sent 1 of 2", "radius: sent 0 of 1", NOT_AT_HEAD]);
   });
 
   it("gives the change set records in the protocol order: the c record, nodes, radius", async () => {

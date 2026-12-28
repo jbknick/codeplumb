@@ -20,6 +20,11 @@ export interface PassResult {
   served: EndpointRecord[];
   base: EndpointRecord[];
   alsoChanged: EndpointRecord[];
+  /**
+   * With `PassInput.moved`: routes moved from another file could not be looked for. `records` then holds nothing;
+   * otherwise it holds the head's `serves` records of the files whose routes moved, and `base` their old ones too.
+   */
+  movedFailed?: true;
 }
 
 /** What the child is given, on stdin as one JSON object. */
@@ -39,6 +44,8 @@ export interface PassInput {
    * child copies the store of its own paths, as `codeplumb changes` does.
    */
   store?: { dataDir: string; repo: string; root: string };
+  /** With `store`: also find the files outside the diff whose routes moved (`movedRoutes.ts`). */
+  moved?: true;
 }
 
 /** Runs the base pass and answers its result, or null for "ask about head keys only". Never rejects. */
@@ -112,7 +119,13 @@ export function readPassResult(text: string): PassResult | null {
   // Without `alsoChanged` (an answer that predates it) there are none: only keys the head records give.
   const also = v.alsoChanged === undefined ? [] : v.alsoChanged;
   if (!isRecords(also, max)) return null;
-  return { records: v.records, served: v.served, base: v.base, alsoChanged: also };
+  return {
+    records: v.records,
+    served: v.served,
+    base: v.base,
+    alsoChanged: also,
+    ...(v.movedFailed === true ? { movedFailed: true as const } : {}),
+  };
 }
 
 /** Whether a directory on the way to `rel` under `root` is a symbolic link (a missing one ends the walk: not a link). */
@@ -187,7 +200,7 @@ export function readPassInput(text: string, dataDir: string, root: string): Pass
     files,
     changed,
     scratchPath: scratch,
-    ...(store === undefined ? {} : { store }),
+    ...(store === undefined ? {} : { store, ...(v.moved === true ? { moved: true as const } : {}) }),
   };
 }
 

@@ -24,6 +24,9 @@ const root = join(import.meta.dirname, "../..");
 let home: string;
 let script: string;
 let bundle: TestBundle | undefined;
+// The fixture uploads a pull request from a checkout of `main`, where moved routes are not looked for.
+const NOT_AT_HEAD =
+  "routes moved from another file were not looked for: the checkout is not the head of the change";
 const REPO = "fixture/pnpm-turbo";
 const TOKEN = "gct_e2e-5d2a9b1f";
 
@@ -414,7 +417,9 @@ describe("branch change sets, end to end", () => {
       child.stderr.on("data", (b: Buffer) => {
         err += b.toString("utf8");
       });
-      child.on("close", (code) => resolve({ code: code ?? 1, out, err }));
+      child.on("close", (code) =>
+        resolve({ code: code ?? 1, out, err: err.replace(`${NOT_AT_HEAD}\n`, "") }),
+      );
     });
   }
 

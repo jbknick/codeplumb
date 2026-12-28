@@ -1406,6 +1406,7 @@ describe("cross-repo sections in the pull request comment run", () => {
     ["large", "the repository is too large"],
     ["slow", "the check took too long"],
     ["many", "this pull request changes too many files"],
+    ["unread", "the base could not be compared"],
   ])(
     "a child that skipped the removed-route check (%s) keeps its lines and adds one note after them",
     async (why, text) => {
@@ -1450,8 +1451,8 @@ describe("cross-repo sections in the pull request comment run", () => {
     }
   });
 
-  it("parseCrossRepoSkipped accepts exactly large, slow and many", () => {
-    for (const v of ["large", "slow", "many"])
+  it("parseCrossRepoSkipped accepts exactly large, slow, many and unread", () => {
+    for (const v of ["large", "slow", "many", "unread"])
       expect(parseCrossRepoSkipped(JSON.stringify({ skipped: v }))).toBe(v);
     for (const v of ["", "Large", "none", 1, true, null, ["slow"]])
       expect(parseCrossRepoSkipped(JSON.stringify({ skipped: v }))).toBeUndefined();
