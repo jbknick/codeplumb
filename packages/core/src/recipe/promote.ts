@@ -17,6 +17,8 @@ import {
   serializeLock,
   shellHash,
 } from "./lock.js";
+import { type MissingRouter, missingRouters } from "./templates.js";
+import { type Flag, flaggedRules } from "./work.js";
 
 /** Writes `text` to `file` through a temp file in the same directory, then renames it over `file`. */
 export function writeFileAtomic(file: string, text: string): void {
@@ -93,6 +95,21 @@ export interface AdoptResult {
   /** True when the lock file was written. */
   wrote: boolean;
   errors: string[];
+  /** Adopted rules that a reviewer asked to revise; absent when there is none. */
+  flagged?: Flag[];
+}
+
+/** The reviewer's flags on `ids`, from the store; empty without a store. */
+function flagsOf(paths: CodePlumbPaths, ids: readonly string[]): Flag[] {
+  const store = openOf(paths);
+  if (!store) return [];
+  try {
+    return flaggedRules(store)
+      .filter((r) => ids.includes(r.rule_id))
+      .map(({ rule, shell, ...flag }) => flag);
+  } finally {
+    store.close();
+  }
 }
 
 /**
@@ -163,7 +180,17 @@ export async function adoptRecipe(
 
   const lock = adoptIntoLock(prev, recipe, passed, headSha(paths.root));
   writeFileAtomic(join(paths.root, RECIPE_LOCK_PATH), serializeLock(lock));
-  return { report, adopted: passed.map((r) => r.id), unknown: [], alreadyApproved, wrote: true, errors: [] };
+  const adopted = passed.map((r) => r.id);
+  const flagged = flagsOf(paths, adopted);
+  return {
+    report,
+    adopted,
+    unknown: [],
+    alreadyApproved,
+    wrote: true,
+    errors: [],
+    ...(flagged.length > 0 ? { flagged } : {}),
+  };
 }
 
 // ---- promote / reject (spec section 5, "Recipe lock", and section 10) ----
@@ -245,6 +272,8 @@ export interface PromoteResult {
   changes: FileChange[];
   /** Rules in the recipe that stay unapproved because the lock has no entry for them. */
   unlocked: string[];
+  /** Router rules the recipe lacks while template rules that need them are written; absent when there is none. */
+  unrouted?: MissingRouter[];
   wrote: boolean;
   dryRun: boolean;
   errors: string[];
@@ -425,6 +454,11 @@ export function promoteRecipe(paths: CodePlumbPaths, opts: { dryRun?: boolean } 
     };
     const afterLock = serializeLock(lockOut);
     result.unlocked = recipe.rules.map((r) => r.id).filter((id) => lockOut.rules[id] === undefined);
+    const unrouted = missingRouters(
+      rows.filter((r) => r.origin === "template").map((r) => r.rule_id),
+      [...byId].filter(([id]) => lockOut.rules[id] !== undefined).map(([, body]) => body),
+    );
+    if (unrouted.length > 0) result.unrouted = unrouted;
     if (beforeRecipe !== afterRecipe)
       result.changes.push({ path: RECIPE_PATH, before: beforeRecipe, after: afterRecipe });
     if (beforeLock !== afterLock)
@@ -473,9 +507,10 @@ export function rejectRule(paths: CodePlumbPaths, ruleId: string): RejectResult 
         out.rejectedInStore = Number(r.changes);
         store.db
           .prepare(
-            "UPDATE recipe_work SET status = 'done', claimed_by = NULL WHERE repo = ? AND task = 'review' AND target LIKE ? ESCAPE '\\' AND status <> 'done'",
+            "UPDATE recipe_work SET status = 'done', claimed_by = NULL WHERE repo = ? AND task = 'review' AND (target = ? OR target LIKE ? ESCAPE '\\') AND status <> 'done'",
           )
-          .run(repo, `rule:${ruleId.replace(/[\\%_]/g, "\\$&")}@%`);
+          // Any revision, and a template review queued without one.
+          .run(repo, `rule:${ruleId}`, `rule:${ruleId.replace(/[\\%_]/g, "\\$&")}@%`);
       });
     } finally {
       store.close();

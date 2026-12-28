@@ -77,6 +77,18 @@ const toItem = (r: WorkRow): RecipeWorkItem => ({
   lastError: r.last_error,
 });
 
+/** The `target` of the `review` item of one stored rule revision: every writer of such an item uses it. */
+export const ruleTarget = (ruleId: string, revision: number): string => `rule:${ruleId}@${revision}`;
+
+/**
+ * The rule revision a `review` item is about; undefined for another target (`drift:<id>`). A target without a revision
+ * means revision 1: template reviews were queued that way, and stores still hold them.
+ */
+export function parseRuleTarget(target: string): { ruleId: string; revision: number } | undefined {
+  const m = /^rule:(.+?)(?:@(\d+))?$/.exec(target);
+  return m ? { ruleId: m[1] as string, revision: Number(m[2] ?? 1) } : undefined;
+}
+
 export function getRecipeWork(store: Store, id: string): RecipeWorkItem | undefined {
   const row = store.db.prepare("SELECT * FROM recipe_work WHERE id = ? AND repo = ?").get(id, store.repo()) as
     | WorkRow
@@ -100,12 +112,63 @@ export function releaseExpiredRecipeClaims(store: Store, now: number = Date.now(
 function draftedByOf(store: Store, row: WorkRow): string | undefined {
   const fromReasons = parseReasons(row.reasons).drafted_by;
   if (typeof fromReasons === "string") return fromReasons;
-  const m = /^rule:(.+)@(\d+)$/.exec(row.target);
-  if (!m) return undefined;
+  const rule = parseRuleTarget(row.target);
+  if (!rule) return undefined;
   const r = store.db
     .prepare("SELECT drafted_by FROM recipe_rules WHERE repo = ? AND rule_id = ? AND revision = ?")
-    .get(row.repo, m[1], Number(m[2])) as { drafted_by: string | null } | undefined;
+    .get(row.repo, rule.ruleId, rule.revision) as { drafted_by: string | null } | undefined;
   return r?.drafted_by ?? undefined;
+}
+
+/** Why a rule a reviewer looked at still waits for a person. */
+export interface Flag {
+  rule_id: string;
+  /** `revise`: sent back, and no author redrafts a template rule. `gate_failed`: approved, but the gate failed. */
+  why: "revise" | "gate_failed";
+  /** The reviewer's fixed reason codes. */
+  reasons: string[];
+  /** The verdict counts over their limit when the reviewer's decision was `approve`. */
+  over?: string[];
+}
+
+export interface FlaggedRule extends Flag {
+  rule: Record<string, unknown>;
+  shell: Record<string, unknown>;
+  /** For a router rule that is not in the recipe: the rules of its template that make nothing without it. */
+  needed_by?: string[];
+}
+
+export function flagText(f: Flag): string {
+  if (f.why === "gate_failed") return "the reviewer approved it, but the gate failed at review";
+  if (f.over) return `the reviewer approved it, but too many sites were ${f.over.join(" and ")}`;
+  const codes = f.reasons.filter((c) => c !== "none");
+  return `the reviewer asked for a revision${codes.length > 0 ? ` (${codes.join(", ")})` : ""}`;
+}
+
+const codes = (v: unknown): string[] => (Array.isArray(v) ? v.filter((c) => typeof c === "string") : []);
+
+export function flaggedRules(store: Store): FlaggedRule[] {
+  const rows = store.db
+    .prepare(
+      `SELECT rule_id, body, shell, review FROM recipe_rules WHERE repo = ? AND state = 'proposed'
+       AND (json_extract(CASE WHEN json_valid(review) THEN review END, '$.why') = 'revise'
+         OR (origin = 'template'
+           AND json_extract(CASE WHEN json_valid(review) THEN review END, '$.why') = 'gate_failed'))
+       ORDER BY rowid`,
+    )
+    .all(store.repo()) as { rule_id: string; body: string; shell: string | null; review: string }[];
+  return rows.map((r) => {
+    const review = parseReasons(r.review);
+    const over = codes(review.over);
+    return {
+      rule_id: r.rule_id,
+      why: review.why === "gate_failed" ? "gate_failed" : "revise",
+      reasons: codes(review.reasons),
+      ...(over.length > 0 ? { over } : {}),
+      rule: parseReasons(r.body),
+      shell: parseReasons(r.shell),
+    };
+  });
 }
 
 export interface ClaimOptions {
@@ -250,11 +313,11 @@ export function buildWorkSheet(
   opts: SheetOptions = {},
 ): WorkSheet {
   if (item.task === "review") {
-    const m = /^rule:(.+)@(\d+)$/.exec(item.target);
-    const row = m
+    const rule = parseRuleTarget(item.target);
+    const row = rule
       ? (store.db
           .prepare("SELECT body, gate FROM recipe_rules WHERE repo = ? AND rule_id = ? AND revision = ?")
-          .get(item.repo, m[1], Number(m[2])) as { body: string; gate: string | null } | undefined)
+          .get(item.repo, rule.ruleId, rule.revision) as { body: string; gate: string | null } | undefined)
       : undefined;
     return {
       task: "review",

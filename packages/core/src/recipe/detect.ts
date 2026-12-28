@@ -8,6 +8,8 @@ import { recipeDrift, staleRuleIds } from "./drift.js";
 import { loadRecipe } from "./load.js";
 import { loadRecipeLock, RECIPE_ENGINE_VERSION, type RecipeLock, ruleStates } from "./lock.js";
 import { coveredSites, type RecipeSite } from "./probes.js";
+import { missingRouters } from "./templates.js";
+import { type FlaggedRule, flaggedRules, flagText } from "./work.js";
 
 /**
  * Recipe detection (spec section 10, `codeplumb recipe detect`): turns the probe sites no recipe node covers into
@@ -322,6 +324,8 @@ export interface RecipeStatus {
   work: { pending: number; claimed: number; failed: number; done: number };
   candidates: number;
   promoted_pending: number;
+  /** Rules waiting for a person after a `revise`; absent when there is none. */
+  flagged?: FlaggedRule[];
   data_dir: string;
   indexed: boolean;
 }
@@ -353,6 +357,21 @@ export function recipeStatus(paths: CodePlumbPaths): RecipeStatus {
       .all(store.repo()) as { status: keyof RecipeStatus["work"]; n: number }[];
     for (const r of rows) if (r.status in out.work) out.work[r.status] = r.n;
     out.candidates = detectCandidates(store, lock).length;
+    const templateIds = (
+      store.db
+        .prepare(
+          "SELECT rule_id FROM recipe_rules WHERE repo = ? AND origin = 'template' AND state <> 'rejected' ORDER BY rowid",
+        )
+        .all(store.repo()) as { rule_id: string }[]
+    ).map((r) => r.rule_id);
+    const unrouted = missingRouters(templateIds, recipe?.rules.filter((r) => approvedIds.has(r.id)) ?? []);
+    const flagged = flaggedRules(store)
+      .filter((r) => !approvedIds.has(r.rule_id))
+      .map((r) => {
+        const needed_by = unrouted.find((m) => m.router === r.rule_id)?.needed_by;
+        return needed_by ? { ...r, needed_by } : r;
+      });
+    if (flagged.length > 0) out.flagged = flagged;
     for (const id of staleRuleIds(recipeDrift(store, paths, "working")))
       if (approvedIds.has(id)) stale.add(id);
     out.promoted_pending = (
@@ -377,6 +396,21 @@ export function recipeStatusText(s: RecipeStatus): string {
     `work:             ${w.pending} pending, ${w.claimed} claimed, ${w.failed} failed, ${w.done} done`,
     `candidates:       ${s.candidates}`,
     `promoted pending: ${s.promoted_pending}`,
+    ...(s.flagged
+      ? [
+          ...s.flagged.flatMap((r) => [
+            `flagged:          ${r.rule_id}: ${flagText(r)}`,
+            ...(r.needed_by
+              ? [
+                  `                  ${r.needed_by.join(", ")} make nothing without the router rule ${r.rule_id}, which is not in the recipe`,
+                ]
+              : []),
+          ]),
+          "                  no author redrafts a template rule: a person decides. `codeplumb recipe reject <rule-id>` drops one;",
+          '                  to keep one, add its `rule` to "rules" in .codeplumb/recipe.json, with its `shell` keys (the helpers)',
+          "                  if the file is new or lacks them (`recipe status --json` has both), then run `codeplumb recipe adopt <rule-id>`",
+        ]
+      : []),
     `indexed:          ${s.indexed ? "yes" : "no"}`,
     `data:             ${s.data_dir}`,
   ].join("\n")}\n`;

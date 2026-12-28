@@ -15,7 +15,7 @@ import { loadRecipe } from "./load.js";
 import { loadRecipeLock, RECIPE_LOCK_PATH, ruleHash, serializeLock } from "./lock.js";
 import { writeFileAtomic } from "./promote.js";
 import { RecipeShellSchema, ruleSchemaFor } from "./schema.js";
-import { getRecipeWork, MAX_DRAFT_ATTEMPTS } from "./work.js";
+import { getRecipeWork, MAX_DRAFT_ATTEMPTS, ruleTarget } from "./work.js";
 
 /**
  * Draft submission (spec section 5, "Recipe work queue"): the host runs the gate over what a worker submits and stores
@@ -280,7 +280,7 @@ export async function submitDraft(
           `INSERT OR REPLACE INTO recipe_work(id, repo, task, target, reasons, priority, status, attempts)
            VALUES (?, ?, 'review', ?, ?, 0, 'pending', 0)`,
         )
-        .run(reviewId, repo, `rule:${id}@${rev}`, JSON.stringify({ drafted_by: opts.workerId, rule_id: id }));
+        .run(reviewId, repo, ruleTarget(id, rev), JSON.stringify({ drafted_by: opts.workerId, rule_id: id }));
       accepted.push({ rule_id: id, state: "proposed" });
     });
     const clean = rejected.length === 0;

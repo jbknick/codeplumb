@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { loadConfig } from "../config/index.js";
 import { pathOfFileId } from "../ids.js";
 import { validateOverviewText } from "../overview/index.js";
 import type { CodePlumbPaths } from "../paths/index.js";
@@ -10,6 +11,7 @@ import { loadRecipe } from "./load.js";
 import {
   getRecipeWork,
   parseReasons,
+  parseRuleTarget,
   type RecipeWorkItem,
   readLines,
   type SheetSite,
@@ -156,14 +158,14 @@ const asRecord = (v: unknown): Record<string, unknown> | undefined =>
   v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
 
 function ruleOf(store: Store, item: Pick<RecipeWorkItem, "repo" | "target">): RuleRow | undefined {
-  const m = /^rule:(.+)@(\d+)$/.exec(item.target);
-  if (!m) return undefined;
+  const rule = parseRuleTarget(item.target);
+  if (!rule) return undefined;
   return store.db
     .prepare(
       `SELECT rule_id, revision, rule_hash, body, shell, state, origin, candidate, drafted_by
        FROM recipe_rules WHERE repo = ? AND rule_id = ? AND revision = ?`,
     )
-    .get(item.repo, m[1], Number(m[2])) as RuleRow | undefined;
+    .get(item.repo, rule.ruleId, rule.revision) as RuleRow | undefined;
 }
 
 interface RuleRun {
@@ -172,6 +174,27 @@ interface RuleRun {
   all: GateSite[];
   taken: string[];
   matches: MatchSite[];
+}
+
+/**
+ * The other rules `init` proposed from the same template. It gated them together (a verb rule emits nothing without the
+ * router rule), so review runs them together too, whatever their state is now: rejecting one does not fail the rest.
+ */
+function templateSiblings(store: Store, row: RuleRow): unknown[] {
+  if (row.origin !== "template") return [];
+  const rows = store.db
+    .prepare(
+      `SELECT body FROM recipe_rules WHERE repo = ? AND origin = 'template' AND drafted_by = ? AND rule_id <> ?
+       ORDER BY rowid`,
+    )
+    .all(store.repo(), row.drafted_by, row.rule_id) as { body: string }[];
+  return rows.flatMap((r) => {
+    try {
+      return [JSON.parse(r.body) as unknown];
+    } catch {
+      return [];
+    }
+  });
 }
 
 /** The recipe text with the stored rule in it, the candidate's sites and where the rule matches on the current tree. */
@@ -190,7 +213,9 @@ function runRule(store: Store, paths: CodePlumbPaths, row: RuleRow): RuleRun {
   } catch {
     // an unreadable body makes a recipe the gate rejects at `schema`
   }
-  const text = JSON.stringify({ ...shell, rules: [...keep, body] });
+  const kept = new Set<unknown>(keep.map((r) => r.id));
+  const siblings = templateSiblings(store, row).filter((r) => !kept.has(asRecord(r)?.id));
+  const text = JSON.stringify({ ...shell, rules: [...keep, ...siblings, body] });
   const stored = store.db
     .prepare(
       "SELECT rule_id FROM recipe_rules WHERE repo = ? AND state IN ('proposed','approved') AND rule_id <> ?",
@@ -285,8 +310,11 @@ export interface ReviewOptions {
   independent?: boolean;
 }
 
+/** `revise` of a template rule: no author redrafts it, so it stays `proposed` for a person to decide. */
+export type TemplateRevise = { state: "proposed"; why: "revise"; reasons: ReviewReason[] };
+
 export type ReviewResult =
-  | (ReviewOutcome & { rule_id: string })
+  | ((ReviewOutcome | TemplateRevise) & { rule_id: string })
   | { error: "unknown_item" | "not_review" | "not_claimed" | "own_draft" | "schema" };
 
 const NOTE_OK = (raw: unknown): string | undefined => {
@@ -371,7 +399,8 @@ export async function submitReview(
         ruleIds: [row.rule_id],
         origin: row.origin,
         candidateSites: run.candidate,
-        probeSites: run.all,
+        // `init` gates a template rule without the probe sites: a router or mount call need not be one.
+        probeSites: row.origin === "template" ? undefined : run.all,
         takenIds: run.taken,
         otherNodes: store.mainAdapterNodes().map((n) => ({
           id: n.id,
@@ -379,13 +408,17 @@ export async function submitReview(
           kind: n.kind,
           file: pathOfFileId(n.fileId),
         })),
-        minMatches: opts.minMatches ?? 2,
+        // A template rule was proposed with one match as enough (`proposeFromTemplates`); review asks no more of it.
+        minMatches:
+          row.origin === "template"
+            ? Math.min(1, opts.minMatches ?? loadConfig(paths).recipes.minMatches)
+            : (opts.minMatches ?? 2),
       },
       deps,
     );
     gatePassed = report.rules.find((r) => r.id === row.rule_id)?.passed === true;
   }
-  const outcome = decideReview({
+  const decided = decideReview({
     decision: input.decision,
     reason: input.reason,
     wrong: counts.wrong,
@@ -394,6 +427,20 @@ export async function submitReview(
     gatePassed,
     revisions,
   });
+  // A template rule has no draft item to reopen. Closing its revision as `rejected` would lose it.
+  const outcome: ReviewOutcome | TemplateRevise =
+    decided.state === "draft" && row.origin === "template"
+      ? { state: "proposed", why: "revise", reasons: decided.reasons }
+      : decided;
+  // What an approval went over, so that a person is not told the reviewer asked for a revision.
+  const over =
+    input.decision === "approve" && "reasons" in outcome
+      ? [
+          ...(counts.wrong > REVIEW_MAX_WRONG ? ["wrong"] : []),
+          ...(counts.unsure > REVIEW_MAX_UNSURE ? ["unsure"] : []),
+          ...(counts.missed > REVIEW_MAX_MISSED ? ["missed"] : []),
+        ]
+      : [];
   const note = NOTE_OK(input.note);
   const review = JSON.stringify({
     outcome: outcome.state,
@@ -401,7 +448,8 @@ export async function submitReview(
     reason: input.reason,
     independent: opts.independent ?? true,
     ...counts,
-    ...(outcome.state === "draft" ? { reasons: outcome.reasons } : {}),
+    ...("reasons" in outcome ? { reasons: outcome.reasons } : {}),
+    ...(over.length > 0 ? { over } : {}),
     ...(outcome.state === "proposed" ? { why: outcome.why } : {}),
   });
 

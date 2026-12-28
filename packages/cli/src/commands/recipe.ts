@@ -7,6 +7,7 @@ import {
   type DriftEntry,
   detectAndSync,
   detectionLines,
+  flagText,
   GATE_FIX,
   type GateReport,
   lineDiff,
@@ -103,6 +104,7 @@ export function recipeAdoptText(r: Awaited<ReturnType<typeof adoptRecipe>>): str
   for (const e of r.errors) lines.push(`error: ${e}`);
   if (r.report.rules.length > 0) lines.push(recipeGateText(r.report).trimEnd());
   for (const id of r.alreadyApproved) lines.push(`${id}: already approved`);
+  for (const f of r.flagged ?? []) lines.push(`${f.rule_id}: ${flagText(f)}`);
   if (r.wrote) lines.push(`adopted ${r.adopted.join(", ")} (wrote .codeplumb/recipe.lock.json)`);
   else lines.push("nothing adopted; the lock was not changed");
   return `${lines.join("\n")}\n`;
@@ -121,6 +123,10 @@ export function recipePromoteText(r: PromoteResult): string {
   else for (const c of r.changes) lines.push(`wrote ${c.path}`);
   if (r.unlocked.length > 0)
     lines.push(`not approved yet (run codeplumb recipe adopt): ${r.unlocked.join(", ")}`);
+  for (const m of r.unrouted ?? [])
+    lines.push(
+      `warning: ${m.needed_by.join(", ")} make nothing without the router rule ${m.router}, which is not in the recipe. To add it, put this in "rules" in .codeplumb/recipe.json and run \`codeplumb recipe adopt ${m.router}\`: ${JSON.stringify(m.rule)}`,
+    );
   if (r.wrote) lines.push("commit .codeplumb/recipe.json and .codeplumb/recipe.lock.json when ready");
   return `${lines.join("\n")}\n`;
 }
@@ -369,7 +375,10 @@ export function registerRecipe(program: Command): void {
   recipe
     .command("status")
     .description("Show the recipe's rules, the work queue and the candidates; read-only")
-    .option("--json", "print { rules, work, candidates, promoted_pending, data_dir, indexed } as JSON")
+    .option(
+      "--json",
+      "print { rules, work, candidates, promoted_pending, flagged?, data_dir, indexed } as JSON",
+    )
     .action((opts: { json?: boolean }) => {
       try {
         const s = recipeStatus(resolvePaths(process.cwd()));

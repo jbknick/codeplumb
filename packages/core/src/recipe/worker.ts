@@ -292,7 +292,7 @@ export async function runRecipeWorker(
         }
         result.reviewed++;
         if (r.state === "approved") result.approved++;
-        else if (r.state === "draft") result.revised++;
+        else if (r.state === "draft" || (r.state === "proposed" && r.why === "revise")) result.revised++;
         else if (r.state === "rejected") result.rejectedRules++;
       }
     }
