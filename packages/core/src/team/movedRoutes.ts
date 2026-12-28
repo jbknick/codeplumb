@@ -1,6 +1,4 @@
 import { spawnSync } from "node:child_process";
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import type { EndpointRecord } from "@codeplumb/protocol";
 import { loadConfig } from "../config/index.js";
@@ -11,6 +9,7 @@ import type { CodePlumbPaths } from "../paths/index.js";
 import { type ReviewDiff, readBlobText } from "../review/diff.js";
 import { openStore, type Store } from "../store/index.js";
 import { BASE_FALLBACK_MAX_READS, GATE_GIT_TIMEOUT_MS, readBlobs } from "../suppress/base.js";
+import { removeScratchFiles } from "./crossRepoPass.js";
 import { buildEndpointRecords } from "./endpoints.js";
 
 /**
@@ -20,8 +19,9 @@ import { buildEndpointRecords } from "./endpoints.js";
  */
 
 /**
- * The text each of `wanted` had at `mergeBase`, without the files the indexer would have skipped (they are not in the
- * map). Null when git cannot say: one `git show` per file of a git that does not answer would have no bound.
+ * The text each of `wanted` had at `mergeBase`; empty for one that had no text the indexer would read, so it counts as
+ * absent at the base and does not keep its head version. Null when git cannot say: one `git show` per file of a git
+ * that does not answer would have no bound.
  */
 export function baseSources(
   root: string,
@@ -41,12 +41,27 @@ export function baseSources(
   const sources = new Map<string, string>();
   for (const p of wanted) {
     const spec = specOf(p);
-    let text = blobs.has(spec) ? blobs.get(spec) : readBlobText(root, mergeBase, p);
-    if (text !== undefined && Buffer.byteLength(text) > MAX_FILE_BYTES) text = undefined;
-    // A base blob the indexer would have skipped is not indexed either.
-    if (text !== undefined && skipReasonOfText(p, text) === undefined) sources.set(p, text);
+    const text = blobs.has(spec) ? blobs.get(spec) : readBlobText(root, mergeBase, p);
+    const read =
+      text !== undefined &&
+      Buffer.byteLength(text) <= MAX_FILE_BYTES &&
+      skipReasonOfText(p, text) === undefined;
+    sources.set(p, read ? text : "");
   }
   return sources;
+}
+
+/** Whether the checkout's `HEAD` and `ref` hold the same tree: an index of the checkout is then an index of `ref`. */
+export function sameTree(root: string, ref: string): boolean {
+  const tree = (r: string): string | undefined => {
+    const out = spawnSync("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${r}^{tree}`], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    return out.status === 0 ? out.stdout.trim() : undefined;
+  };
+  const head = tree("HEAD");
+  return head !== undefined && head === tree(ref);
 }
 
 /** Every `serves` record of `repo` in `store`, or null when they are over their limit. */
@@ -79,19 +94,21 @@ export interface MovedRoutes {
   base: EndpointRecord[];
 }
 
+/** The diff's source files, a renamed one as the path that went and the path that came. */
+export interface MovedPlan {
+  added: string[];
+  /** Modified and deleted paths: they had a text at the base. */
+  before: string[];
+  /** The file ids of both. */
+  touched: Set<string>;
+}
+
 /**
- * The files outside the diff whose routes are served on other paths than at the merge base. `store` is an index of
- * `diff.head` and is only read: it is copied, and the diff's files are indexed into the copy as they were at the base
- * (an added file as an empty one, so what it mounts is not there). Adapters look across files, so that also gives the
- * other files their base paths. Nothing is done when the diff changes no source file or no other file serves a route.
- * Throws when the comparison cannot be made.
+ * What a comparison has to index, or null when no route can have moved: the diff changes no source file, or no file
+ * outside it has an endpoint. Throws when the checkout is not `diff.head`: the base texts would be put into an index of
+ * another tree, and routes that tree changed would read as moved by this diff.
  */
-export async function movedRoutes(
-  store: Store,
-  paths: CodePlumbPaths,
-  diff: ReviewDiff,
-): Promise<MovedRoutes> {
-  const none: MovedRoutes = { files: [], base: [] };
+export function movedPlan(store: Store, paths: CodePlumbPaths, diff: ReviewDiff): MovedPlan | null {
   // Without rename detection a renamed file is a deleted one and an added one, which is what each path was.
   const listed = spawnSync(
     "git",
@@ -109,20 +126,66 @@ export async function movedRoutes(
     (fields[i] === "A" ? added : before).push(p);
   }
   const touched = new Set([...added, ...before].map((p) => fileId(paths.repo, p)));
+  if (touched.size === 0) return null;
+  const prefix = fileId(paths.repo, "");
+  const outside = store
+    .effectiveAdapterNodes({ kind: "endpoint" })
+    .some((n) => n.fileId.startsWith(prefix) && !touched.has(n.fileId));
+  if (!outside) return null;
+  if (!sameTree(paths.root, diff.head)) throw new Error("the checkout is not the head of the change");
+  return { added, before, touched };
+}
+
+/**
+ * The files outside the diff whose served paths differ between `head` and `base`, a store the base texts were indexed
+ * into. A file with records on one side only differs. Null when the base records are over their limit.
+ */
+export function movedFiles(
+  base: Store,
+  repo: string,
+  plan: MovedPlan,
+  head: readonly EndpointRecord[],
+): MovedRoutes | null {
+  const records = servedRecords(base, repo);
+  if (records === null) return null;
+  const was = pathsByFile(records);
+  const is = pathsByFile(head);
+  const files = [...new Set([...was.keys(), ...is.keys()])]
+    .filter((id) => !plan.touched.has(id) && was.get(id) !== is.get(id))
+    .sort();
+  const moved = new Set(files);
+  return { files, base: records.filter((r) => moved.has(r.file_id)) };
+}
+
+let copyCount = 0;
+
+/**
+ * The files outside the diff whose routes are served on other paths than at the merge base. `store` is an index of
+ * `diff.head` and is only read: it is copied, and the diff's files are indexed into the copy as they were at the base
+ * (an added file as an empty one, so what it mounts is not there). Adapters look across files, so that also gives the
+ * other files their base paths. The copy is a scratch file of the data directory, so what removes or sweeps that
+ * directory takes it too. Throws when the comparison cannot be made.
+ */
+export async function movedRoutes(
+  store: Store,
+  paths: CodePlumbPaths,
+  diff: ReviewDiff,
+): Promise<MovedRoutes> {
+  const plan = movedPlan(store, paths, diff);
+  if (plan === null) return { files: [], base: [] };
   const head = servedRecords(store, paths.repo);
   if (head === null) throw new Error("too many endpoints");
-  if (touched.size === 0 || head.every((r) => touched.has(r.file_id))) return none;
-  const sources = baseSources(paths.root, diff.mergeBase, before);
+  const sources = baseSources(paths.root, diff.mergeBase, plan.before);
   if (sources === null) throw new Error("cannot read the base files");
-  for (const p of added) sources.set(p, "");
+  for (const p of plan.added) sources.set(p, "");
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-routes-base-"));
+  const file = path.join(paths.dataDir, `crossrepo-${process.pid}-base-${++copyCount}.db`);
   try {
-    const file = path.join(dir, "base.db");
+    removeScratchFiles(file);
     store.db.prepare("VACUUM INTO ?").run(file);
     const copy = openStore(file, { overlayPath: ":memory:", repo: paths.repo });
     try {
-      await indexRepo(paths, {
+      const index = await indexRepo(paths, {
         layer: "working",
         files: [...sources.keys()],
         sources,
@@ -132,19 +195,15 @@ export async function movedRoutes(
         parseCacheReadOnly: true,
         noSiblings: true,
       });
-      const base = servedRecords(copy, paths.repo);
-      if (base === null) throw new Error("too many endpoints at the base");
-      const was = pathsByFile(base);
-      const files = [...pathsByFile(head)]
-        .filter(([id, served]) => !touched.has(id) && was.get(id) !== served)
-        .map(([id]) => id)
-        .sort();
-      const moved = new Set(files);
-      return { files, base: base.filter((r) => moved.has(r.file_id)) };
+      // A base file that does not parse may hold the mount: what it moved cannot be told.
+      if (index.parseErrors.length > 0) throw new Error("a file does not parse at the base");
+      const moved = movedFiles(copy, paths.repo, plan, head);
+      if (moved === null) throw new Error("too many endpoints at the base");
+      return moved;
     } finally {
       copy.close();
     }
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    removeScratchFiles(file);
   }
 }

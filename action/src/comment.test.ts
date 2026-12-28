@@ -974,10 +974,11 @@ describe("the cross-repo note when removed routes were not checked", () => {
     large: "<sub>Removed routes were not checked on this run: the repository is too large.</sub>",
     slow: "<sub>Removed routes were not checked on this run: the check took too long.</sub>",
     many: "<sub>Removed routes were not checked on this run: this pull request changes too many files.</sub>",
+    unread: "<sub>Removed routes were not checked on this run: the base could not be read.</sub>",
   } as const;
   it("adds one line after the section for each reason, whether or not a route may have been removed", () => {
     const plain = buildComment(input({ crossRepo: found }));
-    for (const why of ["large", "slow", "many"] as const) {
+    for (const why of ["large", "slow", "many", "unread"] as const) {
       for (const unchecked of [false, true]) {
         const body = buildComment(
           input({ crossRepo: found, crossRepoSkipped: why, crossRepoUnchecked: unchecked }),
@@ -997,7 +998,7 @@ describe("the cross-repo note when removed routes were not checked", () => {
     );
     expect(buildComment(input({ crossRepo: [], crossRepoUnchecked: true }))).toBe(none);
     const golden: string[] = [];
-    for (const why of ["large", "slow", "many"] as const) {
+    for (const why of ["large", "slow", "many", "unread"] as const) {
       const body = buildComment(input({ crossRepo: [], crossRepoSkipped: why, crossRepoUnchecked: true }));
       expect(body).not.toBe(none);
       expect(body).toContain(`${NOTES[why]}\n`);

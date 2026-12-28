@@ -86,6 +86,9 @@ interface Run {
   raws: Uint8Array[];
 }
 
+// The fixture uploads a pull request from a checkout of `main`, where moved routes are not looked for.
+const NOT_AT_HEAD =
+  "routes moved from another file were not looked for: the checkout is not the head of the change";
 async function upload(opts: UploadOptions): Promise<Run> {
   const run: Run = { code: 0, out: "", err: "", bodies: [], raws: [] };
   run.code = await runUpload(
@@ -114,6 +117,7 @@ async function upload(opts: UploadOptions): Promise<Run> {
     },
     opts,
   );
+  run.err = run.err.replace(`${NOT_AT_HEAD}\n`, "");
   return run;
 }
 

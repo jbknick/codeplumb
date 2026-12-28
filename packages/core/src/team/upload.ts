@@ -649,8 +649,11 @@ export async function buildChangeSet(
   store: Store,
   paths: CodePlumbPaths,
   input: ChangeSetInput | BranchChangeSetInput | SessionChangeSetInput,
-  /** Cut sizes; a test lowers them. The wire values are the defaults. */
-  caps: { nodes?: number; near?: number; reachable?: number } = {},
+  /**
+   * Cut sizes; a test lowers them. The wire values are the defaults. `moved: false` leaves out the routes moved from
+   * another file, for a caller that looks for them where it can be stopped.
+   */
+  caps: { nodes?: number; near?: number; reachable?: number; moved?: false } = {},
 ): Promise<BuiltChangeSet> {
   if (typeof input.base_branch !== "string" || input.base_branch === "") {
     throw new Error("buildChangeSet: base_branch is required");
@@ -733,7 +736,7 @@ export async function buildChangeSet(
   // from the user's own index.
   const touched = diff.files.map((f) => makeFileId(paths.repo, f.path));
   let moved: MovedRoutes = { files: [], base: [] };
-  if (input.source !== "session") {
+  if (input.source !== "session" && caps.moved !== false) {
     try {
       moved = await movedRoutes(store, paths, diff);
     } catch (err) {

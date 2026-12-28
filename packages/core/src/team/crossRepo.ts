@@ -35,7 +35,14 @@ import {
   sweepCrossRepoScratch,
 } from "./crossRepoPass.js";
 import { buildEndpointRecords } from "./endpoints.js";
-import { baseSources, servedRecords } from "./movedRoutes.js";
+import {
+  baseSources,
+  type MovedPlan,
+  movedFiles,
+  movedPlan,
+  sameTree,
+  servedRecords,
+} from "./movedRoutes.js";
 import { resolveTeamTarget } from "./resolve.js";
 import { untrustedText } from "./untrusted.js";
 import { buildChangeSet, type ChangeSetInput, inRepo, withHeadStore } from "./upload.js";
@@ -325,9 +332,10 @@ export const CROSS_REPO_ACTION_RESERVE_MS = 30_000;
 /**
  * Why the base pass of the Action's lookup did not give removed routes: the time left was too short or the child ran out
  * of it (`slow`), or the pull request modifies or deletes more than `CROSS_REPO_ACTION_MAX_TOUCHED` files (`many`).
+ * `unread` is given when the child answered nothing while routes may have moved from another file.
  * `large` (a repository too large to check) is not given since the pass stopped copying the store.
  */
-export type CrossRepoSkip = "large" | "slow" | "many";
+export type CrossRepoSkip = "large" | "slow" | "many" | "unread";
 
 /**
  * The time (ms) the base pass child gets, or less than `CROSS_REPO_BASE_MIN_MS` when it should not start:
@@ -393,8 +401,38 @@ export async function runBasePass(paths: CodePlumbPaths, input: PassInput): Prom
   if (input.store !== undefined) {
     const head = openStore(paths.dbPath, { overlayPath: ":memory:", repo: paths.repo });
     try {
-      const only = await baseServesRecords(head, paths, diff, { parseCacheReadOnly: true });
-      return only === null ? null : { records: [], served: [], base: only, alsoChanged: [] };
+      let plan: MovedPlan | null = null;
+      let headServed: EndpointRecord[] | null = null;
+      let movedFailed = false;
+      if (input.moved === true) {
+        try {
+          plan = movedPlan(head, paths, { ...diff, head: "HEAD" });
+          // Read before the base is written into the store.
+          headServed = plan === null ? null : servedRecords(head, paths.repo);
+        } catch {
+          movedFailed = true;
+        }
+      }
+      const parseErrors: string[] = [];
+      const only = await baseServesRecords(head, paths, diff, {
+        parseCacheReadOnly: true,
+        ...(plan === null ? {} : { also: plan, parseErrors }),
+      });
+      if (only === null) return null;
+      const answer: PassResult = { records: [], served: [], base: only, alsoChanged: [] };
+      if (plan !== null) {
+        const moved =
+          headServed === null || parseErrors.length > 0
+            ? null
+            : movedFiles(head, paths.repo, plan, headServed);
+        if (moved === null) movedFailed = true;
+        else {
+          const files = new Set(moved.files);
+          answer.records = (headServed as EndpointRecord[]).filter((r) => files.has(r.file_id));
+          answer.base = [...only, ...moved.base];
+        }
+      }
+      return movedFailed ? { ...answer, movedFailed: true } : answer;
     } finally {
       head.close();
     }
@@ -655,14 +693,17 @@ export function alsoChangedRecords(
  * is the same at the merge base and at the head, so indexing the base blobs of the touched files (`sources`, which win
  * over disk) into the working layer of `store` gives the state of the base for them. `store` is written to: pass a
  * throwaway one (the temporary store of `withHeadStore`), and read anything you need from its main layer first.
- * Returns `[]` when no file has a base blob, and null when the records are over the limit or when a modified, indexable
+ * Returns `[]` when no file had a base, and null when the records are over the limit or when a modified, indexable
  * file has no row at the head (the head index skipped it, so its routes cannot be compared).
+ *
+ * `also` puts the rest of a comparison of moved routes into the same run (`MovedPlan`): its paths are indexed as at the
+ * base, the added ones as empty, and give no record here. `parseErrors` collects the files that did not parse.
  */
 export async function baseServesRecords(
   store: Store,
   paths: CodePlumbPaths,
   diff: ReviewDiff,
-  opts: { parseCacheReadOnly?: boolean } = {},
+  opts: { parseCacheReadOnly?: boolean; also?: MovedPlan; parseErrors?: string[] } = {},
 ): Promise<EndpointRecord[] | null> {
   const config = loadConfig(paths);
   const wanted: string[] = [];
@@ -678,10 +719,14 @@ export async function baseServesRecords(
       return null;
     wanted.push(f.path);
   }
-  const sources = baseSources(paths.root, diff.mergeBase, wanted);
+  const sources = baseSources(paths.root, diff.mergeBase, [
+    ...new Set([...wanted, ...(opts.also?.before ?? [])]),
+  ]);
   if (sources === null) return null;
-  if (sources.size === 0) return [];
-  await indexRepo(paths, {
+  for (const p of opts.also?.added ?? []) sources.set(p, "");
+  // Nothing had a text at the base, and nothing else is compared: there is no record to build.
+  if (opts.also === undefined && [...sources.values()].every((t) => t === "")) return [];
+  const index = await indexRepo(paths, {
     layer: "working",
     files: [...sources.keys()],
     sources,
@@ -691,7 +736,8 @@ export async function baseServesRecords(
     noSiblings: true,
     ...(opts.parseCacheReadOnly === true ? { parseCacheReadOnly: true } : {}),
   });
-  const ids = [...sources.keys()].map((p) => fileId(paths.repo, p));
+  opts.parseErrors?.push(...index.parseErrors.map((e) => e.file));
+  const ids = wanted.map((p) => fileId(paths.repo, p));
   const found = buildEndpointRecords(
     store.effectiveAdapterNodesOfFiles(ids),
     store.effectiveEdgesOfFiles(ids).filter((e) => inRepo(e.src, paths.repo)),
@@ -746,9 +792,12 @@ export async function buildCrossRepoOfHead(
   alsoChanged: EndpointRecord[];
   skipped?: CrossRepoSkip;
   unchecked?: true;
+  /** Why routes moved from another file were not looked for, for the caller to print. */
+  unmoved?: string;
 }> {
   return withHeadStore(paths, { health: false }, async (store, tmpPaths, index) => {
-    const built = await buildChangeSet(store, tmpPaths, input);
+    // Under `bound` the moved routes are found by the child, which can be stopped.
+    const built = await buildChangeSet(store, tmpPaths, input, bound === undefined ? {} : { moved: false });
     const records = built.changeSet.endpoints ?? [];
     const changed = new Set(built.changeSet.nodes);
     const own = { records, changed, base: null, served: null, alsoChanged: [] as EndpointRecord[] };
@@ -768,7 +817,17 @@ export async function buildCrossRepoOfHead(
     } catch {
       alsoChanged = [];
     }
-    const withAlso = { ...own, alsoChanged };
+    let unmoved = built.warnings.find((w) => w.startsWith("routes moved "))?.replace(/^[^:]*: /, "");
+    let movable = false;
+    if (bound !== undefined) {
+      try {
+        movable = movedPlan(store, tmpPaths, built.diff) !== null;
+      } catch (err) {
+        unmoved = err instanceof Error ? err.message : String(err);
+      }
+    }
+    const note = () => (unmoved === undefined ? {} : { unmoved });
+    const withAlso = { ...own, alsoChanged, ...note() };
     // The base of the diff's files, and of the files whose routes moved from elsewhere: their records are in
     // `records`, so without their old paths every one of them would read as new.
     const answer = (base: EndpointRecord[], served: EndpointRecord[]) => ({
@@ -777,6 +836,7 @@ export async function buildCrossRepoOfHead(
       base: [...base, ...built.movedBase],
       served,
       alsoChanged,
+      ...note(),
     });
     // A cut list of head records would make a route look removed.
     if (built.warnings.some((w) => w.startsWith("endpoints: "))) return withAlso;
@@ -784,20 +844,34 @@ export async function buildCrossRepoOfHead(
     if (served === null) return withAlso;
     try {
       if (bound !== undefined) {
-        // Only a modified or deleted file can have lost a route (`ownEndpointRecords` says the same).
-        if (!built.diff.files.some((f) => f.status === "M" || f.status === "D")) return withAlso;
-        const done = await boundedBase(tmpPaths, built.diff, bound);
-        if (typeof done === "string") {
+        // Only a modified or deleted file can have lost a route (`ownEndpointRecords` says the same); any file can
+        // have moved the routes of another.
+        if (!movable && !built.diff.files.some((f) => f.status === "M" || f.status === "D")) return withAlso;
+        const done = await boundedBase(tmpPaths, built.diff, bound, movable);
+        if (done === null && !movable) return withAlso;
+        if (done === null || typeof done === "string") {
           const config = loadConfig(tmpPaths);
           const serving = new Set(served.map((r) => r.file_id));
-          const unchecked = built.diff.files.some(
-            (f) =>
-              (f.status === "D" && isIndexable(f.path, config)) ||
-              ((f.status === "M" || f.status === "R") && serving.has(fileId(tmpPaths.repo, f.path))),
-          );
-          return { ...withAlso, skipped: done, ...(unchecked ? { unchecked: true as const } : {}) };
+          const unchecked =
+            movable ||
+            built.diff.files.some(
+              (f) =>
+                (f.status === "D" && isIndexable(f.path, config)) ||
+                ((f.status === "M" || f.status === "R") && serving.has(fileId(tmpPaths.repo, f.path))),
+            );
+          return {
+            ...withAlso,
+            skipped: done ?? "unread",
+            ...(unchecked ? { unchecked: true as const } : {}),
+          };
         }
-        return done === null ? withAlso : answer(done, served);
+        if (done.movedFailed === true) unmoved = "the base could not be compared";
+        // The files whose routes moved: their head records are keys when the base has no such path.
+        const answered = { ...answer(done.base, served), records: [...records, ...done.records] };
+        // Too many files to compare the rest, though the removed routes of the changed files were checked.
+        return done.movedSkipped === true
+          ? { ...answered, skipped: "many" as const, unchecked: true as const }
+          : answered;
       }
       const base = await baseServesRecords(store, tmpPaths, built.diff);
       return base === null ? withAlso : answer(base, served);
@@ -808,19 +882,24 @@ export async function buildCrossRepoOfHead(
 }
 
 /**
- * The base records of `buildCrossRepoOfHead` under `bound`: from the child, null for a doubt (as `runBasePass` answers),
- * or the reason the pass was skipped or stopped.
+ * The base pass of `buildCrossRepoOfHead` under `bound`: the child's answer, null for a doubt (as `runBasePass`
+ * answers), or the reason the pass was skipped or stopped. With `movable` the child also looks for routes moved from
+ * another file, unless the diff has more files than it takes (`movedSkipped`).
  */
 async function boundedBase(
   tmpPaths: CodePlumbPaths,
   diff: ReviewDiff,
   bound: BasePassBound,
-): Promise<EndpointRecord[] | null | CrossRepoSkip> {
+  movable: boolean,
+): Promise<(PassResult & { movedSkipped?: true }) | null | CrossRepoSkip> {
   const now = bound.now ?? (() => performance.now());
   const g = bound.guards ?? {};
+  const max = g.maxTouched ?? CROSS_REPO_ACTION_MAX_TOUCHED;
   // The child needs the files that can have lost a route: an added file has no base.
   const files = diff.files.filter((f) => f.status === "M" || f.status === "D");
-  if (files.length > (g.maxTouched ?? CROSS_REPO_ACTION_MAX_TOUCHED)) return "many";
+  if (files.length > max) return "many";
+  const moved = movable && diff.files.length <= max;
+  if (!moved && files.length === 0) return "many";
   const budget = basePassBudget({
     limitMs: bound.limitMs,
     usedMs: now() - bound.startedAt,
@@ -839,28 +918,16 @@ async function boundedBase(
         changed: [],
         scratchPath,
         store: { dataDir: tmpPaths.dataDir, repo: tmpPaths.repo, root: tmpPaths.root },
+        ...(moved ? { moved: true as const } : {}),
       },
       budget,
     );
-    if (pass !== null) return pass.base;
+    if (pass !== null) return movable && !moved ? { ...pass, movedSkipped: true } : pass;
     // The runner answers null both for a doubt and for a child it killed: a run that used its whole time was stopped.
     return now() - t0 >= budget - 50 ? "slow" : null;
   } finally {
     removeScratchFiles(scratchPath);
   }
-}
-
-/** Whether the checkout's `HEAD` and `ref` hold the same tree: the lines of a diff to `ref` are those of the index. */
-function sameTree(root: string, ref: string): boolean {
-  const tree = (r: string): string | undefined => {
-    const out = spawnSync("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${r}^{tree}`], {
-      cwd: root,
-      encoding: "utf8",
-    });
-    return out.status === 0 ? out.stdout.trim() : undefined;
-  };
-  const head = tree("HEAD");
-  return head !== undefined && head === tree(ref);
 }
 
 /**

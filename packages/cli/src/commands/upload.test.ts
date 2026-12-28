@@ -136,6 +136,10 @@ const statusBody = (status: string, error?: string) => ({
   parts: { total: 1, received: 1, done: 1, failed: 0 },
 });
 
+// The fixture uploads a pull request from a checkout of `main`, where moved routes are not looked for.
+const NOT_AT_HEAD =
+  "routes moved from another file were not looked for: the checkout is not the head of the change";
+
 /** Runs the command in this process against the fake server, with a clock that only `sleep` and the hook move. */
 async function upload(
   opts: UploadOptions,
@@ -193,7 +197,7 @@ async function upload(
     opts,
   );
   printed.push(out, err);
-  return { code, out, err, calls };
+  return { code, out, err: err.replace(`${NOT_AT_HEAD}\n`, ""), calls };
 }
 
 const PR: UploadOptions = {
