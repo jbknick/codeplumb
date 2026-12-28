@@ -1,0 +1,173 @@
+/* The Plan layer's panel. It sits where the Team panel sits (team.css); colors are explorer tokens. */
+.pl-picker {
+  width: 100%;
+}
+.pl-origin {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.pl-origin small {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+/* The panel scrolls as a whole: its parts keep their own height. */
+.plan-panel > * {
+  flex-shrink: 0;
+}
+.pl-of {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.pl-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pl-group-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.pl-group-trigger:hover {
+  background: var(--surface-2);
+}
+.pl-group-trigger svg {
+  flex: none;
+  color: var(--muted);
+  transition: transform 0.15s ease-out;
+}
+.pl-group-trigger[data-panel-open] svg {
+  transform: rotate(90deg);
+}
+.pl-file {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.pl-count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.pl-nodes {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 4px 12px;
+  padding: 0 0 0 8px;
+  border-left: 1px solid var(--border);
+  list-style: none;
+}
+.pl-node {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  overflow: hidden;
+}
+.pl-node-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.pl-conf {
+  width: 30px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.pl-bar {
+  width: 22px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border);
+}
+.pl-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.pl-node.is-missing .pl-node-name,
+.pl-node.is-missing .pl-conf {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.pl-radius {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.pl-radius > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.pl-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.pl-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+.pl-actions .pl-confirm {
+  flex: 1;
+}
+.pl-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--danger);
+  font-size: 12px;
+}
+.pl-empty {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 20px 14px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.pl-empty code {
+  font-size: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pl-group-trigger svg {
+    transition: none;
+  }
+}

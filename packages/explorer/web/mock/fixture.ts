@@ -1377,6 +1377,8 @@ export function handleMockApi(url: URL): MockResponse | null {
   if (path === "/api/meta")
     return { status: 200, body: metaFor(url.searchParams.get("scenario"), url.searchParams.get("view")) };
 
+  // The mock holds no plan estimates, like a repo where `/codeplumb:plan` never ran.
+  if (path === "/api/estimates") return { status: 200, body: { estimates: [] } };
   if (path === "/api/team/layer")
     return { status: 200, body: mockTeamLayer(url.searchParams.get("scenario")) };
 

@@ -122,6 +122,16 @@ describe("codeplumb_open_view", () => {
     expect(new URL(r.json.url as string).hash).toBe("#/project-map?saved=curated");
   }, 15000);
 
+  it("opens a planned area on the project map with filters.plan", async () => {
+    expect(openViewTool.description).toContain("{plan: '<plan_id>'}");
+    const { client } = await setup();
+    const plan = "plan:file:docs/cache.md";
+    const r = await call(client, "codeplumb_open_view", { view: "project-map", filters: { plan } });
+    expect(r.isError).toBe(false);
+    const { hash } = new URL(r.json.url as string);
+    expect(hash).toBe(`#/project-map?plan=${encodeURIComponent(plan)}`);
+  }, 15000);
+
   it("rejects focus, saved, t and view as filter keys", async () => {
     const { repo, client } = await setup();
     for (const key of ["focus", "saved", "t", "view"]) {

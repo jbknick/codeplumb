@@ -16,9 +16,13 @@ import { useRefresh } from "../refresh.ts";
 import type { CanvasProps } from "../slots.ts";
 import { useStore } from "../store.tsx";
 import { currentScheme } from "../theme.ts";
+import { usePlanLayer } from "../views/estimateStore.ts";
 import { getBool } from "../views/filterUtils.ts";
 import { HealthOverlay } from "../views/HealthOverlay.tsx";
+import { PlanLayerToggle } from "../views/PlanLayerToggle.tsx";
+import { PlanPanel } from "../views/PlanPanel.tsx";
 import { initialColours, personColour } from "../views/personColours.ts";
+import { planTiles, viewFilters } from "../views/planModel.ts";
 import { useReviewFocus } from "../views/reviewFocus.ts";
 import {
   focusedChange,
@@ -54,6 +58,7 @@ import {
 import { type FitPad, fitCamera, fitGroupCamera, rootRect, screenRectOf, worldRectOf } from "./mapGeom.ts";
 import { DEFAULT_VIEWPORT, FIT_INSETS, keepFrom } from "./mapLayout.ts";
 import { mapView, useMapView } from "./mapView.ts";
+import { type PlanMemory, type PlanPaint, planPaint } from "./planPaint.ts";
 import { hashPositions } from "./prng.ts";
 import {
   brightSet,
@@ -173,7 +178,8 @@ export function TreemapCanvas({
   // Folders level: file cells arrive in the background and are drawn as a faint mosaic (see `useMosaicFiles`).
   const wantMosaic =
     route.level === "dirs" && layoutHint === "nested-elk" && !baseScene.nodes.some((n) => n.kind === "file");
-  const mosaicFiles = useMosaicFiles(wantMosaic, view, route.focus, route.filters, generation);
+  const filters = useMemo(() => viewFilters(route.filters), [route.filters]);
+  const mosaicFiles = useMosaicFiles(wantMosaic, view, route.focus, filters, generation);
   const scene = useMemo(() => {
     if (!mosaicFiles || mosaicFiles.length === 0) return baseScene;
     const known = new Set(baseScene.nodes.map((n) => n.id));
@@ -202,7 +208,7 @@ export function TreemapCanvas({
   const lastLayout = useRef<LastLayout | null>(null);
   /** Set by the Re-layout button: the next layout starts from scratch instead of keeping the last one. */
   const fromScratch = useRef(false);
-  const routeKey = JSON.stringify([view, route.focus, route.level, route.filters, layoutHint]);
+  const routeKey = JSON.stringify([view, route.focus, route.level, filters, layoutHint]);
   const ui = useMapView();
   // Team layer: on the project map only, and only while the cache says it is available and the switch is on.
   const team = useTeam();
@@ -212,12 +218,17 @@ export function TreemapCanvas({
     [teamOn, team.data, team.people, team.show],
   );
   const teamPicked = teamSets.find((c) => c.id === team.pickedId) ?? null;
+  // Plan layer: the same place, with the estimate the link names.
+  const planLayer = usePlanLayer();
+  const planOn = view === "project-map" && !data?.review && planLayer.list !== null && planLayer.on;
+  const planDetail =
+    planOn && planLayer.detail?.estimate.plan_id === route.filters.plan ? planLayer.detail : null;
   // Files level: the largest files get numbered markers on their tiles (the same ranking as the left panel's list).
   const filesLevel = route.level === "files" || (route.level === null && !route.focus);
   const ranked = useRanked(
     nodes,
     getBool(route.filters, "hideTests", true),
-    filesLevel && !baseScene.mosaic && !data?.review && !teamOn,
+    filesLevel && !baseScene.mosaic && !data?.review && !teamOn && !planDetail,
   );
   const debug = useMemo(debugEnabled, []);
   const sideNavOpenRef = useRef(state.sideNavOpen);
@@ -248,6 +259,7 @@ export function TreemapCanvas({
     review: null as ReviewPaintEnv | null,
     team: null as { markers: TeamAreaMarker[]; progress(index: number): number } | null,
     pins: null as CollisionPinsEnv | null,
+    plan: null as PlanPaint | null,
     health: null as HealthPaint | null,
   });
   /** "Color by" badges by node id, placed on their boxes after every frame. */
@@ -483,6 +495,20 @@ export function TreemapCanvas({
   }, [teamOn, team.data, teamSets, scene]);
   const pinsEnv = useCollisionPins(teamOn, pinMarks, teamPicked?.id ?? null);
 
+  // Plan layer: the area's tiles, filled by confidence, inside the rings of its radius.
+  const planMemory = useRef<PlanMemory | null>(null);
+  const planEnv = useMemo(() => {
+    if (!planDetail) {
+      planMemory.current = null;
+      return null;
+    }
+    const tree = { index: scene.tree.index, nodes: scene.nodes };
+    const tiles = planTiles(tree, planDetail.estimate.area, planDetail);
+    const { paint, memory } = planPaint(planMemory.current, planDetail, tiles);
+    planMemory.current = memory;
+    return paint;
+  }, [planDetail, scene]);
+
   // "Color by": the workspace boxes of this map filled by their step, cross-fading over 200 ms from what was drawn.
   const healthModel = useHealthModel(data?.review ? [] : scene.nodes);
   const healthKey = JSON.stringify(healthModel?.areas.map((a) => [a.id, a.step, a.text]) ?? []);
@@ -524,6 +550,7 @@ export function TreemapCanvas({
       review: reviewPaint,
       team: teamEnv,
       pins: pinsEnv,
+      plan: planEnv,
       highlightWs:
         selectedIndex !== null && selectedTier === 0
           ? selectedIndex
@@ -544,6 +571,7 @@ export function TreemapCanvas({
     reviewPaint,
     teamEnv,
     pinsEnv,
+    planEnv,
   ]);
 
   // The camera, pointer handling and the draw loop, rebuilt whenever the layout changes.
@@ -638,6 +666,7 @@ export function TreemapCanvas({
         review: l.review,
         team: l.team,
         pins: l.pins,
+        plan: l.plan,
         health: l.health,
       });
       placeBadges(healthBadges.current, scene, last, sideNavOpenRef.current);
@@ -989,6 +1018,12 @@ export function TreemapCanvas({
           };
         }),
         badged: last.badged,
+        plan: last.plan
+          ? {
+              rings: last.plan.rings,
+              tiles: last.plan.tiles.map(({ index, ...t }) => ({ id: scene.nodes[index]?.id, ...t })),
+            }
+          : null,
         review: reviewProbe(live.current.review, last, (i) => scene.nodes[i]?.id),
         pins: last.pins.map((p) => ({
           id: scene.nodes[p.index]?.id,
@@ -1117,6 +1152,18 @@ export function TreemapCanvas({
     return () => cancelAnimationFrame(raf);
   }, [pinsEnv]);
 
+  // Redraws while the planned area fades in and its rings move.
+  useEffect(() => {
+    if (!planEnv) return;
+    let raf = 0;
+    const step = () => {
+      engine.current?.redraw();
+      if (planEnv.animating()) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [planEnv]);
+
   // Selecting from outside the canvas (search, inspector, deep link) brings the node into view.
   useEffect(() => {
     if (selectedIndex === null) return;
@@ -1211,7 +1258,13 @@ export function TreemapCanvas({
         ? `${layout.strategy} · ${layout.ms} ms · ${level} zoom`
         : null;
   const extraControl = useMemo(
-    () => (view === "project-map" && !data?.review ? <TeamLayerToggle /> : null),
+    () =>
+      view === "project-map" && !data?.review ? (
+        <>
+          <PlanLayerToggle />
+          <TeamLayerToggle />
+        </>
+      ) : null,
     [view, data?.review],
   );
   const cameraActions = useMemo(
@@ -1230,7 +1283,11 @@ export function TreemapCanvas({
   useRegisterCamera(cameraActions);
 
   return (
-    <div className={teamOn ? "gc gc-map team-on" : "gc gc-map"} ref={wrapRef} data-testid="graph-canvas">
+    <div
+      className={teamOn || planOn ? "gc gc-map team-on" : "gc gc-map"}
+      ref={wrapRef}
+      data-testid="graph-canvas"
+    >
       <canvas ref={canvasRef} className="gc-under" />
       <div
         ref={boxRef}
@@ -1258,6 +1315,7 @@ export function TreemapCanvas({
       )}
       <HealthOverlay model={healthModel} register={registerBadge} />
       <AnimatePresence>{teamOn && <TeamLayerPanel key="team-panel" />}</AnimatePresence>
+      <AnimatePresence>{planOn && <PlanPanel key="plan-panel" />}</AnimatePresence>
       {tooltip && (
         <div className="gc-tooltip" role="tooltip" style={{ left: tooltip.x + 14, top: tooltip.y + 14 }}>
           <strong>{tooltip.title}</strong>

@@ -1,0 +1,262 @@
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  type AreaEntry,
+  type CodePlumbPaths,
+  deleteEstimate,
+  listEstimates,
+  openStore,
+  resolvePaths,
+  type Store,
+  saveEstimate,
+} from "@codeplumb/core";
+import { expect, type Page, test } from "playwright/test";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(here, "../../../..");
+const cliJs = join(repoRoot, "plugin/dist/cli.js");
+const results = join(repoRoot, "test-results/plan-confirm");
+const PORT = 47822;
+
+// The repo name every id carries: taken from the origin remote below.
+const REPO = "fixture/pnpm-turbo";
+const PLAN = "plan:text:0123456789ab";
+const SLUG = "packages/utils/src/slug.ts";
+const SLUGIFY = `sym:${REPO}:${SLUG}#slugify`;
+const VERSION = `sym:${REPO}:${SLUG}#SLUG_VERSION`;
+const DATE_FN = `sym:${REPO}:packages/utils/src/date.ts#formatRelativeDate`;
+const PROPOSED: AreaEntry[] = [
+  { id: SLUGIFY, confidence: 0.86 },
+  { id: VERSION, confidence: 0.31 },
+];
+
+// Plan confirm on the real server: the pnpm-turbo fixture in a temp git repo, indexed with `codeplumb init`, its
+// overlay holding a proposed estimate. Motion is forced off. Needs `pnpm build` first.
+test.describe.configure({ mode: "serial" });
+test.use({
+  reducedMotion: "reduce",
+  launchOptions: {
+    args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
+  },
+});
+
+let tmp = "";
+let server: ChildProcess | undefined;
+let url = "";
+let paths: CodePlumbPaths;
+
+function withStore(run: (store: Store) => void): void {
+  const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+  try {
+    run(store);
+  } finally {
+    store.close();
+  }
+}
+const seed = (area: AreaEntry[]) =>
+  withStore((store) => {
+    saveEstimate(store, { plan_id: PLAN, state: "proposed", base_sha: "0123456789abcdef", area });
+  });
+
+test.beforeAll(async () => {
+  test.setTimeout(120_000);
+  if (!existsSync(cliJs)) throw new Error("plugin/dist/cli.js is missing: run `pnpm build` first");
+  tmp = mkdtempSync(join(tmpdir(), "codeplumb-plan-e2e-"));
+  const repo = join(tmp, "pnpm-turbo");
+  cpSync(join(repoRoot, "fixtures/pnpm-turbo"), repo, { recursive: true });
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    HOME: join(tmp, "home"),
+    CLAUDE_PLUGIN_DATA: join(tmp, "data"),
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_AUTHOR_NAME: "CodePlumb Test",
+    GIT_AUTHOR_EMAIL: "test@example.com",
+    GIT_COMMITTER_NAME: "CodePlumb Test",
+    GIT_COMMITTER_EMAIL: "test@example.com",
+  };
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, env, stdio: "ignore" });
+  git("init", "-q");
+  git("remote", "add", "origin", "https://github.com/fixture/pnpm-turbo.git");
+  git("add", "-A");
+  git("commit", "-q", "-m", "fixture");
+  execFileSync("node", [cliJs, "init"], { cwd: repo, env, stdio: "ignore", timeout: 100_000 });
+  paths = resolvePaths(repo, env);
+  seed(PROPOSED);
+
+  server = spawn("node", [cliJs, "map", "--no-open", "--port", String(PORT)], {
+    cwd: repo,
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  url = await new Promise<string>((ok, fail) => {
+    let out = "";
+    let err = "";
+    server?.stdout?.on("data", (c: Buffer) => {
+      out += c.toString();
+      const line = out.split("\n")[0];
+      if (out.includes("\n") && line) ok(line);
+    });
+    server?.stderr?.on("data", (c: Buffer) => {
+      err += c.toString();
+    });
+    server?.on("exit", (code) => fail(new Error(`codeplumb map exited with ${code}: ${err}`)));
+  });
+});
+
+test.afterAll(() => {
+  server?.kill("SIGINT");
+  if (tmp) rmSync(tmp, { recursive: true, force: true });
+});
+
+// A light and a dark picture of the same state.
+async function shot(page: Page, name: string) {
+  mkdirSync(results, { recursive: true });
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+    // Colors of the kit's controls ease over 150 ms: let them settle before the picture is taken.
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(results, `${name}-${scheme}.png`) });
+  }
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+}
+const map = (page: Page) => page.locator(".gc-sigma[data-ready=true]");
+const toggle = (page: Page) => page.getByTestId("plan-toggle");
+const panel = (page: Page) => page.getByTestId("plan-panel");
+const rows = (page: Page) => page.getByTestId("plan-row");
+const probe = (page: Page) =>
+  map(page).evaluate((el) => {
+    el.dispatchEvent(new CustomEvent("codeplumb:probe"));
+    return JSON.parse((el as HTMLElement).dataset.probe ?? "{}") as {
+      plan: { rings: number; tiles: { id: string; step: number; confidence: number }[] } | null;
+    };
+  });
+
+async function openMap(page: Page, level = "files") {
+  await page.goto(`${url}#/project-map?level=${level}`);
+  await expect(map(page)).toBeVisible({ timeout: 30_000 });
+}
+
+/** Clicks the function's tile: the canvas zooms to it, then the click lands in the middle of the free area. */
+async function selectOnMap(page: Page, id: string) {
+  await page.getByTestId("graph-canvas").evaluate((el, nodeId) => {
+    el.dispatchEvent(new CustomEvent("codeplumb:zoom-to", { detail: { id: nodeId } }));
+  }, id);
+  await page.waitForTimeout(300);
+  const box = await map(page).boundingBox();
+  if (!box) throw new Error("no map");
+  await page.mouse.click(box.x + (280 + box.width - 60) / 2, box.y + (80 + box.height - 76) / 2);
+  await expect.poll(() => decodeURIComponent(page.url())).toContain(`sel=${id}`);
+}
+
+test("choosing an estimate highlights its nodes; remove, add and confirm survive a reload", async ({
+  page,
+}) => {
+  await openMap(page, "symbols");
+  await expect(toggle(page)).toHaveAttribute("aria-pressed", "false");
+  await toggle(page).click();
+  // One estimate: it is chosen at once.
+  await expect(rows(page)).toHaveCount(2);
+  await expect(panel(page)).toContainText(SLUG);
+  await expect(page.getByTestId("plan-state")).toHaveText("Proposed");
+  // A constant has no tile of its own at any level, so it shows on its file's.
+  await expect
+    .poll(async () => (await probe(page)).plan?.tiles.map((t) => [t.id, t.step]).sort())
+    .toEqual([
+      [`file:${REPO}:${SLUG}`, 1],
+      [SLUGIFY, 3],
+    ]);
+  await shot(page, "proposed");
+
+  await page.getByRole("button", { name: "Remove SLUG_VERSION" }).click();
+  await expect(rows(page)).toHaveCount(1);
+  await selectOnMap(page, DATE_FN);
+  await page.getByRole("button", { name: "Add selected node" }).click();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(panel(page)).toContainText("formatRelativeDate");
+  await expect(page.getByTestId("plan-radius")).toContainText("direct");
+  // Reduced motion: nothing is still animating in the panel.
+  expect(await panel(page).evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
+  await shot(page, "edited");
+
+  await page.getByRole("button", { name: "Confirm area" }).click();
+  await expect(page.getByTestId("plan-state")).toHaveText("Confirmed");
+  await page.reload();
+  await expect(map(page)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("plan-state")).toHaveText("Confirmed");
+  await expect(rows(page)).toHaveCount(2);
+  await expect(panel(page)).toContainText("slugify");
+  await expect(panel(page)).toContainText("formatRelativeDate");
+  await shot(page, "confirmed");
+});
+
+test("ids that left the index are listed apart", async ({ page }) => {
+  seed([...PROPOSED, { id: `sym:${REPO}:packages/utils/src/gone.ts#cacheSlug`, confidence: 0.5 }]);
+  await openMap(page);
+  await toggle(page).click();
+  await expect(panel(page)).toContainText("No longer in the index");
+  await expect(page.getByTestId("plan-missing")).toContainText("cacheSlug");
+  // At the Files level a function shows on its file's tile.
+  await expect
+    .poll(async () => (await probe(page)).plan?.tiles.map((t) => [t.id, t.confidence]))
+    .toEqual([[`file:${REPO}:${SLUG}`, 0.86]]);
+  await shot(page, "missing-nodes");
+});
+
+test("a 41st node is refused with a message", async ({ page }) => {
+  seed([
+    ...PROPOSED,
+    ...Array.from({ length: 38 }, (_, i) => ({ id: `sym:${REPO}:${SLUG}#gone${i}`, confidence: 0.2 })),
+  ]);
+  await openMap(page, "symbols");
+  await toggle(page).click();
+  await expect(rows(page)).toHaveCount(2);
+  await selectOnMap(page, DATE_FN);
+  await page.getByRole("button", { name: "Add selected node" }).click();
+  await expect(panel(page).getByRole("alert")).toHaveText(
+    "A planned area holds at most 40 nodes. Remove one to add another.",
+  );
+  await expect(rows(page)).toHaveCount(2);
+  await shot(page, "error");
+});
+
+test("keyboard only: reach Plan, remove a row and confirm", async ({ page }) => {
+  seed(PROPOSED);
+  await openMap(page);
+  const tabTo = async (name: string) => {
+    for (let i = 0; i < 120; i++) {
+      await page.keyboard.press("Tab");
+      const at = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        return el?.getAttribute("aria-label") ?? el?.textContent?.trim() ?? "";
+      });
+      if (at === name) return;
+    }
+    throw new Error(`Tab never reached ${name}`);
+  };
+  await tabTo("Plan");
+  await page.keyboard.press("Enter");
+  await expect(rows(page)).toHaveCount(2);
+  await expect(panel(page)).toBeFocused();
+  await tabTo("Remove slugify");
+  await page.keyboard.press("Enter");
+  await expect(rows(page)).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Remove SLUG_VERSION" })).toBeFocused();
+  await tabTo("Confirm area");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("plan-state")).toHaveText("Confirmed");
+});
+
+test("with no estimates the panel says how to make one", async ({ page }) => {
+  withStore((store) => {
+    for (const e of listEstimates(store)) deleteEstimate(store, e.plan_id);
+  });
+  await openMap(page);
+  await toggle(page).click();
+  await expect(page.getByTestId("plan-empty")).toContainText(
+    "No estimates yet.Run /codeplumb:plan with a description of the change.",
+  );
+  await shot(page, "empty");
+});

@@ -25,6 +25,7 @@ import {
   setStripMeasure,
   WS_HEAD_MAX,
 } from "./mapGeom.ts";
+import { drawPlanLayer, type PlanDrawn, type PlanPaint } from "./planPaint.ts";
 import { edgeNoun, folderTitle, nodeTitle, type Scene, subtitleParts } from "./scene.ts";
 import {
   type CanvasTheme,
@@ -92,6 +93,8 @@ export interface DrawEnv {
    * their change's color, hop-1 callers a soft tint, and lines join changed cells to their callers.
    */
   review?: ReviewPaintEnv | null;
+  /** Plan layer: the planned area's tiles and the rings of its blast radius. */
+  plan?: PlanPaint | null;
   /**
    * Team layer: a marker on the top-right corner of each workspace box holding changed nodes of open change sets
    * (the owners' initials and the count). `progress(index)` is how far the appearance of the marker on that tree index has run (0 to 1).
@@ -238,6 +241,8 @@ export interface DrawResult {
   badged: { id: string; badges: string[] }[];
   /** Review layer counts of the frame (cells on screen), when the layer is on. */
   review?: ReviewDrawn;
+  /** What the Plan layer drew, when it is on. */
+  plan?: PlanDrawn;
   /** The Team markers that were drawn. */
   teamMarkers: TeamMarkerDrawn[];
   /** The collision pins that were drawn. */
@@ -1014,6 +1019,16 @@ export function drawMap(env: DrawEnv): DrawResult {
   for (const r of order) {
     const forced = r === env.selected || r === env.hovered || r === env.highlightWs;
     drawTitle(env, result, r, rootBoxes[r] as Rect, tintOf(r), measure, placed, free, forced);
+  }
+  if (env.plan) {
+    result.plan = drawPlanLayer(
+      ctx,
+      env.plan,
+      (i) => screenRectOf(scene, geo, cam, i),
+      theme,
+      (i) => scene.nodes[i]?.label ?? "",
+      FONT,
+    );
   }
   // Team markers sit on top of the titles, in the top-right corner of their boxes.
   drawTeamMarkers(env, result);

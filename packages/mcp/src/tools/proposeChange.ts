@@ -4,12 +4,10 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   type AreaEntry,
-  areaSymbols,
-  computeImpact,
+  areaImpact,
+  isAreaNode,
   isSensitive,
-  modifiedChanges,
   normalizeArea,
-  type Store,
   saveEstimate,
 } from "@codeplumb/core";
 import { z } from "zod";
@@ -60,12 +58,6 @@ function headSha(root: string): string {
   }
 }
 
-function isKnown(store: Store, workspaces: ReadonlySet<string>, id: string): boolean {
-  if (id.startsWith("file:")) return store.effectiveFile(id)?.deleted === false;
-  if (id.startsWith("ws:")) return workspaces.has(id);
-  return store.getSymbol(id) !== undefined;
-}
-
 export const proposeChangeTool = defineTool({
   name: "codeplumb_propose_change",
   description:
@@ -86,18 +78,15 @@ export const proposeChangeTool = defineTool({
     }
     const planId =
       plan_path !== undefined ? filePlanId(paths.root, plan_path) : textPlanId(plan_text as string);
-    const workspaces = new Set(store.listWorkspaces().map((w) => w.id));
     const known: AreaEntry[] = [];
     const dropped = new Set<string>();
     for (const a of area) {
-      if (isKnown(store, workspaces, a.id)) known.push(a);
+      if (isAreaNode(store, a.id)) known.push(a);
       // An unknown id is model text that can repeat the plan's words, so it is counted and never returned.
       else dropped.add(a.id);
     }
     const kept = normalizeArea(known);
-    const impact = computeImpact(store, modifiedChanges(store, areaSymbols(store, kept)));
-    const atHop = (from: number, to: number): number =>
-      impact.callersByHop.filter((h) => h.hop >= from && h.hop <= to).reduce((n, h) => n + h.ids.length, 0);
+    const { radius, hubs } = areaImpact(store, kept);
     const saved = saveEstimate(store, {
       plan_id: planId,
       state: "proposed",
@@ -110,8 +99,8 @@ export const proposeChangeTool = defineTool({
       state: saved.state,
       area: [...saved.area],
       dropped: dropped.size,
-      radius: { direct: atHop(1, 1), potential: atHop(2, 3), reachable: impact.reachable.total },
-      hubs: impact.hubs.slice(0, MAX_HUBS),
+      radius,
+      hubs: hubs.slice(0, MAX_HUBS),
     } as Record<string, unknown> & { area: unknown[]; hubs: unknown[] };
     // Cut from the end of whichever list is longest, so the least confident nodes and the smallest hubs go first.
     const size = (v: unknown): number => JSON.stringify(v).length;
