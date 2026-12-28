@@ -813,6 +813,34 @@ export interface TeamCollision {
   land_first_reason?: "upstream" | "smaller_radius" | "older";
 }
 
+/** `GET /api/estimates` and `/api/estimates/:planId` (mirrors packages/explorer/server/estimates.ts). */
+export type EstimateState = "proposed" | "confirmed";
+export interface AreaEntry {
+  id: string;
+  confidence: number;
+}
+export interface EstimateSummary {
+  plan_id: string;
+  state: EstimateState;
+  base_sha: string;
+  area_total: number;
+}
+export interface EstimateNode {
+  id: string;
+  /** Text from the repository: render as text only. */
+  name: string;
+  path: string;
+  ws: string | null;
+}
+export interface EstimateDetail {
+  estimate: { plan_id: string; state: EstimateState; base_sha: string; area: AreaEntry[] };
+  radius: { direct: number; potential: number; reachable: number };
+  missing: string[];
+  nodes: EstimateNode[];
+  /** Names what is stored; a write sends it back and is refused when it no longer matches. */
+  version: string;
+}
+
 /** `GET /api/team/layer`: read from the local team cache; the server makes no request to a team server for it. */
 export interface TeamLayerData {
   available: boolean;
@@ -856,6 +884,12 @@ export interface TeamViewsData {
 }
 
 export const api = {
+  estimates: (signal?: AbortSignal) =>
+    getJson<{ estimates: EstimateSummary[] }>("/api/estimates", {}, signal),
+  estimate: (planId: string, signal?: AbortSignal) =>
+    getJson<EstimateDetail>(`/api/estimates/${encodeURIComponent(planId)}`, {}, signal),
+  putEstimate: (planId: string, body: { area: AreaEntry[]; state: EstimateState; version: string }) =>
+    writeJson<EstimateDetail>("PUT", `/api/estimates/${encodeURIComponent(planId)}`, body),
   // `scenario` and `view` are mock-only: the mock answers with that scenario's repo name and counts (they differ
   // between the 2D and 3D datasets). The real server ignores both.
   meta: (signal?: AbortSignal, scenario?: string, view?: string) =>

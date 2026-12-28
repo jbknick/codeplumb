@@ -23,6 +23,7 @@ import {
   repoOfId,
 } from "@codeplumb/core";
 import { HttpError } from "./errors.js";
+import { estimateDetail, estimateList } from "./estimates.js";
 import { getLayout } from "./layout.js";
 import { applyOverlay } from "./overlay.js";
 import { teamLayer, teamOverlay, teamViews } from "./team.js";
@@ -91,6 +92,9 @@ export function handleApi(ctx: ApiContext, pathname: string, query: URLSearchPar
     case "overlay":
       if (segments.length > 2) throw new HttpError(404, "Unknown API route");
       return { ...readOverlay(ctx.store), unresolved: listUnresolved(ctx.store) };
+    case "estimates":
+      if (segments.length > 3) throw new HttpError(404, "Unknown API route");
+      return segments.length === 2 ? estimateList(ctx) : estimateDetail(ctx, decodeSegment(segments[2]));
     case "team":
       if (segments.length > 3) throw new HttpError(404, "Unknown API route");
       if (segments[2] === "layer") return teamLayer(ctx);

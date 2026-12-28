@@ -20,6 +20,7 @@ import { useStore } from "./store.tsx";
 import { drillPatch } from "./views/drill.ts";
 import "./canvases.ts";
 import "./views/index.ts";
+import { viewFilters } from "./views/planModel.ts";
 
 /** Rows one side of the ego view may have, from the room the canvas leaves (see canvas/bowtieLayout.ts): about 30px a row. */
 export function egoMaxRows(innerHeight: number): number {
@@ -62,7 +63,7 @@ export function App() {
   const needsFocus = FocusPrompt !== null && !route.focus;
   const maxRows = useEgoMaxRows();
   const filters = useMemo(
-    () => (view === "ego" ? { ...route.filters, maxRows: String(maxRows) } : route.filters),
+    () => (view === "ego" ? { ...route.filters, maxRows: String(maxRows) } : viewFilters(route.filters)),
     [view, route.filters, maxRows],
   );
   const { data, loading, error } = useViewData(needsFocus ? null : view, {

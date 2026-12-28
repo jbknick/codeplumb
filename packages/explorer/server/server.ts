@@ -15,6 +15,7 @@ import {
 } from "@codeplumb/core";
 import { HttpError, handleApi } from "./api.js";
 import { MAX_DISMISS_BODY_BYTES, putDismiss } from "./dismiss.js";
+import { estimateWrite, isEstimateWrite, MAX_ESTIMATE_BODY_BYTES } from "./estimates.js";
 import { MAX_LAYOUT_BODY_BYTES, putLayout } from "./layout.js";
 import { isOverlayWrite, MAX_OVERLAY_BODY_BYTES, overlayWrite } from "./overlay.js";
 import { type RefreshResult, runRefresh, singleFlight, staleInfo } from "./refresh.js";
@@ -325,6 +326,7 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
       const overlayOp = isOverlayWrite(req.method ?? "", url.pathname);
       const teamOp = isTeamPublish(req.method ?? "", url.pathname);
       const lastViewPut = isLastViewWrite(req.method ?? "", url.pathname);
+      const estimateOp = isEstimateWrite(req.method ?? "", url.pathname);
       if (
         req.method !== "GET" &&
         req.method !== "HEAD" &&
@@ -333,7 +335,8 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
         !refreshPost &&
         !overlayOp &&
         !teamOp &&
-        !lastViewPut
+        !lastViewPut &&
+        !estimateOp
       ) {
         res.setHeader("allow", "GET, HEAD");
         return void sendJson(res, 405, { error: "Method not allowed" });
@@ -350,13 +353,17 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
         if (!supplied || !safeEqual(supplied, token))
           return void sendJson(res, 403, { error: "Missing or bad token" });
         ensureCurrentStore();
-        if (layoutPut || dismissPut || refreshPost || overlayOp || teamOp || lastViewPut) {
+        if (layoutPut || dismissPut || refreshPost || overlayOp || teamOp || lastViewPut || estimateOp) {
           let run: (body: unknown) => unknown;
           let limit: number;
           if (overlayOp) {
             limit = MAX_OVERLAY_BODY_BYTES;
             const method = req.method ?? "";
             run = (body) => overlayWrite(ctx, method, url.pathname, body);
+          } else if (estimateOp) {
+            limit = MAX_ESTIMATE_BODY_BYTES;
+            const method = req.method ?? "";
+            run = (body) => estimateWrite(ctx, method, url.pathname, body);
           } else if (lastViewPut) {
             limit = MAX_TEAM_BODY_BYTES;
             run = (body) => putLastView(ctx, body);
@@ -398,6 +405,8 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
                 // After the write, not before: a read made while the body was still coming in is old now.
                 if (dismissPut || overlayOp) clearHealthCache();
                 if (out instanceof Promise) out.then((b) => sendJson(res, 200, b), fail);
+                else if (estimateOp && out === undefined)
+                  res.writeHead(204, { "cache-control": "no-store" }).end();
                 else sendJson(res, 200, out);
               } catch (err) {
                 fail(err);

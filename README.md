@@ -194,6 +194,8 @@ Run `/codeplumb:map` or `codeplumb map` to open the explorer. It serves locally 
 
 On a repository with no index, `codeplumb map` prints a line naming `codeplumb init` and the page shows the same instead of an empty map. If the index database is deleted while the explorer runs, it answers with an error that says so, and it picks up a rebuilt database on the next request. If the explorer is stopped, the open page says it is no longer running (and how to start it) and marks the index totals as not current.
 
+After `/codeplumb:plan`, the `Plan` switch on the project map shows the proposed area: remove nodes, add the one you selected, watch the blast radius update, and confirm it. The estimate stays on your machine.
+
 Alongside the Blast Radius, Duplicates, and Feature Path views above, it includes caller graphs, endpoint/table views, and workspace maps:
 
 |                                                                                                                                      |                                                                                                                                                                                                                                                                                                                       |

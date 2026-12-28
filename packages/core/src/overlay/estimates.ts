@@ -1,3 +1,4 @@
+import { computeImpact, modifiedChanges } from "../review/impact.js";
 import type { Store } from "../store/index.js";
 import {
   type AreaEntry,
@@ -47,6 +48,24 @@ export function areaSymbols(store: Store, area: readonly { id: string }[]): stri
     for (const s of store.effectiveSymbols({ fileId })) out.add(s.id);
   }
   return [...out].sort().slice(0, MAX_AREA_SYMBOLS);
+}
+
+/** True when an area id names a file, workspace or symbol of the index. */
+export function isAreaNode(store: Store, id: string): boolean {
+  if (id.startsWith("file:")) return store.effectiveFile(id)?.deleted === false;
+  if (id.startsWith("ws:")) return store.listWorkspaces().some((w) => w.id === id);
+  return store.getSymbol(id) !== undefined;
+}
+
+/** What a change of the area affects: at hop 1, at hops 2 and 3, and at hop 4 or later; with the hubs it stops at. */
+export function areaImpact(store: Store, area: readonly { id: string }[]) {
+  const impact = computeImpact(store, modifiedChanges(store, areaSymbols(store, area)));
+  const atHop = (from: number, to: number): number =>
+    impact.callersByHop.filter((h) => h.hop >= from && h.hop <= to).reduce((n, h) => n + h.ids.length, 0);
+  return {
+    radius: { direct: atHop(1, 1), potential: atHop(2, 3), reachable: impact.reachable.total },
+    hubs: impact.hubs,
+  };
 }
 
 interface Row {
