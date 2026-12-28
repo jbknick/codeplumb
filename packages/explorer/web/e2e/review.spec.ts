@@ -512,6 +512,8 @@ test("a focus-only deep link (as codeplumb_open_view returns) opens that symbol 
 test("3D map: the settlements with Button's building colored, caller buildings tinted, arcs between them", async ({
   page,
 }) => {
+  // Under reduced motion life starts paused, and the click on the pause button below would start it.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await open(page, "#/review?range=main...feature");
   await page.getByRole("radio", { name: "3D map" }).click();
   await expect(page).toHaveURL(/map=3d/);
@@ -539,6 +541,8 @@ test("3D map: the settlements with Button's building colored, caller buildings t
 test("3D settlements: selecting a change frames its building and every direct consumer building", async ({
   page,
 }) => {
+  // Under reduced motion life starts paused, and the click on the pause button below would start it.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await open(page, "#/review?range=main...feature&map=3d");
   await expect(page.locator(".map3d[data-ready='true'][data-style='settlements']")).toBeVisible({
     timeout: 30_000,
