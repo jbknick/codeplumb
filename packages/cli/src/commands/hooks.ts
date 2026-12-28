@@ -41,7 +41,9 @@ export function registerHooks(program: Command): void {
       try {
         const paths = resolvePaths(process.cwd());
         resetStaleStore(paths);
-        const restored = uninstallHooksInWorkspace(paths).reduce((n, r) => n + r.restored.length, 0);
+        const results = uninstallHooksInWorkspace(paths);
+        for (const w of results.flatMap((r) => r.warnings)) process.stderr.write(`codeplumb: ${w}\n`);
+        const restored = results.reduce((n, r) => n + r.restored.length, 0);
         process.stdout.write(`Removed CodePlumb hooks (${restored} restored)\n`);
         process.exitCode = EXIT_OK;
       } catch (err) {

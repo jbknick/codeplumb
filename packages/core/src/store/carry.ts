@@ -15,8 +15,9 @@ interface CarriedTable {
 /**
  * The tables that do not come from the source files and cannot be rebuilt by indexing (spec section 9): the
  * model-written descriptions and overviews, the recipe rule drafts with the queued reviews of those drafts, the
- * description backlog and the usage log. Every other table is rebuilt by indexing, or is a cache, and goes with the
- * old store.
+ * description backlog, the usage log, and the rows of `meta` that record a choice (the `core.hooksPath` that
+ * `hooks install` replaced, and what the recipe workers skipped). Every other table and `meta` row is rebuilt by
+ * indexing, or is a cache, and goes with the old store.
  */
 export const CARRIED: readonly CarriedTable[] = [
   { table: "descriptions", singular: "function description", plural: "function descriptions" },
@@ -36,6 +37,12 @@ export const CARRIED: readonly CarriedTable[] = [
     plural: "functions waiting for a description",
   },
   { table: "usage_log", singular: "usage record", plural: "usage records", log: true },
+  {
+    table: "meta",
+    where: "key GLOB 'prev_hooks_path*' OR key GLOB 'recipe:dismissed:*' OR key GLOB 'recipe:gaps:*'",
+    singular: "saved setting",
+    plural: "saved settings",
+  },
 ];
 
 /** What the carry did for one table. `lost` counts rows the target could not take; `failed` is a table skipped whole. */

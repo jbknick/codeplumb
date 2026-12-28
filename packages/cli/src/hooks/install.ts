@@ -58,6 +58,7 @@ export interface InstallResult {
 export interface UninstallResult {
   restored: string[];
   removed: string[];
+  warnings: string[];
 }
 
 const q = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
@@ -156,15 +157,78 @@ function wrapperDirOf(paths: CodePlumbPaths): string {
   return paths.workspace.repos.length > 1 ? path.join(dir, paths.worktreeHash) : dir;
 }
 
+/** The directory the wrapper scripts in `wrapperDir` chain to; undefined when no script names one, or they differ. */
+function chainedDir(wrapperDir: string): string | undefined {
+  const found = new Set<string>();
+  for (const name of [...STANDARD_HOOKS, ...CODEPLUMB_HOOKS]) {
+    let text: string;
+    try {
+      text = fs.readFileSync(path.join(wrapperDir, name), "utf8");
+    } catch {
+      continue;
+    }
+    // The last line `wrapperScript` writes; the path is quoted by `q`.
+    const m = /^\[ -x '((?:[^']|'\\'')*)' \] && exec '\1' "\$@"; exit 0$/m.exec(text);
+    const file = m?.[1]?.replaceAll("'\\''", "'");
+    if (file !== undefined && path.basename(file) === name) found.add(path.dirname(file));
+  }
+  return found.size === 1 ? [...found][0] : undefined;
+}
+
+interface Previous {
+  value: string;
+  scope: string;
+  /** Set when the value was not recorded and had to be read from the wrapper scripts. */
+  note?: string;
+}
+
+/**
+ * The `core.hooksPath` read back from the wrapper scripts, for a store that an earlier version rebuilt without it. The
+ * scripts hold the resolved directory: a value set outside the local config that names it is taken as configured, and
+ * otherwise a directory inside the repo is written relative to it (`.husky`).
+ */
+function fromWrappers(root: string, wrapperDir: string, home: string): Previous | undefined {
+  const dir = chainedDir(wrapperDir);
+  if (dir === undefined) return undefined;
+  const outer = git(root, ["config", "--show-scope", "--get-all", "core.hooksPath"])
+    .out.split("\n")
+    .map((line) => line.split("\t"))
+    .filter(([scope, value]) => scope !== "local" && value !== undefined)
+    .at(-1)?.[1];
+  const rel = path.relative(root, dir);
+  const inside = rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+  const other = outer !== undefined && path.resolve(root, expandHome(outer, home)) === dir;
+  const value = other ? outer : inside ? rel : dir;
+  const note = `the previous core.hooksPath was not recorded; took ${value} from the installed hook scripts`;
+  return { value, scope: other ? "other" : "local", note };
+}
+
+/** How to get out when the value `core.hooksPath` had before the install cannot be found. */
+function unknownPrevious(root: string, wrapperDir: string): string {
+  return (
+    `the previous core.hooksPath of ${root} is unknown: it is not recorded and the hook scripts in ${wrapperDir} do not name it. ` +
+    "Nothing was changed there: core.hooksPath still points at those scripts, so your earlier hooks may not be running. " +
+    "Set it yourself with `git config --local core.hooksPath <path>` (husky uses .husky or .husky/_), " +
+    "or `git config --local --unset core.hooksPath` if the repository had no setting of its own, then run this command again."
+  );
+}
+
 /**
  * The wrapper dir a workspace of one repo used (`<dataDir>/hooks`), when the workspace has grown to several repos
  * since: it is this tool's own earlier install of the repo, not a user's `core.hooksPath`. Moves its saved previous
  * value to the per-repo meta keys and removes its scripts, so the install goes on as a re-install.
  */
-function adoptSingleRepoInstall(paths: CodePlumbPaths): void {
+function adoptSingleRepoInstall(paths: CodePlumbPaths, home: string): void {
   if (paths.workspace.repos.length < 2) return;
   const legacy = path.join(paths.dataDir, "hooks");
   withStore(paths, (s) => {
+    // The scripts are removed below, so a value only they hold has to be recorded first.
+    if (s.getMeta(META_PREV) === undefined && s.getMeta(metaPrev(paths)) === undefined) {
+      const found = fromWrappers(paths.root, legacy, home);
+      if (found === undefined) throw new Error(unknownPrevious(paths.root, legacy));
+      s.setMeta(metaPrev(paths), found.value);
+      s.setMeta(metaPrevScope(paths), found.scope);
+    }
     for (const key of [META_PREV, META_PREV_SCOPE]) {
       const value = s.getMeta(key);
       if (value === undefined) continue;
@@ -238,7 +302,7 @@ export function installHooks(
   }
 
   // core.hooksPath is set: husky, lefthook with a custom dir, or our own wrapper dir from a prior install.
-  if (isSingleRepoWrapper(paths, currentAbs)) adoptSingleRepoInstall(paths);
+  if (isSingleRepoWrapper(paths, currentAbs)) adoptSingleRepoInstall(paths, home);
   else if (currentAbs !== wrapperDir) {
     const scope = localHooksPath(root) === undefined ? "other" : "local";
     withStore(paths, (s) => {
@@ -246,9 +310,17 @@ export function installHooks(
       s.setMeta(metaPrevScope(paths), scope);
     });
   }
-  const prevRaw = withStore(paths, (s) => s.getMeta(metaPrev(paths)));
-  if (prevRaw === undefined)
-    throw new Error("core.hooksPath points at the CodePlumb wrapper dir but no previous value is recorded");
+  let prevRaw = withStore(paths, (s) => s.getMeta(metaPrev(paths)));
+  if (prevRaw === undefined) {
+    const found = fromWrappers(root, wrapperDir, home);
+    if (found === undefined) throw new Error(unknownPrevious(root, wrapperDir));
+    withStore(paths, (s) => {
+      s.setMeta(metaPrev(paths), found.value);
+      s.setMeta(metaPrevScope(paths), found.scope);
+    });
+    if (found.note) warnings.push(found.note);
+    prevRaw = found.value;
+  }
   const origDir = path.resolve(root, expandHome(prevRaw, home));
   fs.mkdirSync(wrapperDir, { recursive: true });
   const names = new Set<string>([...STANDARD_HOOKS, ...CODEPLUMB_HOOKS]);
@@ -280,27 +352,39 @@ export function installHooksInWorkspace(
   return paths.workspace.repos.map((r) => installHooks(pathsForRepo(paths, r.name), opts));
 }
 
-/** `uninstallHooks` in every repo of the workspace. */
+/** `uninstallHooks` in every repo of the workspace; a repo that cannot be restored does not stop the others. */
 export function uninstallHooksInWorkspace(
   paths: CodePlumbPaths,
   env: NodeJS.ProcessEnv = process.env,
 ): UninstallResult[] {
-  return paths.workspace.repos.map((r) => uninstallHooks(pathsForRepo(paths, r.name), env));
+  const results: UninstallResult[] = [];
+  const failures: string[] = [];
+  for (const r of paths.workspace.repos) {
+    try {
+      results.push(uninstallHooks(pathsForRepo(paths, r.name), env));
+    } catch (err) {
+      failures.push(err instanceof Error ? err.message : String(err));
+    }
+  }
+  if (failures.length > 0) throw new Error(failures.join("\ncodeplumb: "));
+  return results;
 }
 
-/** Reverses `installHooks` exactly: removes our scripts, renames `.codeplumb-prev` back, restores `core.hooksPath`. */
-export function uninstallHooks(
-  paths: CodePlumbPaths,
-  _env: NodeJS.ProcessEnv = process.env,
-): UninstallResult {
+/**
+ * Reverses `installHooks` exactly: removes our scripts, renames `.codeplumb-prev` back, restores `core.hooksPath`.
+ * Throws, changing nothing, when the value to restore cannot be found.
+ */
+export function uninstallHooks(paths: CodePlumbPaths, env: NodeJS.ProcessEnv = process.env): UninstallResult {
   const root = paths.root;
+  const home = homeOf(env);
   const restored: string[] = [];
   const removed: string[] = [];
+  const warnings: string[] = [];
   const wrapperDir = wrapperDirOf(paths);
   const local = localHooksPath(root);
 
   const localAbs = local === undefined ? undefined : path.resolve(root, local);
-  if (isSingleRepoWrapper(paths, localAbs)) adoptSingleRepoInstall(paths);
+  if (isSingleRepoWrapper(paths, localAbs)) adoptSingleRepoInstall(paths, home);
   if (local !== undefined && (localAbs === wrapperDir || isSingleRepoWrapper(paths, localAbs))) {
     let prev: string | undefined;
     let scope: string | undefined;
@@ -308,23 +392,33 @@ export function uninstallHooks(
       withStore(paths, (s) => {
         prev = s.getMeta(metaPrev(paths));
         scope = s.getMeta(metaPrevScope(paths));
-        s.db.prepare("DELETE FROM meta WHERE key IN (?, ?)").run(metaPrev(paths), metaPrevScope(paths));
       });
     }
-    if (prev !== undefined && scope === "local") {
+    if (prev === undefined) {
+      const found = fromWrappers(root, wrapperDir, home);
+      if (found === undefined) throw new Error(unknownPrevious(root, wrapperDir));
+      ({ value: prev, scope } = found);
+      if (found.note) warnings.push(found.note);
+    }
+    if (scope === "local") {
       git(root, ["config", "--local", "core.hooksPath", prev]);
       restored.push("core.hooksPath");
     } else {
       git(root, ["config", "--local", "--unset", "core.hooksPath"]);
       removed.push("core.hooksPath");
     }
+    if (fs.existsSync(paths.dbPath)) {
+      withStore(paths, (s) => {
+        s.db.prepare("DELETE FROM meta WHERE key IN (?, ?)").run(metaPrev(paths), metaPrevScope(paths));
+      });
+    }
     fs.rmSync(wrapperDir, { recursive: true, force: true });
     removed.push(wrapperDir);
-    return { restored, removed };
+    return { restored, removed, warnings };
   }
 
   const gp = git(root, ["rev-parse", "--git-path", "hooks"]);
-  if (!gp.ok) return { restored, removed };
+  if (!gp.ok) return { restored, removed, warnings };
   const dir = path.resolve(root, gp.out);
   for (const name of CODEPLUMB_HOOKS) {
     const file = path.join(dir, name);
@@ -338,7 +432,7 @@ export function uninstallHooks(
       }
     }
   }
-  return { restored, removed };
+  return { restored, removed, warnings };
 }
 
 /** True for a name `resolvePaths` gives a data dir: 16 lowercase hex characters. */

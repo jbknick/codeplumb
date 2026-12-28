@@ -94,6 +94,28 @@ function reopen(): void {
 }
 
 describe("a schema reset carries the tables that do not come from source", () => {
+  it("carries the rows of meta that record a choice, and no other (#690)", () => {
+    const choices = [
+      "prev_hooks_path",
+      "prev_hooks_path:web",
+      "prev_hooks_path_scope",
+      "recipe:dismissed:r",
+      "recipe:gaps:r",
+    ];
+    build(SCHEMA_VERSION - 1, (db) => {
+      const put = db.prepare("INSERT INTO meta(key, value) VALUES (?, 'v')");
+      for (const key of [...choices, "recipe:template-sites:r", "prevXhooks_path", "worker_auth"])
+        put.run(key);
+    });
+    resetStaleStore({ dbPath });
+    openStore(dbPath).close();
+    const keys = all("meta").map((r) => r.key as string);
+    expect(
+      keys.filter((k) => !["schema_version", "vec_available", "embed_model", "embed_dim"].includes(k)).sort(),
+    ).toEqual(choices);
+    expect(stderr.join("")).toContain("5 saved settings");
+  });
+
   it("keeps every row of each carried table, equal, and rebuilds the derived tables", () => {
     build(6);
     const names = ["descriptions", "overviews", "recipe_rules", "backlog", "usage_log"];
