@@ -105,14 +105,15 @@ export const rulesAuditSubmitTool = defineTool({
       if (typeof r === "string") rejected.push({ index, ...shownId(p.rule_id), reason: r });
       else ok.push(r);
     });
-    // A rule id is unique over both lists, and across this call's own proposals.
+    // A rule id is unique over every list, and across this call's own proposals.
     const mine = new Map<string, number>();
     const kept = ok.filter((c) => {
       const rule = c.forbid ?? c.judgment;
       if (rule === undefined) return true;
-      const other = c.forbid
-        ? loaded.rules.judgment.some((j) => j.id === rule.id)
-        : loaded.rules.forbid.some((f) => f.id === rule.id);
+      const other = [
+        ...(c.forbid ? loaded.rules.judgment : loaded.rules.forbid),
+        ...(loaded.rules.lint ?? []),
+      ].some((r) => r.id === rule.id);
       if (other || mine.has(rule.id)) {
         rejected.push({
           index: c.index,
