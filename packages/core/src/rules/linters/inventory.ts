@@ -162,11 +162,18 @@ function tomlCode(line: string): string {
   return line;
 }
 
+/** The `[` a line opens less those it closes, outside quoted strings. */
+function bracketBalance(code: string): number {
+  const bare = code.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, "");
+  return bare.split("[").length - bare.split("]").length;
+}
+
 /** Calls `visit` for each line of a TOML file with the table and key it belongs to; multi-line strings are skipped. */
 function tomlLines(text: string, visit: (table: string, key: string, code: string) => void): void {
   let table = "";
   let key = "";
   let block = "";
+  let depth = 0;
   for (const line of text.split("\n")) {
     if (block !== "") {
       if (line.includes(block)) block = "";
@@ -175,6 +182,13 @@ function tomlLines(text: string, visit: (table: string, key: string, code: strin
     const code = tomlCode(line).trim();
     for (const q of ['"""', "'''"]) {
       if (code.split(q).length % 2 === 0) block = q;
+    }
+    // A line inside an open array is a value: it starts no table and names no key.
+    const inArray = depth > 0;
+    depth = Math.max(0, depth + bracketBalance(code));
+    if (inArray) {
+      visit(table, key, code);
+      continue;
     }
     if (code.startsWith("[") && code.endsWith("]") && !code.includes("=") && !code.includes(",")) {
       table = code.replace(/[[\]"'\s]/g, "");
@@ -189,7 +203,7 @@ function tomlLines(text: string, visit: (table: string, key: string, code: strin
 }
 
 /** A PEP 508 requirement string that names `ruff` itself. */
-const RUFF_REQUIREMENT = /["']ruff\s{0,4}(?:["'[<>=!~;@(])/;
+const RUFF_REQUIREMENT = /["']ruff\s{0,4}(?:["'[<>=!~;@(])/i;
 
 function pyproject(text: string): Mention[] {
   let config = false;
@@ -204,7 +218,10 @@ function pyproject(text: string): Mention[] {
       table === "tool.uv" ||
       table === "tool.pdm.dev-dependencies";
     if (requirements && RUFF_REQUIREMENT.test(code)) declared = true;
-    if (/^tool\.poetry\.(?:group\.[^.]+\.)?(?:dev-)?dependencies$/.test(table) && key === "ruff")
+    if (
+      /^tool\.poetry\.(?:group\.[^.]+\.)?(?:dev-)?dependencies$/.test(table) &&
+      key.toLowerCase() === "ruff"
+    )
       declared = true;
   });
   return config || declared ? [{ tool: "ruff", config }] : [];
@@ -258,11 +275,25 @@ const gradleLine = (tool: string): RegExp[] => [
   new RegExp(`^\`?${tool}\`?(?:[ \\t]{0,8}\\{.*)?$`),
 ];
 
+/** A Gradle script without its comments. A `/*` in a string (a glob) or after `//` opens none. */
+function gradleCode(text: string): string {
+  const unquoted = text.replace(/"[^"\n]*"|'[^'\n]*'/g, (s) =>
+    s.includes("/*") || s.includes("//") ? '""' : s,
+  );
+  const lines = unquoted.split("\n").map((line) => {
+    const at = line.indexOf("//");
+    if (at < 0 || line.slice(0, at).includes("/*")) return line;
+    const comment = line.slice(at + 2);
+    return comment.includes("/*") && !comment.includes("*/") ? line.slice(0, at) : line;
+  });
+  return withoutBlocks(lines.join("\n"), "/*", "*/");
+}
+
 function gradle(text: string): Mention[] {
-  const lines = text
+  const lines = gradleCode(text)
     .split("\n")
     .map((l) => l.trim())
-    .filter((l) => !l.startsWith("//") && !l.startsWith("*") && !l.startsWith("/*"));
+    .filter((l) => !l.startsWith("//"));
   return (["checkstyle", "pmd"] as const)
     .filter((tool) => {
       const res = gradleLine(tool);
@@ -336,9 +367,40 @@ function executable(file: string): boolean {
   }
 }
 
-/** Whether git tracks `rel` or a directory above it. Case is ignored, as some file systems ignore it. */
+/**
+ * A path as a file system that ignores case and Unicode form may match it: `ſ` is `s` there. It folds more than
+ * any one file system does, so at worst a binary is not trusted.
+ */
+const fold = (p: string): string => p.normalize("NFKD").toUpperCase().toLowerCase();
+
+/** The name `dir` holds for the entry that `name` opens, which differs where the file system folds names. */
+function onDiskName(dir: string, name: string): string {
+  const entries = fs.readdirSync(dir);
+  if (entries.includes(name)) return name;
+  const { dev, ino } = fs.lstatSync(path.join(dir, name));
+  const opens = (e: string): boolean => {
+    const st = fs.lstatSync(path.join(dir, e));
+    return st.dev === dev && st.ino === ino;
+  };
+  return entries.find((e) => fold(e) === fold(name)) ?? entries.find(opens) ?? name;
+}
+
+/** `rel` with each part spelled as the disk holds it. Links keep their own names. */
+function onDiskPath(root: string, rel: string): string {
+  let dir = root;
+  return rel
+    .split("/")
+    .map((part) => {
+      const name = onDiskName(dir, part);
+      dir = path.join(dir, part);
+      return name;
+    })
+    .join("/");
+}
+
+/** Whether git tracks `rel` or a directory above it. `tracked` holds folded paths. */
 function isTracked(tracked: ReadonlySet<string>, rel: string): boolean {
-  const parts = rel.toLowerCase().split("/");
+  const parts = fold(rel).split("/");
   return parts.some((_, i) => tracked.has(parts.slice(0, i + 1).join("/")));
 }
 
@@ -351,7 +413,7 @@ function installed(
   if (!executable(file)) return undefined;
   let real: string;
   try {
-    real = fs.realpathSync(file);
+    real = fs.realpathSync.native(file);
   } catch {
     return undefined;
   }
@@ -362,7 +424,9 @@ function installed(
     if (root === undefined) continue;
     const rel = posix(path.relative(root, candidate));
     // Without the tracked list nothing inside the repo can be trusted.
-    if (tracked === undefined || isTracked(tracked, rel)) return undefined;
+    if (tracked === undefined) return undefined;
+    const disk = attempt(() => onDiskPath(root, rel));
+    if (disk === undefined || isTracked(tracked, disk)) return undefined;
     shown ??= rel;
   }
   return shown ?? file;
@@ -447,12 +511,12 @@ function attempt<T>(fn: () => T): T | undefined {
  */
 export function linterInventory(root: string, options: LinterInventoryOptions = {}): LinterInventory {
   const env = options.env ?? process.env;
-  const realRoot = attempt(() => fs.realpathSync(root));
+  const realRoot = attempt(() => fs.realpathSync.native(root));
   if (realRoot === undefined) return { languages: [], linters: [] };
   const roots = [...new Set([realRoot, path.resolve(root)])];
   const languages = attempt(() => countLanguages(realRoot, options.config ?? defaultConfig(realRoot, env)));
   const listed = attempt(() => listTrackedFiles(realRoot));
-  const tracked = listed && new Set(listed.map((f) => f.toLowerCase()));
+  const tracked = listed && new Set(listed.map(fold));
   const files = (listed ?? []).filter((f) => !/(?:^|\/)(?:node_modules|vendor)\//.test(f)).sort(byText);
 
   const config = new Map<LinterTool, Set<string>>(TOOL_IDS.map((t) => [t, new Set()]));

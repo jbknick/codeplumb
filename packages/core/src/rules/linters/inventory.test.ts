@@ -145,6 +145,16 @@ describe("linterInventory", () => {
     ["pyproject.toml", '[project]\ndependencies = [\n  "ruff>=0.6",\n]\n', "ruff"],
     ["pyproject.toml", '[dependency-groups]\ndev = ["ruff"]\n', "ruff"],
     ["pyproject.toml", '[tool.poetry.group.dev.dependencies]\nruff = "^0.6"\n', "ruff"],
+    ["pyproject.toml", '[project]\ndependencies = [\n  "ruff==0.6.0",\n]\n', "ruff"],
+    ["pyproject.toml", '[project]\ndependencies = [\n  "x",\n  "ruff==0.6.0",\n]\n', "ruff"],
+    ["pyproject.toml", '[project]\ndependencies = [\n  "x[a]>=1",\n  "ruff==0.6.0",\n]\n', "ruff"],
+    [
+      "pyproject.toml",
+      `[project]\ndependencies = [\n  "x; python_version >= '3'",\n  "ruff==0.6.0",\n]\n`,
+      "ruff",
+    ],
+    ["pyproject.toml", '[project]\ndependencies = ["Ruff>=0.6"]\n', "ruff"],
+    ["pyproject.toml", '[tool.poetry.dependencies]\nRuff = "^0.6"\n', "ruff"],
     ["go.mod", "module x\n\ntool github.com/golangci/golangci-lint/v2/cmd/golangci-lint\n", "golangci-lint"],
     ["deps.edn", '{:deps {clj-kondo/clj-kondo {:mvn/version "1"}}}', "clj-kondo"],
   ])("reads a declaration in %s", (file, text, tool) => {
@@ -178,6 +188,21 @@ describe("linterInventory", () => {
     write("go.mod", "// github.com/golangci/golangci-lint\n");
     track();
     expect(inventory().linters).toEqual([]);
+  });
+
+  it.each(["/*\nid 'checkstyle'\n*/\n", "plugins {\n  /* off\n  pmd\n  */\n}\n"])(
+    "ignores a plugin in a Gradle block comment: %j",
+    (text) => {
+      write("build.gradle", text);
+      track();
+      expect(inventory().linters).toEqual([]);
+    },
+  );
+
+  it("does not take a glob or a line comment for the start of a Gradle block comment", () => {
+    write("build.gradle", "exclude \"**/*.java\" // not /* this\nid 'checkstyle'\n");
+    track();
+    expect(only("checkstyle")).toMatchObject({ declared: true });
   });
 
   it("returns the languages of a repo with no linter", () => {
@@ -263,6 +288,37 @@ describe("linterInventory", () => {
       expect(only(tool)).toBeDefined();
       expect(only(tool)).not.toHaveProperty("binary");
     }
+  });
+
+  /** Whether this disk opens `node_moduleſ` as `node_modules`, as APFS does. */
+  const folds = (): boolean => {
+    const probe = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-fold-"));
+    try {
+      fs.mkdirSync(path.join(probe, "s"));
+      return fs.existsSync(path.join(probe, "\u017f"));
+    } finally {
+      fs.rmSync(probe, { recursive: true, force: true });
+    }
+  };
+
+  /** Records `rel` in the index under exactly that name, whatever the disk calls the directory. */
+  const trackAs = (rel: string): void => {
+    const run = (args: string[]): string => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+    const hash = run(["hash-object", "-w", "--", rel]);
+    run(["update-index", "--add", "--cacheinfo", `100755,${hash},${rel}`]);
+  };
+
+  it.runIf(folds()).each([
+    ["a directory the checkout made", false],
+    ["a directory that was already there", true],
+  ])("ignores a committed binary in %s whose name folds to node_modules", (_name, existed) => {
+    write("eslint.config.js");
+    track();
+    if (existed) fs.mkdirSync(path.join(root, "node_modules"));
+    fake(path.join(root, "node_module\u017f/.bin"), "eslint");
+    trackAs("node_module\u017f/.bin/eslint");
+    expect(only("eslint")).toMatchObject({ runnable: false });
+    expect(only("eslint")).not.toHaveProperty("binary");
   });
 
   it("ignores a tracked binary that PATH points at, and a relative PATH entry", () => {
