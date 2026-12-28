@@ -221,7 +221,7 @@ On big monorepos and multi-repo workspaces, the project map groups workspaces in
 
 ## Pull request comment
 
-Add the GitHub Action to your repo and every pull request gets one comment with its risk score, changed symbols, multi-hop blast radius, boundary crossings, and newly added duplicates. On a bug-fix pull request it also lists, in a collapsed section, the earlier changes that may have introduced the bug (leads to check, not verdicts; it needs `fetch-depth: 0`, and the `origin` input turns it off). The comment updates in place on each push.
+Add the GitHub Action to your repo and every pull request gets one comment with its risk score, changed symbols, multi-hop blast radius, boundary crossings, and newly added duplicates. On a bug-fix pull request it also lists, in a collapsed section, the earlier changes that may have introduced the bug (leads to check, not verdicts; it needs `fetch-depth: 0`, the `origin` input turns it off, and `origin-bug-labels` names your bug labels if they are not `bug`). The comment updates in place on each push.
 
 ```yaml
 name: codeplumb

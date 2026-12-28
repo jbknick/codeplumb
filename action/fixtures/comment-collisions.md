@@ -28,7 +28,7 @@
 ### Consumers
 
 <details>
-<summary>`slugify`: 1 direct, 0 potential</summary>
+<summary><code>slugify</code>: 1 direct, 0 potential</summary>
 
 Directly affected (1):
 

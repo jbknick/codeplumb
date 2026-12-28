@@ -27,7 +27,7 @@ Boundary check: failed (1 crossing)
 ### Consumers
 
 <details>
-<summary>`totalDue`: 1 direct, 0 potential</summary>
+<summary><code>totalDue</code>: 1 direct, 0 potential</summary>
 
 Directly affected (1):
 
@@ -36,7 +36,7 @@ Directly affected (1):
 </details>
 
 <details>
-<summary>`src/orders/invoice.ts`: 1 direct, 0 potential</summary>
+<summary><code>src/orders/invoice.ts</code>: 1 direct, 0 potential</summary>
 
 Directly affected (1):
 

@@ -31,7 +31,7 @@ Reachable (4+ hops): 615
 Hubs: `hub` (610), `shared` (240)
 
 <details>
-<summary>`base`: 1 direct, 3 potential</summary>
+<summary><code>base</code>: 1 direct, 3 potential</summary>
 
 Directly affected (1):
 
@@ -46,7 +46,7 @@ Potentially affected (3):
 </details>
 
 <details>
-<summary>`packages/core/src/base.ts`: 1 direct, 3 potential</summary>
+<summary><code>packages/core/src/base.ts</code>: 1 direct, 3 potential</summary>
 
 Directly affected (1):
 

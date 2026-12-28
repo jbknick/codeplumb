@@ -33,7 +33,7 @@
 ### Consumers
 
 <details>
-<summary>`slugify`: 1 direct, 0 potential</summary>
+<summary><code>slugify</code>: 1 direct, 0 potential</summary>
 
 Directly affected (1):
 
@@ -42,7 +42,7 @@ Directly affected (1):
 </details>
 
 <details>
-<summary>`packages/ui/src/button.tsx`: 3 direct, 0 potential</summary>
+<summary><code>packages/ui/src/button.tsx</code>: 3 direct, 0 potential</summary>
 
 Directly affected (3):
 
@@ -53,7 +53,7 @@ Directly affected (3):
 </details>
 
 <details>
-<summary>`packages/utils/src/date.ts`: 1 direct, 1 potential</summary>
+<summary><code>packages/utils/src/date.ts</code>: 1 direct, 1 potential</summary>
 
 Directly affected (1):
 
@@ -66,7 +66,7 @@ Potentially affected (1):
 </details>
 
 <details>
-<summary>`packages/utils/src/index.ts`: 1 direct, 0 potential</summary>
+<summary><code>packages/utils/src/index.ts</code>: 1 direct, 0 potential</summary>
 
 Directly affected (1):
 
@@ -75,7 +75,7 @@ Directly affected (1):
 </details>
 
 <details>
-<summary>`packages/utils/src/time.ts`: 1 direct, 1 potential</summary>
+<summary><code>packages/utils/src/time.ts</code>: 1 direct, 1 potential</summary>
 
 Directly affected (1):
 

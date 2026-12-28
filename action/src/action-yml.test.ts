@@ -99,6 +99,15 @@ describe("action.yml", () => {
     expect(step("comment").env.get("CODEPLUMB_TEAM_HINT")).toBe(expr("inputs.team-hint"));
   });
 
+  it("has the origin-bug-labels input, bug by default, and passes it to the comment step", () => {
+    const at = yml.indexOf("\n  origin-bug-labels:\n");
+    expect(at).toBeGreaterThan(-1);
+    const block = yml.slice(at, yml.indexOf("\n\n", at));
+    expect(block).toContain("required: false");
+    expect(block).toContain('default: "bug"');
+    expect(step("comment").env.get("CODEPLUMB_ORIGIN_BUG_LABELS")).toBe(expr("inputs.origin-bug-labels"));
+  });
+
   it("has the landing-order input, warn by default, and passes it to the comment step", () => {
     const at = yml.indexOf("\n  landing-order:\n");
     expect(at).toBeGreaterThan(-1);

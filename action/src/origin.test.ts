@@ -211,6 +211,33 @@ describe("detectOrigin", () => {
     expect(found?.evidence).toEqual(["closes_bug"]);
   });
 
+  it("counts the labels of origin-bug-labels, in any case, instead of bug", async () => {
+    const closes = [{ labels: ["Kind/Bug"] }];
+    fake = await startFakeGithub({ pullFacts: { 7: { title: "Add", labels: ["Type: Bug"], closes } } });
+    const run = (value: string) => {
+      const exec = fakeExec();
+      return detectOrigin(
+        env({ CODEPLUMB_ORIGIN_BUG_LABELS: value }),
+        deps(exec, { event: event({ title: "Add" }) }),
+      );
+    };
+    expect((await run("type: bug, kind/bug"))?.evidence).toEqual(["closes_bug", "label"]);
+    expect((await run("\n  kind/bug \n"))?.evidence).toEqual(["closes_bug"]);
+    // Whole names only.
+    expect(await run("type, kind")).toBeNull();
+  });
+
+  it("an origin-bug-labels value that names no label counts as bug, and a list replaces bug", async () => {
+    fake = await startFakeGithub({ pullFacts: { 7: { title: "Add", labels: ["bug"], closes: [] } } });
+    const run = (value: string) =>
+      detectOrigin(
+        env({ CODEPLUMB_ORIGIN_BUG_LABELS: value }),
+        deps(fakeExec(), { event: event({ title: "Add" }) }),
+      );
+    for (const value of ["", " , \n"]) expect((await run(value))?.evidence).toEqual(["label"]);
+    expect(await run("kind/bug")).toBeNull();
+  });
+
   it("a token that cannot read issues still finds a fix by its title", async () => {
     fake = await startFakeGithub({
       pullFacts: { 7: { title: "fix: x", labels: [], closes: [{ labels: ["bug"] }] } },
