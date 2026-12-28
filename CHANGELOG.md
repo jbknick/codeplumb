@@ -2,6 +2,29 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.22.0 - 2026-12-28
+
+Store schema 35: every local index is rebuilt once after the update. Protocol stays at 10.
+
+The recipe engine is now version 5: approved recipe rules show as stale until you review them again, and they stay applied.
+
+- Weakening hits: raising or deleting a size limit in `rules.json` is now reported, as a warning that never blocks.
+- Weakening hits have fewer false alarms and close several gaps: casts that only moved, type test files, `expect.poll`, multi-line template literals and more forms of test cases; `codeplumb check` honors your ignore list for these warnings.
+- The catch log marks a duplicate or boundary catch fixed only when the problem is gone.
+- Request rules read more calls: awaited or parenthesized calls, the method from a member name, environment base URLs and Go route prefixes; the axios and ky templates need one rule per call shape.
+- Hono mounts and router factories no longer take a parameter, local or twice-declared name for another router, which gave routes a wrong prefix.
+- The recipe gate no longer fails a rule because an identical approved rule already covers its calls, and a rejected rule stays rejected.
+- Cross-repo lookup: it keeps room for changed keys, checks a route file's hash before using its handler, and reads the base with less work; the pull request comment says when the lookup did not finish.
+- Updating the index after a commit keeps uncommitted manifest edits out of the main layer, and picks up committed dependency changes in every language, such as `go.mod` and `Cargo.toml`.
+- Commands and servers wait for an index that another process is creating, and several processes can rebuild an old index at once without failing.
+- An index rebuild keeps every usage record, and says when it drops embeddings or when kept rows are still waiting.
+- Bug origin: fixes that touch submodules no longer fail, add-only fixes are described as lines around the fix, and merge commit titles no longer name the branch owner.
+- Team: monthly counts are added up across the worktrees of a repository.
+- Team: the Action's `team-rule-uses: on` and `codeplumb upload --rule-uses` send how many uses each forbid rule has (off by default).
+- Team: `codeplumb config set team.originUpload false` removes the `codeplumb_origin_upload` tool.
+- Team: the client follows no redirect from the server and limits the size of short answers.
+- Updated `hono` to 4.13.28 (GHSA-fchq-xxfc-3c5m).
+
 ## 0.21.0 - 2026-12-27
 
 Protocol 10: the bug-origins route accepts a fix pull request's report and an optional explanation; an older server is still supported.
