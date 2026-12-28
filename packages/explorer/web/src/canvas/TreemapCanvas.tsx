@@ -208,6 +208,10 @@ export function TreemapCanvas({
   const lastLayout = useRef<LastLayout | null>(null);
   /** Set by the Re-layout button: the next layout starts from scratch instead of keeping the last one. */
   const fromScratch = useRef(false);
+  /** A re-layout asked for only because the canvas changed size is dropped once the reader has the camera. */
+  const forSize = useRef(false);
+  const holdsCamera = useRef<() => boolean>(() => false);
+  const shownKey = useRef<string | null>(null);
   const routeKey = JSON.stringify([view, route.focus, route.level, filters, layoutHint]);
   const ui = useMapView();
   // Team layer: on the project map only, and only while the cache says it is available and the switch is on.
@@ -314,6 +318,8 @@ export function TreemapCanvas({
         last.routeKey === routeKey &&
         (last.generation < generation || last.kept);
       fromScratch.current = false;
+      const resized = forSize.current;
+      forSize.current = false;
       const keep: KeepLayout | undefined =
         keepIt && last ? keepFrom(last.ids, last.map, (i) => last.roots[i] === true) : undefined;
       const job = runLayout({ ...layoutInputFor(scene, layoutHint, null, undefined, viewport), keep });
@@ -321,6 +327,9 @@ export function TreemapCanvas({
       job.promise.then(
         (result) => {
           if (!alive) return;
+          // Zoomed, dragged or pressed while it was being made: showing it would move what is under the pointer.
+          if (resized && shownKey.current === sceneKey && holdsCamera.current()) return;
+          shownKey.current = sceneKey;
           if (result.map) {
             lastLayout.current = {
               routeKey,
@@ -892,6 +901,7 @@ export function TreemapCanvas({
     };
 
     let drag: { x: number; y: number; tx: number; ty: number; moved: boolean; id: number } | null = null;
+    holdsCamera.current = () => userMoved || drag !== null;
     const onDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
       drag = { x: e.clientX, y: e.clientY, tx: cam.tx, ty: cam.ty, moved: false, id: e.pointerId };
@@ -1090,7 +1100,12 @@ export function TreemapCanvas({
       sized = { w, h };
       if (changed && !userMoved) {
         clearTimeout(relayoutTimer);
-        relayoutTimer = setTimeout(() => setTick((t) => t + 1), 160);
+        relayoutTimer = setTimeout(() => {
+          // The same rule before the work starts: a zoom or a press since the resize keeps this layout.
+          if (holdsCamera.current()) return;
+          forSize.current = true;
+          setTick((t) => t + 1);
+        }, 160);
       }
     });
     resizeObserver.observe(box);

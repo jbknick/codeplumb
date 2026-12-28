@@ -159,6 +159,17 @@
   color: var(--muted);
   font-size: 11.5px;
 }
+.pl-selected {
+  margin: auto 0 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pl-selected code {
+  color: var(--text);
+}
 .pl-actions {
   display: flex;
   gap: 8px;
@@ -167,6 +178,9 @@
 }
 .pl-actions .pl-confirm {
   flex: 1;
+}
+.pl-selected + .pl-actions {
+  margin-top: 0;
 }
 .pl-error {
   display: flex;

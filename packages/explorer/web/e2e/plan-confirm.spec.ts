@@ -118,16 +118,44 @@ test.afterAll(() => {
   if (tmp) rmSync(tmp, { recursive: true, force: true });
 });
 
-// A light and a dark picture of the same state.
+const WIDE = { width: 1440, height: 900 };
+const SIZES = [
+  ["", WIDE],
+  ["-1280", { width: 1280, height: 800 }],
+  ["-narrow", { width: 720, height: 900 }],
+] as const;
+
+// A light and a dark picture of the same state at each width. At each, the map ends where the panel starts and
+// nothing lies over the panel's top or its foot.
 async function shot(page: Page, name: string) {
   mkdirSync(results, { recursive: true });
-  for (const scheme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
-    // Colors of the kit's controls ease over 150 ms: let them settle before the picture is taken.
-    await page.waitForTimeout(400);
-    await page.screenshot({ path: join(results, `${name}-${scheme}.png`) });
+  for (const [suffix, size] of SIZES) {
+    await page.setViewportSize(size);
+    await expectMapClearOfPanel(page);
+    await expectPanelOnTop(page);
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+      // Colors of the kit's controls ease over 150 ms, and a new size re-lays the map: let both settle.
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: join(results, `${name}${suffix}-${scheme}.png`) });
+    }
   }
+  await page.setViewportSize(WIDE);
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await page.waitForTimeout(500);
+}
+
+async function expectPanelOnTop(page: Page) {
+  await expect
+    .poll(() =>
+      panel(page).evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return [box.top + 24, box.bottom - 24].every((y) =>
+          [box.left + 24, box.right - 24].every((x) => el.contains(document.elementFromPoint(x, y))),
+        );
+      }),
+    )
+    .toBe(true);
 }
 const map = (page: Page) => page.locator(".gc-sigma[data-ready=true]");
 const toggle = (page: Page) => page.getByTestId("plan-toggle");
@@ -137,6 +165,8 @@ const probe = (page: Page) =>
   map(page).evaluate((el) => {
     el.dispatchEvent(new CustomEvent("codeplumb:probe"));
     return JSON.parse((el as HTMLElement).dataset.probe ?? "{}") as {
+      scale: number;
+      fitScale: number;
       plan: {
         rings: number;
         tiles: {
@@ -188,18 +218,14 @@ async function openMap(page: Page, level = "files") {
 
 /** Clicks the function's tile: the canvas zooms to it, then the click lands in the middle of the free area. */
 async function selectOnMap(page: Page, id: string) {
-  // A layout made for a canvas that just changed size can move the camera under the click: try again.
-  await expect(async () => {
-    await page.getByTestId("graph-canvas").evaluate((el, nodeId) => {
-      el.dispatchEvent(new CustomEvent("codeplumb:zoom-to", { detail: { id: nodeId } }));
-    }, id);
-    await page.waitForTimeout(300);
-    const box = await map(page).boundingBox();
-    if (!box) throw new Error("no map");
-    await page.mouse.click(box.x + (280 + box.width - 60) / 2, box.y + (80 + box.height - 76) / 2);
-    await page.waitForTimeout(100);
-    expect(decodeURIComponent(page.url())).toContain(`sel=${id}`);
-  }).toPass({ timeout: 15_000 });
+  await page.getByTestId("graph-canvas").evaluate((el, nodeId) => {
+    el.dispatchEvent(new CustomEvent("codeplumb:zoom-to", { detail: { id: nodeId } }));
+  }, id);
+  await page.waitForTimeout(300);
+  const box = await map(page).boundingBox();
+  if (!box) throw new Error("no map");
+  await page.mouse.click(box.x + (280 + box.width - 60) / 2, box.y + (80 + box.height - 76) / 2);
+  await expect.poll(() => decodeURIComponent(page.url())).toContain(`sel=${id}`);
 }
 
 test("choosing an estimate highlights its nodes; remove, add and confirm survive a reload", async ({
@@ -254,19 +280,24 @@ test("choosing an estimate highlights its nodes; remove, add and confirm survive
   await expect(page.locator(".inspector")).toBeVisible();
   await expectMapClearOfPanel(page);
   await expectTileInView(page);
+  const inspector = page.locator(".inspector");
+  const shownBefore = await inspector.textContent();
   await shot(page, "confirmed");
 
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(page.locator(".inspector")).toBeHidden();
-  await expectMapClearOfPanel(page);
-  await expectTileInView(page);
-  await shot(page, "confirmed-1280");
-
-  await page.setViewportSize({ width: 720, height: 900 });
-  await expectMapClearOfPanel(page);
-  await expectTileInView(page);
-  await expect(page.locator(".inspector")).toBeHidden();
-  await shot(page, "confirmed-narrow");
+  // Below 1400 px the inspector gives way, the panel names the selection, and the area is still in view.
+  for (const [suffix, size] of SIZES.slice(1)) {
+    await test.step(`at ${suffix.slice(1)}`, async () => {
+      await page.setViewportSize(size);
+      await expect(inspector).toBeHidden();
+      await expect(page.getByTestId("plan-selected")).toHaveText("Selected: formatRelativeDate");
+      await expectTileInView(page);
+    });
+  }
+  // Closing the layer brings the inspector back as it was.
+  await page.setViewportSize(SIZES[1][1]);
+  await page.getByRole("button", { name: "Hide the Plan layer" }).click();
+  await expect(inspector).toBeVisible();
+  await expect.poll(() => inspector.textContent()).toBe(shownBefore);
 });
 
 test("ids that left the index are listed apart", async ({ page }) => {
@@ -319,6 +350,26 @@ test("a node with callers in every tier has a ring for each", async ({ page }) =
   await expect.poll(async () => (await probe(page)).plan?.rings).toBe(3);
   await expectTileInView(page);
   await shot(page, "reachable");
+});
+
+test("zooming right after the panel opens is not undone by a re-layout", async ({ page }) => {
+  seed(PROPOSED);
+  await openMap(page, "symbols");
+  await expect(toggle(page)).toBeVisible();
+  // In the page, so the zoom lands between the canvas narrowing and the re-layout that the new size asks for.
+  await page.evaluate(async (id) => {
+    const box = document.querySelector(".gc-sigma") as HTMLElement;
+    const wide = box.clientWidth;
+    (document.querySelector("[data-testid=plan-toggle]") as HTMLElement).click();
+    while (box.clientWidth === wide) await new Promise(requestAnimationFrame);
+    await new Promise((done) => setTimeout(done, 50));
+    document
+      .querySelector("[data-testid=graph-canvas]")
+      ?.dispatchEvent(new CustomEvent("codeplumb:zoom-to", { detail: { id } }));
+  }, DATE_FN);
+  await page.waitForTimeout(800);
+  const { scale, fitScale } = await probe(page);
+  expect(scale).toBeGreaterThan(fitScale * 2);
 });
 
 test("keyboard only: reach Plan, remove a row and confirm", async ({ page }) => {

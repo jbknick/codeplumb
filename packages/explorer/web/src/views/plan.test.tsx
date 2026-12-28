@@ -216,12 +216,21 @@ describe("Plan panel", () => {
     expect(puts[0]?.body.state).toBe("proposed");
   });
 
+  it("names the selected node beside the Add button", async () => {
+    server();
+    open(`#/project-map?sel=${encodeURIComponent(FILE)}`);
+    const selected = await screen.findByTestId("plan-selected");
+    expect(selected.textContent).toBe(`Selected: ${SLUG}`);
+    expect(selected.nextElementSibling?.textContent).toContain("Add selected node");
+  });
+
   it("has nothing to add without a selection", async () => {
     server();
     open();
     await screen.findByText("slugify");
     const add = screen.getByRole("button", { name: "Add selected node" }) as HTMLButtonElement;
     expect(add.disabled).toBe(true);
+    expect(screen.queryByTestId("plan-selected")).toBeNull();
   });
 
   it("confirms the area and announces it", async () => {

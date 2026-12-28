@@ -236,6 +236,13 @@ function Area({
 
       {error !== null && <Problem text={error} calm={calm} />}
 
+      {selected !== null && (
+        // Below 1400px the inspector gives way to this panel, so the selection is named here.
+        <p className="pl-selected" title={selected} data-testid="plan-selected">
+          Selected: <code>{missingName(selected)}</code>
+        </p>
+      )}
+
       <div className="pl-actions">
         <Button
           variant="outline"
