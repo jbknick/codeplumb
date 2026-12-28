@@ -132,12 +132,18 @@ export const recipeAdapter: Adapter<FileFacts | GoFacts> = {
     const rejectedReceivers: Record<string, number> = { ...routes.rejectedReceivers };
     for (const [id, n] of Object.entries(goRoutes.rejectedReceivers ?? {}))
       rejectedReceivers[id] = (rejectedReceivers[id] ?? 0) + n;
+    const timedOut = new Map(
+      [...(routes.timedOut ?? []), ...(goRoutes.timedOut ?? []), ...(data.timedOut ?? [])].map(
+        (t) => [t.rule, t.why] as const,
+      ),
+    );
     return {
       nodes,
       edges: [...routes.edges, ...goRoutes.edges, ...data.edges],
       ruleStats: ruleStatsOf(ctx.files, nodes, requestSites),
       requestSites,
       rejectedReceivers,
+      timedOut: [...timedOut].sort(([a], [b]) => cmp(a, b)).map(([rule, why]) => ({ rule, why })),
     };
   },
 };

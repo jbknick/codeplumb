@@ -23,5 +23,6 @@ export { isQueryFile } from "./query-files.js";
 export * from "./review-gate.js";
 export * from "./schema.js";
 export * from "./templates.js";
+export * from "./timed-out.js";
 export * from "./work.js";
 export * from "./worker.js";

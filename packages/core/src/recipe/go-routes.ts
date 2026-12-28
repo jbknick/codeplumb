@@ -38,6 +38,7 @@ import {
 } from "./helpers/mount-graph.js";
 import { rejectedCounts } from "./helpers/receiver-check.js";
 import type { Recipe } from "./schema.js";
+import type { TimedOutRule } from "./timed-out.js";
 
 /**
  * Go routers, mounts, endpoints and middleware from a recipe (spec section 5). The same model as the TypeScript
@@ -93,19 +94,21 @@ export function applyGoRoutes(args: GoRoutesArgs): AdapterOutput {
   // The request sites are read first: a recipe with only `request` rules has no routing, and still gives them.
   const rejected = new Set<string>();
   const skipped = new Set<string>();
+  const timedOut: TimedOutRule[] = [];
   const requestSites = goRequestSites({
     recipe,
     files: args.files,
     receiverBudget: args.receiverBudget,
     rejected,
     skipped,
+    timedOut,
   });
   const rejectedReceivers = rejectedCounts(rejected, skipped);
   const hasRouting = args.files.some((f) =>
     f.facts?.matches.some((m) => ["router", "mount", "endpoint", "middleware"].includes(m.rule.emit.kind)),
   );
-  if (!hasRouting) return { nodes: [], edges: [], requestSites, rejectedReceivers };
-  return { ...new GoRoutes(args, recipe).run(), requestSites, rejectedReceivers };
+  if (!hasRouting) return { nodes: [], edges: [], requestSites, rejectedReceivers, timedOut };
+  return { ...new GoRoutes(args, recipe).run(), requestSites, rejectedReceivers, timedOut };
 }
 
 class GoRoutes {

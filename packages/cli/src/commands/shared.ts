@@ -4,6 +4,7 @@ import {
   type IndexResult,
   NotAGitRepoError,
   resolvePaths,
+  type SkippedRule,
 } from "@codeplumb/core";
 
 export const EXIT_OK = 0;
@@ -53,6 +54,22 @@ function parseErrorLines(r: IndexResult): string[] {
   return more > 0 ? [...lines, `    and ${more} more`] : lines;
 }
 
+/** The command that runs the recipe rules of a layer again. */
+export const reindexCommand = (layer: SkippedRule["layer"]): string =>
+  layer === "working" ? "codeplumb index --layer working" : "codeplumb index";
+
+/** The rules skipped for lack of time, each with the way to index again; nothing when none were. */
+function timedOutLines(r: IndexResult): string[] {
+  const rules = r.timedOutRules ?? [];
+  if (rules.length === 0) return [];
+  const repos = new Set(rules.map((t) => t.repo)).size > 1;
+  return [
+    `  rules skipped: ${rules.length} (out of time, so their results may be incomplete)`,
+    ...rules.map((t) => `    ${repos ? `${cleanUntrustedText(t.repo, 100)}: ` : ""}${t.rule} (${t.why})`),
+    ...[...new Set(rules.map((t) => reindexCommand(t.layer)))].map((c) => `    index again: ${c}`),
+  ];
+}
+
 export function summaryLines(r: IndexResult, dataDir: string): string[] {
   return [
     `Indexed ${r.files} files in ${r.ms} ms`,
@@ -62,6 +79,7 @@ export function summaryLines(r: IndexResult, dataDir: string): string[] {
     `  unresolved:    ${r.unresolved.length}`,
     `  parse errors:  ${r.parseErrors.length}`,
     ...parseErrorLines(r),
+    ...timedOutLines(r),
     ...(r.scip
       ? [
           `  scip:          ${r.scip.documents} documents, ${r.scip.edges} edges, ${r.scip.unmapped} unmapped, ${r.scip.otherRefs} other references, ${r.scip.stale} stale${r.scip.overlap > 0 ? `, ${r.scip.overlap} overlapping` : ""}, ${r.scip.memberRefs} member references, ${r.scip.external} external, ${r.scip.unmodeled} unmodeled`,

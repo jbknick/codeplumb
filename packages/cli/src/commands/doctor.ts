@@ -4,6 +4,7 @@ import type { Command } from "commander";
 import { runLive } from "../doctor/canary.js";
 import { runStaticChecks } from "../doctor/checks.js";
 import { runDepChecks } from "../doctor/deps.js";
+import { runIndexChecks } from "../doctor/index-checks.js";
 import { exitCodeOf, formatReport, reportJson } from "../doctor/report.js";
 import { HARNESS_IDS } from "../setup/detect.js";
 import { makeCtx, parseHarnesses } from "../setup/index.js";
@@ -42,6 +43,11 @@ export function registerDoctor(program: Command): void {
         const ctx = makeCtx(process.env, process.cwd(), home);
         const ids = opts.harness === undefined ? [...HARNESS_IDS] : parseHarnesses(opts.harness);
         const results = runStaticChecks(ids, { ctx });
+        try {
+          results.push(...runIndexChecks(resolvePaths(process.cwd(), process.env)));
+        } catch (err) {
+          if (!(err instanceof NotAGitRepoError)) throw err; // outside a repository there is no index
+        }
         if (opts.live) results.push(...(await runLive(ids, { ctx })));
         writeStdout(opts.json ? reportJson(results) : formatReport(results));
         process.exitCode = exitCodeOf(results);

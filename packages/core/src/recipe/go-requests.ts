@@ -26,6 +26,7 @@ import { requestPath } from "./helpers/leading-base.js";
 import { ReceiverCheck } from "./helpers/receiver-check.js";
 import { runFailure, type TextRun } from "./helpers/text-rules.js";
 import type { Recipe } from "./schema.js";
+import type { TimedOutRule } from "./timed-out.js";
 
 /**
  * Go `request` rules (spec section 5): the same emit as in TypeScript, read from Go syntax. A site is the node the rule
@@ -365,6 +366,8 @@ export interface GoRequestArgs {
   rejected?: Set<string>;
   /** Filled with the rules skipped for a regex that failed. */
   skipped?: Set<string>;
+  /** Filled with those of them that ran out of time. */
+  timedOut?: TimedOutRule[];
 }
 
 const captureNode = (m: GoRuleMatch, c: string | undefined): SgNode | undefined => {
@@ -421,9 +424,9 @@ export function goRequestSites(args: GoRequestArgs): RequestSite[] {
         const v = check.check(emit.receiverDecl, decl);
         if (v.status === "failed") {
           skipped.add(m.rule.id);
-          process.stderr.write(
-            `CodePlumb: recipe rule ${m.rule.id} skipped: ${runFailure(v.result as Extract<TextRun, { ok: false }>, runner as RegexRunner)}\n`,
-          );
+          const why = runFailure(v.result as Extract<TextRun, { ok: false }>, runner as RegexRunner);
+          if (v.result.reason === "timeout") args.timedOut?.push({ rule: m.rule.id, why });
+          process.stderr.write(`CodePlumb: recipe rule ${m.rule.id} skipped: ${why}\n`);
           continue;
         }
         if (v.status === "none") {
