@@ -181,6 +181,16 @@ it.each([
   }
 });
 
+it("oxlint: a typescript name of a rule Oxlint runs from its core matches the core code", () => {
+  const match = (recorded: string, name: string) =>
+    LINT_ADAPTERS.oxlint.matches(recorded, { path: "a", line: 1, message: "m", rule: `eslint/${name}` });
+  expect(match("@typescript-eslint/no-unused-vars", "no-unused-vars")).toBe(true);
+  expect(match("typescript/no-unused-vars", "no-unused-vars")).toBe(true);
+  // Not on the list: the plugin's rule and the core rule of that name are two rules.
+  expect(match("typescript/no-debugger", "no-debugger")).toBe(false);
+  expect(match("@typescript-eslint/no-debugger", "no-debugger")).toBe(false);
+});
+
 it("reads the files a linter ignored or counted, and a notebook cell", () => {
   const ignored = [
     {

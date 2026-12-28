@@ -1,4 +1,5 @@
 /** Clippy of Rust 1.x, `cargo-clippy clippy --message-format=json`. It lints a package and has no stdin mode. */
+import { dirname } from "node:path";
 import {
   array,
   json,
@@ -32,6 +33,7 @@ function parse(stdout: string): ParsedOutput {
       line: number(span.line_start),
       rule: string(object(m.code).code),
       message,
+      ...(typeof entry.manifest_path === "string" ? { packageDir: dirname(entry.manifest_path) } : {}),
     });
   }
   // Without the last line the run did not end as cargo ends one.
@@ -46,7 +48,16 @@ export const clippy: LintAdapter = {
   extensions: ["rs"],
   okCodes: [0],
   unit: "package",
-  args: () => ["clippy", "--offline", "--all-targets", "--message-format=json", "--", "--cap-lints=warn"],
+  // `--no-deps`: a path dependency is not linted for the package that uses it.
+  args: () => [
+    "clippy",
+    "--offline",
+    "--no-deps",
+    "--all-targets",
+    "--message-format=json",
+    "--",
+    "--cap-lints=warn",
+  ],
   parse,
   matches: (recorded, result) => result.rule === recorded || result.rule === `clippy::${recorded}`,
 };

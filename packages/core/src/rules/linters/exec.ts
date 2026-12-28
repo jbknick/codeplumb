@@ -60,8 +60,12 @@ export function execLinter(file: string, args: readonly string[], options: ExecO
         child.kill("SIGKILL");
       }
     };
+    // Once the linter has exited, the exit handler has ended its group, and the group's id may be another's.
+    const killRunning = (): void => {
+      if (child.exitCode === null && child.signalCode === null) kill();
+    };
     const interrupted = (signal: NodeJS.Signals): void => {
-      kill();
+      killRunning();
       process.kill(process.pid, signal);
     };
     const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
@@ -69,7 +73,7 @@ export function execLinter(file: string, args: readonly string[], options: ExecO
     // A limit settles at once: a descendant in a session of its own survives the kill and may hold the pipes open.
     const stop = (why: string): void => {
       failed = why;
-      kill();
+      killRunning();
       child.stdin.destroy();
       child.stdout.destroy();
       child.stderr.destroy();

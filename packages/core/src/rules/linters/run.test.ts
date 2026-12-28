@@ -287,6 +287,35 @@ else console.log("[]");`,
     });
   });
 
+  it("says nothing of a path that exists outside the repository", async () => {
+    const generated = path.join(dir, "generated.ts");
+    fs.writeFileSync(generated, "debugger;\n");
+    fake(
+      "node_modules/.bin/eslint",
+      `console.log(JSON.stringify([{ filePath: ${JSON.stringify(generated)}, messages: [{ ruleId: "no-debugger", message: "m", line: 1 }] }]));`,
+    );
+    expect(await lint(["src/a.ts"])).toMatchObject({ findings: [], problems: [], linted: ["src/a.ts"] });
+  });
+
+  it("kills no group again at a limit that comes after the linter exited", async () => {
+    const pid = path.join(dir, "descendant.pid");
+    fake(
+      "node_modules/.bin/eslint",
+      `const c = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { detached: true, stdio: "inherit" });
+fs.writeFileSync(${JSON.stringify(pid)}, String(c.pid)); c.unref(); console.log("[]");`,
+    );
+    const spy = vi.spyOn(process, "kill");
+    try {
+      const run = await lint(["src/a.ts"], [RULE], { timeoutMs: 3000 });
+      expect(run.status === "ran" && run.problems[0]?.message).toMatch(/timed out/);
+      expect(spy.mock.calls.filter(([target]) => target < 0)).toHaveLength(1);
+    } finally {
+      spy.mockRestore();
+      // The descendant is in a session of its own: end what this test started.
+      process.kill(Number(fs.readFileSync(pid, "utf8")), "SIGKILL");
+    }
+  }, 30_000);
+
   it("settles at the time limit although a descendant keeps the output open", async () => {
     const pid = path.join(dir, "descendant.pid");
     fake(
@@ -424,6 +453,48 @@ fs.writeFileSync(${JSON.stringify(pid)}, String(c.pid)); c.unref(); setTimeout((
 
 describe("clippy paths", () => {
   beforeEach(allow);
+
+  const rule: LintRule = { ...RULE, tool: "clippy", rule: "len_zero", files: ["**/*.rs"] };
+  /** A `cargo-clippy` that reports `len_zero` at `file`, found while linting the package in `manifest`. */
+  const reports = (file: string, manifest: string): void => {
+    const message = {
+      reason: "compiler-message",
+      manifest_path: path.join(repo, manifest),
+      message: {
+        level: "warning",
+        message: "len",
+        code: { code: "clippy::len_zero" },
+        spans: [{ file_name: file, line_start: 1, is_primary: true }],
+      },
+    };
+    fake(
+      "node_modules/.bin/cargo-clippy",
+      `console.log(${JSON.stringify(JSON.stringify(message))}); console.log('{"reason":"build-finished","success":true}');`,
+    );
+  };
+
+  it("does not move a finding of the root package onto a member that depends on it", async () => {
+    put("Cargo.toml", '[package]\nname = "root"\n[workspace]\nmembers = ["m"]\n');
+    put("src/lib.rs", "\n");
+    put("m/Cargo.toml", '[package]\nname = "m"\n');
+    put("m/src/lib.rs", "\n");
+    git("add", "-A");
+    reports("src/lib.rs", "Cargo.toml");
+    const run = await lint(["m/src/lib.rs"], [rule]);
+    expect(run).toMatchObject({ findings: [], problems: [] });
+    expect(runs()[0]).toContain("--no-deps");
+  });
+
+  it("finds a crate the workspace leaves out although the root has a file of the same path", async () => {
+    put("Cargo.toml", '[package]\nname = "root"\n[workspace]\nexclude = ["tool"]\n');
+    put("src/lib.rs", "\n");
+    put("tool/Cargo.toml", '[package]\nname = "tool"\n');
+    put("tool/src/lib.rs", "\n");
+    git("add", "-A");
+    reports("src/lib.rs", "tool/Cargo.toml");
+    const run = await lint(["tool/src/lib.rs"], [rule]);
+    expect(run.status === "ran" && run.findings.map((f) => f.path)).toEqual(["tool/src/lib.rs"]);
+  });
 
   it("finds the files of a crate the root workspace leaves out", async () => {
     put("Cargo.toml", '[workspace]\nmembers = []\nexclude = ["tool"]\n');

@@ -13,7 +13,7 @@ import { type ExecResult, execLinter } from "./exec.js";
 import { type LinterInventory, linterInventory } from "./inventory.js";
 import { FLAT_EXTENSIONS, printConfigArgs, ruleEnabled } from "./tools/eslint.js";
 import { LINT_ADAPTERS } from "./tools/index.js";
-import { type LintAdapter, OutputError, type ParsedOutput } from "./tools/types.js";
+import { type LintAdapter, type LintResult, OutputError, type ParsedOutput } from "./tools/types.js";
 
 export interface LintFinding {
   /** Repo-relative. */
@@ -262,6 +262,35 @@ function unchecked(realRoot: string, job: LintJob, adapter: LintAdapter, parsed:
   return out;
 }
 
+function isFile(file: string): boolean {
+  try {
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** Whether `file` is at or below `dir`, links followed. */
+function below(dir: string, file: string): boolean {
+  try {
+    const rel = path.relative(fs.realpathSync.native(dir), fs.realpathSync.native(file));
+    return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The file a result is about, absolute, or undefined when there is none. Cargo's paths start at the workspace root,
+ * or at the package for a crate the workspace leaves out: the second is used only when the first names no file, or
+ * a file outside the package that the second is inside of.
+ */
+function locate(job: LintJob, found: LintResult): string | undefined {
+  const files = [job.base, job.cwd].map((d) => path.resolve(d, found.path)).filter(isFile);
+  const dir = found.packageDir;
+  return (dir === undefined ? undefined : files.find((f) => below(dir, f))) ?? files[0];
+}
+
 export type LintRun =
   /** The user has not allowed it on this machine: nothing was started. */
   | { status: "no_consent" }
@@ -324,11 +353,8 @@ export async function runLint(
     for (const found of parsed.results) {
       const mine = rules.filter((r) => r.tool === job.tool && adapter.matches(r.rule, found));
       if (mine.length === 0) continue;
-      // Cargo's paths start at the workspace root, or at the package for a crate the workspace leaves out.
-      const candidates = [job.base, job.cwd].flatMap(
-        (d) => repoFile(realRoot, path.resolve(d, found.path)) ?? [],
-      );
-      if (candidates.length === 0) {
+      const onDisk = locate(job, found);
+      if (onDisk === undefined) {
         problems.push({
           tool: job.tool,
           message: "a recorded rule was reported on a path that is no file of the repository",
@@ -337,8 +363,9 @@ export async function runLint(
         skip(job.files);
         continue;
       }
-      const file = candidates.find((f) => wanted.has(f));
-      if (file === undefined) continue;
+      // A file outside the repository (generated code) or outside what was asked for is not reported.
+      const file = repoFile(realRoot, onDisk);
+      if (file === undefined || !wanted.has(file)) continue;
       for (const r of mine) {
         if (!ruleAppliesTo(r, file)) continue;
         // Test and library builds report one line twice.

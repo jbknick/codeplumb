@@ -11,6 +11,8 @@ export interface LintResult {
   alias?: string;
   /** The notebook cell `line` counts in. */
   cell?: number;
+  /** The directory of the package that was linted when this was found, absolute. */
+  packageDir?: string;
 }
 
 export interface ParsedOutput {

@@ -41,6 +41,32 @@ const PLUGIN_ALIASES: Record<string, string> = {
   "jsx-a11y-x": "jsx-a11y",
 };
 
+/**
+ * `TYPESCRIPT_COMPATIBLE_ESLINT_RULES` of Oxlint (`utils/mod.rs`): for these, `typescript/<name>` runs the core rule
+ * and prints `eslint(<name>)` (`transform_rule_and_plugin_name`).
+ */
+const TYPESCRIPT_RUNS_CORE = new Set([
+  "class-methods-use-this",
+  "default-param-last",
+  "init-declarations",
+  "max-params",
+  "no-array-constructor",
+  "no-dupe-class-members",
+  "no-empty-function",
+  "no-invalid-this",
+  "no-loop-func",
+  "no-loss-of-precision",
+  "no-magic-numbers",
+  "no-redeclare",
+  "no-restricted-imports",
+  "no-shadow",
+  "no-unused-expressions",
+  "no-unused-private-class-members",
+  "no-unused-vars",
+  "no-use-before-define",
+  "no-useless-constructor",
+]);
+
 /** One name for a plugin, from any a config or a diagnostic may use. */
 function pluginName(plugin: string): string {
   // `eslint-plugin-x`, `@s/eslint-plugin-x` and `@s/eslint-plugin` are `x`, `@s/x` and `@s`.
@@ -54,7 +80,10 @@ function pluginName(plugin: string): string {
 /** `plugin/name` with one name for the plugin; a bare name is an `eslint` rule. */
 function ruleName(rule: string): string {
   const at = rule.lastIndexOf("/");
-  return at < 0 ? `eslint/${rule}` : `${pluginName(rule.slice(0, at))}/${rule.slice(at + 1)}`;
+  if (at < 0) return `eslint/${rule}`;
+  const plugin = pluginName(rule.slice(0, at));
+  const name = rule.slice(at + 1);
+  return `${plugin === "typescript" && TYPESCRIPT_RUNS_CORE.has(name) ? "eslint" : plugin}/${name}`;
 }
 
 export const oxlint: LintAdapter = {
