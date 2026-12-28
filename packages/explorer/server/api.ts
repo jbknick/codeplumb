@@ -28,6 +28,7 @@ import { applyOverlay } from "./overlay.js";
 import { teamLayer, teamOverlay, teamViews } from "./team.js";
 import type { ApiContext, ViewLevel, ViewModule, ViewParams } from "./types.js";
 import { adapterNodeBody } from "./views/adapterNode.js";
+import { healthSnapshot } from "./views/health.js";
 import { getView, listViews } from "./views/index.js";
 import { parseOptions } from "./views/options.js";
 
@@ -72,6 +73,9 @@ export function handleApi(ctx: ApiContext, pathname: string, query: URLSearchPar
   switch (name) {
     case "meta":
       return meta(ctx);
+    case "health":
+      if (segments.length > 2) throw new HttpError(404, "Unknown API route");
+      return healthSnapshot(ctx);
     case "view":
       return view(ctx, decodeSegment(segments[2]), query);
     case "node":

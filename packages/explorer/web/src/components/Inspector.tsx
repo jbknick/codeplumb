@@ -14,6 +14,8 @@ import type {
 } from "../api.ts";
 import { m2Of, m2Spec } from "../badges.ts";
 import { descriptionLabel } from "../descriptionLabel.ts";
+import { formatMetric } from "../health.ts";
+import { useHealth } from "../healthStore.ts";
 import { useNodeDetail, useOverview } from "../hooks.ts";
 import { fileIdBeside, isFileId, isSymId, nameOfSymId } from "../ids.ts";
 import { useOverlay } from "../overlayStore.ts";
@@ -177,6 +179,20 @@ function GraphNodeFacts({ node, view }: { node: GraphNode; view: string | null }
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+/** "Color by" on: every health number of the selected workspace, under its field name. */
+function HealthSection({ id }: { id: string }) {
+  const { choice, data } = useHealth();
+  const scope = data?.scopes.find((s) => s.kind === "workspace" && s.id === id);
+  if (!choice || !scope) return null;
+  const rows = Object.entries(scope.metrics) as [keyof typeof scope.metrics, number][];
+  return (
+    <section aria-label="Health numbers">
+      <h3>Health</h3>
+      <Facts label="Health facts" rows={rows.map(([name, value]) => [name, formatMetric(name, value)])} />
     </section>
   );
 }
@@ -554,6 +570,7 @@ export function Inspector({ nodes, review = null }: { nodes: GraphNode[]; review
         {known && !current && loading && <p className="muted">Loading…</p>}
 
         <div className="inspector-body">
+          <HealthSection id={id} />
           {reviewChange && <ReviewChangeSection change={reviewChange} />}
           {usedBy && <UsedBySection id={id} consumers={usedBy} />}
           {hasOverview && <OverviewSection id={id} />}

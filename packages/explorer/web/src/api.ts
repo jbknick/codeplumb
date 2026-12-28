@@ -18,6 +18,29 @@ export interface GroupMember {
   line?: number;
 }
 
+/** `HealthMetrics` of the core package: the numbers of one scope. */
+export interface HealthMetrics {
+  functions: number;
+  dup_groups: number;
+  dup_functions: number;
+  dup_rate: number;
+  cross_out: number;
+  cross_in: number;
+  hubs: number;
+  max_fan_in: number;
+  avg_direct_consumers: number;
+  large_files?: number;
+  max_file_lines?: number;
+}
+
+/** `GET /api/health`: the `HealthSnapshot` of the open repo. */
+export interface HealthSnapshot {
+  repo: string;
+  sha: string;
+  committed_at: string;
+  scopes: { kind: "repo" | "workspace" | "group"; id: string; metrics: HealthMetrics }[];
+}
+
 export interface GraphNode {
   id: string;
   kind: string;
@@ -962,6 +985,8 @@ export const api = {
 
   node: (id: string, signal?: AbortSignal) =>
     getJson<NodeDetail>(`/api/node/${encodeURIComponent(id)}`, {}, signal),
+
+  health: (signal?: AbortSignal) => getJson<HealthSnapshot>("/api/health", {}, signal),
 
   overview: (id: string, signal?: AbortSignal) =>
     getJson<OverviewDetail>(`/api/overview/${encodeURIComponent(id)}`, {}, signal),

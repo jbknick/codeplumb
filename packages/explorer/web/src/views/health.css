@@ -1,0 +1,88 @@
+/* "Color by" on the project map: value badges over the workspace boxes and the legend in the map's corner. */
+.health-badges {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+  pointer-events: none;
+  z-index: 4;
+}
+.health-badge-at {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.health-badge {
+  /* Hangs left of the point the canvas gives: the box's top-right corner. */
+  position: absolute;
+  top: 0;
+  right: 0;
+  white-space: nowrap;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+}
+.health-legend {
+  position: absolute;
+  left: var(--safe-left);
+  /* Under the row of the zoom breadcrumb. */
+  top: calc(var(--shell-edge) + var(--shell-bar-h) + 8px);
+  z-index: 5;
+  max-width: calc(100% - var(--safe-left) - var(--safe-right));
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--g-shadow);
+  color: var(--text);
+  font-size: 12px;
+}
+.health-legend h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+}
+.health-legend ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.health-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.health-swatch {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.health-legend p {
+  margin: 4px 0 0;
+}
+.health-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.health-control select[aria-disabled="true"] {
+  opacity: 0.6;
+}
+.health-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

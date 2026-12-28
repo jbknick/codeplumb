@@ -30,6 +30,7 @@ import {
 import { isLastViewWrite, isTeamPublish, MAX_TEAM_BODY_BYTES, putLastView, teamPublish } from "./team.js";
 import type { ApiContext } from "./types.js";
 import { buildExplorerUrl } from "./url.js";
+import { clearHealthCache } from "./views/health.js";
 import { clearReviewCache } from "./views/review.js";
 
 export {
@@ -284,6 +285,7 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
     ctx.store = next;
     openedKey = now;
     clearReviewCache();
+    clearHealthCache();
     const closeOld = (): void => {
       try {
         old.close();
@@ -300,6 +302,7 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
   const refresh = singleFlight<RefreshResult>(() => {
     const run = runRefresh(paths, () => ctx.store, opts.afterWrites).finally(() => {
       clearReviewCache();
+      clearHealthCache();
       if (refreshing === run) refreshing = undefined;
     });
     refreshing = run;
@@ -392,6 +395,8 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
                 const out = run(
                   noBody ? undefined : JSON.parse((refreshPost || teamOp) && text === "" ? "{}" : text),
                 );
+                // After the write, not before: a read made while the body was still coming in is old now.
+                if (dismissPut || overlayOp) clearHealthCache();
                 if (out instanceof Promise) out.then((b) => sendJson(res, 200, b), fail);
                 else sendJson(res, 200, out);
               } catch (err) {

@@ -4,6 +4,7 @@
 
 import { Alert02Icon } from "@hugeicons/core-free-icons";
 import { drawBadgeMarks, m2Spec } from "../badges.ts";
+import { STEP_MIX } from "../health.ts";
 import { isRootWorkspaceId } from "../ids.ts";
 import { decollideMarkers } from "../rankedFiles/markers.ts";
 import type { LayerPaint } from "../views/reviewModel.ts";
@@ -69,6 +70,17 @@ export interface DrawEnv {
   stickyTop?: number;
   /** Screen rectangles (the key) that count pills and titles keep clear of. */
   reserved?: Rect[];
+  /**
+   * "Color by": workspaces filled by their step instead of their own color. `progress` cross-fades from `from` to
+   * `to`, both keyed by node id; a workspace absent from a map has its usual color.
+   */
+  health?: {
+    from: ReadonlyMap<string, number>;
+    to: ReadonlyMap<string, number>;
+    progress: number;
+    /** Width the title leaves for the value badge, by node id. */
+    reserve: ReadonlyMap<string, number>;
+  } | null;
   /** Rank markers (Files level): the largest files, numbered from 1; `index` is the file's tree index. */
   ranks?: { index: number; rank: number }[];
   /** Tree index of the file the pointer is over in the "Largest files" list: its tile and marker are highlighted. */
@@ -244,6 +256,65 @@ const PILL_MINOR_PX = 11;
 const MOSAIC_ALPHA = 0.45;
 
 type Pt = [number, number];
+
+/** The colors one workspace's box and cells are drawn with. */
+interface Tint {
+  colour: string;
+  box: string;
+  folder: [string, string];
+  band: [string, string, string];
+  file: [string, string];
+  sep: string;
+  ink: string;
+  /** The smaller second lines: a box's detail line and a file's function count. */
+  sub: string;
+}
+
+/** The fills of a workspace at a health step: the accent in `STEP_MIX` strength, cells a little lighter than the box. */
+export function stepTint(theme: CanvasTheme, step: number, base: Tint): Tint {
+  // The strongest fill that text still reads on at 4.5:1; the three folder strips stay 0.04 apart under it.
+  const top = theme.scheme === "light" ? 0.64 : 0.58;
+  const amount = STEP_MIX[step] ?? STEP_MIX[0];
+  const accent = (a: number) => mix(theme.accent, theme.surface, a);
+  const box = accent(amount);
+  const tile = (a: number) => mix(box, theme.surface, a);
+  return {
+    colour: accent(0.65),
+    box,
+    folder: [tile(0.8), tile(0.9)],
+    band: [
+      accent(Math.min(amount + 0.06, top - 0.08)),
+      accent(Math.min(amount + 0.1, top - 0.04)),
+      accent(Math.min(amount + 0.14, top)),
+    ],
+    file: [tile(0.6), tile(0.72)],
+    sep: base.sep,
+    ink: theme.text,
+    sub: theme.text,
+  };
+}
+
+/** `base`, or its "Color by" version, part way through the cross-fade. */
+function healthTint(env: DrawEnv, id: string, base: Tint): Tint {
+  const health = env.health;
+  if (!health) return base;
+  const at = (step: number | undefined) => (step === undefined ? base : stepTint(env.theme, step, base));
+  const a = at(health.from.get(id));
+  const b = at(health.to.get(id));
+  const p = health.progress;
+  if (p >= 1) return b;
+  const blend = (x: string, y: string) => mix(y, x, p);
+  return {
+    colour: blend(a.colour, b.colour),
+    box: blend(a.box, b.box),
+    folder: [blend(a.folder[0], b.folder[0]), blend(a.folder[1], b.folder[1])],
+    band: [blend(a.band[0], b.band[0]), blend(a.band[1], b.band[1]), blend(a.band[2], b.band[2])],
+    file: [blend(a.file[0], b.file[0]), blend(a.file[1], b.file[1])],
+    sep: base.sep,
+    ink: blend(a.ink, b.ink),
+    sub: blend(a.sub, b.sub),
+  };
+}
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   const rr = Math.max(0, Math.min(r, w / 2, h / 2));
@@ -459,15 +530,6 @@ export function drawMap(env: DrawEnv): DrawResult {
 
   // Per-workspace colors, computed once per frame. Siblings alternate between two close tints (by index), so
   // neighboring cells read as separate cells in both themes; folder strips get a little stronger per depth.
-  interface Tint {
-    colour: string;
-    box: string;
-    folder: [string, string];
-    band: [string, string, string];
-    file: [string, string];
-    sep: string;
-    ink: string;
-  }
   const tints = new Map<number, Tint>();
   const tintOf = (root: number): Tint => {
     let t = tints.get(root);
@@ -483,7 +545,9 @@ export function drawMap(env: DrawEnv): DrawResult {
         file: light ? [m(0.18), m(0.27)] : [m(0.2), m(0.32)],
         sep: light ? hexToRgba("#ffffff", 0.95) : hexToRgba("#06080b", 0.85),
         ink: labelInk(colour, theme.scheme),
+        sub: light ? "#3d4756" : theme.muted,
       };
+      t = healthTint(env, scene.nodes[root]?.id ?? "", t);
       tints.set(root, t);
     }
     return t;
@@ -494,7 +558,8 @@ export function drawMap(env: DrawEnv): DrawResult {
   const linkInk = (root: number): { line: string; text: string } => {
     let k = inks.get(root);
     if (!k) {
-      const colour = tintOf(root).colour;
+      // The workspace's own color, also while its box is colored by health: the link says who imports.
+      const colour = workspaceColor(scene.rootRank.get(root) ?? 0, theme.scheme);
       k = {
         line: inkAgainst(colour, theme.bg, theme.scheme, 3),
         text: inkAgainst(colour, theme.surface, theme.scheme, 4.5),
@@ -777,7 +842,7 @@ export function drawMap(env: DrawEnv): DrawResult {
         const used = 2 + label.lines.length * lh;
         if (pw >= 120 && ph >= 34 && used + 11 <= ph - 1) {
           ctx.font = `400 10px ${FONT}`;
-          ctx.fillStyle = theme.scheme === "light" ? "#3d4756" : theme.muted;
+          ctx.fillStyle = tint.sub;
           const hub = rv?.hubLabel?.get(i);
           const fn = `${(scene.functions[i] ?? 0).toLocaleString("en-US")} fn`;
           if (hub && drawn?.hubs) drawn.hubs.push(i);
@@ -1193,7 +1258,7 @@ function drawTitle(
   result: DrawResult,
   i: number,
   box: Rect,
-  tint: { colour: string; ink: string },
+  tint: Tint,
   measure: (font: string, text: string) => number,
   placed: Rect[],
   free: (r: Rect, ignoreBox?: number) => boolean,
@@ -1210,7 +1275,8 @@ function drawTitle(
   const head = tiny ? 0 : headPx(scene, geo, i, box.w, box.h, cam.scale);
   const leaf = (scene.tree.nodes[i] as TreeNode).children.length === 0 || tiny;
   const availH = (head > 0 ? head : leaf ? Math.min(box.h - 4, WS_HEAD_MAX + 16) : 0) - 7;
-  const availW = box.w - 20;
+  // "Color by": the value badge sits in the top-right corner.
+  const availW = box.w - 20 - (env.health?.reserve.get(scene.nodes[i]?.id ?? "") ?? 0);
   ctx.globalAlpha = 1;
 
   /** The name on at most `maxLines` lines of `availW`; the last line ends in an ellipsis when the name is longer. */
@@ -1297,7 +1363,7 @@ function drawTitle(
     }
     if (chosen.subLines.length > 0) y += 3;
     ctx.font = chosen.subFontStr;
-    ctx.fillStyle = theme.scheme === "light" ? "#3d4756" : theme.muted;
+    ctx.fillStyle = tint.sub;
     for (const line of chosen.subLines) {
       ctx.fillText(line, box.x + 10, y);
       y += chosen.subFont * 1.25;

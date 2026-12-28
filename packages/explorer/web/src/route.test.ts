@@ -13,6 +13,7 @@ describe("hash route", () => {
       level: "dirs",
       hops: 3,
       saved: null,
+      health: null,
       filters: { kinds: "hook", q: "a b" },
     });
   });
@@ -27,7 +28,16 @@ describe("hash route", () => {
   });
 
   it("treats an empty hash as no view", () => {
-    const empty = { view: null, focus: null, sel: null, level: null, hops: null, saved: null, filters: {} };
+    const empty = {
+      view: null,
+      focus: null,
+      sel: null,
+      level: null,
+      hops: null,
+      saved: null,
+      health: null,
+      filters: {},
+    };
     expect(parseHash("")).toEqual(empty);
     expect(parseHash("#/")).toEqual(empty);
   });
@@ -46,6 +56,7 @@ describe("hash route", () => {
       level: null,
       hops: 1,
       saved: null,
+      health: null,
       filters: { edgeKinds: "calls|renders" },
     };
     expect(parseHash(formatHash(route))).toEqual(route);
@@ -60,6 +71,7 @@ describe("hash route", () => {
         level: "workspaces",
         hops: null,
         saved: null,
+        health: null,
         filters: { hideTests: "false" },
       }),
     ).toBe("#/project-map?level=workspaces&hideTests=false");
