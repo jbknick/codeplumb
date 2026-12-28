@@ -31,7 +31,9 @@ export function registerUninstall(program: Command): void {
         const purge = opts.purge ? purgeTarget(home) : undefined;
         const paths = resolvePaths(process.cwd());
         resetStaleStore(paths);
-        uninstallHooksInWorkspace(paths);
+        for (const w of uninstallHooksInWorkspace(paths).flatMap((r) => r.warnings)) {
+          process.stderr.write(`codeplumb: ${w}\n`);
+        }
         for (const line of runSetupUninstall(makeCtx(process.env, process.cwd(), home))) {
           process.stdout.write(`${line}\n`);
         }
