@@ -1366,6 +1366,8 @@ export function checkContext(
   supp: CheckContext["supp"],
   rules?: Rules,
   log?: (message: string) => void,
+  /** The startup allowance of `pattern` forbid rules; a hook takes the default. */
+  patternStartupMs?: number,
 ): CheckContext {
   return {
     paths,
@@ -1375,7 +1377,10 @@ export function checkContext(
     supp,
     check: diskCheck(paths.root, store, config),
     groups: withRulesGroups(boundaryGroups(paths, store), paths, store, rules),
-    forbid: { rules: (rules ?? loadRules(paths.root).rules).forbid, runner: new ForbidRunner(log) },
+    forbid: {
+      rules: (rules ?? loadRules(paths.root).rules).forbid,
+      runner: new ForbidRunner(log, undefined, undefined, patternStartupMs),
+    },
     ...sizeLimitsOf(rules ?? loadRules(paths.root).rules),
   };
 }

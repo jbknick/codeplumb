@@ -57,6 +57,9 @@ import {
   uncheckedReason,
 } from "./unchecked.js";
 
+/** `check` is not a hook: a slow start of the pattern runner must not skip rules in CI. */
+const CHECK_PATTERN_STARTUP_MS = 10_000;
+
 export interface CheckOptions {
   /** Print none of the `check:` stderr lines (ignored waivers, bad baseline or waivers file). For callers that only read the report. */
   quiet?: boolean;
@@ -313,9 +316,18 @@ async function runChecks(
     // crossing of a changed function or an imported file is collected, then the ones the base already had are
     // dropped (below), from a temporary index of the base commit.
     const ctx = {
-      ...checkContext(paths, store, config, checks, supp, rules, (m) => {
-        if (opts.quiet !== true) process.stderr.write(`check: ${m}\n`);
-      }),
+      ...checkContext(
+        paths,
+        store,
+        config,
+        checks,
+        supp,
+        rules,
+        (m) => {
+          if (opts.quiet !== true) process.stderr.write(`check: ${m}\n`);
+        },
+        CHECK_PATTERN_STARTUP_MS,
+      ),
       allEdges: true,
     };
     const movedFrom = new Map([...(changed?.moves ?? [])].map(([from, to]) => [to, from]));

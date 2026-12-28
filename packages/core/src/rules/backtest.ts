@@ -17,6 +17,7 @@ export const BACKTEST_RUN_BUDGET_PER_COMMIT_MS = 50;
 /** The most regex time one backtest may use. */
 export const BACKTEST_RUN_BUDGET_MAX_MS = 60_000;
 const BACKTEST_JOB_BUDGET_MS = 2000;
+const BACKTEST_STARTUP_MS = 10_000;
 
 /** Regex time for a backtest over `commits` commits: 5 s plus 50 ms a commit, at most 60 s. */
 export function backtestRunBudgetMs(commits: number): number {
@@ -39,7 +40,7 @@ export interface BacktestResult {
   commits: number;
   hits: BacktestHit[];
   commitsWithHits: number;
-  /** Set when the rule's regex timed out and the rest of the run skipped it. */
+  /** Set when the rule's regex or pattern timed out or could not run, and the rest of the run skipped it. */
   skipped?: "timeout" | "invalid" | "unavailable";
   /**
    * Set when the rule's `files` globs matched files that commits in the window changed but that a forbid rule never
@@ -100,7 +101,7 @@ export function backtestForbid(
     shas: new Set<string>(),
     notCovered: new Set<string>(),
   }));
-  const runner = new ForbidRunner(onLog, BACKTEST_JOB_BUDGET_MS, backtestRunBudgetMs(n));
+  const runner = new ForbidRunner(onLog, BACKTEST_JOB_BUDGET_MS, backtestRunBudgetMs(n), BACKTEST_STARTUP_MS);
   try {
     const config = loadConfig(resolvePaths(root));
     const list = firstParentCommits(root, n);
@@ -131,9 +132,9 @@ export function backtestForbid(
         rules.forEach((rule, i) => {
           const res = results[i];
           if (res === undefined || !ruleAppliesTo(rule, p)) return;
-          const lines = addedMatches(runner, rule, text, before);
+          const lines = addedMatches(runner, rule, text, before, p);
           if (lines === undefined) {
-            res.skipped ??= "timeout";
+            res.skipped ??= runner.dropReason(rule.id) ?? "timeout";
             return;
           }
           for (const line of lines) res.hits.push({ sha: c.sha, path: p, line });

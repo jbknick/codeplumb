@@ -803,11 +803,12 @@ const ruleUsesKnown = (client: { serverProtocol(): number }): boolean =>
  */
 export function ruleUseLines(records: readonly PartRecord[], drops: RuleUseDrops | undefined): string[] {
   const sent = records.filter((r) => r.t === "l").length;
-  const left = drops === undefined ? 0 : drops.bad_id + drops.timed_out + drops.over_limit;
+  const notRun = drops?.not_run ?? 0;
+  const left = drops === undefined ? 0 : drops.bad_id + drops.timed_out + notRun + drops.over_limit;
   if (sent === 0 && left === 0) return [];
   let line = `rule_uses: ${sent} records`;
   if (drops !== undefined && left > 0) {
-    line += `; left out: ${drops.bad_id} with an id the protocol does not accept, ${drops.timed_out} that timed out, ${drops.over_limit} beyond the first ${LIMITS.rule_uses} by id`;
+    line += `; left out: ${drops.bad_id} with an id the protocol does not accept, ${drops.timed_out} that timed out, ${notRun > 0 ? `${notRun} that could not run, ` : ""}${drops.over_limit} beyond the first ${LIMITS.rule_uses} by id`;
   }
   return [line];
 }
