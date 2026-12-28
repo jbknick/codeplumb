@@ -850,11 +850,16 @@ function originTitle(title: string): string {
   );
 }
 
-/** Why a candidate is listed: how much of the fixed lines it last wrote, and how it touched the fixed code. */
-function originReason(c: Candidate): string {
+/**
+ * Why a candidate is listed: how much of the blamed lines it last wrote, and how it touched the fixed code. A fix that
+ * only adds code has no fixed lines (`adjacent` mode), so the lines blamed are the ones around it.
+ */
+function originReason(c: Candidate, mode: BugOriginReport["blame"]["mode"]): string {
   const parts: string[] = [];
   if (c.blame !== null && c.blame.lines > 0)
-    parts.push(`last wrote ${Math.max(1, Math.round(c.blame.share * 100))}% of the fixed lines`);
+    parts.push(
+      `last wrote ${Math.max(1, Math.round(c.blame.share * 100))}% of the ${mode === "adjacent" ? "lines around the fix" : "fixed lines"}`,
+    );
   const name = c.via[0]?.name;
   const hop = c.hop ?? 2;
   switch (c.match) {
@@ -880,9 +885,9 @@ function originReason(c: Candidate): string {
   return parts.length > 0 ? parts.join("; ") : "touched the fixed code";
 }
 
-function originLine(c: Candidate, n: number): string {
+function originLine(c: Candidate, n: number, mode: BugOriginReport["blame"]["mode"]): string {
   const ref = c.pr === null ? `commit ${c.sha.slice(0, 7)}` : `#${c.pr}`;
-  return `${n}. ${ref} ${originTitle(c.untrusted_title)} (merged ${c.merged_at.slice(0, 10)}): ${originReason(c)}`;
+  return `${n}. ${ref} ${originTitle(c.untrusted_title)} (merged ${c.merged_at.slice(0, 10)}): ${originReason(c, mode)}`;
 }
 
 /**
@@ -924,7 +929,7 @@ function originSection(origin: CommentInput["origin"]): string {
         ]
       : [];
   for (let shown = listed.length; ; shown--) {
-    const lines = listed.slice(0, shown).map((c, i) => originLine(c, i + 1));
+    const lines = listed.slice(0, shown).map((c, i) => originLine(c, i + 1, report.blame.mode));
     const text = wrap([intro, ...(lines.length === 0 ? [] : ["", ...lines]), ...incomplete]);
     if (text.length <= ORIGIN_MAX || shown <= 2) return text;
   }
