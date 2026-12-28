@@ -3,7 +3,7 @@ import type Database from "better-sqlite3";
 
 /**
  * The overlay: `<dataDir>/overlay.db`, a second SQLite file attached to every store connection as `overlay`.
- * It holds what a person decided (duplicate dismissals, saved node positions, labels, hidden parts, groups, saved views, the `exactHash` and `renamedHash` anchors and the kind family that re-attach them after a move), so deleting and rebuilding
+ * It holds what a person decided (duplicate dismissals, saved node positions, labels, hidden parts, groups, saved views, plan estimates, the `exactHash` and `renamedHash` anchors and the kind family that re-attach them after a move), so deleting and rebuilding
  * `codeplumb.db` (spec section 9, `resetStaleStore`) never loses it.
  *
  * Rule for this file: tables are only ever added, with `CREATE TABLE IF NOT EXISTS`; they are never dropped or
@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS overlay.views(id TEXT PRIMARY KEY, name TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS overlay.anchors(node_id TEXT PRIMARY KEY, exact_hash TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS overlay.anchor_renames(node_id TEXT PRIMARY KEY, renamed_hash TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS overlay.anchor_families(node_id TEXT PRIMARY KEY, family TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS overlay.estimates(plan_id TEXT PRIMARY KEY, state TEXT NOT NULL, base_sha TEXT NOT NULL, area TEXT NOT NULL);
 `;
 
 /** Attaches the overlay file as `overlay` and makes sure its tables exist. `":memory:"` attaches a private in-memory one. */

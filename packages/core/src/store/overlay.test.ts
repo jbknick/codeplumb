@@ -74,6 +74,7 @@ describe("the overlay file (overlay.db)", () => {
       "anchor_renames",
       "anchors",
       "dismissals",
+      "estimates",
       "group_rules",
       "groups",
       "hidden",

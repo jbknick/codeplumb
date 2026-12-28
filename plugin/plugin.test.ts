@@ -37,6 +37,8 @@ const MARKDOWN = [
   "skills/rules-audit/SKILL.md",
   "agents/origin-explainer.md",
   "agents/rule-reviewer.md",
+  "skills/plan/SKILL.md",
+  "agents/estimator.md",
 ];
 
 describe("plugin manifest and MCP config", () => {
@@ -281,7 +283,7 @@ describe("rule-reviewer agent (#349)", () => {
 });
 
 describe("skills", () => {
-  it.each(["init", "sync", "explain", "overview", "map", "review", "origin"])(
+  it.each(["init", "sync", "explain", "overview", "map", "review", "origin", "plan"])(
     "%s is user-invoked only",
     (name) => {
       const { data } = frontmatter(read(`skills/${name}/SKILL.md`));
