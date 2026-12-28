@@ -23,6 +23,7 @@ import { type CodePlumbPaths, ensureDataDir } from "./paths/index.js";
 import { type LoadedRecipe, loadRecipe, recipeNotes } from "./recipe/load.js";
 import { listProbeTextFiles, probeSourceFile, probeTextFile } from "./recipe/probes.js";
 import { isQueryFile } from "./recipe/query-files.js";
+import { type SkippedRule, saveTimedOutRules, storedTimedOutRules } from "./recipe/timed-out.js";
 import type { SpecifierClass } from "./resolve/index.js";
 import { SiblingFiles, type SiblingRepo } from "./resolve/sibling.js";
 import { countLines } from "./rules/size.js";
@@ -80,6 +81,8 @@ export interface IndexResult {
   parseErrors: { file: string; errors: string[] }[];
   /** Notes on the repo's recipe (spec section 5), for stderr: no recipe, or a rule that was skipped. */
   recipeNotes: string[];
+  /** Recipe rules skipped for lack of time in the layer this run wrote; absent when there are none. */
+  timedOutRules?: SkippedRule[];
   /** Precise mode (spec section 11): present when a SCIP index was read. Counts of the index, summed over the repos that read one. */
   scip?: ScipStats;
   /** Precise mode: the indexers this run started, one per language, sorted by language (empty when none ran). */
@@ -378,7 +381,10 @@ export async function indexRepo(paths: CodePlumbPaths, opts: IndexOptions): Prom
     } finally {
       cache?.close();
     }
-    return mergeResults(results, Math.round(performance.now() - t0));
+    const merged = mergeResults(results, Math.round(performance.now() - t0));
+    // Read from the store, not from each pass: a later pass of a repo may have completed what an earlier one did not.
+    const timedOut = members.flatMap((m) => storedTimedOutRules(store.db, opts.layer, m.name));
+    return timedOut.length > 0 ? { ...merged, timedOutRules: timedOut } : merged;
   } finally {
     if (ownStore) store.close();
   }
@@ -1042,6 +1048,7 @@ async function indexOneRepo(
       store.replaceTextSites(layer, repo, textSites);
     }
     store.replaceRuleStats(layer, repo, routes.ruleStats ?? []);
+    saveTimedOutRules(store, layer, repo, routes.timedOut ?? []);
   });
 
   store.tx(() => {

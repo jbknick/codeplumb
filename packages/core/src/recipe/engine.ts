@@ -69,6 +69,7 @@ import { handlerLabel, isFnNode, parseExpr } from "./helpers/snippet.js";
 import { runFailure, type TextRun } from "./helpers/text-rules.js";
 import type { LoadedRecipe } from "./load.js";
 import { isTsRule, type Recipe, type RecipeRule } from "./schema.js";
+import type { TimedOutRule } from "./timed-out.js";
 
 /**
  * The recipe engine (spec section 5). Rules are ast-grep rules, passed to `findAll` unchanged; each match is turned
@@ -1015,6 +1016,7 @@ export function applyRecipe(args: {
   const leadingBase = recipe.helpers.includes("leading-base");
   let runner: RegexRunner | undefined;
   const skippedRequests = new Set<string>();
+  const timedOut: TimedOutRule[] = [];
   // The calls (rule, file, position) whose receiver the check turned away, for the gate's yield.
   const rejectedRequests = new Set<string>();
   const check = new ReceiverCheck(
@@ -1252,9 +1254,9 @@ export function applyRecipe(args: {
             const v = check.check(emit.receiverDecl, decl);
             if (v.status === "failed") {
               skippedRequests.add(m.rule.id);
-              process.stderr.write(
-                `CodePlumb: recipe rule ${m.rule.id} skipped: ${runFailure(v.result as Extract<TextRun, { ok: false }>, runner as RegexRunner)}\n`,
-              );
+              const why = runFailure(v.result as Extract<TextRun, { ok: false }>, runner as RegexRunner);
+              if (v.result.reason === "timeout") timedOut.push({ rule: m.rule.id, why });
+              process.stderr.write(`CodePlumb: recipe rule ${m.rule.id} skipped: ${why}\n`);
               continue;
             }
             if (v.status === "none") {
@@ -1398,7 +1400,8 @@ export function applyRecipe(args: {
       },
     });
   }
-  return { nodes, edges, requestSites, rejectedReceivers: rejectedCounts(rejectedRequests, skippedRequests) };
+  const rejectedReceivers = rejectedCounts(rejectedRequests, skippedRequests);
+  return { nodes, edges, requestSites, rejectedReceivers, timedOut };
 }
 
 /** The model of a file; a file no rule matched in gets a model with no matches (its functions can still be read). */

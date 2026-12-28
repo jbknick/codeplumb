@@ -7,6 +7,7 @@ import { isNode, type Node, nodeArray, unwrap } from "../parse/ast.js";
 import type { ParsedFile } from "../parse/index.js";
 import type { RequestSite } from "../recipe/engine.js";
 import type { LoadedRecipe } from "../recipe/load.js";
+import type { TimedOutRule } from "../recipe/timed-out.js";
 import type { Resolver } from "../resolve/index.js";
 import type { AdapterNodeRecord, EdgeRecord, Lang, RuleStatRecord, WorkspaceRecord } from "../types.js";
 
@@ -47,6 +48,8 @@ export interface AdapterOutput {
    * no pattern accepted it). Only the gate reads it: such a match is another object's call, no match of the rule.
    */
   rejectedReceivers?: Record<string, number>;
+  /** Recipe rules skipped because their regexes ran out of time (the recipe adapter's `link`). */
+  timedOut?: TimedOutRule[];
 }
 
 export interface AdapterFile {
@@ -379,6 +382,7 @@ export function runAdapterList(ctx: AdapterRunContext, adapters: readonly Adapte
   const edges: EdgeRecord[] = [];
   const ruleStats: RuleStatRecord[] = [];
   const requestSites: RequestSite[] = [];
+  const timedOut: TimedOutRule[] = [];
   const perAdapter: { adapter: Adapter<unknown>; files: { file: AdapterFileContext; facts: unknown }[] }[] =
     [];
   for (const raw of adapters) {
@@ -429,6 +433,7 @@ export function runAdapterList(ctx: AdapterRunContext, adapters: readonly Adapte
     edges.push(...(out.edges ?? []));
     ruleStats.push(...(out.ruleStats ?? []));
     requestSites.push(...(out.requestSites ?? []));
+    timedOut.push(...(out.timedOut ?? []));
   }
 
   const seenNodes = new Set<string>();
@@ -448,5 +453,5 @@ export function runAdapterList(ctx: AdapterRunContext, adapters: readonly Adapte
     seenEdges.add(k);
     outEdges.push(e);
   }
-  return { nodes: outNodes, edges: outEdges, ruleStats };
+  return { nodes: outNodes, edges: outEdges, ruleStats, timedOut };
 }

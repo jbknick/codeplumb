@@ -62,6 +62,7 @@ import {
   type RecipeRule,
   type TextRecipeRule,
 } from "./schema.js";
+import type { TimedOutRule } from "./timed-out.js";
 
 /**
  * Tables, and the code that reads and writes them, from a recipe (spec sections 5 and 9). The rules, the four
@@ -200,7 +201,11 @@ export function sqlApplies(recipe: Recipe, path: string, source: string): boolea
   return (sql?.tags ?? []).some((t) => source.includes(t));
 }
 
-export function applyDataAccess(args: DataAccessArgs): { nodes: AdapterNode[]; edges: EdgeRecord[] } {
+export function applyDataAccess(args: DataAccessArgs): {
+  nodes: AdapterNode[];
+  edges: EdgeRecord[];
+  timedOut?: TimedOutRule[];
+} {
   const recipe = args.recipe;
   if (!recipe || !hasDataAccess(recipe)) return { nodes: [], edges: [] };
   return new DataAccess(args, recipe).run();
@@ -220,6 +225,7 @@ class DataAccess {
   private readonly receivers: ReceiverCheck;
   /** Rules skipped for the rest of the run (a recipe regex that timed out or did not compile). */
   private readonly skipped = new Set<string>();
+  private readonly timedOut: TimedOutRule[] = [];
   private readonly naming: ModelNaming | undefined;
   private readonly passthrough: ReadonlySet<string>;
   /** The rule whose match is being handled: what it makes carries its id. */
@@ -234,7 +240,7 @@ class DataAccess {
     this.passthrough = new Set(recipe.tablePassthrough ?? []);
   }
 
-  run(): { nodes: AdapterNode[]; edges: EdgeRecord[] } {
+  run(): { nodes: AdapterNode[]; edges: EdgeRecord[]; timedOut: TimedOutRule[] } {
     try {
       const sqlRefs = this.sqlCandidates();
       this.tablesFromRules();
@@ -246,7 +252,7 @@ class DataAccess {
       this.accessesFromGoRules();
       this.queriesFromText();
       for (const c of sqlRefs) for (const r of c.refs) if (r.kind !== "create") this.accessFromSql(c, r);
-      return { nodes: this.buildNodes(), edges: this.buildEdges() };
+      return { nodes: this.buildNodes(), edges: this.buildEdges(), timedOut: this.timedOut };
     } finally {
       this.runner.close();
     }
@@ -474,7 +480,9 @@ class DataAccess {
   private skipRule(id: string, r: Extract<TextRun, { ok: false }>): void {
     if (this.skipped.has(id)) return;
     this.skipped.add(id);
-    process.stderr.write(`CodePlumb: recipe rule ${id} skipped: ${runFailure(r, this.runner)}\n`);
+    const why = runFailure(r, this.runner);
+    if (r.reason === "timeout") this.timedOut.push({ rule: id, why });
+    process.stderr.write(`CodePlumb: recipe rule ${id} skipped: ${why}\n`);
   }
 
   /**
