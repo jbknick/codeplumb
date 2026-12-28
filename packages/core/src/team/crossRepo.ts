@@ -18,9 +18,8 @@ import { CodePlumbError } from "../errors.js";
 import { fileId } from "../ids.js";
 import { indexRepo } from "../indexer.js";
 import type { CodePlumbPaths } from "../paths/index.js";
-import { type ReviewDiff, readBlobText, reviewChangedLines, reviewWorkingTree } from "../review/diff.js";
+import { type ReviewDiff, reviewChangedLines, reviewWorkingTree } from "../review/diff.js";
 import { openStore, type Store } from "../store/index.js";
-import { BASE_FALLBACK_MAX_READS, GATE_GIT_TIMEOUT_MS, readBlobs } from "../suppress/base.js";
 import type { AdapterNodeRecord } from "../types.js";
 import { currentBaseBranch, mergeBase } from "./branches.js";
 import { readChangeSetsFull, type TeamCache } from "./cache.js";
@@ -36,6 +35,7 @@ import {
   sweepCrossRepoScratch,
 } from "./crossRepoPass.js";
 import { buildEndpointRecords } from "./endpoints.js";
+import { baseSources, servedRecords } from "./movedRoutes.js";
 import { resolveTeamTarget } from "./resolve.js";
 import { untrustedText } from "./untrusted.js";
 import { buildChangeSet, type ChangeSetInput, inRepo, withHeadStore } from "./upload.js";
@@ -572,21 +572,6 @@ export async function ownEndpointRecords(
 }
 
 /**
- * Every `serves` record of the whole effective graph of `repo` in `store` (not only the files a change touches), built
- * by `buildEndpointRecords`. Null when the records are over the limit. A key that is in no record of the result is
- * served by no file of the repository.
- */
-export function servedRecords(store: Store, repo: string): EndpointRecord[] | null {
-  const found = buildEndpointRecords(
-    store.effectiveAdapterNodes({ kind: "endpoint" }).filter((n) => inRepo(n.fileId, repo)),
-    [],
-    { name: "endpoint_records" },
-  );
-  if (found.warning !== undefined) return null;
-  return found.records.filter((r) => r.side === "serves");
-}
-
-/**
  * The `serves` records of the routes a change alters in a way the change set's own records do not show, built by
  * `buildEndpointRecords` from `store` (an index of the head the change leads to; its endpoint nodes carry the line of
  * their registration, `data.line`):
@@ -693,25 +678,8 @@ export async function baseServesRecords(
       return null;
     wanted.push(f.path);
   }
-  const specOf = (p: string): string => `${diff.mergeBase}:${p}`;
-  // One `git cat-file --batch` for all of them; a path it does not answer is read on its own, up to
-  // `BASE_FALLBACK_MAX_READS` of them. A batch that fails or times out gives no base: one `git show` per file of a git
-  // that does not answer would have no bound.
-  let blobs: Map<string, string | undefined>;
-  try {
-    blobs = readBlobs(paths.root, wanted.map(specOf), GATE_GIT_TIMEOUT_MS);
-  } catch {
-    return null;
-  }
-  if (wanted.filter((p) => !blobs.has(specOf(p))).length > BASE_FALLBACK_MAX_READS) return null;
-  const sources = new Map<string, string>();
-  for (const p of wanted) {
-    const spec = specOf(p);
-    let text = blobs.has(spec) ? blobs.get(spec) : readBlobText(paths.root, diff.mergeBase, p);
-    if (text !== undefined && Buffer.byteLength(text) > MAX_FILE_BYTES) text = undefined;
-    // A base blob the indexer would have skipped is not indexed either.
-    if (text !== undefined && skipReasonOfText(p, text) === undefined) sources.set(p, text);
-  }
+  const sources = baseSources(paths.root, diff.mergeBase, wanted);
+  if (sources === null) return null;
   if (sources.size === 0) return [];
   await indexRepo(paths, {
     layer: "working",
@@ -801,6 +769,15 @@ export async function buildCrossRepoOfHead(
       alsoChanged = [];
     }
     const withAlso = { ...own, alsoChanged };
+    // The base of the diff's files, and of the files whose routes moved from elsewhere: their records are in
+    // `records`, so without their old paths every one of them would read as new.
+    const answer = (base: EndpointRecord[], served: EndpointRecord[]) => ({
+      records,
+      changed,
+      base: [...base, ...built.movedBase],
+      served,
+      alsoChanged,
+    });
     // A cut list of head records would make a route look removed.
     if (built.warnings.some((w) => w.startsWith("endpoints: "))) return withAlso;
     const served = servedRecords(store, tmpPaths.repo);
@@ -820,10 +797,10 @@ export async function buildCrossRepoOfHead(
           );
           return { ...withAlso, skipped: done, ...(unchecked ? { unchecked: true as const } : {}) };
         }
-        return done === null ? withAlso : { records, changed, base: done, served, alsoChanged };
+        return done === null ? withAlso : answer(done, served);
       }
       const base = await baseServesRecords(store, tmpPaths, built.diff);
-      return base === null ? withAlso : { records, changed, base, served, alsoChanged };
+      return base === null ? withAlso : answer(base, served);
     } catch {
       return withAlso;
     }
