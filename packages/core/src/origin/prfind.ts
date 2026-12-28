@@ -1,10 +1,10 @@
 import { runGit } from "./git.js";
-import { mergeTitle } from "./prmap.js";
+import { commitTitle } from "./prmap.js";
 
 /** The merge commit of a pull request found in a clone's history. */
 export interface PullRequestMerge {
   sha: string;
-  /** The subject without ` (#n)`, or the title of a `Merge pull request` commit (`mergeTitle`). Untrusted text. */
+  /** The commit's title (`commitTitle`): the subject without ` (#n)`, or a merge's title. Untrusted text. */
   title: string;
   /** How many commits of the history carry the number (1 when it is unambiguous). */
   matches: number;
@@ -36,7 +36,10 @@ async function search(cwd: string, n: number, firstParent: boolean): Promise<Fou
     const squash = subject.endsWith(suffix);
     if (squash || subject.startsWith(`Merge pull request #${n} `) || subject === `Merge pull request #${n}`)
       // A merge subject that also ends `(#n)` is still titled as a merge: the subject names the branch owner.
-      found.push({ sha, title: mergeTitle(subject, body ?? "") ?? subject.slice(0, -suffix.length) });
+      found.push({
+        sha,
+        title: commitTitle(squash ? subject.slice(0, -suffix.length) : subject, body ?? ""),
+      });
   }
   return found;
 }

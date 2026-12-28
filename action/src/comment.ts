@@ -892,8 +892,9 @@ function originLine(c: Candidate, n: number, mode: BugOriginReport["blame"]["mod
 
 /**
  * The collapsed section "Possible causes of this bug": the likely causes, then the first three possible ones, each
- * with its evidence, and a line that says they are leads and not verdicts. No author names or logins: the report has
- * none, and none is printed. Empty for a pull request that is not a fix, and when there is neither a report nor the note
+ * with its evidence, and a line that says they are leads and not verdicts. The report has no author field; a title comes
+ * from history, where `commitTitle` (core `origin/prmap.ts`) leaves out the names of the merge forms it knows, and any
+ * other title is shown as written, so it can hold a name. Empty for a pull request that is not a fix, and when there is neither a report nor the note
  * of a shallow checkout. At most `ORIGIN_MAX` characters.
  */
 function originSection(origin: CommentInput["origin"]): string {

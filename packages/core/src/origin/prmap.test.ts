@@ -2,7 +2,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { findPullRequestMerge } from "./prfind.js";
-import { mapCommitsToChanges } from "./prmap.js";
+import { commitTitle, mapCommitsToChanges } from "./prmap.js";
 import { buildHistory, type History, type HistoryStep } from "./testkit.js";
 
 const made: History[] = [];
@@ -76,6 +76,47 @@ describe("mapCommitsToChanges", () => {
     const h = history([{ label: "a", message: "Merge pull request #9 from alice/fix (#30)", files: f(1) }]);
     const found = await findPullRequestMerge(h.dir, 30);
     expect(found).toMatchObject({ sha: h.shas.a, title: "Merge pull request #9", matches: 1 });
+  });
+
+  it.each([
+    ['Revert "Merge pull request #8 from alice/fix"', 'Revert "Merge pull request #8"'],
+    ['Reapply "Revert "Merge pull request #8 from alice/fix""', 'Reapply "Revert "Merge pull request #8""'],
+    ["Revert \"Merge branch 'alice/x'\"", 'Revert "Merge branch"'],
+    ["Merge branch 'alice/x'", "Merge branch"],
+    ["Merge branch 'alice/x' into main", "Merge branch into main"],
+    ["Merge branch 'main' into alice/x", "Merge branch 'main'"],
+    ["Merge branch 'alice/x' into 'main'", "Merge branch into 'main'"],
+    ["Merged in alice/fix (pull request #12)", "Merged pull request #12"],
+    ['Revert "Merged in alice/fix (pull request #12)"', 'Revert "Merged pull request #12"'],
+  ])("keeps the name out of the subject %s", (subject, title) => {
+    expect(commitTitle(subject, "")).toBe(title);
+  });
+
+  it.each([
+    "Merge branch 'main'",
+    "Merge branch 'main' into develop",
+    "Merge branch 'x' of github.com:alice/repo",
+    'Revert "Add alice/x support"',
+    'Revert "Merge pull request #8 from alice/fix',
+    "Merge alice/x into main",
+  ])("leaves %s as written", (subject) => {
+    expect(commitTitle(subject, "")).toBe(subject);
+  });
+
+  it("titles a Bitbucket merge by its body, and cleans a body line that reverts a merge", () => {
+    const body = "Rework it\n\nApproved-by: Alice <alice@example.com>";
+    expect(commitTitle("Merged in alice/fix (pull request #12)", body)).toBe("Rework it");
+    expect(
+      commitTitle("Merge pull request #9 from bob/undo", 'Revert "Merge pull request #8 from alice/fix"'),
+    ).toBe('Revert "Merge pull request #8"');
+  });
+
+  it("gives a reverted merge the same title as a candidate and by --pr", async () => {
+    const message = 'Revert "Merge pull request #8 from alice/fix" (#30)';
+    const h = history([{ label: "a", message, files: f(1) }]);
+    const [group] = await mapCommitsToChanges(h.dir, h.shas.a as string, [h.shas.a as string], null);
+    expect(group).toMatchObject({ pr: 30, untrusted_title: 'Revert "Merge pull request #8"' });
+    expect((await findPullRequestMerge(h.dir, 30))?.title).toBe('Revert "Merge pull request #8"');
   });
 
   it("reads the pull request number from a squash subject and strips it from the title", async () => {
