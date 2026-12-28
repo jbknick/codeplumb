@@ -50,7 +50,7 @@ describe("healthModel", () => {
   it("leaves out an area with no workspace scope", () => {
     const model = healthModel(areas, snapshot, "hubs");
     expect(model.areas).toEqual([{ id: "ws:a", name: "a", step: 0, text: "2" }]);
-    expect(model.ranges).toEqual(["2", "none", "none", "none", "none"]);
+    expect(model.ranges).toEqual(["2", null, null, null, null]);
     expect(model.allEqual).toBe(true);
   });
 });

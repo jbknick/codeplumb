@@ -15,6 +15,9 @@ export interface HealthState {
 const EMPTY: HealthState = { data: null, loading: false, failed: null };
 let state = EMPTY;
 let inflight: Promise<boolean> | null = null;
+/** The refresh generation last asked for, and whether the numbers changed since the request in flight began. */
+let asked: number | undefined;
+let again = false;
 const listeners = new Set<() => void>();
 
 function set(patch: Partial<HealthState>): void {
@@ -28,25 +31,37 @@ export const healthStore = {
     listeners.add(l);
     return () => listeners.delete(l);
   },
-  /** Reads the snapshot (one request at a time). Resolves false when it could not be read. */
-  load(): Promise<boolean> {
-    if (inflight) return inflight;
+  /**
+   * Reads the snapshot, one request at a time. `generation` is the refresh the caller has seen: asking again for
+   * the same one joins the request in flight; a newer one, or none (after a write), reads once more after it.
+   * Resolves false when it could not be read.
+   */
+  load(generation?: number): Promise<boolean> {
+    const changed = generation === undefined || (asked !== undefined && generation !== asked);
+    asked = generation ?? asked;
+    if (inflight) {
+      again ||= changed;
+      return inflight;
+    }
     set({ loading: true });
-    inflight = api
-      .health()
-      .then(
+    const read = (): Promise<boolean> => {
+      again = false;
+      return api.health().then(
         (data) => {
+          if (again) return read();
           set({ data, loading: false, failed: null });
           return true;
         },
         () => {
+          if (again) return read();
           set({ data: null, loading: false });
           return false;
         },
-      )
-      .finally(() => {
-        inflight = null;
-      });
+      );
+    };
+    inflight = read().finally(() => {
+      inflight = null;
+    });
     return inflight;
   },
   fail(choice: HealthChoice): void {
@@ -58,6 +73,8 @@ export const healthStore = {
   /** Tests only. */
   reset(): void {
     inflight = null;
+    asked = undefined;
+    again = false;
     set(EMPTY);
   },
 };
@@ -73,9 +90,8 @@ export function useHealth(): HealthState & { choice: HealthChoice | null } {
   const health = useHealthState();
   const choice = view === "project-map" ? app.route.health : null;
   const active = choice !== null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `generation` asks again after a refresh
   useEffect(() => {
-    if (active) void healthStore.load();
+    if (active) void healthStore.load(generation);
   }, [active, generation]);
   const unread = active && !health.loading && !health.data;
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a finished, failed load resets the choice

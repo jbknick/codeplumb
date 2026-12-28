@@ -16,34 +16,46 @@ export function HealthOverlay({ model, register }: HealthOverlayProps) {
   const badgeFade = { duration: reduced ? 0 : 0.15, ease: EASE_OUT };
   const legendMove = { duration: reduced ? 0 : 0.18, ease: EASE_OUT };
   const choice = model ? HEALTH_CHOICES[model.choice] : null;
+  // No workspace box colored (a review layer, the Repos level): no list and no legend.
+  const colored = model && model.areas.length > 0 ? model : null;
   return (
     <>
-      <ul className="health-badges" aria-label="Health values">
-        <AnimatePresence>
-          {model?.areas.map((a) => (
-            // The outer item is placed by the canvas; the inner one fades.
-            <motion.li
-              key={a.id}
-              ref={(el: HTMLLIElement | null) => register?.(a.id, el)}
-              className="health-badge-at"
-              data-area={a.id}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={badgeFade}
-            >
-              <span className="health-badge">
-                <span className="sr-only">
-                  {a.name}, {choice?.word}{" "}
-                </span>
-                {a.text}
-              </span>
-            </motion.li>
-          ))}
-        </AnimatePresence>
-      </ul>
       <AnimatePresence>
-        {model && choice && (
+        {colored && (
+          <motion.ul
+            key="badges"
+            className="health-badges"
+            aria-label="Health values"
+            exit={{ opacity: 0 }}
+            transition={badgeFade}
+          >
+            <AnimatePresence>
+              {colored.areas.map((a) => (
+                // The outer item is placed by the canvas; the inner one fades.
+                <motion.li
+                  key={a.id}
+                  ref={(el: HTMLLIElement | null) => register?.(a.id, el)}
+                  className="health-badge-at"
+                  data-area={a.id}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={badgeFade}
+                >
+                  <span className="health-badge">
+                    <span className="sr-only">
+                      {a.name}, {choice?.word}{" "}
+                    </span>
+                    {a.text}
+                  </span>
+                </motion.li>
+              ))}
+            </AnimatePresence>
+          </motion.ul>
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {colored && choice && (
           <motion.aside
             key="legend"
             className="health-legend"
@@ -62,11 +74,16 @@ export function HealthOverlay({ model, register }: HealthOverlayProps) {
                     style={{ background: `color-mix(in srgb, var(--accent) ${mix * 100}%, var(--surface))` }}
                     aria-hidden="true"
                   />
-                  {model.ranges[step]}
+                  {colored.ranges[step] ?? (
+                    <>
+                      <span aria-hidden="true">–</span>
+                      <span className="sr-only">no workspaces</span>
+                    </>
+                  )}
                 </li>
               ))}
             </ol>
-            {model.allEqual && <p>All values are equal.</p>}
+            {colored.allEqual && <p>All values are equal.</p>}
           </motion.aside>
         )}
       </AnimatePresence>

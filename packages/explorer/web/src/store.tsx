@@ -182,7 +182,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     await overlayStore.load();
     await teamViewsStore.reload();
     // Hidden parts and groups change the health numbers.
-    if (healthStore.get().data) void healthStore.load();
+    const health = healthStore.get();
+    if (health.data || health.loading) void healthStore.load();
     window.dispatchEvent(new Event(RELOAD_VIEW_EVENT));
   }, []);
 

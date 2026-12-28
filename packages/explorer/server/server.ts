@@ -351,7 +351,6 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
           return void sendJson(res, 403, { error: "Missing or bad token" });
         ensureCurrentStore();
         if (layoutPut || dismissPut || refreshPost || overlayOp || teamOp || lastViewPut) {
-          if (dismissPut || overlayOp) clearHealthCache();
           let run: (body: unknown) => unknown;
           let limit: number;
           if (overlayOp) {
@@ -396,6 +395,8 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
                 const out = run(
                   noBody ? undefined : JSON.parse((refreshPost || teamOp) && text === "" ? "{}" : text),
                 );
+                // After the write, not before: a read made while the body was still coming in is old now.
+                if (dismissPut || overlayOp) clearHealthCache();
                 if (out instanceof Promise) out.then((b) => sendJson(res, 200, b), fail);
                 else sendJson(res, 200, out);
               } catch (err) {

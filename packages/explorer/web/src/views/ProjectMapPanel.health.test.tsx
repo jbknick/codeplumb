@@ -16,9 +16,9 @@ const WORKSPACES = ["web", "api", "ui", "db", "utils"].map((name) => ({
 }));
 
 /** The panel and what the canvas lays over the map, as the app pairs them (jsdom has no canvas). */
-function Map_() {
+function Map_({ nodes = WORKSPACES }: { nodes?: typeof WORKSPACES }) {
   const { state, navigate } = useStore();
-  const model = useHealthModel(WORKSPACES);
+  const model = useHealthModel(nodes);
   return (
     <>
       <ProjectMapPanel
@@ -44,7 +44,11 @@ const show = () => {
   );
   return screen.getByLabelText("Color by") as HTMLSelectElement;
 };
-const badges = () => within(screen.getByRole("list", { name: "Health values" })).queryAllByRole("listitem");
+const list = () => screen.queryByRole("list", { name: "Health values" });
+const badges = () => {
+  const found = list();
+  return found ? within(found).queryAllByRole("listitem") : [];
+};
 
 afterEach(() => healthStore.reset());
 
@@ -52,7 +56,7 @@ describe("Color by on the project map", () => {
   it("shows the legend and a badge per workspace for Duplication, and neither for None", async () => {
     installMockFetch();
     const select = show();
-    expect(badges()).toHaveLength(0);
+    expect(list()).toBeNull();
     fireEvent.change(select, { target: { value: "dup_rate" } });
     const legend = await screen.findByRole("complementary", { name: "Duplication legend" });
     expect(within(legend).getAllByRole("listitem")).toHaveLength(5);
@@ -62,7 +66,42 @@ describe("Color by on the project map", () => {
 
     fireEvent.change(select, { target: { value: "none" } });
     await waitFor(() => expect(screen.queryByRole("complementary", { name: /legend/ })).toBeNull());
-    await waitFor(() => expect(badges()).toHaveLength(0));
+    await waitFor(() => expect(list()).toBeNull());
+  });
+
+  it('shows a dash, read as "no workspaces", for a step with no workspace', async () => {
+    installMockFetch((url) =>
+      url.pathname === "/api/health"
+        ? {
+            status: 200,
+            body: {
+              repo: "r",
+              sha: "a",
+              committed_at: "2027-01-01T00:00:00Z",
+              scopes: WORKSPACES.map((w) => ({ kind: "workspace", id: w.id, metrics: { hubs: 3 } })),
+            },
+          }
+        : undefined,
+    );
+    const select = show();
+    fireEvent.change(select, { target: { value: "hubs" } });
+    const legend = await screen.findByRole("complementary", { name: "Hubs legend" });
+    const items = within(legend).getAllByRole("listitem");
+    expect(items.map((li) => li.textContent)).toEqual(["3", ...Array(4).fill("–no workspaces")]);
+    expect(within(legend).queryByText("none")).toBeNull();
+  });
+
+  it("shows no legend and no list when no workspace box is on the map", async () => {
+    installMockFetch();
+    window.location.hash = "#/project-map?health=dup_rate";
+    render(
+      <StoreProvider>
+        <Map_ nodes={[]} />
+      </StoreProvider>,
+    );
+    await waitFor(() => expect(healthStore.get().data).not.toBeNull());
+    expect(screen.queryByRole("complementary", { name: /legend/ })).toBeNull();
+    expect(list()).toBeNull();
   });
 
   it("returns to None with a message when the numbers cannot be read, and reads them on Try again", async () => {

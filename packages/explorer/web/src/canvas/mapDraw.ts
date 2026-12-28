@@ -266,10 +266,14 @@ interface Tint {
   file: [string, string];
   sep: string;
   ink: string;
+  /** The smaller second lines: a box's detail line and a file's function count. */
+  sub: string;
 }
 
 /** The fills of a workspace at a health step: the accent in `STEP_MIX` strength, cells a little lighter than the box. */
-function stepTint(theme: CanvasTheme, step: number, base: Tint): Tint {
+export function stepTint(theme: CanvasTheme, step: number, base: Tint): Tint {
+  // The strongest fill that text still reads on at 4.5:1; the three folder strips stay 0.04 apart under it.
+  const top = theme.scheme === "light" ? 0.64 : 0.58;
   const amount = STEP_MIX[step] ?? STEP_MIX[0];
   const accent = (a: number) => mix(theme.accent, theme.surface, a);
   const box = accent(amount);
@@ -278,10 +282,15 @@ function stepTint(theme: CanvasTheme, step: number, base: Tint): Tint {
     colour: accent(0.65),
     box,
     folder: [tile(0.8), tile(0.9)],
-    band: [accent(amount + 0.06), accent(amount + 0.1), accent(amount + 0.14)],
+    band: [
+      accent(Math.min(amount + 0.06, top - 0.08)),
+      accent(Math.min(amount + 0.1, top - 0.04)),
+      accent(Math.min(amount + 0.14, top)),
+    ],
     file: [tile(0.6), tile(0.72)],
     sep: base.sep,
     ink: theme.text,
+    sub: theme.text,
   };
 }
 
@@ -303,6 +312,7 @@ function healthTint(env: DrawEnv, id: string, base: Tint): Tint {
     file: [blend(a.file[0], b.file[0]), blend(a.file[1], b.file[1])],
     sep: base.sep,
     ink: blend(a.ink, b.ink),
+    sub: blend(a.sub, b.sub),
   };
 }
 
@@ -535,6 +545,7 @@ export function drawMap(env: DrawEnv): DrawResult {
         file: light ? [m(0.18), m(0.27)] : [m(0.2), m(0.32)],
         sep: light ? hexToRgba("#ffffff", 0.95) : hexToRgba("#06080b", 0.85),
         ink: labelInk(colour, theme.scheme),
+        sub: light ? "#3d4756" : theme.muted,
       };
       t = healthTint(env, scene.nodes[root]?.id ?? "", t);
       tints.set(root, t);
@@ -831,7 +842,7 @@ export function drawMap(env: DrawEnv): DrawResult {
         const used = 2 + label.lines.length * lh;
         if (pw >= 120 && ph >= 34 && used + 11 <= ph - 1) {
           ctx.font = `400 10px ${FONT}`;
-          ctx.fillStyle = theme.scheme === "light" ? "#3d4756" : theme.muted;
+          ctx.fillStyle = tint.sub;
           const hub = rv?.hubLabel?.get(i);
           const fn = `${(scene.functions[i] ?? 0).toLocaleString("en-US")} fn`;
           if (hub && drawn?.hubs) drawn.hubs.push(i);
@@ -1247,7 +1258,7 @@ function drawTitle(
   result: DrawResult,
   i: number,
   box: Rect,
-  tint: { colour: string; ink: string },
+  tint: Tint,
   measure: (font: string, text: string) => number,
   placed: Rect[],
   free: (r: Rect, ignoreBox?: number) => boolean,
@@ -1352,8 +1363,7 @@ function drawTitle(
     }
     if (chosen.subLines.length > 0) y += 3;
     ctx.font = chosen.subFontStr;
-    const shaded = env.health?.to.has(scene.nodes[i]?.id ?? "");
-    ctx.fillStyle = shaded ? tint.ink : theme.scheme === "light" ? "#3d4756" : theme.muted;
+    ctx.fillStyle = tint.sub;
     for (const line of chosen.subLines) {
       ctx.fillText(line, box.x + 10, y);
       y += chosen.subFont * 1.25;

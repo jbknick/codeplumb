@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +9,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../../..");
 const cliJs = join(repoRoot, "plugin/dist/cli.js");
 const shots = join(repoRoot, "test-results/health-layer");
+const CHANGED = "packages/ui/src/button.tsx";
 
 // "Color by" on the project map against the real server: `fixtures/pnpm-turbo` as a git repo, indexed with
 // `codeplumb init` and served by `codeplumb map --no-open`. Needs `pnpm build` first.
@@ -16,6 +17,7 @@ test.describe.configure({ mode: "serial" });
 test.use({ contextOptions: { reducedMotion: "reduce" } });
 
 let tmp = "";
+let repo = "";
 let server: ChildProcess | undefined;
 let url = "";
 
@@ -23,7 +25,7 @@ test.beforeAll(async () => {
   test.setTimeout(120_000);
   if (!existsSync(cliJs)) throw new Error("plugin/dist/cli.js is missing: run `pnpm build` first");
   tmp = mkdtempSync(join(tmpdir(), "codeplumb-health-e2e-"));
-  const repo = join(tmp, "pnpm-turbo");
+  repo = join(tmp, "pnpm-turbo");
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     HOME: join(tmp, "home"),
@@ -155,6 +157,24 @@ test("shows the loading and error states and recovers", async ({ page }) => {
   await page.unroute("**/api/health");
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(legend(page)).toBeVisible();
+});
+
+test("shows no legend and no badges over a review layer", async ({ page }) => {
+  await openMap(page, "#/project-map?health=dup_rate");
+  await expect(legend(page)).toBeVisible();
+  appendFileSync(join(repo, CHANGED), "\nexport const reviewMe = () => 1;\n");
+  execFileSync(
+    "git",
+    ["-c", "user.name=e2e", "-c", "user.email=e2e@example.com", "commit", "-qam", "change"],
+    { cwd: repo },
+  );
+  await page.goto(`${new URL(url).origin}/#/review?range=HEAD~1...HEAD&health=dup_rate`);
+  await expect(page.locator("[data-testid=review-canvas][data-ready=true]")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("review-totals")).toBeVisible();
+  await expect(page.getByText(/Laying out/)).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByRole("complementary", { name: /legend/ })).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Health values" })).toHaveCount(0);
+  await page.screenshot({ path: join(shots, "review-no-legend.png") });
 });
 
 test.describe("with motion", () => {

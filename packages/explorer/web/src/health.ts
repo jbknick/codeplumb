@@ -48,8 +48,8 @@ export interface HealthArea {
 export interface HealthModel {
   choice: HealthChoice;
   areas: HealthArea[];
-  /** The range of the values in each step, lowest step first; "none" for a step with no area. */
-  ranges: string[];
+  /** The range of the values in each step, lowest step first; null for a step with no area. */
+  ranges: (string | null)[];
   allEqual: boolean;
 }
 
@@ -80,7 +80,7 @@ export function healthModel(
     })),
     ranges: STEP_MIX.map((_, step) => {
       const inStep = stepped.filter((a) => a.step === step).map((a) => a.value);
-      if (inStep.length === 0) return "none";
+      if (inStep.length === 0) return null;
       const low = formatMetric(metric, Math.min(...inStep));
       const high = formatMetric(metric, Math.max(...inStep));
       return low === high ? low : `${low} to ${high}`;
