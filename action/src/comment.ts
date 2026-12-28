@@ -690,7 +690,7 @@ const CROSS_REPO_SKIPPED_TEXT = {
   large: "the repository is too large",
   slow: "the check took too long",
   many: "this pull request changes too many files",
-  unread: "the base could not be read",
+  unread: "the base could not be compared",
 } as const;
 
 /**

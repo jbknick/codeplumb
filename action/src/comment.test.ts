@@ -974,7 +974,7 @@ describe("the cross-repo note when removed routes were not checked", () => {
     large: "<sub>Removed routes were not checked on this run: the repository is too large.</sub>",
     slow: "<sub>Removed routes were not checked on this run: the check took too long.</sub>",
     many: "<sub>Removed routes were not checked on this run: this pull request changes too many files.</sub>",
-    unread: "<sub>Removed routes were not checked on this run: the base could not be read.</sub>",
+    unread: "<sub>Removed routes were not checked on this run: the base could not be compared.</sub>",
   } as const;
   it("adds one line after the section for each reason, whether or not a route may have been removed", () => {
     const plain = buildComment(input({ crossRepo: found }));

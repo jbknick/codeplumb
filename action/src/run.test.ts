@@ -1406,7 +1406,7 @@ describe("cross-repo sections in the pull request comment run", () => {
     ["large", "the repository is too large"],
     ["slow", "the check took too long"],
     ["many", "this pull request changes too many files"],
-    ["unread", "the base could not be read"],
+    ["unread", "the base could not be compared"],
   ])(
     "a child that skipped the removed-route check (%s) keeps its lines and adds one note after them",
     async (why, text) => {

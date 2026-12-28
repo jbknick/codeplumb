@@ -35,7 +35,7 @@ const SKIPPED_LINE: Record<CrossRepoSkip, string> = {
   large: "removed routes were not checked on this run: the repository is too large",
   slow: "removed routes were not checked on this run: the check took too long",
   many: "removed routes were not checked on this run: this pull request changes too many files",
-  unread: "removed routes were not checked on this run: the base could not be read",
+  unread: "removed routes were not checked on this run: the base could not be compared",
 };
 
 /** `--limit-ms` as a number: a whole number of milliseconds above 0; else one stderr line and the default. */
