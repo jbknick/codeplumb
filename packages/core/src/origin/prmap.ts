@@ -25,6 +25,7 @@ const SHA = /^[0-9a-f]{40}$/;
 const INFO_CHUNK = 200;
 const SQUASH = /\(#([1-9][0-9]*)\)$/;
 const MERGE = /^Merge pull request #([1-9][0-9]*)(?!\d)/;
+const TRAILER = /^[a-z][a-z0-9-]*-by:/i;
 const TITLE_MAX = 200;
 
 const prOf = (subject: string): number | null => {
@@ -32,17 +33,23 @@ const prOf = (subject: string): number | null => {
   return m === null ? null : Number(m[1]);
 };
 
+/**
+ * The title of a `Merge pull request` commit: the first non-blank line of its body that is not a `...-by:` trailer
+ * (those hold a name and an email). With no such line it is `Merge pull request #<n>`, without the subject's `from <owner>/<branch>`, which names a person. Any other subject gives null.
+ */
+export function mergeTitle(subject: string, body: string): string | null {
+  const merge = MERGE.exec(subject);
+  if (merge === null) return null;
+  return (
+    body
+      .split("\n")
+      .map((l) => l.trim())
+      .find((l) => l !== "" && !TRAILER.test(l)) ?? merge[0]
+  );
+}
+
 function titleOf(c: CommitInfo): string {
-  let t: string;
-  if (MERGE.test(c.subject)) {
-    t =
-      c.body
-        .split("\n")
-        .find((l) => l.trim() !== "")
-        ?.trim() ?? c.subject;
-  } else {
-    t = c.subject.replace(/\s*\(#[1-9][0-9]*\)$/, "");
-  }
+  const t = mergeTitle(c.subject, c.body) ?? c.subject.replace(/\s*\(#[1-9][0-9]*\)$/, "");
   if (t.length <= TITLE_MAX) return t;
   const cut = t.slice(0, TITLE_MAX);
   const last = cut.charCodeAt(TITLE_MAX - 1);
