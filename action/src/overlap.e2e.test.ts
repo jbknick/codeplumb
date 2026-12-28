@@ -161,6 +161,7 @@ async function gitServer(): Promise<GitServer> {
 function childEnv(data: string, extra: Record<string, string>): Record<string, string> {
   return {
     PATH: process.env.PATH ?? "",
+    CODEPLUMB_PRECISE: "off",
     HOME: join(work, "home"),
     CLAUDE_PLUGIN_DATA: data,
     CODEPLUMB_CREDENTIALS_FILE: join(work, "no-credentials.json"),

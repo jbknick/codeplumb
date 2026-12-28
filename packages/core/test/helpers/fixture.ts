@@ -22,6 +22,7 @@ export type FixtureName =
   | "clojure-basic"
   | "js-basic"
   | "overlay-groups"
+  | "precise-unresolved"
   | "recipe-drift"
   | "deep-radius"
   | "go-recipes/nethttp"

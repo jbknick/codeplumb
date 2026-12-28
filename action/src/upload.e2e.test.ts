@@ -100,6 +100,7 @@ function run(env: Record<string, string>, cwd = fx.dir): Promise<{ code: number;
       cwd,
       env: {
         PATH: process.env.PATH ?? "",
+        CODEPLUMB_PRECISE: "off",
         HOME: join(work, "home"),
         CLAUDE_PLUGIN_DATA: data,
         CODEPLUMB_CREDENTIALS_FILE: join(work, "no-credentials.json"),
@@ -398,6 +399,7 @@ describe("branch change sets, end to end", () => {
         cwd: branchDir,
         env: {
           PATH: process.env.PATH ?? "",
+          CODEPLUMB_PRECISE: "off",
           HOME: join(work, "home"),
           NODE_OPTIONS: `--import ${freeze}`,
           CLAUDE_PLUGIN_DATA: data,

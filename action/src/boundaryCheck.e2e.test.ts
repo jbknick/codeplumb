@@ -60,6 +60,7 @@ const git = (cwd: string, ...args: string[]): string =>
 function childEnv(extra: Record<string, string>): Record<string, string> {
   return {
     PATH: process.env.PATH ?? "",
+    CODEPLUMB_PRECISE: "off",
     HOME: join(work, "home"),
     CLAUDE_PLUGIN_DATA: data,
     CODEPLUMB_CREDENTIALS_FILE: join(work, "no-credentials.json"),

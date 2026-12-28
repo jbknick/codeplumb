@@ -56,6 +56,8 @@ export interface ScipStats {
   otherRefs: number;
   /** Documents of a later index that were ignored because an earlier index already has a document for their path (several indexes). */
   overlap: number;
+  /** Inferred edges kept in files the index covers because the index did not resolve them (`withScipEdges`). */
+  kept: number;
 }
 
 /** A node the index gives a file where its parser found none (`madeSymbols`): an item a Rust macro call makes. */
@@ -71,6 +73,12 @@ export interface ScipResult {
   /** For every file the index covers (a document that is not stale), the edges written from it, sorted. */
   edges: Map<string, EdgeRecord[]>;
   stats: ScipStats;
+  /**
+   * For a file the index covers, what the index says about each name it uses, keyed `<line> <name>` (1-based line):
+   * true when every occurrence of that name on that line resolved (to a definition of the repo, a binding of the file
+   * or a package that is not the repo's), false when one did not (`withScipEdges`).
+   */
+  sites?: Map<string, Map<string, boolean>>;
   /** For a file the index covers, the nodes it adds (`madeSymbols`), in the order of their definitions; absent when none. */
   symbols?: Map<string, ScipMadeSymbol[]>;
 }
@@ -86,6 +94,7 @@ export function emptyStats(): ScipStats {
     stale: 0,
     otherRefs: 0,
     overlap: 0,
+    kept: 0,
   };
 }
 
@@ -96,8 +105,10 @@ export function emptyStats(): ScipStats {
 export function mergeScipResults(results: readonly ScipResult[]): ScipResult {
   const edges = new Map<string, EdgeRecord[]>();
   const symbols = new Map<string, ScipMadeSymbol[]>();
+  const sites = new Map<string, Map<string, boolean>>();
   const stats = emptyStats();
   for (const r of results) {
+    for (const [id, names] of r.sites ?? []) if (!edges.has(id) && !sites.has(id)) sites.set(id, names);
     for (const [id, list] of r.symbols ?? []) if (!edges.has(id) && !symbols.has(id)) symbols.set(id, list);
     stats.documents += r.stats.documents;
     stats.edges += r.stats.edges;
@@ -117,7 +128,7 @@ export function mergeScipResults(results: readonly ScipResult[]): ScipResult {
       }
     }
   }
-  return { edges, stats, ...(symbols.size > 0 ? { symbols } : {}) };
+  return { edges, stats, sites, ...(symbols.size > 0 ? { symbols } : {}) };
 }
 
 /**
@@ -134,12 +145,57 @@ export function restrictScipEdges(result: ScipResult, known: ReadonlySet<string>
   result.stats.edges -= dropped;
 }
 
-/** The edges of a file the index covers: its inferred edges without those of `SCIP_EDGE_KINDS`, plus the edges from the index. */
-export function withScipEdges(inferred: EdgeRecord[], scip: EdgeRecord[]): EdgeRecord[] {
+/** What an index says about one file it covers, for `withScipEdges`. */
+export interface ScipFileKnowledge {
+  /** The file's `ScipResult.sites`. */
+  sites: ReadonlyMap<string, boolean>;
+  /** Whether the index covers the file of this id; an edge into a file it does not cover cannot come from it. */
+  covers: (fileId: string) => boolean;
+}
+
+/** The name the source spells for the target of an edge: the last segment of its symbol name, a constructor its owner's. */
+function spelledName(symbolId: string): string {
+  const parts = symbolId
+    .slice(symbolId.indexOf("#") + 1)
+    .replace(/~\d+$/, "")
+    .split(".");
+  if (parts.length > 1 && parts[parts.length - 1] === "constructor") parts.pop();
+  return (parts[parts.length - 1] as string).replace(/!$/, "");
+}
+
+/** Whether the index answered every site of an inferred edge: then it knows better than the inferred edge. */
+function answered(edge: EdgeRecord, known: ScipFileKnowledge): boolean {
+  if (!known.covers(`file:${edge.dst.slice(edge.dst.indexOf(":") + 1, edge.dst.indexOf("#"))}`)) return false;
+  const name = spelledName(edge.dst);
+  const lines = edge.evidence.flatMap((e) => /:(\d+)$/.exec(e)?.[1] ?? []);
+  return lines.length > 0 && lines.every((line) => known.sites.get(`${line} ${name}`) === true);
+}
+
+/**
+ * The edges of a file the index covers: the edges from the index, plus its inferred edges of the other kinds, plus
+ * those inferred edges of `SCIP_EDGE_KINDS` the index cannot speak for. Such an edge is dropped when the index has an
+ * edge between the same two nodes, or resolved the target's name at every line of the edge to something else. It is
+ * kept (and counted in `kept`) when the index did not resolve the reference: an import it could not follow to a file of
+ * the repo, or no occurrence at all. Without `known` (clj-kondo) every inferred edge of those kinds is dropped.
+ */
+export function withScipEdges(
+  inferred: EdgeRecord[],
+  scip: EdgeRecord[],
+  known?: ScipFileKnowledge,
+): { edges: EdgeRecord[]; kept: number } {
   const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-  return [...inferred.filter((e) => !SCIP_EDGE_KINDS.includes(e.kind)), ...scip].sort(
+  const pairs = new Set(scip.map((e) => `${e.src}\0${e.dst}`));
+  let kept = 0;
+  const rest = inferred.filter((e) => {
+    if (!SCIP_EDGE_KINDS.includes(e.kind)) return true;
+    if (!known || pairs.has(`${e.src}\0${e.dst}`) || answered(e, known)) return false;
+    kept++;
+    return true;
+  });
+  const edges = [...rest, ...scip].sort(
     (a, b) => cmp(a.src, b.src) || cmp(a.dst, b.dst) || cmp(a.kind, b.kind),
   );
+  return { edges, kept };
 }
 
 /**
@@ -866,7 +922,15 @@ interface Pending {
   jsx: boolean;
   /** The reference is on an import statement (`importLines`): no edge, counted in `otherRefs`. */
   imported: boolean;
+  /** The text at the range. */
+  name: string;
 }
+
+/** The package field of a global SCIP symbol (`<scheme> <manager> <package> <version> <descriptors>`). */
+const packageOf = (symbol: string): string => symbol.split(" ", 3)[2] ?? ".";
+
+/** A line that binds a local to a module loaded at run time: such a local stands for an import. */
+const LOADS_MODULE = /\b(?:require|import)\s*\(/;
 
 /** The innermost of the symbols whose lines contain `line` (1-based) and that `accept` allows. */
 function innermost<S extends { startLine: number; endLine: number }>(
@@ -982,6 +1046,18 @@ export async function mapScipFiles(
   const covered = new Map<string, string>();
   const madeByFile = new Map<string, ScipMadeSymbol[]>();
   const seenPaths = new Set<string>();
+  const sites = new Map<string, Map<string, boolean>>();
+  /** The packages the indexes have definitions of: a reference into one of them that has no definition is unresolved. */
+  const ownPackages = new Set<string>();
+  const mark = (fileId: string, line: number, name: string, resolved: boolean): void => {
+    let names = sites.get(fileId);
+    if (!names) {
+      names = new Map();
+      sites.set(fileId, names);
+    }
+    const key = `${line} ${name}`;
+    names.set(key, resolved && (names.get(key) ?? true));
+  };
 
   for (const indexFile of indexFiles) {
     const indexMtimeMs = (await fs.promises.stat(indexFile)).mtimeMs;
@@ -1016,6 +1092,12 @@ export async function mapScipFiles(
       if (made.length > 0) madeByFile.set(file.id, made);
       const own = made.length > 0 ? { ...file, symbols: [...file.symbols, ...made] } : file;
       const decorators = decoratorOwners(own.symbols, lines, lang);
+      // The locals the file itself declares. A local with no declaration stands for an import that was not resolved.
+      const locals = new Set<string>();
+      for (const o of doc.occurrences) {
+        if ((o.roles & SYMBOL_ROLE_DEFINITION) === 0 || !o.symbol.startsWith("local ")) continue;
+        if (!imports.has(o.line) && !LOADS_MODULE.test(lines[o.line] ?? "")) locals.add(o.symbol);
+      }
       for (const o of doc.occurrences) {
         if (check.mismatched.has(o)) {
           stats.unmodeled++;
@@ -1032,6 +1114,7 @@ export async function mapScipFiles(
           lang,
           imports.has(o.line),
           decorators,
+          locals,
         );
       }
     }
@@ -1047,11 +1130,23 @@ export async function mapScipFiles(
     lang: string,
     imported = false,
     decorators?: Map<number, ScipSourceFile["symbols"][number]>,
+    locals?: ReadonlySet<string>,
   ): void {
-    if (o.symbol === "" || o.symbol.startsWith("local ")) return;
+    if (o.symbol === "") return;
     if ((o.roles & SYMBOL_ROLE_IMPORT) !== 0) return;
     const line = o.line + 1;
+    if (o.symbol.startsWith("local ")) {
+      if ((o.roles & SYMBOL_ROLE_DEFINITION) !== 0 || imported || o.endLine !== o.line) return;
+      const text = lines[o.line] ?? "";
+      const name = text.slice(
+        unitOffset(text, o.startCharacter, encoding),
+        unitOffset(text, o.endCharacter, encoding),
+      );
+      mark(file.id, line, name, locals?.has(o.symbol) === true);
+      return;
+    }
     if ((o.roles & SYMBOL_ROLE_DEFINITION) !== 0) {
+      ownPackages.add(packageOf(o.symbol));
       if (o.line === o.endLine && o.startCharacter === o.endCharacter) return; // the file's own module symbol
       const descriptor = scipDescriptor(o.symbol);
       const sym =
@@ -1116,6 +1211,7 @@ export async function mapScipFiles(
       use: useAt(lines, o.line, start, end, lang),
       jsx,
       imported,
+      name: text.slice(start, end),
     });
   }
 
@@ -1143,6 +1239,11 @@ export async function mapScipFiles(
   for (const p of pending) {
     const symbol = symbolNames[p.sym] as string;
     const target = resolve(definitions.get(symbol), covered.get(p.fileId) ?? "");
+    if (!p.imported) {
+      const pkg = packageOf(symbol);
+      const unresolved = !target && !unmodeledSymbols.has(symbol) && pkg !== "." && ownPackages.has(pkg);
+      mark(p.fileId, p.line, p.name, !unresolved);
+    }
     if (!target) {
       if (unmodeledSymbols.has(symbol)) stats.unmodeled++;
       else stats.external++;
@@ -1202,5 +1303,5 @@ export async function mapScipFiles(
     stats.edges += list.length;
   }
   stats.unmapped = stats.external + stats.unmodeled;
-  return { edges: out, stats, ...(madeByFile.size > 0 ? { symbols: madeByFile } : {}) };
+  return { edges: out, stats, sites, ...(madeByFile.size > 0 ? { symbols: madeByFile } : {}) };
 }

@@ -147,6 +147,7 @@ async function runWith(options: Options = {}) {
   const result = await run(
     {
       PATH: process.env.PATH,
+      CODEPLUMB_PRECISE: "off",
       HOME: work,
       CODEPLUMB_BIN: "codeplumb",
       CODEPLUMB_TOKEN: TOKEN,

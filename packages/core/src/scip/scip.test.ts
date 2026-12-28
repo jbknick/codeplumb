@@ -177,6 +177,7 @@ describe("precise mode on the pnpm-turbo fixture", () => {
       otherRefs: 25,
       stale: 0,
       overlap: 0,
+      kept: 0,
     });
     // Every edge of the index: a call needs a `(` after the name, a render a `<` before it; a read of a value
     // (the table `posts`) and an import make none; a function passed along is `references`, and a call at the top of a file comes from the file.
@@ -255,6 +256,7 @@ describe("precise mode on the pnpm-turbo fixture", () => {
       otherRefs: 25,
       stale: 0,
       overlap: 22,
+      kept: 0,
     });
     expect(single.scip?.overlap).toBe(0);
     expect(JSON.stringify(dump(two), null, 2)).toBe(JSON.stringify(dump(paths), null, 2));
@@ -310,6 +312,7 @@ describe("precise mode on the pnpm-turbo fixture", () => {
         stale: n,
         otherRefs: n,
         overlap: 0,
+        kept: 0,
       },
     });
     const m = mergeScipResults([result({ a: 2, b: 1 }, 1), result({ b: 3, c: 4 }, 2)]);
@@ -325,6 +328,7 @@ describe("precise mode on the pnpm-turbo fixture", () => {
       stale: 3,
       otherRefs: 3,
       overlap: 3,
+      kept: 0,
     });
   });
 

@@ -490,6 +490,7 @@ function mergeResults(parts: IndexResult[], ms: number): IndexResult {
       s.memberRefs += r.scip.memberRefs;
       s.stale += r.scip.stale;
       s.overlap += r.scip.overlap;
+      s.kept += r.scip.kept;
       out.scip = s;
     }
     out.files += r.files;
@@ -599,6 +600,10 @@ async function indexOneRepo(
   // keeps the edges the index gave it.
   let scipStats: ScipStats | undefined;
   let scipEdges: Map<string, EdgeRecord[]> | undefined;
+  /** What the index says about each file it covers (`withScipEdges`); absent for the files clj-kondo covers. */
+  let scipSites: Map<string, Map<string, boolean>> | undefined;
+  /** By file id, the inferred edges kept because the index did not resolve them. */
+  const keptInferred = new Map<string, number>();
   /** Nodes the index adds to files where the parser found none (Rust items a macro call makes; spec section 11). */
   let scipSymbols: Map<string, ScipMadeSymbol[]> | undefined;
   const scipRaw = opts.scip ?? config.precise?.scip;
@@ -677,6 +682,7 @@ async function indexOneRepo(
         scipEdges = r.edges;
         scipSymbols = r.symbols;
         scipStats = r.stats;
+        scipSites = r.sites;
       } catch (err) {
         if (!(err instanceof ProtoError)) throw err;
         throw new Error(`${existing.join(", ")} is not a readable SCIP index: ${err.message}`);
@@ -752,7 +758,18 @@ async function indexOneRepo(
   const edgesOf = (id: string): EdgeRecord[] => {
     const inferred = resolver.edgesForFile(id);
     const scip = scipEdges?.get(id);
-    return scip ? withScipEdges(inferred, scip) : inferred;
+    if (!scip) return inferred;
+    // A file clj-kondo covers has no `sites` of a SCIP index: its inferred edges are replaced.
+    const known =
+      scipSites && langIdByExtension(id) !== "clojure"
+        ? {
+            sites: scipSites.get(id) ?? new Map<string, boolean>(),
+            covers: (f: string) => scipEdges?.has(f) === true,
+          }
+        : undefined;
+    const merged = withScipEdges(inferred, scip, known);
+    keptInferred.set(id, merged.kept);
+    return merged.edges;
   };
 
   // Framework adapters (routes, server functions, Hono endpoints). Their results depend on other files (route
@@ -1169,6 +1186,13 @@ async function indexOneRepo(
       ...(u.candidates ? { candidates: u.candidates } : {}),
     }));
   result.parseErrors.sort((a, b) => cmp(a.file, b.file));
+  for (const [id, kept] of keptInferred) {
+    if (kept === 0) continue;
+    if (result.scip) result.scip.kept += kept;
+    const lang = indexerLangOf(langIdByExtension(id));
+    const run = result.precise?.find((r) => r.lang === lang);
+    if (run) run.kept = (run.kept ?? 0) + kept;
+  }
   result.ms = Math.round(performance.now() - t0);
   return result;
 }

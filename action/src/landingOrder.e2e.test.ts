@@ -97,6 +97,7 @@ function step(extra: Record<string, string> = {}): Promise<string> {
       cwd: dir,
       env: {
         PATH: process.env.PATH ?? "",
+        CODEPLUMB_PRECISE: "off",
         HOME: join(work, "home"),
         CLAUDE_PLUGIN_DATA: data,
         CODEPLUMB_CREDENTIALS_FILE: join(work, "no-credentials.json"),
