@@ -90,9 +90,14 @@ inputs:
     default: "warn"
 
   origin:
-    description: "auto (the default) adds a collapsed section, Possible causes of this bug, to the pull request comment when the pull request looks like a bug fix (a fix: title, a bug label, or a closed issue with a bug label). It reads the checkout's git history, so the checkout step needs fetch-depth: 0; a shallow checkout gets a one-line note instead. It reads the pull request's labels and closing issues from GitHub with the workflow token, sends nothing anywhere and never fails the job. off leaves the section out. Any other value fails the job."
+    description: "auto (the default) adds a collapsed section, Possible causes of this bug, to the pull request comment when the pull request looks like a bug fix (a fix: title, a bug label, or a closed issue with a bug label; origin-bug-labels names the bug labels). It reads the checkout's git history, so the checkout step needs fetch-depth: 0; a shallow checkout gets a one-line note instead. It reads the pull request's labels and closing issues from GitHub with the workflow token, sends nothing anywhere and never fails the job. off leaves the section out. Any other value fails the job."
     required: false
     default: "auto"
+
+  origin-bug-labels:
+    description: "The label names that mark a bug for the input origin, separated by commas or line breaks, for example bug, type: bug, kind/bug. A label of the pull request or of an issue it closes counts when it equals one of them, in any case. The list replaces the default, so name bug too if you keep using it. An empty value counts as bug."
+    required: false
+    default: "bug"
 
 outputs:
   gate-conclusion:
@@ -362,6 +367,8 @@ runs:
         # auto or off. off leaves the possible causes of a bug fix out of the comment. The pull request's title reaches the
         # script through the event file, never through this text.
         CODEPLUMB_ORIGIN: ${{ inputs.origin }}
+        # The label names that count as a bug label for the section above; names a workflow author wrote.
+        CODEPLUMB_ORIGIN_BUG_LABELS: ${{ inputs.origin-bug-labels }}
       run: |
         set -uo pipefail
         if [ -n "$CODEPLUMB_INSTALL_FAILED" ]; then

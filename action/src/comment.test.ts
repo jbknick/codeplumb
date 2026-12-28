@@ -241,6 +241,21 @@ describe("comment body", () => {
     expect(code(`a${String.fromCodePoint(0xe0100, 0xe0101)}\u3164\u2800b`)).toBe("`ab`");
   });
 
+  it("shows a consumer's name as code in its summary line, where a backtick protects nothing", () => {
+    const review = sampleReview();
+    const consumers = review.impact?.consumers[0];
+    if (!consumers) throw new Error("the sample has no consumers");
+    consumers.id = "file:repo:pkg/@octocat/<b> & GH-5 https:/x";
+    const body = buildComment(input({ review }));
+    expect(body).toContain("<summary><code>pkg/@octocat/&lt;b&gt; &amp; GH-5 https:/x</code>: ");
+    expect(body).not.toMatch(/<summary>`/);
+  });
+
+  it("breaks a reference in the head shown in the footer", () => {
+    const review = { ...sampleReview(), head: "fix-gh-5@x" };
+    expect(buildComment(input({ review }))).toContain("updated for fix-gh-\u200b5@\u200bx</sub>");
+  });
+
   it("names a node from its id", () => {
     expect(nameOfId("sym:repo:src/a.ts#f")).toBe("f");
     expect(nameOfId("file:repo:src/a.ts")).toBe("src/a.ts");

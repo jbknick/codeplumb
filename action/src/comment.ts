@@ -749,10 +749,37 @@ export function landingWarning(list: CollisionFinding[], pr: number): string | n
   return `::warning title=CodePlumb landing order::This pull request should land after ${after}. The CodePlumb comment has the reasons.`;
 }
 
-/** Untrusted text as plain text for the job summary: cleaned, cut, and every Markdown character escaped. */
+const ZERO_WIDTH_SPACE = "\u200b";
+
+/**
+ * A zero-width space inside each mention, issue or pull request reference (`#12`, `owner/repo#12`), `GH-12` reference
+ * and bare URL (no `scheme://` and no `www.` stays whole), so GitHub does not turn them into links on the rendered
+ * text. A code span needs none of this: GitHub resolves nothing inside one.
+ */
+const breakReferences = (text: string): string =>
+  text
+    .replaceAll("@", `@${ZERO_WIDTH_SPACE}`)
+    .replaceAll("#", `#${ZERO_WIDTH_SPACE}`)
+    .replace(/\bgh-(?=\d)/gi, (m) => `${m}${ZERO_WIDTH_SPACE}`)
+    .replace(/\b([a-z][a-z0-9+.-]{0,31}):\/\//gi, `$1:${ZERO_WIDTH_SPACE}//`)
+    .replace(/\bwww\./gi, (m) => `${m.slice(0, 3)}${ZERO_WIDTH_SPACE}.`);
+
+/**
+ * Untrusted text as plain Markdown text: cleaned, cut, and every Markdown character escaped. One line; never a heading,
+ * a table cell or an HTML tag. In the comment it also needs `breakReferences`.
+ */
 function plainText(text: string, max: number): string {
   const t = sanitize(text, max).replace(/[\\`*_[\]<>&#|~!]/g, "\\$&");
   return t === "" ? "-" : t;
+}
+
+/**
+ * Untrusted text as code inside an HTML line such as `<summary>`, where Markdown is not read: a backtick there is a
+ * plain character and protects nothing, so this is a `<code>` element with the HTML characters escaped.
+ */
+function htmlCode(text: string, max: number): string {
+  const t = sanitize(text, max).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return `<code>${t === "" ? "-" : t}</code>`;
 }
 
 /**
@@ -792,7 +819,7 @@ function consumersSection(review: ReviewJson): string {
   for (const c of used.slice(0, CAPS.consumerChanges)) {
     lines.push(
       "<details>",
-      `<summary>${code(nameOfId(c.id), CELL_MAX)}: ${c.directTotal} direct, ${c.potentialTotal} potential</summary>`,
+      `<summary>${htmlCode(nameOfId(c.id), CELL_MAX)}: ${c.directTotal} direct, ${c.potentialTotal} potential</summary>`,
       "",
     );
     if (c.directTotal > 0) {
@@ -828,28 +855,6 @@ const EVIDENCE_TEXT: Record<FixEvidence, string> = {
   label: "bug label",
   closes_bug: "closes a bug issue",
 };
-const ZERO_WIDTH_SPACE = "\u200b";
-
-/**
- * A pull request title as plain Markdown text: cleaned (invisible characters removed, line breaks turned into a space,
- * no backticks), cut to 80 characters, every Markdown character escaped, and a zero-width space inside each mention,
- * issue reference, `GH-<n>` reference and URL so GitHub does not turn them into links. One line; never a heading, a
- * table cell or an HTML tag.
- */
-function originTitle(title: string): string {
-  return (
-    plainText(title, ORIGIN_TITLE_MAX)
-      // A mention, an issue or pull request reference (`#12`, `owner/repo#12`) and a `GH-12` reference each get a
-      // zero-width space inside, so GitHub does not resolve them on the rendered text.
-      .replaceAll("@", `@${ZERO_WIDTH_SPACE}`)
-      .replaceAll("#", `#${ZERO_WIDTH_SPACE}`)
-      .replace(/\bgh-(?=\d)/gi, (m) => `${m}${ZERO_WIDTH_SPACE}`)
-      // A bare URL is not turned into a link: no `scheme://` and no `www.` stays whole.
-      .replace(/\b([a-z][a-z0-9+.-]{0,31}):\/\//gi, `$1:${ZERO_WIDTH_SPACE}//`)
-      .replace(/\bwww\./gi, (m) => `${m.slice(0, 3)}${ZERO_WIDTH_SPACE}.`)
-  );
-}
-
 /**
  * Why a candidate is listed: how much of the blamed lines it last wrote, and how it touched the fixed code. A fix that
  * only adds code has no fixed lines (`adjacent` mode), so the lines blamed are the ones around it.
@@ -887,7 +892,7 @@ function originReason(c: Candidate, mode: BugOriginReport["blame"]["mode"]): str
 
 function originLine(c: Candidate, n: number, mode: BugOriginReport["blame"]["mode"]): string {
   const ref = c.pr === null ? `commit ${c.sha.slice(0, 7)}` : `#${c.pr}`;
-  return `${n}. ${ref} ${originTitle(c.untrusted_title)} (merged ${c.merged_at.slice(0, 10)}): ${originReason(c, mode)}`;
+  return `${n}. ${ref} ${breakReferences(plainText(c.untrusted_title, ORIGIN_TITLE_MAX))} (merged ${c.merged_at.slice(0, 10)}): ${originReason(c, mode)}`;
 }
 
 /**
@@ -982,7 +987,7 @@ function notesSection(input: CommentInput): string {
 function footerSection(input: CommentInput): string {
   const tiers = input.embed ? "exact, near and code-vector" : "exact and near";
   const v = input.version ? `CodePlumb ${sanitize(input.version, 20)} · ` : "CodePlumb · ";
-  return `<sub>${v}duplicate tiers: ${tiers} · deterministic checks · updated for ${shortRef(sanitize(input.review.head, 60))}</sub>\n`;
+  return `<sub>${v}duplicate tiers: ${tiers} · deterministic checks · updated for ${breakReferences(plainText(shortRef(sanitize(input.review.head, 60)), 60))}</sub>\n`;
 }
 
 /**

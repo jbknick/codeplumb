@@ -1,5 +1,6 @@
 // The possible causes of a bug fix for the pull request comment (spec section 11, "Possible causes section"). On a
-// pull request that looks like a fix (`fixEvidence`: its title, its `bug` label, or a closed issue's `bug` label) the
+// pull request that looks like a fix (`fixEvidence`: its title, a bug label, or a closed issue with one;
+// the input `origin-bug-labels` names the bug labels) the
 // Action asks the installed CLI for `codeplumb origin --pr <n> ... --json`, which reads this checkout's git history and
 // index. It makes no network call but the one GitHub lookup of the pull request's labels and closing issues, and it
 // sends nothing anywhere.
@@ -96,6 +97,18 @@ export function originFilePath(env: NodeJS.ProcessEnv): string | undefined {
 
 /** One plain line of untrusted text: no control characters, no line breaks, cut to 200 characters. */
 const oneLine = (text: string): string => cleanUntrustedText(text, 200);
+
+/**
+ * The label names of the input `origin-bug-labels` (commas or line breaks between them), in lower case. A value that
+ * names no label counts as the default, `bug`.
+ */
+function bugLabelSet(value: string | undefined): Set<string> {
+  const names = (value ?? "")
+    .split(/[,\n]/)
+    .map((name) => name.trim().toLowerCase())
+    .filter((name) => name !== "");
+  return new Set(names.length === 0 ? ["bug"] : names);
+}
 
 const warn = (reason: string): string =>
   `::warning title=CodePlumb::Possible causes of the bug are not shown: ${oneLine(reason)}`;
@@ -245,7 +258,15 @@ async function detect(
   }
   // The title is the one the event carried when this run started; the lookup's is the fallback.
   const title = typeof pr?.title === "string" ? pr.title : facts.title;
-  const evidence = fixEvidence({ title, labels: facts.labels, closes: facts.closes });
+  // `fixEvidence` knows the one label `bug`, so each label is handed to it as `bug` or as nothing.
+  const bugLabels = bugLabelSet(env.CODEPLUMB_ORIGIN_BUG_LABELS);
+  const asBug = (labels: string[]): string[] =>
+    labels.map((l) => (bugLabels.has(l.toLowerCase()) ? "bug" : ""));
+  const evidence = fixEvidence({
+    title,
+    labels: asBug(facts.labels),
+    closes: facts.closes.map((issue) => ({ labels: asBug(issue.labels) })),
+  });
   if (evidence.length === 0) {
     clear();
     return null;

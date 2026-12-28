@@ -39,7 +39,7 @@ describe("comment for the pnpm-turbo fixture with a copy of slugify", () => {
     expect(body).toContain("`apps/web/src/lib/slug.ts:1 slugify` (exact 1.00)");
     expect(body).toContain("`packages/utils/src/slug.ts:2 slugify` (exact 1.00)");
     expect(body).toContain("### Consumers");
-    expect(body).toContain("<summary>`slugify`: 1 direct, 0 potential</summary>");
+    expect(body).toContain("<summary><code>slugify</code>: 1 direct, 0 potential</summary>");
     expect(body).toContain("`SLUG_VERSION (const, packages/ui/src/slug-copy.ts:11) calls`");
     expect(body).toContain("Structural radius only");
   });
