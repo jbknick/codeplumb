@@ -86,7 +86,9 @@ describe("estimates", () => {
     for (const plan_id of ["plan:url:x", "text:abc", "plan:text:", ""]) {
       expect(() => saveEstimate(s, estimate({ plan_id }))).toThrow();
     }
-    expect(() => saveEstimate(s, estimate({ area: [{ id: "a", confidence: 2 }] }))).toThrow();
+    for (const confidence of [2, -1, Number.NaN]) {
+      expect(() => saveEstimate(s, estimate({ area: [{ id: "a", confidence }] }))).toThrow();
+    }
     expect(listEstimates(s)).toEqual([]);
   });
 });

@@ -65,7 +65,7 @@ export const LabelSchema = z.object({ nodeId: NodeIdSchema, text: z.string().max
 /** At most this many nodes in a proposed area. */
 export const MAX_AREA_NODES = 40;
 
-/** `plan:file:<repo-relative path>`, `plan:text:<hash>`, or `plan:ticket:<key>` (reserved: nothing here produces it). */
+/** `plan:file:<repo-relative path>`, `plan:text:<hash>`, or `plan:ticket:<key>` (reserved). */
 export const PlanIdSchema = z
   .string()
   .max(1100)

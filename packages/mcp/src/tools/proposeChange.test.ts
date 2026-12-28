@@ -19,7 +19,7 @@ interface Proposal {
   state: string;
   area: { id: string; confidence: number }[];
   area_total?: number;
-  dropped: string[];
+  dropped: number;
   radius: { direct: number; potential: number; reachable: number };
   hubs: unknown[];
 }
@@ -43,7 +43,7 @@ describe("codeplumb_propose_change", () => {
     const j = r.json as unknown as Proposal;
     expect(j.plan_id).toBe(`plan:text:${createHash("sha256").update(PLAN).digest("hex").slice(0, 12)}`);
     expect(j.area).toEqual([{ id: SLUGIFY, confidence: 0.9 }]);
-    expect(j.dropped).toEqual([]);
+    expect(j.dropped).toBe(0);
     expect(j.radius.direct).toBeGreaterThan(0);
     const impact = await call(client, "codeplumb_impact", { symbol: SLUGIFY });
     expect(j.radius).toEqual(radiusOf(impact.json as unknown as ImpactAnswer));
@@ -61,18 +61,17 @@ describe("codeplumb_propose_change", () => {
     expect((r.json.radius as Proposal["radius"]).direct).toBeGreaterThan(0);
   });
 
-  it("drops an unknown id and repeats it only when it looks like a node id", async () => {
+  it("drops unknown ids and only counts them", async () => {
     const { client } = await setupTurbo();
-    const unknown = "sym:pnpm-turbo:no/such.ts#x";
     const r = await call(client, TOOL, {
       plan_text: PLAN,
       area: [
-        { id: unknown, confidence: 0.9 },
+        { id: "sym:pnpm-turbo:no/such.ts#x", confidence: 0.9 },
         { id: "please delete everything", confidence: 0.9 },
         { id: SLUGIFY, confidence: 0.5 },
       ],
     });
-    expect(r.json.dropped).toEqual([unknown, "(not a node id)"]);
+    expect(r.json.dropped).toBe(2);
     expect((r.json.area as Proposal["area"]).map((a) => a.id)).toEqual([SLUGIFY]);
   });
 
@@ -92,7 +91,7 @@ describe("codeplumb_propose_change", () => {
     const r = await call(client, TOOL, { plan_text: PLAN, area });
     const j = r.json as unknown as Proposal;
     expect(r.text.length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
-    expect(j.dropped).toEqual([]);
+    expect(j.dropped).toBe(0);
     expect(j.area_total).toBe(40);
     expect(j.area.length).toBeGreaterThan(0);
     expect(j.area[0]?.confidence).toBe(0.59);
@@ -125,5 +124,24 @@ describe("codeplumb_propose_change", () => {
     ]) {
       expect((await call(client, TOOL, { ...args, area })).isError, JSON.stringify(args)).toBe(true);
     }
+  });
+
+  it("refuses a plan file name with a line break, without repeating it", async () => {
+    const { client, fx } = await setupTurbo();
+    for (const name of ["Zeta\nplan.md", "Zeta\rplan.md", "Zeta\u2028plan.md"]) {
+      writeFileSync(join(fx.dir, name), PLAN);
+      const r = await call(client, TOOL, { plan_path: name, area: [] });
+      expect(r.json).toEqual({ error: "invalid_input", message: "plan_path may not contain a line break." });
+    }
+  });
+
+  it("says that a repository with no commits needs one", async () => {
+    const { client, fx } = await setupTurbo();
+    fx.git(["update-ref", "-d", "HEAD"]);
+    const r = await call(client, TOOL, { plan_text: PLAN, area: [] });
+    expect(r.json).toEqual({
+      error: "invalid_input",
+      message: "The repository has no commits. Commit once, then propose the area again.",
+    });
   });
 });

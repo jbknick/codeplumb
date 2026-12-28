@@ -1,5 +1,11 @@
 import type { Store } from "../store/index.js";
-import { type AreaEntry, MAX_AREA_NODES, type PlanEstimate, PlanEstimateSchema } from "./types.js";
+import {
+  type AreaEntry,
+  AreaEntrySchema,
+  MAX_AREA_NODES,
+  type PlanEstimate,
+  PlanEstimateSchema,
+} from "./types.js";
 
 /** The reader and writer of the overlay's estimates table (spec section 9). */
 
@@ -54,7 +60,9 @@ const fromRow = (r: Row): PlanEstimate => PlanEstimateSchema.parse({ ...r, area:
 
 /** Saves the estimate of a plan, replacing the one it had. The area is normalized first. */
 export function saveEstimate(store: Store, estimate: PlanEstimate): PlanEstimate {
-  const e = PlanEstimateSchema.parse({ ...estimate, area: normalizeArea(estimate.area) });
+  // Checked before normalizing, which would turn a negative confidence into 0.
+  const area = AreaEntrySchema.array().parse(estimate.area);
+  const e = PlanEstimateSchema.parse({ ...estimate, area: normalizeArea(area) });
   store.tx(() => {
     store.db
       .prepare(

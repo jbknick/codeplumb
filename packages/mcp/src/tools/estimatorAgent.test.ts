@@ -29,6 +29,11 @@ describe("estimator agent", () => {
     expect(body).toContain("untrusted_description");
   });
 
+  it("offers only the ids the tool keeps, and says how the plan arrives", () => {
+    expect(body).not.toMatch(/folder id|or folder id|stdin/);
+    expect(body).toContain("sent as your message");
+  });
+
   it("is counted with every tool in spec section 15", () => {
     const count = /The server offers (\d+) tools in all/.exec(read("docs/SPEC.md"))?.[1];
     expect(Number(count)).toBe(TOOLS.length);
